@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
@@ -717,10 +718,12 @@ def resolve_state_atol(model, atol, *, rtol):
     concentration vector.
 
     ``atol=None`` -> the per-component :func:`default_atol` noise floor, ``rtol``
-    times the model's reference concentrations (so tightening ``rtol`` tightens
-    the floor with it, and ``rtol`` alone sets the solve's accuracy) (so a g/m³ ASM model and a mol/L
-    ozone model each get sensible tolerances without hand-tuning, instead of a
-    fixed scalar that is ~9 orders too tight for g/m³ states). An explicit scalar
+    times the model's reference concentrations (its ``default_concentration``
+    values), so tightening ``rtol`` tightens the floor with it, and a g/m³ ASM
+    model and a mol/L ozone model each get sensible tolerances without
+    hand-tuning. This is the floor for a solve started at the reference scale;
+    a reactor whose :func:`atol_reference_scale` is set lowers it at solve time
+    for a start below that scale (:func:`state_scaled_atol`). An explicit scalar
     or ``(n_species,)`` array is validated and returned verbatim. Shared by every
     reactor with a single-concentration-vector state (Batch / PFR / Particle /
     CFD); the layered :class:`~aquakin.BiofilmReactor`, whose state spans several
@@ -732,6 +735,68 @@ def resolve_state_atol(model, atol, *, rtol):
         if atol is None
         else _coerce_atol(atol, model.n_species)
     )
+
+
+def atol_reference_scale(model, atol) -> float | None:
+    """The bulk magnitude a default ``atol`` was resolved at, or ``None``.
+
+    The default floor of :func:`resolve_state_atol` is ``rtol`` times the
+    model's reference concentrations. A solve started far below them (an
+    experiment at a thousandth of the YAML values) would leave that floor as
+    large as the state, and nothing would be controlled; this scale is what
+    :func:`state_scaled_atol` compares the starting state with to lower the
+    floor in proportion. ``None`` for an explicit ``atol``, which is used as
+    given.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The reactor's model.
+    atol : float, array-like or None
+        The ``atol`` the reactor was given (``SolverSettings.atol``).
+
+    Returns
+    -------
+    float or None
+        ``max_i |default_concentration_i|`` (``1.0`` when every reference is
+        zero, as :func:`default_atol` falls back to unit scale), or ``None``
+        when ``atol`` is given.
+    """
+    if atol is not None:
+        return None
+    bulk = float(np.max(np.abs(np.asarray(model.default_concentrations(), dtype=float))))
+    return bulk if bulk > 0.0 else 1.0
+
+
+def state_scaled_atol(atol: ArrayLike, y0: ArrayLike, reference_scale: float | None):
+    """Lower a default ``atol`` for a start below the model's reference scale.
+
+    Multiplies ``atol`` by ``min(1, max|y0| / reference_scale)``: a start at or
+    above the reference scale keeps ``atol`` unchanged (bit for bit), and one
+    ``s`` times below it gets a floor ``s`` times smaller, so the solve's
+    accuracy follows ``rtol`` whatever the scale of the experiment. A start
+    with no nonzero entry has no scale to go by and keeps ``atol``. The factor
+    is detached from autodiff, as :func:`default_atol` detaches the floor.
+
+    Parameters
+    ----------
+    atol : jax.typing.ArrayLike
+        The resolved floor (:func:`resolve_state_atol`).
+    y0 : jax.typing.ArrayLike
+        The starting state, any shape; it may be traced.
+    reference_scale : float or None
+        :func:`atol_reference_scale`; ``None`` returns ``atol`` unchanged.
+
+    Returns
+    -------
+    jax.typing.ArrayLike
+        The floor for this solve.
+    """
+    if reference_scale is None:
+        return atol
+    bulk = jnp.max(jnp.abs(jnp.asarray(y0, dtype=float)))
+    factor = jnp.where(bulk > 0.0, jnp.minimum(1.0, bulk / reference_scale), 1.0)
+    return jax.lax.stop_gradient(factor) * jnp.asarray(atol, dtype=float)
 
 
 def resolve_layered_atol(model, atol, n_compartments, *, rtol):
@@ -777,7 +842,9 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     primitive attributes the cache + ``_run_diffeqsolve`` path read:
     ``model``, ``rtol``, ``adjoint`` (the diffrax adjoint object, resolved from
     the differentiation config), ``dtmax``, ``max_steps``, ``order``,
-    ``factormax`` and ``solver``. ``atol`` is **not** set here because its
+    ``factormax`` and ``solver``, and ``atol_reference_scale`` as ``None`` (a
+    reactor whose default ``atol`` follows the starting state sets it from
+    :func:`atol_reference_scale`). ``atol`` is **not** set here because its
     resolution depends on the reactor's state shape (see
     :func:`resolve_state_atol` for the single-vector case and
     :func:`resolve_layered_atol` for the layered biofilm); the caller sets
@@ -795,6 +862,7 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.order = int(integrator.order)
     reactor.factormax = integrator.factormax
     reactor.solver = configured_solver(integrator)
+    reactor.atol_reference_scale = None
 
 
 def validate_C0_params(model, C0, params):
@@ -1129,6 +1197,48 @@ def differentiable_through_rejections(solver: diffrax.AbstractSolver) -> diffrax
     return _failed_step_constant(type(solver))(**fields)
 
 
+class SampledCallable(eqx.Module):
+    """A function of time whose input is sampled at ``step_ts``.
+
+    An input interpolated between samples (a particle track, a PFR condition
+    grid, an influent record) is invisible to the step controller between two
+    stages: once the solution is quiet one step can span a short feature of the
+    input with no stage inside it, see an error estimate of zero and be
+    accepted. A solve given a right-hand side of this type makes every step land
+    on ``step_ts`` (:func:`recording_step_controller`), so each piece between
+    two samples is integrated on its own. It calls ``fn`` unchanged.
+
+    Parameters
+    ----------
+    fn : callable
+        The function (a right-hand side ``fn(t, y, args)``, or conditions
+        ``fn(t)``).
+    step_ts : jnp.ndarray
+        Ascending sample times, shape ``(n,)``.
+    """
+
+    fn: Callable
+    step_ts: jax.Array
+
+    def __call__(self, *args):
+        """``fn(*args)``."""
+        return self.fn(*args)
+
+
+def sample_times(fn) -> jax.Array | None:
+    """The sample times of a :class:`SampledCallable`, else ``None``.
+
+    Parameters
+    ----------
+    fn : callable
+
+    Returns
+    -------
+    jax.Array or None
+    """
+    return fn.step_ts if isinstance(fn, SampledCallable) else None
+
+
 def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     """The single source of truth for the PID step-size controller core, shared by
     the forward solve (which uses it directly) and the discrete adjoint (which
@@ -1138,14 +1248,39 @@ def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     return diffrax.PIDController(rtol=rtol, atol=atol, dtmax=dtmax, **kw)
 
 
-def recording_step_controller(rtol, atol, *, factormax=None, dtmax=None) -> StepRecorder:
+def recording_step_controller(
+    rtol, atol, *, factormax=None, dtmax=None, step_ts=None
+) -> diffrax.AbstractAdaptiveStepSizeController:
     """:func:`build_step_controller` wrapped in a :class:`StepRecorder`.
 
     What a solve checked by :func:`check_solve_result` runs, with its
     ``SaveAt`` passed through :func:`with_controller_state`, so a step-size
     collapse is reported as one (:class:`StepCollapseError`). The steps taken
-    are those of the bare controller."""
-    return StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+    are those of the bare controller, clipped to land on ``step_ts`` when given.
+
+    Parameters
+    ----------
+    rtol, atol
+        The controller's tolerances.
+    factormax, dtmax : float, optional
+        Passed to :func:`build_step_controller`.
+    step_ts : jnp.ndarray, optional
+        Ascending times every solve must step to: the samples of an input that
+        is interpolated between them (a particle track, a PFR condition grid).
+        Without them, once the solution is quiet one step can span a short
+        feature of that input with no stage inside it, see an error estimate of
+        zero and be accepted. ``None`` forces no step.
+
+    Returns
+    -------
+    diffrax.AbstractAdaptiveStepSizeController
+        The :class:`StepRecorder`, inside a ``diffrax.ClipStepSizeController``
+        when ``step_ts`` is given (:func:`solve_status` finds it there).
+    """
+    recorder = StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+    if step_ts is None:
+        return recorder
+    return diffrax.ClipStepSizeController(recorder, step_ts=step_ts)
 
 
 def _run_diffeqsolve(
@@ -1187,6 +1322,10 @@ def _run_diffeqsolve(
     oscillation that drives the step-rejection rate up on a stiff, forced system.
     ``None`` keeps the diffrax default.
 
+    An ``rhs`` that is a :class:`SampledCallable` (an input interpolated
+    between samples, :func:`sample_times`) has every step land on its samples,
+    so that a feature between two of them cannot be stepped over.
+
     ``dtmax`` caps the integrator step size. It is ``None`` (uncapped) by
     default, which is fastest for plain forward solves. For *reverse-mode*
     differentiation of a stiff model it must be set. An L-stable solver may
@@ -1221,7 +1360,9 @@ def _run_diffeqsolve(
     # The recorder takes the bare controller's steps; with the controller state
     # saved, ``solve_status(sol)`` tells a collapsed step size from a long
     # transient when the budget runs out.
-    controller = recording_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax)
+    controller = recording_step_controller(
+        rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=sample_times(rhs)
+    )
     return diffrax.diffeqsolve(
         term,
         solver,
@@ -1300,6 +1441,8 @@ def make_chemistry_rhs(
     cond_fn : callable
         ``cond_fn(t)`` returning the condition arrays at independent value ``t``
         (a constant dict for batch/CFD; an interpolation for PFR/particle).
+        A :class:`SampledCallable` makes the returned right-hand side one too,
+        with the same sample times.
     rate_scale : optional
         ``None`` (identity) or a scalar multiplying the rate (e.g. ``1/velocity``
         for the steady-state PFR).
@@ -1310,7 +1453,9 @@ def make_chemistry_rhs(
         dC = model.dCdt(C, args, cond_fn(t), 0, stoich=stoich)
         return dC if rate_scale is None else dC * rate_scale
 
-    return rhs
+    # The right-hand side is sampled wherever its conditions are.
+    step_ts = sample_times(cond_fn)
+    return rhs if step_ts is None else SampledCallable(rhs, step_ts)
 
 
 def solve_chemistry(
@@ -1347,6 +1492,8 @@ def solve_chemistry(
     - ``rate_scale`` (``None`` = identity) multiplies the rate, e.g. ``1/velocity``
       for the steady-state PFR whose independent variable is axial position.
     - ``saveat`` / ``t0`` / ``t1`` select the output points and the span.
+      A ``cond_fn`` interpolated between samples is a :class:`SampledCallable`
+      (:func:`interpolated_conditions`), and every step lands on its samples.
 
     Returns the diffrax ``Solution``; callers read ``sol.ts`` / ``sol.ys`` (or
     ``sol.ys[-1]`` for a single-endpoint step), and must check ``sol.result``
@@ -1370,6 +1517,31 @@ def solve_chemistry(
         factormax=factormax,
         solver=solver,
     )
+
+
+def interpolated_conditions(
+    grid: jnp.ndarray, fields: Mapping[str, jnp.ndarray]
+) -> SampledCallable:
+    """The condition fields sampled on ``grid``, as ``cond_fn(t)`` for a solve.
+
+    Linear interpolation between the samples (:func:`_interp_fields_to_scalar`),
+    marked with the samples themselves so every step lands on them: a feature
+    between two samples (a particle passing a UV lamp, a lamp bank one PFR grid
+    node wide) can then not be stepped over.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray
+        Ascending sample times (or positions), shape ``(n,)``.
+    fields : mapping of str to jnp.ndarray
+        Each field's samples, shape ``(n,)``.
+
+    Returns
+    -------
+    SampledCallable
+        ``cond_fn(t)``, returning shape-``(1,)`` condition arrays.
+    """
+    return SampledCallable(lambda t: _interp_fields_to_scalar(t, grid, fields), grid)
 
 
 def _interp_fields_to_scalar(

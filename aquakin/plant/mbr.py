@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.phases import particulate_species
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
@@ -75,8 +76,10 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
     Other Parameters
     ----------------
     particulate_species : sequence of str
-        Species the membrane rejects (the solids, e.g. the ASM ``X*``). Solubles
-        pass through unhindered.
+        Species the membrane rejects. Empty (the default): every species the
+        model's ``phase`` marks particulate (:mod:`aquakin.core.phases`; the
+        ASM ``X*``, a lumped TSS state included). Solubles pass through
+        unhindered. To reject nothing, set ``rejection`` to 0.
     fouling_rate : float
         Fouling-resistance growth per unit flux (``dR_f/dt`` gains
         ``fouling_rate * J``). Default 0 (no fouling).
@@ -141,11 +144,12 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
                 )
 
         # The rejected species: the permeate carries (1 - rejection) of each.
+        # Unnamed, they are the model's particulates.
         n = self.model.n_species
         mask = jnp.zeros((n,))
-        if self.particulate_species:
-            idx = [self.model.species_index[s] for s in self.particulate_species]
-            mask = mask.at[jnp.asarray(idx, dtype=int)].set(1.0)
+        rejected = self.particulate_species or particulate_species(self.model)
+        idx = [self.model.species_index[s] for s in rejected]
+        mask = mask.at[jnp.asarray(idx, dtype=int)].set(1.0)
         self._rejected_mask = mask
 
         # Aeration vectors via the AerationUnit mixin (the same CSTR machinery,

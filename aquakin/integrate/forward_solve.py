@@ -130,7 +130,7 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
-from aquakin.integrate._solver import SolveStatus, recorded_step
+from aquakin.integrate._solver import SolveStatus, recorded_step, sample_times
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
@@ -579,10 +579,26 @@ def _staggered_attempt(
     return attempt
 
 
-def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
+def _to_boundary(t, t1, step_ts):
+    """The distance from ``t`` to the next time a step must end on.
+
+    That is ``t1``, or the first of ``step_ts`` (the ascending sample times of
+    the right-hand side's inputs, or ``None``) after ``t`` if it comes sooner. A
+    sample within the save-time slack of ``t`` counts as reached, since a step
+    that lands on it does so only to rounding.
+    """
+    if step_ts is None:
+        return t1 - t
+    i = jnp.searchsorted(step_ts, t + _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t)), side="right")
+    upcoming = jnp.where(i < step_ts.shape[0], step_ts[jnp.minimum(i, step_ts.shape[0] - 1)], t1)
+    return jnp.minimum(upcoming, t1) - t
+
+
+def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
     """The adaptive loop: step-size control, dense output and save recording.
 
-    ``attempt(t, z, h) -> _Attempt`` takes one step; ``z`` is an array or a tuple
+    ``attempt(t, z, h) -> _Attempt`` takes one step; every step ends on the
+    next of ``step_ts`` it would otherwise pass (:func:`_to_boundary`); ``z`` is an array or a tuple
     of arrays, each recorded at the save times. Returns the saved values (each
     leaf with a leading ``len(t_eval)`` axis), the :class:`SolveStats` and the
     :class:`~aquakin.integrate._solver.SolveStatus` (see :func:`forward_solve`).
@@ -628,8 +644,9 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl):
             # recovered by the cubic-Hermite continuous extension below, so the
             # controller keeps its natural step rhythm instead of being forced to
             # plant an extra boundary on every t_eval point (the step-clipping
-            # cost at a dense save grid -- issue #386).
-            h = jnp.minimum(h_ctrl, t1 - t)
+            # cost at a dense save grid -- issue #386). It is clipped to the
+            # inputs' samples, so no step spans a feature between two of them.
+            h = jnp.minimum(h_ctrl, _to_boundary(t, t1, step_ts))
             a = attempt(t, z, h)
             accept = a.conv & (a.en <= 1.0)
             fac = control.factor(a.en, en_prev, a.rate, a.conv, failed)
@@ -743,7 +760,9 @@ def forward_solve(
     Parameters
     ----------
     rhs : Callable
-        ``rhs(t, y, args) -> dy/dt``.
+        ``rhs(t, y, args) -> dy/dt``. A
+        :class:`~aquakin.integrate._solver.SampledCallable` (inputs interpolated
+        between samples) has every step end on its samples.
     jac : Callable
         ``jac(t, y, args) -> J`` the dense ``(n, n)`` Jacobian ``df/dy`` (formed
         by colored forward AD by the caller). It only steers the simplified
@@ -782,7 +801,13 @@ def forward_solve(
     """
     atol = jnp.asarray(atol)
     ys, _, result = _integrate(
-        _state_attempt(rhs, jac, args, rtol, atol), y0, t0, t1, t_eval, control
+        _state_attempt(rhs, jac, args, rtol, atol),
+        y0,
+        t0,
+        t1,
+        t_eval,
+        control,
+        step_ts=sample_times(rhs),
     )
     return ys, result
 
@@ -842,6 +867,8 @@ def staggered_sensitivity_solve(
         ``rhs(t, y, theta) -> dy/dt``, depending on ``theta`` wherever the
         parameters enter (so its Jacobian-vector product carries the full
         sensitivity).
+        A :class:`~aquakin.integrate._solver.SampledCallable` has every step
+        end on its samples, as in :func:`forward_solve`.
     jac : Callable
         ``jac(t, y, theta) -> J`` the ``(n, n)`` Jacobian ``df/dy`` (or an
         approximation; it only steers the iterations).
@@ -888,7 +915,13 @@ def staggered_sensitivity_solve(
     atol = jnp.broadcast_to(jnp.asarray(atol, dtype=float), (n,))
     if k == 0:
         ys, stats, result = _integrate(
-            _state_attempt(rhs, jac, theta, rtol, atol), y0, t0, t1, t_eval, control
+            _state_attempt(rhs, jac, theta, rtol, atol),
+            y0,
+            t0,
+            t1,
+            t_eval,
+            control,
+            step_ts=sample_times(rhs),
         )
         return SensitivitySolve(ys, jnp.zeros(ys.shape + (0,), ys.dtype), stats, result)
     # Unit parameter tangents: row j selects free parameter free_idx[j].
@@ -906,5 +939,7 @@ def staggered_sensitivity_solve(
         sens_error_control,
     )
     S0 = jnp.zeros((k, n), y0.dtype)  # row j = sensitivity column j
-    (ys, Ss), stats, result = _integrate(attempt, (y0, S0), t0, t1, t_eval, control)
+    (ys, Ss), stats, result = _integrate(
+        attempt, (y0, S0), t0, t1, t_eval, control, step_ts=sample_times(rhs)
+    )
     return SensitivitySolve(ys, jnp.swapaxes(Ss, 1, 2), stats, result)

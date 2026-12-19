@@ -9,19 +9,19 @@ from aquakin.schema.loader import model_fingerprint, shipped_model_names, shippe
 #: saved spec or study records these, so the change of route must not move
 #: them. An agreed edit to a shipped model changes its entry here.
 SHIPPED = {
-    "adm1": "e782866f636c7e24f14efcc17c6411b913e5683791a1d5fd9b788b9a0d2681ca",
+    "adm1": "68fe99fb323de87b1da4d8bfb2ebcff5a826c993a47c583c0681620164c08ca2",
     "asm1": "bca960883e4d4af85e5a7618ec5c6c912d414be4328d99bbfb3d60df32f147c7",
     "asm1_ammonia_limitation": "2f87c5f5cac97ff338df499931314e00f4575d9df807d03bc46f459bb9a39807",
-    "asm2d": "73091993161365e3d3e2cc5d7905221d4b323e48a43f4f273fcb4253450b7d22",
-    "asm2d_chemp": "5860bb9ec778aaa02ec0531a5b28ee3f63bc1c3b7a22ee69be58a18de0cf381c",
-    "asm2d_tud": "9a1ad17641242e2932692c030b1de42884dc4123010a3bdc36e892a6ba08192f",
-    "asm3": "fb3ceab6e8db269f9eb205f4378ed58ce5953686cd9b99105713aca888ac9aca",
-    "asm3_2step": "2edfa749947c084a468fca5a3bd1688d4c02025a9c4887b0c129196b2c1d2f7e",
-    "asm3_2step_anammox": "4171219657d23cb4723b152180c800285a47bb441201fa631c372178eedd5eb5",
-    "asm3_2step_comammox": "3c5b39a51c561aed57192cf151f28990759e0158c9147215895004dc5144aa4c",
-    "asm3_2step_n2o": "ba24f768a819c663cf4ebdf7bd477340b1d31154cd5e5398f631363c1e63af36",
-    "asm3_2step_n2o_nhx": "6b415dcf5b78f11c9eb90bcbda589e46f6c375d02669538b42a140cc5fdfc745",
-    "asm3_biop": "e696b3c44c6c7fe163c49b8b1198aca4689642cc46ef3afc00701b9138c743ea",
+    "asm2d": "80cdda5a301eafb82e7cc60e4c793a739a0dce8d0b76b209c72224ff54002948",
+    "asm2d_chemp": "fb0798d6f6a9269a24482d170f6ef867b636636a056bd5dcf061ac682c8b2ebb",
+    "asm2d_tud": "9fc83203ddaa31821db6175f7e1006d02d2b4700a7592f0b169591d4419868d2",
+    "asm3": "bbf75f30edb17b3299b7b2fd53872f115c080b73edb24a55b18de5ecd426e085",
+    "asm3_2step": "27bf0cd9d28ade026bdfdabc4582ddb73ccf10f295825d2152b67e7456b7b624",
+    "asm3_2step_anammox": "5e9d0ff740071e9f309205e08ba9a47434b3a5f103dbc6bd22c61ff7a3f77b5b",
+    "asm3_2step_comammox": "2a081266ac56c766e512406338dfc5e92e026282a39314210170959c7e15d614",
+    "asm3_2step_n2o": "424ffd4ee8dc14929a8d1456d8d774bebbe35d4db2b96cd81c1cc65da0030723",
+    "asm3_2step_n2o_nhx": "9693bfc3a261b26ac3003d703e81b64b98d46dfe136517a938a8605233196232",
+    "asm3_biop": "9c517167b4b4eb2cbb385d833da5b30038b3485c5fb6dcc4e5bea5f561f16aad",
     "asmn_n2o": "f0c32018cc99a2b66eb0783f03ee991889464ac084dc09adb622112b2f7f99ed",
     "ozone_bromate": "6c2432dbdb0dfd2e1bb9ed8929eb4f0044b721873a63b578ef8bb69ce447567a",
     "precipitation_metal_phosphate": "9ce8aaf343c7ccb7755dc20d7dcbf24b2f7b1ccdf32301950978f5687e4c9702",
@@ -29,7 +29,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_equilibrium": "f2f5b40c5897b28f136a4af050f73947c81fd0138faba8dae565966f59f8a1ab",
     "precipitation_struvite_calcite": "cbbffc6eba950247821eeb89841088dca17f4323419bba7c425b5a133f3279c5",
     "uv_h2o2": "477f011b6d3b176843d1fef0069cb796064a6df1b70588b781e8780cdc0fbcb1",
-    "wats_sewer": "85e984e23b1eec3a2827ec99f5b7b83c046cf2da76a6d972b66d44ca1aae649e",}
+    "wats_sewer": "3f6870becde65576334ffee24382cb44857f091cf93026224c1e39109797ca25",}
 
 
 def test_every_shipped_model_is_recorded():

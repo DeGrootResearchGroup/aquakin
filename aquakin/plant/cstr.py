@@ -32,6 +32,7 @@ from aquakin.core.gases import (
 from aquakin.core.temperature import T_REF_20C, arrhenius_factor
 from aquakin.plant._constants import check_positive, grams_per_m3_factors
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
@@ -871,11 +872,24 @@ class AerationUnit(FlowParameterized):
         return oxygen_saturation_advisories(self.model, self._aeration_spec)
 
     def _setup_aeration(self) -> None:
-        """Build the per-species aeration vectors (fixed-kLa / saturation, the
-        closed-loop signal map, the temperature-correction config) into
-        ``self._av``. Call from ``__post_init__`` once ``aeration`` / ``model``
-        / ``name`` are set."""
-        self._av = build_aeration_vectors(self._aeration_spec, self.model, self.name)
+        """Build the aeration vectors (:attr:`_av`) now, so a spec the model
+        cannot take is refused at construction. Call from ``__post_init__``
+        once ``aeration`` / ``model`` / ``name`` are set."""
+        _ = self._av
+
+    @property
+    def _av(self) -> AerationVectors:
+        """The per-species aeration vectors (fixed-kLa / saturation, the
+        closed-loop signal map, the temperature-correction config) of the live
+        spec, rebuilt when the unit's aeration, ``model`` or ``name`` is edited
+        (:func:`~aquakin.plant.derived.derived`)."""
+        spec = self._aeration_spec
+        return derived(
+            self,
+            "_av_memo",
+            (spec, self.model, self.name),
+            lambda: build_aeration_vectors(spec, self.model, self.name),
+        )
 
     @property
     def _aeration_spec(self) -> Aeration | None:

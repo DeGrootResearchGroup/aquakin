@@ -405,3 +405,44 @@ def test_colored_jacobian_is_offered_and_its_word_round_trips():
     draft = draft_for(FORM, "fisher", study)
     assert {"name": "colored_jacobian", "value": "true"} in draft["integrator"]
     assert study_from(FORM, "fisher", draft)["integrator"]["colored_jacobian"] is True
+
+
+def test_a_sensor_sets_noise_model_survives_an_edit_of_the_study():
+    """A rank study's sensor sets keep the settings the dialog does not edit
+    (``relative_sigma``, ``sigma_floor``) through an edit of something else (#1485)."""
+    noise = {"relative_sigma": True, "sigma_floor": 0.05}
+    study = {
+        "kind": "rank",
+        "free": ["asm1.muH"],
+        "candidates": [
+            {"name": n, "observables": [{"stream": "effluent", "channels": [c]}], "sigma": 0.1, **noise}
+            for n, c in (("a", "SNH"), ("b", "SO"))
+        ],
+        "base": {"name": "base", "observables": [{"stream": "effluent", "channels": ["TN"]}], "sigma": 0.1, **noise},
+        "t_obs": [0.1, 0.2],
+    }  # fmt: skip
+    draft = draft_for(FORM, "rank", study)
+    draft["description"] = "only the description was edited"
+    assert study_from(FORM, "rank", draft) == {**study, "description": draft["description"]}
+    _check_kind(_Study.model_validate(study), "here")
+
+
+@pytest.mark.parametrize("text", ["1,5", " 0,5 ", "0.2; 1,5"])
+def test_a_decimal_comma_in_a_list_of_numbers_is_refused_with_both_readings(text):
+    """``1,5`` is one number with a decimal comma or two numbers: the dialog
+    names both ways to write it rather than read two numbers (#1485), and each
+    way it names reads back as it says."""
+    draft = draft_for(FORM, "fisher")
+    for field in ("sigma", "t_obs"):
+        value = text if field == "sigma" else {**draft["t_obs"], "mode": "list", "list": text}
+        with pytest.raises(ValueError, match="could be one number with a decimal comma or two"):
+            study_from(FORM, "fisher", {**draft, field: value})
+    with pytest.raises(ValueError) as refused:
+        study_from(FORM, "fisher", {**draft, "sigma": "1,5"})
+    one, two = str(refused.value).split("write ")[1].split(" for one, or ")
+    assert study_from(FORM, "fisher", {**draft, "sigma": one.strip("'")})["sigma"] == 1.5
+    two = two.removesuffix(" for two").strip("'")
+    assert study_from(FORM, "fisher", {**draft, "sigma": two})["sigma"] == [1.0, 5.0]
+    # A list with a space after each comma, or of decimals with points, is read as before.
+    assert study_from(FORM, "fisher", {**draft, "sigma": "0.1,0.5"})["sigma"] == [0.1, 0.5]
+    assert study_from(FORM, "fisher", {**draft, "sigma": "1,2,3"})["sigma"] == [1.0, 2.0, 3.0]
