@@ -6,7 +6,6 @@ import pytest
 
 import aquakin
 from aquakin.integrate._solver import StepBudgetError
-from tests.conftest import FIXTURES
 
 
 @pytest.fixture(scope="module")
@@ -225,12 +224,6 @@ def test_ignore_reports_a_non_finite_cell_in_the_mask(simple_model):
     assert np.all(np.isnan(C_new[1]))
     np.testing.assert_allclose(C_new[[0, 2], 0], np.exp(-0.1), rtol=1e-5)
 
-
-
-@pytest.fixture(scope="module")
-def temperature_decay_model():
-    """A -> B at ``k [A] T / 293.15``: a model whose rate reads its condition."""
-    return aquakin.load_model_from_file(FIXTURES / "temperature_decay.yaml")
 
 
 def test_ignore_reports_a_cell_whose_condition_is_nan_in_the_mask(temperature_decay_model):

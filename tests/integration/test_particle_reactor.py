@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -193,3 +194,20 @@ def test_integrate_ensemble_forwards_adjoint_and_dtmax(simple_model):
     assert set(res) == {0, 1}
     for sol in res.values():
         assert jnp.all(jnp.isfinite(sol.C))
+
+
+def test_short_spike_in_track_is_not_stepped_over(temperature_decay_model):
+    """A one-second spike in a 1000 s track (a particle passing a UV lamp) is
+    resolved at default settings: ``A(T) = exp(-k * integral of f dt)`` for the
+    rate ``k * [A] * f`` (here ``f = T / 293.15``). The adaptive step used to
+    grow past the spike with no stage inside it and return ``exp(-k * f0 * T)``
+    (0.905 against 0.333)."""
+    model = temperature_decay_model
+    t = np.array([0.0, 636.5, 637.0, 637.5, 1000.0])
+    f = np.array([1e-3, 1e-3, 20.0, 1e-3, 1e-3])
+    track = aquakin.Track(t=jnp.asarray(t), fields={"T": jnp.asarray(293.15 * f)})
+    sol = aquakin.ParticleTrackReactor(model, track, n_save=5).solve(jnp.asarray([1.0, 0.0]))
+    exact = np.exp(-0.1 * np.trapezoid(f, t))
+    # Linear interpolation of f is exact for the trapezoid dose; the adaptive
+    # solve is held a decade above its default rtol (1e-6).
+    assert float(sol.C[-1, 0]) == pytest.approx(exact, rel=1e-5)

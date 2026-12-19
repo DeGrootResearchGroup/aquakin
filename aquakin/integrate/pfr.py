@@ -16,7 +16,6 @@ from aquakin.integrate._common import (
     GradientCheckMixin,
     PlottableSolutionMixin,
     _HasNamedSpecies,
-    _interp_fields_to_scalar,
     cached_jitted_solver,
     friendly_solve_errors,
     init_solver_settings,
@@ -26,7 +25,12 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result, solve_status
+from aquakin.integrate._solver import (
+    SampledCallable,
+    check_solve_result,
+    interpolated_conditions,
+    solve_status,
+)
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityMixin,
     SensitivityConfig,
@@ -252,13 +256,13 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         x_eval = jnp.linspace(0.0, self.length, self.n_points)
 
         def make_f_flat(cond_arrays):
-            def f_flat(x, C, p):
-                cond = (
-                    cond_arrays if single_loc else _interp_fields_to_scalar(x, x_grid, cond_arrays)
-                )
-                return model.dCdt(C, p, cond, 0) / velocity
-
-            return f_flat
+            if single_loc:
+                return lambda x, C, p: model.dCdt(C, p, cond_arrays, 0) / velocity
+            # Steps land on the condition grid's nodes, as in ``solve``.
+            cond_fn = interpolated_conditions(x_grid, cond_arrays)
+            return SampledCallable(
+                lambda x, C, p: model.dCdt(C, p, cond_fn(x), 0) / velocity, x_grid
+            )
 
         # The augmented [y; S] solve resolves the sensitivity transient and is
         # step-hungrier than the primal; it honours the reactor's own max_steps
@@ -289,9 +293,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         def _solve(C0, params, fields):
             # Conditions at axial position x: a fixed dict for a single-location
             # reactor, else interpolated over the axial condition grid.
-            def cond_fn(x):
-                return fields if single_loc else _interp_fields_to_scalar(x, x_grid, fields)
-
+            # Every step lands on a node of the condition grid, so a feature
+            # one node wide (a lamp bank, a dosing zone) cannot be stepped over.
+            cond_fn = (lambda x: fields) if single_loc else interpolated_conditions(x_grid, fields)
             sol = solve_chemistry(
                 model,
                 C0,

@@ -1197,6 +1197,48 @@ def differentiable_through_rejections(solver: diffrax.AbstractSolver) -> diffrax
     return _failed_step_constant(type(solver))(**fields)
 
 
+class SampledCallable(eqx.Module):
+    """A function of time whose input is sampled at ``step_ts``.
+
+    An input interpolated between samples (a particle track, a PFR condition
+    grid, an influent record) is invisible to the step controller between two
+    stages: once the solution is quiet one step can span a short feature of the
+    input with no stage inside it, see an error estimate of zero and be
+    accepted. A solve given a right-hand side of this type makes every step land
+    on ``step_ts`` (:func:`recording_step_controller`), so each piece between
+    two samples is integrated on its own. It calls ``fn`` unchanged.
+
+    Parameters
+    ----------
+    fn : callable
+        The function (a right-hand side ``fn(t, y, args)``, or conditions
+        ``fn(t)``).
+    step_ts : jnp.ndarray
+        Ascending sample times, shape ``(n,)``.
+    """
+
+    fn: Callable
+    step_ts: jax.Array
+
+    def __call__(self, *args):
+        """``fn(*args)``."""
+        return self.fn(*args)
+
+
+def sample_times(fn) -> jax.Array | None:
+    """The sample times of a :class:`SampledCallable`, else ``None``.
+
+    Parameters
+    ----------
+    fn : callable
+
+    Returns
+    -------
+    jax.Array or None
+    """
+    return fn.step_ts if isinstance(fn, SampledCallable) else None
+
+
 def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     """The single source of truth for the PID step-size controller core, shared by
     the forward solve (which uses it directly) and the discrete adjoint (which
@@ -1206,14 +1248,39 @@ def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     return diffrax.PIDController(rtol=rtol, atol=atol, dtmax=dtmax, **kw)
 
 
-def recording_step_controller(rtol, atol, *, factormax=None, dtmax=None) -> StepRecorder:
+def recording_step_controller(
+    rtol, atol, *, factormax=None, dtmax=None, step_ts=None
+) -> diffrax.AbstractAdaptiveStepSizeController:
     """:func:`build_step_controller` wrapped in a :class:`StepRecorder`.
 
     What a solve checked by :func:`check_solve_result` runs, with its
     ``SaveAt`` passed through :func:`with_controller_state`, so a step-size
     collapse is reported as one (:class:`StepCollapseError`). The steps taken
-    are those of the bare controller."""
-    return StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+    are those of the bare controller, clipped to land on ``step_ts`` when given.
+
+    Parameters
+    ----------
+    rtol, atol
+        The controller's tolerances.
+    factormax, dtmax : float, optional
+        Passed to :func:`build_step_controller`.
+    step_ts : jnp.ndarray, optional
+        Ascending times every solve must step to: the samples of an input that
+        is interpolated between them (a particle track, a PFR condition grid).
+        Without them, once the solution is quiet one step can span a short
+        feature of that input with no stage inside it, see an error estimate of
+        zero and be accepted. ``None`` forces no step.
+
+    Returns
+    -------
+    diffrax.AbstractAdaptiveStepSizeController
+        The :class:`StepRecorder`, inside a ``diffrax.ClipStepSizeController``
+        when ``step_ts`` is given (:func:`solve_status` finds it there).
+    """
+    recorder = StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+    if step_ts is None:
+        return recorder
+    return diffrax.ClipStepSizeController(recorder, step_ts=step_ts)
 
 
 def _run_diffeqsolve(
@@ -1255,6 +1322,10 @@ def _run_diffeqsolve(
     oscillation that drives the step-rejection rate up on a stiff, forced system.
     ``None`` keeps the diffrax default.
 
+    An ``rhs`` that is a :class:`SampledCallable` (an input interpolated
+    between samples, :func:`sample_times`) has every step land on its samples,
+    so that a feature between two of them cannot be stepped over.
+
     ``dtmax`` caps the integrator step size. It is ``None`` (uncapped) by
     default, which is fastest for plain forward solves. For *reverse-mode*
     differentiation of a stiff model it must be set. An L-stable solver may
@@ -1289,7 +1360,9 @@ def _run_diffeqsolve(
     # The recorder takes the bare controller's steps; with the controller state
     # saved, ``solve_status(sol)`` tells a collapsed step size from a long
     # transient when the budget runs out.
-    controller = recording_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax)
+    controller = recording_step_controller(
+        rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=sample_times(rhs)
+    )
     return diffrax.diffeqsolve(
         term,
         solver,
@@ -1368,6 +1441,8 @@ def make_chemistry_rhs(
     cond_fn : callable
         ``cond_fn(t)`` returning the condition arrays at independent value ``t``
         (a constant dict for batch/CFD; an interpolation for PFR/particle).
+        A :class:`SampledCallable` makes the returned right-hand side one too,
+        with the same sample times.
     rate_scale : optional
         ``None`` (identity) or a scalar multiplying the rate (e.g. ``1/velocity``
         for the steady-state PFR).
@@ -1378,7 +1453,9 @@ def make_chemistry_rhs(
         dC = model.dCdt(C, args, cond_fn(t), 0, stoich=stoich)
         return dC if rate_scale is None else dC * rate_scale
 
-    return rhs
+    # The right-hand side is sampled wherever its conditions are.
+    step_ts = sample_times(cond_fn)
+    return rhs if step_ts is None else SampledCallable(rhs, step_ts)
 
 
 def solve_chemistry(
@@ -1415,6 +1492,8 @@ def solve_chemistry(
     - ``rate_scale`` (``None`` = identity) multiplies the rate, e.g. ``1/velocity``
       for the steady-state PFR whose independent variable is axial position.
     - ``saveat`` / ``t0`` / ``t1`` select the output points and the span.
+      A ``cond_fn`` interpolated between samples is a :class:`SampledCallable`
+      (:func:`interpolated_conditions`), and every step lands on its samples.
 
     Returns the diffrax ``Solution``; callers read ``sol.ts`` / ``sol.ys`` (or
     ``sol.ys[-1]`` for a single-endpoint step), and must check ``sol.result``
@@ -1438,6 +1517,31 @@ def solve_chemistry(
         factormax=factormax,
         solver=solver,
     )
+
+
+def interpolated_conditions(
+    grid: jnp.ndarray, fields: Mapping[str, jnp.ndarray]
+) -> SampledCallable:
+    """The condition fields sampled on ``grid``, as ``cond_fn(t)`` for a solve.
+
+    Linear interpolation between the samples (:func:`_interp_fields_to_scalar`),
+    marked with the samples themselves so every step lands on them: a feature
+    between two samples (a particle passing a UV lamp, a lamp bank one PFR grid
+    node wide) can then not be stepped over.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray
+        Ascending sample times (or positions), shape ``(n,)``.
+    fields : mapping of str to jnp.ndarray
+        Each field's samples, shape ``(n,)``.
+
+    Returns
+    -------
+    SampledCallable
+        ``cond_fn(t)``, returning shape-``(1,)`` condition arrays.
+    """
+    return SampledCallable(lambda t: _interp_fields_to_scalar(t, grid, fields), grid)
 
 
 def _interp_fields_to_scalar(
