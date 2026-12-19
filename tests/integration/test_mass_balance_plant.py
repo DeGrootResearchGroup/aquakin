@@ -43,7 +43,7 @@ def test_adm1_composition_conserves_cod_and_nitrogen():
 
 def test_canonical_content_unit_factors():
     """canonical_content converts to a single g-of-component basis: ASM g/m³
-    (factor 1), ADM kg COD (×1000) and kmol N (×14000)."""
+    (factor 1), ADM kg COD (×1000), kmol N (×14000) and kmol C (×12000)."""
     asm1 = aquakin.load_model("asm1")
     cod = canonical_content(asm1, "COD")
     assert cod[asm1.species_index["SS"]] == pytest.approx(1.0)
@@ -51,6 +51,9 @@ def test_canonical_content_unit_factors():
     adm1 = aquakin.load_model("adm1")
     assert canonical_content(adm1, "COD")[adm1.species_index["S_su"]] == pytest.approx(1000.0)
     assert canonical_content(adm1, "N")[adm1.species_index["S_IN"]] == pytest.approx(14000.0)
+    carbon = canonical_content(adm1, "C")
+    assert carbon[adm1.species_index["S_IC"]] == pytest.approx(12000.0, rel=1e-12)
+    assert carbon[adm1.species_index["X_su"]] == pytest.approx(0.0313 * 12000.0, rel=1e-12)
 
 
 def test_lab_vs_electron_cod_convention():
