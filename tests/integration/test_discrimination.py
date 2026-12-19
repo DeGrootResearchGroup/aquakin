@@ -36,6 +36,7 @@ from aquakin.integrate.discrimination import (
     _setups,
 )
 from aquakin.integrate.experiment_design import _start_design
+from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 
 A0, K_TRUE, SIGMA = 1.0, 0.3, 0.01
@@ -328,6 +329,48 @@ def test_models_must_share_species(models):
     reactor = aquakin.BatchReactor(other, other.default_conditions())
     with pytest.raises(ValueError, match=r"must share one species list.*model 2 has \['O3'"):
         aquakin.rank_discrimination(models[0], (reactor, models[1][1]), [_exp([1.0])])
+
+
+def _restated(second_order_text, tmp_path, name, *edits):
+    """The second-order rival with its units restated, fitted to the same data."""
+    for old, new in edits:
+        second_order_text = second_order_text.replace(old, new)
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(second_order_text)
+    reactor = _reactor(aquakin.load_model_from_file(path))
+    return reactor, _fit(reactor, optimizer=aquakin.OptimizerConfig(max_iter=2))
+
+
+@pytest.mark.parametrize(
+    ("edits", "message"),
+    [
+        (
+            [("units: mol/L", "units: mmol/L"), ("L/mol/s", "L/mmol/s")],
+            r"state each species in one unit.*A is in 'mol/L' in model 1 and 'mmol/L' in model 2",
+        ),
+        ([("L/mol/s", "L/mol/h")], r"run on one clock.*per 's', model 2's per 'h'"),
+    ],
+    ids=["mmol", "hours"],
+)
+def test_models_must_share_units_and_clock(models, tmp_path, edits, message):
+    """The design's initial state, times and noise are numbers both models read,
+    so a rival in mmol/L or on hours is refused rather than compared at face
+    value (it used to score exactly as the mol/L, per-second rival did)."""
+    text = (FIXTURES / "second_order_decay.yaml").read_text()
+    rival = _restated(text, tmp_path, "rival", *edits)
+    with pytest.raises(ValueError, match=message):
+        aquakin.rank_discrimination(models[0], rival, [_exp([1.0])], criterion="hunter_reiner")
+
+
+def test_units_spelled_differently_but_equal_are_shared(simple_model, second_order, tmp_path):
+    """``kmol/m3`` is ``mol/L``: the same numbers, so the models may be compared."""
+    from aquakin.integrate.discrimination import _check_same_units
+
+    text = (FIXTURES / "second_order_decay.yaml").read_text().replace("units: mol/L", "units: kmol/m3")
+    path = tmp_path / "kmol.yaml"
+    path.write_text(text)
+    _check_same_units(simple_model, aquakin.load_model_from_file(path))
+    _check_same_units(simple_model, second_order)
 
 
 def test_fit_must_come_from_calibrate(models, fits):
