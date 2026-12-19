@@ -519,3 +519,39 @@ def test_the_influent_and_the_dose_are_evaluated_once_over_many_save_times(asm1,
               for ti, row in zip(tn, sol.state, strict=True)]
     cod = float(derived_COD(dose.reagent.composition, asm1))
     assert ev.dosing["carbon"] == pytest.approx(mean(np.asarray(Q_dose)) * cod * 1e-3, rel=1e-12)
+
+
+def _clocked_plant(asm1, clock: str):
+    """One CSTR and an ideal clarifier wasting its underflow, on the clock
+    ``clock``: the influent is given in m3/d (the plant converts it), the
+    underflow per the clock, so the two clocks hold the same plant."""
+    per_clock = {"d": 1.0, "h": 24.0}[clock]
+    plant = Plant("one", time_unit=clock)
+    plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(IdealClarifier(name="clar", model=asm1, underflow_Q=20.0 / per_clock))
+    feed = InfluentSeries.constant(asm1, Q=1000.0, SS=60.0, XS=200.0, SNH=30.0, XB_H=50.0)
+    plant.add_influent("feed", feed, to="tank.in")
+    plant.connect("tank.out", "clar.inlet")
+    plant.register_stream("effluent", "clar.overflow")
+    plant.register_stream("wastage", "clar.underflow")
+    tank = asm1.concentrations(
+        {"XB_H": 2000.0, "XS": 500.0, "XI": 800.0, "SS": 5.0, "SNH": 2.0, "SNO": 8.0, "SO": 2.0}
+    )
+    y0 = plant.initial_state(overrides={"tank": tank})
+    y1 = plant.initial_state(overrides={"tank": 1.2 * tank})
+    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+
+
+def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
+    """The sludge production, SRT, HRT, F:M and EQI of a plant clocked in hours
+    are those of the same plant in days; they were once per hour, labelled per
+    day (SRT 24 'd', production and EQI 24 times too small)."""
+    days, hours = (
+        evaluate_plant(*_clocked_plant(asm1, clock), settings=EvaluationSettings(indices=True))
+        for clock in ("d", "h")
+    )
+    assert days.sludge["SRT"] == pytest.approx(1.0, rel=1e-9)  # a day's worth of solids wasted
+    for figure in ("production", "SRT", "HRT", "FM_COD", "MLSS"):
+        assert hours.sludge[figure] == pytest.approx(days.sludge[figure], rel=1e-9), figure
+    assert hours.indices["EQI"] == pytest.approx(days.indices["EQI"], rel=1e-9)
+    assert hours.units()["sludge"]["SRT"] == "d"
