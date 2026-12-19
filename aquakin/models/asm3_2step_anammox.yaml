@@ -18,7 +18,7 @@ model:
     and anammox removes ammonium + nitrite to N2 -- autotrophic nitrogen removal
     without organic carbon, the basis of sidestream deammonification.
 
-    Anammox is very slow-growing (max growth ~0.08/d, doubling ~9-11 days) with a
+    Anammox is very slow-growing (max growth 0.065/d at 33 deg C, doubling ~11 days) with a
     very high substrate affinity (K_NH4/K_NO2 ~ 0.05-0.1 gN/m3) and is reversibly
     inhibited by oxygen (a monod_inh O2 term). The growth temperature dependency
     uses the source activation energy (70 kJ/mol -> theta ~ 1.10).
@@ -43,9 +43,12 @@ populations:
 
 parameters:
   # Very slow growth; reversible O2 inhibition; high substrate affinity (Strous).
-  # Growth carries the source activation-energy temperature dependency (70 kJ/mol
-  # -> theta ~ exp(70000/(R*293.15^2)) ~ 1.103), ref 20 deg C.
-  mu_AMX:       {value: 0.08,  units: "1/d", bounds: [0.01, 0.5], transform: positive_log, temperature: {theta: 1.103, ref_T: 293.15}}
+  # mu_AMX is the maximum growth rate Strous et al. (1998) measured in their
+  # sequencing batch reactor at 32-33 deg C, 0.0027 +/- 0.0005 1/h = 0.065 1/d
+  # (doubling time 11 d), so it is referred to 33 deg C. Growth carries the
+  # source activation-energy temperature dependency (70 kJ/mol ->
+  # theta ~ exp(70000/(R*293.15^2)) ~ 1.103), giving about 0.018 1/d at 20 deg C.
+  mu_AMX:       {value: 0.065, units: "1/d", bounds: [0.01, 0.5], transform: positive_log, temperature: {theta: 1.103, ref_T: 306.15}, reference: "Strous, Heijnen, Kuenen & Jetten (1998), Appl. Microbiol. Biotechnol. 50(5), 589-596: maximum specific growth rate 0.0027 1/h at 32-33 deg C"}
   b_AMX_O2:     {value: 0.003, units: "1/d", bounds: [1.0e-4, 0.05], transform: positive_log}
   K_NH4_AMX:    {value: 0.07,  units: "g_N/m3",  bounds: [0.005, 1.0],  transform: positive_log}
   K_NO2_AMX:    {value: 0.05,  units: "g_N/m3",  bounds: [0.005, 1.0],  transform: positive_log}
