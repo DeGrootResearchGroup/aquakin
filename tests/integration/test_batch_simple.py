@@ -361,3 +361,46 @@ def test_tightening_rtol_tightens_the_default_atol(simple_model):
     sol = reactor.solve(jnp.asarray([1e-4, 0.0]), params=params, t_span=(0.0, 20.0), t_eval=t_eval)
     # Measured 1.5e-10 with the floor following rtol, 2.1e-8 with it fixed.
     np.testing.assert_allclose(sol.C_named("A"), 1e-4 * jnp.exp(-k * t_eval), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("scale", [1e-2, 1e-5, 1e-8])
+def test_default_atol_follows_a_start_below_the_reference(reference_one_model, scale):
+    """A decay started ``scale`` times below the model's reference
+    concentration is solved to the accuracy ``rtol`` gives at the reference
+    (issue #1472), on the plain solve, the located-event solve and the forward
+    sensitivity alike: the default absolute floor is lowered with the start.
+    With the floor fixed at ``rtol`` times the reference, the error was 2.4e-3
+    at 1e-2 and 0.45 at 1e-5 and below."""
+    reactor = aquakin.BatchReactor(reference_one_model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    params = reference_one_model.default_parameters()
+    k = float(params[0])
+    t_eval = jnp.linspace(0.0, 50.0, 11)
+    C0 = jnp.asarray([scale, 0.0])
+    exact = scale * np.exp(-k * np.asarray(t_eval))
+    plain = reactor.solve(C0, (0.0, 50.0), t_eval)
+    evented = reactor.solve(C0, (0.0, 50.0), t_eval, events=[aquakin.Event(at_times=[25.0])])
+    sens_sol, S = reactor.solve_sensitivity(
+        C0, (0.0, 50.0), t_eval, params=params, sens_params=["A_to_B.k"]
+    )
+    # rtol=1e-6 gives a measured 4.1e-5 here at every scale (the global error
+    # accumulates over ~100 steps); 2e-4 leaves a factor of five.
+    for sol in (plain, evented, sens_sol):
+        np.testing.assert_allclose(sol.C_named("A"), exact, rtol=2e-4, atol=0)
+    dA_dk = -np.asarray(t_eval) * exact
+    np.testing.assert_allclose(S[1:, 0, 0], dA_dk[1:], rtol=2e-3, atol=0)
+
+
+def test_default_atol_is_unchanged_for_a_start_at_the_reference_scale(simple_model):
+    """A start whose largest entry is at or above the reference scale is
+    solved with the resolved floor itself: the solve is bit-identical to one
+    given that floor explicitly."""
+    conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
+    default = aquakin.BatchReactor(simple_model, conditions)
+    explicit = aquakin.BatchReactor(
+        simple_model, conditions, settings=aquakin.SolverSettings(atol=default.atol)
+    )
+    t_eval = jnp.linspace(0.0, 20.0, 5)
+    for C0 in ([1.0, 0.0], [3.0, 0.5]):
+        a = default.solve(jnp.asarray(C0), (0.0, 20.0), t_eval).C
+        b = explicit.solve(jnp.asarray(C0), (0.0, 20.0), t_eval).C
+        np.testing.assert_array_equal(a, b)

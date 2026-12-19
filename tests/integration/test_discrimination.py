@@ -356,6 +356,24 @@ def test_buzzi_ferraris_needs_a_laplace_posterior(reactors, raw_fits, models):
     assert hr == _ranked_value(models, [4.0], criterion="hunter_reiner")
 
 
+def test_buzzi_ferraris_warns_on_a_posterior_that_is_not_a_likelihoods(reactors, models):
+    """A "wmse" fit's Laplace covariance is not on the scale of an uncertainty,
+    so Buzzi-Ferraris, which adds it to the noise, warns; following the advice
+    (a loss="nll" fit with a sigma, as ``models`` holds) does not (#1482)."""
+    import warnings
+
+    wmse = replace(_fit(reactors[1], loss="wmse"), posterior_cov=jnp.asarray([[COV[1]]]))
+    with pytest.warns(
+        UserWarning, match="model 2: criterion='buzzi_ferraris' uses .*Refit with loss='nll'"
+    ):
+        warned = _ranked_value((models[0], (reactors[1], wmse)), [4.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        clean = _ranked_value(models, [4.0])
+    # The same fitted k and posterior covariance: the warning changes nothing.
+    assert warned == pytest.approx(clean, rel=1e-6)
+
+
 def test_models_must_observe_the_same_quantities(reactors, models, fn_fit):
     with pytest.raises(
         ValueError,
