@@ -301,8 +301,9 @@ class CalibrationResult:
 
         The folder holds ``fit.yaml`` (the summary: fitted values and their
         std, loss, optimizer status, transforms, priors, the
-        information-criteria counts, fitted initial pools, the fingerprint of
-        each model and the aquakin version), ``parameters.yaml`` (the full
+        information-criteria counts, fitted initial pools, the fingerprint and
+        time unit of each model, the unit of each observed output, which
+        ``sigma_estimate`` is in, and the aquakin version), ``parameters.yaml`` (the full
         parameter vector by name) and, when the fit has them, the matrices
         ``covariance.csv``, ``hessian.csv``, ``joint_covariance.csv``,
         ``joint_hessian.csv`` and the fitted initial states

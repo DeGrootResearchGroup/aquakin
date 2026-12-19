@@ -249,7 +249,8 @@ saved.params_named == joint.params_named     # True
 The folder holds `fit.yaml` (the fitted values and their standard deviations,
 the loss and the optimizer's status, the transforms and priors, the fitted
 initial pools, the counts the information criteria use, a fingerprint of the
-model and the aquakin version), `parameters.yaml` (the full parameter vector
+model and its time unit, the unit each observed species was fitted in and the
+noise estimate is in, and the aquakin version), `parameters.yaml` (the full parameter vector
 by name) and, when the fit has them, the covariance and Hessian matrices and
 the fitted initial states as CSV tables with named rows and columns. A
 calibration study writes its `fit.yaml`, `parameters.yaml` and
