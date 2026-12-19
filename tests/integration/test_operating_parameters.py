@@ -1466,7 +1466,7 @@ def test_ratio_splitter_fractions_summing_past_one_are_refused(simple_model):
     )
     plant = _plant(simple_model, unit, "split.in")
     assert float(plant.parameter_values({"split.a": 0.6})[plant.parameter_index("split.a")]) == 0.6
-    with pytest.raises(ValueError, match="sum to 1.1, past 1"):
+    with pytest.raises(ValueError, match=r"sum to 1\.1, past 1"):
         plant.parameter_values({"split.a": 0.6, "split.b": 0.5})
 
 
