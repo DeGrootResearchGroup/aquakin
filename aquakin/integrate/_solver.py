@@ -1219,7 +1219,8 @@ def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
     if inspect.ismethod(interpolation):  # the ``from_k`` classmethod of the class
         interpolation = interpolation.__self__
     hermite = interpolation is diffrax.ThirdOrderHermitePolynomialInterpolation
-    return hermite and solver.order(None) > _HERMITE_ORDER
+    # ``order`` is typed optional (no Kvaerno returns None); None counts as 0.
+    return hermite and (solver.order(None) or 0) > _HERMITE_ORDER
 
 
 def landing_save_times(fn: Callable, saveat: diffrax.SaveAt, solver) -> Callable:
