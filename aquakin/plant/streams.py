@@ -96,6 +96,10 @@ def make_scalars(**values) -> dict:
 #: The side-channel scalars combined by default: temperature (a heat balance) and
 #: indicator-organism density (an indicator mass balance).
 _FIRST_CLASS_SCALARS = ("T", "org")
+#: The temperature a heated unit's feed had, carried on its outlet beside its own
+#: ``T`` so an interface modelling a heat exchanger can restore it
+#: (:func:`aquakin.plant.translators.translated_scalars`). Mixers drop it.
+FEED_T_SCALAR = "T_feed"
 
 
 def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -> dict:

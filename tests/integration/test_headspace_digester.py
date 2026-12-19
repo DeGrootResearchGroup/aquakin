@@ -353,3 +353,19 @@ def test_biogas_cod_matches_the_vented_cod_in_any_plant_time_unit(
     sol = plant.solve(t_span=(0.0, end), t_eval=jnp.linspace(0.0, end, 7), y0=y0)
     gas = plant.mass_balance(sol).gas_detail
     assert gas["biogas_COD"] == pytest.approx(gas["gas_export_COD"], rel=1e-4)
+
+
+def test_the_effluent_leaves_at_the_operating_temperature(adm1_without_headspace):
+    """The effluent is at the unit's ``T`` (308.15 K), not at its feed's
+    (288.15 K), with the feed temperature carried beside it."""
+    from aquakin.plant.streams import FEED_T_SCALAR, Stream
+
+    m = adm1_without_headspace
+    unit = HeadspaceDigesterUnit(name="d", model=m, volume=3400.0, conditions={"T": 308.15})
+    feed = Stream(Q=jnp.asarray(100.0), C=m.default_concentrations(), model=m,
+                  scalars={"T": jnp.asarray(288.15)})
+    (effluent,) = unit.compute_outputs(
+        0.0, unit.initial_state(), {"inlet": feed}, m.default_parameters()
+    ).values()
+    assert float(effluent.scalars["T"]) == 308.15
+    assert float(effluent.scalars[FEED_T_SCALAR]) == pytest.approx(288.15, rel=1e-12)

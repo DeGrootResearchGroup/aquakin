@@ -100,6 +100,7 @@ from aquakin.plant.translators import (
     StateTranslator,
     UnitScalingTranslator,
     apply_translator,
+    translated_scalars,
 )
 from aquakin.plant.units import (
     FixedVolumeUnit,
@@ -2472,7 +2473,9 @@ class Plant:
                 params_full,
                 self._parameter_layout.model_param_blocks,
             )
-            inputs[conn.to_port] = src.with_C(C)
+            inputs[conn.to_port] = replace(
+                src, C=C, scalars=translated_scalars(conn.translator, src.scalars)
+            )
         return inputs
 
     def _unit_operating_pH(self, unit_name, states, params_full):

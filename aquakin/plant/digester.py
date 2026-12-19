@@ -24,7 +24,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.kinetic import KineticUnit
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -41,9 +41,11 @@ def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) 
     The flow-weighted inlet scalars (:func:`~aquakin.plant.streams.mixed_scalars`),
     with the temperature replaced by the unit's operating temperature: the
     digester is held at its ``T`` parameter, so what leaves it is at that
-    temperature, not at the feed's. A digester fed only temperature-agnostic
-    streams stays agnostic, so it does not set the temperature of a plant that
-    carries none.
+    temperature, not at the feed's. The feed temperature rides along as
+    :data:`~aquakin.plant.streams.FEED_T_SCALAR`, so an interface back to the
+    water line that models a heat exchanger (as BSM2's ``ADM1toASM1`` does)
+    restores it. A digester fed only temperature-agnostic streams stays
+    agnostic, so it does not set the temperature of a plant that carries none.
 
     Parameters
     ----------
@@ -63,6 +65,7 @@ def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) 
     T = unit.static_temperature_K(params)
     if "T" in scalars and T is not None:
         mixed = jnp.asarray(scalars["T"])
+        scalars[FEED_T_SCALAR] = scalars["T"]
         scalars["T"] = jnp.broadcast_to(jnp.asarray(T, dtype=mixed.dtype), mixed.shape)
     return scalars
 
