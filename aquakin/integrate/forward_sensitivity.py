@@ -76,6 +76,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     configured_solver,
     recording_step_controller,
+    sample_times,
     saved_steps,
     solve_status,
     with_controller_state,
@@ -342,7 +343,10 @@ def augmented_forward_sensitivity(
         depend on ``params`` everywhere they enter -- including any
         parameter-dependent stoichiometry -- so the JVP captures the full
         sensitivity. ``t`` is the integration variable (time, or axial position
-        for a PFR); a spatially uniform reactor ignores it.
+        for a PFR); a spatially uniform reactor ignores it. A
+        :class:`~aquakin.integrate._solver.SampledCallable` (conditions
+        interpolated between samples) has every step land on its samples, as
+        the reactor's ``solve`` does.
     y0_flat : jnp.ndarray
         Initial state, flat shape ``(ndof,)``.
     params : jnp.ndarray
@@ -462,7 +466,11 @@ def augmented_forward_sensitivity(
         force_root_finder=sc is not None,
     )
     controller = recording_step_controller(
-        rtol_aug, atol_aug, factormax=integrator.factormax, dtmax=integrator.dtmax
+        rtol_aug,
+        atol_aug,
+        factormax=integrator.factormax,
+        dtmax=integrator.dtmax,
+        step_ts=sample_times(f_flat),
     )
 
     saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
