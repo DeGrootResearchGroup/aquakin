@@ -86,6 +86,14 @@ expressions:
   # Energy-maintenance split (substrate-oxidation vs endogenous-biomass paths).
   em_frac_sub: "([S_B] + [S_VFA]) / (0.1 + [S_B] + [S_VFA])"
   em_frac_bio: "0.1 / (0.1 + [S_B] + [S_VFA])"
+  # Share of the maintenance demand booked to S_B and to VFA. The substrate
+  # rows need no more (em_frac_sub is 0 without substrate), but the two
+  # endogenous-biomass rows must carry the whole demand when S_B = S_VFA = 0,
+  # where a plain S_B/(S_B + S_VFA) split is 0/0. Writing the S_B share as
+  # 1 - S_VFA/(S_B + S_VFA) gives it all to the S_B biomass row there; the two
+  # biomass rows have the same stoichiometry, so their sum, and the RHS, stay
+  # continuous as the substrate runs out.
+  em_share_SB_bio: "1.0 - safe_div([S_VFA], [S_B] + [S_VFA])"
   # AD-safe half-order terms x^p ~= x*(x+eps)^(p-1) (exact for x >> eps,
   # zero at x=0, finite & well-conditioned Jacobian). The eps floor bounds the
   # curvature near zero so the stiff implicit solver's Newton step stays
@@ -341,9 +349,7 @@ reactions:
   stoichiometry: {S_B: -1, S_O: -1, S_SO4: "i_s_sb", S_CO2: 0.375}
 - name: maint_aer_SB_biomass
   description: "Aerobic energy maintenance on S_B (endogenous-biomass path)."
-  # Split endogenous biomass maintenance equally across the paired identical-stoichiometry
-  # reactions so the total rate stays q_m * ... * em_frac_bio at S_B = S_VFA = 0.
-  rate: "0.5 * q_m * monod([S_O], k_o) * [X_BH] * theta_w * em_frac_bio"
+  rate: "q_m * em_share_SB_bio * monod([S_O], k_o) * [X_BH] * theta_w * em_frac_bio"
   stoichiometry: {X_BH: -1, S_O: -1, S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: maint_aer_VFA_substrate
   description: "Aerobic energy maintenance on VFA (substrate-oxidation path)."
@@ -351,7 +357,7 @@ reactions:
   stoichiometry: {S_VFA: -1, S_O: -1, S_CO2: 0.375}
 - name: maint_aer_VFA_biomass
   description: "Aerobic energy maintenance on VFA (endogenous-biomass path)."
-  rate: "0.5 * q_m * monod([S_O], k_o) * [X_BH] * theta_w * em_frac_bio"
+  rate: "safe_div(q_m * [S_VFA], [S_B] + [S_VFA]) * monod([S_O], k_o) * [X_BH] * theta_w * em_frac_bio"
   stoichiometry: {X_BH: -1, S_O: -1, S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: maint_anox_SB_substrate
   description: "Anoxic energy maintenance on S_B (substrate-oxidation path)."
@@ -359,7 +365,7 @@ reactions:
   stoichiometry: {S_B: -1, S_NO: "0.0 - 14.0 / 40.0", S_SO4: "i_s_sb", S_CO2: 0.375}
 - name: maint_anox_SB_biomass
   description: "Anoxic energy maintenance on S_B (endogenous-biomass path)."
-  rate: "0.5 * q_m * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
+  rate: "q_m * em_share_SB_bio * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
   stoichiometry: {X_BH: -1, S_NO: "0.0 - 14.0 / 40.0", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: maint_anox_VFA_substrate
   description: "Anoxic energy maintenance on VFA (substrate-oxidation path)."
@@ -367,7 +373,7 @@ reactions:
   stoichiometry: {S_VFA: -1, S_NO: "0.0 - 14.0 / 40.0", S_CO2: 0.375}
 - name: maint_anox_VFA_biomass
   description: "Anoxic energy maintenance on VFA (endogenous-biomass path)."
-  rate: "0.5 * q_m * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
+  rate: "safe_div(q_m * [S_VFA], [S_B] + [S_VFA]) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * [X_BH] * theta_w * em_frac_bio"
   stoichiometry: {X_BH: -1, S_NO: "0.0 - 14.0 / 40.0", S_NH: "i_n_bio", S_PO4: "i_p_bio", S_SO4: "i_s_bio", S_CO2: 0.375}
 - name: fermentation_bulk
   description: "Fermentation of S_B to VFA, bulk water (WATS Table 9.3: S_F -> S_A)."
@@ -375,7 +381,7 @@ reactions:
   stoichiometry: {S_B: -1, S_VFA: 1.0, S_SO4: "i_s_sb", S_CO2: 0.125}
 - name: fermentation_biofilm
   description: "Fermentation of S_B to VFA, biofilm (WATS Table 9.3: S_F -> S_A)."
-  rate: "q_ferm * [S_B] / ([S_B] + k_fe) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * eps * {X_BF} * theta_f * {A_V}"
+  rate: "q_ferm * [S_B] / ([S_B] + k_fe) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * eps * {X_BF} * theta_w * {A_V}"
   stoichiometry: {S_B: -1, S_VFA: 1.0, S_SO4: "i_s_sb", S_CO2: 0.125}
 - name: sulfide_chemoxidation_bulk
   description: "Aerobic chemical sulfide oxidation, bulk (WATS Eqs 5.13-5.14: power-law in sulfide/DO, rate const a pH-weighted H2S/HS- average; temperature coefficient 1.07 via theta_w)."

@@ -361,6 +361,16 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         ]
         self._n_sol = len(self._soluble_indices)
 
+    def _equal_solids_per_tss(self) -> np.ndarray:
+        """Per-species concentration share per unit TSS when defaults hold no solids."""
+        factors = np.asarray(self._part_tss_factors, dtype=np.float64)
+        counted = factors != 0.0
+        n_counted = float(np.count_nonzero(counted))
+        if n_counted == 0.0:
+            return np.zeros_like(factors)
+        frac = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0)
+        return frac / n_counted
+
     def _precompute_geometry(self) -> None:
         """Precompute the constant index/factor arrays and per-layer geometric
         masks ONCE, so the per-RHS-call hot path does not rebuild them with
@@ -372,11 +382,9 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         if tss_per_unit <= 0.0:
             # The model's defaults hold no solids: share a unit of TSS equally
             # among the species that count towards it.
-            factors = np.asarray(self._part_tss_factors, dtype=np.float64)
-            counted = factors != 0.0
-            frac = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0)
-            tss_per_unit = float(np.count_nonzero(counted))
-        self._solids_per_tss = jnp.asarray(frac / tss_per_unit)
+            self._solids_per_tss = jnp.asarray(self._equal_solids_per_tss())
+        else:
+            self._solids_per_tss = jnp.asarray(frac / tss_per_unit)
         layer_idx = jnp.arange(self.n_layers)
         self._is_below_feed = (layer_idx < self.feed_layer).astype(jnp.float64)
         self._is_above_feed = (layer_idx > self.feed_layer).astype(jnp.float64)
@@ -657,11 +665,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
             # The model's defaults hold no solids: share each layer's TSS
             # equally among the species that count towards it (as in
             # _precompute_geometry).
-            counted = factors != 0.0
-            n_counted = float(np.count_nonzero(counted))
-            if n_counted == 0.0:
-                return jnp.zeros((self.n_layers * self._n_part,))
-            per_tss = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0) / n_counted
+            per_tss = self._equal_solids_per_tss()
             state = tss[:, None] * per_tss[None, :]
         else:
             scale = tss / X_f  # (n_layers,)
