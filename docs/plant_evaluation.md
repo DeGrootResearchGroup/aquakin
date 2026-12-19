@@ -165,8 +165,10 @@ svg = to_svg(spec)
 
 ## Cost and carbon
 
-With prices, the evaluation also gives the operating cost; with the grid's
-carbon intensity (kg CO₂e per kWh), the carbon footprint of the energy:
+With prices, the evaluation also gives the operating cost (the energy, the
+dosed carbon and the sludge at their prices, less the digester's methane at
+its value); with the grid's carbon intensity (kg CO₂e per kWh), the carbon
+footprint of the energy:
 
 ```python
 settings = aquakin.EvaluationSettings(
