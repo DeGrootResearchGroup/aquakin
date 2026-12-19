@@ -253,3 +253,81 @@ def test_heterotroph_growth_switches_on_electron_acceptor(name):
     for on_sf, on_sa in (aerobic, anoxic):
         assert rate(on_sf, SF=0.0) == 0.0 and rate(on_sf, SA=0.0) > 0.0
         assert rate(on_sa, SA=0.0) == 0.0 and rate(on_sa, SF=0.0) > 0.0
+
+
+# Rate at 10 deg C over rate at 20 deg C for a process whose only temperature-
+# dependent constant is the one named: the published 10 deg C value over the
+# 20 deg C one (Henze et al. 1999, Table 9 for ASM2d; Gujer et al. 1999 for ASM3).
+_PUBLISHED_10C_RATIOS = {
+    "asm2d": [
+        ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
+        ("Fermentation", 1.5 / 3.0),                  # q_fe 3 -> 1.5
+        ("Aerobic_growth_on_SF", 3.0 / 6.0),          # mu_H 6 -> 3
+        ("Lysis_1", 0.2 / 0.4),                       # b_H 0.4 -> 0.2
+        ("Storage_of_XPHA", 2.0 / 3.0),               # q_PHA 3 -> 2
+        ("Aerobic_storage_of_XPP", 1.0 / 1.5),        # q_PP 1.5 -> 1
+        ("Aerobic_growth_of_XPAO", 0.67 / 1.0),       # mu_PAO 1 -> 0.67
+        ("Lysis_of_XPAO", 0.1 / 0.2),                 # b_PAO 0.2 -> 0.1
+        ("Lysis_of_XPP", 0.1 / 0.2),
+        ("Lysis_of_XPHA", 0.1 / 0.2),
+        ("Aerobic_growth_of_XAUT", 0.35 / 1.0),       # mu_AUT 1 -> 0.35
+        ("Lysis_2", 0.05 / 0.15),                     # b_AUT 0.15 -> 0.05
+        ("Precipitation", 1.0),                       # k_PRE 1 at both
+        ("Redissolution", 1.0),                       # k_RED 0.6 at both
+    ],
+    "asm3": [
+        ("Hydrolysis", 2.0 / 3.0),                    # k_H 3 -> 2
+        ("Aerobic_storage_of_XSTO", 2.5 / 5.0),       # k_STO 5 -> 2.5
+        ("Aerobic_growth_of_XH", 1.0 / 2.0),          # mu_H 2 -> 1
+        ("Aerobic_endogenous_respiration_of_XH", 0.1 / 0.2),
+        ("Anoxic_endogenous_respiration_of_XH", 0.05 / 0.1),
+        ("Aerobic_respiration_of_XSTO", 0.1 / 0.2),
+        ("Anoxic_respiration_of_XSTO", 0.05 / 0.1),
+        ("Growth_of_autotrophic_nitrifying_organisms", 0.35 / 1.0),
+        ("Aerobic_endogenous_respiration_of_XA", 0.05 / 0.15),
+        ("Anoxic_endogenous_respiration_of_XA", 0.02 / 0.05),
+    ],
+    # The EAWAG Bio-P module on ASM3: ASM3's ratios for the heterotrophs and
+    # nitrifiers, ASM2d's for the PAOs.
+    "asm3_biop": [
+        ("Hydrolysis", 2.0 / 3.0),
+        ("Aerobic_storage_of_XSTO", 0.5),
+        ("Aerobic_growth_of_XH", 0.5),
+        ("Aerobic_endogenous_respiration_of_XH", 0.5),
+        ("Aerobic_respiration_of_XSTO", 0.5),
+        ("Growth_of_autotrophic_nitrifying_organisms", 0.35),
+        ("Aerobic_endogenous_respiration_of_XAUT", 1.0 / 3.0),
+        ("Storage_of_XPHA", 2.0 / 3.0),
+        ("Aerobic_storage_of_XPP", 1.0 / 1.5),
+        ("Aerobic_growth_of_XPAO", 0.67),
+        ("Aerobic_endogenous_respiration_of_XPAO", 0.5),
+        ("Aerobic_lysis_of_XPP", 0.5),
+        ("Aerobic_respiration_of_XPHA", 0.5),
+    ],
+    # asm3_2step writes theta as exp(slope): heterotroph respiration takes the
+    # heterotroph growth slope 0.07, as ASM3 halves b_H and b_STO over 10 K.
+    "asm3_2step": [
+        ("Aerobic_endogenous_respiration_of_XH", 1.072508 ** -10),
+        ("Aerobic_respiration_of_XSTO", 1.072508 ** -10),
+    ],
+}
+
+
+@pytest.mark.parametrize("name,process,ratio",
+                         [(n, p, r) for n, cases in _PUBLISHED_10C_RATIOS.items()
+                          for p, r in cases])
+def test_rate_constants_take_their_published_10C_values(name, process, ratio):
+    """The ASM2d and ASM3 family rate constants follow the temperature
+    condition: at 10 deg C each process runs at its published 10 deg C constant
+    (#1475). The tolerance covers theta written to six significant figures."""
+    net = aquakin.load_model(name)
+    params = net.default_parameters()
+    # The default mixed liquor, with every empty pool (stored products, the
+    # metal solids) given 1 unit so every process runs.
+    C = net.default_concentrations()
+    state = C + (C == 0.0)
+    cond = net.default_conditions()
+    r20 = _reaction_rate(net, process, params, state, cond.with_(T=293.15).fields)
+    r10 = _reaction_rate(net, process, params, state, cond.with_(T=283.15).fields)
+    assert r20 != 0.0
+    assert r10 / r20 == pytest.approx(ratio, rel=1e-5)

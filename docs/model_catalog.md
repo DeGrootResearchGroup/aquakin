@@ -77,7 +77,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   negative for f_PP between KMAX and KMAX + KiPP (0.34 to 0.36 g P/g COD at
   the defaults). There the storage processes run backwards, releasing poly-P
   and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
-  *(19 species, 21 reactions.)*
+  The rate constants are at 20 °C and follow the temperature `T` through the
+  published 10 °C and 20 °C values. *(19 species, 21 reactions.)*
 
 `asm2d_tud`
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
@@ -92,7 +93,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   glycogen and poly-P are formed from the PAO biomass, which PHA
   consumption forms from PHA, so a glycogen-formation process on its own
   returns some oxygen (or nitrate); only together with PHA consumption is
-  it the physical conversion of PHA to glycogen.
+  it the physical conversion of PHA to glycogen. Its rates do not yet depend
+  on the temperature `T`: they are the 20 °C values whatever `T` is set to.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
@@ -108,8 +110,9 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
   products, rather than direct substrate uptake, mediate heterotrophic growth,
-  giving a cleaner separation of storage and growth (Gujer et al. 1999).
-  *(13 species, 12 reactions.)*
+  giving a cleaner separation of storage and growth (Gujer et al. 1999). The
+  rate constants are at 20 °C and follow the temperature `T` through the
+  published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
@@ -117,7 +120,9 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   polyphosphate, and grow aerobically and anoxically alongside ASM3's
   heterotrophs and nitrifiers. Its poly-P storage takes ASM2d's inhibition
   term, so between Kmax_PAO and Kmax_PAO + KiPP_PAO (0.20 to 0.25 g P/g COD at
-  the defaults) storage runs backwards in the same way, as published.
+  the defaults) storage runs backwards in the same way, as published. The
+  rate constants follow `T` with ASM3's temperature dependence for the
+  heterotrophs and nitrifiers and ASM2d's for the PAOs.
   *(17 species, 23 reactions.)*
 
 ### Two-step nitrogen variants
