@@ -196,14 +196,14 @@ kept out of `struct_key`), and keys its programs on both setups' `structure_key(
 `fisher_information_from_fn` (in `fisher.py`) is the matrix-only path for a
 forward model that is not a reactor: AD Jacobian of `fn(theta)`, the same
 transforms and `FisherInformation` result, and `groups=` returning
-per-candidate matrices. `candidate_design.py`'s `design_from_candidates` takes
-such a pool and scores designs with `experiment_design.py`'s `_criterion` (its
-`rtol=0` mode for the ridge-regularized selection used when the base is
-singular) and `_subset_indices`, so its values agree with `design_criterion`.
-Its relaxed solver is projected gradient in NumPy with an analytic gradient
-(D, Ds, A only) and reports the Frank-Wolfe gap; `auto` enumerates the
-feasible designs when there are at most `exhaustive_limit`, since exchange
-alone stops at local optima on about one random small pool in ten.
+per-candidate matrices. `candidate_design.py`'s `design_from_candidates` scores
+a pool with `experiment_design.py`'s `_criterion` and `_subset_indices`, so its
+values agree with `design_criterion`; a singular base selects on a ridge
+(`rtol=0`). **Under modified-E (not monotone) the ridge must not choose**: the
+empty design scores best on it, so `_Scorer.ranking` compares the plain
+criterion once a design is determined, as the exhaustive branch does. The
+relaxed solver (D, Ds, A) is projected gradient with the Frank-Wolfe gap;
+`auto` enumerates up to `exhaustive_limit` designs (exchange alone stalls).
 `observation_units` (calibrate / profile, and `Plant.calibrate`) is applied
 before the problem is resolved, by the shared `_observation_unit_factors(columns,
 units)` (one factor per observed column from `conversion_factor(declared, model
@@ -225,9 +225,9 @@ unmasked path is unchanged); `Experiment(mask=)` sets the unmeasured entries'
 sigma to `inf` in `_FisherSetup` and is part of the design `_structure_key`; it
 is a defaulted field on `_CalibrationProblem` (and in `struct_key`), so plant
 calibration, which builds its own problem, is unaffected.
-`CalibrationResult.posterior_draws(model, ...)` is the single Laplace sampler;
-`predictive_band` propagates its rows (or the given `draws=`). MCMC
-(`sample_posterior`) is in `integration-sampling.md`. **The
+`CalibrationResult.posterior_draws(model, ...)` is the one Laplace sampler (`predictive_band`
+propagates its rows); **a new use of a fit's posterior calls `warn_unscaled_posterior`**
+(`"mse"` / `"wmse"` are off scale). MCMC: `integration-sampling.md`. **The
 forward-solve is a seam**: `_ReactorForwardModel` is the *only* piece that touches the fitted object
 — it turns `(params, C0)` into an observed-species trajectory (via the reactor's
 diffrax `solve`, or the cap-free ESDIRK adjoint on `gradient="stable_adjoint"`),

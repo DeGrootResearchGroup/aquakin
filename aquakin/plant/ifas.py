@@ -49,7 +49,7 @@ from aquakin.integrate.biofilm_growth import (
     thickness_derivative,
 )
 from aquakin.integrate.seam import _default_soluble_mask
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_positive, lumped_tss_state
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import (
     Aeration,
@@ -190,7 +190,9 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         becomes the final state entry. See
         :mod:`aquakin.integrate.biofilm_growth`.
     biofilm_density : float, optional
-        Total particulate density of the film (e.g. ``1e4`` g_COD/m^3). Required
+        Total particulate density of the film (e.g. ``1e4`` g_COD/m^3), not
+        counting a lumped TSS state (ASM2d's ``XTSS``, ASM3's ``XSS``), which
+        weighs the same solids again. Required
         when ``dynamic_thickness=True``: it is what converts production into a
         displacement velocity. Ignored otherwise.
     detachment_law : {"quadratic", "linear", "constant", "balance"}
@@ -345,6 +347,18 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # Species the biofilm matrix carries with it: the particulates. Solubles
         # move by diffusion instead, so advecting them would double-count.
         self._advect_mask = ~soluble
+        # The solids whose total is the film's density: the carried species less
+        # a lumped TSS state (ASM2d's XTSS, ASM3's XSS), which weighs the same
+        # solids a second time, in g TSS. That state is still carried with the
+        # matrix, but it neither drives the displacement nor counts towards the
+        # density.
+        tss = lumped_tss_state(self.model)
+        lumped = jnp.zeros((n,), dtype=bool)
+        if tss is not None:
+            lumped = lumped.at[self.model.species_index[tss]].set(True)
+        self._lumped_tss_mask = self._advect_mask & lumped
+        self._density_mask = self._advect_mask & ~lumped
+        self._carries_lumped_tss = tss is not None and bool(jnp.any(self._lumped_tss_mask))
         self._check_growth_settings()
 
         # Bulk aeration vectors (the AerationUnit mixin, shared with CSTRUnit).
@@ -356,7 +370,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     def _check_growth_settings(self) -> None:
         """Check the settings that only a growing film uses, and warn on a bad seed.
 
-        Reads ``self._advect_mask``, so it runs after that is built.
+        Reads ``self._density_mask``, so it runs after that is built.
 
         Raises
         ------
@@ -410,7 +424,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         seeded = self.biofilm_initial
         if seeded is None:
             return
-        total = float(jnp.sum(jnp.asarray(seeded) * self._advect_mask))
+        total = float(jnp.sum(jnp.asarray(seeded) * self._density_mask))
         if total > 0 and not 0.5 <= total / float(self.biofilm_density) <= 2.0:
             warnings.warn(
                 f"IFASUnit '{self.name}': the seeded attached biomass sums to "
@@ -774,20 +788,11 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # incompressible and the wall impermeable). Particulates neither diffuse
         # nor exchange with the bulk here, so their layer rates are exactly the
         # reaction term the velocity integral needs.
-        production = jnp.sum(dydt[1:] * self._advect_mask[None, :], axis=1)
+        production = jnp.sum(dydt[1:] * self._density_mask[None, :], axis=1)
         faces = advection_velocity(production, self.biofilm_density, dz)
         u_det = surface_detachment(faces, self.detachment_rate, thickness, law)
         dLdt = thickness_derivative(faces, u_det)
-        d_layers, surface_flux = advection_transport(
-            y[1:],
-            bulk,
-            faces,
-            dLdt,
-            dz,
-            self._advect_mask,
-            scheme=self.advection_scheme,
-            density=self.biofilm_density,
-        )
+        d_layers, surface_flux = self._advect(y[1:], bulk, faces, dLdt, dz)
         # Mixing within the matrix carries no net mass, so it is added after the
         # displacement velocity has been taken from the production alone.
         if self.matrix_diffusivity:
@@ -802,6 +807,39 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # as does the pore water a thinning film gives back (or, growing, takes).
         dydt = dydt.at[0].add((surface_flux + pore_flux) * area_per_volume)
         return jnp.concatenate([dydt.reshape(-1), jnp.reshape(dLdt, (1,))])
+
+    def _advect(self, layers, bulk, faces, dLdt, dz):
+        """Carry the attached species with the matrix: :func:`advection_transport`.
+
+        The solids that make up the density are carried together, so the
+        limited scheme holds each face to their total. A lumped TSS state is
+        carried as well, but by its own call, so that it does not enter that
+        total: it weighs the same solids again.
+
+        Returns
+        -------
+        tuple
+            ``(d_layers, surface_flux)``, as :func:`advection_transport` gives them.
+        """
+
+        def carry(mask):
+            return advection_transport(
+                layers,
+                bulk,
+                faces,
+                dLdt,
+                dz,
+                mask,
+                scheme=self.advection_scheme,
+                density=self.biofilm_density,
+            )
+
+        d_layers, surface_flux = carry(self._density_mask)
+        if not self._carries_lumped_tss:
+            return d_layers, surface_flux
+        d_all, flux_all = carry(self._advect_mask)
+        lumped = self._lumped_tss_mask
+        return d_layers + d_all * lumped[None, :], surface_flux + flux_all * lumped
 
 
 # An MBBR is an IFAS tank operated without significant suspended sludge (the bulk

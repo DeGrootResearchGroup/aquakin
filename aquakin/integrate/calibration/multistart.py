@@ -412,7 +412,11 @@ def _run_multistart(
         return out._replace(fun=out.fun * bundle.loss_scale)
 
     def _better(cand, best):
-        return best is None or (np.isfinite(cand.fun) and cand.fun < best.fun)
+        # A finite loss beats a non-finite one, which a start ending at NaN
+        # would otherwise keep, since nothing compares below NaN.
+        if best is None or not np.isfinite(best.fun):
+            return best is None or np.isfinite(cand.fun)
+        return bool(np.isfinite(cand.fun) and cand.fun < best.fun)
 
     if starts is not None:
         result = None

@@ -78,6 +78,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._solver import (
     StepRecorder,
     check_solve_result,
+    sample_times,
     solve_status,
     with_controller_state,
 )
@@ -150,7 +151,10 @@ class _ForwardSolve:
     ``save_stages`` diffrax also stores each step's dense-output information,
     which for a Runge-Kutta solver carries the stage derivatives ``k``, so an
     ESDIRK backward rebuilds its stage values exactly instead of re-solving
-    them by Newton (the dominant backward cost).
+    them by Newton (the dominant backward cost). ``step_ts`` are the sample
+    times of the right-hand side's inputs
+    (:func:`~aquakin.integrate._solver.sample_times`), which the steps land on
+    as well, so a feature between two samples cannot be stepped over.
     """
 
     rhs: Callable
@@ -163,6 +167,7 @@ class _ForwardSolve:
     save_stages: bool = False
     factormax: float | None = None
     save_step_starts: bool = False
+    step_ts: Any = None
 
     @property
     def t0(self) -> float:
@@ -183,9 +188,12 @@ class _ForwardSolve:
 
     def run(self, y0, params, teval) -> _SavedTrajectory:
         """Solve from ``y0`` and keep what the backward sweep reads."""
+        step_ts = (
+            teval if self.step_ts is None else jnp.sort(jnp.concatenate([teval, self.step_ts]))
+        )
         controller = diffrax.ClipStepSizeController(
             StepRecorder(build_step_controller(self.rtol, self.atol, factormax=self.factormax)),
-            step_ts=teval,
+            step_ts=step_ts,
         )
         sol = diffrax.diffeqsolve(
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
@@ -479,7 +487,9 @@ def implicit_euler_adjoint_solve(
     ----------
     rhs : callable
         Vector field ``rhs(t, y, params) -> dy`` (the reactor RHS), differentiable
-        in ``y`` and ``params``.
+        in ``y`` and ``params``. A
+        :class:`~aquakin.integrate._solver.SampledCallable` (inputs interpolated
+        between samples) has the forward's steps land on its samples too.
     y0 : jnp.ndarray
         Initial state, shape ``(n,)``.
     params : jnp.ndarray
@@ -522,6 +532,7 @@ def implicit_euler_adjoint_solve(
         ``params``.
     """
     n0 = y0.shape[0]
+    step_ts = sample_times(rhs)
     rhs, primal, y0, atol = _prepare_adjoint_problem(
         rhs, y0, t_span, atol, time_dependent=time_dependent, primal_rhs=primal_rhs
     )
@@ -545,7 +556,7 @@ def implicit_euler_adjoint_solve(
         dpar = dt * vjp(mu)[0]
         return mu, dpar
 
-    forward = _ForwardSolve(primal, solver, t_span, rtol, atol, dt0, max_steps)
+    forward = _ForwardSolve(primal, solver, t_span, rtol, atol, dt0, max_steps, step_ts=step_ts)
     out = _discrete_adjoint_solve(forward, step_adjoint, y0, params, t_eval)
     return out[..., :n0] if time_dependent else out
 
@@ -791,6 +802,7 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         The initial state the forward integrates: ``y0`` with the time
         component appended when ``options.time_dependent``.
     """
+    step_ts = sample_times(rhs)
     rhs, primal, y0, atol = _prepare_adjoint_problem(
         rhs,
         y0,
@@ -846,6 +858,7 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
         save_stages=not options.low_memory,
         factormax=options.factormax,
         save_step_starts=options.low_memory,
+        step_ts=step_ts,
     )
     step_adjoint = stages.recomputed_step if options.low_memory else stages.saved_step
     return forward, step_adjoint, y0

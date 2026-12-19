@@ -237,7 +237,9 @@ parameters:
   # --- gas-liquid transfer / headspace ---
   # Henry constants T-corrected to 35 C by van't Hoff: K_H = K_H_base *
   # exp(-dH * (1/T_base - 1/T_op) / R), with R = 8.3145 J/mol/K (= 100*0.083145)
-  # and T_base = 298.15, T_op = 308.15 K.
+  # and T_base = 298.15, T_op = 308.15 K. These and R_T, p_h2o, pKa_IN and
+  # pKa_co2 are the 35 C values; the rates carry them to the condition T (the
+  # *_T expressions).
   kLa:      {value: 200.0, units: "1/d",   bounds: [50.0, 400.0], transform: positive_log, prior: {mean: 200, std: 100}}
   K_H_h2:   {value: 7.384654e-4, units: "kmol/m3/bar"}   # 7.8e-4 * exp(-4180 *(1/Tb-1/To)/R)
   K_H_ch4:  {value: 1.161903e-3, units: "kmol/m3/bar"}   # 1.4e-3 * exp(-14240*(1/Tb-1/To)/R)
@@ -254,8 +256,25 @@ parameters:
   # so the gas transfer is correct for any digester size, not just 3400 m3.
   V_liq:    {value: 3400.0, units: "m3"}
   pKa_co2:  {value: 6.3065, units: "-"}  # H2CO3*/HCO3- pKa1 at 35 C (6.35 at 25 C, van't Hoff dH=7646 J/mol, the BSM2 value); matches the charge-balance solver's effective carbonate pKa1
+  # The temperature at which R_T, p_h2o, the K_H and the pKa above hold (pKa_co2 included).
+  T_ref_gas: {value: 308.15, units: "K", bounds: [308.15, 308.15], transform: none, reference: "Rosen & Jeppsson (2006), BSM2 ADM1 implementation: the 35 C digester operating temperature of the gas and acid-base constants"}
 
 expressions:
+  # --- acid-base and gas constants at the operating temperature T ---
+  # The parameters pKa_IN, pKa_co2, K_H_*, R_T and p_h2o are their 35 C
+  # (T_ref_gas = 308.15 K) values. These carry them to T with the van't Hoff
+  # enthalpies (J/mol) that took them from 25 to 35 C, written as
+  # arrhenius(K_ref * exp(dH / (R * 308.15)), dH) = K_ref * exp(dH/R (1/308.15 - 1/T)),
+  # where arrhenius uses the gas constant R of the pH solver, so the rates move
+  # with T as the constants the pH is solved with. A pKa is carried through its
+  # Ka, pKa = -log10(Ka). The vapour pressure's 5290 K is dH/R.
+  pKa_IN_T:  "0 - log(arrhenius(10 ** (0 - pKa_IN) * exp(51965 / (8.314462618 * 308.15)), 51965)) / 2.302585092994046"
+  pKa_co2_T: "0 - log(arrhenius(10 ** (0 - pKa_co2) * exp(7646 / (8.314462618 * 308.15)), 7646)) / 2.302585092994046"
+  K_H_h2_T:  "arrhenius(K_H_h2 * exp(-4180 / (8.314462618 * 308.15)), -4180)"
+  K_H_ch4_T: "arrhenius(K_H_ch4 * exp(-14240 / (8.314462618 * 308.15)), -14240)"
+  K_H_co2_T: "arrhenius(K_H_co2 * exp(-19410 / (8.314462618 * 308.15)), -19410)"
+  p_h2o_T:   "arrhenius(p_h2o * exp(5290 / 308.15), 5290 * 8.314462618)"
+  R_T_op:    "R_T * ({T} / T_ref_gas)"
   # --- inhibition factors ---
   I_pH_aa:   "pH_inhibit(pH_LL_aa, pH_UL_aa)"
   I_pH_ac:   "pH_inhibit(pH_LL_ac, pH_UL_ac)"
@@ -265,8 +284,8 @@ expressions:
   I_h2_c4:   "K_I_h2_c4 / (K_I_h2_c4 + [S_h2])"
   I_h2_pro:  "K_I_h2_pro / (K_I_h2_pro + [S_h2])"
   # free ammonia from S_IN via the deprotonated fraction (1 - acid fraction)
-  S_nh3:     "[S_IN] * (1 - pH_switch(pKa_IN))"
-  I_nh3:     "K_I_nh3 / (K_I_nh3 + [S_IN] * (1 - pH_switch(pKa_IN)))"
+  S_nh3:     "[S_IN] * (1 - pH_switch(pKa_IN_T))"
+  I_nh3:     "K_I_nh3 / (K_I_nh3 + [S_IN] * (1 - pH_switch(pKa_IN_T)))"
   # composite inhibition per process group
   inhib_aa:  "I_pH_aa * I_IN_lim"
   inhib_fa:  "I_pH_aa * I_IN_lim * I_h2_fa"
@@ -300,10 +319,10 @@ expressions:
   # gas_outflow reactions therefore declare `units_acknowledged:`, which keeps
   # their findings out of `model.check_units()` (pass include_acknowledged=True
   # to see them).
-  p_gas_h2:  "R_T / 16 * [S_gas_h2]"
-  p_gas_ch4: "R_T / 64 * [S_gas_ch4]"
-  p_gas_co2: "R_T * [S_gas_co2]"
-  P_gas:     "R_T / 16 * [S_gas_h2] + R_T / 64 * [S_gas_ch4] + R_T * [S_gas_co2] + p_h2o"
+  p_gas_h2:  "R_T_op / 16 * [S_gas_h2]"
+  p_gas_ch4: "R_T_op / 64 * [S_gas_ch4]"
+  p_gas_co2: "R_T_op * [S_gas_co2]"
+  P_gas:     "R_T_op / 16 * [S_gas_h2] + R_T_op / 64 * [S_gas_ch4] + R_T_op * [S_gas_co2] + p_h2o_T"
   # gas outflow per gas-volume (q_gas / V_gas); k_P*(P_gas - P_atm) is the BSM2
   # gas-flow law, clipped by max(0, .) so a (transient) sub-atmospheric headspace
   # only stops venting rather than drawing gas back in (it runs above P_atm at
@@ -311,7 +330,7 @@ expressions:
   # unchanged).
   q_gas_norm: "k_P * max(0, P_gas - P_atm) / V_gas"
   # dissolved CO2 (un-ionised acid fraction of inorganic carbon) at the local pH
-  S_co2_diss: "[S_IC] * pH_switch(pKa_co2)"
+  S_co2_diss: "[S_IC] * pH_switch(pKa_co2_T)"
 
 reactions:
   - name: disintegration
@@ -485,20 +504,20 @@ reactions:
   # --- gas-liquid transfer (kLa) -> liquid loses, headspace gains V_liq/V_gas ---
   - name: transfer_h2
     description: "H2 gas-liquid transfer to the headspace."
-    rate: "kLa * ([S_h2] - 16 * K_H_h2 * p_gas_h2)"
+    rate: "kLa * ([S_h2] - 16 * K_H_h2_T * p_gas_h2)"
     stoichiometry: {S_h2: -1.0, S_gas_h2: "V_liq / V_gas"}
     conservation_acknowledged:
       COD: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."
   - name: transfer_ch4
     description: "CH4 gas-liquid transfer to the headspace."
-    rate: "kLa * ([S_ch4] - 64 * K_H_ch4 * p_gas_ch4)"
+    rate: "kLa * ([S_ch4] - 64 * K_H_ch4_T * p_gas_ch4)"
     stoichiometry: {S_ch4: -1.0, S_gas_ch4: "V_liq / V_gas"}
     conservation_acknowledged:
       COD: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."
       C: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."
   - name: transfer_co2
     description: "CO2 gas-liquid transfer (dissolved CO2 fraction of S_IC) to the headspace."
-    rate: "kLa * (S_co2_diss - K_H_co2 * p_gas_co2)"
+    rate: "kLa * (S_co2_diss - K_H_co2_T * p_gas_co2)"
     stoichiometry: {S_IC: -1.0, S_gas_co2: "V_liq / V_gas"}
     conservation_acknowledged:
       C: "Liquid and headspace concentrations are per their own volumes: the liquid loses 1 and the headspace gains V_liq/V_gas, so the mass transferred is conserved although the concentrations do not sum to zero."

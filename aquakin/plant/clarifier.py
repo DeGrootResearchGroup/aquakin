@@ -27,6 +27,7 @@ from aquakin.plant._flow_split import (
     split_controlled_flows,
     validate_controlled_split,
 )
+from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
@@ -108,11 +109,24 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
         # differentiable parameter, or an expression of time); the other
         # outflow is the remainder. Both the flow rule and the material split
         # read it through ``_setting``.
-        self._ctrl = "underflow" if self.underflow_Q is not None else "overflow"
         self._flow_setpoints()  # read any expression now: a bad one fails here
-        # Pre-build a (n_species,) mask: 1.0 for particulates, 0.0 for solubles.
-        self._particulate_mask = species_mask(
-            self.model, self.particulate_species, what="particulate species"
+        _ = self._particulate_mask  # built now, so an unknown species is refused here
+
+    @property
+    def _ctrl(self) -> str:
+        """The controlled outflow: ``"underflow"`` when ``underflow_Q`` is set,
+        else ``"overflow"``."""
+        return "underflow" if self.underflow_Q is not None else "overflow"
+
+    @property
+    def _particulate_mask(self) -> jnp.ndarray:
+        """A ``(n_species,)`` mask, 1.0 on the particulates and 0.0 on the
+        solubles, of the live settings (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(
+            self,
+            "_mask_memo",
+            (self.model, self.particulate_species),
+            lambda: species_mask(self.model, self.particulate_species, what="particulate species"),
         )
 
     @property

@@ -107,3 +107,15 @@ def test_per_day_leaves_a_daily_rate_alone_and_refuses_a_non_time():
     for not_time in ("parsec", "m"):
         with pytest.raises(ValueError, match=f"time_unit '{not_time}' is not a unit of time"):
             per_day(1.0, not_time)
+
+
+def test_eqi_per_hour_equals_per_day(asm1):
+    from aquakin.plant.metrics import effluent_quality_index
+
+    C = jnp.tile(asm1.concentrations({"SS": 5.0, "XS": 20.0, "SNH": 2.0, "SNO": 8.0}), (3, 1))
+    daily = effluent_quality_index(T, C, Q_D, asm1)
+    assert daily > 0.0
+    hourly = effluent_quality_index(T, C, _per(Q_D, 24.0), asm1, time_unit="h")
+    assert hourly == pytest.approx(daily, rel=1e-12)
+    with pytest.raises(ValueError, match="'m' is not a unit of time"):
+        effluent_quality_index(T, C, Q_D, asm1, time_unit="m")
