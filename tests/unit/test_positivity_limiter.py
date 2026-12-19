@@ -147,3 +147,44 @@ def test_excluding_an_undeclared_species_is_refused_with_a_suggestion(tmp_path):
         match=r"positivity_limiter\.exclude names undeclared species 'AA'\. Did you mean: A\?",
     ):
         _model(tmp_path, _DECAYS.replace("{exclude}", "[AA]"))
+
+
+_MOLAR = """
+model: {name: molar_decay}
+species:
+  - {name: A, units: mol/L, default_concentration: 1.0e-5}
+  - {name: B, units: mol/L}
+reactions:
+  - name: A_to_B
+    rate: "k * [A]"
+    parameters: {k: {value: 0.1, units: "1/s"}}
+    stoichiometry: {A: -1, B: 1}
+positivity_limiter: {%s}
+"""
+
+
+def test_default_threshold_above_a_consumed_default_warns(tmp_path):
+    """`positivity_limiter: {}` on a mol/L model throttles A = 1e-5 to a hundredth
+    (dA/dt = -1e-8 for -1e-6, #1483): a load warning says so, and setting the
+    threshold as it advises gives the unthrottled -k [A] with no warning."""
+    import warnings
+
+    with pytest.warns(UserWarning, match=r"default threshold 0\.001 .* species \['A'\]"):
+        throttled = _model(tmp_path, _MOLAR % "")
+    np.testing.assert_allclose(_reaction_term(throttled)[0], -1.0e-8, rtol=1e-12, atol=0)
+    (tmp_path / "set").mkdir()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        net = _model(tmp_path / "set", _MOLAR % "threshold: 1.0e-8")
+    np.testing.assert_allclose(_reaction_term(net)[0], -1.0e-6, rtol=1e-12, atol=0)
+
+
+def test_excluding_the_low_species_as_the_warning_advises_silences_it(tmp_path):
+    """The warning's other advice: with A under `exclude`, the default threshold
+    no longer throttles it, so dA/dt is the unthrottled -k [A] and nothing warns."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        net = _model(tmp_path, _MOLAR % "exclude: [A]")
+    np.testing.assert_allclose(_reaction_term(net)[0], -1.0e-6, rtol=1e-12, atol=0)

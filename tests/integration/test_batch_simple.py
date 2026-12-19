@@ -191,7 +191,7 @@ def test_missing_required_condition_rejected(simple_model):
 def test_ozone_bromate_runs():
     model = aquakin.load_model("ozone_bromate")
     conditions = aquakin.SpatialConditions.uniform(
-        1, pH=7.5, T=293.15, OH_scavenging=5.0e4
+        1, pH=7.5, OH_scavenging=5.0e4
     )
     atol = model.atol({"OH": 1e-20}, default=1e-12)
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))

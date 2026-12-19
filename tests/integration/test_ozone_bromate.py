@@ -11,7 +11,7 @@ from tests.helpers import oh_radical_atol
 
 def _run(model, *, OH_scavenging, t_end=600.0, n=61):
     conditions = aquakin.SpatialConditions.uniform(
-        1, pH=7.5, T=293.15, OH_scavenging=OH_scavenging
+        1, pH=7.5, OH_scavenging=OH_scavenging
     )
     reactor = aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(
         atol=oh_radical_atol(model),
@@ -93,7 +93,7 @@ def test_grad_of_bromate_matches_finite_difference(ozone_bromate):
     central finite difference (relative step 1e-4). The solve runs at the default
     ``rtol = 1e-6``; they agree to under 1e-6, so 1e-5 is a decade of margin."""
     model = ozone_bromate
-    conditions = aquakin.SpatialConditions.uniform(1, pH=7.5, T=293.15, OH_scavenging=5.0e4)
+    conditions = aquakin.SpatialConditions.uniform(1, pH=7.5, OH_scavenging=5.0e4)
     reactor = aquakin.BatchReactor(
         model, conditions, settings=aquakin.SolverSettings(atol=oh_radical_atol(model))
     )
