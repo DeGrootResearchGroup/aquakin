@@ -622,7 +622,8 @@ class MineralSpec(BaseModel):
 
     Declaring ``solid`` (the precipitate species) and ``rate_constant`` makes the
     kinetic precipitation **reaction auto-derived**: the engine consumes each
-    constituent ion's ``species`` at ``-count`` and produces ``solid`` at ``+1``,
+    constituent ion's ``species`` at ``-count * molar_mass / solid_molar_mass``
+    (``-count`` when they share their units) and produces ``solid`` at ``+1``,
     with rate ``rate_constant * [solid] * {R_<name>}`` (so the stoichiometry is not
     written a second time). ``solid`` and ``rate_constant`` are set together or
     both omitted (the reaction is then hand-written, referencing ``{R_<name>}``).
@@ -645,6 +646,8 @@ class MineralSpec(BaseModel):
     ions: list[MineralIonSpec] = Field(min_length=1)
     solid: str | None = None  # precipitate species
     rate_constant: ParameterSpec | None = None  # crystallisation rate coefficient
+    # Converts the solid's state to mol/L of formula units; omitted, the ions' shared molar_mass.
+    solid_molar_mass: Real | None = Field(default=None, gt=0.0)
 
     @model_validator(mode="after")
     def _ions_listed_once(self) -> MineralSpec:

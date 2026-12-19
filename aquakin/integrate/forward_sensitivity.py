@@ -76,8 +76,10 @@ from aquakin.integrate._solver import (
     check_solve_result,
     configured_solver,
     recording_step_controller,
+    sample_times,
     saved_steps,
     solve_status,
+    state_scaled_atol,
     with_controller_state,
 )
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -342,7 +344,10 @@ def augmented_forward_sensitivity(
         depend on ``params`` everywhere they enter -- including any
         parameter-dependent stoichiometry -- so the JVP captures the full
         sensitivity. ``t`` is the integration variable (time, or axial position
-        for a PFR); a spatially uniform reactor ignores it.
+        for a PFR); a spatially uniform reactor ignores it. A
+        :class:`~aquakin.integrate._solver.SampledCallable` (conditions
+        interpolated between samples) has every step land on its samples, as
+        the reactor's ``solve`` does.
     y0_flat : jnp.ndarray
         Initial state, flat shape ``(ndof,)``.
     params : jnp.ndarray
@@ -462,7 +467,11 @@ def augmented_forward_sensitivity(
         force_root_finder=sc is not None,
     )
     controller = recording_step_controller(
-        rtol_aug, atol_aug, factormax=integrator.factormax, dtmax=integrator.dtmax
+        rtol_aug,
+        atol_aug,
+        factormax=integrator.factormax,
+        dtmax=integrator.dtmax,
+        step_ts=sample_times(f_flat),
     )
 
     saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
@@ -494,7 +503,6 @@ def build_jitted_sensitivity_solve(
     *,
     has_t_eval: bool,
     rtol: float,
-    atol_y: jnp.ndarray,
     sens_rtol,
     shared_factor: bool | SimultaneousCorrector,
     integrator: IntegratorConfig = AUGMENTED_INTEGRATOR,
@@ -508,15 +516,17 @@ def build_jitted_sensitivity_solve(
 
     ``make_f_flat(condition_arrays) -> f_flat`` rebuilds the flat RHS from the
     (traced) condition arrays, so condition overrides do not stale the cache.
-    The span ``t0`` / ``t1`` and ``t_eval`` are runtime arguments (not closed
-    over), so a solve to a new end time, or at different sample times of the
-    same shape, reuses the same compiled function. ``integrator`` is the
+    The span ``t0`` / ``t1``, ``t_eval`` and the state's ``atol_y`` are runtime
+    arguments (not closed over), so a solve to a new end time, at different
+    sample times of the same shape, or from a start whose default ``atol`` is
+    scaled to it (:func:`~aquakin.integrate._solver.state_scaled_atol`), reuses
+    the same compiled function. ``integrator`` is the
     reactor's, which the solve integrates with, as its ``solve`` does.
     """
     if has_t_eval:
 
         @jax.jit
-        def _solve(y0_flat, params, condition_arrays, t0, t1, t_eval):
+        def _solve(y0_flat, params, condition_arrays, atol_y, t0, t1, t_eval):
             return augmented_forward_sensitivity(
                 make_f_flat(condition_arrays),
                 y0_flat,
@@ -535,7 +545,7 @@ def build_jitted_sensitivity_solve(
         return _solve
 
     @jax.jit
-    def _solve(y0_flat, params, condition_arrays, t0, t1):
+    def _solve(y0_flat, params, condition_arrays, atol_y, t0, t1):
         return augmented_forward_sensitivity(
             make_f_flat(condition_arrays),
             y0_flat,
@@ -598,7 +608,8 @@ class ForwardSensitivityMixin(SolverAttributes):
             ``condition_arrays -> (t, y_flat, p) -> dy_flat`` flat RHS factory.
         y0 : jnp.ndarray
             Initial state in the reactor's own shape; flattened here, and
-            ``self.atol`` broadcast to it.
+            ``self.atol`` broadcast to it (lowered for a start below the
+            model's reference scale when ``self.atol_reference_scale`` is set).
         params : jnp.ndarray
             Full parameter vector.
         cond : pytree
@@ -634,7 +645,13 @@ class ForwardSensitivityMixin(SolverAttributes):
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
             validate_t_eval(t_eval_arr, t0, t1)
-        atol_y = jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), y0.shape).reshape(-1)
+        atol_y = jnp.asarray(
+            state_scaled_atol(
+                jnp.broadcast_to(jnp.asarray(self.atol, dtype=float), y0.shape).reshape(-1),
+                y0,
+                self.atol_reference_scale,
+            )
+        )
         y0_flat = y0.reshape(-1)
         free_idx = request.free_idx
         if request.sens_atol is not None or request.param_scale is not None:
@@ -672,7 +689,6 @@ class ForwardSensitivityMixin(SolverAttributes):
                 free_idx,
                 has_t_eval=t_eval_arr is not None,
                 rtol=self.rtol,
-                atol_y=atol_y,
                 sens_rtol=request.sens_rtol,
                 shared_factor=request.corrector(y0_flat.shape[0]),
                 integrator=self.integrator,
@@ -682,9 +698,9 @@ class ForwardSensitivityMixin(SolverAttributes):
         # traces the same program.
         span_args = (jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float))
         if t_eval_arr is None:
-            *outputs, result = jitted(y0_flat, params, cond, *span_args)
+            *outputs, result = jitted(y0_flat, params, cond, atol_y, *span_args)
         else:
-            *outputs, result = jitted(y0_flat, params, cond, *span_args, t_eval_arr)
+            *outputs, result = jitted(y0_flat, params, cond, atol_y, *span_args, t_eval_arr)
         return check_solve_result(result, tuple(outputs), max_steps=self.max_steps, what=_SENS_WHAT)
 
 

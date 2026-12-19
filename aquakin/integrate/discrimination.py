@@ -32,6 +32,7 @@ import numpy as np
 
 from aquakin.integrate._common import cached_jitted_solver
 from aquakin.integrate.calibration.problem import _ReactorForwardModel
+from aquakin.integrate.calibration.result import warn_unscaled_posterior
 from aquakin.integrate.experiment_design import (
     CandidateScore,
     ExperimentDesignResult,
@@ -144,6 +145,8 @@ def _rival(model, label: str, criterion: str) -> _Rival:
             f"{label}: criterion='buzzi_ferraris' needs the fit's Laplace posterior; "
             "calibrate with laplace=True, or use criterion='hunter_reiner'."
         )
+    if criterion == "buzzi_ferraris":
+        warn_unscaled_posterior(fit, f"{label}: criterion='buzzi_ferraris'")
     if problem.observation_fn is not None:
         observes = ("observation_fn", problem.observation_fn)
     else:

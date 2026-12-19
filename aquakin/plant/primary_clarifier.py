@@ -43,6 +43,7 @@ from aquakin.plant._constants import (
     check_positive,
     species_mask,
 )
+from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
@@ -129,8 +130,19 @@ class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
                 f"PrimaryClarifier '{self.name}': t_m > 0 filters the inflow, so "
                 f"initial_flow (the design inflow, m3/d) must be given."
             )
-        self._settle_mask = species_mask(self.model, self.settling_species, what="settling species")
+        _ = self._settle_mask  # built now, so an unknown species is refused here
         self._flow_setpoints()  # read any expression now: a bad one fails here
+
+    @property
+    def _settle_mask(self) -> jnp.ndarray:
+        """A ``(n_species,)`` mask, 1.0 on the settling species, of the live
+        settings (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(
+            self,
+            "_mask_memo",
+            (self.model, self.settling_species),
+            lambda: species_mask(self.model, self.settling_species, what="settling species"),
+        )
 
     @property
     def _filtered(self) -> bool:

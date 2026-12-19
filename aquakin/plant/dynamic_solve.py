@@ -17,12 +17,13 @@ contract, and it lists that argument.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import diffrax
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._cache import solver_cache_key
@@ -43,6 +44,7 @@ from aquakin.integrate._config import (
     stable_adjoint_step_budget,
 )
 from aquakin.integrate._solver import (
+    SampledCallable,
     check_solve_result,
     check_tolerances,
     configured_solver,
@@ -64,7 +66,7 @@ from aquakin.integrate.events import (
 )
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.flow_setpoint import influent_with_parameters
-from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.influent import InfluentSeries, _varies_in_time, warn_if_outside_records
 from aquakin.plant.results import (
     PlantSolution,
 )
@@ -384,6 +386,54 @@ def _window_events(self, events, t0, t1, time_factor, params):
     if unit_events:
         events = (list(events) + unit_events) if events is not None else unit_events
     return events
+
+
+def input_sample_times(self) -> jnp.ndarray | None:
+    """The sample times of the plant's time-varying influent records.
+
+    The influents are interpolated linearly between their samples, and the step
+    controller sees an influent only at a step's stages: once the plant is quiet
+    one step can span a short feature of a record (a pulse, a storm peak) with
+    no stage inside it, see an error estimate of zero and be accepted. Every
+    dynamic solve therefore ends a step on each of these times
+    (:func:`sampled_rhs`). A record whose samples are all equal, or one that is
+    traced (its times cannot be read), adds none.
+
+    Returns
+    -------
+    jnp.ndarray or None
+        The distinct sample times, ascending, on the plant's clock; ``None``
+        when no record varies.
+    """
+    times = [
+        np.asarray(series.t)
+        for series in self.influents.values()
+        if isinstance(series, InfluentSeries)
+        and not is_traced(series.t)
+        and _varies_in_time(series)
+    ]
+    return jnp.asarray(np.unique(np.concatenate(times))) if times else None
+
+
+def sampled_rhs(self, rhs: Callable) -> Callable:
+    """The plant right-hand side ``rhs`` marked with its inputs' sample times.
+
+    Every route of a dynamic solve integrates this, so each step ends on every
+    sample of a time-varying influent record (:func:`input_sample_times`).
+
+    Parameters
+    ----------
+    rhs : callable
+        A plant right-hand side ``rhs(t, y, params, ...)``.
+
+    Returns
+    -------
+    callable
+        A :class:`~aquakin.integrate._solver.SampledCallable` around ``rhs``,
+        or ``rhs`` itself when no input is sampled.
+    """
+    times = input_sample_times(self)
+    return rhs if times is None else SampledCallable(rhs, times)
 
 
 def _auto_gradient(params, y0, *, event, adjoint, dtmax):
@@ -1222,7 +1272,10 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
         cached = self._solve_cache.get("jit", key)
         if cached is not None:
             return cached[0]
-    rhs_with_maps = self._recycle.rhs_with_maps
+
+    def rhs_with_maps(maps):
+        return sampled_rhs(self, self._recycle.rhs_with_maps(maps))
+
     solve_segment = build_segment_solver(
         rhs_with_maps, settings, root_events_of(events), has_t_eval=has_t_eval
     )
@@ -1283,7 +1336,9 @@ def _build_jitted_solve(
         # build runs inside an outer ``jax.jit`` / ``jacfwd``, and the cached
         # solve would carry it into every later trace.
         rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
-        return _run_diffeqsolve(rhs, t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw)
+        return _run_diffeqsolve(
+            sampled_rhs(self, rhs), t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw
+        )
 
     return jitted_span_solve(run)
 
@@ -1310,6 +1365,7 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
     @jax.jit
     def _solve(y0, params, t0, t1, t_eval):
         rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
+        rhs = sampled_rhs(self, rhs)
 
         ys, result = forward_solve(
             rhs,
@@ -1355,9 +1411,11 @@ def _esdirk_stable_adjoint(self, y0, params, t0, t1, t_eval, *, cotangent=None, 
     cached jit closure and the under-trace gradient path so both optimise.
     """
 
-    def rhs(t, y, args):
+    def plant_rhs(t, y, args):
         return self._rhs(t, y, args)
 
+    # Steps land on the influent records' samples (read from ``rhs``).
+    rhs = sampled_rhs(self, plant_rhs)
     # Both cached maps (M and the flow map A) are params-derived values;
     # stop_gradient them before closing over them -- their parameter
     # dependence is the param-vjp's job, which keeps the map-recomputing
