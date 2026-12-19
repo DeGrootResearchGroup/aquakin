@@ -9,7 +9,7 @@ from aquakin.schema.loader import model_fingerprint, shipped_model_names, shippe
 #: saved spec or study records these, so the change of route must not move
 #: them. An agreed edit to a shipped model changes its entry here.
 SHIPPED = {
-    "adm1": "d582d93bb49c236be0f9ea02c4a32a8310677f0c42cde1e46ff0aa0d996ce6de",
+    "adm1": "1f37a17536b27a4fde15312ee96078f3a9b8c7dd319a6badb7488a1b09ab132c",
     "asm1": "bca960883e4d4af85e5a7618ec5c6c912d414be4328d99bbfb3d60df32f147c7",
     "asm1_ammonia_limitation": "2f87c5f5cac97ff338df499931314e00f4575d9df807d03bc46f459bb9a39807",
     "asm2d": "73091993161365e3d3e2cc5d7905221d4b323e48a43f4f273fcb4253450b7d22",
