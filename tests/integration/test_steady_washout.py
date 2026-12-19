@@ -155,11 +155,16 @@ def test_continuation_default_floor_is_relative_for_a_small_state():
     def root(p):
         return c * (np.sqrt(1.0 + 4.0 * p / c) - 1.0) / 2.0
 
-    res = continuation_solve(rhs, jnp.array([1e-7]), jnp.array([root(1e-7)]), jnp.array([1e-6]))
+    start = (rhs, jnp.array([1e-7]), jnp.array([root(1e-7)]), jnp.array([1e-6]))
+    res = continuation_solve(*start)
     assert bool(res.converged)
     # A scaled residual below tol = 1e-6 at decay rate 1 + 2 y/c ~ 6 bounds
     # the relative error by ~2e-7.
     np.testing.assert_allclose(float(res.state[0]), root(1e-6), rtol=1e-6)
+    # An explicit floor is honoured: with 1 the test is absolute, so the
+    # corrector accepts each Euler predictor and the path ends ~11% off.
+    absolute = continuation_solve(*start, scale_floor=1.0)
+    assert abs(float(absolute.state[0]) / root(1e-6) - 1.0) > 0.05
 
 
 @pytest.fixture(scope="module")
