@@ -78,26 +78,27 @@ def digester_cstr_solution():
 
 @pytest.mark.validation
 def test_adm1_reproduces_bsm2_digester_steady_state(digester_cstr_solution):
-    """The CSTR settles onto the published BSM2 steady state to within 2% on
-    every state (measured worst 1.27%, S_gas_co2) and methane within 1.5%.
+    """The CSTR settles onto the published BSM2 steady state to within 0.5% on
+    every state (measured worst 0.19%, S_ac) and the biogas within 0.3%
+    (measured 0.032%, S_gas_co2).
 
-    The biochemical stoichiometry is verified identical to the official BSM2
-    ``adm1_ODE_bsm2.c`` (every reaction's coefficients, including the inorganic
-    C/N balances, match to machine precision), and the kinetic / equilibrium
-    constants match ``adm1init_bsm2.m`` (including the carbonate Ka1 van't Hoff
-    enthalpy). With the exact published feed, the residual ~1% is the difference
-    between this model's charge-balance pH solver and the reference DAE (the
-    pH differs by 0.004; see ``test_adm1_ph_matches_reference_charge_balance``)."""
+    The biochemical stoichiometry matches the official BSM2 ``adm1_ODE_bsm2.c``
+    (every reaction's coefficients, including the inorganic C/N balances), and
+    the kinetic / equilibrium constants match ``adm1init_bsm2.m`` (including the
+    carbonate Ka1 van't Hoff enthalpy). Until #1465 the decay rows lacked the
+    inorganic-carbon release ``C_bac - C_xc`` that ``adm1_ODE_bsm2.c`` gives them
+    (``-stoich13`` in ``reac10``); that missing carbon source was the ~1%
+    residual this test used to allow (worst 1.27%, S_gas_co2)."""
     net, C = digester_cstr_solution
     si = net.species_index
 
     worst, worst_name = worst_relative_error(net, C)
-    assert worst < 0.02, f"{worst_name} off by {worst:.1%} from BSM2 steady state"
+    assert worst < 0.005, f"{worst_name} off by {worst:.2%} from BSM2 steady state"
 
-    # Methane (the defining digester output): dissolved + headspace within 1.5%.
-    assert float(C[si["S_ch4"]]) == pytest.approx(REFERENCE_SS["S_ch4"], rel=0.015)
-    assert float(C[si["S_gas_ch4"]]) == pytest.approx(REFERENCE_SS["S_gas_ch4"], rel=0.015)
-    assert float(C[si["S_gas_co2"]]) == pytest.approx(REFERENCE_SS["S_gas_co2"], rel=0.015)
+    # Methane (the defining digester output) and the biogas CO2 within 0.3%.
+    assert float(C[si["S_ch4"]]) == pytest.approx(REFERENCE_SS["S_ch4"], rel=0.003)
+    assert float(C[si["S_gas_ch4"]]) == pytest.approx(REFERENCE_SS["S_gas_ch4"], rel=0.003)
+    assert float(C[si["S_gas_co2"]]) == pytest.approx(REFERENCE_SS["S_gas_co2"], rel=0.003)
 
 
 @pytest.mark.validation

@@ -303,7 +303,7 @@ def test_the_results_of_a_steady_simulation_read_with_units(project):
     assert "measured" not in study_results(folder)
 
 
-def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path):
+def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path, ozone_bromate):
     import aquakin
     from aquakin.plant import CSTRUnit, InfluentSeries, Plant
     from aquakin.plant.saved.index import measure_units
@@ -321,8 +321,8 @@ def test_a_plant_nothing_leaves_simulates_its_named_streams(tmp_path):
     p.register_stream("loop", "b.out")
     p.to_spec(tmp_path / "named.yaml")
     assert simulation_study(tmp_path / "named.yaml")["streams"] == ["loop"]
-    # Without COD species there is no COD (nor TSS) unit to give.
-    assert measure_units(["mol/L", "g_N/m3"]) == {"TKN": "g_N/m3", "NOx": "g_N/m3", "TN": "g_N/m3"}
+    # A model without a COD (or N) measure has no COD (nor TSS) unit to give.
+    assert measure_units(ozone_bromate) == {}
 
 
 def test_the_results_of_a_run_in_time_read_by_stream(project):

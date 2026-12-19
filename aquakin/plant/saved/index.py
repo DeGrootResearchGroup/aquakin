@@ -27,6 +27,8 @@ from typing import Any
 import numpy as np
 import yaml
 
+from aquakin.core.units import prettify_units
+from aquakin.plant.measures import KEYWORDS, channel_unit
 from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE
 from aquakin.utils.result_files import (
     CSV_STYLES,
@@ -275,30 +277,33 @@ def plant_units(plant, streams: list[str]) -> tuple[dict, str | None]:
             model = model_of(plant, stream)
         except KeyError:
             continue  # a stream (or unit) the plant no longer has: no units
-        species = {sp: model.units_of(sp) for sp in model.species}
+        species = {sp: prettify_units(model.units_of(sp)) for sp in model.species}
         units[stream] = {
             "Q": f"m³/{clock}" if clock else "",
             "T": "°C",
-            **measure_units(species.values()),
+            **measure_units(model),
             **species,
         }
     return units, clock
 
 
-def measure_units(species_units) -> dict:
-    """The units of the measurement keywords, read off the species' own: COD in
-    the unit of the COD species, the nitrogen and phosphorus measures in those of
-    the N and P species, TSS in the COD species' mass per volume."""
-    units = list(species_units)
-
-    def first(tag: str) -> str:
-        return next((u for u in units if tag in u), "")
-
-    cod, n, p = first("COD"), first("_N/"), first("_P/")
-    out = {"COD": cod, "TKN": n, "NOx": n, "TN": n, "TP": p}
-    if cod:
-        out["TSS"] = cod.replace("_COD", "")
-    return {k: v for k, v in out.items() if v}
+def measure_units(model) -> dict:
+    """The units of the measurement keywords a stream of ``model`` gives, for
+    display: those :func:`~aquakin.plant.measures.channel_unit` gives them in
+    (COD, TKN, NOx, TN and TP in canonical g/m³, whatever the species' own
+    units), so a label is the unit the channel's value is in. A keyword the
+    model cannot give has none."""
+    out = {}
+    for keyword in KEYWORDS:
+        if keyword in ("Q", "T"):
+            continue  # the plant's clock and °C, labelled by the caller
+        try:
+            unit = channel_unit(model, keyword, None)
+        except KeyError:
+            continue
+        if unit:
+            out[keyword] = prettify_units(unit)
+    return out
 
 
 def plant_observations(data: Path | None, names: list[str]):
