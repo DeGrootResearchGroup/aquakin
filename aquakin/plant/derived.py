@@ -43,7 +43,7 @@ class _Same:
         return isinstance(other, _Same) and other.obj is self.obj
 
 
-def snapshot(value):
+def snapshot(value) -> object:
     """A comparable record of ``value``.
 
     A dict, list or tuple is recorded item by item, so an item set in place
@@ -71,21 +71,37 @@ def snapshot(value):
     return _Same(value)
 
 
-def fields_snapshot(unit) -> tuple:
-    """The snapshot of each field ``unit``'s constructor takes, by name.
+def settings(unit) -> dict:
+    """The value of each field ``unit``'s constructor takes, by name.
 
     Parameters
     ----------
     unit : object
-        A unit; one that is not a dataclass has no fields recorded.
+        A unit; one that is not a dataclass has none.
 
     Returns
     -------
-    tuple
-        ``((field name, snapshot), ...)``.
+    dict
+        ``{field name: value}``.
     """
     fields = dataclasses.fields(unit) if dataclasses.is_dataclass(unit) else ()
-    return tuple((f.name, snapshot(getattr(unit, f.name))) for f in fields if f.init)
+    return {f.name: getattr(unit, f.name) for f in fields if f.init}
+
+
+def fields_snapshot(unit) -> object:
+    """The :func:`snapshot` of ``unit``'s :func:`settings`.
+
+    Parameters
+    ----------
+    unit : object
+        A unit.
+
+    Returns
+    -------
+    object
+        Equal to the snapshot of a unit with the same settings.
+    """
+    return snapshot(settings(unit))
 
 
 def unit_snapshot(unit) -> tuple:
