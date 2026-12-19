@@ -512,6 +512,43 @@ def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: s
             )
 
 
+def _warn_limiter_threshold(limiter: PositivityLimiterSpec | None, species, reactions) -> None:
+    """Warn when the limiter's threshold sits above a consumed species' default.
+
+    The threshold is absolute, in each species' own units, so the default
+    ``1e-3`` throttles a mol/L model's reactants across their whole normal
+    range. A species some reaction consumes (a negative numeric coefficient)
+    whose declared ``default_concentration`` is positive but below the
+    threshold, and that ``exclude`` does not list, is the sign of that. A
+    threshold the model sets itself is taken as chosen and not warned about.
+    """
+    if limiter is None or "threshold" in limiter.model_fields_set:
+        return
+    consumed = {
+        sp
+        for rxn in reactions
+        for sp, coef in rxn.stoichiometry.items()
+        if isinstance(coef, (int, float)) and coef < 0
+    }
+    low = sorted(
+        s.name
+        for s in species
+        if s.name in consumed
+        and s.name not in limiter.exclude
+        and 0.0 < s.default_concentration < limiter.threshold
+    )
+    if low:
+        warnings.warn(
+            f"positivity_limiter: the default threshold {limiter.threshold!r} is above the "
+            f"default_concentration of the consumed species {low}, so the limiter "
+            "throttles their reactions across their normal range. Set "
+            "positivity_limiter.threshold in the model's concentration units, or "
+            "list these species under positivity_limiter.exclude.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
 class PopulationSpec(BaseModel):
     """One entry of the optional ``populations:`` block: a microbial population.
 
@@ -868,6 +905,7 @@ class ModelSpec(BaseModel):
                         f"species '{sp}'.{did_you_mean(sp, species_set)}"
                     )
         _check_limiter_species(self.positivity_limiter, species_set)
+        _warn_limiter_threshold(self.positivity_limiter, self.species, self.reactions)
         _check_populations(self.populations, species_set)
         _check_composition_declared(self.species)
 

@@ -135,18 +135,40 @@ class SpatialConditions:
 
     def validate_required(self, required: Iterable[str]) -> None:
         """
-        Raise ``ValueError`` if any required field is missing.
+        Raise ``ValueError`` unless the fields are exactly the ``required`` ones.
+
+        A field the model does not declare is refused as well as a missing one,
+        for the reason :meth:`with_` refuses one: no rate reads it, so a
+        misspelt name, or a field the model computes from its state (``pH``
+        under ``speciation:``, which overwrites a supplied value), would be
+        accepted and do nothing.
 
         Parameters
         ----------
         required : iterable of str
-            Field names that must be present.
+            Field names that must be present, and the only ones allowed: a
+            model's ``conditions_required``.
+
+        Raises
+        ------
+        ValueError
+            If a required field is missing, or a field is not one of them.
         """
-        missing = sorted(set(required) - set(self.fields.keys()))
+        required = set(required)
+        provided = set(self.fields.keys())
+        missing = sorted(required - provided)
         if missing:
             raise ValueError(
                 f"SpatialConditions is missing required fields: {missing}. "
-                f"Provided: {sorted(self.fields.keys())}"
+                f"Provided: {sorted(provided)}"
+            )
+        unread = sorted(provided - required)
+        if unread:
+            hint = did_you_mean(unread[0], required) if len(unread) == 1 else ""
+            raise ValueError(
+                f"Condition field(s) {unread} are not declared by the model, so no rate "
+                f"reads them; it declares {sorted(required)}.{hint} A field the model "
+                "computes from its state (pH under speciation:) cannot be set."
             )
 
 

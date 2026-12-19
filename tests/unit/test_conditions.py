@@ -183,3 +183,25 @@ def test_condition_builders_are_ad_safe():
             jnp.asarray(7.5))))
         # value is unchanged for a concrete input
         assert float(build(8.0).fields["pH"][0]) == pytest.approx(8.0), name
+
+
+def test_validate_required_refuses_a_field_the_model_does_not_declare():
+    """A field no rate reads is refused, as `with_` refuses one (#1483)."""
+    oc = OperatingConditions(T=293.15, Temp=283.15)
+    with pytest.raises(ValueError, match=r"\['Temp'\] are not declared by the model"):
+        oc.validate_required(["T"])
+
+
+def test_reactor_refuses_a_state_derived_condition(adm1):
+    """ADM1 derives pH from its state, overwriting a supplied pH, so a reactor
+    given one is refused; without it the reactor holds exactly T (#1483)."""
+    with pytest.raises(ValueError, match=r"\['pH'\] are not declared .* computes from its state"):
+        aquakin.BatchReactor(adm1, OperatingConditions(T=308.15, pH=4.0))
+    reactor = aquakin.BatchReactor(adm1, OperatingConditions(T=308.15))
+    assert set(reactor.conditions.fields) == {"T"}
+    assert float(reactor.conditions.fields["T"][0]) == 308.15
+
+
+def test_reactor_refuses_a_misspelt_condition(asm1):
+    with pytest.raises(ValueError, match=r"\['Temp'\] are not declared by the model, .* \['T'\]"):
+        aquakin.BatchReactor(asm1, OperatingConditions(T=293.15, Temp=283.15))
