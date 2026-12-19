@@ -47,6 +47,7 @@ from aquakin.plant._constants import (
     cod_content,
     grams_per_m3,
     grams_per_m3_factors,
+    lumped_tss_state,
     model_tss,
     per_day,
 )
@@ -467,12 +468,21 @@ def effluent_quality_index(
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
     # The weights are per g/m3, so read every quantity on that basis.
-    C_traj = grams_per_m3(C_traj, model)
-    TSS_t = derived_TSS(C_traj, model)
-    COD_t = derived_COD(C_traj, model)
-    BOD_t = derived_BOD(C_traj, model, params=params)
-    TKN_t = _tkn_grams(C_traj, model, i_XB, i_XP)
-    SNO_t = C_traj[:, model.species_index["SNO"]]
+    C_grams = grams_per_m3(C_traj, model)
+    # Lumped TSS weights are solved in raw model stoichiometry units, so
+    # convert the resulting TSS (not the raw inputs) when a TSS state exists.
+    tss_state = lumped_tss_state(model)
+    if tss_state is None:
+        TSS_t = derived_TSS(C_grams, model)
+    else:
+        (tss_factor,), _ = grams_per_m3_factors(model, [tss_state])
+        TSS_t = derived_TSS(C_traj, model)
+        if tss_factor != 1.0:
+            TSS_t = TSS_t * tss_factor
+    COD_t = derived_COD(C_grams, model)
+    BOD_t = derived_BOD(C_grams, model, params=params)
+    TKN_t = _tkn_grams(C_grams, model, i_XB, i_XP)
+    SNO_t = C_grams[:, model.species_index["SNO"]]
 
     integrand = Q_traj * (
         _EQI_WEIGHTS["TSS"] * TSS_t
