@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
+import inspect
 import math
 import warnings
 from collections.abc import Callable, Mapping
@@ -936,6 +937,8 @@ def configured_solver(integrator: IntegratorConfig) -> diffrax.AbstractSolver | 
 # (Kvaerno5 is the robust default; Kvaerno3 does less linear algebra per step).
 # Enforced by tests/unit/test_solver_config_single_source.py.
 _CANONICAL_SOLVERS = {3: diffrax.Kvaerno3, 5: diffrax.Kvaerno5}
+# The order of diffrax's cubic Hermite dense output (see outruns_dense_output).
+_HERMITE_ORDER = 3
 
 
 def _canonical_solver(order):
@@ -1171,6 +1174,79 @@ def sample_times(fn) -> jax.Array | None:
     return fn.step_ts if isinstance(fn, SampledCallable) else None
 
 
+def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
+    """``fn`` with every step also landing on ``times``.
+
+    Merges ``times`` with the sample times ``fn`` already carries, so a
+    function sampled on a grid keeps its samples.
+
+    Parameters
+    ----------
+    fn : callable
+        A function of time, or a :class:`SampledCallable`.
+    times : jax.Array
+        Ascending times, shape ``(m,)``.
+
+    Returns
+    -------
+    SampledCallable
+    """
+    own = sample_times(fn)
+    if own is None:
+        return SampledCallable(fn, times)
+    return SampledCallable(fn.fn, jnp.sort(jnp.concatenate([own, times])))
+
+
+def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
+    """Whether ``solver`` is of higher order than the dense output it saves with.
+
+    Diffrax's Kvaerno solvers all interpolate between steps with a cubic Hermite
+    polynomial, which is third order. ``Kvaerno3`` matches it, but the larger
+    steps of ``Kvaerno4`` / ``Kvaerno5`` leave a value read between two steps
+    10 to 500 times less accurate than ``rtol``. A solve with such a solver
+    lands its steps on the save times instead (:func:`with_sample_times`), so a
+    saved value is a step end, held to ``rtol``.
+
+    Parameters
+    ----------
+    solver : diffrax.AbstractSolver
+
+    Returns
+    -------
+    bool
+    """
+    interpolation = solver.interpolation_cls
+    if inspect.ismethod(interpolation):  # the ``from_k`` classmethod of the class
+        interpolation = interpolation.__self__
+    hermite = interpolation is diffrax.ThirdOrderHermitePolynomialInterpolation
+    return hermite and solver.order(None) > _HERMITE_ORDER
+
+
+def landing_save_times(fn: Callable, saveat: diffrax.SaveAt, solver) -> Callable:
+    """``fn``, with ``saveat``'s times as step boundaries when ``solver`` needs them.
+
+    Parameters
+    ----------
+    fn : callable
+        The right-hand side the solve integrates.
+    saveat : diffrax.SaveAt
+        The solve's save request.
+    solver : diffrax.AbstractSolver
+        The solver the solve runs (:func:`outruns_dense_output`).
+
+    Returns
+    -------
+    callable
+        ``fn`` unchanged, or a :class:`SampledCallable` that also lands on the
+        save times.
+    """
+    subs = saveat.subs
+    if isinstance(subs, diffrax.SubSaveAt) and subs.ts is not None:
+        if outruns_dense_output(solver):
+            return with_sample_times(fn, jnp.asarray(subs.ts))
+    return fn
+
+
 def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
     """The single source of truth for the PID step-size controller core, shared by
     the forward solve (which uses it directly) and the discrete adjoint (which
@@ -1256,7 +1332,10 @@ def _run_diffeqsolve(
 
     An ``rhs`` that is a :class:`SampledCallable` (an input interpolated
     between samples, :func:`sample_times`) has every step land on its samples,
-    so that a feature between two of them cannot be stepped over.
+    so that a feature between two of them cannot be stepped over. A solver of
+    higher order than its cubic-Hermite dense output (``order=5``) also lands on
+    the ``saveat`` times (:func:`landing_save_times`), so a saved value is held
+    to ``rtol``.
 
     ``dtmax`` caps the integrator step size. It is ``None`` (uncapped) by
     default, which is fastest for plain forward solves. For *reverse-mode*
@@ -1286,9 +1365,10 @@ def _run_diffeqsolve(
     # (the decoupled-Newton default solver and the PID controller) so this forward
     # path and the discrete-adjoint forward pass cannot drift in their per-step
     # configuration. A user-supplied ``solver`` is honoured verbatim here.
-    solver = differentiable_through_rejections(
-        build_implicit_solver(rtol, atol, order=order, solver=solver)
-    )
+    built = build_implicit_solver(rtol, atol, order=order, solver=solver)
+    # A solver of higher order than its dense output lands on the save times.
+    rhs = landing_save_times(rhs, saveat, built)
+    solver = differentiable_through_rejections(built)
     # The recorder takes the bare controller's steps; with the controller state
     # saved, ``solve_status(sol)`` tells a collapsed step size from a long
     # transient when the budget runs out.

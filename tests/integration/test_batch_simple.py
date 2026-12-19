@@ -361,3 +361,44 @@ def test_tightening_rtol_tightens_the_default_atol(simple_model):
     sol = reactor.solve(jnp.asarray([1e-4, 0.0]), params=params, t_span=(0.0, 20.0), t_eval=t_eval)
     # Measured 1.5e-10 with the floor following rtol, 2.1e-8 with it fixed.
     np.testing.assert_allclose(sol.C_named("A"), 1e-4 * jnp.exp(-k * t_eval), rtol=1e-9, atol=0)
+
+
+_ORDER5 = aquakin.SolverSettings(rtol=1e-6, integrator=aquakin.IntegratorConfig(order=5))
+
+
+@pytest.fixture(scope="module")
+def order5_reactor(simple_model):
+    """A batch reactor on ``A -> B`` (k = 0.1) integrated with Kvaerno5."""
+    return aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(T=293.15),
+                                settings=_ORDER5)
+
+
+def test_order5_values_at_t_eval_are_held_to_rtol(order5_reactor):
+    """With ``order=5`` a ``t_eval`` value is a step end, not a cubic-Hermite
+    read between Kvaerno5's large steps: on 41 points ``A = exp(-k t)`` within
+    a decade of ``rtol``. It used to be off by 5.7e-5 at ``rtol=1e-6``."""
+    te = jnp.linspace(0.0, 20.0, 41)
+    sol = order5_reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0), te)
+    np.testing.assert_allclose(np.asarray(sol.C[:, 0]), np.exp(-0.1 * np.asarray(te)), rtol=1e-5)
+
+
+def test_order5_values_at_t_eval_with_events_are_held_to_rtol(order5_reactor):
+    """The located-event path reads ``t_eval`` from its dense output, so with
+    ``order=5`` it lands on the grid too: an identity time event leaves
+    ``A = exp(-k t)`` on every point within a decade of ``rtol``."""
+    te = jnp.linspace(0.0, 20.0, 41)
+    ev = aquakin.Event(at_times=[7.0], name="noop")
+    sol = order5_reactor.solve(jnp.asarray([1.0, 0.0]), (0.0, 20.0), te, events=[ev])
+    np.testing.assert_allclose(np.asarray(sol.C[:, 0]), np.exp(-0.1 * np.asarray(te)), rtol=1e-5)
+
+
+def test_order5_sensitivity_at_t_eval_is_held_to_rtol(order5_reactor):
+    """The forward sensitivity with ``order=5`` lands on its save grid too:
+    ``dA/dk = -t exp(-k t)`` on 41 points within a decade of ``rtol`` (it was
+    off by 3e-5 at ``rtol=1e-6``)."""
+    te = jnp.linspace(0.0, 20.0, 41)
+    params = order5_reactor.model.default_parameters()
+    _, S = order5_reactor.solve_sensitivity(
+        jnp.asarray([1.0, 0.0]), (0.0, 20.0), te, params=params, sens_params=[0])
+    t = np.asarray(te)
+    np.testing.assert_allclose(np.asarray(S[1:, 0, 0]), -t[1:] * np.exp(-0.1 * t[1:]), rtol=1e-5)

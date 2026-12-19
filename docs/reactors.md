@@ -429,7 +429,11 @@ reset the state. Event times (`at_times`, the `t` passed to `cond_fn` and
 follow `time_unit=` when you pass it. An output time that coincides with an
 event reports the state just before the reset. The solve between events is
 compiled once and reused, so solving again with the same settings (new
-parameters or output times) does not compile anything.
+parameters or output times) does not compile anything. Because a state event's
+`cond_fn` is compiled into that solve, it must depend only on `(t, C, p)`: a
+threshold it reads from a global or a closed-over variable keeps the value it
+had at the first solve. Pass a changing threshold through the parameters, or
+build a new `Event` with a new function.
 
 This example doses external carbon into an anoxic ASM1 batch and stops once the
 nitrate is used up:

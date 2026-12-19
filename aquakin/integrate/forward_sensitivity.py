@@ -75,6 +75,7 @@ from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
 from aquakin.integrate._solver import (
     check_solve_result,
     configured_solver,
+    landing_save_times,
     recording_step_controller,
     sample_times,
     saved_steps,
@@ -465,15 +466,15 @@ def augmented_forward_sensitivity(
         linear_solver=sc,
         force_root_finder=sc is not None,
     )
+    saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
     controller = recording_step_controller(
         rtol_aug,
         atol_aug,
         factormax=integrator.factormax,
         dtmax=integrator.dtmax,
-        step_ts=sample_times(f_flat),
+        step_ts=sample_times(landing_save_times(f_flat, saveat, solver)),
     )
 
-    saveat = diffrax.SaveAt(t1=True) if t_eval is None else diffrax.SaveAt(ts=jnp.asarray(t_eval))
     sol = diffrax.diffeqsolve(
         diffrax.ODETerm(aug_rhs),
         solver,

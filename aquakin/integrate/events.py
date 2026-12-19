@@ -46,10 +46,13 @@ from aquakin.integrate._common import (
     friendly_solve_errors,
 )
 from aquakin.integrate._solver import (
+    build_implicit_solver,
     check_solve_result,
+    outruns_dense_output,
     saved_steps,
     solve_status,
     validate_t_eval,
+    with_sample_times,
 )
 
 # Relative tolerance (scaled by the span) for deciding a save time coincides with
@@ -80,6 +83,12 @@ class Event:
         time unit as ``at_times``: the solve's time unit (for
         :meth:`BatchReactor.solve` with ``time_unit=``, that unit; otherwise the
         model's native unit). The same holds for the ``t`` passed to ``apply``.
+        It must be a pure function of ``(t, y, args)``: it is compiled into the
+        solve between events, which is reused by every later solve with the same
+        function, so a value it reads from a global or a closed-over variable
+        keeps the value it had when first compiled. Pass a threshold that
+        changes between solves through ``args`` (the parameters), or give the
+        new solve a new function.
     at_times : sequence of float, optional
         Times at which a time event fires.
     direction : int, optional
@@ -302,10 +311,19 @@ def build_segment_solver(
             ],
         )
 
+    # The grid is read from the dense output, which is cubic Hermite: a solver of
+    # higher order steps onto the grid instead, so a reported value is a step end.
+    land_on_grid = has_t_eval and outruns_dense_output(
+        build_implicit_solver(
+            settings.rtol, settings.atol, order=settings.order, solver=settings.solver
+        )
+    )
+
     @jax.jit
     def solve_segment(ctx, y0, t0, t1, args, t_eval, tol):
+        rhs = make_rhs(ctx)
         sol = _run_diffeqsolve(
-            make_rhs(ctx),
+            with_sample_times(rhs, t_eval) if land_on_grid else rhs,
             t0=t0,
             t1=t1,
             y0=y0,

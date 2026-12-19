@@ -179,6 +179,17 @@ def test_time_event_coinciding_with_a_state_event_still_fires(simple_model):
     assert sol.events_log[0][0] == pytest.approx(5.0, abs=1e-6)
 
 
+def test_a_new_cond_fn_gives_a_new_threshold(reactor, simple_model):
+    """The documented way to change a state event's threshold between solves
+    (a ``cond_fn`` must be pure, as it is compiled and reused): build a new
+    function. ``A = exp(-k t)`` crosses 0.5 at ln 2 / k and 0.2 at ln 5 / k."""
+    for threshold in (0.5, 0.2):
+        ev = Event(cond_fn=lambda t, y, a, c=threshold: y[0] - c, direction=-1,
+                   terminal=True, name="cross")
+        sol = reactor.solve(_A0(simple_model), (0.0, 40.0), events=[ev])
+        assert sol.events_log[0][0] == pytest.approx(np.log(1 / threshold) / 0.1, rel=1e-5)
+
+
 def test_batch_reactor_plain_solve_unaffected(reactor, simple_model):
     """A solve without events still returns the plain (events_log=None) result."""
     sol = reactor.solve(_A0(simple_model), (0.0, 1.0), jnp.linspace(0.0, 1.0, 3))
