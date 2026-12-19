@@ -118,6 +118,7 @@ from aquakin.plant.units_check import (
     PlantUnitsReport,
     check_plant_units,
     time_unit_errors,
+    warn_unit_advisories,
 )
 from aquakin.plant.wiring import check_port_names, feed_endpoint, refuse_doubled
 from aquakin.utils.units import check_time_unit, units_match
@@ -1010,6 +1011,7 @@ class Plant:
             self._influents_put[name] = self.influents[name]
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
+        warn_unit_advisories(self)
 
     def _build_connection_index(self) -> None:
         """Group connections by destination unit for the RHS hot paths.
