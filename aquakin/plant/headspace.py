@@ -35,8 +35,9 @@ from aquakin.core.gases import (
 )
 from aquakin.plant._constants import PA_PER_BAR, check_positive
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.digester import heated_outlet_scalars
 from aquakin.plant.kinetic import KineticUnit
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import Stream, mixed_feed, total_flow
 from aquakin.plant.units import Biogas, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -257,7 +258,7 @@ class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         Q_total = total_flow(inputs[name].Q for name in self.input_port_names)
-        scalars_out = mixed_scalars(inputs, self.input_port_names)
+        scalars_out = heated_outlet_scalars(self, inputs, params)
         return {
             self.output_port: Stream(
                 Q=Q_total, C=state[: self.n_species], model=self.model, scalars=scalars_out
