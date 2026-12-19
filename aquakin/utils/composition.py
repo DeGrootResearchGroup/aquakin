@@ -31,6 +31,7 @@ import numpy as np
 from aquakin.core.declared_composition import compile_composition_table
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.utils.unit_convert import conversion_factor
 
 # species name -> {component -> content per unit of the species' own measure}
 Composition = dict[str, dict[str, float]]
@@ -364,7 +365,10 @@ def canonical_content(
     species' native concentration. Dotting it with a concentration vector ``C``
     gives that volume's areal content in canonical g/m³, so inventories and
     fluxes are summable across models whose species use different units (the
-    ASM water line in g/m³, the ADM digester in kg/m³ and kmol/m³).
+    ASM water line in g/m³, the ADM digester in kg/m³ and kmol/m³). Each
+    species is read in the unit the model declares for it: ASM1 with its
+    biomass declared in ``kgCOD/m3`` gives a vector 1000 times larger in those
+    entries, so ``vec @ C`` is the same content.
 
     Parameters
     ----------
@@ -388,6 +392,10 @@ def canonical_content(
     KeyError
         If ``composition`` is not given and the model has no table: it declares
         no ``composition:`` and has no shipped table.
+    ValueError
+        If a species carrying ``component`` is declared in a unit of another
+        quantity than the one its content is stated against (a mass where the
+        content is per mole).
     """
     if composition is None:
         comp = model.composition(params=params, electron_acceptor_cod=electron_acceptor_cod)
@@ -395,9 +403,55 @@ def canonical_content(
             raise _no_table(model, ", and it declares no `composition:` on its species")
     else:
         comp = composition
-    factor = _CONTENT_FACTOR.get(composition_base(model) or model.name, _GRAMS).get(component, 1.0)
+    base = composition_base(model)
+    factor = _CONTENT_FACTOR.get(base or model.name, _GRAMS).get(component, 1.0)
+    stated = _content_units(base)
     vec = np.zeros(model.n_species)
     for sp, content in comp.items():
         if sp in model.species_index and component in content:
-            vec[model.species_index[sp]] = content[component] * factor
+            scale = _unit_scale(model, sp, stated.get(sp), bool(content[component]))
+            value = content[component] * factor
+            vec[model.species_index[sp]] = value if scale == 1.0 else value * scale
     return vec
+
+
+def _content_units(base: str | None) -> dict:
+    """The species units a shipped base's content is stated against, by species."""
+    from aquakin.schema.loader import load_model
+
+    return {} if base is None else dict(load_model(base).species_units)
+
+
+def _unit_scale(model: CompiledModel, species: str, stated: str | None, carries: bool) -> float:
+    """How many of the units ``species``'s content is stated against make one of
+    the unit ``model`` declares it in.
+
+    A content ratio is per the species' own currency (``g N / g COD``), so a
+    species declared in ``kgCOD/m3`` holds 1000 times the content per unit of
+    concentration that the ratio states per ``gCOD/m3``. The content is stated
+    against the shipped base's unit for that species, or, for a model with no
+    base, against ``g/m3`` (``mol/m3`` for an amount of substance). A blank or
+    unreadable unit is taken to be that unit already.
+
+    Raises
+    ------
+    ValueError
+        If the species carries the component and its unit measures a quantity
+        its content cannot be read against (a mass where the content is per
+        mole, say).
+    """
+    declared = model.species_units.get(species, "")
+    for reference in (stated,) if stated else ("g/m3", "mol/m3"):
+        try:
+            factor = conversion_factor(declared, reference)
+        except ValueError:
+            continue
+        return 1.0 if factor is None else float(factor)
+    if not carries:
+        return 1.0
+    against = repr(stated) if stated else "g/m3 or mol/m3"
+    raise ValueError(
+        f"model '{model.name}' declares {species} in {declared!r}, which its composition "
+        f"content cannot be read against: the content is stated per {against}; declare "
+        f"{species} in a unit of that quantity"
+    )
