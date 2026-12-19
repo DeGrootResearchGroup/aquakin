@@ -11,6 +11,7 @@ checks the result when the study is written.
 from __future__ import annotations
 
 import math
+import re
 
 __all__ = ["draft_for", "fields_for", "missing", "study_from"]
 
@@ -45,6 +46,11 @@ def _observables(value) -> list[dict]:
     return out
 
 
+#: The settings of a sensor set the dialog edits; any other (its noise model,
+#: ``relative_sigma`` and ``sigma_floor``) is carried through the draft unchanged.
+_CANDIDATE_EDITED = ("name", "sigma", "observables")
+
+
 def _candidate(value) -> dict:
     value = value or {}
     sigma = value.get("sigma")
@@ -52,6 +58,7 @@ def _candidate(value) -> dict:
         "name": value.get("name", ""),
         "sigma": ", ".join(_text(s) for s in sigma) if isinstance(sigma, list) else _text(sigma),
         "observables": _observables(value.get("observables")),
+        "kept": {k: v for k, v in value.items() if k not in _CANDIDATE_EDITED},
     }
 
 
@@ -203,9 +210,25 @@ def _number(label: str, text, *, integer: bool = False):
     return value
 
 
+#: One comma between digits, as in ``1,5``: a decimal comma, or two numbers.
+_DECIMAL_COMMA = re.compile(r"^\s*[+-]?\d+,\d+\s*$")
+
+
 def _numbers(label: str, text) -> list[float]:
-    parts = [p for p in str(text).replace(";", ",").split(",") if p.strip()]
-    return [_number(label, p) for p in parts]
+    """The numbers of a list separated by commas or semicolons. An entry
+    ``1,5`` (one comma between digits, no space) is refused: it could be one
+    number written with a decimal comma or two numbers."""
+    parts = []
+    for chunk in str(text).split(";"):
+        if _DECIMAL_COMMA.match(chunk):
+            given = chunk.strip()
+            raise ValueError(
+                f"{label}: {given!r} could be one number with a decimal comma or two "
+                f"numbers; write {given.replace(',', '.')!r} for one, or "
+                f"{given.replace(',', ', ')!r} for two"
+            )
+        parts += chunk.split(",")
+    return [_number(label, p) for p in parts if p.strip()]
 
 
 def _read_times(label: str, value: dict):
@@ -304,6 +327,7 @@ def _read_candidate(label: str, value: dict) -> dict | None:
         "name": name,
         "observables": observables,
         "sigma": sigma[0] if len(sigma) == 1 else sigma,
+        **(value.get("kept") or {}),
     }
 
 

@@ -24,6 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
@@ -718,10 +719,12 @@ def resolve_state_atol(model, atol, *, rtol):
     concentration vector.
 
     ``atol=None`` -> the per-component :func:`default_atol` noise floor, ``rtol``
-    times the model's reference concentrations (so tightening ``rtol`` tightens
-    the floor with it, and ``rtol`` alone sets the solve's accuracy) (so a g/m³ ASM model and a mol/L
-    ozone model each get sensible tolerances without hand-tuning, instead of a
-    fixed scalar that is ~9 orders too tight for g/m³ states). An explicit scalar
+    times the model's reference concentrations (its ``default_concentration``
+    values), so tightening ``rtol`` tightens the floor with it, and a g/m³ ASM
+    model and a mol/L ozone model each get sensible tolerances without
+    hand-tuning. This is the floor for a solve started at the reference scale;
+    a reactor whose :func:`atol_reference_scale` is set lowers it at solve time
+    for a start below that scale (:func:`state_scaled_atol`). An explicit scalar
     or ``(n_species,)`` array is validated and returned verbatim. Shared by every
     reactor with a single-concentration-vector state (Batch / PFR / Particle /
     CFD); the layered :class:`~aquakin.BiofilmReactor`, whose state spans several
@@ -733,6 +736,68 @@ def resolve_state_atol(model, atol, *, rtol):
         if atol is None
         else _coerce_atol(atol, model.n_species)
     )
+
+
+def atol_reference_scale(model, atol) -> float | None:
+    """The bulk magnitude a default ``atol`` was resolved at, or ``None``.
+
+    The default floor of :func:`resolve_state_atol` is ``rtol`` times the
+    model's reference concentrations. A solve started far below them (an
+    experiment at a thousandth of the YAML values) would leave that floor as
+    large as the state, and nothing would be controlled; this scale is what
+    :func:`state_scaled_atol` compares the starting state with to lower the
+    floor in proportion. ``None`` for an explicit ``atol``, which is used as
+    given.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The reactor's model.
+    atol : float, array-like or None
+        The ``atol`` the reactor was given (``SolverSettings.atol``).
+
+    Returns
+    -------
+    float or None
+        ``max_i |default_concentration_i|`` (``1.0`` when every reference is
+        zero, as :func:`default_atol` falls back to unit scale), or ``None``
+        when ``atol`` is given.
+    """
+    if atol is not None:
+        return None
+    bulk = float(np.max(np.abs(np.asarray(model.default_concentrations(), dtype=float))))
+    return bulk if bulk > 0.0 else 1.0
+
+
+def state_scaled_atol(atol: ArrayLike, y0: ArrayLike, reference_scale: float | None):
+    """Lower a default ``atol`` for a start below the model's reference scale.
+
+    Multiplies ``atol`` by ``min(1, max|y0| / reference_scale)``: a start at or
+    above the reference scale keeps ``atol`` unchanged (bit for bit), and one
+    ``s`` times below it gets a floor ``s`` times smaller, so the solve's
+    accuracy follows ``rtol`` whatever the scale of the experiment. A start
+    with no nonzero entry has no scale to go by and keeps ``atol``. The factor
+    is detached from autodiff, as :func:`default_atol` detaches the floor.
+
+    Parameters
+    ----------
+    atol : jax.typing.ArrayLike
+        The resolved floor (:func:`resolve_state_atol`).
+    y0 : jax.typing.ArrayLike
+        The starting state, any shape; it may be traced.
+    reference_scale : float or None
+        :func:`atol_reference_scale`; ``None`` returns ``atol`` unchanged.
+
+    Returns
+    -------
+    jax.typing.ArrayLike
+        The floor for this solve.
+    """
+    if reference_scale is None:
+        return atol
+    bulk = jnp.max(jnp.abs(jnp.asarray(y0, dtype=float)))
+    factor = jnp.where(bulk > 0.0, jnp.minimum(1.0, bulk / reference_scale), 1.0)
+    return jax.lax.stop_gradient(factor) * jnp.asarray(atol, dtype=float)
 
 
 def resolve_layered_atol(model, atol, n_compartments, *, rtol):
@@ -778,7 +843,9 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     primitive attributes the cache + ``_run_diffeqsolve`` path read:
     ``model``, ``rtol``, ``adjoint`` (the diffrax adjoint object, resolved from
     the differentiation config), ``dtmax``, ``max_steps``, ``order``,
-    ``factormax`` and ``solver``. ``atol`` is **not** set here because its
+    ``factormax`` and ``solver``, and ``atol_reference_scale`` as ``None`` (a
+    reactor whose default ``atol`` follows the starting state sets it from
+    :func:`atol_reference_scale`). ``atol`` is **not** set here because its
     resolution depends on the reactor's state shape (see
     :func:`resolve_state_atol` for the single-vector case and
     :func:`resolve_layered_atol` for the layered biofilm); the caller sets
@@ -796,6 +863,7 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.order = int(integrator.order)
     reactor.factormax = integrator.factormax
     reactor.solver = configured_solver(integrator)
+    reactor.atol_reference_scale = None
 
 
 def validate_C0_params(model, C0, params):

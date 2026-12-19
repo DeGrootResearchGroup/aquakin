@@ -238,6 +238,57 @@ def release_held_states(J: jnp.ndarray, F: jnp.ndarray) -> tuple[jnp.ndarray, jn
     return jnp.where(held[:, None], jnp.eye(J.shape[0]), J), held
 
 
+def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
+    """The largest real part of an eigenvalue of ``dF/dy`` at a root, ignoring absent states.
+
+    A root with an eigenvalue of positive real part is unstable: a perturbation
+    along its eigenvector grows, so the dynamics never settle there. The
+    washout root of a chemostat (no biomass, substrate at the feed) is one, and
+    the pseudo-transient iteration can land on it from a start inside the basin
+    of the stable operating point (see :func:`ptc_forward`), so the root's
+    stability is part of what ``converged`` reports.
+
+    A state that is numerically zero, ``|y_i| <= eps * floor_i`` (below the
+    rounding error of its own scale), is absent: a population that is absent
+    stays absent, and the root without it is the steady state the dynamics
+    reach from that start. Its diagonal entry is the rate at which it *would*
+    grow if seeded, which says nothing about the stability of the root it is
+    absent from, so it is left out (its row and column are replaced by ``-1``
+    on the diagonal); every coupling it has to the others is proportional to
+    it, so the eigenvalues that remain are those of the states present. The
+    pseudo-transient step never takes a positive state exactly to zero (it
+    cuts it by at most ``_PTC_FTB_TAU``), so a population that washed out of
+    a plant is left at a value such as ``1e-37`` rather than ``0``: from there
+    it would take hundreds of days to grow back, longer than any run.
+
+    Parameters
+    ----------
+    J : jnp.ndarray
+        The dense Jacobian ``dF/dy`` at ``y``, shape ``(n, n)``, before
+        :func:`release_held_states` (a released row is an identity row, whose
+        eigenvalue ``+1`` is not a growth rate).
+    y : jnp.ndarray
+        The root, shape ``(n,)``.
+    floor : float or jnp.ndarray
+        The scaling floor of :func:`scaled_resnorm`, a scalar or ``(n,)``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The scalar largest real part, in the inverse time unit of ``dF/dy``;
+        ``inf`` when the eigenvalues are not finite. Detached from autodiff.
+    """
+    # A diagnostic, never differentiated (JAX has no derivative of a
+    # non-symmetric eigendecomposition without assumptions it cannot check).
+    J, y, floor = jax.lax.stop_gradient((J, y, jnp.asarray(floor)))
+    eye = jnp.eye(J.shape[0], dtype=bool)
+    absent = jnp.abs(y) <= jnp.finfo(y.dtype).eps * jnp.broadcast_to(floor, y.shape)
+    out = absent[:, None] | absent[None, :]
+    J = jnp.where(out, jnp.where(eye, -1.0, 0.0), J)
+    growth = jnp.max(jnp.real(jnp.linalg.eigvals(J)))
+    return jnp.where(jnp.isfinite(growth), growth, jnp.inf)
+
+
 def scaled_residual_event(tol: float, scale_floor):
     """A ``diffrax.Event`` condition: stop once the scaled residual is at most ``tol``.
 
@@ -262,6 +313,11 @@ _PTC_LS_BETA = 0.5  # backtracking step factor (item 2)
 _PTC_LS_MAX = 20  # max backtracks (alpha shrinks to ~1e-6)
 _PTC_HEALTHY_RISE = 1.05  # a full step whose SER residual rose <= 5% is healthy
 _PTC_STALL_SHRINK = 0.1  # dt multiplier on a stall restart (item 3)
+#: The pseudo-time term of a state is kept at least this many times its
+#: Jacobian diagonal where that is positive (a growing population), so the
+#: step's diagonal stays positive and the step follows the growth instead of
+#: reversing it (see :func:`_ptc_step`).
+_PTC_GROWTH_GUARD = 2.0
 
 #: Largest relative Newton step ``max_i |(J^{-1} F)_i| / max(|y_i|, floor_i)``
 #: at which an iterate whose scaled residual meets ``tol`` is reported as a
@@ -336,6 +392,17 @@ def _ptc_step(carry, cfg: _PTCSettings):
     On a step that cannot be brought within the bound, the iterate is held and dt
     hard-shrunk for a stabler retry.
 
+    The pseudo-time term ``s_i / dt`` of a growing state is also held at least
+    ``_PTC_GROWTH_GUARD`` times its positive Jacobian diagonal ``J_ii`` (its
+    growth rate). ``s_i / dt`` carries the state's unit while ``J_ii`` does
+    not, so a small state, or the same state in a larger unit (kg/m3 rather
+    than g/m3), gives a term below ``J_ii``: the step's diagonal turns
+    negative, the backward-Euler step reverses the growth, and the iteration
+    lands on the unstable root where the population is gone (a chemostat's
+    washout). With the guard the diagonal stays at least ``J_ii``, so a step
+    at most doubles the state along its growth. Where every ``J_ii`` is
+    negative, as at a stable root fed with the population, it changes nothing.
+
     Parameters
     ----------
     carry : tuple
@@ -354,8 +421,11 @@ def _ptc_step(carry, cfg: _PTCSettings):
     Fy = cfg.F(y)
     J = cfg.jac(y)
     s = jnp.maximum(jnp.abs(y), cfg.scale_floor)
-    # (V/dt - J) dy = F, with V = diag(s): backward-Euler pseudo-time step.
-    A = cfg.eye * (s / dt)[:, None] - J
+    # (V/dt - J) dy = F, with V = diag(s): backward-Euler pseudo-time step,
+    # each state's term held at least _PTC_GROWTH_GUARD times its own positive
+    # growth rate J_ii (see the guard in the docstring).
+    pseudo = jnp.maximum(s / dt, _PTC_GROWTH_GUARD * jnp.diagonal(J))
+    A = cfg.eye * pseudo[:, None] - J
     dy = cfg.solve(A, Fy)
 
     # (1) Per-state positivity limit: a currently-positive state may fall by at
@@ -451,7 +521,7 @@ def ptc_forward(
     shrink_floor: float = 0.2,
     max_iter: int = 400,
     tol: float = 1e-6,
-    scale_floor: float | jnp.ndarray = 1.0,
+    scale_floor: float | jnp.ndarray | None = None,
     nonneg: bool | ArrayLike = True,
     divergence_factor: float = 1000.0,
     growth_floor: float = 2.0,
@@ -489,11 +559,13 @@ def ptc_forward(
         Iteration cap.
     tol : float
         Convergence tolerance on the scaled residual.
-    scale_floor : float or array-like
+    scale_floor : float or array-like, optional
         Lower bound on ``|y|`` in the per-state scaling (the ``V`` diagonal and
         the residual scaling), so near-zero states do not blow up the scale.
-        A scalar, or one value per state (:func:`steady_scale_floor` builds
-        one from a warm start).
+        A scalar, or one value per state. ``None`` (default) takes
+        :func:`steady_scale_floor` of ``y0``, which keeps the residual test
+        relative in any concentration unit; a floor of ``1`` makes it absolute,
+        so a state near ``1e-6`` would meet it at the start.
     nonneg : bool or array-like of bool
         Clamp the state to ``>= 0`` after each step (concentrations are
         non-negative): ``True`` clamps every state, a ``(n_states,)`` boolean
@@ -551,11 +623,16 @@ def ptc_forward(
         of at most ``ROOT_STEP_MAX`` times its size
         (:func:`relative_newton_step`): the scaled residual alone is met by a
         state that grows without bound, and by any point of a continuum of
-        roots where ``dF/dy`` is singular (a conserved quantity).
+        roots where ``dF/dy`` is singular (a conserved quantity). It also
+        needs a stable root: no eigenvalue of ``dF/dy`` with a real part
+        above ``tol`` (:func:`root_growth_rate`), since the dynamics never
+        settle on an unstable one (a chemostat's washout).
     """
     n = y0.shape[0]
     mask = nonneg_mask(nonneg, n)
     eye = jnp.eye(n)
+    if scale_floor is None:
+        scale_floor = steady_scale_floor(y0)
 
     def F(y):
         return rhs(y, params)
@@ -601,10 +678,11 @@ def ptc_forward(
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
     F_star, J_star = F(y_star), jac(y_star)
+    growth = root_growth_rate(J_star, y_star, scale_floor)
     if not isinstance(jac_fn, StructuredJacobian):
         J_star, _ = release_held_states(J_star, F_star)
     newton = relative_newton_step(F_star, J_star, solve, y_star, scale_floor)
-    converged = (r_star <= tol) & (newton <= ROOT_STEP_MAX)
+    converged = (r_star <= tol) & (newton <= ROOT_STEP_MAX) & (growth <= tol)
     return y_star, r_star, k_star, converged
 
 
@@ -786,13 +864,18 @@ def continuation_solve(
     ds0, ds_min, ds_grow, ds_shrink, max_continuation_steps : float / int
         Adaptive continuation-step controls.
     **ptc_kwargs
-        Forwarded to the :func:`ptc_forward` corrector.
+        Forwarded to the :func:`ptc_forward` corrector. Without a
+        ``scale_floor`` (or with ``None``) every corrector takes
+        :func:`steady_scale_floor` of ``y_known``.
 
     Returns
     -------
     ContinuationResult
     """
     if kernels is None:
+        if ptc_kwargs.get("scale_floor") is None:
+            # One floor for every corrector, from the known state's scale.
+            ptc_kwargs["scale_floor"] = steady_scale_floor(y_known)
         predict, correct = make_continuation_kernels(rhs, jac_fn, ptc_kwargs)
     else:
         predict, correct = kernels
@@ -889,10 +972,14 @@ def make_arclength_kernels(rhs, scale, ptc_kwargs=None):
     (the fold / soft direction), so the corrector converges to machine precision
     where a plain Newton/PTC step overshoots. The tangent (the predictor and the
     fold detector) is the free AD direction. Captures ``rhs`` and ``scale``, so it
-    compiles once; reuse across targets via ``kernels=``.
+    compiles once; reuse across targets via ``kernels=``. The corrector's residual
+    floor is ``ptc_kwargs["scale_floor"]``, or :func:`steady_scale_floor` of
+    ``scale`` when it is absent or ``None``.
     """
     ptc_kwargs = dict(ptc_kwargs or {})
-    floor = ptc_kwargs.get("scale_floor", 1.0)
+    floor = ptc_kwargs.get("scale_floor")
+    if floor is None:
+        floor = steady_scale_floor(scale)
     n = int(scale.shape[0])
 
     @jax.jit

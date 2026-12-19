@@ -132,7 +132,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/solve_cache.py": frozenset(
         {
             "_colored",
-            "_control_loops_materialized",
             "_finalize_topology",
             "_flow_affinity_checked",
             "_influents_added",
@@ -148,7 +147,15 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # A plant built from a spec shares its compiled solves under its fingerprint.
     # The control-loop auto-wiring (bound onto Plant) groups units in the order
     # they were added, which fixes the derived controllers' parameter blocks.
-    "plant/control_loops.py": frozenset({"_insertion_order"}),
+    "plant/control_loops.py": frozenset(
+        {
+            "_derived_units",
+            "_insertion_order",
+            "_parse_endpoint",
+            "_structure_changed",
+            "_unit_order",
+        }
+    ),
     # The signal bus gathers each producer's sensed streams from the states.
     "plant/signal_bus.py": frozenset({"_collect_inputs", "_inputs_by_unit", "_params_for_unit"}),
     "plant/spec.py": frozenset(

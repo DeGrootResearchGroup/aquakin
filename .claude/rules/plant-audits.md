@@ -50,7 +50,11 @@ paths:
   `_constants.grams_per_m3(C, model)` first (EQI, `sludge_metrics`, sludge
   production, the N2O flux, the dosed COD), never a bare `1e-3` on the
   model's values; a sum across species in different units (TKN) is taken on
-  that basis too. **Same species,
+  that basis too. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
+  takes its flows through `_constants.per_day(rate, plant.time_unit)`: a
+  stream's `Q` is per the plant's clock, so an hourly plant's figures were
+  once per hour; a helper that integrates a rate takes `time_unit=`.
+  **Same species,
   different units:** `_default_translator` (behind `connect` /
   `add_influent`) inserts a `translators.UnitScalingTranslator` (diagonal
   per-species `unit_scaling` factors, `None` when all are 1) when

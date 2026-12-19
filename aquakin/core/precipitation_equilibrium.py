@@ -137,6 +137,15 @@ class EquilibriumSystem:
         Each mineral's solid species index.
     Cmat : jnp.ndarray, shape (M, N)
         Conserved-ion count of each mineral.
+    ref_molar_mass : float
+        The molar mass of the common unit the solve works in: every conserved
+        ion and solid is converted to it, so one formula unit of a mineral
+        holds ``count`` units of each of its ions whatever the state's units.
+    ion_to_ref : jnp.ndarray, shape (N,)
+        ``ref_molar_mass / molar_mass`` of each conserved ion: its state value
+        times this is in the common unit.
+    solid_to_ref : jnp.ndarray, shape (M,)
+        ``ref_molar_mass / solid_molar_mass`` of each mineral's solid.
     ion_states : list of int
         The state index of each conserved dissolved ion, in order of first
         appearance (``ion_states_arr`` as an array).
@@ -144,7 +153,8 @@ class EquilibriumSystem:
     mineral_ions : list of list of tuple
         Per mineral, its ions ``(kind, count, z2, fraction, molar_mass, pos)``,
         ``pos`` the ion's position among the conserved ions (``-1`` for a pH
-        special).
+        special); a conserved ion's ``molar_mass`` is ``ref_molar_mass``, as
+        the solve holds it in the common unit.
     log_ksp_ref : jnp.ndarray, shape (M,)
         ``ln Ksp`` at the reference temperature.
     dH_sp : jnp.ndarray, shape (M,)
@@ -154,6 +164,9 @@ class EquilibriumSystem:
     produced: list[str]
     solid_idx: jnp.ndarray
     Cmat: jnp.ndarray
+    ref_molar_mass: float
+    ion_to_ref: jnp.ndarray
+    solid_to_ref: jnp.ndarray
     ion_states: list[int]
     ion_states_arr: jnp.ndarray
     mineral_ions: list[list[tuple]]
@@ -175,6 +188,7 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
     # by pH / water, not conserved here.
     ion_pos: dict[int, int] = {}
     ion_states: list[int] = []
+    ion_molar_mass: list[float] = []
     for m in eq_minerals:
         for ion in m.ions:
             if ion.fraction in PH_SPECIALS:
@@ -182,11 +196,16 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
             if ion.index not in ion_pos:
                 ion_pos[ion.index] = len(ion_states)
                 ion_states.append(ion.index)
+                ion_molar_mass.append(ion.molar_mass)
+    # The common unit is the first conserved ion's, so a model whose ions and
+    # solids share one molar mass converts by exactly 1.
+    ref = ion_molar_mass[0] if ion_molar_mass else 1.0
 
     M = len(eq_minerals)
     N = len(ion_states)
     Cmat = [[0.0] * N for _ in range(M)]  # conserved-ion count per mineral
     solid_idx: list[int] = []
+    solid_to_ref: list[float] = []
     log_ksp_ref: list[float] = []  # ln(Ksp) at the reference T
     dH_sp: list[float] = []  # enthalpy of dissolution (J/mol)
     mineral_ions: list[list[tuple]] = []  # (kind, count, z2, frac, mm, ion_pos)
@@ -194,7 +213,9 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
     for mi, m in enumerate(eq_minerals):
         # The schema requires an equilibrium mineral's solid.
         assert m.solid is not None, "an equilibrium mineral has a solid"
+        assert m.solid_molar_mass is not None, "a planned solid has its molar mass"
         solid_idx.append(m.solid)
+        solid_to_ref.append(ref / m.solid_molar_mass)
         log_ksp_ref.append(-m.pKsp * LN10)
         dH_sp.append(m.dH_sp)
         ions = []
@@ -206,7 +227,7 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
                 pos = ion_pos[ion.index]
                 Cmat[mi][pos] += count
                 kind = frac if frac in _FRACTIONS else "free"
-                ions.append((kind, count, z2, frac, mm, pos))
+                ions.append((kind, count, z2, frac, ref, pos))
         mineral_ions.append(ions)
         produced.append(f"Xeq_{m.name}")
 
@@ -214,6 +235,9 @@ def _build_equilibrium_system(plan: PrecipitationPlan) -> EquilibriumSystem | No
         produced=produced,
         solid_idx=jnp.asarray(solid_idx),
         Cmat=jnp.asarray(Cmat),
+        ref_molar_mass=ref,
+        ion_to_ref=jnp.asarray([ref / mm for mm in ion_molar_mass]),
+        solid_to_ref=jnp.asarray(solid_to_ref),
         ion_states=ion_states,
         ion_states_arr=jnp.asarray(ion_states),
         mineral_ions=mineral_ions,
@@ -226,7 +250,7 @@ def _make_si_fn(mineral_ions, log_ksp_ref, dH_sp):
     """Build ``SI(u, h, K, per_total, vant_hoff) -> (M,)`` for the equilibrium minerals.
 
     ``u`` is ``log10`` of each conserved ion's *total dissolved* concentration in
-    the state's own units; the per-ion ``molar_mass`` converts to the mol/L the
+    the solve's common unit; the per-ion ``molar_mass`` converts to the mol/L the
     ``Ksp`` / activities use. ``Ksp`` is van't Hoff-corrected with temperature,
     ``ln(Ksp(T)) = ln(Ksp_ref) + dH_sp * vant_hoff`` (``vant_hoff = (1/T_ref -
     1/T)/R``), the same form and reference temperature as the kinetic engine.
@@ -563,6 +587,7 @@ def build_precipitation_equilibrium_derived_fn(
     if system is None:
         return None
     produced, solid_idx, Cmat = system.produced, system.solid_idx, system.Cmat
+    ion_to_ref, solid_to_ref = system.ion_to_ref, system.solid_to_ref
     ion_states, ion_states_arr = system.ion_states, system.ion_states_arr
 
     temp_field, temp_units = plan.temperature_field, plan.temperature_units
@@ -580,22 +605,22 @@ def build_precipitation_equilibrium_derived_fn(
     ic_state: list[tuple] = []
     for idx, mm, z2, frac in plan.ionic_strength_ions:
         if idx in ion_states:
-            ic_solved.append((ion_states.index(idx), mm, z2, frac))
+            ic_solved.append((ion_states.index(idx), system.ref_molar_mass, z2, frac))
         else:
             ic_state.append((idx, mm, z2, frac))
     si_fn = _make_si_fn(system.mineral_ions, system.log_ksp_ref, system.dH_sp)
 
     def _solve(C, condition_arrays, loc_idx):
         """Shared core: total inventory -> equilibrium phase amounts ``Xeq`` (M,)
-        and the conserved-ion totals (N,)."""
+        and the conserved-ion totals (N,), both in the common unit."""
         T = condition_arrays[temp_field][loc_idx]
         T_kelvin = to_kelvin(T, temp_units)
         pH = condition_arrays[pH_field][loc_idx]
         h = jnp.power(10.0, -pH)
         # Total conserved-ion inventory = dissolved + that bound in the
         # equilibrium solids (so the solve captures redissolution / ripening).
-        dissolved = jnp.maximum(C[ion_states_arr], 0.0)  # (N,)
-        solids = jnp.maximum(C[solid_idx], 0.0)  # (M,)
+        dissolved = jnp.maximum(C[ion_states_arr], 0.0) * ion_to_ref  # (N,)
+        solids = jnp.maximum(C[solid_idx], 0.0) * solid_to_ref  # (M,)
         totals = dissolved + solids @ Cmat  # (N,)
         if model == "none":
             I, I_ions = 0.0, ()  # unused: no activity correction
@@ -618,6 +643,7 @@ def build_precipitation_equilibrium_derived_fn(
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
         Xeq, _ = _solve(C, condition_arrays, loc_idx)
+        Xeq = Xeq / solid_to_ref  # state units
         return {name: Xeq[i] for i, name in enumerate(produced)}
 
     def project(C, condition_arrays, loc_idx):
@@ -625,10 +651,10 @@ def build_precipitation_equilibrium_derived_fn(
         equilibrium solid to its equilibrium amount and rebalance the conserved
         dissolved ions (mass-conserving)."""
         Xeq, totals = _solve(C, condition_arrays, loc_idx)
-        new_dissolved = totals - Xeq @ Cmat  # (N,)
+        new_dissolved = (totals - Xeq @ Cmat) / ion_to_ref  # (N,), state units
         out = C
         out = out.at[ion_states_arr].set(new_dissolved)
-        out = out.at[solid_idx].set(Xeq)
+        out = out.at[solid_idx].set(Xeq / solid_to_ref)
         return out
 
     return derived, produced, plan.required_fields(), project

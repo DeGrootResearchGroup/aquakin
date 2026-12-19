@@ -1,0 +1,42 @@
+model:
+  name: monod_chemostat_kg
+  version: "1.0"
+  description: "Single-substrate Monod growth of a suspended biomass, in kg/m3."
+  references:
+    - "Monod, J. (1949). The growth of bacterial cultures. Annual Review of Microbiology 3, 371-394."
+
+species:
+  - name: S
+    description: "Growth substrate"
+    units: kg/m3
+    phase: soluble
+    default_concentration: 0.1
+  - name: X
+    description: "Suspended biomass"
+    units: kg/m3
+    phase: particulate
+    default_concentration: 0.01
+
+conditions:
+  - name: T
+    description: "Temperature (K), unused."
+    units: K
+    default: 293.15
+
+reactions:
+  - name: growth
+    description: "Monod growth on S with yield Y."
+    rate: "mumax * [S] / (Ks + [S]) * [X]"
+    parameters:
+      mumax:
+        value: 2.0
+        units: "d-1"
+      Ks:
+        value: 0.01
+        units: "kg/m3"
+      Y:
+        value: 0.5
+        units: "-"
+    stoichiometry:
+      S: "-1/Y"
+      X: 1

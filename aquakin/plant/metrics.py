@@ -449,6 +449,7 @@ def effluent_quality_index(
     model: CompiledModel | None = None,
     *,
     params=None,
+    time_unit: str | None = None,
 ) -> float:
     """EQI with the updated BSM1 / BSM2 weights (Alex et al. 2008).
 
@@ -463,6 +464,31 @@ def effluent_quality_index(
     a :class:`~aquakin.plant.streams.StreamSeries` -- ``effluent_quality_index(eff)``
     -- or the explicit ``(t, C_traj, Q_traj, model)`` form, which needs all four
     (a :class:`TypeError` names the ones missing).
+
+    Parameters
+    ----------
+    stream_or_t : StreamSeries or array-like
+        The effluent, or its save times ``(n_t,)``.
+    C_traj, Q_traj, model : optional
+        With times: the concentrations ``(n_t, n_species)``, the flow
+        ``(n_t,)`` and the model.
+    params : array-like, optional
+        The model's parameters, for its composition and BOD.
+    time_unit : str, optional
+        The time unit the flow is per (the plant's clock); ``None`` means
+        per day.
+
+    Returns
+    -------
+    float
+        The EQI (kg/d).
+
+    Raises
+    ------
+    TypeError
+        If the explicit form is missing an argument.
+    ValueError
+        If ``time_unit`` is not a unit of time.
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
@@ -481,7 +507,7 @@ def effluent_quality_index(
         + _EQI_WEIGHTS["TKN"] * TKN_t
         + _EQI_WEIGHTS["SNO"] * SNO_t
     )
-    return float(time_average(integrand, t) * 1e-3)
+    return float(time_average(per_day(integrand, time_unit), t) * 1e-3)
 
 
 def aeration_energy(

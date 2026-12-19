@@ -26,7 +26,14 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.time_expr import CONSTANTS
-from aquakin.plant.control_law import CHANNELS, ControlLawError, compile_law, measured_law_text
+from aquakin.plant.control_law import (
+    CHANNELS,
+    ControlLaw,
+    ControlLawError,
+    compile_law,
+    measured_law_text,
+)
+from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
@@ -154,7 +161,25 @@ class PIController(FlowParameterized):
     parameter_settings = ("setpoint", "Kp", "Ti", "Tt", "offset")
 
     def __post_init__(self) -> None:
+        _ = self._law  # read now, so a setting it refuses is refused here
+
+    @property
+    def _law(self) -> ControlLaw | None:
+        """The measured species or channel as a compiled law (``None`` for a
+        controller on a signal), of the live settings: checked and compiled
+        afresh when one is edited (:func:`~aquakin.plant.derived.derived`).
+
+        Raises
+        ------
+        ValueError
+            If the settings are refused (see :meth:`_compile_law`).
+        """
+        return derived(self, "_law_memo", settings(self), self._compile_law)
+
+    def _compile_law(self) -> ControlLaw | None:
+        """Check the settings and compile :attr:`_law` from them."""
         what = f"PIController '{self.name}'"
+        law = None
         if (self.measured_species is None) == (self.measured_signal is None):
             raise ValueError(
                 f"{what} requires exactly one of measured_species= (a species of the "
@@ -182,7 +207,7 @@ class PIController(FlowParameterized):
                     f"'{self.model.name}', and not a measurement channel "
                     f"({', '.join(CHANNELS)}).{hint}"
                 )
-            self._law = compile_law(text, {}, self.model, what=what)
+            law = compile_law(text, {}, self.model, what=what)
         if self.Ti <= 0.0:
             raise ValueError(f"PIController '{self.name}': Ti must be > 0.")
         if not self.out_min <= self.out_max:
@@ -192,6 +217,7 @@ class PIController(FlowParameterized):
             )
         if self.use_antiwindup and self.Tt <= 0.0:
             raise ValueError(f"PIController '{self.name}': Tt must be > 0 with anti-windup.")
+        return law
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The setpoint and the tuning; ``Tt`` only with anti-windup, where it acts."""
@@ -235,8 +261,9 @@ class PIController(FlowParameterized):
         (:class:`~aquakin.plant.units.SpeciesReader`)."""
         if self.measured_species is None:
             return frozenset()
-        assert self.model is not None, "a measured species has its model"
-        return self._law.species_read(self.model.species)
+        law = self._law
+        assert self.model is not None and law is not None, "a measured species has its model"
+        return law.species_read(self.model.species)
 
     @property
     def output_ports(self) -> list[str]:
@@ -264,8 +291,10 @@ class PIController(FlowParameterized):
             stream.model,
             f"its measured_species '{self.measured_species}'",
         )
+        law = self._law
+        assert law is not None, "a controller on a stream has its law"
         # A species or a channel reads no time, so the law is read at t = 0.
-        return self._law(0.0, stream.C, {}, params)
+        return law(0.0, stream.C, {}, params)
 
     def _output(self, state: jnp.ndarray, inputs: dict[str, Stream], params=None, signals=None):
         """Return ``(u, u_sat, e)``: raw output, saturated output, error, at the
@@ -370,14 +399,30 @@ class ExpressionController(StatelessUnit, FlowParameterized):
         return dict(self.constants)
 
     def __post_init__(self) -> None:
+        self.constants = {str(k): float(v) for k, v in self.constants.items()}
+        _ = self._law  # read now, so a law that cannot be read is refused here
+
+    @property
+    def _law(self) -> ControlLaw:
+        """The compiled law of the live settings, compiled afresh when one is
+        edited (:func:`~aquakin.plant.derived.derived`).
+
+        Raises
+        ------
+        ControlLawError
+            If ``signal_name`` is a channel's name or the law cannot be read.
+        """
+        return derived(self, "_law_memo", settings(self), self._compile_law)
+
+    def _compile_law(self) -> ControlLaw:
+        """Check the settings and compile :attr:`_law` from them."""
         what = f"ExpressionController '{self.name}'"
         if self.signal_name in CHANNELS:
             raise ControlLawError(
                 f"{what}: signal_name '{self.signal_name}' is the name of a measurement "
                 f"channel, which a law reads as the channel; choose another name."
             )
-        self.constants = {str(k): float(v) for k, v in self.constants.items()}
-        self._law = compile_law(self.law, self.constants, self.model, what=what)
+        return compile_law(self.law, self.constants, self.model, what=what)
 
     @property
     def signal_names(self) -> tuple[str, ...]:

@@ -50,7 +50,7 @@ from aquakin.integrate._linalg import (
     _unit_diagonal_scale,
 )
 from aquakin.integrate._transforms import dphysical_dunconstrained
-from aquakin.integrate.calibration.result import CalibrationResult
+from aquakin.integrate.calibration.result import CalibrationResult, warn_unscaled_posterior
 from aquakin.integrate.fisher import FisherInformation
 
 # Loadings below this fraction of a direction's largest are ignored when fixing
@@ -247,6 +247,7 @@ def _source_fields(source, names, values, transforms):
     if isinstance(source, FisherInformation):
         return source.matrix, source.names, source.values, source.transforms, {}
     if isinstance(source, CalibrationResult):
+        warn_unscaled_posterior(source, "identifiability")
         at_bound = dict(getattr(source, "at_bound", None) or {})
         if source.joint_hessian is not None:
             F, nm = source.joint_hessian, source.joint_names
