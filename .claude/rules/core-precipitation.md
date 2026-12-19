@@ -87,17 +87,14 @@ makes; the plan checks only that each named species is declared.
 species) + `rate_constant` **auto-derives its precipitation reaction**: the
 schema's `_synthesize_precipitation_reactions` (`schema/precipitation.py`) emits `<name>_precipitation` with
 rate `k * [solid] * {R_<name>}` and stoichiometry that consumes each ion's
-`species` at `-count` and produces `solid` at `+1` (species-less `proton`/
-`hydroxide` ions carry no mass term), so it cannot drift from the ion counts
-(vivianite Fe₃(PO₄)₂ gets `-3`/`-2`). The rate constant is namespaced `<name>_precipitation.k`. A model whose only
+`species` at `-count * molar_mass / solid_molar_mass` and produces `solid` at
+`+1` (species-less `proton`/`hydroxide` ions carry no mass term), so it cannot
+drift from the ion counts (vivianite Fe₃(PO₄)₂ gets `-3`/`-2` in mol/m3). The rate constant is namespaced `<name>_precipitation.k`. A model whose only
 processes are precipitation may omit `reactions:` entirely; omitting `solid`/
 `rate_constant` falls back to a hand-written reaction referencing `{R_<name>}`.
 
-**Ksp(T).** `pKsp` is the value at the reference temperature (25 °C); `dH_sp`
-(enthalpy of dissolution, J/mol) van't Hoff-corrects it,
-`Ksp(T) = Ksp(Tref)·exp(dH_sp/R·(1/Tref − 1/T))` — the same form and reference as
-the dissociation constants. `dH_sp = 0` (default) leaves Ksp temperature-
-independent (backward compatible).
+**Ksp(T).** `pKsp` is at 25 °C; `dH_sp` (J/mol, default 0) van't Hoff-corrects
+it with the same form and reference temperature as the dissociation constants.
 
 **Shared ionic strength.** When precipitation composes with a `speciation:`
 block, set `ionic_strength_field: I_aq` on **both** blocks: `solve_ph` optionally
@@ -141,11 +138,15 @@ is the worked example (digester supernatant, struvite + calcite, fixed
 operating pH); the test suite also exercises the speciation→precipitation
 composition.
 
-**Units.** The worked model uses **mol/m³ (= mmol/L)** for the ions and
-solids so the precipitation stoichiometry is exact (one mole of mineral consumes
-one mole of each constituent ion), with the per-ion `molar_mass: 1000`
-converting mol/m³ → the mol/L the IAP/Ksp use. `clip_negative_states: true`
-protects the supersaturation term from a transiently-negative ion state.
+**Units.** `molar_mass` (an ion) and `solid_molar_mass` (the solid) take a
+state to mol/L; the solid's is resolved only by `resolve_solid_molar_mass`
+(`core/precipitation_plan.py`: omitted, the ions' shared factor; differing,
+refused), for the synthesized reaction and the plan alike. The equilibrium
+solve converts ions and solids to one common unit and back
+(`EquilibriumSystem.ion_to_ref` / `solid_to_ref`), so **`Cmat` stays the
+integer counts: never scale it for units**, since the mass balance and the SI
+exponents must be one matrix for the convex formulation to hold. Equal factors
+convert by exactly 1, keeping the mol/m3 models' numbers bit-identical.
 
 **Chemical-P removal model + AD limitation at extreme supersaturation.**
 [`precipitation_metal_phosphate.yaml`](aquakin/models/precipitation_metal_phosphate.yaml)
