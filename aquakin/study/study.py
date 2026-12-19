@@ -69,9 +69,11 @@ from aquakin.study.common import (
     FIT_SNAPSHOT,
     FITTED_FILE,
     FROZEN_FILE,
+    KIND_FIELDS,
     PARAMETERS_FILE,
     PARTIAL,
     RANKING_FILE,
+    REACTOR_KIND_FIELDS,
     RESULT_STATES,
     RESULTS,
     RUN_FILE,
@@ -573,6 +575,34 @@ def _check_posterior(study: _Study, where: str) -> None:
 
 
 def _check_kind(study: _Study, where: str) -> None:
+    _check_settings(study, where)
+    _check_fields(study, where)
+
+
+def _check_fields(study: _Study, where: str) -> None:
+    """Refuse a setting the study's kind does not use, which the run would ignore.
+
+    A setting given its default is left alone, as for a reactor study's
+    flowsheet settings: it changes nothing, and it lets a study written from
+    another kind's settings turn one off (``laplace: false`` in a design).
+    """
+    allowed = KIND_FIELDS[study.kind] if study.reactor is None else REACTOR_KIND_FIELDS[study.kind]
+    fields = type(study).model_fields
+    unused = [
+        name
+        for name in fields
+        if name not in (*allowed, "kind", "flowsheet")
+        and getattr(study, name) != fields[name].get_default()
+    ]
+    if unused:
+        target = "" if study.reactor is None else " of a reactor"
+        raise StudyError(
+            f"{where}: {_a(study.kind)} study{target} does not use {', '.join(unused)}; "
+            f"remove {'it' if len(unused) == 1 else 'them'}"
+        )
+
+
+def _check_settings(study: _Study, where: str) -> None:
     if study.kind in _SOURCES:
         _check_source(study, where)
         if study.kind == "posterior":

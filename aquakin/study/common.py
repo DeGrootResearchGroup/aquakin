@@ -97,6 +97,139 @@ Kind = Literal[
     "scenarios",
 ]
 KINDS: tuple[str, ...] = get_args(Kind)
+
+_COMMON = ("description", "parameters", "initial_state", "influents")
+_FIT = ("free", "observables", "data", "t_span", "sigma", "estimate_sigma")
+_FIT_OPTIONS = ("transforms", "use_priors", "n_starts", "max_iter", "time_unit")
+#: An evaluation's settings: an evaluate study's, and a scenarios study's for
+#: the evaluation of each run.
+_EVALUATION = (
+    "window",
+    "channels",
+    "limits",
+    "indices",
+    "costs",
+    "grid_factor",
+    "aeration_system",
+    "do_saturation",
+    "digester_feed_T_C",
+    "digester_T_C",
+)
+
+#: The fields a kind shows when it studies a batch reactor (``reactor:``) in place
+#: of the flowsheet; a kind not listed takes no reactor.
+REACTOR_KIND_FIELDS = {
+    "fisher": (
+        "description",
+        "reactor",
+        "experiments",
+        "observed",
+        "parameters",
+        "free",
+        "t_obs",
+        "sigma",
+        "time_unit",
+        "transforms",
+    ),
+    "design": (
+        "description",
+        "reactor",
+        "experiments",
+        "observed",
+        "base_experiments",
+        "parameters",
+        "free",
+        "t_obs",
+        "sigma",
+        "time_unit",
+        "criterion",
+        "subset",
+        "optimize_times",
+        "time_bounds",
+        "min_spacing",
+        "initial_bounds",
+        "transforms",
+        "max_iter",
+    ),
+    "calibrate": (
+        "description",
+        "reactor",
+        "experiments",
+        "observed",
+        "parameters",
+        "free",
+        "sigma",
+        "estimate_sigma",
+        *_FIT_OPTIONS,
+        "laplace",
+    ),
+    "profile": (
+        "description",
+        "reactor",
+        "experiments",
+        "observed",
+        "parameters",
+        "free",
+        "sigma",
+        "estimate_sigma",
+        "profile",
+        "grid",
+        "delta",
+        *_FIT_OPTIONS,
+    ),
+}
+
+
+#: The fields each kind shows, and takes, when it studies the flowsheet.
+KIND_FIELDS = {
+    "simulate": (*_COMMON, "time", "streams", "states", "boundaries", "observables", "integrator"),
+    "fisher": (
+        *_COMMON,
+        "free",
+        "observables",
+        "t_obs",
+        "t_span",
+        "sigma",
+        "relative_sigma",
+        "sigma_floor",
+        "sensitivity",
+        "time_unit",
+        "transforms",
+        "integrator",
+    ),
+    "calibrate": (*_COMMON, *_FIT, *_FIT_OPTIONS, "laplace", "integrator"),
+    "profile": (*_COMMON, *_FIT, "profile", "grid", "delta", *_FIT_OPTIONS, "integrator"),
+    "posterior": ("description", "fit", "n_chains", "n_draws", "n_warmup", "seed", "prior_space"),
+    "rank": (
+        *_COMMON,
+        "free",
+        "candidates",
+        "base",
+        "t_obs",
+        "t_span",
+        "criterion",
+        "sensitivity",
+        "time_unit",
+        "transforms",
+        "integrator",
+    ),
+    "evaluate": ("description", "simulation", *_EVALUATION),
+    "scenarios": (
+        *_COMMON,
+        "scenarios",
+        "sweep",
+        "time",
+        "streams",
+        "states",
+        "boundaries",
+        "observables",
+        "integrator",
+        *_EVALUATION,
+    ),
+    # A batch reactor's experiments only: no fields of a flowsheet study.
+    "design": (),
+}
+
 #: Every state :func:`check_study` can report (see :class:`StudyStatus`).
 STATES = ("not run", "fresh", "stale", "damaged", "failed", "cancelled")
 #: The states of a study whose last run finished, so it has results to show or replace.
