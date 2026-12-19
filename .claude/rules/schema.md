@@ -55,23 +55,17 @@ shipped model is: `docs/model_catalog.md`.
 
 ## `molar_mass` in `speciation:` / `precipitation:`
 
-- `molar_mass` converts the species' state to mol/L
-  (`mol/L = state / molar_mass`), so the declared unit fixes it: exactly the
-  unit's factor for a molar species (`conversion_factor(units, "mol/L")`), a
-  molecular weight of at least 1 g/mol times the unit's factor for a mass
-  species, and the element's weight for a mass counted as C, N, P or S
-  (`_ELEMENT_WEIGHTS`). A mineral's `solid_molar_mass` follows the same
-  convention for its solid. **When you change a species' `units`, update every
-  `molar_mass` that refers to it**; otherwise pH, saturation indices and the
-  precipitation stoichiometry shift silently.
+- `molar_mass` (and a mineral's `solid_molar_mass`) converts a state to mol/L
+  (`mol/L = state / molar_mass`), so the declared unit fixes it (the unit's
+  factor for an amount; for a mass, a molecular weight times it, the element's
+  for `g_N/m3`). **When you change a species' `units`, update every
+  `molar_mass` that refers to it**, or pH, SI and stoichiometry shift silently.
 - The load-time audit (`_audit_speciation_molar_mass` in
   `schema/precipitation.py`) only warns (`SpeciationUnitsWarning`), skips blank,
   unparseable and non-mass / non-molar units, and must keep **zero false
   positives on every shipped model**
   (`test_speciation_units_audit.py::test_shipped_models_do_not_warn`). Do not
-  make it an error or widen it without re-checking every shipped model. It
-  also warns when `precipitation:` reads the pH `speciation:` produces under a
-  different `activity_model` (`_audit_activity_models`).
+  make it an error or widen it without re-checking every shipped model.
 
 ## Parameters and priors
 

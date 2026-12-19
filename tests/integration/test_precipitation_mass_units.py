@@ -8,8 +8,6 @@ The same water written in mol/m3 and in mass units must give the same moles
 in every mode, and conserve them.
 """
 
-import warnings
-
 import jax
 import numpy as np
 import pytest
@@ -199,7 +197,5 @@ precipitation:
     with pytest.raises(ValueError, match="are none \\(no ion has a state\\)"):
         aquakin.load_model_from_file(str(path))
     path.write_text(body.replace("solid: X_s\n", "solid: X_s\n      solid_molar_mass: 1000\n"))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = aquakin.load_model_from_file(str(path))
+    model = aquakin.load_model_from_file(str(path))
     assert np.asarray(model.stoich_matrix)[0, model.species_index["X_s"]] == 1.0
