@@ -350,6 +350,60 @@ def test_modified_e_greedy_stops_and_exchange_adds():
     assert ex.value <= g.value
 
 
+def _brute_force_modified_e(F, budget):
+    """The least condition number of any non-empty design of at most
+    ``budget`` distinct candidates, and its counts."""
+    designs = [
+        np.array(n) for n in itertools.product([0, 1], repeat=len(F)) if 0 < sum(n) <= budget
+    ]
+    values = [design_criterion(np.einsum("c,cij->ij", n, F), "modified_E") for n in designs]
+    k = int(np.argmin(values))
+    return float(values[k]), designs[k]
+
+
+def test_modified_e_without_a_base_is_the_exact_optimum_not_the_empty_design():
+    """With no base, selection adds a ridge, on which the empty design has the
+    least possible condition number (1) while determining nothing. Auto must
+    still return the exact optimum over the designs that determine every
+    parameter (#1481)."""
+    rng = np.random.default_rng(0)
+    F = np.array(
+        [(lambda a: a.T @ a)(rng.standard_normal((2, 3)) * rng.uniform(0.3, 3)) for _ in range(7)]
+    )
+    best, counts = _brute_force_modified_e(F, 4)
+    r = design_from_candidates(F, budget=4, criterion="modified_E")
+    assert r.regularized and r.method == "exhaustive"
+    assert r.value == pytest.approx(best, rel=1e-12)
+    np.testing.assert_array_equal(r.counts, counts)
+
+
+def test_modified_e_ranks_determined_designs_by_the_plain_criterion():
+    """Two nearly parallel rank-one candidates determine the parameters with a
+    smallest eigenvalue near the selection ridge, which then reorders the
+    designs: the ridge ranks (0, 2) first, the plain condition number (0, 1),
+    about 13 times smaller. Auto and exchange compare the plain criterion once
+    a design is determined (#1481)."""
+    eps = 3e-4
+    F = np.stack([np.outer(v, v) for v in ([1.0, 0.0], [1.0, eps], [0.3, 0.15 * eps])])
+    best, counts = _brute_force_modified_e(F, 2)
+    assert counts.tolist() == [1, 1, 0]
+    for method in ("auto", "exchange"):
+        r = design_from_candidates(F, budget=2, criterion="modified_E", method=method)
+        assert r.value == pytest.approx(best, rel=1e-12)
+        assert r.counts.tolist() == [1, 1, 0]
+
+
+def test_modified_e_with_no_determined_design_in_budget_spends_the_budget():
+    """When no affordable design determines the parameters, auto does not
+    return the enumerated empty design: it falls back to greedy and exchange,
+    which add the best candidate while the design is singular."""
+    F = _random_pool(0, n_c=5, rank=1)
+    r = design_from_candidates(F, budget=2, criterion="modified_E")
+    assert r.method == "exchange"
+    assert r.counts.sum() == 2
+    assert r.value == np.inf
+
+
 def test_exchange_skips_removals_with_nothing_to_swap_in():
     """When every other candidate is at its cap, dropping one leaves nothing
     to add in its place, and exchange keeps the design."""
@@ -407,14 +461,13 @@ def test_internal_singular_and_projection_edges():
 
     ctx = _Context(3, np.ones(3), 2.0, np.zeros(3), np.ones(3), "D")
     # Greedy stops when no addition has a finite value.
-    n = _greedy(np.zeros(3), ctx, lambda n: 0.0, lambda n: np.full(3, -np.inf))
+    n = _greedy(np.zeros(3), ctx, lambda n: (lambda n: 0.0, lambda n: np.full(3, -np.inf)))
     assert n.tolist() == [0.0, 0.0, 0.0]
     # Exchange stops at its pass limit even while it is still improving.
     n = _exchange(
         np.zeros(3),
         ctx,
-        lambda n: float(n.sum()),
-        lambda n: n.sum() + 1.0 + np.zeros(3),
+        lambda n: (lambda n: float(n.sum()), lambda n: n.sum() + 1.0 + np.zeros(3)),
         max_passes=1,
     )
     assert n.sum() == 1.0
