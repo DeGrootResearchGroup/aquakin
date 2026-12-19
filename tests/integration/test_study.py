@@ -731,6 +731,93 @@ def test_a_rank_study(project):
     assert ranking["improvement"][0] > 0.0 and ranking["improvement"][1] == pytest.approx(0.0, abs=0)
 
 
+def test_a_fisher_study_without_a_span_runs_its_plant_from_0(project):
+    """With no ``t_span`` the plant runs from 0 to the last sampling time, as the
+    form says (#1468), not from the first sampling time."""
+    t_obs = [0.1, 0.2, 0.3]
+    observables = [("effluent", ["SS", "COD"])]
+    folder = _study(
+        project,
+        "fisher",
+        {
+            "kind": "fisher",
+            "free": ["asm1_local.muH"],
+            "observables": [{"stream": o, "channels": c} for o, c in observables],
+            "t_obs": t_obs,
+            "sigma": 1,
+        },
+    )
+    run_study(folder)
+    matrix, rows, _ = read_matrix(folder / "results" / "fisher.csv")
+    plant = Plant.from_spec(project / "flowsheet.yaml")
+
+    def direct(span):
+        return plant_fisher_information(
+            plant, observables, np.asarray(t_obs), rows, sigma=1.0, t_span=span
+        ).matrix
+
+    np.testing.assert_allclose(matrix, direct((0.0, 0.3)), rtol=1e-10)
+    # Not the span from the first sampling time, which gives another matrix.
+    assert not np.allclose(matrix, direct((0.1, 0.3)), rtol=1e-3)
+
+
+def test_a_calibration_study_without_a_span_fits_the_curve_it_saves(project):
+    """With no ``t_span`` the fit runs the plant from 0, as ``fitted.csv`` does,
+    so data made from 0 and first sampled at 0.1 give back their ``muH`` (#1468);
+    from the first sampling time the fit compared the data with another curve."""
+    folder = project / "studies" / "nospan"
+    _synthetic_data(project, folder, 5.0)
+    study = {k: v for k, v in FIT.items() if k != "t_span"}
+    (folder / "study.yaml").write_text(
+        yaml.safe_dump({"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **study}})
+    )
+    assert run_study(folder).state == "fresh"
+    fitted = read_named_values(folder / "results" / "parameters.yaml")["asm1_local.muH"]
+    assert fitted == pytest.approx(5.0, rel=1e-3)
+    _, curve = read_trajectory(folder / "results" / "fitted.csv")
+    _, data = read_trajectory(folder / "data.csv")
+    np.testing.assert_allclose(curve["effluent.SNH"], data["effluent.SNH"], rtol=1e-4)
+
+
+class _Stop(Exception):
+    """Ends a run once the analysis has been called, its arguments recorded."""
+
+
+@pytest.mark.parametrize(
+    ("kind", "function"),
+    [("profile", "plant_profile_likelihood"), ("rank", "plant_rank_sensor_sets")],
+)
+def test_profile_and_rank_studies_without_a_span_run_from_0(project, monkeypatch, kind, function):
+    """The span each analysis is given when the study has none: from 0 to the
+    last data or sampling time (#1468)."""
+    import aquakin.plant as plant_module
+
+    folder = project / "studies" / kind
+    _synthetic_data(project, folder, 4.0)  # sampled at 0.1 ... 0.5
+    fit = {k: v for k, v in FIT.items() if k != "t_span"}
+    settings = {
+        "profile": {**fit, "profile": "asm1_local.muH", "grid": [3.5, 4.0]},
+        "rank": {
+            "free": ["asm1_local.muH"],
+            "t_obs": [0.1, 0.3, 0.5],
+            "candidates": [
+                {"name": "a", "observables": [{"stream": "effluent", "channels": ["SNH"]}], "sigma": 0.1}
+            ],
+        },
+    }[kind]
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": {"kind": kind, **settings}}))
+    asked = {}
+
+    def analysis(*args, **kw):
+        asked["t_span"] = kw["t_span"]
+        raise _Stop("the analysis was called")
+
+    monkeypatch.setattr(plant_module, function, analysis)
+    with pytest.raises(_Stop, match="the analysis was called"):
+        run_study(folder)
+    assert asked["t_span"] == (0.0, 0.5)
+
+
 def test_a_steady_state_simulation_saves_measured_channels(project):
     folder = _study(
         project,

@@ -139,7 +139,12 @@ paths:
   parameters, else `aquakin.composition_table`, the shipped per-species COD/N/P content tables;
   `composition_table(net, electron_acceptor_cod=False)` = lab COD, the default
   `True` = the electron-equivalent convention `check_conservation` wants;
-  `params=` reads a calibrated/BSM-specific composition such as `i_XB`). Closes
+  `params=` reads a calibrated/BSM-specific composition such as `i_XB`). It
+  scales each species by its declared unit against the unit its content is
+  stated per (the shipped base's, else g/m³ or mol/m³), so ASM1 with kg
+  biomass sums alike; the measurement labels of results come from
+  `measures.channel_unit` (`saved/index.measure_units`), never from the
+  species' units. Closes
   BSM1 to ~1e-7 and BSM2 (two models, biogas, recycles) to COD ~0.08% / N
   ~0.03% at steady state; the gas integrals are exact at steady state and
   otherwise accurate to the `t_eval` sampling. **Exception: a lumped-TSS
