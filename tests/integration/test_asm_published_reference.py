@@ -259,7 +259,7 @@ def test_heterotroph_growth_switches_on_electron_acceptor(name):
 
 # Rate at 10 deg C over rate at 20 deg C for a process whose only temperature-
 # dependent constant is the one named: the published 10 deg C value over the
-# 20 deg C one (Henze et al. 1999, Table 9 for ASM2d; Gujer et al. 1999 for ASM3).
+# 20 deg C one (IWA STR No. 9: Table 4.3 for ASM2d, Table 8.1 for ASM3).
 _PUBLISHED_10C_RATIOS = {
     "asm2d": [
         ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
@@ -268,7 +268,7 @@ _PUBLISHED_10C_RATIOS = {
         ("Lysis_1", 0.2 / 0.4),                       # b_H 0.4 -> 0.2
         ("Storage_of_XPHA", 2.0 / 3.0),               # q_PHA 3 -> 2
         ("Aerobic_storage_of_XPP", 1.0 / 1.5),        # q_PP 1.5 -> 1
-        ("Aerobic_growth_of_XPAO", math.exp(-0.7)),   # mu_PAO theta_T 0.07 (Rieger 2001, Table 4)
+        ("Aerobic_growth_of_XPAO", 0.67 / 1.0),       # mu_PAO 1 -> 0.67
         ("Lysis_of_XPAO", 0.1 / 0.2),                 # b_PAO 0.2 -> 0.1
         ("Lysis_of_XPP", 0.1 / 0.2),
         ("Lysis_of_XPHA", 0.1 / 0.2),
@@ -286,7 +286,7 @@ _PUBLISHED_10C_RATIOS = {
         ("Aerobic_respiration_of_XSTO", 0.1 / 0.2),
         ("Anoxic_respiration_of_XSTO", 0.05 / 0.1),
         ("Growth_of_autotrophic_nitrifying_organisms", 0.35 / 1.0),
-        ("Aerobic_endogenous_respiration_of_XA", math.exp(-1.05)),  # theta_T 0.105 (Rieger 2001, Table 8)
+        ("Aerobic_endogenous_respiration_of_XA", 0.05 / 0.15),
         ("Anoxic_endogenous_respiration_of_XA", 0.02 / 0.05),
     ],
     "asm3_biop": [

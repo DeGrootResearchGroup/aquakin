@@ -53,11 +53,10 @@ conditions:
 clip_negative_states: true
 
 parameters:
-  # Temperature: Gujer et al. (1999) give each kinetic constant at 20 and 10 deg C; each
+  # Temperature: Gujer et al. (1999; IWA STR No. 9 Table 8.1) give each kinetic constant at 20 and 10 deg C; each
   # rate constant is corrected as theta^(T - 293.15) with theta = (k20/k10)^(1/10),
   # the Arrhenius form that reproduces both values. Affinity, yield and
   # composition constants are not corrected.
-  # bA_O2 takes ASM3's theta_T = 0.105 as Rieger et al. (2001, Table 8) list it.
   KALK: {value: 0.0001, transform: positive_log, bounds: [1e-06, 0.01], units: "kmol/m3"}
   KA_O2: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_O2/m3"}
   KNH4: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_N/m3"}
@@ -76,7 +75,7 @@ parameters:
   YSTO_NOX: {value: 0.8, transform: positive_log, bounds: [0.008, 80.0], units: "g_COD/g_COD"}
   YSTO_O2: {value: 0.85, transform: positive_log, bounds: [0.0085, 85.0], units: "g_COD/g_COD"}
   bA_NOX: {value: 0.05, transform: positive_log, bounds: [0.0005, 5.0], units: "1/d", temperature: {theta: 1.095958, ref_T: 293.15}}
-  bA_O2: {value: 0.15, transform: positive_log, bounds: [0.0015, 15.0], units: "1/d", temperature: {theta: 1.110711, ref_T: 293.15}}
+  bA_O2: {value: 0.15, transform: positive_log, bounds: [0.0015, 15.0], units: "1/d", temperature: {theta: 1.116123, ref_T: 293.15}}
   bH_NOX: {value: 0.1, transform: positive_log, bounds: [0.001, 10.0], units: "1/d", temperature: {theta: 1.071773, ref_T: 293.15}}
   bH_O2: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d", temperature: {theta: 1.071773, ref_T: 293.15}}
   bSTO_NOX: {value: 0.1, transform: positive_log, bounds: [0.001, 10.0], units: "1/d", temperature: {theta: 1.071773, ref_T: 293.15}}
