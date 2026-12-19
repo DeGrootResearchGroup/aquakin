@@ -273,6 +273,55 @@ def test_interp_ci_clean_bowl():
     assert 0.0 < lo < 1.0 and 3.0 < hi < 4.0
 
 
+@pytest.mark.parametrize("centre", [2.0, 2.3, 1.6])
+def test_interp_ci_is_exact_for_a_quadratic_profile_on_a_coarse_grid(centre):
+    """A quadratic profile ``(x - centre)^2`` on a grid one unit apart has the
+    interval ``centre -/+ sqrt(1.92)``. A straight line between grid points
+    crosses inside the convex profile, and measuring from the lowest grid point
+    rather than the profile's minimum moves the threshold: both narrowed the
+    interval (#1482)."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.arange(0.0, 5.0)
+    loss = (grid - centre) ** 2
+    lo, hi = _interp_ci(grid, loss - loss.min(), delta=1.92)
+    np.testing.assert_allclose([lo, hi], [centre - np.sqrt(1.92), centre + np.sqrt(1.92)], rtol=1e-12)
+
+
+def test_interp_ci_beside_a_failed_point_interpolates_what_it_can():
+    """Next to a failed inner fit (NaN) the crossing takes its third point from
+    beyond the bracket; with none there, it is the straight line between the
+    bracket's points; and a minimum next to a NaN is measured from the grid."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.arange(0.0, 5.0)
+    # Upper side: the bracket (2, 3) takes 4 as its third point, since 1 failed.
+    with pytest.warns(UserWarning, match="lower confidence bound is indeterminate"):
+        lo, hi = _interp_ci(grid, np.array([np.nan, np.nan, 0.0, 1.0, 4.0]), delta=1.92)
+    assert lo is None
+    assert hi == pytest.approx(2.0 + np.sqrt(1.92), rel=1e-12)
+    # Lower side of a three-point grid: no third point, a straight line.
+    with pytest.warns(UserWarning, match="upper confidence bound is indeterminate"):
+        lo, hi = _interp_ci(grid[:3], np.array([4.0, 0.0, np.nan]), delta=1.92)
+    assert lo == pytest.approx(1.0 - 1.92 / 4.0, rel=1e-12) and hi is None
+
+
+def test_interp_ci_measures_from_the_grid_when_the_vertex_is_a_threshold_below():
+    """A grid so coarse that the parabola through the lowest point puts the
+    minimum more than the threshold below it cannot place the minimum: the
+    threshold is then measured from the grid minimum, so the interval does not
+    collapse to open."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.arange(0.0, 3.0)
+    delta_loss = np.array([100.0, 0.0, 1e-4])  # vertex 12.5 below the middle point
+    lo, hi = _interp_ci(grid, delta_loss, delta=1.92)
+    assert hi is None  # never crosses on the upper side
+    # The crossing on the parabola through all three points, at level 1.92.
+    a, b, c = np.polyfit(grid, delta_loss, 2)
+    assert lo == pytest.approx((-b - np.sqrt(b * b - 4 * a * (c - 1.92))) / (2 * a), rel=1e-10)
+
+
 def test_interp_ci_nan_in_crossing_region_warns_and_is_open():
     """A failed inner fit (NaN) between the minimum and the lower edge blocks
     that side: it returns None but WARNS, so it is not silently read as

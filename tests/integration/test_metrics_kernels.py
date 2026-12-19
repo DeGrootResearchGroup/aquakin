@@ -236,3 +236,63 @@ def test_the_explicit_form_names_what_is_missing_and_works_once_given(metric, as
     else:
         # EQI of a constant effluent: Q * (B_TKN*TKN + B_NO*SNO) / 1000, with TKN = SNH here.
         assert float(value) == pytest.approx(500.0 * (30.0 * 4.0 + 10.0 * 6.0) / 1000.0, rel=1e-12)
+
+
+def test_effluent_quality_index_scales_lumped_tss_once_for_mixed_units():
+    """For a mixed-unit model whose lumped XTSS state is in g/m3 while
+    particulates are in kg/m3, lumped_tss_weights already encodes g TSS / kg
+    particulate. Evaluating EQI must apply those weights to raw model-unit
+    concentrations (not pre-scaled g/m3 arrays) and scale the resulting TSS
+    state to g/m3 once."""
+    import numpy as np
+
+    from aquakin.core.compiler import compile_model
+    from aquakin.plant._constants import lumped_tss_state
+    from aquakin.schema.loader import parse_model_yaml
+    from aquakin.schema.model_spec import ModelSpec
+
+    doc = parse_model_yaml(
+        """
+model: {name: mixed_unit_lumped_tss, version: "1.0", description: "mixed-unit XTSS", references: []}
+species:
+  - {name: SNO, description: "Nitrate", default_concentration: 0.0, units: "g/m3"}
+  - {name: SND, description: "Soluble organic N", default_concentration: 0.0, units: "g/m3"}
+  - {name: SNH, description: "Ammonia", default_concentration: 0.0, units: "g/m3"}
+  - {name: XND, description: "Particulate organic N", default_concentration: 0.0, units: "kg/m3"}
+  - {name: SS, description: "Readily biodegradable", default_concentration: 0.0, units: "g/m3"}
+  - {name: SI, description: "Soluble inert", default_concentration: 0.0, units: "g/m3"}
+  - {name: XI, description: "Particulate inert", default_concentration: 0.0, units: "kg/m3"}
+  - {name: XS, description: "Slowly biodegradable", default_concentration: 0.0, units: "kg/m3"}
+  - {name: XB_H, description: "Heterotrophs", default_concentration: 0.1, units: "kg COD/m3"}
+  - {name: XB_A, description: "Autotrophs", default_concentration: 0.0, units: "kg/m3"}
+  - {name: XP, description: "Products", default_concentration: 0.0, units: "kg/m3"}
+  - {name: XTSS, description: "Total suspended solids", default_concentration: 75.0, units: "g/m3"}
+parameters:
+  i_XB: {value: 0.086, units: "g/g"}
+  i_XP: {value: 0.06, units: "g/g"}
+  k: {value: 0.0, units: "1/d"}
+reactions:
+  - {name: r_xnd, rate: "k * [XND]", stoichiometry: {XND: -1.0, XTSS: 0.0}}
+  - {name: r_xi, rate: "k * [XI]", stoichiometry: {XI: -1.0, XTSS: -750.0}}
+  - {name: r_xs, rate: "k * [XS]", stoichiometry: {XS: -1.0, XTSS: -750.0}}
+  - {name: r_xbh, rate: "k * [XB_H]", stoichiometry: {XB_H: -1.0, XTSS: -750.0}}
+  - {name: r_xba, rate: "k * [XB_A]", stoichiometry: {XB_A: -1.0, XTSS: -750.0}}
+  - {name: r_xp, rate: "k * [XP]", stoichiometry: {XP: -1.0, XTSS: -750.0}}
+"""
+    )
+    model = compile_model(ModelSpec.model_validate(doc))
+    assert lumped_tss_state(model) == "XTSS"
+
+    t = jnp.array([0.0, 1.0])
+    C = np.zeros((2, model.n_species))
+    C[:, model.species_index["XB_H"]] = 0.1  # 0.1 kg COD/m3 = 100 g COD/m3
+    C[:, model.species_index["XTSS"]] = 75.0  # 75 g TSS/m3
+    Q = jnp.array([1.0, 1.0])
+
+    # Hand-computed EQI (Q = 1 m3/d, weights TSS=2, COD=1, BOD=2, TKN=30, SNO=10):
+    #   TSS = 0.1 * 750 = 75 g/m3; COD = 100 g/m3; BOD = 25 g/m3 (0.25 * COD);
+    #   TKN = 0.086 * 100 = 8.6 g/m3; SNO = 0.
+    expected = (2.0 * 75.0 + 1.0 * 100.0 + 2.0 * 25.0 + 30.0 * 8.6 + 10.0 * 0.0) * 1e-3
+    assert float(aquakin.effluent_quality_index(t, jnp.asarray(C), Q, model)) == pytest.approx(
+        expected, rel=1e-12
+    )

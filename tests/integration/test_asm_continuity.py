@@ -169,3 +169,63 @@ def test_an_explicit_nitrate_species_is_credited_and_an_unknown_one_raises():
     assert net.check_conservation(nitrate="SNO") == net.check_conservation() == []
     with pytest.raises(ValueError, match="nitrate species 'SNO3' is not a species"):
         net.check_conservation(nitrate="SNO3")
+
+
+# Carbon content (kmol C/kg COD) of each ADM1 species, by the parameter that
+# holds it; S_IC is inorganic carbon itself. Species absent here (S_h2, S_IN,
+# the ions, the headspace pools) carry no carbon in the balance.
+_ADM1_CARBON = {
+    "S_su": "C_su", "S_aa": "C_aa", "S_fa": "C_fa", "S_va": "C_va",
+    "S_bu": "C_bu", "S_pro": "C_pro", "S_ac": "C_ac", "S_ch4": "C_ch4",
+    "S_I": "C_sI", "X_c": "C_xc", "X_ch": "C_ch", "X_pr": "C_pr",
+    "X_li": "C_li", "X_I": "C_xI",
+    **{f"X_{g}": "C_bac" for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2")},
+}
+
+
+def _adm1_carbon_residuals(net, params):
+    """Net carbon each reaction creates per unit rate (kmol C per kg COD)."""
+    p = np.asarray(params)
+    content = np.zeros(len(net.species))
+    for sp, par in _ADM1_CARBON.items():
+        content[net.species_index[sp]] = p[net.param_index[par]]
+    content[net.species_index["S_IC"]] = 1.0
+    return np.asarray(net.compute_stoich(params)) @ content
+
+
+@pytest.mark.parametrize("perturbed", [False, True], ids=["defaults", "calibrated"])
+def test_adm1_conserves_carbon_in_every_biochemical_reaction(perturbed):
+    """Every ADM1 conversion (disintegration, hydrolysis, uptake and biomass
+    decay) conserves carbon: what leaves the organic pools arrives in S_IC.
+
+    Decay turns biomass (C_bac) into composite (C_xc) and so releases
+    C_bac - C_xc = 0.00344 kmol C/kg COD to inorganic carbon, as BSM2 does
+    (#1465); without that term every decay row lost it. The balance is written
+    symbolically, so it must still close with the carbon contents and yields
+    moved off their defaults (``calibrated``). The gas transfer and outflow
+    rows are excluded: liquid and headspace concentrations are on different
+    volumes (their acknowledged convention)."""
+    net = aquakin.load_model("adm1")
+    params = net.default_parameters()
+    if perturbed:
+        for name, factor in (("C_bac", 1.2), ("C_xc", 0.9), ("Y_su", 1.1), ("C_li", 1.05)):
+            i = net.param_index[name]
+            params = params.at[i].set(params[i] * factor)
+    residuals = _adm1_carbon_residuals(net, params)
+    biochemical = [i for i, r in enumerate(net.reaction_names)
+                   if not r.startswith(("transfer_", "gas_outflow_"))]
+    assert len(biochemical) == 19
+    leaks = {net.reaction_names[i]: float(residuals[i]) for i in biochemical
+             if abs(residuals[i]) > 1e-15}
+    assert not leaks, f"reactions that create or destroy carbon: {leaks}"
+
+
+def test_adm1_decay_releases_the_biomass_carbon_excess():
+    """The decay rows' inorganic-carbon coefficient is C_bac - C_xc, the BSM2
+    value (0.0313 - 0.02786 at the defaults)."""
+    net = aquakin.load_model("adm1")
+    stoich = np.asarray(net.compute_stoich(net.default_parameters()))
+    ic = net.species_index["S_IC"]
+    for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2"):
+        row = net.reaction_names.index(f"decay_X_{g}")
+        assert stoich[row, ic] == pytest.approx(0.0313 - 0.02786, rel=1e-12)

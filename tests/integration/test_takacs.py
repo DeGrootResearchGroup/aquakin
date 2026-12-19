@@ -901,3 +901,83 @@ def test_lumped_outlets_fall_back_to_the_tss_factor_when_the_defaults_hold_no_so
     B = sbr_model.species_index["B"]
     assert float(out["underflow"].C[B]) == pytest.approx(200.0, rel=1e-12)
     assert float(out["overflow"].C[B]) == pytest.approx(50.0, rel=1e-12)
+
+
+def _zero_default_solids_model():
+    from aquakin.core.compiler import compile_model
+    from aquakin.schema.loader import parse_model_yaml
+    from aquakin.schema.model_spec import ModelSpec
+
+    doc = parse_model_yaml(
+        """
+model: {name: zero_default_solids, version: "1.0", description: "zero default solids", references: []}
+species:
+  - {name: S, description: "Soluble", default_concentration: 1.0, units: "g/m3"}
+  - {name: X1, description: "Particulate 1", default_concentration: 0.0, units: "g/m3"}
+  - {name: X2, description: "Particulate 2", default_concentration: 0.0, units: "g/m3"}
+parameters:
+  k: {value: 0.0, units: "1/d"}
+reactions:
+  - name: decay
+    rate: "k * [X1]"
+    stoichiometry: {X1: -1.0, S: 1.0}
+"""
+    )
+    return compile_model(ModelSpec.model_validate(doc))
+
+
+def test_per_species_settled_start_splits_blanket_tss_equally_when_defaults_hold_no_solids():
+    """With zero default solids, a per-species settled start shares each
+    layer's TSS equally among the counted particulates (matching the lumped
+    outlet fallback), so each layer's weighted sum equals its target TSS."""
+    model = _zero_default_solids_model()
+    clar = TakacsClarifier(
+        name="c",
+        model=model,
+        area=10.0,
+        height=4.0,
+        n_layers=6,
+        particulate_species=["X1", "X2"],
+        tss_factors={"X1": 1.0, "X2": 2.0},
+        underflow_Q=50.0,
+        init_underflow_Q=50.0,
+        composition_mode="per_species",
+    )
+    expected_per_tss = np.array([0.5, 0.25])  # (1/1)/2 and (1/2)/2
+    assert np.allclose(np.asarray(clar._solids_per_tss), expected_per_tss, rtol=1e-12, atol=0.0)
+    assert np.allclose(
+        np.asarray(clar._equal_solids_per_tss()), expected_per_tss, rtol=1e-12, atol=0.0
+    )
+
+    y0 = np.asarray(clar.initial_state())
+    part = y0[: clar.n_layers * clar._n_part].reshape(clar.n_layers, clar._n_part)
+    factors = np.array([1.0, 2.0])
+    target_tss = clar._initial_blanket_tss(0.0, 50.0)
+
+    for layer in range(clar.n_layers):
+        tss_share = part[layer] * factors
+        assert float(np.sum(tss_share)) == pytest.approx(float(target_tss[layer]), rel=1e-12)
+        assert float(tss_share[0]) == pytest.approx(float(target_tss[layer]) / 2.0, rel=1e-12)
+        assert float(tss_share[1]) == pytest.approx(float(target_tss[layer]) / 2.0, rel=1e-12)
+
+
+def test_per_species_settled_start_returns_zeros_when_no_particulates_count():
+    """When defaults hold no solids and no particulate carries a nonzero TSS
+    factor, the per-species settled start and helper both return zeros."""
+    model = _zero_default_solids_model()
+    clar = TakacsClarifier(
+        name="c",
+        model=model,
+        area=10.0,
+        height=4.0,
+        n_layers=6,
+        particulate_species=["X1", "X2"],
+        tss_factors={"X1": 0.0, "X2": 0.0},
+        underflow_Q=50.0,
+        init_underflow_Q=50.0,
+        composition_mode="per_species",
+    )
+    assert np.array_equal(np.asarray(clar._equal_solids_per_tss()), np.zeros(2))
+    assert np.array_equal(np.asarray(clar._solids_per_tss), np.zeros(2))
+    y0 = np.asarray(clar.initial_state())
+    assert np.array_equal(y0[: clar.n_layers * clar._n_part], np.zeros(clar.n_layers * 2))

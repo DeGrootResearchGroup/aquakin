@@ -29,8 +29,10 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
+    atol_reference_scale,
     check_solve_result,
     jitted_span_solve,
+    state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.events import (
@@ -161,6 +163,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         init_solver_settings(self, model, settings)
         self.conditions = conditions
         self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
+        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
         # The forward-sensitivity solves' compile cache (the plain solve uses the
         # shared cache, :func:`cached_jitted_solver`).
         self._sens_jit_cache: dict = {}
@@ -269,7 +272,11 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         # traced call (solve inside an outer jit/grad) yields a None settings key
         # and bypasses the cache -- it cannot benefit from it anyway.
         settings = reactor_settings_key(self)
-        cache_key = None if settings is None else ("batch", id(self.model), sig, settings)
+        cache_key = (
+            None
+            if settings is None
+            else ("batch", id(self.model), sig, settings, self.atol_reference_scale)
+        )
         jitted = cached_jitted_solver(
             cache_key,
             self._build_jitted_solve,
@@ -299,7 +306,9 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         segments. Every segment runs one compiled solve (parameters, conditions,
         segment bounds and save grid are runtime arguments), shared across
         reactor instances like the plain solve: the cache key is the model, the
-        solver settings, whether a grid is reported and the state events
+        solver settings (with ``atol`` as scaled to this ``C0``, so a start at
+        another scale below the reference compiles its own program), whether a
+        grid is reported and the state events
         located in-solve (:func:`~aquakin.integrate.events.segment_signature`).
         A traced settings key (a solve under an outer trace) builds it uncached.
         """
@@ -311,12 +320,6 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         if t_eval_arr is not None:
             validate_t_eval(t_eval_arr, t0, t1)
         has_t_eval = t_eval_arr is not None
-        settings = reactor_settings_key(self)
-        cache_key = (
-            None
-            if settings is None
-            else ("batch_events", id(self.model), settings, has_t_eval, segment_signature(events))
-        )
         model = self.model
 
         def make_rhs(ctx):
@@ -325,13 +328,21 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
         segment_settings = SegmentSettings(
             rtol=self.rtol,
-            atol=self.atol,
+            atol=state_scaled_atol(self.atol, C0, self.atol_reference_scale),
             max_steps=self.max_steps,
             dtmax=self.dtmax,
             adjoint=self.adjoint,
             order=self.order,
             factormax=self.factormax,
             solver=self.solver,
+        )
+        # Keyed on the segment settings themselves, whose atol is the one scaled
+        # to this C0, so a start at another scale never reuses a stale floor.
+        settings = segment_settings.cache_key()
+        cache_key = (
+            None
+            if settings is None
+            else ("batch_events", id(self.model), settings, has_t_eval, segment_signature(events))
         )
         solve_segment = cached_jitted_solver(
             cache_key,
@@ -418,9 +429,9 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,
         t_eval])``: the time span is an argument, so one compile serves every span."""
         model = self.model
+        atol, reference_scale = self.atol, self.atol_reference_scale
         kw: dict[str, Any] = dict(
             rtol=self.rtol,
-            atol=self.atol,
             adjoint=self.adjoint,
             dtmax=self.dtmax,
             max_steps=self.max_steps,
@@ -438,6 +449,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 saveat=saveat,
                 t0=t0,
                 t1=t1,
+                atol=state_scaled_atol(atol, C0, reference_scale),
                 **kw,
             )
 

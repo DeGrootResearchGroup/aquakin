@@ -36,6 +36,7 @@ from aquakin.plant._constants import (
     grams_per_m3_factors,
     lumped_tss_state,
     model_tss,
+    per_day,
     tss_weights,
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
@@ -267,7 +268,8 @@ class SludgeMetrics:
     """Activated-sludge operating metrics achieved by a solved plant.
 
     All quantities are time-averaged over the solution window (so for a
-    steady-state run they are the steady values).
+    steady-state run they are the steady values), and per day whatever the
+    plant's time unit: an hourly plant's flows are converted.
 
     Attributes
     ----------
@@ -589,8 +591,10 @@ def sludge_metrics(
     eff_port, w_port = _srt_ports(plant, effluent_port, waste_port)
     eff = plant.stream(solution, eff_port, params_full)
     waste = plant.stream(solution, w_port, params_full)
-    eff_solids_rate = eff.Q * tss(eff.C)  # (n_t,) g/d
-    waste_solids_rate = waste.Q * tss(waste.C)
+    # The flows are per the plant's clock; every rate below is per day.
+    clock = plant.time_unit
+    eff_solids_rate = per_day(eff.Q, clock) * tss(eff.C)  # (n_t,) g/d
+    waste_solids_rate = per_day(waste.Q, clock) * tss(waste.C)
     loss_mean = float(time_average(eff_solids_rate + waste_solids_rate, t))  # g/d
 
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days
@@ -606,7 +610,8 @@ def sludge_metrics(
     inf_Q, inf_C, _ = plant_influent_over_times(
         plant, influent_name, solution.t_native, params_full
     )
-    # inf_Q: (n_t,), inf_C: (n_t, n_species)
+    inf_Q = per_day(inf_Q, clock)  # (n_t,) m3/d
+    # inf_C: (n_t, n_species)
     Q_mean = float(time_average(inf_Q, t))
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
 

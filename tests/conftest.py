@@ -126,6 +126,22 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def reference_one_model():
+    """``A -> B`` at ``k [A]`` with both reference concentrations at 1, so the
+    default ``atol`` of each species is ``rtol``, once per session (in
+    ``simple_model`` B's reference is 0, and its tight floor controls the error
+    of A as well). Do not mutate it."""
+    return aquakin.load_model_from_file(FIXTURES / "decay_reference_one.yaml")
+
+
+@pytest.fixture(scope="session")
+def temperature_decay_model():
+    """A -> B at ``k [A] T / 293.15``: a model whose rate reads its condition,
+    once per session (``T`` doubles as a rate multiplier along a track or axis)."""
+    return aquakin.load_model_from_file(FIXTURES / "temperature_decay.yaml")
+
+
+@pytest.fixture(scope="session")
 def second_order():
     """The second-order decay model ``A -> B`` at rate ``k [A]^2``
     (``A = A0 / (1 + k A0 t)``), once per session. Do not mutate it."""

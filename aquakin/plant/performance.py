@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q, grams_per_m3, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -273,7 +273,9 @@ class EvaluationSettings:
         Also report the benchmark EQI and OCI (updated BSM1 weights). Default
         ``False``.
     cost_factors : CostFactors, optional
-        Prices; with them the operating cost is reported.
+        Prices; with them the operating cost is reported: the energy, the
+        dosed carbon and the sludge at their prices, less the digester's
+        methane at its value.
     grid_factor : float, optional
         Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
         the energy is reported.
@@ -1004,7 +1006,8 @@ def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
     tss = tss_of(s.model)(grams_per_m3(s.C, s.model))  # g/m3
-    return float(time_average(tss * s.Q * 1e-3, run.t))
+    flow = per_day(s.Q, run.plant.time_unit)  # m3/d
+    return float(time_average(tss * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1016,7 +1019,9 @@ def _indices(run: _Run) -> dict:
         if {"SNH", "SNO"} <= set(stream.model.species_index):
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
-            out["EQI"] = effluent_quality_index(stream, params=unit_params)
+            out["EQI"] = effluent_quality_index(
+                stream, params=unit_params, time_unit=run.plant.time_unit
+            )
         else:
             notes.append(f"EQI: it is defined on ASM1's states, which {stream.model.name!r} lacks")
     energy, sludge = run.ev.energy, run.ev.sludge
@@ -1049,7 +1054,8 @@ def _oci(ev: PlantEvaluation) -> float:
 
 
 def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
-    """The operating cost and the energy's carbon footprint, when asked for."""
+    """The operating cost (the energy, the dosed carbon and the sludge, less
+    the digester's methane) and the energy's carbon footprint, when asked for."""
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
@@ -1058,7 +1064,9 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
     if settings.cost_factors is not None:
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
+            carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
             sludge_kg_tss_per_d=sludge,
+            methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
         )
     if settings.grid_factor is not None:
