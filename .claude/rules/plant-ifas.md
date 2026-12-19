@@ -60,7 +60,11 @@ load-bearing and easy to get wrong.
   without it a uniform film drifts off its own density (measured 2%) and the
   incompressibility the velocity was derived from is violated. A growing film
   **freezes nothing** (`biofilm_fixed_mask` is refused), since its inventory is
-  what the balance solves for. The thickness row/column of the coupling pattern
+  what the balance solves for. **The density is the carried particulates less a lumped TSS state**
+  (`XTSS` / `XSS`, `_density_mask`): that state weighs the same solids again,
+  in g TSS, so it is carried with the film but stays out of the production that
+  sets the displacement velocity and out of the seeded-density check (#1474).
+  The thickness row/column of the coupling pattern
   is declared **dense**, because those couplings run through saturated Monod
   terms an AD probe cannot see. Validated against `L_f = mu_net/lambda` for a
   fully penetrated film and against BM1 cases 2 and 5, where the benchmark lets

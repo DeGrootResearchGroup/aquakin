@@ -62,6 +62,11 @@ conditions:
 clip_negative_states: true
 
 parameters:
+  # Temperature: Rieger et al. (2001) give each rate constant at 20 deg C with
+  # an exponential temperature coefficient theta_T, k(T) = k(20) exp(theta_T (T - 20))
+  # (their Table 4 for the PAO, Table 8 for the calibrated ASM3 of Koch et al.
+  # 2000); theta below is exp(theta_T), applied as theta^(T - 293.15). Affinity,
+  # yield and composition constants are not corrected.
   KHCO_H: {value: 0.0001, transform: positive_log, bounds: [1e-06, 0.01], units: "kmol/m3"}
   KNH_H: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_N/m3"}
   KNO_H: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_N/m3"}
@@ -92,12 +97,12 @@ parameters:
   YPO4: {value: 0.35, transform: positive_log, bounds: [0.0034999999999999996, 35.0], units: "g_P/g_COD"}
   YSTO_NO: {value: 0.7, transform: positive_log, bounds: [0.006999999999999999, 70.0], units: "g_COD/g_COD"}
   YSTO_O2: {value: 0.8, transform: positive_log, bounds: [0.008, 80.0], units: "g_COD/g_COD"}
-  bA: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d"}
-  bH: {value: 0.3, transform: positive_log, bounds: [0.003, 30.0], units: "1/d"}
-  bPAO: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d"}
-  bPHA: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d"}
-  bPP: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d"}
-  bSto: {value: 0.3, transform: positive_log, bounds: [0.003, 30.0], units: "1/d"}
+  bA: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d", temperature: {theta: 1.110711, ref_T: 293.15}}
+  bH: {value: 0.3, transform: positive_log, bounds: [0.003, 30.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  bPAO: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  bPHA: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  bPP: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  bSto: {value: 0.3, transform: positive_log, bounds: [0.003, 30.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
   etaNO_H: {value: 0.8, transform: positive_log, bounds: [0.008, 80.0], units: "-"}
   etaNO_PAO: {value: 0.6, transform: positive_log, bounds: [0.006, 60.0], units: "-"}
   etaNO_end_A: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "-"}
@@ -128,13 +133,13 @@ parameters:
   iTSS_XPP: {value: 3.23, transform: positive_log, bounds: [0.0323, 323.0], units: "g_TSS/g_P"}
   iTSS_XS: {value: 0.75, transform: positive_log, bounds: [0.0075, 75.0], units: "g_TSS/g_COD"}
   iTSS_XSTO: {value: 0.6, transform: positive_log, bounds: [0.006, 60.0], units: "g_TSS/g_COD"}
-  kH: {value: 9.0, transform: positive_log, bounds: [0.09, 900.0], units: "1/d"}
-  kSTO: {value: 12.5, transform: positive_log, bounds: [0.125, 1250.0], units: "1/d"}
-  muA: {value: 0.9, transform: positive_log, bounds: [0.009000000000000001, 90.0], units: "1/d"}
-  muH: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d"}
-  muPAO: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "1/d"}
-  qPHA: {value: 6.0, transform: positive_log, bounds: [0.06, 600.0], units: "1/d"}
-  qPP: {value: 1.5, transform: positive_log, bounds: [0.015, 150.0], units: "g_P/(g_COD*d)"}
+  kH: {value: 9.0, transform: positive_log, bounds: [0.09, 900.0], units: "1/d", temperature: {theta: 1.040811, ref_T: 293.15}}
+  kSTO: {value: 12.5, transform: positive_log, bounds: [0.125, 1250.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  muA: {value: 0.9, transform: positive_log, bounds: [0.009000000000000001, 90.0], units: "1/d", temperature: {theta: 1.110711, ref_T: 293.15}}
+  muH: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  muPAO: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
+  qPHA: {value: 6.0, transform: positive_log, bounds: [0.06, 600.0], units: "1/d", temperature: {theta: 1.040811, ref_T: 293.15}}
+  qPP: {value: 1.5, transform: positive_log, bounds: [0.015, 150.0], units: "g_P/(g_COD*d)", temperature: {theta: 1.040811, ref_T: 293.15}}
   # The PAOs' own nitrate half-saturation, separate from the heterotrophs'
   # KNO_H; its published value is equal, so the defaults do not move.
   KNO_PAO: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_N/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903: the PAO nitrate half-saturation"}

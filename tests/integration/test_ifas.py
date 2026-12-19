@@ -1119,3 +1119,78 @@ def test_the_mass_balance_counts_the_reactions_in_the_film(asm1):
     mb = plant.mass_balance(sol, components=("COD", "N"))
     assert abs(mb["COD"].relative_imbalance) < 3e-3
     assert abs(mb["N"].relative_imbalance) < 3e-3
+
+
+def _tss_film(model, tss, scheme="upwind", tss_per_cod=0.9):
+    """A growing film of heterotrophs at the stated density, with its lumped TSS."""
+    rho = 5.0e4
+    seed = np.array(model.default_concentrations())
+    for s in model.species:
+        if model.species_phases[s] == "particulate":
+            seed[model.species_index[s]] = 0.0
+    seed[model.species_index["XH"]] = rho
+    seed[model.species_index[tss]] = tss_per_cod * rho
+    return IFASUnit(
+        name="r",
+        model=model,
+        volume=1000.0,
+        input_port_names=["in"],
+        specific_surface_area=500.0,
+        fill_fraction=0.4,
+        biofilm_thickness=4.0e-4,
+        n_layers=6,
+        conditions={"T": 293.15},
+        dynamic_thickness=True,
+        biofilm_density=rho,
+        detachment_law="constant",
+        detachment_rate=0.0,
+        advection_scheme=scheme,
+        biofilm_initial=jnp.asarray(seed),
+    )
+
+
+@pytest.mark.parametrize("scheme", ["upwind", "limited"])
+@pytest.mark.parametrize(("name", "tss"), [("asm3", "XSS"), ("asm2d", "XTSS")])
+def test_a_lumped_tss_state_does_not_grow_the_film(request, name, tss, scheme):
+    """ASM3's XSS and ASM2d's XTSS weigh the film's solids a second time, in g TSS.
+
+    The film grows at the production of the solids that make up its density,
+    the particulates other than that state: with no detachment, ``dL_f/dt`` is
+    their production integrated over the depth, over the density. Summing the
+    TSS state in as well grew the film 1.6 (ASM3) to 1.9 (ASM2d) times too fast.
+    The state is still carried with the matrix, in step with the solids it weighs.
+    """
+    model = request.getfixturevalue(name)
+    unit = _tss_film(model, tss, scheme)
+    state = unit.initial_state()
+    feed = Stream(Q=jnp.asarray(0.0), C=model.default_concentrations(), model=model)
+    params = model.default_parameters()
+    rhs = np.asarray(unit.rhs(jnp.asarray(0.0), state, {"in": feed}, params))
+
+    rows, thickness = unit._split(state)
+    conditions = unit._reaction_conditions({"in": feed}, None, params)
+    reaction, dz, _ = unit._compartment_rates(jnp.asarray(0.0), rows, thickness, conditions, params)
+    reaction = np.asarray(reaction)[1:]
+    solids = [
+        model.species_index[s]
+        for s in model.species
+        if model.species_phases[s] == "particulate" and s != tss
+    ]
+    expected = reaction[:, solids].sum() * float(dz) / unit.biofilm_density
+    assert expected > 0.0
+    assert rhs[-1] == pytest.approx(expected, rel=1e-12)
+
+    # Carried with the matrix: on a uniform film the TSS state's transport is
+    # the heterotrophs' scaled by the seeded ratio.
+    n = model.n_species
+    layers = rhs[n:-1].reshape(unit.n_layers, n) - reaction
+    i_tss, i_h = model.species_index[tss], model.species_index["XH"]
+    assert np.abs(layers[:, i_h]).max() > 0.0
+    np.testing.assert_allclose(layers[:, i_tss], 0.9 * layers[:, i_h], rtol=1e-9, atol=1e-12)
+
+
+def test_a_lumped_tss_state_is_not_counted_in_the_seeded_density(asm3):
+    """A film seeded at the stated density does not warn because of its TSS state."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # the off-density seed warning
+        _tss_film(asm3, "XSS", tss_per_cod=1.2)
