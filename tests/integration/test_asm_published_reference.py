@@ -37,6 +37,8 @@ spreadsheet-dependent tool run by hand; this gate needs nothing but the shipped
 models and runs in the PR fast gate.
 """
 
+import math
+
 import pytest
 
 import aquakin
@@ -303,6 +305,25 @@ _PUBLISHED_10C_RATIOS = {
         ("Aerobic_endogenous_respiration_of_XPAO", 0.5),
         ("Aerobic_lysis_of_XPP", 0.5),
         ("Aerobic_respiration_of_XPHA", 0.5),
+    ],
+    # The TUDP model (van Veldhuizen et al. 1999): ASM2's 10 / 20 deg C pairs
+    # for the processes it takes from ASM2, theta = exp(0.069) per K for every
+    # PAO rate.
+    "asm2d_tud": [
+        ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
+        ("Fermentation", 0.5),                        # q_fe 3 -> 1.5
+        ("Aerobic_growth_of_XH_on_SF", 0.5),          # mu_H 6 -> 3
+        ("Lysis_1", 0.5),                             # b_H 0.4 -> 0.2
+        ("Aerobic_growth_of_XA", 0.35),               # mu_AUT 1 -> 0.35
+        ("Lysis_2", 1.0 / 3.0),                       # b_AUT 0.15 -> 0.05
+        ("Anaerobic_storage_of_SA", math.exp(-0.69)),
+        ("Anaerobic_maintenance", math.exp(-0.69)),
+        ("Anoxic_storage_of_SA", math.exp(-0.69)),
+        ("Aerobic_PHA_consumption", math.exp(-0.69)),
+        ("Aerobic_storage_of_XPP", math.exp(-0.69)),
+        ("Aerobic_glycogen_formation", math.exp(-0.69)),
+        ("Aerobic_maintenance", math.exp(-0.69)),
+        ("Anoxic_maintenance", math.exp(-0.69)),
     ],
     # asm3_2step writes theta as exp(slope): heterotroph respiration takes the
     # heterotroph growth slope 0.07, as ASM3 halves b_H and b_STO over 10 K.
