@@ -54,7 +54,7 @@ from aquakin.integrate.seam import (
     _validate_dgsm_ranges,
 )
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
-from aquakin.plant.dynamic_solve import _native_window, check_start_finite
+from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
@@ -1273,7 +1273,8 @@ def _build_sensitivity_solve(
             design = plant._operating_design(columns.op_meta, op) if columns.op_meta else None
             return cached(t, columns.shifted(y, th), th[:n_params], design=design)
 
-        return rhs
+        # Steps land on the influent records' samples, as in ``plant.solve``.
+        return sampled_rhs(plant, rhs)
 
     if corrector == "staggered":
         control = StepControl(

@@ -115,21 +115,17 @@ reverse gradient a user takes by hand through `reactor.solve` is guarded by
 (reverse, `method="stable"`) routes a differentiated stiff plant to the cap-free
 discrete adjoint and keeps a plain forward solve on the fast cached path, so a
 plant gradient is finite by default with no `dtmax` to tune.
-`dgsm(..., diff=DifferentiationConfig(mode="forward"))` is the first-class consumer of this (see the DGSM API
-below): for a **multi-output sensitivity screen of a stiff model** forward mode
-can be *faster and lighter* than reverse — the reverse adjoint is paid once per
-output and is inflated by the `dtmax` step cap, whereas forward pushes all `d`
-tangents through one solve, independent of the output count (both are exposed;
-measured in `.claude/notes/differentiation-log.md`). The **full** second-order
+`dgsm(..., diff=DifferentiationConfig(mode="forward"))` is the forward-mode
+screen (`integration-differentiation.md`). The **full** second-order
 AD Hessian (`jax.hessian`) is best avoided: with the default adjoint it hits
 the `custom_vjp` wall, and even with `DirectAdjoint` the second derivatives
 through the stiff solve disagree with finite differences. Use a first-order Gauss–Newton
 `H = JᵀJ` instead (see `calibrate(laplace=LaplaceConfig(method="gauss_newton"))`).
 
-**The default `atol` is `rtol` times each component's magnitude**
-(`atol_factor=rtol` in `resolve_state_atol`, `resolve_layered_atol` and the
-plant's `_solve_start`): a floor fixed apart from `rtol` caps the accuracy, so
-a tighter `rtol` would stop improving a solve or a gradient.
+**The default `atol` is `rtol` times each component's magnitude** (`resolve_state_atol`, `resolve_layered_atol`,
+the plant's `_solve_start`), so `rtol` keeps setting the accuracy; a reactor setting `atol_reference_scale` lowers it
+for a small start with `state_scaled_atol`, inside the compiled solve or in its key, never closed over under a key
+holding the unscaled floor (a start at another scale would reuse a stale one).
 
 **A failed solve is checked on the host.** `_run_diffeqsolve`, the forward
 sensitivity and the lean `forward_solve` loop return a failed solve with its
@@ -148,6 +144,10 @@ bare `PIDController`, which the stable-adjoint tests inspect. The lean
 `forward_solve` loop carries the same `LastStep` (shared `recorded_step`) and
 returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
 a finite state is also a `StepCollapseError`, through the same check and message.
+
+**An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`,
+the plant's `sampled_rhs`): every driver ends a step on each of `sample_times(rhs)`, or a quiet
+solve steps over a short feature with a zero error estimate (`dtmax` and save points do not cure it).
 
 **Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
 the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`

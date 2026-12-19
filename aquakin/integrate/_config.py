@@ -402,8 +402,13 @@ class SolverSettings:
     atol : float or array-like, optional
         Absolute tolerance: a scalar, a ``(n_species,)`` array applied in every
         cell, or one value per state. ``None`` (default) uses the per-species
-        noise floor ``rtol`` times the model's reference concentrations, so
-        ``rtol`` alone sets the solve's accuracy.
+        noise floor ``rtol`` times the model's reference concentrations (its
+        ``default_concentration`` values), so it tightens with ``rtol``.
+        :class:`~aquakin.BatchReactor` and :class:`~aquakin.CFDReactor` lower
+        that floor in proportion when the largest entry of the starting state
+        is below the largest reference, so a run far below the reference scale
+        is still solved to ``rtol``. A species started far below the rest
+        needs its own entry (``model.atol({...})``).
     integrator : IntegratorConfig
         Integrator / step-size configuration.
     diff : DifferentiationConfig
@@ -555,6 +560,7 @@ class SolverAttributes:
     order: int
     factormax: float | None
     solver: diffrax.AbstractSolver | None
+    atol_reference_scale: float | None
 
 
 class GradientCheckMixin(SolverAttributes):

@@ -29,11 +29,13 @@ from aquakin.study.common import (
     FISHER_FILE,
     FISHER_SUMMARY_FILE,
     FIT_FILE,
+    KIND_FIELDS,
     MEASURED_STEADY_FILE,
     POSTERIOR_FILE,
     PROFILE_FILE,
     PROFILE_SUMMARY_FILE,
     RANKING_FILE,
+    REACTOR_KIND_FIELDS,
     RESULTS,
     SCENARIOS_DIR,
     STREAMS_STEADY_FILE,
@@ -77,174 +79,57 @@ __all__ = [
     "update_study",
 ]
 
-_COMMON = ("description", "parameters", "initial_state", "influents")
-_FIT = ("free", "observables", "data", "t_span", "sigma", "estimate_sigma")
-_FIT_OPTIONS = ("transforms", "use_priors", "n_starts", "max_iter", "time_unit")
-#: An evaluation's settings: an evaluate study's, and a scenarios study's for
-#: the evaluation of each run.
-_EVALUATION = (
-    "window",
-    "channels",
-    "limits",
-    "indices",
-    "costs",
-    "grid_factor",
-    "aeration_system",
-    "do_saturation",
-    "digester_feed_T_C",
-    "digester_T_C",
-)
-
-#: The fields a kind shows when it studies a batch reactor (``reactor:``) in place
-#: of the flowsheet; a kind not listed takes no reactor.
-_REACTOR_FIELDS = {
-    "fisher": (
-        "description",
-        "reactor",
-        "experiments",
-        "observed",
-        "parameters",
-        "free",
-        "t_obs",
-        "sigma",
-        "time_unit",
-        "transforms",
-    ),
-    "design": (
-        "description",
-        "reactor",
-        "experiments",
-        "observed",
-        "base_experiments",
-        "parameters",
-        "free",
-        "t_obs",
-        "sigma",
-        "time_unit",
-        "criterion",
-        "subset",
-        "optimize_times",
-        "time_bounds",
-        "min_spacing",
-        "initial_bounds",
-        "transforms",
-        "max_iter",
-    ),
-    "calibrate": (
-        "description",
-        "reactor",
-        "experiments",
-        "observed",
-        "parameters",
-        "free",
-        "sigma",
-        "estimate_sigma",
-        *_FIT_OPTIONS,
-        "laplace",
-    ),
-    "profile": (
-        "description",
-        "reactor",
-        "experiments",
-        "observed",
-        "parameters",
-        "free",
-        "sigma",
-        "estimate_sigma",
-        "profile",
-        "grid",
-        "delta",
-        *_FIT_OPTIONS,
-    ),
-}
-
 _KINDS = {
     "simulate": (
         "Simulation",
         "A steady state, or a dynamic run, with chosen streams and measured channels saved.",
-        (*_COMMON, "time", "streams", "states", "boundaries", "observables", "integrator"),
+        KIND_FIELDS["simulate"],
     ),
     "fisher": (
         "Fisher information",
         "How much a sensor design tells about chosen parameters.",
-        (
-            *_COMMON,
-            "free",
-            "observables",
-            "t_obs",
-            "t_span",
-            "sigma",
-            "relative_sigma",
-            "sigma_floor",
-            "sensitivity",
-            "time_unit",
-            "transforms",
-            "integrator",
-        ),
+        KIND_FIELDS["fisher"],
     ),
     "calibrate": (
         "Calibration",
         "Fit chosen parameters to observations in a data table.",
-        (*_COMMON, *_FIT, *_FIT_OPTIONS, "laplace", "integrator"),
+        KIND_FIELDS["calibrate"],
     ),
     "profile": (
         "Profile likelihood",
         "Fit the other parameters at each value of one, to see how well the data fix it.",
-        (*_COMMON, *_FIT, "profile", "grid", "delta", *_FIT_OPTIONS, "integrator"),
+        KIND_FIELDS["profile"],
     ),
     "posterior": (
         "Posterior sampling",
         "Draw from the posterior of a calibration by Markov chain Monte Carlo, to see "
         "the full uncertainty of the fitted parameters.",
-        ("description", "fit", "n_chains", "n_draws", "n_warmup", "seed", "prior_space"),
+        KIND_FIELDS["posterior"],
     ),
     "rank": (
         "Sensor ranking",
         "Rank candidate sensor sets by the information they give.",
-        (
-            *_COMMON,
-            "free",
-            "candidates",
-            "base",
-            "t_obs",
-            "t_span",
-            "criterion",
-            "sensitivity",
-            "time_unit",
-            "transforms",
-            "integrator",
-        ),
+        KIND_FIELDS["rank"],
     ),
     "evaluate": (
         "Evaluation",
         "Judge a simulation's plant: its effluent against limits, its energy, sludge, "
         "cost and carbon.",
-        ("description", "simulation", *_EVALUATION),
+        KIND_FIELDS["evaluate"],
     ),
     "scenarios": (
         "Scenarios",
         "Run the flowsheet under several named sets of parameter values, or over a "
         "sweep of one or two parameters, each run saved and evaluated like a "
         "simulation, and compare them in one table.",
-        (
-            *_COMMON,
-            "scenarios",
-            "sweep",
-            "time",
-            "streams",
-            "states",
-            "boundaries",
-            "observables",
-            "integrator",
-            *_EVALUATION,
-        ),
+        KIND_FIELDS["scenarios"],
     ),
     # A batch reactor's experiments only: no fields of a flowsheet study.
     "design": (
         "Experiment design",
         "Optimize a batch reactor's sampling times and initial concentrations for the "
         "information they give about chosen parameters.",
-        (),
+        KIND_FIELDS["design"],
     ),
 }
 
@@ -682,7 +567,7 @@ def study_form() -> dict:
             "summary": summary,
             "fields": list(fields),
             "required": list(_REQUIRED.get(kind, ())),
-            "reactor_fields": list(_REACTOR_FIELDS.get(kind, ())),
+            "reactor_fields": list(REACTOR_KIND_FIELDS.get(kind, ())),
             "reactor_required": list(REACTOR_REQUIRED.get(kind, ())),
             "flowsheet": kind not in _NO_FLOWSHEET,
         }
