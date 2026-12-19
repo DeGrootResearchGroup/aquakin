@@ -268,7 +268,7 @@ _PUBLISHED_10C_RATIOS = {
         ("Lysis_1", 0.2 / 0.4),                       # b_H 0.4 -> 0.2
         ("Storage_of_XPHA", 2.0 / 3.0),               # q_PHA 3 -> 2
         ("Aerobic_storage_of_XPP", 1.0 / 1.5),        # q_PP 1.5 -> 1
-        ("Aerobic_growth_of_XPAO", 0.67 / 1.0),       # mu_PAO 1 -> 0.67
+        ("Aerobic_growth_of_XPAO", math.exp(-0.7)),   # mu_PAO theta_T 0.07 (Rieger 2001, Table 4)
         ("Lysis_of_XPAO", 0.1 / 0.2),                 # b_PAO 0.2 -> 0.1
         ("Lysis_of_XPP", 0.1 / 0.2),
         ("Lysis_of_XPHA", 0.1 / 0.2),
@@ -286,25 +286,24 @@ _PUBLISHED_10C_RATIOS = {
         ("Aerobic_respiration_of_XSTO", 0.1 / 0.2),
         ("Anoxic_respiration_of_XSTO", 0.05 / 0.1),
         ("Growth_of_autotrophic_nitrifying_organisms", 0.35 / 1.0),
-        ("Aerobic_endogenous_respiration_of_XA", 0.05 / 0.15),
+        ("Aerobic_endogenous_respiration_of_XA", math.exp(-1.05)),  # theta_T 0.105 (Rieger 2001, Table 8)
         ("Anoxic_endogenous_respiration_of_XA", 0.02 / 0.05),
     ],
-    # The EAWAG Bio-P module on ASM3: ASM3's ratios for the heterotrophs and
-    # nitrifiers, ASM2d's for the PAOs.
     "asm3_biop": [
-        ("Hydrolysis", 2.0 / 3.0),
-        ("Aerobic_storage_of_XSTO", 0.5),
-        ("Aerobic_growth_of_XH", 0.5),
-        ("Aerobic_endogenous_respiration_of_XH", 0.5),
-        ("Aerobic_respiration_of_XSTO", 0.5),
-        ("Growth_of_autotrophic_nitrifying_organisms", 0.35),
-        ("Aerobic_endogenous_respiration_of_XAUT", 1.0 / 3.0),
-        ("Storage_of_XPHA", 2.0 / 3.0),
-        ("Aerobic_storage_of_XPP", 1.0 / 1.5),
-        ("Aerobic_growth_of_XPAO", 0.67),
-        ("Aerobic_endogenous_respiration_of_XPAO", 0.5),
-        ("Aerobic_lysis_of_XPP", 0.5),
-        ("Aerobic_respiration_of_XPHA", 0.5),
+        # Rieger et al. (2001): theta_T per K, Table 8 (ASM3) and Table 4 (PAO).
+        ("Hydrolysis", math.exp(-0.4)),
+        ("Aerobic_storage_of_XSTO", math.exp(-0.7)),
+        ("Aerobic_growth_of_XH", math.exp(-0.7)),
+        ("Aerobic_endogenous_respiration_of_XH", math.exp(-0.7)),
+        ("Aerobic_respiration_of_XSTO", math.exp(-0.7)),
+        ("Growth_of_autotrophic_nitrifying_organisms", math.exp(-1.05)),
+        ("Aerobic_endogenous_respiration_of_XAUT", math.exp(-1.05)),
+        ("Storage_of_XPHA", math.exp(-0.4)),
+        ("Aerobic_storage_of_XPP", math.exp(-0.4)),
+        ("Aerobic_growth_of_XPAO", math.exp(-0.7)),
+        ("Aerobic_endogenous_respiration_of_XPAO", math.exp(-0.7)),
+        ("Aerobic_lysis_of_XPP", math.exp(-0.7)),
+        ("Aerobic_respiration_of_XPHA", math.exp(-0.7)),
     ],
     # The TUDP model (van Veldhuizen et al. 1999): ASM2's 10 / 20 deg C pairs
     # for the processes it takes from ASM2, theta = exp(0.069) per K for every

@@ -85,6 +85,7 @@ parameters:
   # rate constant is corrected as theta^(T - 293.15) with theta = (k20/k10)^(1/10),
   # the Arrhenius form that reproduces both values. Affinity, yield and
   # composition constants are not corrected.
+  # muPAO takes ASM2d's theta_T = 0.07 as Rieger et al. (2001, Table 4) list it.
   KALK_H: {value: 0.0001, transform: positive_log, bounds: [1e-06, 0.01], units: "kmol/m3"}
   KA_H: {value: 4.0, transform: positive_log, bounds: [0.04, 400.0], units: "g_COD/m3"}
   KA_PAO: {value: 4.0, transform: positive_log, bounds: [0.04, 400.0], units: "g_COD/m3"}
@@ -157,7 +158,7 @@ parameters:
   kRED: {value: 0.6, transform: positive_log, bounds: [0.006, 60.0], units: "g_P/(g_TSS*d)"}
   muAUT: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "1/d", temperature: {theta: 1.110691, ref_T: 293.15}}
   muH: {value: 6.0, transform: positive_log, bounds: [0.06, 600.0], units: "1/d", temperature: {theta: 1.071773, ref_T: 293.15}}
-  muPAO: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "1/d", temperature: {theta: 1.04086, ref_T: 293.15}}
+  muPAO: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "1/d", temperature: {theta: 1.072508, ref_T: 293.15}}
   qPHA: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d", temperature: {theta: 1.04138, ref_T: 293.15}}
   qPP: {value: 1.5, transform: positive_log, bounds: [0.015, 150.0], units: "g_P/(g_COD*d)", temperature: {theta: 1.04138, ref_T: 293.15}}
   qfe: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d", temperature: {theta: 1.071773, ref_T: 293.15}}

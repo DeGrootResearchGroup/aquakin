@@ -123,8 +123,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   heterotrophs and nitrifiers. Its poly-P storage takes ASM2d's inhibition
   term, so between Kmax_PAO and Kmax_PAO + KiPP_PAO (0.20 to 0.25 g P/g COD at
   the defaults) storage runs backwards in the same way, as published. The
-  rate constants follow `T` with ASM3's temperature dependence for the
-  heterotrophs and nitrifiers and ASM2d's for the PAOs.
+  rate constants are at 20 °C and follow the temperature `T` with the
+  coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
 
 ### Two-step nitrogen variants
