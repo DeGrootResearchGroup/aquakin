@@ -238,7 +238,7 @@ def release_held_states(J: jnp.ndarray, F: jnp.ndarray) -> tuple[jnp.ndarray, jn
     return jnp.where(held[:, None], jnp.eye(J.shape[0]), J), held
 
 
-def root_growth_rate(J: jnp.ndarray, F: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
     """The largest real part of an eigenvalue of ``dF/dy`` at a root, ignoring absent states.
 
     A root with an eigenvalue of positive real part is unstable: a perturbation
@@ -248,15 +248,18 @@ def root_growth_rate(J: jnp.ndarray, F: jnp.ndarray, y: jnp.ndarray) -> jnp.ndar
     of the stable operating point (see :func:`ptc_forward`), so the root's
     stability is part of what ``converged`` reports.
 
-    A state that is exactly zero, has a zero rate and is driven by no other
-    state (its Jacobian row is zero off the diagonal) spans an invariant
-    subspace: a biomass that is absent stays absent, and ``F = 0`` there is the
-    steady state the dynamics reach from that start. Its diagonal entry is the
-    rate at which it *would* grow if seeded, which says nothing about the
-    stability of the root it is absent from, so such a state is left out (its
-    row and column are replaced by ``-1`` on the diagonal). With it left out
-    the Jacobian is block triangular, and the eigenvalues that remain are
-    exactly those of the dynamics among the states present.
+    A state that is numerically zero, ``|y_i| <= eps * floor_i`` (below the
+    rounding error of its own scale), is absent: a population that is absent
+    stays absent, and the root without it is the steady state the dynamics
+    reach from that start. Its diagonal entry is the rate at which it *would*
+    grow if seeded, which says nothing about the stability of the root it is
+    absent from, so it is left out (its row and column are replaced by ``-1``
+    on the diagonal); every coupling it has to the others is proportional to
+    it, so the eigenvalues that remain are those of the states present. The
+    pseudo-transient step never takes a positive state exactly to zero (it
+    cuts it by at most ``_PTC_FTB_TAU``), so a population that washed out of
+    a plant is left at a value such as ``1e-37`` rather than ``0``: from there
+    it would take hundreds of days to grow back, longer than any run.
 
     Parameters
     ----------
@@ -264,24 +267,22 @@ def root_growth_rate(J: jnp.ndarray, F: jnp.ndarray, y: jnp.ndarray) -> jnp.ndar
         The dense Jacobian ``dF/dy`` at ``y``, shape ``(n, n)``, before
         :func:`release_held_states` (a released row is an identity row, whose
         eigenvalue ``+1`` is not a growth rate).
-    F : jnp.ndarray
-        The rate at ``y``, shape ``(n,)``.
     y : jnp.ndarray
         The root, shape ``(n,)``.
+    floor : float or jnp.ndarray
+        The scaling floor of :func:`scaled_resnorm`, a scalar or ``(n,)``.
 
     Returns
     -------
     jnp.ndarray
-        The scalar largest real part, in the inverse time unit of ``F``;
+        The scalar largest real part, in the inverse time unit of ``dF/dy``;
         ``inf`` when the eigenvalues are not finite. Detached from autodiff.
     """
     # A diagnostic, never differentiated (JAX has no derivative of a
     # non-symmetric eigendecomposition without assumptions it cannot check).
-    J, F, y = jax.lax.stop_gradient((J, F, y))
-    n = J.shape[0]
-    eye = jnp.eye(n, dtype=bool)
-    driven = jnp.any(jnp.where(eye, False, J != 0.0), axis=1)
-    absent = (y == 0.0) & (F == 0.0) & ~driven
+    J, y, floor = jax.lax.stop_gradient((J, y, jnp.asarray(floor)))
+    eye = jnp.eye(J.shape[0], dtype=bool)
+    absent = jnp.abs(y) <= jnp.finfo(y.dtype).eps * jnp.broadcast_to(floor, y.shape)
     out = absent[:, None] | absent[None, :]
     J = jnp.where(out, jnp.where(eye, -1.0, 0.0), J)
     growth = jnp.max(jnp.real(jnp.linalg.eigvals(J)))
@@ -677,7 +678,7 @@ def ptc_forward(
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
     F_star, J_star = F(y_star), jac(y_star)
-    growth = root_growth_rate(J_star, F_star, y_star)
+    growth = root_growth_rate(J_star, y_star, scale_floor)
     if not isinstance(jac_fn, StructuredJacobian):
         J_star, _ = release_held_states(J_star, F_star)
     newton = relative_newton_step(F_star, J_star, solve, y_star, scale_floor)

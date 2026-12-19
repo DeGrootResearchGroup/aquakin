@@ -59,11 +59,11 @@ def test_root_growth_rate_is_the_washout_eigenvalue():
     rhs = _chemostat(1.0)
     washout = jnp.array([S0, 1e-9])
     J = jax.jacfwd(lambda y: rhs(y, None))(washout)
-    growth = float(root_growth_rate(J, rhs(washout, None), washout))
+    growth = float(root_growth_rate(J, washout, 1e-4))
     assert growth == pytest.approx(WASHOUT_GROWTH, rel=1e-6)
     star = jnp.array([S_STAR, X_STAR])
     J = jax.jacfwd(lambda y: rhs(y, None))(star)
-    assert float(root_growth_rate(J, rhs(star, None), star)) < 0.0
+    assert float(root_growth_rate(J, star, 1e-4)) < 0.0
 
 
 def test_a_start_at_washout_is_not_reported_converged():
@@ -78,19 +78,25 @@ def test_a_start_at_washout_is_not_reported_converged():
     assert not bool(converged)
 
 
-def test_an_absent_biomass_is_a_converged_steady_state():
-    """A biomass that is exactly zero stays zero, so ``S = S0``, ``X = 0`` is
+@pytest.mark.parametrize("x", [0.0, 1e-37])
+def test_an_absent_biomass_is_a_converged_steady_state(x):
+    """A biomass that is zero, or numerically zero (below the rounding error
+    of its floor, 1e-6 of the substrate's 100), stays absent, so ``S = S0`` is
     the steady state from that start: the rate at which an absent biomass
-    would grow if seeded does not make it unstable."""
+    would grow if seeded does not make it unstable. 1e-11, far above that
+    rounding error, is present, and the same root is then unstable."""
     from aquakin.integrate.steady import root_growth_rate
 
-    J = jax.jacfwd(lambda y: _chemostat(1.0)(y, None))(jnp.array([S0, 0.0]))
-    y, _, _, converged = ptc_forward(_chemostat(1.0), None, jnp.array([50.0, 0.0]))
+    rhs = _chemostat(1.0)
+    root = jnp.array([S0, x])
+    _, _, _, converged = ptc_forward(rhs, None, root)
     assert bool(converged)
-    np.testing.assert_allclose(np.asarray(y), [S0, 0.0], rtol=1e-5)
+    J = jax.jacfwd(lambda y: rhs(y, None))(root)
     # Only the substrate's eigenvalue -D is left.
-    growth = root_growth_rate(J, jnp.zeros(2), jnp.array([S0, 0.0]))
-    assert float(growth) == pytest.approx(-D, rel=1e-12)
+    assert float(root_growth_rate(J, root, 1e-4)) == pytest.approx(-D, rel=1e-12)
+    present = jnp.array([S0, 1e-11])
+    J = jax.jacfwd(lambda y: rhs(y, None))(present)
+    assert float(root_growth_rate(J, present, 1e-4)) == pytest.approx(WASHOUT_GROWTH, rel=1e-6)
 
 
 def _two_cells(y, p):
