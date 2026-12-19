@@ -48,6 +48,7 @@ from aquakin.plant._constants import (
     grams_per_m3,
     grams_per_m3_factors,
     model_tss,
+    per_day,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -488,6 +489,8 @@ def aeration_energy(
     kla_history: jnp.ndarray,
     volumes: jnp.ndarray,
     saturation: float = 8.0,
+    *,
+    time_unit: str | None = None,
 ) -> float:
     """Aeration energy (kWh/d) of the updated BSM1 / BSM2 evaluation.
 
@@ -514,13 +517,16 @@ def aeration_energy(
         tank whose level varies (an SBR).
     saturation : float
         Dissolved-oxygen saturation concentration (mg/L).
+    time_unit : str, optional
+        The time unit of ``kla_history`` (``"h"`` for one per hour), converted to per
+        day; ``None`` (default) when it is already per day.
 
     Returns
     -------
     float
         Aeration energy in kWh/d, time-averaged over ``t``.
     """
-    kla_history = jnp.asarray(kla_history)
+    kla_history = jnp.asarray(per_day(kla_history, time_unit))
     volumes = jnp.asarray(volumes)
     # A (n_tanks,) volume broadcasts over the times as a constant history.
     integrand = jnp.sum(kla_history * volumes, axis=1)
@@ -532,6 +538,8 @@ def pumping_energy(
     Q_internal: jnp.ndarray,
     Q_ras: jnp.ndarray,
     Q_was: jnp.ndarray,
+    *,
+    time_unit: str | None = None,
 ) -> float:
     """Pumping energy (kWh/d) of the updated BSM1 evaluation.
 
@@ -541,12 +549,21 @@ def pumping_energy(
     (Alex et al. 2008), taken from BSM2. The original BSM1 evaluation (Copp
     2002) used 0.04 kWh/m³ for every pumped flow.
 
+    Parameters
+    ----------
+    t : (n_t,) save times
+    Q_internal, Q_ras, Q_was : (n_t,)
+        The internal recirculation, sludge recycle and wastage flows (m³/d).
+    time_unit : str, optional
+        The time unit of the flows (``"h"`` for one per hour), converted to per
+        day; ``None`` (default) when it is already per day.
+
     Returns
     -------
     float
         Pumping energy in kWh/d, time-averaged over ``t``.
     """
-    integrand = 0.004 * Q_internal + 0.008 * Q_ras + 0.05 * Q_was
+    integrand = per_day(0.004 * Q_internal + 0.008 * Q_ras + 0.05 * Q_was, time_unit)
     return float(time_average(integrand, t))
 
 
@@ -589,6 +606,8 @@ def pumping_energy_bsm2(
     t: jnp.ndarray,
     flows: dict[str, jnp.ndarray],
     factors: dict[str, float] | None = None,
+    *,
+    time_unit: str | None = None,
 ) -> float:
     """Pumping energy (kWh/d) for the full BSM2 pump set.
 
@@ -598,6 +617,17 @@ def pumping_energy_bsm2(
     trajectory; ``factors`` maps the same keys to per-m³ energy factors (default
     :data:`_BSM2_PUMP_FACTORS`). Keys present in ``flows`` but not ``factors``
     (or vice versa) are ignored.
+
+    Parameters
+    ----------
+    t : (n_t,) save times
+    flows : dict of str to (n_t,) array
+        The pumped flows (m³/d).
+    factors : dict of str to float, optional
+        The per-m³ energy factors (kWh/m³).
+    time_unit : str, optional
+        The time unit of the flows (``"h"`` for one per hour), converted to per
+        day; ``None`` (default) when it is already per day.
 
     Returns
     -------
@@ -609,7 +639,7 @@ def pumping_energy_bsm2(
     for key, Q in flows.items():
         if key in factors:
             integrand = integrand + float(factors[key]) * jnp.asarray(Q)
-    return float(time_average(integrand, t))
+    return float(time_average(per_day(integrand, time_unit), t))
 
 
 def mixing_energy(
@@ -672,18 +702,31 @@ def carbon_mass(
     t: jnp.ndarray,
     Q_carbon: ArrayLike,
     carbon_conc: float,
+    *,
+    time_unit: str | None = None,
 ) -> float:
     """External-carbon mass dose (kg COD/d), time-averaged.
 
     ``= (1/T) × ∫ Q_carbon(t) × carbon_conc dt × 1e-3`` (the dose flow times the
     source COD concentration, g→kg).
 
+    Parameters
+    ----------
+    t : (n_t,) save times
+    Q_carbon : (n_t,) or scalar
+        The dose flow (m³/d).
+    carbon_conc : float
+        The source's COD (g COD/m³).
+    time_unit : str, optional
+        The time unit of ``Q_carbon`` (``"h"`` for one per hour), converted to per
+        day; ``None`` (default) when it is already per day.
+
     Returns
     -------
     float
         External-carbon mass dose in kg COD/d, time-averaged over ``t``.
     """
-    integrand = jnp.asarray(Q_carbon) * float(carbon_conc) * 1e-3
+    integrand = jnp.asarray(per_day(Q_carbon, time_unit)) * float(carbon_conc) * 1e-3
     return float(time_average(integrand, t))
 
 
@@ -694,6 +737,8 @@ def heating_energy(
     T_target_C: float = 35.0,
     rho: float = 1000.0,
     cp: float = 4.186,
+    *,
+    time_unit: str | None = None,
 ) -> float:
     """Digester sludge-heating energy (kWh/d) per Gernaey et al. 2014.
 
@@ -711,6 +756,9 @@ def heating_energy(
     ----------
     Q_feed : (n_t,) digester feed flow (m³/d).
     T_feed_C : (n_t,) or scalar feed temperature (°C).
+    time_unit : str, optional
+        The time unit of ``Q_feed`` (``"h"`` for one per hour), converted to per
+        day; ``None`` (default) when it is already per day.
 
     Returns
     -------
@@ -719,7 +767,7 @@ def heating_energy(
     """
     heatpower = (
         (float(T_target_C) - jnp.asarray(T_feed_C))
-        * jnp.asarray(Q_feed)
+        * jnp.asarray(per_day(Q_feed, time_unit))
         * rho
         * cp
         / SECONDS_PER_DAY
