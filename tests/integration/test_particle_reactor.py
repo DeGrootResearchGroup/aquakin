@@ -211,3 +211,17 @@ def test_short_spike_in_track_is_not_stepped_over(temperature_decay_model):
     # Linear interpolation of f is exact for the trapezoid dose; the adaptive
     # solve is held a decade above its default rtol (1e-6).
     assert float(sol.C[-1, 0]) == pytest.approx(exact, rel=1e-5)
+
+
+@pytest.mark.parametrize("scale", [1e-2, 1e-5])
+def test_default_atol_follows_a_start_below_the_reference(reference_one_model, scale):
+    """A track started ``scale`` times below the model's reference
+    concentration is solved to the accuracy ``rtol`` gives at the reference:
+    ``A(t) = scale exp(-k t)``. The unscaled floor gave 2.4e-3 and 0.47."""
+    track = aquakin.Track(t=jnp.asarray([0.0, 50.0]), fields={"T": jnp.asarray([293.15, 293.15])})
+    sol = aquakin.ParticleTrackReactor(reference_one_model, track, n_save=11).solve(
+        jnp.asarray([scale, 0.0])
+    )
+    exact = scale * np.exp(-0.1 * np.asarray(sol.t))
+    # rtol 1e-6 accumulates to ~4e-5 over the span; 2e-4 leaves a factor of five.
+    np.testing.assert_allclose(sol.C_named("A"), exact, rtol=2e-4, atol=0)

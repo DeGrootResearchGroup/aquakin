@@ -32,7 +32,13 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result, interpolated_conditions, solve_status
+from aquakin.integrate._solver import (
+    atol_reference_scale,
+    check_solve_result,
+    interpolated_conditions,
+    solve_status,
+    state_scaled_atol,
+)
 
 
 @dataclass
@@ -133,6 +139,8 @@ class ParticleTrackReactor(GradientCheckMixin):
         if self.n_save < 2:
             raise ValueError(f"n_save must be >= 2, got {self.n_save}")
         self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
+        # A default floor is lowered for a start below the model's reference scale.
+        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
 
     def solve(self, C0: jnp.ndarray, *, params: jnp.ndarray | None = None) -> TrackSolution:
         """
@@ -164,7 +172,11 @@ class ParticleTrackReactor(GradientCheckMixin):
         # integrate_ensemble). JAX's per-shape cache covers tracks that differ in
         # length, so the key need only carry the model + settings.
         settings = reactor_settings_key(self)
-        cache_key = None if settings is None else ("particle", id(self.model), settings)
+        cache_key = (
+            None
+            if settings is None
+            else ("particle", id(self.model), settings, self.atol_reference_scale)
+        )
         jitted = cached_jitted_solver(cache_key, self._build_jitted_solve, self.model, self.adjoint)
         with friendly_solve_errors(what="particle-track solve"):
             ts, ys, result = jitted(C0, params, t_grid, self.track.fields, t_save)
@@ -183,7 +195,7 @@ class ParticleTrackReactor(GradientCheckMixin):
         """
         model = self.model
         rtol = self.rtol
-        atol = self.atol
+        atol, reference_scale = self.atol, self.atol_reference_scale
         adjoint = self.adjoint
         dtmax = self.dtmax
         max_steps = self.max_steps
@@ -204,7 +216,7 @@ class ParticleTrackReactor(GradientCheckMixin):
                 t0=t_grid[0],
                 t1=t_grid[-1],
                 rtol=rtol,
-                atol=atol,
+                atol=state_scaled_atol(atol, C0, reference_scale),
                 adjoint=adjoint,
                 dtmax=dtmax,
                 max_steps=max_steps,

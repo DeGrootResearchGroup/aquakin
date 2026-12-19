@@ -404,8 +404,9 @@ class SolverSettings:
         cell, or one value per state. ``None`` (default) uses the per-species
         noise floor ``rtol`` times the model's reference concentrations (its
         ``default_concentration`` values), so it tightens with ``rtol``.
-        :class:`~aquakin.BatchReactor` and :class:`~aquakin.CFDReactor` lower
-        that floor in proportion when the largest entry of the starting state
+        :class:`~aquakin.BatchReactor`, :class:`~aquakin.CFDReactor`,
+        :class:`~aquakin.PlugFlowReactor` and
+        :class:`~aquakin.ParticleTrackReactor` lower that floor in proportion when the largest entry of the starting state
         is below the largest reference, so a run far below the reference scale
         is still solved to ``rtol``. A species started far below the rest
         needs its own entry (``model.atol({...})``).
