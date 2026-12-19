@@ -126,10 +126,10 @@ the `custom_vjp` wall, and even with `DirectAdjoint` the second derivatives
 through the stiff solve disagree with finite differences. Use a first-order Gauss–Newton
 `H = JᵀJ` instead (see `calibrate(laplace=LaplaceConfig(method="gauss_newton"))`).
 
-**The default `atol` is `rtol` times each component's magnitude**
-(`atol_factor=rtol` in `resolve_state_atol`, `resolve_layered_atol` and the
-plant's `_solve_start`): a floor fixed apart from `rtol` caps the accuracy, so
-a tighter `rtol` would stop improving a solve or a gradient.
+**The default `atol` is `rtol` times each component's magnitude** (`resolve_state_atol`, `resolve_layered_atol`,
+the plant's `_solve_start`), so `rtol` keeps setting the accuracy; a reactor setting `atol_reference_scale` lowers it
+for a small start with `state_scaled_atol`, inside the compiled solve or in its key, never closed over under a key
+holding the unscaled floor (a start at another scale would reuse a stale one).
 
 **A failed solve is checked on the host.** `_run_diffeqsolve`, the forward
 sensitivity and the lean `forward_solve` loop return a failed solve with its
