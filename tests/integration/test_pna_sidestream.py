@@ -1,9 +1,11 @@
 """Single-stage partial-nitritation/anammox (PN/A) sidestream deammonification.
 
-A continuously-fed low-DO CSTR on the asm3_2step_anammox model must reach an
-autotrophic-nitrogen-removal steady state: anammox is retained, NOB are out-
-competed for nitrite and wash out, and most of the ammonium leaves as N2 with no
-organic carbon. This is a long (slow-anammox) plant solve, so it runs in the
+A continuously-fed low-DO CSTR on the asm3_2step_anammox model, with a
+clarifier returning its sludge, must reach an autotrophic-nitrogen-removal
+steady state: anammox is retained, NOB are out-competed for nitrite and wash
+out, and most of the ammonium leaves as N2 with no organic carbon. At the
+measured anammox growth rate (Strous et al. 1998) anammox survives only with
+the sludge retained; the tank's hydraulic retention alone washes it out. This is a long (slow-anammox) plant solve, so it runs in the
 merge-only slow suite; the gradient through the same plant is checked over a
 short window in the fast tier.
 """
@@ -13,7 +15,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import Aeration, CSTRUnit, InfluentSeries, Plant
+from aquakin.plant import Aeration, CSTRUnit, IdealClarifier, InfluentSeries, Plant, RatioSplitter
 from tests.finite_difference import central_fd
 
 _SPECIES = ("SNH4", "SNO2", "SNO3", "SN2", "XAOB", "XNOB", "XAMX")
@@ -21,8 +23,9 @@ _SPECIES = ("SNH4", "SNO2", "SNO3", "SN2", "XAOB", "XNOB", "XAMX")
 
 @pytest.fixture(scope="module")
 def pna_effluent():
-    """The PN/A reactor solved once to 800 d; the effluent at 400 d and at 800 d,
-    as ``{t: {species: value}}``.
+    """The PN/A plant solved once to 800 d; at 400 d and at 800 d, the soluble
+    nitrogen of the clarified effluent and the biomass in the reactor, as
+    ``{t: {species: value}}``.
 
     Both tests read only these two instants, so one solve serves them. The save
     times do not change the adaptive step sequence, so the 800 d state is the
@@ -36,27 +39,36 @@ def pna_effluent():
                       t_eval=jnp.asarray(t_save),
                       y0=y0,
                       integrator=aquakin.IntegratorConfig(max_steps=400_000))
-    eff = plant.stream(sol, "reactor.out")
-    return {t: {s: float(eff.C_named(s)[i]) for s in _SPECIES}
+    eff = plant.stream(sol, "settler.overflow")
+    tank = plant.stream(sol, "reactor.out")
+    return {t: {s: float((tank if s.startswith("X") else eff).C_named(s)[i]) for s in _SPECIES}
             for i, t in enumerate(t_save)}
 
 
 def _pna_plant():
-    """The low-DO PN/A CSTR fed 500 g N/m3 of ammonium, seeded with AOB, NOB
-    and anammox; returns the plant and its seeded initial state."""
+    """The low-DO PN/A CSTR fed 500 g N/m3 of ammonium, an ideal clarifier
+    returning its underflow (100 m3/d, 10 % of it wasted), seeded with AOB, NOB
+    and anammox near its steady level; returns the plant and its seeded initial
+    state."""
     net = aquakin.load_model("asm3_2step_anammox")
+    solids = [s for s, phase in net.species_phases.items() if phase == "particulate"]
     tank = CSTRUnit(
-        name="reactor", model=net, volume=3000.0, input_port_names=["in"],
+        name="reactor", model=net, volume=3000.0, input_port_names=["in", "ras"],
         conditions={"T": 303.15},
         aeration=Aeration(kla=4.0, species="SO2"), output_port="out",
     )
     plant = Plant("pna", time_unit="d")
     plant.add_unit(tank)
+    plant.add_unit(IdealClarifier("settler", net, underflow_Q=100.0, particulate_species=solids))
+    plant.add_unit(RatioSplitter("split", net, {"waste": 0.1, "ras": 0.9}))
+    plant.connect("reactor.out", "settler")
+    plant.connect("settler.underflow", "split")
+    plant.connect("split.ras", "reactor.ras")
     feed = InfluentSeries.constant(net, {"SNH4": 500.0, "SALK": 0.065}, Q=100.0,
                                    base="zero")
     plant.add_influent("feed", feed, to="reactor.in")
     seed = net.concentrations(
-        {"XAOB": 100.0, "XNOB": 10.0, "XAMX": 300.0, "SO2": 0.3, "SALK": 0.065},
+        {"XAOB": 100.0, "XNOB": 10.0, "XAMX": 150.0, "SO2": 0.3, "SALK": 0.065},
         base="zero")
     return plant, plant.initial_state(overrides={"reactor": seed})
 
@@ -104,7 +116,7 @@ def test_grad_in_anammox_growth_rate_matches_finite_difference():
 
     def effluent_n2(p):
         sol = plant.solve(t_span=(0.0, 2.0), t_eval=jnp.asarray([2.0]), y0=y0, params=p)
-        return plant.stream(sol, "reactor.out").C_named("SN2")[-1]
+        return plant.stream(sol, "settler.overflow").C_named("SN2")[-1]
 
     p0 = plant.default_parameters()
     g = float(jax.grad(effluent_n2)(p0)[i])
