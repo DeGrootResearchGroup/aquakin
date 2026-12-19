@@ -73,28 +73,32 @@ def test_digester_effluent_flow_equals_feed():
 
 
 def test_digester_effluent_temperature_is_flow_weighted():
-    """The effluent temperature is the flow-weighted inlet temperature (a heat
-    balance, like every other multi-inlet unit) -- not the first inlet's T, which
-    would ignore a second feed at a different temperature."""
+    """The effluent leaves at the digester's operating temperature (308.15 K),
+    and the temperature it records for its feed (``T_feed``, which the
+    ADM-to-ASM interface restores on the water line) is the flow-weighted inlet
+    temperature (a heat balance, like every other multi-inlet unit) -- not the
+    first inlet's T, which would ignore a second feed at a different
+    temperature."""
     net = aquakin.load_model("adm1")
     C = net.default_concentrations()
     unit = ADM1DigesterUnit(name="d", model=net, volume=V_LIQ,
                             input_port_names=["feed", "reject"])
     inputs = {
-        "feed":   Stream(Q=jnp.asarray(100.0), C=C, model=net, scalars={"T": jnp.asarray(308.15)}),
+        "feed":   Stream(Q=jnp.asarray(100.0), C=C, model=net, scalars={"T": jnp.asarray(300.15)}),
         "reject": Stream(Q=jnp.asarray(50.0),  C=C, model=net, scalars={"T": jnp.asarray(290.15)}),
     }
     out = unit.compute_outputs(jnp.asarray(0.0), C, inputs, net.default_parameters())
-    expected = (100.0 * 308.15 + 50.0 * 290.15) / 150.0
-    assert float(out["effluent"].scalars["T"]) == pytest.approx(expected, rel=1e-9)
+    expected = (100.0 * 300.15 + 50.0 * 290.15) / 150.0
+    assert float(out["effluent"].scalars["T_feed"]) == pytest.approx(expected, rel=1e-9)
+    assert float(out["effluent"].scalars["T"]) == pytest.approx(308.15, rel=1e-12)
     # A temperature-agnostic inlet is IGNORED, not allowed to force the whole mix
-    # agnostic: the effluent carries the temperature-bearing feed's T. (This is
-    # what lets temperature propagate around a loop seeded with an agnostic
-    # zero-flow recycle stream -- see streams.mixed_scalars.)
+    # agnostic: the recorded feed temperature is the temperature-bearing feed's.
+    # (This is what lets temperature propagate around a loop seeded with an
+    # agnostic zero-flow recycle stream -- see streams.mixed_scalars.)
     inputs["reject"] = Stream(Q=jnp.asarray(50.0), C=C, model=net)
     out_partial = unit.compute_outputs(jnp.asarray(0.0), C, inputs,
                                        net.default_parameters())
-    assert float(out_partial["effluent"].scalars["T"]) == pytest.approx(308.15, rel=1e-9)
+    assert float(out_partial["effluent"].scalars["T_feed"]) == pytest.approx(300.15, rel=1e-9)
     # Only when NO inlet carries a temperature is the effluent agnostic.
     inputs["feed"] = Stream(Q=jnp.asarray(100.0), C=C, model=net)
     out_none = unit.compute_outputs(jnp.asarray(0.0), C, inputs,
