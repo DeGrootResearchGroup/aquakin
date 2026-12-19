@@ -30,10 +30,14 @@ speciation:
     - {species: S_SO4, molar_mass: 32000, charge: 2}
 ```
 
-`molar_mass` converts the species' own units to mol/L: a molecular weight (in
-g/mol, times 1000 for g/m³) for a mass-based species, a power of ten for a
-molar one. A value that does not fit the species' declared units raises a
-`SpeciationUnitsWarning` when the model is loaded, as does a block that leaves
+`molar_mass` converts the species' own units to mol/L (`mol/L = state /
+molar_mass`), so the species' declared units fix it: the unit's own factor for
+a molar species (1000 for mol/m³, 1 for kmol/m³), and a molecular weight in
+g/mol times the unit's factor for a mass-based one (times 1000 for g/m³). A
+species counted as an element (`g_N/m3`, `gP/m3`) takes that element's weight,
+so ammonia in g N/m³ is 14000, not 17000. A value that does not fit the
+species' declared units raises a `SpeciationUnitsWarning` when the model is
+loaded, as does a block that leaves
 `temperature_units` at its `celsius` default while its temperature condition's
 default is above 200 (which reads as kelvin). `n_iter` (default 40) must be at
 least 20. `activity_model:` (`none`,
@@ -66,12 +70,36 @@ precipitation:
 The reaction written for you is `<name>_precipitation`, with rate
 `k * [solid] * {R_<name>}`: it is proportional to the solid already present, so
 give the solid a small seed `default_concentration` or nothing precipitates.
+One unit of the solid consumes `count * molar_mass / solid_molar_mass` units of
+each ion, where `solid_molar_mass` converts the solid's units to mol/L as
+`molar_mass` does an ion's. When the ions and the solid are all in mol/m³ the
+ions' shared `molar_mass` is used and each ion is consumed at `count`. When
+their units differ, give it: calcite in g/m³ with calcium and carbon in g/m³ is
+
+```yaml
+    - name: calcite
+      pKsp: 8.48
+      order: 2
+      solid: X_calcite             # g CaCO3/m3
+      solid_molar_mass: 100090     # 100.09 g/mol * 1000
+      rate_constant: {value: 10.0, units: 1/d}
+      ions:
+        - {species: S_Ca, molar_mass: 40078, count: 1, charge: 2}   # g Ca/m3
+        - {species: S_IC, molar_mass: 12011, count: 1, charge: 2, fraction: carbonate}  # g C/m3
+```
+
+A mineral whose ions' `molar_mass` values differ and that gives no
+`solid_molar_mass` is refused when the model loads, and a solid in mass units
+without one raises a `SpeciationUnitsWarning`.
 Each mineral also provides its saturation index `{SI_<name>}` and rate factor
 `{R_<name>}` as condition fields, for a reaction you write yourself.
 `fraction:` takes the free ion from an acid/base total at the current pH; an
 ion without it is taken as fully free. With an `activity_model`, that
 speciation is activity-corrected the same way the pH solver's is, so a
-saturation index is the true `log10(IAP/Ksp)` in activities. `mode: equilibrium` solves the
+saturation index is the true `log10(IAP/Ksp)` in activities. When the pH comes
+from a `speciation:` block, give both blocks the same `activity_model`: the
+pH is the hydrogen-ion activity with one and its concentration without, and a
+`SpeciationUnitsWarning` says when the two differ. `mode: equilibrium` solves the
 precipitate to its solubility limit algebraically instead, and
 `supersaturation_form: bounded` keeps a very insoluble mineral's kinetics
 well-conditioned. The shipped `precipitation_struvite_calcite`,

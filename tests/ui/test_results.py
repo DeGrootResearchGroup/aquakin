@@ -3,7 +3,15 @@ the worker's ``study_results`` gives them; its charts come drawn by the worker
 (``study_charts``, tested with the drawing in ``tests/unit/test_charts.py`` and
 ``tests/integration/test_plant_charts.py``)."""
 
-from aquakin_ui.results import NO_VALUE, channels_of, fmt, series_streams, steady_table
+import pytest
+
+from aquakin_ui.results import (
+    NO_VALUE,
+    channels_of,
+    fmt,
+    series_streams,
+    steady_table,
+)
 
 
 def test_values_read_at_four_significant_figures():
@@ -41,6 +49,23 @@ def test_a_negligible_stream_value_reads_as_about_zero():
     rows = steady_table(values, {})["rows"]
     assert [r["values"] for r in rows] == [["≈ 0"], ["≈ 0"], ["4.200e-04"], ["0"]]
     assert fmt(7.149e-14) == "7.149e-14"  # a parameter or a statistic keeps its value
+
+
+def test_a_molar_concentration_has_its_own_threshold_of_about_zero():
+    """In mol/L, bromate at 5e-10 and the hydroxyl radical at 2e-13 are values,
+    shown with their digits (#1485); the threshold is 1e-9 g/m³ of a species of
+    about 100 g/mol, so 1e-14 mol/L, scaled by the unit's prefix and volume."""
+    from aquakin_ui.results import negligible  # new here: the module imports on the old code
+
+    values = {"effluent": {"BrO3": 5e-10, "OH": 2e-13, "HOBr": 3e-15, "SALK": 2e-12}}
+    units = {"effluent": {"BrO3": "mol/L", "OH": "mol/L", "HOBr": "mol/L", "SALK": "mmol/L"}}
+    rows = steady_table(values, units)["rows"]
+    assert [r["values"] for r in rows] == [["5.000e-10"], ["2.000e-13"], ["≈ 0"], ["≈ 0"]]
+    assert negligible("mol/L") == pytest.approx(1e-14, rel=1e-12)
+    assert negligible("kmol/m3") == negligible("mol/L")
+    assert negligible("mol_HCO3/m3") == pytest.approx(1e-11, rel=1e-12)
+    assert negligible("mmol/L") == pytest.approx(1e-11, rel=1e-12)
+    assert negligible("g/m³") == negligible("") == 1e-9
 
 #: A run in time's results index, as ``study_results`` gives it.
 INDEX = {

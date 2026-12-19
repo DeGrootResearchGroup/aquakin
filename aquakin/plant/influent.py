@@ -498,7 +498,12 @@ def read_influent_csv(
         Positional column layout, used when ``column_map`` is not given. The
         first column is time ``t``, the column named ``"Q"`` is the flow, and
         every other name must be a species the model declares. Defaults to the
-        standard BSM1 ordering.
+        standard BSM1 ordering. A header row that names ``t``, ``Q`` and
+        otherwise only ``T`` and the model's species (as
+        :func:`write_influent_table` writes it) gives the layout itself: its
+        columns are read by name, and a ``column_order`` that disagrees with
+        it is refused. A header of other names is skipped and the columns are
+        read by position.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
         SCADA export) -- no renaming the file. Roles are ``"t"``, ``"Q"``,
@@ -526,6 +531,15 @@ def read_influent_csv(
     Returns
     -------
     InfluentSeries
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` is not a file.
+    ValueError
+        If a row has more or fewer fields than there are columns (a blank cell
+        counts as a field), a column read holds a blank or non-numeric field,
+        or ``column_order`` disagrees with a header naming the columns.
     """
     p = Path(path)
     if not p.is_file():
@@ -671,29 +685,32 @@ def _influent_from_text(
     """
     if column_map is not None:
         return _influent_from_column_map(text, model, column_map, fractions, delimiter, source)
-    if column_order is None:
-        column_order = _BSM1_COLUMN_ORDER
-
     rows = []
     for raw_line in text.splitlines():
-        line, row_delimiter = _comma_decimal_as_standard(raw_line.strip(), delimiter)
-        if not line or line.startswith("#"):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        # Skip a leading column-name header (only checked before any data row).
-        if not rows and _looks_like_header(line):
+        # A leading column-name header (only checked before any data row) says
+        # which column is which when it names them all.
+        if not rows and _looks_like_header(stripped):
+            header = _header_fields(stripped, delimiter)
+            column_order = _order_from_header(header, column_order, model, source)
             continue
+        if column_order is None:
+            column_order = _BSM1_COLUMN_ORDER
+        line, row_delimiter = _comma_decimal_as_standard(stripped, delimiter)
         tokens = _tokenize(line, row_delimiter, expected_n=len(column_order))
         if len(tokens) != len(column_order):
             raise ValueError(
                 f"Influent row '{raw_line}' has {len(tokens)} fields but "
-                f"column_order specifies {len(column_order)}."
+                f"{len(column_order)} columns are named ({column_order})."
             )
         try:
             rows.append([float(tok) for tok in tokens])
         except ValueError as exc:
             raise ValueError(f"Influent row '{raw_line}' has non-numeric field: {exc}") from exc
 
-    if not rows:
+    if not rows or column_order is None:
         raise ValueError(f"Influent source {source} contained no data rows.")
 
     data = jnp.asarray(rows)  # shape (n_t, n_cols)
@@ -737,19 +754,59 @@ def _comma_decimal_as_standard(line: str, delimiter: str | None) -> tuple[str, s
 
 
 def _tokenize(line: str, delimiter: str | None, expected_n: int | None = None) -> list[str]:
-    """Split one line into trimmed, non-empty tokens.
+    """Split one line into trimmed tokens.
 
     With an explicit ``delimiter``, split on it. Otherwise prefer comma-splitting
     when it yields ``expected_n`` fields (or, when no count is required, whenever
-    the line contains a comma), falling back to whitespace. This is the single
-    tokenizer for both the positional and headered influent parsers.
+    the line contains a comma), falling back to whitespace. A field left empty
+    between two delimiters is kept as ``""``, so a blank cell holds its column's
+    place instead of shifting every later column onto the wrong name. This is
+    the single tokenizer for both the positional and headered influent parsers.
     """
+    if delimiter == " ":
+        return line.split()
     if delimiter is not None:
-        return [tok.strip() for tok in line.split(delimiter) if tok.strip()]
-    comma = [tok.strip() for tok in line.split(",") if tok.strip()]
+        return [tok.strip() for tok in line.split(delimiter)]
+    comma = [tok.strip() for tok in line.split(",")]
     if expected_n is not None:
         return comma if len(comma) == expected_n else line.split()
     return comma if "," in line else line.split()
+
+
+def _header_fields(line: str, delimiter: str | None) -> list[str]:
+    """The column names of a header row: split on ``;`` when the header uses it
+    and no ``delimiter`` is given (a spreadsheet's comma-decimal CSV), otherwise
+    as :func:`_tokenize` splits a row."""
+    separator = ";" if delimiter is None and ";" in line else delimiter
+    return _tokenize(line, separator)
+
+
+def _order_from_header(
+    header: list[str], column_order: list[str] | None, model: CompiledModel, source: str
+) -> list[str] | None:
+    """The column layout a headed positional influent file is read with.
+
+    A header that names ``t``, ``Q`` and otherwise only ``T`` and the model's
+    species (as :func:`write_influent_table` writes it) is the layout: its
+    columns are read by name. A header of other names is only skipped, and the
+    columns are read by position, in ``column_order``.
+
+    Raises
+    ------
+    ValueError
+        If ``column_order`` is given and disagrees with a header that names
+        the columns.
+    """
+    known = {"t", "Q", "T", *model.species}
+    if not {"t", "Q"} <= set(header) or not set(header) <= known:
+        return column_order
+    if column_order is not None and list(column_order) != header:
+        raise ValueError(
+            f"Influent source {source} has the header {header}, which disagrees "
+            f"with column_order {list(column_order)}; leave column_order out to "
+            f"read the columns by their names."
+        )
+    return header
 
 
 def _looks_like_header(line: str) -> bool:
@@ -765,25 +822,44 @@ def _looks_like_header(line: str) -> bool:
     return False  # all numeric (e.g. scientific notation) -> data
 
 
-def _parse_named_table(text: str, delimiter: str | None, what: str = "Influent"):
+def _parse_named_table(
+    text: str, delimiter: str | None, what: str = "Influent", columns=None
+) -> tuple[list[str], np.ndarray]:
     """Parse a headered table: the first non-comment line is the column-name
     header, the rest are numeric rows. Returns ``(header, data (n_t, n_cols))``.
-    ``what`` names the table in an error (``"Influent"``, ``"Noise record"``)."""
-    header = None
+    ``what`` names the table in an error (``"Influent"``, ``"Noise record"``).
+
+    Every row has as many fields as the header, a blank cell counting as one.
+    The columns named in ``columns`` (every column when it is ``None``) must be
+    numeric in every row; any other column is not parsed and reads as NaN, so a
+    blank or text column the caller does not use is passed over."""
+    header: list[str] | None = None
+    parsed: list[int] = []
     rows = []
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         if header is None:
-            separator = ";" if delimiter is None and ";" in line else delimiter
-            header = _tokenize(line, separator)
+            header = _header_fields(line, delimiter)
+            parsed = [i for i, name in enumerate(header) if columns is None or name in columns]
             continue
         toks = _tokenize(*_comma_decimal_as_standard(line, delimiter))
-        try:
-            rows.append([float(tok) for tok in toks])
-        except ValueError as exc:
-            raise ValueError(f"{what} row '{raw}' has a non-numeric field: {exc}") from exc
+        if len(toks) != len(header):
+            raise ValueError(
+                f"{what} row '{raw}' has {len(toks)} fields but the header {header} "
+                f"names {len(header)}."
+            )
+        row = np.full(len(header), np.nan)
+        for i in parsed:
+            try:
+                row[i] = float(toks[i])
+            except ValueError as exc:
+                raise ValueError(
+                    f"{what} row '{raw}' has a non-numeric field in column "
+                    f"'{header[i]}': {toks[i]!r}"
+                ) from exc
+        rows.append(row)
     if header is None or not rows:
         raise ValueError(f"{what} table needs a header row and at least one data row.")
     return header, np.asarray(rows)
@@ -807,7 +883,7 @@ def _influent_from_column_map(
         model_fractions,
     )
 
-    header, data = _parse_named_table(text, delimiter)
+    header, data = _parse_named_table(text, delimiter, columns=set(column_map.values()))
     pos = {name: i for i, name in enumerate(header)}
 
     def col(role: str):

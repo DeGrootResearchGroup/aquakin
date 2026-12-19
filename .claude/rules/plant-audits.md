@@ -50,7 +50,11 @@ paths:
   `_constants.grams_per_m3(C, model)` first (EQI, `sludge_metrics`, sludge
   production, the N2O flux, the dosed COD), never a bare `1e-3` on the
   model's values; a sum across species in different units (TKN) is taken on
-  that basis too. **Same species,
+  that basis too. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
+  takes its flows through `_constants.per_day(rate, plant.time_unit)`: a
+  stream's `Q` is per the plant's clock, so an hourly plant's figures were
+  once per hour; a helper that integrates a rate takes `time_unit=`.
+  **Same species,
   different units:** `_default_translator` (behind `connect` /
   `add_influent`) inserts a `translators.UnitScalingTranslator` (diagonal
   per-species `unit_scaling` factors, `None` when all are 1) when
@@ -139,7 +143,12 @@ paths:
   parameters, else `aquakin.composition_table`, the shipped per-species COD/N/P content tables;
   `composition_table(net, electron_acceptor_cod=False)` = lab COD, the default
   `True` = the electron-equivalent convention `check_conservation` wants;
-  `params=` reads a calibrated/BSM-specific composition such as `i_XB`). Closes
+  `params=` reads a calibrated/BSM-specific composition such as `i_XB`). It
+  scales each species by its declared unit against the unit its content is
+  stated per (the shipped base's, else g/m³ or mol/m³), so ASM1 with kg
+  biomass sums alike; the measurement labels of results come from
+  `measures.channel_unit` (`saved/index.measure_units`), never from the
+  species' units. Closes
   BSM1 to ~1e-7 and BSM2 (two models, biogas, recycles) to COD ~0.08% / N
   ~0.03% at steady state; the gas integrals are exact at steady state and
   otherwise accurate to the `t_eval` sampling. **Exception: a lumped-TSS
