@@ -402,6 +402,7 @@ class PlantSolution:
             index_name="t",
             units=units,
             units_in_columns=units_in_columns,
+            index_units={"t": self.time_unit},
         )
 
     def to_csv(
