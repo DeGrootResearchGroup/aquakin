@@ -924,21 +924,30 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
 
+def _span(study: _Study, t) -> tuple[float, float]:
+    """The span a flowsheet analysis runs its plant over: the study's ``t_span``,
+    else from 0 to the last time of ``t``, so the study's initial state is the
+    plant's at 0 (as in a simulation and in ``fitted.csv``), not at the first
+    sampling time."""
+    return study.t_span or (0.0, float(t[-1]))
+
+
 def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progress) -> list[Path]:
     import numpy as np
 
     from aquakin.plant import plant_fisher_information
 
     observables = [_channels(o) for o in study.observables]
+    t_obs = _times(study.t_obs)
     fim = plant_fisher_information(
         plant,
         observables,
-        np.asarray(_times(study.t_obs)),
+        np.asarray(t_obs),
         list(study.free),
         sigma=study.sigma,
         relative_sigma=study.relative_sigma,
         sigma_floor=study.sigma_floor,
-        t_span=study.t_span,
+        t_span=_span(study, t_obs),
         y0=y0,
         params=params,
         mode=study.sensitivity,
@@ -960,10 +969,10 @@ def _observations(folder: Path, study: _Study):
     return t, observations, names
 
 
-def _fit_arguments(plant, study: _Study, params, y0, progress) -> dict:
+def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
     return dict(
         observables=[_channels(o) for o in study.observables],
-        t_span=study.t_span,
+        t_span=_span(study, t),
         y0=y0,
         params=params,
         time_unit=study.time_unit,
@@ -982,7 +991,7 @@ def _fit_plant(plant, folder: Path, study: _Study, params, y0, progress, start=N
     from aquakin.plant import calibrate_plant
 
     t, observations, names = _observations(folder, study)
-    arguments = _fit_arguments(plant, study, params, y0, progress)
+    arguments = _fit_arguments(study, t, params, y0, progress)
     if start is not None:
         arguments.update(_fit_options(study, start))
     result = calibrate_plant(
@@ -1007,9 +1016,8 @@ def _run_calibrate(
     save_calibration(result, out, outputs=names)
     written = sorted(out.iterdir())
     # The fitted plant's channels at the observation times, beside the data.
-    span = study.t_span or (0.0, float(t[-1]))
     sol = plant.solve(
-        span,
+        _span(study, t),
         t_eval=t,
         params=fitted,
         y0=y0,
@@ -1032,7 +1040,7 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
 
     assert study.profile is not None, "_check_kind requires profile of a profile study"
     t, observations, _ = _observations(folder, study)
-    arguments = _fit_arguments(plant, study, params, y0, progress)
+    arguments = _fit_arguments(study, t, params, y0, progress)
     prof = plant_profile_likelihood(
         plant,
         observations,
@@ -1064,15 +1072,16 @@ def _run_rank(plant, folder: Path, study: _Study, params, y0, out: Path, progres
     from aquakin.plant import plant_rank_sensor_sets
     from aquakin.utils.result_files import write_table
 
+    t_obs = _times(study.t_obs)
     ranked = plant_rank_sensor_sets(
         plant,
         [_sensor_set(c) for c in study.candidates],
-        np.asarray(_times(study.t_obs)),
+        np.asarray(t_obs),
         list(study.free),
         base=None if study.base is None else _sensor_set(study.base),
         criterion=study.criterion,
         params=params,
-        t_span=study.t_span,
+        t_span=_span(study, t_obs),
         y0=y0,
         mode=study.sensitivity,
         time_unit=study.time_unit,
