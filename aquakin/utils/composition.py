@@ -1,4 +1,4 @@
-"""Per-species composition tables (COD / N / P content).
+"""Per-species composition tables (COD / N / P / C content).
 
 A *composition table* maps each species to its content of a conserved quantity
 per unit of the species' own measure -- ``{"COD": 1.0}`` for an organic (1 g COD
@@ -10,12 +10,12 @@ conservation check dots against the stoichiometry
 
 A model declares its table in its file (``species[].composition``), as numbers
 or expressions of its own parameters, so a calibrated N or P fraction flows
-straight through. ADM1's table is still built here, from its ``N_*``
-parameters, because its contents are in kg COD and kmol N. A model file that
+straight through. ADM1's table is still built here, from its ``N_*`` and
+``C_*`` parameters, because its contents are in kg COD, kmol N and kmol C. A model file that
 declares none but has a shipped model's species (a study snapshot's flattened
 copy written before the shipped models declared theirs) uses that model's
 table, evaluated with its own parameters. :func:`canonical_content` folds in
-the unit conversion (kg COD -> g COD, kmol N -> g N) so a balance can sum
+the unit conversion (kg COD -> g COD, kmol N -> g N, kmol C -> g C) so a balance can sum
 inventories across models of different units (the ASM water line in g/m³,
 the ADM digester in kg/m³ and kmol/m³) on one canonical g basis.
 """
@@ -49,10 +49,11 @@ def _p(net: CompiledModel, name: str, default: float = 0.0, params=None) -> floa
     return default
 
 
-# Recognised ADM1 carriers of no conserved quantity (inorganic carbon, charge,
-# gas-phase CO2): these legitimately map to ``{}``. A species that is neither a
-# carrier nor in this set fell through unrecognised -- see ``_warn_unmapped``.
-_ADM1_NO_CONTENT = {"S_IC", "S_cat", "S_an", "S_gas_co2"}
+# Recognised ADM1 species that carry no conserved quantity of the table (the
+# strong ions, charge only): these legitimately map to ``{}``. A species that is
+# neither a carrier nor in this set fell through unrecognised -- see
+# ``_warn_unmapped``.
+_ADM1_NO_CONTENT = {"S_cat", "S_an"}
 
 
 def _warn_unmapped(net: CompiledModel, unmapped: list[str]) -> None:
@@ -65,7 +66,7 @@ def _warn_unmapped(net: CompiledModel, unmapped: list[str]) -> None:
     warnings.warn(
         f"Model {net.name!r}: species {sorted(unmapped)} are not recognised by "
         f"the shipped ADM1 composition table, so they were assigned no "
-        f"COD/N/P content. A conservation check would then treat them as inert "
+        f"COD/N/C content. A conservation check would then treat them as inert "
         f"mass and could mask a real imbalance. Declare a `composition:` block "
         f"for every species (or confirm they carry no conserved quantity).",
         stacklevel=3,
@@ -97,13 +98,40 @@ _ADM1_COD = {
 }
 
 
+# Carbon content of each organic species, by the parameter that holds it
+# (kmol C / kg COD); the biomass species take ``C_bac``. H2 carries none.
+_ADM1_CARBON = {
+    "S_su": "C_su",
+    "S_aa": "C_aa",
+    "S_fa": "C_fa",
+    "S_va": "C_va",
+    "S_bu": "C_bu",
+    "S_pro": "C_pro",
+    "S_ac": "C_ac",
+    "S_ch4": "C_ch4",
+    "S_gas_ch4": "C_ch4",
+    "S_I": "C_sI",
+    "X_c": "C_xc",
+    "X_ch": "C_ch",
+    "X_pr": "C_pr",
+    "X_li": "C_li",
+    "X_I": "C_xI",
+}
+# Inorganic carbon, liquid and headspace, is measured in kmol C / m³ itself.
+_ADM1_INORGANIC_CARBON = {"S_IC", "S_gas_co2"}
+
+
 def _adm1_composition(net: CompiledModel, params=None) -> Composition:
-    """COD / N content for ADM1 (BSM2 form). N (kmol N / m³ for ``S_IN``, else
-    the model's ``N_*`` fractions in kmol N / kg COD) is converted to the
-    canonical g basis later; here it is in the species' native measure. ADM1
+    """COD / N / C content for ADM1 (BSM2 form), in the species' native measure.
+
+    N is ``S_IN``'s own kmol N / m³, else the model's ``N_*`` fractions in
+    kmol N / kg COD; C is ``S_IC`` and ``S_gas_co2``'s own kmol C / m³, else the
+    model's ``C_*`` fractions in kmol C / kg COD (biomass ``C_bac``). Both are
+    converted to the canonical g basis by :func:`canonical_content`. ADM1
     tracks no phosphorus."""
     N_aa, N_bac = _p(net, "N_aa", params=params), _p(net, "N_bac", params=params)
     N_I, N_xc = _p(net, "N_I", params=params), _p(net, "N_xc", params=params)
+    C_bac = _p(net, "C_bac", params=params)
 
     biomass = {pop.biomass for pop in net.populations}
     comp: Composition = {}
@@ -115,20 +143,21 @@ def _adm1_composition(net: CompiledModel, params=None) -> Composition:
             c = {"COD": 1.0}
         if sp in biomass:
             c["N"] = N_bac
-            recognized = True
+            c["C"] = C_bac
         elif sp in ("S_aa", "X_pr"):
             c["N"] = N_aa
-            recognized = True
         elif sp in ("S_I", "X_I"):
             c["N"] = N_I
-            recognized = True
         elif sp == "X_c":
             c["N"] = N_xc
-            recognized = True
         elif sp == "S_IN":
             c["N"] = 1.0
             recognized = True
-        # S_IC / S_gas_co2 carry carbon only; S_cat / S_an are charge only
+        elif sp in _ADM1_INORGANIC_CARBON:
+            c["C"] = 1.0
+            recognized = True
+        if sp in _ADM1_CARBON:
+            c["C"] = _p(net, _ADM1_CARBON[sp], params=params)
         if not recognized and sp not in _ADM1_NO_CONTENT:
             unmapped.append(sp)
         comp[sp] = {k: v for k, v in c.items() if v != 0.0}
@@ -147,9 +176,9 @@ _CODE_TABLES = {"adm1": _adm1_composition}
 # cancels with the per-currency in the content (the ASM ``g N / g COD`` and the
 # ADM ``kmol N / kg COD`` are both *per the species' own COD*), so only the
 # numerator's unit converts. The ASM family states grams (factor 1); ADM1 states
-# kg COD (×1000) and kmol N (×14000 = 14 g/mol × 1000).
+# kg COD (×1000), kmol N (×14000 = 14 g/mol × 1000) and kmol C (×12000).
 _CONTENT_FACTOR = {
-    "adm1": {"COD": 1000.0, "N": 14000.0, "P": 1000.0},
+    "adm1": {"COD": 1000.0, "N": 14000.0, "P": 1000.0, "C": 12000.0},
 }
 _GRAMS = {"COD": 1.0, "N": 1.0, "P": 1.0}
 
@@ -161,7 +190,7 @@ def composition_table(
 
     The model's declared ``species[].composition``, evaluated at ``params``.
     For a model that declares none: ADM1's table, built from its ``N_*``
-    parameters; or, for a model file with a shipped model's species (see
+    and ``C_*`` parameters; or, for a model file with a shipped model's species (see
     :func:`composition_base`), that model's table evaluated with this model's
     parameters.
 
@@ -331,7 +360,7 @@ def canonical_content(
     """Per-species canonical content vector for one component, shape ``(n_species,)``.
 
     Entry ``j`` is ``composition[species_j][component] × unit_factor`` -- the
-    grams of ``component`` (COD / N / P) per cubic metre of bulk per unit of the
+    grams of ``component`` (COD / N / P / C) per cubic metre of bulk per unit of the
     species' native concentration. Dotting it with a concentration vector ``C``
     gives that volume's areal content in canonical g/m³, so inventories and
     fluxes are summable across models whose species use different units (the
@@ -341,7 +370,8 @@ def canonical_content(
     ----------
     model : CompiledModel
     component : str
-        ``"COD"``, ``"N"`` or ``"P"``.
+        ``"COD"``, ``"N"``, ``"P"``, or any other quantity the table carries
+        (ADM1's ``"C"``).
     composition : dict, optional
         A table to use instead of the model's own (:meth:`CompiledModel.composition
         <aquakin.core.model.CompiledModel.composition>`: its declared
