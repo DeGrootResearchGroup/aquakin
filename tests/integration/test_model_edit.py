@@ -616,3 +616,182 @@ def test_rewriting_a_commented_project_model_warns_that_its_comments_go(decay_pr
     assert planned["warning"] == (
         "Comments in models/simple_decay.yaml will not be kept when it is saved."
     )
+
+
+# ---------------------------------------------------------------------------
+# Adding and removing reactions and coefficients
+# ---------------------------------------------------------------------------
+
+#: An edit set of every kind the matrix makes, on asm1: a coefficient added
+#: (SO to hydrolysis_organics) and one removed (XND from hydrolysis_organic_n), a
+#: new reaction using a new parameter, and a reaction removed.
+MATRIX_EDITS = {
+    "reactions": {
+        "hydrolysis_organics": {"stoichiometry": {"SO": "-0.1"}},
+        "hydrolysis_organic_n": {"stoichiometry": {"XND": None}},
+        "ammonia_stripping": {
+            "new": True, "rate": "k_strip * [SNH]", "description": "stripped to air",
+            "stoichiometry": {"SNH": "-1", "SALK": None},
+        },
+    },
+    "parameters": {"k_strip": {"value": "2.5", "units": "1/d"}},
+    "remove": {"reactions": ["decay_autotrophs"]},
+}
+
+
+def test_matrix_edits_of_a_shipped_model_are_written_through_extends_and_remove(bsm1_project):
+    """A reaction of the base is removed by the new file's ``remove:`` block, and
+    a coefficient of the base by writing it as zero (an override's stoichiometry
+    merges onto the base's key by key, so leaving it out would keep it)."""
+    saved = save_model_edits(
+        load_spec_file(bsm1_project), bsm1_project, model="asm1", edits=MATRIX_EDITS,
+        name="asm1_strip",
+    )
+    target = Path(saved["model_file"])
+    assert yaml.safe_load(target.read_text()) == {
+        "model": {"name": "asm1_strip", "extends": "asm1"},
+        "parameters": {"k_strip": {"value": 2.5, "units": "1/d"}},
+        "reactions": [
+            {"name": "hydrolysis_organics", "stoichiometry": {"SO": -0.1}},
+            {"name": "hydrolysis_organic_n", "stoichiometry": {"XND": 0}},
+            {"name": "ammonia_stripping", "rate": "k_strip * [SNH]",
+             "description": "stripped to air", "stoichiometry": {"SNH": -1.0}},
+        ],
+        "remove": {"reactions": ["decay_autotrophs"]},
+    }
+    base = aquakin.load_model("asm1")
+    edited = aquakin.load_model_from_file(target)
+    assert edited.reaction_names == [
+        r for r in base.reaction_names if r != "decay_autotrophs"
+    ] + ["ammonia_stripping"]
+    stoich = np.asarray(edited.compute_stoich(edited.default_parameters()))
+    base_stoich = np.asarray(base.compute_stoich(base.default_parameters()))
+
+    def row(model, values, reaction):
+        return dict(zip(model.species, values[model.reaction_names.index(reaction)], strict=True))
+
+    hydrolysis = row(edited, stoich, "hydrolysis_organics")
+    assert hydrolysis["SO"] == -0.1
+    assert hydrolysis == {**row(base, base_stoich, "hydrolysis_organics"), "SO": -0.1}
+    n_hydrolysis = row(edited, stoich, "hydrolysis_organic_n")
+    assert n_hydrolysis == {**row(base, base_stoich, "hydrolysis_organic_n"), "XND": 0.0}
+    assert row(base, base_stoich, "hydrolysis_organic_n")["XND"] == -1.0  # it was there
+    stripping = row(edited, stoich, "ammonia_stripping")
+    assert stripping == {**dict.fromkeys(edited.species, 0.0), "SNH": -1.0}
+    i = edited.reaction_names.index("ammonia_stripping")
+    assert edited.rate_asts[i].param_names() == {"k_strip"}
+
+
+def test_a_plain_project_file_adds_and_drops_its_own_entries(decay_project):
+    """Without ``extends:`` a removed coefficient or reaction is simply left out
+    of the file: no zero, no ``remove:`` block (which needs a base)."""
+    model_file = decay_project.parent / "models" / "simple_decay.yaml"
+    spec = load_spec_file(decay_project)
+    save_model_edits(spec, decay_project, model="simple_decay", edits={
+        "reactions": {
+            "A_to_B": {"stoichiometry": {"A": None}},
+            "B_to_A": {"new": True, "rate": "k2 * [B]", "stoichiometry": {"A": "1", "B": "-1"}},
+        },
+        "parameters": {"k2": {"value": "0.05", "units": "s-1"}},
+    })
+    data = yaml.safe_load(model_file.read_text())
+    assert "remove" not in data
+    assert [r["name"] for r in data["reactions"]] == ["A_to_B", "B_to_A"]
+    assert data["reactions"][0]["stoichiometry"] == {"B": 1}
+    assert data["reactions"][1] == {"name": "B_to_A", "rate": "k2 * [B]",
+                                    "stoichiometry": {"A": 1.0, "B": -1.0}}
+    model = aquakin.load_model_from_file(model_file)
+    np.testing.assert_array_equal(
+        np.asarray(model.compute_stoich(model.default_parameters())), [[0.0, 1.0], [1.0, -1.0]]
+    )
+
+    spec = load_spec_file(decay_project)
+    save_model_edits(spec, decay_project, model="simple_decay",
+                     edits={"remove": {"reactions": ["B_to_A"]}})
+    data = yaml.safe_load(model_file.read_text())
+    assert [r["name"] for r in data["reactions"]] == ["A_to_B"] and "remove" not in data
+
+
+def test_an_extends_file_drops_its_override_of_a_reaction_it_removes(tmp_path):
+    """An override of a base reaction goes with the reaction (listed in
+    ``remove:``); a coefficient the file itself added is left out, not zeroed,
+    and an override left with nothing in it goes."""
+    (tmp_path / "models").mkdir()
+    model_file = tmp_path / "models" / "asm1_x.yaml"
+    model_file.write_text(
+        "model: {name: asm1_x, extends: asm1}\n"
+        "reactions:\n"
+        "- {name: decay_heterotrophs, rate: 2 * rho_hetero_decay}\n"
+        "- {name: hydrolysis_organics, stoichiometry: {SO: -0.1}}\n"
+        "- {name: ammonification, stoichiometry: {SO: -0.2}}\n"
+        "remove: {reactions: [decay_autotrophs]}\n"
+    )
+    spec = {"format": 2, "name": "x", "models": {"asm1_x": {"source": "models/asm1_x.yaml"}},
+            "units": {}, "connections": []}
+    save_model_edits(spec, tmp_path / "flowsheet.yaml", model="asm1_x", edits={
+        "reactions": {
+            "hydrolysis_organics": {"stoichiometry": {"SO": None}},
+            "ammonification": {"stoichiometry": {"SO": None, "SND": None}},
+        },
+        "remove": {"reactions": ["decay_heterotrophs"]},
+    })
+    assert yaml.safe_load(model_file.read_text()) == {
+        "model": {"name": "asm1_x", "extends": "asm1"},
+        "reactions": [{"name": "ammonification", "stoichiometry": {"SND": 0}}],
+        "remove": {"reactions": ["decay_autotrophs", "decay_heterotrophs"]},
+    }
+
+
+@pytest.mark.parametrize(
+    "edits, field, message",
+    [
+        ({"reactions": {"x": {"new": True, "rate": "kh", "stoichiometry": {"SS": "1"}},
+                        "": {"new": True, "rate": "kh", "stoichiometry": {"SS": "1"}}}},
+         "reactions..name", "name the new reaction"),
+        ({"reactions": {"1x": {"new": True, "rate": "kh", "stoichiometry": {"SS": "1"}}}},
+         "reactions.1x.name", "'1x' cannot be a reaction's name: use letters, digits and _"),
+        ({"reactions": {"ammonification": {"new": True, "rate": "kh",
+                                           "stoichiometry": {"SS": "1"}}}},
+         "reactions.ammonification.name", "asm1 already has a reaction 'ammonification'"),
+        ({"reactions": {"decay_autotrophs": {"new": True, "rate": "bA",
+                                             "stoichiometry": {"SS": "1"}}},
+          "remove": {"reactions": ["decay_autotrophs"]}},
+         "reactions.decay_autotrophs.name", "asm1 already has a reaction 'decay_autotrophs'"),
+        ({"reactions": {"x": {"new": True, "rate": "kh", "stoichiometry": {"SS": None}}}},
+         "reactions.x.stoichiometry", "give the new reaction at least one coefficient"),
+        ({"reactions": {"x": {"new": True, "rate": "kh", "stoichiometry": {"SS": "1"},
+                              "parameters": {"k": {"value": "1"}}}}},
+         "reactions.x.parameters", "a new reaction has no parameters of its own"),
+        ({"reactions": {"x": {"new": True, "stoichiometry": {"SS": "1"}}}},
+         "reactions.x.rate", "write an expression"),
+        ({"reactions": {"ammonification": {"stoichiometry": {"SQ": "1"}}}},
+         "reactions.ammonification.stoichiometry.SQ", "'SQ' is not a species of asm1"),
+        ({"remove": {"reactions": ["decay"]}},
+         "reactions.decay", "asm1 has no reaction 'decay'"),
+        ({"remove": {"species": ["SS"]}}, "remove.species", "only reactions can be removed here"),
+        ({"reactions": {"decay_autotrophs": {"rate": "bA * [XB_A]"}},
+          "remove": {"reactions": ["decay_autotrophs"]}},
+         "reactions.decay_autotrophs", "'decay_autotrophs' is removed by these edits"),
+    ],
+)
+def test_each_problem_with_a_reaction_edit_is_reported_by_field(edits, field, message):
+    found = check_model_edits("asm1", None, edits)
+    assert not found["ok"]
+    (error,) = [e for e in found["errors"] if e["field"] == field]
+    assert error["error"].startswith(message), error
+
+
+def test_a_new_reaction_may_not_take_a_name_the_file_removes(tmp_path):
+    """A model's ``remove:`` block drops the name whatever the model says of
+    it, so a new reaction under that name would vanish."""
+    model_file = tmp_path / "asm1_x.yaml"
+    model_file.write_text("model: {name: asm1_x, extends: asm1}\nremove: {reactions: [decay_autotrophs]}\n")
+    new = {"new": True, "rate": "bA * [XB_A]", "stoichiometry": {"XB_A": "-1"}}
+    found = check_model_edits("asm1_x", model_file, {"reactions": {"decay_autotrophs": new}})
+    assert found["errors"] == [{
+        "field": "reactions.decay_autotrophs.name",
+        "error": "'decay_autotrophs' is a removed reaction's name (a model's remove: block "
+        "drops it whatever the model says of it); give the new reaction another name",
+        "position": None,
+    }]
+    assert check_model_edits("asm1_x", model_file, {"reactions": {"decay_again": new}})["ok"]

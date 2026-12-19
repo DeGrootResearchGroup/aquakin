@@ -8,6 +8,13 @@ set aquakin checks and writes (``aquakin.plant.model_edit``), holding only what
 changed. Nothing here reads an expression or a number: a value goes to aquakin
 as it was typed.
 
+Each reaction of the draft holds an entry for every species of the model, so
+the page can show it as a row of the Petersen matrix: first those the
+reaction names (``listed``), in its order, then the rest in the model's, their
+``value`` empty. A value typed into an empty entry adds a coefficient, and
+emptying one removes it. A reaction the page adds is marked ``new``; one it
+removes is no longer in the draft.
+
 Each edited value has a **field**, the dotted path aquakin names it by in an
 error: ``reactions.<reaction>.rate``, ``reactions.<reaction>.stoichiometry.<species>``,
 ``parameters.<name>.<field>`` and ``reactions.<reaction>.parameters.<name>.<field>``.
@@ -30,12 +37,48 @@ def draft_of(document: dict) -> dict:
                 "name": r["name"],
                 "description": r["description"],
                 "rate": r["rate"],
-                "stoichiometry": copy.deepcopy(r["stoichiometry"]),
+                "stoichiometry": _entries(r["stoichiometry"], document["species"]),
+                "new": False,
             }
             for r in document["reactions"]
         ],
         "parameters": [{**p, "new": False} for p in document["parameters"]],
     }
+
+
+def _entries(stoichiometry: list[dict], species: list[str]) -> list[dict]:
+    """A reaction's coefficients, one entry per species of the model: those it
+    names first (``listed``), then the others, empty."""
+    named = [e["species"] for e in stoichiometry]
+    return [
+        {"species": e["species"], "value": e["value"], "listed": True} for e in stoichiometry
+    ] + [{"species": s, "value": "", "listed": False} for s in species if s not in named]
+
+
+def add_reaction(draft: dict, species: list[str]) -> dict:
+    """The draft with a new reaction at the end: no name, rate or coefficient
+    yet, an empty entry for each of ``species`` (the model's)."""
+    out = copy.deepcopy(draft)
+    out["reactions"].append(
+        {
+            "name": "",
+            "description": "",
+            "rate": "",
+            "stoichiometry": [{"species": s, "value": "", "listed": False} for s in species],
+            "new": True,
+        }
+    )
+    return out
+
+
+def remove_reaction(draft: dict, index: int) -> dict:
+    """The draft without its reaction ``index``, nor that reaction's own
+    parameters (which go with it)."""
+    out = copy.deepcopy(draft)
+    gone = out["reactions"].pop(index)
+    if not gone.get("new"):
+        out["parameters"] = [p for p in out["parameters"] if p["reaction"] != gone["name"]]
+    return out
 
 
 def parameter_key(row: dict) -> str:
@@ -55,25 +98,19 @@ def edits(document: dict, draft: dict) -> dict:
     """The edit set the draft makes of ``document``: only what changed.
 
     A new parameter row is given with every field written, even with its name
-    or value left empty, so aquakin names what is missing.
+    or value left empty, and a new reaction with its name and rate, so aquakin
+    names what is missing. A coefficient emptied is ``None`` (removed).
     """
     out: dict = {}
     before = {r["name"]: r for r in document["reactions"]}
+    kept = {r["name"] for r in draft["reactions"] if not r.get("new")}
     for r in draft["reactions"]:
-        old = before[r["name"]]
-        change: dict = {}
-        if _changed(old["rate"], r["rate"]):
-            change["rate"] = str(r["rate"]).strip()
-        old_stoich = {e["species"]: e["value"] for e in old["stoichiometry"]}
-        stoich = {
-            e["species"]: str(e["value"]).strip()
-            for e in r["stoichiometry"]
-            if _changed(old_stoich[e["species"]], e["value"])
-        }
-        if stoich:
-            change["stoichiometry"] = stoich
+        change = _new_reaction(r) if r.get("new") else _reaction_change(before[r["name"]], r)
         if change:
-            out.setdefault("reactions", {})[r["name"]] = change
+            out.setdefault("reactions", {})[_name(r)] = change
+    removed = [r["name"] for r in document["reactions"] if r["name"] not in kept]
+    if removed:
+        out["remove"] = {"reactions": removed}
     params = {(p["reaction"], p["name"]): p for p in document["parameters"]}
     for p in draft["parameters"]:
         name = str(p["name"]).strip()
@@ -81,6 +118,8 @@ def edits(document: dict, draft: dict) -> dict:
             fields = {k: str(p[k]).strip() for k in PARAMETER_FIELDS if str(p[k]).strip()}
             out.setdefault("parameters", {})[name] = fields
             continue
+        if p["reaction"] in removed:
+            continue  # it goes with its reaction
         old = params[(p["reaction"], name)]
         fields = {k: str(p[k]).strip() for k in PARAMETER_FIELDS if _changed(old[k], p[k])}
         if not fields:
@@ -93,9 +132,46 @@ def edits(document: dict, draft: dict) -> dict:
     return out
 
 
+def _name(reaction: dict) -> str:
+    return str(reaction["name"]).strip() if reaction.get("new") else reaction["name"]
+
+
+def _new_reaction(r: dict) -> dict:
+    """A reaction the draft adds, as the edit set gives it."""
+    change: dict = {
+        "new": True,
+        "rate": str(r["rate"]).strip(),
+        "stoichiometry": {
+            e["species"]: str(e["value"]).strip()
+            for e in r["stoichiometry"]
+            if str(e["value"]).strip()
+        },
+    }
+    if str(r["description"]).strip():
+        change["description"] = str(r["description"]).strip()
+    return change
+
+
+def _reaction_change(old: dict, r: dict) -> dict:
+    """What the draft changed of reaction ``old``: its rate, and each
+    coefficient given (a new value) or emptied (``None``)."""
+    change: dict = {}
+    if _changed(old["rate"], r["rate"]):
+        change["rate"] = str(r["rate"]).strip()
+    old_stoich = {e["species"]: e["value"] for e in old["stoichiometry"]}
+    stoich = {
+        e["species"]: str(e["value"]).strip() or None
+        for e in r["stoichiometry"]
+        if _changed(old_stoich.get(e["species"], ""), e["value"])
+    }
+    if stoich:
+        change["stoichiometry"] = stoich
+    return change
+
+
 def expressions(edits: dict) -> list[dict]:
     """Each edited expression, as a ``check_expression`` request: ``field``,
-    ``expression``, ``kind`` and ``reaction``."""
+    ``expression``, ``kind`` and ``reaction``. A removed coefficient has none."""
     out = []
     for reaction, change in (edits.get("reactions") or {}).items():
         if "rate" in change:
@@ -108,6 +184,8 @@ def expressions(edits: dict) -> list[dict]:
                 }
             )
         for species, value in (change.get("stoichiometry") or {}).items():
+            if value is None:
+                continue
             out.append(
                 {
                     "field": f"reactions.{reaction}.stoichiometry.{species}",
@@ -149,17 +227,37 @@ def uses(references: dict) -> str:
 
 def page_keys(draft: dict) -> dict[str, str]:
     """The key the page shows each field's error under, by field: ``rate.<i>``
-    for reaction ``i``'s rate, ``stoich.<i>.<j>`` for its ``j``-th coefficient
-    and ``param.<k>`` for parameter row ``k`` (keyed by the row's own prefix,
-    :func:`parameter_key`, which every one of its fields starts with)."""
+    for reaction ``i``'s rate, ``stoich.<i>.<j>`` for its ``j``-th coefficient,
+    ``name.<i>`` for a new reaction's name (and anything about the reaction
+    that has no field of its own) and ``param.<k>`` for parameter row ``k``
+    (keyed by the row's own prefix, :func:`parameter_key`, which every one of
+    its fields starts with)."""
     keys = {}
     for i, r in enumerate(draft["reactions"]):
-        keys[f"reactions.{r['name']}.rate"] = f"rate.{i}"
+        name = _name(r)
+        keys.setdefault(f"reactions.{name}.rate", f"rate.{i}")
         for j, e in enumerate(r["stoichiometry"]):
-            keys[f"reactions.{r['name']}.stoichiometry.{e['species']}"] = f"stoich.{i}.{j}"
+            keys.setdefault(f"reactions.{name}.stoichiometry.{e['species']}", f"stoich.{i}.{j}")
+        if r.get("new"):
+            keys.setdefault(f"reactions.{name}.name", f"name.{i}")
+            keys.setdefault(f"reactions.{name}", f"name.{i}")
     for k, p in enumerate(draft["parameters"]):
         keys.setdefault(parameter_key(p), f"param.{k}")
     return keys
+
+
+def draft_errors(draft: dict) -> dict[str, str]:
+    """What is wrong with the draft before aquakin reads it, by page key: a new
+    reaction given the name of another reaction of the draft (the edit set
+    names reactions, so it cannot hold both)."""
+    errors = {}
+    seen: set[str] = set()
+    for i, r in enumerate(draft["reactions"]):
+        name = _name(r)
+        if r.get("new") and name and name in seen:
+            errors[f"name.{i}"] = f"another reaction is named '{name}'"
+        seen.add(name)
+    return errors
 
 
 def field_errors(errors: list[dict], draft: dict) -> tuple[dict, list[str]]:
