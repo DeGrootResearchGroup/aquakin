@@ -77,6 +77,30 @@ def test_permeate_rejects_particulates_passes_solubles(asm1):
     assert float(perm.Q + waste.Q) == pytest.approx(1000.0)
 
 
+
+@pytest.mark.parametrize("named", [None, []])
+@pytest.mark.parametrize("model_name", ["asm1", "asm3"])
+def test_unnamed_particulates_are_the_models_particulates(request, model_name, named):
+    """Left unnamed (or an empty list, as a saved spec writes it), the membrane
+    rejects every species the model marks particulate and passes the rest.
+
+    The empty default once rejected nothing, so the unit was a CSTR with a side
+    draw: no solids retention, and the nitrifiers washed out with the permeate.
+    """
+    model = request.getfixturevalue(model_name)
+    kw = {} if named is None else {"particulate_species": named}
+    mbr = MBRUnit("mbr", model, volume=1000.0, waste_flow=20.0, rejection=0.99,
+                  conditions={"T": 293.15}, **kw)
+    C = jnp.full((model.n_species,), 100.0)
+    feed = Stream(Q=jnp.asarray(1000.0), C=model.default_concentrations(), model=model)
+    state = jnp.concatenate([C, jnp.zeros((1,))])
+    perm = mbr.compute_outputs(jnp.asarray(0.0), state, {"feed": feed},
+                               model.default_parameters())["permeate"]
+    expected = [1.0 if model.species_phases[s] == "particulate" else 100.0
+                for s in model.species]
+    assert sum(e == 1.0 for e in expected) >= 5
+    np.testing.assert_allclose(np.asarray(perm.C), expected, rtol=1e-12)
+
 def test_flow_split_constant_volume(asm1):
     mbr = _mbr(asm1, waste_flow=30.0)
     out = mbr.flow_outputs({"feed": jnp.asarray(1000.0)}, asm1.default_parameters())
