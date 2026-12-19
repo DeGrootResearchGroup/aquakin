@@ -255,10 +255,11 @@ A fit reads its observations from a CSV table in the study folder, a `t` column
 and one `<stream>.<channel>` column per measured channel. Because it fits the
 likelihood of the data, it needs each channel's measurement error: `sigma`, one
 value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit. The values must be in the units the model and plant
-work in (a species' concentration unit, the plant's flow unit for `Q`): a study
-does not convert them as `observation_units=` does for a fit run from Python, so
-convert a table measured in other units before the study reads it:
+estimate it from the fit. A column is read in the unit the plant gives that
+channel (a species' concentration unit, the plant's flow unit for `Q`, °C for
+`T`) unless its header states another, `effluent.SNH [mg/L]` or `t [h]`, as
+`Solution.to_csv` writes them: a stated unit is converted, and one of another
+quantity is refused. A column without one is taken to be in that unit already:
 
 ```yaml
 study:

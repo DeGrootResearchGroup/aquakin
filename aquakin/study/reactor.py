@@ -330,18 +330,26 @@ def _setting(where: str, read):
         raise StudyError(f"{where}: {exc.args[0] if exc.args else exc}") from None
 
 
+def _study_model(folder: Path, study: _Study, frozen: bool):
+    """The model a reactor study names, loaded."""
+    from aquakin import load_model, load_model_from_file
+
+    _, source = _model_source(folder, study, frozen)
+    return load_model_from_file(source) if isinstance(source, Path) else load_model(source)
+
+
+def _data_units(model, study: _Study) -> dict[str, str]:
+    """The unit a data table's columns are read in: each observed species in the
+    model's unit, ``t`` in the study's time unit (the model's when it sets none)."""
+    units = {sp: model.species_units.get(sp, "") for sp in study.observed}
+    return {**units, "t": study.time_unit or model.time_unit or ""}
+
+
 def _set_up(folder: Path, study: _Study, frozen: bool) -> _Batch:
-    from aquakin import (
-        BatchReactor,
-        IntegratorConfig,
-        SolverSettings,
-        load_model,
-        load_model_from_file,
-    )
+    from aquakin import BatchReactor, IntegratorConfig, SolverSettings
     from aquakin.integrate._common import native_time_factor
 
-    kind, source = _model_source(folder, study, frozen)
-    model = load_model_from_file(source) if isinstance(source, Path) else load_model(source)
+    model = _study_model(folder, study, frozen)
     unknown = [s for s in study.observed if s not in model.species_index]
     if unknown:
         raise StudyError(
@@ -374,13 +382,16 @@ def _named(model, params) -> dict[str, float]:
     return {name: float(values[model.param_index[name]]) for name in model.parameters}
 
 
-def _observations(folder: Path, study: _Study, frozen: bool) -> list[tuple]:
-    """Each experiment's ``(t, observations (n_t, n_observed))`` from its table."""
+def _observations(folder: Path, study: _Study, frozen: bool, model) -> list[tuple]:
+    """Each experiment's ``(t, observations (n_t, n_observed))`` from its table,
+    in the model's units (a column whose header states another is converted)."""
     tables = []
+    units = _data_units(model, study)
     for i, e in enumerate(study.experiments):
         assert e.data is not None, "check_reactor_study refuses a fit experiment without data"
         path = _data_file(folder, e.data, frozen)
-        tables.append(_read_observations(path, list(study.observed), f"experiments[{i}].data"))
+        where = f"experiments[{i}].data"
+        tables.append(_read_observations(path, list(study.observed), where, units))
     return tables
 
 
@@ -406,11 +417,12 @@ def observed_data(folder: Path, study: _Study) -> tuple[np.ndarray, dict] | None
     from aquakin.utils.result_files import read_trajectory
 
     frozen = (folder / FROZEN_FILE).is_file()
+    units = _data_units(_study_model(folder, study, frozen), study)
     series = []
     for name, e in zip(experiment_names(study), study.experiments, strict=True):
         path = None if e.data is None else _data_file(folder, e.data, frozen)
         if path is not None and path.is_file():
-            t, columns = read_trajectory(path)
+            t, columns = read_trajectory(path, units=units)
             series.append((name, t, {s: columns[s] for s in study.observed if s in columns}))
     return _on_one_grid(series) if series else None
 
@@ -423,7 +435,7 @@ def _fit(batch: _Batch, folder, study, frozen: bool, progress, start=None):
     cancel stops it between objective evaluations."""
     from aquakin import calibrate
 
-    data = _observations(folder, study, frozen)
+    data = _observations(folder, study, frozen, batch.model)
     result = calibrate(
         batch.reactor,
         batch.initial,
@@ -465,7 +477,7 @@ def _run_profile(batch: _Batch, folder, study, out: Path, frozen: bool, progress
     from aquakin import profile_likelihood
     from aquakin.progress import report
 
-    ((t, observations),) = _observations(folder, study, frozen)
+    ((t, observations),) = _observations(folder, study, frozen, batch.model)
     report(progress, "profile", 0, 1, "profiling")
     prof = profile_likelihood(
         batch.reactor,
