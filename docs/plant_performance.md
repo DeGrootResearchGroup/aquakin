@@ -814,10 +814,10 @@ is what production simulators use to snap to steady state on any topology.
   floor is the robust choice. The win is in the **run/amortized** time (a jitted
   design sweep, calibration); the un-jitted one-shot `steady_state` wall is
   compile-bound, so its time is roughly unchanged. The change is confined to
-  `plant.steady_state`'s default — `ptc_forward` / `solve_steady_state` keep the
-  scalar `scale_floor=1.0` default for direct callers (the axial reactors and
-  `BiofilmReactor.steady_state` have since passed `steady_scale_floor` of their
-  start, since a floor of 1 made the test absolute for mol/L models), and an explicit `scale_floor` (scalar or per-state
+  `plant.steady_state`'s default. `ptc_forward` / `solve_steady_state` kept a
+  scalar `scale_floor=1.0` default for direct callers until #1471, which made
+  their default `steady_scale_floor` of the start too (a floor of 1 made the test
+  absolute for mol/L models); an explicit `scale_floor` (scalar or per-state
   array) is always honoured. `scale_floor` only affects the path and the
   convergence criterion, never the root. (The backtracking line-search PTC below
   now does much of the per-step size control the per-state floor used to dominate,
