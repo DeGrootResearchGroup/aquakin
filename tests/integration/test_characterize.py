@@ -7,6 +7,8 @@ ASM1; ``read_influent_csv(column_map=...)`` does it per row for an
 arbitrary-header CSV. Checks the SUMO worked example, COD/TKN conservation, the
 fractions-only and array paths, and the column_map loader.
 """
+import dataclasses
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -214,3 +216,52 @@ def test_column_map_direct_species_only(asm1):
     assert float(inf.C[0, si["SS"]]) == 55.0
     assert float(inf.C[1, si["SNH"]]) == 32.0
     assert float(inf.C[0, si["XS"]]) == 0.0        # unmapped -> zero
+
+
+# ----- the model's declared units ---------------------------------------------------
+
+_LAB = {"total_cod": 420.0, "tkn": 34.4, "ammonia": 24.0, "alkalinity": 330.0}
+
+
+def test_characterize_lab_gives_states_in_the_models_units(asm1, asm1_kg):
+    """The split is made in g/m3 (SALK in mol/m3) and converted to each state's
+    declared unit: a model with its COD in kgCOD/m3 gets each COD state 1000
+    times smaller and its nitrogen and alkalinity unchanged; one with SALK in
+    kmol/m3 gets it 1000 times smaller."""
+    in_g = characterize_lab(asm1, _LAB)
+    model = dataclasses.replace(asm1_kg, species_units={**asm1_kg.species_units, "SALK": "kmol/m3"})
+    in_kg = characterize_lab(model, _LAB)
+    for name, value in in_g.items():
+        scale = 1e-3 if name in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP", "SALK") else 1.0
+        assert in_kg[name] == pytest.approx(value * scale, rel=1e-12), name
+    # The COD states still add up to the measured total COD, in kg.
+    cod = sum(in_kg[s] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"))
+    assert cod == pytest.approx(420.0e-3, rel=1e-12)
+
+
+def test_column_map_fractionates_into_the_models_units(asm1_kg):
+    """An influent CSV's aggregate columns are split per row into the model's
+    units, as ``characterize_lab`` does."""
+    text = "time,flow,cod,tkn\n0,100,420,34.4\n1,100,600,50\n"
+    column_map = {"t": "time", "Q": "flow", "total_cod": "cod", "tkn": "tkn"}
+    series = _influent_from_column_map(text, asm1_kg, column_map, None, ",", "<t>")
+    for row, lab in enumerate([{"total_cod": 420.0, "tkn": 34.4}, {"total_cod": 600.0, "tkn": 50.0}]):
+        want = characterize_lab(asm1_kg, lab)
+        got = {s: float(series.C[row, asm1_kg.species_index[s]]) for s in want}
+        assert got == pytest.approx(want, rel=1e-12)
+    assert float(series.C[0, asm1_kg.species_index["SI"]]) < 1.0  # kg, not g
+
+
+def test_characterize_lab_refuses_a_state_in_another_quantity(asm1):
+    """``SNH`` declared in moles cannot take the measured g N/m3, so the split
+    raises, naming it; a state that comes out zero (``SO``) is not refused, and
+    declaring ``SNH`` in a mass per volume, as the message advises, works."""
+    molar = dataclasses.replace(
+        asm1, species_units={**asm1.species_units, "SNH": "mol/m3", "SO": "mol/m3"}
+    )
+    with pytest.raises(ValueError, match="lab: SNH is measured in g/m3, which model 'asm1' cannot take"):
+        characterize_lab(molar, _LAB)
+    fixed = dataclasses.replace(molar, species_units={**molar.species_units, "SNH": "mg/L"})
+    states = characterize_lab(fixed, _LAB)
+    assert states["SNH"] == pytest.approx(24.0, rel=1e-12)
+    assert states["SO"] == 0.0

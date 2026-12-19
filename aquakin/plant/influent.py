@@ -800,7 +800,12 @@ def _influent_from_column_map(
     """Build an :class:`InfluentSeries` from an arbitrary-header CSV via a
     role -> header ``column_map``, fractionating any mapped aggregate columns
     into ASM1 states per row. See :func:`read_influent_csv`."""
-    from aquakin.plant.characterize import fraction_overrides, fractionate, model_fractions
+    from aquakin.plant.characterize import (
+        fraction_overrides,
+        fractionate,
+        in_model_units,
+        model_fractions,
+    )
 
     header, data = _parse_named_table(text, delimiter)
     pos = {name: i for i, name in enumerate(header)}
@@ -834,7 +839,7 @@ def _influent_from_column_map(
         kw: dict[str, Any] = dict(aggregates)
         overrides = None if fractions is None else fraction_overrides(fractions)
         kw["fractions"] = model_fractions(model, overrides)
-        produced = fractionate(**kw)
+        produced = in_model_units(model, fractionate(**kw))
 
     n_t = data.shape[0]
     C = np.zeros((n_t, model.n_species))

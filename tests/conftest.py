@@ -184,6 +184,18 @@ def asm1():
 
 
 @pytest.fixture(scope="session")
+def asm1_kg(asm1):
+    """ASM1 with its COD species declared in kgCOD/m3 (its nitrogen still in
+    g N/m3): one physical system described on a second basis, for tests that
+    a calculation reads the declared units."""
+    import dataclasses
+
+    cod = ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")
+    units = {**asm1.species_units, **dict.fromkeys(cod, "kgCOD/m3")}
+    return dataclasses.replace(asm1, name="asm1_kg", species_units=units)
+
+
+@pytest.fixture(scope="session")
 def adm1():
     """The shipped ADM1."""
     return aquakin.load_model("adm1")
