@@ -981,3 +981,51 @@ def test_per_species_settled_start_returns_zeros_when_no_particulates_count():
     assert np.array_equal(np.asarray(clar._solids_per_tss), np.zeros(2))
     y0 = np.asarray(clar.initial_state())
     assert np.array_equal(y0[: clar.n_layers * clar._n_part], np.zeros(clar.n_layers * 2))
+
+
+@pytest.mark.parametrize(
+    ("part_units", "tss_units", "stoich_w", "expected_part_factor"),
+    [
+        ("kg_COD/m3", "g_TSS/m3", -750.0, 750.0),
+        ("kg_COD/m3", "kg_TSS/m3", -0.75, 750.0),
+        ("g_COD/m3", "kg_TSS/m3", -0.00075, 0.75),
+    ],
+)
+def test_a2o_and_bsm1_settlers_do_not_double_scale_mixed_unit_lumped_tss(
+    part_units, tss_units, stoich_w, expected_part_factor
+):
+    """build_a2o and build_bsm1 scale lumped_tss_weights to g TSS per gram of
+    particulate so TakacsClarifier._resolve_species_indices puts them on the
+    g/m3 basis exactly once for mixed-unit models."""
+    from aquakin.core.compiler import compile_model
+    from aquakin.plant.a2o import build_a2o
+    from aquakin.plant.bsm.bsm1 import build_bsm1
+    from aquakin.plant.cstr import Aeration
+    from aquakin.schema.loader import parse_model_yaml
+    from aquakin.schema.model_spec import ModelSpec
+
+    doc = parse_model_yaml(
+        f"""
+model: {{name: mixed_lumped_settler, version: "1.0", description: "mixed", references: []}}
+species:
+  - {{name: SO2, description: "O2", default_concentration: 2.0, units: "g_O2/m3"}}
+  - {{name: XS, description: "XS", default_concentration: 0.1, units: "{part_units}"}}
+  - {{name: XH, description: "XH", default_concentration: 0.1, units: "{part_units}"}}
+  - {{name: XTSS, description: "TSS", default_concentration: 150.0, units: "{tss_units}"}}
+parameters:
+  k: {{value: 0.0, units: "1/d"}}
+reactions:
+  - {{name: r_xs, rate: "k * [XS]", stoichiometry: {{XS: -1.0, XTSS: {stoich_w}}}}}
+  - {{name: r_xh, rate: "k * [XH]", stoichiometry: {{XH: -1.0, XTSS: {stoich_w}}}}}
+"""
+    )
+    model = compile_model(ModelSpec.model_validate(doc))
+    aer = {f"tank{i}": Aeration(kla=240.0, species="SO2") for i in (3, 4, 5)}
+    for clar in (build_a2o(model).units["clarifier"], build_bsm1(model, aeration=aer).units["clarifier"]):
+        assert clar.tss_factors["XS"] == pytest.approx(0.75, rel=1e-12)
+        assert clar.tss_factors["XH"] == pytest.approx(0.75, rel=1e-12)
+        assert clar.tss_factors["XTSS"] == 0.0
+        part = dict(zip(clar.particulate_species, clar._part_tss_factors, strict=True))
+        assert part["XS"] == pytest.approx(expected_part_factor, rel=1e-12)
+        assert part["XH"] == pytest.approx(expected_part_factor, rel=1e-12)
+        assert part["XTSS"] == 0.0

@@ -33,9 +33,8 @@ import jax.numpy as jnp
 from aquakin.plant._constants import (
     EPS_Q,
     grams_per_m3,
-    grams_per_m3_factors,
-    lumped_tss_state,
     model_tss,
+    model_tss_grams,
     per_day,
     tss_weights,
 )
@@ -550,20 +549,7 @@ def sludge_metrics(
         raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
-    model_tss_of = tss_of(model)
-    tss_state = lumped_tss_state(model)
-    if tss_state is None:
-
-        def tss(C):
-            return model_tss_of(grams_per_m3(C, model))
-    else:
-        # Lumped TSS weights are solved in raw model stoichiometry units, so
-        # convert the resulting TSS (not the raw inputs).
-        (tss_factor,), _ = grams_per_m3_factors(model, [tss_state])
-
-        def tss(C):
-            values = model_tss_of(C)
-            return values if tss_factor == 1.0 else values * tss_factor
+    tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
     volumes = {n: float(unit_volume(plant, n, params_full)) for n in reactors}
@@ -571,7 +557,7 @@ def sludge_metrics(
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
     for name in reactors:
         X = solution.unit_state(name)  # (n_t, n_species)
-        reactor_solids = reactor_solids + tss(X) * volumes[name]
+        reactor_solids = reactor_solids + model_tss_grams(X, model) * volumes[name]
 
     clarifier_solids = jnp.zeros_like(t)
     for name, unit in plant.units.items():
@@ -593,8 +579,8 @@ def sludge_metrics(
     waste = plant.stream(solution, w_port, params_full)
     # The flows are per the plant's clock; every rate below is per day.
     clock = plant.time_unit
-    eff_solids_rate = per_day(eff.Q, clock) * tss(eff.C)  # (n_t,) g/d
-    waste_solids_rate = per_day(waste.Q, clock) * tss(waste.C)
+    eff_solids_rate = per_day(eff.Q, clock) * model_tss_grams(eff.C, model)  # (n_t,) g/d
+    waste_solids_rate = per_day(waste.Q, clock) * model_tss_grams(waste.C, model)
     loss_mean = float(time_average(eff_solids_rate + waste_solids_rate, t))  # g/d
 
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days

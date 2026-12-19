@@ -154,6 +154,26 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
     return {s: weights[s] for s in model.species if s in weights}
 
 
+def lumped_tss_weights_grams(model: CompiledModel, params=None) -> dict[str, float]:
+    """Lumped TSS weights scaled to ``g TSS`` per gram of each particulate.
+
+    :func:`lumped_tss_weights` returns weights in raw model units (TSS-state
+    unit per species unit). :class:`~aquakin.plant.takacs.TakacsClarifier`
+    multiplies its ``tss_factors`` by :func:`grams_per_m3_factors` for each
+    solid, so scaling by ``tss_factor / species_factor`` keeps the settler on
+    ``g TSS`` per model unit of each solid without double-scaling mixed-unit
+    models (and leaves weights bit-identical when every species is in ``g/m3``).
+    """
+    weights = lumped_tss_weights(model, params=params)
+    tss = next(s for s in LUMPED_TSS_SPECIES if s in weights)
+    (tss_factor,), _ = grams_per_m3_factors(model, [tss])
+    sp_factors, _ = grams_per_m3_factors(model, list(weights))
+    return {
+        sp: w if (tss_factor == 1.0 and sp_f == 1.0) else w * tss_factor / sp_f
+        for (sp, w), sp_f in zip(weights.items(), sp_factors, strict=True)
+    }
+
+
 def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict[str, float]:
     """A composition with its TSS state set from its particulates.
 
@@ -315,6 +335,24 @@ def model_tss(C, model: CompiledModel) -> jnp.ndarray:
         return ASM1_TSS_FACTOR * jnp.sum(jnp.asarray(C)[..., idx], axis=-1)
     weights = tss_weights(model)
     return tss_concentration(C, jnp.asarray([weights.get(s, 0.0) for s in model.species]))
+
+
+def model_tss_grams(C, model: CompiledModel) -> jnp.ndarray:
+    """Total suspended solids of concentrations ``C`` of ``model``, in ``g/m3``.
+
+    For a model without a TSS state, concentrations are converted to ``g/m3``
+    before :func:`model_tss` weighs them. For a model with a TSS state,
+    :func:`lumped_tss_weights` are solved in raw model stoichiometry units
+    (TSS-state unit per species unit), so :func:`model_tss` evaluates raw ``C``
+    and only the resulting TSS is converted from the TSS state's unit to
+    ``g/m3``.
+    """
+    tss_state = lumped_tss_state(model)
+    if tss_state is None:
+        return model_tss(grams_per_m3(C, model), model)
+    (tss_factor,), _ = grams_per_m3_factors(model, [tss_state])
+    values = model_tss(C, model)
+    return values if tss_factor == 1.0 else values * tss_factor
 
 
 def tss_unit(model: CompiledModel) -> str:
