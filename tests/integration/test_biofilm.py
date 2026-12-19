@@ -230,19 +230,42 @@ def test_attachment_detachment_conserve_particulate(simple_model, uniform_condit
 
 
 def test_density_cap_throttles_growth(simple_model, uniform_conditions):
-    # With a max-density cap, an autocatalytic A->B growth (B feeds back) cannot
-    # push the capped species past the packing limit. Here cap B at rho with
-    # packing 1.0 so the ceiling is rho; reaction A->B with B uncapped would run
-    # to A_0; capped, B saturates at rho.
+    # With a max-density cap, growth A->B cannot push the capped species past
+    # the packing limit of a layer. Cap B at rho with packing 1.0 so the ceiling
+    # is rho; B does not diffuse, so each compartment's B is its own growth.
+    # Uncapped, A->B runs to A_0 = 1; capped, a layer's B saturates at rho.
+    # The bulk liquid has no packing limit, so its B runs to A_0 (the cap used
+    # to throttle the bulk too).
     ib = simple_model.species_index["B"]
     rho = 0.3
     maxd = jnp.array([jnp.inf, rho])        # cap B only
-    r = _reactor(simple_model, uniform_conditions, n_layers=3, max_density=maxd, packing_fraction=1.0)
+    r = _reactor(simple_model, uniform_conditions, n_layers=3, max_density=maxd,
+                 packing_fraction=1.0, soluble_mask=np.array([True, False]),
+                 fixed_mask=np.array([False, False]))
     C0 = jnp.array([1.0, 0.0])              # all A; A->B
     sol = r.solve(C0, params=simple_model.default_parameters(), t_span=(0.0, 50.0))
     b_final = np.asarray(sol.profile[-1, :, ib])
-    assert np.all(b_final <= rho + 1e-6)    # never exceeds the cap
-    assert np.max(b_final) > 0.5 * rho      # but does fill toward it
+    assert np.all(b_final[1:] <= rho + 1e-6)    # no layer exceeds the cap
+    assert np.max(b_final[1:]) > 0.5 * rho      # but each fills toward it
+    assert b_final[0] > 0.9                     # the bulk is not capped
+
+
+def test_density_cap_leaves_the_bulk_rate_alone(simple_model, uniform_conditions):
+    # A bulk holding a lot of the capped species reacts at its plain rate k*A:
+    # the space-availability throttle is the film's, not the liquid's.
+    # Every compartment alike, so nothing diffuses and each row is its reaction.
+    p = simple_model.default_parameters()
+    y = jnp.tile(jnp.array([1.0, 3000.0]), (5, 1))
+    kw = dict(n_layers=4, thickness=5e-4, area_per_volume=50.0,
+              soluble_mask=np.array([True, False]), fixed_mask=np.array([False, False]))
+    capped = _reactor(simple_model, uniform_conditions, max_density=25000.0, **kw)
+    d = np.asarray(capped._make_rhs(uniform_conditions.fields, p)(0.0, y, p))
+    k = float(p[simple_model.param_index["A_to_B.k"]])
+    assert d[0, 0] == pytest.approx(-k, rel=1e-12)
+    # A layer is throttled by its solid fraction, (1 + 3000)/25000 of a 0.8 packing
+    # (the scalar cap covers both species).
+    space = 1.0 - (1.0 + 3000.0) / 25000.0 / 0.8
+    assert d[1:, 0] == pytest.approx(np.full(4, -space * k), rel=1e-12)
 
 
 def test_well_mixed_limit_matches_batch(simple_model, uniform_conditions):
