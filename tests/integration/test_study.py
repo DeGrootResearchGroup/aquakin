@@ -892,6 +892,42 @@ def test_a_study_that_cannot_run_says_why(project, study, message):
         check_study(folder)
 
 
+RANK = {
+    "kind": "rank",
+    "free": ["asm1_local.muH"],
+    "t_obs": [0.1, 0.2],
+    "candidates": [
+        {"name": "a", "observables": [{"stream": "effluent", "channels": ["SNH"]}], "sigma": 0.1}
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("study", "unused"),
+    [
+        # A fisher study's noise model, which a fit would ignore.
+        ({**FIT, "kind": "calibrate", "relative_sigma": True, "sigma_floor": 5.0},
+         ["relative_sigma", "sigma_floor"]),
+        # A simulation's span and unit belong in its time: block.
+        ({**DYNAMIC, "t_span": [0, 12], "time_unit": "h"}, ["t_span", "time_unit"]),
+        # Each sensor set has its own errors.
+        ({**RANK, "sigma": 1.0, "relative_sigma": True}, ["sigma", "relative_sigma"]),
+        ({**FIT, "kind": "profile", "profile": "asm1_local.muH", "grid": [4.0], "time": {"t_span": [0, 1]}},
+         ["time"]),
+    ],
+)
+def test_a_setting_its_kind_does_not_use_is_refused(project, study, unused):
+    """A setting of another kind would be ignored by the run (#1485), so it is
+    refused, by name; without it the study is accepted."""
+    folder = _study(project, "extra", study)
+    them = "them" if len(unused) > 1 else "it"
+    with pytest.raises(StudyError, match=f"does not use {', '.join(unused)}; remove {them}$"):
+        check_study(folder)
+    kept = {k: v for k, v in study.items() if k not in unused}
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": kept}))
+    assert check_study(folder).state == "not run"
+
+
 def test_unreadable_study_files(project):
     folder = project / "studies" / "broken"
     folder.mkdir(parents=True)
@@ -1370,6 +1406,16 @@ def _reactor_study(project, name, study):
         noisy = {s: v + NOISE * rng.standard_normal(v.shape) for s, v in exact.items()}
         write_trajectory(folder / f"{run}.csv", T_DATA, noisy)
     return folder
+
+
+def test_a_reactor_study_refuses_a_setting_its_kind_does_not_use(tmp_path):
+    """A posterior's sampler settings on a reactor fit would be ignored (#1485)."""
+    project = _reactor_project(tmp_path / "project")
+    folder = _reactor_study(project, "extra", {**REACTOR_FIT, "n_chains": 2})
+    with pytest.raises(
+        StudyError, match="a calibrate study of a reactor does not use n_chains; remove it"
+    ):
+        check_study(folder)
 
 
 @pytest.fixture(scope="module")
