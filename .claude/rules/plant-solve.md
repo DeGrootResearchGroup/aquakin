@@ -105,7 +105,11 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   records each unit's constructor fields; a difference drops the programs and
   ends sharing, so the edit is never published under the spec's identity. It
   sees a reassigned field or a dict / list item, not an array changed in place.
-  Derive internal state in private fields, or sharing ends. **Read
+  Derive internal state in private fields, or sharing ends; what a unit derives
+  from a setting is read through `plant/derived.py`'s `derived` (rebuilt when
+  the setting's snapshot changes, the same `snapshot` `check_settings` compares),
+  and the auto-wired PI controllers are re-derived by `materialize_control_loops`
+  on every layout build when a unit's loop changes. **Read
   `_influents_added` only after `adopt_replaced_influents`**, which takes an
   entry of `plant.influents` that is not the plant's copy (`_influents_put`) as
   the one given; else a replacement is lost before the first solve.

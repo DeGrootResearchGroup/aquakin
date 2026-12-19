@@ -278,9 +278,12 @@ def check_settings(plant) -> None:
     The new settings become the record. A unit with no record yet (added since,
     by the plant itself) is recorded as it is.
 
-    Seen: a unit setting or an influent replaced by assignment, an item of a
+    Seen: a unit setting or an influent replaced by assignment (a number,
+    string or ``None`` by its value, anything else by identity), an item of a
     dict or list setting set in place, a unit replaced in ``plant.units``. Not
-    seen: the contents of an array or of another object changed in place.
+    seen: the contents of an array or of another object changed in place. What
+    a unit derives from its settings follows the same edits on its own
+    (:func:`~aquakin.plant.derived.derived`).
 
     Parameters
     ----------
