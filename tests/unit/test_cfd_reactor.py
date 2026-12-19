@@ -159,7 +159,7 @@ def _inject_nonfinite_inner(reactor, n_cells, bad_row):
     from the solver."""
     import diffrax
 
-    def fake(C, cond, dt, params):
+    def fake(C, cond, dt, params, *_floor):
         return C.at[bad_row, 0].set(jnp.nan), diffrax.RESULTS.successful
 
     reactor._jit_cache[n_cells] = fake
@@ -257,3 +257,22 @@ def test_ignore_with_no_solvable_cell_returns_every_cell_as_nan(temperature_deca
     np.testing.assert_array_equal(mask, [False, False])
     assert np.all(np.isnan(C_new))
     assert np.all(np.isnan(reactor.step(C, conds, 1.0)))
+
+
+@pytest.mark.parametrize("scale", [1e-2, 1e-5])
+def test_default_atol_follows_a_field_below_the_reference(reference_one_model, scale):
+    """A field ``scale`` times below the model's reference concentrations
+    decays to the accuracy ``rtol`` gives at the reference (issue #1472): the
+    default absolute floor is lowered with the field's largest entry. With the
+    floor fixed at ``rtol`` times the reference, the error at t = 50 was 6.9e-3
+    at 1e-2 and 0.47 at 1e-5."""
+    reactor = aquakin.CFDReactor(reference_one_model)
+    n_cells = 3
+    C = np.zeros((n_cells, 2))
+    C[:, 0] = scale * np.array([1.0, 0.5, 0.25])
+    conds = {"T": np.full(n_cells, 293.15)}
+    k = float(reference_one_model.default_parameters()[0])
+    out = reactor.step(C, conds, dt=50.0)
+    # rtol=1e-6 over a 50 s decay; 2e-4 is the batch reactor's bound on the
+    # same decay, which leaves a factor of five over its measured error.
+    np.testing.assert_allclose(out[:, 0], C[:, 0] * np.exp(-k * 50.0), rtol=2e-4, atol=0)
