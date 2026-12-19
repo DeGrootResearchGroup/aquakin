@@ -211,3 +211,23 @@ def test_short_spike_in_track_is_not_stepped_over(temperature_decay_model):
     # Linear interpolation of f is exact for the trapezoid dose; the adaptive
     # solve is held a decade above its default rtol (1e-6).
     assert float(sol.C[-1, 0]) == pytest.approx(exact, rel=1e-5)
+
+
+def test_order5_track_lands_on_both_samples_and_save_times(temperature_decay_model):
+    """With ``order=5`` the track's steps land on its samples and on the save
+    times together: the spike is resolved and every saved value is a step end,
+    ``A(t) = exp(-k * dose(t))`` with the trapezoid dose of the linear ``f``."""
+    t = np.array([0.0, 636.5, 637.0, 637.5, 1000.0])
+    f = np.array([1e-3, 1e-3, 20.0, 1e-3, 1e-3])
+    track = aquakin.Track(t=jnp.asarray(t), fields={"T": jnp.asarray(293.15 * f)})
+    settings = aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(order=5))
+    sol = aquakin.ParticleTrackReactor(
+        temperature_decay_model, track, n_save=9, settings=settings
+    ).solve(jnp.asarray([1.0, 0.0]))
+    ts = np.asarray(sol.t)
+    # The dose of the piecewise-linear f to s: exact as a trapezoid over the
+    # samples before s and s itself.
+    knots = [np.append(t[t < s], s) for s in ts]
+    dose = np.array([np.trapezoid(np.interp(x, t, f), x) for x in knots])
+    # The adaptive solve at the default rtol 1e-6, held a decade above it.
+    np.testing.assert_allclose(np.asarray(sol.C[:, 0]), np.exp(-0.1 * dose), rtol=1e-5)

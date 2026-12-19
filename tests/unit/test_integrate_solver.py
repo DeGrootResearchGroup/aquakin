@@ -269,3 +269,24 @@ def test_differentiable_through_rejections_keeps_the_solver_and_its_fields():
     assert type(differentiable_through_rejections(plain)) is type(wrapped)
     euler = diffrax.Euler()
     assert differentiable_through_rejections(euler) is euler
+
+
+@pytest.mark.parametrize(
+    ("solver", "outruns"),
+    [
+        (diffrax.Kvaerno3(), False),
+        (diffrax.Kvaerno4(), True),
+        (diffrax.Kvaerno5(), True),
+        (diffrax.ImplicitEuler(), False),
+        (diffrax.Tsit5(), False),
+    ],
+    ids=["Kvaerno3", "Kvaerno4", "Kvaerno5", "ImplicitEuler", "Tsit5"],
+)
+def test_outruns_dense_output(solver, outruns):
+    """Only a solver of higher order than the cubic Hermite dense output it
+    saves with lands on its save times: Kvaerno4 / 5. Kvaerno3 matches it,
+    implicit Euler has a linear one of its own order, Tsit5 its own
+    fourth-order one."""
+    from aquakin.integrate._solver import outruns_dense_output
+
+    assert outruns_dense_output(solver) is outruns
