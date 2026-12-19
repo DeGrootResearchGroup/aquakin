@@ -402,3 +402,17 @@ def test_the_adm_to_asm_interface_returns_the_effluent_to_its_feed_temperature(a
     assert float(outs[("dig", "effluent")].scalars["T"]) == 308.15
     assert float(outs[("tank", "out")].scalars["T"]) == pytest.approx(288.15, rel=1e-12)
     assert "T_feed" not in outs[("tank", "out")].scalars
+
+
+def test_the_adm_to_asm_interface_keeps_a_temperature_with_no_feed_temperature(adm1, bsm2_asm1):
+    """A stream that carries no feed temperature keeps its own, or stays
+    temperature-agnostic: the interface restores only what was recorded."""
+    from aquakin.plant.interfaces import ADM1toASM1
+    from aquakin.plant.translators import translated_scalars
+
+    adm2asm = ADM1toASM1(source_model=adm1, target_model=bsm2_asm1)
+    assert translated_scalars(adm2asm, {}) == {}
+    kept = translated_scalars(adm2asm, {"T": jnp.asarray(300.0)})
+    assert list(kept) == ["T"] and float(kept["T"]) == 300.0
+    restored = translated_scalars(adm2asm, {"T": jnp.asarray(308.15), "T_feed": jnp.asarray(288.15)})
+    assert list(restored) == ["T"] and float(restored["T"]) == 288.15
