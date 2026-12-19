@@ -653,8 +653,19 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
 
         # Apportion each layer's TSS across particulate species by the feed
         # composition: C_k = d_k * (TSS_layer / X_f), so sum_k C_k * f_k = TSS.
-        scale = tss / X_f  # (n_layers,)
-        state = scale[:, None] * part_defaults[None, :]  # (n_layers, n_part)
+        if X_f <= 0.0:
+            # The model's defaults hold no solids: share each layer's TSS
+            # equally among the species that count towards it (as in
+            # _precompute_geometry).
+            counted = factors != 0.0
+            n_counted = float(np.count_nonzero(counted))
+            if n_counted == 0.0:
+                return jnp.zeros((self.n_layers * self._n_part,))
+            per_tss = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0) / n_counted
+            state = tss[:, None] * per_tss[None, :]
+        else:
+            scale = tss / X_f  # (n_layers,)
+            state = scale[:, None] * part_defaults[None, :]  # (n_layers, n_part)
         return jnp.asarray(state.reshape(-1))
 
     def _initial_blanket_tss(self, default_tss: float, init_underflow_Q: float) -> np.ndarray:

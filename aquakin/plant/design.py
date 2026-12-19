@@ -33,6 +33,8 @@ import jax.numpy as jnp
 from aquakin.plant._constants import (
     EPS_Q,
     grams_per_m3,
+    grams_per_m3_factors,
+    lumped_tss_state,
     model_tss,
     tss_weights,
 )
@@ -547,9 +549,19 @@ def sludge_metrics(
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
     model_tss_of = tss_of(model)
+    tss_state = lumped_tss_state(model)
+    if tss_state is None:
 
-    def tss(C):
-        return model_tss_of(grams_per_m3(C, model))
+        def tss(C):
+            return model_tss_of(grams_per_m3(C, model))
+    else:
+        # Lumped TSS weights are solved in raw model stoichiometry units, so
+        # convert the resulting TSS (not the raw inputs).
+        (tss_factor,), _ = grams_per_m3_factors(model, [tss_state])
+
+        def tss(C):
+            values = model_tss_of(C)
+            return values if tss_factor == 1.0 else values * tss_factor
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
     volumes = {n: float(unit_volume(plant, n, params_full)) for n in reactors}
