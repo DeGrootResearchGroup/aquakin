@@ -80,7 +80,9 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     """Resolve ``model.extends`` by merging onto the (recursively resolved)
     base mapping; apply ``remove:``. Returns a plain model mapping ready for
     schema validation, and the chain of bases it read, nearest first (see
-    :attr:`Source.bases <aquakin.core.provenance.Source.bases>`). A
+    :attr:`Source.bases <aquakin.core.provenance.Source.bases>`). ``remove:``
+    is applied to the base before the merge, so a name it drops can be declared
+    afresh. A
     no-``extends`` mapping is returned unchanged, with an empty chain."""
     extends, remove = pop_inheritance_keys(data, source)
     if extends is None:
@@ -102,10 +104,9 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     base_data, further = _resolve_inheritance(
         base_data, f"base model '{extends}'", base_base_dir, seen + (extends,)
     )
-    merged = merge_spec(base_data, data, source=source)
     if remove is not None:
-        merged = apply_remove(merged, remove, source)
-    return merged, (base, *further)
+        base_data = apply_remove(base_data, remove, source)
+    return merge_spec(base_data, data, source=source), (base, *further)
 
 
 def resolve_extends(data: dict, source: str, base_dir=None) -> dict:
