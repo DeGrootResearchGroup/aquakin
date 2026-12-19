@@ -69,7 +69,7 @@ parameters:
   KO_H: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "g_O2/m3"}
   KO_PAO: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "g_O2/m3"}
   KPHA: {value: 0.1, transform: positive_log, bounds: [0.001, 10.0], units: "-"}
-  KPO4_H: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_P/m3"}
+  KPO4_H: {value: 0.011, transform: positive_log, bounds: [0.0001, 1.0], units: "g_P/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 8 (calibrated)"}
   KPP_PAO: {value: 0.05, transform: positive_log, bounds: [0.0005, 5.0], units: "g_P/g_COD"}
   KSS_H: {value: 10.0, transform: positive_log, bounds: [0.1, 1000.0], units: "g_COD/m3"}
   KSTO_H: {value: 0.1, transform: positive_log, bounds: [0.001, 10.0], units: "-"}
@@ -116,8 +116,8 @@ parameters:
   iN_BM: {value: 0.07, transform: positive_log, bounds: [0.0007000000000000001, 7.000000000000001], units: "g_N/g_COD"}
   iN_SI: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_N/g_COD"}
   iN_SS: {value: 0.03, transform: positive_log, bounds: [0.0003, 3.0], units: "g_N/g_COD"}
-  iN_XI: {value: 0.03, transform: positive_log, bounds: [0.0003, 3.0], units: "g_N/g_COD"}
-  iN_XS: {value: 0.035, transform: positive_log, bounds: [0.00035000000000000005, 3.5000000000000004], units: "g_N/g_COD"}
+  iN_XI: {value: 0.04, transform: positive_log, bounds: [0.0004, 4.0], units: "g_N/g_COD", reference: "Koch et al. (2000), calibrated ASM3, as listed by Rieger et al. (2001) Table 8 and Kaelin et al. (2009) Table 2"}
+  iN_XS: {value: 0.03, transform: positive_log, bounds: [0.0003, 3.0], units: "g_N/g_COD", reference: "Koch et al. (2000), calibrated ASM3, as listed by Rieger et al. (2001) Table 8 and Kaelin et al. (2009) Table 2"}
   iP_BM: {value: 0.014, transform: positive_log, bounds: [0.00014000000000000001, 1.4000000000000001], units: "g_P/g_COD"}
   iP_SI: {value: 0.0, transform: none, bounds: [0.0, 1e-09], units: "g_P/g_COD"}
   iP_SS: {value: 0.0, transform: none, bounds: [0.0, 1e-09], units: "g_P/g_COD"}
@@ -138,6 +138,13 @@ parameters:
   # The PAOs' own nitrate half-saturation, separate from the heterotrophs'
   # KNO_H; its published value is equal, so the defaults do not move.
   KNO_PAO: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_N/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903: the PAO nitrate half-saturation"}
+  # The PAOs' own substrate, ammonium, phosphate and bicarbonate constants and
+  # the nitrifiers' phosphate constant (Rieger et al. 2001, Tables 3, 4 and 8).
+  KSS_PAO: {value: 10.0, transform: positive_log, bounds: [0.1, 1000.0], units: "g_COD/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 4"}
+  KNH_PAO: {value: 0.05, transform: positive_log, bounds: [0.0005, 5.0], units: "g_N/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 4"}
+  KPO4_PAO: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_P/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 4"}
+  KHCO_PAO: {value: 0.0001, transform: positive_log, bounds: [1e-06, 0.01], units: "kmol/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 4"}
+  KPO4_A: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_P/m3", reference: "Rieger et al. (2001), EAWAG Bio-P module for ASM3, Water Res. 35(16), 3887-3903, Table 8"}
 
 expressions:
   Monod_XS_over_XH: "monod_ratio([XS], [XH], KX)"
@@ -157,6 +164,11 @@ expressions:
   # half-saturation constants (not the heterotrophs').
   Monod_SO_PAO: "monod([SO], KO_PAO)"
   Monod_SNO_PAO: "monod([SNO], KNO_PAO)"
+  Monod_SS_PAO: "monod([SS], KSS_PAO)"
+  Monod_SNH4_PAO: "monod([SNH4], KNH_PAO)"
+  Monod_SPO4_PAO: "monod([SPO4], KPO4_PAO)"
+  Monod_SHCO_PAO: "monod([SHCO], KHCO_PAO)"
+  Monod_SPO4_A: "monod([SPO4], KPO4_A)"
   # Autotroph-specific saturation terms (own half-saturations), the PO4-uptake
   # term for poly-P storage (KPO4_PP, distinct from the KPO4 nutrient term), and
   # the maximum-ratio poly-P storage inhibition.
@@ -274,7 +286,7 @@ reactions:
 
   - name: Growth_of_autotrophic_nitrifying_organisms
     description: "Growth of autotrophic nitrifying organisms"
-    rate: "muA * Monod_SO_A * Monod_SNH4_A * Monod_SHCO_A * Monod_SPO4 * [XA]"
+    rate: "muA * Monod_SO_A * Monod_SNH4_A * Monod_SHCO_A * Monod_SPO4_A * [XA]"
     stoichiometry:
       SO: "(-1) * ((-1) * iCOD_NO3 - YAUT) / YAUT"
       SNH4: "(-1) / YAUT - iN_BM"
@@ -311,7 +323,7 @@ reactions:
 
   - name: Storage_of_XPHA
     description: "Storage of XPHA"
-    rate: "qPHA * Monod_SS * Monod_SHCO * Monod_XPP_over_XPAO * [XPAO]"
+    rate: "qPHA * Monod_SS_PAO * Monod_SHCO_PAO * Monod_XPP_over_XPAO * [XPAO]"
     stoichiometry:
       SS: -1.0
       SNH4: "iN_SS"
@@ -323,7 +335,7 @@ reactions:
 
   - name: Aerobic_storage_of_XPP
     description: "Aerobic storage of XPP"
-    rate: "qPP * Monod_SO_PAO * Monod_SPO4_PP * Monod_SHCO * Monod_XPHA_over_XPAO * Monod_inh_XPP_max * [XPAO]"
+    rate: "qPP * Monod_SO_PAO * Monod_SPO4_PP * Monod_SHCO_PAO * Monod_XPHA_over_XPAO * Monod_inh_XPP_max * [XPAO]"
     stoichiometry:
       SO: "(-1) * YPHA"
       SPO4: -1.0
@@ -334,7 +346,7 @@ reactions:
 
   - name: Anoxic_storage_of_XPP
     description: "Anoxic storage of XPP"
-    rate: "qPP * etaNO_PAO * Monod_KO_PAO * Monod_SNO_PAO * Monod_SPO4_PP * Monod_SHCO * Monod_XPHA_over_XPAO * Monod_inh_XPP_max * [XPAO]"
+    rate: "qPP * etaNO_PAO * Monod_KO_PAO * Monod_SNO_PAO * Monod_SPO4_PP * Monod_SHCO_PAO * Monod_XPHA_over_XPAO * Monod_inh_XPP_max * [XPAO]"
     stoichiometry:
       SNO: "(-1) * YPHA / iNO3_N2"
       SN2: "YPHA / iNO3_N2"
@@ -346,7 +358,7 @@ reactions:
 
   - name: Aerobic_growth_of_XPAO
     description: "Aerobic growth of XPAO"
-    rate: "muPAO * Monod_SO_PAO * Monod_SNH4 * Monod_SPO4 * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
+    rate: "muPAO * Monod_SO_PAO * Monod_SNH4_PAO * Monod_SPO4_PAO * Monod_SHCO_PAO * Monod_XPHA_over_XPAO * [XPAO]"
     stoichiometry:
       SO: "(-1) * (1 - YPAO_O2) / YPAO_O2"
       SNH4: "(-1) * iN_BM"
@@ -358,7 +370,7 @@ reactions:
 
   - name: Anoxic_growth_of_XPAO
     description: "Anoxic growth of XPAO"
-    rate: "muPAO * etaNO_PAO * Monod_KO_PAO * Monod_SNO_PAO * Monod_SNH4 * Monod_SPO4 * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
+    rate: "muPAO * etaNO_PAO * Monod_KO_PAO * Monod_SNO_PAO * Monod_SNH4_PAO * Monod_SPO4_PAO * Monod_SHCO_PAO * Monod_XPHA_over_XPAO * [XPAO]"
     stoichiometry:
       SNH4: "(-1) * iN_BM"
       SNO: "(-1) * (1 - YPAO_NO) / YPAO_NO * 1 / iNO3_N2"

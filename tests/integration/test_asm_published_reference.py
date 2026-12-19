@@ -111,7 +111,10 @@ ASM_REFERENCE = {
         ],
     },
     "asm3_biop": {
-        "value_constants": {"KNH_A": 1.0},
+        # Rieger et al. (2001): Table 4 (PAO) and Table 8 (the calibrated ASM3
+        # of Koch et al. 2000) (#1484).
+        "value_constants": {"KNH_A": 1.0, "KNH_PAO": 0.05, "KPO4_H": 0.011,
+                            "KPO4_A": 0.01, "iN_XI": 0.04, "iN_XS": 0.03},
         "group_kinetics": [
             ("Growth_of_autotrophic_nitrifying_organisms",
              ["KO_A", "KNH_A", "KHCO_A"],
@@ -130,6 +133,16 @@ ASM_REFERENCE = {
             ("Anoxic_lysis_of_XPP", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
             ("Aerobic_respiration_of_XPHA", ["KO_PAO"], ["KO_H"]),
             ("Anoxic_respiration_of_XPHA", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            # PAO growth and storage read the PAO substrate, ammonium, phosphate
+            # and bicarbonate constants, nitrifier growth its own phosphate one
+            # (Rieger et al. 2001, Table 3; #1484).
+            ("Aerobic_growth_of_XPAO", ["KNH_PAO", "KPO4_PAO", "KHCO_PAO"],
+             ["KNH_H", "KPO4_H", "KHCO_H"]),
+            ("Anoxic_growth_of_XPAO", ["KNH_PAO", "KPO4_PAO", "KHCO_PAO"],
+             ["KNH_H", "KPO4_H", "KHCO_H"]),
+            ("Storage_of_XPHA", ["KSS_PAO", "KHCO_PAO"], ["KSS_H", "KHCO_H"]),
+            ("Aerobic_storage_of_XPP", ["KHCO_PAO"], ["KHCO_H"]),
+            ("Growth_of_autotrophic_nitrifying_organisms", ["KPO4_A"], ["KPO4_H"]),
             # Autotroph anoxic respiration keeps the nitrate constant ASM3 gives
             # it and is untouched by the PAO one.
             ("Anoxic_endogenous_respiration_of_XAUT", ["KNO_H"], ["KNO_PAO"]),

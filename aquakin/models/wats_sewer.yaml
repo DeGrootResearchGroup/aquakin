@@ -122,7 +122,7 @@ expressions:
   ho_srbsub_half: ([S_B] + [S_VFA] + [X_S1]) * (([S_B] + [S_VFA] + [X_S1]) + 1.0e-3) ** (0.0 - 0.5)
 parameters:
   mu_h: {value: 6.7, units: "1/d", prior: {range: [4.0, 8.0]}}               # WATS/Calabro muH (WATS range 4-8)
-  k_12_o2: {value: 18.0, units: "gO2^0.5 m^-0.5 d^-1"}       # half-order aerobic biofilm growth const
+  k_12_o2: {value: 4.0, units: "gO2^0.5 m^-0.5 d^-1", prior: {range: [2.0, 6.0]}, reference: "Calabro, Mannina & Viviani (2009), Water Sci. Technol. 60(1), doi:10.2166/wst.2009.296, parameter table: K_1/2 4.0, range 2.0-6.0"}  # WATS Table 10.3 calibrates 6 for one site
   k_12_no: {value: 7.95, units: "gN^0.5 m^-0.5 d^-1", bounds: [1.0, 30.0]}       # calib (k_1/2,NO)
   eps: {value: 0.15, units: "-", prior: {range: [0.1, 0.2]}}                 # WATS biofilm efficiency eps (range 0.1-0.2)
   k_sw: {value: 1.0, units: "gCOD/m3", prior: {range: [0.5, 2.0]}}           # WATS K_Sw (range 0.5-2.0)

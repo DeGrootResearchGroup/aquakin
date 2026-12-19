@@ -158,6 +158,12 @@ parameters:
   qfe: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d"}
   qh: {value: 3.0, transform: positive_log, bounds: [0.03, 300.0], units: "1/d"}
 
+  # Source check (#1484): several PAO values differ from the TUDP parameter set
+  # van Veldhuizen et al. (1999, Table 3) give: qAc 8.0 (9.67), qPHA 5.51 (7.55),
+  # qGLY 0.93 (1.09), KNO_PAO 0.5 (1.40), etaNO_PAO 0.8 (0.5; Meijer et al. 2001
+  # propose 0.8), and qPP in a different rate form (kPP 0.45 g P/(g COD d)).
+  # They are consistent with one another and are kept until their source, likely
+  # a later TU Delft set, is identified.
 expressions:
   Monod_XS_over_XH_XPAO: "monod_ratio([XS], [XH] + [XPAO], KX)"
   Monod_SO: "monod([SO], KO_HYD)"
