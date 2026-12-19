@@ -810,10 +810,10 @@ def test_profile_and_rank_studies_without_a_span_run_from_0(project, monkeypatch
 
     def analysis(*args, **kw):
         asked["t_span"] = kw["t_span"]
-        raise _Stop
+        raise _Stop("the analysis was called")
 
     monkeypatch.setattr(plant_module, function, analysis)
-    with pytest.raises(_Stop):
+    with pytest.raises(_Stop, match="the analysis was called"):
         run_study(folder)
     assert asked["t_span"] == (0.0, 0.5)
 
