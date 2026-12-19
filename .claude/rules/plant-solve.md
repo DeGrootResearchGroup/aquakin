@@ -12,13 +12,10 @@ paths:
 
 # Rules — plant solve internals (`aquakin/plant/`)
 
-The coloured Jacobian, the parameter-slice and compiled-solve caches, and
-recycle resolution (flows, concentrations, the cached maps). The plant overview
-and the `Unit` contract are in `.claude/rules/plant.md`. Performance numbers are
-in `docs/plant_performance.md`; accuracy measurements behind the rules below are
-in `.claude/notes/plant-solve-log.md`. What each class does is in the module
-docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
-`aquakin/plant/recycle.py`.
+The coloured Jacobian, the solve caches, recycle resolution and the PTC steady
+solve. The plant overview and the `Unit` contract: `.claude/rules/plant.md`;
+performance: `docs/plant_performance.md`; accuracy measurements:
+`.claude/notes/plant-solve-log.md`; what each class does: the module docstrings.
 
 ## Coloured Jacobian
 
@@ -50,10 +47,9 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
   own signals; a stateless reader (a pump on a controller) passes them to every
   unit downstream. A PI output is clipped, so a probe at a saturated state
   sees no entry; never leave a coupling behind a `clip` to the probe.
-  Flow-path couplings
-  (TSS-dependent thickener / dewatering flows, the interface pH feedback) are
-  **not** modelled structurally; they come only from the numerical probe, whose
-  threshold is per row.
+  Flow-path couplings (TSS-dependent thickener / dewatering flows, the interface
+  pH feedback) are **not** modelled structurally; they come only from the
+  numerical probe, whose threshold is per row.
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
   corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
   entry at the default state, three perturbed copies and the concrete solve
@@ -130,10 +126,14 @@ docstrings of `aquakin/plant/colored.py`, `aquakin/plant/solve_cache.py` and
 - **`converged` needs `relative_newton_step <= ROOT_STEP_MAX` besides the
   residual**, which alone accepts an unbounded state or a continuum of roots;
   `release_held_states` first frees a held state (zero row and zero rate).
+- **`converged` also needs a stable root** (`root_growth_rate <= tol`), taken on
+  `J` before `release_held_states`: PTC can land on washout inside the basin.
+- **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
+  so without it a small or kg/m3 biomass has its growth reversed.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
   signed state is a `SignedStateUnit`, read by `_clamped_states`.
-- **A floor comes from the state's own scale** (`steady_scale_floor`), never a
-  literal 1, which makes the test absolute for a mol/L model.
+- **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
+  default), never a literal 1, which makes the test absolute for mol/L.
 
 ## The steady state's IFT rule
 
