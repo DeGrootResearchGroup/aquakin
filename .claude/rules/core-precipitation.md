@@ -87,9 +87,9 @@ makes; the plan checks only that each named species is declared.
 species) + `rate_constant` **auto-derives its precipitation reaction**: the
 schema's `_synthesize_precipitation_reactions` (`schema/precipitation.py`) emits `<name>_precipitation` with
 rate `k * [solid] * {R_<name>}` and stoichiometry that consumes each ion's
-`species` at `-count` and produces `solid` at `+1` (species-less `proton`/
-`hydroxide` ions carry no mass term), so it cannot drift from the ion counts
-(vivianite Fe₃(PO₄)₂ gets `-3`/`-2`). The rate constant is namespaced `<name>_precipitation.k`. A model whose only
+`species` at `-count * molar_mass / solid_molar_mass` and produces `solid` at
+`+1` (species-less `proton`/`hydroxide` ions carry no mass term), so it cannot
+drift from the ion counts (vivianite Fe₃(PO₄)₂ gets `-3`/`-2` in mol/m3). The rate constant is namespaced `<name>_precipitation.k`. A model whose only
 processes are precipitation may omit `reactions:` entirely; omitting `solid`/
 `rate_constant` falls back to a hand-written reaction referencing `{R_<name>}`.
 
@@ -140,6 +140,19 @@ runs and both results merge). The shipped
 is the worked example (digester supernatant, struvite + calcite, fixed
 operating pH); the test suite also exercises the speciation→precipitation
 composition.
+
+**Units: an ion and its solid may differ.** `solid_molar_mass` takes
+the solid's state to mol/L of formula units; omitted, it is the ions' shared
+`molar_mass`, and a solid whose ions do not share one is refused at load.
+`resolve_solid_molar_mass` (`core/precipitation_plan.py`) is the one place the
+factor is resolved, for the synthesized reaction and the plan alike. The
+equilibrium solve converts every conserved ion and solid to one common unit
+(`EquilibriumSystem.ion_to_ref` / `solid_to_ref`, the first conserved ion's
+molar mass) and back, so `Cmat` stays the integer ion counts: **the mass
+matrix and the SI exponents must be the same matrix**, or the convex
+formulation (the phase amounts are the constraints' multipliers) breaks. Never
+scale `Cmat` for units. With all factors equal the conversion is by exactly 1,
+so the shipped models' numbers are bit-identical.
 
 **Units.** The worked model uses **mol/m³ (= mmol/L)** for the ions and
 solids so the precipitation stoichiometry is exact (one mole of mineral consumes
