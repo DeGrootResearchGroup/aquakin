@@ -273,7 +273,9 @@ class EvaluationSettings:
         Also report the benchmark EQI and OCI (updated BSM1 weights). Default
         ``False``.
     cost_factors : CostFactors, optional
-        Prices; with them the operating cost is reported.
+        Prices; with them the operating cost is reported: the energy, the
+        dosed carbon and the sludge at their prices, less the digester's
+        methane at its value.
     grid_factor : float, optional
         Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
         the energy is reported.
@@ -1049,7 +1051,8 @@ def _oci(ev: PlantEvaluation) -> float:
 
 
 def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
-    """The operating cost and the energy's carbon footprint, when asked for."""
+    """The operating cost (the energy, the dosed carbon and the sludge, less
+    the digester's methane) and the energy's carbon footprint, when asked for."""
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
@@ -1058,7 +1061,9 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
     if settings.cost_factors is not None:
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
+            carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
             sludge_kg_tss_per_d=sludge,
+            methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
         )
     if settings.grid_factor is not None:
