@@ -168,7 +168,7 @@ parameters:
   i_cit_bio: {value: 0.35, units: "gC/gCOD"}                # inorganic-C content of biomass
   i_cit_sb: {value: 0.29, units: "gC/gCOD"}                 # inorganic-C content of substrate
   a_w: {value: 1.07, units: "-"}                            # WATS alpha_w = 1.07 (water-phase processes)
-  a_f: {value: 1.05, units: "-"}                            # WATS alpha_f = 1.05 (biofilm processes)
+  a_f: {value: 1.05, units: "-"}                            # WATS alpha_f = 1.05 (biofilm growth; biofilm hydrolysis uses a_w)
   a_s: {value: 1.03, units: "-"}                            # WATS alpha = 1.03 (biofilm sulfur: sulfate reduction Eq 6.24, biofilm sulfide ox Eq 5.16)
   a_sob: {value: 1.10, units: "-"}                          # WATS alpha = 1.10 (biological water-phase sulfide oxidation, Sec. 5.5.1.2.4); chemical oxidation uses a_w = 1.07
 
@@ -307,17 +307,21 @@ reactions:
   description: "Anaerobic hydrolysis of XS1, bulk."
   rate: "eta_an * k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * [X_BH] * theta_w"
   stoichiometry: {X_S1: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
+# Biofilm hydrolysis takes theta_w, not theta_f: WATS applies one alpha_w to
+# hydrolysis in water and biofilm together (Eqs 5.4, 5.31, 6.21), and notes
+# that alpha_f can be replaced by alpha_w for it (p. 188). Only the biofilm
+# growth rows use alpha_f.
 - name: aer_hydrolysis_XS1_biofilm
   description: "Aerobic hydrolysis of XS1, biofilm."
-  rate: "k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod([S_O], k_o) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod([S_O], k_o) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S1: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: anox_hydrolysis_XS1_biofilm
   description: "Anoxic hydrolysis of XS1, biofilm."
-  rate: "eta_no * k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "eta_no * k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S1: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: anae_hydrolysis_XS1_biofilm
   description: "Anaerobic hydrolysis of XS1, biofilm."
-  rate: "eta_an * k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "eta_an * k_h1 * monod_ratio([X_S1], [X_BH], k_x1) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S1: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: aer_hydrolysis_XS2_bulk
   description: "Aerobic hydrolysis of slowly hydrolysable substrate, bulk."
@@ -333,15 +337,15 @@ reactions:
   stoichiometry: {X_S2: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: aer_hydrolysis_XS2_biofilm
   description: "Aerobic hydrolysis of XS2, biofilm."
-  rate: "k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod([S_O], k_o) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod([S_O], k_o) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S2: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: anox_hydrolysis_XS2_biofilm
   description: "Anoxic hydrolysis of XS2, biofilm."
-  rate: "eta_no * k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "eta_no * k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod_inh([S_O], k_o) * monod([S_NO], k_no) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S2: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: anae_hydrolysis_XS2_biofilm
   description: "Anaerobic hydrolysis of XS2, biofilm."
-  rate: "eta_an * k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * {X_BF} * eps * theta_f * {A_V}"
+  rate: "eta_an * k_h2 * monod_ratio([X_S2], [X_BH], k_x2) * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * {X_BF} * eps * theta_w * {A_V}"
   stoichiometry: {X_S2: -1, S_B: 1, S_NH: "i_n_xb", S_SO4: "i_s_xb - i_s_sb"}
 - name: maint_aer_SB_substrate
   description: "Aerobic energy maintenance on S_B (substrate-oxidation path)."
