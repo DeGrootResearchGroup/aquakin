@@ -60,7 +60,7 @@ def test_operating_conditions_works_in_reactor():
     import numpy as np
 
     model = aquakin.load_model("ozone_bromate")
-    fields = {"pH": 7.5, "T": 293.15, "OH_scavenging": 5.0e4}
+    fields = {"pH": 7.5, "OH_scavenging": 5.0e4}
     C0 = model.concentrations({"O3": 1.0e-4, "Br-": 1.0e-5})
 
     def solve(conditions):

@@ -177,3 +177,14 @@ def test_default_threshold_above_a_consumed_default_warns(tmp_path):
         warnings.simplefilter("error")
         net = _model(tmp_path / "set", _MOLAR % "threshold: 1.0e-8")
     np.testing.assert_allclose(_reaction_term(net)[0], -1.0e-6, rtol=1e-12, atol=0)
+
+
+def test_excluding_the_low_species_as_the_warning_advises_silences_it(tmp_path):
+    """The warning's other advice: with A under `exclude`, the default threshold
+    no longer throttles it, so dA/dt is the unthrottled -k [A] and nothing warns."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        net = _model(tmp_path, _MOLAR % "exclude: [A]")
+    np.testing.assert_allclose(_reaction_term(net)[0], -1.0e-6, rtol=1e-12, atol=0)
