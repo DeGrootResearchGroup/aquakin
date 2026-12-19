@@ -23,7 +23,6 @@ from aquakin.integrate._common import (
     GradientCheckMixin,
     PlottableSolutionMixin,
     _HasNamedSpecies,
-    _interp_fields_to_scalar,
     cached_jitted_solver,
     friendly_solve_errors,
     init_solver_settings,
@@ -33,7 +32,7 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._config import SolverSettings
-from aquakin.integrate._solver import check_solve_result, solve_status
+from aquakin.integrate._solver import check_solve_result, interpolated_conditions, solve_status
 
 
 @dataclass
@@ -198,7 +197,9 @@ class ParticleTrackReactor(GradientCheckMixin):
                 model,
                 C0,
                 params,
-                cond_fn=lambda t: _interp_fields_to_scalar(t, t_grid, fields),
+                # Every step lands on a sample, so a feature between two of
+                # them (a particle passing a UV lamp) cannot be stepped over.
+                cond_fn=interpolated_conditions(t_grid, fields),
                 saveat=diffrax.SaveAt(ts=t_save),
                 t0=t_grid[0],
                 t1=t_grid[-1],

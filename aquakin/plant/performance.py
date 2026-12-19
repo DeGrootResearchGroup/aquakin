@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q, grams_per_m3, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -1006,7 +1006,8 @@ def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
     tss = tss_of(s.model)(grams_per_m3(s.C, s.model))  # g/m3
-    return float(time_average(tss * s.Q * 1e-3, run.t))
+    flow = per_day(s.Q, run.plant.time_unit)  # m3/d
+    return float(time_average(tss * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1018,7 +1019,9 @@ def _indices(run: _Run) -> dict:
         if {"SNH", "SNO"} <= set(stream.model.species_index):
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
-            out["EQI"] = effluent_quality_index(stream, params=unit_params)
+            out["EQI"] = effluent_quality_index(
+                stream, params=unit_params, time_unit=run.plant.time_unit
+            )
         else:
             notes.append(f"EQI: it is defined on ASM1's states, which {stream.model.name!r} lacks")
     energy, sludge = run.ev.energy, run.ev.sludge
