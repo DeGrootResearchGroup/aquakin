@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.conditions import refuse_undeclared_conditions
 from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.plant.derived import derived
 from aquakin.plant.sized import SizedUnit
@@ -91,7 +92,8 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         Raises
         ------
         ValueError
-            If a condition the model requires is not in ``conditions``.
+            If a condition the model requires is not in ``conditions``, or the
+            unit's ``conditions`` set one the model does not declare.
         """
         self._condition_fill = {k: v for k, v in conditions.items() if k not in self.conditions}
         _ = self._condition_arrays  # built now, so a missing condition is refused here
@@ -109,7 +111,8 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         Raises
         ------
         ValueError
-            If a condition the model requires is not in the conditions.
+            If a condition the model requires is not in the conditions, or
+            ``conditions`` sets one the model does not declare.
         """
         conditions = {**self._condition_fill, **self.conditions}
         return derived(
@@ -120,13 +123,18 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         )
 
     def _build_condition_arrays(self, conditions: Mapping[str, float]) -> dict[str, jnp.ndarray]:
-        """:attr:`_condition_arrays` of ``conditions``, checked against the model."""
+        """:attr:`_condition_arrays` of ``conditions``, checked against the model:
+        each condition it requires is given, and the unit's ``conditions`` set
+        none it does not declare (a value the unit fills in from the model's
+        defaults is not checked)."""
+        owner = f"{type(self).__name__} '{self.name}'"
         missing = sorted(set(self.model.conditions_required) - set(conditions))
         if missing:
             raise ValueError(
-                f"{type(self).__name__} '{self.name}' is missing required condition "
+                f"{owner} is missing required condition "
                 f"values for: {missing}. Provided: {sorted(conditions)}"
             )
+        refuse_undeclared_conditions(self.conditions, self.model.conditions_required, owner)
         arrays = {
             cname: jnp.asarray([float(conditions[cname])])
             for cname in self.model.conditions_required
