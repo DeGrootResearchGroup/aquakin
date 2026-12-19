@@ -21,7 +21,11 @@ model:
     fixed operating condition (a `speciation:` charge-balance pH could supply it
     instead). The metal and the solids are tracked in mol/m3; the biological
     phosphate SPO4 stays in ASM2d's g_P/m3, so the precipitation reactions carry
-    the P molar mass (`P_MW`) to convert between the two.
+    the P molar mass (`P_MW`) to convert between the two. Both precipitations take
+    alkalinity (the Fe3+ and phosphate charges leaving solution: -1.5e-3 kmol per
+    mol FePO4, -3e-3 per mol Fe(OH)3). The ferric solids are not yet counted in
+    XTSS, so the chemical sludge adds nothing to the suspended solids, the
+    settler or the sludge production.
   references:
     - "Henze, M. et al. (2000). Activated Sludge Models ASM1, ASM2, ASM2d and ASM3. IWA STR No. 9."
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
@@ -88,6 +92,10 @@ parameters:
   # Phosphorus molar mass: bridges the mol/m3 precipitation to ASM2d's g_P/m3 SPO4
   # (1 mol FePO4 consumes 1 mol P = P_MW g of SPO4).
   P_MW: {value: 31.0, units: "g_P/mol", bounds: [31.0, 31.0], transform: none}
+  # Charge of a mole of dissolved Fe3+ in ASM2d's alkalinity units (kmol/m3):
+  # removing it from solution takes three equivalents of alkalinity, as removing
+  # phosphate (iCharge_SPO4, about -1.5 per mol P) gives some back.
+  iCharge_SFe3: {value: 0.003, units: "kmol/mol", bounds: [0.003, 0.003], transform: none, reference: "Fe3+ carries a charge of +3; 1 mol = 1e-3 kmol"}
 
 reactions:
   - name: FePO4_precipitation
@@ -96,6 +104,9 @@ reactions:
     stoichiometry:
       S_Fe3: -1.0
       SPO4: "(-1) * P_MW"
+      # Fe3+ (+3) and phosphate (about -1.5 at ASM2d's pH) leave solution:
+      # -1.5e-3 kmol alkalinity per mol, the acid the precipitation releases.
+      SALK: "(-1) * P_MW * iCharge_SPO4 - iCharge_SFe3"
       X_FePO4: 1.0
 
   - name: FeOH3_precipitation
@@ -103,4 +114,6 @@ reactions:
     rate: "k_FeOH3 * [X_FeOH3] * {R_FeOH3}"
     stoichiometry:
       S_Fe3: -1.0
+      # Fe3+ + 3 H2O -> Fe(OH)3 + 3 H+: -3e-3 kmol alkalinity per mol.
+      SALK: "(-1) * iCharge_SFe3"
       X_FeOH3: 1.0

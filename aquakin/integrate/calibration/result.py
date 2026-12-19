@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -115,6 +116,33 @@ class PredictiveBand:
     percentiles: tuple[float, float]
     n_valid: int
     species: list[str] | None = None
+
+
+def warn_unscaled_posterior(result: CalibrationResult, use: str) -> None:
+    """Warn that ``use`` reads the Laplace posterior of a fit whose loss is not
+    a likelihood (``"mse"`` or ``"wmse"``), so its covariance has the right
+    shape but not the right absolute scale.
+
+    Such a fit carries no ``log_likelihood`` but does count its observations;
+    a result built by hand counts none and is not warned about.
+
+    Parameters
+    ----------
+    result : CalibrationResult
+        The fit whose posterior is used.
+    use : str
+        What uses it, to start the message.
+    """
+    if result.log_likelihood is None and result.n_observations is not None:
+        warnings.warn(
+            f"{use} uses the Laplace posterior of a fit with loss='mse' or "
+            "'wmse', which is not a likelihood: its covariance has the right "
+            "shape but not the right scale, so the spread it gives is not an "
+            "uncertainty. Refit with loss='nll' and a sigma (or "
+            "sigma='estimate').",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 @dataclass
@@ -347,6 +375,7 @@ class CalibrationResult:
             raise ValueError(
                 "posterior_draws requires a Laplace posterior; call calibrate(..., laplace=True)."
             )
+        warn_unscaled_posterior(self, "posterior_draws")
         names = self.parameter_names
         free_idx = np.asarray([model.param_index[n] for n in names])
         theta_map = np.array(

@@ -188,6 +188,10 @@ expressions:
   Monod_SA: "monod([SA], Kac)"
   Monod_KO_PAO: "monod_inh([SO], KO_PAO)"
   Monod_KNO_PAO: "monod_inh([SNO], KNO_PAO)"
+  # The PAO processes' oxygen and nitrate saturation terms, on the PAOs' own
+  # half-saturation constants (not the hydrolysis ones).
+  Monod_SO_PAO: "monod([SO], KO_PAO)"
+  Monod_SNO_PAO: "monod([SNO], KNO_PAO)"
   Monod_XGLY: "monod([XGLY], KGLY)"
   Monod_XPP: "monod([XPP], KPP)"
   Monod_XPHA_over_XPAO: "monod_ratio([XPHA], [XPAO], KfPHA)"
@@ -348,7 +352,7 @@ reactions:
 
   - name: Anoxic_storage_of_SA
     description: "Anoxic storage of SA"
-    rate: "qAc_NO * Monod_SA * Monod_KO_PAO * Monod_SNO * Monod_XPP * [XPAO]"
+    rate: "qAc_NO * Monod_SA * Monod_KO_PAO * Monod_SNO_PAO * Monod_XPP * [XPAO]"
     stoichiometry:
       SA: -1.0
       SNO: "(-1) * (1 - YSA_NO) / iNO3_N2"
@@ -361,7 +365,7 @@ reactions:
 
   - name: Anoxic_PHA_consumption
     description: "Anoxic PHA consumption"
-    rate: "qPHA * etaNO_PAO * Monod_KO_PAO * Monod_SNH * Monod_SNO * Monod_SPO * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
+    rate: "qPHA * etaNO_PAO * Monod_KO_PAO * Monod_SNH * Monod_SNO_PAO * Monod_SPO * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
     stoichiometry:
       SNH: "(-1) * iN_BM / YPHA_NO"
       SNO: "(-1) * (1 - 1 / YPHA_NO) / iNO3_N2"
@@ -387,7 +391,7 @@ reactions:
   # safe_div gives 0 when XPAO and XPP are both 0.
   - name: Anoxic_storage_of_XPP
     description: "Anoxic storage of XPP"
-    rate: "safe_div(qPP * etaNO_PAO * [XPAO], XPP_floored) * Monod_KO_PAO * Monod_SNO * Monod_SPO * Monod_XPHA * Monod_XPP_max * [XPAO]"
+    rate: "safe_div(qPP * etaNO_PAO * [XPAO], XPP_floored) * Monod_KO_PAO * Monod_SNO_PAO * Monod_SPO * Monod_XPHA * Monod_XPP_max * [XPAO]"
     stoichiometry:
       SNH: "iN_BM / YPP_NO"
       SNO: "(-1) * 1 / YPP_NO / iNO3_N2"
@@ -400,7 +404,7 @@ reactions:
 
   - name: Anoxic_glycogen_formation
     description: "Anoxic glycogen formation"
-    rate: "qGLY * etaNO_PAO * Glycogen_drive * Monod_KO_PAO * Monod_SNO * Monod_XPHA * Monod_SHCO"
+    rate: "qGLY * etaNO_PAO * Glycogen_drive * Monod_KO_PAO * Monod_SNO_PAO * Monod_XPHA * Monod_SHCO"
     stoichiometry:
       SNH: "iN_BM / YGLY_NO"
       SNO: "(-1) * (1 / YGLY_NO - 1) / iNO3_N2"
@@ -413,7 +417,7 @@ reactions:
 
   - name: Anoxic_maintenance
     description: "Anoxic maintenance"
-    rate: "mNO * Monod_KO_PAO * Monod_SNO * [XPAO]"
+    rate: "mNO * Monod_KO_PAO * Monod_SNO_PAO * [XPAO]"
     stoichiometry:
       SNH: "iN_BM"
       SNO: "(-1) / iNO3_N2"
@@ -425,7 +429,7 @@ reactions:
 
   - name: Aerobic_PHA_consumption
     description: "Aerobic PHA consumption"
-    rate: "qPHA * Monod_SO * Monod_SNH * Monod_SPO * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
+    rate: "qPHA * Monod_SO_PAO * Monod_SNH * Monod_SPO * Monod_SHCO * Monod_XPHA_over_XPAO * [XPAO]"
     stoichiometry:
       SO: "(-1) + 1 / YPHA_O"
       SNH: "(-1) * iN_BM / YPHA_O"
@@ -437,7 +441,7 @@ reactions:
 
   - name: Aerobic_storage_of_XPP
     description: "Aerobic storage of XPP"
-    rate: "safe_div(qPP * [XPAO], XPP_floored) * Monod_SO * Monod_SPO * Monod_XPHA * Monod_XPP_max * [XPAO]"
+    rate: "safe_div(qPP * [XPAO], XPP_floored) * Monod_SO_PAO * Monod_SPO * Monod_XPHA * Monod_XPP_max * [XPAO]"
     stoichiometry:
       SO: "(-1) / YPP_O"
       SNH: "iN_BM / YPP_O"
@@ -449,7 +453,7 @@ reactions:
 
   - name: Aerobic_glycogen_formation
     description: "Aerobic glycogen formation"
-    rate: "qGLY * Glycogen_drive * Monod_SO * Monod_XPHA"
+    rate: "qGLY * Glycogen_drive * Monod_SO_PAO * Monod_XPHA"
     stoichiometry:
       SO: "(-1) * (1 - YGLY_O) / YGLY_O"
       SNH: "iN_BM / YGLY_O"
@@ -461,7 +465,7 @@ reactions:
 
   - name: Aerobic_maintenance
     description: "Aerobic maintenance"
-    rate: "mO * Monod_SO * [XPAO]"
+    rate: "mO * Monod_SO_PAO * [XPAO]"
     stoichiometry:
       SO: -1.0
       SNH: "iN_BM"
