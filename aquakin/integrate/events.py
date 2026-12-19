@@ -599,18 +599,20 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             out = jnp.where(own[:, None], ys, out)
             claimed = claimed | own
 
-        # Determine which events fire at the segment end and apply their resets.
+        # Determine which events fire at the segment end and apply their resets:
+        # the state events that stopped it, then every time event due there. A
+        # state event that fires within the tolerance of a time event's time
+        # ends the segment there too, and the next segment starts past that
+        # time, so the time event fires now or never. A time at the segment's
+        # start was applied when the previous segment ended.
+        firing = []
         if fired_root:
-            fired_mask = [bool(m) for m in mask]
-            firing = [root_events[i] for i in range(len(root_events)) if fired_mask[i]]
-        elif not has_root or t_end >= seg_t1 - tol:
-            firing = [
-                ev
-                for ev in events
-                if ev.at_times and any(abs(seg_t1 - t) <= tol for t in ev.at_times)
-            ]
-        else:
-            firing = []
+            firing = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+        firing += [
+            ev
+            for ev in events
+            if ev.at_times and any(abs(t_end - t) <= tol and t > seg_t0 + tol for t in ev.at_times)
+        ]
         y, terminal = _apply_resets(firing, t_end, y_end, args)
         for ev in firing:
             log.append((t_end, ev.name))

@@ -56,6 +56,21 @@ def test_state_event_locates_crossing():
     assert res.log[0][0] == pytest.approx(0.5, abs=1e-5)
 
 
+def test_state_event_just_after_a_time_event_does_not_repeat_it():
+    """A state event located within the boundary tolerance after a time event
+    (its threshold sits 1e-10 above where the reset lands, for dy/dt = 1)
+    applies its own reset, and the time event's reset is not applied again:
+    y(1) = 0.5 + 10 + 100 + 0.5."""
+    state = Event(cond_fn=lambda t, y, a: y[0] - (10.5 + 1e-10), direction=1,
+                  apply=lambda t, y, a: y + 100.0, name="cross")
+    bump = Event(at_times=[0.5], apply=lambda t, y, a: y + 10.0, name="bump")
+    res = solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
+                            t0=0.0, t1=1.0, t_eval=jnp.array([1.0]),
+                            events=[state, bump], rtol=1e-9, atol=1e-11)
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), [111.0], atol=1e-6)
+    assert [name for _, name in res.log] == ["bump", "cross"]
+
+
 def test_terminal_event_stops_and_pads():
     teval = jnp.array([0.0, 0.25, 0.5, 0.75, 1.0])
     ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=1, terminal=True)
@@ -146,6 +161,22 @@ def test_batch_reactor_time_event(reactor, simple_model):
     assert A[2] == pytest.approx(np.exp(-k * 1.0), abs=1e-4)          # t=1, pre
     assert A[3] == pytest.approx(0.5 * np.exp(-k * 1.5), abs=1e-4)    # t=1.5, post
     assert sol.events_log == [(1.0, "half")]
+
+
+def test_time_event_coinciding_with_a_state_event_still_fires(simple_model):
+    """A state event located at a time event's time (A crosses exp(-0.5) at
+    t = 5, where a dose adds 10 to B) ends the segment a hair before it; the
+    dose must still be applied. It used to be dropped: B(10) was 1 - exp(-1)."""
+    reactor = BatchReactor(simple_model, SpatialConditions.uniform(T=293.15),
+                           settings=aquakin.SolverSettings(rtol=1e-10))
+    threshold = float(np.exp(-0.5))
+    state = Event(cond_fn=lambda t, y, a: y[0] - threshold, direction=-1, name="state")
+    dose = Event(at_times=[5.0], apply=lambda t, y, a: y.at[1].add(10.0), name="dose")
+    sol = reactor.solve(_A0(simple_model), (0.0, 10.0), events=[state, dose])
+    # The adaptive solve at rtol 1e-10, held two decades above it.
+    assert float(sol.C[-1, 1]) == pytest.approx(1.0 - np.exp(-1.0) + 10.0, rel=1e-8)
+    assert [name for _, name in sol.events_log] == ["state", "dose"]
+    assert sol.events_log[0][0] == pytest.approx(5.0, abs=1e-6)
 
 
 def test_batch_reactor_plain_solve_unaffected(reactor, simple_model):
