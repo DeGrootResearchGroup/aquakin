@@ -114,7 +114,10 @@ class CandidateDesign:
         The relaxed design is optimal when the two are equal.
     regularized : bool
         Whether the integer methods selected on a ridge-regularized matrix
-        because the base was missing or singular.
+        because the base was missing or singular. Under modified-E, which can
+        get worse with more information, the design returned determines the
+        scored parameters whenever an affordable one does, and determined
+        designs are compared without the ridge.
     """
 
     counts: np.ndarray
@@ -249,7 +252,10 @@ def design_from_candidates(
     sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
     strict = _utility_fn(criterion, sub, nui, rtol=None, sign=sign)
     _check_pool_determines(F, B0, upper, strict, subset)
-    scorer = _Scorer(F, B0, strict, *_selection_utility(F, B0, strict, criterion, sub, nui, sign))
+    select, B_sel, regularized = _selection_utility(F, B0, strict, criterion, sub, nui, sign)
+    scorer = _Scorer(
+        F, B0, strict, select, B_sel, regularized, regularized and criterion not in _MONOTONE
+    )
 
     ctx = _Context(n_c, cost, budget, lower, upper, criterion)
     relaxed = None
@@ -353,6 +359,7 @@ class _Scorer:
     select: Callable
     B_sel: np.ndarray
     regularized: bool
+    keep_determined: bool = False
 
     @property
     def F_add(self):
@@ -376,38 +383,77 @@ class _Scorer:
         """Whether counts ``n`` determine the scored quantities without the ridge."""
         return bool(np.isfinite(self.strict(self.design_matrix(n, self.B0)[None])[0]))
 
-    def every(self, designs):
-        """The selection utility of each row of a ``(k, n_c)`` array of designs."""
+    def _every(self, fn, B, designs):
+        """``fn`` of each row of a ``(k, n_c)`` array of designs on top of ``B``."""
         return np.concatenate(
             [
-                self.select(np.einsum("kc,dcij->kdij", chunk, self.F) + self.B_sel)
+                fn(np.einsum("kc,dcij->kdij", chunk, self.F) + B)
                 for chunk in np.array_split(designs, max(1, len(designs) // 2048))
             ]
         )
+
+    def every(self, designs):
+        """The selection utility of each row of a ``(k, n_c)`` array of designs."""
+        return self._every(self.select, self.B_sel, designs)
+
+    def ranking(self, n):
+        """The utility and one-unit-addition utilities the integer methods
+        compare from counts ``n``: the selection ones, or, when the scorer
+        keeps to determined designs and ``n`` is one, the plain criterion,
+        under which a design that is not determined scores ``-inf``.
+
+        The ridge that regularizes a singular base makes every design score
+        finite, and under a criterion that can get worse with more
+        information (modified-E) that misleads twice: a design that determines
+        nothing scores best (the empty design, on a ridge proportional to the
+        identity, has the least possible condition number, 1), and the ridge
+        reorders determined designs whose smallest eigenvalue is near it.
+        Once a design is determined, the methods therefore compare the plain
+        criterion."""
+        if self.keep_determined and self.determined(n):
+            return self.strict_utility, self.strict_add_utilities
+        return self.utility, self.add_utilities
+
+    def strict_utility(self, n):
+        """The plain criterion of counts ``n`` (``-inf`` if not determined)."""
+        return float(self.strict(self.design_matrix(n, self.B0)[None])[0])
+
+    def strict_add_utilities(self, n):
+        """The plain criterion of ``n`` plus one unit of each candidate."""
+        return np.asarray(self.strict(self.design_matrix(n, self.B0)[None] + self.F_add))
 
 
 def _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit):
     """The designs ``method`` produces, as ``(name, counts)`` in order of
     preference on a tie."""
-    utility, add_utilities = scorer.utility, scorer.add_utilities
     designs = []
     if relaxed is not None:
-        rounded = _greedy(
-            np.maximum(np.floor(relaxed[0] + 1e-9), ctx.lower), ctx, utility, add_utilities
-        )
+        rounded = _greedy(np.maximum(np.floor(relaxed[0] + 1e-9), ctx.lower), ctx, scorer.ranking)
         designs.append(("relaxed", rounded))
         if method == "auto":
-            designs.append(("exchange", _exchange(rounded, ctx, utility, add_utilities)))
+            designs.append(("exchange", _exchange(rounded, ctx, scorer.ranking)))
     every = _enumerate(ctx, exhaustive_limit) if method == "auto" else None
-    if every is not None:
-        designs = [("exhaustive", every[int(np.argmax(scorer.every(every)))])]
+    best = _best_enumerated(every, scorer) if every is not None else None
+    if best is not None:
+        designs = [("exhaustive", best)]
     elif method in ("auto", "greedy", "exchange"):
-        greedy = _greedy(ctx.lower.copy(), ctx, utility, add_utilities, scorer.determined)
+        greedy = _greedy(ctx.lower.copy(), ctx, scorer.ranking, scorer.determined)
         if method == "greedy":
             designs.append(("greedy", greedy))
         else:
-            designs.append(("exchange", _exchange(greedy, ctx, utility, add_utilities)))
+            designs.append(("exchange", _exchange(greedy, ctx, scorer.ranking)))
     return designs
+
+
+def _best_enumerated(every, scorer):
+    """The best of the enumerated designs, or ``None`` when the scorer keeps to
+    determined designs (see :meth:`_Scorer.ranking`) and none of them is."""
+    if not scorer.keep_determined:
+        return every[int(np.argmax(scorer.every(every)))]
+    scores = scorer._every(scorer.strict, scorer.B0, every)
+    if not np.isfinite(scores).any():
+        return None
+    return every[int(np.argmax(scores))]
 
 
 def _best_design(designs, utility):
@@ -538,17 +584,19 @@ class _Context:
         return (n < self.upper) & (self.cost <= slack * (1 + 1e-12) + 1e-12)
 
 
-def _greedy(n, ctx, utility, add_utilities, determined=lambda n: True):
+def _greedy(n, ctx, ranking, determined=lambda n: True):
     """Forward selection from ``n``: add the best affordable candidate (by gain
     per unit cost) until none is affordable, or, for a criterion that can get
     worse with more information, none improves once the design ``determined``
     the scored parameters (a singular design always takes the best candidate).
-    Ties go to the lower index."""
+    ``ranking(n)`` gives the utility and addition utilities to compare (see
+    :meth:`_Scorer.ranking`). Ties go to the lower index."""
     n = n.astype(float).copy()
     while True:
         ok = ctx.can_add(n)
         if not ok.any():
             return n
+        utility, add_utilities = ranking(n)
         u = utility(n)
         u_add = add_utilities(n)
         gain = np.where(ok & np.isfinite(u_add), (u_add - u) / ctx.cost, -np.inf)
@@ -560,12 +608,15 @@ def _greedy(n, ctx, utility, add_utilities, determined=lambda n: True):
         n[j] += 1
 
 
-def _exchange(n, ctx, utility, add_utilities, max_passes=500):
+def _exchange(n, ctx, ranking, max_passes=500):
     """Fedorov exchange from ``n``: make the single swap (drop one unit of
     ``i``, add one of ``j``) or addition that improves the criterion most,
-    until none does. Ties go to the lower indices."""
+    until none does. ``ranking(n)`` gives the utility and addition utilities
+    each pass compares (see :meth:`_Scorer.ranking`). Ties go to the lower
+    indices."""
     n = n.astype(float).copy()
     for _ in range(max_passes):
+        utility, add_utilities = ranking(n)
         u = utility(n)
         thresh = u + 1e-12 * max(1.0, abs(u)) if np.isfinite(u) else u
         best, move = thresh, None

@@ -434,3 +434,66 @@ def test_dosed_cod_reads_kg_per_m3_alike(asm1, asm1_kg):
 
     assert dosed(asm1, 400_000.0) == pytest.approx(800.0, rel=1e-12)
     assert dosed(asm1_kg, 400.0) == pytest.approx(800.0, rel=1e-12)
+
+
+def test_composition_content_reads_kg_per_m3_alike(asm1, asm1_kg):
+    """COD and N content of one state agree between the g and kg models; the kg
+    biomass's content was once read per g COD, 1000 times too small."""
+    from aquakin.utils.composition import canonical_content
+
+    C = asm1.concentrations(_BSM1_FEED, base="zero")
+    C_kg = _to_kg(asm1, asm1_kg, C)
+    for component in ("COD", "N"):
+        g = float(canonical_content(asm1, component) @ C)
+        kg = float(canonical_content(asm1_kg, component) @ C_kg)
+        assert kg == pytest.approx(g, rel=1e-12), component
+
+
+def test_performance_report_reads_kg_per_m3_alike(bsm1_g_and_kg):
+    """The effluent's COD, TKN and TN (value, unit and load) are the same whether
+    the biomass is declared in g or kg COD/m3 (BSM1's TKN once read 2.06 for
+    4.14 g N/m3), and a species channel in kg COD/m3 has its load in kg COD/d."""
+    from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+
+    settings = EvaluationSettings(
+        channels=("COD", "TKN", "TN", "XB_H"), roles={"effluent": "clarifier.overflow"}
+    )
+    g, kg = (
+        evaluate_plant(*bsm1_g_and_kg[name], settings=settings).effluent
+        for name in ("asm1", "asm1_kg")
+    )
+    for channel in ("COD", "TKN", "TN"):
+        assert kg[channel]["mean"] == pytest.approx(g[channel]["mean"], rel=1e-12), channel
+        assert kg[channel]["load"] == pytest.approx(g[channel]["load"], rel=1e-12), channel
+        assert kg[channel]["unit"] == g[channel]["unit"], channel
+    assert g["TKN"]["mean"] == pytest.approx(4.1375, abs=1e-4)
+    assert kg["XB_H"]["load"] == pytest.approx(g["XB_H"]["load"], rel=1e-12)
+    assert (kg["XB_H"]["unit"], kg["XB_H"]["load_unit"]) == ("kgCOD/m³", "kgCOD/d")
+
+
+def test_content_refuses_a_species_in_another_quantity(adm1):
+    """ADM1 states S_IN's nitrogen per kmol: a copy declaring S_IN in g N/m3
+    cannot read it, and says which species to declare differently. S_IN carries
+    no COD, so the COD content is still given."""
+    from aquakin.utils.composition import canonical_content
+
+    grams = dataclasses.replace(adm1, species_units={**adm1.species_units, "S_IN": "gN/m3"})
+    with pytest.raises(ValueError, match=r"declares S_IN in 'gN/m3'.*stated per 'kmolN/m³'"):
+        canonical_content(grams, "N")
+    np.testing.assert_array_equal(canonical_content(grams, "COD"), canonical_content(adm1, "COD"))
+
+
+def test_content_without_a_base_is_read_per_gram(asm1):
+    """A model with no shipped base states its content per g/m3: a species in a
+    volume ratio cannot carry COD, but may list it at zero."""
+    from aquakin.utils.composition import canonical_content
+
+    custom = dataclasses.replace(
+        asm1, name="custom", species_units={**asm1.species_units, "SI": "m3/m3"}
+    )
+    with pytest.raises(ValueError, match=r"declares SI in 'm3/m3'.*stated per g/m3 or mol/m3"):
+        canonical_content(custom, "COD", {"SI": {"COD": 1.0}})
+    np.testing.assert_array_equal(
+        canonical_content(custom, "COD", {"SI": {"COD": 0.0}, "SS": {"COD": 1.0}}),
+        np.eye(custom.n_species)[custom.species_index["SS"]],
+    )

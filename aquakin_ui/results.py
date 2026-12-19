@@ -10,6 +10,7 @@ gives each as SVG, which the page shows as it is.
 from __future__ import annotations
 
 import math
+import re
 
 __all__ = [
     "NO_VALUE",
@@ -42,18 +43,43 @@ def fmt(value) -> str:
     return f"{value:.{decimals}f}"
 
 
-#: Below this a stream's flow or concentration is shown as about zero: in any
-#: unit a stream carries (g/m³, m³/d, counts per volume) it is far below what
-#: can be measured, and a solver leaves such remainders of a washed-out
-#: population (``7.149e-14``) where a reader looks for a value.
+#: Below this a stream's flow or concentration is shown as about zero: in the
+#: mass units a stream carries (g/m³, m³/d, counts per volume) it is far below
+#: what can be measured, and a solver leaves such remainders of a washed-out
+#: population (``7.149e-14``) where a reader looks for a value. A molar
+#: concentration has its own threshold (:func:`negligible`).
 NEGLIGIBLE = 1e-9
 
+#: :data:`NEGLIGIBLE` g/m³ of a species of about 100 g/mol, in mol/m³: the
+#: threshold of a molar concentration, before its unit's scale.
+_NEGLIGIBLE_MOLAR = NEGLIGIBLE / 100.0
 
-def amount(value) -> str:
+#: A molar concentration's unit: an amount of mol (with its prefix) per volume.
+_MOLAR = re.compile(r"^([kmuµn]?)mol(?:_\w+)?/(m3|m³|L|l)$")
+_AMOUNT = {"k": 1e3, "": 1.0, "m": 1e-3, "u": 1e-6, "µ": 1e-6, "n": 1e-9}
+_VOLUME = {"m3": 1.0, "m³": 1.0, "L": 1e-3, "l": 1e-3}
+
+
+def negligible(unit: str = "") -> float:
+    """The size below which a value in ``unit`` is shown as about zero.
+
+    :data:`NEGLIGIBLE` for a mass unit or an unknown one; for a molar
+    concentration (``mol/L``, ``kmol/m3``, ``mmol/L``, ...) the same amount of
+    a species of about 100 g/mol, so 1e-14 mol/L: a radical at 2e-13 mol/L or
+    bromate at 5e-10 mol/L is a value, not a solver's remainder.
+    """
+    match = _MOLAR.match(unit.strip())
+    if match is None:
+        return NEGLIGIBLE
+    amount, volume = match.groups()
+    return _NEGLIGIBLE_MOLAR * _VOLUME[volume] / _AMOUNT[amount]
+
+
+def amount(value, unit: str = "") -> str:
     """A stream's value as the tables show it: :func:`fmt`, except that a
-    non-zero value smaller than :data:`NEGLIGIBLE` either side of zero is
-    ``"≈ 0"`` (not ``"0"``, which would claim an exact zero)."""
-    if value is not None and 0 < abs(float(value)) < NEGLIGIBLE:
+    non-zero value smaller than :func:`negligible` of its ``unit`` either side
+    of zero is ``"≈ 0"`` (not ``"0"``, which would claim an exact zero)."""
+    if value is not None and 0 < abs(float(value)) < negligible(unit):
         return "≈ 0"
     return fmt(value)
 
@@ -82,7 +108,7 @@ def steady_table(values: dict, units: dict) -> dict:
             {
                 "channel": channel,
                 "unit": unit,
-                "values": [amount(values[s].get(channel)) for s in streams],
+                "values": [amount(values[s].get(channel), unit) for s in streams],
             }
         )
     return {"columns": streams, "rows": rows}
