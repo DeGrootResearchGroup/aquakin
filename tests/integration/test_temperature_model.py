@@ -108,6 +108,31 @@ def test_heatbalance_derivative_is_first_order_balance():
     assert dT == pytest.approx((T_in - T_state) / tau, rel=1e-6)
 
 
+def test_heatbalance_ignores_a_temperature_agnostic_inlet():
+    """A side stream that carries no temperature is left out of the balance.
+
+    It used to make the whole inlet temperature ``None``, which froze the tank
+    at its seed temperature for good. Now dT/dt is the first-order balance over
+    the inlets that carry a temperature, as the unit mixers combine them."""
+    asm1 = bsm2_asm1_model()
+    V, Q, T_in = 1500.0, 1000.0, 283.15
+    plant = aquakin.Plant("side", time_unit="d")
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=V,
+                            input_port_names=["inlet", "side"], conditions={"T": 293.15},
+                            aeration=Aeration(kla=0.0)))
+    plant.add_influent("feed", InfluentSeries.constant(asm1, {"SS": 60.0}, Q=Q, T=T_in),
+                       to="tank.inlet")
+    plant.add_influent("dose", InfluentSeries.constant(asm1, {"SS": 1000.0}, Q=5.0),
+                       to="tank.side")
+    plant.set_temperature_model(aquakin.HeatBalanceTemperature())
+    plant._build_state_layout()
+    y0 = plant.initial_state()
+    ts, _ = plant._temperature_block
+    d = plant.derivative(y0, params=plant.default_parameters())
+    assert float(d[ts]) == pytest.approx((Q / V) * (T_in - float(y0[ts])), rel=1e-9)
+    assert float(d[ts]) < -1.0
+
+
 def test_constant_influent_temperature_is_the_fixed_point():
     """At the influent temperature, every tracked unit's dT/dt is ~0 -- so the
     heat-balance steady temperature is the influent T, reproducing the algebraic

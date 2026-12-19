@@ -85,7 +85,7 @@ from aquakin.plant.solve_cache import (
     structure_changed,
 )
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
-from aquakin.plant.streams import Stream, StreamSeries
+from aquakin.plant.streams import Stream, StreamSeries, mixed_scalars, total_flow
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
 )
@@ -2226,25 +2226,18 @@ class Plant:
 
     @staticmethod
     def _inlet_flow_temperature(inputs: dict[str, Stream]):
-        """Total inlet flow and flow-weighted inlet temperature of a unit.
+        """Inlet flow and flow-weighted inlet temperature of a unit's heat balance.
 
-        Returns ``(Q_in, T_in)``; ``T_in`` is ``None`` if any inlet is
-        temperature-agnostic (the same gate the unit mixers use). The heat
-        balance ``V dT/dt = Q_in (T_in - T)`` reads both.
+        Returns ``(Q_in, T_in)`` over the inlets that carry a temperature, the
+        rule the unit mixers use (:func:`~aquakin.plant.streams.mixed_scalars`):
+        a temperature-agnostic inlet brings no heat information, so it is left
+        out of both rather than freezing the tank. ``T_in`` is ``None`` only when
+        no inlet carries a temperature. The heat balance
+        ``V dT/dt = Q_in (T_in - T)`` reads both.
         """
-        Q_total = jnp.zeros(())
-        heat = jnp.zeros(())
-        have_T = True
-        for s in inputs.values():
-            Q_total = Q_total + s.Q
-            s_T = s.scalars.get("T")
-            if s_T is None:
-                have_T = False
-            else:
-                heat = heat + s.Q * s_T
-        if not have_T:
-            return (Q_total, None)
-        return (Q_total, heat / (Q_total + 1e-12))
+        T_in = mixed_scalars(inputs, inputs, keys=("T",)).get("T")
+        Q_in = total_flow(s.Q for s in inputs.values() if "T" in s.scalars)
+        return (Q_in, T_in)
 
     def _compute_signals(
         self,
