@@ -52,13 +52,14 @@ def test_digester_unit_reproduces_bsm2_steady_state():
     net, C = _solve_unit()
     si = net.species_index
     worst, worst_name = worst_relative_error(net, C)
-    # Every state within 2% of the published BSM2 digester steady state, reached
-    # from a start away from it. The stoichiometry is verified identical to the
-    # official adm1_ODE_bsm2.c and the constants to adm1init_bsm2.m; the residual
-    # ~1% is the charge-balance vs reference-DAE pH difference. Methane is tight.
-    assert worst < 0.02, f"{worst_name} off by {worst:.1%}"
-    # Methane output (defining digester quantity).
-    assert float(C[si["S_gas_ch4"]]) == pytest.approx(REFERENCE_SS["S_gas_ch4"], rel=0.015)
+    # Every state within 0.5% of the published BSM2 digester steady state,
+    # reached from a start away from it (measured worst 0.19%, S_ac). The
+    # stoichiometry matches the official adm1_ODE_bsm2.c and the constants
+    # adm1init_bsm2.m; see test_adm1_bsm2_steadystate for the decay carbon term
+    # (#1465) that was the ~1% residual before.
+    assert worst < 0.005, f"{worst_name} off by {worst:.2%}"
+    # Methane output (defining digester quantity), measured 0.015%.
+    assert float(C[si["S_gas_ch4"]]) == pytest.approx(REFERENCE_SS["S_gas_ch4"], rel=0.003)
 
 
 def test_digester_effluent_flow_equals_feed():
