@@ -204,3 +204,37 @@ def test_grad_through_credit_physics():
     assert jnp.isfinite(g_uv) and jnp.isfinite(g_ct)
     assert float(g_uv) == pytest.approx(8.64 / 6.0, rel=1e-9)   # d(dose/d10)/di
     assert float(g_ct) == pytest.approx(0.25 / 0.05, rel=1e-9)  # d(CT/ctpl)/dr
+
+
+@pytest.mark.parametrize(
+    ("time_unit", "divisor"), [("d", 1440.0), ("h", 60.0), ("min", None)]
+)
+def test_ct_per_log_is_reported_in_mg_min_per_l_off_a_minute_clock(asm1, time_unit, divisor):
+    """``ct_per_log`` is read on the plant's clock; off minutes ``check_units``
+    gives it in the CT tables' mg·min/L and the divisor for a table value.
+    Following that advice (a 15 mg·min/L table value divided by it) is then
+    reported as 15 mg·min/L; on a plant in minutes nothing is said."""
+    def warnings_for(ct_per_log):
+        plant = Plant("p", time_unit=time_unit)
+        plant.add_unit(
+            ChlorineContactUnit("cc", asm1, volume=100.0, dose=5.0, ct_per_log=ct_per_log)
+        )
+        return [str(w) for w in plant.check_units(include_models=False).warnings]
+
+    if divisor is None:
+        assert warnings_for(15.0) == []
+        return
+    (warning,) = warnings_for(15.0)
+    assert f"is read in mg/L x {time_unit} (the plant's clock)" in warning
+    assert f"which is {15.0 * divisor:g} mg·min/L" in warning
+    assert f"divide a table value by {divisor:g}" in warning
+    (warning,) = warnings_for(15.0 / divisor)
+    assert "which is 15 mg·min/L" in warning
+
+
+def test_ct_per_log_says_nothing_without_a_clock(asm1):
+    """With no plant time unit there is no clock to read ``ct_per_log`` on, so
+    the advisory reports nothing."""
+    unit = ChlorineContactUnit("cc", asm1, volume=100.0, dose=5.0, ct_per_log=15.0)
+    assert unit.units_advisories(None) == []
+    assert len(unit.units_advisories("d")) == 1
