@@ -814,6 +814,40 @@ def test_multistart_keeps_best_loss(setup):
     assert multi.loss <= single.loss + 1e-9
 
 
+def test_a_start_ending_at_nan_does_not_outrank_a_finite_one(setup):
+    """A start list whose first start ends with a NaN loss (here an observation
+    function undefined on a band of k around it) returns the best finite
+    start, exactly as a fit from that start alone does: nothing compares below
+    NaN, so the NaN start used to be kept (#1482). L-BFGS-B only: least
+    squares refuses a start whose residuals are not finite."""
+    reactor, C0, t_obs, obs_clean, _ = setup
+
+    def undefined_near_3(C, p):
+        return jnp.where(jnp.abs(p[0] - 3.0) < 0.5, jnp.nan, C[..., 1:])
+
+    kw = dict(
+        observations=obs_clean,
+        t_obs=t_obs,
+        free_params=["A_to_B.k"],
+        transforms={"A_to_B.k": "positive_log"},
+        observation_fn=undefined_near_3,
+        loss="mse",
+        priors=None,
+        laplace=False,
+    )
+    good = {"A_to_B.k": 0.2}
+    alone = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(starts=[good]), **kw)
+    both = aquakin.calibrate(
+        reactor,
+        C0,
+        optimizer=OptimizerConfig(starts=[{"A_to_B.k": 3.0}, good]),
+        **kw,
+    )
+    assert np.isfinite(alone.loss)
+    assert both.loss == alone.loss
+    assert both.params_named["A_to_B.k"] == alone.params_named["A_to_B.k"]
+
+
 def test_param_halfwidth_bounds_the_rate(setup):
     """param_halfwidth box-bounds the rate in log space around the start, so a
     tight halfwidth keeps the fit from reaching a far-away true value, while the
@@ -1607,6 +1641,49 @@ def test_programming_error_in_solve_is_not_swallowed(setup, monkeypatch):
 
 
 # ---------- posterior-predictive band ----------
+
+
+def test_mse_and_wmse_posteriors_are_off_scale_and_their_users_warn(setup):
+    """With the true sigma, "wmse" is the mean of the squared standardized
+    residuals while "nll" is half their sum, so its Laplace standard deviation
+    is sqrt(N/2) times the "nll" one: not an uncertainty (#1482). Every use of
+    such a posterior warns; following the advice (refit with loss="nll" and a
+    sigma) gives the "nll" spread and no warning."""
+    import warnings
+
+    reactor, C0, t_obs, obs_clean, _ = setup
+    kw = dict(
+        observations=obs_clean,
+        t_obs=t_obs,
+        free_params=["A_to_B.k"],
+        transforms={"A_to_B.k": "positive_log"},
+        observed_species=["B"],
+        sigma=jnp.asarray(0.02),
+        priors=None,
+        laplace=True,
+    )
+    wmse = aquakin.calibrate(reactor, C0, loss="wmse", **kw)
+    nll = aquakin.calibrate(reactor, C0, loss="nll", **kw)
+    n_obs = len(t_obs)
+    ratio = wmse.params_named_std["A_to_B.k"] / nll.params_named_std["A_to_B.k"]
+    assert ratio == pytest.approx(np.sqrt(n_obs / 2.0), rel=1e-6)
+
+    advice = "Refit with loss='nll' and a sigma"
+    with pytest.warns(UserWarning, match=f"posterior_draws uses .*{advice}"):
+        wmse.posterior_draws(reactor.model, n_draw=10)
+    with pytest.warns(UserWarning, match=f"posterior_draws uses .*{advice}"):
+        wmse.predictive_band(reactor, C0, t_obs, observed_species=["B"], n_draw=5)
+    with pytest.warns(UserWarning, match=f"identifiability uses .*{advice}"):
+        aquakin.identifiability(wmse)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        draws = nll.posterior_draws(reactor.model, n_draw=4000, seed=1)
+        report = aquakin.identifiability(nll)
+    # The draws' spread is the nll posterior's (in log k, its fitted coordinate).
+    spread = np.std(np.log(draws[:, 0]))
+    assert spread == pytest.approx(float(nll.posterior_std_unconstrained[0]), rel=0.05)
+    assert report.std is not None
+    assert report.std["A_to_B.k"] == pytest.approx(nll.params_named_std["A_to_B.k"], rel=1e-6)
 
 
 def test_predictive_band_brackets_truth(band_fit):

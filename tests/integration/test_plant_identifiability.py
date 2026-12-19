@@ -440,9 +440,10 @@ def test_profile_wires_each_grid_point_into_plant_calibrate(plant, monkeypatch):
     # The profile is the stub's parabola: minimum at 0.3, delta = 100 dk^2.
     assert prof.mle == 0.3 and prof.profiled == K1
     np.testing.assert_allclose(prof.delta_loss, [4.0, 1.0, 0.0, 1.0, 4.0])
+    # The interval of that parabola, exact under quadratic interpolation.
     lo, hi = prof.ci
-    assert lo == pytest.approx(0.2 - 0.1 * (1.92 - 1.0) / 3.0)
-    assert hi == pytest.approx(0.4 + 0.1 * (1.92 - 1.0) / 3.0)
+    assert lo == pytest.approx(0.3 - np.sqrt(1.92 / 100.0), rel=1e-12)
+    assert hi == pytest.approx(0.3 + np.sqrt(1.92 / 100.0), rel=1e-12)
 
 
 def test_profile_without_free_ic_passes_no_pool_start(plant, monkeypatch):
