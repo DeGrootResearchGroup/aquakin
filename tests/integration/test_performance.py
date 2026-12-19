@@ -400,6 +400,25 @@ def test_a_digester_adds_its_methane_heating_and_the_bsm2_cost_index(digesting):
     assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
 
 
+def test_the_cost_prices_the_dosed_carbon_and_credits_the_methane(digesting):
+    """With prices, the OPEX is the energy, the dose's 800 kg COD/d and the
+    disposal sludge at their prices, less the digester's methane at its
+    value: none of the flows the evaluation computed is left out."""
+    plant, sol, ev = digesting
+    factors = CostFactors(carbon_price=0.5, biogas_value=2.0)
+    priced = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), cost_factors=factors))
+    assert priced.cost.carbon_cost == pytest.approx(800.0 * 0.5, rel=1e-12)
+    assert priced.cost.biogas_credit == pytest.approx(ev.digester["methane"] * 2.0, rel=1e-12)
+    assert priced.cost.biogas_credit > 0
+    opex = (
+        ev.energy["total"] * factors.energy_price
+        + 400.0
+        + ev.sludge["production"] * factors.sludge_disposal_price
+        - ev.digester["methane"] * 2.0
+    )
+    assert priced.cost.opex_per_day == pytest.approx(opex, rel=1e-12)
+
+
 def test_the_digester_temperature_sets_its_heating_from_the_feeds_own(digesting):
     """``HE = 24 h × (T_digester − T_feed) × Q_w × ρ c_p / 86400 s`` with the
     digester at 37 °C in place of 35; this plant's feed carries its 15 °C, so
