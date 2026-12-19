@@ -159,7 +159,7 @@ def _inject_nonfinite_inner(reactor, n_cells, bad_row):
     from the solver."""
     import diffrax
 
-    def fake(C, cond, dt, params, atol=None):
+    def fake(C, cond, dt, params, *_floor):
         return C.at[bad_row, 0].set(jnp.nan), diffrax.RESULTS.successful
 
     reactor._jit_cache[n_cells] = fake
