@@ -196,9 +196,12 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   the acidogenic/acetogenic/methanogenic uptake reactions with pH, hydrogen,
   and free-ammonia inhibition, biomass decay, and a gas headspace with
   liquid–gas transfer and biogas outflow. pH is state-derived through the
-  charge-balance speciation solver. Validated against the published BSM2
-  open-loop steady-state digester. *(29 states — 26 liquid + 3 gas — 25
-  reactions.)*
+  charge-balance speciation solver. The acid-base constants (ammonium,
+  carbon dioxide), the Henry constants, the gas law and the water vapour
+  pressure follow the temperature `T`, so the rates agree with the solved pH
+  at any temperature; the kinetic constants are the 35 °C values whatever `T`
+  is. Validated against the published BSM2 open-loop steady-state digester.
+  *(29 states — 26 liquid + 3 gas — 25 reactions.)*
 
 ## Sewer processes (WATS)
 
