@@ -37,6 +37,8 @@ spreadsheet-dependent tool run by hand; this gate needs nothing but the shipped
 models and runs in the PR fast gate.
 """
 
+import math
+
 import pytest
 
 import aquakin
@@ -295,6 +297,102 @@ def test_heterotroph_growth_switches_on_electron_acceptor(name):
     for on_sf, on_sa in (aerobic, anoxic):
         assert rate(on_sf, SF=0.0) == 0.0 and rate(on_sf, SA=0.0) > 0.0
         assert rate(on_sa, SA=0.0) == 0.0 and rate(on_sa, SF=0.0) > 0.0
+
+
+# Rate at 10 deg C over rate at 20 deg C for a process whose only temperature-
+# dependent constant is the one named: the published 10 deg C value over the
+# 20 deg C one (IWA STR No. 9: Table 4.3 for ASM2d, Table 8.1 for ASM3).
+_PUBLISHED_10C_RATIOS = {
+    "asm2d": [
+        ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
+        ("Fermentation", 1.5 / 3.0),                  # q_fe 3 -> 1.5
+        ("Aerobic_growth_on_SF", 3.0 / 6.0),          # mu_H 6 -> 3
+        ("Lysis_1", 0.2 / 0.4),                       # b_H 0.4 -> 0.2
+        ("Storage_of_XPHA", 2.0 / 3.0),               # q_PHA 3 -> 2
+        ("Aerobic_storage_of_XPP", 1.0 / 1.5),        # q_PP 1.5 -> 1
+        ("Aerobic_growth_of_XPAO", 0.67 / 1.0),       # mu_PAO 1 -> 0.67
+        ("Lysis_of_XPAO", 0.1 / 0.2),                 # b_PAO 0.2 -> 0.1
+        ("Lysis_of_XPP", 0.1 / 0.2),
+        ("Lysis_of_XPHA", 0.1 / 0.2),
+        ("Aerobic_growth_of_XAUT", 0.35 / 1.0),       # mu_AUT 1 -> 0.35
+        ("Lysis_2", 0.05 / 0.15),                     # b_AUT 0.15 -> 0.05
+        ("Precipitation", 1.0),                       # k_PRE 1 at both
+        ("Redissolution", 1.0),                       # k_RED 0.6 at both
+    ],
+    "asm3": [
+        ("Hydrolysis", 2.0 / 3.0),                    # k_H 3 -> 2
+        ("Aerobic_storage_of_XSTO", 2.5 / 5.0),       # k_STO 5 -> 2.5
+        ("Aerobic_growth_of_XH", 1.0 / 2.0),          # mu_H 2 -> 1
+        ("Aerobic_endogenous_respiration_of_XH", 0.1 / 0.2),
+        ("Anoxic_endogenous_respiration_of_XH", 0.05 / 0.1),
+        ("Aerobic_respiration_of_XSTO", 0.1 / 0.2),
+        ("Anoxic_respiration_of_XSTO", 0.05 / 0.1),
+        ("Growth_of_autotrophic_nitrifying_organisms", 0.35 / 1.0),
+        ("Aerobic_endogenous_respiration_of_XA", 0.05 / 0.15),
+        ("Anoxic_endogenous_respiration_of_XA", 0.02 / 0.05),
+    ],
+    "asm3_biop": [
+        # Rieger et al. (2001): theta_T per K, Table 8 (ASM3) and Table 4 (PAO).
+        ("Hydrolysis", math.exp(-0.4)),
+        ("Aerobic_storage_of_XSTO", math.exp(-0.7)),
+        ("Aerobic_growth_of_XH", math.exp(-0.7)),
+        ("Aerobic_endogenous_respiration_of_XH", math.exp(-0.7)),
+        ("Aerobic_respiration_of_XSTO", math.exp(-0.7)),
+        ("Growth_of_autotrophic_nitrifying_organisms", math.exp(-1.05)),
+        ("Aerobic_endogenous_respiration_of_XAUT", math.exp(-1.05)),
+        ("Storage_of_XPHA", math.exp(-0.4)),
+        ("Aerobic_storage_of_XPP", math.exp(-0.4)),
+        ("Aerobic_growth_of_XPAO", math.exp(-0.7)),
+        ("Aerobic_endogenous_respiration_of_XPAO", math.exp(-0.7)),
+        ("Aerobic_lysis_of_XPP", math.exp(-0.7)),
+        ("Aerobic_respiration_of_XPHA", math.exp(-0.7)),
+    ],
+    # The TUDP model (van Veldhuizen et al. 1999): ASM2's 10 / 20 deg C pairs
+    # for the processes it takes from ASM2, theta = exp(0.069) per K for every
+    # PAO rate.
+    "asm2d_tud": [
+        ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
+        ("Fermentation", 0.5),                        # q_fe 3 -> 1.5
+        ("Aerobic_growth_of_XH_on_SF", 0.5),          # mu_H 6 -> 3
+        ("Lysis_1", 0.5),                             # b_H 0.4 -> 0.2
+        ("Aerobic_growth_of_XA", 0.35),               # mu_AUT 1 -> 0.35
+        ("Lysis_2", 1.0 / 3.0),                       # b_AUT 0.15 -> 0.05
+        ("Anaerobic_storage_of_SA", math.exp(-0.69)),
+        ("Anaerobic_maintenance", math.exp(-0.69)),
+        ("Anoxic_storage_of_SA", math.exp(-0.69)),
+        ("Aerobic_PHA_consumption", math.exp(-0.69)),
+        ("Aerobic_storage_of_XPP", math.exp(-0.69)),
+        ("Aerobic_glycogen_formation", math.exp(-0.69)),
+        ("Aerobic_maintenance", math.exp(-0.69)),
+        ("Anoxic_maintenance", math.exp(-0.69)),
+    ],
+    # asm3_2step writes theta as exp(slope): heterotroph respiration takes the
+    # heterotroph growth slope 0.07, as ASM3 halves b_H and b_STO over 10 K.
+    "asm3_2step": [
+        ("Aerobic_endogenous_respiration_of_XH", 1.072508 ** -10),
+        ("Aerobic_respiration_of_XSTO", 1.072508 ** -10),
+    ],
+}
+
+
+@pytest.mark.parametrize("name,process,ratio",
+                         [(n, p, r) for n, cases in _PUBLISHED_10C_RATIOS.items()
+                          for p, r in cases])
+def test_rate_constants_take_their_published_10C_values(name, process, ratio):
+    """The ASM2d and ASM3 family rate constants follow the temperature
+    condition: at 10 deg C each process runs at its published 10 deg C constant
+    (#1475). The tolerance covers theta written to six significant figures."""
+    net = aquakin.load_model(name)
+    params = net.default_parameters()
+    # The default mixed liquor, with every empty pool (stored products, the
+    # metal solids) given 1 unit so every process runs.
+    C = net.default_concentrations()
+    state = C + (C == 0.0)
+    cond = net.default_conditions()
+    r20 = _reaction_rate(net, process, params, state, cond.with_(T=293.15).fields)
+    r10 = _reaction_rate(net, process, params, state, cond.with_(T=283.15).fields)
+    assert r20 != 0.0
+    assert r10 / r20 == pytest.approx(ratio, rel=1e-5)
 
 
 @pytest.mark.parametrize("process,store,rate_constant",
