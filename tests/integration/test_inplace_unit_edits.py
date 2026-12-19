@@ -1,0 +1,251 @@
+"""A unit setting edited in place is solved as if the unit had been built so.
+
+A unit's settings are public fields a user may change after construction
+(``tank.aeration = Aeration(kla=240)``, ``tank.conditions["T"] = 283.15``,
+``sbr.phases[1] = ...``). What a unit derives from them (the aeration vectors,
+the rate condition arrays, the PI controller a closed loop needs, an SBR's phase
+schedule, a compiled control law, a species mask) used to be built once at
+construction, so such an edit was silently ignored (#1470). Each test edits a
+unit and compares it with one built with the edited setting from the start.
+"""
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from aquakin.plant import (
+    Aeration,
+    ExpressionController,
+    IdealClarifier,
+    IdealThickener,
+    PIController,
+    PrimaryClarifier,
+    SBRPhase,
+    Sensor,
+)
+from aquakin.plant.streams import Stream
+
+_T_EVAL = jnp.linspace(0.0, 40.0, 9)
+
+
+def _tank_A(plant):
+    return np.asarray(plant.solve((0.0, 40.0), t_eval=_T_EVAL).C_named("tank", "A"))
+
+
+# --- a CSTR's aeration ------------------------------------------------------
+
+
+@pytest.mark.parametrize("solved_first", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize(
+    ("built", "edited"),
+    [
+        (Aeration(kla=0.05, species="A", do_sat=2.0), Aeration(kla=0.4, species="A", do_sat=2.0)),
+        (None, Aeration(kla=0.4, species="A", do_sat=2.0)),
+        (Aeration(kla=0.05, species="A", do_sat=2.0), None),
+    ],
+    ids=["kla", "aerate", "unaerate"],
+)
+def test_an_aeration_edit_solves_as_a_tank_built_with_it(
+    make_cstr_plant, built, edited, solved_first
+):
+    """Replacing ``aeration`` before or after the first solve gives the solution
+    of a plant built with the new aeration, and the tank's ``kla`` parameter is
+    the new one. The edited kLa moves the tank's steady A off the unedited one
+    toward the closed form ``(0.1 + kla*do_sat) / (0.2 + kla)``."""
+    plant = make_cstr_plant(aeration=built)
+    before = _tank_A(plant) if solved_first else None
+    plant.units["tank"].aeration = edited
+    fresh = make_cstr_plant(aeration=edited)
+    np.testing.assert_array_equal(_tank_A(plant), _tank_A(fresh))
+    assert plant.parameter_names() == fresh.parameter_names()
+    np.testing.assert_array_equal(plant.parameter_values(), fresh.parameter_values())
+    if before is not None:
+        assert abs(_tank_A(plant)[-1] - before[-1]) > 1e-2
+
+
+def test_the_kla_edit_reaches_the_steady_state_closed_form(make_cstr_plant):
+    """dA/dt = 0.1 (1 - A) - 0.1 A + kla (do_sat - A): at kla = 0.4 and
+    do_sat = 2 the steady state is A = 0.9 / 0.6 = 1.5, which an edit from kla =
+    0.05 reaches (a fresh plant is not the reference here)."""
+    plant = make_cstr_plant(aeration=Aeration(kla=0.05, species="A", do_sat=2.0))
+    plant.solve((0.0, 1.0))
+    plant.units["tank"].aeration = Aeration(kla=0.4, species="A", do_sat=2.0)
+    A = plant.solve((0.0, 200.0), t_eval=jnp.asarray([200.0])).C_named("tank", "A")[-1]
+    assert float(A) == pytest.approx(0.9 / 0.6, rel=1e-6)
+
+
+def test_a_closed_loop_edit_rederives_its_controller(make_cstr_plant):
+    """Changing a closed loop's setpoint after a solve rebuilds the PI controller
+    the plant derived for it (it held A at the old setpoint), opening the loop
+    withdraws the controller, and closing an open loop adds one: each solves as
+    a plant built that way."""
+    def loop(setpoint):
+        return Aeration(do_setpoint=setpoint, species="A", do_sat=2.0, Kp=5.0, Ti=1.0)
+
+    plant = make_cstr_plant(aeration=loop(0.6))
+    assert _tank_A(plant)[-1] == pytest.approx(0.6, rel=1e-3)
+    plant.units["tank"].aeration = loop(0.8)
+    fresh = make_cstr_plant(aeration=loop(0.8))
+    np.testing.assert_array_equal(_tank_A(plant), _tank_A(fresh))
+    assert _tank_A(plant)[-1] == pytest.approx(0.8, rel=1e-3)
+    assert list(plant.units) == list(fresh.units)
+
+    open_loop = Aeration(kla=0.05, species="A", do_sat=2.0)
+    plant.units["tank"].aeration = open_loop
+    np.testing.assert_array_equal(_tank_A(plant), _tank_A(make_cstr_plant(aeration=open_loop)))
+    assert list(plant.units) == ["tank"]
+
+    plant.units["tank"].aeration = loop(0.8)
+    np.testing.assert_array_equal(_tank_A(plant), _tank_A(fresh))
+    assert list(plant.units) == list(fresh.units)
+
+
+# --- a kinetic unit's conditions --------------------------------------------
+
+
+def _T_parameter(plant):
+    return float(plant.parameter_values()[plant.parameter_index("tank.T")])
+
+
+def test_a_conditions_edit_sets_the_static_temperature(make_cstr_plant):
+    """An item of ``conditions`` set in place, and ``conditions`` replaced, set
+    the tank's temperature parameter ``"tank.T"`` (it stayed 293.15)."""
+    plant = make_cstr_plant()
+    plant.solve((0.0, 1.0))
+    plant.units["tank"].conditions["T"] = 283.15
+    assert _T_parameter(plant) == 283.15
+    assert float(plant.units["tank"].static_temperature_K()) == 283.15
+    plant.units["tank"].conditions = {"T": 303.15}
+    assert _T_parameter(plant) == 303.15
+
+
+def test_conditions_without_a_required_one_are_refused_at_the_solve(make_cstr_plant):
+    """Removing the model's ``T`` from ``conditions`` is refused as at
+    construction, naming the missing condition."""
+    plant = make_cstr_plant()
+    plant.units["tank"].conditions = {}
+    with pytest.raises(ValueError, match=r"missing required condition values for: \['T'\]"):
+        plant.solve((0.0, 1.0))
+
+
+# --- an SBR's phases and settings ---------------------------------------------
+
+
+def _phases(react=10.0):
+    return [
+        SBRPhase("fill", 5.0, feed=True),
+        SBRPhase("react", react, mixed=True),
+        SBRPhase("settle", 5.0, settle=True),
+        SBRPhase("decant", 5.0, decant=True),
+        SBRPhase("idle", 2.0),
+    ]
+
+
+def _sbr_A(plant):
+    t = jnp.linspace(0.0, 54.0, 19)
+    return np.asarray(plant.solve((0.0, 54.0), t_eval=t).C_named("sbr", "A"))
+
+
+def test_an_sbr_phase_edit_solves_as_an_sbr_built_with_it(make_small_sbr_plant):
+    """Replacing a phase after a solve (react 10 s -> 5 s, so the cycle is 22 s,
+    not 27 s) gives the solution of an SBR built with the new phases."""
+    plant = make_small_sbr_plant(feed="continuous")
+    before = _sbr_A(plant)
+    plant.units["sbr"].phases[1] = SBRPhase("react", 5.0, mixed=True)
+    assert plant.units["sbr"].cycle_period == 22.0
+    fresh = make_small_sbr_plant(feed="continuous", phases=_phases(react=5.0))
+    np.testing.assert_array_equal(_sbr_A(plant), _sbr_A(fresh))
+    assert np.max(np.abs(_sbr_A(plant) - before)) > 1e-3
+
+
+def test_an_sbr_edit_it_refuses_is_refused_at_the_solve(make_small_sbr_plant):
+    """An SBR left with no phase is refused at the next solve, with the message
+    its constructor gives."""
+    plant = make_small_sbr_plant()
+    plant.units["sbr"].phases.clear()
+    with pytest.raises(ValueError, match="needs at least one phase"):
+        plant.solve((0.0, 1.0))
+
+
+# --- controllers and instruments --------------------------------------------
+
+
+def _measured(asm1):
+    C = jnp.arange(1.0, asm1.n_species + 1)
+    return C, {"measured": Stream(Q=jnp.asarray(1.0), C=C, model=asm1)}
+
+
+def test_an_expression_controller_law_edit_takes_effect(asm1):
+    """``law`` edited from ``Kp*[SNH]`` to ``Kp*[SO]`` publishes Kp times SO."""
+    C, inputs = _measured(asm1)
+    ctl = ExpressionController(
+        "c", model=asm1, signal_name="u", law="Kp*[SNH]", constants={"Kp": 2.0}
+    )
+    ctl.signal_outputs(0.0, jnp.zeros(0), inputs, None)
+    ctl.law = "Kp*[SO]"
+    out = ctl.signal_outputs(0.0, jnp.zeros(0), inputs, None)["u"]
+    assert float(out) == 2.0 * float(C[asm1.species_index["SO"]])
+
+
+def test_a_sensor_measured_edit_takes_effect(asm1):
+    """``measured`` edited from SNH to SO drives the first lag toward SO."""
+    C, inputs = _measured(asm1)
+    sensor = Sensor("s", model=asm1, measured="SNH", signal_name="m", tau=1.0)
+    sensor.measured = "SO"
+    assert float(sensor.rhs(0.0, jnp.zeros(1), inputs, None)[0]) == float(
+        C[asm1.species_index["SO"]]
+    )
+
+
+def test_a_pi_controller_measured_edit_takes_effect(asm1):
+    """``measured_species`` edited from SNH to SO controls SO: at a zero
+    integral, with Kp = 1 and no offset, the output is setpoint - SO."""
+    C, inputs = _measured(asm1)
+    pi = PIController(
+        "pi", model=asm1, measured_species="SNH", setpoint=2.0, Kp=1.0, Ti=1.0, Tt=1.0,
+        offset=0.0, out_min=-100.0, out_max=100.0, signal_name="u",
+    )
+    pi.measured_species = "SO"
+    out = pi.signal_outputs(0.0, jnp.zeros(1), {pi.input_port: inputs["measured"]}, None)["u"]
+    assert float(out) == pytest.approx(2.0 - float(C[asm1.species_index["SO"]]), rel=1e-12)
+
+
+def test_an_edit_a_sensor_refuses_is_refused_at_its_next_use(asm1):
+    """A sensor edited to measure a name that is neither a species nor a
+    channel is refused, as at construction."""
+    _, inputs = _measured(asm1)
+    sensor = Sensor("s", model=asm1, measured="SNH", signal_name="m", tau=1.0)
+    sensor.measured = "SNHX"
+    with pytest.raises(ValueError, match="measured 'SNHX' is neither a species"):
+        sensor.rhs(0.0, jnp.zeros(1), inputs, None)
+
+
+# --- separators' species masks ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("build", "setting", "species"),
+    [
+        (lambda m, **kw: IdealClarifier("cl", m, underflow_Q=100.0, **kw),
+         "particulate_species", ["XS"]),
+        (lambda m, **kw: PrimaryClarifier(name="pc", model=m, volume=900.0, **kw),
+         "settling_species", ["XS"]),
+        (lambda m, **kw: IdealThickener(name="thk", model=m, target_tss_percent=7.0, **kw),
+         "settling_species", ["XS"]),
+    ],
+    ids=["ideal_clarifier", "primary_clarifier", "thickener"],
+)
+def test_a_species_list_edit_separates_as_a_unit_built_with_it(asm1, build, setting, species):
+    """Settling only XS, set after construction, gives the outlets of a unit
+    built so (the edit moved them off the default list's)."""
+    C = jnp.linspace(10.0, 200.0, asm1.n_species)
+    def outlets(unit):
+        inputs = {unit.input_ports[0]: Stream(Q=jnp.asarray(1000.0), C=C, model=asm1)}
+        out = unit.compute_outputs(0.0, unit.initial_state(), inputs, None)
+        return np.concatenate([np.asarray(out[p].C) for p in sorted(out)])
+
+    unit = build(asm1)
+    before = outlets(unit)
+    setattr(unit, setting, species)
+    np.testing.assert_array_equal(outlets(unit), outlets(build(asm1, **{setting: species})))
+    assert np.max(np.abs(outlets(unit) - before)) > 1e-6

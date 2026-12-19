@@ -39,7 +39,8 @@ import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.control import check_sensed_model
-from aquakin.plant.control_law import CHANNELS, compile_law, measured_law_text
+from aquakin.plant.control_law import CHANNELS, ControlLaw, compile_law, measured_law_text
+from aquakin.plant.derived import derived, settings
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.noise import NoiseRecord
 from aquakin.plant.streams import Stream
@@ -116,6 +117,23 @@ class Sensor(FlowParameterized):
     parameter_settings = ("tau",)
 
     def __post_init__(self) -> None:
+        _ = self._law  # read now, so a setting it refuses is refused here
+
+    @property
+    def _law(self) -> ControlLaw | None:
+        """The measured species or channel as a compiled law (``None`` for a
+        sensor lagging a signal), of the live settings: checked and compiled
+        afresh when one is edited (:func:`~aquakin.plant.derived.derived`).
+
+        Raises
+        ------
+        ValueError
+            If the settings are refused (see :meth:`_compile_law`).
+        """
+        return derived(self, "_law_memo", settings(self), self._compile_law)
+
+    def _compile_law(self) -> ControlLaw | None:
+        """Check the settings and compile :attr:`_law` from them."""
         what = f"Sensor '{self.name}'"
         if (self.measured is None) == (self.measured_signal is None):
             raise ValueError(
@@ -132,20 +150,19 @@ class Sensor(FlowParameterized):
             raise TypeError(
                 f"{what}: noise must be a NoiseRecord(t, value); got {type(self.noise).__name__}."
             )
-        self._law = None
         if self.measured_signal is not None:
             if self.model is not None:
                 raise ValueError(
                     f"{what} lags the signal '{self.measured_signal}' and senses no "
                     f"stream; leave model= unset."
                 )
-            return
+            return None
         if self.model is None:
             raise ValueError(
                 f"{what} measures '{self.measured}' but has no model=; give it the "
                 f"measured stream's model."
             )
-        self._law = compile_law(self._measured_text(what), {}, self.model, what=what)
+        return compile_law(self._measured_text(what), {}, self.model, what=what)
 
     def _measured_text(self, what: str) -> str:
         """``measured`` as a control law: ``[species]`` or a channel's bare name."""

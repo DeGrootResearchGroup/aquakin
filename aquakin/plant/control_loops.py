@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.control import PIController
+from aquakin.plant.derived import fields_snapshot
 from aquakin.plant.errors import WiringError
 from aquakin.plant.units import ControlLoop, ControlLoopSource, StateSensor
 
@@ -127,6 +128,78 @@ def _instrument(plant: Plant, loop: ControlLoop) -> StateSensor | None:
     return sensor
 
 
+class _WantedController(NamedTuple):
+    """A controller a group of loops needs, and the stream it senses."""
+
+    controller: PIController
+    source: str | None  # the endpoint connected to its ``measured`` port, if any
+
+
+def _wanted_controller(plant: Plant, members: list[tuple[str, ControlLoop]]) -> _WantedController:
+    """The :class:`~aquakin.plant.control.PIController` a checked group of loops
+    needs, and the endpoint its ``measured`` port is connected to (``None`` when
+    it reads an instrument's signal rather than a stream)."""
+    _, loop = members[0]
+    s = loop.settings
+    sensor_unit, port = _sensor_location(loop)
+    instrument = _instrument(plant, loop)
+    if instrument is not None:
+        model, species, signal = None, None, instrument.signal_name
+    else:
+        model = loop.model if loop.model is not None else plant.units[sensor_unit].model
+        species, signal = s.measured_species, None
+    controller = PIController(
+        name=loop.controller_name,
+        model=model,
+        measured_species=species,
+        setpoint=s.setpoint,
+        Kp=s.Kp,
+        Ti=s.Ti,
+        Tt=s.Tt,
+        offset=s.offset,
+        out_min=s.out_min,
+        out_max=s.out_max,
+        signal_name=loop.signal_name,
+        measured_signal=signal,
+    )
+    if instrument is not None:
+        return _WantedController(controller, None)  # it reads the instrument's signal
+    # A sensor naming a port is read at that outlet. A bare one is read at
+    # the unit's first outlet when the loop taps it (a tank's DO probe sits
+    # in the tank, which its first outlet carries), else it must have one.
+    source = loop.sensor
+    if not port and loop.tap_first_port:
+        source = f"{sensor_unit}.{plant.units[sensor_unit].output_ports[0]}"
+    return _WantedController(controller, source)
+
+
+def _is_current(plant: Plant, wanted: _WantedController) -> bool:
+    """Whether the plant's derived controller of ``wanted``'s name is that
+    controller, sensing that stream."""
+    name = wanted.controller.name
+    held = plant.units.get(name)
+    if held is None or fields_snapshot(held) != fields_snapshot(wanted.controller):
+        return False
+    sensed = [(c.from_unit, c.from_port) for c in plant.connections if c.to_unit == name]
+    if wanted.source is None:
+        return not sensed
+    return sensed == [plant._parse_endpoint(wanted.source, role="source")]
+
+
+def _withdraw_derived(plant: Plant) -> None:
+    """Remove every controller the plant derived, and its connections."""
+    gone = plant._derived_units
+    plant.connections[:] = [
+        c for c in plant.connections if c.to_unit not in gone and c.from_unit not in gone
+    ]
+    for name in gone:
+        del plant.units[name]
+    plant._insertion_order[:] = [n for n in plant._insertion_order if n not in gone]
+    plant._unit_order[:] = [n for n in plant._unit_order if n not in gone]
+    gone.clear()
+    plant._structure_changed()
+
+
 def materialize_control_loops(self: Plant) -> None:
     """Auto-wire a PI controller for every group of units sharing a feedback loop.
 
@@ -135,8 +208,13 @@ def materialize_control_loops(self: Plant) -> None:
     is added -- sensing the group's sensor unit and publishing the signal the
     units read -- and the sensor is connected to it. Runs at topology setup,
     before the state layout is assigned, so the controllers get state slices and
-    the signal-bus validation sees them; once per structure, and a controller it
-    derived before a structure change is kept rather than added again.
+    the signal-bus validation sees them.
+
+    The controllers follow the loops the units declare now: while they are the
+    ones the plant derived before, those are kept; when a unit's loop was edited
+    (``tank.aeration = Aeration(do_setpoint=2.0)``, a loop opened or closed),
+    every derived controller is withdrawn and the controllers are derived
+    afresh, so the plant is solved as if it had been built that way.
 
     Units sharing a controller must agree on its sensor, setpoint, measured
     species and PI tuning; only each unit's ``gain`` may differ.
@@ -147,46 +225,18 @@ def materialize_control_loops(self: Plant) -> None:
         If units sharing a controller disagree on its settings, or its sensor is
         not in the plant.
     """
-    if self._control_loops_materialized:
-        return
-    self._control_loops_materialized = True
-
+    wanted = []
     for members in _loop_groups(self):
         _check_group(self, members)
-        _, loop = members[0]
-        if loop.controller_name in self._derived_units:
-            continue
-        s = loop.settings
-        sensor_unit, port = _sensor_location(loop)
-        instrument = _instrument(self, loop)
-        if instrument is not None:
-            model, species, signal = None, None, instrument.signal_name
-        else:
-            model = loop.model if loop.model is not None else self.units[sensor_unit].model
-            species, signal = s.measured_species, None
-        self.add_unit(
-            PIController(
-                name=loop.controller_name,
-                model=model,
-                measured_species=species,
-                setpoint=s.setpoint,
-                Kp=s.Kp,
-                Ti=s.Ti,
-                Tt=s.Tt,
-                offset=s.offset,
-                out_min=s.out_min,
-                out_max=s.out_max,
-                signal_name=loop.signal_name,
-                measured_signal=signal,
-            )
-        )
-        self._derived_units.add(loop.controller_name)
-        if instrument is not None:
-            continue  # the controller reads the instrument's signal, not a stream
-        # A sensor naming a port is read at that outlet. A bare one is read at
-        # the unit's first outlet when the loop taps it (a tank's DO probe sits
-        # in the tank, which its first outlet carries), else it must have one.
-        source = loop.sensor
-        if not port and loop.tap_first_port:
-            source = f"{sensor_unit}.{self.units[sensor_unit].output_ports[0]}"
-        self.connect(source, f"{loop.controller_name}.measured")
+        wanted.append(_wanted_controller(self, members))
+    names = [w.controller.name for w in wanted]
+    current = set(names) == self._derived_units and all(_is_current(self, w) for w in wanted)
+    if current:
+        return
+    if self._derived_units:
+        _withdraw_derived(self)
+    for w in wanted:
+        self.add_unit(w.controller)
+        self._derived_units.add(w.controller.name)
+        if w.source is not None:
+            self.connect(w.source, f"{w.controller.name}.measured")
