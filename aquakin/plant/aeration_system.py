@@ -44,7 +44,7 @@ from dataclasses import dataclass
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import HOURS_PER_DAY, MINUTES_PER_DAY, SECONDS_PER_DAY
+from aquakin.plant._constants import HOURS_PER_DAY, MINUTES_PER_DAY, SECONDS_PER_DAY, per_day
 from aquakin.plant.metrics import time_average
 
 # Standard physical constants (SI).
@@ -138,7 +138,7 @@ class AerationSystem:
         return self.p_atm_kpa + static + self.headloss_kpa
 
 
-def required_airflow(kla, volume, system: AerationSystem):
+def required_airflow(kla, volume, system: AerationSystem, *, time_unit: str | None = None):
     """Air flow rate (m³/d) that produces ``kLa`` in a tank of ``volume`` m³.
 
     A given ``kLa`` is delivered by a given airflow: the standard oxygen transfer
@@ -157,13 +157,18 @@ def required_airflow(kla, volume, system: AerationSystem):
     volume : float or jnp.ndarray
         Tank liquid volume (m³).
     system : AerationSystem
+    time_unit : str, optional
+        The time unit of the kLa (``"h"`` for 1/h), converted to 1/d; ``None``
+        (default) when it is already in 1/d.
 
     Returns
     -------
     jnp.ndarray
         Air flow rate (m³/d).
     """
-    sotr_kg_per_d = jnp.asarray(kla) * system.standard_do_sat * jnp.asarray(volume) / 1000.0
+    sotr_kg_per_d = (
+        jnp.asarray(per_day(kla, time_unit)) * system.standard_do_sat * jnp.asarray(volume) / 1000.0
+    )
     return sotr_kg_per_d / (system.effective_sote() * system.o2_per_air)
 
 
@@ -183,21 +188,26 @@ def blower_power_kw(airflow_m3_per_d, system: AerationSystem):
     return watts / 1000.0  # kW
 
 
-def blower_airflow_total(t, kla_history, volumes, system: AerationSystem) -> float:
+def blower_airflow_total(
+    t, kla_history, volumes, system: AerationSystem, *, time_unit: str | None = None
+) -> float:
     """Time-averaged total air flow over the window (m³/d), summed across tanks.
 
     ``kla_history`` is ``(n_t, n_tanks)`` and ``volumes`` is ``(n_tanks,)``, or
     ``(n_t, n_tanks)`` for a tank whose level varies (an SBR) -- the same shapes
     as :func:`aquakin.plant.metrics.aeration_energy` -- but the
     kLa is the clean-water one (before ``alpha`` and the temperature factor),
-    as the air flow is defined on the standard clean-water transfer."""
+    as the air flow is defined on the standard clean-water transfer.
+    ``time_unit`` is the kLa's time unit, as :func:`required_airflow` takes it."""
     kla_history = jnp.asarray(kla_history)
     volumes = jnp.asarray(volumes)
-    q = required_airflow(kla_history, volumes, system)  # (n_t, n_tanks)
+    q = required_airflow(kla_history, volumes, system, time_unit=time_unit)  # (n_t, n_tanks)
     return float(time_average(jnp.sum(q, axis=1), t))
 
 
-def blower_energy(t, kla_history, volumes, system: AerationSystem) -> float:
+def blower_energy(
+    t, kla_history, volumes, system: AerationSystem, *, time_unit: str | None = None
+) -> float:
     """Aeration energy (kWh/d) from the blower model, the mechanistic replacement
     for :func:`aquakin.plant.metrics.aeration_energy`.
 
@@ -208,10 +218,11 @@ def blower_energy(t, kla_history, volumes, system: AerationSystem) -> float:
     fixed ``kla`` or controller output times its gain, before ``alpha`` and the
     temperature factor), since the blower air flow is defined on the standard
     clean-water transfer; the correlation takes the delivered process kLa.
+    ``time_unit`` is the kLa's time unit, as :func:`required_airflow` takes it.
     """
     kla_history = jnp.asarray(kla_history)
     volumes = jnp.asarray(volumes)
-    q = required_airflow(kla_history, volumes, system)  # (n_t, n_tanks) m3/d
+    q = required_airflow(kla_history, volumes, system, time_unit=time_unit)  # (n_t, n_tanks) m3/d
     power = blower_power_kw(q, system)  # (n_t, n_tanks) kW
     total_power = jnp.sum(power, axis=1)  # (n_t,) kW
     return float(time_average(total_power, t) * HOURS_PER_DAY)
@@ -244,13 +255,18 @@ class AerationDesignPoint:
         return self.report()
 
 
-def design_summary(kla, volume, system: AerationSystem) -> AerationDesignPoint:
+def design_summary(
+    kla, volume, system: AerationSystem, *, time_unit: str | None = None
+) -> AerationDesignPoint:
     """Size the air flow and blower power for one tank at a steady ``kLa``.
 
     The standalone sizing entry point: returns an :class:`AerationDesignPoint`
     with the effective SOTE, the standard oxygen transfer rate, the air flow, the
-    blower discharge pressure and the blower power.
+    blower discharge pressure and the blower power. ``time_unit`` is the kLa's
+    time unit, as :func:`required_airflow` takes it; the design point reports
+    the kLa in 1/d.
     """
+    kla = float(jnp.asarray(per_day(kla, time_unit)))
     q = required_airflow(kla, volume, system)
     p = blower_power_kw(q, system)
     sotr = float(kla) * system.standard_do_sat * float(volume) / 1000.0
