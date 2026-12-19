@@ -107,3 +107,47 @@ def test_rhs_parameter_derivative_matches_fd(net, cond):
     scale = float(jnp.max(jnp.abs(jv)))
     assert scale > 0.0
     np.testing.assert_allclose(np.asarray(jv), np.asarray(fd), rtol=1e-7, atol=1e-8 * scale)
+
+
+@pytest.mark.parametrize("reaction,substrate", [("aer_growth_SB_biofilm", "S_B"),
+                                                ("aer_growth_VFA_biofilm", "S_VFA")])
+def test_biofilm_aerobic_growth_balances_carbon_on_its_own_yield(net, reaction, substrate):
+    """The inorganic carbon a biofilm aerobic growth row releases is the carbon
+    of the substrate it takes (1/y_hf of it) less the carbon it builds into
+    biomass, so it follows the biofilm yield y_hf, not the bulk yield y_hw.
+    Checked with y_hf moved away from y_hw (the defaults are equal)."""
+    p = np.asarray(net.default_parameters()).copy()
+    pi = net.param_index
+    p[pi["y_hf"]] = 0.45
+    S = np.asarray(net.compute_stoich(jnp.asarray(p)))
+    row = S[net.reaction_names.index(reaction)]
+    si = net.species_index
+    carbon_taken = -row[si[substrate]] * p[pi["i_cit_sb"]]
+    expected = carbon_taken - p[pi["i_cit_bio"]] * row[si["X_BH"]]
+    assert row[si[substrate]] == pytest.approx(-1 / 0.45, rel=1e-12)
+    assert row[si["S_CO2"]] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("substrate", [0.0, 1e-12, 2.0])
+@pytest.mark.parametrize("path,so,sno", [("aer", 4.0, 0.0), ("anox", 0.0, 3.0)])
+def test_endogenous_maintenance_runs_without_substrate(net, cond, substrate, path, so, sno):
+    """The endogenous-biomass maintenance demand is q_m * acceptor term * X_BH *
+    0.1/(0.1 + S_B + S_VFA), shared between the S_B and VFA biomass rows. It
+    does not switch off when S_B = S_VFA = 0 exactly: there it is the full
+    q_m * acceptor term * X_BH (#1484)."""
+    p = net.default_parameters()
+    pv = {n: float(p[i]) for n, i in net.param_index.items()}
+    si = net.species_index
+    C = np.asarray(net.default_concentrations()).copy()
+    C[si["S_B"]] = C[si["S_VFA"]] = substrate
+    C[si["S_O"]], C[si["S_NO"]], C[si["X_BH"]] = so, sno, 30.0
+    r = dict(zip(net.reaction_names, np.asarray(net.rates(jnp.asarray(C), p, cond.fields, 0)), strict=True))
+    total = r[f"maint_{path}_SB_biomass"] + r[f"maint_{path}_VFA_biomass"]
+    if path == "aer":
+        acceptor = so / (pv["k_o"] + so)
+    else:
+        acceptor = pv["k_o"] / (pv["k_o"] + so) * sno / (pv["k_no"] + sno)
+    expected = pv["q_m"] * acceptor * 30.0 * 0.1 / (0.1 + 2 * substrate)  # T = 20 C
+    assert total == pytest.approx(expected, rel=1e-12)
+    if substrate > 0:  # S_B and VFA equal: the demand splits evenly
+        assert r[f"maint_{path}_SB_biomass"] == pytest.approx(total / 2, rel=1e-12)
