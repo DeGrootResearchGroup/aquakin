@@ -86,7 +86,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   form entry in `form._KINDS`, its result reader in `form._READERS`, its charts in
   `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables),
   and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
-  `SIMULATE`). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
+  `SIMULATE`), and its fields in `common.KIND_FIELDS` / `REACTOR_KIND_FIELDS`: `_check_kind` refuses another kind's setting not at its default (#1485). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
   kind raises (`form._reader`, `results.analysis_view`).
 - **Result file names are the module constants** in `common.py` (`FISHER_FILE`, ...;
