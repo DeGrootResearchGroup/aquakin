@@ -71,6 +71,22 @@ ASM_REFERENCE = {
             ("Aerobic_growth_on_SA", ["KA_H", "KO2_H"], ["KF", "KA_PAO", "etaNO3_H", "KNO3_H"]),
             ("Anoxic_growth_on_SF", ["KF", "etaNO3_H", "KNO3_H", "KO2_H"], ["KA_H"]),
             ("Anoxic_growth_on_SA", ["KA_H", "etaNO3_H", "KNO3_H", "KO2_H"], ["KF", "KA_PAO"]),
+            # The PAO processes use the PAO half-saturations: the import had
+            # pointed them at the hydrolysis oxygen and nitrate constants and
+            # the heterotroph nutrient and alkalinity ones (#1484).
+            ("Aerobic_growth_of_XPAO",
+             ["KO2_PAO", "KNH4_PAO", "KP_PAO", "KALK_PAO"],
+             ["KO2_HYD", "KO2_H", "KNH4_H", "KP_H", "KALK_H"]),
+            ("Anoxic_growth_of_XPAO",
+             ["KO2_PAO", "KNO3_PAO", "KNH4_PAO", "KP_PAO", "KALK_PAO"],
+             ["KNO3_HYD", "KNO3_H", "KO2_H", "KNH4_H", "KP_H", "KALK_H"]),
+            ("Aerobic_storage_of_XPP", ["KO2_PAO", "KALK_PAO"], ["KO2_HYD", "KALK_H"]),
+            ("Anoxic_storage_of_XPP", ["KO2_PAO", "KNO3_PAO", "KALK_PAO"],
+             ["KNO3_HYD", "KALK_H"]),
+            ("Storage_of_XPHA", ["KALK_PAO"], ["KALK_H"]),
+            ("Lysis_of_XPAO", ["KALK_PAO"], ["KALK_H"]),
+            ("Lysis_of_XPP", ["KALK_PAO"], ["KALK_H"]),
+            ("Lysis_of_XPHA", ["KALK_PAO"], ["KALK_H"]),
         ],
         "structure": [
             # Heterotroph lysis decrements XH (not XAUT -- the swapped bug).
@@ -102,6 +118,21 @@ ASM_REFERENCE = {
              ["KO_H", "KNH_H", "KHCO_H"]),
             ("Aerobic_storage_of_XPP", ["Kmax_PAO"], []),
             ("Anoxic_storage_of_XPP", ["Kmax_PAO"], []),
+            # The PAO processes use the PAO oxygen and nitrate half-saturations,
+            # not the heterotrophs' (#1484).
+            ("Aerobic_storage_of_XPP", ["KO_PAO"], ["KO_H"]),
+            ("Anoxic_storage_of_XPP", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            ("Aerobic_growth_of_XPAO", ["KO_PAO"], ["KO_H"]),
+            ("Anoxic_growth_of_XPAO", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            ("Aerobic_endogenous_respiration_of_XPAO", ["KO_PAO"], ["KO_H"]),
+            ("Anoxic_endogenous_respiration_of_XPAO", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            ("Aerobic_lysis_of_XPP", ["KO_PAO"], ["KO_H"]),
+            ("Anoxic_lysis_of_XPP", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            ("Aerobic_respiration_of_XPHA", ["KO_PAO"], ["KO_H"]),
+            ("Anoxic_respiration_of_XPHA", ["KO_PAO", "KNO_PAO"], ["KO_H", "KNO_H"]),
+            # Autotroph anoxic respiration keeps the nitrate constant ASM3 gives
+            # it and is untouched by the PAO one.
+            ("Anoxic_endogenous_respiration_of_XAUT", ["KNO_H"], ["KNO_PAO"]),
         ],
         "structure": [
             ("Growth_of_autotrophic_nitrifying_organisms", {"XA": "+"}),
@@ -120,6 +151,17 @@ ASM_REFERENCE = {
             ("Aerobic_growth_of_XH_on_SA", ["Kac", "KO_H"], ["KF", "etaNO_H", "KNO_H"]),
             ("Anoxic_growth_of_XH_on_SF", ["KF", "etaNO_H", "KNO_H", "KO_H"], ["Kac"]),
             ("Anoxic_growth_of_XH_on_SA", ["Kac", "etaNO_H", "KNO_H", "KO_H"], ["KF"]),
+            # The PAO processes use the PAO oxygen and nitrate half-saturations,
+            # not the hydrolysis ones (#1484).
+            ("Aerobic_PHA_consumption", ["KO_PAO"], ["KO_HYD"]),
+            ("Aerobic_storage_of_XPP", ["KO_PAO"], ["KO_HYD"]),
+            ("Aerobic_glycogen_formation", ["KO_PAO"], ["KO_HYD"]),
+            ("Aerobic_maintenance", ["KO_PAO"], ["KO_HYD"]),
+            ("Anoxic_storage_of_SA", ["KO_PAO", "KNO_PAO"], ["KNO_HYD"]),
+            ("Anoxic_PHA_consumption", ["KO_PAO", "KNO_PAO"], ["KNO_HYD"]),
+            ("Anoxic_storage_of_XPP", ["KO_PAO", "KNO_PAO"], ["KNO_HYD"]),
+            ("Anoxic_glycogen_formation", ["KO_PAO", "KNO_PAO"], ["KNO_HYD"]),
+            ("Anoxic_maintenance", ["KO_PAO", "KNO_PAO"], ["KNO_HYD"]),
         ],
         "structure": [
             ("Lysis_1", {"XH": "-", "XA": "0"}),
@@ -253,3 +295,19 @@ def test_heterotroph_growth_switches_on_electron_acceptor(name):
     for on_sf, on_sa in (aerobic, anoxic):
         assert rate(on_sf, SF=0.0) == 0.0 and rate(on_sf, SA=0.0) > 0.0
         assert rate(on_sa, SA=0.0) == 0.0 and rate(on_sa, SF=0.0) > 0.0
+
+
+@pytest.mark.parametrize("process,store,rate_constant",
+                         [("Lysis_of_XPP", "XPP", "bPP"), ("Lysis_of_XPHA", "XPHA", "bPHA")])
+@pytest.mark.parametrize("xpao", [0.0, 900.0])
+def test_asm2d_storage_lysis_is_first_order_in_the_store(process, store, rate_constant, xpao):
+    """ASM2d's poly-P and PHA lysis rates are b * S_ALK/(K_ALK,PAO + S_ALK) * X_store,
+    with no dependence on X_PAO: a stream carrying stored poly-P or PHA and no
+    PAO biomass still lyses it (#1484)."""
+    net = aquakin.load_model("asm2d")
+    params = net.default_parameters()
+    pv = {n: float(params[i]) for n, i in net.param_index.items()}
+    state = net.concentrations({"XPAO": xpao, store: 250.0, "SALK": 0.005})
+    got = _reaction_rate(net, process, params, state, net.default_conditions().fields)
+    expected = pv[rate_constant] * 0.005 / (pv["KALK_PAO"] + 0.005) * 250.0
+    assert got == pytest.approx(expected, rel=1e-12)
