@@ -338,7 +338,7 @@ at the value the unit was built with:
 
 | Unit | Parameters |
 |---|---|
-| Splitters | each pump flow setpoint (`"underflow_split.ras"`), the threshold, and every port's fraction of a `RatioSplitter` but the last, which takes the rest (`"split.out1"`) |
+| Splitters | each pump flow setpoint (`"underflow_split.ras"`), the threshold, and every port's fraction of a `RatioSplitter` but the last, which takes the rest (`"split.out1"`; `parameter_values` refuses fractions outside [0, 1] or summing past 1) |
 | Clarifiers | the controlled flow (`"clarifier.underflow_Q"`); the Takács settling parameters `v0`, `vmax`, `rh`, `rp`, `fns`; the ideal clarifier's `capture_efficiency`; the primary clarifier's `f_PS`, `f_corr`, `f_X` |
 | Aerated tanks | an open-loop `kla` (`"tank3.kla"`, see [Aeration design](plants.md#aeration-design)), and in every mode `alpha`, `beta` and `do_sat` (`beta` and `do_sat` enter only as their product) |
 | Controllers | a PI controller's `setpoint`, gain `Kp`, integral time `Ti`, output `offset` and, with anti-windup, tracking time `Tt`, including the controller a DO setpoint or a feedback dose adds (`"tank5_aeration.Kp"`, `"carbon_dosing.setpoint"`); every named constant of an `ExpressionController` (`"ctrl.Kp"` for `constants={"Kp": ...}`) |
