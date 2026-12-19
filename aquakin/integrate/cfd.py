@@ -42,7 +42,13 @@ from aquakin.integrate._common import (
     solve_chemistry,
 )
 from aquakin.integrate._config import SolverAttributes, SolverSettings
-from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
+from aquakin.integrate._solver import (
+    atol_reference_scale,
+    check_solve_result,
+    saved_steps,
+    solve_status,
+    state_scaled_atol,
+)
 
 
 class CFDReactor(SolverAttributes):
@@ -114,6 +120,7 @@ class CFDReactor(SolverAttributes):
             raise ValueError(f"on_nan must be 'raise' or 'ignore', got {on_nan!r}")
         init_solver_settings(self, model, settings)
         self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
+        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
         self.on_nan = on_nan
         # Cache jit-compiled vmapped step keyed on n_cells.
         self._jit_cache: dict[int, Callable] = {}
@@ -252,8 +259,11 @@ class CFDReactor(SolverAttributes):
             keep = jnp.asarray(solvable)
             C_in = jnp.where(keep[:, None], C_in, C_in[donor])
             cond_in = {k: jnp.where(keep, v, v[donor]) for k, v in cond_jax.items()}
+        # The default atol follows the scale of the whole field, so a field far
+        # below the model's reference concentrations is still solved to rtol.
+        atol = state_scaled_atol(self.atol, C_in, self.atol_reference_scale)
         with friendly_solve_errors(what="CFD reactor step"):
-            C_new, result = inner(C_in, cond_in, jnp.asarray(dt_f), params_jax)
+            C_new, result = inner(C_in, cond_in, jnp.asarray(dt_f), params_jax, atol)
             if solvable is not None:
                 C_new = jnp.where(keep[:, None], C_new, jnp.nan)
             C_new = check_solve_result(
@@ -297,10 +307,11 @@ class CFDReactor(SolverAttributes):
         return None if solvable.all() else solvable
 
     def _build_step(self):
-        """Construct the jit-compiled vmapped per-cell step."""
+        """Construct the jit-compiled vmapped per-cell step,
+        ``(C, conditions, dt, params, atol=None)``; ``atol=None`` uses the
+        reactor's resolved ``atol``."""
         model = self.model
         rtol = self.rtol
-        atol = self.atol
         adjoint = self.adjoint
         dtmax = self.dtmax
         max_steps = self.max_steps
@@ -308,7 +319,7 @@ class CFDReactor(SolverAttributes):
         factormax = self.factormax
         solver = self.solver
 
-        def _per_cell(C_cell, cond_cell, dt, params):
+        def _per_cell(C_cell, cond_cell, dt, params, atol):
             # cond_cell has scalar values (vmap stripped the cells axis);
             # wrap each in a length-1 array so ConditionNode can index with
             # loc_idx=0.
@@ -332,5 +343,12 @@ class CFDReactor(SolverAttributes):
             )
             return saved_steps(sol)[1][-1], solve_status(sol)
 
-        vmapped = jax.vmap(_per_cell, in_axes=(0, 0, None, None))
-        return jax.jit(vmapped)
+        vmapped = jax.jit(jax.vmap(_per_cell, in_axes=(0, 0, None, None, None)))
+        resolved_atol = self.atol
+
+        def _step(C, cond, dt, params, atol=None):
+            # atol is a runtime argument, so a field-scaled floor reuses the
+            # compiled step; without one, the resolved floor is used.
+            return vmapped(C, cond, dt, params, resolved_atol if atol is None else atol)
+
+        return _step
