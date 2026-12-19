@@ -3,6 +3,7 @@ shipped model family, following the run's composition parameters, and the unit
 it measures in. These read the model only; the plant-wide tests are in
 ``tests/integration/test_plant_measures.py``."""
 
+import dataclasses
 import os
 from pathlib import Path
 
@@ -230,6 +231,25 @@ def test_the_unit_of_each_kind_of_channel():
             channel_unit(asm1, mixed, "d")
     with pytest.raises(KeyError, match="Unknown observed channel 'nope'"):
         channel_unit(asm1, "nope", "d")
+
+
+def test_a_reports_measurement_labels_are_the_units_of_its_values(asm1, adm1, asm2d):
+    """A results label for COD, TKN, ... is the unit the channel's value is in:
+    ADM1's COD is computed in g COD/m3 (its kg content times 1000), and was once
+    labelled with its species' kg COD/m3."""
+    from aquakin.core.units import prettify_units
+    from aquakin.plant.measures import channel_unit
+    from aquakin.plant.saved.index import measure_units
+
+    labels = measure_units(adm1)
+    assert labels["COD"] == "g_COD/m³" and labels["TN"] == "g_N/m³"
+    assert "NOx" not in labels  # ADM1 gives no NOx
+    for model in (asm1, adm1):
+        for keyword, label in measure_units(model).items():
+            assert label == prettify_units(channel_unit(model, keyword, None)), keyword
+    # A lumped TSS state declared without a unit gives TSS no label.
+    blank = dataclasses.replace(asm2d, species_units={**asm2d.species_units, "XTSS": ""})
+    assert "TSS" not in measure_units(blank) and "TP" in measure_units(blank)
 
 
 def test_no_channels_measures_every_species():
