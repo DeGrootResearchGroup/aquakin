@@ -581,3 +581,143 @@ def test_a_steady_state_read_outside_the_record_warns_at_its_time(simple_model):
     # B = k A / D. The steady solve stops at a scaled residual of 1e-6 and the
     # slowest rate is 0.1, so the state is good to about 1e-5.
     np.testing.assert_allclose(np.asarray(ss.state), [0.5, 0.5], rtol=1e-4)
+
+
+# --------------------------------------------------------------------------- #
+# Headers read by name, blank cells kept in place (#1469)
+# --------------------------------------------------------------------------- #
+
+
+def _distinct_feed(model):
+    """A two-sample feed with temperature in which every column holds its own
+    value, so a column read under the wrong name cannot go unnoticed."""
+    from aquakin.plant.influent import InfluentSeries
+
+    n = model.n_species
+    C = jnp.asarray([[10.0 + i for i in range(n)], [20.0 + i for i in range(n)]])
+    return InfluentSeries(
+        t=jnp.asarray([0.0, 0.5]),
+        Q=jnp.asarray([18446.0, 18000.5]),
+        C=C,
+        model=model,
+        T=jnp.asarray([288.15, 290.65]),
+    )
+
+
+@pytest.mark.parametrize("decimal_comma", [False, True], ids=["standard", "decimal-comma"])
+def test_read_influent_csv_reads_back_write_influent_table(asm1, tmp_path, decimal_comma):
+    """A table from ``write_influent_table`` (header ``t,Q,T,SI,...``) read with
+    ``read_influent_csv`` gives back exactly the written ``t``, ``Q``, ``T`` and
+    concentrations: the header names the columns, not the BSM1 position order.
+    The ``;``-separated, decimal-comma form a spreadsheet saves reads the same."""
+    import numpy as np
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = _distinct_feed(asm1)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    if decimal_comma:
+        path.write_text(_comma_decimal(path.read_text()))
+    back = read_influent_csv(path, asm1)
+    for field in ("t", "Q", "T", "C"):
+        np.testing.assert_array_equal(getattr(back, field), getattr(feed, field))
+
+
+def test_read_influent_csv_maps_a_model_header_in_any_order(asm1, tmp_path):
+    """A whitespace-separated file whose header names ``Q``, the species in
+    reverse and ``t`` last is read by those names."""
+    import numpy as np
+
+    names = ["Q", *reversed(asm1.species), "t"]
+    values = {"Q": 500.0, "t": 2.0, **{sp: 1.0 + i for i, sp in enumerate(asm1.species)}}
+    path = tmp_path / "inf.txt"
+    path.write_text(" ".join(names) + "\n" + " ".join(f"{values[c]:g}" for c in names) + "\n")
+    series = read_influent_csv(path, asm1)
+    assert float(series.Q[0]) == 500.0
+    assert float(series.t[0]) == 2.0
+    np.testing.assert_array_equal(series.C[0], [1.0 + i for i in range(asm1.n_species)])
+
+
+def test_read_influent_csv_reads_headerless_and_foreign_header_files_by_position(asm1, tmp_path):
+    """With no header, or a header of names that are not the model's, the
+    columns are read by position in the BSM1 order (``t``, the species, ``Q``
+    last), as before."""
+    import numpy as np
+
+    from aquakin.plant.influent import _BSM1_COLUMN_ORDER
+
+    row = ",".join(str(float(i)) for i in range(len(_BSM1_COLUMN_ORDER)))
+    foreign = ",".join(f"col{i}" for i in range(len(_BSM1_COLUMN_ORDER)))
+    expected_C = [float(_BSM1_COLUMN_ORDER.index(sp)) for sp in asm1.species]
+    for name, text in (("bare.csv", row + "\n"), ("foreign.csv", foreign + "\n" + row + "\n")):
+        path = tmp_path / name
+        path.write_text(text)
+        series = read_influent_csv(path, asm1)
+        assert float(series.t[0]) == 0.0
+        assert float(series.Q[0]) == float(len(_BSM1_COLUMN_ORDER) - 1)
+        np.testing.assert_array_equal(series.C[0], expected_C)
+
+
+def test_read_influent_csv_refuses_a_column_order_the_header_contradicts(asm1, tmp_path):
+    """A ``column_order`` that disagrees with a header naming the model's
+    columns is refused rather than one of them silently winning."""
+    from aquakin.plant.influent import _BSM1_COLUMN_ORDER, write_influent_table
+
+    path = write_influent_table(_distinct_feed(asm1), tmp_path / "inf.csv")
+    with pytest.raises(ValueError, match="disagrees with column_order"):
+        read_influent_csv(path, asm1, column_order=[*_BSM1_COLUMN_ORDER, "T"])
+
+
+_LAB_MAP = {"t": "time", "Q": "flow", "total_cod": "COD", "tkn": "TKN", "ammonia": "NH4"}
+
+
+@pytest.mark.parametrize(
+    "blank",
+    [
+        "time,flow,comment,COD,TKN,NH4,pH\n0,100,,300,40,25,7.2\n1,100,,300,40,25,7.2\n",
+        "time;flow;comment;COD;TKN;NH4;pH\n0;100;;300;40;25;7,2\n1;100;;300;40;25;7,2\n",
+        "time,flow,comment,COD,TKN,NH4,pH\n0,100,dry,300,40,25,7.2\n1,100,,300,40,25,7.2\n",
+    ],
+    ids=["comma", "semicolon", "text"],
+)
+def test_column_map_keeps_a_blank_column_in_place(asm1, tmp_path, blank):
+    """An unmapped column left blank (or holding text) does not shift the
+    columns after it: the feed equals the one read from the file without it,
+    and the ammonia column gives SNH = 25 exactly."""
+    import numpy as np
+
+    plain = tmp_path / "plain.csv"
+    plain.write_text("time,flow,COD,TKN,NH4\n0,100,300,40,25\n1,100,300,40,25\n")
+    path = tmp_path / "blank.csv"
+    path.write_text(blank)
+    expected = read_influent_csv(plain, asm1, column_map=_LAB_MAP)
+    series = read_influent_csv(path, asm1, column_map=_LAB_MAP)
+    np.testing.assert_array_equal(series.C[:, asm1.species_index["SNH"]], [25.0, 25.0])
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(series, field), getattr(expected, field))
+
+
+def test_column_map_refuses_a_blank_cell_in_a_mapped_column(asm1, tmp_path):
+    """A blank cell in a column the map reads is an error naming the column,
+    not a shift of the later columns onto it."""
+    path = tmp_path / "lab.csv"
+    path.write_text("time,flow,COD,TKN,NH4\n0,100,,40,25\n")
+    with pytest.raises(ValueError, match="non-numeric field in column 'COD'"):
+        read_influent_csv(path, asm1, column_map=_LAB_MAP)
+
+
+def test_a_named_table_refuses_a_row_of_the_wrong_length(asm1, tmp_path):
+    """Every row of a headed table has as many fields as its header names; a
+    row with a field too many (all rows alike) is refused, not read short."""
+    path = tmp_path / "lab.csv"
+    path.write_text("time,flow,NH4\n0,100,25,9\n1,100,25,9\n")
+    with pytest.raises(ValueError, match="has 4 fields but the header"):
+        read_influent_csv(path, asm1, column_map={"t": "time", "Q": "flow", "SNH": "NH4"})
+
+
+def test_tokenize_keeps_blank_fields():
+    """A blank field between delimiters is kept as ``""``; a single-space
+    delimiter splits on runs of whitespace."""
+    assert _tokenize("0,100,,300", None) == ["0", "100", "", "300"]
+    assert _tokenize("0;;1", ";") == ["0", "", "1"]
+    assert _tokenize("0  1   2", " ") == ["0", "1", "2"]
