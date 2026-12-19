@@ -97,11 +97,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
 - **A unit setting or an influent edited in place is caught by
-  `check_settings`** (`solve_cache.py`, on every solve): `structure_changed`
-  records each unit's constructor fields; a difference drops the programs and
-  ends sharing, so the edit is never published under the spec's identity. It
-  sees a reassigned field or a dict / list item, not an array changed in place.
-  Derive internal state in private fields, or sharing ends. **Read
+  `check_settings`** (`solve_cache.py`, every solve): a field reassigned or a dict
+  / list item set (not an array changed in place) drops the programs and ends
+  sharing. Keep state derived from a setting in private fields read through
+  `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
+  `materialize_control_loops` re-derives the loops' PI controllers. **Read
   `_influents_added` only after `adopt_replaced_influents`**, which takes an
   entry of `plant.influents` that is not the plant's copy (`_influents_put`) as
   the one given; else a replacement is lost before the first solve.

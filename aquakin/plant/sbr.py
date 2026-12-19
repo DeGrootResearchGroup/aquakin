@@ -59,6 +59,7 @@ from aquakin.plant._constants import check_positive
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_corrections
+from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
@@ -107,6 +108,27 @@ VOLUME_BUDGET_RTOL = 1e-6
 #: The points per phase at which a continuously fed tank's volume budget reads
 #: its influent's flow (besides a sampled influent's own sample times).
 VOLUME_CHECK_POINTS = 65
+
+
+@dataclass(frozen=True)
+class _PhaseSchedule:
+    """What an :class:`SBRUnit` derives from its phases (:attr:`SBRUnit._schedule`).
+
+    ``period`` is the cycle length, ``interior_breaks`` the phase boundaries
+    within a cycle and ``phase_starts`` each phase's start offset; ``feed``,
+    ``decant``, ``waste``, ``settle`` and ``mixed`` are per-phase 0/1 flags;
+    ``spec`` is the aerated phases as one ``Aeration`` (``None`` when none is).
+    """
+
+    period: float
+    interior_breaks: jnp.ndarray
+    phase_starts: tuple[float, ...]
+    feed: jnp.ndarray
+    decant: jnp.ndarray
+    waste: jnp.ndarray
+    settle: jnp.ndarray
+    mixed: jnp.ndarray
+    spec: Aeration | None
 
 
 def _mode_list() -> str:
@@ -348,6 +370,28 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
     size_settings = ()
 
     def __post_init__(self) -> None:
+        # Check the settings and build the phase schedule now, so a bad setting
+        # is refused at construction; _schedule rebuilds both after an edit.
+        _ = self._schedule
+        self._init_conditions(self.conditions)
+        self._setup_aeration()
+
+    @property
+    def _schedule(self) -> _PhaseSchedule:
+        """The phase schedule and aeration spec of the live settings, rebuilt,
+        checks included, when any setting is edited
+        (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(self, "_schedule_memo", settings(self), self._build_schedule)
+
+    def _build_schedule(self) -> _PhaseSchedule:
+        """Check the settings and build :attr:`_schedule` from them.
+
+        Raises
+        ------
+        ValueError
+            If a setting is refused (no phase, a phase that does not last, an
+            unknown feed mode, ...).
+        """
         check_positive(self.name, "full_volume", self.full_volume)
         self._check_feed()
         if not self.phases:
@@ -357,7 +401,6 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
             raise ValueError(f"SBRUnit '{self.name}' phase durations must be > 0.")
         if not (0.0 < self.initial_fraction <= 1.0):
             raise ValueError(f"SBRUnit '{self.name}' initial_fraction must be in (0, 1].")
-        self._init_conditions(self.conditions)
         for s in self.particulate_species:
             if s not in self.model.species_index:
                 raise ValueError(
@@ -366,19 +409,19 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
 
         # Phase schedule (concrete floats; static).
         durations = [float(p.duration) for p in self.phases]
-        self._period = float(sum(durations))
+        period = float(sum(durations))
         cum = []
         acc = 0.0
         for d in durations:
             acc += d
             cum.append(acc)
-        self._interior_breaks = jnp.asarray(cum[:-1])  # within-cycle boundaries
-        self._phase_starts = [0.0] + cum[:-1]  # phase start offsets
+        interior_breaks = jnp.asarray(cum[:-1])  # within-cycle boundaries
+        phase_starts = [0.0] + cum[:-1]  # phase start offsets
 
         # Per-phase flag/value arrays, indexed by phase index.
-        self._feed = jnp.asarray([1.0 if p.feed else 0.0 for p in self.phases])
-        self._decant = jnp.asarray([1.0 if p.decant else 0.0 for p in self.phases])
-        self._waste = jnp.asarray([1.0 if p.waste else 0.0 for p in self.phases])
+        feed = jnp.asarray([1.0 if p.feed else 0.0 for p in self.phases])
+        decant = jnp.asarray([1.0 if p.decant else 0.0 for p in self.phases])
+        waste = jnp.asarray([1.0 if p.waste else 0.0 for p in self.phases])
         aerated = [p.name for p in self.phases if p.kla > 0]
         repeated = sorted({n for n in aerated if aerated.count(n) > 1})
         if repeated:
@@ -387,7 +430,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
                 "aerated phase's kLa is the plant parameter '<sbr>.<phase>.kla', so give "
                 "them distinct names."
             )
-        self._settle = jnp.asarray([1.0 if p.settle else 0.0 for p in self.phases])
+        settle = jnp.asarray([1.0 if p.settle else 0.0 for p in self.phases])
 
         # Mixing flag: a settle phase is never mixed; otherwise use the explicit
         # `mixed` if given, else derive it as fed-or-aerated. Quiescent decant/idle
@@ -399,16 +442,58 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
                 return bool(p.mixed)
             return bool(p.feed or p.kla > 0.0)
 
-        self._mixed = jnp.asarray([1.0 if _is_mixed(p) else 0.0 for p in self.phases])
+        mixed = jnp.asarray([1.0 if _is_mixed(p) else 0.0 for p in self.phases])
 
         # The Aeration the AerationUnit readers apply, built only when a phase
         # is aerated (which refuses a model without the oxygen species); each
         # phase sets its own kLa (``_kla``).
-        self._spec = self._phase_aeration() if self._aerated else None
-        self._setup_aeration()
+        spec = self._phase_aeration() if self._aerated else None
 
         # Bind the settling model's particulate mask.
         self.settling.bind(self.model, list(self.particulate_species))
+        return _PhaseSchedule(
+            period=period,
+            interior_breaks=interior_breaks,
+            phase_starts=tuple(phase_starts),
+            feed=feed,
+            decant=decant,
+            waste=waste,
+            settle=settle,
+            mixed=mixed,
+            spec=spec,
+        )
+
+    @property
+    def _period(self) -> float:
+        return self._schedule.period
+
+    @property
+    def _interior_breaks(self) -> jnp.ndarray:
+        return self._schedule.interior_breaks
+
+    @property
+    def _phase_starts(self) -> tuple[float, ...]:
+        return self._schedule.phase_starts
+
+    @property
+    def _feed(self) -> jnp.ndarray:
+        return self._schedule.feed
+
+    @property
+    def _decant(self) -> jnp.ndarray:
+        return self._schedule.decant
+
+    @property
+    def _waste(self) -> jnp.ndarray:
+        return self._schedule.waste
+
+    @property
+    def _settle(self) -> jnp.ndarray:
+        return self._schedule.settle
+
+    @property
+    def _mixed(self) -> jnp.ndarray:
+        return self._schedule.mixed
 
     @property
     def _aerated(self) -> bool:
@@ -418,7 +503,7 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
     def _aeration_spec(self) -> Aeration | None:
         """The aerated phases as one ``Aeration`` (:meth:`_phase_aeration`),
         ``None`` when no phase is aerated."""
-        return self._spec
+        return self._schedule.spec
 
     def _aeration_setpoints(self) -> dict[str, float | str]:
         """None: the SBR lists its aeration parameters after its own, in
