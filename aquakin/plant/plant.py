@@ -59,7 +59,12 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
-from aquakin.plant.flow_setpoint import FlowParameterized, influent_stream, parameter_owners
+from aquakin.plant.flow_setpoint import (
+    FlowParameterized,
+    check_setting_overrides,
+    influent_stream,
+    parameter_owners,
+)
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -1251,6 +1256,14 @@ class Plant:
         jnp.ndarray
             The flat parameter vector to pass to :meth:`solve`.
 
+        Raises
+        ------
+        KeyError
+            For a name that is not a plant parameter.
+        ValueError
+            For an operating setting outside what its unit can run at, such as
+            a :class:`RatioSplitter` fraction outside ``[0, 1]``.
+
         Examples
         --------
         >>> params = plant.parameter_values({"asm1.muH": 4.0, "adm1.k_hyd": 10.0})
@@ -1281,6 +1294,7 @@ class Plant:
                 )
             idxs.append(index[name])
             vals.append(float(value))
+        check_setting_overrides(self._parameter_owners(), overrides)
         return base.at[jnp.asarray(idxs)].set(jnp.asarray(vals, dtype=base.dtype))
 
     # ----- introspection: discover unit / port / species names ---------------
