@@ -1194,3 +1194,70 @@ def test_a_lumped_tss_state_is_not_counted_in_the_seeded_density(asm3):
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)  # the off-density seed warning
         _tss_film(asm3, "XSS", tss_per_cod=1.2)
+
+
+def _default_seed(model, density):
+    """The model's default concentrations with every particulate scaled so the
+    particulates other than a lumped TSS state sum to ``density``."""
+    d = np.asarray(model.default_concentrations())
+    part = np.array([model.species_phases[s] == "particulate" for s in model.species])
+    solids = part & np.array([s not in ("XTSS", "XSS") for s in model.species])
+    return np.where(part, d * density / d[solids].sum(), d)
+
+
+@pytest.mark.parametrize("name", ["asm1", "asm3"])
+@pytest.mark.parametrize("density", [None, 2.5e4])
+def test_an_unseeded_film_starts_at_the_films_density(request, name, density):
+    """Left unseeded, the film is the model's default composition at a biofilm's
+    density, not at the suspended liquor's (ASM1's defaults hold 875 g COD/m3 of
+    solids, about a twelfth of a film). ``biofilm_density`` sets that total;
+    unset, it is 1e4 g COD/m3."""
+    from aquakin.plant.ifas import DEFAULT_BIOFILM_DENSITY
+
+    assert DEFAULT_BIOFILM_DENSITY == 1.0e4
+    model = request.getfixturevalue(name)
+    conditions = dict.fromkeys(model.conditions_required, 293.15)
+    u = _ifas(model, conditions=conditions, biofilm_density=density)
+    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, model.n_species)
+    expected = _default_seed(model, 1.0e4 if density is None else density)
+    for layer in rows[1:]:
+        np.testing.assert_allclose(layer, expected, rtol=1e-12)
+    np.testing.assert_array_equal(rows[0], np.asarray(model.default_concentrations()))
+
+
+def test_an_unseeded_film_refuses_a_non_positive_density(asm1):
+    with pytest.raises(ValueError, match="biofilm_density must be positive"):
+        _ifas(asm1, biofilm_density=0.0)
+
+
+def test_an_unseeded_film_removes_as_a_seeded_film_does(asm1):
+    """The default film nitrifies like one seeded at a biofilm's density: the
+    suspended-liquor seed once held so little biomass that the tank's ammonia
+    stayed about nine times as high as with a film seeded explicitly."""
+    def effluent_SNH(unit):
+        p = Plant("p", time_unit="d")
+        p.add_unit(unit)
+        p.add_influent(
+            "feed", asm1.influent({"SS": 100.0, "SNH": 30.0, "SALK": 7.0}, Q=2000.0), to="r.in"
+        )
+        sol = p.solve((0.0, 60.0), t_eval=jnp.asarray([60.0]))
+        return float(np.asarray(p.stream(sol, "r.out").C)[-1, asm1.species_index["SNH"]])
+
+    common = dict(aeration=Aeration(kla=240.0), n_layers=8)
+    unseeded = effluent_SNH(_ifas(asm1, **common))
+    seeded = effluent_SNH(_ifas(asm1, biofilm_initial=jnp.asarray(_default_seed(asm1, 1.0e4)),
+                                **common))
+    assert unseeded == pytest.approx(seeded, rel=1e-9)
+    assert unseeded < 2.0
+
+
+def test_an_unseeded_film_without_particulates_keeps_the_defaults():
+    """A model whose defaults hold no particulates has nothing to scale to the
+    density: its layers start at the defaults, as the bulk does."""
+    model = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
+    assert not any(model.species_phases[s] == "particulate" for s in model.species)
+    u = IFASUnit(name="r", model=model, volume=1.0, input_port_names=["in"],
+                 specific_surface_area=10.0, fill_fraction=1.0, biofilm_thickness=1e-4,
+                 n_layers=2, conditions=dict.fromkeys(model.conditions_required, 293.15))
+    rows = np.asarray(u.initial_state()).reshape(3, model.n_species)
+    np.testing.assert_array_equal(rows, np.tile(np.asarray(model.default_concentrations()), (3, 1)))
