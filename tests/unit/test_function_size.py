@@ -43,6 +43,13 @@ RECORDED_LINES = {
     "aquakin/plant/plant.py::Plant.__init__": 114,
 }
 RECORDED_PARAMS = {
+    # The four public conservation checks: an exception the owner approved
+    # (#1489) for rtol= / atol= beside the deprecated tol= alias. Each drops by
+    # one when tol= is removed.
+    "aquakin/core/introspect.py::check_conservation": 10,  # 9 without tol=
+    "aquakin/core/introspect.py::check_nitrogen": 9,  # 8 without tol=
+    "aquakin/utils/balance.py::check_conservation": 9,  # 8 without tol=
+    "aquakin/utils/balance.py::check_nitrogen": 9,  # 8 without tol=
     "aquakin/core/ph_solver.py::_adaptive_activity_solve": 12,
     "aquakin/core/ph_solver.py::charge_balance_residual": 12,
     "aquakin/core/ph_solver.py::charge_balance_residual_deriv": 10,

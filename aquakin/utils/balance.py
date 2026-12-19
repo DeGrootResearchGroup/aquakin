@@ -337,7 +337,6 @@ def conservation_findings(
     quantities: list[str] | None = None,
     nitrate: str | None = None,
     include_acknowledged: bool = False,
-    tol: float | None = None,
 ) -> tuple[list[tuple[str, str, float]], list[Acknowledged], list[Acknowledged]]:
     """The conservation audit: its findings, and the model's acknowledgements.
 
@@ -363,8 +362,6 @@ def conservation_findings(
         (:func:`dinitrogen_credit`); None auto-detects it.
     include_acknowledged : bool, default False
         Keep the acknowledged findings among the findings.
-    tol : float, optional
-        Deprecated: the former absolute threshold, now taken as ``atol``.
 
     Returns
     -------
@@ -380,13 +377,7 @@ def conservation_findings(
     ------
     ValueError
         If ``nitrate`` is given but is not a species of ``model``.
-
-    Warns
-    -----
-    DeprecationWarning
-        If ``tol`` is given.
     """
-    rtol, atol = _thresholds(tol, rtol, atol)
     names, all_q, res, scale = _credited_residuals(model, composition, params, nitrate)
     keep = set(quantities) if quantities is not None else set(all_q)
     row = {name: i for i, name in enumerate(names)}

@@ -150,10 +150,6 @@ def test_tol_is_a_deprecated_alias_for_atol(toy):
     with pytest.warns(DeprecationWarning, match=r"tol= is deprecated") as rec:
         assert check_nitrogen(toy, {"A": {"N": 1.0}}, tol=1.0) == []
     assert rec[0].filename == __file__
-    with pytest.warns(DeprecationWarning, match=r"tol= is deprecated") as rec:
-        found = conservation_findings(toy, toy.composition(), params=p, tol=1e-4, rtol=0)[0]
-    assert found == old
-    assert rec[0].filename == __file__
 
 
 _ACKNOWLEDGES_N = """
