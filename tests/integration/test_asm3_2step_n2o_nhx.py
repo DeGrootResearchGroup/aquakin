@@ -64,7 +64,7 @@ def test_every_other_process_is_the_base_models(asm3_2step_n2o, asm3_2step_n2o_n
 
 
 def test_conserves_cod_nitrogen_and_charge(asm3_2step_n2o_nhx):
-    assert asm3_2step_n2o_nhx.check_conservation(tol=1e-9) == []
+    assert asm3_2step_n2o_nhx.check_conservation(atol=1e-9, rtol=0) == []
 
 
 def test_aob_keep_up_at_mainstream_ph_where_the_free_ammonia_form_does_not(

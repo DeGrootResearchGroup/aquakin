@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
+from aquakin.core.introspect import DEFAULT_ATOL, DEFAULT_RTOL
+
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
@@ -249,15 +251,61 @@ def nitrogen_residuals(
 
     Returns ``(reaction_names, residuals)``.
     """
-    p = model.default_parameters() if params is None else params
-    stoich = np.asarray(model.compute_stoich(p))
-    sidx = model.species_index
-    n_content = np.zeros(stoich.shape[1])
-    for sp, content in composition.items():
-        if sp in sidx:
-            n_content[sidx[sp]] = content.get(n_key, 0.0)
-    credit = dinitrogen_credit(model, composition, stoich, [n_key], nitrate=nitrate, n_key=n_key)
-    return list(model.reaction_names), stoich @ n_content + credit[:, 0]
+    names, quantities, res, _ = _credited_residuals(model, composition, params, nitrate, n_key)
+    if n_key not in quantities:
+        return names, np.zeros(len(names))
+    return names, res[:, quantities.index(n_key)]
+
+
+def conservation_scale(
+    stoich: np.ndarray, content: np.ndarray, credit: np.ndarray | None = None
+) -> np.ndarray:
+    """The size of each balance: its largest single term.
+
+    Entry ``[i, q]`` is the largest ``|stoich[i, j] * content[q, j]|`` over the
+    species ``j``, and the untracked-N2 ``credit[i, q]`` where given, since it
+    is one more term of the same sum. A residual is compared against this, so
+    the threshold scales with the reaction and with the units of the
+    quantity's contents (kmol N per kg COD in ADM1, g N per g COD in ASM1).
+
+    Parameters
+    ----------
+    stoich : np.ndarray
+        Shape ``(n_reactions, n_species)``, the evaluated stoichiometry.
+    content : np.ndarray
+        Shape ``(n_quantities, n_species)``, each quantity's per-species content.
+    credit : np.ndarray, optional
+        Shape ``(n_reactions, n_quantities)``, the :func:`dinitrogen_credit`.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(n_reactions, n_quantities)``.
+    """
+    terms = np.abs(stoich[:, None, :] * content[None, :, :])
+    scale = terms.max(axis=2, initial=0.0)
+    return scale if credit is None else np.maximum(scale, np.abs(credit))
+
+
+def _thresholds(
+    tol: float | None, rtol: float, atol: float, stacklevel: int = 3
+) -> tuple[float, float]:
+    """``(rtol, atol)``, with the deprecated ``tol`` taken as ``atol``."""
+    if tol is None:
+        return rtol, atol
+    warnings.warn(
+        "tol= is deprecated: it is now atol=, the absolute part of the threshold "
+        f"atol + rtol * scale (rtol={rtol:g}). Pass atol=, and rtol=0 for the old "
+        "absolute-only check.",
+        DeprecationWarning,
+        stacklevel=stacklevel,
+    )
+    return rtol, tol
+
+
+def _exceeds(residual: float, scale: float, rtol: float, atol: float) -> bool:
+    """Whether a residual is a finding: ``|residual| > atol + rtol * scale``."""
+    return abs(residual) > atol + rtol * scale
 
 
 class ConservationAcknowledgementWarning(UserWarning):
@@ -283,11 +331,13 @@ def conservation_findings(
     model: CompiledModel,
     composition: Composition,
     *,
-    tol: float = 1e-2,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
     params: Any | None = None,
     quantities: list[str] | None = None,
     nitrate: str | None = None,
     include_acknowledged: bool = False,
+    tol: float | None = None,
 ) -> tuple[list[tuple[str, str, float]], list[Acknowledged], list[Acknowledged]]:
     """The conservation audit: its findings, and the model's acknowledgements.
 
@@ -300,8 +350,10 @@ def conservation_findings(
         The model audited; its ``conservation_acknowledged`` entries are read.
     composition : dict
         ``{species_name: {quantity: content_per_unit}}``.
-    tol : float, default 1e-2
-        A residual is a finding above this.
+    rtol, atol : float, default 1e-3, 1e-12
+        A residual is a finding when ``|residual| > atol + rtol * scale``,
+        ``scale`` being the largest single term of its balance
+        (:func:`conservation_scale`).
     params : array-like, optional
         Parameter vector; the defaults if omitted.
     quantities : list of str, optional
@@ -311,30 +363,41 @@ def conservation_findings(
         (:func:`dinitrogen_credit`); None auto-detects it.
     include_acknowledged : bool, default False
         Keep the acknowledged findings among the findings.
+    tol : float, optional
+        Deprecated: the former absolute threshold, now taken as ``atol``.
 
     Returns
     -------
     findings : list of tuple
-        ``(reaction, quantity, residual)`` above ``tol``.
+        ``(reaction, quantity, residual)`` beyond the threshold.
     held : list of Acknowledged
-        Acknowledged entries whose residual exceeds ``tol``.
+        Acknowledged entries whose residual is beyond the threshold.
     stale : list of Acknowledged
-        Acknowledged entries whose residual is within ``tol``, or whose
-        quantity is not in ``composition`` (residual 0): entries to remove.
+        Acknowledged entries whose residual is within it, or whose quantity is
+        not in ``composition`` (residual 0): entries to remove.
 
     Raises
     ------
     ValueError
         If ``nitrate`` is given but is not a species of ``model``.
+
+    Warns
+    -----
+    DeprecationWarning
+        If ``tol`` is given.
     """
-    names, all_q, res = _credited_residuals(model, composition, params, nitrate)
+    rtol, atol = _thresholds(tol, rtol, atol)
+    names, all_q, res, scale = _credited_residuals(model, composition, params, nitrate)
     keep = set(quantities) if quantities is not None else set(all_q)
     row = {name: i for i, name in enumerate(names)}
 
-    def residual(reaction: str, quantity: str) -> float | None:
-        return float(res[row[reaction], all_q.index(quantity)]) if quantity in all_q else None
+    def residual(reaction: str, quantity: str) -> tuple[float, float] | None:
+        if quantity not in all_q:
+            return None
+        i, j = row[reaction], all_q.index(quantity)
+        return float(res[i, j]), float(scale[i, j])
 
-    held, stale = _classify(model, residual, tol)
+    held, stale = _classify(model, residual, rtol, atol)
     held = [a for a in held if a.quantity in keep]
     # a quantity the composition lacks is stale whichever quantities are audited
     stale = [a for a in stale if a.quantity in keep or a.quantity not in all_q]
@@ -343,44 +406,51 @@ def conservation_findings(
         (rxn, q, float(res[i, j]))
         for i, rxn in enumerate(names)
         for j, q in enumerate(all_q)
-        if q in keep and abs(res[i, j]) > tol and (rxn, q) not in hidden
+        if q in keep and _exceeds(res[i, j], scale[i, j], rtol, atol) and (rxn, q) not in hidden
     ]
     return findings, held, stale
 
 
 def _classify(
     model: CompiledModel,
-    residual: Callable[[str, str], float | None],
-    tol: float,
+    residual: Callable[[str, str], tuple[float, float] | None],
+    rtol: float,
+    atol: float,
     only: str | None = None,
 ) -> tuple[list[Acknowledged], list[Acknowledged]]:
     """``(held, stale)`` of the model's acknowledgements (of quantity ``only``,
-    if given): ``residual(reaction, quantity)`` gives the residual, or None
-    where the composition has no such quantity, which makes the entry stale."""
+    if given): ``residual(reaction, quantity)`` gives ``(residual, scale)``,
+    or None where the composition has no such quantity, which makes the entry
+    stale. An entry is held when its residual is a finding (:func:`_exceeds`)."""
     held: list[Acknowledged] = []
     stale: list[Acknowledged] = []
     for reaction, entries in model.conservation_acknowledged.items():
         for quantity, reason in entries.items():
             if only is not None and quantity != only:
                 continue
-            v = residual(reaction, quantity)
-            entry = Acknowledged(reaction, quantity, 0.0 if v is None else v, reason)
-            (held if v is not None and abs(v) > tol else stale).append(entry)
+            found = residual(reaction, quantity)
+            v = 0.0 if found is None else found[0]
+            entry = Acknowledged(reaction, quantity, v, reason)
+            held_now = found is not None and _exceeds(found[0], found[1], rtol, atol)
+            (held if held_now else stale).append(entry)
     return held, stale
 
 
 def _credited_residuals(
-    model: CompiledModel, composition: Composition, params: Any | None, nitrate: str | None
-) -> tuple[list[str], list[str], np.ndarray]:
-    """:func:`conservation_residuals` plus the untracked-N2 credit."""
+    model: CompiledModel,
+    composition: Composition,
+    params: Any | None,
+    nitrate: str | None,
+    n_key: str = "N",
+) -> tuple[list[str], list[str], np.ndarray, np.ndarray]:
+    """:func:`conservation_residuals` plus the untracked-N2 credit, and the
+    :func:`conservation_scale` of each balance, the credit counted as a term."""
     p = model.default_parameters() if params is None else params
     names, quantities, res = conservation_residuals(model, composition, p)
     stoich = np.asarray(model.compute_stoich(p))
-    return (
-        names,
-        quantities,
-        res + dinitrogen_credit(model, composition, stoich, quantities, nitrate=nitrate),
-    )
+    credit = dinitrogen_credit(model, composition, stoich, quantities, nitrate=nitrate, n_key=n_key)
+    _, content = _composition_matrix(model, composition)
+    return names, quantities, res + credit, conservation_scale(stoich, content, credit)
 
 
 def _warn_stale(stale: list[Acknowledged], known: list[str]) -> None:
@@ -403,25 +473,77 @@ def check_nitrogen(
     model: CompiledModel,
     composition: Composition,
     *,
-    tol: float = 1e-2,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
+    params: Any | None = None,
+    nitrate: str | None = None,
+    n_key: str = "N",
     include_acknowledged: bool = False,
-    **kwargs: Any,
+    tol: float | None = None,
 ) -> list[tuple[str, float]]:
-    """Return nitrogen-balance violations ``(reaction, residual)`` above ``tol``.
+    """Return nitrogen-balance violations ``(reaction, residual)``.
+
+    The nitrogen column of :func:`check_conservation`'s audit: the
+    stoichiometric N balance plus the untracked N2 denitrification releases
+    (:func:`dinitrogen_credit`), reported when
+    ``|residual| > atol + rtol * scale``, ``scale`` being the largest single
+    term of the balance, the N2 credit included (:func:`conservation_scale`).
 
     A reaction whose ``conservation_acknowledged:`` names nitrogen (``n_key``)
     is left out unless ``include_acknowledged``; an acknowledgement of
     nitrogen the reaction does not need warns
     :class:`ConservationAcknowledgementWarning`.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model audited.
+    composition : dict
+        ``{species_name: {quantity: content_per_unit}}``.
+    rtol, atol : float, default 1e-3, 1e-12
+        The relative and absolute parts of the threshold.
+    params : array-like, optional
+        Parameter vector; the defaults if omitted.
+    nitrate : str, optional
+        The nitrate species; None auto-detects it.
+    n_key : str, default "N"
+        The composition's nitrogen quantity.
+    include_acknowledged : bool, default False
+        Also report a reaction that acknowledges nitrogen.
+    tol : float, optional
+        Deprecated: the former absolute threshold, now taken as ``atol``.
+
+    Returns
+    -------
+    list of tuple
+        ``(reaction, residual)`` per violation.
+
+    Raises
+    ------
+    ValueError
+        If ``nitrate`` is given but is not a species of ``model``.
+
+    Warns
+    -----
+    DeprecationWarning
+        If ``tol`` is given.
     """
-    names, residual = nitrogen_residuals(model, composition, **kwargs)
-    n_key = kwargs.get("n_key", "N")
+    rtol, atol = _thresholds(tol, rtol, atol)
+    names, quantities, res, scale = _credited_residuals(model, composition, params, nitrate, n_key)
     known = sorted({q for c in composition.values() for q in c})
+    if n_key not in quantities:
+        column = np.zeros((len(names), 2))
+    else:
+        j = quantities.index(n_key)
+        column = np.stack([res[:, j], scale[:, j]], axis=1)
 
-    def n_residual(reaction: str, quantity: str) -> float | None:
-        return float(residual[names.index(reaction)]) if quantity in known else None
+    def n_residual(reaction: str, quantity: str) -> tuple[float, float] | None:
+        if quantity not in known:
+            return None
+        r, sc = column[names.index(reaction)]
+        return float(r), float(sc)
 
-    _, stale = _classify(model, n_residual, tol, only=n_key)
+    _, stale = _classify(model, n_residual, rtol, atol, only=n_key)
     _warn_stale(stale, known)
     hidden = (
         set()
@@ -429,9 +551,9 @@ def check_nitrogen(
         else {r for r, entries in model.conservation_acknowledged.items() if n_key in entries}
     )
     return [
-        (names[i], float(residual[i]))
+        (names[i], float(column[i, 0]))
         for i in range(len(names))
-        if abs(residual[i]) > tol and names[i] not in hidden
+        if _exceeds(column[i, 0], column[i, 1], rtol, atol) and names[i] not in hidden
     ]
 
 
@@ -439,18 +561,25 @@ def check_conservation(
     model: CompiledModel,
     composition: Composition,
     *,
-    tol: float = 1e-2,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
     params: Any | None = None,
     quantities: list[str] | None = None,
     nitrate: str | None = None,
     include_acknowledged: bool = False,
+    tol: float | None = None,
 ) -> list[tuple[str, str, float]]:
     """Return the list of conservation violations ``(reaction, quantity, residual)``.
 
-    A reaction/quantity pair is reported when ``abs(residual) > tol``. The
-    default ``tol`` (1e-2) tolerates the two-decimal rounding of published
-    stoichiometric coefficients while still flagging genuine imbalances (which
-    are typically order 0.1-1). Restrict to specific ``quantities`` if desired.
+    A reaction/quantity pair is reported when
+    ``|residual| > atol + rtol * scale``, where ``scale`` is the largest single
+    ``|coefficient * content|`` of that quantity in that reaction
+    (:func:`conservation_scale`). The threshold is relative so that it means the
+    same in every model, whatever the units of its contents: the default 0.1%
+    tolerates the rounding of published coefficients (ASM1's 2.86 and 4.57 are
+    about 0.03% off) and reports a real imbalance, even a small one in kmol per
+    kg COD. ``atol`` keeps a balance whose terms are all zero from being
+    reported for rounding. Restrict to specific ``quantities`` if desired.
 
     In a model that does not track N2, the N2 denitrification releases is
     counted as a product (:func:`dinitrogen_credit`), so the nitrogen and the
@@ -464,11 +593,42 @@ def check_conservation(
     no finding (the reaction conserves the quantity, or the composition has no
     such quantity) warns :class:`ConservationAcknowledgementWarning`
     (:func:`conservation_findings`).
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model audited.
+    composition : dict
+        ``{species_name: {quantity: content_per_unit}}``.
+    rtol, atol : float, default 1e-3, 1e-12
+        The relative and absolute parts of the threshold.
+    params : array-like, optional
+        Parameter vector; the defaults if omitted.
+    quantities : list of str, optional
+        Restrict to these quantities; all when None.
+    nitrate : str, optional
+        The nitrate species; None auto-detects it.
+    include_acknowledged : bool, default False
+        Also report the pairs the model acknowledges.
+    tol : float, optional
+        Deprecated: the former absolute threshold, now taken as ``atol``.
+
+    Returns
+    -------
+    list of tuple
+        ``(reaction, quantity, residual)`` per violation.
+
+    Warns
+    -----
+    DeprecationWarning
+        If ``tol`` is given.
     """
+    rtol, atol = _thresholds(tol, rtol, atol)
     findings, _, stale = conservation_findings(
         model,
         composition,
-        tol=tol,
+        rtol=rtol,
+        atol=atol,
         params=params,
         quantities=quantities,
         nitrate=nitrate,

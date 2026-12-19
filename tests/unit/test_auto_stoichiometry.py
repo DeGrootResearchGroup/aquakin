@@ -46,7 +46,7 @@ def test_auto_solves_single_coefficient_from_cod(tmp_path):
     assert float(net.stoich_matrix[0, j]) == pytest.approx(-1.0, abs=1e-12)
     # The compiled model conserves COD by construction, and the coefficient is
     # numeric (not a parameter-dependent entry).
-    assert net.check_conservation(tol=1e-12) == []
+    assert net.check_conservation(atol=1e-12, rtol=0) == []
     assert net.stoich_dynamic == []
 
 
@@ -68,7 +68,7 @@ def test_auto_solves_two_coupled_coefficients(tmp_path):
         """)
     assert float(net.stoich_matrix[0, net.species_index["S_O"]]) == pytest.approx(-1.0)
     assert float(net.stoich_matrix[0, net.species_index["S_NH"]]) == pytest.approx(0.0, abs=1e-12)
-    assert net.check_conservation(tol=1e-12, quantities=["COD", "N"]) == []
+    assert net.check_conservation(atol=1e-12, rtol=0, quantities=["COD", "N"]) == []
 
 
 def test_question_mark_is_an_alias(tmp_path):
@@ -170,7 +170,7 @@ def test_auto_parameter_expression_resolves_and_conserves_for_all_yields(tmp_pat
         p[net.param_index["Y_H"]] = Y
         coef = float(net.compute_stoich(p)[0, j])
         assert coef == pytest.approx((Y - 1.0) / Y, rel=1e-9)   # SO = (Y-1)/Y
-        assert net.check_conservation(tol=1e-9, params=p, quantities=["COD"]) == []
+        assert net.check_conservation(atol=1e-9, rtol=0, params=p, quantities=["COD"]) == []
 
 
 def test_auto_parameter_expression_coefficient_is_differentiable(tmp_path):
@@ -220,7 +220,7 @@ def test_auto_skips_reactions_without_auto_coefficients(tmp_path):
     assert float(net.stoich_matrix[i_decay, net.species_index["S_O"]]) == pytest.approx(0.0, abs=1e-12)
     # Auto reaction resolved (S_S -2 destroys 1 gCOD/unit -> S_O demand -1).
     assert float(net.stoich_matrix[i_growth, net.species_index["S_O"]]) == pytest.approx(-1.0)
-    assert net.check_conservation(tol=1e-12) == []
+    assert net.check_conservation(atol=1e-12, rtol=0) == []
 
 
 def test_symbolic_auto_drops_structural_zero_weight_terms(tmp_path):
@@ -262,7 +262,7 @@ def test_symbolic_auto_drops_structural_zero_weight_terms(tmp_path):
         assert float(coef[0, j_SN]) == pytest.approx(0.0, abs=1e-12)
         # SO balances COD from S_S (-1/Y) and X (+1); Z's COD weight was dropped.
         assert float(coef[0, j_SO]) == pytest.approx((Y - 1.0) / Y, rel=1e-9)
-        assert net.check_conservation(tol=1e-9, params=p, quantities=["COD"]) == []
+        assert net.check_conservation(atol=1e-9, rtol=0, params=p, quantities=["COD"]) == []
 
 
 def test_symbolic_auto_requires_square_system(tmp_path):

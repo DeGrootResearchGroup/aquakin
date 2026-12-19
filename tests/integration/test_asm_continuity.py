@@ -62,7 +62,7 @@ def test_cod_continuity(model):
     that N2 as a product."""
     net = aquakin.load_model(model)
     viol = [(r, v) for r, _, v in
-            check_conservation(net, composition_table(net), tol=_TOL, quantities=["COD"])]
+            check_conservation(net, composition_table(net), atol=_TOL, rtol=0, quantities=["COD"])]
     assert not viol, f"{model} COD imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, v in viol)
 
@@ -74,11 +74,11 @@ def test_nitrogen_continuity(model):
     if model in _TRACKS_N2:
         # N2 is a tracked state carrying N=1, so the plain balance closes.
         viol = [(r, v) for r, _, v in
-                check_conservation(net, comp, tol=_TOL, quantities=["N"])]
+                check_conservation(net, comp, atol=_TOL, rtol=0, quantities=["N"])]
     else:
         # ASM1: nitrate reduced to (untracked) N2 gas -- check_nitrogen credits
         # the consumed nitrate back as the gas leaving.
-        viol = check_nitrogen(net, comp, tol=_TOL, nitrate=_NITRATE[model])
+        viol = check_nitrogen(net, comp, atol=_TOL, rtol=0, nitrate=_NITRATE[model])
     assert not viol, f"{model} N imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, v in viol)
 
@@ -86,7 +86,7 @@ def test_nitrogen_continuity(model):
 @pytest.mark.parametrize("model", ["asm2d", "asm2d_tud", "asm3_biop"])
 def test_phosphorus_continuity(model):
     net = aquakin.load_model(model)
-    viol = check_conservation(net, composition_table(net), tol=_TOL, quantities=["P"])
+    viol = check_conservation(net, composition_table(net), atol=_TOL, rtol=0, quantities=["P"])
     assert not viol, f"{model} P imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
 
@@ -96,7 +96,7 @@ def test_cod_continuity_holds_under_yield_calibration():
     # changed yield. Move YH well off its default and re-check COD closes.
     net = aquakin.load_model("asm2d")
     p = net.default_parameters().at[net.param_index["YH"]].set(0.5)
-    viol = check_conservation(net, composition_table(net, params=p), tol=_TOL,
+    viol = check_conservation(net, composition_table(net, params=p), atol=_TOL, rtol=0,
                               quantities=["COD"], params=p)
     assert not viol, "asm2d COD imbalance at YH=0.5: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
@@ -132,7 +132,7 @@ def test_asm1_anoxic_growth_leaves_only_the_rounded_2_86():
     nothing in N. The plain stoichiometric residual is unchanged."""
     net = aquakin.load_model("asm1")
     y_h = float(net.default_parameters()[net.param_index["Y_H"]])
-    found = {(r, q): v for r, q, v in net.check_conservation(tol=0.0)}
+    found = {(r, q): v for r, q, v in net.check_conservation(atol=0.0, rtol=0)}
     expected = (1 - y_h) / y_h * (40 / 14 / 2.86 - 1)
     assert found[("anoxic_growth_heterotrophs", "COD")] == pytest.approx(expected, rel=1e-9)
     assert ("anoxic_growth_heterotrophs", "N") not in found
@@ -220,13 +220,13 @@ def test_adm1_decay_releases_the_biomass_carbon_excess():
 
 
 def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
-    """ADM1's composition table carries carbon, so ``check_conservation`` sees a
-    carbon leak the stoichiometry alone does not show (#1465): with the decay
-    rows' ``S_IC: C_bac - C_xc`` removed, every one of the seven decay rows is
-    reported, each losing C_bac - C_xc = 0.00344 kmol C/kg COD; with them in
-    place, carbon closes on every reaction but the four gas rows, which
-    acknowledge it. The leak is below the default ``tol`` (1e-2) in kmol C, so
-    the audit is run at 1e-9."""
+    """ADM1's composition table carries carbon, so the default
+    ``check_conservation()`` reports the #1465 leak: with the decay rows'
+    ``S_IC: C_bac - C_xc`` removed, exactly the seven decay rows are reported,
+    each losing C_bac - C_xc = 0.00344 kmol C/kg COD, which is 11% of the
+    biomass carbon (C_bac = 0.0313) and so far beyond the default 0.1% relative
+    threshold although it is small in kmol. With them in place, carbon closes
+    on every reaction but the four gas rows, which acknowledge it."""
     from aquakin.schema.loader import shipped_model_text
 
     text = shipped_model_text("adm1")
@@ -235,7 +235,7 @@ def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
     path = tmp_path / "adm1.yaml"
     path.write_text(leaky_text)
     leaky = aquakin.load_model_from_file(path)
-    findings = leaky.check_conservation(quantities=["C"], tol=1e-9)
+    findings = leaky.check_conservation()
     decay = [f"decay_X_{g}" for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2")]
     assert [r for r, _, _ in findings] == decay
     for _, q, residual in findings:
@@ -243,8 +243,9 @@ def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
         assert residual == pytest.approx(-(0.0313 - 0.02786), rel=1e-12)
 
     net = aquakin.load_model("adm1")
-    assert net.check_conservation(quantities=["C"], tol=1e-9) == []
-    held = net.check_conservation(quantities=["C"], tol=1e-9, include_acknowledged=True)
+    assert net.check_conservation() == []
+    assert net.check_conservation(quantities=["C"], atol=1e-9, rtol=0) == []
+    held = net.check_conservation(quantities=["C"], include_acknowledged=True)
     assert [r for r, _, _ in held] == [
         "transfer_ch4", "transfer_co2", "gas_outflow_ch4", "gas_outflow_co2"
     ]

@@ -22,7 +22,7 @@ def test_composition_table_reproduces_asm_cod_continuity():
     for model in ("asm1", "asm2d", "asm2d_tud", "asm3", "asm3_biop"):
         net = aquakin.load_model(model)
         viol = [r for r, _, _ in check_conservation(
-            net, composition_table(net), tol=1e-2, quantities=["COD"])]
+            net, composition_table(net), atol=1e-2, rtol=0, quantities=["COD"])]
         assert not viol, f"{model} COD: {viol}"
 
 
@@ -33,11 +33,11 @@ def test_adm1_composition_conserves_cod_and_nitrogen():
     adm1 = aquakin.load_model("adm1")
     comp = composition_table(adm1)
     gas = {"transfer_h2", "transfer_ch4", "gas_outflow_h2", "gas_outflow_ch4"}
-    cod = [r for r, _, _ in check_conservation(adm1, comp, tol=1e-3,
+    cod = [r for r, _, _ in check_conservation(adm1, comp, atol=1e-3, rtol=0,
                                                quantities=["COD"]) if r not in gas]
     assert not cod, f"ADM1 COD imbalance: {cod}"
     # Nitrogen closes on EVERY reaction (no untracked N gas in ADM1).
-    n = check_conservation(adm1, comp, tol=1e-4, quantities=["N"])
+    n = check_conservation(adm1, comp, atol=1e-4, rtol=0, quantities=["N"])
     assert not n, f"ADM1 N imbalance: {[(r, round(v, 5)) for r, _, v in n]}"
 
 
