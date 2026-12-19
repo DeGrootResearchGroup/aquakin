@@ -82,10 +82,13 @@ batches. `result.converged` is not checked for you: see
 (`OptimizerConfig(tol=)`) is therefore applied relative to the misfit at the
 start, which gives the same fit whatever unit the data are in; the reported
 `loss` and the Laplace posterior are of the `"mse"` itself. `aquakin.fit`
-scales its sum of squares the same way. That posterior
-assumes a unit noise level on the data's own scale, so its standard deviations
-are only meaningful with `"nll"` (or `"wmse"`) and a `sigma`, or
-`sigma="estimate"` below.
+scales its sum of squares the same way. Neither `"mse"` nor `"wmse"` is a
+likelihood, even with the right `sigma`: being means over the N observed
+entries, their posterior has the right shape but not the right size (with
+`"wmse"` and the true `sigma` its standard deviations are √(N/2) times too
+large). Read the standard deviations as uncertainties only with `"nll"` and a
+`sigma`, or `sigma="estimate"` below; `posterior_draws`, `predictive_band` and
+`identifiability` warn when given an `"mse"` or `"wmse"` fit.
 ```
 
 When the noise level is not known, as with most real data, let `calibrate`
