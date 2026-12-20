@@ -35,6 +35,7 @@ from aquakin.core.gases import (
 )
 from aquakin.plant._constants import PA_PER_BAR, check_positive
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.derived import derived
 from aquakin.plant.digester import heated_outlet_scalars
 from aquakin.plant.kinetic import KineticUnit
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
@@ -103,17 +104,37 @@ class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
     def __post_init__(self) -> None:
         for setting in ("volume", "gas_volume", "kla", "k_p", "p_atm"):
             check_positive(self.name, setting, getattr(self, setting))
+        _ = self._gas_layout  # built now, so a model with no gases is refused here
+        defaults = {
+            name: float(arr[0]) for name, arr in self.model.default_conditions().fields.items()
+        }
+        self._init_conditions({**defaults, **self.conditions})
+
+    @property
+    def _gas_layout(self) -> tuple:
+        """The model's dissolved gases and the species index each is carried
+        as, from the live ``model`` (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(self, "_gas_layout_memo", self.model, self._build_gas_layout)
+
+    def _build_gas_layout(self) -> tuple:
+        """Build :attr:`_gas_layout`, refusing a model that declares no gases."""
         if self.model.gases is None:
             raise ValueError(
                 f"HeadspaceDigesterUnit '{self.name}': model '{self.model.name}' declares no "
                 "dissolved gases; add a 'gases:' block to the model."
             )
-        defaults = {
-            name: float(arr[0]) for name, arr in self.model.default_conditions().fields.items()
-        }
-        self._init_conditions({**defaults, **self.conditions})
-        self._gases = self.model.gases.entries
-        self._gas_index = jnp.asarray([g.index for g in self._gases])
+        gases = self.model.gases.entries
+        return gases, jnp.asarray([g.index for g in gases])
+
+    @property
+    def _gases(self) -> tuple:
+        """The model's dissolved gases, in headspace-state order."""
+        return self._gas_layout[0]
+
+    @property
+    def _gas_index(self) -> jnp.ndarray:
+        """The species index each headspace gas is carried as."""
+        return self._gas_layout[1]
 
     # --- layout ----------------------------------------------------------------
 

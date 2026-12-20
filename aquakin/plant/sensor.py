@@ -36,6 +36,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.control import check_sensed_model
@@ -229,6 +230,13 @@ class Sensor(FlowParameterized):
         """
         value = state[-1] if self.noise is None else state[-1] + self.noise.at(t)
         return jnp.clip(value, self.out_min, self.out_max)
+
+    def input_sample_times(self) -> np.ndarray | None:
+        """The noise record's sample times, on the plant's clock, or ``None``
+        without noise (:class:`~aquakin.plant.units.SampledInputUnit`): every
+        dynamic solve steps onto them, so a short feature of the noise is not
+        stepped over."""
+        return None if self.noise is None else np.asarray(self.noise.t)
 
     def _measured_value(self, t, inputs: dict[str, Stream], params, signals: dict | None):
         """The value the first lag is driven toward: the measured species or

@@ -322,7 +322,7 @@ def test_speciation_activity_model_validated_in_yaml(tmp_path):
         aquakin.load_model_from_file(write_yaml(tmp_path, body))
 
 
-def test_clear_model_cache_is_exported():
+def test_clear_model_cache_is_exported(restored_model_cache):
     # Documented public API: must be importable from the top-level package and in
     # __all__ (it was missing despite being referenced in the docs).
     import aquakin

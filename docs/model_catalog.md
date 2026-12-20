@@ -189,6 +189,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   autotrophic nitrogen removal. The anammox maximum growth rate is the
   0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), and
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
+  `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
+  and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
