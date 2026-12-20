@@ -107,6 +107,44 @@ def test_the_plant_offers_its_streams_parameters_and_channels():
     assert "SNH" in effluent and "TP" not in effluent
 
 
+def test_each_stream_is_offered_what_its_own_model_measures(monkeypatch):
+    """Every stream's channels are the keywords its own model gives, then its
+    species, though each model is read once (BSM2: ASM1 and ADM1 streams)."""
+    from aquakin.plant import Plant, measures
+    from aquakin.plant.saved.index import model_of
+
+    flowsheet = BSM1.parent / "bsm2" / "flowsheet.yaml"
+    plant = Plant.from_spec(flowsheet)
+    calls = []
+    real = measures.measure_map
+
+    def counted(model, channels):
+        calls.append(model)
+        return real(model, channels)
+
+    monkeypatch.setattr(measures, "measure_map", counted)
+    choices = plant_choices(flowsheet)
+    monkeypatch.setattr(measures, "measure_map", real)
+
+    models = {s: model_of(plant, s) for s in choices["streams"]}
+    assert {m.name for m in models.values()} == {"asm1_bsm2", "adm1"}
+    for stream, model in models.items():
+        given = []
+        for keyword in measures.KEYWORDS:
+            try:
+                measures.measure_map(model, (keyword,))
+            except (KeyError, ValueError):
+                continue
+            given.append(keyword)
+        # The influent carries a temperature, so T is offered where Q is.
+        assert "T" in given
+        assert choices["channels"][stream] == [*given, *model.species], stream
+    # Each of the two models is asked once per keyword, not once per stream
+    # (33 streams would ask 264 times).
+    assert len(choices["streams"]) == 33
+    assert len(calls) == 2 * len(measures.KEYWORDS)
+
+
 @pytest.fixture
 def project(tmp_path):
     import shutil
