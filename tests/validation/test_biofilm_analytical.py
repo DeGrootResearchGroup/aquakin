@@ -35,7 +35,6 @@ steady-state biofilms. Biotechnology and Bioengineering 39(7), 790-793.
 
 import itertools
 import math
-import os
 
 import jax.numpy as jnp
 import numpy as np
@@ -46,7 +45,6 @@ from aquakin.plant import IFASUnit
 
 pytestmark = pytest.mark.validation
 
-FIXTURE = os.path.join(os.path.dirname(__file__), "..", "fixtures", "monod_biofilm.yaml")
 
 # Benchmark physical parameters (days, metres, g/m3).
 D = 1.0e-4  # effective diffusivity in the biofilm, m2/d
@@ -67,8 +65,8 @@ def _exact_flux(ss=SB):
 
 
 @pytest.fixture(scope="module")
-def model():
-    return aquakin.load_model_from_file(FIXTURE)
+def model(monod_biofilm_model):
+    return monod_biofilm_model
 
 
 def _flux(model, thickness, n_layers):

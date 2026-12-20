@@ -143,7 +143,8 @@ def test_a_saved_ifas_with_no_density_seeds_its_film_at_the_default(tmp_path):
     model = unit.model
     d = np.asarray(model.default_concentrations())
     part = np.array([model.species_phases[s] == "particulate" for s in model.species])
-    expected = np.where(part, d * 1.0e4 / d[part].sum(), d)
+    cod_solids = part & np.array([s != "XND" for s in model.species])  # ASM1: XND is g N
+    expected = np.where(part, d * 1.0e4 / d[cod_solids].sum(), d)
     rows = np.asarray(unit.initial_state()).reshape(unit.n_layers + 1, model.n_species)
     np.testing.assert_allclose(rows[1:], np.tile(expected, (unit.n_layers, 1)), rtol=1e-12)
 
