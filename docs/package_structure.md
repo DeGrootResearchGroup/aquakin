@@ -280,6 +280,8 @@ aquakin/
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
+│   │   ├── derived.py               # derived(): a unit's state derived from its settings,
+│   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
@@ -292,7 +294,8 @@ aquakin/
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
-│   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing)
+│   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing),
+│   │   │                            #   re-derived when a loop is edited
 │   │   ├── sensor.py                # Sensor: an instrument (or actuator) whose reading lags
 │   │   │                            #   what it measures (n first-order lags, noise, a range clip)
 │   │   ├── time_record.py           # TimeRecord: samples (t, value) interpolated in time,

@@ -18,6 +18,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.temperature import from_kelvin, to_kelvin
+from aquakin.plant.derived import derived
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import mixed_scalars
 from aquakin.plant.temperature import OPERATING_T_SIGNAL
@@ -80,33 +81,65 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
     conditions: dict[str, float]
 
     def _init_conditions(self, conditions: Mapping[str, float]) -> None:
-        """Check ``conditions`` covers the model and store the rate-call arrays.
+        """Check ``conditions`` covers the model, as :attr:`_condition_arrays` does.
 
-        Each condition the model declares is broadcast to a length-1 array in
-        ``self._condition_arrays`` so the rate functions index it with
-        ``loc_idx=0``, the same convention as :class:`~aquakin.BatchReactor`.
+        ``conditions`` is the unit's ``conditions`` setting, plus any value the
+        unit fills in for a condition that setting leaves out (the digesters'
+        model defaults); the fill-ins are kept, and the setting is read live, so
+        an edit to it (``unit.conditions["T"] = 283.15``) takes effect.
 
         Raises
         ------
         ValueError
             If a condition the model requires is not in ``conditions``.
         """
+        self._condition_fill = {k: v for k, v in conditions.items() if k not in self.conditions}
+        _ = self._condition_arrays  # built now, so a missing condition is refused here
+
+    @property
+    def _condition_arrays(self) -> dict[str, jnp.ndarray]:
+        """The rate-call arrays of the unit's live conditions.
+
+        Each condition the model declares is broadcast to a length-1 array so
+        the rate functions index it with ``loc_idx=0``, the same convention as
+        :class:`~aquakin.BatchReactor`; ``T`` is held in kelvin, as every plant
+        temperature is. Rebuilt when ``conditions`` or ``model`` is edited
+        (:func:`~aquakin.plant.derived.derived`).
+
+        Raises
+        ------
+        ValueError
+            If a condition the model requires is not in the conditions.
+        """
+        conditions = {**self._condition_fill, **self.conditions}
+        return derived(
+            self,
+            "_condition_memo",
+            (self.model, conditions),
+            lambda: self._build_condition_arrays(conditions),
+        )
+
+    def _build_condition_arrays(self, conditions: Mapping[str, float]) -> dict[str, jnp.ndarray]:
+        """:attr:`_condition_arrays` of ``conditions``, checked against the model."""
         missing = sorted(set(self.model.conditions_required) - set(conditions))
         if missing:
             raise ValueError(
                 f"{type(self).__name__} '{self.name}' is missing required condition "
                 f"values for: {missing}. Provided: {sorted(conditions)}"
             )
-        self._T_scale = model_temperature_scale(self.model)
-        self._condition_arrays = {
+        arrays = {
             cname: jnp.asarray([float(conditions[cname])])
             for cname in self.model.conditions_required
         }
-        if "T" in self._condition_arrays:
+        if "T" in arrays:
             # Held in kelvin, as every plant temperature is.
-            self._condition_arrays["T"] = jnp.asarray(
-                [float(to_kelvin(float(conditions["T"]), self._T_scale))]
-            )
+            arrays["T"] = jnp.asarray([float(to_kelvin(float(conditions["T"]), self._T_scale))])
+        return arrays
+
+    @property
+    def _T_scale(self) -> str:
+        """The scale of the model's ``T`` condition (:func:`model_temperature_scale`)."""
+        return model_temperature_scale(self.model)
 
     def _model_T(self, T_kelvin):
         """A temperature in kelvin on the scale of the model's ``T`` condition."""
@@ -267,7 +300,3 @@ class AdjustableTemperatureUnit(KineticUnit):
         if "T" not in self.model.conditions_required:
             return
         self.conditions = {**self.conditions, "T": float(self._model_T(float(temperature_K)))}
-        self._condition_arrays = {
-            **self._condition_arrays,
-            "T": jnp.asarray([float(temperature_K)]),
-        }
