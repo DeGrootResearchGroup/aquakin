@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.provenance import Source
-from aquakin.core.temperature import ZERO_CELSIUS
+from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.core.time_expr import (
     compile_time_expression,
     is_time_expression,
@@ -123,6 +123,15 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     file's columns)."""
     keep = {"t", "Q", "T", *model.species}
     return {k: v for k, v in units.items() if k in keep}
+
+
+def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
+    """Refuse an influent temperature on the other scale from the one it is
+    declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
+    plant holds temperatures in. A traced value is not checked."""
+    celsius = temperature_scale((units or {}).get("T", "")) == "celsius"
+    what = f"{owner} T" if celsius else f"{owner} T, without units={{'T': 'degC'}},"
+    refuse_temperature_on_other_scale(T, "celsius" if celsius else "kelvin", what=what)
 
 
 def _check_declared_units(units: dict, model: CompiledModel) -> None:
@@ -310,6 +319,8 @@ class InfluentSeries:
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         _check_samples(self.t, self.Q)
+        if self.T is not None:
+            _refuse_T_on_other_scale(self.T, self.units, "the influent's")
         if self.units is not None:
             _check_declared_units(self.units, self.model)
             self._convert_to_model_units(self.units)
@@ -1127,6 +1138,8 @@ class InfluentExpression:
                 check_time_unit(getattr(self, what), what)
         if self.units:
             _check_declared_units(self.units, self.model)
+        if isinstance(self.T, (int, float)):  # an expression is read in time
+            _refuse_T_on_other_scale(float(self.T), self.units, "the influent's")
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()
