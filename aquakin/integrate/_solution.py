@@ -81,6 +81,7 @@ def build_dataframe(
     units=None,
     units_in_columns=False,
     extra=None,
+    index_units=None,
 ):
     """Assemble a pandas ``DataFrame`` from an index and named value columns.
 
@@ -104,6 +105,12 @@ def build_dataframe(
     extra : list of (str, array), optional
         Additional non-species columns to place before the value columns (e.g.
         a flow ``Q`` or a ``depth`` column). Never relabelled with units.
+    index_units : dict, optional
+        ``{index_name: unit}`` for the index (a level of a ``MultiIndex``):
+        the time unit of ``t``, the length unit of ``x``. Stored in
+        ``df.attrs["index_units"]`` and, when ``units_in_columns`` is set,
+        appended to the index's name, so a written CSV heads its time column
+        ``t [d]``. A blank unit is left out.
 
     Returns
     -------
@@ -122,8 +129,14 @@ def build_dataframe(
         unit = units.get(name, "")
         label = f"{name} [{unit}]" if (units_in_columns and unit) else name
         data[label] = np.asarray(arr)
+    index_units = {name: unit for name, unit in (index_units or {}).items() if unit}
+    if units_in_columns and index_units:
+        idx = idx.set_names(
+            [f"{n} [{index_units[n]}]" if n in index_units else n for n in idx.names]
+        )
     df = pd.DataFrame(data, index=idx)
     df.attrs["units"] = dict(units)
+    df.attrs["index_units"] = index_units
     return df
 
 
@@ -457,7 +470,9 @@ class ExportableSolutionMixin:
             (e.g. ``"SNH [g_N/m³]"``). If ``False`` (default), columns are bare
             species names and the per-species units are stored in
             ``df.attrs["units"]`` instead, which keeps columns selectable by
-            species name.
+            species name. The index's unit (the time unit of ``t``, or ``m``
+            for a PFR's ``x``) is in ``df.attrs["index_units"]``, and is
+            appended to the index's name with ``units_in_columns``.
         units : str or dict[str, str], optional
             Units to tabulate in: one for every species, or ``{species: unit}``
             for some of them (the rest stay in the model's units). The values
@@ -483,6 +498,7 @@ class ExportableSolutionMixin:
             index_name=name,
             units=units,
             units_in_columns=units_in_columns,
+            index_units={name: self._independent_axis()[1].unit},
         )
 
     def to_csv(
@@ -503,7 +519,10 @@ class ExportableSolutionMixin:
         units_in_columns : bool, optional
             Defaults to ``True`` here (unlike :meth:`to_dataframe`): a CSV
             cannot carry ``df.attrs``, so the units are embedded in the column
-            headers by default so the written file is self-describing.
+            headers by default so the written file is self-describing: the
+            time column is headed ``t [d]`` (in the solution's
+            :attr:`time_unit`), and a species ``SNH [g_N/m³]``. Such a file
+            reads back as study data, its columns converted by their units.
         units : str or dict[str, str], optional
             Units to write the species in (see :meth:`to_dataframe`).
         **kwargs

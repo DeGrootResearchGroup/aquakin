@@ -201,6 +201,9 @@ sol.to_csv("run.csv")              # units embedded in the header   [dataframe e
 ax = sol.plot(["SNH", "SNO"])      # matplotlib Axes with a legend  [plot extra]
 ```
 
+The CSV heads each column with its unit, `t [d]` and `SNH [g_N/m³]`, so it
+reads back as study data; the DataFrame keeps the column names bare and holds
+the units in `df.attrs["units"]` and, for the time index, `df.attrs["index_units"]`.
 The plot labels the time axis with its unit and gives each species a legend
 entry; plot a single species and the vertical axis carries its unit too.
 

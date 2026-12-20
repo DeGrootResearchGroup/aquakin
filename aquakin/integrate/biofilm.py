@@ -191,6 +191,7 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
             units=units,
             units_in_columns=units_in_columns,
             extra=[("depth", depth_col)],
+            index_units={"t": self.time_unit},
         )
 
 

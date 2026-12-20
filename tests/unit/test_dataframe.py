@@ -143,6 +143,7 @@ def _fake_plant(net):
     return SimpleNamespace(
         units={"tank": kinetic, "mixer": passive},
         _state_layout={"tank": (0, 2), "mixer": (2, 1)},
+        time_unit="d",
     )
 
 
@@ -169,3 +170,61 @@ def test_plant_to_dataframe_unknown_unit(simple_model):
                         plant=_fake_plant(simple_model))
     with pytest.raises(KeyError, match="Unknown unit 'nope'"):
         sol.to_dataframe("nope")
+
+
+def test_the_index_carries_its_unit(simple_model):
+    """The time (or axial) column states its unit, in ``df.attrs["index_units"]``
+    and, with ``units_in_columns``, in the index's name a CSV heads it with."""
+    t = jnp.array([0.0, 1.0])
+    C = jnp.array([[1.0, 0.0], [0.5, 0.5]])
+    sol = BatchSolution(t=t, C=C, model=simple_model)
+    assert simple_model.time_unit == "s"
+    df = sol.to_dataframe()
+    assert df.index.name == "t"  # bare by default: selectable by name
+    assert df.attrs["index_units"] == {"t": "s"}
+    assert sol.to_dataframe(units_in_columns=True).index.name == "t [s]"
+    assert sol.to_csv().splitlines()[0] == "t [s],A [mol/L],B [mol/L]"
+    hourly = BatchSolution(t=t, C=C, model=simple_model)
+    hourly._requested_time_unit = "h"  # as solve(time_unit="h") sets it
+    assert hourly.to_csv().splitlines()[0].startswith("t [h],")
+
+    pfr = PFRSolution(x=jnp.array([0.0, 1.0]), C=C, model=simple_model)
+    assert pfr.to_dataframe().attrs["index_units"] == {"x": "m"}
+    assert pfr.to_csv().splitlines()[0].startswith("x [m],")
+
+    stream = StreamSeries(t=t, Q=jnp.array([1.0, 1.0]), C=C, model=simple_model,
+                          _requested_time_unit="d")
+    assert stream.to_csv().splitlines()[0] == "t [d],Q,A [mol/L],B [mol/L]"
+
+    plant = PlantSolution(t=t, state=jnp.zeros((2, 3)), plant=_fake_plant(simple_model))
+    assert plant.to_dataframe("tank").attrs["index_units"] == {"t": "d"}
+    assert plant.to_csv(unit="mixer").splitlines()[0] == "t [d],state_0"
+
+    film = BiofilmSolution(t=t, C=C, profile=jnp.zeros((2, 3, 2)),
+                           depth=jnp.array([1e-4, 2e-4]), model=simple_model)
+    df = film.to_dataframe(profile=True, units_in_columns=True)
+    assert list(df.index.names) == ["t [s]", "compartment"]
+    assert df.attrs["index_units"] == {"t": "s"}
+
+
+def test_a_model_without_a_clock_heads_time_bare(simple_model):
+    model = SimpleNamespace(species=simple_model.species, units_of=simple_model.units_of,
+                            species_index=simple_model.species_index, time_unit=None)
+    sol = BatchSolution(t=jnp.array([0.0]), C=jnp.array([[1.0, 2.0]]), model=model)
+    assert sol.to_dataframe().attrs["index_units"] == {}
+    assert sol.to_csv().splitlines()[0] == "t,A [mol/L],B [mol/L]"
+
+
+def test_an_exported_csv_reads_back_as_study_data(simple_model, tmp_path):
+    """``to_csv`` writes ``t [s]`` and ``A [mol/L]``; read in hours and mmol/L,
+    the columns come back converted."""
+    from aquakin.utils.result_files import read_trajectory
+
+    t = jnp.array([0.0, 3600.0])
+    C = jnp.array([[1.0, 0.0], [0.5, 0.5]])
+    path = tmp_path / "run.csv"
+    BatchSolution(t=t, C=C, model=simple_model).to_csv(path)
+    t_read, cols = read_trajectory(path, ["A", "B"], units={"t": "h", "A": "mmol/L", "B": "mol/L"})
+    np.testing.assert_allclose(t_read, [0.0, 1.0], rtol=1e-15)
+    np.testing.assert_allclose(cols["A"], [1000.0, 500.0], rtol=1e-15)
+    np.testing.assert_array_equal(cols["B"], [0.0, 0.5])

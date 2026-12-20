@@ -1004,10 +1004,17 @@ def _observations(folder: Path, study: _Study, plant):
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
     ]
-    units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
-    to = data_units(units, clock, study.time_unit)
-    t, observations = _read_observations(folder / study.data, names, "data", to)
+    t, observations = _read_observations(
+        folder / study.data, names, "data", _data_units(study, plant)
+    )
     return t, observations, names
+
+
+def _data_units(study: _Study, plant) -> dict[str, str]:
+    """The unit each column of the study's data is read (and fitted) in, by
+    ``<stream>.<channel>``, and ``t``'s; see :func:`data_units`."""
+    units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
+    return data_units(units, clock, study.time_unit)
 
 
 def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
@@ -1053,8 +1060,12 @@ def _run_calibrate(
 
     result, t, names = _fit_plant(plant, folder, study, params, y0, progress)
     fitted = np.asarray(result.params)
-    # The saved-fit format load_calibration reads, its noise keyed by channel.
-    save_calibration(result, out, outputs=names)
+    # The saved-fit format load_calibration reads, its noise keyed by channel
+    # and in the unit each channel's data was fitted in.
+    units = _data_units(study, plant)
+    save_calibration(
+        result, out, outputs=names, output_units={n: units[n] for n in names if n in units}
+    )
     written = sorted(out.iterdir())
     # The fitted plant's channels at the observation times, beside the data.
     sol = plant.solve(
