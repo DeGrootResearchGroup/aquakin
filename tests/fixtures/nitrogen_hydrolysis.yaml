@@ -15,7 +15,7 @@ species:
   - {name: N, default_concentration: 5.0, units: "g/m3"}
 
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 
 parameters:
   k: {value: 3.0, units: "1/d"}

@@ -179,7 +179,7 @@ species:
   - {name: S_IC, default_concentration: 5.0, units: "mol/m3"}
   - {name: X_FePO4, default_concentration: 1.0e-4, units: "mol/m3"}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 speciation:
   temperature_field: T
   temperature_units: kelvin

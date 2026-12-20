@@ -309,7 +309,7 @@ def test_speciation_activity_model_validated_in_yaml(tmp_path):
     species:
       - {name: S_IC, units: mol/L, default_concentration: 1.0e-3}
     conditions:
-      - {name: T, default: 25.0}
+      - {name: T, units: degC, default: 25.0}
     speciation:
       temperature_field: T
       activity_model: bogus

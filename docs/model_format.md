@@ -72,7 +72,7 @@ species:                  # list of species
 conditions:               # list of condition fields (pH, T, light, ...)
   - name: <str>
     description: <str>
-    units: <str>                  # default ""; a temperature is "K" or "degC"
+    units: <str>                  # default ""; a temperature must give "K" or "degC"
     default: <float>              # default 0.0
 
 parameters_reference: <str>   # source of every parameter without its own `reference`
@@ -224,9 +224,9 @@ cannot carry a temperature correction itself. Without `bounds` it gets
 labelled `"-"`. Its sensitivity is zero at `T = ref_T`, so estimating it needs
 data away from `ref_T` (at two or more temperatures alongside the rate constant
 it scales). Only rate constants are corrected: a yield never is. `ref_T` is on
-its condition's scale: declare the condition's `units:` (`K` or `degC`) and a
-`ref_T` on the other scale is refused at load; with no unit, the scale is read
-from the condition's `default` and a mismatch is warned about.
+its condition's scale, which the condition declares as `units:` (`K` or
+`degC`); a `ref_T` on the other scale is refused at load. A temperature
+condition (`T`, or one a correction or block reads) without `units:` is refused.
 
 ## Named rate expressions
 
@@ -383,7 +383,7 @@ The following functions may be called in any rate expression.
 ### Domain functions
 
 - `arrhenius(A, Ea)` — `A * exp(-Ea / (R * T))`, with `R` = 8.314 J/(mol·K), so
-  `Ea` is in J/mol. Requires a condition field named `T` (Kelvin). For the
+  `Ea` is in J/mol and `T` in kelvin (converted if `T` declares `degC`). For the
   `theta**(T - ref_T)` form the activated-sludge models use, give the rate
   constant a [`temperature:` block](#temperature-corrections) instead.
 - `pH_switch(pKa)` — `1 / (1 + 10**(pH - pKa))`, the protonated fraction.

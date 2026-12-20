@@ -35,7 +35,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
-from aquakin.core.conditions import SpatialConditions
+from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
 from aquakin.core.hints import did_you_mean
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.model import CompiledModel
@@ -280,6 +280,9 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
     def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings, inlet=None) -> None:
         conditions.validate_required(model.conditions_required)
+        refuse_conditions_on_other_scale(
+            model.condition_units, conditions.fields, type(self).__name__
+        )
         n_locations = max(conditions.n_locations, 1)
         if n_locations not in (1, grid.n_cells):
             raise ValueError(

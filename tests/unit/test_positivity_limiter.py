@@ -25,7 +25,7 @@ species:
   - {name: D, units: mol/m3, default_concentration: 1.0e-4}
   - {name: E, units: mol/m3, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: A_to_B
     rate: "kA * [A]"
@@ -49,7 +49,7 @@ species:
   - {name: C, units: mol/m3, default_concentration: 2.0e-4}
   - {name: P, units: mol/m3, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: A_B_exchange
     rate: "kf * [A] - kb * [B]"

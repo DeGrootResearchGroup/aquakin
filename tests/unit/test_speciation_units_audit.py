@@ -41,7 +41,7 @@ species:
   - {{name: S_IC, units: {units}, default_concentration: 1.0}}
   - {{name: A, units: mol/L, default_concentration: 1.0}}
 conditions:
-  - {{name: T, default: 293.15}}
+  - {{name: T, units: K, default: 293.15}}
 speciation:
   temperature_field: T
   temperature_units: kelvin

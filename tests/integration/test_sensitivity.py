@@ -445,7 +445,7 @@ species:
   - {name: B, default_concentration: 0.0}
   - {name: C, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: r1
     rate: "k1 * [A]"

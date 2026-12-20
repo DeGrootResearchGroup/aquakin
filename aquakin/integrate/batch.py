@@ -8,7 +8,7 @@ from typing import Any
 
 import jax.numpy as jnp
 
-from aquakin.core.conditions import SpatialConditions
+from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -160,6 +160,9 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
+        refuse_conditions_on_other_scale(
+            model.condition_units, conditions.fields, type(self).__name__
+        )
         init_solver_settings(self, model, settings)
         self.conditions = conditions
         self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
