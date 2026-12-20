@@ -144,7 +144,7 @@ returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
 a finite state is also a `StepCollapseError`, through the same check and message.
 
 **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
-`sampled_rhs`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
+`sampled_rhs`: influent records and `SampledInputUnit`s): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
 short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 
@@ -231,8 +231,8 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   span and an optional `t_eval` at call time; a reactor with the same shape of
   solve uses it rather than writing one jitted body per `SaveAt`.
 - **Located-event segments share one compiled program per solve**
-  (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()`,
-  whether a grid is reported, and `events.segment_signature` (the state events'
+  (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()` (no `atol`: a runtime
+  argument, kept out of the closure), whether a grid is reported, and `events.segment_signature` (the state events'
   `cond_fn` / `direction`). A `cond_fn` keys by its own equality, so wrap it in a
   value object (as `_InRequestedTime`), never a fresh lambda; it must be pure in
   `(t, y, args)` (owner's decision: documented, not keyed on its globals).

@@ -187,6 +187,24 @@ def bm3_biofilm_model():
     return aquakin.load_model_from_file(FIXTURES / "bm3_biofilm.yaml")
 
 
+@pytest.fixture
+def restored_model_cache():
+    """Put ``load_model``'s cache back as the test found it.
+
+    A test that calls ``clear_model_cache()`` uses this. The session model
+    fixtures (``asm1``, ...) hold the objects the cache held, and a plant or
+    spec read later in the same worker loads a model by name: left cleared, the
+    cache hands it a second instance, which ``connect`` refuses (#1525).
+    ``tests/unit/test_model_cache_isolation.py`` checks every caller uses it.
+    """
+    from aquakin.schema import loader
+
+    saved = dict(loader._MODEL_CACHE)
+    yield
+    loader._MODEL_CACHE.clear()
+    loader._MODEL_CACHE.update(saved)
+
+
 # --- Models, conditions and reactors several test modules share -------------
 # ``load_model`` caches by name, so the shipped-model fixtures return the one
 # object every test of that name already shares; each keeps the scope the

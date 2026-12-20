@@ -53,6 +53,14 @@ ENTRY_POINTS = {
     "solve-sensitivity": lambda plant, p: plant.solve_sensitivity(
         p, [PARAM], t_span=T_SPAN, t_eval=T_EVAL
     ),
+    # The plant's default atol is scaled off y0, so a solve traced in y0 hands
+    # the event segments a traced atol, a runtime argument of the cached segment.
+    "jit-events-solve": lambda plant, p: jax.jit(
+        lambda y: plant.solve(
+            t_span=T_SPAN, t_eval=T_EVAL, params=p, y0=y,
+            events=[aquakin.Event(at_times=[5.0])],
+        ).state
+    )(plant.initial_state()),
     "steady-state": lambda plant, p: plant.steady_state(p),
     "grad-steady-state": lambda plant, p: jax.grad(lambda q: jnp.sum(plant.steady_state(q).state))(p),
 }

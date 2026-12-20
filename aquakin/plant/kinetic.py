@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.conditions import refuse_undeclared_conditions
+from aquakin.core.conditions import refuse_conditions_on_other_scale, refuse_undeclared_conditions
 from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.plant.derived import derived
 from aquakin.plant.sized import SizedUnit
@@ -125,8 +125,9 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
     def _build_condition_arrays(self, conditions: Mapping[str, float]) -> dict[str, jnp.ndarray]:
         """:attr:`_condition_arrays` of ``conditions``, checked against the model:
         each condition it requires is given, and the unit's ``conditions`` set
-        none it does not declare (a value the unit fills in from the model's
-        defaults is not checked)."""
+        none it does not declare, each temperature on the scale its condition
+        declares (a value the unit fills in from the model's defaults is not
+        checked)."""
         owner = f"{type(self).__name__} '{self.name}'"
         missing = sorted(set(self.model.conditions_required) - set(conditions))
         if missing:
@@ -135,6 +136,7 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
                 f"values for: {missing}. Provided: {sorted(conditions)}"
             )
         refuse_undeclared_conditions(self.conditions, self.model.conditions_required, owner)
+        refuse_conditions_on_other_scale(self.model.condition_units, self.conditions, owner)
         arrays = {
             cname: jnp.asarray([float(conditions[cname])])
             for cname in self.model.conditions_required

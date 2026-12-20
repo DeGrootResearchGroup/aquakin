@@ -349,7 +349,7 @@ species:
   - {name: A, units: mol/L, default_concentration: 1.0}
   - {name: B, units: mol/L, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: decay
     rate: "k * [A]"
@@ -364,7 +364,7 @@ species:
   - {name: A, units: mol/L, default_concentration: 1.0}
   - {name: B, units: mol/L, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: decay
     rate: "k * [A] * [A]"

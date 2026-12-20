@@ -281,7 +281,7 @@ def test_precipitation_solid_not_declared_species_raises(tmp_path):
           - {name: A, default_concentration: 1.0}
         conditions:
           - {name: pH, default: 7.0}
-          - {name: T, default: 25.0}
+          - {name: T, units: degC, default: 25.0}
         precipitation:
           minerals:
             - name: m
@@ -307,7 +307,7 @@ def test_precipitation_ion_species_not_declared_raises(tmp_path):
           - {name: M_solid, default_concentration: 0.0}
         conditions:
           - {name: pH, default: 7.0}
-          - {name: T, default: 25.0}
+          - {name: T, units: degC, default: 25.0}
         precipitation:
           minerals:
             - name: m
@@ -398,7 +398,7 @@ def test_an_infinite_molar_mass_is_a_validation_error_not_an_overflow(tmp_path):
         model: {name: m}
         species:
           - {name: A, units: g/m3, default_concentration: 1.0}
-        conditions: [{name: T, default: 20.0}]
+        conditions: [{name: T, units: degC, default: 20.0}]
         speciation:
           totals: {carbonate: {species: A, molar_mass: .inf}}
         reactions:
@@ -418,7 +418,7 @@ def test_a_temperature_correction_on_an_undeclared_condition_is_refused_at_load(
         """
         model: {name: m}
         species: [{name: A, default_concentration: 1.0}]
-        conditions: [{name: T, default: 293.15}]
+        conditions: [{name: T, units: K, default: 293.15}]
         reactions:
           - name: r1
             rate: "k * [A]"
@@ -524,7 +524,7 @@ _KELVIN_SPECIATION = """
 model: {{name: sp}}
 species:
   - {{name: A, default_concentration: 1.0e-3}}
-conditions: [{{name: T, default: {T}}}]
+conditions: [{{name: T, units: {T_units}, default: {T}}}]
 speciation:
   temperature_field: T{units}
   totals: {{carbonate: {{species: A, molar_mass: 1.0}}}}
@@ -541,7 +541,8 @@ def _sp_ph(tmp_path, T, units=""):
 
     from aquakin.schema.model_spec import SpeciationUnitsWarning
 
-    p = write_yaml(tmp_path, _KELVIN_SPECIATION.format(T=T, units=units))
+    T_units = "K" if T > 200 else "degC"
+    p = write_yaml(tmp_path, _KELVIN_SPECIATION.format(T=T, T_units=T_units, units=units))
     with _w.catch_warnings(record=True) as caught:
         _w.simplefilter("always")
         m = aquakin.load_model_from_file(p)
@@ -556,17 +557,19 @@ def test_an_omitted_temperature_units_with_a_kelvin_default_warns_and_its_advice
     the pH the Celsius spelling of the same temperature gives."""
     flagged, _ = _sp_ph(tmp_path, 293.15)
     assert len(flagged) == 1
-    assert "speciation: temperature_units is not given" in flagged[0]
-    assert "default 293.15 reads as kelvin. Write 'temperature_units: kelvin'" in flagged[0]
+    assert flagged[0].startswith("speciation: temperature_units is not given")
+    assert "declares units 'K'. Write 'temperature_units: kelvin'" in flagged[0]
     advised, ph_kelvin = _sp_ph(tmp_path, 293.15, "\n  temperature_units: kelvin")
     celsius, ph_celsius = _sp_ph(tmp_path, 20.0)
     assert advised == [] and celsius == []
     assert ph_kelvin == pytest.approx(ph_celsius, rel=1e-12)
 
 
-def test_a_temperature_units_written_as_celsius_is_the_author_s_and_does_not_warn(tmp_path):
-    flagged, _ = _sp_ph(tmp_path, 293.15, "\n  temperature_units: celsius")
-    assert flagged == []
+def test_a_temperature_units_written_as_celsius_on_a_kelvin_condition_is_refused(tmp_path):
+    """Every temperature condition declares its unit (#1476), so a block's
+    explicit scale that contradicts it is an error, not the author's choice."""
+    with pytest.raises(ValueError, match=r"speciation: temperature_units is 'celsius', but condition 'T' declares units 'K'"):
+        _sp_ph(tmp_path, 293.15, "\n  temperature_units: celsius")
 
 
 def test_a_precipitation_block_omitting_temperature_units_warns_too():
@@ -577,7 +580,7 @@ def test_a_precipitation_block_omitting_temperature_units_warns_too():
     data = dict(
         model={"name": "p"},
         species=[{"name": "Ca", "default_concentration": 1.0}, {"name": "X", "default_concentration": 1.0}],
-        conditions=[{"name": "T", "default": 298.15}, {"name": "pH", "default": 7.0}],
+        conditions=[{"name": "T", "units": "K", "default": 298.15}, {"name": "pH", "default": 7.0}],
         precipitation={
             "minerals": [
                 {

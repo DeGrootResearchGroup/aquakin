@@ -23,6 +23,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import KineticUnit
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
@@ -123,19 +124,34 @@ class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         }
         conds = {**defaults, **self.conditions}
         self._init_conditions(conds)
-        # liquid_mask: 1.0 on liquid states, 0.0 on the gas-headspace states.
+
+    @property
+    def _liquid_mask(self) -> jnp.ndarray:
+        """1.0 on the liquid states, 0.0 on the gas-headspace states, from the
+        live ``model`` and ``gas_species`` (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(
+            self, "_liquid_mask_memo", (self.model, self.gas_species), self._build_liquid_mask
+        )
+
+    def _build_liquid_mask(self) -> jnp.ndarray:
+        """Build :attr:`_liquid_mask` from the settings."""
         mask = jnp.ones((self.model.n_species,))
         for sp in self.gas_species:
             if sp in self.model.species_index:
                 mask = mask.at[self.model.species_index[sp]].set(0.0)
-        self._liquid_mask = mask
-        # The gas-transfer stoichiometry scales the headspace gain by the liquid
-        # volume V_liq (a unit of liquid lost to transfer raises the headspace
-        # concentration by V_liq/V_gas). The model ships V_liq at the BSM2
-        # default; slave it to this unit's actual liquid volume so the gas
-        # transfer is correct for any digester size. None if the model has no
-        # V_liq parameter (then the model's own default ratio is used).
-        self._v_liq_idx = self.model.param_index.get("V_liq")
+        return mask
+
+    @property
+    def _v_liq_idx(self) -> int | None:
+        """The model's ``V_liq`` parameter, which :meth:`_reaction` slaves to
+        this unit's liquid volume; ``None`` when the model has none.
+
+        The gas-transfer stoichiometry scales the headspace gain by the liquid
+        volume V_liq (a unit of liquid lost to transfer raises the headspace
+        concentration by V_liq/V_gas). The model ships V_liq at the BSM2
+        default; slaving it makes the transfer correct for any digester size.
+        """
+        return self.model.param_index.get("V_liq")
 
     @property
     def state_size(self) -> int:

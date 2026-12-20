@@ -53,6 +53,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.phases import particulate_species
 from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
 from aquakin.plant._constants import check_positive
@@ -308,8 +309,10 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
     Other Parameters
     ----------------
     particulate_species : sequence of str
-        Species that settle (e.g. the ASM ``X*`` solids); the settling model
-        clarifies these in the decant draw.
+        Species that settle; the settling model clarifies these in the decant
+        draw. Empty (the default): every species the model's ``phase`` marks
+        particulate (:mod:`aquakin.core.phases`; the ASM ``X*``, a lumped TSS
+        state included).
     initial_fraction : float
         Starting fill level ``V0 / full_volume`` (the heel left after the
         previous decant). Default 0.25.
@@ -449,8 +452,10 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         # phase sets its own kLa (``_kla``).
         spec = self._phase_aeration() if self._aerated else None
 
-        # Bind the settling model's particulate mask.
-        self.settling.bind(self.model, list(self.particulate_species))
+        # Bind the settling model's particulate mask; unnamed, the particulates
+        # are the model's (as the MBR's are).
+        settling = self.particulate_species or particulate_species(self.model)
+        self.settling.bind(self.model, list(settling))
         return _PhaseSchedule(
             period=period,
             interior_breaks=interior_breaks,

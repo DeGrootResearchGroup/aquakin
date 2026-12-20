@@ -262,6 +262,9 @@ class Unit(Protocol):
       signal), which keep the plant from caching its recycle maps.
     - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
       control-signal bus, so the recycle-flow solve supplies it.
+    - :class:`SampledInputUnit` (``input_sample_times``) -- reads a record
+      sampled at fixed times (a played-back signal, a sensor's noise), which
+      every dynamic solve steps onto.
     - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
       operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`TemperatureSettable` (``set_temperature``) -- its operating
@@ -692,6 +695,22 @@ class ScheduledSetpointUnit(Protocol):
     """
 
     def scheduled_setpoints(self) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
+class SampledInputUnit(Protocol):
+    """A unit whose right-hand side reads a record sampled at fixed times on the
+    plant's clock and interpolated between them (a played-back control signal,
+    a sensor's noise record).
+
+    ``input_sample_times()`` gives those times, ascending, or ``None`` when the
+    unit reads no record. The step controller sees the record only at a step's
+    stages, so once the plant is quiet one step could span a short feature of
+    it with no stage inside; every dynamic solve therefore ends a step on each
+    of these times, as it does on an influent record's samples.
+    """
+
+    def input_sample_times(self): ...
 
 
 @runtime_checkable

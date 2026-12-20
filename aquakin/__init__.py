@@ -244,7 +244,6 @@ from aquakin.schema.loader import (
     load_model_from_file,
 )
 from aquakin.schema.model_spec import SpeciationUnitsWarning
-from aquakin.schema.temperature_units import TemperatureUnitsWarning
 
 # The utility helpers are aggregated by aquakin.utils (the single utility
 # surface); the top-level namespace re-exports the curated model-analysis subset
@@ -364,7 +363,6 @@ __all__ = [
     "SweepConfig",
     "TanksInSeries",
     "TemperatureModel",
-    "TemperatureUnitsWarning",
     "ThresholdSplitter",
     "Track",
     "TrackSolution",

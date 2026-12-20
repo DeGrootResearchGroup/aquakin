@@ -15,10 +15,19 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import Aeration, CSTRUnit, IdealClarifier, InfluentSeries, Plant, RatioSplitter
+from aquakin.plant import (
+    Aeration,
+    CSTRUnit,
+    ExpressionController,
+    IdealClarifier,
+    InfluentSeries,
+    Plant,
+    RatioSplitter,
+)
 from tests.finite_difference import central_fd
 
 _SPECIES = ("SNH4", "SNO2", "SNO3", "SN2", "XAOB", "XNOB", "XAMX")
+_HOUR = 1.0 / 24.0  # d, the period of the intermittent-aeration cycle
 
 
 @pytest.fixture(scope="module")
@@ -45,20 +54,32 @@ def pna_effluent():
             for i, t in enumerate(t_save)}
 
 
-def _pna_plant():
+def _pna_plant(cycle=None):
     """The low-DO PN/A CSTR fed 500 g N/m3 of ammonium, an ideal clarifier
     returning its underflow (100 m3/d, 10 % of it wasted), seeded with AOB, NOB
     and anammox near its steady level; returns the plant and its seeded initial
-    state."""
+    state.
+
+    ``cycle`` is ``None`` for continuous aeration at kLa 4/d, else
+    ``(kla_on, on_fraction)``: an ``ExpressionController`` sets the kLa to
+    ``kla_on`` for that fraction of every hour and to 0 for the rest."""
     net = aquakin.load_model("asm3_2step_anammox")
     solids = [s for s, phase in net.species_phases.items() if phase == "particulate"]
     tank = CSTRUnit(
         name="reactor", model=net, volume=3000.0, input_port_names=["in", "ras"],
         conditions={"T": 303.15},
-        aeration=Aeration(kla=4.0, species="SO2"), output_port="out",
+        aeration=(Aeration(kla=4.0, species="SO2") if cycle is None
+                  else Aeration(kla_signal="kla_cycle", species="SO2")),
+        output_port="out",
     )
     plant = Plant("pna", time_unit="d")
     plant.add_unit(tank)
+    if cycle is not None:
+        kla_on, on = cycle
+        plant.add_unit(ExpressionController(
+            "cycle", model=None, signal_name="kla_cycle",
+            law="kla_on * step(on * P - mod(t, P))",
+            constants={"kla_on": kla_on, "on": on, "P": _HOUR}))
     plant.add_unit(IdealClarifier("settler", net, underflow_Q=100.0, particulate_species=solids))
     plant.add_unit(RatioSplitter("split", net, {"waste": 0.1, "ras": 0.9}))
     plant.connect("reactor.out", "settler")
@@ -122,3 +143,68 @@ def test_grad_in_anammox_growth_rate_matches_finite_difference():
     g = float(jax.grad(effluent_n2)(p0)[i])
     assert g > 0.0
     assert g == pytest.approx(central_fd(effluent_n2, p0, i), rel=1e-4, abs=0.0)
+
+
+def test_aeration_cycle_is_on_for_its_fraction_of_each_hour():
+    """The cycle law publishes ``kla_on`` for the first quarter of every hour
+    and 0 for the rest, on the plant clock in days."""
+    plant, y0 = _pna_plant(cycle=(16.0, 0.25))
+    kla = {t: float(plant.signals_at(t * _HOUR, y0)["kla_cycle"])
+           for t in (0.0, 0.1, 0.24, 0.26, 0.9, 3.1, 3.5)}
+    assert kla == {0.0: 16.0, 0.1: 16.0, 0.24: 16.0, 0.26: 0.0, 0.9: 0.0, 3.1: 16.0, 3.5: 0.0}
+
+
+@pytest.fixture(scope="module")
+def intermittent_last_day():
+    """The continuous PN/A plant run 400 d to its steady state, then each of
+    two aeration cycles of the same mean kLa (4/d) run 30 d from that state;
+    the mean effluent nitrogen, reactor biomass and dissolved oxygen over the
+    last day (24 whole cycles) of each run, keyed ``None`` for the continuous
+    run and by ``(kla_on, on_fraction)`` for a cycle."""
+    plant, y0 = _pna_plant()
+    t_end = 400.0
+    sol = plant.solve(t_span=(0.0, t_end), t_eval=jnp.linspace(t_end - 1.0, t_end, 97), y0=y0,
+                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
+    out = {None: _last_day(plant, sol)}
+    warm = sol.state[-1]
+    for cycle in ((16.0, 0.25), (40.0, 0.10)):
+        cyc, _ = _pna_plant(cycle=cycle)
+        s = cyc.solve(t_span=(0.0, 30.0), t_eval=jnp.linspace(29.0, 30.0, 97), y0=warm,
+                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
+        out[cycle] = _last_day(cyc, s)
+    return out
+
+
+def _last_day(plant, sol):
+    eff = plant.stream(sol, "settler.overflow")
+    tank = plant.stream(sol, "reactor.out")
+    r = {s: float(np.mean(eff.C_named(s))) for s in ("SNH4", "SNO2", "SNO3")}
+    r |= {s: float(np.mean(tank.C_named(s))) for s in ("XAOB", "XNOB", "XAMX")}
+    do = np.asarray(tank.C_named("SO2"))
+    r["DO_mean"], r["DO_max"] = float(do.mean()), float(do.max())
+    r["removal"] = (500.0 - r["SNH4"] - r["SNO2"] - r["SNO3"]) / 500.0
+    return r
+
+
+@pytest.mark.slow
+def test_intermittent_aeration_keeps_the_continuous_removal(intermittent_last_day):
+    """kLa 16/d for a quarter of each hour (the continuous mean, 4/d) keeps the
+    continuous tank's nitrogen removal and its anammox, while the dissolved
+    oxygen now swings: its peak is several times its mean."""
+    cont, cyc = intermittent_last_day[None], intermittent_last_day[(16.0, 0.25)]
+    assert cyc["removal"] == pytest.approx(cont["removal"], abs=0.01)
+    assert cyc["XAMX"] == pytest.approx(cont["XAMX"], rel=0.05)
+    assert cyc["XNOB"] < 1.0
+    assert cyc["DO_max"] > 3.0 * cyc["DO_mean"]
+    assert cont["DO_max"] < 1.1 * cont["DO_mean"]  # continuous: no swing
+
+
+@pytest.mark.slow
+def test_short_strong_aeration_pulses_wash_out_the_ammonia_oxidizers(intermittent_last_day):
+    """kLa 40/d for a tenth of each hour has the same mean kLa, but the AOB
+    grow only while the air is on: within a month most of them are gone, too
+    little nitrite is made and ammonium passes through."""
+    cont, cyc = intermittent_last_day[None], intermittent_last_day[(40.0, 0.10)]
+    assert cyc["XAOB"] < 0.3 * cont["XAOB"]
+    assert cyc["removal"] < 0.5
+    assert cyc["SNH4"] > 100.0 * cont["SNH4"]

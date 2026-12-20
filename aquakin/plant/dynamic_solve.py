@@ -73,6 +73,7 @@ from aquakin.plant.results import (
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
+    SampledInputUnit,
     VolumeScheduledUnit,
 )
 
@@ -389,15 +390,17 @@ def _window_events(self, events, t0, t1, time_factor, params):
 
 
 def input_sample_times(self) -> jnp.ndarray | None:
-    """The sample times of the plant's time-varying influent records.
+    """The sample times of the plant's time-varying records.
 
-    The influents are interpolated linearly between their samples, and the step
-    controller sees an influent only at a step's stages: once the plant is quiet
+    Those are the influent records and the records units read
+    (:class:`~aquakin.plant.units.SampledInputUnit`: a played-back signal, a
+    sensor's noise). Each is interpolated linearly between its samples, and the
+    step controller sees it only at a step's stages: once the plant is quiet
     one step can span a short feature of a record (a pulse, a storm peak) with
     no stage inside it, see an error estimate of zero and be accepted. Every
     dynamic solve therefore ends a step on each of these times
-    (:func:`sampled_rhs`). A record whose samples are all equal, or one that is
-    traced (its times cannot be read), adds none.
+    (:func:`sampled_rhs`). An influent record whose samples are all equal, or
+    one that is traced (its times cannot be read), adds none.
 
     Returns
     -------
@@ -412,6 +415,11 @@ def input_sample_times(self) -> jnp.ndarray | None:
         and not is_traced(series.t)
         and _varies_in_time(series)
     ]
+    for unit in self.units.values():
+        if isinstance(unit, SampledInputUnit):
+            unit_times = unit.input_sample_times()
+            if unit_times is not None:
+                times.append(np.asarray(unit_times))
     return jnp.asarray(np.unique(np.concatenate(times))) if times else None
 
 
@@ -1233,17 +1241,16 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
     """The compiled one-segment solve of the ``events=`` path, cached per plant.
 
     Keyed, in ``_jit_cache``, by everything the compiled program depends on:
-    the solver settings (``rtol``, the ``atol`` values, the adjoint, ``dtmax``,
-    ``max_steps``, ``order``, ``factormax``, the solver by value), the root-find
-    tolerances, whether a ``t_eval`` grid is reported, the state events located
-    in-solve (:func:`~aquakin.integrate.events.segment_signature`) and the
-    recycle map-constancy verdicts the RHS is specialised on. The segment
-    bounds, the grid, ``y0``, ``params`` and the maps are runtime arguments, so
-    they are not keyed (JAX's own cache covers their shapes); the plant's units,
-    wiring and conditions are fixed for the life of the cache, which
-    :meth:`_structure_changed` and the condition mutators drop. Under tracing
-    (a traced ``atol``) the key cannot be formed and the solver is built
-    uncached.
+    the solver settings (``rtol``, the adjoint, ``dtmax``, ``max_steps``,
+    ``order``, ``factormax``, the solver by value), the root-find tolerances,
+    whether a ``t_eval`` grid is reported, the state events located in-solve
+    (:func:`~aquakin.integrate.events.segment_signature`) and the recycle
+    map-constancy verdicts the RHS is specialised on. The segment bounds, the
+    grid, ``y0``, ``params``, ``atol`` (scaled off ``y0`` by default) and the
+    maps are runtime arguments, so they are not keyed (JAX's own cache covers
+    their shapes); the plant's units, wiring and conditions are fixed for the
+    life of the cache, which :meth:`_structure_changed` and the condition
+    mutators drop.
 
     Parameters
     ----------

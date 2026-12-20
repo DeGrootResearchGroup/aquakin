@@ -24,15 +24,14 @@ def test_load_model_returns_cached_object():
     assert a is b  # same object -> stable id for the solver cache
 
 
-def test_clear_model_cache_forces_reload():
+def test_clear_model_cache_forces_reload(restored_model_cache):
     from aquakin.schema.loader import clear_model_cache
 
     a = aquakin.load_model("asm1")
     clear_model_cache()
     b = aquakin.load_model("asm1")
     assert a is not b
-    # Re-cache so other tests keep sharing one object.
-    assert aquakin.load_model("asm1") is b
+    assert aquakin.load_model("asm1") is b  # the new object is cached in turn
 
 
 # ----- Cross-instance reactor solver cache --------------------------------

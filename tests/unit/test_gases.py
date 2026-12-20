@@ -149,7 +149,7 @@ species:
   - {{name: SCH4, units: g_COD/m3}}
   - {{name: SIC, units: g_C/m3}}
 conditions:
-  - {{name: T, default: 298.15}}
+  - {{name: T, {T}}}
 {extra_conditions}
 parameters:
   k: {{value: 1.0, units: 1/d}}
@@ -162,10 +162,10 @@ reactions:
 """
 
 
-def _load(tmp_path, gases, extra_conditions=""):
+def _load(tmp_path, gases, extra_conditions="", T="units: K, default: 298.15"):
     path = tmp_path / "m.yaml"
     path.write_text(
-        _MODEL.format(gases=textwrap.indent(gases, "  "), extra_conditions=extra_conditions)
+        _MODEL.format(gases=textwrap.indent(gases, "  "), extra_conditions=extra_conditions, T=T)
     )
     return aquakin.load_model_from_file(path)
 
@@ -192,6 +192,7 @@ def test_celsius_temperature_is_converted(tmp_path):
     m = _load(
         tmp_path,
         "temperature_units: celsius\nspecies:\n  SCH4: {gas: CH4, molar_mass: 64000}\n",
+        T="units: degC, default: 25.0",
     )
     assert m.gases.kelvin(25.0) == pytest.approx(298.15)
 

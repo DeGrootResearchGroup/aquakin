@@ -4,6 +4,8 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.core import conditions as _conditions
+from aquakin.core import temperature as _temperature
 from aquakin.core.conditions import OperatingConditions, SpatialConditions
 
 # ----- OperatingConditions (0-D alias) ------------------------------------
@@ -205,3 +207,65 @@ def test_reactor_refuses_a_state_derived_condition(adm1):
 def test_reactor_refuses_a_misspelt_condition(asm1):
     with pytest.raises(ValueError, match=r"\['Temp'\] are not declared by the model, .* \['T'\]"):
         aquakin.BatchReactor(asm1, OperatingConditions(T=293.15, Temp=283.15))
+
+
+# ----- a temperature on the other scale from the declared one (#1476) ------
+
+def test_reactor_refuses_celsius_for_a_kelvin_model(asm1):
+    """asm1 declares T in K: 15.0 would run every rate at theta ** (15 - 293.15),
+    no reaction at all (#1476). Refused, and the value the message gives runs."""
+    with pytest.raises(ValueError, match=r"BatchReactor: condition 'T' \(declared 'K'\) is in "
+                       r"kelvin, but 15\.0 reads as Celsius; pass 288\.15 for 15 °C"):
+        aquakin.BatchReactor(asm1, OperatingConditions(T=15.0))
+    reactor = aquakin.BatchReactor(asm1, OperatingConditions(T=288.15))
+    assert float(reactor.conditions.fields["T"][0]) == 288.15
+
+
+def test_reactor_refuses_kelvin_for_a_celsius_model():
+    """wats_sewer declares T in degC: 293.15 would scale its rates by about
+    1e3 to 1e8 (#1476). Refused, naming the Celsius value to pass."""
+    wats = aquakin.load_model("wats_sewer")
+    given = {**wats.condition_defaults(), "T": 293.15}
+    with pytest.raises(ValueError, match=r"is in Celsius, but 293\.15 reads as kelvin; pass 20 "):
+        aquakin.BatchReactor(wats, OperatingConditions(**given))
+    reactor = aquakin.BatchReactor(wats, OperatingConditions(**{**given, "T": 20.0}))
+    assert float(reactor.conditions.fields["T"][0]) == 20.0
+
+
+def test_dispersed_flow_reactor_refuses_a_temperature_on_the_other_scale(asm1):
+    with pytest.raises(ValueError, match=r"DispersedFlowReactor: condition 'T' .* 15\.0 reads"):
+        aquakin.DispersedFlowReactor(
+            asm1,
+            SpatialConditions.uniform(T=15.0),
+            aquakin.AxialGeometry(1.0, 10),
+            0.05,
+            dispersion_number=0.1,
+        )
+
+
+def test_a_condition_without_a_declared_unit_is_not_checked():
+    """A T declaring no unit keeps being read as given (an owner decision is
+    pending for it), and a condition whose unit is not a temperature is skipped."""
+    _conditions.refuse_conditions_on_other_scale({"T": "", "pH": "-"}, {"T": [15.0], "pH": [7.0]})
+
+
+def test_every_location_is_checked_and_a_traced_value_is_passed():
+    """One location on the other scale among several is refused; a value traced
+    for a derivative cannot be read, so the check passes it (and the gradient of
+    a function calling it is the function's own)."""
+    import jax
+
+    with pytest.raises(ValueError, match=r"but 20\.0 reads as Celsius"):
+        _temperature.refuse_temperature_on_other_scale(jnp.array([293.15, 20.0]), "kelvin")
+
+    def f(T):
+        _temperature.refuse_temperature_on_other_scale(T, "kelvin")
+        return 3.0 * T
+
+    assert float(jax.grad(f)(15.0)) == 3.0
+
+
+def test_plug_flow_reactor_refuses_a_temperature_on_the_other_scale(asm1):
+    with pytest.raises(ValueError, match=r"PlugFlowReactor: condition 'T' .* 15\.0 reads as Celsius"):
+        aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=15.0), 5, 1.0, 0.1)
+    assert aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=288.15), 5, 1.0, 0.1).n_points == 5

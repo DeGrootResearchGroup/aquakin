@@ -439,7 +439,7 @@ def test_speciation_produces_declared_condition_raises():
             "model: {name: b, description: d}\n"
             + _SPECIES_A
             + """conditions:
-  - {name: T, default: 298.15}
+  - {name: T, units: K, default: 298.15}
   - {name: pH, default: 7.0}
 speciation:
   field: pH
@@ -484,7 +484,7 @@ def test_precipitation_reads_undeclared_condition_raises():
         _load_yaml(
             "model: {name: b, description: d}\n"
             + _PRECIP_SPECIES
-            + "conditions:\n  - {name: T, default: 298.15}\n"
+            + "conditions:\n  - {name: T, units: K, default: 298.15}\n"
             + _PRECIP_MINERAL
         )
 
@@ -495,7 +495,7 @@ def test_precipitation_produces_declared_condition_raises():
     with pytest.raises(ValueError, match=r"precipitation .* produces field"):
         _load_yaml(
             "model: {name: b, description: d}\n" + _PRECIP_SPECIES + "conditions:\n"
-            "  - {name: T, default: 298.15}\n"
+            "  - {name: T, units: K, default: 298.15}\n"
             "  - {name: pH, default: 7.0}\n"
             "  - {name: SI_struvite, default: 0.0}\n" + _PRECIP_MINERAL
         )

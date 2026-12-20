@@ -320,7 +320,7 @@ model: {name: no_composition_toy, version: "1.0", description: "test", reference
 species:
   - {name: SS, units: "g_COD/m3", default_concentration: 1.0}
   - {name: SO, units: "g_O2/m3",  default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: respiration
     rate: "k * [SS]"

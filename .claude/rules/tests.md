@@ -171,8 +171,9 @@ solve's adjoint.
   model with the tests pasted in.
 - Tests may use private names to *inspect* (`plant._jit_cache`), but a test that
   needs a private hook to *set up* is telling you the public seam is missing.
-- Do not depend on execution order or leave process-global state changed
-  (`clear_model_cache()`, x64, warnings filters); restore it in a fixture.
+- Do not depend on execution order or leave process-global state changed (x64,
+  warnings filters); restore it in a fixture. A test calling `clear_model_cache()`
+  takes `restored_model_cache` (`tests/unit/test_model_cache_isolation.py`).
 
 ## Tiers and what actually runs
 

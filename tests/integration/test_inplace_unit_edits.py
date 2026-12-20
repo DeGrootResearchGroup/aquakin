@@ -363,3 +363,23 @@ def test_an_ifas_edit_it_refuses_is_refused_at_its_next_use(asm1):
     unit.fill_fraction = 1.5
     with pytest.raises(ValueError, match="fill_fraction must be in"):
         unit.rhs(0.0, unit.initial_state(), feed, asm1.default_parameters())
+
+
+def test_a_digester_gas_species_edit_dilutes_as_a_digester_built_with_it(adm1):
+    """The digester's liquid mask (which states the feed dilutes) follows an
+    edit of ``gas_species``: with none named, the headspace states are diluted
+    too, as in a digester built that way, and differently from before."""
+    from aquakin.plant import ADM1DigesterUnit
+
+    C, params = adm1.default_concentrations(), adm1.default_parameters()
+    feed = {"inlet": Stream(Q=jnp.asarray(170.0), C=C * 1.5, model=adm1)}
+
+    def rhs(unit):
+        return np.asarray(unit.rhs(0.0, C, feed, params))
+
+    edited = ADM1DigesterUnit(name="d", model=adm1, volume=3400.0)
+    before = rhs(edited)
+    edited.gas_species = ()
+    fresh = ADM1DigesterUnit(name="d", model=adm1, volume=3400.0, gas_species=())
+    np.testing.assert_array_equal(rhs(edited), rhs(fresh))
+    assert np.max(np.abs(rhs(edited) - before)) > 1e-3

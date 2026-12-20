@@ -168,3 +168,13 @@ def test_subtract_parenthesises_negative_right_operand():
     a = ParamNode("a")
     assert to_latex(SubtractNode(a, ConstantNode(-2.0))) == r"a - \left(-2\right)"
     assert to_latex(SubtractNode(a, NegateNode(a))) == r"a - \left(-a\right)"
+
+
+def test_arrhenius_on_a_celsius_T_shows_the_kelvin_conversion():
+    from aquakin.core.nodes import ArrheniusCelsiusNode
+
+    out = to_latex(ArrheniusCelsiusNode(ParamNode("A"), ParamNode("Ea")))
+    assert out == r"A \exp\!\left(-\frac{Ea}{R\,(T + 273.15)}\right)"
+    assert to_latex(ArrheniusNode(ParamNode("A"), ParamNode("Ea"))) == (
+        r"A \exp\!\left(-\frac{Ea}{R\,T}\right)"
+    )

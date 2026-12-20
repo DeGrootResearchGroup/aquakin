@@ -302,7 +302,7 @@ species:
   - {{name: S_A, default_concentration: 1.0, units: "mol/m3"}}
   - {{name: X_MA, default_concentration: 1.0e-4, units: "mol/m3"}}
 conditions:
-  - {{name: T, default: 293.15}}
+  - {{name: T, units: K, default: 293.15}}
   - {{name: pH, default: 7.0}}
 clip_negative_states: true
 precipitation:
@@ -359,7 +359,7 @@ species:
   - {name: S_M, default_concentration: 1.0}
   - {name: S_P, default_concentration: 1.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
   - {name: pH, default: 7.0}
 precipitation:
   minerals:
@@ -383,7 +383,7 @@ model: {name: bad2, version: "1.0", description: x}
 species:
   - {name: S_M, default_concentration: 1.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
   - {name: pH, default: 7.0}
 precipitation:
   minerals:
