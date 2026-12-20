@@ -31,6 +31,7 @@ conditions:
     default: 0.25
   - name: T
     description: "Temperature (K), unused in the rates."
+    units: K
     default: 293.15
 
 reactions:

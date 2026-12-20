@@ -38,8 +38,8 @@ species counted as an element (`g_N/m3`, `gP/m3`) takes that element's weight,
 so ammonia in g N/m³ is 14000, not 17000. A value that does not fit the
 species' declared units raises a `SpeciationUnitsWarning` when the model is
 loaded, as does a block that leaves
-`temperature_units` at its `celsius` default while its temperature condition's
-default is above 200 (which reads as kelvin). `n_iter` (default 40) must be at
+`temperature_units` at its `celsius` default while its temperature condition
+declares kelvin units. `n_iter` (default 40) must be at
 least 20. `activity_model:` (`none`,
 `davies` or `debye_huckel`) adds activity corrections. The shipped `adm1` and
 `wats_sewer` models are complete examples.

@@ -19,6 +19,7 @@ species:
 conditions:
   - name: T
     description: "Temperature (K), unused."
+    units: K
     default: 293.15
 
 reactions:
