@@ -112,3 +112,70 @@ def test_sensitivity_through_a_short_pulse(pulse_plant, corrector):
     )
     expected = float(jax.grad(_pulse_value)(0.1))
     assert float(np.asarray(S)[0, 0, 0]) == pytest.approx(expected, rel=1e-3)
+
+
+def _kla_pulse_plant(model, source):
+    """A tank fed nothing, aerated on ``A`` (saturation 4) with a kLa read
+    from the signal bus, which a 2 s pulse of 1 at ``T_PULSE`` drives: played
+    back by a ``RecordedSignal`` (``source="recorded"``), or the noise of a
+    sensor whose own reading is 0 (it lags a signal held at 0)."""
+    from aquakin.plant import (
+        Aeration,
+        ExpressionController,
+        RecordedSignal,
+        Sensor,
+        SignalRecord,
+    )
+    from aquakin.plant.noise import NoiseRecord
+
+    plant = Plant("kla_pulse", time_unit="s")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=model,
+            volume=100.0,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+            aeration=Aeration(species="A", kla_signal="kla", do_sat=4.0),
+        )
+    )
+    plant.add_influent(
+        "feed",
+        InfluentSeries(t=jnp.asarray([0.0, T_END]), Q=jnp.full((2,), 10.0),
+                       C=jnp.zeros((2, 2)), model=model),
+        to="tank.inlet",
+    )
+    t = [0.0, T_PULSE - 1e-3, T_PULSE, T_PULSE + WIDTH, T_PULSE + WIDTH + 1e-3, T_END]
+    value = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    if source == "recorded":
+        plant.add_unit(RecordedSignal("log", signal_name="kla", record=SignalRecord(t, value)))
+    else:
+        plant.add_unit(ExpressionController("zero", signal_name="u", law="0"))
+        plant.add_unit(Sensor("probe", measured_signal="u", signal_name="kla", tau=1.0,
+                              noise=NoiseRecord(t, value)))
+    return plant
+
+
+@pytest.mark.parametrize("source", ["recorded", "noise"])
+def test_a_short_pulse_in_a_unit_record_is_not_stepped_over(simple_model, source):
+    """A 2 s kLa pulse 300 s into a quiet run, from a played-back signal or a
+    sensor's noise record, raises ``A`` (to about 1.115 five seconds later). It
+    used to leave ``A = 0``: the step spanned the pulse. The reference is the
+    same solve with its step capped at 0.05 s (``dtmax``, through the solve),
+    which resolves the pulse without landing on the samples."""
+    plant = _kla_pulse_plant(simple_model, source)
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    window = dict(t_eval=jnp.asarray([T_QUERY]), y0=y0)
+    default = plant.solve((0.0, T_END), **window)
+    capped = plant.solve(
+        (0.0, T_END),
+        integrator=aquakin.IntegratorConfig(dtmax=0.05),
+        diff=aquakin.DifferentiationConfig(method="through_solve"),
+        **window,
+    )
+    a = float(default.C_named("tank", "A")[0])
+    # The ideal 2 s pulse gives 4/1.2 (1 - exp(-2.4)) exp(-1) = 1.115; the
+    # record's 1 ms ramps move it in the fourth figure.
+    assert a == pytest.approx(1.115, rel=1e-2)
+    # Two adaptive solves at rtol 1e-6, held two decades above it.
+    assert a == pytest.approx(float(capped.C_named("tank", "A")[0]), rel=1e-4)
