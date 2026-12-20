@@ -171,26 +171,12 @@ def test_an_explicit_nitrate_species_is_credited_and_an_unknown_one_raises():
         net.check_conservation(nitrate="SNO3")
 
 
-# Carbon content (kmol C/kg COD) of each ADM1 species, by the parameter that
-# holds it; S_IC is inorganic carbon itself. Species absent here (S_h2, S_IN,
-# the ions, the headspace pools) carry no carbon in the balance.
-_ADM1_CARBON = {
-    "S_su": "C_su", "S_aa": "C_aa", "S_fa": "C_fa", "S_va": "C_va",
-    "S_bu": "C_bu", "S_pro": "C_pro", "S_ac": "C_ac", "S_ch4": "C_ch4",
-    "S_I": "C_sI", "X_c": "C_xc", "X_ch": "C_ch", "X_pr": "C_pr",
-    "X_li": "C_li", "X_I": "C_xI",
-    **{f"X_{g}": "C_bac" for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2")},
-}
-
-
 def _adm1_carbon_residuals(net, params):
-    """Net carbon each reaction creates per unit rate (kmol C per kg COD)."""
-    p = np.asarray(params)
-    content = np.zeros(len(net.species))
-    for sp, par in _ADM1_CARBON.items():
-        content[net.species_index[sp]] = p[net.param_index[par]]
-    content[net.species_index["S_IC"]] = 1.0
-    return np.asarray(net.compute_stoich(params)) @ content
+    """Net carbon each reaction creates per unit rate (kmol C per kg COD), from
+    the model's own composition table at ``params``."""
+    names, quantities, res = conservation_residuals(net, net.composition(params=params), params)
+    assert names == list(net.reaction_names)
+    return res[:, quantities.index("C")]
 
 
 @pytest.mark.parametrize("perturbed", [False, True], ids=["defaults", "calibrated"])
@@ -202,9 +188,11 @@ def test_adm1_conserves_carbon_in_every_biochemical_reaction(perturbed):
     C_bac - C_xc = 0.00344 kmol C/kg COD to inorganic carbon, as BSM2 does
     (#1465); without that term every decay row lost it. The balance is written
     symbolically, so it must still close with the carbon contents and yields
-    moved off their defaults (``calibrated``). The gas transfer and outflow
-    rows are excluded: liquid and headspace concentrations are on different
-    volumes (their acknowledged convention)."""
+    moved off their defaults (``calibrated``); the carbon contents are the
+    model's composition table (``net.composition``), so a variant that
+    ``extends: adm1`` is held to the same table. The gas transfer and outflow
+    rows are excluded: they acknowledge their carbon (concentrations on
+    different volumes, an open boundary)."""
     net = aquakin.load_model("adm1")
     params = net.default_parameters()
     if perturbed:
@@ -229,3 +217,34 @@ def test_adm1_decay_releases_the_biomass_carbon_excess():
     for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2"):
         row = net.reaction_names.index(f"decay_X_{g}")
         assert stoich[row, ic] == pytest.approx(0.0313 - 0.02786, rel=1e-12)
+
+
+def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
+    """ADM1's composition table carries carbon, so ``check_conservation`` sees a
+    carbon leak the stoichiometry alone does not show (#1465): with the decay
+    rows' ``S_IC: C_bac - C_xc`` removed, every one of the seven decay rows is
+    reported, each losing C_bac - C_xc = 0.00344 kmol C/kg COD; with them in
+    place, carbon closes on every reaction but the four gas rows, which
+    acknowledge it. The leak is below the default ``tol`` (1e-2) in kmol C, so
+    the audit is run at 1e-9."""
+    from aquakin.schema.loader import shipped_model_text
+
+    text = shipped_model_text("adm1")
+    leaky_text = text.replace(' S_IC: "C_bac - C_xc",', "")
+    assert text.count(' S_IC: "C_bac - C_xc",') == 7
+    path = tmp_path / "adm1.yaml"
+    path.write_text(leaky_text)
+    leaky = aquakin.load_model_from_file(path)
+    findings = leaky.check_conservation(quantities=["C"], tol=1e-9)
+    decay = [f"decay_X_{g}" for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2")]
+    assert [r for r, _, _ in findings] == decay
+    for _, q, residual in findings:
+        assert q == "C"
+        assert residual == pytest.approx(-(0.0313 - 0.02786), rel=1e-12)
+
+    net = aquakin.load_model("adm1")
+    assert net.check_conservation(quantities=["C"], tol=1e-9) == []
+    held = net.check_conservation(quantities=["C"], tol=1e-9, include_acknowledged=True)
+    assert [r for r, _, _ in held] == [
+        "transfer_ch4", "transfer_co2", "gas_outflow_ch4", "gas_outflow_co2"
+    ]

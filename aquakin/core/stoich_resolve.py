@@ -63,8 +63,22 @@ def is_auto(coef: Any) -> bool:
 
 
 def _numeric_content(species_composition: dict, sp: str, q: str, rxn_name: str) -> float:
-    """Species ``sp``'s declared content of ``q`` (0 when absent), refusing an expression."""
-    value = species_composition.get(sp, {}).get(q, 0.0)
+    """Species ``sp``'s declared content of ``q`` (0 when absent), refusing an expression.
+
+    A content declared under a name that differs from ``q`` only by case (``cod``
+    for ``COD``) is refused rather than read as no content, which would give the
+    ``auto`` coefficient a wrong value without a word.
+    """
+    declared = species_composition.get(sp, {})
+    if q not in declared:
+        near = sorted(k for k in declared if k.lower() == q.lower())
+        if near:
+            raise ValueError(
+                f"reaction '{rxn_name}': its 'auto' coefficient is balanced on {q}, but "
+                f"'{sp}' declares {near[0]!r} in its composition, which differs only by "
+                f"case; quantity names are case-sensitive, so write {q!r}."
+            )
+    value = declared.get(q, 0.0)
     if isinstance(value, str):
         raise ValueError(
             f"reaction '{rxn_name}': its 'auto' coefficient is balanced on the "
@@ -191,8 +205,12 @@ def _resolved(rxn, species_composition: dict, model_conserved_for):
     for a, sp in enumerate(auto_species):
         terms = []
         for ksp in known:
-            w = -float(sum(Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)))
-            if abs(w) > _RESID_TOL:  # drop structural-zero weights
+            parts = [Minv[a, q] * content(ksp, qn) for q, qn in enumerate(conserved)]
+            w = -float(sum(parts))
+            # Drop a weight that is zero up to the rounding of its own sum (a
+            # structural zero), judged relative to the size of its parts: an
+            # absolute cut-off would also drop a genuinely small weight.
+            if abs(w) > _RESID_TOL * float(sum(abs(p) for p in parts)):
                 terms.append(f"({w!r}) * ({_coeff_str(stoich[ksp])})")
         stoich[sp] = " + ".join(terms) if terms else "0.0"
     return rxn.model_copy(update={"stoichiometry": stoich})

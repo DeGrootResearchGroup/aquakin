@@ -153,6 +153,14 @@ def test_endogenous_maintenance_runs_without_substrate(net, cond, substrate, pat
         assert r[f"maint_{path}_SB_biomass"] == pytest.approx(total / 2, rel=1e-12)
 
 
+def test_biofilm_growth_constant_is_the_published_typical_value(net):
+    """The half-order aerobic biofilm growth constant k_1/2 is the typical value
+    Calabro et al. (2009) give, 4.0 g O2^0.5 m^-0.5 d^-1 (range 2.0-6.0; the WATS
+    book calibrates 6 for one site), not the 18 the model carried (#1484)."""
+    k = float(net.default_parameters()[net.param_index["k_12_o2"]])
+    assert k == pytest.approx(4.0, rel=1e-12)
+
+
 _BIOFILM_HYDROLYSIS = [
     f"{mode}_hydrolysis_{xs}_biofilm"
     for xs in ("XS1", "XS2")
