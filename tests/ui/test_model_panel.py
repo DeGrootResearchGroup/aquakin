@@ -90,6 +90,92 @@ def test_the_edits_hold_only_what_changed_where_aquakin_reads_it():
     ]
 
 
+def test_each_reaction_holds_an_entry_per_species_those_it_names_first():
+    draft = model_form.draft_of(DOCUMENT)
+    assert draft["reactions"][1]["stoichiometry"] == [
+        {"species": "X", "value": "-1.0", "listed": True},
+        {"species": "S", "value": "", "listed": False},
+    ]
+    assert [e["species"] for e in draft["reactions"][0]["stoichiometry"]] == ["S", "X"]
+    assert draft["reactions"][0]["new"] is False
+
+
+def test_coefficients_given_and_emptied_are_added_and_removed():
+    draft = model_form.draft_of(DOCUMENT)
+    draft["reactions"][0]["stoichiometry"][1]["value"] = " "  # growth's X emptied
+    draft["reactions"][1]["stoichiometry"][1]["value"] = "0.5"  # decay given S
+    edits = model_form.edits(DOCUMENT, draft)
+    assert edits == {"reactions": {"growth": {"stoichiometry": {"X": None}},
+                                   "decay": {"stoichiometry": {"S": "0.5"}}}}
+    assert model_form.expressions(edits) == [
+        {"field": "reactions.decay.stoichiometry.S", "expression": "0.5",
+         "kind": "stoichiometry", "reaction": "decay"},
+    ]
+
+
+def test_a_reaction_added_and_one_removed_are_in_the_edits():
+    draft = model_form.add_reaction(model_form.draft_of(DOCUMENT), DOCUMENT["species"])
+    new = draft["reactions"][-1]
+    assert new == {"name": "", "description": "", "rate": "", "new": True, "stoichiometry": [
+        {"species": "S", "value": "", "listed": False},
+        {"species": "X", "value": "", "listed": False},
+    ]}
+    new["name"], new["rate"] = " uptake ", "mu * [S]"
+    new["stoichiometry"][0]["value"] = "-1"
+    draft = model_form.remove_reaction(draft, 1)  # decay, and its own parameter b
+    assert [p["name"] for p in draft["parameters"]] == ["mu"]
+    edits = model_form.edits(DOCUMENT, draft)
+    assert edits == {
+        "reactions": {"uptake": {"new": True, "rate": "mu * [S]", "stoichiometry": {"S": "-1"}}},
+        "remove": {"reactions": ["decay"]},
+    }
+    assert model_form.expressions(edits) == [
+        {"field": "reactions.uptake.rate", "expression": "mu * [S]", "kind": "rate",
+         "reaction": "uptake"},
+        {"field": "reactions.uptake.stoichiometry.S", "expression": "-1",
+         "kind": "stoichiometry", "reaction": "uptake"},
+    ]
+    draft["reactions"][1]["description"] = "uptake of S"
+    assert model_form.edits(DOCUMENT, draft)["reactions"]["uptake"]["description"] == "uptake of S"
+    # A new reaction is removed without touching the model's parameters.
+    assert model_form.remove_reaction(draft, 1)["parameters"] == draft["parameters"]
+
+
+def test_an_edit_to_a_removed_reactions_parameter_goes_with_it():
+    draft = model_form.draft_of(DOCUMENT)
+    draft["parameters"][1]["value"] = "0.5"  # decay's b
+    draft["reactions"].pop(1)  # as the page leaves it, the row still there
+    assert model_form.edits(DOCUMENT, draft) == {"remove": {"reactions": ["decay"]}}
+
+
+def test_a_new_reactions_errors_go_under_its_name():
+    draft = model_form.add_reaction(model_form.draft_of(DOCUMENT), DOCUMENT["species"])
+    draft["reactions"][2]["name"] = "uptake"
+    errors = [
+        {"field": "reactions.uptake.name", "error": "bad name"},
+        {"field": "reactions.uptake.stoichiometry", "error": "needs a coefficient"},
+        {"field": "reactions.uptake.stoichiometry.X", "error": "bad coefficient"},
+    ]
+    assert model_form.field_errors(errors, draft) == (
+        {"name.2": "bad name", "stoich.2.1": "bad coefficient"}, []
+    )
+    assert model_form.draft_errors(draft) == {}
+
+
+def test_a_new_reaction_named_as_another_is_the_drafts_own_error():
+    draft = model_form.add_reaction(model_form.draft_of(DOCUMENT), DOCUMENT["species"])
+    draft = model_form.add_reaction(draft, DOCUMENT["species"])
+    draft["reactions"][2]["name"] = "decay"
+    draft["reactions"][3]["name"] = "decay "
+    assert model_form.draft_errors(draft) == {
+        "name.2": "another reaction is named 'decay'",
+        "name.3": "another reaction is named 'decay'",
+    }
+    draft["reactions"][2]["name"] = ""
+    draft["reactions"][3]["name"] = ""
+    assert model_form.draft_errors(draft) == {}  # aquakin asks for each name
+
+
 def test_errors_go_under_their_field_or_the_model():
     draft = model_form.add_parameter(model_form.draft_of(DOCUMENT), "k")
     errors = [
@@ -295,6 +381,80 @@ def test_the_matrix_shows_the_model_as_saved(bsm1):
     ed.answer_model_dialog("save", "asm1_bsm1")
     decay = next(r for r in ed.state.model_matrix["reactions"] if r["name"] == "decay_heterotrophs")
     assert decay["cells"][xs] == {"text": "1 - 2 * f_P", "value": "0.84"}
+
+
+def _added(ed):
+    """Add a reaction as the matrix's button does, and wait for the checks."""
+
+    async def go():
+        ed.add_model_reaction(_draft(ed))
+        await until(lambda: not ed.state.checking)
+
+    asyncio.run(go())
+
+
+def test_reactions_added_and_removed_in_the_editor_are_saved(bsm1):
+    ed, worker, path = bsm1
+    ed.open_model("asm1")
+    _added(ed)
+    draft = _draft(ed)
+    new = len(draft["reactions"]) - 1
+    assert draft["reactions"][new]["new"] and ed.state.model_dirty
+    # aquakin names what the new reaction lacks, under its fields: its rate, then
+    # (once every expression reads and the whole model is checked) its name.
+    assert ed.state.model_errors == {f"rate.{new}": "write an expression"}
+    draft["reactions"][new]["rate"] = "kh * [SNH]"
+    snh = [e["species"] for e in draft["reactions"][new]["stoichiometry"]].index("SNH")
+    draft["reactions"][new]["stoichiometry"][snh]["value"] = "-1"
+    _check(ed, draft)
+    assert ed.state.model_errors == {f"name.{new}": "name the new reaction"}
+
+    draft["reactions"][new]["name"] = "ammonia_stripping"
+    _check(ed, draft)
+    assert ed.state.model_errors == {} and ed.state.model_valid
+
+    async def remove():
+        ed.remove_model_reaction(draft, _reaction(draft, "decay_autotrophs"))
+        await until(lambda: not ed.state.checking)
+
+    asyncio.run(remove())
+    names = [r["name"] for r in ed.state.model_draft["reactions"]]
+    assert "decay_autotrophs" not in names and names[-1] == "ammonia_stripping"
+    assert ed.state.model_valid
+
+    ed.apply_model(_draft(ed))
+    ed.answer_model_dialog("save", "asm1_strip")
+    written = yaml.safe_load((path.parent / "models" / "asm1_strip.yaml").read_text())
+    assert written["remove"] == {"reactions": ["decay_autotrophs"]}
+    assert written["reactions"] == [
+        {"name": "ammonia_stripping", "rate": "kh * [SNH]", "stoichiometry": {"SNH": -1.0}}
+    ]
+    assert [r["name"] for r in ed.state.model_draft["reactions"]][-1] == "ammonia_stripping"
+    assert not ed.state.model_dirty
+
+
+def test_adding_a_reaction_before_a_model_is_open_does_nothing(bsm1):
+    """The panel's button shows once the flowsheet has a model, which may not be
+    read yet: with no model's species to give it, nothing is added."""
+    ed, _, _ = bsm1
+    draft = {"reactions": [], "parameters": []}
+    ed.add_model_reaction(draft)
+    assert ed._model.draft is None and ed.state.model_draft == draft
+    assert not ed.state.model_dirty
+
+
+def test_two_reactions_of_one_name_are_refused_before_aquakin_is_asked(bsm1):
+    ed, worker, path = bsm1
+    ed.open_model("asm1")
+    _added(ed)
+    draft = _draft(ed)
+    new = len(draft["reactions"]) - 1
+    draft["reactions"][new]["name"] = "ammonification"
+    _check(ed, draft)
+    assert ed.state.model_errors[f"name.{new}"] == "another reaction is named 'ammonification'"
+    ed.apply_model(draft)
+    assert ed.state.message == "two reactions have the same name; the panel shows which"
+    assert worker.count("save_model_edits") == 0 and not (path.parent / "models").exists()
 
 
 def test_a_project_model_is_saved_in_place_without_a_dialog(bsm1):

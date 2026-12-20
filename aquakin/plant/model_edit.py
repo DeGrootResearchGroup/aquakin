@@ -1,27 +1,38 @@
 """Editing a model's reactions and parameters from a front end.
 
 The flowsheet editor shows a model's reactions and parameters and lets a user
-edit a reaction's ``rate`` and stoichiometry, and a parameter's ``value``,
-``units`` and ``description``, or add a parameter. It parses nothing itself:
-these functions, behind the ``aquakin serve`` worker, read the model, check one
+edit a reaction's ``rate`` and stoichiometry (a coefficient for any species),
+add and remove reactions, and edit a parameter's ``value``, ``units`` and
+``description``, or add a parameter. It parses nothing itself: these
+functions, behind the ``aquakin serve`` worker, read the model, check one
 expression, check a whole set of edits, and write them.
 
 An **edit set** holds only what changed, every value as the text typed::
 
     {"reactions": {"<reaction>": {"rate": "<expression>",
                                   "stoichiometry": {"<species>": "<coefficient>"},
-                                  "parameters": {"<local name>": {"value": "1.5"}}}},
-     "parameters": {"<name>": {"value": "0.5", "units": "1/d", "description": ""}}}
+                                  "parameters": {"<local name>": {"value": "1.5"}}},
+                   "<new reaction>": {"new": true, "rate": "<expression>",
+                                      "description": "...",
+                                      "stoichiometry": {"<species>": "<coefficient>"}}},
+     "parameters": {"<name>": {"value": "0.5", "units": "1/d", "description": ""}},
+     "remove": {"reactions": ["<reaction>"]}}
 
-A model-level parameter the model lacks is added (it needs a ``value``);
-reactions, species and reaction-local parameters cannot be added. Edits are
-written the way ``extends:`` reads them (:mod:`aquakin.schema.inheritance`): a
-reaction entry with the same ``name`` overrides only the fields it gives, and a
-parameter entry likewise. So a project model is written in place, its own file
-holding only what it already held plus the edited fields (overrides, when it
-``extends:`` another), and a shipped model is never edited: the edits become a
-new project model, ``models/<name>.yaml``, that ``extends:`` it, and every unit
-of the flowsheet that used the shipped model switches to the new one.
+A coefficient given as ``None`` is removed. A model-level parameter the model
+lacks is added (it needs a ``value``); a new reaction is marked ``new`` (it
+needs a name, a rate and a coefficient, and uses the model's parameters: it
+has none of its own); species and reaction-local parameters cannot be added.
+Edits are written the way ``extends:`` reads them
+(:mod:`aquakin.schema.inheritance`): a reaction entry with the same ``name``
+overrides only the fields it gives, and a parameter entry likewise. So a
+project model is written in place, its own file holding only what it already
+held plus the edited fields (overrides, when it ``extends:`` another), and a
+shipped model is never edited: the edits become a new project model,
+``models/<name>.yaml``, that ``extends:`` it, and every unit of the flowsheet
+that used the shipped model switches to the new one. A reaction the base holds
+is removed by the file's ``remove:`` block, and a coefficient the base holds by
+writing it as ``0``, since an override's stoichiometry merges onto the base's
+key by key.
 """
 
 from __future__ import annotations
@@ -54,12 +65,20 @@ from aquakin.plant.spec import (
     write_spec,
 )
 from aquakin.schema.inheritance import pop_inheritance_keys
-from aquakin.schema.loader import load_model, parse_model_yaml, resolve_model_data
+from aquakin.schema.loader import (
+    load_model,
+    parse_model_yaml,
+    resolve_extends,
+    resolve_model_data,
+)
 from aquakin.schema.model_spec import ModelSpec
 from aquakin.utils.yaml_text import dump_yaml
 
 #: The fields of a parameter an edit may set.
 PARAMETER_FIELDS = ("value", "units", "description")
+
+#: The fields of a reaction an edit may set (``new`` marks a reaction it adds).
+REACTION_FIELDS = ("new", "description", "rate", "stoichiometry", "parameters")
 
 #: What an expression may be: a reaction's rate, or a stoichiometric coefficient.
 EXPRESSION_KINDS = ("rate", "stoichiometry")
@@ -416,10 +435,39 @@ def _coefficient(text: str):
     return text if number is None else number
 
 
-def _merge_edits(data: dict, edits: dict, errors: list) -> dict:
-    """``data`` (a model file's own mapping) with ``edits`` written into it."""
+def _inheritance(model: str, path) -> tuple[dict[str, dict], list[str]]:
+    """What the edited file inherits: the stoichiometry of each reaction its
+    base holds, by name, and the reactions its own ``remove:`` block drops.
+
+    A shipped model's edits go into a new file that extends it, so its base is
+    the whole shipped model; a project file without ``extends:`` has none.
+    """
+    text, source, base_dir = _model_text(model, path)
+    if path is None:
+        data = resolve_model_data(text, source, base_dir)
+        dropped: list[str] = []
+    else:
+        own = parse_model_yaml(text)
+        own = own if isinstance(own, dict) else {}
+        extends, remove = pop_inheritance_keys(own, source)
+        if extends is None:
+            return {}, []
+        data = resolve_extends({"model": {"extends": extends}}, source, base_dir)
+        dropped = list((remove or {}).get("reactions") or [])
+    inherited = {
+        r["name"]: dict(r.get("stoichiometry") or {})
+        for r in data.get("reactions") or []
+        if isinstance(r, dict) and "name" in r
+    }
+    return inherited, dropped
+
+
+def _merge_edits(data: dict, edits: dict, errors: list, inherited: dict[str, dict]) -> dict:
+    """``data`` (a model file's own mapping) with ``edits`` written into it;
+    ``inherited`` is the stoichiometry of each reaction its base holds
+    (:func:`_inheritance`)."""
     out = copy.deepcopy(data)
-    for key in set(edits) - {"reactions", "parameters"}:
+    for key in set(edits) - {"reactions", "parameters", "remove"}:
         errors.append(_error(key, "only reactions and parameters can be edited here"))
     for name, fields in (edits.get("parameters") or {}).items():
         block = out.get("parameters") or {}
@@ -429,32 +477,73 @@ def _merge_edits(data: dict, edits: dict, errors: list) -> dict:
         }
         out["parameters"] = block
     for name, fields in (edits.get("reactions") or {}).items():
-        reactions = out.get("reactions") or []
-        entry = next((r for r in reactions if isinstance(r, dict) and r.get("name") == name), None)
-        if entry is None:
-            entry = {"name": name}
-            reactions.append(entry)
-        out["reactions"] = reactions
-        for key in set(fields) - {"rate", "stoichiometry", "parameters"}:
-            errors.append(_error(f"reactions.{name}", f"'{key}' is not a field an edit may set"))
-        if "rate" in fields:
-            entry["rate"] = str(fields["rate"]).strip()
-        if fields.get("stoichiometry"):
-            entry["stoichiometry"] = {
-                **(entry.get("stoichiometry") or {}),
-                **{sp: _coefficient(v) for sp, v in fields["stoichiometry"].items()},
-            }
-        local = entry.get("parameters") or {}
-        for p, pfields in (fields.get("parameters") or {}).items():
-            where = f"reactions.{name}.parameters.{p}"
-            local[p] = {**(local.get(p) or {}), **_parameter_value(pfields, where, errors)}
-            entry["parameters"] = local
+        _merge_reaction(out, name, fields, inherited.get(name, {}), errors)
+    removed = (edits.get("remove") or {}).get("reactions") or []
+    if removed:
+        _remove_reactions(out, removed, inherited)
     return out
 
 
-def _scope_errors(model: str, path, edits: dict) -> list[dict]:
+def _merge_reaction(out: dict, name: str, fields: dict, inherited: dict, errors: list) -> None:
+    """Write one reaction's edits into the file's mapping ``out``: into its own
+    entry for the reaction, made if it has none (an override of an inherited
+    reaction, or a new reaction)."""
+    reactions = out.get("reactions") or []
+    out["reactions"] = reactions
+    found = next((r for r in reactions if isinstance(r, dict) and r.get("name") == name), None)
+    entry: dict = {"name": name} if found is None else found
+    if found is None:
+        reactions.append(entry)
+    for key in set(fields) - set(REACTION_FIELDS):
+        errors.append(_error(f"reactions.{name}", f"'{key}' is not a field an edit may set"))
+    for key in ("description", "rate"):
+        if key in fields:
+            entry[key] = str(fields[key]).strip()
+    if fields.get("stoichiometry"):
+        stoich = dict(entry.get("stoichiometry") or {})
+        for species, value in fields["stoichiometry"].items():
+            stoich.pop(species, None)
+            if value is not None:
+                stoich[species] = _coefficient(value)
+            elif species in inherited:
+                # A derived file's stoichiometry merges onto its base's key by key,
+                # so an inherited coefficient is dropped by writing it as zero.
+                stoich[species] = 0
+        if stoich:
+            entry["stoichiometry"] = stoich
+        else:
+            entry.pop("stoichiometry", None)
+    local = entry.get("parameters") or {}
+    for p, pfields in (fields.get("parameters") or {}).items():
+        where = f"reactions.{name}.parameters.{p}"
+        local[p] = {**(local.get(p) or {}), **_parameter_value(pfields, where, errors)}
+        entry["parameters"] = local
+    if set(entry) == {"name"}:  # an override left with nothing to override
+        reactions.remove(entry)
+
+
+def _remove_reactions(out: dict, names: list[str], inherited: dict[str, dict]) -> None:
+    """Drop reactions ``names`` from the file's mapping ``out``: its own entries
+    go, and one its base holds is listed in its ``remove:`` block."""
+    names = list(names)
+    if "reactions" in out:
+        out["reactions"] = [
+            r
+            for r in out.get("reactions") or []
+            if not (isinstance(r, dict) and r.get("name") in names)
+        ]
+    gone = [n for n in names if n in inherited]
+    if gone:
+        remove = out.get("remove") or {}
+        listed = list(remove.get("reactions") or [])
+        remove["reactions"] = listed + [n for n in gone if n not in listed]
+        out["remove"] = remove
+
+
+def _scope_errors(model: str, path, edits: dict, dropped: list[str]) -> list[dict]:
     """Edits that reach outside what the panel edits, and every edited expression's
-    own problem (with its position)."""
+    own problem (with its position). ``dropped`` lists the reactions the file's
+    own ``remove:`` block drops from its base."""
     ctx = _context(model, path)
     errors: list[dict] = []
     added = [p for p in edits.get("parameters") or {} if p not in ctx["parameters"]]
@@ -463,29 +552,113 @@ def _scope_errors(model: str, path, edits: dict) -> list[dict]:
             errors.append(_error(f"parameters.{p}", f"'{p}' cannot be a parameter's name"))
         elif "value" not in (edits["parameters"][p] or {}):
             errors.append(_error(f"parameters.{p}.value", "a new parameter needs a value"))
+    removed = _removed(model, edits, ctx, errors)
     for name, fields in (edits.get("reactions") or {}).items():
         where = f"reactions.{name}"
-        if name not in ctx["local"]:
+        if fields.get("new"):
+            errors += _new_reaction_errors(model, name, fields, ctx, dropped)
+        elif name not in ctx["local"]:
             errors.append(
                 _error(where, f"{model} has no reaction '{name}'{did_you_mean(name, ctx['local'])}")
             )
             continue
+        elif name in removed:
+            errors.append(_error(where, f"'{name}' is removed by these edits"))
+            continue
         for p in fields.get("parameters") or {}:
-            if p not in ctx["local"][name]:
+            if p not in ctx["local"].get(name, []):
                 errors.append(
                     _error(f"{where}.parameters.{p}", f"'{name}' has no local parameter '{p}'")
                 )
-        checks = [("rate", fields["rate"], "rate")] if "rate" in fields else []
-        checks += [
-            (f"stoichiometry.{sp}", v, "stoichiometry")
-            for sp, v in (fields.get("stoichiometry") or {}).items()
-        ]
-        for key, text, kind in checks:
-            found = check_expression(
-                text, model=model, path=path, kind=kind, reaction=name, parameters=added
+        errors += _expression_errors(model, path, name, fields, ctx, added)
+    return errors
+
+
+def _removed(model: str, edits: dict, ctx: dict, errors: list) -> list[str]:
+    """The reactions ``edits`` removes, each checked to be one of the model's."""
+    remove = edits.get("remove") or {}
+    for key in set(remove) - {"reactions"}:
+        errors.append(_error(f"remove.{key}", "only reactions can be removed here"))
+    names = [str(n) for n in remove.get("reactions") or []]
+    for name in names:
+        if name not in ctx["local"]:
+            errors.append(
+                _error(
+                    f"reactions.{name}",
+                    f"{model} has no reaction '{name}'{did_you_mean(name, ctx['local'])}",
+                )
             )
-            if not found["ok"]:
-                errors.append(_error(f"{where}.{key}", found["error"], found["position"]))
+    return names
+
+
+def _new_reaction_errors(model: str, name: str, fields: dict, ctx: dict, dropped: list) -> list:
+    """What stops ``name`` from being added as a new reaction: its name (one the
+    model has, or one its file's ``remove:`` block drops), a missing
+    coefficient, or local parameters (a new reaction uses the model's)."""
+    where = f"reactions.{name}"
+    errors = []
+    if not name:
+        errors.append(_error(f"{where}.name", "name the new reaction"))
+    elif not name.isidentifier():
+        errors.append(
+            _error(
+                f"{where}.name",
+                f"'{name}' cannot be a reaction's name: use letters, digits and _, "
+                f"not starting with a digit",
+            )
+        )
+    elif name in ctx["local"]:
+        errors.append(_error(f"{where}.name", f"{model} already has a reaction '{name}'"))
+    elif name in dropped:
+        errors.append(
+            _error(
+                f"{where}.name",
+                f"'{name}' is a removed reaction's name (a model's remove: block drops it "
+                f"whatever the model says of it); give the new reaction another name",
+            )
+        )
+    if not any(v is not None for v in (fields.get("stoichiometry") or {}).values()):
+        errors.append(
+            _error(f"{where}.stoichiometry", "give the new reaction at least one coefficient")
+        )
+    if fields.get("parameters"):
+        errors.append(
+            _error(
+                f"{where}.parameters",
+                "a new reaction has no parameters of its own; add model-level parameters",
+            )
+        )
+    return errors
+
+
+def _expression_errors(
+    model: str, path, name: str, fields: dict, ctx: dict, added: list[str]
+) -> list[dict]:
+    """The problems of a reaction's edited rate and coefficients: each
+    coefficient's species, then each expression as :func:`check_expression`
+    reads it. A new reaction's rate is checked even when it is not given."""
+    where = f"reactions.{name}"
+    errors = []
+    checks = []
+    if "rate" in fields or fields.get("new"):
+        checks.append(("rate", fields.get("rate", ""), "rate"))
+    for species, value in (fields.get("stoichiometry") or {}).items():
+        if species not in ctx["species"]:
+            errors.append(
+                _error(
+                    f"{where}.stoichiometry.{species}",
+                    f"'{species}' is not a species of {model}."
+                    f"{did_you_mean(species, ctx['species'])}",
+                )
+            )
+        elif value is not None:
+            checks.append((f"stoichiometry.{species}", value, "stoichiometry"))
+    for key, text, kind in checks:
+        found = check_expression(
+            text, model=model, path=path, kind=kind, reaction=name, parameters=added
+        )
+        if not found["ok"]:
+            errors.append(_error(f"{where}.{key}", found["error"], found["position"]))
     return errors
 
 
@@ -517,21 +690,24 @@ def _load_errors(text: str, source: str, base_dir) -> list[dict]:
     return []
 
 
-def _edited_text(model: str, path, edits: dict, name: str, errors: list) -> str:
+def _edited_text(
+    model: str, path, edits: dict, name: str, errors: list, inherited: dict[str, dict]
+) -> str:
     """The YAML of the model file that holds ``edits``: the project file with them
     written in, or for a shipped model a new file named ``name`` that extends it."""
     if path is None:
         data: dict = {"model": {"name": name, "extends": model}}
     else:
         data = parse_model_yaml(Path(path).read_text(encoding="utf-8"))
-    merged = _merge_edits(data, edits, errors)
+    merged = _merge_edits(data, edits, errors, inherited)
     return dump_yaml(merged)
 
 
 def _edit_errors(model: str, path, edits: dict, name: str, dest: Path) -> tuple[str, list]:
     """``(file text, problems)`` for ``edits``: the text is meaningful only without problems."""
-    errors = _scope_errors(model, path, edits)
-    text = _edited_text(model, path, edits, name, errors)
+    inherited, dropped = _inheritance(model, path)
+    errors = _scope_errors(model, path, edits, dropped)
+    text = _edited_text(model, path, edits, name, errors, inherited)
     if not errors:
         errors = _load_errors(text, str(dest), dest.parent)
     return text, errors

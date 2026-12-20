@@ -77,9 +77,10 @@ def init_model_state(self: Editor) -> None:
     s.model_dialog_error = ""
     s.model_dialog_warning = ""
     s.model_dialog_new = True  # naming a model made from a shipped one
-    s.model_matrix = None  # the model on show as a Petersen matrix (read only)
+    s.model_matrix = None  # the model as saved, as a Petersen matrix
+    s.model_values = {}  # each saved reaction's coefficients as numbers, by species
     s.model_matrix_open = False
-    s.model_matrix_view = "written"  # or "values": the coefficients as numbers
+    s.model_matrix_view = "written"  # the draft, edited; or "values": the saved numbers
 
     @s.change("panel")
     def _model_tab(panel, **_):
@@ -135,6 +136,9 @@ def open_model(self: Editor, name: str) -> None:
             else f"Apply writes the edits into {document['path']}."
         )
         self.state.model_matrix = document["matrix"]
+        self.state.model_values = {
+            r["name"]: [c["value"] for c in r["cells"]] for r in document["matrix"]["reactions"]
+        }
         self.state.model_names = {
             "species": document["species"],
             "parameters": sorted({p["name"] for p in document["parameters"]}),
@@ -181,6 +185,23 @@ def add_model_parameter(self: Editor, draft: dict, name: str) -> None:
     """Add a parameter row named ``name`` (an unknown name a rate uses) to the
     page's draft, keeping what was typed."""
     self._model.draft = model_form.add_parameter(_plain(draft), name)
+    _show_draft(self)
+    self.schedule_checks()
+
+
+def add_model_reaction(self: Editor, draft: dict) -> None:
+    """Add an empty reaction to the end of the page's draft, keeping what was typed."""
+    if self._model.document is None:
+        return
+    species = self._model.document["species"]
+    self._model.draft = model_form.add_reaction(_plain(draft), species)
+    _show_draft(self)
+    self.schedule_checks()
+
+
+def remove_model_reaction(self: Editor, draft: dict, index: int) -> None:
+    """Remove reaction ``index`` (and its own parameters) from the page's draft."""
+    self._model.draft = model_form.remove_reaction(_plain(draft), int(index))
     _show_draft(self)
     self.schedule_checks()
 
@@ -270,7 +291,7 @@ def _show_checks(self: Editor, document: dict, draft: dict) -> None:
     if whole is not None and not whole["ok"]:
         errors += whole["errors"] or [{"field": "model", "error": whole["error"]}]
     shown, general = model_form.field_errors(errors, draft)
-    s.model_errors = shown
+    s.model_errors = {**shown, **model_form.draft_errors(draft)}
     s.model_pointers = pointers
     s.model_uses = uses
     s.model_offers = offers
@@ -293,6 +314,9 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
     edits = model_form.edits(m.document, draft)
     if not edits:
         self.say("the model has no edits to apply")
+        return
+    if model_form.draft_errors(draft):
+        self.say("two reactions have the same name; the panel shows which")
         return
     path = self._spec_file()
     if path is None:

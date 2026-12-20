@@ -502,6 +502,8 @@ class Editor:
     discard_model_edits = model_panel.discard_model_edits
     model_edited = model_panel.model_edited
     add_model_parameter = model_panel.add_model_parameter
+    add_model_reaction = model_panel.add_model_reaction
+    remove_model_reaction = model_panel.remove_model_reaction
     run_model_checks = model_panel.run_model_checks
     apply_model = model_panel.apply_model
     plan_model_name = model_panel.plan_model_name
