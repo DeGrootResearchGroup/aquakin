@@ -21,6 +21,7 @@ import shutil
 from pathlib import Path
 
 CACHE_DIR_VARIABLE = "JAX_COMPILATION_CACHE_DIR"
+SWITCHED_VARIABLE = "AQUAKIN_TEST_WORKER_JAX_CACHE"
 
 
 def use_worker_cache(environ=os.environ):
@@ -39,12 +40,13 @@ def use_worker_cache(environ=os.environ):
     -------
     tuple[Path, Path] or None
         The shared directory and this worker's directory, or ``None`` when no
-        cache is configured or the process is not an xdist worker, in which case
-        nothing is changed.
+        cache is configured, the process is not an xdist worker, or it inherited
+        an environment already switched (a subprocess of a worker), in which
+        case nothing is changed.
     """
     shared = environ.get(CACHE_DIR_VARIABLE)
     worker = environ.get("PYTEST_XDIST_WORKER")
-    if not shared or not worker:
+    if not shared or not worker or SWITCHED_VARIABLE in environ:
         return None
     shared_dir = Path(shared)
     worker_dir = shared_dir.with_name(f"{shared_dir.name}-{worker}")
@@ -56,6 +58,9 @@ def use_worker_cache(environ=os.environ):
     worker_dir.mkdir()
     _link_new_entries(shared_dir, worker_dir)
     environ[CACHE_DIR_VARIABLE] = str(worker_dir)
+    # A pytest a test starts in a subprocess inherits both variables; it keeps
+    # its parent worker's directory rather than nesting one of its own.
+    environ[SWITCHED_VARIABLE] = "1"
     return shared_dir, worker_dir
 
 

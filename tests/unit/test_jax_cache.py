@@ -7,7 +7,12 @@ from pathlib import Path
 
 from jax._src.lru_cache import LRUCache
 
-from tests.jax_cache import CACHE_DIR_VARIABLE, merge_worker_cache, use_worker_cache
+from tests.jax_cache import (
+    CACHE_DIR_VARIABLE,
+    SWITCHED_VARIABLE,
+    merge_worker_cache,
+    use_worker_cache,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -34,8 +39,20 @@ def test_a_worker_is_seeded_with_links_to_the_shared_entries(tmp_path):
     assert use_worker_cache(environ) == (shared, stale)
 
     assert environ[CACHE_DIR_VARIABLE] == str(stale)
+    assert environ[SWITCHED_VARIABLE] == "1"
     assert sorted(p.name for p in stale.iterdir()) == ["a-cache"]
     assert os.path.samefile(stale / "a-cache", shared / "a-cache")
+
+
+def test_a_subprocess_of_a_worker_keeps_the_worker_directory(tmp_path):
+    """A pytest started by a test inherits the switched environment and must not nest ``<dir>-gw0-gw0``."""
+    environ = {CACHE_DIR_VARIABLE: str(tmp_path / "cache"), "PYTEST_XDIST_WORKER": "gw0"}
+    use_worker_cache(environ)
+    child = dict(environ)
+
+    assert use_worker_cache(child) is None
+    assert child == environ
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cache", "cache-gw0"]
 
 
 def test_a_reader_cannot_see_an_entry_another_worker_is_writing(tmp_path):
@@ -90,8 +107,10 @@ def test_jax_imported_after_the_switch_writes_to_the_worker_directory(tmp_path):
         "import jax, jax.numpy as jnp\n"
         "jax.jit(lambda x: x * 3.0 + 1.0)(jnp.ones(3)).block_until_ready()\n"
     )
+    # Without the switched marker, which this test's own worker may have set.
+    inherited = {k: v for k, v in os.environ.items() if k != SWITCHED_VARIABLE}
     env = {
-        **os.environ,
+        **inherited,
         CACHE_DIR_VARIABLE: str(shared),
         "PYTEST_XDIST_WORKER": "gw5",
         "JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS": "0",

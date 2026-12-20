@@ -107,7 +107,11 @@ def _page_directory(tmp_path_factory):
 
 @pytest.fixture(scope="session", autouse=True)
 def _worker_jax_cache():
-    """Link the entries this worker compiled back into the shared cache at the end."""
+    """Link the entries this worker compiled back into the shared cache at the end.
+
+    Autouse reaches the test modules; Sybil's examples name it in ``fixtures``,
+    since they do not take autouse fixtures.
+    """
     yield
     if _WORKER_CACHE is not None:
         merge_worker_cache(*_WORKER_CACHE)
@@ -120,7 +124,7 @@ _readme = Sybil(
         markdown.SkipParser(),
     ],
     filenames=["README.md"],
-    fixtures=["_page_directory"],
+    fixtures=["_page_directory", "_worker_jax_cache"],
     name="readme",
 )
 
@@ -131,7 +135,7 @@ _guide = Sybil(
         myst.SkipParser(),
     ],
     patterns=GUIDE_PAGES,
-    fixtures=["_page_directory"],
+    fixtures=["_page_directory", "_worker_jax_cache"],
     name="guide",
 )
 
