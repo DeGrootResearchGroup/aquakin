@@ -712,4 +712,4 @@ reactions:
     assert m.solids_inventory == pytest.approx(7.5, rel=1e-12)
     assert m.solids_effluent == pytest.approx(0.75, rel=1e-12)
     assert m.solids_wasted == pytest.approx(0.75, rel=1e-12)
-    assert m.SRT == pytest.approx(5.0, rel=1e-12)
+    assert pytest.approx(5.0, rel=1e-12) == m.SRT
