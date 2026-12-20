@@ -383,7 +383,7 @@ The following functions may be called in any rate expression.
 ### Domain functions
 
 - `arrhenius(A, Ea)` — `A * exp(-Ea / (R * T))`, with `R` = 8.314 J/(mol·K), so
-  `Ea` is in J/mol. Requires a condition field named `T` (Kelvin). For the
+  `Ea` is in J/mol and `T` in kelvin (converted if `T` declares `degC`). For the
   `theta**(T - ref_T)` form the activated-sludge models use, give the rate
   constant a [`temperature:` block](#temperature-corrections) instead.
 - `pH_switch(pKa)` — `1 / (1 + 10**(pH - pKa))`, the protonated fraction.

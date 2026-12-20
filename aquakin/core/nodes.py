@@ -13,7 +13,7 @@ import jax.numpy as jnp
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.hints import did_you_mean
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
-from aquakin.core.temperature import LN10
+from aquakin.core.temperature import LN10, to_kelvin
 
 RateCallable = Callable[
     [jnp.ndarray, jnp.ndarray, Mapping[str, jnp.ndarray], int | jnp.ndarray], jnp.ndarray
@@ -397,7 +397,8 @@ class ArrheniusNode(RateFunction):
     """
     Temperature-dependent rate factor: ``A * exp(-Ea / (R * T))``.
 
-    Requires a condition field named ``T`` (in Kelvin).
+    Requires a condition field named ``T``, in kelvin unless the model
+    declares its units as Celsius (then :class:`ArrheniusCelsiusNode` reads it).
     """
 
     A: ASTNode
@@ -411,6 +412,48 @@ class ArrheniusNode(RateFunction):
     def op(o):
         A, Ea, T = o
         return A * jnp.exp(-Ea / (GAS_CONSTANT * T))
+
+
+@dataclass(frozen=True)
+class ArrheniusCelsiusNode(ArrheniusNode):
+    """
+    ``arrhenius(A, Ea)`` in a model whose ``T`` condition is declared in
+    Celsius: ``A * exp(-Ea / (R * T_K))``, ``T_K`` the condition in kelvin.
+
+    Not written in a rate expression: the compiler puts it in place of each
+    :class:`ArrheniusNode` when the model declares ``T``'s units as Celsius
+    (:func:`arrhenius_on_celsius`), the scale being fixed at compile time from
+    that declaration. ``T`` reaches the law through
+    :func:`~aquakin.core.temperature.to_kelvin`, as it reaches the speciation,
+    precipitation and gas blocks.
+    """
+
+    KIND = "arrhenius_celsius"
+
+    @staticmethod
+    def op(o):
+        A, Ea, T = o
+        return ArrheniusNode.op((A, Ea, to_kelvin(T, "celsius")))
+
+
+def arrhenius_on_celsius(node: ASTNode) -> ASTNode:
+    """``node`` with every :class:`ArrheniusNode` reading a Celsius ``T``.
+
+    Parameters
+    ----------
+    node : ASTNode
+        A rate expression of a model whose ``T`` condition is in Celsius.
+
+    Returns
+    -------
+    ASTNode
+        The same tree with each ``arrhenius`` call an
+        :class:`ArrheniusCelsiusNode`; ``node`` itself when it calls none.
+    """
+    node = node.map_children(arrhenius_on_celsius)
+    if type(node) is ArrheniusNode:
+        return ArrheniusCelsiusNode(node.A, node.Ea)
+    return node
 
 
 @dataclass(frozen=True)

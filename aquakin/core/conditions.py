@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 import jax.numpy as jnp
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.temperature import refuse_temperature_on_other_scale
+from aquakin.utils.unit_convert import temperature_scale
 
 
 @dataclass
@@ -200,3 +202,37 @@ class OperatingConditions(SpatialConditions):
         # a gradient w.r.t. an operating condition -- flows through rather than
         # raising a ConcretizationTypeError. Identity for a concrete value.
         super().__init__(fields={name: jnp.asarray(value) for name, value in kwargs.items()})
+
+
+def refuse_conditions_on_other_scale(
+    condition_units: Mapping[str, str], fields: Mapping, owner: str = ""
+) -> None:
+    """Refuse a temperature condition given on the other scale from its declared one.
+
+    Every condition whose declared ``units`` name a temperature scale (``K``,
+    ``degC``, read by :func:`~aquakin.utils.unit_convert.temperature_scale`) is
+    checked with :func:`refuse_temperature_on_other_scale`; a condition that
+    declares no unit is not.
+
+    Parameters
+    ----------
+    condition_units : mapping of str to str
+        The model's ``condition_units``.
+    fields : mapping of str to array-like
+        The condition values given (a :class:`SpatialConditions`' ``fields``,
+        or a unit's ``conditions``).
+    owner : str, optional
+        What the conditions belong to, prefixed to the message.
+
+    Raises
+    ------
+    ValueError
+        If a temperature condition reads as the other scale.
+    """
+    for name, units in condition_units.items():
+        scale = temperature_scale(units)
+        if scale is not None and name in fields:
+            what = f"condition '{name}' (declared {units!r})"
+            refuse_temperature_on_other_scale(
+                fields[name], scale, what=f"{owner}: {what}" if owner else f"C{what[1:]}"
+            )

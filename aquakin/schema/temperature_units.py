@@ -21,38 +21,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aquakin.core.temperature import KELVIN_LIKE as KELVIN_LIKE
+from aquakin.core.temperature import SCALE_NAMES
+from aquakin.core.temperature import scale_of_value as scale_of_value
 from aquakin.utils.unit_convert import temperature_scale
 
 if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from aquakin.schema.model_spec import ConditionSpec, ModelSpec, ParameterSpec
 
-#: How a message names each scale.
-_SCALE_NAMES = {"kelvin": "kelvin", "celsius": "Celsius"}
-
-#: A temperature above this reads as kelvin: no water is 200 °C.
-KELVIN_LIKE = 200.0
-
 
 class TemperatureUnitsWarning(UserWarning):
     """A temperature in a model file reads as being on another scale from its
     condition, judged from a value because the condition declares no unit."""
-
-
-def scale_of_value(value: float) -> str:
-    """The temperature scale a value reads as: ``"kelvin"`` above
-    :data:`KELVIN_LIKE`, else ``"celsius"``.
-
-    Parameters
-    ----------
-    value : float
-        A temperature.
-
-    Returns
-    -------
-    str
-        ``"kelvin"`` or ``"celsius"``.
-    """
-    return "kelvin" if value > KELVIN_LIKE else "celsius"
 
 
 def condition_scale(condition: ConditionSpec) -> tuple[str | None, bool]:
@@ -103,8 +83,8 @@ def _declared_default_errors(conditions: dict) -> list[str]:
         scale = temperature_scale(c.units) if c.units.strip() else None
         if scale is not None and scale_of_value(float(c.default)) != scale:
             errors.append(
-                f"condition '{c.name}' declares units {c.units!r} ({_SCALE_NAMES[scale]}), but its "
-                f"default {c.default} reads as {_SCALE_NAMES[scale_of_value(float(c.default))]}"
+                f"condition '{c.name}' declares units {c.units!r} ({SCALE_NAMES[scale]}), but its "
+                f"default {c.default} reads as {SCALE_NAMES[scale_of_value(float(c.default))]}"
             )
     return errors
 
@@ -161,12 +141,12 @@ def temperature_unit_findings(spec: ModelSpec) -> tuple[list[str], list[str]]:
             if declared
             else f"has default {condition.default}"
         )
-        advice = f"Write ref_T in {_SCALE_NAMES[scale]}" + (
+        advice = f"Write ref_T in {SCALE_NAMES[scale]}" + (
             "." if declared else ", or declare the condition's units."
         )
         message = (
-            f"{reader} has ref_T {tc.ref_T}, which reads as {_SCALE_NAMES[ref_scale]}, but condition "
-            f"'{condition.name}' {basis} ({_SCALE_NAMES[scale]}), so theta ** (T - ref_T) would "
+            f"{reader} has ref_T {tc.ref_T}, which reads as {SCALE_NAMES[ref_scale]}, but condition "
+            f"'{condition.name}' {basis} ({SCALE_NAMES[scale]}), so theta ** (T - ref_T) would "
             f"mix scales (a factor of about theta ** 273). {advice}"
         )
         (errors if declared else warnings).append(message)
@@ -180,7 +160,7 @@ def temperature_unit_findings(spec: ModelSpec) -> tuple[list[str], list[str]]:
         elif "temperature_units" in block.model_fields_set and block.temperature_units != scale:
             errors.append(
                 f"{key}: temperature_units is {block.temperature_units!r}, but condition "
-                f"'{condition.name}' declares units {condition.units!r} ({_SCALE_NAMES[scale]})"
+                f"'{condition.name}' declares units {condition.units!r} ({SCALE_NAMES[scale]})"
             )
     return errors, warnings
 
@@ -219,11 +199,11 @@ def omitted_block_scale_advisories(spec: ModelSpec) -> list[str]:
         basis = (
             f"it declares units {condition.units!r}"
             if declared
-            else f"its default {condition.default} reads as {_SCALE_NAMES[scale]}"
+            else f"its default {condition.default} reads as {SCALE_NAMES[scale]}"
         )
         messages.append(
             f"{key}: temperature_units is not given, so the condition "
-            f"'{block.temperature_field}' is read in {_SCALE_NAMES[implicit]}, "
+            f"'{block.temperature_field}' is read in {SCALE_NAMES[implicit]}, "
             f"but {basis}. Write 'temperature_units: {scale}' (or "
             f"'temperature_units: {implicit}' if it is {implicit})."
         )

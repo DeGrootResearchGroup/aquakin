@@ -27,6 +27,7 @@ from aquakin.core.nodes import (
     ParamNode,
     RateCallable,
     SpeciesNode,
+    arrhenius_on_celsius,
     swapped_ph_limits,
 )
 from aquakin.core.param_expressions import _unresolved_params, compile_param_expression
@@ -36,6 +37,7 @@ from aquakin.core.populations import compile_populations
 from aquakin.core.precedence import MAX_DEPTH
 from aquakin.core.stoich_resolve import resolve_auto_coefficients
 from aquakin.core.units import prettify_units
+from aquakin.utils.unit_convert import temperature_scale
 
 # Used to detect references-to-other-expressions during AST inspection.
 _LEAF_TYPES = (ConstantNode, SpeciesNode, ConditionNode, ParamNode)
@@ -568,7 +570,9 @@ def _validate_expression_refs(expression_asts, species_index, condition_fields):
                 )
 
 
-def _compile_reaction(rxn, species_index, param_index, condition_fields, expression_asts):
+def _compile_reaction(
+    rxn, species_index, param_index, condition_fields, expression_asts, celsius_T=False
+):
     """Compile one reaction.
 
     Returns ``(static_coeffs, dynamic_entries, rate_callable, rate_ast)`` where
@@ -607,6 +611,8 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
                 f"Reaction '{rxn.name}' rate expression references undeclared "
                 f"condition '{cf}'.{did_you_mean(cf, condition_fields)}"
             )
+    if celsius_T:
+        ast = arrhenius_on_celsius(ast)
     swapped = swapped_ph_limits(ast)
     if swapped:
         ll, ul = swapped[0]
@@ -631,12 +637,21 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
     return static_coeffs, dynamic_entries, ast.compile(ctx), ast
 
 
+def _declares_celsius_T(spec) -> bool:
+    """Whether the model declares its ``T`` condition's units as Celsius, read
+    the way the loader's temperature audit reads a unit. An undeclared unit is
+    kelvin, as :class:`~aquakin.core.nodes.ArrheniusNode` reads it."""
+    T = next((c for c in spec.conditions if c.name == "T"), None)
+    return T is not None and temperature_scale(T.units) == "celsius"
+
+
 def _reaction_fields(
     spec, species_index, param_index, condition_fields, expression_asts
 ) -> dict[str, Any]:
     """Compile each reaction's stoichiometry and rate: the ``CompiledModel``
     fields for the stoichiometry matrix (and its parameter-dependent entries),
     the reaction names and the rate callables and ASTs."""
+    celsius_T = _declares_celsius_T(spec)
     n_species = len(spec.species)
     n_reactions = len(spec.reactions)
     stoich_np = np.zeros((n_reactions, n_species), dtype=np.float64)
@@ -647,7 +662,7 @@ def _reaction_fields(
     for i, rxn in enumerate(spec.reactions):
         reaction_names.append(rxn.name)
         static_coeffs, dynamic_entries, rate_callable, ast = _compile_reaction(
-            rxn, species_index, param_index, condition_fields, expression_asts
+            rxn, species_index, param_index, condition_fields, expression_asts, celsius_T
         )
         for j, coef in static_coeffs:
             stoich_np[i, j] = coef

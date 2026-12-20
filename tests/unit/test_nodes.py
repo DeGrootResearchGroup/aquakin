@@ -841,3 +841,43 @@ def test_ph_inhibit_with_swapped_literal_limits_is_refused(tmp_path):
     )
     rate = m.rates(m.default_concentrations(), m.default_parameters(), m.default_conditions().fields, 0)
     assert float(rate[0]) == pytest.approx(1.0 / (1.0 + 10.0 ** 0.9), rel=1e-12)
+
+
+_ARRHENIUS_MODEL = """
+model: {{name: arrhenius_scale}}
+species:
+  - {{name: A, units: mol/L, default_concentration: 1.0}}
+conditions:
+  - {{name: T, units: "{units}", default: {default}}}
+reactions:
+  - name: decay
+    rate: "arrhenius(A0, Ea) * [A]"
+    parameters:
+      A0: {{value: 1.0e10, units: "1/s"}}
+      Ea: {{value: 50000.0, units: "J/mol"}}
+    stoichiometry: {{A: -1}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("units", "default"), [("degC", 20.0), ("celsius", 20.0), ("K", 293.15), ("", 293.15)]
+)
+def test_arrhenius_reads_a_celsius_T_in_kelvin(tmp_path, units, default):
+    """A model declaring T in Celsius gets A exp(-Ea / (R (T + 273.15))) (#1476:
+    it used to read 20 as 20 K, 2.6e-121 for 12.33); kelvin and an undeclared
+    unit read T as given. All four are 20 °C, so all give the same rate."""
+    import math
+
+    import aquakin
+    from tests.helpers import write_yaml
+
+    m = aquakin.load_model_from_file(
+        write_yaml(tmp_path, _ARRHENIUS_MODEL.format(units=units, default=default))
+    )
+    rate = m.rates(m.default_concentrations(), m.default_parameters(), m.default_conditions().fields, 0)
+    expected = 1.0e10 * math.exp(-50000.0 / (8.314462618 * 293.15))
+    assert float(rate[0]) == pytest.approx(expected, rel=1e-12)
+    from aquakin.core.nodes import ArrheniusCelsiusNode
+
+    celsius = units in ("degC", "celsius")
+    assert isinstance(m.rate_asts[0].children()[0], ArrheniusCelsiusNode) is celsius
