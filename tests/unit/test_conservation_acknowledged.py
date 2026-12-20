@@ -184,11 +184,17 @@ def test_adm1_acknowledges_its_headspace_rows_and_otherwise_conserves():
     assert set(held) == {
         ("transfer_h2", "COD"),
         ("transfer_ch4", "COD"),
+        ("transfer_ch4", "C"),
+        ("transfer_co2", "C"),
         ("gas_outflow_h2", "COD"),
         ("gas_outflow_ch4", "COD"),
+        ("gas_outflow_ch4", "C"),
+        ("gas_outflow_co2", "C"),
     }
-    # the gas outflow removes one unit of headspace COD per unit rate
+    # the gas outflow removes one unit of headspace COD per unit rate, and one
+    # kmol of headspace CO2 carbon
     assert held[("gas_outflow_h2", "COD")] == pytest.approx(-1.0, rel=1e-12)
+    assert held[("gas_outflow_co2", "C")] == pytest.approx(-1.0, rel=1e-12)
 
 
 def test_shipped_acknowledgements_are_pinned():
@@ -206,7 +212,11 @@ def test_shipped_acknowledgements_are_pinned():
         "adm1": {
             ("transfer_h2", "COD"),
             ("transfer_ch4", "COD"),
+            ("transfer_ch4", "C"),
+            ("transfer_co2", "C"),
             ("gas_outflow_h2", "COD"),
             ("gas_outflow_ch4", "COD"),
+            ("gas_outflow_ch4", "C"),
+            ("gas_outflow_co2", "C"),
         },
     }
