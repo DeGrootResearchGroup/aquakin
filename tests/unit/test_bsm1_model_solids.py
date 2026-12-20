@@ -36,7 +36,7 @@ species:
   - {name: SS, units: "g_COD/m3", default_concentration: 1.0, composition: {COD: 1.0}}
   - {name: XB, units: "g_COD/m3", default_concentration: 1.0, composition: {COD: 1.0, N: 0.08}}
   - {name: XN, units: "g_N/m3",   default_concentration: 1.0, composition: {N: 1.0}}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [SS]"
@@ -51,7 +51,7 @@ species:
   - {name: SS,  units: "g_COD/m3", default_concentration: 1.0}
   - {name: XB,  units: "g_COD/m3", default_concentration: 1.0}
   - {name: XND, units: "g_N/m3",   default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [SS]"
@@ -117,7 +117,7 @@ species:
   - {name: XMEP,  units: "mol/m3",   default_concentration: 1.0}
   - {name: XODD,  units: "furlongs", default_concentration: 1.0}
   - {name: XND,   units: "furlongs", default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [SS]"
@@ -273,7 +273,7 @@ species:
   - {name: XB,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XC,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [SS]"
@@ -288,7 +288,7 @@ species:
   - {name: SS,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XB,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [SS]"

@@ -17,7 +17,7 @@ species:
   - {name: A, units: mol/L, default_concentration: 1.0}
   - {name: B, units: mol/L, default_concentration: 0.0}
 conditions:
-  - {name: T, description: "temperature K", default: 293.15}
+  - {name: T, units: K, description: "temperature K", default: 293.15}
 parameters:
   k:
     value: 2.0

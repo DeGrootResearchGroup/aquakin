@@ -346,7 +346,7 @@ species:
   - {name: C, units: g/m3, default_concentration: 2.0}
   - {name: D, units: g/m3, default_concentration: 1.0}
 conditions:
-  - {name: T, default: 283.15}
+  - {name: T, units: K, default: 283.15}
 parameters:
   theta_k: {value: 1.06, units: "-"}
   k:  {value: 0.3, units: "1/d", temperature: {theta: 1.07, ref_T: 293.15}}

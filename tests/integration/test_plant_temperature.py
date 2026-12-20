@@ -344,12 +344,15 @@ def test_the_unit_temperature_parameter_is_kelvin_and_its_gradient_is_the_closed
     np.testing.assert_allclose(float(jax.grad(dA)(jnp.asarray(288.15))), expected, rtol=1e-10)
 
 
-def test_check_units_warns_about_a_model_whose_T_declares_no_unit(make_cstr_plant, celsius_model):
-    """The fixture's decay model leaves ``T`` blank, so the plant hands it kelvin
-    unannounced; one whose ``T`` declares degC gets no such warning."""
-    report = make_cstr_plant().check_units()
+def test_check_units_warns_about_a_model_whose_T_declares_no_temperature_unit(tmp_path, celsius_model):
+    """A model whose ``T`` declares a unit that is not a temperature (a model
+    without any unit on ``T`` is refused at load) is handed kelvin unannounced;
+    one whose ``T`` declares degC gets no such warning."""
+    path = tmp_path / "dimensionless_T.yaml"
+    path.write_text(_CELSIUS_MODEL.replace("{name: T, units: degC,", "{name: T, units: '-',"))
+    report = _celsius_tank(aquakin.load_model_from_file(path)).check_units()
     assert [str(i.detail) for i in report.warnings if "temperature unit" in i.detail] == [
-        "its 'T' condition declares no temperature unit (''), so the plant hands it the "
+        "its 'T' condition declares no temperature unit ('-'), so the plant hands it the "
         "temperature in kelvin; declare units: 'K' or 'degC' on the condition."
     ]
     assert not [i for i in _celsius_tank(celsius_model).check_units().issues if "temperature unit" in i.detail]

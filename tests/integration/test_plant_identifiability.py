@@ -40,7 +40,7 @@ species:
   - {name: D, units: mol/L, default_concentration: 1.0}
   - {name: E, units: mol/L, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 reactions:
   - name: r1
     rate: "k1 * [A]"

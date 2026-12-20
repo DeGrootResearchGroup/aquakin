@@ -150,7 +150,7 @@ species:
   - {name: XB, units: "g_COD/m3", default_concentration: 1.0}
   - {name: XI, units: "g_COD/m3", default_concentration: 1.0}
   - {name: SN, units: "g_N/m3",   default_concentration: 1.0}
-conditions: [{name: T, default: 293.15}]
+conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
     rate: "k * [S]"

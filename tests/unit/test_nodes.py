@@ -860,7 +860,7 @@ reactions:
 
 
 @pytest.mark.parametrize(
-    ("units", "default"), [("degC", 20.0), ("celsius", 20.0), ("K", 293.15), ("", 293.15)]
+    ("units", "default"), [("degC", 20.0), ("celsius", 20.0), ("K", 293.15)]
 )
 def test_arrhenius_reads_a_celsius_T_in_kelvin(tmp_path, units, default):
     """A model declaring T in Celsius gets A exp(-Ea / (R (T + 273.15))) (#1476:

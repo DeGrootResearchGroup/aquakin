@@ -263,7 +263,7 @@ def test_a_gas_without_a_ph_dependence_transfers_against_its_henry_saturation(tm
             """
             model: {name: methane_only}
             species: [{name: SCH4, units: g_COD/m3}]
-            conditions: [{name: T, default: 308.15}]
+            conditions: [{name: T, units: K, default: 308.15}]
             parameters: {k: {value: 0.0, units: 1/d}}
             gases: {species: {SCH4: {gas: CH4, molar_mass: 64000}}}
             reactions: [{name: r, rate: "k * [SCH4]", stoichiometry: {SCH4: -1}}]

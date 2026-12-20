@@ -28,7 +28,7 @@ species:
   - {name: C, units: mol/L, default_concentration: 1.0}
   - {name: D, units: mol/L, default_concentration: 0.0}
 conditions:
-  - {name: T, default: 293.15}
+  - {name: T, units: K, default: 293.15}
 """
 
 _NUMERIC = (
