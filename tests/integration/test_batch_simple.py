@@ -510,3 +510,17 @@ def test_an_atol_of_the_wrong_shape_is_refused_where_it_is_set(simple_model):
     with pytest.raises(ValueError, match=r"atol array must have shape \(2,\)"):
         reactor.atol = [1e-8, 1e-8, 1e-8]
     np.testing.assert_array_equal(reactor.atol, np.full(2, 1e-7))
+
+
+def test_a_defaulted_atol_first_read_under_jit_stays_concrete(simple_model):
+    """A defaulted ``atol`` re-resolved first inside ``jax.jit`` (after an
+    ``rtol`` change) is resolved to a concrete array, so the eager solve after
+    it runs, and both equal a reactor built at that ``rtol``."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 20.0)
+    reactor = _loose_decay_reactor(simple_model)
+    reactor.rtol = 1e-8
+    traced = jax.jit(lambda c: reactor.solve(c, span).C)(C0)
+    built = _loose_decay_reactor(simple_model, rtol=1e-8)
+    np.testing.assert_array_equal(reactor.atol, built.atol)
+    np.testing.assert_allclose(traced, built.solve(C0, span).C, rtol=1e-12)
+    np.testing.assert_array_equal(reactor.solve(C0, span).C, built.solve(C0, span).C)

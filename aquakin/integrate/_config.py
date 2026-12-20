@@ -12,10 +12,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import diffrax
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.conditions import SpatialConditions
@@ -585,10 +587,16 @@ class SolverAttributes:
         """
         given, rtol = self._atol_given, self.rtol
         memo = self.__dict__.get("_atol_memo")
-        if memo is None or memo[0] is not given or memo[1] != rtol:
-            memo = (given, rtol, self._resolve_atol(given, rtol=rtol))
-            self._atol_memo = memo
-        return memo[2]
+        if memo is not None and memo[0] is given and memo[1] == rtol:
+            return memo[2]
+        # A first read inside a trace (a solve under jax.jit) still resolves a
+        # concrete value to a concrete array, which can be kept; one resolved
+        # from a traced atol belongs to that trace and is not kept.
+        with jax.ensure_compile_time_eval():
+            atol = self._resolve_atol(given, rtol=rtol)
+        if not is_traced(atol):
+            self._atol_memo = (given, rtol, atol)
+        return atol
 
     @atol.setter
     def atol(self, value: Any) -> None:
