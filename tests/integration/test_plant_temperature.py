@@ -369,3 +369,34 @@ def test_a_unit_refuses_a_static_temperature_on_the_other_scale(celsius_model):
     ):
         _celsius_tank(celsius_model, T_static=293.15)
     assert _celsius_tank(celsius_model, T_static=20.0).units["tank"].static_temperature_K() == pytest.approx(293.15)
+
+
+def test_set_temperature_refuses_a_value_on_the_other_scale(celsius_model):
+    """``Plant.set_temperature`` takes °C and a unit's takes kelvin: 293.15
+    passed to the first, or 20 to the second, would set 566 K or -253 °C (#1476)."""
+    plant = _celsius_tank(celsius_model)
+    with pytest.raises(
+        ValueError,
+        match=r"Plant\.set_temperature's T is in Celsius, but 293\.15 reads as kelvin; pass 20",
+    ):
+        plant.set_temperature(293.15)
+    with pytest.raises(
+        ValueError,
+        match=r"CSTRUnit 'tank': set_temperature's temperature is in kelvin, but 20\.0 reads as Celsius",
+    ):
+        plant.units["tank"].set_temperature(20.0)
+    plant.set_temperature(25.0)
+    assert plant.units["tank"].conditions["T"] == pytest.approx(25.0)
+
+
+def test_add_influent_refuses_a_celsius_T_given_as_kelvin(celsius_model):
+    """An influent's T is held in kelvin: 15 °C data built without
+    ``units={"T": "degC"}`` would feed the plant 15 K (#1476)."""
+    plant = Plant("celsius-feed", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", celsius_model, volume=100.0, input_port_names=["inlet"], conditions={"T": 15.0}))
+    feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, A=1.0, B=0.0)
+    with pytest.raises(ValueError, match=r"influent 'feed': T is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"):
+        plant.add_influent("feed", feed, to="tank.inlet")
+    celsius_feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, units={"T": "degC"}, A=1.0, B=0.0)
+    plant.add_influent("feed", celsius_feed, to="tank.inlet")
+    assert float(plant.influents["feed"].T[0]) == pytest.approx(288.15)

@@ -51,7 +51,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
-from aquakin.core.conditions import SpatialConditions
+from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.core.phases import particulate_species
 from aquakin.core.tracing import is_traced
@@ -191,6 +191,7 @@ class BiofilmSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSoluti
             units=units,
             units_in_columns=units_in_columns,
             extra=[("depth", depth_col)],
+            index_units={"t": self.time_unit},
         )
 
 
@@ -448,6 +449,9 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
+        refuse_conditions_on_other_scale(
+            model.condition_units, conditions.fields, type(self).__name__
+        )
         if n_layers < 1:
             raise ValueError(f"n_layers must be >= 1; got {n_layers}.")
         if not (thickness > 0 and boundary_layer > 0 and area_per_volume > 0):
