@@ -186,7 +186,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   bacteria (Strous et al. 1998, 1999), which oxidize ammonium with nitrite
   directly to dinitrogen. With AOB, NOB, and anammox all present the model
   supports partial-nitritation/anammox (PN/A) deammonification for sidestream
-  autotrophic nitrogen removal. *(16 species, 22 reactions.)*
+  autotrophic nitrogen removal. The anammox maximum growth rate is the
+  0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), and
+  oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
+  *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
 : `asm3_2step` extended with a **complete-ammonia-oxidizing (comammox)**

@@ -27,9 +27,11 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
     SampledCallable,
+    atol_reference_scale,
     check_solve_result,
     interpolated_conditions,
     solve_status,
+    state_scaled_atol,
 )
 from aquakin.integrate.forward_sensitivity import (
     ForwardSensitivityMixin,
@@ -128,6 +130,8 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         self.length = float(length)
         self.velocity = float(velocity)
         self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
+        # A default floor is lowered for an inlet below the model's reference scale.
+        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
 
         self.n_locations = max(conditions.n_locations, 1)
         if self.n_locations == 1:
@@ -192,6 +196,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 self.length,
                 self.n_points,
                 self.n_locations,
+                self.atol_reference_scale,
             )
         )
         jitted = cached_jitted_solver(cache_key, self._build_jitted_solve, self.model, self.adjoint)
@@ -280,7 +285,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         single_loc = self.conditions.n_locations <= 1
         length = self.length
         rtol = self.rtol
-        atol = self.atol
+        atol, reference_scale = self.atol, self.atol_reference_scale
         adjoint = self.adjoint
         dtmax = self.dtmax
         max_steps = self.max_steps
@@ -308,7 +313,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 t0=0.0,
                 t1=length,
                 rtol=rtol,
-                atol=atol,
+                atol=state_scaled_atol(atol, C0, reference_scale),
                 adjoint=adjoint,
                 dtmax=dtmax,
                 max_steps=max_steps,

@@ -160,3 +160,25 @@ def test_pfr_sensitivity_resolves_one_node_feature(temperature_decay_model):
     )
     assert float(sol.C[-1, 0]) == pytest.approx(np.exp(-0.1 * dose), rel=1e-5)
     assert float(S[-1, 0, 0]) == pytest.approx(-dose * np.exp(-0.1 * dose), rel=1e-4)
+
+
+@pytest.mark.parametrize("scale", [1e-2, 1e-5])
+def test_default_atol_follows_an_inlet_below_the_reference(reference_one_model, scale):
+    """An inlet ``scale`` times below the model's reference concentration is
+    solved to the accuracy ``rtol`` gives at the reference, on the solve and
+    the forward sensitivity alike: the default absolute floor is lowered with
+    the inlet. ``A(x) = scale exp(-k x / v)``, ``dA/dk = -(x / v) A``."""
+    reactor = aquakin.PlugFlowReactor(
+        reference_one_model, aquakin.SpatialConditions.uniform(1, T=293.15), 11, 50.0, 1.0
+    )
+    params = reference_one_model.default_parameters()
+    C0 = jnp.asarray([scale, 0.0])
+    sol = reactor.solve(C0)
+    sens_sol, S = reactor.solve_sensitivity(C0, params=params, sens_params=["A_to_B.k"])
+    x = np.asarray(sol.x)
+    exact = scale * np.exp(-0.1 * x)
+    # rtol 1e-6 accumulates to ~4e-5 over the span (as for the batch reactor);
+    # 2e-4 leaves a factor of five. The unscaled floor gave 2.4e-3 and 0.47.
+    for s in (sol, sens_sol):
+        np.testing.assert_allclose(s.C_named("A"), exact, rtol=2e-4, atol=0)
+    np.testing.assert_allclose(S[1:, 0, 0], -x[1:] * exact[1:], rtol=2e-3, atol=0)

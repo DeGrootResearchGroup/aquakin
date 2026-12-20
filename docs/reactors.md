@@ -98,9 +98,9 @@ Every reactor takes its solver configuration as one keyword-only value,
 - `rtol`, `atol` — solver tolerances (defaults `1e-6` and a per-species floor
   of `rtol` times the model's reference concentrations, its
   `default_concentration` values, so tighten `rtol`, not `atol`, for a more
-  accurate solve or gradient). A batch or CFD run whose starting state is
-  below the reference scale gets that floor lowered in proportion to its
-  largest entry, so it is still solved to `rtol`.
+  accurate solve or gradient). A batch, CFD, plug-flow or particle-track run
+  whose starting (inlet) state is below the reference scale gets that floor
+  lowered in proportion to its largest entry, so it is still solved to `rtol`.
   `atol` may be a per-species array (use
   `model.atol({...})` to build one) when trace intermediates sit orders of
   magnitude below the bulk species.
