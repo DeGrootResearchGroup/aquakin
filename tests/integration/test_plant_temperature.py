@@ -356,3 +356,16 @@ def test_check_units_warns_about_a_model_whose_T_declares_no_temperature_unit(tm
         "temperature in kelvin; declare units: 'K' or 'degC' on the condition."
     ]
     assert not [i for i in _celsius_tank(celsius_model).check_units().issues if "temperature unit" in i.detail]
+
+
+def test_a_unit_refuses_a_static_temperature_on_the_other_scale(celsius_model):
+    """The unit's ``conditions`` are on its model's scale: 293.15 given to a
+    degC model would run its rates at 293 °C (#1476). Refused, naming the unit;
+    the value the message gives builds."""
+    with pytest.raises(
+        ValueError,
+        match=r"CSTRUnit 'tank': condition 'T' \(declared 'degC'\) is in Celsius, but 293\.15 "
+        r"reads as kelvin; pass 20(\.0)? for 293\.15 K",
+    ):
+        _celsius_tank(celsius_model, T_static=293.15)
+    assert _celsius_tank(celsius_model, T_static=20.0).units["tank"].static_temperature_K() == pytest.approx(293.15)
