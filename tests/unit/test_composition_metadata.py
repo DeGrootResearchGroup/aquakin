@@ -208,6 +208,29 @@ def test_stores_carry_cod_and_polyphosphate_carries_phosphorus():
     assert comp["XPP"] == {"P": 1.0}
 
 
+def test_the_adm1_table_carries_carbon_from_the_model_parameters():
+    """ADM1's carbon content is its ``C_*`` parameters (kmol C / kg COD; the
+    seven biomass species ``C_bac``, headspace CH4 ``C_ch4``), inorganic carbon
+    in liquid and headspace is 1 (kmol C / m³ itself), and hydrogen, ammonia and
+    the strong ions carry none. The table follows a parameter vector moved off
+    the defaults."""
+    net = aquakin.load_model("adm1")
+    p = net.default_parameters()
+    comp = net.composition()
+    assert comp["S_IC"] == comp["S_gas_co2"] == {"C": 1.0}
+    assert comp["X_c"] == {"COD": 1.0, "N": 0.00268571, "C": 0.02786}
+    assert comp["S_gas_ch4"] == {"COD": 1.0, "C": 0.0156}
+    assert comp["S_ch4"] == {"COD": 1.0, "C": 0.0156}
+    assert comp["S_I"]["C"] == comp["X_I"]["C"] == 0.03
+    for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2"):
+        assert comp[f"X_{g}"]["C"] == 0.0313
+    for sp in ("S_h2", "S_gas_h2", "S_IN", "S_cat", "S_an"):
+        assert "C" not in comp[sp]
+    moved = net.composition(params=p.at[net.param_index["C_bac"]].set(0.04))
+    assert moved["X_ac"]["C"] == pytest.approx(0.04, rel=1e-12)
+    assert moved["X_c"]["C"] == pytest.approx(0.02786, rel=1e-12)
+
+
 def test_unmapped_adm1_species_warns():
     """The ADM1 builder is loud about an unrecognised species too."""
     from aquakin.utils.composition import _adm1_composition
