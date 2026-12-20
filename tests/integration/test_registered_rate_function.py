@@ -46,7 +46,7 @@ class HillNode(aquakin.RateFunction):
 
 
 @pytest.fixture
-def registered():
+def registered(restored_model_cache):
     clear_model_cache()
     register_rate_function(HillNode)
     yield
@@ -54,7 +54,7 @@ def registered():
     clear_model_cache()
 
 
-def test_model_naming_an_unregistered_function_fails_clearly():
+def test_model_naming_an_unregistered_function_fails_clearly(restored_model_cache):
     """Before registration the file does not load, and the error says what to do."""
     clear_model_cache()
     with pytest.raises(ParseError, match="Unknown function 'hill'"):
