@@ -1196,12 +1196,18 @@ def test_a_lumped_tss_state_is_not_counted_in_the_seeded_density(asm3):
         _tss_film(asm3, "XSS", tss_per_cod=1.2)
 
 
+#: Particulates of the shipped models that do not count towards a film's COD
+#: density: the lumped TSS states (g TSS) and ASM1's organic nitrogen (g N).
+NOT_COD_SOLIDS = ("XTSS", "XSS", "XND")
+
+
 def _default_seed(model, density):
     """The model's default concentrations with every particulate scaled so the
-    particulates other than a lumped TSS state sum to ``density``."""
+    COD-carrying particulates (all but :data:`NOT_COD_SOLIDS`) sum to
+    ``density``."""
     d = np.asarray(model.default_concentrations())
     part = np.array([model.species_phases[s] == "particulate" for s in model.species])
-    solids = part & np.array([s not in ("XTSS", "XSS") for s in model.species])
+    solids = part & np.array([s not in NOT_COD_SOLIDS for s in model.species])
     return np.where(part, d * density / d[solids].sum(), d)
 
 
@@ -1261,3 +1267,109 @@ def test_an_unseeded_film_without_particulates_keeps_the_defaults(simple_model):
                  n_layers=2, conditions=dict.fromkeys(model.conditions_required, 293.15))
     rows = np.asarray(u.initial_state()).reshape(3, model.n_species)
     np.testing.assert_array_equal(rows, np.tile(np.asarray(model.default_concentrations()), (3, 1)))
+
+
+# --- what the film's density counts (#1544) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "not_counted"),
+    [("asm1", {"XND"}), ("asm2d", {"XTSS", "XPP", "XMeOH", "XMeP"}), ("asm3", {"XSS"})],
+)
+def test_a_films_density_counts_only_its_cod_solids(request, name, not_counted):
+    """``biofilm_density`` is a COD density, so the density sums the carried
+    particulates that carry COD: ASM1's XND (g N), ASM2d's XPP (g P) and metal
+    solids (g TSS), and the lumped TSS states, are carried but not counted."""
+    model = request.getfixturevalue(name)
+    u = _ifas(model, conditions=dict.fromkeys(model.conditions_required, 293.15))
+    carried = {s for s in model.species if model.species_phases[s] == "particulate"}
+    counted = {s for s, m in zip(model.species, np.asarray(u._density_mask), strict=True) if m}
+    assert counted == carried - not_counted
+    assert {s for s, m in zip(model.species, np.asarray(u._advect_mask), strict=True) if m} == carried
+
+
+def _dLdt_with_xnd(asm1, xnd):
+    """``dL_f/dt`` of a growing ASM1 film seeded at a COD density of 1e4, with
+    ``xnd`` g N/m3 of particulate organic nitrogen."""
+    seed = np.array(asm1.default_concentrations())
+    for s, v in {"XB_H": 7000.0, "XB_A": 1000.0, "XI": 2000.0, "XS": 0.0, "XP": 0.0}.items():
+        seed[asm1.species_index[s]] = v
+    seed[asm1.species_index["XND"]] = xnd
+    u = _ifas(asm1, dynamic_thickness=True, biofilm_density=1.0e4, detachment_law="constant",
+              aeration=Aeration(kla=200.0), biofilm_initial=jnp.asarray(seed))
+    p = Plant("p", time_unit="d")
+    p.add_unit(u)
+    p.add_influent("feed", asm1.influent({}, Q=1000.0), to="r.in")
+    return float(np.asarray(p.derivative(p.initial_state()))[-1])
+
+
+def test_a_growing_films_thickness_does_not_follow_its_organic_nitrogen(asm1):
+    """XND is nitrogen (g N/m3) carried on the slowly biodegradable substrate:
+    raising it changes no COD in the film, so it must not move the film's
+    surface. Summed into the density with the COD solids, it once reversed the
+    growth of this film (dL_f/dt from +8.8e-4 to -8.4e-5 m/d)."""
+    low, high = _dLdt_with_xnd(asm1, 1.0), _dLdt_with_xnd(asm1, 500.0)
+    assert low > 0.0
+    assert high == pytest.approx(low, rel=1e-12)
+
+
+def _monod_film(model, **kw):
+    base = dict(name="r", model=model, volume=1.0, input_port_names=["in"],
+                specific_surface_area=10.0, fill_fraction=1.0, biofilm_thickness=1e-4,
+                n_layers=2, conditions={"T": 293.15})
+    base.update(kw)
+    return IFASUnit(**base)
+
+
+def test_a_film_with_no_cod_solids_warns_once_that_its_density_is_in_their_units(
+    monod_biofilm_model,
+):
+    """A model whose attached solids declare no COD (``XB`` in plain g/m3)
+    falls back to summing them in their own units, and says so once, at the
+    user's call: not again when the unit is read or its plant evaluated, and
+    again after an edit in place rebuilds what the unit derives."""
+    model = monod_biofilm_model
+    with pytest.warns(UserWarning, match=r"'r': no carried particulate of model 'monod_biofilm'"
+                      r" declares COD units, so the film's density sums XB") as record:
+        u = _monod_film(model)
+    assert [w.filename for w in record] == [__file__]
+    assert [s for s, m in zip(model.species, np.asarray(u._density_mask), strict=True) if m] == ["XB"]
+    seed = np.asarray(u.initial_state()).reshape(3, model.n_species)
+    assert seed[1:, model.species_index["XB"]] == pytest.approx(1.0e4, rel=1e-12)
+    p = Plant("p", time_unit="d")
+    p.add_unit(u)
+    p.add_influent("feed", model.influent({"SS": 10.0}, Q=1.0), to="r.in")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        p.derivative(p.initial_state())
+    u.biofilm_density = 2.0e4
+    with pytest.warns(UserWarning, match="sums XB in their own units"):
+        seed = np.asarray(u.initial_state()).reshape(3, model.n_species)
+    assert seed[1:, model.species_index["XB"]] == pytest.approx(2.0e4, rel=1e-12)
+
+
+def test_a_mature_film_seeded_explicitly_never_reads_its_density_so_does_not_warn(
+    monod_biofilm_model,
+):
+    """With the seed given and the film not growing, the density is read
+    nowhere, so a model without COD solids is not warned about."""
+    model = monod_biofilm_model
+    seed = model.concentrations({"XB": 5000.0, "SS": 10.0})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        u = _monod_film(model, biofilm_initial=seed)
+    np.testing.assert_array_equal(np.asarray(u.initial_state()).reshape(3, -1)[1], seed)
+
+
+def test_declaring_the_attached_solids_in_cod_silences_the_warning(bm1_model):
+    """Following the warning's advice: the BM1 model's ``XH`` is declared in
+    g_COD/m3, so the film's density counts it, as a growing film, without a
+    warning."""
+    model = bm1_model
+    assert model.species_units["XH"] == "g_COD/m³"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        u = _monod_film(model, dynamic_thickness=True, biofilm_density=1.0e4,
+                        biofilm_initial=model.concentrations({"XH": 1.0e4}))
+    counted = [s for s, m in zip(model.species, np.asarray(u._density_mask), strict=True) if m]
+    assert counted == ["XH"]

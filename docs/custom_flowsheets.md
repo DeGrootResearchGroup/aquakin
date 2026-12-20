@@ -295,7 +295,11 @@ class as `IFASUnit`. By default the attached biomass is a mature film held at
 its initial inventory, while solubles diffuse and react through it. Unless
 `biofilm_initial=` gives that inventory, the film starts as the model's default
 composition scaled to a biofilm's density: `biofilm_density=`, or 1e4 g COD/m³
-when that is unset.
+when that is unset. The density counts the attached solids that carry COD; the
+others (ASM1's `XND` in g N, ASM2d's `XPP` in g P and its metal solids, a lumped
+TSS state) are carried with the film but not counted. A model whose attached
+solids declare no COD units has its density summed in their own units, with a
+warning: declare them in g_COD/m3, or give `biofilm_density` in their units.
 
 ```python
 from aquakin.plant import MBBRUnit
@@ -329,7 +333,7 @@ constant block to the state, which can make `criterion="norm"` stop while the
 bulk is still changing.
 
 To let the film grow, pass `dynamic_thickness=True` with `biofilm_density=`
-(the film's particulate density, e.g. `1e4` g COD/m³). The thickness `L_f` then
+(the COD density of the film's solids, e.g. `1e4` g COD/m³). The thickness `L_f` then
 becomes the last state entry, and the species stratify by growth rate.
 `detachment_law=` sets what happens at the surface: `"quadratic"` (the
 default), `"linear"` or `"constant"`, with `detachment_rate=`, let the thickness

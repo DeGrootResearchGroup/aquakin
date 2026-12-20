@@ -49,7 +49,12 @@ from aquakin.integrate.biofilm_growth import (
     thickness_derivative,
 )
 from aquakin.integrate.seam import _default_soluble_mask
-from aquakin.plant._constants import check_positive, lumped_tss_state
+from aquakin.plant._constants import (
+    USER_CALL_SKIP,
+    check_positive,
+    cod_carrying_species,
+    lumped_tss_state,
+)
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import (
     Aeration,
@@ -198,13 +203,14 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         Initial biofilm-layer concentrations ``(n_species,)``, tiled across the
         layers -- the attached-biomass inventory of the mature biofilm. Defaults
         to the model's default concentrations with the particulates scaled up
-        together until they sum to ``biofilm_density``, or to
+        together until the COD-carrying ones sum to ``biofilm_density``, or to
         :data:`DEFAULT_BIOFILM_DENSITY` when that is unset (a lumped TSS state
-        is scaled with them, but does not count towards the sum): the model's
+        and the particulates in other units, such as ASM1's ``XND``, are scaled
+        with them but do not count towards the sum): the model's
         defaults are a suspended liquor, tens of times thinner than a biofilm,
         and a mature film seeded at them holds that little biomass for the
         whole run. With a growing biofilm this is the
-        starting composition of the film, and its particulate total should be
+        starting composition of the film, and its COD solids should total
         ``biofilm_density`` -- the film is modelled as incompressible at that
         density, so a seed far from it starts the solve off its own constraint.
     dynamic_thickness : bool
@@ -217,11 +223,15 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         becomes the final state entry. See
         :mod:`aquakin.integrate.biofilm_growth`.
     biofilm_density : float, optional
-        Total particulate density of the film (e.g. ``1e4`` g_COD/m^3), not
-        counting a lumped TSS state (ASM2d's ``XTSS``, ASM3's ``XSS``), which
-        weighs the same solids again. Required
+        COD density of the film (e.g. ``1e4`` g_COD/m^3): the total of the
+        attached particulates that carry COD. The rest are carried with the
+        film but not counted: a lumped TSS state (ASM2d's ``XTSS``, ASM3's
+        ``XSS``), which weighs the same solids again, and the particulates in
+        other units (ASM1's ``XND`` in g N, ASM2d's ``XPP`` in g P, metal
+        solids in g TSS). A model none of whose attached particulates carries
+        COD counts them all, in their own units, and warns. Required
         when ``dynamic_thickness=True``: it is what converts production into a
-        displacement velocity. Otherwise it only sets the particulate total of
+        displacement velocity. Otherwise it only sets the COD-solids total of
         the default seed (``biofilm_initial`` unset), which is
         :data:`DEFAULT_BIOFILM_DENSITY` when it is unset too.
     detachment_law : {"quadratic", "linear", "constant", "balance"}
@@ -395,16 +405,11 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # Species the biofilm matrix carries with it: the particulates. Solubles
         # move by diffusion instead, so advecting them would double-count.
         advect_mask = ~soluble
-        # The solids whose total is the film's density: the carried species less
-        # a lumped TSS state (ASM2d's XTSS, ASM3's XSS), which weighs the same
-        # solids a second time, in g TSS. That state is still carried with the
-        # matrix, but it neither drives the displacement nor counts towards the
-        # density.
         tss = lumped_tss_state(self.model)
         lumped = jnp.zeros((n,), dtype=bool)
         if tss is not None:
             lumped = lumped.at[self.model.species_index[tss]].set(True)
-        density_mask = advect_mask & ~lumped
+        density_mask = self._film_density_mask(advect_mask & ~lumped)
         self._check_growth_settings(density_mask)
         core = _FilmCore(
             biofilm=biofilm,
@@ -417,6 +422,40 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             layer_seed=self._layer_seed(advect_mask, density_mask),
         )
         return core
+
+    def _film_density_mask(self, carried: np.ndarray | jnp.ndarray) -> np.ndarray | jnp.ndarray:
+        """The solids whose total is the film's density, ``(n_species,)`` bool.
+
+        ``carried`` marks the species the matrix carries, less a lumped TSS
+        state (ASM2d's ``XTSS``, ASM3's ``XSS``), which weighs the same solids
+        a second time, in g TSS: that state is carried with the matrix but
+        neither drives the displacement nor counts towards the density. Of the
+        rest, only those carrying COD count
+        (:func:`~aquakin.plant._constants.cod_carrying_species`, the rule that
+        picks a model's TSS species), since
+        ``biofilm_density`` is a COD density: ASM1's ``XND`` (g N), ASM2d's
+        ``XPP`` (g P) and the metal solids (g TSS) are carried without
+        counting. A model none of whose carried particulates carries COD
+        falls back to all of them, in their own units, and is warned about
+        when the density is read (a growing film, or the default seed).
+        """
+        model = self.model
+        names = [s for s, c in zip(model.species, np.asarray(carried), strict=True) if c]
+        cod = cod_carrying_species(model, names)
+        if cod:
+            return jnp.asarray([s in cod for s in model.species], dtype=bool)
+        if names and (self.dynamic_thickness or self.biofilm_initial is None):
+            warnings.warn(
+                f"IFASUnit '{self.name}': no carried particulate of model "
+                f"'{model.name}' declares COD units, so the film's density sums "
+                f"{', '.join(names)} in their own units against biofilm_density, "
+                f"which is a COD density (g_COD/m3). Declare the attached solids "
+                f"in g_COD/m3 if they are COD, or give biofilm_density in their "
+                f"own units if that is what it means.",
+                UserWarning,
+                skip_file_prefixes=USER_CALL_SKIP,
+            )
+        return carried
 
     def _layer_seed(self, advect_mask, density_mask) -> np.ndarray | jnp.ndarray:
         """The concentrations every biofilm layer starts at, ``(n_species,)``.
@@ -518,8 +557,8 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             return
         if self.biofilm_density is None or self.biofilm_density <= 0:
             raise ValueError(
-                f"IFASUnit '{self.name}' needs a positive biofilm_density (the total "
-                f"particulate density of the film, e.g. 1e4 g_COD/m3) when "
+                f"IFASUnit '{self.name}' needs a positive biofilm_density (the COD "
+                f"density of the film's solids, e.g. 1e4 g_COD/m3) when "
                 f"dynamic_thickness=True: it sets the displacement velocity."
             )
         if self.detachment_rate < 0:
