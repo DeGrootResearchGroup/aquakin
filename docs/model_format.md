@@ -184,7 +184,7 @@ parameters:
 These three keys describe what is known about a parameter, for calibration and
 analysis. None of them changes a forward solve.
 
-- `bounds: [low, high]` are hard limits. `fit`, `calibrate`,
+- `bounds: [low, high]` are hard limits. `calibrate`,
   `profile_likelihood` and the design optimizers keep the parameter inside them.
 - `transform:` chooses the scale on which calibration and sensitivity analysis
   work. Use `positive_log` for a quantity that must stay positive and can span

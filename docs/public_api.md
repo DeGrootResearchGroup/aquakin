@@ -145,7 +145,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 
 | To… | Use |
 |---|---|
-| Point-estimate fit | `fit` → `FitResult` |
+| Point-estimate fit (deprecated: `calibrate(..., priors=None, laplace=False)`) | `fit` → `FitResult` |
 | MAP fit + Laplace posterior | `calibrate` → `CalibrationResult` (→ `predictive_band` → `PredictiveBand`; `posterior_draws` for parameter samples) |
 | Configure the fit | `LaplaceConfig`, `OptimizerConfig`, `FreeICConfig` |
 | Sample the posterior of a fit (MCMC) | `sample_posterior` → `PosteriorSamples` (`draws` for `predictive_band(draws=)` and `param_draws`), configured by `SamplerConfig` |

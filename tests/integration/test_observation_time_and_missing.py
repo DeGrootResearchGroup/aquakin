@@ -294,6 +294,7 @@ def test_design_structure_key_distinguishes_masks():
     assert len({_structure_key(a), _structure_key(b), _structure_key(c)}) == 3
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_refuses_a_nan_observation_that_calibrate_masks(decay_reactor, simple_model):
     """``fit`` has no missing-data support, so a NaN observation is refused up
     front with its position and time. Following the advice, ``calibrate`` masks
