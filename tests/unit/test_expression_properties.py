@@ -126,7 +126,7 @@ def _model(rates, *, species=("A", "B"), parameters=None):
                 "model": {"name": "generated", "version": "1", "description": "generated", "references": []},
                 "species": [{"name": s, "units": "mol/L", "default_concentration": 1.0} for s in species],
                 "conditions": [
-                    {"name": "T", "default": 293.15},
+                    {"name": "T", "units": "K", "default": 293.15},
                     {"name": "pH", "default": 7.2},
                 ],
                 "reactions": [

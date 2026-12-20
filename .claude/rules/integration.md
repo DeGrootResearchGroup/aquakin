@@ -144,7 +144,7 @@ returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
 a finite state is also a `StepCollapseError`, through the same check and message.
 
 **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
-`sampled_rhs`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
+`sampled_rhs`: influent records and `SampledInputUnit`s): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
 short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 

@@ -34,7 +34,6 @@ from aquakin.schema.precipitation import (
 from aquakin.schema.precipitation import _is_power_of_ten as _is_power_of_ten
 from aquakin.schema.precipitation import _units_measure as _units_measure
 from aquakin.schema.temperature_units import (
-    TemperatureUnitsWarning,
     omitted_block_scale_advisories,
     temperature_unit_findings,
 )
@@ -943,14 +942,13 @@ class ModelSpec(BaseModel):
         # molar_mass that looks dimensionally inconsistent with the referenced
         # species' declared units -- a silent pH / saturation-index shift a
         # hand-edit could introduce.
+        # Every temperature condition declares its scale, and every temperature
+        # the file reads is on it. Checked first: the advisories below read the
+        # declared scale.
+        errors = temperature_unit_findings(self)
+        if errors:
+            raise ValueError("; ".join(errors))
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
         for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
-        # Every temperature the file reads is on its condition's scale: an error
-        # where both scales are declared, a warning where one is read from a value.
-        errors, advisories = temperature_unit_findings(self)
-        if errors:
-            raise ValueError("; ".join(errors))
-        for msg in advisories:
-            warnings.warn(msg, TemperatureUnitsWarning, stacklevel=2)
         return self

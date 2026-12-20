@@ -118,7 +118,7 @@ species:
   - {name: S_cat, default_concentration: 60.0, units: "mol/m3"}
   - {name: X_calcite, default_concentration: 1.0e-3, units: "mol/m3"}
 conditions:
-  - {name: T, default: 298.15}
+  - {name: T, units: K, default: 298.15}
 speciation:
   field: pH
   temperature_field: T
@@ -178,7 +178,7 @@ def _load_block(block):
     head = textwrap.dedent("""
     model: {name: bad, version: "1.0", description: "x"}
     species: [{name: S_Ca, default_concentration: 1.0, units: "mol/m3"}]
-    conditions: [{name: T, default: 298.15}, {name: pH, default: 8.0}]
+    conditions: [{name: T, units: K, default: 298.15}, {name: pH, default: 8.0}]
     """)
     tail = textwrap.dedent("""
     parameters: {k: {value: 1.0}}
@@ -300,7 +300,7 @@ species:
   - {name: S_M,    default_concentration: 1.0,  units: "mol/m3"}
   - {name: X_MOH2, default_concentration: 0.02, units: "mol/m3"}
 conditions:
-  - {name: T,  default: 298.15}
+  - {name: T, units: K, default: 298.15}
   - {name: pH, default: 9.0}
 clip_negative_states: true
 precipitation:
@@ -437,7 +437,7 @@ def test_autoderived_stoichiometry_follows_ion_counts():
       - {name: S_Fe2, default_concentration: 6.0, units: "mol/m3"}
       - {name: S_PO4, default_concentration: 4.0, units: "mol/m3"}
       - {name: X_viv, default_concentration: 1.0e-3, units: "mol/m3"}
-    conditions: [{name: T, default: 298.15}, {name: pH, default: 7.5}]
+    conditions: [{name: T, units: K, default: 298.15}, {name: pH, default: 7.5}]
     clip_negative_states: true
     precipitation:
       pH_field: pH
@@ -498,7 +498,7 @@ def test_ksp_temperature_correction():
       - {name: S_M, default_concentration: 1.0, units: "mol/m3"}
       - {name: S_X, default_concentration: 1.0, units: "mol/m3"}
       - {name: X_MX, default_concentration: 1.0e-3, units: "mol/m3"}
-    conditions: [{name: T, default: 298.15}, {name: pH, default: 7.0}]
+    conditions: [{name: T, units: K, default: 298.15}, {name: pH, default: 7.0}]
     precipitation:
       pH_field: pH
       temperature_field: T
@@ -548,7 +548,7 @@ species:
   - {name: S_IC,  default_concentration: 50.0, units: "mol/m3"}
   - {name: S_cat, default_concentration: 80.0, units: "mol/m3"}
   - {name: X_calcite, default_concentration: 1.0e-3, units: "mol/m3"}
-conditions: [{name: T, default: 298.15}]
+conditions: [{name: T, units: K, default: 298.15}]
 speciation:
   field: pH
   temperature_field: T

@@ -9,54 +9,28 @@ other scale from the condition changes a rate by about ``theta ** 273`` or
 evaluates a van't Hoff constant at about 566 K, with finite numbers and nothing
 else to say so.
 
-The scale of a condition is its declared ``units:`` when that names a
-temperature (:func:`aquakin.utils.unit_convert.temperature_scale`), else what
-its ``default`` reads as: no water is 200 °C, so a value above
-:data:`KELVIN_LIKE` is kelvin. A disagreement between two *declared* scales is
-an error; one that rests on a value read as a scale is a
-:class:`TemperatureUnitsWarning`, because a value is only evidence.
+The scale of a condition is its declared ``units:``
+(:func:`aquakin.utils.unit_convert.temperature_scale`). A temperature condition
+must declare one: the condition named ``T``, and any other a ``temperature:``
+correction or a block reads. Its scale is then never guessed from a value, and
+every disagreement between scales is an error.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aquakin.core.temperature import KELVIN_LIKE as KELVIN_LIKE
+from aquakin.core.temperature import SCALE_NAMES
+from aquakin.core.temperature import scale_of_value as scale_of_value
 from aquakin.utils.unit_convert import temperature_scale
 
 if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from aquakin.schema.model_spec import ConditionSpec, ModelSpec, ParameterSpec
 
-#: How a message names each scale.
-_SCALE_NAMES = {"kelvin": "kelvin", "celsius": "Celsius"}
 
-#: A temperature above this reads as kelvin: no water is 200 °C.
-KELVIN_LIKE = 200.0
-
-
-class TemperatureUnitsWarning(UserWarning):
-    """A temperature in a model file reads as being on another scale from its
-    condition, judged from a value because the condition declares no unit."""
-
-
-def scale_of_value(value: float) -> str:
-    """The temperature scale a value reads as: ``"kelvin"`` above
-    :data:`KELVIN_LIKE`, else ``"celsius"``.
-
-    Parameters
-    ----------
-    value : float
-        A temperature.
-
-    Returns
-    -------
-    str
-        ``"kelvin"`` or ``"celsius"``.
-    """
-    return "kelvin" if value > KELVIN_LIKE else "celsius"
-
-
-def condition_scale(condition: ConditionSpec) -> tuple[str | None, bool]:
-    """The temperature scale of a condition and whether its units declare it.
+def condition_scale(condition: ConditionSpec) -> str | None:
+    """The temperature scale a condition declares.
 
     Parameters
     ----------
@@ -65,16 +39,32 @@ def condition_scale(condition: ConditionSpec) -> tuple[str | None, bool]:
 
     Returns
     -------
-    scale : str or None
-        ``"kelvin"`` or ``"celsius"``; ``None`` when the condition declares
-        units that are not a temperature.
-    declared : bool
-        True when ``scale`` comes from the declared ``units:``, False when it
-        is read from the condition's ``default``.
+    str or None
+        ``"kelvin"`` or ``"celsius"``; ``None`` when its units are not a
+        temperature (or blank, which :func:`temperature_unit_findings` refuses).
     """
-    if not condition.units.strip():
-        return scale_of_value(float(condition.default)), False
-    return temperature_scale(condition.units), True
+    return temperature_scale(condition.units)
+
+
+def temperature_conditions(spec: ModelSpec) -> list[ConditionSpec]:
+    """The model's temperature conditions: the one named ``T`` (``arrhenius()``
+    reads it) and each one a ``temperature:`` correction or a ``speciation:``,
+    ``precipitation:`` or ``gases:`` block reads.
+
+    Parameters
+    ----------
+    spec : ModelSpec
+        The model.
+
+    Returns
+    -------
+    list of ConditionSpec
+        In declaration order.
+    """
+    names = {"T"}
+    names.update(p.temperature.condition for _, p in _corrections(spec) if p.temperature)
+    names.update(block.temperature_field for _, block in _blocks(spec))
+    return [c for c in spec.conditions if c.name in names]
 
 
 def _corrections(spec: ModelSpec):
@@ -103,8 +93,8 @@ def _declared_default_errors(conditions: dict) -> list[str]:
         scale = temperature_scale(c.units) if c.units.strip() else None
         if scale is not None and scale_of_value(float(c.default)) != scale:
             errors.append(
-                f"condition '{c.name}' declares units {c.units!r} ({_SCALE_NAMES[scale]}), but its "
-                f"default {c.default} reads as {_SCALE_NAMES[scale_of_value(float(c.default))]}"
+                f"condition '{c.name}' declares units {c.units!r} ({SCALE_NAMES[scale]}), but its "
+                f"default {c.default} reads as {SCALE_NAMES[scale_of_value(float(c.default))]}"
             )
     return errors
 
@@ -116,14 +106,28 @@ def _not_a_temperature(condition: ConditionSpec, reader: str) -> str:
     )
 
 
-def temperature_unit_findings(spec: ModelSpec) -> tuple[list[str], list[str]]:
+def _undeclared_errors(spec: ModelSpec) -> list[str]:
+    """A temperature condition that declares no units."""
+    errors = []
+    for c in temperature_conditions(spec):
+        if not c.units.strip():
+            likely = "K" if scale_of_value(float(c.default)) == "kelvin" else "degC"
+            errors.append(
+                f"condition '{c.name}' is a temperature but declares no units, so its "
+                f"scale is unknown; write 'units: K' or 'units: degC' (its default "
+                f"{c.default} reads as 'units: {likely}')"
+            )
+    return errors
+
+
+def temperature_unit_findings(spec: ModelSpec) -> list[str]:
     """Check that the temperatures a model file reads agree in scale.
 
-    Checked: a condition whose declared temperature unit its default
-    contradicts; each ``temperature:`` correction's ``ref_T`` against its
-    condition; and each block's explicit ``temperature_units`` against its
-    condition's declared unit. A block that omits ``temperature_units`` is the
-    advisory of ``model_spec._kelvin_conditions_read_as_celsius``, not this.
+    Checked: a temperature condition (:func:`temperature_conditions`) that
+    declares no units; a declared temperature unit its default contradicts;
+    each ``temperature:`` correction's ``ref_T`` against its condition; and each
+    block's explicit ``temperature_units`` against its condition. A block that
+    omits ``temperature_units`` is :func:`omitted_block_scale_advisories`.
 
     Parameters
     ----------
@@ -132,57 +136,44 @@ def temperature_unit_findings(spec: ModelSpec) -> tuple[list[str], list[str]]:
 
     Returns
     -------
-    errors : list of str
-        Disagreements between declared scales, or a temperature read from a
-        condition whose declared unit is not a temperature.
-    warnings : list of str
-        A ``ref_T`` on another scale from a condition whose scale is read from
-        its default.
+    list of str
+        A missing or contradicted unit, a disagreement between scales, or a
+        temperature read from a condition whose declared unit is not one.
     """
-    conditions = {c.name: c for c in spec.conditions}
-    errors = _declared_default_errors(conditions)
-    warnings: list[str] = []
+    conditions = {c.name: c for c in spec.conditions if c.units.strip()}
+    errors = _undeclared_errors(spec) + _declared_default_errors(conditions)
     for where, p in _corrections(spec):
         tc = p.temperature
         assert tc is not None, "_corrections yields corrected parameters only"
         condition = conditions.get(tc.condition)
         if condition is None:
             continue
-        scale, declared = condition_scale(condition)
+        scale = condition_scale(condition)
         reader = f"the temperature correction of '{where}'"
         if scale is None:
             errors.append(_not_a_temperature(condition, reader))
             continue
         ref_scale = scale_of_value(float(tc.ref_T))
-        if ref_scale == scale:
-            continue
-        basis = (
-            f"declares units {condition.units!r}"
-            if declared
-            else f"has default {condition.default}"
-        )
-        advice = f"Write ref_T in {_SCALE_NAMES[scale]}" + (
-            "." if declared else ", or declare the condition's units."
-        )
-        message = (
-            f"{reader} has ref_T {tc.ref_T}, which reads as {_SCALE_NAMES[ref_scale]}, but condition "
-            f"'{condition.name}' {basis} ({_SCALE_NAMES[scale]}), so theta ** (T - ref_T) would "
-            f"mix scales (a factor of about theta ** 273). {advice}"
-        )
-        (errors if declared else warnings).append(message)
+        if ref_scale != scale:
+            errors.append(
+                f"{reader} has ref_T {tc.ref_T}, which reads as {SCALE_NAMES[ref_scale]}, but "
+                f"condition '{condition.name}' declares units {condition.units!r} "
+                f"({SCALE_NAMES[scale]}), so theta ** (T - ref_T) would mix scales (a factor "
+                f"of about theta ** 273). Write ref_T in {SCALE_NAMES[scale]}."
+            )
     for key, block in _blocks(spec):
         condition = conditions.get(block.temperature_field)
-        if condition is None or not condition.units.strip():
+        if condition is None:
             continue
-        scale, _ = condition_scale(condition)
+        scale = condition_scale(condition)
         if scale is None:
             errors.append(_not_a_temperature(condition, f"{key}:"))
         elif "temperature_units" in block.model_fields_set and block.temperature_units != scale:
             errors.append(
                 f"{key}: temperature_units is {block.temperature_units!r}, but condition "
-                f"'{condition.name}' declares units {condition.units!r} ({_SCALE_NAMES[scale]})"
+                f"'{condition.name}' declares units {condition.units!r} ({SCALE_NAMES[scale]})"
             )
-    return errors, warnings
+    return errors
 
 
 def omitted_block_scale_advisories(spec: ModelSpec) -> list[str]:
@@ -212,19 +203,14 @@ def omitted_block_scale_advisories(spec: ModelSpec) -> list[str]:
         condition = conditions.get(block.temperature_field)
         if condition is None or "temperature_units" in block.model_fields_set:
             continue
-        scale, declared = condition_scale(condition)
+        scale = condition_scale(condition)
         implicit = type(block).model_fields["temperature_units"].default
         if scale is None or scale == implicit:
             continue
-        basis = (
-            f"it declares units {condition.units!r}"
-            if declared
-            else f"its default {condition.default} reads as {_SCALE_NAMES[scale]}"
-        )
         messages.append(
             f"{key}: temperature_units is not given, so the condition "
-            f"'{block.temperature_field}' is read in {_SCALE_NAMES[implicit]}, "
-            f"but {basis}. Write 'temperature_units: {scale}' (or "
+            f"'{block.temperature_field}' is read in {SCALE_NAMES[implicit]}, "
+            f"but it declares units {condition.units!r}. Write 'temperature_units: {scale}' (or "
             f"'temperature_units: {implicit}' if it is {implicit})."
         )
     return messages

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from aquakin.core.nodes import (
     AddNode,
+    ArrheniusCelsiusNode,
     ArrheniusNode,
     ASTNode,
     ConditionNode,
@@ -29,6 +30,7 @@ from aquakin.core.nodes import (
     pHInhibitNode,
     pHSwitchNode,
 )
+from aquakin.core.temperature import ZERO_CELSIUS
 
 # LaTeX text-mode special characters that must be escaped when a species or
 # condition name is rendered literally (e.g. the underscore in ``S_NO``, which
@@ -105,7 +107,9 @@ def to_latex(node: ASTNode) -> str:
     if isinstance(node, ArrheniusNode):
         A = to_latex(node.A)
         Ea = to_latex(node.Ea)
-        return rf"{A} \exp\!\left(-\frac{{{Ea}}}{{R\,T}}\right)"
+        # A Celsius T is read in kelvin, and the formula shows the conversion.
+        RT = rf"R\,(T + {ZERO_CELSIUS})" if isinstance(node, ArrheniusCelsiusNode) else r"R\,T"
+        return rf"{A} \exp\!\left(-\frac{{{Ea}}}{{{RT}}}\right)"
     if isinstance(node, pHSwitchNode):
         pKa = to_latex(node.pKa)
         return rf"\frac{{1}}{{1 + 10^{{\mathrm{{pH}} - {pKa}}}}}"

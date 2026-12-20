@@ -30,7 +30,7 @@ species:
   - {name: X,     units: mg/L,  default_concentration: 100.0}
 
 conditions:
-  - {name: T, description: "Temperature (degC)", default: 20.0}
+  - {name: T, units: degC, description: "Temperature (degC)", default: 20.0}
 
 speciation:
   field: pH
@@ -136,7 +136,7 @@ species:
   - {name: S_an,  units: mol/L, default_concentration: 1.0e-3}
 
 conditions:
-  - {name: T, description: "Temperature (degC)", default: 20.0}
+  - {name: T, units: degC, description: "Temperature (degC)", default: 20.0}
 
 speciation:
   field: pH

@@ -73,6 +73,7 @@ from aquakin.plant.results import (
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
+    SampledInputUnit,
     VolumeScheduledUnit,
 )
 
@@ -389,15 +390,17 @@ def _window_events(self, events, t0, t1, time_factor, params):
 
 
 def input_sample_times(self) -> jnp.ndarray | None:
-    """The sample times of the plant's time-varying influent records.
+    """The sample times of the plant's time-varying records.
 
-    The influents are interpolated linearly between their samples, and the step
-    controller sees an influent only at a step's stages: once the plant is quiet
+    Those are the influent records and the records units read
+    (:class:`~aquakin.plant.units.SampledInputUnit`: a played-back signal, a
+    sensor's noise). Each is interpolated linearly between its samples, and the
+    step controller sees it only at a step's stages: once the plant is quiet
     one step can span a short feature of a record (a pulse, a storm peak) with
     no stage inside it, see an error estimate of zero and be accepted. Every
     dynamic solve therefore ends a step on each of these times
-    (:func:`sampled_rhs`). A record whose samples are all equal, or one that is
-    traced (its times cannot be read), adds none.
+    (:func:`sampled_rhs`). An influent record whose samples are all equal, or
+    one that is traced (its times cannot be read), adds none.
 
     Returns
     -------
@@ -412,6 +415,11 @@ def input_sample_times(self) -> jnp.ndarray | None:
         and not is_traced(series.t)
         and _varies_in_time(series)
     ]
+    for unit in self.units.values():
+        if isinstance(unit, SampledInputUnit):
+            unit_times = unit.input_sample_times()
+            if unit_times is not None:
+                times.append(np.asarray(unit_times))
     return jnp.asarray(np.unique(np.concatenate(times))) if times else None
 
 

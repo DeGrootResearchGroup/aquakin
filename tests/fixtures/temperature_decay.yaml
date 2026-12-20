@@ -17,6 +17,7 @@ species:
 conditions:
   - name: T
     description: "Temperature (K); scales the rate."
+    units: K
     default: 293.15
 
 reactions:

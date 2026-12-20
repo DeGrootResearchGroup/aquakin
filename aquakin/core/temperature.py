@@ -21,6 +21,9 @@ exponent inline.
 """
 
 import jax.numpy as jnp
+import numpy as np
+
+from aquakin.core.tracing import is_traced
 
 # Universal gas constant, J/(mol K).
 R_GAS = 8.314462618
@@ -49,6 +52,80 @@ LN10 = float.fromhex("0x1.26bb1bbb55515p+1")
 
 # 0 degC in kelvin.
 ZERO_CELSIUS = 273.15
+
+#: A temperature above this reads as kelvin: no water is 200 °C.
+KELVIN_LIKE = 200.0
+
+#: How a message names each scale.
+SCALE_NAMES = {"kelvin": "kelvin", "celsius": "Celsius"}
+
+
+def scale_of_value(value: float) -> str:
+    """The temperature scale a value reads as: ``"kelvin"`` above
+    :data:`KELVIN_LIKE`, else ``"celsius"``.
+
+    Parameters
+    ----------
+    value : float
+        A temperature.
+
+    Returns
+    -------
+    str
+        ``"kelvin"`` or ``"celsius"``.
+
+    Examples
+    --------
+    >>> scale_of_value(293.15), scale_of_value(20.0)
+    ('kelvin', 'celsius')
+    """
+    return "kelvin" if value > KELVIN_LIKE else "celsius"
+
+
+def refuse_temperature_on_other_scale(value, scale: str, *, what: str = "T") -> None:
+    """Refuse a temperature that reads as being on the other scale from ``scale``.
+
+    A kelvin temperature passed in Celsius (``15.0`` for 288.15 K) or the other
+    way round changes every temperature-corrected rate by about ``theta ** 273``
+    and gives finite numbers, so it is refused where it is received. A value is
+    read with :func:`scale_of_value`, the heuristic the loader's temperature
+    audit uses. A value traced for a derivative cannot be read and is passed.
+
+    Parameters
+    ----------
+    value : float or array-like
+        The temperature, or one per location.
+    scale : {"kelvin", "celsius"}
+        The scale it must be on.
+    what : str, optional
+        How a message names it (``"condition 'T' of CSTRUnit 'tank'"``).
+
+    Raises
+    ------
+    ValueError
+        If a value reads as the other scale; the message gives the value
+        converted to ``scale``.
+
+    Examples
+    --------
+    >>> refuse_temperature_on_other_scale(288.15, "kelvin")
+    >>> refuse_temperature_on_other_scale(15.0, "kelvin")
+    Traceback (most recent call last):
+    ...
+    ValueError: T is in kelvin, but 15.0 reads as Celsius; pass 288.15 for 15 °C.
+    """
+    if is_traced(value):
+        return
+    for v in np.ravel(np.asarray(value, dtype=float)):
+        if scale_of_value(float(v)) != scale:
+            given = SCALE_NAMES[scale_of_value(float(v))]
+            if scale == "kelvin":
+                advice = f"pass {to_kelvin(float(v), 'celsius'):.6g} for {float(v):g} °C"
+            else:
+                advice = f"pass {from_kelvin(float(v), 'celsius'):.6g} for {float(v):g} K"
+            raise ValueError(
+                f"{what} is in {SCALE_NAMES[scale]}, but {float(v)!r} reads as {given}; {advice}."
+            )
 
 
 def to_kelvin(T, units: str):
