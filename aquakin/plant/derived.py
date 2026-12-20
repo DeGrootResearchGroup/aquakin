@@ -20,6 +20,8 @@ import dataclasses
 from collections.abc import Callable
 from typing import TypeVar
 
+import jax
+
 T = TypeVar("T")
 
 # Plain values compared by value: equal settings are the same setting.
@@ -152,6 +154,10 @@ def derived(owner, slot: str, source, build: Callable[[], T]) -> T:
     key = snapshot(source)
     cached = owner.__dict__.get(slot)
     if cached is None or cached[0] != key:
-        cached = (key, build())
+        # Settings are concrete, so what is built from them is too, even when
+        # the first read after an edit comes inside a traced solve: staged, it
+        # would be a tracer kept beyond the trace that made it.
+        with jax.ensure_compile_time_eval():
+            cached = (key, build())
         owner.__dict__[slot] = cached
     return cached[1]

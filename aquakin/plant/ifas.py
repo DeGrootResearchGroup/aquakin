@@ -55,6 +55,7 @@ from aquakin.plant.cstr import (
     Aeration,
     AerationUnit,
 )
+from aquakin.plant.derived import derived, settings
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
@@ -80,6 +81,19 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
     produces_soluble = jnp.any((stoich > 0) & soluble_mask[None, :], axis=1)
     consumed_into_soluble = jnp.any((stoich < 0) & produces_soluble[:, None], axis=0)
     return particulate & ~consumed_into_soluble
+
+
+@dataclass(frozen=True)
+class _FilmCore:
+    """What an :class:`IFASUnit` derives from its settings (:attr:`IFASUnit._core`)."""
+
+    biofilm: BiofilmReactor
+    area_per_volume: float
+    layer_fixed: jnp.ndarray
+    advect_mask: np.ndarray | jnp.ndarray
+    lumped_tss_mask: np.ndarray | jnp.ndarray
+    density_mask: np.ndarray | jnp.ndarray
+    carries_lumped_tss: bool
 
 
 @dataclass
@@ -280,6 +294,27 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
         self._init_conditions(self.conditions)
+        _ = self._core  # built now, so a bad setting is refused here
+        # Bulk aeration vectors (the AerationUnit mixin, shared with CSTRUnit).
+        self._setup_aeration()
+
+    @property
+    def _core(self) -> _FilmCore:
+        """What the unit derives from its settings, rebuilt (checks included)
+        when any of them is edited in place (:func:`~aquakin.plant.derived.derived`)."""
+        return derived(self, "_core_memo", settings(self), self._build_core)
+
+    def _build_core(self) -> _FilmCore:
+        """Build :attr:`_core` from the live settings.
+
+        Raises
+        ------
+        ValueError
+            If ``fill_fraction`` is outside (0, 1], ``specific_surface_area`` is
+            not positive, ``biofilm_fixed_mask`` has the wrong shape or is set on
+            a growing film, or a growing film's settings do not cohere
+            (:meth:`_check_growth_settings`).
+        """
         if not (0.0 < self.fill_fraction <= 1.0):
             raise ValueError(
                 f"IFASUnit '{self.name}' fill_fraction must be in (0, 1]; got {self.fill_fraction}."
@@ -303,7 +338,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         # only, by this unit, leaving the suspended (bulk) fraction fully dynamic.
         # feed/dilution are off -- the plant supplies the bulk convection.
         nothing_fixed = jnp.zeros((n,), dtype=bool)
-        self._biofilm = BiofilmReactor(
+        biofilm = BiofilmReactor(
             self.model,
             SpatialConditions.uniform(1, **{k: float(v) for k, v in self.conditions.items()}),
             n_layers=self.n_layers,
@@ -316,7 +351,6 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             fixed_mask=nothing_fixed,
             biofilm_reactions=self.biofilm_reactions,
         )
-        self._area_per_volume = area_per_volume
 
         # Which species are held fixed in the LAYERS (mature attached biomass):
         # the biomass + inert structure, but NOT hydrolysis substrates (freezing
@@ -342,11 +376,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
             layer_fixed = jnp.asarray(self.biofilm_fixed_mask, dtype=bool)
         if layer_fixed.shape != (n,):
             raise ValueError(f"biofilm_fixed_mask must have shape ({n},); got {layer_fixed.shape}")
-        self._layer_fixed = layer_fixed
 
         # Species the biofilm matrix carries with it: the particulates. Solubles
         # move by diffusion instead, so advecting them would double-count.
-        self._advect_mask = ~soluble
+        advect_mask = ~soluble
         # The solids whose total is the film's density: the carried species less
         # a lumped TSS state (ASM2d's XTSS, ASM3's XSS), which weighs the same
         # solids a second time, in g TSS. That state is still carried with the
@@ -356,21 +389,59 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         lumped = jnp.zeros((n,), dtype=bool)
         if tss is not None:
             lumped = lumped.at[self.model.species_index[tss]].set(True)
-        self._lumped_tss_mask = self._advect_mask & lumped
-        self._density_mask = self._advect_mask & ~lumped
-        self._carries_lumped_tss = tss is not None and bool(jnp.any(self._lumped_tss_mask))
-        self._check_growth_settings()
+        core = _FilmCore(
+            biofilm=biofilm,
+            area_per_volume=area_per_volume,
+            layer_fixed=layer_fixed,
+            advect_mask=advect_mask,
+            lumped_tss_mask=advect_mask & lumped,
+            density_mask=advect_mask & ~lumped,
+            carries_lumped_tss=tss is not None and bool(jnp.any(advect_mask & lumped)),
+        )
+        self._check_growth_settings(core.density_mask)
+        return core
 
-        # Bulk aeration vectors (the AerationUnit mixin, shared with CSTRUnit).
-        self._setup_aeration()
+    # The derived state, by the names the rest of the unit reads.
+    @property
+    def _biofilm(self) -> BiofilmReactor:
+        return self._core.biofilm
 
-        self._n = n
-        self._n_comp = self.n_layers + 1
+    @property
+    def _area_per_volume(self) -> float:
+        return self._core.area_per_volume
 
-    def _check_growth_settings(self) -> None:
+    @property
+    def _layer_fixed(self) -> jnp.ndarray:
+        return self._core.layer_fixed
+
+    @property
+    def _advect_mask(self) -> np.ndarray | jnp.ndarray:
+        return self._core.advect_mask
+
+    @property
+    def _lumped_tss_mask(self) -> np.ndarray | jnp.ndarray:
+        return self._core.lumped_tss_mask
+
+    @property
+    def _density_mask(self) -> np.ndarray | jnp.ndarray:
+        return self._core.density_mask
+
+    @property
+    def _carries_lumped_tss(self) -> bool:
+        return self._core.carries_lumped_tss
+
+    @property
+    def _n(self) -> int:
+        return self.model.n_species
+
+    @property
+    def _n_comp(self) -> int:
+        return self.n_layers + 1
+
+    def _check_growth_settings(self, density_mask: np.ndarray | jnp.ndarray) -> None:
         """Check the settings that only a growing film uses, and warn on a bad seed.
 
-        Reads ``self._density_mask``, so it runs after that is built.
+        ``density_mask`` marks the solids whose total is the film's density.
 
         Raises
         ------
@@ -424,7 +495,7 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         seeded = self.biofilm_initial
         if seeded is None:
             return
-        total = float(jnp.sum(jnp.asarray(seeded) * self._density_mask))
+        total = float(jnp.sum(jnp.asarray(seeded) * density_mask))
         if total > 0 and not 0.5 <= total / float(self.biofilm_density) <= 2.0:
             warnings.warn(
                 f"IFASUnit '{self.name}': the seeded attached biomass sums to "
@@ -584,17 +655,6 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         if not self.size_parameters:
             return self._area_per_volume
         return self._size("specific_surface_area", params) * self._size("fill_fraction", params)
-
-    def set_temperature(self, temperature_K: float) -> None:
-        """Set the static operating temperature (Kelvin) for the bulk + biofilm.
-
-        A no-op for a model without a ``T`` condition: the conditions are then
-        unchanged, and the biofilm's are rebuilt from them as at construction.
-        """
-        super().set_temperature(temperature_K)
-        self._biofilm.conditions = SpatialConditions.uniform(
-            1, **{k: float(v) for k, v in self.conditions.items()}
-        )
 
     def coupling_pattern(self):
         """Structural Jacobian sparsity.

@@ -18,11 +18,14 @@ from aquakin.plant import (
     ExpressionController,
     IdealClarifier,
     IdealThickener,
+    IFASUnit,
+    MBRUnit,
     PIController,
     PrimaryClarifier,
     SBRPhase,
     Sensor,
 )
+from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 
 _T_EVAL = jnp.linspace(0.0, 40.0, 9)
@@ -249,3 +252,105 @@ def test_a_species_list_edit_separates_as_a_unit_built_with_it(asm1, build, sett
     setattr(unit, setting, species)
     np.testing.assert_array_equal(outlets(unit), outlets(build(asm1, **{setting: species})))
     assert np.max(np.abs(outlets(unit) - before)) > 1e-6
+
+
+def test_an_mbr_particulate_edit_filters_as_an_mbr_built_with_it(asm1):
+    """Rejecting only XS, set after construction, gives the permeate of an MBR
+    built so: XS at (1 - rejection) of the tank, XB_H passing."""
+    def build(**kw):
+        return MBRUnit("mbr", asm1, volume=1000.0, waste_flow=20.0, rejection=0.9,
+                       conditions={"T": 293.15}, **kw)
+    C = jnp.full((asm1.n_species,), 100.0)
+    state = jnp.concatenate([C, jnp.zeros(1)])
+    feed = {"feed": Stream(Q=jnp.asarray(1000.0), C=C, model=asm1)}
+    def permeate(unit):
+        return np.asarray(unit.compute_outputs(0.0, state, feed, None)["permeate"].C)
+
+    unit = build(particulate_species=["XB_H"])
+    unit.particulate_species = ["XS"]
+    np.testing.assert_array_equal(permeate(unit), permeate(build(particulate_species=["XS"])))
+    i = asm1.species_index
+    assert permeate(unit)[i["XS"]] == pytest.approx(10.0)
+    assert permeate(unit)[i["XB_H"]] == pytest.approx(100.0)
+    unit.particulate_species = ["NOPE"]
+    with pytest.raises(ValueError, match="particulate species 'NOPE'"):
+        permeate(unit)
+
+
+# --- an IFAS tank's film ----------------------------------------------------
+
+
+def _ifas(asm1, **kw):
+    base = dict(
+        name="r", model=asm1, volume=1000.0, input_port_names=["in"],
+        specific_surface_area=500.0, fill_fraction=0.4, biofilm_thickness=5e-4,
+        n_layers=4, conditions={"T": 293.15},
+        biofilm_initial=asm1.concentrations(
+            {"XB_H": 2.0e4, "XB_A": 2.0e3, "SO": 2.0, "SS": 5.0, "SNH": 5.0}
+        ),
+    )
+    return IFASUnit(**{**base, **kw})
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("specific_surface_area", 250.0),
+        ("fill_fraction", 0.2),
+        ("diffusivity", 2e-4),
+        ("boundary_layer", 1e-5),
+        ("n_layers", 6),
+    ],
+)
+def test_an_ifas_edit_reacts_as_a_tank_built_with_it(asm1, setting, value):
+    """The film's area, diffusion, boundary layer and grid follow an edit: the
+    edited tank's state and rates are those of a tank built with the setting
+    (each edit moves the rates off the unedited tank's)."""
+    feed = {"in": Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(), model=asm1)}
+    params = asm1.default_parameters()
+    def rates(unit):
+        return np.asarray(unit.rhs(0.0, unit.initial_state(), feed, params))
+
+    unit = _ifas(asm1)
+    before = rates(unit)
+    setattr(unit, setting, value)
+    fresh = _ifas(asm1, **{setting: value})
+    assert unit.state_size == fresh.state_size
+    np.testing.assert_array_equal(rates(unit), rates(fresh))
+    if before.shape == rates(unit).shape:
+        assert np.max(np.abs(rates(unit) - before)) > 1e-9
+
+
+def test_an_ifas_temperature_edit_reaches_the_film_after_a_solve(asm1):
+    """``conditions["T"]`` set in place after a solve gives the next solve of a
+    tank built at that temperature. The tank's film is first rebuilt inside
+    that traced solve, so this also checks that what is rebuilt there is kept
+    as concrete arrays, not as tracers that escape the trace."""
+    def plant_of(unit):
+        p = Plant("p", time_unit="d")
+        p.add_unit(unit)
+        p.add_influent("feed", asm1.influent({"SS": 100.0, "SNH": 30.0, "SALK": 7.0}, Q=2000.0),
+                       to="r.in")
+        return p
+
+    def film_SNH(p):
+        sol = p.solve((0.0, 1.0), t_eval=jnp.asarray([1.0]))
+        return np.asarray(sol.state)[-1]
+
+    plant = plant_of(_ifas(asm1))
+    before = film_SNH(plant)
+    plant.units["r"].conditions["T"] = 283.15
+    np.testing.assert_allclose(
+        film_SNH(plant), film_SNH(plant_of(_ifas(asm1, conditions={"T": 283.15}))), rtol=1e-12
+    )
+    assert np.max(np.abs(film_SNH(plant) - before)) > 1e-6
+
+
+def test_an_ifas_edit_it_refuses_is_refused_at_its_next_use(asm1):
+    """A fill fraction outside (0, 1] set in place is refused when the tank is
+    next used, as at construction."""
+    unit = _ifas(asm1)
+    feed = {"in": Stream(Q=jnp.asarray(1000.0), C=asm1.default_concentrations(), model=asm1)}
+    unit.fill_fraction = 1.5
+    with pytest.raises(ValueError, match="fill_fraction must be in"):
+        unit.rhs(0.0, unit.initial_state(), feed, asm1.default_parameters())
