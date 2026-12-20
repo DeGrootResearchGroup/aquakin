@@ -285,7 +285,7 @@ def _is_sigma_estimate(sigma) -> bool:
     return isinstance(sigma, str) and sigma == "estimate"
 
 
-def _observation_unit_factors(columns, units) -> np.ndarray | None:
+def _observation_unit_factors(columns, units, what: str = "observation_units") -> np.ndarray | None:
     """Per-column factors from declared observation units to the model's.
 
     Parameters
@@ -295,6 +295,8 @@ def _observation_unit_factors(columns, units) -> np.ndarray | None:
     units : dict[str, str] or None
         ``name -> declared unit`` for the columns given in another unit. A name
         covers every column of that name.
+    what : str, optional
+        How an error names ``units``: the argument or field it came from.
 
     Returns
     -------
@@ -318,7 +320,7 @@ def _observation_unit_factors(columns, units) -> np.ndarray | None:
     unknown = sorted(set(units) - set(names))
     if unknown:
         raise ValueError(
-            f"observation_units names {unknown}, which are not observed columns; "
+            f"{what} names {unknown}, which are not observed columns; "
             f"the observed columns are {sorted(set(names))}."
         )
     factors = np.ones(len(columns))
@@ -327,16 +329,16 @@ def _observation_unit_factors(columns, units) -> np.ndarray | None:
             continue
         unit = units[name]
         if not isinstance(unit, str):
-            raise ValueError(f"observation_units['{name}'] must be a string; got {unit!r}.")
+            raise ValueError(f"{what}['{name}'] must be a string; got {unit!r}.")
         try:
             factor = conversion_factor(unit, model_unit)
         except ValueError as exc:
-            raise ValueError(f"observation_units['{name}']: {exc}") from None
+            raise ValueError(f"{what}['{name}']: {exc}") from None
         if factor is None:
             raise ValueError(
-                f"observation_units['{name}'] is '{unit}', and the model declares "
+                f"{what}['{name}'] is '{unit}', and the model declares "
                 f"'{model_unit}'; one of the two cannot be read, so the "
-                f"observations cannot be converted."
+                f"values cannot be converted."
             )
         factors[i] = factor
     return None if np.all(factors == 1.0) else factors
@@ -373,21 +375,40 @@ def _convert_observations(observations, sigma: SigmaArg, factors) -> tuple[Any, 
     else:
         observations = scale(observations)
 
-    def scale_sigma(sig):
-        if sig is None or _is_sigma_estimate(sig):
-            return sig
-        arr = jnp.asarray(sig)
-        if arr.ndim == 0:
-            return arr * f if f.shape[0] > 1 else arr * f[0]
-        return scale(arr)
-
     # A list of sigmas is one per dataset only in multi-batch mode; for a
     # single dataset it is a per-column (or per-entry) array.
     if multi and isinstance(sigma, (list, tuple)):
-        sigma = [scale_sigma(s) for s in sigma]
+        sigma = [_sigma_in_model_units(s, factors) for s in sigma]
     else:
-        sigma = scale_sigma(sigma)
+        sigma = _sigma_in_model_units(sigma, factors)
     return observations, sigma
+
+
+def _sigma_in_model_units(sigma, factors):
+    """One dataset's absolute noise level multiplied into model units.
+
+    Parameters
+    ----------
+    sigma : float, array-like, ``"estimate"`` or None
+        A scalar, one value per column ``(n_columns,)``, or one per observation
+        ``(n_t, n_columns)``; ``"estimate"`` and ``None`` are returned as given.
+    factors : np.ndarray or None
+        The per-column factors of :func:`_observation_unit_factors`; ``None``
+        leaves ``sigma`` as given.
+
+    Returns
+    -------
+    float, jnp.ndarray, str or None
+        ``sigma`` scaled along its last axis; a scalar becomes per-column when
+        the factors differ.
+    """
+    if factors is None or sigma is None or _is_sigma_estimate(sigma):
+        return sigma
+    f = jnp.asarray(factors)
+    arr = jnp.asarray(sigma)
+    if arr.ndim == 0 or (arr.ndim == 1 and f.shape[0] == 1):
+        return arr * f if f.shape[0] > 1 else arr * f[0]
+    return arr * f
 
 
 def _check_sigma_arg(sigma, loss) -> None:

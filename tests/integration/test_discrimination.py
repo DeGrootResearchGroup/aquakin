@@ -180,6 +180,16 @@ def test_explicit_sigma_overrides_the_fits_noise(models):
     assert value == pytest.approx(base / 25.0, rel=1e-12)
 
 
+def test_an_experiments_sigma_units_are_not_applied_to_the_fits_noise(models):
+    """The fits' noise, in the model's units, replaces an experiment's sigma, so
+    the units that sigma was given in are not applied to it."""
+    base = _ranked_value(models, [4.0], criterion="hunter_reiner")
+    [score] = aquakin.rank_discrimination(
+        *models, [_exp([4.0], sigma_units={"A": "mmol/L"})], criterion="hunter_reiner"
+    )
+    assert score.value == pytest.approx(base, rel=1e-12)
+
+
 def test_rank_orders_candidates_best_first(models, fits):
     """Late samples, where the models diverge, rank above early ones, and each
     score is its candidate's closed-form value (rel 1e-4: these solves run at

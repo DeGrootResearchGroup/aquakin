@@ -173,7 +173,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | MAP fit of plant parameters | `Plant.calibrate` (also `aquakin.plant.calibrate_plant`) → `CalibrationResult` |
 | Sample the posterior of a plant fit | `Plant.sample_posterior` → `PosteriorSamples` |
 | Name what a plant sensor measures | `aquakin.plant.PlantObservable` with species, a measurement keyword, a weighted sum of your own (`"BOD5 = 0.65*[SS] + 0.65*[XS]"`, read by `aquakin.plant.parse_measure`, which raises `aquakin.plant.MeasureSyntaxError`) or `aquakin.plant.Measure` |
-| Fisher information and profile likelihood of plant parameters | `aquakin.plant.plant_fisher_information` → `FisherInformation`, `aquakin.plant.plant_profile_likelihood` → `ProfileResult` |
+| Fisher information and profile likelihood of plant parameters | `aquakin.plant.plant_fisher_information` (noise in another unit: `aquakin.plant.NoiseConfig`) → `FisherInformation`, `aquakin.plant.plant_profile_likelihood` → `ProfileResult` |
 | Choose plant sensors by the information they add | `aquakin.plant.plant_rank_sensor_sets` with `aquakin.plant.SensorSet` → `CandidateScore` |
 
 ## Studies

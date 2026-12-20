@@ -215,7 +215,11 @@ fim_plant.std()                      # Cramér-Rao standard deviations
 A unit name reads that unit's outlet, so a reactor's or the digester's state
 can be measured directly, as above. `sigma` is absolute by default. With
 `relative_sigma=True` it is a fraction of the predicted signal, with
-`sigma_floor` as a lower bound. `mask=` leaves out samples that are not taken.
+`sigma_floor` as a lower bound. `sigma` is in each channel's unit; for noise
+given in another unit pass `sigma=NoiseConfig(0.2, units={"SNH": "mg/L"})`
+(`aquakin.plant.NoiseConfig`, which also holds `relative_sigma` and
+`sigma_floor`), and the noise is converted (a relative `sigma` has no unit, so
+only its floor is). `mask=` leaves out samples that are not taken.
 A list of `t_obs` arrays describes several runs whose information adds. `y0`,
 `t_span`, `sigma`, `mask` and the plant itself can then be lists too, one per
 run, for runs at different initial states or influents.
@@ -240,7 +244,7 @@ candidate sensor sets by a design criterion of the information each adds to
 the sensors already in place (`base=`). A `SensorSet` is a list of
 observables, in either form, with the noise of their channels: `sigma` is one
 value for every channel or one per channel in column order, absolute unless
-`relative_sigma=True`. One
+`relative_sigma=True`, and `sigma_units=` converts it as `NoiseConfig` does. One
 sensitivity solve is shared by every candidate, so each extra candidate costs
 only linear algebra. It returns the same `CandidateScore` list as
 `rank_experiments`, best first, and takes `criterion=`, `subset=` and

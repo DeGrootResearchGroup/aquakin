@@ -287,6 +287,49 @@ class _PlantParamNamespace:
 # --- Problem resolution ------------------------------------------------
 
 
+def unit_factors(plant: Plant, observable_specs, units, what: str = "observation_units"):
+    """Per-column factors from the units ``units`` declares to the plant's.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant the observables are read from.
+    observable_specs : list of PlantObservable
+        The normalized observables, in column order.
+    units : dict[str, str] or None
+        ``channel -> declared unit`` for the channels given in another unit.
+    what : str, optional
+        How an error names ``units``.
+
+    Returns
+    -------
+    np.ndarray or None
+        ``x_plant = factor * x_declared`` per column, as
+        ``_observation_unit_factors`` gives them.
+
+    Raises
+    ------
+    ValueError
+        For a channel that is not observed, or a unit that cannot be converted.
+    """
+    if not units:
+        return None
+    columns = []
+    for spec in observable_specs:
+        _, stream_model = _resolve_endpoint_species(plant, spec.stream)
+        channels = spec.channels if spec.channels is not None else stream_model.species
+        # Only a channel given a unit needs its own: a measure without one
+        # single unit is refused only if a unit is declared for it.
+        columns += [
+            (
+                channel_name(c),
+                channel_unit(stream_model, c, plant.time_unit) if channel_name(c) in units else "",
+            )
+            for c in channels
+        ]
+    return _observation_unit_factors(columns, units, what)
+
+
 def _resolve_endpoint_species(plant: Plant, target: str):
     """Resolve a stream ``target`` (semantic name or ``"unit.port"``) to
     ``(endpoint, stream_model)`` -- the string ``plant.stream`` accepts and the
@@ -1033,23 +1076,8 @@ def calibrate_plant(
 
     observable_specs = _normalize_observables(observables, target, observed_channels)
     if observation_units:
-        columns = []
-        for spec in observable_specs:
-            _, stream_model = _resolve_endpoint_species(plant, spec.stream)
-            channels = spec.channels if spec.channels is not None else stream_model.species
-            # Only a channel given a unit needs its own: a measure without one
-            # single unit is refused only if a unit is declared for it.
-            columns += [
-                (
-                    channel_name(c),
-                    channel_unit(stream_model, c, plant.time_unit)
-                    if channel_name(c) in observation_units
-                    else "",
-                )
-                for c in channels
-            ]
         observations, sigma = _convert_observations(
-            observations, sigma, _observation_unit_factors(columns, observation_units)
+            observations, sigma, unit_factors(plant, observable_specs, observation_units)
         )
     problem, resolved_observables, use_c0_as_y0 = _resolve_plant_problem(
         plant,
