@@ -888,7 +888,7 @@ def _influent_from_column_map(
     fractions,
     delimiter,
     source: str,
-    units: dict[str, str] | None,
+    units: dict[str, str] | None = None,
 ) -> InfluentSeries:
     """Build an :class:`InfluentSeries` from an arbitrary-header CSV via a
     role -> header ``column_map``, fractionating any mapped aggregate columns
