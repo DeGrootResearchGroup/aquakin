@@ -1251,10 +1251,10 @@ def test_an_unseeded_film_removes_as_a_seeded_film_does(asm1):
     assert unseeded < 2.0
 
 
-def test_an_unseeded_film_without_particulates_keeps_the_defaults():
+def test_an_unseeded_film_without_particulates_keeps_the_defaults(simple_model):
     """A model whose defaults hold no particulates has nothing to scale to the
     density: its layers start at the defaults, as the bulk does."""
-    model = aquakin.load_model_from_file(FIXTURES / "simple_model.yaml")
+    model = simple_model
     assert not any(model.species_phases[s] == "particulate" for s in model.species)
     u = IFASUnit(name="r", model=model, volume=1.0, input_port_names=["in"],
                  specific_surface_area=10.0, fill_fraction=1.0, biofilm_thickness=1e-4,
