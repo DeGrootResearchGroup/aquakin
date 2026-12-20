@@ -12,6 +12,52 @@ from aquakin.core.temperature import refuse_temperature_on_other_scale
 from aquakin.utils.unit_convert import temperature_scale
 
 
+def refuse_undeclared_conditions(
+    provided: Iterable[str], required: Iterable[str], owner: str = ""
+) -> None:
+    """Refuse a condition a model does not declare.
+
+    No rate reads such a condition, so a misspelt name, or a field the model
+    computes from its state (``pH`` under ``speciation:``, which overwrites a
+    supplied value), would be accepted and do nothing. Every place that takes
+    conditions for a model (a reactor's :class:`SpatialConditions`, a plant
+    unit's ``conditions``) checks them here, so they refuse alike.
+
+    Parameters
+    ----------
+    provided : iterable of str
+        The condition names given.
+    required : iterable of str
+        The model's ``conditions_required``: the only names allowed.
+    owner : str, optional
+        What the conditions belong to (``"CSTRUnit 'tank'"``), prefixed to the
+        message; empty for none.
+
+    Raises
+    ------
+    ValueError
+        If a name in ``provided`` is not in ``required``.
+
+    Examples
+    --------
+    >>> refuse_undeclared_conditions(["T"], ["T", "pH"])
+    >>> refuse_undeclared_conditions(["T", "ph"], ["T", "pH"])
+    Traceback (most recent call last):
+    ...
+    ValueError: Condition field(s) ['ph'] are not declared by the model, ...
+    """
+    required = set(required)
+    unread = sorted(set(provided) - required)
+    if unread:
+        hint = did_you_mean(unread[0], required) if len(unread) == 1 else ""
+        prefix = f"{owner}: " if owner else ""
+        raise ValueError(
+            f"{prefix}Condition field(s) {unread} are not declared by the model, so no rate "
+            f"reads them; it declares {sorted(required)}.{hint} A field the model "
+            "computes from its state (pH under speciation:) cannot be set."
+        )
+
+
 @dataclass
 class SpatialConditions:
     """
@@ -164,14 +210,7 @@ class SpatialConditions:
                 f"SpatialConditions is missing required fields: {missing}. "
                 f"Provided: {sorted(provided)}"
             )
-        unread = sorted(provided - required)
-        if unread:
-            hint = did_you_mean(unread[0], required) if len(unread) == 1 else ""
-            raise ValueError(
-                f"Condition field(s) {unread} are not declared by the model, so no rate "
-                f"reads them; it declares {sorted(required)}.{hint} A field the model "
-                "computes from its state (pH under speciation:) cannot be set."
-            )
+        refuse_undeclared_conditions(provided, required)
 
 
 class OperatingConditions(SpatialConditions):

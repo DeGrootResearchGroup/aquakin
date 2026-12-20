@@ -35,7 +35,9 @@ def _sbr(model, phases=None, **kw):
     return SBRUnit(
         "sbr", model, phases or _phases(), full_volume=1000.0, feed_flow=5000.0,
         decant_flow=5000.0, settling=InterfaceSettling(v_settle=400.0, area=200.0),
-        conditions={"T": _T, "pH": 7.5}, feed="batch", **kw,
+        conditions={k: v for k, v in {"T": _T, "pH": 7.5}.items()
+                    if k in model.conditions_required},
+        feed="batch", **kw,
     )
 
 

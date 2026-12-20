@@ -62,10 +62,10 @@ def test_an_expression_content_is_evaluated_at_the_parameters(model):
 @pytest.mark.parametrize("i_N", [0.05, 0.12])
 def test_conservation_holds_at_every_parameter_value(model, i_N):
     p = _with(model, i_N=i_N, Y=0.45)
-    assert model.check_conservation(params=p, tol=1e-12) == []
+    assert model.check_conservation(params=p, atol=1e-12, rtol=0) == []
     # The table at the defaults counts the biomass at 0.08 g N while the
     # ammonia coefficient supplies i_N, so N is off by 0.08 - i_N.
-    stale = model.check_conservation(params=p, tol=1e-12, composition=model.composition())
+    stale = model.check_conservation(params=p, atol=1e-12, rtol=0, composition=model.composition())
     assert [(r, q) for r, q, _ in stale] == [("growth", "N")]
     assert stale[0][2] == pytest.approx(0.08 - i_N, rel=1e-12)
 
@@ -146,7 +146,7 @@ def test_auto_refuses_to_balance_on_an_expression_content(tmp_path):
     # As the message says, the coefficient written out loads and balances.
     body = _MODEL.replace("model: {name: n_toy}", "model: {name: n_toy}\nconserved_for: [N]")
     net = aquakin.load_model_from_file(write_yaml(tmp_path, body))
-    assert net.check_conservation(tol=1e-12) == []
+    assert net.check_conservation(atol=1e-12, rtol=0) == []
 
 
 def test_a_model_with_no_composition_has_no_content():

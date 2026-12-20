@@ -83,6 +83,22 @@ def test_cstr_missing_required_condition(simple_model):
         )
 
 
+def test_cstr_condition_the_model_does_not_declare(simple_model):
+    """A condition the model does not declare ("Temp" beside its "T") is
+    refused, naming the unit and the conditions it declares, as a reactor's
+    SpatialConditions refuses it; dropping it, as the message implies, builds a
+    tank at the given T."""
+    kwargs = dict(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"])
+    with pytest.raises(
+        ValueError,
+        match=r"CSTRUnit 'tank': Condition field\(s\) \['Temp'\] are not declared by the "
+        r"model, so no rate reads them; it declares \['T'\]",
+    ):
+        CSTRUnit(**kwargs, conditions={"T": 283.15, "Temp": 283.15})
+    tank = CSTRUnit(**kwargs, conditions={"T": 283.15})
+    assert float(tank.static_temperature_K()) == 283.15
+
+
 # ---------------------------------------------------------------------------
 # separators.py -- IdealThickener tss_removal_percent + target_tss_percent
 # ---------------------------------------------------------------------------

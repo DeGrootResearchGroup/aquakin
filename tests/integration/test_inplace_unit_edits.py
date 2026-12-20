@@ -131,6 +131,15 @@ def test_conditions_without_a_required_one_are_refused_at_the_solve(make_cstr_pl
         plant.solve((0.0, 1.0))
 
 
+def test_a_condition_the_model_does_not_declare_is_refused_at_the_solve(make_cstr_plant):
+    """A condition added in place that the model does not declare is refused at
+    the next solve, as at construction."""
+    plant = make_cstr_plant()
+    plant.units["tank"].conditions["pH"] = 7.0
+    with pytest.raises(ValueError, match=r"Condition field\(s\) \['pH'\] are not declared"):
+        plant.solve((0.0, 1.0))
+
+
 # --- an SBR's phases and settings ---------------------------------------------
 
 

@@ -39,7 +39,7 @@ BUILDABLE = {
         "fill_fraction": 0.5,
         "biofilm_thickness": 1e-4,
     },
-    "digester": {"model": "adm1", "volume": 3400.0, "conditions": {"T": 308.15, "T_ref": 298.15}},
+    "digester": {"model": "adm1", "volume": 3400.0, "conditions": {"T": 308.15}},
     "headspace_digester": {
         "model": "plantwide_core",
         "volume": 3400.0,

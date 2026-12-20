@@ -64,7 +64,7 @@ def _net(name):
 @pytest.mark.parametrize("model", _MODELS)
 def test_cod_electron_balance(model):
     net = _net(model)
-    viol = [(r, q, v) for r, q, v in net.check_conservation(tol=_TOL,
+    viol = [(r, q, v) for r, q, v in net.check_conservation(atol=_TOL, rtol=0,
                                                             quantities=["COD"])
             if r not in _COD_EXCLUDED]
     assert not viol, f"{model} COD imbalance: " + "; ".join(
@@ -74,7 +74,7 @@ def test_cod_electron_balance(model):
 @pytest.mark.parametrize("model", _MODELS)
 def test_sulfur_balance(model):
     net = _net(model)
-    viol = net.check_conservation(tol=_TOL, quantities=["S"])
+    viol = net.check_conservation(atol=_TOL, rtol=0, quantities=["S"])
     assert not viol, f"{model} sulfur imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
 
@@ -82,7 +82,7 @@ def test_sulfur_balance(model):
 @pytest.mark.parametrize("model", _MODELS)
 def test_iron_balance(model):
     net = _net(model)
-    viol = net.check_conservation(tol=_TOL, quantities=["Fe"])
+    viol = net.check_conservation(atol=_TOL, rtol=0, quantities=["Fe"])
     assert not viol, f"{model} iron imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)
 
@@ -93,7 +93,7 @@ def test_nitrogen_balance(model):
     reaction reduces as the N2 gas that leaves (WATS does not track N2): the
     ammonia growth takes up is the ammonia maintenance and hydrolysis return."""
     net = _net(model)
-    viol = net.check_nitrogen(tol=_TOL)
+    viol = net.check_nitrogen(atol=_TOL, rtol=0)
     assert not viol, f"{model} nitrogen imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, v in viol)
 
@@ -101,6 +101,6 @@ def test_nitrogen_balance(model):
 @pytest.mark.parametrize("model", _MODELS)
 def test_phosphorus_balance(model):
     net = _net(model)
-    viol = net.check_conservation(tol=_TOL, quantities=["P"])
+    viol = net.check_conservation(atol=_TOL, rtol=0, quantities=["P"])
     assert not viol, f"{model} phosphorus imbalance: " + "; ".join(
         f"{r} {v:+.3f}" for r, _, v in viol)

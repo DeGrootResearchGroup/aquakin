@@ -61,10 +61,10 @@ def test_schema_parses_and_model_carries_composition(tmp_path):
 def test_check_conservation_passes_balanced_flags_broken(tmp_path):
     # S_S -2, X +1 -> 1 gCOD destroyed, so the O2 demand must be -1 to close COD.
     ok = aquakin.load_model_from_file(_write(tmp_path, _TOY.format(o2=-1.0)))
-    assert ok.check_conservation(tol=1e-6) == []
+    assert ok.check_conservation(atol=1e-6, rtol=0) == []
     # A wrong O2 coefficient breaks the COD balance and is flagged.
     bad = aquakin.load_model_from_file(_write(tmp_path, _TOY.format(o2=-0.5), name="bad.yaml"))
-    viol = bad.check_conservation(tol=1e-6)
+    viol = bad.check_conservation(atol=1e-6, rtol=0)
     assert [(r, q) for r, q, _ in viol] == [("growth", "COD")]
     assert abs(viol[0][2]) == pytest.approx(0.5, abs=1e-9)
 
@@ -119,7 +119,7 @@ def test_shipped_table_follows_the_phosphorus_content_of_ss():
     p = np.asarray(net.default_parameters(), dtype=float).copy()
     p[net.param_index["iP_SS"]] = 1e-9  # the top of its declared bounds
     assert net.composition(params=p)["SS"]["P"] == 1e-9
-    assert net.check_conservation(params=p, quantities=["P"], tol=1e-15) == []
+    assert net.check_conservation(params=p, quantities=["P"], atol=1e-15, rtol=0) == []
 
 
 @pytest.mark.parametrize(
@@ -263,7 +263,7 @@ def test_extends_inherits_base_composition(tmp_path):
     )
     child = aquakin.load_model_from_file(derived)
     assert child.composition()["S_O"] == {"COD": -1.0}
-    assert child.check_conservation(tol=1e-6) == []
+    assert child.check_conservation(atol=1e-6, rtol=0) == []
 
 
 @pytest.mark.parametrize(
