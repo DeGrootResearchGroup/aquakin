@@ -169,8 +169,11 @@ parameters:
   # The PAO constants are Meijer's (2004, Table 6b), not van Veldhuizen et
   # al.'s (1999, Table 3), which the later set revises (#1547). The exception is
   # qAc_NO: Table 6b gives the maximum anoxic acetate uptake rate as 1.5 * qAc
-  # (12 at 20 deg C, after Kuba et al. 1994), while 1.2 (0.15 * qAc) is kept
-  # pending a check of that factor against Kuba et al.
+  # (12 at 20 deg C, after Kuba et al. 1994). Murnleitner et al. (1997) do not
+  # support that factor: their model takes up acetate only anaerobically, with
+  # one rate, the mean of an aerobic-system value and a denitrifying-system
+  # value half as large. Neither source gives the shipped 1.2 (0.15 * qAc),
+  # which is kept pending a check against Kuba et al. (1994, 1995).
 expressions:
   Monod_XS_over_XH_XPAO: "monod_ratio([XS], [XH] + [XPAO], KX)"
   Monod_SO: "monod([SO], KO_HYD)"
