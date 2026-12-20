@@ -269,3 +269,20 @@ def test_plug_flow_reactor_refuses_a_temperature_on_the_other_scale(asm1):
     with pytest.raises(ValueError, match=r"PlugFlowReactor: condition 'T' .* 15\.0 reads as Celsius"):
         aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=15.0), 5, 1.0, 0.1)
     assert aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=288.15), 5, 1.0, 0.1).n_points == 5
+
+
+def test_biofilm_reactor_refuses_a_temperature_on_the_other_scale(simple_model):
+    def build(T):
+        return aquakin.BiofilmReactor(
+            simple_model,
+            SpatialConditions.uniform(T=T),
+            n_layers=4,
+            thickness=1e-3,
+            area_per_volume=100.0,
+            diffusivity=1e-3,
+            boundary_layer=1e-4,
+        )
+
+    with pytest.raises(ValueError, match=r"BiofilmReactor: condition 'T' .* 20\.0 reads as Celsius"):
+        build(20.0)
+    assert float(build(293.15).conditions.fields["T"][0]) == pytest.approx(293.15)
