@@ -341,11 +341,16 @@ RECORDED_UNCONSERVED = {
     "asm1/aerobic_growth_autotrophs/COD",
     "asm1_ammonia_limitation/aerobic_growth_autotrophs/COD",
     # The headspace concentrations are per gas volume (the V_liq / V_gas
-    # factor), and the gas outflow leaves the reactor.
+    # factor), and the gas outflow leaves the reactor: the COD of H2 and CH4,
+    # and the carbon of CH4 and CO2.
     "adm1/transfer_h2/COD",
     "adm1/transfer_ch4/COD",
     "adm1/gas_outflow_h2/COD",
     "adm1/gas_outflow_ch4/COD",
+    "adm1/transfer_ch4/C",
+    "adm1/transfer_co2/C",
+    "adm1/gas_outflow_ch4/C",
+    "adm1/gas_outflow_co2/C",
     # N2 is not a state (as in ASM1): the nitrogen of the nitrate that anoxic
     # growth and anoxic maintenance reduce leaves the balance.
     # check_conservation and check_nitrogen, which count that N2, find every

@@ -108,10 +108,8 @@ constants in `integrate/_config.py` (`FORWARD_DIFF`, `FORWARD_THROUGH_SOLVE_DIFF
 not write the spelling out again, and do not name removed keywords (`ad_mode=`,
 `gradient=`, a reactor `adjoint=` / `diff=`), which once survived every remedy.
 `tests/unit/test_user_hints.py` fails on a message or public docstring that names
-a keyword the API does not take. A non-finite
-reverse gradient a user takes by hand through `reactor.solve` is guarded by
-`reactor.check_gradient_finite(g)` (`GradientCheckMixin`) or the free
-`aquakin.check_finite_gradient`. `Plant.solve` with the default `diff`
+a keyword the API does not take. A hand-taken reverse gradient through `reactor.solve` is
+guarded by `reactor.check_gradient_finite(g)` or `aquakin.check_finite_gradient`. `Plant.solve` with the default `diff`
 (reverse, `method="stable"`) routes a differentiated stiff plant to the cap-free
 discrete adjoint and keeps a plain forward solve on the fast cached path, so a
 plant gradient is finite by default with no `dtmax` to tune.
@@ -145,9 +143,10 @@ bare `PIDController`, which the stable-adjoint tests inspect. The lean
 returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
 a finite state is also a `StepCollapseError`, through the same check and message.
 
-**An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`,
-the plant's `sampled_rhs`): every driver ends a step on each of `sample_times(rhs)`, or a quiet
-solve steps over a short feature with a zero error estimate (`dtmax` and save points do not cure it).
+**An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
+`sampled_rhs`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
+short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
+lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 
 **Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
 the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`
@@ -235,7 +234,8 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
   (`events.build_segment_solver`), keyed by `SegmentSettings.cache_key()`,
   whether a grid is reported, and `events.segment_signature` (the state events'
   `cond_fn` / `direction`). A `cond_fn` keys by its own equality, so wrap it in a
-  value object (as `_InRequestedTime`), never a fresh lambda.
+  value object (as `_InRequestedTime`), never a fresh lambda; it must be pure in
+  `(t, y, args)` (owner's decision: documented, not keyed on its globals).
 - **A key never omits anything that changes the compiled result.** Under
   tracing the key (which materializes `atol`) is `None` and the cache is
   bypassed: the solve is traced into the outer computation. `_coerce_atol`

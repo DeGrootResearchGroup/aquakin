@@ -13,12 +13,17 @@ import yaml
 
 from aquakin.study import plant_choices
 
+from .conftest import worker_answered
+
 expect = pytest.importorskip("playwright.sync_api").expect
 
 
 def _new_study(page):
+    """Open the New study dialog, once Python has answered: it reads the study
+    form and builds the plant for the dialog's choices first."""
     page.get_by_role("tab", name="Studies").click()
     page.get_by_role("button", name="New study").click()
+    worker_answered(page, "study_dialog_open")
     dialog = page.locator(".v-dialog")
     expect(dialog.get_by_role("button", name="Create")).to_be_visible()
     return dialog
@@ -49,6 +54,23 @@ def _options(page, field):
     texts = items.all_inner_texts()
     page.keyboard.press("Escape")
     return texts
+
+
+#: Longer than the 5 s Playwright gives an ``expect`` by default.
+SLOW_ANSWER_MS = 6_000
+
+
+def test_new_study_opens_when_pythons_answer_arrives_however_late(page, relay):
+    """The New study dialog opens when Python's answer reaches the page, here
+    held past Playwright's default wait: :func:`_new_study` waits on the
+    editor's state, not on a timer the worker's plant build can outlast
+    (#1514)."""
+    page.get_by_role("tab", name="Studies").click()
+    expect(page.get_by_role("button", name="New study")).to_be_enabled()
+    relay.delay(page, SLOW_ANSWER_MS)
+    dialog = _new_study(page)
+    expect(dialog.get_by_text("New study", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Name")).to_have_value("")
 
 
 def test_stream_rows_appear_go_and_offer_their_streams_channels(page, tmp_path):

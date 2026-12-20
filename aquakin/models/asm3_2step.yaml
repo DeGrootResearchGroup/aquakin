@@ -8,11 +8,11 @@ model:
     (peaks under aeration/temperature shocks, nitrite-shunt operation) are
     resolved instead of lumped into a single NOx pool.
 
-    Relative to the base ASM3 (13 compounds, 8 processes) two state variables are
+    Relative to the base ASM3 (13 compounds, 12 processes) two state variables are
     split: the lumped nitrate+nitrite SNOX becomes SNO3 + SNO2, and the single
     autotroph XA becomes ammonia-oxidising XAOB (NH4 -> NO2, nitritation) and
-    nitrite-oxidising XNOB (NO2 -> NO3, nitratation). The eight ASM3 processes
-    become twenty: every autotroph process is doubled (AOB / NOB), and every
+    nitrite-oxidising XNOB (NO2 -> NO3, nitratation). The twelve ASM3 processes
+    become nineteen: every autotroph process is doubled (AOB / NOB), and every
     heterotrophic anoxic process (storage, growth, endogenous respiration of XH
     and of XSTO) is split into a first step on nitrate (NO3 -> NO2) and a second
     on nitrite (NO2 -> N2).
@@ -87,13 +87,15 @@ parameters:
   # --- Kinetic rate constants (1/d), at 20 deg C, with Arrhenius temperature
   # corrections theta^(T - ref_T). theta = exp(paper's exponential slope), e.g.
   # AOB exp(0.120) = 1.1275; ref_T = 293.15 K so the correction is unity at 20 C.
+  # Heterotroph endogenous and storage respiration take the heterotroph growth
+  # slope exp(0.07), as ASM3 halves b_H and b_STO between 20 and 10 deg C.
   kH:     {value: 9.0,  units: "1/d", bounds: [0.5, 50.0],  transform: positive_log, temperature: {theta: 1.040811, ref_T: 293.15}}
   kSTO:   {value: 12.0, units: "1/d", bounds: [0.5, 60.0],  transform: positive_log, temperature: {theta: 1.072508, ref_T: 293.15}}
   muH:    {value: 3.0,  units: "1/d", bounds: [0.2, 20.0],  transform: positive_log, temperature: {theta: 1.072508, ref_T: 293.15}}
   muAOB:  {value: 0.9,  units: "1/d", bounds: [0.1, 3.0],   transform: positive_log, temperature: {theta: 1.127497, ref_T: 293.15}}
   muNOB:  {value: 0.65, units: "1/d", bounds: [0.1, 3.0],   transform: positive_log, temperature: {theta: 1.081123, ref_T: 293.15}}
-  bHO2:   {value: 0.3,  units: "1/d", bounds: [0.02, 2.0],  transform: positive_log}
-  bSTOO2: {value: 0.3,  units: "1/d", bounds: [0.02, 2.0],  transform: positive_log}
+  bHO2:   {value: 0.3,  units: "1/d", bounds: [0.02, 2.0],  transform: positive_log, temperature: {theta: 1.072508, ref_T: 293.15}}
+  bSTOO2: {value: 0.3,  units: "1/d", bounds: [0.02, 2.0],  transform: positive_log, temperature: {theta: 1.072508, ref_T: 293.15}}
   bAOB:   {value: 0.15, units: "1/d", bounds: [0.01, 1.0],  transform: positive_log, temperature: {theta: 1.127497, ref_T: 293.15}}
   bNOB:   {value: 0.22, units: "1/d", bounds: [0.01, 1.0],  transform: positive_log, temperature: {theta: 1.081123, ref_T: 293.15}}
   # --- Anoxic reduction factors (-) for the two denitrification steps ---

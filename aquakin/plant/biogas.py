@@ -8,6 +8,7 @@ pressures and methane mass flow over a solution, per day.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import jax
@@ -19,7 +20,7 @@ from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import time_average
-from aquakin.plant.units import BiogasHeadspaceUnit
+from aquakin.plant.units import BiogasHeadspaceUnit, StaticTemperatureUnit
 
 
 @dataclass
@@ -112,7 +113,11 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     def pv(pname):
         return float(p[adm1.parameters.index(pname)])
 
-    R_T, P_atm, k_P, p_h2o = pv("R_T"), pv("P_atm"), pv("k_P"), pv("p_h2o")
+    T_ref = pv("T_ref_gas")
+    R_T, p_h2o = _adm1_gas_constants_at(
+        pv("R_T"), pv("p_h2o"), T_ref, _digester_T(plant.units[name], p, T_ref)
+    )
+    P_atm, k_P = pv("P_atm"), pv("k_P")
     s_h2 = solution.C_named(name, "S_gas_h2")
     s_ch4 = solution.C_named(name, "S_gas_ch4")
     s_co2 = solution.C_named(name, "S_gas_co2")
@@ -133,6 +138,28 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     return DigesterGas(
         t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
     )
+
+
+#: The van't Hoff enthalpy over R (K) of ADM1's water vapour pressure.
+_ADM1_P_H2O_DH_OVER_R = 5290.0
+
+
+def _digester_T(unit, unit_params, T_ref: float) -> float:
+    """The digester's operating temperature in kelvin: its static temperature
+    at ``unit_params``, or ``T_ref`` for a unit or model without one."""
+    T = unit.static_temperature_K(unit_params) if isinstance(unit, StaticTemperatureUnit) else None
+    return T_ref if T is None else float(T)
+
+
+def _adm1_gas_constants_at(R_T, p_h2o, T_ref, T) -> tuple[float, float]:
+    """ADM1's ``R_T`` and ``p_h2o`` (given at ``T_ref``, its ``T_ref_gas``) at ``T``.
+
+    The same forms as the model's ``R_T_op`` and ``p_h2o_T`` expressions,
+    ``R_T * T / T_ref`` and ``p_h2o * exp(5290 (1/T_ref - 1/T))``, so the
+    reported biogas is the gas the model vents at that temperature.
+    """
+    shift = 1.0 / T_ref - 1.0 / T
+    return R_T * (T / T_ref), p_h2o * math.exp(_ADM1_P_H2O_DH_OVER_R * shift)
 
 
 def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:

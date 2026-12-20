@@ -23,7 +23,7 @@ carries the true split.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax.numpy as jnp
 
@@ -37,12 +37,25 @@ from aquakin.plant._constants import (
     species_mask,
     tss_concentration,
 )
+from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
+
+
+class _ThickenerMasks(NamedTuple):
+    """The species vectors an :class:`IdealThickener` derives from its settings:
+    the separated particulates (``settle``), the rest (``soluble``), the TSS
+    weights in g/m3 of TSS (``tss``), and the TSS species whose units could not
+    be put on that basis (``unconverted``)."""
+
+    settle: jnp.ndarray
+    soluble: jnp.ndarray
+    tss: jnp.ndarray
+    unconverted: list
 
 
 @dataclass
@@ -109,21 +122,44 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
+        _ = self._masks  # built now, so an unknown species is refused here
+
+    @property
+    def _masks(self) -> _ThickenerMasks:
+        """The species vectors of the live settings, rebuilt when the model or
+        a species setting is edited (:func:`~aquakin.plant.derived.derived`)."""
+        source = (self.model, self.settling_species, self.tss_species, self.tss_factor)
+        return derived(self, "_masks_memo", source, self._build_masks)
+
+    def _build_masks(self) -> _ThickenerMasks:
+        """Build :attr:`_masks` from the settings."""
         # Mask of separated particulates (1.0 where concentrated/thinned).
-        self._settle_mask = species_mask(self.model, self.settling_species, what="settling species")
-        self._soluble_mask = 1.0 - self._settle_mask
+        settle = species_mask(self.model, self.settling_species, what="settling species")
         # TSS contribution vector (factor on the tss_species, 0 elsewhere), in
         # g/m3 of TSS whatever units the model declares for those species: the
         # target underflow TSS below is in g/m3.
-        self._tss_vec = species_mask(
-            self.model, self.tss_species, weight=self.tss_factor, what="TSS species"
-        )
-        to_g, self._unconverted_tss = grams_per_m3_factors(self.model, self.tss_species)
+        tss = species_mask(self.model, self.tss_species, weight=self.tss_factor, what="TSS species")
+        to_g, unconverted = grams_per_m3_factors(self.model, self.tss_species)
         if any(f != 1.0 for f in to_g):
             idx = species_indices(self.model, self.tss_species, what="TSS species")
-            self._tss_vec = self._tss_vec.at[jnp.asarray(idx, dtype=int)].multiply(
-                jnp.asarray(to_g)
-            )
+            tss = tss.at[jnp.asarray(idx, dtype=int)].multiply(jnp.asarray(to_g))
+        return _ThickenerMasks(settle, 1.0 - settle, tss, unconverted)
+
+    @property
+    def _settle_mask(self) -> jnp.ndarray:
+        return self._masks.settle
+
+    @property
+    def _soluble_mask(self) -> jnp.ndarray:
+        return self._masks.soluble
+
+    @property
+    def _tss_vec(self) -> jnp.ndarray:
+        return self._masks.tss
+
+    @property
+    def _unconverted_tss(self) -> list:
+        return self._masks.unconverted
 
     @property
     def input_ports(self) -> list[str]:

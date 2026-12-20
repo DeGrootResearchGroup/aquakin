@@ -128,11 +128,66 @@ def _lin_cross(x0, y0, x1, y1, yt):
     return float(x0 + (yt - y0) * (x1 - x0) / (y1 - y0))
 
 
+def _parabola(grid, delta_loss, idx):
+    """The coefficients ``(a, b, c)`` of the parabola through the profile at the
+    three grid indices ``idx``, or ``None`` if one is outside the grid or not
+    finite."""
+    if min(idx) < 0 or max(idx) >= len(grid):
+        return None
+    x, y = grid[list(idx)], delta_loss[list(idx)]
+    if not np.all(np.isfinite(y)):
+        return None
+    return np.polyfit(x, y, 2)
+
+
+def _profile_floor(grid, delta_loss, imin):
+    """How far the profile's minimum lies below its lowest grid point: the
+    depth of the vertex of the parabola through that point and its two
+    neighbours (zero at the grid's edge, or where that parabola is not convex).
+
+    The confidence threshold is measured from the profile's minimum, which a
+    grid point reaches only when it lands on it, so measuring from the grid
+    minimum would set the threshold too low."""
+    coef = _parabola(grid, delta_loss, (imin - 1, imin, imin + 1))
+    if coef is None or coef[0] <= 0.0:
+        return 0.0
+    a, b, c = coef
+    return max(0.0, delta_loss[imin] - (c - b * b / (4.0 * a)))
+
+
+def _quad_cross(grid, delta_loss, inner, outer, level):
+    """Where the profile crosses ``level`` between the adjacent grid indices
+    ``inner`` (below it) and ``outer`` (at or above it): on the parabola through
+    those two points and the next one in towards the minimum (or, at the grid's
+    edge, out beyond ``outer``), so a quadratic profile is exact on any grid,
+    else on the straight line between them."""
+    step = outer - inner
+    coef = _parabola(grid, delta_loss, (inner - step, inner, outer))
+    if coef is None:
+        coef = _parabola(grid, delta_loss, (inner, outer, outer + step))
+    x_in, x_out = grid[inner], grid[outer]
+    if coef is None:
+        return _lin_cross(x_out, delta_loss[outer], x_in, delta_loss[inner], level)
+    # The parabola passes through both points, which straddle the level, so
+    # one root lies between them; take the nearest, clipped against round-off.
+    a, b, c = coef
+    roots = np.real(np.roots([a, b, c - level]))
+    lo, hi = min(x_in, x_out), max(x_in, x_out)
+    x = roots[int(np.argmin(np.maximum(lo - roots, 0.0) + np.maximum(roots - hi, 0.0)))]
+    return float(np.clip(x, lo, hi))
+
+
 def _interp_ci(grid, delta_loss, delta):
     """Confidence bounds = interpolated crossings of ``delta`` either side of the
     profile minimum.
 
-    A side that runs to the grid edge with every point below ``delta`` is
+    The threshold is measured from the profile's minimum, estimated between
+    grid points (:func:`_profile_floor`), and each crossing is interpolated
+    quadratically (:func:`_quad_cross`): a straight line between two points of
+    a convex profile crosses inside it, which on a grid a standard error apart
+    narrows the interval by several percent.
+
+    A side that runs to the grid edge with every point below the threshold is
     genuinely open and returns ``None``. A side whose outward scan hits a NaN
     (a failed inner fit) *before* a crossing is **indeterminate** --- the
     crossing may be hidden in the failed region --- so it also returns ``None``
@@ -142,6 +197,11 @@ def _interp_ci(grid, delta_loss, delta):
     if not np.any(np.isfinite(delta_loss)):
         return (None, None)
     imin = int(np.nanargmin(delta_loss))
+    floor = _profile_floor(grid, delta_loss, imin)
+    # A vertex a whole threshold below the grid means a grid too coarse to
+    # place the minimum at all; measure from the grid then, as a straight
+    # line would.
+    level = delta - floor if floor < delta else delta
 
     def _scan(indices):
         # Walk outward from the minimum over adjacent (inner, outer) pairs.
@@ -151,8 +211,8 @@ def _interp_ci(grid, delta_loss, delta):
             y_in, y_out = delta_loss[inner], delta_loss[outer]
             if not (np.isfinite(y_in) and np.isfinite(y_out)):
                 return None, True
-            if y_in < delta <= y_out:
-                return _lin_cross(grid[outer], y_out, grid[inner], y_in, delta), False
+            if y_in < level <= y_out:
+                return _quad_cross(grid, delta_loss, inner, outer, level), False
         return None, False
 
     lo, lo_blocked = _scan([(i, i - 1) for i in range(imin, 0, -1)])

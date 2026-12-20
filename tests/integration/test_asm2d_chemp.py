@@ -164,3 +164,20 @@ def test_bounded_driver_is_differentiable(asm2d_chemp):
     # is 6e-7 relative at h = 3e-4, the step taken.
     fd = central_fd(lambda fe: driver(fe[0]), jnp.asarray([0.3]), 0, rel_step=1e-3)
     assert g == pytest.approx(fd, rel=1e-5)
+
+
+
+@pytest.mark.parametrize("reaction,solid,charge_removed", [
+    # Fe3+ (+3) with phosphate (ASM2d's -1.5 per mol P at its pH) leaves solution.
+    ("FePO4_precipitation", "X_FePO4", 3.0 - 1.5),
+    # Fe3+ + 3 H2O -> Fe(OH)3 + 3 H+.
+    ("FeOH3_precipitation", "X_FeOH3", 3.0),
+])
+def test_ferric_precipitation_takes_alkalinity(asm2d_chemp, reaction, solid, charge_removed):
+    """Per mole of solid formed, the precipitation takes the alkalinity (kmol/m3)
+    of the charge leaving solution, so ferric dosing lowers SALK (#1484)."""
+    S = np.asarray(asm2d_chemp.compute_stoich(asm2d_chemp.default_parameters()))
+    row = S[asm2d_chemp.reaction_names.index(reaction)]
+    si = asm2d_chemp.species_index
+    assert row[si[solid]] == 1.0
+    assert row[si["SALK"]] == pytest.approx(-charge_removed * 1e-3, rel=1e-12)

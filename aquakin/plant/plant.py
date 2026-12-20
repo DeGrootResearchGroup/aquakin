@@ -350,9 +350,6 @@ class Plant:
         # steady builder caches and the structural coupling pattern (see
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
-        # Guard for materialising the PI controllers units' feedback loops need
-        # (see aquakin.plant.control_loops); reset by a structure change.
-        self._control_loops_materialized: bool = False
         self._structure_settled: bool = False  # see solve_cache.settle_structure
         # Units the plant derived itself (the PI controllers a closed-loop
         # Aeration or a feedback DosingUnit requires). They follow from other
@@ -1157,8 +1154,12 @@ class Plant:
 
         Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
         default would route a forward solve to the differentiated path).
+
+        Builds the parameter layout on the way: it is what a unit's parameter
+        slice is read through, and nothing else on this path builds it when the
+        plant has no parameter defaults of its own (#1458).
         """
-        self._settle_structure()
+        self._build_parameter_layout()
         blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
         blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
         vector = np.concatenate([np.zeros((0,)), *blocks]).astype(float)
