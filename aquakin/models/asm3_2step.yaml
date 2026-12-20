@@ -8,11 +8,11 @@ model:
     (peaks under aeration/temperature shocks, nitrite-shunt operation) are
     resolved instead of lumped into a single NOx pool.
 
-    Relative to the base ASM3 (13 compounds, 8 processes) two state variables are
+    Relative to the base ASM3 (13 compounds, 12 processes) two state variables are
     split: the lumped nitrate+nitrite SNOX becomes SNO3 + SNO2, and the single
     autotroph XA becomes ammonia-oxidising XAOB (NH4 -> NO2, nitritation) and
-    nitrite-oxidising XNOB (NO2 -> NO3, nitratation). The eight ASM3 processes
-    become twenty: every autotroph process is doubled (AOB / NOB), and every
+    nitrite-oxidising XNOB (NO2 -> NO3, nitratation). The twelve ASM3 processes
+    become nineteen: every autotroph process is doubled (AOB / NOB), and every
     heterotrophic anoxic process (storage, growth, endogenous respiration of XH
     and of XSTO) is split into a first step on nitrate (NO3 -> NO2) and a second
     on nitrite (NO2 -> N2).
