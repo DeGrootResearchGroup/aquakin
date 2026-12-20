@@ -383,7 +383,9 @@ def test_unit_names_the_plant_cannot_address_are_refused():
         )
 
 
-def test_a_plant_built_before_the_model_cache_was_cleared_can_still_be_written():
+def test_a_plant_built_before_the_model_cache_was_cleared_can_still_be_written(
+    restored_model_cache,
+):
     p = _bsm1()
     aquakin.clear_model_cache()
     _assert_same_plant(p, Plant.from_spec(p.to_spec()))
