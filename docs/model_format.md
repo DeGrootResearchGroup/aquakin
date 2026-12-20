@@ -121,8 +121,8 @@ remove: {<block>: [<name>, ...]}  # with `extends:` only; species, conditions, r
 
 The `speciation:`, `precipitation:` and `gases:` blocks are described in
 [pH, precipitation and dissolved gases](model_chemistry.md). An unknown key
-is an error, so a misspelt key is reported when the model is loaded rather
-than silently ignored.
+is an error, so a misspelt key is reported at load rather than ignored, and a
+reactor or plant unit given a condition the model does not declare refuses it.
 
 ## Units and the time unit
 
@@ -367,7 +367,8 @@ The keys:
   named by `conserved_for:` (on the reaction, or model-level), when the model
   is compiled. Every species in the reaction needs numeric contents for those
   quantities, and with an expression among the other coefficients there must
-  be one conserved quantity per `auto`.
+  be one conserved quantity per `auto`. Quantity names are case-sensitive: a
+  content under `cod` when the balance is on `COD` is refused.
 
 - `reactions[].conservation_acknowledged`: `{<quantity>: <reason>}`, the
   quantities the reaction knowingly does not balance, each with a written reason
@@ -390,7 +391,7 @@ The following functions may be called in any rate expression.
   Requires a condition field named `pH`.
 - `pH_inhibit(pH_LL, pH_UL)` — lower-pH Hill inhibition, `1` at high pH and
   `0` at low pH, spanning roughly the `[pH_LL, pH_UL]` window. Requires a
-  condition field named `pH`.
+  condition field named `pH`; two number limits with `pH_LL >= pH_UL` are refused.
 - `monod(X, K)` — `X / (K + X)`. Saturation Monod term; the standard
   substrate-limitation form in microbial kinetics.
 - `monod_inh(X, K)` — `K / (K + X)`. Inhibition Monod; equal to
@@ -545,11 +546,12 @@ concentration is non-negative.
   without crossing it. The whole process slows, so every reaction stays
   balanced. The shipped `asm2d` and WATS sewer models use it. `exclude: [...]`
   exempts species that normally sit below `threshold`, such as a dissolved
-  metal at its solubility (`asm2d_chemp` excludes iron and phosphate).
+  metal at its solubility (`asm2d_chemp` excludes iron and phosphate). Left at
+  its default, `threshold` is checked against the consumed species'
+  `default_concentration`, with a warning when it lies above one.
 
-They act at different points: the clip protects the rate laws from a negative
-input, and the limiter keeps the state from going negative in the first place.
-A model can use both.
+The clip protects the rate laws from a negative input; the limiter keeps the
+state from going negative. A model can use both.
 
 ## Inheriting a model: `extends:`
 
@@ -636,10 +638,8 @@ reason:
 - Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors),
   and a species name must read as `[name]` in a rate expression (`NH4+`, not
   an empty name or one holding a space or a bracket).
-- A mapping may not repeat a key: a species listed twice in one
-  stoichiometry, or a key given twice in any other block, is an error that
-  names the key and both lines, rather than the last value silently winning.
+- A mapping may not repeat a key (a species listed twice in one
+  stoichiometry, say): the error names the key and both lines.
 - `default_concentration` is a reference value, not an experimental initial
   condition. Override at runtime via the `C0` argument to `solve()`.
-- `references` and `reference` keys are free-form and should cite the source
-  literature so that the YAML file is self-documenting.
+- `references` and `reference` are free-form: cite the source literature.
