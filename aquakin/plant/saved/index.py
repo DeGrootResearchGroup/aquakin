@@ -306,10 +306,20 @@ def measure_units(model) -> dict:
     return out
 
 
-def plant_observations(data: Path | None, names: list[str]):
+def plant_observations(data: Path | None, names: list[str], units: dict[str, str]):
     """The measured channels ``names`` of a flowsheet study's data table, as
-    ``(t, {column: values})``, or ``None`` when it has no table."""
+    ``(t, {column: values})`` in ``units`` (see :func:`data_units`), or ``None``
+    when it has no table."""
     if data is None or not data.is_file():
         return None
     header = trajectory_header(data)
-    return read_trajectory(data, [n for n in header[1:] if n in names])
+    return read_trajectory(data, [n for n in header[1:] if n in names], units=units)
+
+
+def data_units(units: dict, clock: str | None, time_unit: str | None) -> dict[str, str]:
+    """The unit each column of a flowsheet study's data table is read in,
+    ``{"<stream>.<channel>": unit, "t": unit}``: the channels' units as
+    :func:`plant_units` gives them (``units``, by stream), and ``t`` in the
+    study's ``time_unit``, else the plant's ``clock``."""
+    out = {f"{stream}.{name}": unit for stream, by in units.items() for name, unit in by.items()}
+    return {**out, "t": time_unit or clock or ""}

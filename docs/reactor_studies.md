@@ -34,7 +34,8 @@ A model file's path is read from the study folder, like `flowsheet:`;
 and stores it that way. Each experiment starts from its `initial`
 concentrations (the model's defaults for the species it does not name). Its
 data table holds a `t` column and one column per observed species, in the
-model's units as for a flowsheet study (a study does not convert them); the
+model's units unless a header states another (`A [mmol/L]`, `t [min]`), which
+is converted as for a flowsheet study; the
 experiments are fitted together, sharing the parameters, and are named by their
 tables (`run1`, `run2`). The integrator settings are `rtol`, `atol`, `order`,
 `dtmax` and `max_steps` (see

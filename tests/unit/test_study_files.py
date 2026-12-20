@@ -267,3 +267,53 @@ def test_files_are_utf_8_whatever_the_locale(tmp_path):
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["'Bassin", "n\\xb01'", "True", "['g/m\\xb3']", "'g/m\\xb3'"]
     assert "Bassin n°1" in (tmp_path / "flowsheet.yaml").read_text(encoding="utf-8")
+
+
+def test_a_trajectory_reads_the_units_its_headers_state(tmp_path):
+    """``name [unit]`` headers, as ``Solution.to_csv`` writes them, name the column
+    without the unit; asked for units, each stated one is converted."""
+    from aquakin.utils.result_files import trajectory_header, trajectory_units
+
+    path = tmp_path / "data.csv"
+    path.write_text(
+        "t [h],SNH [mg/L],XS [kgCOD/m3],T [°C],SO,a[b] c\n0,2,0.5,20,1,7\n12,4,0.25,15,2,8\n"
+    )
+    assert trajectory_header(path) == ["t", "SNH", "XS", "T", "SO", "a[b] c"]
+    assert trajectory_units(path) == {"t": "h", "SNH": "mg/L", "XS": "kgCOD/m3", "T": "°C"}
+    t, raw = read_trajectory(path)
+    np.testing.assert_array_equal(t, [0.0, 12.0])
+    np.testing.assert_array_equal(raw["XS"], [0.5, 0.25])  # no units asked: as written
+    units = {"t": "d", "SNH": "g_N/m3", "XS": "g_COD/m3", "T": "K", "SO": "g_O2/m3"}
+    t, cols = read_trajectory(path, ["SNH", "XS", "T", "SO"], units=units)
+    np.testing.assert_allclose(t, [0.0, 0.5], rtol=1e-15)
+    np.testing.assert_array_equal(cols["SNH"], [2.0, 4.0])  # mg/L is g/m3: not scaled
+    np.testing.assert_allclose(cols["XS"], [500.0, 250.0], rtol=1e-15)
+    np.testing.assert_allclose(cols["T"], [293.15, 288.15], rtol=1e-15)
+    np.testing.assert_array_equal(cols["SO"], [1.0, 2.0])  # no unit stated: as written
+
+
+def test_a_trajectory_refuses_a_unit_it_cannot_convert_and_a_repeated_column(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text("t,SNH [mol/m3]\n0,1\n")
+    with pytest.raises(ValueError, match=r"column 'SNH' is in 'mol/m3', which cannot be converted into 'g_N/m3'"):
+        read_trajectory(path, units={"SNH": "g_N/m3"})
+    path.write_text("t,SNH,SNH [mg/L]\n0,1,2\n")
+    with pytest.raises(ValueError, match=r"has more than one column 'SNH'"):
+        read_trajectory(path)
+
+
+def test_a_plant_studys_data_is_read_in_its_channels_units(tmp_path):
+    """A flowsheet study's data columns are ``<stream>.<channel>``, read in the
+    units its results label them with, and ``t`` in the study's time unit."""
+    from aquakin.plant.saved.index import data_units, plant_observations
+
+    units = data_units({"effluent": {"SNH": "g_N/m³", "T": "°C"}}, "d", None)
+    assert units == {"effluent.SNH": "g_N/m³", "effluent.T": "°C", "t": "d"}
+    assert data_units({}, "d", "h") == {"t": "h"}
+    path = tmp_path / "data.csv"
+    path.write_text("t [h],effluent.SNH [kgN/m3],effluent.T [K]\n24,0.002,293.15\n")
+    t, cols = plant_observations(path, ["effluent.SNH", "effluent.T"], units)
+    np.testing.assert_allclose(t, [1.0], rtol=1e-15)
+    np.testing.assert_allclose(cols["effluent.SNH"], [2.0], rtol=1e-12)
+    np.testing.assert_allclose(cols["effluent.T"], [20.0], atol=1e-12)
+    assert plant_observations(None, ["effluent.SNH"], units) is None

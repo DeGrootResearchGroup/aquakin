@@ -75,7 +75,7 @@ def _fit_options(study: _Study, start=None) -> dict:
     )
 
 
-def _read_observations(path: Path, names: list[str], where: str):
+def _read_observations(path: Path, names: list[str], where: str, units: dict[str, str]):
     """The named columns of a data table.
 
     Parameters
@@ -87,6 +87,9 @@ def _read_observations(path: Path, names: list[str], where: str):
         The columns to read, in order.
     where : str
         The setting that names the file, for messages.
+    units : dict of str to str
+        The unit to read each column in, ``"t"`` included: a column whose
+        header states another unit (``SNH [mg/L]``) is converted.
 
     Returns
     -------
@@ -107,7 +110,7 @@ def _read_observations(path: Path, names: list[str], where: str):
     if not path.is_file():
         raise StudyError(f"{where}: {path} does not exist")
     try:
-        t, columns = read_trajectory(path)
+        t, columns = read_trajectory(path, units=units)
     except ValueError as exc:
         raise StudyError(f"{where}: {exc}") from None
     missing = [n for n in names if n not in columns]

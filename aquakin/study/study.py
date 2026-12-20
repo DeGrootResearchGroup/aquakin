@@ -43,7 +43,13 @@ import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
 from aquakin.integrate.calibration.saved import save_calibration
-from aquakin.plant.saved.index import IndexInputs, plant_observations
+from aquakin.plant.saved.index import (
+    IndexInputs,
+    data_units,
+    plant_observations,
+    plant_units,
+    stream_units,
+)
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
     channel_names,
@@ -949,7 +955,8 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     data = folder / study.data if study.data else None
 
     def observations():
-        return plant_observations(data, names)
+        units, clock = stream_units(flowsheet, groups)
+        return plant_observations(data, names, data_units(units, clock, study.time_unit))
 
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
@@ -989,13 +996,17 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
     return _write_fisher_files(out, fim, named_parameters(plant, params))
 
 
-def _observations(folder: Path, study: _Study):
-    """``(t, observations (n_t, n_channels), channel names)`` from the study's data table."""
+def _observations(folder: Path, study: _Study, plant):
+    """``(t, observations (n_t, n_channels), channel names)`` from the study's data
+    table, in the units the plant's channels are in (a column whose header
+    states another is converted)."""
     assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
     ]
-    t, observations = _read_observations(folder / study.data, names, "data")
+    units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
+    to = data_units(units, clock, study.time_unit)
+    t, observations = _read_observations(folder / study.data, names, "data", to)
     return t, observations, names
 
 
@@ -1020,7 +1031,7 @@ def _fit_plant(plant, folder: Path, study: _Study, params, y0, progress, start=N
     """
     from aquakin.plant import calibrate_plant
 
-    t, observations, names = _observations(folder, study)
+    t, observations, names = _observations(folder, study, plant)
     arguments = _fit_arguments(study, t, params, y0, progress)
     if start is not None:
         arguments.update(_fit_options(study, start))
@@ -1069,7 +1080,7 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
     from aquakin.plant import plant_profile_likelihood
 
     assert study.profile is not None, "_check_kind requires profile of a profile study"
-    t, observations, _ = _observations(folder, study)
+    t, observations, _ = _observations(folder, study, plant)
     arguments = _fit_arguments(study, t, params, y0, progress)
     prof = plant_profile_likelihood(
         plant,

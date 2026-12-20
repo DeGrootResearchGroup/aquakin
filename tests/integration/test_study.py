@@ -1436,6 +1436,26 @@ def _copy_project(fitted, tmp_path):
     return project, project / "studies" / "fit"
 
 
+def test_reactor_study_data_with_units_in_its_headers_is_converted(fitted_reactor, tmp_path):
+    """A data table whose headers state their unit (``A [mmol/L]``, as
+    ``Solution.to_csv`` writes them) is read in the model's mol/L: the fit is
+    the one the plain table gives. Such a table once had no column ``A``."""
+    from aquakin.study import read_trajectory
+
+    project, folder = _copy_project(fitted_reactor, tmp_path)
+    before = yaml.safe_load((folder / "results" / "fit.yaml").read_text())["fitted"]
+    for run in ("run1", "run2"):
+        t, columns = read_trajectory(folder / f"{run}.csv")
+        rows = [",".join(["t [s]", "A [mmol/L]", "B [mmol/L]"])]
+        values = zip(t, columns["A"], columns["B"], strict=True)
+        rows += [f"{float(ti)!r},{float(1e3 * a)!r},{float(1e3 * b)!r}" for ti, a, b in values]
+        (folder / f"{run}.csv").write_text("\n".join(rows) + "\n")
+    run_study(folder, replace=True)
+    after = yaml.safe_load((folder / "results" / "fit.yaml").read_text())["fitted"]
+    for name, value in before.items():
+        assert after[name] == pytest.approx(value, rel=1e-6), name
+
+
 def test_a_reactor_calibration_study_recovers_its_parameters(fitted_reactor):
     """Two batches fitted jointly recover the rates their data were made with,
     within three standard deviations of the fit; the saved fit reads back with

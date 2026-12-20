@@ -24,6 +24,7 @@ import contextvars
 import csv
 import math
 import os
+import re
 import tempfile
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
@@ -31,6 +32,8 @@ from pathlib import Path
 
 import numpy as np
 
+from aquakin.core.temperature import from_kelvin, to_kelvin
+from aquakin.utils.unit_convert import conversion_factor, temperature_scale
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = [
@@ -325,12 +328,21 @@ def write_trajectory(path, t, columns: Mapping, *, style: str | None = None) -> 
     return _write_csv(path, ["t", *names], rows, style)
 
 
-def read_trajectory(path, columns: Sequence[str] | None = None):
+def read_trajectory(
+    path, columns: Sequence[str] | None = None, *, units: Mapping[str, str] | None = None
+):
     """Read a file written by :func:`write_trajectory`.
 
     The numbers are parsed by numpy rather than held as text first, so a long
     table reads in a fraction of its size in memory, and reading a few
     ``columns`` parses only those. Either CSV style reads.
+
+    A column header may carry its unit, ``SNH [g_N/m3]`` or ``t [h]``, as
+    :meth:`Solution.to_csv <aquakin.integrate.BatchSolution.to_csv>` writes
+    them; the column is named without it (``SNH``). With ``units``, a column
+    whose header states a unit is converted into the unit ``units`` gives for
+    it (``"t"`` included); a column without one is taken to be in that unit
+    already.
 
     Parameters
     ----------
@@ -338,6 +350,8 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
         The file.
     columns : sequence of str, optional
         The columns to read (default: every one).
+    units : mapping of str to str, optional
+        The unit to read each named column in.
 
     Returns
     -------
@@ -347,9 +361,13 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
     Raises
     ------
     ValueError
-        If the file is not a trajectory table, or names a column it lacks.
+        If the file is not a trajectory table, names a column it lacks or two
+        columns of one name, or states a unit that cannot be converted into
+        the one ``units`` asks for.
     """
-    header = trajectory_header(path)
+    raw = _raw_header(path)
+    header = [_split_unit(h)[0] for h in raw]
+    _refuse_repeated(path, header)
     names = header[1:] if columns is None else list(columns)
     missing = [n for n in names if n not in header[1:]]
     if missing:
@@ -366,25 +384,86 @@ def read_trajectory(path, columns: Sequence[str] | None = None):
             warnings.filterwarnings("ignore", "loadtxt: input contained no data")
             values = np.loadtxt(lines, delimiter=",", ndmin=2, usecols=use, dtype=float)
     values = values.reshape(-1, len(use))
-    return values[:, 0], {name: values[:, j] for j, name in enumerate(names, start=1)}
+    declared = {header[i]: _split_unit(raw[i])[1] for i in use}
+    read = ["t", *names]
+    out = [_in_unit(path, n, values[:, j], declared[n], units) for j, n in enumerate(read)]
+    return out[0], dict(zip(names, out[1:], strict=True))
 
 
 def trajectory_header(path) -> list[str]:
-    """The column names of a file written by :func:`write_trajectory`, ``"t"`` first.
+    """The column names of a file written by :func:`write_trajectory`, ``"t"``
+    first, each without the unit its header may state (``SNH [g_N/m3]`` is
+    ``SNH``).
 
     Raises
     ------
     ValueError
         If the file is empty or its first column is not ``t``.
     """
+    return [_split_unit(h)[0] for h in _raw_header(path)]
+
+
+def trajectory_units(path) -> dict[str, str]:
+    """The unit each column's header states, ``{name: unit}``, for the columns
+    that state one (``t`` included), as :func:`read_trajectory` reads them.
+
+    Raises
+    ------
+    ValueError
+        If the file is empty or its first column is not ``t``.
+    """
+    pairs = (_split_unit(h) for h in _raw_header(path))
+    return {name: unit for name, unit in pairs if unit is not None}
+
+
+#: A header that states its unit: ``name [unit]``.
+_UNIT_HEADER = re.compile(r"^(?P<name>.*?\S)\s*\[(?P<unit>[^\[\]]*)\]$")
+
+
+def _split_unit(header: str) -> tuple[str, str | None]:
+    """A column header as its name and the unit it states (``None`` if none)."""
+    match = _UNIT_HEADER.match(header.strip())
+    if match is None:
+        return header, None
+    return match["name"], match["unit"].strip()
+
+
+def _raw_header(path) -> list[str]:
+    """The header row of a trajectory table as written, units and all."""
     separator = CSV_STYLES[detect_csv_style(path)][0]
     with open(path, newline="", encoding="utf-8") as handle:
         header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")
-    if header[0] != "t":
+    if _split_unit(header[0])[0] != "t":
         raise ValueError(f"{path} is not a trajectory table (its first column is not 't')")
     return header
+
+
+def _refuse_repeated(path, header: list[str]) -> None:
+    repeated = sorted({n for n in header if header.count(n) > 1})
+    if repeated:
+        raise ValueError(f"{path} has more than one column {', '.join(map(repr, repeated))}")
+
+
+def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray:
+    """A column's values in the unit ``units`` asks for, from the one its
+    header states (a temperature between kelvin and degrees Celsius too); as
+    read when either is missing or blank."""
+    wanted = (units or {}).get(name)
+    if not declared or not wanted:
+        return values
+    have, want = temperature_scale(declared), temperature_scale(wanted)
+    if have is not None and want is not None:  # a temperature: a shift, not a factor
+        return from_kelvin(to_kelvin(values, have), want)
+    try:
+        factor = conversion_factor(declared, wanted)
+    except ValueError:
+        raise ValueError(
+            f"{path}: column {name!r} is in {declared!r}, which cannot be converted "
+            f"into {wanted!r}, the unit it is read in"
+        ) from None
+    return values if factor is None or factor == 1.0 else values * factor
 
 
 def write_matrix(
