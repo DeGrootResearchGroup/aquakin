@@ -790,3 +790,29 @@ def test_jacrev_memory_does_not_scale_with_outputs_times_the_step_budget():
     t = jnp.repeat(t_eval, n)[:16]
     y0 = jnp.tile(_LINEAR_Y0, t_eval.shape[0])[:16]
     np.testing.assert_allclose(many(p)[:, 0], -t * y0 * jnp.exp(-0.5 * t), rtol=1e-6)
+
+
+@pytest.mark.parametrize("scale", [1e-2, 1e-5])
+def test_calibrate_stable_adjoint_scales_the_default_atol_to_the_data(reference_one_model, scale):
+    """A start far below the model's reference concentrations gets a default
+    ``atol`` lowered to its own scale, as ``reactor.solve`` does, so the stable
+    fit recovers ``k`` from noise-free data as the through-solve fit does. With
+    the unscaled floor (``rtol`` times the reference) it was 2e-3 off at 1e-5."""
+    model = reference_one_model
+    reactor = aquakin.BatchReactor(
+        model, model.default_conditions(), settings=aquakin.SolverSettings(rtol=1e-6)
+    )
+    C0 = jnp.asarray([scale, 0.0])
+    t = jnp.linspace(1.0, 20.0, 10)
+    obs = jnp.asarray(scale * np.exp(-0.3 * np.asarray(t)))[:, None]
+    kw = dict(observed_species=["A"], loss="nll", sigma=1e-3 * scale, priors=None, laplace=False)
+    fits = {
+        method: aquakin.calibrate(
+            reactor, C0, obs, t, ["A_to_B.k"],
+            diff=aquakin.DifferentiationConfig(method=method), **kw,
+        ).params_named["A_to_B.k"]
+        for method in ("stable", "through_solve")
+    }
+    # Both solves are accurate to about rtol, so each recovers k to ~1e-6.
+    assert fits["stable"] == pytest.approx(0.3, rel=1e-5)
+    assert fits["stable"] == pytest.approx(fits["through_solve"], rel=1e-5)

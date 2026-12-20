@@ -663,6 +663,7 @@ class Reactor(Protocol):
     order: int
     factormax: float | None
     solver: diffrax.AbstractSolver | None
+    atol_reference_scale: float | None
 
     def solve(
         self, C0: jnp.ndarray, *args: Any, **kwargs: Any
