@@ -74,7 +74,6 @@ KILLED = {"killed", "timeout", "segfault", "caught by type check"}
 # some; delete it at 0. Never raise one: write the test instead.
 RECORDED: dict[str, int] = {
     "aquakin.core.precedence": 1,
-    "aquakin.plant.control_law": 1,
     "aquakin.plant.measures": 29,
 }
 
