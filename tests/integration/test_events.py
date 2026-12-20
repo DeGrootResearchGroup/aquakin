@@ -536,3 +536,26 @@ def test_state_event_step_budget_raises_friendly(simple_model):
         solve_with_events(rhs, C0, params, t0=0.0, t1=1e8,
                           t_eval=jnp.array([1e8]), events=[ev],
                           rtol=1e-6, atol=1e-9, max_steps=4)
+
+
+def test_an_events_solve_at_another_start_scale_compiles_nothing(reference_one_model, xla_compiles):
+    """The default floor is scaled to the start (``state_scaled_atol``), and
+    it reaches the compiled segment as a runtime argument: once one scale has
+    compiled the segment, starts 1e-2, 1e-4 and 1e-6 times the reference reuse
+    it (each used to compile its own), and each is still solved to ``rtol``:
+    ``A = s exp(-k t)`` across an identity time event."""
+    reactor = BatchReactor(reference_one_model, SpatialConditions.uniform(1, T=293.15))
+    t_eval = jnp.linspace(0.0, 50.0, 11)
+    events = [Event(at_times=[25.0])]
+    reactor.solve(jnp.asarray([0.5, 0.0]), (0.0, 50.0), t_eval, events=events)  # warm up
+    scales = (1e-2, 1e-4, 1e-6)
+    xla_compiles.clear()
+    sols = [
+        reactor.solve(jnp.asarray([scale, 0.0]), (0.0, 50.0), t_eval, events=events)
+        for scale in scales
+    ]
+    assert xla_compiles == []
+    for scale, sol in zip(scales, sols, strict=True):
+        exact = scale * np.exp(-0.1 * np.asarray(t_eval))
+        # rtol 1e-6 accumulates to ~4e-5 over the span (#1501's measure).
+        np.testing.assert_allclose(sol.C_named("A"), exact, rtol=2e-4, atol=0)
