@@ -105,6 +105,14 @@ There is no `if`: a value that switches uses `step` or `clip`, which stay
 differentiable. A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
+A solve ends a step on every time a `step` switches when its argument is a
+straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
+constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
+missed. Other switches are not located: an interval opened by `step(sin(t))`,
+or by `clip`, that is shorter than the solver's step can be stepped over. Write
+a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
+a time `Event` instead.
+
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant
 running on days still means days if the plant is later put on hours. Because the

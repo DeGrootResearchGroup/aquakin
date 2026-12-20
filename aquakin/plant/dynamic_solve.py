@@ -65,8 +65,13 @@ from aquakin.integrate.events import (
     segment_signature,
 )
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
-from aquakin.plant.flow_setpoint import influent_with_parameters
-from aquakin.plant.influent import InfluentSeries, _varies_in_time, warn_if_outside_records
+from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
+from aquakin.plant.influent import (
+    InfluentExpression,
+    InfluentSeries,
+    _varies_in_time,
+    warn_if_outside_records,
+)
 from aquakin.plant.results import (
     PlantSolution,
 )
@@ -74,6 +79,7 @@ from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
     SampledInputUnit,
+    SwitchingSetpointUnit,
     VolumeScheduledUnit,
 )
 
@@ -423,25 +429,69 @@ def input_sample_times(self) -> jnp.ndarray | None:
     return jnp.asarray(np.unique(np.concatenate(times))) if times else None
 
 
-def sampled_rhs(self, rhs: Callable) -> Callable:
-    """The plant right-hand side ``rhs`` marked with its inputs' sample times.
+def switch_times(self, params) -> list[jnp.ndarray]:
+    """Where the plant's expressions of time switch, read at ``params``.
+
+    The ``step`` calls of each patterned influent
+    (:meth:`~aquakin.plant.influent.InfluentExpression.switch_times`) and of
+    each unit's setpoints written as expressions
+    (:class:`~aquakin.plant.units.SwitchingSetpointUnit`), their named
+    constants read from ``params`` as the right-hand side reads them, so a
+    switch a parameter moves is found where the solve puts it, traced or not.
+    Only a ``step`` whose argument is affine in ``t`` is located; one such as
+    ``step(sin(t))`` is not (``docs/influents.md``).
+
+    Parameters
+    ----------
+    params : jnp.ndarray
+        The plant's parameter vector, possibly traced.
+
+    Returns
+    -------
+    list of jnp.ndarray
+        One array of times per source that has any, on the plant's clock.
+    """
+    times = [
+        series.switch_times(influent_constant_values(self, name, params))
+        for name, series in self.influents.items()
+        if isinstance(series, InfluentExpression)
+    ]
+    times += [
+        unit.setpoint_switch_times(self._params_for_unit(name, params))
+        for name, unit in self.units.items()
+        if isinstance(unit, SwitchingSetpointUnit)
+    ]
+    return [t for t in times if t.shape[0]]
+
+
+def sampled_rhs(self, rhs: Callable, params) -> Callable:
+    """The plant right-hand side ``rhs`` marked with the times it must step onto.
 
     Every route of a dynamic solve integrates this, so each step ends on every
-    sample of a time-varying influent record (:func:`input_sample_times`).
+    sample of a time-varying record (:func:`input_sample_times`) and on every
+    switch of an expression of time (:func:`switch_times`, read at
+    ``params``). The switch times are a fixed input of the controller, never
+    differentiated, so their gradient is stopped.
 
     Parameters
     ----------
     rhs : callable
         A plant right-hand side ``rhs(t, y, params, ...)``.
+    params : jnp.ndarray
+        The parameters the solve runs at, possibly traced.
 
     Returns
     -------
     callable
         A :class:`~aquakin.integrate._solver.SampledCallable` around ``rhs``,
-        or ``rhs`` itself when no input is sampled.
+        or ``rhs`` itself when there is nothing to step onto.
     """
-    times = input_sample_times(self)
-    return rhs if times is None else SampledCallable(rhs, times)
+    records = input_sample_times(self)
+    parts = [] if records is None else [records]
+    parts += [jax.lax.stop_gradient(t) for t in switch_times(self, params)]
+    if not parts:
+        return rhs
+    return SampledCallable(rhs, jnp.sort(jnp.concatenate(parts)))
 
 
 def _auto_gradient(params, y0, *, event, adjoint, dtmax):
@@ -1221,7 +1271,7 @@ def _solve_with_events(
     with friendly_solve_errors(what="plant solve"):
         res = run_segmented(
             solve_segment,
-            maps,
+            (maps, params),
             y0,
             params,
             t_span=(t0, t1),
@@ -1280,8 +1330,11 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
         if cached is not None:
             return cached[0]
 
-    def rhs_with_maps(maps):
-        return sampled_rhs(self, self._recycle.rhs_with_maps(maps))
+    def rhs_with_maps(ctx):
+        # The context is the solve's (maps, params): the params place the
+        # switches of the expressions of time.
+        maps, params = ctx
+        return sampled_rhs(self, self._recycle.rhs_with_maps(maps), params)
 
     solve_segment = build_segment_solver(
         rhs_with_maps, settings, root_events_of(events), has_t_eval=has_t_eval
@@ -1344,7 +1397,7 @@ def _build_jitted_solve(
         # solve would carry it into every later trace.
         rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
         return _run_diffeqsolve(
-            sampled_rhs(self, rhs), t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw
+            sampled_rhs(self, rhs, params), t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw
         )
 
     return jitted_span_solve(run)
@@ -1372,7 +1425,7 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
     @jax.jit
     def _solve(y0, params, t0, t1, t_eval):
         rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
-        rhs = sampled_rhs(self, rhs)
+        rhs = sampled_rhs(self, rhs, params)
 
         ys, result = forward_solve(
             rhs,
@@ -1422,7 +1475,7 @@ def _esdirk_stable_adjoint(self, y0, params, t0, t1, t_eval, *, cotangent=None, 
         return self._rhs(t, y, args)
 
     # Steps land on the influent records' samples (read from ``rhs``).
-    rhs = sampled_rhs(self, plant_rhs)
+    rhs = sampled_rhs(self, plant_rhs, params)
     # Both cached maps (M and the flow map A) are params-derived values;
     # stop_gradient them before closing over them -- their parameter
     # dependence is the param-vjp's job, which keeps the map-recomputing

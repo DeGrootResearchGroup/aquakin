@@ -265,6 +265,9 @@ class Unit(Protocol):
     - :class:`SampledInputUnit` (``input_sample_times``) -- reads a record
       sampled at fixed times (a played-back signal, a sensor's noise), which
       every dynamic solve steps onto.
+    - :class:`SwitchingSetpointUnit` (``setpoint_switch_times``) -- has
+      setpoints written as expressions of time whose ``step`` calls switch,
+      which every dynamic solve steps onto.
     - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
       operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`TemperatureSettable` (``set_temperature``) -- its operating
@@ -711,6 +714,20 @@ class SampledInputUnit(Protocol):
     """
 
     def input_sample_times(self): ...
+
+
+@runtime_checkable
+class SwitchingSetpointUnit(Protocol):
+    """A unit whose setpoints may be expressions of time with ``step`` calls
+    (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`).
+
+    ``setpoint_switch_times(params_unit)`` gives the times they switch, read
+    with the unit's parameter vector (possibly traced), unsorted. The step
+    controller sees a setpoint only at a step's stages, so every dynamic solve
+    ends a step on each of these times, as it does on a record's samples.
+    """
+
+    def setpoint_switch_times(self, params_unit) -> jnp.ndarray: ...
 
 
 @runtime_checkable

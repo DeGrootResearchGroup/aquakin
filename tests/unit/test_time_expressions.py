@@ -370,3 +370,100 @@ def test_the_clock_is_a_float_array_for_an_integer_t_and_scale():
     value = compile_time_expression("t", time_scale=24)(3)
     assert float(value) == 72.0
     assert jnp.asarray(value).dtype == jnp.float64
+
+
+# --- where a step() switches ---------------------------------------------------
+
+
+def test_switch_times_of_literal_steps():
+    """Each ``step`` whose argument is affine in ``t`` switches where it
+    crosses zero: ``a t + b`` at ``-b / a``, whatever the slope's sign."""
+    f = compile_time_expression("step(t - 300) - step(2*t - 604) + step(10 - t)")
+    np.testing.assert_allclose(np.asarray(f.switch_times()), [300.0, 302.0, 10.0], rtol=1e-12)
+
+
+def test_switch_times_follow_a_named_constant():
+    """A switch a constant sets is placed at the value the evaluation passes,
+    and at the compiled value when it passes none."""
+    f = compile_time_expression("A*step(t - t_on)", constants={"A": 2.0, "t_on": 5.0})
+    np.testing.assert_allclose(np.asarray(f.switch_times()), [5.0], rtol=1e-12)
+    np.testing.assert_allclose(
+        np.asarray(f.switch_times({"A": 2.0, "t_on": 7.5})), [7.5], rtol=1e-12
+    )
+
+
+def test_switch_times_trace_with_their_constants():
+    """Under ``jax.jit`` the constants are traced, and the switch follows them."""
+    f = compile_time_expression("step(t - t_on)", constants={"t_on": 5.0})
+    located = jax.jit(lambda v: f.switch_times({"t_on": v}))
+    np.testing.assert_allclose(np.asarray(located(9.0)), [9.0], rtol=1e-12)
+
+
+def test_switch_times_are_on_the_callers_clock():
+    """An expression written in days, read by a plant on hours (``time_scale
+    = 1/24``), switches at the plant's hour: ``step(t - 0.5)`` at 12 h."""
+    f = compile_time_expression("step(t - 0.5)", time_scale=1 / 24)
+    np.testing.assert_allclose(np.asarray(f.switch_times()), [12.0], rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["step(sin(t))", "step(t**2 - 4)", "step(exp(t) - 3)", "step(3 - 1)", "step(t - t)"],
+)
+def test_a_step_not_affine_in_t_is_not_located(text):
+    """Only an argument on one line in ``t`` is located: a curve, a constant
+    and an argument that cancels to zero give no switch time."""
+    assert compile_time_expression(text).switch_times().shape == (0,)
+
+
+def test_a_curve_through_the_first_probes_is_not_taken_for_a_line():
+    """``t (t - 1) (t - 2)`` is zero at the times 0, 1 and 2 and off the line
+    later, so it is not located (the test samples more than two times)."""
+    f = compile_time_expression("step(t*(t - 1)*(t - 2) + t - 3)")
+    assert f.switch_times().shape == (0,)
+
+
+def test_a_constant_that_flattens_a_step_puts_its_switch_before_any_solve():
+    """A constant that makes the slope zero at evaluation leaves no finite
+    root; the time is ``-inf``, which no solve steps onto."""
+    f = compile_time_expression("step(a*t - 1)", constants={"a": 1.0})
+    assert float(f.switch_times({"a": 0.0})[0]) == -math.inf
+
+
+def test_a_number_and_an_expression_without_step_switch_nowhere():
+    """Neither a plain number nor an expression without ``step`` has a switch,
+    and each evaluates as before."""
+    number = compile_time_expression(2000.0)
+    smooth = compile_time_expression("1 + clip(t, 0, 1)")
+    assert number.switch_times().shape == (0,) and smooth.switch_times().shape == (0,)
+    assert float(number(3.0)) == 2000.0
+    assert float(smooth(0.5)) == 1.5
+
+
+def test_a_small_curve_is_not_taken_for_a_line():
+    """The test is relative to the argument's own size: a curve of magnitude
+    1e-12 (``step(1e-12*(t*t - 1))``) is off its line by far more than its
+    rounding, so it is not located, as it would be by an absolute test."""
+    assert compile_time_expression("step(1e-12*(t*t - 1))").switch_times().shape == (0,)
+
+
+def test_a_large_line_with_rounding_is_located():
+    """A line of magnitude 1e8 whose arithmetic rounds (``t/3``) is still a
+    line to the test, which allows rounding in proportion to its size, and it
+    switches at ``t = 300``."""
+    f = compile_time_expression("step(1e6*t/3 - 1e8)")
+    np.testing.assert_allclose(np.asarray(f.switch_times()), [300.0], rtol=1e-12)
+
+
+def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
+    """A reactor built inside a calibration objective compiles its expressions
+    under ``jax.jit``: the test of which ``step`` arguments are affine is made
+    on concrete values even there, and the switch is found."""
+
+    def inside(x):
+        f = compile_time_expression("step(t - 3)")
+        return f(x), f.switch_times()
+
+    value, times = jax.jit(inside)(4.0)
+    assert float(value) == 1.0
+    np.testing.assert_allclose(np.asarray(times), [3.0], rtol=1e-12)

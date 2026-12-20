@@ -1274,7 +1274,7 @@ def _build_sensitivity_solve(
             return cached(t, columns.shifted(y, th), th[:n_params], design=design)
 
         # Steps land on the influent records' samples, as in ``plant.solve``.
-        return sampled_rhs(plant, rhs)
+        return sampled_rhs(plant, rhs, theta[:n_params])
 
     if corrector == "staggered":
         control = StepControl(
