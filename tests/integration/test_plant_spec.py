@@ -125,6 +125,28 @@ def test_an_ifas_plant_round_trips(tmp_path):
     assert Plant.from_spec(tmp_path / "ifas.yaml").to_spec() == spec
 
 
+
+def test_a_saved_ifas_with_no_density_seeds_its_film_at_the_default(tmp_path):
+    """IFAS tanks saved before the film's default seed was scaled store
+    ``biofilm_density: null``; such a file still loads, unchanged on disk, and
+    its unseeded film starts at the default density (1e4 g COD/m3), by value."""
+    p = Plant("ifas", time_unit="d")
+    p.add_unit(build_unit("ifas", "u", BUILDABLE["ifas"]))
+    path = tmp_path / "ifas.yaml"
+    p.to_spec(path)
+    written = path.read_text()
+    saved = yaml.safe_load(written)["units"]["u"]
+    assert saved["biofilm_density"] is None and saved["biofilm_initial"] is None
+
+    unit = Plant.from_spec(path).units["u"]
+    assert path.read_text() == written
+    model = unit.model
+    d = np.asarray(model.default_concentrations())
+    part = np.array([model.species_phases[s] == "particulate" for s in model.species])
+    expected = np.where(part, d * 1.0e4 / d[part].sum(), d)
+    rows = np.asarray(unit.initial_state()).reshape(unit.n_layers + 1, model.n_species)
+    np.testing.assert_allclose(rows[1:], np.tile(expected, (unit.n_layers, 1)), rtol=1e-12)
+
 def test_an_ifas_diffusivity_and_detachment_law_are_spec_settings(tmp_path):
     """A scalar diffusivity, a boundary diffusivity and a detachment law are
     written, read back into the unit, and change the fingerprint."""

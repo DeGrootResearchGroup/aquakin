@@ -292,7 +292,10 @@ An integrated fixed-film activated sludge (IFAS) or moving-bed biofilm reactor
 (MBBR) tank is a mixed bulk coupled to a biofilm on carrier media, resolved over
 `n_layers` layers between the bulk and the carrier wall. `MBBRUnit` is the same
 class as `IFASUnit`. By default the attached biomass is a mature film held at
-its initial inventory, while solubles diffuse and react through it.
+its initial inventory, while solubles diffuse and react through it. Unless
+`biofilm_initial=` gives that inventory, the film starts as the model's default
+composition scaled to a biofilm's density: `biofilm_density=`, or 1e4 g COD/m³
+when that is unset.
 
 ```python
 from aquakin.plant import MBBRUnit
@@ -309,16 +312,18 @@ mbbr_plant.add_influent("feed", model.influent(
 mbbr_ss = mbbr_plant.run_to_steady_state(criterion="scaled_residual")
 worst = mbbr.layer_resolution(mbbr_plant.states_by_unit(mbbr_ss.state)["mbbr"])
 print(round(max(worst.values()), 3))
-# 0.065
+# 0.36
 ```
 
 % invisible-code-block: python
-%     assert round(max(worst.values()), 3) == 0.065
+%     assert round(max(worst.values()), 3) == 0.36
 
 `layer_resolution` reports, for each soluble species, the largest fractional
 drop in concentration across one layer. A few per cent is well resolved; a
 value near 1 means the substrate is used up inside a single layer and
-`n_layers` should be raised. Keep the default `criterion="scaled_residual"` for
+`n_layers` should be raised. Here oxygen falls by about a third across one
+layer: the film uses most of it near the surface, and more layers would
+resolve that front more finely. Keep the default `criterion="scaled_residual"` for
 the steady state of a plant with these tanks: the fixed biofilm adds a large
 constant block to the state, which can make `criterion="norm"` stop while the
 bulk is still changing.

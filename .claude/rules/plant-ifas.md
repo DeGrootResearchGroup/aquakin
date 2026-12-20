@@ -42,6 +42,13 @@ load-bearing and easy to get wrong.
   thin boundary layer `kL` is large and `c_face` sits almost on the bulk, so
   that form cancels and the rounding error reaches the layer rate magnified by
   `kL / dz`, which costs the solver its step budget on a fine grid.
+- **The default seed is at a film's density** (`_layer_seed`, owner's decision,
+  #1474): with `biofilm_initial` unset, the model's defaults with the carried
+  species scaled so the density solids sum to `biofilm_density`, or to
+  `DEFAULT_BIOFILM_DENSITY` (1e4 g COD/m³, the one such constant) when that is
+  `None`, as saved specs store it. A mature film holds its seed for the whole
+  run, so seeding it at suspended-liquor concentrations silently understates
+  removal.
 - **Steady state.** Do not run an IFAS plant to steady state with
   `run_to_steady_state(criterion="norm")`: the held-fixed attached biomass adds
   `n_layers * density` to `||y||` and nothing to `||dy/dt||`, so the test stops

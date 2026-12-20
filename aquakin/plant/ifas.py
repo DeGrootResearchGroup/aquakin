@@ -83,6 +83,12 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
     return particulate & ~consumed_into_soluble
 
 
+#: The film density (g COD/m^3) the default seed is scaled to when no
+#: ``biofilm_density`` is given: a typical attached biomass, tens of times
+#: thicker than a suspended liquor.
+DEFAULT_BIOFILM_DENSITY = 1.0e4
+
+
 @dataclass(frozen=True)
 class _FilmCore:
     """What an :class:`IFASUnit` derives from its settings (:attr:`IFASUnit._core`)."""
@@ -94,6 +100,7 @@ class _FilmCore:
     lumped_tss_mask: np.ndarray | jnp.ndarray
     density_mask: np.ndarray | jnp.ndarray
     carries_lumped_tss: bool
+    layer_seed: np.ndarray | jnp.ndarray
 
 
 @dataclass
@@ -190,7 +197,13 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     biofilm_initial : jnp.ndarray, optional
         Initial biofilm-layer concentrations ``(n_species,)``, tiled across the
         layers -- the attached-biomass inventory of the mature biofilm. Defaults
-        to the model's default concentrations. With a growing biofilm this is the
+        to the model's default concentrations with the particulates scaled up
+        together until they sum to ``biofilm_density``, or to
+        :data:`DEFAULT_BIOFILM_DENSITY` when that is unset (a lumped TSS state
+        is scaled with them, but does not count towards the sum): the model's
+        defaults are a suspended liquor, tens of times thinner than a biofilm,
+        and a mature film seeded at them holds that little biomass for the
+        whole run. With a growing biofilm this is the
         starting composition of the film, and its particulate total should be
         ``biofilm_density`` -- the film is modelled as incompressible at that
         density, so a seed far from it starts the solve off its own constraint.
@@ -208,7 +221,9 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         counting a lumped TSS state (ASM2d's ``XTSS``, ASM3's ``XSS``), which
         weighs the same solids again. Required
         when ``dynamic_thickness=True``: it is what converts production into a
-        displacement velocity. Ignored otherwise.
+        displacement velocity. Otherwise it only sets the particulate total of
+        the default seed (``biofilm_initial`` unset), which is
+        :data:`DEFAULT_BIOFILM_DENSITY` when it is unset too.
     detachment_law : {"quadratic", "linear", "constant", "balance"}
         What sets the detachment velocity at the surface, and so what the
         thickness does:
@@ -389,17 +404,48 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         lumped = jnp.zeros((n,), dtype=bool)
         if tss is not None:
             lumped = lumped.at[self.model.species_index[tss]].set(True)
+        density_mask = advect_mask & ~lumped
+        self._check_growth_settings(density_mask)
         core = _FilmCore(
             biofilm=biofilm,
             area_per_volume=area_per_volume,
             layer_fixed=layer_fixed,
             advect_mask=advect_mask,
             lumped_tss_mask=advect_mask & lumped,
-            density_mask=advect_mask & ~lumped,
+            density_mask=density_mask,
             carries_lumped_tss=tss is not None and bool(jnp.any(advect_mask & lumped)),
+            layer_seed=self._layer_seed(advect_mask, density_mask),
         )
-        self._check_growth_settings(core.density_mask)
         return core
+
+    def _layer_seed(self, advect_mask, density_mask) -> np.ndarray | jnp.ndarray:
+        """The concentrations every biofilm layer starts at, ``(n_species,)``.
+
+        ``biofilm_initial`` when given. Otherwise the model's default
+        concentrations with the carried species scaled by one factor, so the
+        solids that make up the density (``density_mask``) sum to
+        ``biofilm_density``, or to :data:`DEFAULT_BIOFILM_DENSITY` when that is
+        unset, and the film keeps the model's default composition. A model
+        whose defaults hold none of those solids has nothing to scale, and
+        keeps its defaults.
+
+        Raises
+        ------
+        ValueError
+            If the seed is scaled to a ``biofilm_density`` that is not positive.
+        """
+        if self.biofilm_initial is not None:
+            return jnp.asarray(self.biofilm_initial)
+        density = DEFAULT_BIOFILM_DENSITY if self.biofilm_density is None else self.biofilm_density
+        if not density > 0:
+            raise ValueError(
+                f"IFASUnit '{self.name}' biofilm_density must be positive; got {density!r}."
+            )
+        defaults = self.model.default_concentrations()
+        total = float(jnp.sum(defaults * density_mask))
+        if not total > 0:
+            return defaults
+        return jnp.where(advect_mask, defaults * (float(density) / total), defaults)
 
     # The derived state, by the names the rest of the unit reads.
     @property
@@ -535,10 +581,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
 
         The bulk seeds at the model defaults; the layers seed at
         ``biofilm_initial`` (the mature attached-biomass inventory), defaulting to
-        the model defaults.
+        the model defaults scaled to the film's density (:meth:`_layer_seed`).
         """
         bulk = self.model.default_concentrations()
-        layer = bulk if self.biofilm_initial is None else jnp.asarray(self.biofilm_initial)
+        layer = self._core.layer_seed
         rows = jnp.concatenate(
             [bulk[None, :], jnp.tile(layer[None, :], (self.n_layers, 1))], axis=0
         )
