@@ -41,8 +41,8 @@ import jax.numpy as jnp
 import optimistix as optx
 
 from aquakin.integrate._common import (
+    _assemble_settings_key,
     _run_diffeqsolve,
-    concrete_settings_key,
     friendly_solve_errors,
 )
 from aquakin.integrate._solver import (
@@ -59,6 +59,9 @@ from aquakin.integrate._solver import (
 # a segment boundary, so it is assigned to the segment ending there (its
 # pre-reset value) rather than duplicated across the reset.
 _BOUNDARY_ASSIGN_RTOL = 1e-9
+# What SegmentSettings.cache_key keys ``atol`` as: a runtime argument of the
+# segment, not a compiled-in value.
+_RUNTIME_ATOL = "runtime"
 
 
 @dataclass
@@ -161,10 +164,11 @@ class EventedResult:
 class SegmentSettings:
     """The integrator settings every segment of an evented solve shares.
 
-    Bundles what :func:`build_segment_solver` bakes into the compiled
-    one-segment solve besides the right-hand side and the state events, so the
-    builder's signature stays short. It holds an array (``atol``), so it is not
-    itself hashable; :meth:`cache_key` gives the hashable key over its values.
+    Bundles the integrator settings of the one-segment solve
+    :func:`build_segment_solver` compiles, so the builder's signature stays
+    short. All but ``atol`` are baked into the program; ``atol`` is passed to it
+    at every call. It holds an array (``atol``), so it is not itself hashable;
+    :meth:`cache_key` gives the hashable key over the baked-in values.
 
     Attributes
     ----------
@@ -204,25 +208,27 @@ class SegmentSettings:
     max_segments: int = 10_000
 
     def cache_key(self):
-        """Hashable key over every setting, or ``None`` when one is traced.
+        """Hashable key over every setting the compiled segment bakes in.
 
-        The solver settings go through
-        :func:`~aquakin.integrate._cache.concrete_settings_key` (the field order
-        every compiled-solve cache shares), followed by the root-find
-        tolerances. ``None`` (a traced ``atol``, under an outer trace) tells the
-        caller to build uncached.
+        The solver settings in the field order every compiled-solve cache
+        shares (:func:`~aquakin.integrate._cache._assemble_settings_key`),
+        followed by the root-find tolerances. ``atol`` is not among them: it is
+        a runtime argument of the segment (:func:`build_segment_solver`), so a
+        solve at another floor (a start at another scale, which
+        ``state_scaled_atol`` lowers it for) reuses the program. Its shape is
+        JAX's to key.
         """
-        key = concrete_settings_key(
+        key = _assemble_settings_key(
             self.rtol,
-            self.atol,
+            _RUNTIME_ATOL,
             self.adjoint,
             self.dtmax,
             self.max_steps,
-            order=self.order,
-            factormax=self.factormax,
-            solver=self.solver,
+            self.order,
+            self.factormax,
+            self.solver,
         )
-        return None if key is None else (key, float(self.root_rtol), float(self.root_atol))
+        return (key, float(self.root_rtol), float(self.root_atol))
 
 
 def root_events_of(events: Sequence[Event]) -> list[Event]:
@@ -291,7 +297,7 @@ def build_segment_solver(
     Returns
     -------
     callable
-        ``solve_segment(ctx, y0, t0, t1, args, t_eval, tol)`` returning
+        ``solve_segment(ctx, y0, t0, t1, args, t_eval, tol, atol)`` returning
         ``((t_end, y_end, fired, mask, ys), status)``, the solve's
         :class:`~aquakin.integrate._solver.SolveStatus` for
         :func:`~aquakin.integrate._solver.check_solve_result`
@@ -318,9 +324,12 @@ def build_segment_solver(
             settings.rtol, settings.atol, order=settings.order, solver=settings.solver
         )
     )
+    # ``atol`` reaches the program at every call; the closure keeps none, so a
+    # cached segment built under an outer trace holds no tracer.
+    settings = dataclasses.replace(settings, atol=None)
 
     @jax.jit
-    def solve_segment(ctx, y0, t0, t1, args, t_eval, tol):
+    def solve_segment(ctx, y0, t0, t1, args, t_eval, tol, atol):
         rhs = make_rhs(ctx)
         sol = _run_diffeqsolve(
             with_sample_times(rhs, t_eval) if land_on_grid else rhs,
@@ -330,7 +339,7 @@ def build_segment_solver(
             args=args,
             saveat=diffrax.SaveAt(t1=True, dense=has_t_eval),
             rtol=settings.rtol,
-            atol=settings.atol,
+            atol=atol,
             adjoint=settings.adjoint,
             max_steps=settings.max_steps,
             dtmax=settings.dtmax,
@@ -567,6 +576,9 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     root_events = root_events_of(events)
     has_root = bool(root_events)
     tol = _BOUNDARY_ASSIGN_RTOL * max(1.0, abs(t1 - t0))
+    # A runtime argument of every segment, as a float array so a scalar and an
+    # array floor each trace once.
+    atol = jnp.asarray(settings.atol, dtype=float)
     time_times = sorted({t for ev in events for t in (ev.at_times or []) if t0 + tol < t < t1})
 
     log = []
@@ -598,7 +610,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if seg_t1 <= seg_t0:
             seg_t0 = seg_t1
             continue
-        segment, result = solve_segment(ctx, y, seg_t0, seg_t1, args, t_eval, tol)
+        segment, result = solve_segment(ctx, y, seg_t0, seg_t1, args, t_eval, tol, atol)
         t_seg_end, y_end, fired, mask, ys = check_solve_result(
             result, segment, max_steps=settings.max_steps, what="event solve"
         )

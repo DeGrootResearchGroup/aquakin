@@ -1233,17 +1233,16 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
     """The compiled one-segment solve of the ``events=`` path, cached per plant.
 
     Keyed, in ``_jit_cache``, by everything the compiled program depends on:
-    the solver settings (``rtol``, the ``atol`` values, the adjoint, ``dtmax``,
-    ``max_steps``, ``order``, ``factormax``, the solver by value), the root-find
-    tolerances, whether a ``t_eval`` grid is reported, the state events located
-    in-solve (:func:`~aquakin.integrate.events.segment_signature`) and the
-    recycle map-constancy verdicts the RHS is specialised on. The segment
-    bounds, the grid, ``y0``, ``params`` and the maps are runtime arguments, so
-    they are not keyed (JAX's own cache covers their shapes); the plant's units,
-    wiring and conditions are fixed for the life of the cache, which
-    :meth:`_structure_changed` and the condition mutators drop. Under tracing
-    (a traced ``atol``) the key cannot be formed and the solver is built
-    uncached.
+    the solver settings (``rtol``, the adjoint, ``dtmax``, ``max_steps``,
+    ``order``, ``factormax``, the solver by value), the root-find tolerances,
+    whether a ``t_eval`` grid is reported, the state events located in-solve
+    (:func:`~aquakin.integrate.events.segment_signature`) and the recycle
+    map-constancy verdicts the RHS is specialised on. The segment bounds, the
+    grid, ``y0``, ``params``, ``atol`` (scaled off ``y0`` by default) and the
+    maps are runtime arguments, so they are not keyed (JAX's own cache covers
+    their shapes); the plant's units, wiring and conditions are fixed for the
+    life of the cache, which :meth:`_structure_changed` and the condition
+    mutators drop.
 
     Parameters
     ----------
