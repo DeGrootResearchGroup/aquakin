@@ -18,7 +18,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.conditions import refuse_conditions_on_other_scale, refuse_undeclared_conditions
-from aquakin.core.temperature import from_kelvin, to_kelvin
+from aquakin.core.temperature import from_kelvin, refuse_temperature_on_other_scale, to_kelvin
 from aquakin.plant.derived import derived
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import mixed_scalars
@@ -309,4 +309,9 @@ class AdjustableTemperatureUnit(KineticUnit):
         """
         if "T" not in self.model.conditions_required:
             return
+        refuse_temperature_on_other_scale(
+            temperature_K,
+            "kelvin",
+            what=f"{type(self).__name__} '{self.name}': set_temperature's temperature",
+        )
         self.conditions = {**self.conditions, "T": float(self._model_T(float(temperature_K)))}
