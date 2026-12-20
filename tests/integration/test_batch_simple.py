@@ -445,3 +445,68 @@ def test_default_atol_is_unchanged_for_a_start_at_the_reference_scale(simple_mod
         a = default.solve(jnp.asarray(C0), (0.0, 20.0), t_eval).C
         b = explicit.solve(jnp.asarray(C0), (0.0, 20.0), t_eval).C
         np.testing.assert_array_equal(a, b)
+
+
+def _loose_decay_reactor(simple_model, **settings):
+    """A batch reactor on ``A -> B`` at ``rtol=1e-2`` unless ``settings`` says otherwise."""
+    settings.setdefault("rtol", 1e-2)
+    return aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(**settings),
+    )
+
+
+def test_an_atol_set_after_a_solve_is_used_by_the_next_solve(simple_model):
+    """Setting ``reactor.atol`` after a first solve changes the next one (issue
+    #1486): it equals, bit for bit, the solve of a reactor built with that
+    ``atol``, and differs from the first. The first ``atol`` used to stay in
+    the compile-cache key, and the result did not move."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 20.0)
+    reactor = _loose_decay_reactor(simple_model)
+    first = reactor.solve(C0, span).C
+    reactor.atol = [1e-12, 1e-12]
+    later = reactor.solve(C0, span).C
+    built = _loose_decay_reactor(simple_model, atol=[1e-12, 1e-12]).solve(C0, span).C
+    np.testing.assert_array_equal(later, built)
+    assert abs(float(later[-1, 0] - first[-1, 0])) > 1e-5
+
+
+def test_a_defaulted_atol_follows_a_later_rtol(simple_model):
+    """With ``atol`` defaulted, setting ``reactor.rtol`` after a solve moves
+    the floor with it (issue #1486): the reactor's ``atol`` and its next solve
+    equal those of a reactor built at the new ``rtol``, which holds the decay
+    to ``exp(-k t)`` within a decade of it. The floor used to stay at the old
+    ``rtol`` (1e-2 of the reference), and the error stayed at 2.9e-9."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 20.0)
+    reactor = _loose_decay_reactor(simple_model)
+    reactor.solve(C0, span)
+    reactor.rtol = 1e-10
+    built = _loose_decay_reactor(simple_model, rtol=1e-10)
+    np.testing.assert_array_equal(reactor.atol, built.atol)
+    later = reactor.solve(C0, span).C
+    np.testing.assert_array_equal(later, built.solve(C0, span).C)
+    assert float(later[-1, 0]) == pytest.approx(np.exp(-0.1 * 20.0), rel=1e-9, abs=0)
+
+
+def test_an_explicit_atol_stays_as_set_when_rtol_changes(simple_model):
+    """An ``atol`` the reactor was given is kept through a later ``rtol``
+    change, and setting ``atol = None`` returns it to the default floor at the
+    current ``rtol``, lowered for a small start as at construction."""
+    reactor = _loose_decay_reactor(simple_model, atol=1e-7)
+    reactor.rtol = 1e-6
+    np.testing.assert_array_equal(reactor.atol, np.full(2, 1e-7))
+    assert reactor.atol_reference_scale is None
+    reactor.atol = None
+    built = _loose_decay_reactor(simple_model, rtol=1e-6)
+    np.testing.assert_array_equal(reactor.atol, built.atol)
+    assert reactor.atol_reference_scale == built.atol_reference_scale == 1.0
+
+
+def test_an_atol_of_the_wrong_shape_is_refused_where_it_is_set(simple_model):
+    """Assigning an ``atol`` that does not fit the state raises at once, and
+    the reactor keeps the one it had."""
+    reactor = _loose_decay_reactor(simple_model, atol=1e-7)
+    with pytest.raises(ValueError, match=r"atol array must have shape \(2,\)"):
+        reactor.atol = [1e-8, 1e-8, 1e-8]
+    np.testing.assert_array_equal(reactor.atol, np.full(2, 1e-7))

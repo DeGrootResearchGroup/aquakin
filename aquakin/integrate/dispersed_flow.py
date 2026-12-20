@@ -27,6 +27,7 @@ import copy
 import dataclasses
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, cast
 
 import diffrax
@@ -58,6 +59,7 @@ from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
+    init_atol,
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
@@ -294,7 +296,12 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         self._sens_jit_cache: dict = {}
         self.conditions = conditions
         self.grid = grid
-        self.atol = resolve_layered_atol(model, settings.atol, grid.n_cells, rtol=settings.rtol)
+        init_atol(
+            self,
+            settings.atol,
+            partial(resolve_layered_atol, model, n_compartments=grid.n_cells),
+            state_scaled=False,
+        )
         if not np.all(np.asarray(self.atol) > 0):
             raise ValueError(
                 "atol must be positive: it sets the solver's noise floor and the "

@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -73,6 +74,7 @@ from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
+    init_atol,
     jitted_span_solve,
     warn_if_dtmax_not_rescaled,
 )
@@ -469,8 +471,11 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         # diffrax's error test wants, so the multi-compartment state is no
         # obstacle -- a single scalar floor was ~9 orders too tight for g/m3
         # ASM/ADM states.
-        self.atol = resolve_layered_atol(
-            model, settings.atol, self.n_layers + 1, rtol=settings.rtol
+        init_atol(
+            self,
+            settings.atol,
+            partial(resolve_layered_atol, model, n_compartments=self.n_layers + 1),
+            state_scaled=False,
         )
 
         n = model.n_species

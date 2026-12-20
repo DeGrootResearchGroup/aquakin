@@ -95,14 +95,24 @@ def test_reactor_key_matches_with_all_optional_settings():
     )
 
 
-def test_reactor_key_memoises_the_atol_key():
-    # First call materialises and stores the atol key; a later atol swap must not
-    # be re-read (the key is fixed at construction), so the stored key wins.
-    r = _stub_reactor(rtol=1e-6, atol=np.array([1e-8]), max_steps=100)
+def test_reactor_key_memoises_the_atol_key(monkeypatch):
+    # First call materialises and stores the atol key with the atol it came
+    # from; a second call with that atol reuses it (no device->host sync on a
+    # cache hit), and an atol set later is keyed afresh (issue #1486).
+    from aquakin.integrate import _cache
+
+    calls = []
+    monkeypatch.setattr(_cache, "atol_cache_key", lambda a: calls.append(a) or atol_cache_key(a))
+    atol = np.array([1e-8])
+    r = _stub_reactor(rtol=1e-6, atol=atol, max_steps=100)
     k1 = reactor_settings_key(r)
-    assert r._atol_key == atol_cache_key(np.array([1e-8]))
-    r.atol = np.array([9.9e-3])  # would change the key if re-read
-    assert reactor_settings_key(r) == k1  # memoised -> unchanged
+    assert r._atol_key == (atol, atol_cache_key(np.array([1e-8])))
+    assert reactor_settings_key(r) == k1
+    assert len(calls) == 1  # memoised: the second call computed nothing
+    r.atol = np.array([9.9e-3])
+    k2 = reactor_settings_key(r)
+    assert k2 == settings_cache_key(r.rtol, np.array([9.9e-3]), None, None, 100)
+    assert k2 != k1
 
 
 def test_distinct_settings_give_distinct_keys():

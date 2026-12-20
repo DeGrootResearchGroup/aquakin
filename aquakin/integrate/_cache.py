@@ -185,8 +185,11 @@ def reactor_settings_key(reactor):
     memoises the expensive part. The ``atol`` value-based key materialises the
     per-component tolerance array to Python floats -- a device->host sync that
     otherwise runs *before* the cache lookup on every solve, including hits, on
-    exactly the many-short-solve loop the cache exists for. ``atol`` is fixed at
-    construction, so its key is computed once and stored on the reactor.
+    exactly the many-short-solve loop the cache exists for. So its key is stored
+    on the reactor with the ``atol`` object it was computed from, and computed
+    again only when ``reactor.atol`` is another object: a reactor's ``atol`` is
+    kept while neither it nor ``rtol`` changes (``SolverAttributes.atol``), and
+    one set or re-resolved after a solve gets a key of its own.
 
     The cheap parts (``rtol`` / ``adjoint`` key / ``dtmax`` / ``max_steps``) are
     re-read every call rather than cached: :func:`with_adjoint` produces a
@@ -198,13 +201,16 @@ def reactor_settings_key(reactor):
     Returns ``None`` under tracing (``atol`` is a tracer); not cached in that
     case, so a later concrete solve still computes and stores a real key.
     """
-    atol_key = reactor.__dict__.get("_atol_key")
-    if atol_key is None:
+    atol = reactor.atol
+    memo = reactor.__dict__.get("_atol_key")
+    if memo is not None and memo[0] is atol:
+        atol_key = memo[1]
+    else:
         try:
-            atol_key = atol_cache_key(reactor.atol)
+            atol_key = atol_cache_key(atol)
         except jax.errors.TracerArrayConversionError:
             return None
-        reactor._atol_key = atol_key
+        reactor._atol_key = (atol, atol_key)
     return _assemble_settings_key(
         reactor.rtol,
         atol_key,

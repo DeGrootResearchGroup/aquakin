@@ -835,6 +835,36 @@ def resolve_layered_atol(model, atol, n_compartments, *, rtol):
     )
 
 
+def init_atol(reactor: SolverAttributes, atol, resolve, *, state_scaled: bool) -> None:
+    """Give ``reactor`` its live ``atol`` (:attr:`SolverAttributes.atol`).
+
+    Parameters
+    ----------
+    reactor : SolverAttributes
+        A reactor :func:`init_solver_settings` has set up.
+    atol : float, array-like or None
+        ``SolverSettings.atol``: ``None`` for the default floor, which follows
+        ``reactor.rtol``.
+    resolve : callable
+        ``resolve(atol, rtol=...)`` giving the tolerance in the reactor's state
+        shape: :func:`resolve_state_atol` or :func:`resolve_layered_atol` with
+        the model (and the compartment count) bound.
+    state_scaled : bool
+        Whether the default floor is lowered for a start below the model's
+        reference scale (:func:`atol_reference_scale`, :func:`state_scaled_atol`).
+
+    Raises
+    ------
+    ValueError
+        If ``atol`` does not fit the reactor's state.
+    """
+    reactor._resolve_atol = resolve
+    reactor._default_reference_scale = (
+        atol_reference_scale(reactor.model, None) if state_scaled else None
+    )
+    reactor.atol = atol
+
+
 def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSettings) -> None:
     """Store the solver settings every reactor shares, on ``reactor``.
 
@@ -843,13 +873,13 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     primitive attributes the cache + ``_run_diffeqsolve`` path read:
     ``model``, ``rtol``, ``adjoint`` (the diffrax adjoint object, resolved from
     the differentiation config), ``dtmax``, ``max_steps``, ``order``,
-    ``factormax`` and ``solver``, and ``atol_reference_scale`` as ``None`` (a
-    reactor whose default ``atol`` follows the starting state sets it from
-    :func:`atol_reference_scale`). ``atol`` is **not** set here because its
-    resolution depends on the reactor's state shape (see
-    :func:`resolve_state_atol` for the single-vector case and
-    :func:`resolve_layered_atol` for the layered biofilm); the caller sets
-    ``reactor.atol`` itself from ``settings.atol``.
+    ``factormax`` and ``solver``, and ``atol_reference_scale`` as ``None``.
+    ``atol`` is **not** set here because its resolution depends on the
+    reactor's state shape (see :func:`resolve_state_atol` for the single-vector
+    case and :func:`resolve_layered_atol` for the layered ones); the caller
+    sets it up with :func:`init_atol`, which also sets
+    ``atol_reference_scale`` for a reactor whose default ``atol`` follows the
+    starting state.
     """
     integrator, diff = settings.integrator, settings.diff
     check_tolerances(float(settings.rtol), settings.atol)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import partial
 
 import diffrax
 import jax
@@ -33,8 +34,8 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
-    atol_reference_scale,
     check_solve_result,
+    init_atol,
     interpolated_conditions,
     solve_status,
     state_scaled_atol,
@@ -138,9 +139,8 @@ class ParticleTrackReactor(GradientCheckMixin):
         self.n_save = int(n_save) if n_save is not None else track.n_points
         if self.n_save < 2:
             raise ValueError(f"n_save must be >= 2, got {self.n_save}")
-        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
         # A default floor is lowered for a start below the model's reference scale.
-        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
+        init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
 
     def solve(self, C0: jnp.ndarray, *, params: jnp.ndarray | None = None) -> TrackSolution:
         """

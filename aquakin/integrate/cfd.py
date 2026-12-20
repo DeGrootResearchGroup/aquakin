@@ -28,6 +28,7 @@ the right order. The reactor's own
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 
 import diffrax
 import jax
@@ -43,8 +44,8 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverAttributes, SolverSettings
 from aquakin.integrate._solver import (
-    atol_reference_scale,
     check_solve_result,
+    init_atol,
     saved_steps,
     solve_status,
     state_scaled_atol,
@@ -119,8 +120,7 @@ class CFDReactor(SolverAttributes):
         if on_nan not in ("raise", "ignore"):
             raise ValueError(f"on_nan must be 'raise' or 'ignore', got {on_nan!r}")
         init_solver_settings(self, model, settings)
-        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
-        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
+        init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
         self.on_nan = on_nan
         # Cache jit-compiled vmapped step keyed on n_cells.
         self._jit_cache: dict[int, Callable] = {}
