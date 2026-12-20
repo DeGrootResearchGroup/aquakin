@@ -131,14 +131,14 @@ def test_influent_from_text_captures_T_column(asm1):
     header = ",".join(order)
     zeros = dict.fromkeys(order, 0.0)
     rows = []
-    for tval, temp in ((0.0, 12.0), (0.25, 16.0)):
+    for tval, temp in ((0.0, 285.15), (0.25, 289.15)):
         vals = dict(zeros, t=tval, Q=18000.0, T=temp)
         rows.append(",".join(f"{vals[c]:g}" for c in order))
     text = header + "\n" + "\n".join(rows) + "\n"
     series = _influent_from_text(text, asm1, column_order=order)
     assert series.T is not None
-    assert float(series.T[0]) == pytest.approx(12.0)
-    assert float(series.T[1]) == pytest.approx(16.0)
+    assert float(series.T[0]) == pytest.approx(285.15)
+    assert float(series.T[1]) == pytest.approx(289.15)
     # No T column -> T is None (default, back-compatible).
     assert _influent_from_text(_csv_text(asm1), asm1).T is None
 

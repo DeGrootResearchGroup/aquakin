@@ -13,7 +13,7 @@ from aquakin.plant.bsm import (
     build_bsm2,
 )
 from aquakin.plant.cstr import CSTRUnit
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.mixer import MixerUnit, RatioSplitter
 from aquakin.plant.plant import Plant
 
@@ -391,12 +391,30 @@ def test_set_temperature_refuses_a_value_on_the_other_scale(celsius_model):
 
 def test_add_influent_refuses_a_celsius_T_given_as_kelvin(celsius_model):
     """An influent's T is held in kelvin: 15 °C data built without
-    ``units={"T": "degC"}`` would feed the plant 15 K (#1476)."""
+    ``units={"T": "degC"}`` would feed the plant 15 K (#1476). The series
+    refuses it when it is built, before ``add_influent`` is reached (#1556)."""
     plant = Plant("celsius-feed", time_unit="d")
     plant.add_unit(CSTRUnit("tank", celsius_model, volume=100.0, input_port_names=["inlet"], conditions={"T": 15.0}))
-    feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, A=1.0, B=0.0)
-    with pytest.raises(ValueError, match=r"influent 'feed': T is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"):
-        plant.add_influent("feed", feed, to="tank.inlet")
+    with pytest.raises(ValueError, match=r"the influent's T, without units=\{'T': 'degC'\}, is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"):
+        plant.add_influent("feed", InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, A=1.0, B=0.0), to="tank.inlet")
     celsius_feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, units={"T": "degC"}, A=1.0, B=0.0)
     plant.add_influent("feed", celsius_feed, to="tank.inlet")
     assert float(plant.influents["feed"].T[0]) == pytest.approx(288.15)
+
+
+def test_an_influent_refuses_a_T_on_the_other_scale_from_its_declared_one(celsius_model):
+    """An influent's T is kelvin unless ``units`` declares degC: 15 °C data
+    built without that would feed the plant 15 K, and 288.15 declared degC
+    would be 561 K (#1476). The series refuses either when it is built, so no
+    route into a plant (``add_influent`` or assigning ``plant.influents``)
+    skips the check; a numeric ``InfluentExpression`` T is checked alike."""
+    no_units = r"the influent's T, without units=\{'T': 'degC'\}, is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"
+    with pytest.raises(ValueError, match=no_units):
+        InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, A=1.0, B=0.0)
+    with pytest.raises(ValueError, match=no_units):
+        InfluentExpression(celsius_model, Q=1.0, T=15.0, composition={"A": 1.0})
+    with pytest.raises(ValueError, match=r"the influent's T is in Celsius, but 288\.15 reads as kelvin; pass 15"):
+        InfluentSeries.constant(celsius_model, Q=1.0, T=288.15, units={"T": "degC"}, A=1.0, B=0.0)
+    celsius_feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, units={"T": "degC"}, A=1.0, B=0.0)
+    assert float(celsius_feed.T[0]) == pytest.approx(288.15)
+    assert InfluentExpression(celsius_model, Q=1.0, T=288.15, composition={"A": 1.0}).T == 288.15

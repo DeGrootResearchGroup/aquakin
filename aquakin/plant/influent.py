@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.provenance import Source
-from aquakin.core.temperature import ZERO_CELSIUS
+from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.core.time_expr import (
     compile_time_expression,
     is_time_expression,
@@ -102,7 +102,7 @@ _BSM1_COLUMN_ORDER = [
 ]
 
 # BSM2 files add a time-varying influent temperature ``T`` (degC) as the last
-# column; load_bsm2_influent converts it to Kelvin.
+# column, which the series converts to kelvin from the declared units below.
 _BSM2_COLUMN_ORDER = _BSM1_COLUMN_ORDER + ["T"]
 
 # Units of the shipped BSM influent files (days, m3/d, ASM1 concentrations).
@@ -114,7 +114,7 @@ _BSM1_INFLUENT_UNITS = {
     **dict.fromkeys(("SNO", "SNH", "SND", "XND"), "g_N/m3"),
     "SALK": "mol/m3",
 }
-_BSM2_INFLUENT_UNITS = {**_BSM1_INFLUENT_UNITS, "T": "K"}
+_BSM2_INFLUENT_UNITS = {**_BSM1_INFLUENT_UNITS, "T": "degC"}
 
 
 def _declared_for(model: CompiledModel, units: dict) -> dict:
@@ -123,6 +123,15 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     file's columns)."""
     keep = {"t", "Q", "T", *model.species}
     return {k: v for k, v in units.items() if k in keep}
+
+
+def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
+    """Refuse an influent temperature on the other scale from the one it is
+    declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
+    plant holds temperatures in. A traced value is not checked."""
+    celsius = temperature_scale((units or {}).get("T", "")) == "celsius"
+    what = f"{owner} T" if celsius else f"{owner} T, without units={{'T': 'degC'}},"
+    refuse_temperature_on_other_scale(T, "celsius" if celsius else "kelvin", what=what)
 
 
 def _check_declared_units(units: dict, model: CompiledModel) -> None:
@@ -310,6 +319,8 @@ class InfluentSeries:
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         _check_samples(self.t, self.Q)
+        if self.T is not None:
+            _refuse_T_on_other_scale(self.T, self.units, "the influent's")
         if self.units is not None:
             _check_declared_units(self.units, self.model)
             self._convert_to_model_units(self.units)
@@ -552,8 +563,9 @@ def read_influent_csv(
         fractions=fractions,
         delimiter=delimiter,
         source=str(p),
+        units=None if units is None else dict(units),
     )
-    return series if units is None else dataclasses.replace(series, units=dict(units))
+    return series
 
 
 def write_influent_table(series: InfluentSeries, path: str | Path) -> Path:
@@ -676,15 +688,19 @@ def _influent_from_text(
     fractions=None,
     delimiter: str | None = None,
     source: str = "<text>",
+    units: dict[str, str] | None = None,
 ) -> InfluentSeries:
     """Parse influent CSV / whitespace text into an :class:`InfluentSeries`.
 
     Shared by :func:`read_influent_csv` (file path) and
     :func:`load_bsm1_influent` (in-package data), so neither round-trips the
-    data through a temporary file. ``source`` only labels error messages.
+    data through a temporary file. ``source`` only labels error messages;
+    ``units`` are the units the data are in, so the series is built in them.
     """
     if column_map is not None:
-        return _influent_from_column_map(text, model, column_map, fractions, delimiter, source)
+        return _influent_from_column_map(
+            text, model, column_map, fractions, delimiter, source, units
+        )
     rows = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
@@ -740,7 +756,7 @@ def _influent_from_text(
     # units (the caller converts if needed -- e.g. load_bsm2_influent's degC).
     T = data[:, column_order.index("T")] if "T" in column_order else None
 
-    return InfluentSeries(t=t, Q=Q, C=C, model=model, T=T)
+    return InfluentSeries(t=t, Q=Q, C=C, model=model, T=T, units=units)
 
 
 def _comma_decimal_as_standard(line: str, delimiter: str | None) -> tuple[str, str | None]:
@@ -872,6 +888,7 @@ def _influent_from_column_map(
     fractions,
     delimiter,
     source: str,
+    units: dict[str, str] | None = None,
 ) -> InfluentSeries:
     """Build an :class:`InfluentSeries` from an arbitrary-header CSV via a
     role -> header ``column_map``, fractionating any mapped aggregate columns
@@ -932,6 +949,7 @@ def _influent_from_column_map(
         C=jnp.asarray(C),
         model=model,
         T=None if T is None else jnp.asarray(T),
+        units=units,
     )
 
 
@@ -967,12 +985,12 @@ def load_bsm1_influent(profile: str, model: CompiledModel) -> InfluentSeries:
             f"BSM1 influent file 'BSM1_{profile}.csv' not found in package data."
         )
     # Parse the package data directly from text -- no temporary-file round-trip.
-    series = _influent_from_text(
+    return _influent_from_text(
         resource.read_text(encoding="utf-8"),
         model,
         source=f"BSM1_{profile}.csv",
+        units=_declared_for(model, _BSM1_INFLUENT_UNITS),
     )
-    return dataclasses.replace(series, units=_declared_for(model, _BSM1_INFLUENT_UNITS))
 
 
 def load_bsm2_influent(profile: str, model: CompiledModel) -> InfluentSeries:
@@ -1007,16 +1025,13 @@ def load_bsm2_influent(profile: str, model: CompiledModel) -> InfluentSeries:
         raise FileNotFoundError(
             f"BSM2 influent file 'BSM2_{profile}.csv' not found in package data."
         )
-    series = _influent_from_text(
+    # The file stores temperature in degC, which the series converts to kelvin.
+    return _influent_from_text(
         resource.read_text(encoding="utf-8"),
         model,
         column_order=_BSM2_COLUMN_ORDER,
         source=f"BSM2_{profile}.csv",
-    )
-    # The file stores temperature in degC; reactors expect Kelvin.
-    assert series.T is not None, "the BSM2 influent files carry a temperature column"
-    return dataclasses.replace(
-        series, T=series.T + ZERO_CELSIUS, units=_declared_for(model, _BSM2_INFLUENT_UNITS)
+        units=_declared_for(model, _BSM2_INFLUENT_UNITS),
     )
 
 
@@ -1123,6 +1138,8 @@ class InfluentExpression:
                 check_time_unit(getattr(self, what), what)
         if self.units:
             _check_declared_units(self.units, self.model)
+        if isinstance(self.T, (int, float)):  # an expression is read in time
+            _refuse_T_on_other_scale(float(self.T), self.units, "the influent's")
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()

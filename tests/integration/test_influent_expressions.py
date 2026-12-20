@@ -86,7 +86,8 @@ def test_the_expressions_keep_their_own_clock(asm1):
 def test_declared_units_are_converted_as_the_expression_is_read(asm1, units, key, expected):
     """A string cannot be scaled in place the way a sampled array can, so the
     factor is applied to the result -- which is the same number."""
-    influent = InfluentExpression(asm1, Q=100.0, T=15.0, units=units)
+    # T is kelvin unless units declare degC.
+    influent = InfluentExpression(asm1, Q=100.0, T=15.0 if "T" in units else 288.15, units=units)
     stream = influent.at(0.0)
     got = float(stream.Q) if key == "Q" else float(stream.scalars["T"])
     assert got == pytest.approx(expected)
