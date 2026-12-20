@@ -337,6 +337,7 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
             units=units,
             units_in_columns=units_in_columns,
             extra=[("Q", self.Q)],
+            index_units={"t": self.time_unit},
         )
 
     def to_csv(self, path_or_buf=None, *, units_in_columns: bool = True, units=None, **kwargs):

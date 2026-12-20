@@ -463,7 +463,7 @@ class Plant:
             Identifier for this influent (used in stream keys and error
             messages).
         series : InfluentSeries
-            The time-varying influent data.
+            The time-varying influent data; a ``T`` read as Celsius is refused.
         to : str, optional
             Destination endpoint to feed this influent into, as ``"unit.port"``
             (or bare ``"unit"`` to use the unit's sole input port). When given,
@@ -485,6 +485,8 @@ class Plant:
             raise WiringError(f"influent name '{name}' is already the name of a stream")
         if name in self.influents:
             raise ValueError(f"Influent '{name}' already added")
+        if isinstance(series, InfluentSeries) and series.T is not None:  # held in kelvin
+            refuse_temperature_on_other_scale(series.T, "kelvin", what=f"influent '{name}': T")
         to = self.influent_endpoint if to is None else to
         to_unit, to_port = feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series

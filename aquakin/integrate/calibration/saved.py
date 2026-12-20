@@ -8,8 +8,9 @@ The folder holds plain files a person can open, written with
     fit.yaml               the summary: the fitted rates, their std, the loss and
                            the optimizer's status, the noise estimate, the
                            transforms, priors and information-criteria counts,
-                           the fitted initial pools, the model fingerprints, the
-                           format and the aquakin version
+                           the fitted initial pools, the model fingerprints and
+                           each model's time unit, the unit of each observed
+                           output, the format and the aquakin version
     parameters.yaml        the full parameter vector, by name
     covariance.csv         posterior_cov             (with a Laplace posterior)
     hessian.csv            hessian_unconstrained     (with a Laplace posterior)
@@ -35,6 +36,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.units import prettify_units
 from aquakin.utils.result_files import (
     read_matrix,
     read_named_values,
@@ -183,8 +185,10 @@ def _ordered(index: Mapping[str, int], what: str) -> list[str]:
 
 def _model_record(model, problem=None) -> dict:
     """What a saved fit needs from its model: the names of the parameter vector
-    and of the initial-state vector in order, each model's fingerprint, and a
-    name for each observed output.
+    and of the initial-state vector in order, each model's fingerprint and time
+    unit (the unit its fitted rates are per), and a name and unit for each
+    observed output (an observed species is in its model unit; an
+    ``observation_fn``'s outputs have none the fit knows).
 
     ``model`` is a :class:`~aquakin.CompiledModel`, or the plant's parameter
     namespace of a plant fit, which offers the same ``param_index`` /
@@ -193,22 +197,27 @@ def _model_record(model, problem=None) -> dict:
     """
     compiled = [model] if isinstance(model, CompiledModel) else list(model.models)
     fingerprints = {}
+    time_units = {}
     for m in compiled:
         # A result built by hand may name a stand-in; only a loaded model has a source.
         source = m._aquakin_source if isinstance(m, CompiledModel) else None
         fingerprints[m.name] = source.fingerprint if source is not None else None
-    outputs = None
+        time_units[m.name] = m.time_unit if isinstance(m, CompiledModel) else None
+    outputs = output_units = None
     if problem is not None:
         n_out = int(problem.n_observed)
         if problem.observation_fn is None and isinstance(model, CompiledModel):
             outputs = [model.species[int(i)] for i in np.asarray(problem.obs_species_indices)]
+            output_units = {sp: prettify_units(model.units_of(sp)) for sp in outputs}
         else:
             outputs = [f"output[{j}]" for j in range(n_out)]
     return {
         "parameters": _ordered(model.param_index, "parameter"),
         "states": _ordered(model.species_index, "state"),
         "models": fingerprints,
+        "time_units": time_units,
         "outputs": outputs,
+        "output_units": output_units,
     }
 
 
@@ -248,8 +257,27 @@ def _pools(result: CalibrationResult) -> dict | None:
     }
 
 
+def _output_units(outputs, record: dict, given: Mapping[str, str] | None) -> dict | None:
+    """The unit of each output a saved fit records: ``given``, else the
+    record's (a reactor's observed species), keyed by ``outputs``; ``None``
+    when neither names any."""
+    if given is not None:
+        unknown = sorted(set(given) - set(outputs))
+        if unknown:
+            raise ValueError(f"output_units names {unknown}, which are not outputs of the fit")
+        return {o: given.get(o) for o in outputs}
+    known = record.get("output_units")  # none in a record of an older fit
+    if not known or list(known) != list(outputs):
+        return None
+    return dict(known)
+
+
 def save_calibration(
-    result: CalibrationResult, folder, model=None, outputs: Sequence[str] | None = None
+    result: CalibrationResult,
+    folder,
+    model=None,
+    outputs: Sequence[str] | None = None,
+    output_units: Mapping[str, str] | None = None,
 ) -> Path:
     """Write ``result`` to ``folder``; see :meth:`CalibrationResult.save`.
 
@@ -265,6 +293,11 @@ def save_calibration(
         A name for each observed output, keying ``sigma_estimate``: a plant
         study's ``<stream>.<channel>`` columns. By default the fit's own names
         (a reactor's observed species, else ``output[j]``).
+    output_units : mapping of str to str, optional
+        The unit of each output, by its name in ``outputs``: the unit its
+        observations were fitted in, and ``sigma_estimate`` is in. By default a
+        reactor's observed species are in their model units, and an
+        ``observation_fn``'s outputs have no unit recorded.
 
     Returns
     -------
@@ -276,7 +309,8 @@ def save_calibration(
     FileExistsError
         If ``folder`` already holds a saved fit's files.
     ValueError
-        If the parameter vector or ``outputs`` does not match the fit.
+        If the parameter vector or ``outputs`` does not match the fit, or
+        ``output_units`` names an output that is not in ``outputs``.
     """
     from aquakin import __version__
 
@@ -300,11 +334,13 @@ def save_calibration(
     n_out = 0 if result.sigma_estimate is None else np.size(result.sigma_estimate)
     if outputs is None:
         outputs = record["outputs"] or [f"output[{j}]" for j in range(n_out)]
+    units = _output_units(outputs, record, output_units)
     matrices = [m for m in _MATRICES if getattr(result, m[1]) is not None]
     summary = {
         "format": FORMAT,
         "aquakin": __version__,
         **fit_summary(result, outputs),
+        "output_units": units,
         "transforms": dict(zip(result.parameter_names, result.transforms, strict=True)),
         "std_unconstrained": None
         if result.posterior_std_unconstrained is None
@@ -324,6 +360,7 @@ def save_calibration(
         "initial_pools": _pools(result),
         "joint_names": result.joint_names,
         "models": record["models"],
+        "time_units": record.get("time_units"),
         "files": [m[0] for m in matrices]
         + ([INITIAL_STATES_FILE] if result.C0_fitted is not None else []),
     }
@@ -422,6 +459,10 @@ def read_calibration(folder) -> dict:
         raise ValueError(f"the saved fit in {folder} is damaged: {exc}") from None
 
 
+def _keys(named: dict | None) -> list[str] | None:
+    return None if named is None else list(named)
+
+
 def _fields(folder: Path, s: dict) -> dict:
     names = list(s["transforms"])
     files = list(s["files"])
@@ -457,10 +498,15 @@ def _fields(folder: Path, s: dict) -> dict:
     if INITIAL_STATES_FILE in files:
         c0, _rows, states = read_matrix(_listed(folder, INITIAL_STATES_FILE))
         fields["C0_fitted"] = [jnp.asarray(row) for row in c0]
+    # A fit saved before units were recorded has neither.
+    output_units = s.get("output_units")
     fields["_model_record"] = {
         "parameters": list(parameters),
         "states": states,
         "models": dict(s["models"]),
-        "outputs": None if sigma is None else list(sigma),
+        "time_units": s.get("time_units"),
+        # Its outputs are named by the noise estimate, or else by their units.
+        "outputs": list(sigma) if sigma is not None else _keys(output_units),
+        "output_units": output_units,
     }
     return fields

@@ -71,6 +71,7 @@ from aquakin.plant._flow_split import (
 )
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
+from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
@@ -964,6 +965,20 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         excess = X - X_min
         v_takacs = coef.v0 * (jnp.exp(-coef.rh * excess) - jnp.exp(-coef.rp * excess))
         return jnp.clip(v_takacs, 0.0, coef.vmax)
+
+    def input_sample_times(self) -> np.ndarray | None:
+        """The break times of a scheduled outflow, on the plant's clock, or
+        ``None`` when neither ``underflow_Q`` nor ``overflow_Q`` is a
+        :class:`~aquakin.plant.schedule.PiecewiseConstantSchedule`
+        (:class:`~aquakin.plant.units.SampledInputUnit`): every dynamic solve
+        steps onto them, so a short interval of the schedule (a pump run for a
+        few minutes) is not stepped over."""
+        breaks = [
+            np.asarray(q.t_breaks, dtype=float)
+            for q in (self.underflow_Q, self.overflow_Q)
+            if isinstance(q, PiecewiseConstantSchedule)
+        ]
+        return np.concatenate(breaks) if breaks else None
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The controlled outflow, a flow setpoint (a differentiable parameter, or

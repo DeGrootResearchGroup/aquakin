@@ -2591,3 +2591,13 @@ _SUMMARY_KEYS = (
     "at_bound",
     "sigma_estimate",
 )
+
+
+def test_a_plant_calibration_studys_saved_fit_records_its_units(fitted_plant):
+    """The saved fit states the unit each channel was fitted in (the one its
+    noise estimate would be in) and each model's time unit, the unit its fitted
+    rates are per."""
+    project, _, _ = fitted_plant
+    fit = yaml.safe_load((project / "studies" / "fit" / "results" / "fit.yaml").read_text())
+    assert fit["output_units"] == {"effluent.SNH": "g_N/m³", "effluent.SS": "g_COD/m³"}
+    assert fit["time_units"] == {"asm1_local": "d"}

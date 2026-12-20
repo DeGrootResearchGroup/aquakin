@@ -78,7 +78,7 @@ def test_batch_table_in_requested_units(batch):
     np.testing.assert_allclose(df["B [mol/L]"].to_numpy(), 1.0 - _batch_A(batch.t), atol=1e-9)
     assert df.attrs["units"] == {"A": "mmol/L", "B": "mol/L"}
     csv = batch.to_csv(units="mmol/L")
-    assert csv.splitlines()[0] == "t,A [mmol/L],B [mmol/L]"
+    assert csv.splitlines()[0] == "t [s],A [mmol/L],B [mmol/L]"
 
 
 def test_converted_reading_is_differentiable(reactor, simple_model):
@@ -157,7 +157,7 @@ def test_plant_unit_species_in_requested_units(cstr_run):
     np.testing.assert_allclose(df["A"].to_numpy(), 1e3 * A, rtol=1e-7)
     assert df.attrs["units"] == {"A": "mmol/L", "B": "mmol/L"}
     csv = sol.to_csv(unit="tank", units={"A": "mmol/L"})
-    assert csv.splitlines()[0] == "t,A [mmol/L],B [mol/L]"
+    assert csv.splitlines()[0] == "t [s],A [mmol/L],B [mol/L]"
 
 
 def test_plant_stream_in_requested_units(cstr_run):
@@ -169,7 +169,7 @@ def test_plant_stream_in_requested_units(cstr_run):
     np.testing.assert_allclose(df["A"].to_numpy(), 1e3 * A, rtol=1e-7)
     np.testing.assert_allclose(df["Q"].to_numpy(), 10.0)  # flow is left alone
     csv = effluent.to_csv(units="mmol/L")
-    assert csv.splitlines()[0] == "t,Q,A [mmol/L],B [mmol/L]"
+    assert csv.splitlines()[0] == "t [s],Q,A [mmol/L],B [mmol/L]"
 
 
 class _Clock:

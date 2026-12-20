@@ -444,6 +444,10 @@ jobs:
         # from the newest entry `main` saved for this job and the pinned
         # dependencies (constraints.txt pins jax); saved only on a push to main
         # (the last step), so PR runs neither churn nor fill the 10 GB allowance.
+        # Each xdist worker works in a copy of its own (`<dir>-gwN`, hard links)
+        # and links what it compiled back into this directory when it ends
+        # (tests/jax_cache.py): JAX writes an unbounded cache without a lock, so
+        # workers sharing one directory could read an entry mid-write (#1539).
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jax-cache
@@ -468,7 +472,8 @@ jobs:
 
       - name: Save the JAX compilation cache
         # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
-        # cache directory on every write, and a runner's directory is discarded.
+        # cache directory on every write (a cold run 3x slower, docs/ci.md), and a
+        # runner's directory is discarded.
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
@@ -573,7 +578,8 @@ jobs:
 
       - name: Save the JAX compilation cache
         # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
-        # cache directory on every write, and a runner's directory is discarded.
+        # cache directory on every write (a cold run 3x slower, docs/ci.md), and a
+        # runner's directory is discarded.
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
@@ -656,7 +662,8 @@ jobs:
 
       - name: Save the JAX compilation cache
         # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
-        # cache directory on every write, and a runner's directory is discarded.
+        # cache directory on every write (a cold run 3x slower, docs/ci.md), and a
+        # runner's directory is discarded.
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
@@ -725,7 +732,8 @@ jobs:
 
       - name: Save the JAX compilation cache
         # See the restore step. Unbounded inside a run: JAX rescans a size-bounded
-        # cache directory on every write, and a runner's directory is discarded.
+        # cache directory on every write (a cold run 3x slower, docs/ci.md), and a
+        # runner's directory is discarded.
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:

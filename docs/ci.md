@@ -249,7 +249,19 @@ nor concentrating it in a few files makes the whole suite fast.
   the cache, 483 s cold (the workers share it, and it absorbs the recompiles
   after each release) and 310 s warm, every compile a hit; the shard's cache
   is 47 MB. The cache is unbounded within a run: JAX rescans a size-bounded
-  directory on every write, and the runner's copy is discarded. A cache is
+  directory on every write, and the runner's copy is discarded. Unbounded,
+  JAX writes an entry in place and reads it without a lock, so **each xdist
+  worker has a directory of its own** (`tests/jax_cache.py`, called from the
+  root `conftest.py`): seeded with hard links to the restored directory, and
+  linked back into it when the worker's session ends, so the save step still
+  sees the whole run. Workers sharing one directory read each other's entries
+  mid-write (the merge-queue failure of #1539). Measured on 18 JAX-heavy unit
+  modules (984 tests) at `-n 4` under `--cov` in a 4-core container: a warm
+  cache took 62–64 s shared, 65 s per worker and 73 s bounded (JAX then locks
+  every read and writes an access time); a cold one 142 s shared, 146 s per
+  worker (26 % of compiles hit the worker's own cache instead of 45 % of the
+  shared one) and 441 s bounded (a rescan of the directory on every write).
+  Seeding a worker takes 0.07 s for 4243 entries. A cache is
   stale only for programs the change compiles anew, which simply miss. The
   per-module release and the layout come from the group's aquaflux
   repository, which hit the same failure first. Each shard also logs
