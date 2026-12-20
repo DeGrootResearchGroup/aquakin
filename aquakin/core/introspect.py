@@ -29,6 +29,15 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
+#: The relative threshold of the conservation checks (``check_conservation``,
+#: ``check_nitrogen``): a residual is reported when it exceeds this fraction of
+#: the largest single stoichiometric term of its balance (0.1%).
+DEFAULT_RTOL = 1e-3
+
+#: The absolute threshold added to the relative one, so a balance whose every
+#: term is zero is not reported for rounding.
+DEFAULT_ATOL = 1e-12
+
 # Long-name for the human-readable time unit, used in the summary header.
 _TIME_UNIT_NAMES = {"s": "seconds", "d": "days", "h": "hours", "min": "minutes"}
 
@@ -147,20 +156,25 @@ def model_composition(
 def check_conservation(
     model: CompiledModel,
     *,
-    tol: float = 1e-2,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
     params=None,
     quantities=None,
     composition=None,
     electron_acceptor_cod: bool = True,
     nitrate: str | None = None,
     include_acknowledged: bool = False,
+    tol: float | None = None,
 ) -> list:
-    """Conservation violations ``(reaction, quantity, residual)`` above ``tol``.
+    """Conservation violations ``(reaction, quantity, residual)``.
 
     Bound as :meth:`CompiledModel.check_conservation`. Dots each reaction's
     stoichiometry against the per-species composition table
     (:meth:`CompiledModel.composition`); a quantity whose stoichiometry-weighted
-    content does not sum to zero (beyond ``tol``) is reported. Catches the
+    content does not sum to zero is reported when
+    ``|residual| > atol + rtol * scale``, ``scale`` being the largest single
+    ``|coefficient * content|`` of that quantity in that reaction, so the
+    default 0.1% means the same in every model whatever its units. Catches the
     conservation-determined-coefficient errors that are otherwise easy to miss:
     a wrong electron-acceptor (O2 / NO3) demand breaks the COD balance, a wrong
     product split breaks an elemental (S / N / P / Fe) balance.
@@ -176,8 +190,10 @@ def check_conservation(
     ----------
     model : CompiledModel
         The model to audit.
-    tol : float, optional
-        Largest residual per unit rate accepted as balanced.
+    rtol : float, optional
+        The relative part of the threshold (0.1% of the balance's largest term).
+    atol : float, optional
+        The absolute part of the threshold.
     params : array_like, optional
         Parameter vector; the model's defaults when None.
     quantities : list of str, optional
@@ -191,6 +207,9 @@ def check_conservation(
     include_acknowledged : bool, optional
         Also report the pairs the model acknowledges
         (``CompiledModel.conservation_acknowledged``), left out by default.
+    tol : float, optional
+        Deprecated: the former absolute threshold, now taken as ``atol``
+        (pass ``rtol=0`` as well for the former absolute-only check).
 
     Returns
     -------
@@ -209,7 +228,13 @@ def check_conservation(
     ConservationAcknowledgementWarning
         For an acknowledgement covering no finding: the reaction balances the
         quantity, or the composition has no quantity of that name.
+    DeprecationWarning
+        If ``tol`` is given.
     """
+    from aquakin.utils.balance import _thresholds
+    from aquakin.utils.balance import check_conservation as _check
+
+    rtol, atol = _thresholds(tol, rtol, atol)
     comp = (
         composition
         if composition is not None
@@ -221,12 +246,11 @@ def check_conservation(
             f"against: declare a `composition:` per species in the YAML, or "
             f"pass an explicit composition=..."
         )
-    from aquakin.utils.balance import check_conservation as _check
-
     return _check(
         model,
         comp,
-        tol=tol,
+        rtol=rtol,
+        atol=atol,
         params=params,
         quantities=quantities,
         nitrate=nitrate,
@@ -237,27 +261,32 @@ def check_conservation(
 def check_nitrogen(
     model: CompiledModel,
     *,
-    tol: float = 1e-2,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
     params=None,
     composition=None,
     nitrate: str | None = None,
     n_key: str = "N",
     include_acknowledged: bool = False,
+    tol: float | None = None,
 ) -> list:
-    """Nitrogen-balance violations ``(reaction, residual)`` above ``tol``.
+    """Nitrogen-balance violations ``(reaction, residual)``.
 
     Bound as :meth:`CompiledModel.check_nitrogen`. The nitrogen analogue of
     :func:`check_conservation`, accounting for the nitrate reduced to
     (untracked) N2 gas: a reaction conserves nitrogen when its tracked-species
     N content plus the gassed-off nitrate is zero. Exact for both nitrification
-    (no nitrate consumed) and denitrification.
+    (no nitrate consumed) and denitrification. The threshold is that of
+    :func:`check_conservation`, the N2 credit counted as a term of the balance.
 
     Parameters
     ----------
     model : CompiledModel
         The model to audit.
-    tol : float, optional
-        Largest residual per unit rate accepted as balanced.
+    rtol : float, optional
+        The relative part of the threshold.
+    atol : float, optional
+        The absolute part of the threshold.
     params : array_like, optional
         Parameter vector; the model's defaults when None.
     composition : dict, optional
@@ -270,6 +299,8 @@ def check_nitrogen(
     include_acknowledged : bool, optional
         Also report a reaction that acknowledges nitrogen, as in
         :func:`check_conservation`.
+    tol : float, optional
+        Deprecated: the former absolute threshold, now taken as ``atol``.
 
     Returns
     -------
@@ -281,7 +312,16 @@ def check_nitrogen(
     ValueError
         If no composition table is available, or if ``nitrate`` names a
         species the model does not declare.
+
+    Warns
+    -----
+    DeprecationWarning
+        If ``tol`` is given.
     """
+    from aquakin.utils.balance import _thresholds
+    from aquakin.utils.balance import check_nitrogen as _check
+
+    rtol, atol = _thresholds(tol, rtol, atol)
     comp = composition if composition is not None else model_composition(model, params=params)
     if not comp:
         raise ValueError(
@@ -289,12 +329,11 @@ def check_nitrogen(
             f"against: declare a `composition:` per species in the YAML, or "
             f"pass an explicit composition=..."
         )
-    from aquakin.utils.balance import check_nitrogen as _check
-
     return _check(
         model,
         comp,
-        tol=tol,
+        rtol=rtol,
+        atol=atol,
         params=params,
         nitrate=nitrate,
         n_key=n_key,

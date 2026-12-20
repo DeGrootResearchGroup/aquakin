@@ -48,14 +48,14 @@ def test_structure(asmn_n2o):
 
 
 def test_conserves_cod_nitrogen_and_charge(asmn_n2o):
-    assert asmn_n2o.check_conservation(tol=1e-9) == []
+    assert asmn_n2o.check_conservation(atol=1e-9, rtol=0) == []
 
 
 def test_conservation_holds_under_yield_calibration(asmn_n2o):
     p = asmn_n2o.default_parameters()
     for name, value in (("Y_H", 0.5), ("eta_Y", 0.7), ("Y_AOB", 0.25), ("Y_NOB", 0.1)):
         p = p.at[asmn_n2o.param_index[name]].set(value)
-    assert asmn_n2o.check_conservation(tol=1e-9, params=p) == []
+    assert asmn_n2o.check_conservation(atol=1e-9, rtol=0, params=p) == []
 
 
 def test_conservation_holds_at_perturbed_nitrogen_contents(asmn_n2o):
@@ -64,7 +64,7 @@ def test_conservation_holds_at_perturbed_nitrogen_contents(asmn_n2o):
     p = asmn_n2o.default_parameters()
     for name, value in (("i_XB", 0.07), ("i_XD", 0.05)):
         p = p.at[asmn_n2o.param_index[name]].set(value)
-    assert asmn_n2o.check_conservation(tol=1e-9, params=p) == []
+    assert asmn_n2o.check_conservation(atol=1e-9, rtol=0, params=p) == []
 
 
 @pytest.mark.parametrize("keyword", ["TKN", "TN"])
