@@ -406,9 +406,10 @@ class SolverSettings:
         ``default_concentration`` values), so it tightens with ``rtol``.
         :class:`~aquakin.BatchReactor`, :class:`~aquakin.CFDReactor`,
         :class:`~aquakin.PlugFlowReactor` and
-        :class:`~aquakin.ParticleTrackReactor` lower that floor in proportion when the largest entry of the starting state
-        is below the largest reference, so a run far below the reference scale
-        is still solved to ``rtol``. A species started far below the rest
+        :class:`~aquakin.ParticleTrackReactor` lower that floor in proportion
+        when the largest entry of the starting state is below the largest
+        reference, so a run far below the reference scale is still solved to
+        ``rtol``. A species started far below the rest
         needs its own entry (``model.atol({...})``).
     integrator : IntegratorConfig
         Integrator / step-size configuration.
