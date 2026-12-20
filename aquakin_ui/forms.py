@@ -116,6 +116,11 @@ def _written(unit: str) -> str:
     return re.sub(r"m\^?([23])", lambda m: "m" + "²³"[int(m.group(1)) - 2], unit)
 
 
+def _clock(options: dict) -> str:
+    """The plant's clock under ``options``, days when it is left out."""
+    return options.get("time_unit") or "d"
+
+
 def _clock_of(doc: Flowsheet, settings: dict) -> tuple[str, dict]:
     """A unit's clock and the units it declares for its values.
 
@@ -130,12 +135,7 @@ def _clock_of(doc: Flowsheet, settings: dict) -> tuple[str, dict]:
         if isinstance(declared, dict)
         else {}
     )
-    clock = (
-        declared.get("t")
-        or settings.get("time_unit")
-        or (doc.meta.get("options") or {}).get("time_unit")
-        or "d"
-    )
+    clock = declared.get("t") or settings.get("time_unit") or _clock(doc.meta.get("options") or {})
     return clock, declared
 
 
@@ -818,7 +818,9 @@ def read_plant_option(doc: Flowsheet, key: str, text) -> dict:
     Raises
     ------
     FieldError
-        When the text is not a value of the option.
+        When the text is not a value of the option, or it changes the plant's
+        clock on a flowsheet that has units: their flows, rates and times are
+        read on the clock, so they would all change meaning.
     """
     s = next(o for o in doc.catalog.plant_options if o["name"] == key)
     options = doc.options
@@ -833,6 +835,13 @@ def read_plant_option(doc: Flowsheet, key: str, text) -> dict:
             options.pop(key, None)
         else:
             options[key] = value
+    if key == "time_unit" and doc.units and _clock(options) != _clock(doc.options):
+        raise FieldError(
+            key,
+            f"the clock can be changed only on an empty flowsheet: every flow, rate and "
+            f"time already set is read per {_clock(doc.options)!r}, and would be read "
+            f"per {_clock(options)!r} unchanged. Start a new flowsheet on the clock you want",
+        )
     order = [o["name"] for o in doc.catalog.plant_options]
     return {k: options[k] for k in order if k in options} | {
         k: v for k, v in options.items() if k not in order

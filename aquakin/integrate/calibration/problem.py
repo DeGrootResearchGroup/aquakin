@@ -14,7 +14,7 @@ import numpy as np
 
 from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import stable_adjoint_step_budget
-from aquakin.integrate._solver import _check_finite_entries
+from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
@@ -121,7 +121,9 @@ class _ReactorForwardModel:
                 solver=self.reactor.solver,
                 factormax=self.reactor.factormax,
                 rtol=self.reactor.rtol,
-                atol=self.reactor.atol,
+                atol=jnp.asarray(
+                    state_scaled_atol(self.reactor.atol, C0_k, self.reactor.atol_reference_scale)
+                ),
                 max_steps=stable_adjoint_step_budget(
                     self.reactor.max_steps, self.stable_adjoint_max_steps
                 ),
