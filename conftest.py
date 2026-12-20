@@ -28,6 +28,13 @@ import yaml
 from sybil import Sybil
 from sybil.parsers import markdown, myst
 
+from tests.jax_cache import merge_worker_cache, use_worker_cache
+
+# Each xdist worker gets a JAX compilation cache directory of its own, since
+# workers sharing an unbounded one can read an entry mid-write (tests/jax_cache.py).
+# Set here, at the first conftest a worker imports, before anything imports JAX.
+_WORKER_CACHE = use_worker_cache()
+
 # The published user guide, which docs/conf.py builds; the developer logs in
 # docs/ are not user-facing and are not collected.
 GUIDE_PAGES = [
@@ -96,6 +103,14 @@ def _page_directory(tmp_path_factory):
     os.chdir(tmp_path_factory.mktemp("page"))
     yield
     os.chdir(start)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _worker_jax_cache():
+    """Link the entries this worker compiled back into the shared cache at the end."""
+    yield
+    if _WORKER_CACHE is not None:
+        merge_worker_cache(*_WORKER_CACHE)
 
 
 _readme = Sybil(
