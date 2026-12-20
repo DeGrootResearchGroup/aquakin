@@ -82,3 +82,18 @@ def test_temperature_speeds_anammox(net):
     r20 = float(net.rates(C, p, {"T": jnp.array([293.15])}, 0)[j])
     r30 = float(net.rates(C, p, {"T": jnp.array([303.15])}, 0)[j])
     assert r30 > 2.0 * r20
+
+
+def test_growth_rate_is_the_strous_value_at_its_temperature(net):
+    """The anammox maximum growth rate is Strous et al.'s (1998) 0.0027 1/h,
+    rounded in the literature to 0.065 1/d, measured at 32-33 deg C: the model
+    gives it at 306.15 K and about a quarter of it at 20 deg C (theta 1.103), not
+    0.08 1/d at 20 deg C (#1484)."""
+    p = net.default_parameters()
+    pv = {n: float(p[i]) for n, i in net.param_index.items()}
+    C = net.concentrations({"SO2": 0.0, "SNH4": 30.0, "SNO2": 30.0, "XAMX": 200.0})
+    j = net.reaction_names.index("Anammox_growth")
+    saturation = (30.0 / (pv["K_NH4_AMX"] + 30.0)) * (30.0 / (pv["K_NO2_AMX"] + 30.0))
+    for T, mu in ((306.15, 0.065), (293.15, 0.065 / 1.103 ** 13)):
+        got = float(net.rates(C, p, {"T": jnp.array([T])}, 0)[j])
+        assert got == pytest.approx(mu * saturation * 200.0, rel=1e-10)
