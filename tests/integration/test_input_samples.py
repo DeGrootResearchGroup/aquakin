@@ -264,3 +264,73 @@ def test_a_step_pulse_in_a_setpoint_expression_is_not_stepped_over(simple_model)
     expected = 0.5 * (1.0 - np.exp(-0.2 * WIDTH)) * np.exp(-0.1 * AFTER)
     # An adaptive solve at the default rtol 1e-6, held two decades above it.
     assert float(sol.C_named("tank", "A")[0]) == pytest.approx(expected, rel=1e-4)
+
+
+def _scheduled_clarifier(asm1, underflow_Q):
+    """A Takács clarifier fed 2e4 m³/d of a constant mixed liquor, its
+    underflow set by ``underflow_Q`` (a flow or a schedule)."""
+    from aquakin.plant.takacs import TakacsClarifier
+
+    plant = Plant("scheduled_settler", time_unit="d")
+    plant.add_unit(
+        TakacsClarifier(name="s", model=asm1, area=1500.0, height=4.0, underflow_Q=underflow_Q)
+    )
+    feed = asm1.concentrations(
+        {"XB_H": 2000.0, "XS": 500.0, "XI": 1000.0, "SS": 5.0, "SNH": 2.0, "SALK": 5.0, "SI": 30.0}
+    )
+    plant.add_influent(
+        "feed",
+        InfluentSeries(t=jnp.asarray([0.0, 20.0]), Q=jnp.full((2,), 2.0e4),
+                       C=jnp.stack([feed, feed]), model=asm1),
+        to="s",
+    )
+    return plant
+
+
+def test_a_scheduled_clarifier_declares_its_break_times(asm1):
+    """A Takács clarifier whose underflow is a schedule declares its break
+    times as sample times (``SampledInputUnit``), which the plant collects;
+    one on a fixed flow declares none. The fast-tier check of the slow value
+    test below."""
+    from aquakin.plant.schedule import PiecewiseConstantSchedule
+    from aquakin.plant.units import SampledInputUnit
+
+    scheduled = _scheduled_clarifier(
+        asm1, PiecewiseConstantSchedule([5.0, 5.01], [1.8e4, 1.0e3, 1.8e4])
+    )
+    assert isinstance(scheduled.units["s"], SampledInputUnit)
+    np.testing.assert_array_equal(scheduled.units["s"].input_sample_times(), [5.0, 5.01])
+    assert _scheduled_clarifier(asm1, 1.8e4).units["s"].input_sample_times() is None
+
+
+@pytest.mark.slow
+def test_a_short_interval_of_a_clarifier_schedule_is_not_stepped_over(asm1):
+    """A Takács underflow schedule that drops the pump from 1.8e4 to 1e3 m³/d
+    for 0.01 d at day 5, from the steady state at 1.8e4, moves the layers by
+    up to 25 % by day 5.05. The default solve used to step over the interval
+    and stay 20 % off; it now matches the solve capped at 0.001 d (``dtmax``,
+    through the solve), which resolves the interval without landing on the
+    breaks."""
+    from aquakin.plant.schedule import PiecewiseConstantSchedule
+
+    y0 = _scheduled_clarifier(asm1, 1.8e4).steady_state().state
+    plant = _scheduled_clarifier(
+        asm1, PiecewiseConstantSchedule([5.0, 5.01], [1.8e4, 1.0e3, 1.8e4])
+    )
+    window = dict(t_eval=jnp.asarray([5.05]), y0=y0)
+    # The window opens at day 4.9, the plant still at its steady state, so the
+    # capped reference takes ~150 steps rather than ~10 000.
+    default = np.asarray(plant.solve((4.9, 10.0), **window).state[0])
+    capped = np.asarray(
+        plant.solve(
+            (4.9, 5.05),
+            integrator=aquakin.IntegratorConfig(dtmax=0.001),
+            diff=aquakin.DifferentiationConfig(method="through_solve"),
+            **window,
+        ).state[0]
+    )
+    # The interval is resolved: the state moved well away from the start.
+    assert np.max(np.abs(capped - np.asarray(y0)) / (np.abs(np.asarray(y0)) + 1e-6)) > 0.1
+    # Two adaptive solves at rtol 1e-6, held a decade or two above it
+    # (measured 5e-6 on the solids layers).
+    np.testing.assert_allclose(default, capped, rtol=1e-4, atol=1e-6)
