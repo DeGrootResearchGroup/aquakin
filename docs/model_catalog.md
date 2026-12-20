@@ -93,10 +93,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   glycogen and poly-P are formed from the PAO biomass, which PHA
   consumption forms from PHA, so a glycogen-formation process on its own
   returns some oxygen (or nitrate); only together with PHA consumption is
-  it the physical conversion of PHA to glycogen. The rate constants are at
-  20 °C and follow the temperature `T` as van Veldhuizen et al. (1999) set
-  them: ASM2's temperature dependence for the processes taken from it, and
-  the heterotroph growth coefficient for the PAO rates.
+  it the physical conversion of PHA to glycogen. The PAO constants are
+  Meijer's (2004, Table 6b). The rate constants are at 20 °C and follow the
+  temperature `T`: ASM2's temperature dependence for the processes taken from
+  it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
+  coefficient from Meijer (2004).
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
