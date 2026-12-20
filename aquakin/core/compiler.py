@@ -27,6 +27,7 @@ from aquakin.core.nodes import (
     ParamNode,
     RateCallable,
     SpeciesNode,
+    swapped_ph_limits,
 )
 from aquakin.core.param_expressions import _unresolved_params, compile_param_expression
 from aquakin.core.parser import ParseError, parse_rate_expression
@@ -606,6 +607,14 @@ def _compile_reaction(rxn, species_index, param_index, condition_fields, express
                 f"Reaction '{rxn.name}' rate expression references undeclared "
                 f"condition '{cf}'.{did_you_mean(cf, condition_fields)}"
             )
+    swapped = swapped_ph_limits(ast)
+    if swapped:
+        ll, ul = swapped[0]
+        raise ValueError(
+            f"Reaction '{rxn.name}' rate expression calls pH_inhibit({ll!r}, {ul!r}) "
+            f"with its lower pH limit not below its upper one; the arguments are "
+            f"(pH_LL, pH_UL), so write pH_inhibit({ul!r}, {ll!r})."
+        )
     bad = _unresolved_params(ast, rxn.name, param_index)
     if bad:
         raise KeyError(

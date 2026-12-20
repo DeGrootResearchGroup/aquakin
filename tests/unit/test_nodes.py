@@ -809,3 +809,35 @@ def test_every_builtin_node_has_a_dimension_rule(node):
         warnings=[],
     )
     assert _infer(node, ctx) is not None
+
+
+_PH_INHIBIT_MODEL = """
+model: {{name: ph_inhibit_order}}
+species:
+  - {{name: A, default_concentration: 1.0}}
+conditions:
+  - {{name: pH, default: 5.2}}
+reactions:
+  - name: R
+    rate: "k * [A] * pH_inhibit({args})"
+    parameters: {{k: {{value: 1.0, units: "1/d"}}}}
+    stoichiometry: {{A: -1}}
+"""
+
+
+def test_ph_inhibit_with_swapped_literal_limits_is_refused(tmp_path):
+    """pH_inhibit(6.0, 5.0) would be a hard step at the wrong pH (0.0 at pH 5.2,
+    #1483): refused at load, and the order the message gives yields the Hill
+    factor 1 / (1 + 10^(3 * (5.5 - 5.2))) at pH 5.2."""
+    import aquakin
+    from tests.helpers import write_yaml
+
+    path = write_yaml(tmp_path, _PH_INHIBIT_MODEL.format(args="6.0, 5.0"))
+    with pytest.raises(ValueError, match=r"pH_inhibit\(6.0, 5.0\) .* write pH_inhibit\(5.0, 6.0\)"):
+        aquakin.load_model_from_file(path)
+    (tmp_path / "fixed").mkdir()
+    m = aquakin.load_model_from_file(
+        write_yaml(tmp_path / "fixed", _PH_INHIBIT_MODEL.format(args="5.0, 6.0"))
+    )
+    rate = m.rates(m.default_concentrations(), m.default_parameters(), m.default_conditions().fields, 0)
+    assert float(rate[0]) == pytest.approx(1.0 / (1.0 + 10.0 ** 0.9), rel=1e-12)

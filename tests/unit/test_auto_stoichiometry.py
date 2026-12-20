@@ -316,3 +316,51 @@ def test_compiling_leaves_the_spec_as_written():
     again = compile_model(spec)
     j = first.species_index["O"]
     assert float(first.stoich_matrix[0, j]) == float(again.stoich_matrix[0, j]) == -1.0
+
+
+_CASE_MISMATCH = """
+    model: {{name: auto_case}}
+    conserved_for: [COD]
+    species:
+      - {{name: SS, default_concentration: 1.0, composition: {{COD: 1.0}}}}
+      - {{name: XB, composition: {{{xb_key}: 1.0}}}}
+      - {{name: SO, composition: {{COD: -1.0}}}}
+    reactions:
+      - name: R
+        rate: "k * [SS]"
+        parameters: {{k: {{value: 0.1}}}}
+        stoichiometry: {{SS: -1.5, XB: 1, SO: auto}}
+    """
+
+
+def test_auto_refuses_a_composition_key_differing_only_by_case(tmp_path):
+    """XB's content declared as `cod` would be read as no COD, giving SO = -1.5
+    instead of -0.5 (#1483): refused, and writing `COD` as advised gives -0.5."""
+    with pytest.raises(ValueError, match=r"'XB' declares 'cod' .* so write 'COD'"):
+        _load(tmp_path, _CASE_MISMATCH.format(xb_key="cod"))
+    net = _load(tmp_path, _CASE_MISMATCH.format(xb_key="COD"), name="fixed.yaml")
+    assert float(net.stoich_matrix[0, net.species_index["SO"]]) == pytest.approx(-0.5, rel=1e-12)
+
+
+def test_symbolic_auto_keeps_a_small_nonzero_weight(tmp_path):
+    """A weight far below 1e-9 that is not a structural zero is kept (#1483): SN
+    carries 2e8 N per unit, so balancing X's 0.08 N gives SN = -0.08/2e8 = -4e-10
+    on the parameter-expression path, the value the numeric path gives."""
+    import numpy as np
+
+    net = _load(tmp_path, """
+        model: {name: auto_small}
+        conserved_for: [N]
+        parameters: {Y: {value: 0.6}}
+        species:
+          - {name: S,  default_concentration: 1.0, composition: {N: 0.0}}
+          - {name: X,  default_concentration: 1.0, composition: {N: 0.08}}
+          - {name: SN, default_concentration: 1.0, composition: {N: 2.0e8}}
+        reactions:
+          - name: growth
+            rate: "mu * [S]"
+            parameters: {mu: {value: 1.0}}
+            stoichiometry: {S: "0.0 - 1.0 / Y", X: 1.0, SN: auto}
+        """)
+    coef = np.asarray(net.compute_stoich(net.default_parameters()))
+    assert float(coef[0, net.species_index["SN"]]) == pytest.approx(-4.0e-10, rel=1e-12, abs=0)
