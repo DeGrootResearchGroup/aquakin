@@ -653,3 +653,63 @@ def test_sludge_metrics_ignores_a_time_unit_override(asm1):
     assert np.isfinite(a.SRT) and a.SRT > 0.0
     for name in ("SRT", "HRT", "FM"):
         assert getattr(b, name) == pytest.approx(getattr(a, name), rel=1e-12), name
+
+
+@pytest.mark.parametrize(("tss_units", "tss_scale"), [("g_TSS/m3", 1.0), ("kg_TSS/m3", 1e-3)])
+def test_sludge_metrics_scales_lumped_tss_once_for_mixed_units(tss_units, tss_scale):
+    """sludge_metrics uses model_tss_grams so a mixed-unit lumped-TSS plant
+    reports solids on a g/m3 basis without double-scaling particulates."""
+    from aquakin.core.compiler import compile_model
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.clarifier import IdealClarifier
+    from aquakin.plant.plant import PlantSolution
+    from aquakin.schema.loader import parse_model_yaml
+    from aquakin.schema.model_spec import ModelSpec
+
+    w = -750.0 * tss_scale
+    doc = parse_model_yaml(
+        f"""
+model: {{name: mixed_unit_sludge, version: "1.0", description: "mixed-unit SRT", references: []}}
+species:
+  - {{name: SS, description: "Readily biodegradable", default_concentration: 0.0, units: "g_COD/m3"}}
+  - {{name: XB_H, description: "Heterotrophs", default_concentration: 0.1, units: "kg_COD/m3"}}
+  - {{name: XTSS, description: "Total suspended solids", default_concentration: {75.0 * tss_scale}, units: "{tss_units}"}}
+parameters:
+  k: {{value: 0.0, units: "1/d"}}
+reactions:
+  - {{name: r_xbh, rate: "k * [XB_H]", stoichiometry: {{XB_H: -1.0, XTSS: {w}}}}}
+"""
+    )
+    model = compile_model(ModelSpec.model_validate(doc))
+    plant = Plant("mixed", time_unit="d")
+    plant.add_unit(CSTRUnit("r1", model=model, volume=100.0, input_port_names=["inlet"]))
+    plant.add_unit(
+        IdealClarifier(
+            "clar",
+            model=model,
+            particulate_species=["XB_H", "XTSS"],
+            underflow_Q=10.0,
+            capture_efficiency=0.5,
+        )
+    )
+    plant.connect("r1.out", "clar.inlet")
+    c_inf = np.zeros((2, model.n_species))
+    c_inf[:, model.species_index["XB_H"]] = 0.1
+    c_inf[:, model.species_index["XTSS"]] = 75.0 * tss_scale
+    plant.add_influent(
+        "feed", InfluentSeries(t=jnp.array([0.0, 1.0]), Q=jnp.array([20.0, 20.0]), C=c_inf, model=model),
+        to="r1",
+    )
+    y0 = plant.initial_state(overrides={"r1": c_inf[0]})
+    sol = PlantSolution(t=jnp.array([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
+    m = sludge_metrics(
+        plant, sol, effluent_port="clar.overflow", waste_port="clar.underflow", substrate="COD"
+    )
+    # 0.1 kg COD/m3 * 750 g TSS/kg COD = 75 g/m3; V = 100 m3 -> 7.5 kg inventory.
+    # Capture efficiency 0.5 sends 50% of solids to underflow (10 m3/d) and 50% to overflow (10 m3/d):
+    # each carries 750 g/d = 0.75 kg/d, so total loss = 1.5 kg/d and SRT = 7.5 / 1.5 = 5 d.
+    assert m.mlss == pytest.approx(75.0, rel=1e-12)
+    assert m.solids_inventory == pytest.approx(7.5, rel=1e-12)
+    assert m.solids_effluent == pytest.approx(0.75, rel=1e-12)
+    assert m.solids_wasted == pytest.approx(0.75, rel=1e-12)
+    assert pytest.approx(5.0, rel=1e-12) == m.SRT
