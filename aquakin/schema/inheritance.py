@@ -9,16 +9,18 @@ rate expression is a few lines, and a fix to the base reaches every variant.
 
 Merge semantics (applied to the raw mappings, before validation):
 
+- ``remove:`` first drops named entries / keys from the base, so an entry both
+  removed and declared in the derived file replaces the base's outright.
 - **named-list blocks** (``species``, ``conditions``, ``reactions``,
   ``populations``) are matched
   by ``name``: a derived entry's fields are deep-merged onto the base entry (so
   overriding just ``rate`` keeps the base ``stoichiometry``); a name absent from
-  the base is appended in order.
+  the base is appended in order. A reaction's ``stoichiometry`` merges species
+  by species, and a species given as ``null`` is dropped from the reaction.
 - every other block (``model``, ``parameters``, ``expressions``,
   ``speciation``, ``positivity_limiter``, ``clip_negative_states`` ...) is
   deep-merged: nested mappings merge key-wise, scalars/lists in the derived
   mapping replace the base's.
-- a ``remove:`` block then drops named entries / keys from the merged result.
 
 The recursion and base-file resolution live in :mod:`aquakin.schema.loader`
 (which knows about ``importlib.resources``); this module is pure dict surgery.
@@ -86,11 +88,34 @@ def _merge_named_list(base_list, derived_list, *, block: str, source: str):
     for entry in derived_list or []:
         name = entry["name"]
         if name in by_name:
-            by_name[name] = _deep_merge(by_name[name], entry)
+            merged = _deep_merge(by_name[name], entry)
+            if block == "reactions":
+                merged = _drop_null_stoichiometry(by_name[name], entry, merged, source)
+            by_name[name] = merged
         else:
             by_name[name] = dict(entry)
             order.append(name)
     return [by_name[name] for name in order]
+
+
+def _drop_null_stoichiometry(base_entry: dict, entry: dict, merged: dict, source: str) -> dict:
+    """``merged`` with each species the derived reaction sets to ``null`` taken
+    out of its stoichiometry; a ``null`` species the base reaction lacks is refused."""
+    derived = entry.get("stoichiometry")
+    if not isinstance(derived, dict):
+        return merged
+    dropped = [sp for sp, coef in derived.items() if coef is None]
+    if not dropped:
+        return merged
+    base = base_entry.get("stoichiometry") or {}
+    absent = sorted(sp for sp in dropped if sp not in base)
+    if absent:
+        raise ValueError(
+            f"{source}: reaction {entry['name']!r} sets {absent} to null, but the base "
+            f"reaction's stoichiometry has no such species (null drops a base species)."
+        )
+    stoich = {sp: coef for sp, coef in merged["stoichiometry"].items() if sp not in dropped}
+    return {**merged, "stoichiometry": stoich}
 
 
 def _refuse_repeated_names(entries, block: str, source: str):
@@ -126,7 +151,11 @@ def merge_spec(base: dict, derived: dict, *, source: str) -> dict:
 
 
 def apply_remove(data: dict, remove, source: str) -> dict:
-    """Drop the named entries / keys listed in a ``remove:`` mapping."""
+    """Drop the named entries / keys listed in a ``remove:`` mapping from a base.
+
+    The loader applies it to the base before merging the derived file onto it,
+    so a name both removed and declared in the derived file is replaced, not lost.
+    """
     if not isinstance(remove, dict):
         raise ValueError(
             f"{source}: 'remove:' must be a mapping of {list(REMOVABLE_BLOCKS)} to name lists."
