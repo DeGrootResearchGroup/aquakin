@@ -9,7 +9,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.charts import Axis
-from aquakin.core.conditions import SpatialConditions
+from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -118,6 +118,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
+        refuse_conditions_on_other_scale(
+            model.condition_units, conditions.fields, type(self).__name__
+        )
         if n_points < 2:
             raise ValueError(f"n_points must be >= 2, got {n_points}")
         if length <= 0:

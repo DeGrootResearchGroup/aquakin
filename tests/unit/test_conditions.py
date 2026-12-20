@@ -263,3 +263,9 @@ def test_every_location_is_checked_and_a_traced_value_is_passed():
         return 3.0 * T
 
     assert float(jax.grad(f)(15.0)) == 3.0
+
+
+def test_plug_flow_reactor_refuses_a_temperature_on_the_other_scale(asm1):
+    with pytest.raises(ValueError, match=r"PlugFlowReactor: condition 'T' .* 15\.0 reads as Celsius"):
+        aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=15.0), 5, 1.0, 0.1)
+    assert aquakin.PlugFlowReactor(asm1, SpatialConditions.uniform(T=288.15), 5, 1.0, 0.1).n_points == 5

@@ -124,38 +124,63 @@ def test_pfr_direct_adjoint_enables_forward_mode(simple_model):
     assert float(J[0]) == pytest.approx(expected, rel=1e-3)
 
 
+_DOSED_DECAY = """\
+model: {name: dosed_decay}
+species:
+  - {name: A, units: mol/L, default_concentration: 1.0, phase: soluble}
+  - {name: B, units: mol/L, default_concentration: 0.0, phase: soluble}
+conditions:
+  - {name: f, units: "-", default: 1.0, description: "Dimensionless rate multiplier."}
+reactions:
+  - name: A_to_B
+    rate: "k * [A] * {f}"
+    parameters:
+      k: {value: 0.1, units: 1/s}
+    stoichiometry: {A: -1, B: 1}
+"""
+
+
+@pytest.fixture(scope="module")
+def dosed_decay_model(tmp_path_factory):
+    """First-order decay ``k * [A] * f`` with a dimensionless multiplier ``f``,
+    a condition that is not a temperature, so any value along the reactor is valid."""
+    path = tmp_path_factory.mktemp("dosed") / "dosed_decay.yaml"
+    path.write_text(_DOSED_DECAY)
+    return aquakin.load_model_from_file(path)
+
+
 def _spiked_pfr(model):
     """A PFR whose condition field is raised at one node of a 201-node grid.
 
-    The rate is ``k * [A] * f`` with ``f = T / 293.15`` (k = 0.1, v = 1), so the
-    outlet is ``A(L) = exp(-k * D)`` with the dose ``D`` the trapezoid integral
-    of ``f`` over the grid, which linear interpolation reproduces exactly.
+    The rate is ``k * [A] * f`` (k = 0.1, v = 1), so the outlet is
+    ``A(L) = exp(-k * D)`` with the dose ``D`` the trapezoid integral of ``f``
+    over the grid, which linear interpolation reproduces exactly.
     """
     f = np.full(201, 0.01)
     f[127] = 40.0
-    conditions = aquakin.SpatialConditions(fields={"T": jnp.asarray(293.15 * f)})
+    conditions = aquakin.SpatialConditions(fields={"f": jnp.asarray(f)})
     reactor = aquakin.PlugFlowReactor(model, conditions, 5, 100.0, 1.0)
     dose = float(np.trapezoid(f, np.linspace(0.0, 100.0, 201)))
     return reactor, dose
 
 
-def test_pfr_one_node_feature_is_not_stepped_over(temperature_decay_model):
+def test_pfr_one_node_feature_is_not_stepped_over(dosed_decay_model):
     """A feature one grid node wide (a lamp bank, a dosing zone) is resolved at
     default settings. The adaptive step used to span it with no stage inside
     and return ``exp(-k * 0.01 * L)`` (0.905 against 0.123)."""
-    reactor, dose = _spiked_pfr(temperature_decay_model)
+    reactor, dose = _spiked_pfr(dosed_decay_model)
     sol = reactor.solve(jnp.asarray([1.0, 0.0]))
     # The adaptive solve is held a decade above its default rtol (1e-6).
     assert float(sol.C[-1, 0]) == pytest.approx(np.exp(-0.1 * dose), rel=1e-5)
 
 
-def test_pfr_sensitivity_resolves_one_node_feature(temperature_decay_model):
+def test_pfr_sensitivity_resolves_one_node_feature(dosed_decay_model):
     """The forward sensitivity steps to the condition grid as ``solve`` does:
     ``dA(L)/dk = -D exp(-k D)`` across a one-node spike."""
-    reactor, dose = _spiked_pfr(temperature_decay_model)
+    reactor, dose = _spiked_pfr(dosed_decay_model)
     sol, S = reactor.solve_sensitivity(
         jnp.asarray([1.0, 0.0]),
-        params=temperature_decay_model.default_parameters(),
+        params=dosed_decay_model.default_parameters(),
         sens_params=[0],
     )
     assert float(sol.C[-1, 0]) == pytest.approx(np.exp(-0.1 * dose), rel=1e-5)
