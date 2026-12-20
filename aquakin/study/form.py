@@ -610,7 +610,8 @@ def plant_choices(spec, *, base_dir=None) -> dict:
 
     plant = Plant.from_spec(spec, base_dir=base_dir)
     streams = [*plant.list_streams(), *plant.list_ports()]
-    channels = {s: [*_measures(plant, s), *model_of(plant, s).species] for s in streams}
+    measures = _measures(plant, streams)
+    channels = {s: [*measures[s], *model_of(plant, s).species] for s in streams}
     return {
         "streams": streams,
         "parameters": plant.parameter_names(),
@@ -620,13 +621,29 @@ def plant_choices(spec, *, base_dir=None) -> dict:
     }
 
 
-def _measures(plant, stream: str) -> list[str]:
-    """The measurement keywords the model of ``stream`` gives (temperature only
-    when an influent carries one)."""
+def _measures(plant, streams: list[str]) -> dict[str, list[str]]:
+    """The measurement keywords the model of each of ``streams`` gives
+    (temperature only when an influent carries one), by stream.
+
+    Which keywords a model gives depends on the model alone, and reading them
+    parses every species' unit, so each model is asked once however many
+    streams carry it (every stream of BSM1 carries one model).
+    """
+    warm = any(series.T is not None for series in plant.influents.values())
+    by_model: dict[int, list[str]] = {}
+    out = {}
+    for stream in streams:
+        model = model_of(plant, stream)
+        if id(model) not in by_model:
+            by_model[id(model)] = _model_measures(model, warm)
+        out[stream] = list(by_model[id(model)])
+    return out
+
+
+def _model_measures(model, warm: bool) -> list[str]:
+    """The measurement keywords ``model`` gives, ``T`` only when ``warm``."""
     from aquakin.plant.measures import KEYWORDS, measure_map
 
-    warm = any(series.T is not None for series in plant.influents.values())
-    model = model_of(plant, stream)
     given = []
     for keyword in KEYWORDS:
         if keyword == "T" and not warm:
@@ -672,11 +689,12 @@ def simulation_study(spec, *, base_dir=None) -> dict:
     if not streams:
         raise StudyError("no stream leaves the plant: connect an outlet or name a stream")
     # Every model gives at least the flow, so each stream has a measurement.
+    measures = _measures(plant, streams)
     return {
         "kind": "simulate",
         "description": "The plant at steady state: the streams that leave it.",
         "streams": streams,
-        "observables": [{"stream": s, "channels": _measures(plant, s)} for s in streams],
+        "observables": [{"stream": s, "channels": measures[s]} for s in streams],
     }
 
 
