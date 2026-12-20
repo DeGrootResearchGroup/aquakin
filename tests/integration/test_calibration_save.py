@@ -428,28 +428,28 @@ def test_a_saved_fit_records_its_units(fits, cstr_plant, tmp_path):
     without them."""
     folder = fits["estimate"].save(tmp_path / "estimate")
     summary = yaml.safe_load((folder / saved.FIT_FILE).read_text())
-    assert summary["output_units"] == {"A": "mol/L", "B": "mol/L"}
-    assert summary["time_units"] == {"simple_decay": "s"}
+    assert summary["units"]["outputs"] == {"A": "mol/L", "B": "mol/L"}
+    assert summary["units"]["time"] == {"simple_decay": "s"}
     again = aquakin.load_calibration(folder).save(tmp_path / "again")
     assert (again / saved.FIT_FILE).read_bytes() == (folder / saved.FIT_FILE).read_bytes()
 
     def forget(s):
-        del s["output_units"], s["time_units"]
+        del s["units"]
 
     _edit_summary(folder, forget)
     older = aquakin.load_calibration(folder)
     assert repr(_fields(older)) == repr(_fields(fits["estimate"]))
     resaved = yaml.safe_load((older.save(tmp_path / "older") / saved.FIT_FILE).read_text())
-    assert resaved["output_units"] is None and resaved["time_units"] is None
+    assert resaved["units"] == {"outputs": None, "time": None}
 
     # Outputs named by the caller take the units it gives; an unknown name is refused.
     fit = fits["estimate"]
     named = saved.save_calibration(fit, tmp_path / "named", outputs=["a", "b"],
                                    output_units={"a": "mg/L"})
-    units = yaml.safe_load((named / saved.FIT_FILE).read_text())["output_units"]
+    units = yaml.safe_load((named / saved.FIT_FILE).read_text())["units"]["outputs"]
     assert units == {"a": "mg/L", "b": None}
     with pytest.raises(ValueError, match=r"output_units names \['c'\], which are not outputs"):
         saved.save_calibration(fit, tmp_path / "bad", outputs=["a", "b"], output_units={"c": "g"})
     # Renamed outputs drop the species' units, which no longer key them.
     renamed = saved.save_calibration(fit, tmp_path / "renamed", outputs=["a", "b"])
-    assert yaml.safe_load((renamed / saved.FIT_FILE).read_text())["output_units"] is None
+    assert yaml.safe_load((renamed / saved.FIT_FILE).read_text())["units"]["outputs"] is None
