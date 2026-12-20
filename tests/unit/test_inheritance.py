@@ -369,3 +369,107 @@ reactions:
     )
     with pytest.raises(ValueError, match="'reactions' declares the name 'r2' more than once"):
         aquakin.load_model_from_file(derived)
+
+
+# --- a restated stoichiometry, and remove: with a redeclaration (#1483) -----
+
+_BASE_AB = """
+model: {name: base}
+species:
+  - {name: A, default_concentration: 1.0}
+  - {name: B}
+  - {name: C}
+reactions:
+  - name: R
+    rate: "k * [A]"
+    parameters: {k: {value: 0.1, units: "1/s"}}
+    stoichiometry: {A: -1, B: 1}
+  - name: other
+    rate: "k * [B]"
+    parameters: {k: {value: 0.2, units: "1/s"}}
+    stoichiometry: {B: -1}
+"""
+
+
+def _stoich_row(net, reaction):
+    import numpy as np
+
+    return np.asarray(net.stoich_matrix)[net.reaction_names.index(reaction)].tolist()
+
+
+def test_restated_stoichiometry_merges_species_by_species(tmp_path):
+    """A derived reaction's stoichiometry adds to the base's per species (the
+    documented merge): A -> B restated as {A: -1, C: 1} is A -> B + C."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            """
+model: {name: derived, extends: base.yaml}
+reactions:
+  - name: R
+    stoichiometry: {A: -1, C: 1}
+""",
+        )
+    )
+    assert _stoich_row(net, "R") == [-1.0, 1.0, 1.0]
+
+
+def test_null_drops_a_base_species_from_a_reaction(tmp_path):
+    """`B: null` takes B out of the base reaction, so A -> B becomes A -> C."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            """
+model: {name: derived, extends: base.yaml}
+reactions:
+  - name: R
+    stoichiometry: {B: null, C: 1}
+""",
+        )
+    )
+    assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
+
+
+def test_null_for_a_species_the_base_reaction_lacks_is_refused(tmp_path):
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    with pytest.raises(ValueError, match=r"sets \['C'\] to null, but the base reaction"):
+        aquakin.load_model_from_file(
+            _derived(
+                tmp_path,
+                """
+model: {name: derived, extends: base.yaml}
+reactions:
+  - name: R
+    stoichiometry: {C: null}
+""",
+            )
+        )
+
+
+def test_removed_and_redeclared_reaction_replaces_the_base_one(tmp_path):
+    """`remove:` applies to the base before the merge, so a reaction removed and
+    declared again is the new one alone: A -> C at rate 0.1 [A], not lost."""
+    import numpy as np
+
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            """
+model: {name: derived, extends: base.yaml}
+remove:
+  reactions: [R]
+reactions:
+  - name: R
+    rate: "k * [A]"
+    parameters: {k: {value: 0.1, units: "1/s"}}
+    stoichiometry: {A: -1, C: 1}
+""",
+        )
+    )
+    assert net.reaction_names == ["other", "R"]
+    assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
+    dcdt = np.asarray(net.dCdt(net.default_concentrations(), net.default_parameters(), {}, 0))
+    np.testing.assert_allclose(dcdt, [-0.1, 0.0, 0.1], rtol=1e-12, atol=0)
