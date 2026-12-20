@@ -199,7 +199,8 @@ class ControlLaw:
         jnp.ndarray
             A scalar.
         """
-        channels = None
+        # The value is never read when the law has no weights (it reads no channel).
+        channels = None  # pragma: no mutate - equivalent: unread without weights
         if self._weights is not None:
             W, idx, theta0, dW = self._weights
             channels = C @ weights_at(W, idx, theta0, dW, params)
