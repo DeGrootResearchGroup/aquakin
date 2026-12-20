@@ -30,7 +30,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate._common import cached_jitted_solver
+from aquakin.integrate._common import Reactor, cached_jitted_solver
 from aquakin.integrate.calibration.problem import _ReactorForwardModel
 from aquakin.integrate.calibration.result import warn_unscaled_posterior
 from aquakin.integrate.experiment_design import (
@@ -45,6 +45,7 @@ from aquakin.integrate.experiment_design import (
 )
 from aquakin.integrate.fisher import Experiment, _FisherSetup
 from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.utils.units import conversion_factor
 
 DISCRIMINATION_CRITERIA = ("buzzi_ferraris", "hunter_reiner")
 
@@ -86,7 +87,7 @@ class _Rival(NamedTuple):
     observed (``("species", names)`` or ``("observation_fn", fn)``) and the
     fit's noise level per observed output (``None`` when it has none)."""
 
-    reactor: object
+    reactor: Reactor
     fit: object
     observes: tuple
     noise: np.ndarray | None
@@ -155,6 +156,44 @@ def _rival(model, label: str, criterion: str) -> _Rival:
     return _Rival(reactor, fit, observes, _fit_noise(fit, problem))
 
 
+def _check_same_units(m1, m2) -> None:
+    """Refuse two models that state a species in different units, or run on
+    different clocks.
+
+    The design's initial states, sampling times and noise level are numbers
+    both models read, and their predictions are compared as numbers, so each
+    must mean the same quantity to both: ``mg/L`` and ``g/m3`` agree, ``mol/L``
+    and ``mmol/L`` do not.
+
+    Raises
+    ------
+    ValueError
+        Naming the first species whose units differ, or the two time units.
+    """
+    for sp in m1.species:
+        u1, u2 = m1.units_of(sp), m2.units_of(sp)
+        if u1 == u2:
+            continue
+        try:
+            factor = conversion_factor(u1, u2)
+        except ValueError:  # different quantities
+            factor = None
+        # A blank or unreadable unit that differs cannot be shown to agree.
+        same = factor is not None and abs(factor - 1.0) <= 1e-12
+        if not same:
+            raise ValueError(
+                f"The two models must state each species in one unit, since the design's "
+                f"initial states and their predictions are compared as numbers; {sp} is in "
+                f"'{u1}' in model 1 and '{u2}' in model 2."
+            )
+    if m1.time_unit != m2.time_unit:
+        raise ValueError(
+            "The two models must run on one clock, since the design's sampling times "
+            f"are read by both; model 1's rates are per '{m1.time_unit}', model 2's per "
+            f"'{m2.time_unit}'."
+        )
+
+
 class _Pair(NamedTuple):
     """The checked pair of rivals and the design's common noise level."""
 
@@ -171,8 +210,8 @@ def _resolve_pair(model1, model2, criterion, sigma) -> _Pair:
     Raises
     ------
     ValueError
-        For an unknown criterion, models on different species lists, models
-        observing different quantities, or no noise level to use.
+        For an unknown criterion, models on different species lists, units or
+        clocks, models observing different quantities, or no noise level to use.
     """
     if criterion not in DISCRIMINATION_CRITERIA:
         raise ValueError(
@@ -185,6 +224,7 @@ def _resolve_pair(model1, model2, criterion, sigma) -> _Pair:
             f"initial states apply to both; model 1 has {species[0]}, model 2 has {species[1]}."
         )
     r1, r2 = _rival(model1, "model 1", criterion), _rival(model2, "model 2", criterion)
+    _check_same_units(r1.reactor.model, r2.reactor.model)
     if r1.observes != r2.observes:
         raise ValueError(
             "The two models must observe the same quantities; model 1 observes "
@@ -338,9 +378,11 @@ def optimize_discrimination(
     ----------
     model1, model2 : tuple of (Reactor, CalibrationResult)
         Each rival model: a reactor and the result :func:`aquakin.calibrate`
-        returned for it. The two models must have the same species list and
-        their fits must observe the same quantities (the same
-        ``observed_species``, or the same ``observation_fn`` object).
+        returned for it. The two models must have the same species list, state
+        each species in the same unit (``mg/L`` and ``g/m3`` agree) and run on
+        the same time unit, since the design's initial states and times are
+        numbers both read; and their fits must observe the same quantities (the
+        same ``observed_species``, or the same ``observation_fn`` object).
     experiments : Experiment or list of Experiment
         The experiments to design. Each one measures what the fits observed:
         leave its ``observed_species`` and ``observation_fn`` unset (or equal
@@ -368,7 +410,8 @@ def optimize_discrimination(
     ------
     ValueError
         For an unknown criterion, a model that is not a reactor with its fit,
-        models on different species or observing different quantities, a fit
+        models on different species, units or clocks or observing different
+        quantities, a fit
         without a usable noise level and no ``sigma``, Buzzi-Ferraris without
         a Laplace posterior, an experiment that observes something else or
         carries a reactor, nothing to optimize, or a starting design outside
