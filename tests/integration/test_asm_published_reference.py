@@ -370,14 +370,16 @@ _PUBLISHED_10C_RATIOS = {
         ("Lysis_1", 0.5),                             # b_H 0.4 -> 0.2
         ("Aerobic_growth_of_XA", 0.35),               # mu_AUT 1 -> 0.35
         ("Lysis_2", 1.0 / 3.0),                       # b_AUT 0.15 -> 0.05
-        ("Anaerobic_storage_of_SA", math.exp(-0.69)),
-        ("Anaerobic_maintenance", math.exp(-0.69)),
-        ("Anoxic_storage_of_SA", math.exp(-0.69)),
-        ("Aerobic_PHA_consumption", math.exp(-0.69)),
-        ("Aerobic_storage_of_XPP", math.exp(-0.69)),
-        ("Aerobic_glycogen_formation", math.exp(-0.69)),
-        ("Aerobic_maintenance", math.exp(-0.69)),
-        ("Anoxic_maintenance", math.exp(-0.69)),
+        # The PAO rates take each one's own coefficient c, k(T) = k20 *
+        # exp(c (T - 20)) (Meijer 2004, Table 6b; #1547).
+        ("Anaerobic_storage_of_SA", math.exp(-0.90)),     # qAc, c 0.090
+        ("Anaerobic_maintenance", math.exp(-0.69)),       # mAN, c 0.069
+        ("Anoxic_storage_of_SA", math.exp(-0.90)),        # qAc_NO, c 0.090
+        ("Aerobic_PHA_consumption", math.exp(-1.21)),     # kPHA, c 0.121
+        ("Aerobic_storage_of_XPP", math.exp(-0.31)),      # kPP, c 0.031
+        ("Aerobic_glycogen_formation", math.exp(-1.18)),  # kGLY, c 0.118
+        ("Aerobic_maintenance", math.exp(-0.69)),         # mO, c 0.069
+        ("Anoxic_maintenance", math.exp(-0.69)),          # mNO, c 0.069
     ],
     # asm3_2step writes theta as exp(slope): heterotroph respiration takes the
     # heterotroph growth slope 0.07, as ASM3 halves b_H and b_STO over 10 K.
