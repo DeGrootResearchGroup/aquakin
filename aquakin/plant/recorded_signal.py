@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.plant.streams import Stream
 from aquakin.plant.time_record import TimeRecord, read_record, write_record
@@ -184,6 +185,12 @@ class RecordedSignal(StatelessUnit):
     ) -> dict:
         """Publish the record's value at ``t``."""
         return {self.signal_name: self.record.at(t)}
+
+    def input_sample_times(self) -> np.ndarray:
+        """The record's sample times, on the plant's clock
+        (:class:`~aquakin.plant.units.SampledInputUnit`): every dynamic solve
+        steps onto them, so a short feature of the record is not stepped over."""
+        return np.asarray(self.record.t)
 
     def compute_outputs(
         self,
