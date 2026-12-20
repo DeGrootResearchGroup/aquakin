@@ -1038,6 +1038,38 @@ def test_a_setting_out_of_its_mode_is_no_parameter(simple_model, make_small_sbr_
 Q, V, K, A_IN, B_IN = 10.0, 100.0, 0.1, 1.0, 2.0
 
 
+def test_a_unit_without_a_model_reads_its_setpoints_from_the_defaults(simple_model):
+    """A controller that senses a signal, not a stream, has no model, and still
+    owns its flow setpoints.
+
+    Its parameter slice is its flow block alone, read through the plant's
+    parameter layout, so that layout has to be there on a plant nothing has
+    solved, coerced or calibrated yet (#1458).
+    """
+    plant = _sensor_loop(simple_model)
+    plant.add_unit(
+        PIController(
+            name="pi",
+            model=None,
+            measured_species=None,
+            measured_signal="a_meas",
+            setpoint=1.0,
+            Kp=40.0,
+            Ti=0.003,
+            Tt=0.002,
+            offset=0.3,
+            out_min=0.0,
+            out_max=10.0,
+            signal_name="kla",
+        )
+    )
+
+    slice_of_pi = plant._params_for_unit("pi", plant.default_parameters())
+
+    # parameter_settings order: setpoint, Kp, Ti, Tt, offset.
+    np.testing.assert_allclose(np.asarray(slice_of_pi), [1.0, 40.0, 0.003, 0.002, 0.3])
+
+
 def test_mbr_steady_solids_follow_the_wasting_flow(simple_model):
     """An MBR on ``A -> B`` (rate ``k A``) rejecting ``B``, fed ``A_in`` and
     ``B_in``. At steady state ``A = Q A_in / (Q + k V)`` and the solids balance

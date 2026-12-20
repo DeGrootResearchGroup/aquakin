@@ -18,6 +18,27 @@ import pytest
 
 PROJECTS = Path(__file__).parents[2] / "aquakin" / "projects"
 
+#: How long a wait on the worker may take (ms): a round of checks, or a request
+#: that builds the plant (New study's ``plant_choices``), on a fresh worker
+#: that builds every unit cold, which takes many seconds on a loaded machine.
+BUILD_TIMEOUT_MS = 60_000
+
+
+def worker_answered(page, name):
+    """Wait until the editor has answered a request: its state ``name`` is set
+    and no worker request is under way (``busy``, which disables the toolbar
+    and New study).
+
+    A click that asks the worker (New study builds the plant) is answered only
+    when the worker is done, so a wait for what the answer draws must not be
+    Playwright's 5 s default (#1514). ``name`` must be state the answer sets,
+    not ``busy`` alone: right after the click the page may not have heard
+    that the request began."""
+    page.wait_for_function(
+        f"() => window.trame.state.get({name!r}) && !window.trame.state.get('busy')",
+        timeout=BUILD_TIMEOUT_MS,
+    )
+
 
 def checks_finished(page):
     """Wait until aquakin's background checks have finished: the editor's
@@ -32,7 +53,7 @@ def checks_finished(page):
     fixture's wait for the first drawing."""
     page.wait_for_function(
         "() => window.trame.state.get('checked') && !window.trame.state.get('checking')",
-        timeout=60_000,
+        timeout=BUILD_TIMEOUT_MS,
     )
 
 
@@ -103,6 +124,23 @@ class Relay:
         for ws, message in held:
             ws.send(message)
 
+    def delay(self, page, ms):
+        """Hold what Python sends from now until ``ms`` milliseconds have passed
+        on the page's clock, then deliver it: an answer as slow as a worker
+        request on a loaded machine, whatever the speed of this one. The page
+        logs a marker when its timer fires, and the release runs in the
+        handler of that log, while the test waits on whatever it waits for."""
+        marker = "aquakin-test-release"
+
+        def on_console(message):
+            if message.text == marker:
+                page.remove_listener("console", on_console)
+                self.release()
+
+        self.hold()
+        page.on("console", on_console)
+        page.evaluate(f"() => setTimeout(() => console.log({marker!r}), {ms})")
+
 
 @pytest.fixture
 def relay():
@@ -138,7 +176,7 @@ def page(browser, tmp_path, relay):
         pg = browser.new_page(viewport={"width": 1400, "height": 900})
         pg.route_web_socket(re.compile(".*"), relay.route)
         pg.goto(found.group(1))  # the address with the launch's secret
-        pg.wait_for_selector(".vue-flow__node", timeout=60_000)
+        pg.wait_for_selector(".vue-flow__node", timeout=BUILD_TIMEOUT_MS)
         checks_finished(pg)
         yield pg
         pg.close()

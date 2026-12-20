@@ -34,6 +34,7 @@ from aquakin.core.phases import particulate_species
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
+from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StateOutletsUnit
@@ -137,24 +138,37 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         if self.waste_flow < 0.0:
             raise ValueError(f"MBRUnit '{self.name}' waste_flow must be >= 0.")
         self._init_conditions(self.conditions)
+        _ = self._rejected_mask  # built now, so an unknown species is refused here
+
+        # Aeration vectors via the AerationUnit mixin (the same CSTR machinery,
+        # incl. auto-wired DO control).
+        self._setup_aeration()
+
+    @property
+    def _rejected_mask(self) -> jnp.ndarray:
+        """1 at each species the membrane rejects, 0 elsewhere; rebuilt when the
+        model or ``particulate_species`` is edited (:func:`~aquakin.plant.derived.derived`)."""
+        source = (self.model, self.particulate_species)
+        return derived(self, "_rejected_memo", source, self._build_rejected_mask)
+
+    def _build_rejected_mask(self) -> jnp.ndarray:
+        """Build :attr:`_rejected_mask` from the settings.
+
+        Raises
+        ------
+        ValueError
+            If a named particulate species is not in the model.
+        """
         for s in self.particulate_species:
             if s not in self.model.species_index:
                 raise ValueError(
                     f"MBRUnit '{self.name}' particulate species '{s}' not in the model."
                 )
-
         # The rejected species: the permeate carries (1 - rejection) of each.
         # Unnamed, they are the model's particulates.
-        n = self.model.n_species
-        mask = jnp.zeros((n,))
         rejected = self.particulate_species or particulate_species(self.model)
         idx = [self.model.species_index[s] for s in rejected]
-        mask = mask.at[jnp.asarray(idx, dtype=int)].set(1.0)
-        self._rejected_mask = mask
-
-        # Aeration vectors via the AerationUnit mixin (the same CSTR machinery,
-        # incl. auto-wired DO control).
-        self._setup_aeration()
+        return jnp.zeros((self.model.n_species,)).at[jnp.asarray(idx, dtype=int)].set(1.0)
 
     # ----- protocol: identity / layout -----------------------------------
     @property

@@ -745,3 +745,29 @@ def _with(rows, key, value, copy=False):
     if value is None:
         return next((r for r in rows if r["key"] == key), None)
     return [{**r, "value": value} if r["key"] == key else dict(r) for r in rows]
+
+
+def test_the_clock_changes_only_on_an_empty_flowsheet(make_editor):
+    """Changing the plant's clock would read every flow, rate and time already
+    set per the new clock: on BSM1 it is refused and nothing changes (a
+    splitter's pump flow keeps its value and its per-day label); a new
+    flowsheet takes it, and its first unit is then on hours."""
+    ed, _ = make_editor(BSM1)
+    settings = ed.doc.units["tank5_split"].settings
+    flows = dict(settings["output_port_flows"])
+    ed.set_plant_option("time_unit", "h")
+    assert ed.state.plant_errors["time_unit"] == [
+        "the clock can be changed only on an empty flowsheet: every flow, rate and time "
+        "already set is read per 'd', and would be read per 'h' unchanged. Start a new "
+        "flowsheet on the clock you want"
+    ]
+    assert ed.doc.options.get("time_unit", "d") == "d" and not ed.state.can_undo
+    assert ed.doc.units["tank5_split"].settings["output_port_flows"] == flows
+    ed.set_plant_option("time_unit", "d")  # the clock it has: no edit, no error
+    assert "time_unit" not in ed.state.plant_errors and not ed.state.can_undo
+
+    ed, _ = make_editor()
+    ed.set_plant_option("time_unit", "h")
+    assert ed.state.plant_errors == {} and ed.doc.options["time_unit"] == "h"
+    ed.on_dropped({"kind": "cstr", "position": {"x": 0, "y": 0}})
+    assert ed.doc.to_spec()["options"] == {"time_unit": "h"}

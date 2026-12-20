@@ -46,10 +46,13 @@ from aquakin.integrate._common import (
     friendly_solve_errors,
 )
 from aquakin.integrate._solver import (
+    build_implicit_solver,
     check_solve_result,
+    outruns_dense_output,
     saved_steps,
     solve_status,
     validate_t_eval,
+    with_sample_times,
 )
 
 # Relative tolerance (scaled by the span) for deciding a save time coincides with
@@ -80,6 +83,12 @@ class Event:
         time unit as ``at_times``: the solve's time unit (for
         :meth:`BatchReactor.solve` with ``time_unit=``, that unit; otherwise the
         model's native unit). The same holds for the ``t`` passed to ``apply``.
+        It must be a pure function of ``(t, y, args)``: it is compiled into the
+        solve between events, which is reused by every later solve with the same
+        function, so a value it reads from a global or a closed-over variable
+        keeps the value it had when first compiled. Pass a threshold that
+        changes between solves through ``args`` (the parameters), or give the
+        new solve a new function.
     at_times : sequence of float, optional
         Times at which a time event fires.
     direction : int, optional
@@ -302,10 +311,19 @@ def build_segment_solver(
             ],
         )
 
+    # The grid is read from the dense output, which is cubic Hermite: a solver of
+    # higher order steps onto the grid instead, so a reported value is a step end.
+    land_on_grid = has_t_eval and outruns_dense_output(
+        build_implicit_solver(
+            settings.rtol, settings.atol, order=settings.order, solver=settings.solver
+        )
+    )
+
     @jax.jit
     def solve_segment(ctx, y0, t0, t1, args, t_eval, tol):
+        rhs = make_rhs(ctx)
         sol = _run_diffeqsolve(
-            make_rhs(ctx),
+            with_sample_times(rhs, t_eval) if land_on_grid else rhs,
             t0=t0,
             t1=t1,
             y0=y0,
@@ -599,18 +617,20 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             out = jnp.where(own[:, None], ys, out)
             claimed = claimed | own
 
-        # Determine which events fire at the segment end and apply their resets.
+        # Determine which events fire at the segment end and apply their resets:
+        # the state events that stopped it, then every time event due there. A
+        # state event that fires within the tolerance of a time event's time
+        # ends the segment there too, and the next segment starts past that
+        # time, so the time event fires now or never. A time at the segment's
+        # start was applied when the previous segment ended.
+        firing = []
         if fired_root:
-            fired_mask = [bool(m) for m in mask]
-            firing = [root_events[i] for i in range(len(root_events)) if fired_mask[i]]
-        elif not has_root or t_end >= seg_t1 - tol:
-            firing = [
-                ev
-                for ev in events
-                if ev.at_times and any(abs(seg_t1 - t) <= tol for t in ev.at_times)
-            ]
-        else:
-            firing = []
+            firing = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+        firing += [
+            ev
+            for ev in events
+            if ev.at_times and any(abs(t_end - t) <= tol and t > seg_t0 + tol for t in ev.at_times)
+        ]
         y, terminal = _apply_resets(firing, t_end, y_end, args)
         for ev in firing:
             log.append((t_end, ev.name))
