@@ -340,7 +340,6 @@ def save_calibration(
         "format": FORMAT,
         "aquakin": __version__,
         **fit_summary(result, outputs),
-        "output_units": units,
         "transforms": dict(zip(result.parameter_names, result.transforms, strict=True)),
         "std_unconstrained": None
         if result.posterior_std_unconstrained is None
@@ -360,7 +359,9 @@ def save_calibration(
         "initial_pools": _pools(result),
         "joint_names": result.joint_names,
         "models": record["models"],
-        "time_units": record.get("time_units"),
+        # The unit each observed output was fitted in (sigma_estimate's), and
+        # each model's time unit (its fitted rates are per it).
+        "units": {"outputs": units, "time": record.get("time_units")},
         "files": [m[0] for m in matrices]
         + ([INITIAL_STATES_FILE] if result.C0_fitted is not None else []),
     }
@@ -498,13 +499,14 @@ def _fields(folder: Path, s: dict) -> dict:
     if INITIAL_STATES_FILE in files:
         c0, _rows, states = read_matrix(_listed(folder, INITIAL_STATES_FILE))
         fields["C0_fitted"] = [jnp.asarray(row) for row in c0]
-    # A fit saved before units were recorded has neither.
-    output_units = s.get("output_units")
+    # A fit saved before units were recorded has no units block.
+    recorded = s.get("units") or {}
+    output_units = recorded.get("outputs")
     fields["_model_record"] = {
         "parameters": list(parameters),
         "states": states,
         "models": dict(s["models"]),
-        "time_units": s.get("time_units"),
+        "time_units": recorded.get("time"),
         # Its outputs are named by the noise estimate, or else by their units.
         "outputs": list(sigma) if sigma is not None else _keys(output_units),
         "output_units": output_units,

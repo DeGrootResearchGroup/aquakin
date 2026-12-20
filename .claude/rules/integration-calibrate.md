@@ -45,7 +45,7 @@ paths:
   channel names as `outputs=`, their units as `output_units=`), so `load_calibration` reads every one; an older
   plant study's `fit.yaml` (no `format`) is refused there but still read by the
   study readers. A new field is saved and read there, or `test_calibration_save.py`
-  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as `time_units` is, does not). `save` names vectors by `problem.model`'s
+  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as the `units` block is, does not). `save` names vectors by `problem.model`'s
   `param_index` / `species_index` / `models`, as `_PlantParamNamespace` must offer.
 
 ### The optimizer's objective scale
