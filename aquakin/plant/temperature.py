@@ -35,6 +35,7 @@ from abc import ABC, abstractmethod
 import jax.numpy as jnp
 
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.streams import Stream, mixed_scalars, total_flow
 from aquakin.plant.units import FixedVolumeUnit, StaticTemperatureUnit
 
 # Reserved control-signal key under which the plant threads a unit's operating
@@ -67,6 +68,31 @@ def _unit_reference_T(unit) -> jnp.ndarray:
     return jnp.asarray(T, dtype=float).reshape(-1)[0]
 
 
+def inlet_flow_temperature(inputs: dict[str, Stream]):
+    """Inlet flow and flow-weighted inlet temperature of a unit's heat balance.
+
+    Over the inlets that carry a temperature, the rule the unit mixers use
+    (:func:`~aquakin.plant.streams.mixed_scalars`): a temperature-agnostic inlet
+    brings no heat information, so it is left out of both rather than freezing
+    the tank. The heat balance ``V dT/dt = Q_in (T_in - T)`` reads both.
+
+    Parameters
+    ----------
+    inputs : dict[str, Stream]
+        The unit's inlet streams by port.
+
+    Returns
+    -------
+    Q_in : jnp.ndarray
+        The total flow of the inlets that carry a temperature.
+    T_in : jnp.ndarray or None
+        Their flow-weighted temperature; ``None`` when no inlet carries one.
+    """
+    T_in = mixed_scalars(inputs, inputs, keys=("T",)).get("T")
+    Q_in = total_flow(s.Q for s in inputs.values() if "T" in s.scalars)
+    return (Q_in, T_in)
+
+
 class TemperatureModel(ABC):
     """Strategy for how a plant resolves unit temperatures.
 
@@ -96,10 +122,11 @@ class TemperatureModel(ABC):
         temp_state : jnp.ndarray
             Current temperatures of the tracked units (in ``tracked_units`` order).
         inlet_by_unit : dict
-            ``{unit_name: (Q_in, T_in)}`` -- the resolved total inlet flow and
-            flow-weighted inlet temperature of each tracked unit. ``T_in`` is
-            ``None`` for a temperature-agnostic inlet (the model then holds that
-            state fixed).
+            ``{unit_name: (Q_in, T_in)}`` -- the flow and flow-weighted
+            temperature of the inlets of each tracked unit that carry a
+            temperature (a temperature-agnostic inlet is left out). ``T_in`` is
+            ``None`` when no inlet carries one (the model then holds that state
+            fixed).
         params : jnp.ndarray, optional
             The plant's parameter vector, from which a unit whose volume is a
             parameter is read (the built volumes when ``None``).
@@ -164,7 +191,7 @@ class HeatBalanceTemperature(TemperatureModel):
             Q_in, T_in = inlet_by_unit.get(name, (None, None))
             T = temp_state[i]
             if T_in is None or Q_in is None:
-                # Temperature-agnostic inlet: hold the state fixed.
+                # No inlet carries a temperature: hold the state fixed.
                 deriv.append(jnp.zeros(()))
                 continue
             deriv.append((Q_in / volumes[i]) * (T_in - T))

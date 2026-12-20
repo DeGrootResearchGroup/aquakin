@@ -1480,3 +1480,38 @@ def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_mo
     assert _unit_inventory(plant, "held", state, content, params) == {}
     tank = _unit_inventory(plant, "tank", state, content, params)
     assert tank["COD"] == 100.0 * simple_model.n_species
+
+
+@pytest.mark.parametrize("value", [1.3, -0.1])
+def test_a_ratio_splitter_fraction_outside_zero_one_is_refused(simple_model, value):
+    """``parameter_values`` refuses a fraction the splitter cannot run at: past
+    1 the last port took a negative flow and the solve went on."""
+    plant = _ratio(simple_model)
+    with pytest.raises(ValueError, match=r"'split' fractions must be in \[0, 1\]"):
+        plant.parameter_values({"split.a": value})
+
+
+def test_ratio_splitter_fractions_summing_past_one_are_refused(simple_model):
+    """Each fraction in range but together past 1 leaves the last port negative."""
+    unit = RatioSplitter(
+        name="split", model=simple_model, output_port_ratios={"a": 0.2, "b": 0.3, "c": 0.5}
+    )
+    plant = _plant(simple_model, unit, "split.in")
+    assert float(plant.parameter_values({"split.a": 0.6})[plant.parameter_index("split.a")]) == 0.6
+    with pytest.raises(ValueError, match=r"sum to 1\.1, past 1"):
+        plant.parameter_values({"split.a": 0.6, "split.b": 0.5})
+
+
+@pytest.mark.parametrize(
+    ("a", "expected"), [(1.3, (1000.0, 0.0)), (-0.2, (0.0, 1000.0)), (0.7, (700.0, 300.0))]
+)
+def test_a_ratio_splitter_bounds_an_unchecked_fraction(simple_model, a, expected):
+    """A parameter vector set directly (an optimizer step) is not checked, so
+    the fractions are bounded: no port carries a negative flow or more than
+    the inlet, and a fraction inside [0, 1] is used as it is."""
+    plant = _ratio(simple_model)
+    params = plant._coerce_params(plant.default_parameters())
+    params = params.at[plant.parameter_index("split.a")].set(a)
+    unit = plant.units["split"]
+    flows = unit.flow_outputs({"in": jnp.asarray(1000.0)}, plant._params_for_unit("split", params))
+    assert (float(flows["a"]), float(flows["b"])) == pytest.approx(expected, rel=1e-12)

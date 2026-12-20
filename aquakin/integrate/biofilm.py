@@ -326,6 +326,42 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         ``fixed_mask`` that holds only the inert biomass/solids fixed and lets the
         reactive particulates evolve; otherwise a held-fixed reactive particulate
         becomes a non-depleting source/sink and silently breaks mass balance.
+    max_density : float or jnp.ndarray, optional
+        Maximum density ``rho_i`` of each species in the film (concentration
+        units), a scalar for every species or a ``(n_species,)`` array; an
+        entry that is zero, negative or infinite leaves that species uncapped.
+        The solid volume fraction ``sum_i X_i / rho_i`` of a **layer** throttles
+        every reaction producing a capped species, by
+        ``clip(1 - fraction / packing_fraction, 0, 1)``, so uptake and growth
+        scale together. The bulk liquid has no packing limit and is never
+        throttled. ``None`` (default) caps nothing.
+    packing_fraction : float, optional
+        The solid volume fraction at which a layer's growth stops (default
+        ``0.8``). Read only with ``max_density``.
+    k_att : float, optional
+        First-order attachment rate (1/day): the bulk particulates in
+        ``attach_mask`` deposit on the surface layer at ``k_att * X_bulk``,
+        mass-conserving between the volumes. ``0`` (default) is off.
+    attach_mask : jnp.ndarray, optional
+        Boolean ``(n_species,)`` mask of the species that attach (default: the
+        particulates, ``~soluble_mask``).
+    k_det : float, optional
+        First-order detachment rate (1/day): each layer's species in
+        ``detach_mask`` erode to the bulk at ``k_det * X``, mass-conserving.
+        ``0`` (default) is off.
+    detach_mask : jnp.ndarray, optional
+        Boolean ``(n_species,)`` mask of the species that detach (default: the
+        particulates, ``~soluble_mask``).
+    clamp_bulk : bool, optional
+        Hold the bulk fixed as a reservoir (its net rate zeroed), so only the
+        layers evolve (default ``False``).
+    feed : float or jnp.ndarray, optional
+        Concentration fed continuously to the bulk, a scalar or a
+        ``(n_species,)`` array: the bulk gains ``dilution_rate * (feed - bulk)``,
+        a CSTR balance whose steady bulk is the effluent. ``None`` (default) is
+        no feed.
+    dilution_rate : float, optional
+        ``Q / V`` of that feed (1/day); ``0`` (default) is no feed.
     biofilm_reactions : list of str or jnp.ndarray, optional
         Which reactions are biofilm processes --- they run in the biofilm
         **layers** only, never in the well-mixed bulk. Given as a list of
@@ -824,20 +860,22 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
             capped = inv_rho > 0
             growth_rxn = jnp.any((stoich > 0) & capped[None, :], axis=1)
 
-        def cell(c, st, args):
+        def cell(c, st, args, capped_space):
             # chemistry in one compartment via the canonical dCdt (clip inputs +
             # positivity limiter), with the optional growth throttle as a
-            # per-reaction rate_scale so uptake and production scale together
+            # per-reaction rate_scale so uptake and production scale together.
+            # The throttle is the film's packing limit, so only a layer
+            # (capped_space) takes it: the bulk liquid has no such limit.
             rate_scale = None
-            if has_cap:
+            if has_cap and capped_space:
                 # space availability: 1 when empty, 0 at the packing limit
                 s = jnp.clip(1.0 - (c @ inv_rho) / packing, 0.0, 1.0)
                 rate_scale = jnp.where(growth_rxn, s, 1.0)
             return model.dCdt(c, args, condition_arrays, 0, stoich=st, rate_scale=rate_scale)
 
         def rhs(t, y, args):
-            bulk = cell(y[0], stoich_bulk, args)
-            layers = jax.vmap(lambda c: cell(c, stoich_film, args))(y[1:])
+            bulk = cell(y[0], stoich_bulk, args, capped_space=False)
+            layers = jax.vmap(lambda c: cell(c, stoich_film, args, capped_space=True))(y[1:])
             react = jnp.concatenate([bulk[None, :], layers], axis=0)
             transport = _diffusion_transport(y, D, kL, dz, area_per_volume, n_species)
             if has_att:

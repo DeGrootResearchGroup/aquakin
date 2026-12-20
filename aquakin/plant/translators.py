@@ -74,6 +74,41 @@ class ParameterizedTranslator(Protocol):
         ...
 
 
+@runtime_checkable
+class ScalarTranslator(Protocol):
+    """A translator that also maps a stream's side-channel scalars.
+
+    Most translators change only the concentrations and pass the scalars on as
+    they are; one that models more of the interface (BSM2's ``ADM1toASM1``,
+    whose heat exchangers return the digester effluent to the temperature the
+    sludge had on the way in) implements :meth:`translate_scalars`.
+    """
+
+    def translate_scalars(self, scalars: dict) -> dict:
+        """The scalars the translated stream carries, from the source's."""
+        ...
+
+
+def translated_scalars(translator, scalars) -> dict:
+    """The side-channel scalars of a stream after ``translator``.
+
+    Parameters
+    ----------
+    translator : StateTranslator
+        The connection's translator.
+    scalars : Mapping[str, jax.Array]
+        The source stream's scalars.
+
+    Returns
+    -------
+    Mapping[str, jax.Array]
+        ``scalars`` unchanged, or what a :class:`ScalarTranslator` maps them to.
+    """
+    if isinstance(translator, ScalarTranslator):
+        return translator.translate_scalars(dict(scalars))
+    return scalars
+
+
 def apply_translator(
     translator, C_source: jnp.ndarray, digester_pH=None, params_full=None, model_blocks=None
 ) -> jnp.ndarray:

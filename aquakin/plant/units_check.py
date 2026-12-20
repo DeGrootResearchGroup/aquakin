@@ -33,7 +33,9 @@ metadata only and never touches the compiled solve.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
@@ -42,6 +44,9 @@ from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
+
+# A warning about the plant names the user's call, the first frame outside here.
+_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 
 @dataclass(frozen=True)
@@ -198,6 +203,29 @@ def _unit_advisories(plant: Plant) -> list:
         if isinstance(unit := plant.units[name], UnitsAdvisoryUnit)
         for text in unit.units_advisories(plant.time_unit)
     ]
+
+
+def warn_unit_advisories(plant: Plant) -> None:
+    """Warn of each unit setting read unconverted by a rule a user can trip.
+
+    The advisories :meth:`Plant.check_units` reports
+    (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`), raised as a
+    ``UserWarning`` so a solve does not run on them in silence: a Takács
+    settler whose own ``settling_params`` switch off the conversion of every
+    settling parameter, say.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant about to be solved, on its clock.
+    """
+    for issue in _unit_advisories(plant):
+        warnings.warn(
+            f"Plant '{plant.name}', {issue.where}: {issue.detail} "
+            "(plant.check_units() lists every such finding)",
+            UserWarning,
+            skip_file_prefixes=(_PACKAGE_DIR,),
+        )
 
 
 def _model_rate_warnings(plant: Plant) -> list:

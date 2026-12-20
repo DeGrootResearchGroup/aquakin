@@ -72,6 +72,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.plant.streams import FEED_T_SCALAR
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -629,6 +630,30 @@ class ADM1toASM1:
         self._source_scale = _unit_scales(self.source_model, _ADM1_UNITS, "source", "ADM1toASM1")
         self._target_scale = _unit_scales(self.target_model, _ASM1_UNITS, "target", "ADM1toASM1")
         self._nitrogen = _NitrogenReader(self.target_model, self.source_model, "ADM1toASM1")
+
+    def translate_scalars(self, scalars: dict) -> dict:
+        """The effluent's scalars on the water line: back at the temperature the
+        digester's feed had (:data:`~aquakin.plant.streams.FEED_T_SCALAR`).
+
+        BSM2's interface assumes heat exchangers, so the water line never sees
+        the digester's operating temperature: its output temperature is the
+        one that entered the ASM-to-ADM interface. A stream that carries no
+        feed temperature keeps its own.
+
+        Parameters
+        ----------
+        scalars : dict[str, jax.Array]
+            The digester effluent's scalars.
+
+        Returns
+        -------
+        dict[str, jax.Array]
+            The same, with ``T`` the feed temperature where one is carried.
+        """
+        feed_T = scalars.pop(FEED_T_SCALAR, None)
+        if feed_T is not None:
+            scalars["T"] = feed_T
+        return scalars
 
     def translate(self, C_source: jnp.ndarray, digester_pH=None) -> jnp.ndarray:
         """Map an ADM1 concentration vector to ASM1, with the models' default

@@ -277,8 +277,32 @@ def test_takacs_default_velocities_follow_the_clock(asm1):
     np.testing.assert_allclose(in_hours._v0, 474.0 / 24.0)
     np.testing.assert_allclose(in_hours._vmax, 250.0 / 24.0)
     # Parameters the user supplies are already in the plant's units.
+    # The solve cannot tell they were meant so, and warns that they are read as given.
     own = dict(v0=20.0, vmax=10.0, rh=5.76e-4, rp=2.86e-3, fns=2.28e-3, X_threshold=3000.0)
-    assert settler("h", settling_params=own)._v0 == 20.0
+    with pytest.warns(UserWarning, match="read unconverted"):
+        assert settler("h", settling_params=own)._v0 == 20.0
+
+
+def test_a_solve_warns_when_own_takacs_parameters_stop_the_conversion(asm1):
+    """Changing one settling parameter on an hour-clock plant makes every one
+    read unconverted (v0 474 then means m/h); ``check_units`` reported it, and
+    now the solve warns too, naming the parameter changed. The defaults, which
+    are converted, do not warn."""
+    from aquakin.plant.takacs import _BSM1_TAKACS_DEFAULTS
+
+    def settler(**kw):
+        plant = Plant("st", time_unit="h")
+        plant.add_unit(TakacsClarifier("st", asm1, area=1500.0, height=4.0, underflow_Q=20.0, **kw))
+        plant.add_influent("f", asm1.influent(Q=800.0, XI=1000.0), to="st")
+        return plant
+
+    nudged = {**_BSM1_TAKACS_DEFAULTS, "fns": 2.3e-3}
+    with pytest.warns(UserWarning, match=r"unit 'st': settling_params \['fns'\] differ") as w:
+        settler(settling_params=nudged).solve(t_span=(0.0, 0.1))
+    assert w[0].filename == __file__  # it names the user's call
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        settler().solve(t_span=(0.0, 0.1))
 
 
 def test_digester_reaction_term_follows_the_clock():

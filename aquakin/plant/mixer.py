@@ -160,16 +160,51 @@ class RatioSplitter(_SplitterBase):
         """The fraction of every port but the last."""
         return dict(list(self.output_port_ratios.items())[:-1])
 
+    def check_setting_values(self, values: dict[str, float]) -> None:
+        """Refuse fractions outside ``[0, 1]``, or ones that leave the last
+        port a negative share.
+
+        Parameters
+        ----------
+        values : dict[str, float]
+            Port name to its overridden fraction (every port but the last).
+
+        Raises
+        ------
+        ValueError
+            When a fraction is outside ``[0, 1]`` or the fractions sum past 1.
+        """
+        outside = {p: r for p, r in values.items() if not 0.0 <= r <= 1.0}
+        if outside:
+            raise ValueError(
+                f"RatioSplitter '{self.name}' fractions must be in [0, 1]; got {outside}."
+            )
+        *free, last = self.output_port_ratios
+        total = sum(values.get(port, self.output_port_ratios[port]) for port in free)
+        if total > 1.0 + 1e-9:
+            raise ValueError(
+                f"RatioSplitter '{self.name}' fractions of {free} sum to {total}, past 1, "
+                f"which would leave port '{last}' a negative flow."
+            )
+
     def _ratios(self, params) -> dict[str, jnp.ndarray]:
         """Each port's fraction at the unit's parameter vector ``params`` (its own
         when ``None``). The last port's is its given fraction less the others'
         change from theirs, so the sum is kept and, at the given fractions, it is
-        exactly the given value."""
+        exactly the given value.
+
+        A traced vector (an optimizer step) is not checked, so the fractions
+        are bounded instead: a negative one is taken as 0, and fractions summing
+        past 1 are scaled down to sum to 1, leaving the last port none. Within
+        those bounds the fractions are used unchanged."""
         given = self.output_port_ratios
         *free, last = given
-        ratios = {port: self._setting(port, params) for port in free}
+        ratios = {port: jnp.maximum(self._setting(port, params), 0.0) for port in free}
+        total = sum(ratios.values(), jnp.asarray(0.0))
+        scale = jnp.maximum(total, 1.0)
+        ratios = {port: r / scale for port, r in ratios.items()}
         moved = sum((ratios[port] - given[port] for port in free), jnp.asarray(0.0))
-        return {**ratios, last: given[last] - moved}
+        return {**ratios, last: jnp.maximum(given[last] - moved, 0.0)}
 
     def compute_outputs(
         self,

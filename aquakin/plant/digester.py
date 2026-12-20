@@ -24,7 +24,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.kinetic import KineticUnit
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -33,6 +33,41 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # ADM1 gas-headspace states (BSM2 form): not part of the liquid throughput.
 ADM1_GAS_SPECIES: tuple[str, ...] = ("S_gas_h2", "S_gas_ch4", "S_gas_co2")
+
+
+def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) -> dict:
+    """The side-channel scalars a heated digester's outlets carry.
+
+    The flow-weighted inlet scalars (:func:`~aquakin.plant.streams.mixed_scalars`),
+    with the temperature replaced by the unit's operating temperature: the
+    digester is held at its ``T`` parameter, so what leaves it is at that
+    temperature, not at the feed's. The feed temperature rides along as
+    :data:`~aquakin.plant.streams.FEED_T_SCALAR`, so an interface back to the
+    water line that models a heat exchanger (as BSM2's ``ADM1toASM1`` does)
+    restores it. A digester fed only temperature-agnostic streams stays
+    agnostic, so it does not set the temperature of a plant that carries none.
+
+    Parameters
+    ----------
+    unit : KineticUnit
+        The heated digester.
+    inputs : dict[str, Stream]
+        Its inlet streams by port.
+    params : jnp.ndarray
+        Its parameter vector (its ``T`` parameter is read from it).
+
+    Returns
+    -------
+    dict[str, jnp.ndarray]
+        The outlet scalars.
+    """
+    scalars = mixed_scalars(inputs, unit.input_ports)
+    T = unit.static_temperature_K(params)
+    if "T" in scalars and T is not None:
+        mixed = jnp.asarray(scalars["T"])
+        scalars[FEED_T_SCALAR] = scalars["T"]
+        scalars["T"] = jnp.broadcast_to(jnp.asarray(T, dtype=mixed.dtype), mixed.shape)
+    return scalars
 
 
 @dataclass
@@ -244,12 +279,10 @@ class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> dict[str, Stream]:
-        # Constant liquid volume: effluent flow equals the total inflow. The
-        # effluent carries the flow-weighted inlet side-channel scalars (the
-        # temperature is a heat balance, matching every other multi-inlet unit via
-        # the one shared combiner).
+        # Constant liquid volume: effluent flow equals the total inflow, at the
+        # digester's operating temperature (heated_outlet_scalars).
         Q_total = total_flow(inputs[name].Q for name in self.input_port_names)
-        scalars_out = mixed_scalars(inputs, self.input_port_names)
+        scalars_out = heated_outlet_scalars(self, inputs, params)
         return {self.output_port: Stream(Q=Q_total, C=state, model=self.model, scalars=scalars_out)}
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:

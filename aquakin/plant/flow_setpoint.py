@@ -403,6 +403,24 @@ class FlowParameterized:
         """Ordered parameter names (the ``<setting>`` of ``"<unit>.<setting>"``)."""
         return list(self._parameter_setpoints().keys())
 
+    def check_setting_values(self, values: dict[str, float]) -> None:
+        """Refuse parameter values the unit cannot run at.
+
+        :meth:`Plant.parameter_values` calls it with the overrides that name
+        this unit's parameters (``<setting> -> value``). The base accepts any
+        value; a unit whose settings constrain each other overrides it.
+
+        Parameters
+        ----------
+        values : dict[str, float]
+            The overridden settings, by their local name.
+
+        Raises
+        ------
+        ValueError
+            When a value is outside what the unit can run at.
+        """
+
     def scheduled_setpoints(self) -> tuple[str, ...]:
         """The names of the setpoints written as expressions that read ``t``.
 
@@ -474,6 +492,32 @@ class InfluentParameters(FlowParameterized):
         setting: the influent's expressions read them, and the influent checks.
         """
         return {n: FlowSetpoint(v, i) for i, (n, v) in enumerate(self._parameters.items())}
+
+
+def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
+    """Have each parameter owner check the overrides that name its parameters.
+
+    Parameters
+    ----------
+    owners : dict
+        Owner name to its :class:`FlowParameterized` (the plant's
+        ``_parameter_owners()``).
+    overrides : dict[str, float]
+        Plant parameter name (``"<owner>.<setting>"``) to its new value. Names
+        that are not an owner's parameter (a model's) are skipped.
+
+    Raises
+    ------
+    ValueError
+        When an owner refuses its values (:meth:`FlowParameterized.check_setting_values`).
+    """
+    by_owner: dict[str, dict[str, float]] = {}
+    for name, value in overrides.items():
+        owner, _, setting = name.partition(".")
+        if owner in owners and setting in owners[owner].flow_param_local_names():
+            by_owner.setdefault(owner, {})[setting] = float(value)
+    for owner, values in by_owner.items():
+        owners[owner].check_setting_values(values)
 
 
 def influent_constants(series) -> dict[str, float]:

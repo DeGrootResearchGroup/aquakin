@@ -22,6 +22,7 @@ import pytest
 import aquakin
 from aquakin.plant import (
     Aeration,
+    CSTRUnit,
     IFASUnit,
     InterfaceSettling,
     MBRUnit,
@@ -361,3 +362,57 @@ def test_plant_set_temperature_reaches_ifas_bulk_and_biofilm(bsm2_asm1):
     np.testing.assert_allclose(after, ref_built.rhs(t, state, {"in": feed}, params),
                                rtol=1e-12, atol=1e-12)
     assert float(jnp.max(jnp.abs(after - before))) > 1e-3
+
+
+def test_a_heated_digester_effluent_leaves_at_its_operating_temperature(adm1):
+    """The effluent is at the digester's ``T`` (308.15 K), not at its feed's
+    (288.15 K), and carries the feed temperature beside it; a feed with no
+    temperature leaves the effluent without one."""
+    from aquakin.plant import ADM1DigesterUnit
+    from aquakin.plant.streams import FEED_T_SCALAR
+
+    dig = ADM1DigesterUnit(name="dig", model=adm1, volume=3400.0)
+    params = adm1.default_parameters()
+    feed = Stream(Q=jnp.asarray(100.0), C=adm1.default_concentrations(), model=adm1,
+                  scalars={"T": jnp.asarray(288.15)})
+    (effluent,) = dig.compute_outputs(0.0, dig.initial_state(), {"inlet": feed}, params).values()
+    assert float(effluent.scalars["T"]) == 308.15
+    assert float(effluent.scalars[FEED_T_SCALAR]) == pytest.approx(288.15, rel=1e-12)
+    agnostic = dataclasses.replace(feed, scalars={})
+    (effluent,) = dig.compute_outputs(0.0, dig.initial_state(), {"inlet": agnostic}, params).values()
+    assert effluent.scalars == {}
+
+
+def test_the_adm_to_asm_interface_returns_the_effluent_to_its_feed_temperature(adm1, bsm2_asm1):
+    """BSM2's interface assumes heat exchangers: the water line downstream of a
+    digester at 308.15 K takes the digester's feed temperature (288.15 K), as
+    the benchmark's ADM-to-ASM interface outputs the temperature that entered
+    its ASM-to-ADM interface. A tank fed through it runs at 288.15 K."""
+    from aquakin.plant import ADM1DigesterUnit
+    from aquakin.plant.interfaces import ADM1toASM1
+
+    plant = Plant("dig", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit(name="dig", model=adm1, volume=3400.0))
+    plant.add_unit(CSTRUnit(name="tank", model=bsm2_asm1, volume=100.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentSeries.constant(adm1, Q=170.0, T=288.15), to="dig")
+    plant.connect("dig", "tank", translator=ADM1toASM1(source_model=adm1, target_model=bsm2_asm1))
+    plant._build_state_layout()
+    outs = plant.outputs_at(0.0, plant.initial_state())
+    assert float(outs[("dig", "effluent")].scalars["T"]) == 308.15
+    assert float(outs[("tank", "out")].scalars["T"]) == pytest.approx(288.15, rel=1e-12)
+    assert "T_feed" not in outs[("tank", "out")].scalars
+
+
+def test_the_adm_to_asm_interface_keeps_a_temperature_with_no_feed_temperature(adm1, bsm2_asm1):
+    """A stream that carries no feed temperature keeps its own, or stays
+    temperature-agnostic: the interface restores only what was recorded."""
+    from aquakin.plant.interfaces import ADM1toASM1
+    from aquakin.plant.translators import translated_scalars
+
+    adm2asm = ADM1toASM1(source_model=adm1, target_model=bsm2_asm1)
+    assert translated_scalars(adm2asm, {}) == {}
+    kept = translated_scalars(adm2asm, {"T": jnp.asarray(300.0)})
+    assert list(kept) == ["T"] and float(kept["T"]) == 300.0
+    restored = translated_scalars(adm2asm, {"T": jnp.asarray(308.15), "T_feed": jnp.asarray(288.15)})
+    assert list(restored) == ["T"] and float(restored["T"]) == 288.15

@@ -59,7 +59,12 @@ from aquakin.plant.errors import (
     WiringError,
     check_name,
 )
-from aquakin.plant.flow_setpoint import FlowParameterized, influent_stream, parameter_owners
+from aquakin.plant.flow_setpoint import (
+    FlowParameterized,
+    check_setting_overrides,
+    influent_stream,
+    parameter_owners,
+)
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
@@ -89,12 +94,17 @@ from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
 )
-from aquakin.plant.temperature import AlgebraicTemperature, TemperatureModel
+from aquakin.plant.temperature import (
+    AlgebraicTemperature,
+    TemperatureModel,
+    inlet_flow_temperature,
+)
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
     UnitScalingTranslator,
     apply_translator,
+    translated_scalars,
 )
 from aquakin.plant.units import (
     FixedVolumeUnit,
@@ -113,6 +123,7 @@ from aquakin.plant.units_check import (
     PlantUnitsReport,
     check_plant_units,
     time_unit_errors,
+    warn_unit_advisories,
 )
 from aquakin.plant.wiring import check_port_names, feed_endpoint, refuse_doubled
 from aquakin.utils.units import check_time_unit, units_match
@@ -1002,6 +1013,7 @@ class Plant:
             self._influents_put[name] = self.influents[name]
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
+        warn_unit_advisories(self)
 
     def _build_connection_index(self) -> None:
         """Group connections by destination unit for the RHS hot paths.
@@ -1252,6 +1264,14 @@ class Plant:
         jnp.ndarray
             The flat parameter vector to pass to :meth:`solve`.
 
+        Raises
+        ------
+        KeyError
+            For a name that is not a plant parameter.
+        ValueError
+            For an operating setting outside what its unit can run at, such as
+            a :class:`RatioSplitter` fraction outside ``[0, 1]``.
+
         Examples
         --------
         >>> params = plant.parameter_values({"asm1.muH": 4.0, "adm1.k_hyd": 10.0})
@@ -1282,6 +1302,7 @@ class Plant:
                 )
             idxs.append(index[name])
             vals.append(float(value))
+        check_setting_overrides(self._parameter_owners(), overrides)
         return base.at[jnp.asarray(idxs)].set(jnp.asarray(vals, dtype=base.dtype))
 
     # ----- introspection: discover unit / port / species names ---------------
@@ -2164,7 +2185,7 @@ class Plant:
         for name in self._unit_order:
             inputs = inputs_by_unit[name]
             if name in temp_by_unit:
-                inlet_by_unit[name] = self._inlet_flow_temperature(inputs)
+                inlet_by_unit[name] = inlet_flow_temperature(inputs)
             params_unit = self._params_for_unit(name, params_full)
             unit_signals = signals_by_unit[name]
             dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
@@ -2224,28 +2245,6 @@ class Plant:
             for name in self._unit_order
         }
         return inputs_by_unit, signals_by_unit, temp_by_unit
-
-    @staticmethod
-    def _inlet_flow_temperature(inputs: dict[str, Stream]):
-        """Total inlet flow and flow-weighted inlet temperature of a unit.
-
-        Returns ``(Q_in, T_in)``; ``T_in`` is ``None`` if any inlet is
-        temperature-agnostic (the same gate the unit mixers use). The heat
-        balance ``V dT/dt = Q_in (T_in - T)`` reads both.
-        """
-        Q_total = jnp.zeros(())
-        heat = jnp.zeros(())
-        have_T = True
-        for s in inputs.values():
-            Q_total = Q_total + s.Q
-            s_T = s.scalars.get("T")
-            if s_T is None:
-                have_T = False
-            else:
-                heat = heat + s.Q * s_T
-        if not have_T:
-            return (Q_total, None)
-        return (Q_total, heat / (Q_total + 1e-12))
 
     def _compute_signals(
         self,
@@ -2467,7 +2466,9 @@ class Plant:
                 params_full,
                 self._parameter_layout.model_param_blocks,
             )
-            inputs[conn.to_port] = src.with_C(C)
+            inputs[conn.to_port] = replace(
+                src, C=C, scalars=translated_scalars(conn.translator, src.scalars)
+            )
         return inputs
 
     def _unit_operating_pH(self, unit_name, states, params_full):
