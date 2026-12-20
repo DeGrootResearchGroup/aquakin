@@ -373,6 +373,17 @@ def test_units_spelled_differently_but_equal_are_shared(simple_model, second_ord
     _check_same_units(simple_model, second_order)
 
 
+def test_a_unit_of_another_quantity_is_not_shared(simple_model, tmp_path):
+    """``g/m3`` measures a mass where ``mol/L`` measures an amount: refused, not converted."""
+    from aquakin.integrate.discrimination import _check_same_units
+
+    text = (FIXTURES / "second_order_decay.yaml").read_text().replace("units: mol/L", "units: g/m3")
+    path = tmp_path / "mass.yaml"
+    path.write_text(text)
+    with pytest.raises(ValueError, match=r"A is in 'mol/L' in model 1 and 'g/m³' in model 2"):
+        _check_same_units(simple_model, aquakin.load_model_from_file(path))
+
+
 def test_fit_must_come_from_calibrate(models, fits):
     bare = replace(fits[1], _fit_record=None)
     with pytest.raises(
