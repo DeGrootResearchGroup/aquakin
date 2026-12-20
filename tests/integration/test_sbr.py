@@ -21,6 +21,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
+from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
@@ -85,6 +86,34 @@ def test_spec_validation(asm1):
         SBRUnit("s", asm1, _phases(), 1000.0, 1.0, 1.0,
                 InterfaceSettling(1.0, 1.0), particulate_species=["NOPE"],
                 conditions={"T": 293.15}, feed="batch")
+
+
+@pytest.mark.parametrize("named", [None, []])
+@pytest.mark.parametrize("model_name", ["asm1", "asm3"])
+def test_unnamed_particulates_are_the_models_particulates(request, model_name, named):
+    """Left unnamed (or an empty list, as a saved spec writes it), the settling
+    model clarifies every species the model marks particulate: at a clarity of
+    0.8 the decant draws them at 0.2 of the bulk and the solubles at the bulk.
+
+    The empty default once settled nothing, so the decant drew mixed liquor.
+    """
+    from aquakin.core.phases import particulate_species
+
+    model = request.getfixturevalue(model_name)
+    kw = {} if named is None else {"particulate_species": named}
+    sbr = SBRUnit("sbr", model, _phases(), full_volume=1000.0, feed_flow=5000.0,
+                  decant_flow=5000.0, settling=InterfaceSettling(v_settle=400.0, area=200.0),
+                  initial_fraction=0.5, conditions={"T": 293.15}, feed="batch",
+                  oxygen_species="SO" if "SO" in model.species_index else "SO2", **kw)
+    n = model.n_species
+    C = jnp.full((n,), 100.0)
+    state = sbr.initial_state().at[:n].set(C).at[n + 1].set(0.8)   # clarity 0.8
+    feed = {"feed": Stream(Q=jnp.asarray(0.0), C=model.default_concentrations(), model=model)}
+    out = sbr.compute_outputs(jnp.asarray(0.55), state, feed, model.default_parameters())
+    particulate = np.isin(model.species, particulate_species(model))
+    assert particulate.any() and not particulate.all()
+    expected = np.where(particulate, 20.0, 100.0)
+    np.testing.assert_allclose(np.asarray(out["effluent"].C), expected, rtol=1e-12)
 
 
 def test_cycle_events_at_phase_boundaries(asm1):
