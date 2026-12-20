@@ -90,11 +90,15 @@ from aquakin.plant.solve_cache import (
     structure_changed,
 )
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
-from aquakin.plant.streams import Stream, StreamSeries, mixed_scalars, total_flow
+from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
 )
-from aquakin.plant.temperature import AlgebraicTemperature, TemperatureModel
+from aquakin.plant.temperature import (
+    AlgebraicTemperature,
+    TemperatureModel,
+    inlet_flow_temperature,
+)
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -2181,7 +2185,7 @@ class Plant:
         for name in self._unit_order:
             inputs = inputs_by_unit[name]
             if name in temp_by_unit:
-                inlet_by_unit[name] = self._inlet_flow_temperature(inputs)
+                inlet_by_unit[name] = inlet_flow_temperature(inputs)
             params_unit = self._params_for_unit(name, params_full)
             unit_signals = signals_by_unit[name]
             dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
@@ -2241,21 +2245,6 @@ class Plant:
             for name in self._unit_order
         }
         return inputs_by_unit, signals_by_unit, temp_by_unit
-
-    @staticmethod
-    def _inlet_flow_temperature(inputs: dict[str, Stream]):
-        """Inlet flow and flow-weighted inlet temperature of a unit's heat balance.
-
-        Returns ``(Q_in, T_in)`` over the inlets that carry a temperature, the
-        rule the unit mixers use (:func:`~aquakin.plant.streams.mixed_scalars`):
-        a temperature-agnostic inlet brings no heat information, so it is left
-        out of both rather than freezing the tank. ``T_in`` is ``None`` only when
-        no inlet carries a temperature. The heat balance
-        ``V dT/dt = Q_in (T_in - T)`` reads both.
-        """
-        T_in = mixed_scalars(inputs, inputs, keys=("T",)).get("T")
-        Q_in = total_flow(s.Q for s in inputs.values() if "T" in s.scalars)
-        return (Q_in, T_in)
 
     def _compute_signals(
         self,

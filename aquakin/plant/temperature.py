@@ -35,6 +35,7 @@ from abc import ABC, abstractmethod
 import jax.numpy as jnp
 
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.streams import Stream, mixed_scalars, total_flow
 from aquakin.plant.units import FixedVolumeUnit, StaticTemperatureUnit
 
 # Reserved control-signal key under which the plant threads a unit's operating
@@ -65,6 +66,31 @@ def _unit_reference_T(unit) -> jnp.ndarray:
     if T is None:
         return jnp.asarray(_DEFAULT_REF_T_K, dtype=float)
     return jnp.asarray(T, dtype=float).reshape(-1)[0]
+
+
+def inlet_flow_temperature(inputs: dict[str, Stream]):
+    """Inlet flow and flow-weighted inlet temperature of a unit's heat balance.
+
+    Over the inlets that carry a temperature, the rule the unit mixers use
+    (:func:`~aquakin.plant.streams.mixed_scalars`): a temperature-agnostic inlet
+    brings no heat information, so it is left out of both rather than freezing
+    the tank. The heat balance ``V dT/dt = Q_in (T_in - T)`` reads both.
+
+    Parameters
+    ----------
+    inputs : dict[str, Stream]
+        The unit's inlet streams by port.
+
+    Returns
+    -------
+    Q_in : jnp.ndarray
+        The total flow of the inlets that carry a temperature.
+    T_in : jnp.ndarray or None
+        Their flow-weighted temperature; ``None`` when no inlet carries one.
+    """
+    T_in = mixed_scalars(inputs, inputs, keys=("T",)).get("T")
+    Q_in = total_flow(s.Q for s in inputs.values() if "T" in s.scalars)
+    return (Q_in, T_in)
 
 
 class TemperatureModel(ABC):
