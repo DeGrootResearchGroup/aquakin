@@ -29,11 +29,6 @@ if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from aquakin.schema.model_spec import ConditionSpec, ModelSpec, ParameterSpec
 
 
-class TemperatureUnitsWarning(UserWarning):
-    """A temperature in a model file reads as being on another scale from its
-    condition, judged from a value because the condition declares no unit."""
-
-
 def condition_scale(condition: ConditionSpec) -> str | None:
     """The temperature scale a condition declares.
 
