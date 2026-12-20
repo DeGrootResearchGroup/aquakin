@@ -453,3 +453,17 @@ def test_a_large_line_with_rounding_is_located():
     switches at ``t = 300``."""
     f = compile_time_expression("step(1e6*t/3 - 1e8)")
     np.testing.assert_allclose(np.asarray(f.switch_times()), [300.0], rtol=1e-12)
+
+
+def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
+    """A reactor built inside a calibration objective compiles its expressions
+    under ``jax.jit``: the test of which ``step`` arguments are affine is made
+    on concrete values even there, and the switch is found."""
+
+    def inside(x):
+        f = compile_time_expression("step(t - 3)")
+        return f(x), f.switch_times()
+
+    value, times = jax.jit(inside)(4.0)
+    assert float(value) == 1.0
+    np.testing.assert_allclose(np.asarray(times), [3.0], rtol=1e-12)

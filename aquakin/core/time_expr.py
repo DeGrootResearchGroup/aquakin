@@ -54,6 +54,7 @@ from collections.abc import Callable, Mapping
 from functools import reduce
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
@@ -487,10 +488,15 @@ def compile_time_expression(
         number = _finite_number(value, what)
         return TimeExpression(lambda inputs, v=number: v, {}, time_scale, ())
     constants = {} if constants is None else constants
-    fn, _, steps = _read(value, constants, what)
-    # Each a float array, as every leaf of the language is.
-    defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
-    affine = tuple(arg for arg in steps if _affine_in_t(arg, defaults))
+    # Everything built here is a constant of the expression, so it is built
+    # eagerly even when the expression is compiled inside a trace (a reactor
+    # built inside a calibration objective): its leaves stay concrete, and the
+    # affine test reads concrete values.
+    with jax.ensure_compile_time_eval():
+        fn, _, steps = _read(value, constants, what)
+        # Each a float array, as every leaf of the language is.
+        defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
+        affine = tuple(arg for arg in steps if _affine_in_t(arg, defaults))
     return TimeExpression(fn, defaults, time_scale, affine)
 
 
