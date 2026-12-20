@@ -705,3 +705,24 @@ class pHInhibitNode(RateFunction):
         width = jnp.maximum(ul - ll, _PH_INHIBIT_MIN_WIDTH)
         n = _PH_INHIBIT_HILL_SLOPE / width
         return jax.nn.sigmoid(LN10 * n * (pH - 0.5 * (ul + ll)))
+
+
+def swapped_ph_limits(node: ASTNode) -> list[tuple[float, float]]:
+    """The ``(pH_LL, pH_UL)`` pairs of every ``pH_inhibit`` in ``node`` whose two
+    limits are literal numbers in the wrong order (lower >= upper).
+
+    Two such literals are a typing mistake, never a model: the factor becomes a
+    hard step at the wrong pH. Limits written as parameters are not reported (a
+    calibration may move them; :meth:`pHInhibitNode.op` floors the window width).
+    """
+    found: list[tuple[float, float]] = []
+    if (
+        isinstance(node, pHInhibitNode)
+        and isinstance(node.pH_LL, ConstantNode)
+        and isinstance(node.pH_UL, ConstantNode)
+        and node.pH_LL.value >= node.pH_UL.value
+    ):
+        found.append((node.pH_LL.value, node.pH_UL.value))
+    for child in node.children():
+        found += swapped_ph_limits(child)
+    return found

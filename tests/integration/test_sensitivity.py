@@ -226,7 +226,7 @@ def test_sensitivity_doutput_dconditions_matches_finite_diff():
 
     def reactor_at(scavenging):
         conditions = aquakin.SpatialConditions.uniform(
-            pH=7.5, T=293.15, OH_scavenging=scavenging
+            pH=7.5, OH_scavenging=scavenging
         )
         return aquakin.BatchReactor(model, conditions, settings=aquakin.SolverSettings(atol=atol))
 
