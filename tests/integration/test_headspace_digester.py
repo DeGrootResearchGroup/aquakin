@@ -369,3 +369,34 @@ def test_the_effluent_leaves_at_the_operating_temperature(adm1_without_headspace
     ).values()
     assert float(effluent.scalars["T"]) == 308.15
     assert float(effluent.scalars[FEED_T_SCALAR]) == pytest.approx(288.15, rel=1e-12)
+
+
+def test_a_model_edit_rebuilds_the_headspace_as_a_unit_built_with_it(adm1_without_headspace):
+    """The headspace states follow an in-place ``model`` edit: a model with one
+    gas fewer gives the layout and derivative of a unit built with it; a model
+    with no gases is refused at the next use, as at construction."""
+    import dataclasses
+
+    from aquakin.plant.streams import Stream
+
+    m = adm1_without_headspace
+    two_gases = dataclasses.replace(m, gases=dataclasses.replace(m.gases, entries=m.gases.entries[:2]))
+
+    def unit_of(model):
+        return HeadspaceDigesterUnit(name="d", model=model, volume=3400.0, conditions={"T": 308.15})
+
+    edited = unit_of(m)
+    assert edited.state_size == m.n_species + 3
+    edited.model = two_gases
+    fresh = unit_of(two_gases)
+    assert edited.state_names() == fresh.state_names()
+    assert edited.state_size == m.n_species + 2
+    feed = {"inlet": Stream(Q=jnp.asarray(170.0), C=m.default_concentrations(), model=m)}
+    y = fresh.initial_state().at[m.n_species:].set(jnp.asarray([1e-5, 0.5]))
+    params = m.default_parameters()
+    np.testing.assert_array_equal(
+        np.asarray(edited.rhs(0.0, y, feed, params)), np.asarray(fresh.rhs(0.0, y, feed, params))
+    )
+    edited.model = aquakin.load_model("adm1")
+    with pytest.raises(ValueError, match="declares no dissolved gases"):
+        edited.state_size  # noqa: B018 -- the read that rebuilds the layout
