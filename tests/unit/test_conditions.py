@@ -4,12 +4,9 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
-from aquakin.core.conditions import (
-    OperatingConditions,
-    SpatialConditions,
-    refuse_conditions_on_other_scale,
-)
-from aquakin.core.temperature import refuse_temperature_on_other_scale
+from aquakin.core import conditions as _conditions
+from aquakin.core import temperature as _temperature
+from aquakin.core.conditions import OperatingConditions, SpatialConditions
 
 # ----- OperatingConditions (0-D alias) ------------------------------------
 
@@ -249,7 +246,7 @@ def test_dispersed_flow_reactor_refuses_a_temperature_on_the_other_scale(asm1):
 def test_a_condition_without_a_declared_unit_is_not_checked():
     """A T declaring no unit keeps being read as given (an owner decision is
     pending for it), and a condition whose unit is not a temperature is skipped."""
-    refuse_conditions_on_other_scale({"T": "", "pH": "-"}, {"T": [15.0], "pH": [7.0]})
+    _conditions.refuse_conditions_on_other_scale({"T": "", "pH": "-"}, {"T": [15.0], "pH": [7.0]})
 
 
 def test_every_location_is_checked_and_a_traced_value_is_passed():
@@ -259,10 +256,10 @@ def test_every_location_is_checked_and_a_traced_value_is_passed():
     import jax
 
     with pytest.raises(ValueError, match=r"but 20\.0 reads as Celsius"):
-        refuse_temperature_on_other_scale(jnp.array([293.15, 20.0]), "kelvin")
+        _temperature.refuse_temperature_on_other_scale(jnp.array([293.15, 20.0]), "kelvin")
 
     def f(T):
-        refuse_temperature_on_other_scale(T, "kelvin")
+        _temperature.refuse_temperature_on_other_scale(T, "kelvin")
         return 3.0 * T
 
     assert float(jax.grad(f)(15.0)) == 3.0
