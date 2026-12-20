@@ -377,7 +377,7 @@ def test_set_temperature_refuses_a_value_on_the_other_scale(celsius_model):
     plant = _celsius_tank(celsius_model)
     with pytest.raises(
         ValueError,
-        match=r"Plant\.set_temperature's temperature is in Celsius, but 293\.15 reads as kelvin; pass 20",
+        match=r"Plant\.set_temperature's T is in Celsius, but 293\.15 reads as kelvin; pass 20",
     ):
         plant.set_temperature(293.15)
     with pytest.raises(

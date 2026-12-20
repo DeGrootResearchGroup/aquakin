@@ -463,7 +463,7 @@ class Plant:
             Identifier for this influent (used in stream keys and error
             messages).
         series : InfluentSeries
-            The time-varying influent data.
+            The time-varying influent data; a ``T`` read as Celsius is refused.
         to : str, optional
             Destination endpoint to feed this influent into, as ``"unit.port"``
             (or bare ``"unit"`` to use the unit's sole input port). When given,
@@ -477,12 +477,6 @@ class Plant:
         translator : StateTranslator, optional
             Translator for the influent -> unit connection. Defaults to identity
             when the influent and destination share a model.
-
-        Raises
-        ------
-        ValueError
-            If the series' temperature reads as Celsius (below 200): it is held
-            in kelvin, so build it with ``units={"T": "degC"}`` for °C data.
         """
         check_name("influent", name)
         if name in self.units:
@@ -491,9 +485,7 @@ class Plant:
             raise WiringError(f"influent name '{name}' is already the name of a stream")
         if name in self.influents:
             raise ValueError(f"Influent '{name}' already added")
-        if isinstance(series, InfluentSeries) and series.T is not None:
-            # The plant holds every temperature in kelvin; a series built without
-            # units={"T": "degC"} keeps its T as given.
+        if isinstance(series, InfluentSeries) and series.T is not None:  # held in kelvin
             refuse_temperature_on_other_scale(series.T, "kelvin", what=f"influent '{name}': T")
         to = self.influent_endpoint if to is None else to
         to_unit, to_port = feed_endpoint(self, to) if to is not None else ("", "")
@@ -573,9 +565,7 @@ class Plant:
         WiringError
             If a named unit does not support a temperature (e.g. a separator).
         """
-        refuse_temperature_on_other_scale(
-            celsius, "celsius", what="Plant.set_temperature's temperature"
-        )
+        refuse_temperature_on_other_scale(celsius, "celsius", what="Plant.set_temperature's T")
         kelvin = float(celsius) + ZERO_CELSIUS
         targets: list[TemperatureSettable] = []
         if units is None:
