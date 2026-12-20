@@ -159,3 +159,30 @@ def test_biofilm_growth_constant_is_the_published_typical_value(net):
     book calibrates 6 for one site), not the 18 the model carried (#1484)."""
     k = float(net.default_parameters()[net.param_index["k_12_o2"]])
     assert k == pytest.approx(4.0, rel=1e-12)
+
+
+_BIOFILM_HYDROLYSIS = [
+    f"{mode}_hydrolysis_{xs}_biofilm"
+    for xs in ("XS1", "XS2")
+    for mode in ("aer", "anox", "anae")
+]
+
+
+@pytest.mark.parametrize("reaction", _BIOFILM_HYDROLYSIS)
+def test_biofilm_hydrolysis_uses_the_water_phase_temperature_coefficient(net, reaction):
+    """WATS applies alpha_w to hydrolysis in water and biofilm alike (Eqs 5.4,
+    5.31, 6.21), so each biofilm hydrolysis rate at 10 degC is a_w**-10 times
+    its rate at 20 degC, not a_f**-10."""
+    p = net.default_parameters()
+    a_w = float(p[net.param_index["a_w"]])
+    C0 = net.default_concentrations()
+    C = C0.at[net.species_index["S_O"]].set(1.0).at[net.species_index["S_NO"]].set(2.0)
+    i = net.reaction_names.index(reaction)
+
+    def rate(T):
+        c = aquakin.SpatialConditions.uniform(1, T=T, A_V=56.7, X_BF=10.0)
+        return float(net.rates(C, p, c.fields, 0)[i])
+
+    r20 = rate(20.0)
+    assert r20 > 0.0
+    np.testing.assert_allclose(rate(10.0) / r20, a_w**-10.0, rtol=1e-10)

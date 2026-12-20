@@ -29,7 +29,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_equilibrium": "f2f5b40c5897b28f136a4af050f73947c81fd0138faba8dae565966f59f8a1ab",
     "precipitation_struvite_calcite": "cbbffc6eba950247821eeb89841088dca17f4323419bba7c425b5a133f3279c5",
     "uv_h2o2": "477f011b6d3b176843d1fef0069cb796064a6df1b70588b781e8780cdc0fbcb1",
-    "wats_sewer": "17e7e5c069d7f89e06c6456190329e14a9055aead134307ea2cf750928d90161",}
+    "wats_sewer": "7e90c8bfcaa0eb63124ad64aead4bfafc5a731799095bb111bee3f81da78d29c",}
 
 
 def test_every_shipped_model_is_recorded():
