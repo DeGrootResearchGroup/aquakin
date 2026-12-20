@@ -179,3 +179,88 @@ def test_a_short_pulse_in_a_unit_record_is_not_stepped_over(simple_model, source
     assert a == pytest.approx(1.115, rel=1e-2)
     # Two adaptive solves at rtol 1e-6, held two decades above it.
     assert a == pytest.approx(float(capped.C_named("tank", "A")[0]), rel=1e-4)
+
+
+# --- a step() in an expression of time -----------------------------------------
+
+
+def _expression_pulse_plant(model, composition, constants=None):
+    """The one-tank plant, empty, fed ``Q = 10`` of a patterned influent whose
+    ``A`` is ``composition`` (a 2 s pulse of 1)."""
+    from aquakin.plant.influent import InfluentExpression
+
+    plant = Plant("expression_pulse", time_unit="s")
+    plant.add_unit(
+        CSTRUnit(name="tank", model=model, volume=100.0, input_port_names=["inlet"],
+                 conditions={"T": 293.15})
+    )
+    feed = InfluentExpression(model, Q=10.0, composition={"A": composition},
+                              time_unit="s", constants=constants)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+@pytest.mark.parametrize(
+    "route",
+    [{}, {"forward_fast": True}, {"events": [aquakin.Event(at_times=[350.0])]}],
+    ids=["diffrax", "forward_fast", "events"],
+)
+def test_a_step_pulse_in_an_influent_expression_is_not_stepped_over(simple_model, route):
+    """``A = step(t - 300) - step(t - 302)``: a 2 s pulse in a pattern, 300 s
+    into a quiet run, gives the closed-form response on every forward route.
+    It used to give 0: no stage landed in the pulse."""
+    plant = _expression_pulse_plant(simple_model, "step(t - 300) - step(t - 302)")
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=jnp.zeros(2), **route)
+    # An adaptive solve at the default rtol 1e-6, held two decades above it.
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(float(_pulse_value(0.1)), rel=1e-4)
+
+
+def test_a_step_pulse_set_by_a_constant_follows_its_parameter(simple_model):
+    """``step(t - t_on) - step(t - t_on - 2)``: the pulse's start is the plant
+    parameter ``feed.t_on``. Moved from its 300 to 200, the switch is located
+    where the parameter puts it, and the response 7 s after it is the closed
+    form; through the default reverse gradient too (the parameters traced)."""
+    plant = _expression_pulse_plant(
+        simple_model, "step(t - t_on) - step(t - t_on - 2)", constants={"t_on": 300.0}
+    )
+    params = plant.default_parameters().at[plant.parameter_index("feed.t_on")].set(200.0)
+    i_k = plant.parameter_index(K)
+
+    def response(p):
+        sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([207.0]), params=p, y0=jnp.zeros(2))
+        return sol.C_named("tank", "A")[0]
+
+    assert float(response(params)) == pytest.approx(float(_pulse_value(0.1)), rel=1e-4)
+    g = jax.grad(response)(params)
+    assert float(g[i_k]) == pytest.approx(float(jax.grad(_pulse_value)(0.1)), rel=1e-3)
+
+
+def test_a_step_pulse_in_a_setpoint_expression_is_not_stepped_over(simple_model):
+    """A splitter whose pump to the tank runs ``10 (step(t - 300) - step(t -
+    302))``: 10 of ``A = 1`` for 2 s into an empty tank, which then holds it
+    (no flow out) and decays, ``A = (1 - exp(-0.2 * 2)) / 2 * exp(-0.1 * 5)``
+    at 307 s. It used to stay 0."""
+    from aquakin.plant import SetpointSplitter
+
+    plant = Plant("pumped_pulse", time_unit="s")
+    plant.add_unit(
+        SetpointSplitter(name="split", model=simple_model,
+                         output_port_flows={"dose": "10*(step(t - 300) - step(t - 302))"},
+                         remainder_port="rest")
+    )
+    plant.add_unit(
+        CSTRUnit(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+                 conditions={"T": 293.15})
+    )
+    plant.connect("split.dose", "tank.inlet")
+    plant.add_influent(
+        "feed",
+        InfluentSeries(t=jnp.asarray([0.0, T_END]), Q=jnp.full((2,), 40.0),
+                       C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model),
+        to="split",
+    )
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=y0)
+    expected = 0.5 * (1.0 - np.exp(-0.2 * WIDTH)) * np.exp(-0.1 * AFTER)
+    # An adaptive solve at the default rtol 1e-6, held two decades above it.
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(expected, rel=1e-4)

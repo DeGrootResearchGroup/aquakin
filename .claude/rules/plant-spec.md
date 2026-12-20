@@ -35,7 +35,11 @@ at `t = 0` and that is exactly where their derivative is infinite. An unguarded
 `sqrt(t)` leaves the forward solve correct and breaks only the gradient, which
 surfaces as an exhausted step budget pointing at the integrator (#700 / the
 shared-lexer PR); `log10` is written as `safe_log(x)/ln(10)` so there is one
-guarded logarithm, not two. New functions go in `FUNCTIONS`
+guarded logarithm, not two. **A `step` whose argument is affine in `t` is a
+switch a solve steps onto**: the parser records each `step` argument, and
+`TimeExpression.switch_times` places it at the solve's own constant values (traced
+or not); every plant source of an expression reports them (`InfluentExpression.switch_times`,
+a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too. New functions go in `FUNCTIONS`
 (name → `(callable, arities)`), which the parser, the arity check and the
 error messages all read, so they cannot drift. A function that is associative is
 named in `core/precedence.ASSOCIATIVE_CALLS` rather than given a second arity: a

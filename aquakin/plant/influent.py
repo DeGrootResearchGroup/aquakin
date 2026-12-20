@@ -1178,11 +1178,14 @@ class InfluentExpression:
                 time_scale = factor
 
         constants = self.constants
+        # Every compiled expression, for switch_times.
+        self._expressions = []
 
         def read(value, what, out_scale=1.0, offset=0.0):
             fn = compile_time_expression(
                 value, time_scale=time_scale, what=what, constants=constants
             )
+            self._expressions.append(fn)
             if out_scale == 1.0 and offset == 0.0:
                 return fn
             return lambda t, values=None, f=fn, s=out_scale, o=offset: f(t, values) * s + o
@@ -1223,6 +1226,27 @@ class InfluentExpression:
         if time_unit is None or time_unit == (self.clock or self._expression_clock):
             return self
         return dataclasses.replace(self, clock=time_unit)
+
+    def switch_times(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The times at which the feed's ``step`` calls switch.
+
+        Every value (the flow, temperature and composition) is searched
+        (:meth:`~aquakin.core.time_expr.TimeExpression.switch_times`), on the
+        clock :meth:`at` is called on, so a plant solve can end a step on each
+        and a short interval of the pattern (a two-second dose) is not stepped
+        over.
+
+        Parameters
+        ----------
+        values : mapping of str to array-like, optional
+            As for :meth:`at`: each constant's value, possibly traced.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times, unsorted, shape ``(n,)``.
+        """
+        return jnp.concatenate([fn.switch_times(values) for fn in self._expressions])
 
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.

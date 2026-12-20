@@ -190,6 +190,23 @@ class ExpressionSetpoint:
         lower, upper = self.value_range
         return jnp.clip(jnp.asarray(self._fn(t, values), dtype=float), lower, upper)
 
+    def switch_times(self, flow_params: jnp.ndarray) -> jnp.ndarray:
+        """The times at which the expression's ``step`` calls switch, its named
+        constants read from ``flow_params`` as :meth:`resolve` reads them
+        (:meth:`~aquakin.core.time_expr.TimeExpression.switch_times`).
+
+        Parameters
+        ----------
+        flow_params : jnp.ndarray
+            The unit's flow-parameter slice, possibly traced.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times on the plant's clock, unsorted, shape ``(n,)``.
+        """
+        return self._fn.switch_times({n: sp.resolve(flow_params) for n, sp in self.constants})
+
     def initial(self) -> float:
         """The setpoint's value at ``t = 0``, clipped into its range."""
         return float(self.resolve(jnp.zeros((0,)), jnp.asarray(0.0)))
@@ -421,6 +438,31 @@ class FlowParameterized:
             When a value is outside what the unit can run at.
         """
 
+    def setpoint_switch_times(self, params_unit) -> jnp.ndarray:
+        """The times at which the unit's setpoints written as expressions
+        switch (their ``step`` calls,
+        :class:`~aquakin.plant.units.SwitchingSetpointUnit`), so a solve ends a
+        step on each and a short interval of a schedule is not stepped over.
+
+        Parameters
+        ----------
+        params_unit : jnp.ndarray or None
+            The unit's parameter vector (kinetic block, then its own block),
+            which the named constants are read from; possibly traced.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times on the plant's clock, unsorted, shape ``(n,)``.
+        """
+        flow_params = self._flow_params(params_unit)
+        times = [
+            sp.switch_times(flow_params)
+            for sp in self._flow_setpoints().values()
+            if isinstance(sp, ExpressionSetpoint)
+        ]
+        return jnp.concatenate(times) if times else jnp.zeros((0,))
+
     def scheduled_setpoints(self) -> tuple[str, ...]:
         """The names of the setpoints written as expressions that read ``t``.
 
@@ -564,6 +606,44 @@ def parameter_owners(self) -> dict:
     return owners
 
 
+def _influent_block(plant, name: str, params_full: jnp.ndarray) -> tuple[int, int]:
+    """An influent's parameter block in ``params_full``: its start and size.
+
+    Its offset (when it carries a temperature), then its constants; size 0 when
+    the vector holds no slot for it."""
+    start, size = plant._parameter_layout.unit_flow_blocks.get(name, (0, 0))
+    return (start, 0) if params_full.shape[0] < start + size else (start, size)
+
+
+def influent_constant_values(plant, name: str, params_full: jnp.ndarray) -> dict | None:
+    """The values a plant influent's named constants take in ``params_full``.
+
+    Read from ``"<name>.<constant>"``; ``None`` (the values the influent was
+    given) when it names none or the vector holds no slot for it. The one
+    reading of them, for :func:`influent_stream` and the switch times a solve
+    steps onto (:func:`~aquakin.plant.dynamic_solve.sampled_rhs`).
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    name : str
+        The influent.
+    params_full : jnp.ndarray
+        The plant's parameter vector, possibly traced.
+
+    Returns
+    -------
+    dict of str to jnp.ndarray, or None
+    """
+    constants = influent_constants(plant.influents[name])
+    start, size = _influent_block(plant, name, params_full)
+    if not (size and constants):
+        return None
+    first = start + size - len(constants)
+    return {c: params_full[first + i] for i, c in enumerate(constants)}
+
+
 def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dict | None):
     """A plant influent's stream at ``t``, read with its plant parameters.
 
@@ -597,22 +677,14 @@ def influent_stream(plant, name: str, t, params_full: jnp.ndarray, override: dic
         The influent stream.
     """
     series = plant.influents[name]
-    constants = influent_constants(series)
-    # The influent's block: its offset (when it carries a temperature), then
-    # its constants; none when the vector holds no slot for it.
-    start, size = plant._parameter_layout.unit_flow_blocks.get(name, (0, 0))
-    if params_full.shape[0] < start + size:
-        size = 0
-    if size and constants:
-        first = start + size - len(constants)
-        base = series.at(t, {c: params_full[first + i] for i, c in enumerate(constants)})
-    else:
-        base = series.at(t)
+    start, size = _influent_block(plant, name, params_full)
+    values = influent_constant_values(plant, name, params_full)
+    base = series.at(t) if values is None else series.at(t, values)
     ov = override or {}
     Q = ov.get("Q", base.Q) * ov.get("Q_scale", 1.0)
     C = ov.get("C", base.C) * ov.get("C_scale", 1.0)
     T = ov.get("T", base.scalars.get("T"))
-    if T is not None and size > len(constants):
+    if T is not None and size > len(influent_constants(series)):
         T = T + params_full[start]
     return Stream(Q=Q, C=C, model=series.model, scalars=make_scalars(**{**base.scalars, "T": T}))
 
