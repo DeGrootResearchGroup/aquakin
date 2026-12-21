@@ -379,7 +379,9 @@ def jacobian_sparsity_pattern(
         J = np.asarray(fj(jnp.asarray(ys)))
         nonlocal P
         A = np.abs(J)
-        P |= rel_tol * (A.max(axis=1, keepdims=True) + 1e-300) < A
+        # ``initial=0``: an empty system has no rows; magnitudes are
+        # non-negative, so it changes no other row's maximum.
+        P |= rel_tol * (A.max(axis=1, keepdims=True, initial=0.0) + 1e-300) < A
 
     # The actual operating regime at y0 (zeros lifted to the tiny own floor so
     # the rates are evaluated at a strictly-positive state near y0). This makes
@@ -593,7 +595,7 @@ def build_colored_root_finder(
     if extra_pattern is not None:
         P = P | np.asarray(extra_pattern, dtype=bool)
     color = greedy_color(P)
-    n_colors = int(color.max() + 1)
+    n_colors = int(color.max(initial=-1) + 1)  # no colours for an empty system
     n = P.shape[0]
     S = np.zeros((n, n_colors))
     S[np.arange(n), color] = 1.0
@@ -622,7 +624,7 @@ def colored_jacobian_max_error(
     """
     Jd = jax.jacfwd(rhs)(y)
     Jc = materialize_colored_jacobian(root_finder, rhs, y)
-    return float(jnp.max(jnp.abs(Jd - Jc)))
+    return float(jnp.max(jnp.abs(Jd - Jc), initial=0.0))  # 0 for an empty system
 
 
 def pattern_coverage_misses(
@@ -708,7 +710,7 @@ def colored_jacobian_guard(
         caller).
     """
     err = colored_jacobian_max_error(rhs, y0, root_finder)
-    jscale = float(jnp.max(jnp.abs(jax.jacfwd(rhs)(y0)))) + 1e-300
+    jscale = float(jnp.max(jnp.abs(jax.jacfwd(rhs)(y0)), initial=0.0)) + 1e-300
     ok = err <= COLORED_JACOBIAN_GUARD_RTOL * jscale
     if not ok:
         warnings.warn(

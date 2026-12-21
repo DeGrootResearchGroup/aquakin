@@ -23,6 +23,7 @@ from aquakin.plant.saved.saving import state_positions
 from aquakin.plant.saved.writer import saved_streams
 from aquakin.study.common import (
     FINAL_STATE_FILE,
+    MEASURED_FILE,
     PARAMETERS_FILE,
     STATES_DIR,
     STREAMS_FILE,
@@ -150,13 +151,33 @@ def _saved_states(plant, out: Path, what: str, purpose: str) -> tuple[np.ndarray
             f"save {missing}'s; run it with states: all"
         )
     tables = {u: read_trajectory(out / STATES_DIR / f"{u}.csv") for u in positions}
-    times = next(iter(tables.values()))[0] if tables else np.zeros(0)
+    times = next(iter(tables.values()))[0] if tables else _series_times(out, what, purpose)
     states = np.tile(np.asarray(plant.initial_state(), dtype=float), (times.size, 1))
     for unit, entries in positions.items():
         columns = tables[unit][1]
         for name, i in entries.items():
             states[:, i] = columns[f"{unit}.{name}"]
     return times, states
+
+
+def _series_times(out: Path, what: str, purpose: str) -> np.ndarray:
+    """The saved times of a run whose plant has no unit with a state (only
+    stateless units, so no ``states/`` file), from the streams or measurements
+    it saved over time.
+
+    Raises
+    ------
+    StudyError
+        If the run saved neither.
+    """
+    for name in (STREAMS_FILE, MEASURED_FILE):
+        if (out / name).is_file():
+            return read_trajectory(out / name)[0]
+    raise StudyError(
+        f"{what}: {purpose} at the times the run saved, and this plant has no unit "
+        "with a state, so they are read from its streams or measurements, which this "
+        "run did not save; run it with boundaries: true"
+    )
 
 
 def saved_steady_state(target: StudyPlant, out: Path):
