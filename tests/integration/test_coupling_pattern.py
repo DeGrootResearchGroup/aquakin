@@ -487,8 +487,10 @@ def _build_single_unit_plant(kind):
     return p, p.default_parameters(), span
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("kind", ["mbr", "sbr", "ifas"])
+# The SBR and IFAS plants take 12-15 s each; the MBR one about 4 s.
+@pytest.mark.parametrize(
+    "kind", ["mbr", pytest.param("sbr", marks=pytest.mark.slow), pytest.param("ifas", marks=pytest.mark.slow)]
+)
 def test_single_unit_plant_no_within_unit_coupling_missing(kind):
     """The assembled structural pattern (∪ the IC probe) leaves no within-unit
     coupling missing along a trajectory for a plant built on MBR / SBR / IFAS --
