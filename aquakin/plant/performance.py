@@ -65,6 +65,7 @@ from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import ReagentDosingUnit
 
 if TYPE_CHECKING:
@@ -472,8 +473,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
         A solution of ``plant`` in time, or a steady state (one saved time,
         whose values are then the figures).
     params : array-like, optional
-        The parameter vector it was solved with (the plant's defaults if
-        omitted; a kinetic-only vector is padded as a solve pads it).
+        The parameter vector it was solved with (default: the one the solution holds; another raises ``ValueError``; a
+        kinetic-only vector is padded as a solve pads it).
     settings : EvaluationSettings, optional
         What to report; the defaults when omitted.
 
@@ -498,7 +499,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     >>> ev.compliant, ev.energy["total"]  # doctest: +SKIP
     """
     settings = EvaluationSettings() if settings is None else settings
-    params = plant._coerce_params(plant.default_parameters() if params is None else params)
+    params = solution_parameters(plant, solution, params)
     solution = _windowed(solution, settings.window)
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(

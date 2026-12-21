@@ -59,6 +59,7 @@ species:
   composition:
     COD: -3.428571429
     N: 1.0
+  nitrogen_form: oxidized
 - name: XAOB
   phase: particulate
   units: g_COD/m3

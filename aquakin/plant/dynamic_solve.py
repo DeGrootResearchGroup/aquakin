@@ -912,13 +912,15 @@ def _run_one_time_guards(self, t0, params, y0):
         # so a forward jax_adjoint solve never builds it.)
 
 
-def _finalize_solution(self, ts, ys, *, time_factor, time_unit, events_log=None):
+def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_log=None):
     """Wrap a solved ``(ts, ys)`` pair into a :class:`PlantSolution`.
 
     Rescales the native solver times back to the caller's requested unit
     (``time_factor``, native -> requested) and tags the requested unit so the
     solution reports its times in it. Shared by every solve-dispatch path so the
     rescale + construction lives in one place rather than being repeated apiece.
+    The solution keeps ``params``, the full vector the solve ran with, so what
+    is read from it later is read at those parameters.
     """
     if time_factor != 1.0:
         ts = ts / time_factor  # native -> requested unit
@@ -928,6 +930,7 @@ def _finalize_solution(self, ts, ys, *, time_factor, time_unit, events_log=None)
         plant=self,
         events_log=events_log,
         _requested_time_unit=time_unit,
+        params=params,
     )
 
 
@@ -1017,7 +1020,9 @@ def _solve_stable_adjoint(
         ys = ys[None, :]
     else:
         ts = jnp.asarray(t_eval)
-    return self._finalize_solution(ts, ys, time_factor=time_factor, time_unit=time_unit)
+    return self._finalize_solution(
+        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+    )
 
 
 def _stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian):
@@ -1098,7 +1103,9 @@ def _solve_forward_fast(
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=max_steps, what="plant forward_fast solve"
             )
-        return self._finalize_solution(ts, ys, time_factor=time_factor, time_unit=time_unit)
+        return self._finalize_solution(
+            ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+        )
     warnings.warn(
         "forward_fast: the colored-Jacobian start-state guard failed; "
         "falling back to the diffrax forward path for this plant.",
@@ -1213,7 +1220,9 @@ def _solve_jax_adjoint(
     with friendly_solve_errors(what="plant solve"):
         ts, ys, result = jitted(y0, params, None, jnp.asarray(t0), jnp.asarray(t1), t_eval)
         ts, ys = check_solve_result(result, (ts, ys), max_steps=max_steps, what="plant solve")
-    return self._finalize_solution(ts, ys, time_factor=time_factor, time_unit=time_unit)
+    return self._finalize_solution(
+        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+    )
 
 
 def _solve_with_events(
@@ -1283,7 +1292,12 @@ def _solve_with_events(
     if time_factor != 1.0:  # native -> requested unit
         log = [(t / time_factor, name) for t, name in log]
     return self._finalize_solution(
-        res.ts, res.ys, time_factor=time_factor, time_unit=time_unit, events_log=log
+        res.ts,
+        res.ys,
+        params=params,
+        time_factor=time_factor,
+        time_unit=time_unit,
+        events_log=log,
     )
 
 
