@@ -1012,7 +1012,7 @@ species:
   - {{name: SO2, description: "O2", default_concentration: 2.0, units: "g_O2/m3"}}
   - {{name: XS, description: "XS", default_concentration: 0.1, units: "{part_units}"}}
   - {{name: XH, description: "XH", default_concentration: 0.1, units: "{part_units}"}}
-  - {{name: XTSS, description: "TSS", default_concentration: 150.0, units: "{tss_units}"}}
+  - {{name: XTSS, description: "TSS", default_concentration: 150.0, units: "{tss_units}", lumped_tss: true}}
 parameters:
   k: {{value: 0.0, units: "1/d"}}
 reactions:

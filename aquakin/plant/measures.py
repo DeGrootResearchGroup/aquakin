@@ -19,8 +19,9 @@ meant to correspond to what a laboratory or an online sensor measures:
   and nitric oxide are in none of the nitrogen channels (a TN analysis does
   not see them);
 - ``"TP"``: total phosphorus;
-- ``"TSS"``: total suspended solids, from the model's own TSS species (``XTSS``
-  or ``XSS``) or, for the ASM1 family, the benchmark convention
+- ``"TSS"``: total suspended solids, from the species the model declares
+  ``lumped_tss`` (ASM2d's ``XTSS``, ASM3's ``XSS``) or, for the ASM1 family,
+  the benchmark convention
   ``0.75 × (XS + XI + XB_H + XB_A + XP)``;
 - a :class:`Measure`: any other weighted sum (a custom TSS factor, BOD₅, ...);
 - a **measure expression**, the same weighted sum written as text --

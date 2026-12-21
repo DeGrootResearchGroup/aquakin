@@ -274,7 +274,7 @@ species:
   - {name: SS,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XB,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XC,   units: "g_COD/m3", default_concentration: 1.0}
-  - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0}
+  - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0, lumped_tss: true}
 conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth
@@ -289,7 +289,7 @@ model: {name: tss_inconsistent, version: "1.0", description: "test", references:
 species:
   - {name: SS,   units: "g_COD/m3", default_concentration: 1.0}
   - {name: XB,   units: "g_COD/m3", default_concentration: 1.0}
-  - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0}
+  - {name: XTSS, units: "g_TSS/m3", default_concentration: 1.0, lumped_tss: true}
 conditions: [{name: T, units: K, default: 293.15}]
 reactions:
   - name: growth

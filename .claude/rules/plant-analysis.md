@@ -101,7 +101,7 @@ adds `y_all @ dM` for a free composition parameter. Classification:
 COD clips negative (electron acceptor) entries and drops the species declared
 `dissolved_gas` (`utils.composition.dissolved_gases`; ADM1's `S_h2`/`S_ch4`);
 the nitrogen channels read each species' declared `nitrogen_form`
-(`utils.composition.nitrogen_forms`), never its name; `S_gas_*` is in nothing. TSS is a model's `XTSS`/`XSS` species or
+(`utils.composition.nitrogen_forms`), never its name; `S_gas_*` is in nothing. TSS is a model's declared `lumped_tss` species or
 the ASM1 `0.75 × ASM1_TSS_SPECIES`; a model with neither raises. A species
 named like a keyword raises (use a `Measure`). `composition_table` is the
 model's declared table; for one that declares none it finds a shipped base

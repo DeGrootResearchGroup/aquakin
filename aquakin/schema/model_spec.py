@@ -22,6 +22,7 @@ from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACT
 from aquakin.core.hints import did_you_mean
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.ph_solver import check_activity_model
+from aquakin.core.phases import phase_from_name
 from aquakin.core.precipitation import PH_SPECIALS as _PRECIP_PH_SPECIALS
 from aquakin.core.precipitation import VALID_PRECIP_FRACTIONS as _VALID_PRECIP_FRACTIONS
 from aquakin.core.speciation import VALID_TOTAL_KEYS as _VALID_TOTAL_KEYS
@@ -37,6 +38,7 @@ from aquakin.schema.temperature_units import (
     omitted_block_scale_advisories,
     temperature_unit_findings,
 )
+from aquakin.utils.unit_convert import states_currency
 
 
 def _refuse_bool(value):
@@ -122,6 +124,10 @@ class SpeciesSpec(BaseModel):
     # A gas dissolved in the liquid (hydrogen, methane): a sample loses it before
     # it is analyzed, so a measured COD leaves it out whatever its content.
     dissolved_gas: bool = False
+    # The model's lumped suspended solids state (ASM2d's XTSS, ASM3's XSS): the
+    # TSS of its particulates, kept by its reactions. At most one species, which
+    # is particulate.
+    lumped_tss: bool = False
     # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
@@ -852,6 +858,40 @@ def _check_composition_declared(species: list[SpeciesSpec]) -> None:
         )
 
 
+def _check_lumped_tss(species: list[SpeciesSpec]) -> None:
+    """At most one species is the lumped TSS state, and it is particulate.
+
+    A model with a particulate declared in a TSS unit and no lumped TSS state
+    is warned: its clarifiers and TSS channel then fall back to the ASM1
+    estimate (0.75 g TSS per g COD of every particulate). The unit is only a
+    hint for the warning; it decides nothing.
+    """
+    phases = {s.name: s.phase or phase_from_name(s.name) for s in species}
+    flagged = [s.name for s in species if s.lumped_tss]
+    if len(flagged) > 1:
+        raise ValueError(f"species {flagged} all set lumped_tss; a model has one lumped TSS state")
+    for name in flagged:
+        if phases[name] != "particulate":
+            raise ValueError(
+                f"species '{name}' sets lumped_tss but is in the {phases[name]} phase; the "
+                f"lumped TSS state is particulate"
+            )
+    in_tss = [
+        s.name
+        for s in species
+        if phases[s.name] == "particulate" and states_currency(s.units, "TSS")
+    ]
+    if in_tss and not flagged:
+        warnings.warn(
+            f"species {in_tss} are particulates in a TSS unit, but no species sets "
+            f"lumped_tss: the model's TSS is then estimated as 0.75 g TSS per g COD of "
+            f"its particulates. Set `lumped_tss: true` on the state that holds the "
+            f"model's suspended solids, if it has one.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
 def _check_no_namespace_dots(spec: ModelSpec) -> None:
     """Refuse a ``.`` in a reaction or parameter name.
 
@@ -952,6 +992,7 @@ class ModelSpec(BaseModel):
         _warn_limiter_threshold(self.positivity_limiter, self.species, self.reactions)
         _check_populations(self.populations, species_set)
         _check_composition_declared(self.species)
+        _check_lumped_tss(self.species)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species

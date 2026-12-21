@@ -15,6 +15,7 @@ from aquakin.utils.unit_parse import (
     _SCALED_SYMBOLS,
     Dimension,
     parse_scaled_units,
+    parse_units,
 )
 
 # --- scale-aware comparison ---------------------------------------------------
@@ -115,6 +116,31 @@ def _drop_currency(dim: Dimension) -> Dimension:
 
 def _has_currency(dim: Dimension) -> bool:
     return any(k in _CURRENCY_TOKENS for k, _ in dim.tokens)
+
+
+def states_currency(units: str, currency: str) -> bool:
+    """Whether a unit string names the chemical currency ``currency``.
+
+    Parameters
+    ----------
+    units : str
+        A unit string, e.g. ``"g_TSS/m3"``.
+    currency : str
+        A currency token, e.g. ``"TSS"`` or ``"COD"``.
+
+    Returns
+    -------
+    bool
+        ``True`` when ``units`` parses and carries ``currency`` (``g_TSS/m3``
+        and ``kg_TSS/m3`` carry ``TSS``; ``g/m3`` carries none), else ``False``.
+
+    Examples
+    --------
+    >>> states_currency("kg_TSS/m3", "TSS"), states_currency("g/m3", "TSS")
+    (True, False)
+    """
+    dim = parse_units(units)
+    return dim is not None and any(k == currency for k, _ in dim.tokens)
 
 
 def _comparable(a: str, b: str):

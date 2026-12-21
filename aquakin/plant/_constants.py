@@ -68,12 +68,6 @@ ASM1_TSS_SPECIES: tuple[str, ...] = ("XS", "XI", "XB_H", "XB_A", "XP")
 ASM1_TSS_FACTOR: float = 0.75
 
 
-#: Names a model gives the state that carries its total suspended solids
-#: (``XTSS`` in ASM2d, ``XSS`` in ASM3), which the reactions change through the
-#: model's own particulate-to-TSS factors.
-LUMPED_TSS_SPECIES: tuple[str, ...] = ("XTSS", "XSS")
-
-
 def lumped_tss_state(model: CompiledModel) -> str | None:
     """The state that carries a model's suspended solids, or ``None``.
 
@@ -85,10 +79,20 @@ def lumped_tss_state(model: CompiledModel) -> str | None:
     Returns
     -------
     str or None
-        The first of :data:`LUMPED_TSS_SPECIES` the model has (``XTSS`` in
-        ASM2d, ``XSS`` in ASM3), or ``None`` for a model without one (ASM1).
+        The species the model declares ``lumped_tss`` (``XTSS`` in ASM2d,
+        ``XSS`` in ASM3), or ``None`` for a model without one (ASM1).
     """
-    return next((s for s in LUMPED_TSS_SPECIES if s in model.species_index), None)
+    return model.lumped_tss
+
+
+def _declared_tss_state(model: CompiledModel) -> str:
+    """The model's lumped TSS state; ``ValueError`` when it declares none."""
+    if model.lumped_tss is None:
+        raise ValueError(
+            f"model '{model.name}' has no TSS state (no species sets `lumped_tss: true`); "
+            "give the settler's TSS factors explicitly."
+        )
+    return model.lumped_tss
 
 
 def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
@@ -111,7 +115,7 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
     Parameters
     ----------
     model : CompiledModel
-        A model with a ``XTSS`` or ``XSS`` state.
+        A model that declares a lumped TSS state (``lumped_tss``).
     params : jnp.ndarray, optional
         Parameter vector whose stoichiometry is read; the model defaults if
         omitted.
@@ -133,12 +137,7 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
 
     from aquakin.utils.units import units_match
 
-    tss = lumped_tss_state(model)
-    if tss is None:
-        raise ValueError(
-            f"model '{model.name}' has no TSS state ({', '.join(LUMPED_TSS_SPECIES)}); "
-            "give the settler's TSS factors explicitly."
-        )
+    tss = _declared_tss_state(model)
     tss_unit = model.species_units.get(tss, "")
     parts = [s for s in particulate_species(model) if s != tss]
     fixed = [s for s in parts if units_match(model.species_units.get(s, ""), tss_unit) is True]
@@ -174,7 +173,7 @@ def lumped_tss_settler_factors(model: CompiledModel, params=None) -> dict[str, f
     ``tss_factors_per_model_unit=True`` and applies no conversion of its own.
     """
     weights = lumped_tss_weights(model, params=params)
-    tss = next(s for s in LUMPED_TSS_SPECIES if s in weights)
+    tss = _declared_tss_state(model)
     (tss_factor,), _ = grams_per_m3_factors(model, [tss])
     if tss_factor == 1.0:
         return weights
@@ -202,7 +201,7 @@ def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict
         A copy of ``composition`` with the TSS state added.
     """
     weights = lumped_tss_weights(model)
-    tss = next(s for s in LUMPED_TSS_SPECIES if s in weights)
+    tss = _declared_tss_state(model)
     out = dict(composition)
     out.setdefault(tss, sum(w * composition.get(s, 0.0) for s, w in weights.items()))
     return out

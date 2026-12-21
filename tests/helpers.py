@@ -21,7 +21,7 @@ import aquakin
 from aquakin.core.rational import RationalSystem
 from aquakin.core.rational_expr import ONE, Const, Symbol, add, divide, mul, neg
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant._constants import LUMPED_TSS_SPECIES, lumped_tss_weights
+from aquakin.plant._constants import lumped_tss_weights
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
 
@@ -285,7 +285,7 @@ def random_states(model, n_per_species, zero_share, seed=0):
     C = scale * 10.0 ** rng.uniform(-3.0, 1.0, size=(n_per_species * n, n))
     zero = rng.random(C.shape) < zero_share
     zero[np.arange(n_per_species * n), np.repeat(np.arange(n), n_per_species)] = True
-    tss = [i for i, s in enumerate(model.species) if s in LUMPED_TSS_SPECIES]
+    tss = [model.species_index[model.lumped_tss]] if model.lumped_tss else []
     zero[:, tss] = False
     C[zero] = 0.0
     if tss:

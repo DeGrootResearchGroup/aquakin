@@ -706,6 +706,7 @@ def _metadata_fields(spec) -> dict[str, Any]:
         species_units={s.name: prettify_units(s.units) for s in spec.species},
         species_descriptions={s.name: s.description for s in spec.species},
         species_phases={s.name: s.phase or phase_from_name(s.name) for s in spec.species},
+        lumped_tss=next((s.name for s in spec.species if s.lumped_tss), None),
         # The declared conditions; reactors validate runtime SpatialConditions
         # against this list.
         conditions_required=[c.name for c in spec.conditions],

@@ -53,7 +53,7 @@ species:
   - {name: XPHA, default_concentration: 20.0, units: "g_COD/m3", description: "Stored polyhydroxyalkanoates (PHA)", phase: particulate, composition: {COD: 1.0}}
   - {name: XGLY, default_concentration: 180.0, units: "g_COD/m3", description: "Stored glycogen (GLY)", phase: particulate, composition: {COD: 1.0}}
   - {name: XA, default_concentration: 150.0, units: "g_COD/m3", description: "Autotrophic nitrifying organisms (NH4+ to NO3-)", phase: particulate, composition: {COD: 1.0, N: iN_BM, P: iP_BM}}
-  - {name: XTSS, default_concentration: 4450.7, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}}
+  - {name: XTSS, default_concentration: 4450.7, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}, lumped_tss: true}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for
