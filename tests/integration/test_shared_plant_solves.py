@@ -470,3 +470,38 @@ def test_a_second_study_run_compiles_nothing_and_writes_the_same_results(project
     run_study(folder, replace=True)
     assert len(xla_compiles) == before
     assert (folder / "results" / "streams.csv").read_bytes() == first
+
+
+@pytest.mark.parametrize("solved_first", [False, True], ids=["before", "after"])
+def test_an_influent_deleted_from_the_plant_is_refused(make_cstr_plant, solved_first, tmp_path):
+    """Deleting an influent from ``plant.influents`` is refused by the next solve
+    and by ``to_spec`` (#1412), naming the feed and the zero-flow replacement.
+    Before the first solve the feed used to come back and drive the solve;
+    after one, the solve failed with ``KeyError: (None, 'feed')``."""
+    from aquakin.plant.errors import WiringError
+
+    plant = make_cstr_plant()
+    if solved_first:
+        _solve(plant)
+    del plant.influents["feed"]
+    advice = r"'feed' was deleted from plant\.influents.*InfluentSeries\.constant\(model, Q=0\.0\)"
+    with pytest.raises(WiringError, match=advice):
+        _solve(plant)
+    with pytest.raises(WiringError, match=advice):
+        plant.to_spec(tmp_path / "flowsheet.yaml")
+
+
+def test_following_the_deleted_influent_advice_stops_the_feed(make_cstr_plant, simple_model, tmp_path):
+    """The replacement the refusal names, a constant feed of zero flow, stops
+    the feed: the tank decays as ``A = exp(-k t)`` with no inflow, and the
+    plant built from its spec does the same."""
+    from aquakin.plant import InfluentSeries
+
+    plant = make_cstr_plant()
+    _solve(plant)
+    del plant.influents["feed"]
+    plant.influents["feed"] = InfluentSeries.constant(simple_model, Q=0.0)
+    np.testing.assert_allclose(_solve(plant)[:, 0], np.exp(-0.1 * T_EVAL), rtol=1e-6)
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    rebuilt = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(rebuilt)[:, 0], np.exp(-0.1 * T_EVAL), rtol=1e-6)
