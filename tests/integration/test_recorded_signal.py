@@ -122,6 +122,42 @@ def test_the_recorded_kla_drives_the_tank_as_the_independent_ode(aerated):
         )
 
 
+def test_a_record_written_in_minutes_is_put_on_the_plants_seconds_clock(make_cstr_plant):
+    """A record whose times are in minutes drives the tank as the same record in
+    seconds does, its sample times on the plant's clock."""
+    minutes = SignalRecord(np.asarray(KLA_T) / 60.0, KLA, time_unit="min")
+    plant = _aerated(make_cstr_plant, minutes)
+    sol = plant.solve((0.0, T_END), t_eval=T_EVAL, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(sol.C_named("tank", "A")), _reference(), rtol=1e-6)
+    np.testing.assert_allclose(plant.units["kla_log"].input_sample_times(), KLA_T, rtol=1e-15)
+
+
+def test_a_records_time_unit_is_read_written_and_checked(tmp_path):
+    """``t [h]`` in the header is the record's time unit, written back the same;
+    a unit for the values, or a time unit that is not a time, is refused, and a
+    plant with no clock cannot take a record that states one."""
+    hours = SignalRecord([0.0, 1.5], [1.0, 2.0], time_unit="h")
+    path = write_signal_record(hours, tmp_path / "kla.csv")
+    assert path.read_text().splitlines()[0] == "t [h],value"
+    again = read_signal_record(path)
+    assert again.time_unit == "h"
+    assert path.read_bytes() == write_signal_record(again, tmp_path / "again.csv").read_bytes()
+
+    assert hours.clock_factor("h") == 1.0 and SignalRecord([0.0], [1.0]).clock_factor(None) == 1.0
+    np.testing.assert_allclose(hours.times_on("d"), [0.0, 1.5 / 24.0], rtol=1e-15)
+    assert float(hours.at(0.75 / 24.0, "d")) == pytest.approx(1.5, rel=1e-12)
+    with pytest.raises(ValueError, match=r"states its times in 'h', but the plant declares no time_unit"):
+        hours.clock_factor(None)
+    with pytest.raises(ValueError, match=r"a signal record's time_unit must be a unit of time"):
+        SignalRecord([0.0], [1.0], time_unit="kg")
+
+    (tmp_path / "valued.csv").write_text("t [h],value [1/h]\n0,1\n")
+    with pytest.raises(ValueError, match=r"states the unit '1/h' for its values"):
+        read_signal_record(tmp_path / "valued.csv")
+    with pytest.raises(ValueError, match=r"states its times in 'h'"):
+        RecordedSignal("log", signal_name="kla", record=hours).set_time_unit(None)
+
+
 def test_the_gradient_through_a_recorded_signal_matches_a_finite_difference(aerated):
     """Reverse mode through the solve to the decay constant, against a central
     difference of the same solve (the record itself is no parameter)."""
