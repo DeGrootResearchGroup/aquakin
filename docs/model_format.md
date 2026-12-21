@@ -575,11 +575,8 @@ remove:
 
 The derived file is merged onto the base before it is validated:
 
-- `remove:` first drops the entries it names from the base, so a name the
-  file removes and declares is replaced; a name not there is an error. A
-  species it removes, and the file does not declare again, also loses its
-  coefficient in every reaction, so `remove: {species: [XND]}` takes XND out of
-  `asm1`'s matrix. A rate or another block that still names it is an error.
+- `remove:` first drops what it names from the base (an unknown name is an error), so a
+  name declared again is replaced; a species not declared again leaves every stoichiometry.
 - In `species:`, `conditions:`, `reactions:` and `populations:`, an entry
   whose `name` is in the base changes only the fields it gives (a new `rate`
   keeps the reaction's `stoichiometry`); a new name is added at the end. One
