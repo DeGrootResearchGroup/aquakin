@@ -1,0 +1,34 @@
+model:
+  name: dose_decay
+  version: "1.0"
+  description: "First-order decay A -> B whose rate scales with a dimensionless dose factor f, for testing."
+  references: []
+
+species:
+  - name: A
+    description: "Reactant"
+    units: mol/L
+    default_concentration: 1.0
+  - name: B
+    description: "Product"
+    units: mol/L
+    default_concentration: 0.0
+
+conditions:
+  - name: f
+    description: "Dose factor (a lamp's relative intensity along a track); scales the rate."
+    units: "-"
+    default: 1.0
+
+reactions:
+  - name: A_to_B
+    description: "First-order decay at k f."
+    rate: "k * [A] * {f}"
+    parameters:
+      k:
+        value: 0.1
+        units: "s-1"
+        bounds: [1.0e-3, 10.0]
+    stoichiometry:
+      A: -1
+      B: +1

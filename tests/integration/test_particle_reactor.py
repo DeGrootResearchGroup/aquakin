@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.conftest import FIXTURES
 
 
 def test_constant_track_matches_batch(simple_model):
@@ -196,16 +197,24 @@ def test_integrate_ensemble_forwards_adjoint_and_dtmax(simple_model):
         assert jnp.all(jnp.isfinite(sol.C))
 
 
-def test_short_spike_in_track_is_not_stepped_over(temperature_decay_model):
+@pytest.fixture(scope="module")
+def dose_decay_model():
+    """A -> B at ``k [A] f`` with a dimensionless dose factor ``f``. A track
+    spanning ``f`` over four decades cannot be written as a temperature, which
+    is refused off the kelvin scale (#1591)."""
+    return aquakin.load_model_from_file(FIXTURES / "dose_decay.yaml")
+
+
+def test_short_spike_in_track_is_not_stepped_over(dose_decay_model):
     """A one-second spike in a 1000 s track (a particle passing a UV lamp) is
     resolved at default settings: ``A(T) = exp(-k * integral of f dt)`` for the
-    rate ``k * [A] * f`` (here ``f = T / 293.15``). The adaptive step used to
+    rate ``k * [A] * f``. The adaptive step used to
     grow past the spike with no stage inside it and return ``exp(-k * f0 * T)``
     (0.905 against 0.333)."""
-    model = temperature_decay_model
+    model = dose_decay_model
     t = np.array([0.0, 636.5, 637.0, 637.5, 1000.0])
     f = np.array([1e-3, 1e-3, 20.0, 1e-3, 1e-3])
-    track = aquakin.Track(t=jnp.asarray(t), fields={"T": jnp.asarray(293.15 * f)})
+    track = aquakin.Track(t=jnp.asarray(t), fields={"f": jnp.asarray(f)})
     sol = aquakin.ParticleTrackReactor(model, track, n_save=5).solve(jnp.asarray([1.0, 0.0]))
     exact = np.exp(-0.1 * np.trapezoid(f, t))
     # Linear interpolation of f is exact for the trapezoid dose; the adaptive
@@ -227,16 +236,16 @@ def test_default_atol_follows_a_start_below_the_reference(reference_one_model, s
     np.testing.assert_allclose(sol.C_named("A"), exact, rtol=2e-4, atol=0)
 
 
-def test_order5_track_lands_on_both_samples_and_save_times(temperature_decay_model):
+def test_order5_track_lands_on_both_samples_and_save_times(dose_decay_model):
     """With ``order=5`` the track's steps land on its samples and on the save
     times together: the spike is resolved and every saved value is a step end,
     ``A(t) = exp(-k * dose(t))`` with the trapezoid dose of the linear ``f``."""
     t = np.array([0.0, 636.5, 637.0, 637.5, 1000.0])
     f = np.array([1e-3, 1e-3, 20.0, 1e-3, 1e-3])
-    track = aquakin.Track(t=jnp.asarray(t), fields={"T": jnp.asarray(293.15 * f)})
+    track = aquakin.Track(t=jnp.asarray(t), fields={"f": jnp.asarray(f)})
     settings = aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(order=5))
     sol = aquakin.ParticleTrackReactor(
-        temperature_decay_model, track, n_save=9, settings=settings
+        dose_decay_model, track, n_save=9, settings=settings
     ).solve(jnp.asarray([1.0, 0.0]))
     ts = np.asarray(sol.t)
     # The dose of the piecewise-linear f to s: exact as a trapezoid over the

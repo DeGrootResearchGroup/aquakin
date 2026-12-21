@@ -228,7 +228,12 @@ class CFDReactor(SolverAttributes):
                     f"conditions[{name!r}] has shape {arr.shape}, expected ({n_cells},)."
                 )
             cond_np[name] = arr
-        refuse_conditions_on_other_scale(self.model.condition_units, cond_np, "CFDReactor.step")
+        # A non-finite cell is on no scale: ``on_nan`` decides what becomes of it.
+        refuse_conditions_on_other_scale(
+            self.model.condition_units,
+            {name: arr[np.isfinite(arr)] for name, arr in cond_np.items()},
+            "CFDReactor.step",
+        )
         cond_jax = {name: jnp.asarray(arr) for name, arr in cond_np.items()}
 
         dt_f = float(dt)
