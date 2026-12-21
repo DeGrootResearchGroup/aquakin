@@ -8,7 +8,6 @@ pressures and methane mass flow over a solution, per day.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import jax
@@ -18,10 +17,16 @@ from aquakin.core.gases import R_GAS
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
+from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import time_average
 from aquakin.plant.solution_parameters import solution_parameters
-from aquakin.plant.units import BiogasHeadspaceUnit, StaticTemperatureUnit
+from aquakin.plant.units import (
+    BiogasHeadspaceUnit,
+    ReactionTemperatureUnit,
+    StaticReactionTemperatureUnit,
+    StaticTemperatureUnit,
+)
 
 
 @dataclass
@@ -116,7 +121,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
 
     T_ref = pv("T_ref_gas")
     R_T, p_h2o = _adm1_gas_constants_at(
-        pv("R_T"), pv("p_h2o"), T_ref, _digester_T(plant.units[name], p, T_ref)
+        pv("R_T"), pv("p_h2o"), T_ref, _digester_T(plant, solution, name, params_full, T_ref)
     )
     P_atm, k_P = pv("P_atm"), pv("k_P")
     s_h2 = solution.C_named(name, "S_gas_h2")
@@ -145,11 +150,25 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
 _ADM1_P_H2O_DH_OVER_R = 5290.0
 
 
-def _digester_T(unit, unit_params, T_ref: float) -> float:
-    """The digester's operating temperature in kelvin: its static temperature
-    at ``unit_params``, or ``T_ref`` for a unit or model without one."""
-    T = unit.static_temperature_K(unit_params) if isinstance(unit, StaticTemperatureUnit) else None
-    return T_ref if T is None else float(T)
+def _digester_T(plant, solution, name: str, params_full, T_ref: float):
+    """The digester's temperature in kelvin at each saved time: the one its
+    ``rhs`` ran its kinetics at (its static ``T`` for the heated digester, the
+    feed's for a tank that follows it), so the gas is reported at the
+    temperature the headspace state evolved at; ``T_ref`` for a unit or model
+    without one."""
+    unit = plant.units[name]
+    if isinstance(unit, StaticReactionTemperatureUnit):
+        T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params_full))
+    elif isinstance(unit, ReactionTemperatureUnit):
+        T = unit_terms(plant, solution, params_full, [name], _reaction_temperature)[name]
+    else:
+        T = None
+    return T_ref if T is None else T
+
+
+def _reaction_temperature(unit, t, state, inputs, signals, params):
+    """A unit's kinetics temperature (:class:`~aquakin.plant.units.ReactionTemperatureUnit`)."""
+    return unit.reaction_temperature_K(inputs, signals, params)
 
 
 def _adm1_gas_constants_at(R_T, p_h2o, T_ref, T) -> tuple[float, float]:
@@ -160,7 +179,7 @@ def _adm1_gas_constants_at(R_T, p_h2o, T_ref, T) -> tuple[float, float]:
     reported biogas is the gas the model vents at that temperature.
     """
     shift = 1.0 / T_ref - 1.0 / T
-    return R_T * (T / T_ref), p_h2o * math.exp(_ADM1_P_H2O_DH_OVER_R * shift)
+    return R_T * (T / T_ref), p_h2o * jnp.exp(_ADM1_P_H2O_DH_OVER_R * shift)
 
 
 def _headspace_digester_gas(plant, solution, name, unit_params) -> DigesterGas:
@@ -204,6 +223,41 @@ def per_day_factor(plant) -> float:
         to); otherwise the number of the plant's time units in a day.
     """
     return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+
+
+#: The temperature (°C) BSM2 heats its digester to, which the heating takes for
+#: a digester whose model has no temperature.
+BSM2_DIGESTER_T_C = 35.0
+
+
+def digester_temperature_C(plant, params) -> float:
+    """The temperature (°C) the anaerobic digester is held at.
+
+    Its static temperature (its ``T`` parameter) at ``params``; 35 °C, BSM2's,
+    for a digester whose model has no temperature.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    params : jnp.ndarray
+        The plant's full parameter vector.
+
+    Returns
+    -------
+    float
+
+    Raises
+    ------
+    NoDigesterError
+        If the plant has no digester (:func:`digester_unit_name`).
+    """
+    name = digester_unit_name(plant)
+    unit = plant.units[name]
+    plant._build_parameter_layout()
+    p = plant._params_for_unit(name, params)
+    T = unit.static_temperature_K(p) if isinstance(unit, StaticTemperatureUnit) else None
+    return BSM2_DIGESTER_T_C if T is None else float(T) - ZERO_CELSIUS
 
 
 def digester_feed(plant) -> str | None:
