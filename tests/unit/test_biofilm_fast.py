@@ -346,3 +346,13 @@ def test_dtmax_warns_when_time_unit_rescales(simple_model, uniform_conditions):
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # native units: nothing to flag
         r.solve(jnp.array([1.0, 0.0]), t_span=(0.0, 0.6))
+
+
+def test_an_atol_set_after_construction_is_tiled_over_the_layers(simple_model, uniform_conditions):
+    """A per-species ``atol`` set on a built biofilm reactor is resolved to its
+    ``(n_layers + 1, n_species)`` state as one given at construction is, and a
+    later ``rtol`` change leaves it as set (issue #1486)."""
+    r = _tiny(simple_model, uniform_conditions)
+    r.atol = [1e-9, 2e-9]
+    r.rtol = 1e-3
+    np.testing.assert_array_equal(r.atol, np.tile([1e-9, 2e-9], (3, 1)))

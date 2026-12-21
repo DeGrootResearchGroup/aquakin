@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import jax.numpy as jnp
@@ -29,8 +30,8 @@ from aquakin.integrate._common import (
 )
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
-    atol_reference_scale,
     check_solve_result,
+    init_atol,
     jitted_span_solve,
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
@@ -165,8 +166,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         )
         init_solver_settings(self, model, settings)
         self.conditions = conditions
-        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
-        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
+        init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
         # The forward-sensitivity solves' compile cache (the plain solve uses the
         # shared cache, :func:`cached_jitted_solver`).
         self._sens_jit_cache: dict = {}

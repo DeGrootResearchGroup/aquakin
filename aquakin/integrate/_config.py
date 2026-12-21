@@ -7,14 +7,17 @@ Not part of the public API; ``aquakin.integrate._common`` re-exports every name.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import diffrax
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.model import CompiledModel
+from aquakin.core.tracing import is_traced
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.conditions import SpatialConditions
@@ -544,12 +547,18 @@ def check_finite_gradient(value, *, what: str, remedy: str) -> None:
 
 class SolverAttributes:
     """The attributes :func:`~aquakin.integrate._solver.init_solver_settings`
-    stores on a reactor, declared.
+    stores on a reactor, declared, and the reactor's live ``atol``.
 
-    Annotations only: no values, methods or ``__init__``. Every reactor that
-    calls ``init_solver_settings`` inherits this class (through
+    No values or ``__init__``. Every reactor that calls
+    ``init_solver_settings`` inherits this class (through
     :class:`GradientCheckMixin`, or directly), so a type checker, and a reader,
     sees what ``self.model`` or ``self.dtmax`` is where the reactor reads it.
+
+    ``atol`` is a property, so a solve reads the tolerances the reactor holds
+    now: an ``atol`` set after construction is used as given, and a defaulted
+    one (``SolverSettings(atol=None)``) is resolved from the current ``rtol``,
+    so a later ``rtol`` change moves it too. The reactor sets it up with
+    :func:`~aquakin.integrate._solver.init_atol`.
     """
 
     model: CompiledModel
@@ -563,6 +572,40 @@ class SolverAttributes:
     factormax: float | None
     solver: diffrax.AbstractSolver | None
     atol_reference_scale: float | None
+    _atol_given: Any
+    _resolve_atol: Callable[..., jnp.ndarray]
+    _default_reference_scale: float | None
+
+    @property
+    def atol(self) -> jnp.ndarray:
+        """The absolute tolerance the next solve uses, resolved against ``rtol``.
+
+        The value set (``SolverSettings.atol``, or a later assignment) is
+        resolved to the reactor's state shape; ``None`` gives the default noise
+        floor at the current ``rtol``. The resolved array is kept while neither
+        changes, so a solve that hits the compile cache resolves nothing.
+        """
+        given, rtol = self._atol_given, self.rtol
+        memo = self.__dict__.get("_atol_memo")
+        if memo is not None and memo[0] is given and memo[1] == rtol:
+            return memo[2]
+        # A first read inside a trace (a solve under jax.jit) still resolves a
+        # concrete value to a concrete array, which can be kept; one resolved
+        # from a traced atol belongs to that trace and is not kept.
+        with jax.ensure_compile_time_eval():
+            atol = self._resolve_atol(given, rtol=rtol)
+        if not is_traced(atol):
+            self._atol_memo = (given, rtol, atol)
+        return atol
+
+    @atol.setter
+    def atol(self, value: Any) -> None:
+        # Resolve now, so a value of the wrong shape is refused where it is set.
+        self._resolve_atol(value, rtol=self.rtol)
+        self._atol_given = value
+        # An explicit atol is used as given; only the default floor is lowered
+        # for a start below the model's reference scale.
+        self.atol_reference_scale = self._default_reference_scale if value is None else None
 
 
 class GradientCheckMixin(SolverAttributes):

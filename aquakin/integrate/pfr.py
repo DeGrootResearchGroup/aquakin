@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 import diffrax
 import jax
@@ -27,8 +28,8 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import SolverSettings
 from aquakin.integrate._solver import (
     SampledCallable,
-    atol_reference_scale,
     check_solve_result,
+    init_atol,
     interpolated_conditions,
     solve_status,
     state_scaled_atol,
@@ -132,9 +133,8 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         self.n_points = int(n_points)
         self.length = float(length)
         self.velocity = float(velocity)
-        self.atol = resolve_state_atol(model, settings.atol, rtol=settings.rtol)
         # A default floor is lowered for an inlet below the model's reference scale.
-        self.atol_reference_scale = atol_reference_scale(model, settings.atol)
+        init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
 
         self.n_locations = max(conditions.n_locations, 1)
         if self.n_locations == 1:

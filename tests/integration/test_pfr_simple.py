@@ -207,3 +207,21 @@ def test_default_atol_follows_an_inlet_below_the_reference(reference_one_model, 
     for s in (sol, sens_sol):
         np.testing.assert_allclose(s.C_named("A"), exact, rtol=2e-4, atol=0)
     np.testing.assert_allclose(S[1:, 0, 0], -x[1:] * exact[1:], rtol=2e-3, atol=0)
+
+
+def test_pfr_atol_set_after_a_solve_is_used_by_the_next_solve(simple_model):
+    """The PFR compiles its ``atol`` into the solve, so the compile-cache key
+    must follow a later ``reactor.atol``: the next solve equals, bit for bit,
+    that of a PFR built with it (issue #1486)."""
+    def pfr(**settings):
+        return aquakin.PlugFlowReactor(
+            simple_model, aquakin.SpatialConditions.uniform(1, T=293.15), n_points=11,
+            length=5.0, velocity=0.5, settings=aquakin.SolverSettings(rtol=1e-2, **settings))
+
+    C0 = jnp.asarray([1.0, 0.0])
+    reactor = pfr()
+    first = reactor.solve(C0).C
+    reactor.atol = [1e-12, 1e-12]
+    later = reactor.solve(C0).C
+    np.testing.assert_array_equal(later, pfr(atol=[1e-12, 1e-12]).solve(C0).C)
+    assert np.max(np.abs(np.asarray(later - first))) > 1e-6

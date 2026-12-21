@@ -103,7 +103,9 @@ Every reactor takes its solver configuration as one keyword-only value,
   lowered in proportion to its largest entry, so it is still solved to `rtol`.
   `atol` may be a per-species array (use
   `model.atol({...})` to build one) when trace intermediates sit orders of
-  magnitude below the bulk species.
+  magnitude below the bulk species. A reactor's `rtol` and `atol` can also be
+  set after it is built (`reactor.atol = model.atol({...})`); the next solve
+  uses them, and a defaulted `atol` follows the current `rtol`.
 - `integrator=IntegratorConfig(...)` — the ESDIRK order, step caps, and Jacobian
   strategy. See [Choosing the integrator](#choosing-the-integrator).
 - `diff=DifferentiationConfig(...)` — how a solve under `jax.grad` is
