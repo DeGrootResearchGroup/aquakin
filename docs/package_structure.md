@@ -298,6 +298,7 @@ aquakin/
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
+│   │   ├── clock_defaults.py        # per-day defaults given on the plant's clock (day_default, fill_plant)
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
 │   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing),
 │   │   │                            #   re-derived when a loop is edited
