@@ -128,6 +128,12 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   `release_held_states` first frees a held state (zero row and zero rate).
 - **`converged` also needs a stable root** (`root_growth_rate <= tol`), taken on
   `J` before `release_held_states`: PTC can land on washout inside the basin.
+  It must leave out only a state absent (below `eps * floor`) at the start
+  **and** at the root (`start=y0`): PTC itself cuts a washing-out population to
+  near zero, so judging absence at the root alone drops the mode that grows.
+  Do not apply it to a forward-integration result: a non-smooth unit (the
+  Takács `takacs` interface flux) gives `jacfwd` positive eigenvalues at a root
+  the dynamics do reach.
 - **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
   so without it a small or kg/m3 biomass has its growth reversed.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
