@@ -259,14 +259,14 @@ def test_storage_sbr_coupling_pattern_feeds_the_holding_volume(asm1):
                    feed="storage", storage_volume=800.0)
     cp = unit.coupling_pattern()
     n, m = net.n_species, unit.state_size
-    assert m == 2 * n + 3                       # [C, V, clarity, C_s, V_s]
+    assert m == 2 * n + 4                       # [C, V, clarity, ratio, C_s, V_s]
     expected_inlet = np.zeros((m, n), dtype=bool)
-    expected_inlet[n + 2: 2 * n + 2] = np.eye(n, dtype=bool)
+    expected_inlet[n + 3: 2 * n + 3] = np.eye(n, dtype=bool)
     assert np.array_equal(cp.inlet_pattern, expected_inlet)
     base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
     feed = {"feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}
     out = _output_state_pattern(unit, unit.initial_state(), feed, None, {}, jnp.asarray(0.0))
-    assert np.array_equal(out[:, n + 2: 2 * n + 2], np.eye(n, dtype=bool))
+    assert np.array_equal(out[:, n + 3: 2 * n + 3], np.eye(n, dtype=bool))
     times = [s + 0.5 * float(phases[p].duration) for p, s in enumerate(unit._phase_starts)]
     _superset_holds(unit, lambda: {
         "feed": Stream(Q=jnp.asarray(300.0), C=base_C, model=net)}, times=times, n=6)
