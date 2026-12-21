@@ -55,6 +55,7 @@ import threading
 from collections import OrderedDict
 
 from aquakin.plant.derived import snapshot, unit_snapshot
+from aquakin.plant.errors import WiringError
 
 #: The most compiled programs the process-wide store keeps; the least recently
 #: used is dropped first. A study run uses up to about three (an initial steady
@@ -304,7 +305,8 @@ def check_settings(plant) -> None:
 
 
 def adopt_replaced_influents(plant) -> None:
-    """Take an influent replaced in ``plant.influents`` as the one given.
+    """Take an influent replaced in ``plant.influents`` as the one given, and
+    refuse one deleted from it.
 
     ``add_influent`` keeps the series it was given (``_influents_added``, which
     the plant's clock re-expresses and a spec writes) and puts a copy on the
@@ -317,11 +319,30 @@ def adopt_replaced_influents(plant) -> None:
     replacement (:func:`check_settings` compares the influents only from the
     first solve on), and the clock resolution would put the given series back.
 
+    A deleted entry is refused: its feed is still wired to its inlet, and the
+    clock resolution would put the given series back, so the solve would apply
+    a feed the caller removed. A feed is removed with ``Plant.remove_influent``,
+    which takes its wiring too.
+
     Parameters
     ----------
     plant : Plant
         The plant whose influents to check.
+
+    Raises
+    ------
+    WiringError
+        If an influent added with ``add_influent`` was deleted from
+        ``plant.influents``.
     """
+    deleted = [name for name in plant._influents_put if name not in plant.influents]
+    if deleted:
+        name = deleted[0]
+        raise WiringError(
+            f"The influent {name!r} was deleted from plant.influents, but it is still "
+            f"wired to the plant, so a solve or a saved spec would still feed it. "
+            f"Remove a feed with plant.remove_influent({name!r}) instead."
+        )
     replaced = {
         name: series
         for name, series in plant.influents.items()

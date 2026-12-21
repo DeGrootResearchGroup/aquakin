@@ -101,10 +101,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   / list item set (not an array changed in place) drops the programs and ends
   sharing. Keep state derived from a setting in private fields read through
   `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
-  `materialize_control_loops` re-derives the loops' PI controllers. **Read
-  `_influents_added` only after `adopt_replaced_influents`**, which takes an
-  entry of `plant.influents` that is not the plant's copy (`_influents_put`) as
-  the one given; else a replacement is lost before the first solve.
+  `materialize_control_loops` re-derives the loops' PI controllers. **Read `_influents_added` only after
+  `adopt_replaced_influents`**, which takes an entry of `plant.influents` that is not the plant's copy
+  (`_influents_put`) as the one given and refuses a deleted one (owner's decision, #1412: a feed is
+  removed with `Plant.remove_influent`, `plant/wiring.py`); else a replacement is lost before the first solve.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key
