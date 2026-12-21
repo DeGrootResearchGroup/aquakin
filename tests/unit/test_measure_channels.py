@@ -467,3 +467,11 @@ def test_composition_expression_errors(name, kwargs, error, match, request):
 
     with pytest.raises(error, match=match):
         composition_expression(request.getfixturevalue(name), **kwargs)
+
+
+def test_asmn_n2o_counts_the_inert_organic_nitrogen_as_asm1_does(asm1, asmn_n2o):
+    """``asmn_n2o``'s inert particulates carry its debris content i_XD, as
+    ASM1's carry i_XP (both 0.06 g N/g COD), so TKN and TN weigh XI alike."""
+    for channel in ("TKN", "TN"):
+        weights = [measure_map(m, (channel,)).W[m.species_index["XI"], 0] for m in (asm1, asmn_n2o)]
+        assert weights == [pytest.approx(0.06, rel=1e-12)] * 2

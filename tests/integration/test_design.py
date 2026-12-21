@@ -505,7 +505,8 @@ def test_sludge_metrics_evaluates_a_varying_influent_once_over_many_save_times(
     V = sum(float(plant.units[n].volume) for n in m.reactor_units)
     assert pytest.approx(V / mean(Q_t), rel=1e-9) == m.HRT
     params = plant._params_for_unit(m.reactor_units[0], plant.default_parameters())
-    bod = np.asarray(derived_BOD(jnp.asarray(C_t), asm1, params=params))
+    # The influent's BOD5 is raw sewage's: 0.65 of the biodegradable COD.
+    bod = 0.65 * np.asarray(derived_BOD(jnp.asarray(C_t), asm1, params=params)) / 0.25
     assert pytest.approx(mean(Q_t * bod) / (m.mlss * V), rel=1e-9) == m.FM
 
 
@@ -592,7 +593,7 @@ def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
     Q = np.array([float(f.Q) for f in feed])
     C = {s: np.array([float(f.C[asm2d.species_index[s]]) for f in feed]) for s in asm2d.species}
     cod = sum(C[s] for s in ("SF", "SA", "SI", "XI", "XS", "XH", "XPAO", "XPHA", "XAUT"))
-    bod = 0.25 * (
+    bod = 0.65 * (  # raw sewage's BOD5 of the biodegradable COD
         C["SF"] + C["SA"] + C["XPHA"] + (1.0 - p["fSI"]) * C["XS"]
         + (1.0 - p["fXI"]) * (C["XH"] + C["XPAO"] + C["XAUT"])
     )
