@@ -20,6 +20,7 @@ from aquakin.plant.bsm import (
     build_bsm2,
     evaluate_bsm2,
 )
+from aquakin.plant.results import PlantSolution
 
 
 @pytest.fixture(scope="module")
@@ -106,7 +107,10 @@ def test_aeration_energy_reads_the_kla_parameters(evaluated):
     plant, sol, params, ev = evaluated
     full = plant._coerce_params(params)
     doubled = full.at[plant.parameter_index("tank4.kla")].set(2.0 * BSM2_KLA[3])
-    ev2 = evaluate_bsm2(plant, sol, doubled)
+    # The same states read at another kLa: a solution that holds no vector
+    # (``sol`` refuses one other than its own).
+    bare = PlantSolution(t=sol.t, state=sol.state, plant=plant)
+    ev2 = evaluate_bsm2(plant, bare, doubled)
     added = BSM2_DO_SATURATION / 1800.0 * BSM2_TANK_VOLUMES[3] * BSM2_KLA[3]
     assert ev2.aeration_energy == pytest.approx(ev.aeration_energy + added, rel=1e-6)
 
