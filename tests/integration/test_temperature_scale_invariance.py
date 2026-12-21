@@ -29,7 +29,7 @@ import aquakin.integrate
 from aquakin import SpatialConditions
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant.catalog import build_unit, load_model_file, unit_kinds
+from aquakin.plant.catalog import build_unit, unit_kinds
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.schema.loader import (
     load_model,
@@ -38,7 +38,7 @@ from aquakin.schema.loader import (
     shipped_model_names,
 )
 from aquakin.utils.unit_convert import temperature_scale
-from tests.catalog_cases import BUILDABLE, MODEL_FILES
+from tests.catalog_cases import BUILDABLE
 from tests.model_variants import compiled, temperature_scale_of, with_temperature_on_other_scale
 
 #: Two temperatures away from every reference temperature a shipped model uses
@@ -335,11 +335,6 @@ def test_the_catalogue_kinds_with_conditions_are_checked():
     """Every kind with a ``conditions`` setting has settings that build it."""
     assert _CONDITIONED_KINDS
     assert set(_CONDITIONED_KINDS) <= set(BUILDABLE)
-
-
-@pytest.fixture(scope="module")
-def catalogue_models():
-    return {k: load_model_file(v) for k, v in MODEL_FILES.items()}
 
 
 @pytest.mark.parametrize("kind", _CONDITIONED_KINDS)

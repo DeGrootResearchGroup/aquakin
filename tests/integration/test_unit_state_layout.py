@@ -14,11 +14,11 @@ import pytest
 
 import aquakin
 from aquakin.core.phases import PHASES
-from aquakin.plant.catalog import build_unit, load_model_file
+from aquakin.plant.catalog import build_unit
 from aquakin.plant.plant import Plant
 from aquakin.plant.state_layout import STATE_PHASES, layout_inventory
 from aquakin.plant.units import SignedStateUnit, Unit, unit_model
-from tests.catalog_cases import BUILDABLE, MODEL_FILES
+from tests.catalog_cases import BUILDABLE
 
 #: Catalogue kinds plus the variants whose layouts differ: a lumped settler with
 #: a soluble holdup, a growing biofilm, a filtered primary clarifier, an SBR with
@@ -41,14 +41,9 @@ VARIANTS = {
 CASES = {k: (k, v) for k, v in BUILDABLE.items()} | VARIANTS
 
 
-@pytest.fixture(scope="module")
-def project_models():
-    return {k: load_model_file(v) for k, v in MODEL_FILES.items()}
-
-
-def _build(name, project_models):
+def _build(name, catalogue_models):
     kind, settings = CASES[name]
-    return build_unit(kind, "u", settings, models=project_models)
+    return build_unit(kind, "u", settings, models=catalogue_models)
 
 
 def _unit_params(unit):
@@ -74,12 +69,12 @@ STATEFUL_UNITS = sorted(n for n in CASES if n not in {"influent", "activated_slu
 
 
 @pytest.mark.parametrize("name", STATEFUL_UNITS)
-def test_every_entry_is_classed_and_held_somewhere(name, project_models):
+def test_every_entry_is_classed_and_held_somewhere(name, catalogue_models):
     """Each entry has a known phase; a non-material entry (phase ``none``)
     carries nothing; each carried species is the model's; every compartment
     named has a positive, finite volume at the unit's initial state, and no other
     volume is given."""
-    unit = _build(name, project_models)
+    unit = _build(name, catalogue_models)
     assert isinstance(unit, Unit)
     layout = unit.state_layout()
     assert layout.names == tuple(unit.state_names())
@@ -110,26 +105,26 @@ def test_every_entry_is_classed_and_held_somewhere(name, project_models):
                                        for k in range(1, 9)}}),
     ],
 )
-def test_compartment_volumes_follow_the_settings(name, expected, project_models):
+def test_compartment_volumes_follow_the_settings(name, expected, catalogue_models):
     """The volumes come from the unit's settings: the tank volume, the settler
     area times height per layer, the carrier area times film thickness per
     layer, the delay's ``tau``."""
-    unit = _build(name, project_models)
+    unit = _build(name, catalogue_models)
     volumes = unit.compartment_volumes(unit.initial_state(), _unit_params(unit))
     for c, v in expected.items():
         assert float(volumes[c]) == pytest.approx(v, rel=1e-12)
 
 
-def test_the_headspace_volume_is_the_gas_volume_setting(project_models):
-    unit = _build("headspace_digester", project_models)
+def test_the_headspace_volume_is_the_gas_volume_setting(catalogue_models):
+    unit = _build("headspace_digester", catalogue_models)
     volumes = unit.compartment_volumes(unit.initial_state(), _unit_params(unit))
     assert float(volumes["gas"]) == pytest.approx(unit.gas_volume, rel=1e-12)
 
 
 @pytest.mark.parametrize("name", ["storage", "sbr", "sbr_storage"])
-def test_a_variable_volume_is_read_from_the_state(name, project_models):
+def test_a_variable_volume_is_read_from_the_state(name, catalogue_models):
     """A tank whose level varies holds its contents at the ``V`` state."""
-    unit = _build(name, project_models)
+    unit = _build(name, catalogue_models)
     y = np.asarray(unit.initial_state(), dtype=float).copy()
     names = list(unit.state_names())
     y[names.index("V")] = 37.0
@@ -141,10 +136,10 @@ def test_a_variable_volume_is_read_from_the_state(name, project_models):
         assert float(volumes["storage"]) == 11.0
 
 
-def test_the_adm1_digester_holds_its_gas_species_in_the_headspace(adm1, project_models):
+def test_the_adm1_digester_holds_its_gas_species_in_the_headspace(adm1, catalogue_models):
     """The headspace states are phase ``gas``, held at ``V_gas`` (the model
     parameter); every other species is held in the liquid."""
-    unit = _build("digester", project_models)
+    unit = _build("digester", catalogue_models)
     entries = {e.name: e for e in unit.state_layout().entries}
     gas = {s for s in adm1.species if adm1.species_phases[s] == "gas"}
     assert gas == {"S_gas_h2", "S_gas_ch4", "S_gas_co2"}
@@ -157,8 +152,8 @@ def test_the_adm1_digester_holds_its_gas_species_in_the_headspace(adm1, project_
     assert float(volumes["gas"]) == float(params[adm1.param_index["V_gas"]]) == 300.0
 
 
-def test_the_headspace_digester_classes_its_gas_states_as_gas(project_models):
-    unit = _build("headspace_digester", project_models)
+def test_the_headspace_digester_classes_its_gas_states_as_gas(catalogue_models):
+    unit = _build("headspace_digester", catalogue_models)
     model = unit.model
     gas = [e for e in unit.state_layout().entries if e.name.startswith("gas.")]
     assert gas, "the plant-wide model declares dissolved gases"
@@ -168,11 +163,11 @@ def test_the_headspace_digester_classes_its_gas_states_as_gas(project_models):
         assert e.unit == model.units_of(sp)
 
 
-def test_a_lumped_settler_layer_carries_one_gram_of_tss_per_gram(project_models):
+def test_a_lumped_settler_layer_carries_one_gram_of_tss_per_gram(catalogue_models):
     """A ``layer<k>.TSS`` entry carries the particulate species at the default
     solids composition, scaled so the TSS it carries is the TSS it holds, and
     marks N and P as estimates with the unit's own caveats."""
-    unit = _build("clarifier_lumped", project_models)
+    unit = _build("clarifier_lumped", catalogue_models)
     tss = [e for e in unit.state_layout().entries if e.name.endswith(".TSS")]
     assert len(tss) == unit.n_layers
     factors = dict(zip(unit.particulate_species, unit._part_tss_factors, strict=True))
@@ -183,23 +178,23 @@ def test_a_lumped_settler_layer_carries_one_gram_of_tss_per_gram(project_models)
     assert unit.state_layout().caveats() == unit.inventory_caveats()
 
 
-def test_a_per_species_settler_states_no_caveat(project_models):
-    unit = _build("clarifier", project_models)
+def test_a_per_species_settler_states_no_caveat(catalogue_models):
+    unit = _build("clarifier", catalogue_models)
     assert unit.composition_mode == "per_species"
     assert unit.state_layout().caveats() == {}
 
 
 @pytest.mark.parametrize("name", STATEFUL_UNITS)
-def test_signed_entries_are_those_the_steady_clamp_leaves_free(name, project_models):
-    unit = _build(name, project_models)
+def test_signed_entries_are_those_the_steady_clamp_leaves_free(name, catalogue_models):
+    unit = _build(name, catalogue_models)
     expected = tuple(unit.signed_states()) if isinstance(unit, SignedStateUnit) else ()
     assert unit.state_layout().signed == expected
 
 
-def test_a_sensor_of_a_signal_has_signed_lags(project_models):
+def test_a_sensor_of_a_signal_has_signed_lags(catalogue_models):
     sensor = build_unit(
         "sensor", "s", {"signal_name": "x", "measured_signal": "kla", "tau": 0.01, "order": 3},
-        models=project_models,
+        models=catalogue_models,
     )
     assert sensor.state_layout().signed == ("lag_1", "lag_2", "lag_3")
 
@@ -218,18 +213,18 @@ def _random_state(unit, seed=0):
     return jnp.asarray(np.abs(y0) * 10 ** rng.uniform(-1, 1, y0.shape) + 0.01)
 
 
-def test_a_tank_holds_its_volume_times_its_concentrations(project_models):
-    unit = _build("cstr", project_models)
+def test_a_tank_holds_its_volume_times_its_concentrations(catalogue_models):
+    unit = _build("cstr", catalogue_models)
     y = _random_state(unit)
     inv, content = _inventory(unit, y)
     for q, vec in content.items():
         assert float(inv[q]) == pytest.approx(1000.0 * float(np.dot(y, vec)), rel=1e-13)
 
 
-def test_the_delay_holds_tau_times_its_loads(project_models):
+def test_the_delay_holds_tau_times_its_loads(catalogue_models):
     """The delay's state is the load in transit per unit time, so it holds
     ``tau * L`` of each species (#1615)."""
-    unit = _build("delay", project_models)
+    unit = _build("delay", catalogue_models)
     y = _random_state(unit)
     inv, content = _inventory(unit, y)
     loads = np.asarray(y)[: unit.model.n_species]
@@ -237,8 +232,8 @@ def test_the_delay_holds_tau_times_its_loads(project_models):
         assert float(inv[q]) == pytest.approx(0.01 * float(np.dot(loads, vec)), rel=1e-13)
 
 
-def test_the_digester_holds_liquid_at_its_volume_and_gas_at_v_gas(adm1, project_models):
-    unit = _build("digester", project_models)
+def test_the_digester_holds_liquid_at_its_volume_and_gas_at_v_gas(adm1, catalogue_models):
+    unit = _build("digester", catalogue_models)
     y = _random_state(unit)
     inv, content = _inventory(unit, y)
     gas = np.asarray([adm1.species_phases[s] == "gas" for s in adm1.species])
@@ -248,10 +243,10 @@ def test_the_digester_holds_liquid_at_its_volume_and_gas_at_v_gas(adm1, project_
 
 
 @pytest.mark.parametrize("name", ["ifas", "ifas_growing"])
-def test_an_ifas_tank_holds_its_bulk_and_its_film(name, project_models):
+def test_an_ifas_tank_holds_its_bulk_and_its_film(name, catalogue_models):
     """The bulk at the tank volume plus each layer at ``V * A_V * L_f / n``,
     ``L_f`` read from the state when the film grows."""
-    unit = _build(name, project_models)
+    unit = _build(name, catalogue_models)
     y = np.asarray(_random_state(unit))
     n, layers = unit.model.n_species, unit.n_layers
     thickness = y[-1] if unit.dynamic_thickness else 1e-4
@@ -263,8 +258,8 @@ def test_an_ifas_tank_holds_its_bulk_and_its_film(name, project_models):
         assert float(inv[q]) == pytest.approx(expected, rel=1e-13)
 
 
-def test_the_sbr_holds_its_tank_and_its_holding_volume(project_models):
-    unit = _build("sbr_storage", project_models)
+def test_the_sbr_holds_its_tank_and_its_holding_volume(catalogue_models):
+    unit = _build("sbr_storage", catalogue_models)
     y = np.asarray(_random_state(unit))
     names = list(unit.state_names())
     n = unit.model.n_species
@@ -276,10 +271,10 @@ def test_the_sbr_holds_its_tank_and_its_holding_volume(project_models):
         assert float(inv[q]) == pytest.approx(expected, rel=1e-13)
 
 
-def test_a_settler_inventory_traces_over_saved_states(project_models):
+def test_a_settler_inventory_traces_over_saved_states(catalogue_models):
     """The mass balance maps the inventory over every saved state, so the
     volumes and the inventory must trace: a vmap gives each state's own."""
-    unit = _build("clarifier_lumped", project_models)
+    unit = _build("clarifier_lumped", catalogue_models)
     params = _unit_params(unit)
     content = _content(unit.model)
     states = jnp.stack([_random_state(unit, seed) for seed in range(3)])
