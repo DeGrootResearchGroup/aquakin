@@ -475,7 +475,7 @@ def test_a_second_study_run_compiles_nothing_and_writes_the_same_results(project
 @pytest.mark.parametrize("solved_first", [False, True], ids=["before", "after"])
 def test_an_influent_deleted_from_the_plant_is_refused(make_cstr_plant, solved_first, tmp_path):
     """Deleting an influent from ``plant.influents`` is refused by the next solve
-    and by ``to_spec`` (#1412), naming the feed and the zero-flow replacement.
+    and by ``to_spec`` (#1412), naming the feed and ``remove_influent``.
     Before the first solve the feed used to come back and drive the solve;
     after one, the solve failed with ``KeyError: (None, 'feed')``."""
     from aquakin.plant.errors import WiringError
@@ -484,24 +484,87 @@ def test_an_influent_deleted_from_the_plant_is_refused(make_cstr_plant, solved_f
     if solved_first:
         _solve(plant)
     del plant.influents["feed"]
-    advice = r"'feed' was deleted from plant\.influents.*InfluentSeries\.constant\(model, Q=0\.0\)"
+    advice = r"'feed' was deleted from plant\.influents.*plant\.remove_influent\('feed'\)"
     with pytest.raises(WiringError, match=advice):
         _solve(plant)
     with pytest.raises(WiringError, match=advice):
         plant.to_spec(tmp_path / "flowsheet.yaml")
 
 
-def test_following_the_deleted_influent_advice_stops_the_feed(make_cstr_plant, simple_model, tmp_path):
-    """The replacement the refusal names, a constant feed of zero flow, stops
-    the feed: the tank decays as ``A = exp(-k t)`` with no inflow, and the
-    plant built from its spec does the same."""
-    from aquakin.plant import InfluentSeries
+def _two_fed_tank(simple_model):
+    """The single-CSTR tank (V = 100) with a second inlet: ``feed`` gives
+    Q = 10 of A = 1, ``extra`` Q = 10 of A = 3."""
+    from aquakin.plant import CSTRUnit
+    from tests.helpers import constant_feed
+
+    plant = Plant("two_fed", time_unit="s")
+    plant.add_unit(CSTRUnit(name="tank", model=simple_model, volume=100.0,
+                            input_port_names=["inlet", "inlet2"], conditions={"T": 293.15}))
+    plant.add_influent("feed", constant_feed(simple_model), to="tank.inlet")
+    plant.add_influent("extra", constant_feed(simple_model, C=(3.0, 0.0)), to="tank.inlet2")
+    return plant
+
+
+def _two_fed(volume=100.0):
+    """The two-fed tank's closed form at ``T_EVAL``: q = 0.2, the mixed feed A = 2."""
+    q, k, a_feed = 20.0 / volume, 0.1, 2.0
+    a_star = q * a_feed / (q + k)
+    return a_star + (1.0 - a_star) * np.exp(-(q + k) * T_EVAL)
+
+
+@pytest.mark.parametrize("solved_first", [False, True], ids=["before", "after"])
+def test_a_removed_influent_no_longer_feeds_the_plant(simple_model, solved_first):
+    """``remove_influent`` takes the feed and its wiring (#1412): the tank then
+    follows the closed form of the one feed left, before a solve or after one
+    (no compiled program of the two-fed plant is reused), and the plant's
+    influents and parameters no longer name it."""
+    plant = _two_fed_tank(simple_model)
+    if solved_first:
+        np.testing.assert_allclose(_solve(plant)[:, 0], _two_fed(), rtol=1e-6)
+    plant.remove_influent("extra")
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0), rtol=1e-6)
+    assert list(plant.influents) == ["feed"]
+    assert not any(c.from_port == "extra" for c in plant.connections)
+
+
+def test_a_removed_influent_is_not_written_to_the_spec(simple_model, tmp_path):
+    """The spec of a plant whose influent was removed names neither it nor its
+    connection, and the plant built from it solves the remaining feed."""
+    plant = _two_fed_tank(simple_model)
+    plant.remove_influent("extra")
+    spec = plant.to_spec(tmp_path / "flowsheet.yaml")
+    assert "extra" not in spec["units"]
+    assert not any("extra" in str(c) for c in spec["connections"])
+    rebuilt = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    np.testing.assert_allclose(_solve(rebuilt)[:, 0], _tank(100.0), rtol=1e-6)
+
+
+def test_following_the_deleted_influent_advice_removes_the_feed(simple_model):
+    """The refusal's advice, ``plant.remove_influent(name)``, works after the
+    entry was already deleted: the tank solves the one feed left."""
+    plant = _two_fed_tank(simple_model)
+    _solve(plant)
+    del plant.influents["extra"]
+    plant.remove_influent("extra")
+    np.testing.assert_allclose(_solve(plant)[:, 0], _tank(100.0), rtol=1e-6)
+
+
+def test_removing_a_tanks_only_feed_leaves_its_inlet_unfed(make_cstr_plant):
+    """A port with nothing wired is refused by a solve, as for a plant built
+    that way: removing the tank's only influent leaves ``tank.inlet`` unfed,
+    and the solve names it and how to wire one."""
+    from aquakin.plant.errors import WiringError
 
     plant = make_cstr_plant()
-    _solve(plant)
-    del plant.influents["feed"]
-    plant.influents["feed"] = InfluentSeries.constant(simple_model, Q=0.0)
-    np.testing.assert_allclose(_solve(plant)[:, 0], np.exp(-0.1 * T_EVAL), rtol=1e-6)
-    plant.to_spec(tmp_path / "flowsheet.yaml")
-    rebuilt = Plant.from_spec(tmp_path / "flowsheet.yaml")
-    np.testing.assert_allclose(_solve(rebuilt)[:, 0], np.exp(-0.1 * T_EVAL), rtol=1e-6)
+    plant.remove_influent("feed")
+    with pytest.raises(WiringError, match=r"input ports nothing feeds: \['tank\.inlet'\]"):
+        _solve(plant)
+
+
+def test_removing_an_unknown_influent_is_refused(make_cstr_plant):
+    """An influent the plant lacks is the plant's not-found error, with a hint."""
+    from aquakin.plant.errors import UnknownUnitError
+
+    plant = make_cstr_plant()
+    with pytest.raises(UnknownUnitError, match=r"Unknown influent 'fed'.*\['feed'\].*Did you mean: feed"):
+        plant.remove_influent("fed")

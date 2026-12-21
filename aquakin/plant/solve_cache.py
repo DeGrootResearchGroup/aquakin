@@ -321,8 +321,8 @@ def adopt_replaced_influents(plant) -> None:
 
     A deleted entry is refused: its feed is still wired to its inlet, and the
     clock resolution would put the given series back, so the solve would apply
-    a feed the caller removed. A feed is stopped by replacing it with one of
-    zero flow, which this function then adopts.
+    a feed the caller removed. A feed is removed with ``Plant.remove_influent``,
+    which takes its wiring too.
 
     Parameters
     ----------
@@ -340,10 +340,8 @@ def adopt_replaced_influents(plant) -> None:
         name = deleted[0]
         raise WiringError(
             f"The influent {name!r} was deleted from plant.influents, but it is still "
-            f"wired to the plant, so a solve or a saved spec would still feed it. To "
-            f"stop that feed, replace it with one of zero flow instead: "
-            f"plant.influents[{name!r}] = InfluentSeries.constant(model, Q=0.0), with "
-            f"the feed's model."
+            f"wired to the plant, so a solve or a saved spec would still feed it. "
+            f"Remove a feed with plant.remove_influent({name!r}) instead."
         )
     replaced = {
         name: series
