@@ -128,13 +128,13 @@ shipped model is: `docs/model_catalog.md`.
   leaves out. A yield-dependent derived coefficient still belongs in the
   stoichiometry.
 - **The conservation checks are advisory**: `check_conservation()` /
-  `check_nitrogen()` never run at load and return the violations rather than
-  raising. Both count the N2 a model without an N2 state releases through
-  `dinitrogen_credit` (`utils/balance.py`); do not credit it anywhere else. A model with no `composition:` falls back to
-  `aquakin.composition_table` (ADM1's table built from its parameters, or the
-  table of the shipped model it has the species of) so the API is uniform;
-  `auto` does **not** use that fallback, requires declared `composition:`, and
-  refuses a content written as an expression.
+  `check_nitrogen()` never run at load and return the violations. Both credit
+  the N2 a model without an N2 state releases through `dinitrogen_credit`
+  (`utils/balance.py`) only, which reads the declared `nitrogen_form`, never a
+  name (a `gas` form: no credit; several `oxidized` and no gas: `nitrate=`).
+  Without `composition:` a model falls back to `aquakin.composition_table`
+  (ADM1's, or the table of the shipped model it has the species of); `auto`
+  does **not**: it requires declared contents, none an expression.
 - **Acknowledge a conservation finding (`conservation_acknowledged:`) only for
   a named convention** (an open boundary, concentrations on different volumes):
   an unexplained one is a stoichiometry error. The shipped set is pinned in
