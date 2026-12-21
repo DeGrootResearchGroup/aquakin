@@ -6,7 +6,7 @@ temperature) and the named constants of an influent's temperature expression
 parameters, so a sweep or a study can set them. A value on the other scale
 there (``tank.T = 15``) runs the kinetics some 270 kelvin cold and gives finite
 numbers, as a Celsius condition given to a reactor would;
-:func:`refuse_parameter_temperatures_on_other_scale` refuses it with the one
+:func:`checked_temperatures` refuses it with the one
 check every other entry point uses
 (:func:`~aquakin.core.temperature.refuse_temperature_on_other_scale`).
 
@@ -29,8 +29,8 @@ from aquakin.plant.influent import InfluentExpression
 from aquakin.plant.kinetic import KineticUnit
 
 
-def refuse_parameter_temperatures_on_other_scale(plant, params) -> None:
-    """Refuse a temperature ``params`` sets on the other scale.
+def checked_temperatures(plant, params):
+    """``params``, refused if a temperature it sets is on the other scale.
 
     Checks each kinetic unit's ``"<unit>.T"`` (kelvin), and the temperature of
     each influent expression whose named constants ``params`` sets, read with
@@ -44,6 +44,11 @@ def refuse_parameter_temperatures_on_other_scale(plant, params) -> None:
     params : jnp.ndarray
         The plant's full parameter vector.
 
+    Returns
+    -------
+    jnp.ndarray
+        ``params``, unchanged.
+
     Raises
     ------
     ValueError
@@ -51,7 +56,7 @@ def refuse_parameter_temperatures_on_other_scale(plant, params) -> None:
         parameter or the influent and gives the value to pass.
     """
     if is_traced(params):
-        return
+        return params
     index = plant._plant_param_index()
     for name, unit in plant.units.items():
         key = f"{name}.T"
@@ -65,3 +70,4 @@ def refuse_parameter_temperatures_on_other_scale(plant, params) -> None:
             series.check_temperature_scale(
                 values, owner=f"influent '{name}' (at these parameters):"
             )
+    return params

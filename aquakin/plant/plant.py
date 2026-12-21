@@ -100,7 +100,7 @@ from aquakin.plant.temperature import (
     TemperatureModel,
     inlet_flow_temperature,
 )
-from aquakin.plant.temperature_check import refuse_parameter_temperatures_on_other_scale
+from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -1150,8 +1150,7 @@ class Plant:
         only the kinetic length -- e.g. one built by concatenating the model
         defaults, the convention before flow setpoints became parameters -- is
         padded with the default flow setpoints, so existing parameter vectors
-        keep working unchanged. A temperature the vector sets in Celsius is
-        refused (:mod:`aquakin.plant.temperature_check`).
+        keep working unchanged; one on the wrong temperature scale is refused.
         """
         self._build_parameter_layout()
         params = jnp.asarray(params)
@@ -1164,8 +1163,7 @@ class Plant:
                 f"params has shape {params.shape}, expected ({total},) "
                 f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
             )
-        refuse_parameter_temperatures_on_other_scale(self, params)
-        return params
+        return checked_temperatures(self, params)
 
     def default_parameters(self) -> jnp.ndarray:
         """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
