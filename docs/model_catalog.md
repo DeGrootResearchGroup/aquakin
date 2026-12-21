@@ -98,6 +98,16 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   temperature `T`: ASM2's temperature dependence for the processes taken from
   it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
   coefficient from Meijer (2004).
+  Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
+  replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
+  of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
+  14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
+  phosphate released, glycogen consumed) and the anoxic PHB, glycogen and
+  nitrate match the measurements. Known limitations: once phosphate is used
+  up, aerobic PHA consumption stops and glycogen formation consumes PAO
+  biomass, so ammonium rises where the measured ammonium falls; anoxic
+  phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
+  falls to about 1; and acetate uptake runs ahead of the measured uptake.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
