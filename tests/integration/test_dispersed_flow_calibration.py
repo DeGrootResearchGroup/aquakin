@@ -336,6 +336,22 @@ def reference_profiles(simple_model):
     }
 
 
+def test_solve_sensitivity_at_the_outlet_matches_a_central_difference(simple_model):
+    """The forward sensitivity ``solve_sensitivity`` returns, of the outlet at
+    ``t_end`` in ``k`` and the dispersion number, at the default tolerance,
+    against the central differences above (step 1e-5): to 1e-4, as there
+    (measured: 2e-6 and 1.4e-5). The fast tier's value check of the forward
+    sensitivity; the tight comparison below, at every time and at a probe, reads
+    nine reference solves at ``rtol=1e-11`` (about 30 s) and is slow."""
+    _, S = reactor(simple_model).solve_sensitivity(
+        C0, (0.0, 60.0), T_OBS, params=jnp.array([K]), sens_params=["A_to_B.k", "dispersion_number"]
+    )
+    by_k = central_difference(lambda k: outlet(simple_model, k, D)[-1], K, 1e-5)
+    by_d = central_difference(lambda d: outlet(simple_model, K, d)[-1], D, 1e-5)
+    np.testing.assert_allclose(S[-1, 0, :], [by_k, by_d], rtol=1e-4)
+
+
+@pytest.mark.slow  # nine reference solves at rtol 1e-11 (about 30 s) and the sensitivity
 @pytest.mark.parametrize("position", [None, 0.5])
 def test_solve_sensitivity_matches_a_central_difference(
     simple_model, reference_profiles, position
