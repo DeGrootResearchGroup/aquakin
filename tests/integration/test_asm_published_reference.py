@@ -229,6 +229,28 @@ def test_value_constants_match_published(name):
             f"{name}.{param} = {got}, published {expected}")
 
 
+def test_asm2d_tud_anoxic_acetate_uptake_is_one_and_a_half_times_the_anaerobic():
+    """The maximum anoxic acetate uptake rate is 1.5 * qAc (Meijer 2004, Table 6b;
+    Kuba et al. 1994, Table 2): 12 per day at 20 deg C, not the 1.2 (0.15 * qAc)
+    the model once shipped (#1547). Anoxic storage of SA runs at qAc_NO with no
+    eta factor, so at a state saturating in acetate, nitrate and poly-P, and with
+    no oxygen, it takes acetate up 1.5 times as fast as anaerobic storage of SA
+    runs without nitrate."""
+    net = aquakin.load_model("asm2d_tud")
+    params = net.default_parameters()
+    pv = {n: float(params[i]) for n, i in net.param_index.items()}
+    assert pv["qAc"] == pytest.approx(8.0)
+    assert pv["qAc_NO"] == pytest.approx(1.5 * pv["qAc"])
+
+    cond = net.default_conditions().fields
+    saturated = {"SA": 1e6, "SO": 0.0, "XPP": 0.05, "XGLY": 1e6, "XPAO": 1.0}
+    anoxic = _reaction_rate(net, "Anoxic_storage_of_SA", params,
+                            net.concentrations({**saturated, "SNO": 1e6}), cond)
+    anaerobic = _reaction_rate(net, "Anaerobic_storage_of_SA", params,
+                               net.concentrations({**saturated, "SNO": 0.0}), cond)
+    assert anoxic / anaerobic == pytest.approx(1.5, rel=1e-3)
+
+
 @pytest.mark.parametrize("name", _MODELS)
 def test_group_kinetics_use_their_own_constants(name):
     """Each nitrifier / PAO process depends on its own group's half-saturation
