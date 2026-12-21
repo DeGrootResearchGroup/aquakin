@@ -471,8 +471,7 @@ _FIELDS = {
     "digester_T_C": (
         "number",
         "Digester temperature",
-        f"The temperature the digester is heated to (°C). Empty: "
-        f"{_EVALUATION_DEFAULTS.digester_T_C:g}.",
+        "The temperature the digester is heated to (°C). Empty: the digester's own.",
         None,
     ),
     "n_chains": ("integer", "Chains", "Independent chains (at least 2, for R-hat).", 4),
