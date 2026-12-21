@@ -44,13 +44,13 @@ def _feed(m):
     return InfluentSeries.constant(m, Q=Q, **FEED)
 
 
-def _tank_plant(m, internal_recycle=RECYCLE):
+def _tank_plant(m, internal_recycle=RECYCLE, zones=ZONES):
     p = Plant("tank", time_unit="d")
     p.add_unit(
         ActivatedSludgeTank(
             "basin",
             m,
-            ZONES,
+            zones,
             conditions=T,
             aeration=Aeration(kla=240.0, alpha=0.8),
             internal_recycle=internal_recycle,
@@ -135,11 +135,13 @@ def test_the_mass_balance_closes_across_the_tank(asm1):
 def test_the_gradient_through_a_zones_kla_matches_a_finite_difference(asm1):
     """d(oxygen in aer1 after 0.5 d)/d(its kla), by AD and by a central
     difference with a relative step of 1e-3, at rtol 1e-9 (they agree to about
-    1e-5). Without the internal recycle: through a recycle loop the plant's
-    reverse-mode gradient is off by more than that, on any plant (#1263)."""
+    1e-6). Without the internal recycle: through a recycle loop the plant's
+    reverse-mode gradient is off by more than that, on any plant (#1263). On
+    the basin's first two zones, an anoxic and an aerated one: the same unit
+    code as all five, in about 18 s rather than a minute."""
     import jax
 
-    p = _tank_plant(asm1, internal_recycle=None)
+    p = _tank_plant(asm1, internal_recycle=None, zones=ZONES[1:3])
     base = p.default_parameters()
     i = p.parameter_index("basin_aer1.kla")
     so = asm1.species.index("SO")
