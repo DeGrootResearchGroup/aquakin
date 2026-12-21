@@ -118,10 +118,11 @@ paths:
   layers, both `composition_mode`s + `soluble_holdup`) and the
   **`ADM1DigesterUnit`** (liquid states at `V_liq`, the three gas-headspace states
   at `V_gas`, via its own `_state_volume_vector(params)` which its `reaction_volumes`
-  also reuses for the reaction integral), and the **`SBRUnit`** (the tank at its
+  also reuses for the reaction integral), the **`SBRUnit`** (the tank at its
   `V`, plus a `feed="storage"` holding volume, `[C_s, V_s]` at the state's
   tail: an inflow the unit holds is inventory, so the balance needs no SBR
-  case). A unit holding a single well-mixed
+  case), and the **`HydraulicDelayUnit`** (its held loads in transit, `tau·L`, at the
+  run's `"<unit>.tau"`). A unit holding a single well-mixed
   liquid volume (`StorageTank` / `MBRUnit`, whose states are
   `[C…, scalar(s)]`) instead declares that volume through **`liquid_volume(state)`**,
   so its inventory is `V·C` (`PrimaryClarifier` too, returning its fixed `volume`,
