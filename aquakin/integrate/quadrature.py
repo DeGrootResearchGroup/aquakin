@@ -121,9 +121,10 @@ class Quadrature(eqx.Module):
             If ``solver`` is not a Runge--Kutta solver with one Butcher tableau:
             the quadrature is built from that tableau's stages.
         """
-        tableau = getattr(solver, "tableau", None)
+        # A Runge--Kutta solver declares its tableau; one with several (an IMEX
+        # pair) has no single set of stages to rebuild.
         if not isinstance(solver, diffrax.AbstractRungeKutta) or not isinstance(
-            tableau, diffrax.ButcherTableau
+            solver.tableau, diffrax.ButcherTableau
         ):
             raise TypeError(
                 "quadratures are integrated from the stages of a Runge--Kutta solver with "
@@ -236,9 +237,10 @@ class QuadratureSolver(diffrax.AbstractSolver):
 
     Notes
     -----
-    Diffrax hands a solver its term wrapped for the direction of time, so the
-    state's term is built as a call of that wrapped term, keeping the state's
-    rows: the state's right-hand side is evaluated exactly as in the plain solve.
+    The inner step is handed the plain solve's own term (diffrax's direction
+    wrapper around an ``ODETerm`` of the state's right-hand side): any other
+    route to the same values, such as slicing the joined field, can compile to
+    differently rounded arithmetic under the coloured Jacobian's linearization.
     A solve forward in time is assumed (``t1 > t0``), as every aquakin solve is.
     """
 
@@ -271,15 +273,21 @@ class QuadratureSolver(diffrax.AbstractSolver):
         """The vector field of the flat ``[y; q]``."""
         return terms.vf(t0, y0, args)
 
-    def _state_terms(self, terms):
-        """The term of the state alone: the plain solve's right-hand side, read
-        through ``terms`` with the quadrature rows (which it ignores) at zero."""
-        n, pad = self.n, self.size
+    @staticmethod
+    def _state_terms(terms):
+        """The terms of the state alone: ``terms`` with the :class:`Quadrature`
+        term replaced by an ``ODETerm`` of its own right-hand side, inside
+        whatever diffrax wrapped it in. The inner step then runs on exactly the
+        term a plain solve hands it."""
 
-        def state_field(t, y, args):
-            return terms.vf(t, jnp.concatenate([y, jnp.zeros(pad, y.dtype)]), args)[:n]
+        def state_term(term):
+            if isinstance(term, diffrax.ODETerm) and isinstance(term.vector_field, Quadrature):
+                return diffrax.ODETerm(term.vector_field.rhs)
+            return term
 
-        return diffrax.ODETerm(state_field)
+        return jax.tree_util.tree_map(
+            state_term, terms, is_leaf=lambda x: isinstance(x, diffrax.ODETerm)
+        )
 
     def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
         """One inner step of the state, and the quadrature over its stages."""
