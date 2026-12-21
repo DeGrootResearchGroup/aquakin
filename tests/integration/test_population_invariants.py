@@ -242,9 +242,9 @@ model: {name: hand_built}
 species:
   - {name: S, composition: {COD: 1.0}}
   - {name: NH4, composition: {N: 1.0}}
-  - {name: NO2, composition: {COD: -3.4285714285714284, N: 1.0}}
-  - {name: NO3, composition: {COD: -4.571428571428571, N: 1.0}}
-  - {name: N2, composition: {COD: -1.714285714285714, N: 1.0}}
+  - {name: NO2, composition: {COD: -3.4285714285714284, N: 1.0}, nitrogen_form: oxidized}
+  - {name: NO3, composition: {COD: -4.571428571428571, N: 1.0}, nitrogen_form: oxidized}
+  - {name: N2, composition: {COD: -1.714285714285714, N: 1.0}, nitrogen_form: gas}
   - {name: XH, composition: {COD: 1.0}}
   - {name: XA, composition: {COD: 1.0}}
 parameters:
@@ -308,7 +308,7 @@ def test_a_biomass_is_found_from_the_rates(tmp_path, composition, found):
         .replace("{nitrifier_stoichiometry}", "{NH4: -1, NO2: 1, XA: 0.1}")
     )
     if composition is None:
-        text = re.sub(r", composition: \{[^}]*\}", "", text)
+        text = re.sub(r", composition: \{[^}]*\}(, nitrogen_form: \w+)?", "", text)
     model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
     assert self_growing(model) == found
 

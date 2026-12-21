@@ -86,12 +86,16 @@ def test_a_flattened_copy_without_composition_borrows_the_shipped_table(tmp_path
     import yaml
 
     from aquakin.schema.loader import shipped_model_data
-    from aquakin.utils.composition import composition_base
+    from aquakin.utils.composition import composition_base, nitrogen_forms
 
     data = shipped_model_data("asm1")
     data["model"] = {**data["model"], "name": "asm1_snapshot"}
     data["species"] = [
-        {k: v for k, v in sp.items() if k not in ("composition", "excluded_from_lab_cod")}
+        {
+            k: v
+            for k, v in sp.items()
+            if k not in ("composition", "excluded_from_lab_cod", "nitrogen_form")
+        }
         for sp in data["species"]
     ]
     copy = aquakin.load_model_from_file(_write(tmp_path, yaml.safe_dump(data)))
@@ -108,6 +112,8 @@ def test_a_flattened_copy_without_composition_borrows_the_shipped_table(tmp_path
         )
     assert copy.composition(params=p)["XB_H"] == {"COD": 1.0, "N": 0.1}
     assert copy.check_conservation() == asm1.check_conservation()
+    # ... and the nitrogen forms its species declare, which no species of the copy does.
+    assert nitrogen_forms(copy) == {"SNO": "oxidized"}
 
 
 def test_shipped_table_follows_the_phosphorus_content_of_ss():

@@ -46,12 +46,12 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The aeration history and the digester gas read a tank's or the digester's
     # slice of the run's parameter vector.
     "plant/aeration_history.py": frozenset({"_coerce_params", "_params_for_unit"}),
-    "plant/biogas.py": frozenset({"_build_parameter_layout", "_coerce_params", "_params_for_unit"}),
+    "plant/biogas.py": frozenset({"_build_parameter_layout", "_params_for_unit"}),
     # The BSM1 builder sets the benchmark's ASM1 set as the plant's defaults.
     "plant/bsm/bsm1.py": frozenset({"_parameter_defaults"}),
-    # The BSM evaluation pads the parameters and reads the activated-sludge
-    # model's composition for its effluent averages.
-    "plant/bsm/evaluation.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    # The BSM evaluation reads the activated-sludge model's composition for its
+    # effluent averages.
+    "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),
     # Calibration and identifiability address units and endpoints by name.
     "plant/calibrate.py": frozenset(
         {
@@ -65,7 +65,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         }
     ),
     # Sludge metrics read the reactors' model parameters for the BOD load.
-    "plant/design.py": frozenset({"_coerce_params", "_params_for_unit"}),
+    "plant/design.py": frozenset({"_params_for_unit"}),
     # A unit's volume, read from the plant's parameter vector when it is one.
     "plant/sized.py": frozenset({"_coerce_params", "_params_for_unit"}),
     # The influent readers take an influent's offset and constants from its slots, padding
@@ -129,6 +129,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     ),
     # The solve cache resets the plant's per-structure caches and flags, and
     # settles the structure (derived controllers, evaluation order) once.
+    # A solution is read at the vector it was solved with, a given one padded first.
+    "plant/solution_parameters.py": frozenset({"_coerce_params"}),
     "plant/solve_cache.py": frozenset(
         {
             "_colored",

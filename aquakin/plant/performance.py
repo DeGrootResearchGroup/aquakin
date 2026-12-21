@@ -41,6 +41,7 @@ from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
     digester_gas,
+    digester_temperature_C,
     digester_unit_name,
 )
 from aquakin.plant.calibrate import PlantObservable
@@ -65,6 +66,7 @@ from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import ReagentDosingUnit
 
 if TYPE_CHECKING:
@@ -292,8 +294,10 @@ class EvaluationSettings:
     digester_feed_T_C : float
         The digester feed's temperature (°C) for its heating, used when the
         plant's streams carry no temperature. Default 15.
-    digester_T_C : float
-        The temperature the digester is heated to (°C). Default 35.
+    digester_T_C : float or None
+        The temperature the digester is heated to (°C). Default ``None``: the
+        digester's own temperature (its ``T`` parameter at the run's
+        parameters), else 35 °C, BSM2's, for a digester without one.
     """
 
     channels: tuple = DEFAULT_CHANNELS
@@ -306,7 +310,7 @@ class EvaluationSettings:
     roles: dict | None = None
     aeration_system: AerationSystem | None = None
     digester_feed_T_C: float = 15.0
-    digester_T_C: float = 35.0
+    digester_T_C: float | None = None
 
 
 @dataclass
@@ -472,8 +476,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
         A solution of ``plant`` in time, or a steady state (one saved time,
         whose values are then the figures).
     params : array-like, optional
-        The parameter vector it was solved with (the plant's defaults if
-        omitted; a kinetic-only vector is padded as a solve pads it).
+        The parameter vector it was solved with (default: the one the solution holds; another raises ``ValueError``; a
+        kinetic-only vector is padded as a solve pads it).
     settings : EvaluationSettings, optional
         What to report; the defaults when omitted.
 
@@ -498,7 +502,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     >>> ev.compliant, ev.energy["total"]  # doctest: +SKIP
     """
     settings = EvaluationSettings() if settings is None else settings
-    params = plant._coerce_params(plant.default_parameters() if params is None else params)
+    params = solution_parameters(plant, solution, params)
     solution = _windowed(solution, settings.window)
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(
@@ -796,7 +800,10 @@ def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
         }
     if _BOD in channels:
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
-        values[_BOD] = np.asarray(derived_BOD(s.C, s.model, params=unit_params))
+        # In g/m³ whatever the model's units (ADM1's kg COD), as the COD
+        # channel is, so the label borrowed from COD below is the value's.
+        bod = derived_BOD(grams_per_m3(s.C, s.model), s.model, params=unit_params)
+        values[_BOD] = np.asarray(bod)
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
     units = {c: known.get(c, "") for c in values}
     if _BOD in values:
@@ -928,7 +935,10 @@ def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     methane = digester_gas(plant, solution, params).methane_production()
     Q = plant.stream(solution, feed, params).Q
     T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
-    heating = heating_energy(solution.t, Q, T, T_target_C=settings.digester_T_C)
+    T_target = settings.digester_T_C
+    if T_target is None:
+        T_target = digester_temperature_C(plant, params)
+    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
     return {"methane": methane, "heating": heating}
 
 

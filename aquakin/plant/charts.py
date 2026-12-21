@@ -32,6 +32,7 @@ from aquakin.plant.saved.common import time_window
 from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
+from aquakin.plant.solution_parameters import solution_parameters
 
 __all__ = [
     "SERIES_TABLES",
@@ -62,8 +63,8 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
         :func:`~aquakin.plant.metrics.derived_BOD`) or measure expressions,
         each named as :func:`~aquakin.plant.measures.channel_name` names it.
     params : array-like, optional
-        The parameter vector the solution was computed with (default: the
-        plant's defaults).
+        The parameter vector the solution was computed with (default:
+        the one the solution holds; another raises ``ValueError``).
 
     Returns
     -------
@@ -80,7 +81,7 @@ def solution_table(solution: PlantSolution, streams, channels, params=None) -> d
         If ``"BOD"`` is asked of a model whose BOD is not determined.
     """
     plant = solution.plant
-    params = plant.default_parameters() if params is None else params
+    params = solution_parameters(plant, solution, params)
     columns: dict = {}
     units: dict = {}
     for stream in streams:
@@ -417,8 +418,8 @@ def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None)
     solution : PlantSolution
     limit : Limit
     params : array-like, optional
-        The parameter vector the solution was computed with (default: the
-        plant's defaults).
+        The parameter vector the solution was computed with (default:
+        the one the solution holds; another raises ``ValueError``).
     window : (float, float), optional
         Only the times in this window, as the evaluation's ``window``.
 
@@ -441,7 +442,7 @@ def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None)
     >>> spec = compliance_chart(plant, solution,
     ...                         Limit("effluent", "TN", 10.0, period=7.0))  # doctest: +SKIP
     """
-    params = plant.default_parameters() if params is None else params
+    params = solution_parameters(plant, solution, params)
     t, Q, values, unit, scale = limit_inputs(plant, solution, params, limit, window)
     return limit_chart(t, Q, values, unit, scale, limit, clock=solution.time_unit or "")
 

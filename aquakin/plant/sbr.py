@@ -63,10 +63,15 @@ from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_correction
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
-from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.kinetic import (
+    AdjustableTemperatureUnit,
+    StaticReactionTemperature,
+    held_temperature_scalars,
+)
 from aquakin.plant.settling import SettlingModel
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.storage import STORAGE_BAND, limited_release
-from aquakin.plant.streams import Stream
+from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -247,7 +252,13 @@ class SBRAeration:
 
 
 @dataclass
-class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class SBRUnit(
+    StaticReactionTemperature,
+    StateOutletsUnit,
+    AdjustableTemperatureUnit,
+    AerationUnit,
+    CouplingAware,
+):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     It is an :class:`~aquakin.plant.cstr.AerationUnit` whose kLa follows its
@@ -1087,14 +1098,18 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         idx = self._phase_index(t)
         q_out = self._decant[idx] * self._setting("decant_flow", params)
         c_decant = self.settling.decant_multiplier(C, V, extra) * C
-        out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model)}
+        # The tank is at its static T (its kinetics run there); the held feed
+        # overflows at the feed's.
+        feed_T = mixed_scalars(inputs, [self.input_port], keys=("T",))
+        tank_T = held_temperature_scalars(self, feed_T, params)
+        out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model, scalars=tank_T)}
         if self._wastes:
             q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
-            out[self.waste_port] = Stream(Q=q_w, C=c_waste, model=self.model)
+            out[self.waste_port] = Stream(Q=q_w, C=c_waste, model=self.model, scalars=tank_T)
         if self._storage:
             overflow = self.storage_flows(t, state, inputs[self.input_port].Q, params)["overflow"]
             C_s = self._split_storage(state)[0]
-            out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model)
+            out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model, scalars=feed_T)
         return out
 
     def _waste_draw(self, idx, C, V, extra, params):
@@ -1202,18 +1217,22 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         # solids -- mass is conserved whatever the settling model reports. A waste
         # draw enters the same way, at the bottom-of-tank concentration.
         convection = q_in / V_safe * (C_in - C) - q_out / V_safe * (c_decant - C)
+        q_w = jnp.zeros(())
         if self._wastes:
             q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
             convection = convection - q_w / V_safe * (c_waste - C)
-            q_out = q_out + q_w
 
         chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
         aeration = self.aeration_term(C, inputs, params, signals, t)
 
         dC = convection + chemistry + aeration
-        dV = jnp.reshape(q_in - q_out, (1,))
-        d_extra = self.settling.extra_rhs(C, V, extra, settle_on, mix_on)
+        dV = jnp.reshape(q_in - q_out - q_w, (1,))
+        # The settling zones evolve, and the draws move them: each draw changes
+        # the bulk the settling state is a ratio to.
+        d_extra = self.settling.extra_rhs(C, V, extra, settle_on, mix_on) + self.settling.draw_rhs(
+            C, V, extra, q_out, q_w
+        )
         if not self._storage:
             return jnp.concatenate([dC, dV, d_extra])
         # The holding volume is a non-reacting mixed tank: the inlet in, the draw
@@ -1316,7 +1335,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
     unit : str
         The SBR's name.
     params : jnp.ndarray, optional
-        The parameters the solve used (defaults to the plant's).
+        The parameters the solve used (default: the one the solution holds; another raises ``ValueError``).
 
     Returns
     -------
@@ -1332,7 +1351,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
         raise ValueError(
             f"'{unit}' is not an SBRUnit with feed='storage'; it has no holding volume."
         )
-    params = plant.default_parameters() if params is None else params
+    params = solution_parameters(plant, solution, params)
 
     def term(u, t, state, inputs, signals, unit_params):
         inflow = inputs[u.input_port].Q

@@ -20,6 +20,7 @@ from aquakin.plant.bsm import (
     build_bsm2,
     evaluate_bsm2,
 )
+from aquakin.plant.results import PlantSolution
 
 
 @pytest.fixture(scope="module")
@@ -106,7 +107,10 @@ def test_aeration_energy_reads_the_kla_parameters(evaluated):
     plant, sol, params, ev = evaluated
     full = plant._coerce_params(params)
     doubled = full.at[plant.parameter_index("tank4.kla")].set(2.0 * BSM2_KLA[3])
-    ev2 = evaluate_bsm2(plant, sol, doubled)
+    # The same states read at another kLa: a solution that holds no vector
+    # (``sol`` refuses one other than its own).
+    bare = PlantSolution(t=sol.t, state=sol.state, plant=plant)
+    ev2 = evaluate_bsm2(plant, bare, doubled)
     added = BSM2_DO_SATURATION / 1800.0 * BSM2_TANK_VOLUMES[3] * BSM2_KLA[3]
     assert ev2.aeration_energy == pytest.approx(ev.aeration_energy + added, rel=1e-6)
 
@@ -565,9 +569,10 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     states = jnp.stack([y0, y0])
-    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
+    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant, params=params)
     hours = PlantSolution(
-        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h"
+        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h",
+        params=params,
     )
     np.testing.assert_allclose(np.asarray(hours.t_native), [0.0, 1.0])
 
@@ -605,7 +610,7 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     t = jnp.asarray([0.0, 0.5, 1.0])
-    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant)
+    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant, params=params)
     ev = evaluate_bsm2(plant, sol, params)
 
     net_heating = max(0.0, ev.heating_energy - 7.0 * ev.methane_production)

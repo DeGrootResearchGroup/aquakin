@@ -40,12 +40,14 @@ from aquakin.plant._constants import (
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import (
+    BOD5_RAW_FACTOR,
     derived_BOD,
     derived_COD,
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import SettledSolidsUnit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -498,7 +500,7 @@ def sludge_metrics(
         A solution from ``plant.solve``. For a representative steady SRT, solve
         to (near) steady state and save a few late points.
     params : jnp.ndarray, optional
-        Plant parameters used for the run (defaults to the plant defaults).
+        Plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
     reactor_units : list of str, optional
         Aeration reactors to count. Defaults to the auto-detected ASM CSTRs.
     influent_name : str, optional
@@ -514,7 +516,9 @@ def sludge_metrics(
     substrate : str, optional
         Substrate measure for the F:M load -- ``"BOD"`` (default) or ``"COD"``,
         each read from the reactors' model (:func:`derived_BOD`,
-        :func:`derived_COD`). A model whose stoichiometry does not determine
+        :func:`derived_COD`). The influent's BOD₅ is that of raw sewage, 0.65
+        of its biodegradable COD (:data:`~aquakin.plant.metrics.BOD5_RAW_FACTOR`),
+        not an effluent's 0.25. A model whose stoichiometry does not determine
         its biodegradable COD raises with ``"BOD"``; use ``"COD"`` for it.
 
     Returns
@@ -542,11 +546,11 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     reactors = _reactor_units(plant, reactor_units)
     model = unit_model(plant.units[reactors[0]])
     if model is None:
         raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
+    params_full = solution_parameters(plant, solution, params)
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
     tss_of(model)
@@ -606,6 +610,7 @@ def sludge_metrics(
             grams_per_m3(inf_C, model),
             model,
             params=plant._params_for_unit(reactors[0], params_full),
+            factor=BOD5_RAW_FACTOR,  # an influent is raw sewage
         )
     else:
         load = derived_COD(grams_per_m3(inf_C, model), model)

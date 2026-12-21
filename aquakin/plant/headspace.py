@@ -37,7 +37,7 @@ from aquakin.plant._constants import PA_PER_BAR, check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.digester import heated_outlet_scalars
-from aquakin.plant.kinetic import KineticUnit
+from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
 from aquakin.plant.units import Biogas, StateOutletsUnit
 
@@ -46,7 +46,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 
 @dataclass
-class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
+class HeadspaceDigesterUnit(
+    StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
+):
     """A continuously fed digester at a fixed temperature, with a gas headspace.
 
     Parameters

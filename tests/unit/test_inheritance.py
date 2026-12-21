@@ -473,3 +473,83 @@ reactions:
     assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
     dcdt = np.asarray(net.dCdt(net.default_concentrations(), net.default_parameters(), {}, 0))
     np.testing.assert_allclose(dcdt, [-0.1, 0.0, 0.1], rtol=1e-12, atol=0)
+
+
+def test_a_removed_species_loses_its_coefficient_in_every_reaction(tmp_path):
+    """`remove: {species: [B]}` takes B out of R's stoichiometry too, so A -> B
+    becomes A -> (nothing) and the model loads without naming B anywhere."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            """
+model: {name: derived, extends: base.yaml}
+remove: {species: [B], reactions: [other]}
+""",
+        )
+    )
+    assert net.species == ["A", "C"]
+    assert _stoich_row(net, "R") == [-1.0, 0.0]
+
+
+@pytest.mark.parametrize("override", ["", "    stoichiometry: {B: null}\n"])
+def test_a_removed_species_may_still_be_nulled_by_hand(tmp_path, override):
+    """A file that also writes the removed species as null loads the same."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    reactions = f"reactions:\n  - name: R\n{override}" if override else ""
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            "model: {name: derived, extends: base.yaml}\n"
+            "remove: {species: [B], reactions: [other]}\n" + reactions,
+        )
+    )
+    assert _stoich_row(net, "R") == [-1.0, 0.0]
+
+
+def test_a_removed_and_redeclared_species_keeps_its_coefficients(tmp_path):
+    """A species removed and declared again replaces the base entry; the
+    reactions still name it."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            """
+model: {name: derived, extends: base.yaml}
+remove: {species: [B]}
+species:
+  - {name: B, default_concentration: 2.0}
+""",
+        )
+    )
+    assert net.species == ["A", "C", "B"]
+    assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
+    assert float(net.default_concentrations()[net.species_index["B"]]) == 2.0
+
+
+@pytest.mark.parametrize(
+    "extra, error, message",
+    [
+        ("reactions:\n  - {name: other, stoichiometry: {C: 1}}\n", KeyError,
+         "rate expression references undeclared species 'B'"),
+        ("", ValueError, "Reaction 'other' must declare at least one species"),
+        ("remove: {species: [B], reactions: [other]}\nreactions:\n  - {name: new, rate: k}\n",
+         ValueError, "Reaction 'new' must declare at least one species"),
+    ],
+)
+def test_a_reaction_left_naming_or_emptied_by_a_removed_species_is_refused(
+    tmp_path, extra, error, message
+):
+    """`other` runs at k [B] and only consumes B: its rate still names B, and
+    without another coefficient it is left with none. A new reaction with no
+    stoichiometry at all gets the schema's own refusal."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    with pytest.raises(error, match=message):
+        aquakin.load_model_from_file(
+            _derived(
+                tmp_path,
+                "model: {name: derived, extends: base.yaml}\n"
+                + ("" if extra.startswith("remove") else "remove: {species: [B]}\n")
+                + extra,
+            )
+        )

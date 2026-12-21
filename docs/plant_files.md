@@ -536,7 +536,7 @@ unless it is valid. A model of the project is edited in its own file (written
 again without its comments), holding only the changed fields when it
 `extends:` another: a reaction removed from that other model is listed under
 `remove:`, and a coefficient removed from one of its reactions is written as
-`0`. A model shipped with aquakin is never changed: Apply asks
+`null`. A model shipped with aquakin is never changed: Apply asks
 for a name (`asm1_bsm1` for `asm1` in a flowsheet named BSM1, say) and saves
 the edits as `models/<name>.yaml`, which `extends:` the shipped model, and
 every unit that used it switches to the new model. The flowsheet file is saved

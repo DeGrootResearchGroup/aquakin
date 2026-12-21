@@ -14,7 +14,12 @@ multiplier for a sludge-waste draw from the bottom of the tank (1 when mixed,
 Mass is conserved by the consumer (:class:`~aquakin.plant.sbr.SBRUnit`): the
 decant removes ``Q_out * C_decant`` (and a waste draw ``Q_w * C_waste``) and the
 rest stays in the tank, so a model that clarifies the draw automatically
-concentrates the retained solids -- no matter which model is plugged in. Two models ship:
+concentrates the retained solids -- no matter which model is plugged in. A
+model's settling state is a ratio to the bulk, which a draw changes: the
+consumer passes each draw's flow to :meth:`SettlingModel.draw_rhs`, so the
+zones the draws leave behind are read against the bulk they now make up (a
+decant of the whole clarified zone leaves a tank that is all blanket, wasted at
+the bulk). Two models ship:
 
 * :class:`InterfaceSettling` -- a one-state interface/blanket model: a clarified
   fraction grows at a settling velocity while the tank settles and relaxes back
@@ -115,25 +120,53 @@ class SettlingModel(ABC):
         1 for solubles and in a fully mixed tank; ``>= 1`` for particulates
         thickened in the settled blanket."""
 
+    def draw_rhs(
+        self,
+        C: jnp.ndarray,
+        V: jnp.ndarray,
+        extra: jnp.ndarray,
+        q_decant: jnp.ndarray,
+        q_waste: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """``d(extra)/dt`` from the draws: the decant at ``q_decant`` off the top
+        and the waste at ``q_waste`` off the bottom (m³ per plant time unit).
+
+        A settling state that is a ratio to the bulk moves when a draw changes
+        the bulk: a clarified decant leaves the bulk richer, so the zones left
+        behind are a smaller multiple of it. The SBR adds this to
+        :meth:`extra_rhs`. The default is no change, for a model whose state
+        does not depend on the bulk.
+        """
+        return jnp.zeros((self.extra_state_size(),))
+
 
 @dataclass
 class InterfaceSettling(SettlingModel):
-    """One-state interface model: a clarified fraction of the supernatant.
+    """Two-zone interface model: a clarified zone over a settled blanket.
 
-    A single state ``c in [0, 1]`` tracks how clarified the top of the tank is
-    (0 = fully mixed, 1 = fully clarified supernatant). While the tank settles it
-    grows at the rate the sludge-water interface descends, ``v_settle / depth``
-    (depth ``= V / area``); otherwise it relaxes back to 0 at ``remix_rate`` (the
-    contents re-mix once aeration/feed resumes). The decant draws particulates at
-    ``(1 - c)`` of the bulk -- a longer settle gives a cleaner effluent. Solubles
-    are unaffected (they do not settle).
+    Two states describe the tank. ``clarity`` ``c in [0, 1]`` is the clarified
+    zone's share of the liquid volume (0 = fully mixed), and
+    ``supernatant.ratio`` ``r`` is that zone's particulate concentration as a
+    ratio to the bulk. While the tank settles ``c`` grows at the rate the
+    sludge-water interface descends, ``v_settle / depth`` (depth ``= V /
+    area``), and the newly clarified liquid lowers ``r`` by as much, so a tank
+    settled from fully mixed has ``r = 1 - c``; while it is actively mixed ``c``
+    relaxes to 0 and ``r`` to 1 at ``remix_rate``. Solubles are unaffected
+    (they do not settle).
 
-    A waste draw takes the blanket below the clarified zone. Treating ``c`` as
-    the clarified zone's share of the depth, the particulates that zone holds at
-    ``(1 - c)`` of the bulk leave the rest in the blanket, at
-    ``(1 - c + c**2) / (1 - c)`` of the bulk; the draw is that ratio, capped at
-    ``max_thickening`` (a blanket thickens only so far), and the bulk when the
-    tank is mixed (``c = 0``).
+    The blanket below holds the rest, at ``b = (1 - c r) / (1 - c)`` of the
+    bulk. The decant draws the clarified zone (particulates at ``r`` of the
+    bulk; the bulk once the zone is drawn down to nothing); a waste draw takes
+    the blanket at ``b``, capped at ``max_thickening`` (a blanket thickens only
+    so far), and the bulk when the tank is mixed (``c = 0``).
+
+    A draw changes the zones and the bulk (:meth:`draw_rhs`): the decant shrinks
+    the clarified zone and the waste the blanket, and each leaves the bulk
+    richer or leaner, so ``r`` follows. A decant of the whole clarified zone
+    therefore removes ``c (1 - c)`` of the solids a fully mixed tank settled to
+    clarity ``c`` held, and leaves a tank that is all blanket, wasted at the
+    bulk. Inflow during a quiescent phase and the reactions are taken to keep
+    the ratios.
 
     Parameters
     ----------
@@ -142,7 +175,7 @@ class InterfaceSettling(SettlingModel):
     area : float
         Tank cross-sectional area (m²), converting volume to depth.
     remix_rate : float
-        First-order rate (1/d) at which clarity decays back to 0 while the
+        First-order rate (1/d) at which the zones relax back to mixed while the
         tank is actively mixed. Large enough that the tank is well mixed within a
         fill/react phase; default 1e3 (effectively instant on a daily cycle).
     max_thickening : float
@@ -164,41 +197,63 @@ class InterfaceSettling(SettlingModel):
             )
 
     def extra_state_size(self) -> int:
-        return 1
+        return 2
 
     def extra_state_names(self) -> tuple[str, ...]:
-        return ("clarity",)
+        return ("clarity", "supernatant.ratio")
 
     def initial_extra_state(self) -> jnp.ndarray:
-        return jnp.zeros((1,))  # start fully mixed
+        return jnp.asarray([0.0, 1.0])  # start fully mixed
 
     def extra_rhs(self, C, V, extra, settling_active, mixing_active) -> jnp.ndarray:
-        c = extra[0]
+        c, r = extra[0], extra[1]
         depth = jnp.maximum(V / self.area, 1e-9)
-        grow = self.v_settle / depth  # interface descent -> clarity
-        # Settling grows c toward 1; active mixing relaxes it to 0; a quiescent
-        # phase (decant/idle: neither flag set) holds c so the decant draw stays
-        # clarified.
-        dc = settling_active * grow * (1.0 - c) - mixing_active * self.remix_rate * c
-        return jnp.reshape(dc, (1,))
+        grow = settling_active * (self.v_settle / depth) * (1.0 - c)  # interface descent
+        # Settling grows c toward 1, the new clear liquid lowering r as much;
+        # active mixing relaxes c to 0 and r to 1; a quiescent phase (decant/idle:
+        # neither flag set) holds both so the decant draw stays clarified.
+        dc = grow - mixing_active * self.remix_rate * c
+        dr = -grow + mixing_active * self.remix_rate * (1.0 - r)
+        return jnp.stack([dc, dr])
 
-    def decant_multiplier(self, C, V, extra) -> jnp.ndarray:
+    def _zones(self, extra):
+        """``(c, r, b)``: the clarified share, its ratio to the bulk while it
+        lasts (1 once drawn down to nothing), and the blanket's ratio, capped at
+        ``max_thickening``."""
         c = jnp.clip(extra[0], 0.0, 1.0)
-        # Particulates drawn at (1-c) of bulk; solubles at 1.0.
-        mask = self._particulate_mask
-        assert mask is not None, "the SBR binds its settling model at construction"
-        return 1.0 - c * mask
+        r = jnp.where(c > 0.0, jnp.clip(extra[1], 0.0, None), 1.0)
+        # What the clarified zone does not hold sits in the blanket below it;
+        # guard 1-c so a fully clarified tank reaches the cap rather than a
+        # division by zero.
+        blanket = (1.0 - c * r) / jnp.maximum(1.0 - c, 1e-12)
+        return c, r, jnp.minimum(blanket, self.max_thickening)
 
-    def waste_multiplier(self, C, V, extra) -> jnp.ndarray:
-        c = jnp.clip(extra[0], 0.0, 1.0)
-        # What the clarified zone (share c of the depth, at (1-c) of the bulk) does
-        # not hold sits in the blanket below it; guard 1-c so a fully clarified
-        # tank reaches the cap rather than a division by zero.
-        blanket = (1.0 - c + c**2) / jnp.maximum(1.0 - c, 1e-12)
-        ratio = jnp.minimum(blanket, self.max_thickening)
+    def _scaled(self, ratio) -> jnp.ndarray:
+        """The per-species multiplier: ``ratio`` on the particulates, 1 on the rest."""
         mask = self._particulate_mask
         assert mask is not None, "the SBR binds its settling model at construction"
         return 1.0 + (ratio - 1.0) * mask
+
+    def decant_multiplier(self, C, V, extra) -> jnp.ndarray:
+        return self._scaled(self._zones(extra)[1])
+
+    def waste_multiplier(self, C, V, extra) -> jnp.ndarray:
+        return self._scaled(self._zones(extra)[2])
+
+    def draw_rhs(self, C, V, extra, q_decant, q_waste) -> jnp.ndarray:
+        """The decant shrinks the clarified zone and the waste the blanket, so
+        ``c`` falls by ``q_decant (1 - c) / V`` and rises by ``q_waste c / V``;
+        the clarified zone's own concentration is unchanged, so ``r`` moves
+        opposite to the bulk, which the draws enrich by ``(q_decant (1 - r) +
+        q_waste (1 - b)) / V`` relative to itself. Nothing moves once the
+        clarified zone is drawn down to nothing."""
+        c, r, b = self._zones(extra)
+        V_safe = jnp.maximum(V, 1e-9)
+        bulk_rise = (q_decant * (1.0 - r) + q_waste * (1.0 - b)) / V_safe
+        on = c > 0.0
+        dc = jnp.where(on, (q_waste * c - q_decant * (1.0 - c)) / V_safe, 0.0)
+        dr = jnp.where(on, -r * bulk_rise, 0.0)
+        return jnp.stack([dc, dr])
 
 
 @dataclass
@@ -217,6 +272,12 @@ class LayeredSettling(SettlingModel):
     layer**. Conserves the cross-layer average ratio
     (the bulk average, carried by the SBR's own state, is untouched by the
     redistribution).
+
+    The layers divide the current liquid volume, so a draw moves the profile
+    through them (:meth:`draw_rhs`): a decant lifts every layer's contents
+    toward the top, a waste draw lowers them toward the bottom, and the ratios
+    follow the bulk the draw leaves. A decant longer than the clear top layer
+    therefore reaches the solids below it.
 
     Parameters
     ----------
@@ -286,3 +347,32 @@ class LayeredSettling(SettlingModel):
         mask = self._particulate_mask
         assert mask is not None, "the SBR binds its settling model at construction"
         return 1.0 + (bottom - 1.0) * mask
+
+    def draw_rhs(self, C, V, extra, q_decant, q_waste) -> jnp.ndarray:
+        """Move the profile through the layers as the draws empty the tank.
+
+        A decant off the top lifts liquid at height ``z`` (the share of the
+        volume below it) at ``q_decant z / V``; a waste draw off the bottom
+        lowers it at ``q_waste (1 - z) / V``. The particulate concentration
+        is carried by that velocity, upwind between layers (a first-order
+        finite volume), so the top layer leaves with the decant and the bottom
+        one with the waste; a layer's concentration is otherwise unchanged as
+        the liquid around it is drawn, so its ratio moves opposite to the bulk,
+        which the draws enrich by ``(q_decant (1 - r_top) + q_waste (1 -
+        r_bottom)) / V`` relative to itself. The cross-layer mean stays 1.
+        """
+        r = extra
+        n = self.n_layers
+        V_safe = jnp.maximum(V, 1e-9)
+        # Upward velocity at each face, top (z = 1) to bottom (z = 0), and the
+        # upwind flux through it: from the layer below when rising, above when
+        # falling. The outer faces carry the draws themselves.
+        z = jnp.linspace(1.0, 0.0, n + 1)
+        u = (q_decant * z - q_waste * (1.0 - z)) / V_safe
+        below = jnp.concatenate([r, r[-1:]])
+        above = jnp.concatenate([r[:1], r])
+        flux = jnp.maximum(u, 0.0) * below + jnp.minimum(u, 0.0) * above
+        transport = n * (flux[1:] - flux[:-1])
+        stretch = (q_decant + q_waste) / V_safe * r  # the liquid around it is drawn
+        bulk_rise = (q_decant * (1.0 - r[0]) + q_waste * (1.0 - r[-1])) / V_safe
+        return transport + stretch - r * bulk_rise

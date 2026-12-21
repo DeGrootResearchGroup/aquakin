@@ -279,6 +279,7 @@ aquakin/
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
+│   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()

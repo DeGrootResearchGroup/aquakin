@@ -52,8 +52,8 @@ species:
   - {name: SCH4, units: "g_COD/m3", default_concentration: 0.0,  description: "Dissolved methane", composition: {COD: 1.0, C: 0.1875}, phase: soluble}
   - {name: SI,   units: "g_COD/m3", default_concentration: 30.0, description: "Soluble unbiodegradable organic matter", composition: {COD: 1.0, N: 0.01, C: 0.36}, phase: soluble}
   - {name: SNH4, units: "g_N/m3",   default_concentration: 16.0, description: "Ammonium plus ammonia nitrogen", composition: {N: 1.0}, phase: soluble}
-  - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}, phase: soluble}
-  - {name: SN2,  units: "g_N/m3",   default_concentration: 15.0, description: "Dissolved dinitrogen", composition: {COD: -1.7142857142857142, N: 1.0}, phase: soluble}
+  - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}, phase: soluble, nitrogen_form: oxidized}
+  - {name: SN2,  units: "g_N/m3",   default_concentration: 15.0, description: "Dissolved dinitrogen", composition: {COD: -1.7142857142857142, N: 1.0}, phase: soluble, nitrogen_form: gas}
   - {name: SIC,  units: "g_C/m3",   default_concentration: 60.0, description: "Total inorganic carbon", composition: {C: 1.0}, phase: soluble}
   - {name: XI,   units: "g_COD/m3", default_concentration: 25.0, description: "Particulate unbiodegradable organic matter", composition: {COD: 1.0, N: 0.02, C: 0.36}, phase: particulate}
   - {name: XS,   units: "g_COD/m3", default_concentration: 125.0, description: "Slowly biodegradable particulate organic matter", composition: {COD: 1.0, N: 0.04, C: 0.312}, phase: particulate}

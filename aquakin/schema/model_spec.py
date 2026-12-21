@@ -85,6 +85,13 @@ class ModelMeta(BaseModel):
     references: list[str] = Field(default_factory=list)
 
 
+#: The channels every stream carries beside its species: its flow and its
+#: temperature. A stream's channels share one namespace (saved results'
+#: ``<stream>.Q`` / ``<stream>.T`` / ``<stream>.<species>`` columns, an
+#: influent's ``units:`` keys), so no species may take one of these names.
+STREAM_CHANNELS = ("Q", "T")
+
+
 class SpeciesSpec(BaseModel):
     """One entry of the ``species:`` list."""
 
@@ -106,6 +113,12 @@ class SpeciesSpec(BaseModel):
     # Leave this species' COD out of the lab-COD convention (what a COD test
     # measures): oxidized nitrogen, whose COD only closes the electron balance.
     excluded_from_lab_cod: bool = False
+    # What a nitrogen measurement takes this species for: ``oxidized`` (nitrate,
+    # nitrite: NOx, not Kjeldahl), ``gas`` (dissolved N2, N2O, NO: in neither
+    # TKN nor TN) or ``kjeldahl`` (Kjeldahl nitrogen such as hydroxylamine).
+    # Undeclared, a species counts in TKN; the compiler warns when one carrying
+    # nitrogen has a negative COD, the mark of an oxidized form.
+    nitrogen_form: Literal["oxidized", "gas", "kjeldahl"] | None = None
     # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
@@ -129,6 +142,17 @@ class SpeciesSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _name_not_a_stream_channel(self) -> SpeciesSpec:
+        if self.name in STREAM_CHANNELS:
+            raise ValueError(
+                f"species name {self.name!r} is taken: a stream's {self.name!r} is its "
+                f"{'flow' if self.name == 'Q' else 'temperature'}, and a species of that "
+                f"name would be read as it in saved results and influents; rename the "
+                f"species (e.g. {self.name + '_'!r})"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _composition_entries(self) -> SpeciesSpec:
         for q, v in (self.composition or {}).items():
             if not q:
@@ -146,6 +170,11 @@ class SpeciesSpec(BaseModel):
             raise ValueError(
                 f"species '{self.name}' sets excluded_from_lab_cod but its composition "
                 f"declares no COD to leave out; give it a `composition:` with a COD entry"
+            )
+        if self.nitrogen_form is not None and not (self.composition or {}).get("N"):
+            raise ValueError(
+                f"species '{self.name}' sets nitrogen_form but its composition declares no "
+                f"nitrogen; give it a `composition:` with an N entry"
             )
         return self
 

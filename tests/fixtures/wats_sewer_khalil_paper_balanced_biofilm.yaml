@@ -84,6 +84,7 @@ species:
     COD: 2.0
     S: 1.0
 - name: S_NO
+  nitrogen_form: oxidized
   description: Dissolved nitrate (as N)
   units: gN/m3
   default_concentration: 30.0

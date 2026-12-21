@@ -198,7 +198,7 @@ def test_volumes_of_a_plant_with_fixed_and_varying_tanks(asm1):
     start, _size = p._state_layout["sbr"]
     V = np.asarray([400.0, 900.0, 1000.0])
     state = jnp.tile(y0, (3, 1)).at[:, start + asm1.n_species].set(V)
-    sol = PlantSolution(t=t, state=state, plant=p)
+    sol = PlantSolution(t=t, state=state, plant=p, params=p.default_parameters())
     # As a solve would, coercing the parameters lays out the plant's vector.
     params = p.default_parameters()
     np.testing.assert_array_equal(np.asarray(tank_volumes(p, sol, params, ["tank", "sbr"])),

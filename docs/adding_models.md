@@ -237,6 +237,12 @@ The same
 table gives the COD, TN and TP of a measured channel and the contents a plant's
 mass balance adds up.
 
+A content is in grams of the quantity per unit of the species' own measure, read
+in the unit the species declares. A species declared in an amount of substance
+states its content in grams per mole: ammonium in `kmolN/m3` is `{N: 14.007}`
+(grams of N per mole), and iron phosphate in `mol/m3` is `{P: 31.0}`. Written
+`{N: 1.0}`, the ammonium would count as 1 g N per mole, 14 times too little.
+
 A content may also be an expression of parameters and numbers, in the language
 of a stoichiometric coefficient, so a calibrated fraction moves the table with
 it:
@@ -249,7 +255,7 @@ parameters:
 species:
   - {name: XB_H, units: g_COD/m3, composition: {COD: 1.0, N: i_XB}}
   - {name: SNH,  units: g_N/m3,   composition: {N: 1.0}}
-  - {name: SNO,  units: g_N/m3,   composition: {COD: iCOD_NO3, N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNO,  units: g_N/m3,   composition: {COD: iCOD_NO3, N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
   - {name: SALK, units: mol/m3,   composition: {}}
 ```
 
@@ -261,6 +267,16 @@ does not oxidize it. The conservation check keeps it. A model declares
 `composition:` on every species or on none; `{}` declares a species that carries
 none of the quantities, so a species left out by mistake is refused at load
 rather than counted as inert.
+
+`nitrogen_form` tells a nitrogen measurement which nitrogen a species is:
+`oxidized` (nitrate, nitrite) counts in `NOx` and `TN` but not `TKN`; `gas`
+(dissolved N₂, N₂O, NO) counts in none of `TKN`, `NOx` and `TN`, as a TN test
+does not see it; `kjeldahl`, like a species that declares none, is Kjeldahl
+nitrogen and counts in `TKN` and `TN`. It is read from the declaration, never
+from the species' name. A species that carries nitrogen and a negative COD (the
+sign of an electron acceptor) but declares no form gets a warning when the
+model loads, since it is most likely oxidized nitrogen that `TKN` would
+otherwise count; declare `kjeldahl` for one that is not, such as hydroxylamine.
 
 With the contents declared, a coefficient that a balance determines need not be
 worked out by hand. Write it as `auto` (or `?`), and name the quantities to

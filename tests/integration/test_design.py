@@ -351,7 +351,7 @@ def _warm_solution(plant):
     y0 = jnp.asarray(bsm1_warm_start(plant))
     by_unit = plant.states_by_unit(y0)
     y1 = plant.initial_state(overrides={n: 1.2 * by_unit[n] for n in _REACTORS})
-    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 def _tss_by_hand(C, model):
@@ -477,7 +477,7 @@ def test_sludge_metrics_evaluates_a_varying_influent_once_over_many_save_times(
 
     def solution(n_t):
         t = jnp.linspace(0.0, 1.0, n_t)
-        return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant)
+        return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant, params=plant.default_parameters())
 
     calls = []
     at = InfluentSeries.at
@@ -505,7 +505,8 @@ def test_sludge_metrics_evaluates_a_varying_influent_once_over_many_save_times(
     V = sum(float(plant.units[n].volume) for n in m.reactor_units)
     assert pytest.approx(V / mean(Q_t), rel=1e-9) == m.HRT
     params = plant._params_for_unit(m.reactor_units[0], plant.default_parameters())
-    bod = np.asarray(derived_BOD(jnp.asarray(C_t), asm1, params=params))
+    # The influent's BOD5 is raw sewage's: 0.65 of the biodegradable COD.
+    bod = 0.65 * np.asarray(derived_BOD(jnp.asarray(C_t), asm1, params=params)) / 0.25
     assert pytest.approx(mean(Q_t * bod) / (m.mlss * V), rel=1e-9) == m.FM
 
 
@@ -560,7 +561,7 @@ def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
     reactors = plant.activated_sludge_reactors()
     by_unit = plant.states_by_unit(y0)
     y1 = plant.initial_state(overrides={n: 1.2 * by_unit[n] for n in reactors})
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
     m = sludge_metrics(plant, sol, substrate="COD")
 
     t = np.asarray(sol.t)
@@ -592,7 +593,7 @@ def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
     Q = np.array([float(f.Q) for f in feed])
     C = {s: np.array([float(f.C[asm2d.species_index[s]]) for f in feed]) for s in asm2d.species}
     cod = sum(C[s] for s in ("SF", "SA", "SI", "XI", "XS", "XH", "XPAO", "XPHA", "XAUT"))
-    bod = 0.25 * (
+    bod = 0.65 * (  # raw sewage's BOD5 of the biodegradable COD
         C["SF"] + C["SA"] + C["XPHA"] + (1.0 - p["fSI"]) * C["XS"]
         + (1.0 - p["fXI"]) * (C["XH"] + C["XPAO"] + C["XAUT"])
     )
@@ -618,7 +619,7 @@ def test_bsm2_srt_counts_activated_sludge_wastage_not_dewatering_cake():
     ss = plant.steady_state(params, y0=bsm2_warm_start(plant))
     assert bool(ss.converged)
     sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([ss.state, ss.state]),
-                        plant=plant)
+                        plant=plant, params=params)
     m = sludge_metrics(plant, sol, params)
     explicit = sludge_metrics(plant, sol, params, effluent_port="settler.overflow",
                               waste_port="underflow_split.waste")
@@ -644,9 +645,10 @@ def test_sludge_metrics_ignores_a_time_unit_override(asm1):
     plant.add_influent("feed", ramp, to="inlet_mix.fresh")
     y0 = bsm1_warm_start(plant)
     states = jnp.stack([y0, y0])
-    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
+    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant, params=plant.default_parameters())
     hours = PlantSolution(
-        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h"
+        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h",
+        params=plant.default_parameters(),
     )
 
     a, b = sludge_metrics(plant, days), sludge_metrics(plant, hours)
@@ -701,7 +703,7 @@ reactions:
         to="r1",
     )
     y0 = plant.initial_state(overrides={"r1": c_inf[0]})
-    sol = PlantSolution(t=jnp.array([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
+    sol = PlantSolution(t=jnp.array([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=plant.default_parameters())
     m = sludge_metrics(
         plant, sol, effluent_port="clar.overflow", waste_port="clar.underflow", substrate="COD"
     )

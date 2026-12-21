@@ -452,17 +452,13 @@ def _gas_phase(model) -> set[str]:
 
 
 def _nitrogen_classes(model) -> tuple[set[str], set[str]]:
-    """``(NOx species, dissolved nitrogen gases)`` of a model, by species name.
+    """``(NOx species, dissolved nitrogen gases)`` of a model, as its species
+    declare them (``nitrogen_form``)."""
+    from aquakin.utils.composition import nitrogen_forms
 
-    ``SNO`` is nitrate in the ASM1 family but nitric oxide in a model that names
-    nitrate ``SNO3``.
-    """
-    species = set(model.species)
-    nitric_oxide_is_sno = "SNO3" in species
-    nox = {"SNO3", "SNOX", "SNO2"} & species
-    gases = {"SN2", "SN2O"} & species
-    if "SNO" in species:
-        (gases if nitric_oxide_is_sno else nox).add("SNO")
+    forms = nitrogen_forms(model)
+    nox = {s for s, form in forms.items() if form == "oxidized"}
+    gases = {s for s, form in forms.items() if form == "gas"}
     return nox, gases
 
 

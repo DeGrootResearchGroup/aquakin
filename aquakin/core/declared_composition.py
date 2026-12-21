@@ -11,6 +11,7 @@ measured channels, the mass balance) reads it through
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -32,10 +33,14 @@ class DeclaredComposition:
         an expression of parameters and numbers.
     excluded_from_lab_cod : frozenset[str]
         The species whose COD the lab-COD convention leaves out.
+    nitrogen_forms : dict[str, str]
+        ``{species: form}`` for the species that declare a ``nitrogen_form``
+        (``"oxidized"``, ``"gas"`` or ``"kjeldahl"``).
     """
 
     table: dict[str, dict[str, float | str]]
     excluded_from_lab_cod: frozenset[str] = frozenset()
+    nitrogen_forms: dict[str, str] = field(default_factory=dict)
     # The expression entries, in order, and one function giving all their
     # values from a parameter vector (``None`` when every entry is a number).
     _keys: tuple[tuple[str, str], ...] = field(default=(), repr=False)
@@ -83,8 +88,8 @@ def compile_declared_composition(
     Parameters
     ----------
     species : list of SpeciesSpec
-        The validated species (each with ``name``, ``composition`` and
-        ``excluded_from_lab_cod``).
+        The validated species (each with ``name``, ``composition``,
+        ``excluded_from_lab_cod`` and ``nitrogen_form``).
     param_index : dict[str, int]
         The model's parameter index, which an expression's names resolve
         against as model-level parameters.
@@ -108,6 +113,7 @@ def compile_declared_composition(
         {s.name: dict(s.composition) for s in declared},
         frozenset(s.name for s in declared if s.excluded_from_lab_cod),
         param_index,
+        nitrogen_forms={s.name: f for s in declared if (f := s.nitrogen_form) is not None},
     )
 
 
@@ -115,6 +121,8 @@ def compile_composition_table(
     table: dict[str, dict[str, float | str]],
     excluded_from_lab_cod: frozenset[str],
     param_index: dict[str, int],
+    *,
+    nitrogen_forms: dict[str, str],
 ) -> DeclaredComposition:
     """Compile a composition table as written against a parameter index.
 
@@ -128,6 +136,8 @@ def compile_composition_table(
     param_index : dict[str, int]
         The parameter index the expressions' names resolve against, as
         model-level parameters.
+    nitrogen_forms : dict[str, str]
+        ``{species: form}`` of the species that declare a ``nitrogen_form``.
 
     Returns
     -------
@@ -157,6 +167,45 @@ def compile_composition_table(
     return DeclaredComposition(
         table=table,
         excluded_from_lab_cod=excluded_from_lab_cod,
+        nitrogen_forms=dict(nitrogen_forms),
         _keys=keys,
         _values=values if fns else None,
     )
+
+
+def warn_undeclared_nitrogen_forms(declared: DeclaredComposition, params) -> None:
+    """Warn of the species that look like oxidized nitrogen but say nothing of it.
+
+    A species that carries nitrogen and a negative COD at ``params`` is an
+    electron acceptor: nitrate, nitrite or a nitrogen gas. A nitrogen
+    measurement reads a species' ``nitrogen_form`` to tell those from Kjeldahl
+    nitrogen, and counts one that declares none in TKN.
+
+    Parameters
+    ----------
+    declared : DeclaredComposition
+    params : array-like
+        The model's parameter vector (its defaults, at load).
+
+    Warns
+    -----
+    UserWarning
+        Naming the species and the three forms it can declare.
+    """
+    table = declared.evaluate(params)
+    undeclared = sorted(
+        sp
+        for sp, content in table.items()
+        if content.get("N", 0.0) != 0.0
+        and content.get("COD", 0.0) < 0.0
+        and sp not in declared.nitrogen_forms
+    )
+    if undeclared:
+        warnings.warn(
+            f"species {undeclared} carry nitrogen and a negative COD, as oxidized nitrogen "
+            "does, but declare no nitrogen_form, so TKN counts them as Kjeldahl nitrogen. "
+            "Give each `nitrogen_form: oxidized` (nitrate, nitrite), `gas` (dissolved N2, "
+            "N2O, NO) or `kjeldahl` (Kjeldahl nitrogen, such as hydroxylamine).",
+            UserWarning,
+            stacklevel=2,
+        )

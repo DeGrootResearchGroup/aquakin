@@ -123,7 +123,7 @@ def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
     )
     plant.connect("carbon.out", "mix.a")
     # Stateless, so the solution is its time axis and an empty state.
-    sol = PlantSolution(t=jnp.array([0.0, 0.5, 1.0]), state=jnp.zeros((3, 0)), plant=plant)
+    sol = PlantSolution(t=jnp.array([0.0, 0.5, 1.0]), state=jnp.zeros((3, 0)), plant=plant, params=plant.default_parameters())
 
     cod = plant.mass_balance(sol, components=("COD",)).components["COD"]
 

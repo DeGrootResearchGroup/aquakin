@@ -1436,7 +1436,8 @@ def _dynamic_value_jac(
         )
 
         def g_of_ys(ys_traj):
-            return jnp.atleast_1d(output_fn(PlantSolution(t=ts, state=ys_traj, plant=plant)))
+            sol = PlantSolution(t=ts, state=ys_traj, plant=plant, params=full)
+            return jnp.atleast_1d(output_fn(sol))
 
         # One linearization of the output map at the saved trajectory (no
         # solve), pushed across the k parameter columns of dy/dtheta -> (m, k).

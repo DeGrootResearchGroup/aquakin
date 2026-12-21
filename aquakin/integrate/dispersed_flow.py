@@ -63,6 +63,7 @@ from aquakin.integrate._solver import (
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
+    with_sample_times,
 )
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
@@ -223,28 +224,50 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     return constants, tuple(expressions)
 
 
-def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> Callable:
+class _Inlet:
     """``inlet(t, constants)``: the constants with each expression evaluated at ``t``.
 
     ``t`` is native time; an expression reads ``t * time_scale``, its clock in
-    the unit of the solve's ``time_unit``.
+    the unit of the solve's ``time_unit``. :attr:`switch_times` are where the
+    expressions' ``step`` calls switch, on the same clock
+    (:meth:`~aquakin.core.time_expr.TimeExpression.switch_times`): a solve
+    ends a step on each (:meth:`landing_on_switches`), or once the reactor is
+    quiet one step can span a whole delayed pulse and never see it.
     """
-    compiled = tuple(
-        (
-            index,
-            compile_time_expression(
-                text, time_scale=time_scale, what=f"the inlet of '{model.species[index]}'"
-            ),
-        )
-        for index, text in expressions
-    )
 
-    def inlet(t, constants):
-        for index, fn in compiled:
+    def __init__(self, model: CompiledModel, expressions, time_scale: float = 1.0) -> None:
+        self._compiled = tuple(
+            (
+                index,
+                compile_time_expression(
+                    text, time_scale=time_scale, what=f"the inlet of '{model.species[index]}'"
+                ),
+            )
+            for index, text in expressions
+        )
+        # Concrete even when the inlet is built inside an outer trace (a fit's
+        # jit): the times depend on the text alone, and a shared compiled solve
+        # closes over them, so a tracer here would leak into the next trace.
+        with jax.ensure_compile_time_eval():
+            times = [fn.switch_times() for _, fn in self._compiled]
+            self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
+
+    def __call__(self, t, constants):
+        """The inlet vector at ``t``."""
+        for index, fn in self._compiled:
             constants = constants.at[index].set(fn(t))
         return constants
 
-    return inlet
+    def landing_on_switches(self, rhs: Callable) -> Callable:
+        """``rhs``, its steps landing on :attr:`switch_times` when there are any."""
+        if self.switch_times.shape[0] == 0:
+            return rhs
+        return with_sample_times(rhs, self.switch_times)
+
+
+def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> _Inlet:
+    """The inlet of a solve (:class:`_Inlet`) from :func:`parse_inlet`'s expressions."""
+    return _Inlet(model, expressions, time_scale)
 
 
 def _require_nonnegative(value, what: str):
@@ -601,7 +624,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
                 cells = rhs(t, y.reshape(shape), (model_params, dispersion, args[1]))
                 return cells.reshape(-1)
 
-            return f_flat
+            return inlet_fn.landing_on_switches(f_flat)
 
         if options.shared_factor is not False and wants_colored_jacobian(
             self.integrator.colored_jacobian, y0.size, REACTOR_COLORED_SENSITIVITY_MIN_STATES
@@ -674,7 +697,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         def _solve(y0, params, dispersion, constants, fields, t0, t1, t_eval):
             saveat = diffrax.SaveAt(ts=t_eval) if has_t_eval else diffrax.SaveAt(t1=True)
             sol = _run_diffeqsolve(
-                lambda t, y, args: flat_rhs(t, y, *args),
+                inlet_fn.landing_on_switches(lambda t, y, args: flat_rhs(t, y, *args)),
                 t0=t0,
                 t1=t1,
                 y0=y0.reshape(-1),

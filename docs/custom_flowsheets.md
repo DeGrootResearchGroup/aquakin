@@ -423,7 +423,9 @@ An SBR sets its sludge age by wasting. A phase with `waste=True` draws
 the tank: the mixed liquor when the tank is mixed, the settled blanket after a
 settle. `InterfaceSettling` puts the solids the clarified zone does not hold
 into the blanket, thickened at most `max_thickening` times the mixed liquor
-(default 3); `LayeredSettling` wastes its bottom layer. Without a waste phase
+(default 3); `LayeredSettling` wastes its bottom layer. Both follow the decant:
+what it draws off the top is gone, so a waste after a decant of the whole
+clarified zone takes the tank's contents as they are. Without a waste phase
 the solids the decant leaves behind build up cycle after cycle.
 
 ```python

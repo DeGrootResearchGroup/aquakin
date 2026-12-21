@@ -53,6 +53,7 @@ from aquakin.plant import (
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.mixer import RatioSplitter
+from aquakin.plant.results import PlantSolution
 from tests.helpers import constant_feed
 
 T_REF = {"T": 293.15}
@@ -1160,18 +1161,22 @@ def test_digester_gas_reads_the_outflow_coefficient_parameter(plantwide_core):
     with that ``k_p``, from the same states."""
     plant, rebuilt = _digester(plantwide_core), _digester(plantwide_core, k_p=3.0e4)
     y0 = _digester_state(plant)
-    sol = plant.solve((0.0, 0.01), y0=y0, t_eval=jnp.asarray([0.0, 0.01]))
+    run = plant.solve((0.0, 0.01), y0=y0, t_eval=jnp.asarray([0.0, 0.01]))
+    # The run's states read at other parameters: a solution that holds none.
+    sol = PlantSolution(t=run.t, state=run.state, plant=plant)
     got = plant.digester_gas(sol, plant.parameter_values({"dig.k_p": 3.0e4}))
-    want = rebuilt.digester_gas(sol)
+    want = rebuilt.digester_gas(sol, rebuilt.default_parameters())
     np.testing.assert_allclose(np.asarray(got.Q), np.asarray(want.Q), rtol=1e-12)
-    assert float(got.Q[0]) != pytest.approx(float(plant.digester_gas(sol).Q[0]), rel=1e-3)
+    assert float(got.Q[0]) != pytest.approx(float(plant.digester_gas(run).Q[0]), rel=1e-3)
 
 
 def test_storage_report_reads_the_feed_flow_parameter(make_small_sbr_plant):
     """The holding volume's draw in a fill phase is the ``feed_flow`` parameter
     while the volume is above its band."""
     plant = make_small_sbr_plant(feed="storage")
-    sol = plant.solve((0.0, 2.0), t_eval=jnp.asarray([0.5, 1.0]))
+    run = plant.solve((0.0, 2.0), t_eval=jnp.asarray([0.5, 1.0]))
+    # The run's states read at another feed flow: a solution that holds none.
+    sol = PlantSolution(t=run.t, state=run.state, plant=plant)
     report = storage_report(plant, sol, "sbr", plant.parameter_values({"sbr.feed_flow": 12.0}))
     np.testing.assert_allclose(report.draw, [12.0, 12.0], rtol=1e-12)
 
@@ -1412,8 +1417,8 @@ def test_the_mass_balance_and_the_sludge_age_read_sized_units_parameters(asm1):
     assert float(unit_volume(plant, "settler", params)) == 250.0 * 4.0
     assert float(unit_volume(plant, "settler")) == 300.0 * 4.0
 
-    got, want = plant.mass_balance(sol, params=params), rebuilt.mass_balance(sol_rebuilt)
-    default = plant.mass_balance(sol)
+    got, want = plant.mass_balance(sol, params=params), rebuilt.mass_balance(sol_rebuilt, params=rebuilt.default_parameters())
+    default = plant.mass_balance(sol, params=plant.default_parameters())
     for q in ("COD", "N"):
         assert got[q].accumulation == pytest.approx(want[q].accumulation, rel=1e-12, abs=0)
         assert got[q].gas == pytest.approx(want[q].gas, rel=1e-12, abs=0)
@@ -1425,11 +1430,12 @@ def test_the_mass_balance_and_the_sludge_age_read_sized_units_parameters(asm1):
         "waste_port": "settler.underflow",
     }
     got = sludge_metrics(plant, sol, params, **ports)
-    want = sludge_metrics(rebuilt, sol_rebuilt, **ports)
+    want = sludge_metrics(rebuilt, sol_rebuilt, rebuilt.default_parameters(), **ports)
     assert got.reactor_volume == want.reactor_volume == 800.0
     assert got.solids_inventory == pytest.approx(want.solids_inventory, rel=1e-12, abs=0)
     assert pytest.approx(want.SRT, rel=1e-12, abs=0) == got.SRT
-    assert pytest.approx(sludge_metrics(plant, sol, **ports).SRT, rel=1e-3) != got.SRT
+    at_defaults = sludge_metrics(plant, sol, plant.default_parameters(), **ports)
+    assert pytest.approx(at_defaults.SRT, rel=1e-3) != got.SRT
 
 
 def test_unit_volume_refuses_a_unit_without_a_fixed_volume(simple_model):

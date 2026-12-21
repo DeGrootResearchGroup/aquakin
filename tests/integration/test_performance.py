@@ -19,10 +19,11 @@ from aquakin.plant.cost import CostFactors
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
-from aquakin.plant.metrics import derived_TSS
+from aquakin.plant.metrics import derived_BOD, derived_TSS
 from aquakin.plant.performance import (
     EvaluationSettings,
     Limit,
+    channel_series,
     evaluate_plant,
     evaluate_streams,
     missing_roles,
@@ -196,7 +197,7 @@ def test_a_channel_named_is_measured_or_refused(held_bsm1):
 def _held(plant):
     """A 'solution' holding the plant's initial state for one clock unit."""
     t = jnp.linspace(0.0, 1.0, 3)
-    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant)
+    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant, params=plant.default_parameters())
 
 
 @pytest.fixture(scope="module")
@@ -439,6 +440,21 @@ def test_the_digester_temperature_sets_its_heating_from_the_feeds_own(digesting)
     assert ev.digester["heating"] == pytest.approx(24.0 * 22.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 
 
+def test_the_bod_of_a_kg_model_is_in_the_g_per_m3_its_label_says(digesting):
+    """The digester's ADM1 stream is in kg COD/m³: its BOD channel is the
+    model's BOD times 1000, labelled g/m³ as its COD is in g COD/m³, and so
+    below that COD (it was read in kg under the g label, 1000 times low)."""
+    plant, sol, _ = digesting
+    params = plant.parameter_values()
+    _, values, units = channel_series(plant, sol, params, "digester.effluent", ["COD", "BOD"])
+    s = sol.stream("digester.effluent")
+    in_kg = np.asarray(derived_BOD(s.C, s.model, params=plant._params_for_unit("digester", params)))
+    assert (units["COD"], units["BOD"]) == ("g_COD/m³", "g/m³")
+    np.testing.assert_allclose(values["BOD"], 1000.0 * in_kg, rtol=1e-12)
+    assert np.all(values["BOD"] > 1.0)
+    assert np.all(values["BOD"] < values["COD"])
+
+
 def test_roles_given_replace_the_plants_and_are_checked(digesting):
     """Without the disposal role the wasted sludge is the production, as on
     BSM1, and nothing else is pumped; a role that is not one is refused."""
@@ -476,6 +492,18 @@ def test_without_a_digester_the_dose_is_reported_but_not_in_the_bsm1_index(asm1)
     oci = e["aeration"] + e["pumping"] + e["mixing"] + 5 * ev.sludge["production"]
     assert ev.indices["OCI"] == pytest.approx(oci, rel=1e-12)
     assert ev.notes[-1] == "OCI: without a digester it is BSM1's, which does not count dosing"
+
+
+def test_the_heating_brings_the_feed_to_the_digesters_own_temperature(digesting):
+    """With the digester's ``T`` at 55 °C, ``HE = 24 h × (55 − 15) K × Q_w ×
+    ρ c_p / 86400 s``, twice its 35 °C heating: the default target is the
+    digester's temperature at the run's parameters, not a fixed 35 °C."""
+    plant, sol, _ = digesting
+    params = plant.default_parameters().at[plant.parameter_index("digester.T")].set(328.15)
+    held = PlantSolution(t=sol.t, state=sol.state, plant=plant, params=params)
+    ev = evaluate_plant(plant, held, settings=EvaluationSettings(channels=()))
+    q_waste = 0.05 * 2002.0
+    assert ev.digester["heating"] == pytest.approx(24.0 * 40.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 
 
 def test_a_digester_fed_other_than_by_one_unit_is_refused(asm1, adm1):
@@ -567,7 +595,7 @@ def _clocked_plant(asm1, clock: str):
     )
     y0 = plant.initial_state(overrides={"tank": tank})
     y1 = plant.initial_state(overrides={"tank": 1.2 * tank})
-    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):

@@ -23,6 +23,7 @@ from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
+from tests.conftest import SMALL_SBR_FILL_ONLY_Q
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 
@@ -62,7 +63,7 @@ def _plant(asm1, sbr):
 
 def test_state_layout(asm1):
     sbr = _sbr(asm1)
-    assert sbr.state_size == asm1.n_species + 1 + 1   # C + V + 1 settling state
+    assert sbr.state_size == asm1.n_species + 1 + 2   # C + V + 2 settling states
     s0 = sbr.initial_state()
     assert s0.shape == (sbr.state_size,)
     assert float(s0[asm1.n_species]) == pytest.approx(500.0)   # initial_fraction*V
@@ -107,7 +108,7 @@ def test_unnamed_particulates_are_the_models_particulates(request, model_name, n
                   oxygen_species="SO" if "SO" in model.species_index else "SO2", **kw)
     n = model.n_species
     C = jnp.full((n,), 100.0)
-    state = sbr.initial_state().at[:n].set(C).at[n + 1].set(0.8)   # clarity 0.8
+    state = sbr.initial_state().at[:n].set(C).at[n + 1].set(0.8).at[n + 2].set(0.2)  # settled to 0.8
     feed = {"feed": Stream(Q=jnp.asarray(0.0), C=model.default_concentrations(), model=model)}
     out = sbr.compute_outputs(jnp.asarray(0.55), state, feed, model.default_parameters())
     particulate = np.isin(model.species, particulate_species(model))
@@ -652,7 +653,7 @@ def test_mass_balance_reads_sbr_inventory(asm1):
     params = p.default_parameters()
     n = asm1.n_species
     C = asm1.default_concentrations()
-    state = jnp.concatenate([C, jnp.array([700.0]), jnp.array([0.9])])  # V=700, clarity 0.9
+    state = jnp.concatenate([C, jnp.array([700.0]), jnp.array([0.9, 0.1])])  # V=700, clarity 0.9
     content = {q: canonical_content(asm1, q, electron_acceptor_cod=False, params=params)
                for q in ("COD", "N", "P")}
     inv = _unit_inventory(p, "sbr", state, {asm1.name: content}, params)
@@ -765,11 +766,11 @@ def test_interface_settling_clarifies_particulates_only(asm1):
     m.bind(asm1, _PARTS)
     C = asm1.default_concentrations()
     # fully clarified (c=1): particulates -> 0, solubles unchanged
-    mult = m.decant_multiplier(C, jnp.asarray(1000.0), jnp.asarray([1.0]))
+    mult = m.decant_multiplier(C, jnp.asarray(1000.0), jnp.asarray([1.0, 0.0]))
     assert float(mult[asm1.species_index["XB_H"]]) == pytest.approx(0.0, abs=0)
     assert float(mult[asm1.species_index["SS"]]) == pytest.approx(1.0)
     # mixed (c=0): no clarification
-    mult0 = m.decant_multiplier(C, jnp.asarray(1000.0), jnp.asarray([0.0]))
+    mult0 = m.decant_multiplier(C, jnp.asarray(1000.0), jnp.asarray([0.0, 1.0]))
     assert float(mult0[asm1.species_index["XB_H"]]) == pytest.approx(1.0)
 
 
@@ -780,11 +781,11 @@ def test_interface_settling_grows_settles_mixes_and_holds(asm1):
     V = jnp.asarray(1000.0)
     settling, mixing, quiescent = jnp.asarray(1.0), jnp.asarray(1.0), jnp.asarray(0.0)
     # settling active (not mixed) -> clarity rises
-    dc_settle = m.extra_rhs(C, V, jnp.asarray([0.0]), settling, quiescent)
+    dc_settle = m.extra_rhs(C, V, jnp.asarray([0.0, 1.0]), settling, quiescent)
     # actively mixed (not settling) -> clarity relaxes toward 0
-    dc_mix = m.extra_rhs(C, V, jnp.asarray([0.5]), quiescent, mixing)
+    dc_mix = m.extra_rhs(C, V, jnp.asarray([0.5, 0.5]), quiescent, mixing)
     # quiescent (neither: decant/idle) -> clarity held, so the decant stays clear
-    dc_hold = m.extra_rhs(C, V, jnp.asarray([0.5]), quiescent, quiescent)
+    dc_hold = m.extra_rhs(C, V, jnp.asarray([0.5, 0.5]), quiescent, quiescent)
     assert float(dc_settle[0]) > 0.0
     assert float(dc_mix[0]) < 0.0
     assert float(dc_hold[0]) == pytest.approx(0.0, abs=0)
@@ -841,8 +842,11 @@ def waste_runs(make_small_sbr_plant):
 def test_a_waste_phase_draws_thickened_sludge_through_its_port(sbr_model, waste_runs):
     """The waste port carries ``waste_flow`` in the waste phase only, at the
     blanket concentration: the particulate B at the capped-blanket ratio of the
-    clarity the settle left, the soluble A at the bulk. The tank returns to its
-    heel each cycle."""
+    zones the settle and the decant left, the soluble A at the bulk. The tank
+    returns to its heel each cycle. The 45 m3 decant draws off most of the
+    clarified zone first, so the blanket is a smaller multiple of the bulk it
+    leaves (1.17 to 1.20; 1.2 to 1.3 before #1593, read against the bulk before
+    the decant)."""
     p, sol = waste_runs["wasted"]
     sbr = p.units["sbr"]
     assert sbr.output_ports == ["effluent", "waste"]
@@ -856,9 +860,9 @@ def test_a_waste_phase_draws_thickened_sludge_through_its_port(sbr_model, waste_
     assert on.size >= 18 and np.all((tau >= 24.5 - 1e-9) & (tau <= 25.0 + 1e-9))
     np.testing.assert_allclose(Q[on], 10.0, rtol=1e-12)
     C = np.asarray(sol.state)
-    c = np.clip(C[on, n + 1], 0.0, 1.0)
-    ratio = np.minimum((1.0 - c + c**2) / (1.0 - c), 3.0)
-    assert np.all(ratio > 1.2)                       # the settle thickened the blanket
+    c, r = np.clip(C[on, n + 1], 0.0, 1.0), C[on, n + 2]
+    ratio = np.minimum((1.0 - c * r) / (1.0 - c), 3.0)
+    assert np.all(ratio > 1.15)                      # the settle thickened the blanket
     np.testing.assert_allclose(np.asarray(waste.C)[on, b], ratio * C[on, b], rtol=1e-12)
     np.testing.assert_allclose(np.asarray(waste.C)[on, a], C[on, a], rtol=1e-12)
     V = C[:, n]
@@ -936,17 +940,192 @@ def test_interface_settling_wastes_the_capped_blanket(asm1):
     V = jnp.asarray(1000.0)
     x, s = asm1.species_index["XB_H"], asm1.species_index["SS"]
     for c in (0.0, 0.3, 0.5):
-        extra = jnp.asarray([c])
+        extra = jnp.asarray([c, 1.0 - c])
         w = float(m.waste_multiplier(C, V, extra)[x])
         d = float(m.decant_multiplier(C, V, extra)[x])
         assert w == pytest.approx((1.0 - c + c**2) / (1.0 - c), rel=1e-12)
         assert c * d + (1.0 - c) * w == pytest.approx(1.0, rel=1e-12)
-    assert float(m.waste_multiplier(C, V, jnp.asarray([0.0]))[x]) == 1.0
+    assert float(m.waste_multiplier(C, V, jnp.asarray([0.0, 1.0]))[x]) == 1.0
     for c in (0.8, 1.0):                              # past the cap, fully clarified included
-        mult = m.waste_multiplier(C, V, jnp.asarray([c]))
+        mult = m.waste_multiplier(C, V, jnp.asarray([c, 1.0 - c]))
         assert float(mult[x]) == 2.0 and float(mult[s]) == 1.0
-    grad = jax.grad(lambda c: m.waste_multiplier(C, V, jnp.reshape(c, (1,)))[x])(1.0)
+    grad = jax.grad(lambda c: m.waste_multiplier(C, V, jnp.stack([c, 1.0 - c]))[x])(1.0)
     assert float(grad) == 0.0                         # the cap holds a finite gradient
+
+
+def _draw_plant(sbr_model, settling):
+    """A 100 m3 SBR of B alone (no A, so nothing reacts and the feed is
+    negligible) that settles for 5 s, decants 75 m3 at 10 m3/s over t = 5..12.5 s,
+    then wastes 10 m3 at 10 m3/s."""
+    phases = [SBRPhase("settle", 5.0, settle=True), SBRPhase("decant", 7.5, decant=True),
+              SBRPhase("waste", 1.0, waste=True), SBRPhase("idle", 1.0)]
+    sbr = SBRUnit("sbr", sbr_model, phases, full_volume=100.0, feed_flow=None,
+                  decant_flow=10.0, waste_flow=10.0, settling=settling,
+                  particulate_species=["B"], initial_fraction=1.0,
+                  conditions={"T": 293.15}, feed="continuous")
+    p = Plant("draws", time_unit="s")
+    p.add_unit(sbr)
+    p.add_influent("feed", InfluentExpression(sbr_model, Q=1e-12, composition={"A": 0.0}),
+                   to="sbr.feed")
+    return p
+
+
+def _draw_run(sbr_model, settling, settled=None):
+    """The settling state, B held (g) and the waste concentration over the
+    bulk's at t = 5 (settled), 12.5 (decanted) and 13.5 (wasted), from a tank
+    of 1000 g/m3 B: settled from mixed over t = 0..5, or put in the settled
+    state ``settled`` at t = 5."""
+    p = _draw_plant(sbr_model, settling)
+    n = sbr_model.n_species
+    b = sbr_model.species_index["B"]
+    s0 = p.units["sbr"].initial_state().at[:n].set(0.0).at[b].set(1000.0)
+    t0 = 0.0
+    if settled is not None:
+        s0, t0 = s0.at[n + 1:].set(jnp.asarray(settled)), 5.0
+    sol = p.solve(t_span=(t0, 13.5), t_eval=jnp.asarray([5.0, 12.5, 13.5]),
+                  y0=p.initial_state(overrides={"sbr": s0}), rtol=1e-10, atol=1e-10)
+    S = np.asarray(sol.state)
+    held = S[:, n] * S[:, b]
+    waste = np.asarray(p.stream(sol, "sbr.waste").C)[:, b] / S[:, b]
+    return S[:, n + 1:], held, waste
+
+
+def test_a_decant_of_the_clarified_zone_leaves_a_blanket_wasted_from_it(sbr_model):
+    """Regression for #1593: 100 kg of B settles from mixed for 5 s to clarity
+    ``c = 1 - exp(-v t / depth) = 1 - exp(-1.6)``, the clarified 79.8 m3 at
+    ``1 - c`` of the 1000 g/m3 and the 20.2 m3 blanket below it at
+    ``(1 - c + c**2) / (1 - c)`` of it. Decanting 75 m3 of the clarified zone
+    removes ``75 (1 - c)`` kg; the waste then draws 10 m3 of the unchanged
+    blanket. Before the fix the decant took 24.4 kg against 15.1 kg: each draw
+    re-clarified against the bulk it had already enriched."""
+    zones, held, waste = _draw_run(
+        sbr_model, InterfaceSettling(v_settle=3.2, area=10.0, max_thickening=10.0))
+    c = 1.0 - np.exp(-3.2 * 5.0 / 10.0)
+    assert zones[0, 0] == pytest.approx(c, rel=1e-8)
+    blanket = 1000.0 * (1.0 - c + c**2) / (1.0 - c)
+    assert held[0] - held[1] == pytest.approx(75.0 * (1.0 - c) * 1000.0, rel=1e-6)
+    assert held[1] - held[2] == pytest.approx(10.0 * blanket, rel=1e-6)
+    # At the end of the waste the tank holds 15 m3 (the clarified liquid the
+    # decant left and the rest of the blanket), and the waste is the blanket.
+    assert waste[2] == pytest.approx(blanket / (held[2] / 15.0), rel=1e-6)
+
+
+def test_a_decant_of_exactly_the_clarified_zone_leaves_only_blanket(sbr_model):
+    """Regression for #1593, the issue's case: a tank settled from mixed to
+    clarity 0.75 (the clarified 75 % at 0.25 of the bulk) holding 100 kg of B.
+    Decanting exactly the clarified 75 m3 removes what that zone held,
+    0.75 * 0.25 * 100 kg, and leaves only blanket, so the waste leaves at the
+    bulk. Before the fix the decant took 29.3 kg and the waste left at 3x the
+    bulk."""
+    _, held, waste = _draw_run(sbr_model, InterfaceSettling(v_settle=2.0, area=10.0),
+                               settled=[0.75, 0.25])
+    assert held[0] == pytest.approx(1.0e5, rel=1e-12)
+    assert held[0] - held[1] == pytest.approx(0.75 * 0.25 * 1.0e5, rel=1e-6)
+    assert waste[2] == pytest.approx(1.0, rel=1e-6)
+    assert held[1] - held[2] == pytest.approx(10.0 / 25.0 * held[1], rel=1e-6)
+
+
+def test_a_decant_past_the_clear_top_layer_reaches_the_solids_below(sbr_model):
+    """Regression for #1593: four layers, the top one clear and the solids in
+    the three below at 4/3 of the bulk. Decanting 75 m3 of the 100 m3 tank
+    takes the clear 25 m3 and then 50 m3 at 4/3 * 1000 g/m3, 66.7 kg, and
+    leaves 25 m3 at the remaining layers' 4/3 of the old bulk, which is the new
+    bulk: the waste leaves at it. Before the fix the decant drew the top layer's
+    ratio of 0 throughout (it removed nothing) and the waste left at 4/3 of the
+    bulk. The upwind transport between the layers smears the profile by one
+    layer's width, so the decant is within 0.5 % of the exact draw and the waste
+    within 1 % of the bulk."""
+    _, held, waste = _draw_run(sbr_model, LayeredSettling(n_layers=4, v_settle=2.0, area=10.0),
+                               settled=[0.0, 4.0 / 3.0, 4.0 / 3.0, 4.0 / 3.0])
+    assert held[0] - held[1] == pytest.approx(50.0 * 4.0 / 3.0 * 1000.0, rel=5e-3)
+    assert waste[2] == pytest.approx(1.0, rel=1e-2)
+
+
+def test_interface_settling_from_mixed_holds_its_zones_consistent(asm1):
+    """Settling from mixed and remixing keep the clarified zone at ``1 - c`` of
+    the bulk (``r = 1 - c``), so the blanket holds the rest; the draw term
+    shrinks the clarified zone by the decant and the blanket by the waste."""
+    m = InterfaceSettling(v_settle=400.0, area=200.0)
+    m.bind(asm1, _PARTS)
+    C = asm1.default_concentrations()
+    V = jnp.asarray(1000.0)
+    one, zero = jnp.asarray(1.0), jnp.asarray(0.0)
+    for c in (0.0, 0.3, 0.7):
+        for flags in ((one, zero), (zero, one)):
+            dc, dr = m.extra_rhs(C, V, jnp.asarray([c, 1.0 - c]), *flags)
+            assert float(dr) == pytest.approx(-float(dc), rel=1e-12, abs=0)
+    # Decant 10 m3/d off a 1000 m3 tank at c = 0.5, r = 0.5: the clarified
+    # volume falls at 10 while V does, so c falls at 10 * (1 - c) / V; the bulk
+    # rises by 10 * (1 - r) / V of itself and r falls by r times that.
+    dc, dr = m.draw_rhs(C, V, jnp.asarray([0.5, 0.5]), jnp.asarray(10.0), zero)
+    assert float(dc) == pytest.approx(-10.0 * 0.5 / 1000.0, rel=1e-12)
+    assert float(dr) == pytest.approx(-0.5 * 10.0 * 0.5 / 1000.0, rel=1e-12)
+    # Waste 10 m3/d: the blanket (at (1 - 0.25) / 0.5 = 1.5) shrinks, c rises.
+    dc, dr = m.draw_rhs(C, V, jnp.asarray([0.5, 0.5]), zero, jnp.asarray(10.0))
+    assert float(dc) == pytest.approx(10.0 * 0.5 / 1000.0, rel=1e-12)
+    assert float(dr) == pytest.approx(-0.5 * 10.0 * (1.0 - 1.5) / 1000.0, rel=1e-12)
+    # A zone drawn down to nothing moves no more, and the decant then draws the bulk.
+    spent = jnp.asarray([0.0, 0.3])
+    assert np.all(np.asarray(m.draw_rhs(C, V, spent, jnp.asarray(10.0), zero)) == 0.0)
+    assert float(m.decant_multiplier(C, V, spent)[asm1.species_index["XB_H"]]) == 1.0
+
+
+def test_layered_draws_keep_the_mean_ratio_and_a_uniform_profile(asm1):
+    """The draw transport conserves the profile's mean ratio of 1 and leaves a
+    uniform (mixed) profile uniform, for a decant, a waste and both at once."""
+    m = LayeredSettling(n_layers=5, v_settle=400.0, area=200.0)
+    m.bind(asm1, _PARTS)
+    C = asm1.default_concentrations()
+    V = jnp.asarray(1000.0)
+    profile = jnp.asarray([0.1, 0.4, 1.0, 1.5, 2.0])
+    for q_d, q_w in ((10.0, 0.0), (0.0, 10.0), (7.0, 3.0)):
+        q_d, q_w = jnp.asarray(q_d), jnp.asarray(q_w)
+        dr = m.draw_rhs(C, V, profile, q_d, q_w)
+        assert float(jnp.sum(dr)) == pytest.approx(0.0, abs=1e-15)
+        flat = m.draw_rhs(C, V, jnp.ones((5,)), q_d, q_w)
+        np.testing.assert_allclose(np.asarray(flat), 0.0, atol=1e-17)
+    # A decant drains the clear top layer toward the layer below it.
+    assert float(m.draw_rhs(C, V, profile, jnp.asarray(10.0), jnp.asarray(0.0))[0]) > 0.0
+
+
+def test_a_custom_settling_model_needs_no_draw_term_of_its_own(sbr_model, make_small_sbr_plant):
+    """A ``SettlingModel`` whose state does not depend on the bulk inherits a
+    draw term of no change: a stateless model that always decants B at half the
+    bulk runs in an SBR, and over a decant-only span (nothing fed or reacting)
+    the tank loses B at half the rate it loses volume, ``M ∝ V**0.5``."""
+    from aquakin.plant.settling import SettlingModel
+
+    class _HalfClear(SettlingModel):
+        def extra_state_size(self):
+            return 0
+
+        def initial_extra_state(self):
+            return jnp.zeros((0,))
+
+        def extra_state_names(self):
+            return ()
+
+        def extra_rhs(self, C, V, extra, settling_active, mixing_active):
+            return jnp.zeros((0,))
+
+        def decant_multiplier(self, C, V, extra):
+            return 1.0 - 0.5 * self._particulate_mask
+
+        def waste_multiplier(self, C, V, extra):
+            return jnp.ones_like(C)
+
+    model = _HalfClear()
+    assert model.draw_rhs(None, 1.0, jnp.zeros((0,)), 1.0, 1.0).shape == (0,)
+    phases = [SBRPhase("decant", 5.0, decant=True), SBRPhase("idle", 1.0)]
+    p = make_small_sbr_plant("continuous", Q=1e-12, phases=phases, settling=model,
+                             initial_fraction=1.0)
+    n, b = sbr_model.n_species, sbr_model.species_index["B"]
+    s0 = p.units["sbr"].initial_state().at[:n].set(0.0).at[b].set(100.0)
+    sol = p.solve(t_span=(0.0, 5.0), t_eval=jnp.asarray([0.0, 5.0]),
+                  y0=p.initial_state(overrides={"sbr": s0}), rtol=1e-10, atol=1e-10)
+    S = np.asarray(sol.state)
+    assert S[-1, n] == pytest.approx(50.0, rel=1e-9)
+    assert S[-1, n] * S[-1, b] == pytest.approx(100.0 * 100.0 * 0.5**0.5, rel=1e-6)
 
 
 def test_interface_settling_refuses_a_thickening_below_one():
@@ -1150,3 +1329,54 @@ def test_check_reports_a_batch_sbr_fed_by_another_unit(sbr_model, make_small_sbr
     with pytest.raises(WiringError, match="another unit feeds it") as refused:
         p.solve(t_span=(0.0, 27.0))
     assert p.check().inlet_flow_errors == [str(refused.value)]
+
+
+def _held_at_15C(sbr_model, phases, **settings):
+    """The small SBR held at 15 deg C, with the phases and settings given."""
+    return SBRUnit("sbr", sbr_model, phases, full_volume=100.0, decant_flow=10.0,
+                   settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+                   particulate_species=["B"], initial_fraction=0.5,
+                   conditions={"T": 288.15}, **settings)
+
+
+@pytest.mark.parametrize("t", [20.0, 24.7])   # in the decant, in the waste draw
+def test_the_sbr_outlets_are_at_its_temperature_and_the_overflow_at_the_feeds(sbr_model, t):
+    """The SBR runs its kinetics at its static 15 deg C, so its decant and waste
+    leave at 288.15 K whatever the feed's 30 deg C; the holding volume's
+    overflow is the feed, at its temperature. A feed with no temperature leaves
+    every outlet without one."""
+    sbr = _held_at_15C(sbr_model, _waste_phases(), feed="storage", feed_flow=10.0, storage_volume=60.0,
+                       waste_flow=10.0)
+    params = sbr_model.default_parameters()
+    C = sbr_model.default_concentrations()
+    warm = {"feed": Stream(Q=jnp.asarray(2.0), C=C, model=sbr_model, scalars={"T": jnp.asarray(303.15)})}
+    out = sbr.compute_outputs(jnp.asarray(t), sbr.initial_state(), warm, params)
+    assert {port: float(s.scalars["T"]) for port, s in out.items()} == pytest.approx(
+        {"effluent": 288.15, "waste": 288.15, "overflow": 303.15}, rel=1e-12)
+    agnostic = {"feed": Stream(Q=jnp.asarray(2.0), C=C, model=sbr_model)}
+    out = sbr.compute_outputs(jnp.asarray(t), sbr.initial_state(), agnostic, params)
+    assert all("T" not in s.scalars for s in out.values())
+
+
+def test_sbr_effluent_mixed_with_a_warm_stream_takes_the_flow_weighted_temperature(sbr_model):
+    """10 m3/s of decant at 15 deg C mixed with 0.01 m3/s at 30 deg C is at
+    (10 × 288.15 + 0.01 × 303.15) / 10.01 K: the decant once carried no
+    temperature, so the mix took the small stream's 30 deg C."""
+    from aquakin.plant.mixer import MixerUnit
+    from aquakin.plant.results import PlantSolution
+
+    plant = Plant("sbr_mix", time_unit="s")
+    phases = [SBRPhase("fill", 5.0, feed=True), SBRPhase("react", 15.0, mixed=True),
+              SBRPhase("decant", 5.0, decant=True), SBRPhase("idle", 2.0)]
+    plant.add_unit(_held_at_15C(sbr_model, phases, feed="batch", feed_flow=10.0))
+    plant.add_unit(MixerUnit("mix", input_port_names=["sbr", "side"], model=sbr_model))
+    plant.add_influent("feed", InfluentExpression(sbr_model, Q=SMALL_SBR_FILL_ONLY_Q, T=288.15,
+                                                  composition={"A": 1.0}), to="sbr.feed")
+    plant.add_influent("side", InfluentExpression(sbr_model, Q=0.01, T=303.15,
+                                                  composition={"A": 1.0}), to="mix.side")
+    plant.connect("sbr.effluent", "mix.sbr")
+    t = jnp.asarray([22.0])                          # in the decant
+    sol = PlantSolution(t=t, state=plant.initial_state()[None, :], plant=plant,
+                        params=plant.default_parameters())
+    expected = (10.0 * 288.15 + 0.01 * 303.15) / 10.01
+    assert float(sol.stream("mix.out").T[0]) == pytest.approx(expected, rel=1e-12)

@@ -53,9 +53,9 @@ species:
   - {name: SO2,  default_concentration: 2.0,  units: "g_O2/m3",  description: "Dissolved oxygen (O2)", phase: soluble, composition: {COD: -1.0}}
   - {name: SS,   default_concentration: 20.0, units: "g_COD/m3", description: "Soluble biodegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SS}}
   - {name: SNH4, default_concentration: 5.0,  units: "g_N/m3",   description: "Ammonia (NH4+ + NH3)", phase: soluble, composition: {N: 1.0}}
-  - {name: SNO2, default_concentration: 0.1,  units: "g_N/m3",   description: "Nitrite nitrogen (NO2-N)", phase: soluble, composition: {COD: "-32/7 + 8/7", N: 1.0}, excluded_from_lab_cod: true}
-  - {name: SNO3, default_concentration: 5.0,  units: "g_N/m3",   description: "Nitrate nitrogen (NO3-N)", phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true}
-  - {name: SN2,  default_concentration: 0.0,  units: "g_N/m3",   description: "Dissolved nitrogen (N2)", phase: soluble, composition: {COD: "-32/7 + 40/14", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNO2, default_concentration: 0.1,  units: "g_N/m3",   description: "Nitrite nitrogen (NO2-N)", phase: soluble, composition: {COD: "-32/7 + 8/7", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
+  - {name: SNO3, default_concentration: 5.0,  units: "g_N/m3",   description: "Nitrate nitrogen (NO3-N)", phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
+  - {name: SN2,  default_concentration: 0.0,  units: "g_N/m3",   description: "Dissolved nitrogen (N2)", phase: soluble, composition: {COD: "-32/7 + 40/14", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: gas}
   - {name: SALK, default_concentration: 0.005, units: "kmol/m3", description: "Alkalinity (HCO3-)", phase: soluble, composition: {}}
   - {name: SI,   default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SI}}
   - {name: XI,   default_concentration: 25.0, units: "g_COD/m3", description: "Particulate unbiodegradable organics", phase: particulate, composition: {COD: 1.0, N: iN_XI}}
@@ -346,7 +346,9 @@ reactions:
   # ---- Nitrite-oxidising bacteria (NOB) ---------------------------------------
   - name: Aerobic_growth_of_XNOB_nitratation
     description: "Aerobic growth of XNOB (nitratation, NO2 -> NO3)."
-    rate: "muNOB * M_SO2_NOB * M_SNO2_NOB * M_SALK_N * [XNOB]"
+    # Kaelin et al. (2009) Table 1, process 17: ammonium is the N source for
+    # NOB biomass, switched with the heterotrophs' K_H,NH4.
+    rate: "muNOB * M_SO2_NOB * M_SNO2_NOB * M_SALK_N * M_SNH4_H * [XNOB]"
     stoichiometry:
       SO2: "1 - (16/14) / YNOB"
       SNH4: "(-1) * iN_BM"

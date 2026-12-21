@@ -3,12 +3,14 @@ model:
   name: wats_sewer
   version: "1.0"
   description: >-
-    The reference WATS sewer-process model: Hvitved-Jacobsen, Vollertsen & Nielsen (2013), Sewer Processes, 2nd ed., process matrices Tables 9.1-9.4. Aerobic/anoxic/anaerobic heterotrophic carbon turnover (growth bulk+biofilm, endogenous maintenance, fast/slow hydrolysis in all three redox regimes, fermentation) and the sulfur cycle: sulfate reduction (H2S formation, Eq 6.24) and chemical + biological sulfide oxidation to sulfate (bulk, Eqs 5.13-5.15; biofilm, Eq 5.16). pH is state-derived from the acid/base charge balance (the WATS pH chemistry). It carries no nitrate-dosing, methane or elemental-sulfur extensions. Rate constants are the book values: a_h2s = 0.036 d^-1 (Eq 6.24, domestic wastewater, 0.0015 g^0.5 m^-0.5 h^-1 x 24); the chemical/biological bulk-oxidation constants and orders, pKa, omega, pHopt and temperature coefficients are the Nielsen et al. values carried from the WATS reference. The biofilm sulfide-oxidation constant k_sox_f follows Eq 5.16 in FORM, but the book states this constant is site-specific (Nielsen et al. 2005) with no tabulated default; the value here is representative and should be calibrated per site.
+    The reference WATS sewer-process model: Hvitved-Jacobsen, Vollertsen & Nielsen (2013), Sewer Processes, 2nd ed., process matrices Tables 9.1-9.4. Aerobic/anoxic/anaerobic heterotrophic carbon turnover (growth bulk+biofilm, endogenous maintenance, fast/slow hydrolysis in all three redox regimes, fermentation) and the sulfur cycle: sulfate reduction (H2S formation, Eq 6.24) and chemical + biological sulfide oxidation (bulk, Eqs 5.13-5.15; biofilm, Eq 5.16). Each oxidation consumes 1/RC g O2 per g S, as the book's Table 9.4 writes it: RC_c = 0.8 g S/g O2 for chemical oxidation, whose products are mainly thiosulfate and sulfite, and RC_b = 2 for biological oxidation in the bulk and in the biofilm, whose product is elemental sulfur (Nielsen et al. 2004, 2005, 2006). As in Table 9.4, the oxidized sulfur is booked to sulfate, the only oxidized sulfur state the model carries, so these three reactions do not close the COD balance: the electrons still held by the thiosulfate, sulfite or elemental sulfur (2 - 1/RC g COD per g S) leave the model. Their conservation_acknowledged entries record this; an elemental-sulfur state with sulfide-oxidizing biomass (Nielsen & Vollertsen 2021) is tracked as aquakin issue #1604. pH is state-derived from the acid/base charge balance (the WATS pH chemistry). It carries no nitrate-dosing, methane or elemental-sulfur extensions. Rate constants are the book values: a_h2s = 0.036 d^-1 (Eq 6.24, domestic wastewater, 0.0015 g^0.5 m^-0.5 h^-1 x 24); the chemical/biological bulk-oxidation constants and orders, pKa, omega, pHopt and temperature coefficients are the Nielsen et al. values carried from the WATS reference. The biofilm sulfide-oxidation constant k_sox_f follows Eq 5.16 in FORM, but the book states this constant is site-specific (Nielsen et al. 2005) with no tabulated default; the value here is representative and should be calibrated per site.
   references:
   - "Hvitved-Jacobsen, Vollertsen & Nielsen (2013). Sewer Processes (WATS), 2nd ed. (process matrices Tables 9.1-9.4; growth, hydrolysis, maintenance, fermentation, sulfide formation Eq 6.24, sulfide oxidation Eqs 5.13-5.16, saturation constants, temperature coefficients)."
   - "Hvitved-Jacobsen, Vollertsen & Nielsen (1988); Nielsen et al. (1998). Sulfide formation rate, Eq 6.24 / Table 6.6 Eq. 4 (half-order, substrate (SF+SA+XS1))."
   - "Nielsen, Hvitved-Jacobsen & Vollertsen (2003, 2004, 2006). Chemical and biological sulfide oxidation in wastewater (Eqs 5.13-5.15; rate constants, reaction orders, pH and temperature dependence)."
-  - "Nielsen, Vollertsen & Hvitved-Jacobsen (2005). Sulfide oxidation in sewer biofilms (Eq 5.16, half-order; elemental-sulfur intermediate)."
+  - "Nielsen, Vollertsen & Hvitved-Jacobsen (2004). Chemical sulfide oxidation of wastewater - effects of pH and temperature. Water Sci. Technol. 50(4), 185-192 (reaction coefficient RC_c, recommended 0.8 g S/g O2)."
+  - "Nielsen, Vollertsen & Hvitved-Jacobsen (2006). Kinetics and stoichiometry of aerobic sulfide oxidation in wastewater from sewers - effects of pH and temperature. Water Environ. Res. 78(3), 275-283 (RC_b = 2 g S/g O2, elemental sulfur)."
+  - "Nielsen, Hvitved-Jacobsen & Vollertsen (2005). Kinetics and stoichiometry of sulfide oxidation by sewer biofilms. Water Res. 39, 4119-4125 (Eq 5.16, half-order; 0.5 g O2/g S, elemental sulfur)."
   - "Calabro, Mannina & Viviani (2009). In-sewer processes (fermentation, anaerobic correction)."
 
 # --- State species. Inert fractions (S_I, X_I) advect but do not react.
@@ -27,7 +29,7 @@ species:
 - {name: X_S1, description: "Rapidly hydrolysable substrate", units: gCOD/m3, default_concentration: 160.3, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: X_S2, description: "Slowly hydrolysable substrate", units: gCOD/m3, default_concentration: 108.4, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: S_O, description: "Dissolved oxygen", units: gO2/m3, default_concentration: 0.0, composition: {COD: -1.0}, phase: soluble}
-- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: "0.0 - 40.0 / 14.0", N: 1.0}, phase: soluble}
+- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: "0.0 - 40.0 / 14.0", N: 1.0}, phase: soluble, nitrogen_form: oxidized}
 - {name: S_NH, description: "Ammonia (as N)", units: gN/m3, default_concentration: 44.0, composition: {N: 1.0}, phase: soluble}
 - {name: sumS, description: "Total dissolved sulfide (as S)", units: gS/m3, default_concentration: 0.65, composition: {COD: 2.0, S: 1.0}, phase: soluble}
 - {name: S_SO4, description: "Sulfate (as S)", units: gS/m3, default_concentration: 16.0, composition: {S: 1.0}, phase: soluble}
@@ -133,11 +135,11 @@ parameters:
   k_h2: {value: 0.5, units: "1/d"}                           # WATS k_h2 slow hydrolysis = 0.5
   k_x1: {value: 1.5, units: "gCOD/gCOD"}                     # WATS/Calabro K_X1 fast = 1.5
   k_x2: {value: 0.5, units: "gCOD/gCOD"}                     # WATS/Calabro K_X2 slow = 0.5
-  eta_no: {value: 0.6, units: "-"}                           # JiangBF anoxic correction (~0.51)
+  eta_no: {value: 0.51, units: "-", reference: "Jiang, Leung, Li, Chen, Okabe & van Loosdrecht (2009), Water Res. 43, 3187-3198, Table 2: eta_NO 0.51"}  # JiangBF anoxic reduction factor
   eta_an: {value: 0.21, units: "-", prior: {range: [0.14, 0.21]}}            # Calabro anaerobic correction (range 0.14-0.21)
   q_m: {value: 1.0, units: "1/d", prior: {range: [0.5, 1.0]}}                # WATS q_m (range 0.5-1.0)
   q_ferm: {value: 3.0, units: "gCOD/gCOD/d", prior: {range: [1.0, 3.0]}}         # Calabro q_fe (range 1.0-3.0)
-  k_fe: {value: 10.0, units: "gCOD/m3"}                      # WATS/Calabro K_fe
+  k_fe: {value: 20.0, units: "gCOD/m3", reference: "Calabro, Mannina & Viviani (2009), Water Sci. Technol. 60(1), doi:10.2166/wst.2009.296, Table 1: K_fe 20, range 10-30"}  # Calabro K_fe
   k_h2sc: {value: 0.96, units: "(gS/m3)(gO2/m3) /d"}        # aerobic chemical sulfide ox, molecular H2S
   k_hsc: {value: 12.0, units: "(gS/m3)(gO2/m3) /d"}         # aerobic chemical sulfide ox, ionic HS-
   k_sII_b_pHopt: {value: 19.92, units: "(gS/m3)(gO2/m3) /d"} # aerobic biological bulk sulfide ox at pH optimum
@@ -188,6 +190,16 @@ parameters:
   k_sox_f:
     value: 2.0
     units: gS^0.5 gO2^-0.5 m^-0.5 d^-1
+  # Sulfide-oxidation reaction coefficients RC = sulfide oxidized / O2 consumed
+  # (book Eq 5.12, Table 9.4): the O2 coefficient of each oxidation is -1/RC.
+  RC_c:
+    value: 0.8
+    units: gS/gO2
+    reference: "Nielsen, Vollertsen & Hvitved-Jacobsen (2004), Water Sci. Technol. 50(4), 185-192, Table 3 and p. 192: recommended 0.8 g S/g O2 (thiosulfate and sulfite products)"
+  RC_b:
+    value: 2.0
+    units: gS/gO2
+    reference: "Nielsen, Vollertsen & Hvitved-Jacobsen (2006), Water Environ. Res. 78(3), 275-283, Table 5: 2.0 g S/g O2 (elemental sulfur); Nielsen et al. (2005), Water Res. 39, 4119-4125, for the biofilm"
 reactions:
   # ============================ HETEROTROPHIC GROWTH ====================
 - name: aer_growth_SB_bulk
@@ -393,12 +405,16 @@ reactions:
   units_acknowledged: "WATS power-law sulfide oxidation (Eqs 5.13-5.14): the reaction orders n1 and n2 are calibrated parameters, so the rate constant's units depend on their values."
   parameters:
     pKa: {value: 7.1, units: "-"}     # H2S/HS- pKa weighting the chemical-oxidation rate
-  stoichiometry: {sumS: -1, S_SO4: 1, S_O: -2.0}
+  conservation_acknowledged:
+    COD: "Table 9.4 books the thiosulfate and sulfite this oxidation makes as sulfate, which the model gives no COD, while the oxygen takes only 1/RC_c g O2 per g S: the 2 - 1/RC_c g COD per g S the intermediates keep leaves the model (no intermediate state; issue #1604)."
+  stoichiometry: {sumS: -1, S_SO4: 1, S_O: "-1.0 / RC_c"}
 - name: sulfide_biooxidation_bulk
   description: "Aerobic biological sulfide oxidation, bulk (WATS Eqs 5.13-5.15: power-law in sulfide/DO, bell-shaped pH dependence f_sII_pH about pH_optimum; temperature coefficient 1.10 via theta_sob)."
   rate: "k_sII_b_pHopt * f_sII_pH * ho_sumS_n1 * ho_SO_n2 * theta_sob"
   units_acknowledged: "WATS power-law sulfide oxidation (Eqs 5.13-5.14): the reaction orders n1 and n2 are calibrated parameters, so the rate constant's units depend on their values."
-  stoichiometry: {sumS: -1, S_SO4: 1, S_O: -2.0}
+  conservation_acknowledged:
+    COD: "Table 9.4 books the elemental sulfur this oxidation makes as sulfate, which the model gives no COD, while the oxygen takes only 1/RC_b g O2 per g S: the 2 - 1/RC_b g COD per g S the sulfur keeps leaves the model (no elemental-sulfur state; issue #1604)."
+  stoichiometry: {sumS: -1, S_SO4: 1, S_O: "-1.0 / RC_b"}
 - name: sulfate_reduction_biofilm
   description: 'Sulfide formation by sulfate-reducing bacteria, biofilm (WATS Eq 6.24): half-order in readily available substrate (SF+SA+XS1), O2- and nitrate-inhibited, areal.'
   rate: a_h2s * ho_srbsub_half * monod_inh([S_O], k_o) * monod_inh([S_NO], k_no) * theta_s * {A_V}
@@ -411,11 +427,13 @@ reactions:
   description: 'Biological sulfide oxidation in the biofilm (WATS Eq 5.16): half-order in
     sulfide and oxygen, areal, with the bell-shaped pH dependence f_sII_pH (Eq 5.15, same
     pHopt/omega as the bulk water phase, Sec. 5.5.2) and temperature coefficient 1.03 (a_s).
-    Written net to sulfate as in the WATS process matrix (Table 9.4); mechanistically
-    elemental sulfur is the main intermediate, which this model does not track.'
+    Its product is elemental sulfur (0.5 g O2/g S, Nielsen et al. 2005), booked to
+    sulfate as in the WATS process matrix (Table 9.4); the model does not track it.'
   rate: k_sox_f * ho_sumS_half * ho_SO_half * f_sII_pH * theta_s * {A_V}
   units_acknowledged: "WATS half-order biofilm rate law: the rate constant carries the book's fractional units, which the unit notation cannot write (g^0.5 binds only the currency)."
+  conservation_acknowledged:
+    COD: "Table 9.4 books the elemental sulfur the biofilm oxidation makes as sulfate, which the model gives no COD, while the oxygen takes only 1/RC_b g O2 per g S: the 2 - 1/RC_b g COD per g S the sulfur keeps leaves the model (no elemental-sulfur state; issue #1604)."
   stoichiometry:
     sumS: -1
     S_SO4: 1
-    S_O: -2
+    S_O: "-1.0 / RC_b"

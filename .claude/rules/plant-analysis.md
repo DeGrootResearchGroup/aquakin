@@ -99,8 +99,8 @@ weights as well as the state). Temperature comes from the stream's `T` scalar
 any set reads it) with per-set maps `(M, idx, theta0, dM)`; `_set_channels`
 adds `y_all @ dM` for a free composition parameter. Classification:
 COD clips negative (electron acceptor) entries and drops `S_h2`/`S_ch4`;
-`SN2`, `SN2O` and `SNO` when `SNO3` exists (nitric oxide) are in no nitrogen
-channel; `S_gas_*` is in nothing. TSS is a model's `XTSS`/`XSS` species or
+the nitrogen channels read each species' declared `nitrogen_form`
+(`utils.composition.nitrogen_forms`), never its name; `S_gas_*` is in nothing. TSS is a model's `XTSS`/`XSS` species or
 the ASM1 `0.75 × ASM1_TSS_SPECIES`; a model with neither raises. A species
 named like a keyword raises (use a `Measure`). `composition_table` is the
 model's declared table; for one that declares none it finds a shipped base

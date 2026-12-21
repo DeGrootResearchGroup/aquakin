@@ -102,7 +102,7 @@ def held_solution(plant, n_t, t_end=1.0, y0=None):
 
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
     t = jnp.linspace(0.0, t_end, n_t)
-    return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant)
+    return PlantSolution(t=t, state=jnp.tile(y0, (n_t, 1)), plant=plant, params=plant.default_parameters())
 
 
 def dosed_tank_plant(asm1):

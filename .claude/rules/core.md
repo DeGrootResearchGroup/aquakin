@@ -68,6 +68,7 @@ imported aquakin. `test_workers_start_jax_after_the_fork` in
   writes, `ak-chart-c<i>` included). A change to what `to_svg` writes is checked
   against the files in `tests/fixtures/charts/`, the editor's own drawing
   before the move: change them only for a change meant to be seen.
+- **`to_svg` thins a long series, never truncates it** (points: `_extremes`).
 - **`draw` leaves colours to matplotlib's cycle and passes `**kwargs` to
   every `ax.plot`**: `sol.plot` is built on it and must keep its figure.
 

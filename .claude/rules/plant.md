@@ -71,15 +71,12 @@ optional hooks); these are the invariants around it.
 
 ### Where `Plant` code goes
 
-- **Do not grow `plant.py`.** The dynamic solve is in `plant/dynamic_solve.py`,
-  the steady state in `plant/steady_solve.py`, the sensitivity / UQ surface in
-  `plant/sensitivity.py`: free functions taking the plant, bound onto `Plant` as
-  methods. New solve, steady-state or analysis code goes in those modules (or a
-  new one bound the same way). `plant/sensitivity.py` only *consumes* the public
-  solve API.
-- **Bound functions keep their first argument named `self`**:
-  `inspect.signature(Plant.solve)` is a pinned public contract
-  (`tests/unit/test_api_signatures.py`).
+- **Do not grow `plant.py`.** The dynamic solve is in `plant/dynamic_solve.py`, the steady state in
+  `plant/steady_solve.py`, the sensitivity / UQ surface in `plant/sensitivity.py`: free functions taking the plant,
+  bound onto `Plant` as methods. New solve, steady-state or analysis code goes in those modules (or a new one bound
+  the same way). `plant/sensitivity.py` only *consumes* the public solve API.
+- **Bound functions keep their first argument named `self`**: `inspect.signature(Plant.solve)` is a pinned public
+  contract (`tests/unit/test_api_signatures.py`).
 - **The bound modules import nothing from `plant.py`** (it imports them): a
   helper both need lives in the lower module and `plant.py` imports it; a name
   that is an import path of `aquakin.plant.plant` stays re-exported from it.
@@ -117,9 +114,8 @@ optional hooks); these are the invariants around it.
 - **Kinetic units scale the model's rates through `ModelTimeScaling`**; a factor
   of exactly 1 must return the term untouched (bit-identical), and
   `balance._reaction_terms_at` must apply the same factor the unit does.
-- **A new unit with a built-in time constant implements `set_time_unit`**
-  (converting its constant, as UV, the primary clarifier and Takács do), not
-  `assumed_units`.
+- **A new unit with a built-in time constant implements `set_time_unit`** (converting its constant, as UV, the primary
+  clarifier and Takács do), not `assumed_units`.
 - A missing `time_unit` is deprecated (inferred with a `FutureWarning`). The
   builders (`build_bsm1`, `build_bsm2`, `build_a2o`) pass `"d"`.
 
@@ -147,6 +143,9 @@ optional hooks); these are the invariants around it.
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
   cached on the solution (`Plant._cached_streams`); do not add a per-stream or per-time loop.
+- **A solution is read at the parameters it was solved with**: every solve (and restore) stores its full vector as
+  `PlantSolution.params`, and a reader of a solution resolves `params` through `solution_parameters.solution_parameters`,
+  never `plant.default_parameters()`. A test reading states at other parameters builds a `PlantSolution` without `params`.
 - **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
   never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
@@ -211,12 +210,12 @@ with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the 
   gets its reaction term from `_reaction` (the model's `dCdt`, so the clip and
   positivity limiter apply, scaled to the plant clock). Never write
   `stoich.T @ rates` in a unit or in `balance.py`.
-- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**, and
-  `balance._reaction_terms_at` calls the public `reaction_term` (the same pair),
-  fed by `Plant._unit_inputs_and_signals`, so the balance integrates what the
-  unit integrated. Override `_reaction_conditions` for static conditions (the
-  heated digester, the SBR at its static `T`) and `_reaction` for extra
+- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**; `balance._reaction_terms_at` calls the
+  public `reaction_term` (the same pair, fed by `Plant._unit_inputs_and_signals`), so the balance integrates what the
+  unit did. Override `_reaction_conditions` for static conditions (heated digester, SBR) and `_reaction` for extra
   parameter handling (the digester slaves `V_liq`).
+- **A report rebuilt from a unit's state reads the temperature its kinetics ran at**, never its static `T`:
+  `StaticReactionTemperatureUnit` (held there; its outlets via `kinetic.held_temperature_scalars`), else `ReactionTemperatureUnit`.
 - **A unit whose temperature an operator sets inherits
   `AdjustableTemperatureUnit`**; the heated digester does not, so
   `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside

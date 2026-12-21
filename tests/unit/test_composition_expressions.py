@@ -29,7 +29,7 @@ species:
   - {name: X, units: gCOD/m3, composition: {COD: 1.0, N: i_N}}
   - {name: NH, units: gN/m3, composition: {N: 1.0}}
   - {name: O, units: gO2/m3, composition: {COD: -1.0}}
-  - {name: NO3, units: gN/m3, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: NO3, units: gN/m3, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
   - {name: C, units: gC/m3, composition: {}}
 reactions:
   - name: growth

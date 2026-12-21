@@ -201,8 +201,8 @@ model: {name: reversing}
 species:
   - {name: S, composition: {COD: 1.0}}
   - {name: O, composition: {COD: -1.0}}
-  - {name: NO3, composition: {COD: -4.571428571428571, N: 1.0}}
-  - {name: N2, composition: {COD: -1.714285714285714, N: 1.0}}
+  - {name: NO3, composition: {COD: -4.571428571428571, N: 1.0}, nitrogen_form: oxidized}
+  - {name: N2, composition: {COD: -1.714285714285714, N: 1.0}, nitrogen_form: gas}
 parameters:
   k: {value: 1.0}
 reactions:
