@@ -45,15 +45,14 @@ def solution_parameters(plant, solution, params=None):
     Raises
     ------
     ValueError
-        If ``params`` is omitted and the solution holds no parameter vector, or
-        ``params`` differs from the vector the solution was solved with (the
-        first differing parameter is named, with both values). Under a JAX
+        If ``params`` is omitted and the solution holds no parameter vector,
+        the stored vector no longer fits the plant (its parameters changed
+        since the solve), or ``params`` differs from the vector the solution was
+        solved with (the first differing parameter is named, with both values). Under a JAX
         trace the values cannot be compared, so a traced vector is taken as
         given.
     """
-    stored = solution.params
-    if stored is not None:
-        stored = plant._coerce_params(stored)  # a vector given by hand may be kinetic-only
+    stored = None if solution.params is None else _stored_parameters(plant, solution.params)
     if params is None:
         if stored is None:
             raise ValueError(
@@ -68,14 +67,22 @@ def solution_parameters(plant, solution, params=None):
     return given
 
 
+def _stored_parameters(plant, stored):
+    """The solution's stored vector as a full one of the plant's (a vector given
+    by hand may be kinetic-only), refused when it fits the plant no longer."""
+    try:
+        return plant._coerce_params(stored)
+    except ValueError:
+        raise ValueError(
+            f"the solution was solved with {np.size(stored)} parameters and the plant now has "
+            f"{len(plant.parameter_names())}: the plant's parameters changed since the solve "
+            f"(a unit or a setpoint added); solve it again"
+        ) from None
+
+
 def _refuse_other_parameters(plant, stored: np.ndarray, given: np.ndarray) -> None:
     """Raise if ``given`` is not the vector ``stored`` the solution was solved
     with, naming the first parameter that differs."""
-    if stored.shape != given.shape:
-        raise ValueError(
-            f"the solution was solved with {stored.size} parameters and params has "
-            f"{given.size}: the plant's parameters changed since the solve; solve it again"
-        )
     same = np.isclose(given, stored, rtol=_RTOL, atol=0.0) | (np.isnan(given) & np.isnan(stored))
     if same.all():
         return

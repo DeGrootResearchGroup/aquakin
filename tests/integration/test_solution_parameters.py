@@ -98,6 +98,44 @@ def test_a_solution_without_its_vector_needs_one_and_takes_it(solved):
     np.testing.assert_allclose(np.asarray(plant.stream(bare, "wastage", params).Q), 300.0, rtol=1e-12)
 
 
+def test_a_vector_that_fits_the_plant_no_longer_is_refused(solved):
+    """A solution holding one parameter more than the plant (solved before a
+    setpoint was removed, say) is refused, counting both, whether or not
+    ``params`` is given."""
+    plant, sol, params = solved
+    stale = PlantSolution(t=sol.t, state=sol.state, plant=plant,
+                          params=jnp.concatenate([params, jnp.ones(1)]))
+    n = len(plant.parameter_names())
+    message = f"solved with {n + 1} parameters and the plant now has {n}: .* solve it again"
+    with pytest.raises(ValueError, match=message):
+        plant.stream(stale, "wastage")
+    with pytest.raises(ValueError, match=message):
+        plant.stream(stale, "wastage", params)
+
+
+def test_forward_mode_sensitivity_reads_the_outputs_at_the_run_s_parameters(solved):
+    """``dynamic_sensitivity``'s forward mode builds a solution from the
+    sensitivity solve's states for ``output_fn``, read at the run's parameters:
+    ``muA`` does not move the wastage flow, so the slope of the ammonia wasted
+    is the run's 300 m³/d times that of its concentration (the defaults' 100,
+    read before, gave a third). About 20 s, nearly all the one compile of the
+    forward sensitivity solve both calls share."""
+    plant, _, params = solved
+    snh = plant.list_species("aeration").index("SNH")
+
+    def wasted(scale_by_flow):
+        def output(sol):
+            wastage = sol.stream("wastage")
+            return wastage.C[-1, snh] * (wastage.Q[-1] if scale_by_flow else 1.0)
+        return output
+
+    kw = dict(t_span=(0.0, 0.25), t_eval=jnp.array([0.25]), wrt=["asm1.muA"], mode="forward")
+    load = float(plant.dynamic_sensitivity(params, output_fn=wasted(True), **kw)[0, 0])
+    concentration = float(plant.dynamic_sensitivity(params, output_fn=wasted(False), **kw)[0, 0])
+    assert concentration != 0.0
+    assert load == pytest.approx(300.0 * concentration, rel=1e-12, abs=0)
+
+
 def test_a_save_records_the_vector_it_was_solved_with(solved, tmp_path):
     plant, sol, _ = solved
     sol.save(tmp_path / "run", streams=["wastage"])
