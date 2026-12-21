@@ -36,6 +36,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StateOutletsUnit
 
@@ -179,6 +180,16 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         """Names of the state entries, in order: the species concentrations, then
         the fouling resistance ``R_f``."""
         return (*self.model.species, "R_f")
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the bulk concentrations in the tank's
+        liquid, then the fouling resistance ``R_f`` (in the units of
+        ``membrane_resistance``), which holds no material."""
+        return StateLayout.of(species_block(self.model), (scalar("R_f"),))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The tank's liquid volume (m³), its ``volume`` setting."""
+        return {"liquid": self.volume_at(params)}
 
     @property
     def input_ports(self) -> list[str]:

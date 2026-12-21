@@ -70,6 +70,7 @@ from aquakin.plant.kinetic import (
 )
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StateOutletsUnit, context_state
@@ -683,6 +684,34 @@ class SBRUnit(
             (*(f"storage.{s}" for s in self.model.species), "storage.V") if self._storage else ()
         )
         return (*self.model.species, "V", *self.settling.extra_state_names(), *storage)
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the concentrations in the tank's liquid,
+        its volume ``V`` (m³), the settling model's states (which hold no
+        material), then, with ``feed="storage"``, the holding volume's
+        concentrations (``storage.<species>``) and volume (``storage.V``)."""
+        storage = (
+            (
+                *species_block(self.model, prefix="storage", compartment="storage"),
+                scalar("storage.V", "m3"),
+            )
+            if self._storage
+            else ()
+        )
+        return StateLayout.of(
+            species_block(self.model),
+            (scalar("V", "m3"),),
+            self.settling.extra_state_layout(),
+            storage,
+        )
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The tank's liquid volume and, with ``feed="storage"``, the holding
+        volume's (m³), both states."""
+        volumes = {"liquid": self._split(state)[1]}
+        if self._storage:
+            volumes["storage"] = self._split_storage(state)[1]
+        return volumes
 
     def liquid_volume(self, state: jnp.ndarray, params=None):
         """The tank's current liquid volume (the settling-state tail carries no

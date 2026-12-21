@@ -26,6 +26,7 @@ from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature, held_temperature_scalars
+from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
 
@@ -160,6 +161,26 @@ class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit,
         """Names of the state entries, in order: the species concentrations."""
         return tuple(self.model.species)
 
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the species concentrations, held in the
+        liquid, except the ``gas_species`` the model carries as headspace
+        states, held in ``"gas"``."""
+        headspace = {sp: "gas" for sp in self.gas_species if sp in self.model.species_index}
+        return StateLayout.of(species_block(self.model, held_in=headspace))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The liquid volume and the headspace volume ``V_gas`` (m³), the
+        model parameter when it has one, else the liquid volume. The volumes
+        are fixed, so ``state`` is unused."""
+        return self._holdup_volumes(params)
+
+    def _holdup_volumes(self, params) -> dict:
+        """``{"liquid": V, "gas": V_gas}`` at ``params``: see
+        :meth:`compartment_volumes`."""
+        V = jnp.asarray(self._size("volume", params), dtype=float)
+        idx = self.model.param_index.get("V_gas")
+        return {"liquid": V, "gas": params[idx] if idx is not None else V}
+
     @property
     def input_ports(self) -> list[str]:
         return list(self.input_port_names)
@@ -208,10 +229,9 @@ class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit,
         except the three gas-headspace states, which live in the headspace
         volume ``V_gas``.
 
-        This is the digester's declaration of *where each state lives* — the
-        single source of truth used by both the results-level mass-balance
-        inventory and its reaction-production integral, so neither has to know
-        the ADM1 gas-headspace layout.
+        The per-species form of :meth:`compartment_volumes`, read by the mass
+        balance's inventory and its reaction-production integral, so neither
+        has to know the ADM1 gas-headspace layout.
 
         Parameters
         ----------
@@ -223,9 +243,8 @@ class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit,
         jnp.ndarray
             Per-species volume vector, shape ``(n_species,)``.
         """
-        V = jnp.asarray(self._size("volume", params), dtype=float)
-        idx = self.model.param_index.get("V_gas")
-        v_gas = params[idx] if idx is not None else V
+        volumes = self._holdup_volumes(params)
+        V, v_gas = volumes["liquid"], volumes["gas"]
         gas = [
             self.model.species_index[sp]
             for sp in self.gas_species

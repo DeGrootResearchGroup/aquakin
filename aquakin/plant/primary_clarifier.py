@@ -46,6 +46,7 @@ from aquakin.plant._constants import (
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.utils.units import conversion_factor
 
@@ -156,6 +157,17 @@ class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
         """Names of the state entries, in order: the species concentrations, then
         (with a flow filter) the filtered inflow ``Q_filtered``."""
         return (*self.model.species, *(("Q_filtered",) if self._filtered else ()))
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the concentrations in the clarifier's
+        liquid, then, with an inflow filter, the filtered flow ``Q_filtered``
+        (m³ per plant time unit)."""
+        filtered = (scalar("Q_filtered", f"m3/{CLOCK}"),) if self._filtered else ()
+        return StateLayout.of(species_block(self.model), filtered)
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The clarifier's liquid volume (m³), its ``volume`` setting."""
+        return {"liquid": self.volume_at(params)}
 
     def liquid_volume(self, state: jnp.ndarray, params=None):
         """The liquid volume held: the tank volume (:meth:`volume_at`).

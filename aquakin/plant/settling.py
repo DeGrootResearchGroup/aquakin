@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import species_mask
+from aquakin.plant.state_layout import StateEntry, scalar
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -81,6 +82,11 @@ class SettlingModel(ABC):
     @abstractmethod
     def extra_state_names(self) -> tuple[str, ...]:
         """Names of the settling-state entries, ``extra_state_size()`` of them."""
+
+    def extra_state_layout(self) -> tuple[StateEntry, ...]:
+        """The settling-state entries of the SBR's state layout: ratios to the
+        bulk, dimensionless, which hold no material."""
+        return tuple(scalar(name) for name in self.extra_state_names())
 
     @abstractmethod
     def extra_rhs(

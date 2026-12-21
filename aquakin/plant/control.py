@@ -36,6 +36,7 @@ from aquakin.plant.control_law import (
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
@@ -233,6 +234,15 @@ class PIController(FlowParameterized):
     def state_names(self) -> tuple[str, ...]:
         """The one state entry: the controller's ``integral``."""
         return ("integral",)
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the ``integral``, which holds no material
+        and may be negative."""
+        return StateLayout.of((scalar("integral", signed=True),))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the integral holds no material."""
+        return {}
 
     def signed_states(self) -> tuple[str, ...]:
         """The ``integral``, signed: at steady state it is the output less the

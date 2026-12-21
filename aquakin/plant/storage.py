@@ -42,6 +42,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import context_state
 
@@ -186,6 +187,15 @@ class StorageTank(SizedUnit):
         """Names of the state entries, in order: the species concentrations, then
         the liquid volume ``V``."""
         return (*self.model.species, "V")
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the concentrations in the tank's liquid,
+        then the liquid volume ``V`` (m³)."""
+        return StateLayout.of(species_block(self.model), (scalar("V", "m3"),))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The tank's liquid volume (m³), its ``V`` state."""
+        return {"liquid": state[self.model.n_species]}
 
     def liquid_volume(self, state: jnp.ndarray, params=None):
         """The liquid volume held (the trailing state entry; ``params`` is unused).

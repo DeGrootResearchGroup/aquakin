@@ -35,6 +35,7 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.state_layout import CLOCK, StateEntry, StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StateOutletsUnit, context_state
 
@@ -94,6 +95,28 @@ class HydraulicDelayUnit(StateOutletsUnit, FlowParameterized):
         """Names of the state entries, in order: the held species (by name), then
         the delayed flow ``Q``."""
         return (*self.model.species, "Q")
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: each species' held load (its
+        concentration unit times m³ per plant time unit), in transit, then the
+        held flow ``Q``. A load held for ``tau`` is ``tau`` times the load of
+        material in transit, so the transit compartment's measure is ``tau``."""
+        loads = tuple(
+            StateEntry(
+                name=sp,
+                phase=self.model.species_phases[sp],
+                unit=f"{self.model.units_of(sp)}·m3/{CLOCK}",
+                compartment="transit",
+                carries=((sp, 1.0),),
+            )
+            for sp in self.model.species
+        )
+        return StateLayout.of(loads, (scalar("Q", f"m3/{CLOCK}"),))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The lag ``tau`` (plant time units), which turns a held load into
+        the amount in transit."""
+        return {"transit": self._setting("tau", params)}
 
     @property
     def input_ports(self) -> list[str]:

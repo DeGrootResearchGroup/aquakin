@@ -10,6 +10,7 @@ import jax.numpy as jnp
 
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.errors import NoModelError
+from aquakin.plant.state_layout import StateLayout
 from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -884,6 +885,12 @@ class StatelessUnit(CouplingAware):
 
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((0,))
+
+    def state_layout(self) -> StateLayout:
+        return StateLayout()
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        return {}
 
     def rhs(
         self,

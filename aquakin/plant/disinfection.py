@@ -46,6 +46,7 @@ from jax.typing import ArrayLike
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.utils.units import conversion_factor
 
@@ -395,6 +396,16 @@ class ChlorineContactUnit(SizedUnit):
     def state_names(self) -> tuple[str, ...]:
         """The one state entry: the chlorine ``residual``."""
         return ("residual",)
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the chlorine ``residual`` (g/m³), a
+        dissolved material the model does not track, so it carries no model
+        content."""
+        return StateLayout.of((scalar("residual", "g/m3", phase="soluble"),))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the residual carries no model content."""
+        return {}
 
     @property
     def input_ports(self) -> list[str]:

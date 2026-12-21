@@ -35,6 +35,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import ControlLoop, PILoopSettings, StateOutletsUnit
 
@@ -1251,6 +1252,15 @@ class CSTRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
     def state_names(self) -> tuple[str, ...]:
         """Names of the state entries, in order: the species concentrations."""
         return tuple(self.model.species)
+
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the species concentrations in the tank's
+        liquid."""
+        return StateLayout.of(species_block(self.model))
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The tank's liquid volume (m³), its ``volume`` setting."""
+        return {"liquid": self.volume_at(params)}
 
     @property
     def input_ports(self) -> list[str]:
