@@ -184,6 +184,24 @@ def test_long_line_is_thinned_with_its_last_point():
     assert len(_by_class(svg, "g", "ak-chart-hit")) <= MAX_HOVER
 
 
+def test_long_series_of_points_is_drawn_over_its_whole_span():
+    """30 days of 15-minute data (2880 points) with a one-sample excursion on
+    day 27 (#1588): the dots reach the last day, at the plot's right edge, and
+    the excursion is among them; the first 2000 alone stopped at day 20.8."""
+    n = 30 * 96
+    days = [i / 96 for i in range(n)]
+    spike = 27 * 96 + 1  # an odd index: an even stride would skip it
+    values = [9.0 if i == spike else 1.0 + 0.1 * (i % 3) for i in range(n)]
+    svg = _svg(ChartSpec([Series("SNH", days, values, mark="points")], x=Axis("time", "d")))
+    dots = _by_class(svg, "circle", "ak-chart-dot")
+    assert len(dots) <= MAX_POINTS
+    tips = [d.find("title").text for d in dots]
+    assert f"SNH time = {fmt(days[spike])} d: 9.000" in tips
+    # the last day's points at the right edge: x = 52 + 356 (29.99 of 29.99 days)
+    assert max(float(d.get("cx")) for d in dots) == pytest.approx(408.0, abs=0.05)
+    assert min(float(d.get("cx")) for d in dots) == pytest.approx(52.0, abs=0.05)
+
+
 def test_no_point_says_so():
     svg = to_svg(ChartSpec([Series("a", [0, 1], [None, float("nan")])], title="Q"))
     assert ">no finite values<" in svg and "<polyline" not in svg
