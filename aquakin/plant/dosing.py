@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.metrics import carbon_mass, derived_COD
@@ -195,12 +196,12 @@ class DosingUnit(StatelessUnit, FlowParameterized):
     sensor: str | None = None
     controller: str | None = None
     gain: float = 1.0
-    Kp: float = 1.0
-    Ti: float = 0.05
-    Tt: float = 0.02
+    Kp: float | None = day_default(1.0, -1)
+    Ti: float | None = day_default(0.05, 1)
+    Tt: float | None = day_default(0.02, 1)
     flow_offset: float = 0.0
     flow_min: float = 0.0
-    flow_max: float = 1.0e6
+    flow_max: float | None = day_default(1.0e6, -1)
     input_port: str = "in"
     output_port: str = "out"
 
@@ -280,12 +281,12 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             settings=PILoopSettings(
                 measured_species=self.measured_species,
                 setpoint=self.setpoint,
-                Kp=self.Kp,
-                Ti=self.Ti,
-                Tt=self.Tt,
+                Kp=day_value(self, "Kp"),
+                Ti=day_value(self, "Ti"),
+                Tt=day_value(self, "Tt"),
                 offset=self.flow_offset,
                 out_min=self.flow_min,
-                out_max=self.flow_max,
+                out_max=day_value(self, "flow_max"),
             ),
             signal_name=dose_signal_name(cid),
             model=None,

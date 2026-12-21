@@ -20,12 +20,19 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from aquakin.plant.errors import WiringError, check_name
+from aquakin.core.hints import did_you_mean
+from aquakin.plant.errors import UnknownUnitError, WiringError, check_name
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
 
-__all__ = ["check_port_names", "feed_endpoint", "refuse_doubled", "wiring_errors"]
+__all__ = [
+    "check_port_names",
+    "feed_endpoint",
+    "refuse_doubled",
+    "remove_influent",
+    "wiring_errors",
+]
 
 
 def check_port_names(unit) -> None:
@@ -128,3 +135,47 @@ def wiring_errors(plant: Plant) -> list[str]:
     return [f"input port '{u}.{p}' is fed by {n} streams" for (u, p), n in fed.items() if n > 1] + [
         f"output port '{u}.{p}' feeds {n} units" for (u, p), n in consumed.items() if n > 1
     ]
+
+
+def remove_influent(self: Plant, name: str) -> None:
+    """Remove the influent ``name`` and its connection, so the plant has no feed there.
+
+    Bound onto ``Plant`` as :meth:`~aquakin.plant.plant.Plant.remove_influent`.
+    The influent, its wiring to the unit it fed and its display label go, and
+    so do its plant parameters (a temperature offset, named constants): the
+    next solve, :meth:`~aquakin.plant.plant.Plant.parameter_names` and
+    ``to_spec`` see a plant built without it. The port it fed is then unfed,
+    which a solve refuses like any other (``plant.check()`` lists it) until
+    something else is wired there with ``connect`` or ``add_influent``.
+    Deleting the entry from ``plant.influents`` instead is refused at the next
+    solve, since it would leave the feed wired.
+
+    Parameters
+    ----------
+    self : Plant
+        The plant.
+    name : str
+        The influent, as given to ``add_influent``.
+
+    Raises
+    ------
+    UnknownUnitError
+        If the plant has no influent ``name`` (a ``KeyError``).
+
+    Examples
+    --------
+    >>> plant.remove_influent("feed")
+    >>> plant.add_influent("feed", other_series, to="tank.inlet")
+    """
+    if name not in self._influents_added:
+        suffix = did_you_mean(name, list(self._influents_added))
+        raise UnknownUnitError(
+            f"Unknown influent '{name}'. Influents: {sorted(self._influents_added)}.{suffix}"
+        )
+    for held in (self._influents_added, self._influents_put, self.influents):
+        held.pop(name, None)
+    self.connections[:] = [
+        c for c in self.connections if not (c.from_unit is None and c.from_port == name)
+    ]
+    self.labels.pop(name, None)
+    self._structure_changed()

@@ -18,6 +18,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.conditions import refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -134,6 +135,9 @@ class ParticleTrackReactor(GradientCheckMixin):
                 f"Track is missing required condition fields: {missing}. "
                 f"Provided: {sorted(track.fields)}"
             )
+        refuse_conditions_on_other_scale(
+            model.condition_units, track.fields, "ParticleTrackReactor"
+        )
         init_solver_settings(self, model, settings)
         self.track = track
         self.n_save = int(n_save) if n_save is not None else track.n_points

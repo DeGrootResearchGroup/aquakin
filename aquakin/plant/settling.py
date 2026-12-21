@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import species_mask
+from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.state_layout import StateEntry, scalar
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -191,7 +192,7 @@ class InterfaceSettling(SettlingModel):
 
     v_settle: float
     area: float
-    remix_rate: float = 1.0e3
+    remix_rate: float | None = day_default(1.0e3, -1)
     max_thickening: float = 3.0
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
@@ -218,8 +219,9 @@ class InterfaceSettling(SettlingModel):
         # Settling grows c toward 1, the new clear liquid lowering r as much;
         # active mixing relaxes c to 0 and r to 1; a quiescent phase (decant/idle:
         # neither flag set) holds both so the decant draw stays clarified.
-        dc = grow - mixing_active * self.remix_rate * c
-        dr = -grow + mixing_active * self.remix_rate * (1.0 - r)
+        remix_rate = day_value(self, "remix_rate")
+        dc = grow - mixing_active * remix_rate * c
+        dr = -grow + mixing_active * remix_rate * (1.0 - r)
         return jnp.stack([dc, dr])
 
     def _zones(self, extra):
@@ -301,7 +303,7 @@ class LayeredSettling(SettlingModel):
     n_layers: int = 4
     v_settle: float = 100.0
     area: float = 1.0
-    remix_rate: float = 1.0e3
+    remix_rate: float | None = day_default(1.0e3, -1)
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):
@@ -334,7 +336,7 @@ class LayeredSettling(SettlingModel):
         d_settle = inflow - flux
         # Re-mixing relaxes the profile to uniform (mean of r).
         mean_r = jnp.mean(r)
-        d_mix = self.remix_rate * (mean_r - r)
+        d_mix = day_value(self, "remix_rate") * (mean_r - r)
         # Settle -> redistribute; actively mixed -> relax to uniform; a quiescent
         # phase (decant/idle) holds the profile so the decant draw stays clarified.
         dr = settling_active * d_settle + mixing_active * d_mix

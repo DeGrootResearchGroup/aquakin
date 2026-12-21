@@ -1,0 +1,174 @@
+"""Defaults stated per day are given on the plant's clock (#1590).
+
+``Aeration``'s PI tuning and kLa bounds, the ``DosingUnit`` PI defaults, the
+headspace ``kla`` / ``k_p`` and a settling model's ``remix_rate`` are published
+per day. Left unset, each is that value on the plant's clock: on an hour clock
+``kla_max`` 360/d is 15/h. They used to be read as the plant's own numbers, so
+the same tank held its DO setpoint on an hour clock (kLa allowed to 360/h) and
+saturated at 360/d on a day clock. A value the user gives stays as given, and a
+day clock reads the per-day defaults bit for bit.
+"""
+
+import numpy as np
+import pytest
+
+from aquakin.plant import (
+    CSTRUnit,
+    DosingUnit,
+    HeadspaceDigesterUnit,
+    InfluentSeries,
+    InterfaceSettling,
+    Plant,
+    Reagent,
+)
+from aquakin.plant.clock_defaults import on_clock
+from aquakin.plant.cstr import Aeration
+from aquakin.plant.spec import spec_fingerprint
+
+PER_CLOCK = {"d": 1.0, "h": 24.0}  # plant time units in a day
+FEED = {"SS": 3000.0, "XS": 3000.0, "SNH": 100.0, "XB_H": 3000.0, "SALK": 7.0}
+DAY_LOOP = (25.0, 0.002, 0.001, 120.0, 360.0)  # Kp, Ti, Tt, kla_offset, kla_max
+
+
+def _aerated(asm1, clock, aeration):
+    """A 1000 m³ tank fed 20000 m³/d of a feed whose oxygen demand the kLa
+    bound limits, on ``clock`` (the feed is on the model's day clock)."""
+    p = Plant("t", time_unit=clock)
+    p.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0, input_port_names=["inlet"],
+                        conditions={"T": 293.15}, aeration=aeration))
+    p.add_influent("feed", InfluentSeries.constant(asm1, FEED, Q=20000.0), to="tank.inlet")
+    return p
+
+
+def _loop(controller):
+    return (controller.Kp, controller.Ti, controller.Tt, controller.offset, controller.out_max)
+
+
+def test_a_per_day_default_on_another_clock_is_converted():
+    """A rate is divided by the units in a day and a time multiplied: 360/d
+    is 15/h and 0.25/min, 0.002 d is 0.048 h; on a day clock it is the value."""
+    assert on_clock(360.0, -1, "h") == pytest.approx(15.0, rel=1e-15)
+    assert on_clock(360.0, -1, "min") == pytest.approx(0.25, rel=1e-15)
+    assert on_clock(0.002, 1, "h") == pytest.approx(0.048, rel=1e-15)
+    assert on_clock(360.0, -1, "d") == 360.0
+    assert on_clock(360.0, -1, None) == 360.0
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+def test_a_closed_loop_aerations_defaults_are_on_the_plant_clock(asm1, clock):
+    """The DO controller a default ``Aeration(do_setpoint=2)`` derives has the
+    BSM2 tuning on the plant's clock: exactly the per-day numbers on a day clock,
+    Kp/24, Ti*24, Tt*24, offset/24 and kla_max/24 on an hour clock."""
+    p = _aerated(asm1, clock, Aeration(do_setpoint=2.0))
+    p._build_state_layout()
+    n = PER_CLOCK[clock]
+    expected = (25.0 / n, 0.002 * n, 0.001 * n, 120.0 / n, 360.0 / n)
+    if clock == "d":
+        assert _loop(p.units["tank_aeration"]) == DAY_LOOP  # bit for bit
+    np.testing.assert_allclose(_loop(p.units["tank_aeration"]), expected, rtol=1e-15)
+
+
+def test_the_same_aerated_tank_saturates_alike_on_either_clock(asm1):
+    """One physical plant on a day and an hour clock: the kLa bound, 360/d,
+    limits the oxygen transfer on both, so the DO ends at the same 0.087
+    rather than reaching the setpoint 2.0 on the hour clock (where the bound
+    read as 360/h)."""
+    end = {}
+    for clock, n in PER_CLOCK.items():
+        sol = _aerated(asm1, clock, Aeration(do_setpoint=2.0)).solve((0.0, 2.0 * n))
+        end[clock] = float(sol.C_named("tank", "SO")[-1])
+    # Measured 0.0874 on both clocks; well below the setpoint.
+    assert end["d"] == pytest.approx(0.0874, rel=1e-3)
+    assert end["h"] == pytest.approx(end["d"], rel=1e-6)
+
+
+def test_a_given_loop_setting_stays_as_given_on_another_clock(asm1):
+    """A value the user gives is on the plant's clock, as before: ``kla_max=360``
+    on an hour clock is 360/h; only the settings left unset are converted."""
+    p = _aerated(asm1, "h", Aeration(do_setpoint=2.0, kla_max=360.0, Kp=3.0))
+    p._build_state_layout()
+    c = p.units["tank_aeration"]
+    assert (c.out_max, c.Kp) == (360.0, 3.0)
+    assert c.Ti == pytest.approx(0.048, rel=1e-15)
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+def test_a_feedback_doses_defaults_are_on_the_plant_clock(asm1, clock):
+    """A feedback ``DosingUnit``'s derived controller has Kp 1, Ti 0.05 d, Tt
+    0.02 d and a flow bound of 1e6 m³/d on the plant's clock."""
+    p = Plant("dose", time_unit=clock)
+    p.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=4e5), setpoint=1.0,
+                          measured_species="SNO", sensor="tank"))
+    p.add_unit(CSTRUnit(name="tank", model=asm1, volume=1000.0, input_port_names=["in"],
+                        conditions={"T": 293.15}))
+    p.add_influent("feed", InfluentSeries.constant(asm1, SNO=5.0, Q=1000.0), to="carbon.in")
+    p.connect("carbon", "tank")
+    p._build_state_layout()
+    c = p.units["carbon_dosing"]
+    n = PER_CLOCK[clock]
+    np.testing.assert_allclose((c.Kp, c.Ti, c.Tt, c.out_max), (1.0 / n, 0.05 * n, 0.02 * n, 1e6 / n),
+                               rtol=1e-15)
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+def test_the_headspace_coefficients_are_on_the_plant_clock(plantwide_core, clock):
+    """The headspace digester's ``kla`` (200/d) and ``k_p`` (5e4 m³/(d·bar))
+    are its plant parameters on the plant's clock; standalone, the unit reads
+    the per-day values."""
+    unit = HeadspaceDigesterUnit(name="dig", model=plantwide_core, volume=10.0,
+                                 conditions={"T": 308.15})
+    standalone = unit._setpoint_values()
+    assert (standalone["kla"], standalone["k_p"]) == (200.0, 5.0e4)
+    p = Plant("hs", time_unit=clock)
+    p.add_unit(unit)
+    p.add_influent("feed", InfluentSeries.constant(plantwide_core, Q=1.0), to="dig.inlet")
+    values = p.parameter_values()
+    n = PER_CLOCK[clock]
+    assert float(values[p.parameter_index("dig.kla")]) == pytest.approx(200.0 / n, rel=1e-15)
+    assert float(values[p.parameter_index("dig.k_p")]) == pytest.approx(5.0e4 / n, rel=1e-15)
+
+
+def _hour_tank_spec(aeration):
+    return {
+        "format": 2, "name": "tank", "models": {"asm1": {"source": "shipped"}},
+        "options": {"time_unit": "h"},
+        "units": {"tank": {"kind": "cstr", "model": "asm1", "volume": 1000.0,
+                           "conditions": {"T": 288.15}, "aeration": aeration}},
+        "connections": [],
+    }
+
+
+def test_a_spec_writes_the_converted_defaults_and_keeps_its_fingerprint():
+    """``to_spec`` of an hour-clock plant writes each unset per-day default as
+    the number it runs with (Kp 25/24, ...), and a hand-written spec that
+    leaves them out has that saved spec's fingerprint, so its first save keeps
+    it. A spec writing the old per-day number on the hour clock is another
+    plant."""
+    spec = _hour_tank_spec({"do_setpoint": 2.0})
+    saved = Plant.from_spec(spec).to_spec()
+    aer = saved["units"]["tank"]["aeration"]
+    np.testing.assert_allclose([aer["Kp"], aer["Ti"], aer["Tt"], aer["kla_offset"], aer["kla_max"]],
+                               [25.0 / 24, 0.048, 0.024, 5.0, 15.0], rtol=1e-15)
+    assert spec_fingerprint(saved) == spec_fingerprint(spec)
+    assert spec_fingerprint(_hour_tank_spec({"do_setpoint": 2.0, "kla_max": 360.0})) != spec_fingerprint(spec)
+
+
+def test_a_settling_models_remix_rate_is_on_the_plant_clock(make_small_sbr_plant):
+    """A settling model's ``remix_rate`` (1e3/d) is on the plant's clock: an
+    SBR on a seconds clock re-mixes at 1e3/86400 per second; given, it stays."""
+    plant = make_small_sbr_plant()  # its settling gives remix_rate=1.0
+    sbr = plant.units["sbr"]
+    sbr.settling = InterfaceSettling(v_settle=2.0, area=10.0)
+    plant._build_state_layout()
+    assert sbr.settling.remix_rate == pytest.approx(1.0e3 / 86400.0, rel=1e-15)
+    given = make_small_sbr_plant()
+    given._build_state_layout()
+    assert given.units["sbr"].settling.remix_rate == 1.0
+
+
+def test_a_day_plants_saved_spec_is_unchanged(asm1):
+    """On a day clock the filled defaults are the per-day numbers themselves:
+    the saved aeration holds 25, 0.002, 0.001, 120 and 360 exactly."""
+    saved = _aerated(asm1, "d", Aeration(do_setpoint=2.0)).to_spec()
+    aer = saved["units"]["tank"]["aeration"]
+    assert (aer["Kp"], aer["Ti"], aer["Tt"], aer["kla_offset"], aer["kla_max"]) == DAY_LOOP

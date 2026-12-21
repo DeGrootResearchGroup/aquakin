@@ -31,6 +31,7 @@ from aquakin.core.gases import (
 )
 from aquakin.core.temperature import T_REF_20C, arrhenius_factor
 from aquakin.plant._constants import check_positive, grams_per_m3_factors
+from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -189,8 +190,10 @@ class Aeration:
         output (default 1.0), so one shared controller can drive tanks at
         different rates.
     Kp, Ti, Tt, kla_offset, kla_min, kla_max : float
-        Closed-loop PI tuning and output bounds. Defaults are the BSM2 DO loop:
-        Kp=25, Ti=0.002 d, Tt=0.001 d, offset 120, bounds [0, 360] d^-1.
+        Closed-loop PI tuning and output bounds, on the plant's clock. Defaults
+        are the BSM2 DO loop: Kp=25 (1/d per gO2/m3), Ti=0.002 d, Tt=0.001 d,
+        offset 120, bounds [0, 360] d^-1; left unset (``None``), each is that
+        value on the plant's clock (``kla_max`` is 15/h on an hour clock).
 
     temperature_correction : bool
         First of the oxygen-transfer corrections -- all **off / identity by
@@ -267,12 +270,12 @@ class Aeration:
     controller: str | None = None
     sensor: str | None = None
     gain: float = 1.0
-    Kp: float = 25.0
-    Ti: float = 0.002
-    Tt: float = 0.001
-    kla_offset: float = 120.0
+    Kp: float | None = day_default(25.0, -1)
+    Ti: float | None = day_default(0.002, 1)
+    Tt: float | None = day_default(0.001, 1)
+    kla_offset: float | None = day_default(120.0, -1)
     kla_min: float = 0.0
-    kla_max: float = 360.0
+    kla_max: float | None = day_default(360.0, -1)
     temperature_correction: bool = False
     ref_T: float = T_REF_20C
     alpha: float = 1.0
@@ -302,9 +305,10 @@ class Aeration:
         check_transfer_corrections(self)
         if self.kla is not None and self.kla < 0.0:
             raise ValueError(f"Aeration kla must be >= 0, got {self.kla}.")
-        if not self.kla_min <= self.kla_max:
+        kla_max = day_value(self, "kla_max")
+        if not self.kla_min <= kla_max:
             raise ValueError(
-                f"Aeration kla_min ({self.kla_min}) must not exceed kla_max ({self.kla_max})."
+                f"Aeration kla_min ({self.kla_min}) must not exceed kla_max ({kla_max})."
             )
 
     @property
@@ -853,12 +857,12 @@ class AerationUnit(FlowParameterized):
             settings=PILoopSettings(
                 measured_species=aer.species,
                 setpoint=aer.do_setpoint,
-                Kp=aer.Kp,
-                Ti=aer.Ti,
-                Tt=aer.Tt,
-                offset=aer.kla_offset,
+                Kp=day_value(aer, "Kp"),
+                Ti=day_value(aer, "Ti"),
+                Tt=day_value(aer, "Tt"),
+                offset=day_value(aer, "kla_offset"),
                 out_min=aer.kla_min,
-                out_max=aer.kla_max,
+                out_max=day_value(aer, "kla_max"),
             ),
             signal_name=_aeration_signal_name(cid),
             model=self.model,
