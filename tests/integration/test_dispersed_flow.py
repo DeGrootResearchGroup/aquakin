@@ -466,11 +466,13 @@ def test_an_unknown_colored_jacobian_setting_is_refused(simple_model):
 
 
 def test_gradient_through_a_colored_solve_matches_a_central_difference(simple_model):
-    """``jax.grad`` through a solve whose step is coloured and banded (30 cells)
-    equals a central difference in ``k`` to 1e-6, as the dense solve's does."""
+    """``jax.grad`` through a solve whose step is coloured and banded (12 cells,
+    which take the block solve: the test above) equals a central difference in
+    ``k`` to 1e-6, as the dense solve's does (measured: 2e-9). 30 cells took
+    44 s, 12 take 21."""
 
     def loss(k):
-        reactor = _reactor(simple_model, 30, True, rtol=1e-9)
+        reactor = _reactor(simple_model, 12, True, rtol=1e-9)
         return reactor.solve(jnp.zeros(2), (0.0, 10.0), params=jnp.array([k])).C[-1, 0]
 
     h = 1e-5
