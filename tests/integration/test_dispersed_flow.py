@@ -513,7 +513,9 @@ def test_a_colored_sensitivity_gives_the_dense_ones(simple_model, kind):
 def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(simple_model, monkeypatch):
     """Under ``"auto"`` a sensitivity solve of at least 120 states builds the
     coloured corrector on the step's pattern, one of fewer does not, and
-    ``shared_factor=False`` (no corrector) keeps the dense augmented solve."""
+    ``shared_factor=False`` (no corrector) keeps the dense augmented solve.
+    The choice is made when the solve is built, so a short window shows it:
+    over 1.0 the dense solves of 118 and 120 states took 44 s, over 0.01 18 s."""
     from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
 
     built = []
@@ -527,11 +529,11 @@ def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(simple_m
     names = ["A_to_B.k"]
     for n_cells in (59, 60):
         _reactor(simple_model, n_cells, "auto").solve_sensitivity(
-            jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names
+            jnp.zeros(2), (0.0, 0.01), params=jnp.array([K]), sens_params=names
         )
     no_corrector = aquakin.SensitivityConfig(shared_factor=False)
     _, S = _reactor(simple_model, 60, "auto").solve_sensitivity(
-        jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names, options=no_corrector
+        jnp.zeros(2), (0.0, 0.01), params=jnp.array([K]), sens_params=names, options=no_corrector
     )
     assert REACTOR_COLORED_SENSITIVITY_MIN_STATES == 120
     assert built == [((120, 120), 1)]
