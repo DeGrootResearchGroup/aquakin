@@ -281,10 +281,23 @@ def _biodegradable_weights(model: CompiledModel, params=None) -> list[tuple[floa
     return list(groups.items())
 
 
+#: BOD₅ as a fraction of the biodegradable COD of a treated effluent (Copp 2002).
+BOD5_EFFLUENT_FACTOR = 0.25
+
+#: BOD₅ as a fraction of the biodegradable COD of raw sewage: the BSM2 bypass's
+#: and an influent load's.
+BOD5_RAW_FACTOR = 0.65
+
+
 def derived_BOD(
-    C, model: CompiledModel | None = None, *, f_P: float | None = None, params=None
+    C,
+    model: CompiledModel | None = None,
+    *,
+    f_P: float | None = None,
+    params=None,
+    factor: float = BOD5_EFFLUENT_FACTOR,
 ) -> jnp.ndarray:
-    """BOD₅ proxy: 0.25 × the biodegradable COD (Copp 2002).
+    """BOD₅ proxy: 0.25 × the biodegradable COD (Copp 2002), of an effluent.
 
     The biodegradable COD is every COD-bearing species the model's reactions
     consume, less the inert COD those reactions leave, read from the model's
@@ -305,6 +318,10 @@ def derived_BOD(
     params : jnp.ndarray, optional
         Model parameter vector whose stoichiometry gives the inert fractions
         (the composition the simulation used); the model defaults if omitted.
+    factor : float, optional
+        BOD₅ per unit biodegradable COD: :data:`BOD5_EFFLUENT_FACTOR` (0.25,
+        the default) for a treated effluent, :data:`BOD5_RAW_FACTOR` (0.65) for
+        raw sewage.
 
     Returns
     -------
@@ -337,7 +354,7 @@ def derived_BOD(
             group = group + C[..., c]
         term = group if weight == 1.0 else weight * group
         total = term if k == 0 else total + term
-    return 0.25 * total
+    return factor * total
 
 
 def derived_TKN(
