@@ -1651,3 +1651,40 @@ def test_a_draft_series_sha256_is_read_as_the_writer_and_fingerprint_take_it(tmp
     assert spec_fingerprint(draft) == spec_fingerprint(_small_spec())
     written = write_spec(draft, tmp_path / "flowsheet.yaml")
     assert "series_sha256" not in written["units"]["feed"]
+
+
+def _aerated_tank_spec(aeration):
+    """A one-tank ASM1 spec whose tank has ``aeration``."""
+    return {
+        "format": 2, "name": "tank", "models": {"asm1": {"source": "shipped"}},
+        "options": {"time_unit": "d"},
+        "units": {"tank": {"kind": "cstr", "model": "asm1", "volume": 1000.0,
+                           "conditions": {"T": 288.15}, "aeration": aeration}},
+        "connections": [],
+    }
+
+
+def test_an_aeration_with_defaults_left_out_has_the_same_fingerprint():
+    """An aeration that gives only its ``kla`` is the same plant as the one
+    ``to_spec`` writes back with every field (#1443): the first save keeps the
+    fingerprint, so the studies of a hand-written flowsheet stay fresh. It used
+    to move on the first save and only the second was a fixed point. Changing
+    a field the file left out still moves it."""
+    from aquakin.plant.spec import spec_fingerprint
+
+    spec = _aerated_tank_spec({"kla": 120.0})
+    saved = Plant.from_spec(spec).to_spec()
+    assert len(saved["units"]["tank"]["aeration"]) > 1  # written with every field
+    assert spec_fingerprint(saved) == spec_fingerprint(spec)
+    assert spec_fingerprint(_aerated_tank_spec({"kla": 120.0, "alpha": 0.8})) != spec_fingerprint(spec)
+
+
+def test_an_aeration_the_class_refuses_is_fingerprinted_as_written():
+    """A draft's aeration ``Aeration`` refuses (a negative ``kla``) has no
+    filled form; it is fingerprinted as written, so a draft still gets a
+    fingerprint, and another value gives another one."""
+    from aquakin.plant.spec import spec_fingerprint
+
+    a, b = spec_fingerprint(_aerated_tank_spec({"kla": -1.0})), spec_fingerprint(_aerated_tank_spec({"kla": -2.0}))
+    assert a != b
+    assert a != spec_fingerprint(_aerated_tank_spec({"kla": 1.0}))

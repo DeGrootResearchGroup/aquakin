@@ -32,7 +32,7 @@ import dataclasses
 import inspect
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1920,6 +1920,34 @@ def _species_values(model, C, *, keep_zero=False) -> dict:
     }
 
 
+def filled_aeration(value: Mapping) -> dict:
+    """An ``aeration`` setting's mapping with every :class:`Aeration` field
+    filled in from its default, as a spec writes it.
+
+    The canonical form :func:`~aquakin.plant.spec.spec_fingerprint` compares,
+    so an aeration that leaves a default out and the one ``to_spec`` writes
+    back with every field are one plant. A field written only when set
+    (:func:`aeration_field_unset`) stays out at its default, as in the spec.
+
+    Parameters
+    ----------
+    value : mapping
+        An ``aeration`` setting's plain value: a mapping of :class:`Aeration`
+        arguments.
+
+    Returns
+    -------
+    dict
+        Every field's plain value.
+
+    Raises
+    ------
+    ValueError
+        If the arguments do not make an :class:`Aeration`.
+    """
+    return _aeration_plain(Aeration(**value), full=True)
+
+
 def aeration_field_unset(name: str, value) -> bool:
     """Whether an aeration's field ``name`` holding ``value`` is left out of a spec.
 
@@ -1946,6 +1974,29 @@ def aeration_field_unset(name: str, value) -> bool:
     return name in when_set and not value
 
 
+def _aeration_plain(value: Aeration, *, full: bool) -> dict:
+    """An :class:`Aeration` as the plain mapping a spec writes: with ``full``,
+    every field; else only those that differ from the defaults. A field written
+    only when set (:func:`aeration_field_unset`) is left out at its default."""
+    out = {}
+    for f in dataclasses.fields(value):
+        v = _plain_records(getattr(value, f.name))
+        if aeration_field_unset(f.name, v):
+            continue
+        if not full and f.default is not dataclasses.MISSING:
+            # The default as the aeration stores it (its normalization runs
+            # on it too: stripped=None is kept as an empty tuple). A field
+            # the aeration cannot do without (kla) keeps its declared default.
+            try:
+                default = getattr(dataclasses.replace(value, **{f.name: f.default}), f.name)
+            except ValueError:
+                default = f.default
+            if v == _plain_records(default):
+                continue
+        out[f.name] = v
+    return out
+
+
 def _setting_value(s: Setting, value, *, model_ref=None, table_ref=None, full=False):
     """A unit attribute as the plain data of setting ``s``; ``ValueError`` if it has none.
 
@@ -1963,23 +2014,7 @@ def _setting_value(s: Setting, value, *, model_ref=None, table_ref=None, full=Fa
         assert table_ref is not None, "unit_settings always passes table_ref"
         return table_ref(s.name, value)
     if s.type == "aeration":
-        out = {}
-        for f in dataclasses.fields(value):
-            v = _plain_records(getattr(value, f.name))
-            if aeration_field_unset(f.name, v):
-                continue
-            if not full and f.default is not dataclasses.MISSING:
-                # The default as the aeration stores it (its normalization runs
-                # on it too: stripped=None is kept as an empty tuple). A field
-                # the aeration cannot do without (kla) keeps its declared default.
-                try:
-                    default = getattr(dataclasses.replace(value, **{f.name: f.default}), f.name)
-                except ValueError:
-                    default = f.default
-                if v == _plain_records(default):
-                    continue
-            out[f.name] = v
-        return out
+        return _aeration_plain(value, full=full)
     if s.type == "records":
         return [
             record_plain(r, f"'{s.name}' entry {i + 1}", _private(type(r)))
