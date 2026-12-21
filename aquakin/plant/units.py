@@ -193,17 +193,18 @@ def check_state_layout(unit) -> None:
     ValueError
         If its layout has a different number of entries than its state.
     """
+    name, state_size = unit.name, unit.state_size
     if not isinstance(unit, _DeclaresStateLayout):
         raise TypeError(
-            f"unit '{unit.name}' ({type(unit).__name__}) declares no state layout: "
+            f"unit '{name}' ({type(unit).__name__}) declares no state layout: "
             "give it state_layout() and compartment_volumes(state, params) -- inherit "
             "DeclaredStateUnit and list its entries with species_block / scalar "
             "(aquakin.plant.state_layout), or inherit StatelessUnit for a unit with no state."
         )
     size = unit.state_layout().size
-    if size != unit.state_size:
+    if size != state_size:
         raise ValueError(
-            f"unit '{unit.name}' has state_size {unit.state_size} but its "
+            f"unit '{name}' has state_size {state_size} but its "
             f"state_layout() declares {size} entries: declare one entry per state."
         )
 
