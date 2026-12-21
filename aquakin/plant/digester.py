@@ -28,7 +28,7 @@ from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature, held_temperature_scalars
 from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
-from aquakin.plant.units import StateOutletsUnit
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -72,7 +72,9 @@ def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) 
 
 
 @dataclass
-class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware):
+class ADM1DigesterUnit(
+    DeclaredStateUnit, StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
+):
     """Continuously-fed ADM1 digester (BSM2 mesophilic, 35 °C).
 
     Parameters
@@ -152,14 +154,6 @@ class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit,
         default; slaving it makes the transfer correct for any digester size.
         """
         return self.model.param_index.get("V_liq")
-
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the species concentrations."""
-        return tuple(self.model.species)
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the species concentrations, held in the

@@ -48,6 +48,7 @@ from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.units import DeclaredStateUnit
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -55,7 +56,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 @dataclass
-class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
+class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
     """Otterpohl–Freund dynamic primary clarifier.
 
     Parameters
@@ -148,15 +149,6 @@ class PrimaryClarifier(SizedUnit, NamedConstantsUnit):
     @property
     def _filtered(self) -> bool:
         return self.t_m > 0.0
-
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + (1 if self._filtered else 0)
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the species concentrations, then
-        (with a flow filter) the filtered inflow ``Q_filtered``."""
-        return (*self.model.species, *(("Q_filtered",) if self._filtered else ()))
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the concentrations in the clarifier's

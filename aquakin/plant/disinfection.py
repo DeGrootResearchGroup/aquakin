@@ -48,7 +48,7 @@ from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import StatelessUnit
+from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -271,7 +271,7 @@ class UVUnit(StatelessUnit, SizedUnit):
 
 
 @dataclass
-class ChlorineContactUnit(SizedUnit):
+class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
     """A chlorine contact tank: CT-driven log-removal with residual decay.
 
     The applied chlorine **residual** is a dynamic state (a completely-mixed tank
@@ -376,14 +376,6 @@ class ChlorineContactUnit(SizedUnit):
         ]
 
     # ----- one-state: chlorine residual -----------------------------------
-    @property
-    def state_size(self) -> int:
-        return 1
-
-    def state_names(self) -> tuple[str, ...]:
-        """The one state entry: the chlorine ``residual``."""
-        return ("residual",)
-
     def state_layout(self) -> StateLayout:
         """The declared state layout: the chlorine ``residual`` (g/m³), a
         dissolved material the model does not track, so it carries no model

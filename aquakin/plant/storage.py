@@ -44,7 +44,7 @@ from aquakin.plant._constants import check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import context_state
+from aquakin.plant.units import DeclaredStateUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -90,7 +90,7 @@ def limited_release(level, cut_out, band, demand, supply):
 
 
 @dataclass
-class StorageTank(SizedUnit):
+class StorageTank(DeclaredStateUnit, SizedUnit):
     """A variable-volume storage tank with a level-gated overflow bypass.
 
     Parameters
@@ -178,15 +178,6 @@ class StorageTank(SizedUnit):
         else:
             unused = ("output_flow",)
         return {k: v for k, v in values.items() if k not in unused}
-
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + 1  # concentrations + liquid volume
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the species concentrations, then
-        the liquid volume ``V``."""
-        return (*self.model.species, "V")
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the concentrations in the tank's liquid,

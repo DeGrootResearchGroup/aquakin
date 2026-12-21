@@ -37,14 +37,14 @@ from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.state_layout import CLOCK, StateEntry, StateLayout, scalar
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import StateOutletsUnit, context_state
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 
 @dataclass
-class HydraulicDelayUnit(StateOutletsUnit, FlowParameterized):
+class HydraulicDelayUnit(DeclaredStateUnit, StateOutletsUnit, FlowParameterized):
     """A first-order hydraulic lag on a stream's flow and load.
 
     Parameters
@@ -86,15 +86,6 @@ class HydraulicDelayUnit(StateOutletsUnit, FlowParameterized):
     def __post_init__(self) -> None:
         if self.tau <= 0:
             raise ValueError(f"HydraulicDelayUnit '{self.name}': tau must be > 0; got {self.tau}")
-
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + 1  # per-species loads + flow
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the held species (by name), then
-        the delayed flow ``Q``."""
-        return (*self.model.species, "Q")
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: each species' held load (its

@@ -75,6 +75,7 @@ from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import DeclaredStateUnit
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -136,7 +137,7 @@ class SettlingCoefficients:
 
 
 @dataclass
-class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
+class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, CouplingAware):
     """A 10-layer 1-D secondary clarifier.
 
     Parameters
@@ -440,29 +441,6 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         if self.composition_mode == "lumped_tss":
             return self.n_layers
         return self.n_layers * self._n_part
-
-    @property
-    def state_size(self) -> int:
-        size = self._part_block_size
-        if self.soluble_holdup:
-            size += self.n_layers * self._n_sol
-        return size
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order, layer 1 at the bottom (underflow)
-        to layer ``n_layers`` at the top: per layer ``layer<k>.TSS``
-        (``"lumped_tss"``) or ``layer<k>.<species>`` for each particulate species
-        (``"per_species"``), then, with ``soluble_holdup``, ``layer<k>.<species>``
-        for each soluble species."""
-        layers = range(1, self.n_layers + 1)
-        if self.composition_mode == "lumped_tss":
-            names = [f"layer{k}.TSS" for k in layers]
-        else:
-            names = [f"layer{k}.{sp}" for k in layers for sp in self.particulate_species]
-        if self.soluble_holdup:
-            solubles = [self.model.species[i] for i in self._soluble_indices]
-            names += [f"layer{k}.{sp}" for k in layers for sp in solubles]
-        return tuple(names)
 
     def state_layout(self) -> StateLayout:
         """The declared state layout, layer 1 at the bottom to ``n_layers`` at

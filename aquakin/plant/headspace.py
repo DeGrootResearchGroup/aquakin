@@ -40,7 +40,7 @@ from aquakin.plant.digester import heated_outlet_scalars
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
-from aquakin.plant.units import Biogas, StateOutletsUnit
+from aquakin.plant.units import Biogas, DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from aquakin.core.model import CompiledModel
@@ -48,7 +48,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 @dataclass
 class HeadspaceDigesterUnit(
-    StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
+    DeclaredStateUnit, StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
 ):
     """A continuously fed digester at a fixed temperature, with a gas headspace.
 
@@ -144,14 +144,6 @@ class HeadspaceDigesterUnit(
     @property
     def n_species(self) -> int:
         return self.model.n_species
-
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + len(self._gases)
-
-    def state_names(self) -> tuple[str, ...]:
-        """The species, then ``gas.<species>`` for each headspace state."""
-        return tuple(self.model.species) + tuple(f"gas.{g.species}" for g in self._gases)
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the species concentrations in the liquid,

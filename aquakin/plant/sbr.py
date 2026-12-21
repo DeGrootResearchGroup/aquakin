@@ -73,7 +73,7 @@ from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
-from aquakin.plant.units import StateOutletsUnit, context_state
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -254,6 +254,7 @@ class SBRAeration:
 
 @dataclass
 class SBRUnit(
+    DeclaredStateUnit,
     StaticReactionTemperature,
     StateOutletsUnit,
     AdjustableTemperatureUnit,
@@ -669,22 +670,6 @@ class SBRUnit(
         return float(self.storage_volume)
 
     # ----- protocol: identity / layout -----------------------------------
-    @property
-    def state_size(self) -> int:
-        n = self.model.n_species
-        storage = n + 1 if self._storage else 0
-        return n + 1 + self.settling.extra_state_size() + storage
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the species concentrations, the
-        liquid volume ``V``, the settling model's states, then, with
-        ``feed="storage"``, the holding volume's concentrations
-        (``storage.<species>``) and volume (``storage.V``)."""
-        storage = (
-            (*(f"storage.{s}" for s in self.model.species), "storage.V") if self._storage else ()
-        )
-        return (*self.model.species, "V", *self.settling.extra_state_names(), *storage)
-
     def state_layout(self) -> StateLayout:
         """The declared state layout: the concentrations in the tank's liquid,
         its volume ``V`` (m³), the settling model's states (which hold no

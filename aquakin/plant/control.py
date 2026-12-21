@@ -38,7 +38,7 @@ from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import StatelessUnit
+from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -80,7 +80,7 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
 
 
 @dataclass
-class PIController(FlowParameterized):
+class PIController(DeclaredStateUnit, FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -226,14 +226,6 @@ class PIController(FlowParameterized):
         if not self.use_antiwindup:
             values.pop("Tt")
         return values
-
-    @property
-    def state_size(self) -> int:
-        return 1  # the integral state x_i
-
-    def state_names(self) -> tuple[str, ...]:
-        """The one state entry: the controller's ``integral``."""
-        return ("integral",)
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the ``integral``, which holds no material

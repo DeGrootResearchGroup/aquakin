@@ -860,6 +860,22 @@ class OxygenTransferUnit(Protocol):
     ) -> tuple[jnp.ndarray, jnp.ndarray]: ...
 
 
+class DeclaredStateUnit:
+    """Mixin giving a unit's ``state_size`` and ``state_names()`` from its
+    declared ``state_layout()``, so the layout is the one statement of what
+    the state holds."""
+
+    def state_layout(self) -> StateLayout:
+        raise NotImplementedError(f"{type(self).__name__} declares no state_layout()")
+
+    @property
+    def state_size(self) -> int:
+        return self.state_layout().size
+
+    def state_names(self) -> tuple[str, ...]:
+        return self.state_layout().names
+
+
 class StatelessUnit(CouplingAware):
     """Mixin for units that own no ODE state (``state_size == 0``).
 

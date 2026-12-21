@@ -46,6 +46,7 @@ from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.noise import NoiseRecord
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import DeclaredStateUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -54,7 +55,7 @@ __all__ = ["Sensor"]
 
 
 @dataclass
-class Sensor(FlowParameterized):
+class Sensor(DeclaredStateUnit, FlowParameterized):
     """An instrument whose reading lags what it measures.
 
     The measured value passes through ``order`` first-order lags in series, each
@@ -179,15 +180,6 @@ class Sensor(FlowParameterized):
             f"{what}: measured '{self.measured}' is neither a species of model "
             f"'{self.model.name}' nor a measurement channel ({', '.join(CHANNELS)}).{hint}"
         )
-
-    @property
-    def state_size(self) -> int:
-        return self.order
-
-    def state_names(self) -> tuple[str, ...]:
-        """The lags in series, ``"lag_1"`` (fed by the measured value) to
-        ``"lag_<order>"`` (the reading, before the range clip)."""
-        return tuple(f"lag_{k}" for k in range(1, self.order + 1))
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the lags, ``lag_1`` to ``lag_<order>``,

@@ -38,14 +38,16 @@ from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
-from aquakin.plant.units import StateOutletsUnit
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
 
 @dataclass
-class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class MBRUnit(
+    DeclaredStateUnit, StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware
+):
     """A membrane bioreactor: high-MLSS aerated reactor with membrane separation.
 
     Parameters
@@ -172,15 +174,6 @@ class MBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         return jnp.zeros((self.model.n_species,)).at[jnp.asarray(idx, dtype=int)].set(1.0)
 
     # ----- protocol: identity / layout -----------------------------------
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + 1  # bulk C + fouling resistance R_f
-
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the species concentrations, then
-        the fouling resistance ``R_f``."""
-        return (*self.model.species, "R_f")
-
     def state_layout(self) -> StateLayout:
         """The declared state layout: the bulk concentrations in the tank's
         liquid, then the fouling resistance ``R_f`` (in the units of
