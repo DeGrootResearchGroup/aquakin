@@ -533,18 +533,23 @@ species:
         ("reactions:\n  - {name: other, stoichiometry: {C: 1}}\n", KeyError,
          "rate expression references undeclared species 'B'"),
         ("", ValueError, "Reaction 'other' must declare at least one species"),
+        ("remove: {species: [B], reactions: [other]}\nreactions:\n  - {name: new, rate: k}\n",
+         ValueError, "Reaction 'new' must declare at least one species"),
     ],
 )
 def test_a_reaction_left_naming_or_emptied_by_a_removed_species_is_refused(
     tmp_path, extra, error, message
 ):
     """`other` runs at k [B] and only consumes B: its rate still names B, and
-    without another coefficient it is left with none."""
+    without another coefficient it is left with none. A new reaction with no
+    stoichiometry at all gets the schema's own refusal."""
     _write(tmp_path, "base.yaml", _BASE_AB)
     with pytest.raises(error, match=message):
         aquakin.load_model_from_file(
             _derived(
                 tmp_path,
-                "model: {name: derived, extends: base.yaml}\nremove: {species: [B]}\n" + extra,
+                "model: {name: derived, extends: base.yaml}\n"
+                + ("" if extra.startswith("remove") else "remove: {species: [B]}\n")
+                + extra,
             )
         )
