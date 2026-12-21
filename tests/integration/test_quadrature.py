@@ -15,7 +15,12 @@ import pytest
 
 import aquakin  # noqa: F401  # enables x64 before jax is used
 from aquakin.integrate._solver import _run_diffeqsolve
-from aquakin.integrate.quadrature import Quadrature, StateBlockNorm, split_quadrature
+from aquakin.integrate.quadrature import (
+    Quadrature,
+    QuadratureSolver,
+    StateBlockNorm,
+    split_quadrature,
+)
 
 RTOL = 1e-8
 K = 2.0
@@ -174,6 +179,21 @@ def test_quadrature_solver_reports_the_inner_order_and_the_joined_field():
     assert atol == 1e-9  # a scalar atol is left as it is
     field = solver.func(term, 0.0, jnp.array([0.5, 0.3]), K)
     np.testing.assert_array_equal(np.asarray(field), [-K * 0.5, 0.0])
+
+
+def test_the_inner_step_gets_the_plain_solves_own_term():
+    """The state is stepped on exactly the term a plain solve hands its solver:
+    an ``ODETerm`` of the state's own right-hand side, inside whatever wrapped
+    the quadrature's term (diffrax wraps it for the direction of time). Reading
+    the joined field and slicing gives the same values, but under the coloured
+    Jacobian's linearization it compiled to differently rounded arithmetic and
+    moved a BSM2 solve by 4e-15 relative."""
+    solver = QuadratureSolver(diffrax.Kvaerno3(), 1, _decayed, 1)
+    wrapped = (diffrax.ODETerm(Quadrature(_decay, _decayed, 1)), "other")
+    state_terms = solver._state_terms(wrapped)
+    assert isinstance(state_terms[0], diffrax.ODETerm)
+    assert state_terms[0].vector_field is _decay
+    assert state_terms[1] == "other"
 
 
 def test_quadratures_need_a_runge_kutta_solver():
