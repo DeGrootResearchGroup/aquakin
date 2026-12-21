@@ -40,6 +40,12 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
   competition with background scavenging. *(4 species, 4 reactions.)* After
   Glaze et al. (1987) with rate constants from Buxton et al. (1988).
+  Validated against Wols & Hofman-Caris (2012), Fig. 1: the hydroxyl-radical
+  removal of atrazine in MilliQ water in a collimated beam, with `k_photo` built
+  from the primary quantum yield 0.5 (two ·OH per H₂O₂ photolysed). The model
+  matches the paper's own simulation at 150–450 mJ/cm² and the measurements at
+  150 and 300 mJ/cm². The target has no direct photolysis, so that part of a
+  removal is the user's to add. H₂O₂ consumption has not been validated.
 
 ## Activated sludge (ASM family)
 
