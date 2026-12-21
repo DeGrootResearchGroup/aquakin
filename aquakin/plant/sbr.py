@@ -63,11 +63,15 @@ from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_correction
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
-from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.kinetic import (
+    AdjustableTemperatureUnit,
+    StaticReactionTemperature,
+    held_temperature_scalars,
+)
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.storage import STORAGE_BAND, limited_release
-from aquakin.plant.streams import Stream
+from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -248,7 +252,13 @@ class SBRAeration:
 
 
 @dataclass
-class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class SBRUnit(
+    StaticReactionTemperature,
+    StateOutletsUnit,
+    AdjustableTemperatureUnit,
+    AerationUnit,
+    CouplingAware,
+):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     It is an :class:`~aquakin.plant.cstr.AerationUnit` whose kLa follows its
@@ -1088,14 +1098,18 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         idx = self._phase_index(t)
         q_out = self._decant[idx] * self._setting("decant_flow", params)
         c_decant = self.settling.decant_multiplier(C, V, extra) * C
-        out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model)}
+        # The tank is at its static T (its kinetics run there); the held feed
+        # overflows at the feed's.
+        feed_T = mixed_scalars(inputs, [self.input_port], keys=("T",))
+        tank_T = held_temperature_scalars(self, feed_T, params)
+        out = {self.output_port: Stream(Q=q_out, C=c_decant, model=self.model, scalars=tank_T)}
         if self._wastes:
             q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
-            out[self.waste_port] = Stream(Q=q_w, C=c_waste, model=self.model)
+            out[self.waste_port] = Stream(Q=q_w, C=c_waste, model=self.model, scalars=tank_T)
         if self._storage:
             overflow = self.storage_flows(t, state, inputs[self.input_port].Q, params)["overflow"]
             C_s = self._split_storage(state)[0]
-            out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model)
+            out[self.overflow_port] = Stream(Q=overflow, C=C_s, model=self.model, scalars=feed_T)
         return out
 
     def _waste_draw(self, idx, C, V, extra, params):

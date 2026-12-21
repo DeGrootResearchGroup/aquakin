@@ -34,10 +34,11 @@ from aquakin.core.gases import (
     water_vapour_pressure,
 )
 from aquakin.plant._constants import PA_PER_BAR, check_positive
+from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.digester import heated_outlet_scalars
-from aquakin.plant.kinetic import KineticUnit
+from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
 from aquakin.plant.units import Biogas, StateOutletsUnit
 
@@ -46,7 +47,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 
 @dataclass
-class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
+class HeadspaceDigesterUnit(
+    StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
+):
     """A continuously fed digester at a fixed temperature, with a gas headspace.
 
     Parameters
@@ -87,8 +90,8 @@ class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
     model: CompiledModel
     volume: float
     gas_volume: float = 300.0
-    kla: float = 200.0
-    k_p: float = 5.0e4
+    kla: float | None = day_default(200.0, -1)
+    k_p: float | None = day_default(5.0e4, -1)
     p_atm: float = 1.013
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
     conditions: dict[str, float] = field(default_factory=dict)
@@ -103,7 +106,7 @@ class HeadspaceDigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
 
     def __post_init__(self) -> None:
         for setting in ("volume", "gas_volume", "kla", "k_p", "p_atm"):
-            check_positive(self.name, setting, getattr(self, setting))
+            check_positive(self.name, setting, day_value(self, setting))
         _ = self._gas_layout  # built now, so a model with no gases is refused here
         defaults = {
             name: float(arr[0]) for name, arr in self.model.default_conditions().fields.items()

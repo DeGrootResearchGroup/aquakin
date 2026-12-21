@@ -9,7 +9,7 @@ from typing import Any
 
 import jax.numpy as jnp
 
-from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
+from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -28,7 +28,7 @@ from aquakin.integrate._common import (
     validate_C0_params,
     validate_t_eval,
 )
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
@@ -87,7 +87,7 @@ class BatchSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolution
     events_log: list | None = None
 
 
-class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
+class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
     """
     Stateless 0-D (batch) reactor.
 
@@ -161,9 +161,6 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
-        refuse_conditions_on_other_scale(
-            model.condition_units, conditions.fields, type(self).__name__
-        )
         init_solver_settings(self, model, settings)
         self.conditions = conditions
         init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
@@ -249,7 +246,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         )
         warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
-        active_conditions = conditions if conditions is not None else self.conditions
+        active_conditions = self._active_conditions(conditions)
         condition_arrays = active_conditions.fields
 
         if events is not None:
@@ -417,7 +414,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin):
         C0, params = prepare_sensitivity(self.model, C0, params)
         request = sensitivity_request(self.model, sens_params, options)
         span = require_increasing_t_span(t_span)
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         model = self.model
 
         def make_f_flat(condition_arrays):

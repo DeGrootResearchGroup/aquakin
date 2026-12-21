@@ -122,3 +122,34 @@ def test_temperature_slows_nitrification_in_the_cold(net):
     r20 = float(net.rates(C, p, {"T": jnp.array([293.15])}, 0)[i])
     r10 = float(net.rates(C, p, {"T": jnp.array([283.15])}, 0)[i])
     assert r10 < 0.5 * r20
+
+
+#: K_H,NH4 of Kaelin et al. (2009), Table 2 (g N/m3).
+_KAELIN_K_H_NH4 = 0.01
+
+
+@pytest.mark.parametrize("name", [
+    "asm3_2step", "asm3_2step_anammox", "asm3_2step_comammox",
+    "asm3_2step_n2o", "asm3_2step_n2o_nhx",
+])
+def test_nob_growth_carries_kaelins_ammonium_switch(name):
+    # Kaelin et al. (2009) Table 1, process 17: NOB growth is multiplied by
+    # S_NH4 / (K_H,NH4 + S_NH4), ammonium being the N source of the biomass.
+    # Relative to plentiful ammonium, the rate at S_NH4 = s is that factor.
+    net = aquakin.load_model(name)
+    i = net.reaction_names.index(_NITRATATION)
+    p = net.default_parameters()
+    cond = {"T": jnp.array([293.15]), "pH": jnp.array([7.2])}
+    cond = {k: v for k, v in cond.items() if k in net.conditions_required}
+
+    def nob_rate(snh4):
+        C = net.concentrations({"SO2": 2.0, "SNO2": 5.0, "SNH4": snh4,
+                                "XNOB": 50.0, "SALK": 0.005})
+        return float(net.rates(C, p, cond, 0)[i])
+
+    plenty = 1.0e6
+    ref = nob_rate(plenty) / (plenty / (_KAELIN_K_H_NH4 + plenty))
+    for s in (1.0, 0.02, 0.01):
+        expected = ref * s / (_KAELIN_K_H_NH4 + s)
+        assert nob_rate(s) == pytest.approx(expected, rel=1e-12)
+    assert nob_rate(0.0) == 0.0

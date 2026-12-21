@@ -129,7 +129,9 @@ aquakin/
 │   │   │                            #   `conditions`; sensitivity, calibrate and
 │   │   │                            #   profile_likelihood require it. CFDReactor has
 │   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
-│   │   │                            #   (what solve() returns: a `C` array)
+│   │   │                            #   (what solve() returns: a `C` array);
+│   │   │                            #   ScaleCheckedConditions (a reactor's `conditions`, checked
+│   │   │                            #   for a temperature on the wrong scale on every route in)
 │   │   ├── _solution.py             # _HasNamedSpecies (C_named/units_named), Plottable /
 │   │   │                            #   ExportableSolutionMixin (to_dataframe/to_csv),
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
@@ -284,6 +286,8 @@ aquakin/
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
+│   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
@@ -294,6 +298,7 @@ aquakin/
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
+│   │   ├── clock_defaults.py        # per-day defaults given on the plant's clock (day_default, fill_plant)
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
 │   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing),
 │   │   │                            #   re-derived when a loop is edited

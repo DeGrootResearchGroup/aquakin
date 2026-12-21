@@ -192,9 +192,9 @@ def test_adm1_acknowledges_its_headspace_rows_and_otherwise_conserves():
         ("gas_outflow_co2", "C"),
     }
     # the gas outflow removes one unit of headspace COD per unit rate, and one
-    # kmol of headspace CO2 carbon
+    # kmol of headspace CO2 carbon, 12 g C per mol in ADM1's declared contents
     assert held[("gas_outflow_h2", "COD")] == pytest.approx(-1.0, rel=1e-12)
-    assert held[("gas_outflow_co2", "C")] == pytest.approx(-1.0, rel=1e-12)
+    assert held[("gas_outflow_co2", "C")] == pytest.approx(-12.0, rel=1e-12)
 
 
 def test_shipped_acknowledgements_are_pinned():
@@ -218,5 +218,10 @@ def test_shipped_acknowledgements_are_pinned():
             ("gas_outflow_ch4", "COD"),
             ("gas_outflow_ch4", "C"),
             ("gas_outflow_co2", "C"),
+        },
+        "wats_sewer": {
+            ("sulfide_chemoxidation_bulk", "COD"),
+            ("sulfide_biooxidation_bulk", "COD"),
+            ("sulfide_oxidation_biofilm", "COD"),
         },
     }

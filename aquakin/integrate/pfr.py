@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.charts import Axis
-from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
+from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -25,7 +25,7 @@ from aquakin.integrate._common import (
     solve_chemistry,
     validate_C0_params,
 )
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
 from aquakin.integrate._solver import (
     SampledCallable,
     check_solve_result,
@@ -75,7 +75,7 @@ class PFRSolution(_HasNamedSpecies, PlottableSolutionMixin, ExportableSolutionMi
         return "xy", Axis("axial position", "m", "x")
 
 
-class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
+class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
     """
     Steady-state plug-flow reactor.
 
@@ -119,9 +119,6 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
-        refuse_conditions_on_other_scale(
-            model.condition_units, conditions.fields, type(self).__name__
-        )
         if n_points < 2:
             raise ValueError(f"n_points must be >= 2, got {n_points}")
         if length <= 0:
@@ -173,7 +170,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         params = self.model.default_parameters() if params is None else jnp.asarray(params)
         validate_C0_params(self.model, C0, params)
 
-        active_conditions = conditions if conditions is not None else self.conditions
+        active_conditions = self._active_conditions(conditions)
         if active_conditions.n_locations != self.conditions.n_locations:
             raise ValueError(
                 f"conditions override must have n_locations="
@@ -250,7 +247,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
         """
         C0, params = prepare_sensitivity(self.model, C0, params)
         request = sensitivity_request(self.model, sens_params, options)
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         if active.n_locations != self.conditions.n_locations:
             raise ValueError(
                 f"conditions override must have n_locations="

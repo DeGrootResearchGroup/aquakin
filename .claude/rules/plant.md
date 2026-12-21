@@ -115,7 +115,8 @@ optional hooks); these are the invariants around it.
   of exactly 1 must return the term untouched (bit-identical), and
   `balance._reaction_terms_at` must apply the same factor the unit does.
 - **A new unit with a built-in time constant implements `set_time_unit`** (converting its constant, as UV, the primary
-  clarifier and Takács do), not `assumed_units`.
+  clarifier and Takács do), not `assumed_units`; **a published per-day default a user may leave unset is a
+  `clock_defaults.day_default` field** (`None`; `fill_plant` gives it on the clock before a solve or `to_spec` reads it).
 - A missing `time_unit` is deprecated (inferred with a `FutureWarning`). The
   builders (`build_bsm1`, `build_bsm2`, `build_a2o`) pass `"d"`.
 
@@ -196,7 +197,7 @@ or extend `_setpoint_values`). Read one with `self._setting(name, params, t)` in
 `tests/integration/test_operating_parameters.py`. One written as an expression is not a parameter (its named `constants`,
 `NamedConstantsUnit`, are; `plant-solve.md` for the maps). A kinetic unit's static `T` is one, in kelvin like every plant
 temperature: the model gets its own scale from `_static_conditions(params)` / `_model_T`, a kelvin reader
-`static_temperature_K(params)`, never `_condition_arrays` or `conditions["T"]` (the model's units). An influent has `"<influent>.T_offset"` (if it carries
+`static_temperature_K(params)`, never `_condition_arrays` or `conditions["T"]` (the model's units); `_coerce_params` refuses one on the other scale (`plant/temperature_check.py`, as an influent expression's T constants; a traced value cannot be checked). An influent has `"<influent>.T_offset"` (if it carries
 T), then its `constants` (`Plant._parameter_owners` lists every owner): **sample one at the run's `params`**
 (`flow_setpoint.influent_stream`, `plant_influent_over_times`, `influent_with_parameters`), never `series.at(t)`. **Sizes are opt-in** (`plant/sized.py`: `SizedUnit`, its `size_settings`, a `size_parameters: bool =
 False` field): read one with `self._size(name, params)` (the built value when off, bit-identical) and outside the unit
@@ -210,12 +211,12 @@ with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the 
   gets its reaction term from `_reaction` (the model's `dCdt`, so the clip and
   positivity limiter apply, scaled to the plant clock). Never write
   `stoich.T @ rates` in a unit or in `balance.py`.
-- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**, and
-  `balance._reaction_terms_at` calls the public `reaction_term` (the same pair),
-  fed by `Plant._unit_inputs_and_signals`, so the balance integrates what the
-  unit integrated. Override `_reaction_conditions` for static conditions (the
-  heated digester, the SBR at its static `T`) and `_reaction` for extra
+- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**; `balance._reaction_terms_at` calls the
+  public `reaction_term` (the same pair, fed by `Plant._unit_inputs_and_signals`), so the balance integrates what the
+  unit did. Override `_reaction_conditions` for static conditions (heated digester, SBR) and `_reaction` for extra
   parameter handling (the digester slaves `V_liq`).
+- **A report rebuilt from a unit's state reads the temperature its kinetics ran at**, never its static `T`:
+  `StaticReactionTemperatureUnit` (held there; its outlets via `kinetic.held_temperature_scalars`), else `ReactionTemperatureUnit`.
 - **A unit whose temperature an operator sets inherits
   `AdjustableTemperatureUnit`**; the heated digester does not, so
   `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside

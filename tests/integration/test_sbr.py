@@ -23,6 +23,7 @@ from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
+from tests.conftest import SMALL_SBR_FILL_ONLY_Q
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 
@@ -1328,3 +1329,54 @@ def test_check_reports_a_batch_sbr_fed_by_another_unit(sbr_model, make_small_sbr
     with pytest.raises(WiringError, match="another unit feeds it") as refused:
         p.solve(t_span=(0.0, 27.0))
     assert p.check().inlet_flow_errors == [str(refused.value)]
+
+
+def _held_at_15C(sbr_model, phases, **settings):
+    """The small SBR held at 15 deg C, with the phases and settings given."""
+    return SBRUnit("sbr", sbr_model, phases, full_volume=100.0, decant_flow=10.0,
+                   settling=InterfaceSettling(v_settle=2.0, area=10.0, remix_rate=1.0),
+                   particulate_species=["B"], initial_fraction=0.5,
+                   conditions={"T": 288.15}, **settings)
+
+
+@pytest.mark.parametrize("t", [20.0, 24.7])   # in the decant, in the waste draw
+def test_the_sbr_outlets_are_at_its_temperature_and_the_overflow_at_the_feeds(sbr_model, t):
+    """The SBR runs its kinetics at its static 15 deg C, so its decant and waste
+    leave at 288.15 K whatever the feed's 30 deg C; the holding volume's
+    overflow is the feed, at its temperature. A feed with no temperature leaves
+    every outlet without one."""
+    sbr = _held_at_15C(sbr_model, _waste_phases(), feed="storage", feed_flow=10.0, storage_volume=60.0,
+                       waste_flow=10.0)
+    params = sbr_model.default_parameters()
+    C = sbr_model.default_concentrations()
+    warm = {"feed": Stream(Q=jnp.asarray(2.0), C=C, model=sbr_model, scalars={"T": jnp.asarray(303.15)})}
+    out = sbr.compute_outputs(jnp.asarray(t), sbr.initial_state(), warm, params)
+    assert {port: float(s.scalars["T"]) for port, s in out.items()} == pytest.approx(
+        {"effluent": 288.15, "waste": 288.15, "overflow": 303.15}, rel=1e-12)
+    agnostic = {"feed": Stream(Q=jnp.asarray(2.0), C=C, model=sbr_model)}
+    out = sbr.compute_outputs(jnp.asarray(t), sbr.initial_state(), agnostic, params)
+    assert all("T" not in s.scalars for s in out.values())
+
+
+def test_sbr_effluent_mixed_with_a_warm_stream_takes_the_flow_weighted_temperature(sbr_model):
+    """10 m3/s of decant at 15 deg C mixed with 0.01 m3/s at 30 deg C is at
+    (10 × 288.15 + 0.01 × 303.15) / 10.01 K: the decant once carried no
+    temperature, so the mix took the small stream's 30 deg C."""
+    from aquakin.plant.mixer import MixerUnit
+    from aquakin.plant.results import PlantSolution
+
+    plant = Plant("sbr_mix", time_unit="s")
+    phases = [SBRPhase("fill", 5.0, feed=True), SBRPhase("react", 15.0, mixed=True),
+              SBRPhase("decant", 5.0, decant=True), SBRPhase("idle", 2.0)]
+    plant.add_unit(_held_at_15C(sbr_model, phases, feed="batch", feed_flow=10.0))
+    plant.add_unit(MixerUnit("mix", input_port_names=["sbr", "side"], model=sbr_model))
+    plant.add_influent("feed", InfluentExpression(sbr_model, Q=SMALL_SBR_FILL_ONLY_Q, T=288.15,
+                                                  composition={"A": 1.0}), to="sbr.feed")
+    plant.add_influent("side", InfluentExpression(sbr_model, Q=0.01, T=303.15,
+                                                  composition={"A": 1.0}), to="mix.side")
+    plant.connect("sbr.effluent", "mix.sbr")
+    t = jnp.asarray([22.0])                          # in the decant
+    sol = PlantSolution(t=t, state=plant.initial_state()[None, :], plant=plant,
+                        params=plant.default_parameters())
+    expected = (10.0 * 288.15 + 0.01 * 303.15) / 10.01
+    assert float(sol.stream("mix.out").T[0]) == pytest.approx(expected, rel=1e-12)

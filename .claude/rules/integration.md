@@ -20,28 +20,28 @@ it on demand when a change elsewhere touches the topic):
 
 ## Layering
 
-`integrate` must not import `plant` or `study`, not even inside a function
-body (`tests/unit/test_layering.py` checks every import). Solvers generic in
-the right-hand side that the plant also uses live here: the PTC steady-state
-kernel and the continuation drivers are in `integrate/steady.py`, which
-`plant/steady.py` re-exports. Within `integrate`, the shared internals
-`_config.py`, `_solution.py`, `_cache.py` and `_solver.py` import no other
-`integrate` module, and `_common.py` only re-exports them (its `__all__` is
-pinned by `tests/unit/test_common_exports.py`; do not grow it, and put new
-shared code in the module for its concern). The private names the plant
-layer reuses are listed in `integrate/seam.py`, the only route `plant` and
-`study` may take to them (`tests/unit/test_integrate_seam.py`), so renaming one
-means updating the seam and its plant caller in the same change.
+`integrate` must not import `plant` or `study`, not even inside a function body (`tests/unit/test_layering.py`
+checks every import). Solvers generic in the right-hand side that the plant also uses live here: the PTC
+steady-state kernel and the continuation drivers are in `integrate/steady.py`, which `plant/steady.py` re-exports.
+Within `integrate`, the shared internals `_config.py`, `_solution.py`, `_cache.py` and `_solver.py` import no
+other `integrate` module, and `_common.py` only re-exports them (its `__all__` is pinned by
+`tests/unit/test_common_exports.py`; do not grow it, and put new shared code in the module for its concern). The
+private names the plant layer reuses are listed in `integrate/seam.py`, the only route `plant` and `study` may
+take to them (`tests/unit/test_integrate_seam.py`), so renaming one means updating the seam and its plant caller
+in the same change.
 
-**A reactor's `solve_sensitivity` supplies only its flat right-hand side, state,
-span and solution wrapping.** The argument resolution (`sensitivity_request`),
-the error-control vector, the compile-cache key and the solve itself are
-`ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`,
-which `BatchReactor`, `PlugFlowReactor`, `BiofilmReactor` and the axial-flow
-reactors inherit; a new reactor with a sensitivity solve inherits it too rather
-than building its own key, so the reactors cannot drift apart. What a reactor
-compiles into its right-hand side beyond the runtime `cond` (the axial
-reactors' inlet expressions) goes in as `rhs_key`, never left out of the key.
+**A reactor's `solve_sensitivity` supplies only its flat right-hand side, state, span and solution wrapping.** The
+argument resolution (`sensitivity_request`), the error-control vector, the compile-cache key and the solve itself
+are `ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`, which `BatchReactor`,
+`PlugFlowReactor`, `BiofilmReactor` and the axial-flow reactors inherit; a new reactor with a sensitivity solve
+inherits it too rather than building its own key, so the reactors cannot drift apart. What a reactor compiles into
+its right-hand side beyond the runtime `cond` (the axial reactors' inlet expressions) goes in as `rhs_key`, never
+left out of the key.
+
+**A reactor that carries `conditions` inherits `ScaleCheckedConditions`** (`integrate/_config.py`) and reads a
+call's `conditions=` override through `_active_conditions`, so construction, assignment and an override all pass
+`refuse_conditions_on_other_scale` (a wrong-scale temperature gives finite, wrong numbers); a reactor taking
+conditions another way (a track, a CFD step) calls it where it receives them.
 
 ## A reactor's parameter names
 

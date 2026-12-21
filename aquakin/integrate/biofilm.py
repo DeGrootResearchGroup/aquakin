@@ -52,7 +52,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
-from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
+from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
 from aquakin.core.phases import particulate_species
 from aquakin.core.tracing import is_traced
@@ -70,7 +70,7 @@ from aquakin.integrate._common import (
     to_native_time,
     validate_t_eval,
 )
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
@@ -277,7 +277,7 @@ def _default_soluble_mask(model: CompiledModel) -> np.ndarray:
     return np.asarray([s not in particulate for s in model.species], dtype=bool)
 
 
-class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
+class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
     """Stateless 1-D layered biofilm reactor (diffusion--reaction over depth).
 
     Parameters
@@ -451,9 +451,6 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         settings: SolverSettings = SolverSettings(),
     ) -> None:
         conditions.validate_required(model.conditions_required)
-        refuse_conditions_on_other_scale(
-            model.condition_units, conditions.fields, type(self).__name__
-        )
         if n_layers < 1:
             raise ValueError(f"n_layers must be >= 1; got {n_layers}.")
         if not (thickness > 0 and boundary_layer > 0 and area_per_volume > 0):
@@ -703,7 +700,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         )
         warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         condition_arrays = active.fields
 
         if t_eval is None:
@@ -791,7 +788,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         n_comp = self.n_layers + 1
         span = require_increasing_t_span(t_span)
         request = sensitivity_request(self.model, sens_params, options)
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         n = self.model.n_species
 
         def make_f_flat(condition_arrays):
@@ -1006,7 +1003,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin):
         y0 = self._coerce_y0(C0)
         n = self.model.n_species
         n_comp = self.n_layers + 1
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         condition_arrays = active.fields
 
         if warmup and warmup > 0.0:

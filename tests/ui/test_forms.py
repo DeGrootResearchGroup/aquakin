@@ -602,7 +602,8 @@ def test_the_phases_are_a_table_and_the_settling_model_its_kind_and_arguments(sb
     ]
     assert rows["settling.v_settle"]["value"] == "400"
     assert rows["settling.v_settle"]["suffix"] == "m/d"
-    assert rows["settling.remix_rate"]["placeholder"] == "1000 (default)"
+    # Unset, the re-mixing rate is 1000/d on the plant's clock (#1590).
+    assert rows["settling.remix_rate"]["placeholder"] == "1000 per day (default)"
     assert "settling.n_layers" not in rows
     # Choosing the other kind draws its arguments.
     sbr.apply("sbr", {**sbr.units["sbr"].settings, "settling": {"kind": "layered"}}, None)

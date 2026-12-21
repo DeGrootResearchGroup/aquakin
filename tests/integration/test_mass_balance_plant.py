@@ -749,6 +749,67 @@ def test_the_balance_splits_its_integrals_at_each_phase_switch(make_small_sbr_pl
     assert _split_at_switches(cstr, sol) is sol
 
 
+def _delayed_tank(asm1, with_delay):
+    """A 500 m³ ASM1 tank fed 20 000 m³/d at the model defaults, behind a
+    0.01 d hydraulic delay (started empty: the default ``initial_flow`` of 0)
+    or fed directly."""
+    from aquakin.plant.delay import HydraulicDelayUnit
+
+    plant = Plant("lagged", time_unit="d")
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=500.0,
+                            input_port_names=["inlet"], conditions={"T": 293.15}))
+    to = "tank.inlet"
+    if with_delay:
+        plant.add_unit(HydraulicDelayUnit(name="lag", model=asm1, tau=0.01))
+        plant.connect("lag.out", "tank.inlet")
+        to = "lag.in"
+    defaults = dict(zip(asm1.species, map(float, asm1.default_concentrations()), strict=True))
+    plant.add_influent("feed", asm1.influent(defaults, Q=20000.0), to=to)
+    return plant
+
+
+@pytest.fixture(scope="module")
+def delayed_tank_balance(asm1):
+    """``{with_delay: (plant, solution)}`` solved over one day, 401 points."""
+    runs = {}
+    for with_delay in (True, False):
+        plant = _delayed_tank(asm1, with_delay)
+        runs[with_delay] = (plant, plant.solve(t_span=(0.0, 1.0),
+                                               t_eval=jnp.linspace(0.0, 1.0, 401)))
+    return runs
+
+
+def test_hydraulic_delay_holds_tau_times_its_load(asm1, delayed_tank_balance):
+    """The delay's outflow is its held load L, so it holds tau·L in transit:
+    its accumulation is tau·L(t1)·content (it starts empty), at the run's
+    ``"lag.tau"``, not the built value (#1615)."""
+    plant, sol = delayed_tank_balance[True]
+    content = np.asarray(canonical_content(asm1, "COD", electron_acceptor_cod=False))
+    start, size = plant._state_layout["lag"]
+    loads = np.asarray(sol.state[-1][start : start + size - 1])
+    mb = plant.mass_balance(sol, components=("COD",))
+    expected = 0.01 * float(np.dot(loads, content))
+    assert expected > 1e5  # the lag holds a real amount of COD
+    assert mb["COD"].accumulation_by_unit["lag"] == pytest.approx(expected, rel=1e-12)
+
+    params = plant.default_parameters().at[plant.parameter_index("lag.tau")].set(0.02)
+    sol2 = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), params=params)
+    loads2 = np.asarray(sol2.state[-1][start : start + size - 1])
+    mb2 = plant.mass_balance(sol2, components=("COD",))
+    assert mb2["COD"].accumulation_by_unit["lag"] == pytest.approx(
+        0.02 * float(np.dot(loads2, content)), rel=1e-12)
+
+
+def test_mass_balance_closes_with_a_hydraulic_delay(delayed_tank_balance):
+    """With the delay's inventory counted, the plant closes as the same plant
+    without it does: to the trapezoid error of the 0.0025 d grid over the
+    start-up transient (both ~1e-5), where the missing tau·L left 1e-2 (#1615)."""
+    for with_delay in (True, False):
+        plant, sol = delayed_tank_balance[with_delay]
+        mb = plant.mass_balance(sol, components=("COD",))
+        assert abs(mb["COD"].relative_imbalance) < 1e-4, (with_delay, mb.summary())
+
+
 def test_a_feed_brings_in_none_of_its_gas_phase_species(adm1):
     """Regression for #1594: the digester takes no gas from its feed, so the gas
     states a feed of the model's defaults carries are no inflow. Over one day at
