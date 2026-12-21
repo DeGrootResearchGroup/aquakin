@@ -27,7 +27,7 @@ from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.metrics import carbon_mass, derived_COD
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit
+from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit, StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -100,7 +100,7 @@ def dose_signal_name(controller_id: str) -> str:
 
 
 @dataclass
-class DosingUnit(FlowParameterized):
+class DosingUnit(StatelessUnit, FlowParameterized):
     """Inline chemical-dosing unit: ``in`` stream -> ``out`` = inlet + reagent dose.
 
     The dose adds ``Q_dose`` of the :class:`Reagent` to the through-stream
@@ -241,14 +241,6 @@ class DosingUnit(FlowParameterized):
         return self.reagent.model
 
     @property
-    def state_size(self) -> int:
-        return 0  # stateless; a feedback dose's integral is in the controller
-
-    def state_names(self) -> tuple[str, ...]:
-        """No state entries."""
-        return ()
-
-    @property
     def input_ports(self) -> list[str]:
         return [self.input_port]
 
@@ -310,9 +302,6 @@ class DosingUnit(FlowParameterized):
         if not self.is_closed_loop:
             return ()
         return (dose_signal_name(self.controller_id()),)
-
-    def initial_state(self) -> jnp.ndarray:
-        return jnp.zeros((0,))
 
     # ----- behaviour ------------------------------------------------------
     def dose_flow(self, signals: dict | None, params=None) -> jnp.ndarray:
@@ -380,16 +369,6 @@ class DosingUnit(FlowParameterized):
         else:
             q_dose = jnp.asarray(float(self.flow_offset))
         return {self.output_port: q_in + q_dose}
-
-    def rhs(
-        self,
-        t: jnp.ndarray,
-        state: jnp.ndarray,
-        inputs: dict[str, Stream],
-        params: jnp.ndarray,
-        signals: dict | None = None,
-    ) -> jnp.ndarray:
-        return jnp.zeros((0,))  # stateless
 
 
 def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
