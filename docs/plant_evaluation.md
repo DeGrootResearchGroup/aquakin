@@ -97,11 +97,15 @@ solids. A plant with a digester also gets its methane and heating
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
 
-A steady state is evaluated as a solution of one saved time, whose values are
-then the figures, without a window:
+A solution keeps the parameters it was solved with (`sol.params`), and the
+evaluation reads it at them; a `params` that differs is refused, naming the
+first parameter that does. A steady state is evaluated as a solution of one
+saved time, whose values are then the figures, without a window; built by hand,
+it is given the parameters it was found at:
 
 ```python
-at_steady = aquakin.PlantSolution(t=jnp.zeros(1), state=steady.state[None, :], plant=plant)
+at_steady = aquakin.PlantSolution(t=jnp.zeros(1), state=steady.state[None, :], plant=plant,
+                                  params=plant.default_parameters())
 print(f"sludge age at steady state: {plant.evaluate(at_steady).sludge['SRT']:.1f} d")
 # sludge age at steady state: 14.2 d
 ```

@@ -52,6 +52,8 @@ from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
+    BOD5_EFFLUENT_FACTOR,
+    BOD5_RAW_FACTOR,
     _composition,
     bsm2_oci_terms,
     derived_BOD,
@@ -59,6 +61,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+from aquakin.plant.solution_parameters import solution_parameters
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -273,13 +276,18 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     ``0.25·(base_t·Qt + base_b·Qb)``; this adds the extra ``(0.65 − 0.25)`` weight
     on the bypass BOD load. No solve -- exercised directly in the fast tests.
     """
-    base_t = derived_BOD(Ct, model, f_P=f_P) / 0.25  # SS+XS+(1-fP)(XBH+XBA)
-    base_b = derived_BOD(Cb, model, f_P=f_P) / 0.25
-    bod_load = time_average(0.25 * base_t * Qt, t) + time_average(0.65 * base_b * Qb, t)
+    base_t = derived_BOD(Ct, model, f_P=f_P, factor=1.0)  # SS+XS+(1-fP)(XBH+XBA)
+    base_b = derived_BOD(Cb, model, f_P=f_P, factor=1.0)
+    bod_load = time_average(BOD5_EFFLUENT_FACTOR * base_t * Qt, t) + time_average(
+        BOD5_RAW_FACTOR * base_b * Qb, t
+    )
     total_flow = time_average(Qt + Qb, t)
     bod_average = float(bod_load / total_flow)
     eqi = eqi_flat + float(
-        _EQI_WEIGHTS["BOD"] * (0.65 - 0.25) * time_average(base_b * Qb, t) * 1e-3
+        _EQI_WEIGHTS["BOD"]
+        * (BOD5_RAW_FACTOR - BOD5_EFFLUENT_FACTOR)
+        * time_average(base_b * Qb, t)
+        * 1e-3
     )
     return eqi, bod_average
 
@@ -314,7 +322,7 @@ def evaluate_bsm2(
         enough ``t_eval`` to resolve the influent dynamics; the indices are
         trapezoidal time-integrals over the saved points.
     params : jnp.ndarray, optional
-        The plant parameters used for the run (defaults to the plant defaults).
+        The plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
     effluent_port : str, optional
         Final-effluent stream to score. Defaults to ``"effluent_mix.out"`` when
         the plant has an influent bypass (the combined treated + bypassed flow),
@@ -338,7 +346,7 @@ def evaluate_bsm2(
     BSM2Evaluation
         EQI, OCI and all component terms.
     """
-    params_full = _full_parameters(plant, params)
+    params_full = solution_parameters(plant, solution, params)
     if effluent_port is None:
         effluent_port = plant.effluent_endpoint or (
             "effluent_mix.out" if "effluent_mix" in plant.units else _EFFLUENT_PORT
@@ -380,11 +388,6 @@ def evaluate_bsm2(
         aerated_tanks=energy["aerated_tanks"],
         air_flow=energy.get("air_flow"),
     )
-
-
-def _full_parameters(plant, params):
-    """The plant's full parameter vector (its defaults without ``params``)."""
-    return plant._coerce_params(plant.default_parameters() if params is None else params)
 
 
 def _benchmark_averages(plant, solution, params_full, effluent_port):
@@ -563,7 +566,7 @@ def evaluate_bsm1(
         enough ``t_eval`` to resolve the influent dynamics; the indices are
         trapezoidal time-integrals over the saved points.
     params : jnp.ndarray, optional
-        The plant parameters used for the run (defaults to the plant defaults).
+        The plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
     effluent_port : str, optional
         Final-effluent stream to score. Defaults to ``"clarifier.overflow"``.
     internal_recycle_port, ras_port, waste_port : str, optional
@@ -581,7 +584,7 @@ def evaluate_bsm1(
     BSM1Evaluation
         EQI, OCI and all component terms.
     """
-    params_full = _full_parameters(plant, params)
+    params_full = solution_parameters(plant, solution, params)
     roles = {
         "effluent": effluent_port,
         "internal_recycle": internal_recycle_port,
@@ -656,7 +659,7 @@ def direct_n2o_emission(
     solution : PlantSolution
         A solved trajectory over the evaluation window.
     params : jnp.ndarray, optional
-        Plant parameters used for the run (defaults to the plant defaults).
+        Plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
     n2o_species : str
         Dissolved N₂O-N state name (default ``"SN2O"``).
     kla_ratio : float, optional
@@ -672,6 +675,7 @@ def direct_n2o_emission(
         time unit; on a plant without one (``plant.time_unit`` is ``None``), kg N
         per unit of its clock.
     """
+    params = solution_parameters(plant, solution, params)
     reactors = mixed_reactors(plant)
     # Reactors whose model resolves the dissolved N₂O state.
     n2o_reactors = [n for n in reactors if n2o_species in plant.units[n].model.species_index]

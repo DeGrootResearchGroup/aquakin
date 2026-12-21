@@ -67,6 +67,7 @@ species:                  # list of species
     default_concentration: <float>  # default 0.0
     composition: {<quantity>: <float or expression>, ...}  # e.g. {COD: 1.0, N: i_XB}
     excluded_from_lab_cod: <bool>  # default false: its COD counts in lab COD
+    nitrogen_form: <str>          # oxidized | gas | kjeldahl; omitted: kjeldahl
     phase: <str>                  # soluble | particulate | gas (see "Your first model")
 
 conditions:               # list of condition fields (pH, T, light, ...)
@@ -158,11 +159,10 @@ slot.
 A reaction's own `parameters:` block holds values that belong to that reaction
 alone. Such a parameter is named `<reaction>.<name>` outside the model file, for
 example in the list of parameters to fit,
-`aquakin.calibrate(..., free_params=["decay.k"])`
-([Calibration](calibration.md)). A name cannot appear in both a
-model-level and a reaction-local `parameters:` block; the loader rejects the
-shadowing. Because `.` joins the two parts, a reaction or parameter name may not
-contain one.
+`aquakin.calibrate(..., free_params=["decay.k"])` ([Calibration](calibration.md)).
+A name cannot appear in both a model-level and a reaction-local `parameters:`
+block; the loader rejects the shadowing. Because `.` joins the two parts, a
+reaction or parameter name may not contain one.
 
 ## Where a value comes from: `reference` and `parameters_reference`
 
@@ -319,10 +319,9 @@ so rather than quietly meaning one of them it is refused. Write a power as `**`.
 Each entry of a reaction's `stoichiometry:` block is a **numeric literal**, a
 **string expression** in the model's parameters, or **`auto`** (see
 [Conservation](#conservation-composition-and-auto-coefficients)). Numeric
-literals are precomputed; string expressions are evaluated at the start of
-every `solve()` call from the current parameter vector, which means
-yield / N-content / fraction parameters can be calibrated alongside
-kinetic constants.
+literals are precomputed; string expressions are evaluated at the start of every
+`solve()` call from the current parameter vector, which means yield / N-content
+/ fraction parameters can be calibrated alongside kinetic constants.
 
 ```yaml
 parameters:
@@ -363,6 +362,8 @@ The keys:
 - `species[].excluded_from_lab_cod` (default `false`): leave the species' COD
   out of the lab-COD convention (a measured `COD` channel, a plant's mass
   balance); the conservation check keeps it. It needs a `COD` content.
+- `species[].nitrogen_form`: `oxidized` (in `NOx`), `gas` (in no nitrogen
+  channel) or `kjeldahl` (in `TKN`, as when omitted). It needs an `N` content.
 - `auto` (or `?`) as a stoichiometric coefficient: solved from the balances
   named by `conserved_for:` (on the reaction, or model-level), when the model
   is compiled. Every species in the reaction needs numeric contents for those
@@ -450,10 +451,9 @@ A rate function is a small class: a frozen dataclass whose fields are its
 arguments, carrying the name it is called by in a rate expression
 (`FUNCTION_NAME`), an identifier (`KIND`: any string no built-in uses, usually
 the same as `FUNCTION_NAME`) and the arithmetic itself (`op`), written with
-`jax.numpy` so it differentiates.
-It subclasses `aquakin.RateFunction`, the base every rate function shares,
-built-in or your own; its arguments are annotated `aquakin.ASTNode`, the type
-of a parsed sub-expression.
+`jax.numpy` so it differentiates. It subclasses `aquakin.RateFunction`, the base
+every rate function shares, built-in or your own; its arguments are annotated
+`aquakin.ASTNode`, the type of a parsed sub-expression.
 
 ```python
 from dataclasses import dataclass
@@ -575,8 +575,8 @@ remove:
 
 The derived file is merged onto the base before it is validated:
 
-- `remove:` first drops the entries it names from the base, so a name the
-  file removes and declares is replaced; a name not there is an error.
+- `remove:` first drops what it names from the base (an unknown name is an error), so a
+  name declared again is replaced; a species not declared again leaves every stoichiometry.
 - In `species:`, `conditions:`, `reactions:` and `populations:`, an entry
   whose `name` is in the base changes only the fields it gives (a new `rate`
   keeps the reaction's `stoichiometry`); a new name is added at the end. One
@@ -635,9 +635,9 @@ reason:
   species or parameter named `NO`, `ON`, `Y` or `N` needs no quotes, and
   `1e-5` is a number. (Older YAML 1.1 tools read `NO` as `false`; quoting it,
   `"NO"`, still works and keeps the file readable by them.)
-- Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors),
-  and a species name must read as `[name]` in a rate expression (`NH4+`, not
-  an empty name or one holding a space or a bracket).
+- Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors). A
+  species name must read as `[name]` in a rate expression (`NH4+`; no space or
+  bracket), and is not `Q` or `T`: those are a stream's flow and temperature.
 - A mapping may not repeat a key (a species listed twice in one
   stoichiometry, say): the error names the key and both lines.
 - `default_concentration` is a reference value, not an experimental initial
