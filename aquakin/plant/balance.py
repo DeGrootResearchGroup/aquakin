@@ -238,10 +238,17 @@ def _inventory_notes(plant, comps):
     return notes
 
 
-def _flux(Q, C, content_vec):
-    """Component flux of a stream over time: ``Q·(C·content)``, shape ``(n_t,)``
-    (canonical g/d)."""
-    return np.asarray(Q) * (np.asarray(C) @ content_vec)
+def _flux(Q, C, content_vec, model):
+    """Component flux of a liquid stream of ``model`` over time:
+    ``Q·(C·content)``, shape ``(n_t,)`` (canonical g/d).
+
+    A species of the gas phase (a digester's headspace states) is not carried by
+    the liquid, so it counts for nothing here: a unit takes no gas from its feed
+    (the ADM1 digester's dilution skips its gas states) and sends none out with
+    its liquid, so a value an influent gives one is not an inflow.
+    """
+    gas = np.asarray([model.species_phases.get(sp) == "gas" for sp in model.species])
+    return np.asarray(Q) * (np.asarray(C) @ np.where(gas, 0.0, content_vec))
 
 
 def _models_and_params(plant, params):
@@ -339,9 +346,10 @@ def _inflow_terms(plant, t, comps, in_names, content_by_model, params):
     ``params``, ``{influent: {component: g}}``."""
     inflow = {}
     for name in in_names:
-        cvec = content_by_model[plant.influents[name].model.name]
+        net = plant.influents[name].model
+        cvec = content_by_model[net.name]
         Q, C, _ = plant_influent_over_times(plant, name, t, params)
-        inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q]), t)) for q in comps}
+        inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q], net), t)) for q in comps}
     return inflow
 
 
@@ -361,7 +369,9 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
         comp_vec = np.asarray(u.reagent.composition)
         Q_dose = dose_flow_series(plant, uname, t, solution, params)
         C_dose = np.broadcast_to(comp_vec, (len(t), comp_vec.shape[0]))
-        inflow[uname] = {q: float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q]), t)) for q in comps}
+        inflow[uname] = {
+            q: float(np.trapezoid(_flux(Q_dose, C_dose, cvec[q], u.model), t)) for q in comps
+        }
     return inflow
 
 
@@ -375,9 +385,10 @@ def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, 
         for ep in effluent_ports:
             unit, port = plant._parse_endpoint(ep, role="source")
             Q, C = streams[(unit, port)]
-            cvec = content_by_model[plant.units[unit].model.name]
+            net = plant.units[unit].model
+            cvec = content_by_model[net.name]
             outflow[ep] = {
-                q: float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q]), t))
+                q: float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q], net), t))
                 for q in comps
             }
     return outflow
