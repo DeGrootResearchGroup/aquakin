@@ -115,19 +115,19 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   solvers of one class with different Newton tolerances are different
   programs. The plant keys the caller's solver, before colouring replaces it.
 
-## Arclength continuation must not jump branches
-
-- In `arclength_continuation_solve`, reject (and retry shorter) a converged
-  corrector step farther than `max_correction * dsigma` from its predictor: near
-  a fold it lands on the other branch, hiding the fold.
-
 ## What a converged steady state is
 
+- **Arclength must not jump branches**: `arclength_continuation_solve` rejects
+  (and retries shorter) a corrector step farther than `max_correction * dsigma`
+  from its predictor; near a fold it lands on the other branch, hiding the fold.
 - **`converged` needs `relative_newton_step <= ROOT_STEP_MAX` besides the
   residual**, which alone accepts an unbounded state or a continuum of roots;
   `release_held_states` first frees a held state (zero row and zero rate).
 - **`converged` also needs a stable root** (`root_growth_rate <= tol`), taken on
   `J` before `release_held_states`: PTC can land on washout inside the basin.
+  It drops only a state absent at the start **and** the root (`start=y0`): PTC
+  itself cuts a washing-out population to ~0. Never apply it to a forward run:
+  a non-smooth unit (Takács `takacs` flux) shows growth at a root it reaches.
 - **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
   so without it a small or kg/m3 biomass has its growth reversed.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
