@@ -11,8 +11,8 @@ species. A result that changes was decided by a name.
 The models are every one :func:`shipped_model_names` lists, so a model shipped
 later is covered without a change here. A check that reads the composition
 table applies only to a model that declares ``composition:`` on its species: a
-model without one borrows a table the library keys by its name and species
-names (ADM1's, built in code), which renaming takes away by construction.
+model without one (the ozone, UV and precipitation models) has no table to
+compare.
 """
 
 import functools
@@ -26,7 +26,7 @@ from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant._constants import solids_species
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
-from aquakin.utils.composition import nitrogen_forms
+from aquakin.utils.composition import dissolved_gases, nitrogen_forms
 from tests.model_variants import compiled, renamed_species, with_renamed_species
 
 MODELS = shipped_model_names()
@@ -133,12 +133,14 @@ def test_phases_and_populations_do_not_depend_on_species_names(name):
 
 @pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
 def test_composition_and_nitrogen_forms_do_not_depend_on_species_names(name):
-    """The composition table (every content, at the default parameters) and the
-    nitrogen form each species declares are the same, species for species."""
+    """The composition table (every content, at the default parameters), the
+    nitrogen form each species declares and the dissolved gases a measured COD
+    leaves out are the same, species for species."""
     original, renamed = _pair(name)
     to_old = dict(zip(renamed.species, original.species, strict=True))
     assert {to_old[s]: c for s, c in renamed.composition().items()} == original.composition()
     assert {to_old[s]: f for s, f in nitrogen_forms(renamed).items()} == nitrogen_forms(original)
+    assert {to_old[s] for s in dissolved_gases(renamed)} == dissolved_gases(original)
 
 
 @pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
