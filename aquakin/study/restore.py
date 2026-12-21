@@ -71,6 +71,7 @@ def saved_solution(plant, out: Path, time_unit: str | None, what: str, purpose: 
         state=jnp.asarray(states),
         plant=plant,
         _requested_time_unit=time_unit,
+        params=params,
     )
     return solution, params
 
@@ -186,5 +187,7 @@ def saved_steady_state(target: StudyPlant, out: Path):
     for unit, entries in state_positions(plant).items():
         for name, i in entries.items():
             state[i] = saved[unit][name]
-    solution = PlantSolution(t=jnp.zeros(1), state=jnp.asarray(state)[None, :], plant=plant)
+    solution = PlantSolution(
+        t=jnp.zeros(1), state=jnp.asarray(state)[None, :], plant=plant, params=params
+    )
     return plant, solution, params

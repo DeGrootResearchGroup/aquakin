@@ -325,7 +325,7 @@ def _two_point_solution(plant, states):
 
     y0 = plant.initial_state(overrides=states)
     y1 = plant.initial_state(overrides={n: 1.2 * c for n, c in states.items()})
-    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+    return PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 @pytest.fixture(scope="module")
