@@ -326,12 +326,20 @@ def test_a2o_on_asm2d_chemp_has_the_asm2d_dynamics_without_metal(asm2d, asm2d_ch
     """With no metal dosed, ``asm2d_chemp`` is ``asm2d`` with its (idle)
     precipitation swapped, so the A²O plant's right-hand side on the warm start
     agrees, state by state, with the ``asm2d`` plant's: the influent, warm start,
-    aeration and settler all carry over to the extending model."""
+    aeration and settler all carry over to the extending model.
+
+    "No metal" includes the precipitates' nucleation seeds, which the settler
+    layers otherwise start with: the seeds count as suspended solids, so they
+    are set to 0 here."""
     rates = {}
     for model in (asm2d, asm2d_chemp):
         plant = build_a2o(model)
         plant.add_influent("feed", a2o_influent(model))
-        rates[model.name] = plant.named_state(plant.derivative(a2o_warm_start(plant)))
+        y0 = a2o_warm_start(plant)
+        seeds = {u: {n: 0.0 for n in names if n.split(".")[-1] in ("X_FePO4", "X_FeOH3")}
+                 for u, names in plant.state_names().items()}
+        y0 = plant.state_from_named({u: z for u, z in seeds.items() if z}, base=y0)
+        rates[model.name] = plant.named_state(plant.derivative(y0))
     base, chemp = rates["asm2d"], rates["asm2d_chemp"]
     assert set(base) == set(chemp)
     compared = 0

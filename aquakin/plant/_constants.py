@@ -163,24 +163,22 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
     return {s: weights[s] for s in model.species if s in weights}
 
 
-def lumped_tss_weights_grams(model: CompiledModel, params=None) -> dict[str, float]:
-    """Lumped TSS weights scaled to ``g TSS`` per gram of each particulate.
+def lumped_tss_settler_factors(model: CompiledModel, params=None) -> dict[str, float]:
+    """TSS factors for a settler: ``g TSS`` per model unit of each particulate.
 
-    :func:`lumped_tss_weights` returns weights in raw model units (TSS-state
-    unit per species unit). :class:`~aquakin.plant.takacs.TakacsClarifier`
-    multiplies its ``tss_factors`` by :func:`grams_per_m3_factors` for each
-    solid, so scaling by ``tss_factor / species_factor`` keeps the settler on
-    ``g TSS`` per model unit of each solid without double-scaling mixed-unit
-    models (and leaves weights bit-identical when every species is in ``g/m3``).
+    :func:`lumped_tss_weights` gives each particulate's TSS in the TSS state's
+    unit; this puts it on ``g/m3`` (``g_TSS/m3`` gives a factor of 1, so the
+    weights come back unchanged). Each factor already holds the particulate's
+    own unit, a mass or an amount (``g TSS`` per mol of a precipitate), so a
+    :class:`~aquakin.plant.takacs.TakacsClarifier` given these factors takes
+    ``tss_factors_per_model_unit=True`` and applies no conversion of its own.
     """
     weights = lumped_tss_weights(model, params=params)
     tss = next(s for s in LUMPED_TSS_SPECIES if s in weights)
     (tss_factor,), _ = grams_per_m3_factors(model, [tss])
-    sp_factors, _ = grams_per_m3_factors(model, list(weights))
-    return {
-        sp: w if (tss_factor == 1.0 and sp_f == 1.0) else w * tss_factor / sp_f
-        for (sp, w), sp_f in zip(weights.items(), sp_factors, strict=True)
-    }
+    if tss_factor == 1.0:
+        return weights
+    return {sp: w * tss_factor for sp, w in weights.items()}
 
 
 def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict[str, float]:

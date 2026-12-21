@@ -128,7 +128,7 @@ FIGURE_UNITS = {
         "annual_total": "{currency}/yr",
     },
     "carbon": {
-        "direct_n2o": "kg_N2O/d",
+        "direct_n2o": "kg_N/d",  # N₂O as nitrogen (kg N₂O-N/d), as CarbonFootprint holds it
         "energy_kwh": "kWh/d",
         "ch4_fugitive": "kg_CH4/d",
         "biogas_recovered_kwh": "kWh/d",
@@ -170,8 +170,8 @@ class Limit:
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted. ``"max"``: the largest
         period mean, or without a period the largest value. ``"percentile"``:
-        the ``q``-th percentile of the values (of the period means with a
-        period). ``"time_above"``: the fraction of the time the channel is
+        the ``q``-th percentile of the values over time, each sample weighted
+        by the time it stands for (of the period means with a period). ``"time_above"``: the fraction of the time the channel is
         over ``max``, which must not exceed ``allowed``. ``"load"``: the mean
         mass flow, ``Q·C``, over each period, the worst counted.
     period : float, optional
@@ -1202,9 +1202,13 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     if limit.basis == "time_above":
         value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
     elif limit.basis == "percentile":
-        sample = series if limit.period is None else periods.means
         q = cast(float, limit.q)  # Limit refuses a percentile without q
-        value, worst = float(np.percentile(sample, q)), None
+        # Period means each stand for one equal period; samples for their spacing.
+        if limit.period is None:
+            value = _time_percentile(t, series, q)
+        else:
+            value = float(np.percentile(periods.means, q))
+        worst = None
     elif limit.basis == "max" and limit.period is None:
         i = int(np.argmax(series))
         value, worst = float(series[i]), float(t[i])
@@ -1250,6 +1254,31 @@ def _window_means(t, Q, series, windows, limit: Limit) -> np.ndarray:
         mass = float(time_average(Q[idx] * series[idx], t[idx]))
         means.append(mass / (flow + EPS_Q))
     return np.asarray(means)
+
+
+def _time_percentile(t, series, q: float) -> float:
+    """The ``q``-th percentile of ``series`` over time.
+
+    Each sample is weighted by the time it stands for (half the gap to each
+    neighbour, the whole gap at either end), and the percentile interpolates
+    between the sorted samples as :func:`numpy.percentile`'s default does, at
+    the positions ``(S_k - w_k) / (S - w_last)`` of the cumulative weights. On
+    an evenly spaced grid every weight is equal, so the result is
+    :func:`numpy.percentile`'s; on an uneven one a burst of closely spaced
+    samples counts for the time it covers, not for its number of samples.
+    """
+    series = np.asarray(series, dtype=float)
+    if series.size == 1:
+        return float(series[0])
+    gaps = np.diff(t)
+    weights = np.empty(series.size)
+    weights[0], weights[-1] = gaps[0], gaps[-1]
+    weights[1:-1] = 0.5 * (gaps[:-1] + gaps[1:])
+    order = np.argsort(series, kind="stable")
+    values, w = series[order], weights[order]
+    cumulative = np.cumsum(w)
+    positions = (cumulative - w) / (cumulative[-1] - w[-1])
+    return float(np.interp(q / 100.0, positions, values))
 
 
 def _fraction_over(t, series, bound: float) -> float:

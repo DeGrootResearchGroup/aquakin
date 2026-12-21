@@ -366,7 +366,7 @@ def read_trajectory(
         the one ``units`` asks for.
     """
     raw = _raw_header(path)
-    header = [_split_unit(h)[0] for h in raw]
+    header = [split_unit(h)[0] for h in raw]
     _refuse_repeated(path, header)
     names = header[1:] if columns is None else list(columns)
     missing = [n for n in names if n not in header[1:]]
@@ -384,7 +384,7 @@ def read_trajectory(
             warnings.filterwarnings("ignore", "loadtxt: input contained no data")
             values = np.loadtxt(lines, delimiter=",", ndmin=2, usecols=use, dtype=float)
     values = values.reshape(-1, len(use))
-    declared = {header[i]: _split_unit(raw[i])[1] for i in use}
+    declared = {header[i]: split_unit(raw[i])[1] for i in use}
     read = ["t", *names]
     out = [_in_unit(path, n, values[:, j], declared[n], units) for j, n in enumerate(read)]
     return out[0], dict(zip(names, out[1:], strict=True))
@@ -400,7 +400,7 @@ def trajectory_header(path) -> list[str]:
     ValueError
         If the file is empty or its first column is not ``t``.
     """
-    return [_split_unit(h)[0] for h in _raw_header(path)]
+    return [split_unit(h)[0] for h in _raw_header(path)]
 
 
 def trajectory_units(path) -> dict[str, str]:
@@ -412,7 +412,7 @@ def trajectory_units(path) -> dict[str, str]:
     ValueError
         If the file is empty or its first column is not ``t``.
     """
-    pairs = (_split_unit(h) for h in _raw_header(path))
+    pairs = (split_unit(h) for h in _raw_header(path))
     return {name: unit for name, unit in pairs if unit is not None}
 
 
@@ -420,7 +420,7 @@ def trajectory_units(path) -> dict[str, str]:
 _UNIT_HEADER = re.compile(r"^(?P<name>.*?\S)\s*\[(?P<unit>[^\[\]]*)\]$")
 
 
-def _split_unit(header: str) -> tuple[str, str | None]:
+def split_unit(header: str) -> tuple[str, str | None]:
     """A column header as its name and the unit it states (``None`` if none)."""
     match = _UNIT_HEADER.match(header.strip())
     if match is None:
@@ -435,7 +435,7 @@ def _raw_header(path) -> list[str]:
         header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")
-    if _split_unit(header[0])[0] != "t":
+    if split_unit(header[0])[0] != "t":
         raise ValueError(f"{path} is not a trajectory table (its first column is not 't')")
     return header
 

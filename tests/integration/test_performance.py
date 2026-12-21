@@ -104,6 +104,15 @@ def test_cost_and_carbon_price_the_energy_and_the_sludge(held_evaluation):
     assert ev.carbon.energy_co2e == pytest.approx(ev.energy["total"] * 0.4, rel=1e-12)
 
 
+def test_the_direct_n2o_is_labelled_as_nitrogen_as_the_footprint_holds_it(held_evaluation):
+    """``CarbonFootprint.direct_n2o`` is kg N₂O-N/d (its CO₂e is that times
+    44/28 and the GWP), so its unit is kg N/d, as the footprint's own report
+    gives it, not kg N₂O/d."""
+    _, _, _, ev = held_evaluation
+    assert ev.units()["carbon"]["direct_n2o"] == "kg_N/d"
+    assert "kg N/d" in ev.carbon.report()
+
+
 def test_limits_are_checked_on_the_effluent(held_evaluation):
     _, sol, _, ev = held_evaluation
     mean, snh_max, load = ev.compliance
