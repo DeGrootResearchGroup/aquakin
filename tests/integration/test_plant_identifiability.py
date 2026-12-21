@@ -19,6 +19,7 @@ import aquakin
 from aquakin import LaplaceConfig, OptimizerConfig
 from aquakin.plant import (
     CSTRUnit,
+    NoiseConfig,
     Plant,
     PlantObservable,
     SensorSet,
@@ -1075,3 +1076,59 @@ def test_fisher_and_ranking_report_each_run_and_can_be_cancelled(plant):
             t_span=(0.0, 20.0),
             progress=cancel,
         )
+
+
+# --- Noise in another unit ---------------------------------------------------
+
+
+def test_noise_given_in_another_unit_is_converted(net, plant):
+    """A NoiseConfig's units convert an absolute sigma, and with a relative
+    sigma its floor, into the channel's unit (mol/L here): 10 mmol/L is
+    0.01 mol/L, with one unit per channel."""
+    obs = [("tank", ["A", "B"])]
+    kw = dict(free_params=[K1, K2], t_span=(0.0, 20.0))
+    native = plant_fisher_information(plant, obs, T_OBS, sigma=[SIGMA, 0.02], **kw)
+    noise = NoiseConfig([10.0, 0.02], units={"A": "mmol/L"})
+    declared = plant_fisher_information(plant, obs, T_OBS, sigma=noise, **kw)
+    np.testing.assert_allclose(declared.matrix, native.matrix, rtol=1e-12)
+
+    floor = dict(sigma=0.05, relative_sigma=True)
+    rel_native = plant_fisher_information(plant, obs, T_OBS, sigma_floor=0.02, **floor, **kw)
+    rel = plant_fisher_information(
+        plant, obs, T_OBS, sigma=NoiseConfig(**floor, sigma_floor=20.0, units={"A": "mmol/L",
+                                                                               "B": "mmol/L"}), **kw
+    )
+    np.testing.assert_allclose(rel.matrix, rel_native.matrix, rtol=1e-12)
+    # The floor binds on B, which starts at zero, so converting it matters.
+    unconverted = plant_fisher_information(plant, obs, T_OBS, sigma_floor=20.0, **floor, **kw)
+    assert not np.allclose(unconverted.matrix, rel_native.matrix, rtol=1e-3)
+
+    # A sensor set takes the same units; its score is the Fisher information's.
+    ss = SensorSet([("tank", ["A"])], sigma=10.0, sigma_units={"A": "mmol/L"})
+    ranked = plant_rank_sensor_sets(plant, [ss], T_OBS, [K1], t_span=(0.0, 20.0))
+    fim = plant_fisher_information(plant, [("tank", ["A"])], T_OBS, [K1], sigma=SIGMA,
+                                   t_span=(0.0, 20.0))
+    assert ranked[0].value == pytest.approx(aquakin.design_criterion(fim, "D"), rel=1e-9)
+
+
+def test_noise_units_are_checked(plant):
+    """A unit of another quantity, a channel that is not observed, and noise
+    keywords given beside a NoiseConfig are refused."""
+    kw = dict(free_params=[K1], t_span=(0.0, 20.0))
+    obs = [("tank", ["A"])]
+    with pytest.raises(ValueError, match=r"noise units\['A'\]"):
+        plant_fisher_information(plant, obs, T_OBS, sigma=NoiseConfig(0.01, units={"A": "1/d"}),
+                                 **kw)
+    with pytest.raises(ValueError, match=r"noise units names \['B'\], which are not observed"):
+        plant_fisher_information(plant, obs, T_OBS, sigma=NoiseConfig(0.01, units={"B": "mg/L"}),
+                                 **kw)
+    with pytest.raises(ValueError, match="give relative_sigma and sigma_floor in it"):
+        plant_fisher_information(plant, obs, T_OBS, sigma=NoiseConfig(0.01), relative_sigma=True,
+                                 **kw)
+    with pytest.raises(ValueError, match="sigma_floor must be >= 0"):
+        plant_fisher_information(plant, obs, T_OBS,
+                                 sigma=NoiseConfig(0.01, relative_sigma=True, sigma_floor=-1.0),
+                                 **kw)
+    bad = SensorSet(obs, sigma=0.01, sigma_units={"A": "1/d"})
+    with pytest.raises(ValueError, match=r"sensor set 0: sigma_units\['A'\]"):
+        plant_rank_sensor_sets(plant, [bad], T_OBS, [K1], t_span=(0.0, 20.0))

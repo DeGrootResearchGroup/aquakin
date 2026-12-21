@@ -40,6 +40,7 @@ from aquakin.plant.spec import (
     write_spec,
 )
 from aquakin.plant.identifiability import (
+    NoiseConfig,
     SensorSet,
     plant_fisher_information,
     plant_profile_likelihood,
@@ -255,6 +256,7 @@ __all__ = [
     "MixerUnit",
     "NoDigesterError",
     "NoModelError",
+    "NoiseConfig",
     "NoiseRecord",
     "OperatingCost",
     "PIController",

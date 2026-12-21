@@ -80,6 +80,7 @@ from aquakin.integrate.seam import (
     _profile_sweep,
     _resolve_ic_coords,
     _resolve_transforms,
+    _sigma_in_model_units,
     _sigma_per_dataset,
     _simplex_pools,
     _subset_indices,
@@ -98,6 +99,7 @@ from aquakin.plant.calibrate import (
     measured,
     per_run,
     per_run_span,
+    unit_factors,
 )
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.units import stream_model
@@ -251,10 +253,13 @@ def plant_fisher_information(
     free_params : list of str
         Plant parameters to estimate (``"<model>.<param>"``). The initial state
         is taken as known, except the pools ``free_ic`` names.
-    sigma : float, array-like, or list
+    sigma : float, array-like, list, or NoiseConfig
         Measurement standard deviation: a scalar, one value per observed
         channel ``(n_observed,)``, or one per observation ``(n_t, n_observed)``.
-        In a multi-run design a list gives one such entry per run.
+        In a multi-run design a list gives one such entry per run. A
+        :class:`NoiseConfig` gives it together with its noise model and the
+        units it is in; ``relative_sigma`` and ``sigma_floor`` are then left at
+        their defaults.
     relative_sigma : bool, optional
         Read ``sigma`` as relative to the signal: the standard deviation of an
         observation is ``max(sigma * |y|, sigma_floor)``, with ``y`` the
@@ -369,9 +374,9 @@ def plant_fisher_information(
         time_unit=time_unit,
         route=_SensitivityRoute(mode, integrator, diff, sensitivity_options),
     )
-    _check_sigma_floor(relative_sigma, sigma_floor)
+    noise = _noise_config(sigma, relative_sigma, sigma_floor)
     n_runs = design.n_runs
-    sigma_list = _sigma_per_dataset(sigma, n_runs, design.multi)
+    sigma_list = _sigma_per_dataset(noise.sigma, n_runs, design.multi)
     mask_list = per_run(mask, n_runs, "mask") if design.multi else [mask]
     observable_specs = _normalize_observables(observables, None, None)
 
@@ -382,14 +387,16 @@ def plant_fisher_information(
         report(progress, "design", r, n_runs, f"run {r + 1} of {n_runs}")
         resolved, _ = _resolve_observable_columns(design.plants[r], observable_specs)
         y_obs, dy = design.sensitivity(r, resolved, p)
+        factors = unit_factors(design.plants[r], observable_specs, noise.units, "noise units")
+        sig, floor = _in_plant_units(sigma_list[r], noise, factors)
         blocks.append(
             _scaled_rows(
                 y_obs,
                 design.coordinates(r, dy, dphys),
-                sigma_list[r],
+                sig,
                 mask_list[r],
-                relative_sigma,
-                sigma_floor,
+                noise.relative_sigma,
+                floor,
                 label=f"run {r}",
             )
         )
@@ -416,6 +423,64 @@ def plant_fisher_information(
 def _check_sigma_floor(relative_sigma: bool, sigma_floor: float) -> None:
     if relative_sigma and sigma_floor < 0.0:
         raise ValueError(f"sigma_floor must be >= 0; got {sigma_floor}.")
+
+
+@dataclass(frozen=True)
+class NoiseConfig:
+    """A measurement noise level, its noise model, and the units it is in.
+
+    Parameters
+    ----------
+    sigma : float, array-like, or list
+        Measurement standard deviation, in the forms
+        :func:`plant_fisher_information` takes for ``sigma``.
+    relative_sigma : bool, optional
+        Read ``sigma`` as relative to the signal: an observation's standard
+        deviation is ``max(sigma * |y|, sigma_floor)``. Default ``False``.
+    sigma_floor : float, optional
+        Lower bound on a relative standard deviation. Used only with
+        ``relative_sigma``.
+    units : dict[str, str], optional
+        ``channel -> unit`` for a channel whose noise is given in another unit
+        than the plant's (``{"SNH": "mg/L"}``): an absolute ``sigma``, or with
+        ``relative_sigma`` the ``sigma_floor`` (a relative ``sigma`` has no
+        unit), is converted into the channel's unit. A unit of another
+        quantity, or one that cannot be read, is refused. ``None`` (default)
+        takes the noise in the plant's units.
+    """
+
+    sigma: ArrayLike | Sequence
+    relative_sigma: bool = False
+    sigma_floor: float = 0.0
+    units: dict[str, str] | None = None
+
+
+def _noise_config(sigma, relative_sigma: bool, sigma_floor: float) -> NoiseConfig:
+    """``sigma`` and the noise keywords as one checked :class:`NoiseConfig`."""
+    if isinstance(sigma, NoiseConfig):
+        if relative_sigma or sigma_floor != 0.0:
+            raise ValueError(
+                "sigma is a NoiseConfig: give relative_sigma and sigma_floor in it, not beside it."
+            )
+        noise = sigma
+    else:
+        noise = NoiseConfig(sigma, relative_sigma, sigma_floor)
+    _check_sigma_floor(noise.relative_sigma, noise.sigma_floor)
+    return noise
+
+
+def _in_plant_units(sigma, noise: NoiseConfig, factors):
+    """One run's ``(sigma, sigma_floor)`` in the plant's units.
+
+    ``factors`` are the per-column factors of :func:`unit_factors` for
+    ``noise.units`` (``None`` when nothing is converted). A relative ``sigma``
+    is a ratio, so only its floor is converted, becoming one value per column.
+    """
+    if factors is None:
+        return sigma, noise.sigma_floor
+    if noise.relative_sigma:
+        return sigma, noise.sigma_floor * jnp.asarray(factors)
+    return _sigma_in_model_units(sigma, factors), noise.sigma_floor
 
 
 def _check_finite_sensitivity(J) -> None:
@@ -706,6 +771,9 @@ class SensorSet:
         Lower bound on a relative standard deviation.
     name : str, optional
         A label carried for the caller's convenience.
+    sigma_units : dict[str, str], optional
+        ``channel -> unit`` for a channel whose noise is given in another unit
+        than the plant's, converted as :class:`NoiseConfig` ``units`` are.
 
     Notes
     -----
@@ -719,6 +787,7 @@ class SensorSet:
     relative_sigma: bool = False
     sigma_floor: float = 0.0
     name: str | None = None
+    sigma_units: dict[str, str] | None = None
 
 
 def _union_columns(plant: Plant, sensor_sets):
@@ -802,6 +871,30 @@ def _union_columns(plant: Plant, sensor_sets):
             col += w
         maps.append((M, np.asarray(names, int), theta0, dM))
     return tuple(union), maps
+
+
+def _set_noises(plants, sets):
+    """Each sensor set's checked noise, and per run (``plants``) its unit
+    factors: ``(noises, factors)`` with ``factors[run][set]``."""
+    noises = [
+        _noise_config(
+            NoiseConfig(ss.sigma, ss.relative_sigma, ss.sigma_floor, ss.sigma_units), False, 0.0
+        )
+        for ss in sets
+    ]
+    factors = [
+        [
+            unit_factors(
+                pl,
+                _normalize_observables(ss.observables, None, None),
+                ss.sigma_units,
+                f"sensor set {i}: sigma_units",
+            )
+            for i, ss in enumerate(sets)
+        ]
+        for pl in plants
+    ]
+    return noises, factors
 
 
 def _set_channels(y_all, dy_all, set_map, p, free_idx):
@@ -929,8 +1022,7 @@ def plant_rank_sensor_sets(
         route=_SensitivityRoute(mode, integrator, diff, sensitivity_options),
     )
     sets = candidates + ([base] if base is not None else [])
-    for ss in sets:
-        _check_sigma_floor(ss.relative_sigma, ss.sigma_floor)
+    noises, factors = _set_noises(design.plants, sets)
     sub, nui = _subset_indices(design.names, subset)
     if param_draws is None:
         draws = design.p0[None, :]
@@ -963,13 +1055,14 @@ def plant_rank_sensor_sets(
             y_all, dy_all = design.sensitivity(r, union, p)
             for i, (ss, set_map) in enumerate(zip(sets, maps, strict=True)):
                 y_set, dy_set = _set_channels(y_all, dy_all, set_map, p, design.free_idx)
+                sig, floor = _in_plant_units(ss.sigma, noises[i], factors[r][i])
                 J = _scaled_rows(
                     y_set,
                     design.coordinates(r, dy_set, dphys),
-                    ss.sigma,
+                    sig,
                     ss.mask,
                     ss.relative_sigma,
-                    ss.sigma_floor,
+                    floor,
                     label=f"sensor set {i}, run {r}",
                 )
                 _check_finite_sensitivity(J)
@@ -1145,6 +1238,7 @@ _PLANT_FORWARDABLE = _Forwardable.of(plant_profile_likelihood, calibrate_plant, 
 
 
 __all__ = [
+    "NoiseConfig",
     "SensorSet",
     "plant_fisher_information",
     "plant_profile_likelihood",

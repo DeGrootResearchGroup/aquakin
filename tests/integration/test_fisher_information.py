@@ -213,3 +213,32 @@ def test_initial_pools_only(decay_reactor, decay_params):
         free_ic=FreeICConfig(["A"]),
     )
     assert ranked[0].index == 0
+
+
+def test_sigma_in_another_unit_is_converted(decay_reactor, decay_params):
+    """An experiment's sigma_units convert its sigma into the model's unit
+    (mol/L): 10 mmol/L is SIGMA = 0.01 mol/L."""
+    kw = dict(params=decay_params, transforms={"A_to_B.k": "none"})
+    native = aquakin.fisher_information(decay_reactor, _design(), ["A_to_B.k"], **kw)
+    milli = Experiment(jnp.asarray([A0, 0.0]), T_OBS, sigma=1e3 * SIGMA,
+                       observed_species=["A"], sigma_units={"A": "mmol/L"})
+    declared = aquakin.fisher_information(decay_reactor, milli, ["A_to_B.k"], **kw)
+    np.testing.assert_allclose(declared.matrix, native.matrix, rtol=1e-12)
+
+
+def test_sigma_units_are_checked(decay_reactor, decay_params):
+    """A unit of another quantity, a species that is not observed, and units
+    for an observation_fn's outputs are refused."""
+    kw = dict(params=decay_params)
+
+    def fim(**ex):
+        args = dict(sigma=SIGMA, observed_species=["A"]) | ex
+        experiment = Experiment(jnp.asarray([A0, 0.0]), T_OBS, **args)
+        return aquakin.fisher_information(decay_reactor, experiment, ["A_to_B.k"], **kw)
+
+    with pytest.raises(ValueError, match=r"experiment 0: sigma_units\['A'\]"):
+        fim(sigma_units={"A": "1/s"})
+    with pytest.raises(ValueError, match=r"sigma_units names \['B'\], which are not observed"):
+        fim(sigma_units={"B": "mmol/L"})
+    with pytest.raises(ValueError, match="an observation_fn's outputs have no declared unit"):
+        fim(observed_species=None, observation_fn=lambda C, p: C[0], sigma_units={"A": "mmol/L"})
