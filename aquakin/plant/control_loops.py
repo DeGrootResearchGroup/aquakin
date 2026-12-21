@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
+from aquakin.plant.clock_defaults import fill_plant
 from aquakin.plant.control import PIController
 from aquakin.plant.derived import fields_snapshot
 from aquakin.plant.errors import WiringError
@@ -225,6 +226,7 @@ def materialize_control_loops(self: Plant) -> None:
         If units sharing a controller disagree on its settings, or its sensor is
         not in the plant.
     """
+    fill_plant(self)  # per-day defaults on the plant clock, before any loop reads them
     wanted = []
     for members in _loop_groups(self):
         _check_group(self, members)

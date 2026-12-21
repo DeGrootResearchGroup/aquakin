@@ -22,6 +22,8 @@ Renaming or changing one of these is a change to the modules listed with it.
 """
 
 SHARED_INTERNALS: dict[str, frozenset[str]] = {
+    # The per-day defaults are filled in on every unit, unit groups included.
+    "plant/clock_defaults.py": frozenset({"_unit_groups"}),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.

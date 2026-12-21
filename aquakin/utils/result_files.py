@@ -342,7 +342,8 @@ def read_trajectory(
     them; the column is named without it (``SNH``). With ``units``, a column
     whose header states a unit is converted into the unit ``units`` gives for
     it (``"t"`` included); a column without one is taken to be in that unit
-    already.
+    already, and one whose header states a unit the unit reader cannot read
+    is refused.
 
     Parameters
     ----------
@@ -362,8 +363,8 @@ def read_trajectory(
     ------
     ValueError
         If the file is not a trajectory table, names a column it lacks or two
-        columns of one name, or states a unit that cannot be converted into
-        the one ``units`` asks for.
+        columns of one name, or states a unit that cannot be read or cannot be
+        converted into the one ``units`` asks for.
     """
     raw = _raw_header(path)
     header = [split_unit(h)[0] for h in raw]
@@ -463,7 +464,15 @@ def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray
             f"{path}: column {name!r} is in {declared!r}, which cannot be converted "
             f"into {wanted!r}, the unit it is read in"
         ) from None
-    return values if factor is None or factor == 1.0 else values * factor
+    if factor is None:
+        if declared == wanted:  # one spelling, though not one the unit reader knows
+            return values
+        raise ValueError(
+            f"{path}: column {name!r} states the unit {declared!r}, which cannot be "
+            f"read, so it cannot be converted into {wanted!r}, the unit it is read in. "
+            f"Write the header in a unit aquakin reads, such as 'min', 'h', 'd' or 'umol/L'."
+        )
+    return values if factor == 1.0 else values * factor
 
 
 def write_matrix(

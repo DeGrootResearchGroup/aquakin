@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aquakin.plant._constants import MINUTES_PER_DAY
+from aquakin.plant.clock_defaults import day_value
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration
 from aquakin.plant.noise import NoiseRecord
@@ -184,12 +185,12 @@ def add_do_loop(
             measured_species=None,
             measured_signal=DO_MEASUREMENT_SIGNAL,
             setpoint=aeration.do_setpoint,
-            Kp=aeration.Kp,
-            Ti=aeration.Ti,
-            Tt=aeration.Tt,
-            offset=aeration.kla_offset,
+            Kp=day_value(aeration, "Kp"),
+            Ti=day_value(aeration, "Ti"),
+            Tt=day_value(aeration, "Tt"),
+            offset=day_value(aeration, "kla_offset"),
             out_min=aeration.kla_min,
-            out_max=aeration.kla_max,
+            out_max=day_value(aeration, "kla_max"),
             signal_name=KLA5_COMMAND_SIGNAL,
         )
     )
@@ -201,6 +202,6 @@ def add_do_loop(
             tau=BSM1_KLA5_ACTUATOR.tau,
             order=BSM1_KLA5_ACTUATOR.order,
             out_min=aeration.kla_min,
-            out_max=aeration.kla_max,
+            out_max=day_value(aeration, "kla_max"),
         )
     )
