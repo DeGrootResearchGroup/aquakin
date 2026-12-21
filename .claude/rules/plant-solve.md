@@ -162,20 +162,17 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   and so never enters the cyclic map), and on edges of different models not
   coupling. A new unit that breaks one of these inside a recycle loop must be
   handled by the refinement below, not by more probe passes.
-- **`recycle_tol` (default `1e-8`) closes the non-affine residual adaptively.**
-  `_adaptive_recycle_refine` iterates the full flow-and-concentration (and
-  temperature) fixed point from the affine seed with a `jax.lax.while_loop`
-  (capped at `recycle_max_passes`, default 100) inside `jax.lax.custom_root`, so
-  the derivative is the implicit-function-theorem tangent and AD cost does not
-  grow with the iteration count. It must iterate `Q` together with `C`:
-  iterating `C` alone solves the wrong problem when an in-loop flow depends on
-  concentration. Do not replace it with a fixed pass count: the fixed
-  `recycle_passes` mop-up (default 3, used when `recycle_tol=None`) leaves a
-  residual of order `rho**passes`, and `rho` (the loop's spectral radius) is
-  topology-dependent and not bounded away from 1, so a fixed count can give a
-  silently wrong steady state (`.claude/notes/plant-solve-log.md`).
-  `recycle_tol` is read inside `_resolve_recycle_concentrations`, so it reaches
-  every solve path without threading.
+- **`recycle_tol` (default `1e-8`) closes the non-affine residual adaptively.** `_adaptive_recycle_refine`
+  iterates the flow-and-concentration (and temperature) fixed point from the affine seed in a
+  `jax.lax.while_loop` (capped at `recycle_max_passes`, default 100) inside `jax.lax.custom_root`, so the
+  derivative is the implicit-function-theorem tangent and AD cost does not grow with the passes. It must
+  iterate `Q` with `C`: `C` alone solves the wrong problem when an in-loop flow depends on concentration.
+  Do not replace it with a fixed pass count: the `recycle_passes` mop-up (default 3, used when
+  `recycle_tol=None`) leaves a residual of order `rho**passes`, and `rho` (the loop's spectral radius) is
+  not bounded away from 1 (`.claude/notes/plant-solve-log.md`). `recycle_tol` is read inside
+  `_resolve_recycle_concentrations`, so it reaches every solve path. A refine that stops at the cap leaves
+  the loop's flows inconsistent: `_check_recycle_refine` (the one-time check when `recycle_tol` is set)
+  warns with the `recycle_max_passes` that closes the loop, never advice about a setting that does not apply.
 - **A recycle loop with no outlet is refused before any flow is solved**
   (`_refuse_closed_loops`, a `WiringError` naming the loop's units): every exit
   returning to the loop gives the flow map `A` an eigenvalue of 1, so

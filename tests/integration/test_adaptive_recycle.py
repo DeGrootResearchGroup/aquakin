@@ -18,6 +18,7 @@ and the gradient; the BSM2 tests pin it on a real two-model plant.
 """
 
 import math
+import re
 import warnings
 from dataclasses import dataclass
 
@@ -159,10 +160,21 @@ class _Saturate(StatelessUnit):
         return {"out": input_flows["inlet"]}
 
 
-def _saturating_loop(simple_model, **recycle):
+class _Logistic(_Saturate):
+    """Stateless ``C -> 3.6 C (1 - C)``: a map whose loop below does not
+    contract (its slope at the fixed point is -1.51), so iterating it settles
+    into an oscillation rather than the fixed point."""
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["inlet"]
+        return {"out": Stream(Q=s.Q, C=3.6 * s.C * (1.0 - s.C), model=self.model)}
+
+
+def _saturating_loop(simple_model, node=_Saturate, **recycle):
     """Fresh (Q = 1, A = 1) -> mix -> saturate -> split: 9 back to the mix,
     the rest to a tank. The mix outlet's A is the fixed point of
-    ``c = (1 + 9 c/(1 + c))/10``, which is ``c = sqrt(0.1)``."""
+    ``c = (1 + 9 c/(1 + c))/10``, which is ``c = sqrt(0.1)``. ``node`` replaces
+    the saturating unit."""
     feed = InfluentSeries(
         t=jnp.asarray([0.0, 1000.0]),
         Q=jnp.asarray([1.0, 1.0]),
@@ -171,7 +183,7 @@ def _saturating_loop(simple_model, **recycle):
     )
     p = Plant("loop", time_unit="s", **recycle)
     p.add_unit(MixerUnit(name="mix", input_port_names=["fresh", "back"], model=simple_model))
-    p.add_unit(_Saturate("sat", simple_model))
+    p.add_unit(node("sat", simple_model))
     p.add_unit(SetpointSplitter("split", simple_model, {"back": 9.0}, remainder_port="out"))
     p.add_unit(CSTRUnit("tank", simple_model, 100.0, ["inlet"], conditions={"T": 293.15}))
     p.add_influent("fresh", feed, to="mix.fresh")
@@ -209,6 +221,79 @@ def test_the_adaptive_solve_reaches_the_loops_fixed_point(simple_model):
     assert caught == []
     a = plant.stream(sol, "mix.out").C_named("A")
     assert float(a[0]) == pytest.approx(math.sqrt(0.1), rel=1e-7)
+
+
+def _refine_warnings(plant):
+    """Solve briefly; the warnings that the adaptive refine stopped short."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]))
+    return sol, [str(w.message) for w in caught if "did not converge to recycle_tol" in str(w.message)]
+
+
+def test_a_refine_stopped_by_its_pass_cap_warns_with_the_passes_that_close_it(simple_model):
+    """Regression for #1594: two passes leave the loop's streams changing, so the
+    flows and concentrations round it are not consistent. The solve says so,
+    naming the loop, and the recycle_max_passes it suggests reaches the
+    closed-form fixed point without a warning. Before the fix the only warning
+    was about recycle_passes, which the adaptive refine does not use."""
+    _, caught = _refine_warnings(_saturating_loop(simple_model, recycle_max_passes=2))
+    assert len(caught) == 1
+    assert caught[0].startswith(
+        "The recycle streams through 'mix', 'sat', 'split' did not converge to "
+        "recycle_tol=1e-08 within recycle_max_passes=2"
+    )
+    suggested = int(re.search(r"Plant\(\.\.\., recycle_max_passes=(\d+)\)", caught[0])[1])
+    plant = _saturating_loop(simple_model, recycle_max_passes=suggested)
+    sol, caught = _refine_warnings(plant)
+    assert caught == []
+    a = plant.stream(sol, "mix.out").C_named("A")
+    assert float(a[0]) == pytest.approx(math.sqrt(0.1), rel=1e-7)
+
+
+def test_a_loop_that_does_not_contract_warns_that_no_pass_count_closes_it(simple_model):
+    """A loop whose fixed point repels the iteration never closes, however many
+    passes it is given: the warning says so rather than naming a pass count."""
+    _, caught = _refine_warnings(_saturating_loop(simple_model, node=_Logistic))
+    assert len(caught) == 1
+    assert "so no pass count will: send more of the loop's flow out of it." in caught[0]
+
+
+def test_a_thickener_returning_its_underflow_to_its_inlet_closes_with_more_passes(asm1):
+    """The case #1594 found: a thickener whose underflow returns to its own
+    inlet passes back 98 % of the solids it receives, so the refine closes by
+    only ~0.98 per pass and stops at the default 100 short of consistent flows
+    (the mixer's outflow 4 m3/d short of the feed plus the underflow). The solve
+    warns; with the passes it suggests, the underflow is the closed form
+    ``Q_u = (0.98 / 0.02) Q TSS / TSS_target`` (the overflow carries the 2 % of
+    the feed's solids that leave) and the flows add up."""
+    from aquakin.plant import IdealThickener
+    from aquakin.plant.influent import InfluentExpression
+
+    def build(**recycle):
+        p = Plant("thickened", time_unit="d", **recycle)
+        p.add_unit(MixerUnit("mix", ["feed", "back"], asm1))
+        p.add_unit(IdealThickener("thk", asm1, target_tss_percent=7.0))
+        p.add_unit(CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+        p.connect("mix.out", "thk.inlet")
+        p.connect("thk.underflow", "mix.back")
+        p.connect("thk.overflow", "tank.inlet")
+        feed = InfluentExpression(asm1, Q=1000.0, composition=dict(XI=2000.0, XS=1000.0))
+        p.add_influent("in", feed, to="mix.feed")
+        return p
+
+    _, caught = _refine_warnings(build())
+    assert len(caught) == 1
+    assert "'mix', 'thk' did not converge" in caught[0]
+    suggested = int(re.search(r"recycle_max_passes=(\d+)\)", caught[0])[1])
+    plant = build(recycle_max_passes=suggested)
+    sol, caught = _refine_warnings(plant)
+    assert caught == []
+    Q = {k: float(plant.stream(sol, k).Q[-1]) for k in ("mix.out", "thk.underflow")}
+    tss = 0.75 * 3000.0                              # g/m3: Copp's 0.75 g TSS per g COD
+    assert Q["thk.underflow"] == pytest.approx(0.98 / 0.02 * 1000.0 * tss / 7.0e4, rel=1e-6)
+    assert Q["mix.out"] == pytest.approx(1000.0 + Q["thk.underflow"], rel=1e-8)
 
 
 # ---------------------------------------------------------------------------
