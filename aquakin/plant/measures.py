@@ -98,7 +98,8 @@ class Measure:
     --------
     >>> bod5 = Measure("BOD5", {"SS": 0.65, "XS": 0.65})
     >>> PlantObservable("effluent", ("SNH", bod5))
-    >>> soluble_cod = Measure("sCOD", {"XS": -1.0, "XI": -1.0}, keywords={"COD": 1.0})
+    >>> particulate = {"XI": -1.0, "XS": -1.0, "XB_H": -1.0, "XB_A": -1.0, "XP": -1.0}
+    >>> soluble_cod = Measure("sCOD", particulate, keywords={"COD": 1.0})
 
     See Also
     --------
@@ -369,7 +370,7 @@ def parse_measure(text: str) -> Measure:
     --------
     >>> parse_measure("BOD5 = 0.65*[SS] + 0.65*[XS]")
     Measure(name='BOD5', weights=(('SS', 0.65), ('XS', 0.65)), keywords=(), flow=0.0, temperature=0.0)
-    >>> parse_measure("sCOD = COD - [XS] - [XI]").keywords
+    >>> parse_measure("sCOD = COD - [XI] - [XS] - [XB_H] - [XB_A] - [XP]").keywords
     (('COD', 1.0),)
     >>> parse_measure("Qm3 = Q / 1000").flow
     0.001
