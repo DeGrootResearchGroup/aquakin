@@ -22,6 +22,17 @@ Renaming or changing one of these is a change to the modules listed with it.
 """
 
 SHARED_INTERNALS: dict[str, frozenset[str]] = {
+    # The one sweep of streams and signals at an instant, which the RHS and the
+    # mass balance both read.
+    "plant/unit_sweep.py": frozenset(
+        {
+            "_collect_inputs",
+            "_compute_signals",
+            "_resolve_streams",
+            "_temperatures_by_unit",
+            "_unit_order",
+        }
+    ),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.
