@@ -494,6 +494,18 @@ def test_without_a_digester_the_dose_is_reported_but_not_in_the_bsm1_index(asm1)
     assert ev.notes[-1] == "OCI: without a digester it is BSM1's, which does not count dosing"
 
 
+def test_the_heating_brings_the_feed_to_the_digesters_own_temperature(digesting):
+    """With the digester's ``T`` at 55 °C, ``HE = 24 h × (55 − 15) K × Q_w ×
+    ρ c_p / 86400 s``, twice its 35 °C heating: the default target is the
+    digester's temperature at the run's parameters, not a fixed 35 °C."""
+    plant, sol, _ = digesting
+    params = plant.default_parameters().at[plant.parameter_index("digester.T")].set(328.15)
+    held = PlantSolution(t=sol.t, state=sol.state, plant=plant, params=params)
+    ev = evaluate_plant(plant, held, settings=EvaluationSettings(channels=()))
+    q_waste = 0.05 * 2002.0
+    assert ev.digester["heating"] == pytest.approx(24.0 * 40.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
+
+
 def test_a_digester_fed_other_than_by_one_unit_is_refused(asm1, adm1):
     plant = Plant("raw digester", time_unit="d")
     plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0))

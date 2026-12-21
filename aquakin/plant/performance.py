@@ -41,6 +41,7 @@ from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
     digester_gas,
+    digester_temperature_C,
     digester_unit_name,
 )
 from aquakin.plant.calibrate import PlantObservable
@@ -293,8 +294,10 @@ class EvaluationSettings:
     digester_feed_T_C : float
         The digester feed's temperature (°C) for its heating, used when the
         plant's streams carry no temperature. Default 15.
-    digester_T_C : float
-        The temperature the digester is heated to (°C). Default 35.
+    digester_T_C : float or None
+        The temperature the digester is heated to (°C). Default ``None``: the
+        digester's own temperature (its ``T`` parameter at the run's
+        parameters), else 35 °C, BSM2's, for a digester without one.
     """
 
     channels: tuple = DEFAULT_CHANNELS
@@ -307,7 +310,7 @@ class EvaluationSettings:
     roles: dict | None = None
     aeration_system: AerationSystem | None = None
     digester_feed_T_C: float = 15.0
-    digester_T_C: float = 35.0
+    digester_T_C: float | None = None
 
 
 @dataclass
@@ -932,7 +935,10 @@ def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     methane = digester_gas(plant, solution, params).methane_production()
     Q = plant.stream(solution, feed, params).Q
     T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
-    heating = heating_energy(solution.t, Q, T, T_target_C=settings.digester_T_C)
+    T_target = settings.digester_T_C
+    if T_target is None:
+        T_target = digester_temperature_C(plant, params)
+    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
     return {"methane": methane, "heating": heating}
 
 

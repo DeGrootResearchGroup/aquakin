@@ -12,7 +12,7 @@ implementation of each, so the units cannot drift apart.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import jax.numpy as jnp
 import numpy as np
@@ -29,6 +29,50 @@ from aquakin.utils.unit_convert import temperature_scale
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
     from aquakin.plant.streams import Stream
+
+
+class StaticReactionTemperature:
+    """Mixin of a kinetic unit whose kinetics always run at its static
+    temperature, whatever its inlets (the heated digesters, the SBR): it is a
+    :class:`~aquakin.plant.units.StaticReactionTemperatureUnit`, so a report
+    reads that temperature without rebuilding the unit's inlet streams."""
+
+    def static_reaction_temperature_K(self, params):
+        """The temperature (K) the unit's kinetics run at: its static ``T`` at
+        ``params`` (:meth:`KineticUnit.static_temperature_K`), ``None`` when
+        the model has no ``T`` condition."""
+        return cast("KineticUnit", self).static_temperature_K(params)
+
+
+def held_temperature_scalars(unit, scalars: dict, params) -> dict:
+    """Outlet scalars of a unit held at its static temperature.
+
+    ``scalars`` (the unit's flow-weighted inlet scalars) with ``T`` replaced by
+    the unit's static temperature at ``params``: a unit whose kinetics run at
+    its ``T`` parameter (the heated digester, the SBR) sends out what it holds
+    at that temperature, not at the feed's. A unit fed only
+    temperature-agnostic streams stays agnostic, so it does not set the
+    temperature of a plant that carries none.
+
+    Parameters
+    ----------
+    unit : KineticUnit
+        The unit.
+    scalars : dict[str, jnp.ndarray]
+        Its mixed inlet scalars (:func:`~aquakin.plant.streams.mixed_scalars`).
+    params : jnp.ndarray
+        Its parameter vector (its ``T`` parameter is read from it).
+
+    Returns
+    -------
+    dict[str, jnp.ndarray]
+        The outlet scalars; ``scalars`` itself when there is no ``T`` to hold.
+    """
+    T = unit.static_temperature_K(params)
+    if "T" not in scalars or T is None:
+        return scalars
+    mixed = jnp.asarray(scalars["T"])
+    return {**scalars, "T": jnp.broadcast_to(jnp.asarray(T, dtype=mixed.dtype), mixed.shape)}
 
 
 def model_temperature_scale(model: CompiledModel) -> str:
@@ -266,6 +310,28 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         """
         C = state[: self.model.n_species]
         return self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
+
+    def reaction_temperature_K(self, inputs: dict[str, Stream], signals: dict | None, params):
+        """The temperature the unit's ``rhs`` evaluates its kinetics at
+        (:meth:`_reaction_conditions`' ``T``), in kelvin.
+
+        Parameters
+        ----------
+        inputs : dict[str, Stream]
+            The unit's input streams, as the plant's RHS assembly hands them.
+        signals : dict or None
+            The control-signal bus.
+        params : jnp.ndarray
+            The unit's parameter vector.
+
+        Returns
+        -------
+        jnp.ndarray or None
+            The temperature (K), a scalar; ``None`` when the model has no
+            ``T`` condition.
+        """
+        T = self._reaction_conditions(inputs, signals, params).get("T")
+        return None if T is None else to_kelvin(jnp.reshape(T, ()), self._T_scale)
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray):
         """The volume each species' reaction term acts in: the unit's

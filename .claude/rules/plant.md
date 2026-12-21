@@ -210,12 +210,12 @@ with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the 
   gets its reaction term from `_reaction` (the model's `dCdt`, so the clip and
   positivity limiter apply, scaled to the plant clock). Never write
   `stoich.T @ rates` in a unit or in `balance.py`.
-- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**, and
-  `balance._reaction_terms_at` calls the public `reaction_term` (the same pair),
-  fed by `Plant._unit_inputs_and_signals`, so the balance integrates what the
-  unit integrated. Override `_reaction_conditions` for static conditions (the
-  heated digester, the SBR at its static `T`) and `_reaction` for extra
+- **`rhs` passes `_reaction_conditions(inputs, signals)` to `_reaction`**; `balance._reaction_terms_at` calls the
+  public `reaction_term` (the same pair, fed by `Plant._unit_inputs_and_signals`), so the balance integrates what the
+  unit did. Override `_reaction_conditions` for static conditions (heated digester, SBR) and `_reaction` for extra
   parameter handling (the digester slaves `V_liq`).
+- **A report rebuilt from a unit's state reads the temperature its kinetics ran at**, never its static `T`:
+  `StaticReactionTemperatureUnit` (held there; its outlets via `kinetic.held_temperature_scalars`), else `ReactionTemperatureUnit`.
 - **A unit whose temperature an operator sets inherits
   `AdjustableTemperatureUnit`**; the heated digester does not, so
   `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside

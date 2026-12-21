@@ -25,7 +25,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import check_positive
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
-from aquakin.plant.kinetic import KineticUnit
+from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature, held_temperature_scalars
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import StateOutletsUnit
 
@@ -64,16 +64,14 @@ def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) 
         The outlet scalars.
     """
     scalars = mixed_scalars(inputs, unit.input_ports)
-    T = unit.static_temperature_K(params)
-    if "T" in scalars and T is not None:
-        mixed = jnp.asarray(scalars["T"])
-        scalars[FEED_T_SCALAR] = scalars["T"]
-        scalars["T"] = jnp.broadcast_to(jnp.asarray(T, dtype=mixed.dtype), mixed.shape)
-    return scalars
+    held = held_temperature_scalars(unit, scalars, params)
+    if held is not scalars:
+        held[FEED_T_SCALAR] = scalars["T"]
+    return held
 
 
 @dataclass
-class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
+class ADM1DigesterUnit(StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware):
     """Continuously-fed ADM1 digester (BSM2 mesophilic, 35 °C).
 
     Parameters
