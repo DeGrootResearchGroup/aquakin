@@ -10,7 +10,10 @@ rate expression is a few lines, and a fix to the base reaches every variant.
 Merge semantics (applied to the raw mappings, before validation):
 
 - ``remove:`` first drops named entries / keys from the base, so an entry both
-  removed and declared in the derived file replaces the base's outright.
+  removed and declared in the derived file replaces the base's outright. A
+  species it removes and the derived file does not declare again also loses
+  its coefficient in every reaction, after the merge
+  (:func:`drop_removed_species`).
 - **named-list blocks** (``species``, ``conditions``, ``reactions``,
   ``populations``) are matched
   by ``name``: a derived entry's fields are deep-merged onto the base entry (so
@@ -187,4 +190,37 @@ def apply_remove(data: dict, remove, source: str) -> dict:
             if name not in block_map:
                 raise ValueError(f"{source}: remove.{block} '{name}' is not in the base model.")
             del block_map[name]
+    return data
+
+
+def drop_removed_species(data: dict, remove) -> dict:
+    """Drop from every reaction of a merged model the coefficients of the
+    species ``remove:`` removed and the derived file did not declare again.
+
+    The loader calls it after the merge, so a reaction the derived file
+    overrides has already dropped what it set to ``null``, and a species
+    declared afresh keeps the coefficients the reactions give it.
+
+    Parameters
+    ----------
+    data : dict
+        The merged model mapping; changed in place.
+    remove : dict or None
+        The derived file's ``remove:`` mapping, already checked by
+        :func:`apply_remove`.
+
+    Returns
+    -------
+    dict
+        ``data``.
+    """
+    removed = set((remove or {}).get("species") or [])
+    declared = {e.get("name") for e in data.get("species") or [] if isinstance(e, dict)}
+    gone = removed - declared
+    if not gone:
+        return data
+    for reaction in data.get("reactions") or []:
+        stoich = reaction.get("stoichiometry") if isinstance(reaction, dict) else None
+        if isinstance(stoich, dict):
+            reaction["stoichiometry"] = {k: v for k, v in stoich.items() if k not in gone}
     return data
