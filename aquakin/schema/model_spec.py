@@ -119,6 +119,9 @@ class SpeciesSpec(BaseModel):
     # Undeclared, a species counts in TKN; the compiler warns when one carrying
     # nitrogen has a negative COD, the mark of an oxidized form.
     nitrogen_form: Literal["oxidized", "gas", "kjeldahl"] | None = None
+    # A gas dissolved in the liquid (hydrogen, methane): a sample loses it before
+    # it is analyzed, so a measured COD leaves it out whatever its content.
+    dissolved_gas: bool = False
     # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
@@ -170,6 +173,16 @@ class SpeciesSpec(BaseModel):
             raise ValueError(
                 f"species '{self.name}' sets excluded_from_lab_cod but its composition "
                 f"declares no COD to leave out; give it a `composition:` with a COD entry"
+            )
+        if self.dissolved_gas and self.composition is None:
+            raise ValueError(
+                f"species '{self.name}' sets dissolved_gas but declares no composition; give "
+                f"it a `composition:` (a model declares one on every species or on none)"
+            )
+        if self.dissolved_gas and self.phase in ("particulate", "gas"):
+            raise ValueError(
+                f"species '{self.name}' sets dissolved_gas but is in the {self.phase} phase; "
+                f"a dissolved gas is soluble"
             )
         if self.nitrogen_form is not None and not (self.composition or {}).get("N"):
             raise ValueError(

@@ -493,6 +493,19 @@ def test_composition_expressions_equal_the_channel_weights(name, keywords, reque
                 assert got == pytest.approx(expected[j], rel=1e-12, abs=0), (keyword, species)
 
 
+def test_adm1_writes_its_composition_channels_in_its_parameters(adm1):
+    """ADM1 declares its composition (#1614), so its channels are expressions of
+    its ``N_*`` fractions, in grams per gram of its kg COD species; dissolved
+    hydrogen and methane, declared ``dissolved_gas``, are not in COD."""
+    from aquakin.plant.measures import composition_expression
+
+    tkn = composition_expression(adm1, "TKN").split(" + ")
+    assert "(14 * N_bac)*1000.0*[X_su]" in tkn and "14.0*1000.0*[S_IN]" in tkn
+    cod = composition_expression(adm1, "COD").split(" + ")
+    assert "1000.0*[S_ac]" in cod
+    assert not {"1000.0*[S_h2]", "1000.0*[S_ch4]"} & set(cod)
+
+
 def test_a_content_parameter_at_zero_stays_in_the_expression(asm2d):
     """asm2d's iP_SI defaults to 0, so SI weighs nothing in TP at the defaults,
     yet the expression keeps its term: the parameter is an unknown there."""
@@ -518,7 +531,7 @@ def test_a_composition_term_writes_its_unit_factor():
         ("asm1", {"keyword": "TSS"}, ValueError, "'TSS' is not a composition channel"),
         ("asm1", {"keyword": "COD", "phase": "gas"}, ValueError, "'gas' is not a phase"),
         ("asm1", {"keyword": "TP"}, KeyError, "carries nothing measured as TP"),
-        ("adm1", {"keyword": "COD"}, KeyError, "declares no composition: its COD has no expression in its parameters"),
+        ("ozone_bromate", {"keyword": "COD"}, KeyError, "declares no composition: its COD has no expression in its parameters"),
     ],
 )
 def test_composition_expression_errors(name, kwargs, error, match, request):

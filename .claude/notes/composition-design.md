@@ -1,5 +1,11 @@
 # Composition declared in the model file (#727 step 9) — design
 
+**Update (2026-12-21, #1612, #1614):** ADM1 now declares its composition too, in
+grams per gram (or mole) of each species' own measure, so `_CODE_TABLES`,
+`_CONTENT_FACTOR` and the base-units lookup are gone (owner's decision), and
+`dissolved_gas: true` replaced `measures._GAS_COD`. `NITRATE_SPECIES_NAMES`
+went in #1612: the nitrate is the one species declared `nitrogen_form: oxidized`.
+
 **Status: built (2026-12-07): the format (pull request 1 below) and the ASM
 migration (pull request 2).** The ASM tables are pinned to the numbers the code
 tables gave by `tests/fixtures/asm_composition_tables.json`. `asm2d_chemp`'s

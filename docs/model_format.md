@@ -68,6 +68,7 @@ species:                  # list of species
     composition: {<quantity>: <float or expression>, ...}  # e.g. {COD: 1.0, N: i_XB}
     excluded_from_lab_cod: <bool>  # default false: its COD counts in lab COD
     nitrogen_form: <str>          # oxidized | gas | kjeldahl; omitted: kjeldahl
+    dissolved_gas: <bool>         # default false: a measured COD leaves it out
     phase: <str>                  # soluble | particulate | gas (see "Your first model")
 
 conditions:               # list of condition fields (pH, T, light, ...)
@@ -364,6 +365,11 @@ The keys:
   balance); the conservation check keeps it. It needs a `COD` content.
 - `species[].nitrogen_form`: `oxidized` (in `NOx`), `gas` (in no nitrogen
   channel) or `kjeldahl` (in `TKN`, as when omitted). It needs an `N` content.
+- `species[].dissolved_gas` (default `false`): a gas dissolved in the liquid,
+  such as ADM1's hydrogen and methane. A sample loses it before it is analyzed,
+  so a measured `COD` channel leaves it out; the conservation check and a
+  plant's mass balance keep its COD. It needs a `composition:` and a `soluble`
+  phase.
 - `auto` (or `?`) as a stoichiometric coefficient: solved from the balances
   named by `conserved_for:` (on the reaction, or model-level), when the model
   is compiled. Every species in the reaction needs numeric contents for those
