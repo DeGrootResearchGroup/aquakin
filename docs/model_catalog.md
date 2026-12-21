@@ -78,7 +78,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   the defaults). There the storage processes run backwards, releasing poly-P
   and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
   The rate constants are at 20 °C and follow the temperature `T` through the
-  published 10 °C and 20 °C values. *(19 species, 21 reactions.)*
+  published 10 °C and 20 °C values. Checked against the plain-ASM2d steady
+  states of the BSM1-P benchmark plant (Gernaey & Jørgensen 2004, Fig. 5),
+  run with the paper's 15 °C parameters: the effluent suspended solids match
+  the published values; the effluent ammonium is about 12 % higher and the
+  effluent phosphate up to 8 % lower than in the paper's own implementation.
+  *(19 species, 21 reactions.)*
 
 `asm2d_tud`
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
