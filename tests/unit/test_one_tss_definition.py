@@ -121,14 +121,15 @@ def test_tss_species_in_unreadable_or_mixed_units_are_taken_as_grams_per_m3(adm1
     assert tss_unit(unreadable) == "g/m3"
 
 
-@pytest.fixture(scope="module", params=[("asm3", "XSS"), ("asm2d", "XTSS")], ids=str)
-def renamed_tss(request, tmp_path_factory):
-    """``(shipped model, the same model with its TSS state renamed "solids")``."""
-    from tests.helpers import renamed_model_file
+@pytest.fixture(scope="module", params=["asm3", "asm2d"])
+def renamed_tss(request):
+    """``(shipped model, the model with every species renamed, the new names)``."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
 
-    name, old = request.param
-    path = renamed_model_file(tmp_path_factory.mktemp(name), name, {old: "solids"})
-    return aquakin.load_model(name), old, aquakin.load_model_from_file(path)
+    data = shipped_model_data(request.param)
+    renamed = compiled(with_renamed_species(data))
+    return aquakin.load_model(request.param), renamed, renamed_species(data)
 
 
 def test_a_renamed_lumped_tss_state_is_still_the_model_s_tss(renamed_tss):
@@ -137,13 +138,14 @@ def test_a_renamed_lumped_tss_state_is_still_the_model_s_tss(renamed_tss):
     particulate, XH from 0.9 and XSTO from 0.6)."""
     from aquakin.plant._constants import lumped_tss_state, tss_weights
 
-    shipped, old, renamed = renamed_tss
-    assert lumped_tss_state(renamed) == "solids"
-    want = {("solids" if s == old else s): w for s, w in tss_weights(shipped).items()}
+    shipped, renamed, names = renamed_tss
+    state = names[lumped_tss_state(shipped)]
+    assert lumped_tss_state(renamed) == state
+    want = {names[s]: w for s, w in tss_weights(shipped).items()}
     assert tss_weights(renamed) == want
-    assert want["solids"] == 0.0 and len(set(want.values())) > 2
+    assert want[state] == 0.0 and len(set(want.values())) > 2
     W = measure_map(renamed, ("TSS",)).W[:, 0]
-    np.testing.assert_array_equal(W, np.eye(renamed.n_species)[renamed.species_index["solids"]])
+    np.testing.assert_array_equal(W, np.eye(renamed.n_species)[renamed.species_index[state]])
 
 
 _TSS_TOY = """
