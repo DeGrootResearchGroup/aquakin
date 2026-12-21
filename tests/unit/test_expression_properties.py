@@ -363,6 +363,14 @@ RECORDED_UNCONSERVED = {
     "wats_sewer/maint_anox_SB_biomass/N",
     "wats_sewer/maint_anox_VFA_substrate/N",
     "wats_sewer/maint_anox_VFA_biomass/N",
+    # The WATS matrix (Hvitved-Jacobsen et al. 2013, Table 9.4) books the
+    # thiosulfate, sulfite or elemental sulfur a sulfide oxidation makes as
+    # sulfate (COD 0) while the oxygen takes only 1/RC g O2/g S: the 2 - 1/RC
+    # g COD/g S the intermediate keeps leaves the balance. The model declares
+    # these as conservation_acknowledged.
+    "wats_sewer/sulfide_chemoxidation_bulk/COD",
+    "wats_sewer/sulfide_biooxidation_bulk/COD",
+    "wats_sewer/sulfide_oxidation_biofilm/COD",
 }
 
 
