@@ -468,3 +468,29 @@ def test_following_the_stable_adjoint_refusals_forward_advice_fits(simple_model,
         diff=aquakin.DifferentiationConfig(mode="forward", method="through_solve"),
     )
     np.testing.assert_allclose(fit.params, [K, D], rtol=1e-4)
+
+
+@pytest.mark.slow  # two fits, each compiling its own objective: ~23 s
+def test_a_second_calibrate_reuses_the_cached_solve_of_the_first(simple_model, observations):
+    """Two fits in one process on one reactor both recover ``k`` (issue #1429):
+    the second, with ``laplace=True``, used to raise ``UnexpectedTracerError``,
+    because the solve the first fit compiled inside its objective's trace
+    closed over a tracer of that trace. The settings are this test's own, so
+    the first fit is where the solve is compiled; the fast-tier guard is
+    ``tests/integration/test_reactor_tracer_leaks.py``."""
+    fitted = reactor(
+        simple_model,
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=4097)),
+    )
+    for laplace in (False, True):
+        fit = aquakin.calibrate(
+            fitted,
+            C0,
+            observations,
+            T_OBS,
+            ["A_to_B.k"],
+            observed_species=["A"],
+            initial_params=jnp.array([0.07, D]),
+            laplace=laplace,
+        )
+        np.testing.assert_allclose(fit.params[0], K, rtol=1e-6)
