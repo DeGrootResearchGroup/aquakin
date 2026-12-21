@@ -217,6 +217,10 @@ with `unit_volume(plant, name, params)`, never `unit.volume`, which ignores the 
   unit integrated. Override `_reaction_conditions` for static conditions (the
   heated digester, the SBR at its static `T`) and `_reaction` for extra
   parameter handling (the digester slaves `V_liq`).
+- **A report rebuilt from a unit's state takes the temperature its kinetics ran at**
+  (`units.ReactionTemperatureUnit.reaction_temperature_K`, over the saved times by `balance.unit_terms`),
+  never its static `T`, which a tank whose kinetics follow its feed does not run at. A unit held at
+  its static `T` (the heated digester, the SBR) sends its outlets out at it, through `kinetic.held_temperature_scalars`.
 - **A unit whose temperature an operator sets inherits
   `AdjustableTemperatureUnit`**; the heated digester does not, so
   `Plant.set_temperature` leaves it alone. IFAS evaluates per compartment inside
