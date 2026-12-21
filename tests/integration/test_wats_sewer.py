@@ -186,3 +186,36 @@ def test_biofilm_hydrolysis_uses_the_water_phase_temperature_coefficient(net, re
     r20 = rate(20.0)
     assert r20 > 0.0
     np.testing.assert_allclose(rate(10.0) / r20, a_w**-10.0, rtol=1e-10)
+
+
+def _rates_at(net, cond, **state):
+    si = net.species_index
+    C = np.asarray(net.default_concentrations(), dtype=float).copy()
+    for name, value in state.items():
+        C[si[name]] = value
+    r = net.rates(jnp.asarray(C), net.default_parameters(), cond.fields, 0)
+    return dict(zip(net.reaction_names, np.asarray(r).tolist(), strict=True))
+
+
+def test_anoxic_growth_runs_at_jiang_s_reduction_factor(net, cond):
+    """Anoxic bulk growth on S_B is aerobic growth's rate times eta_NO = 0.51,
+    Jiang et al. (2009) Table 2 (#1584), with the oxygen and nitrate switches
+    taking the place of the oxygen Monod term."""
+    p = net.default_parameters()
+    k_o, k_no = (float(p[net.param_index[n]]) for n in ("k_o", "k_no"))
+    so, sno = 0.02, 1.5
+    r = _rates_at(net, cond, S_O=so, S_NO=sno, S_B=40.0, X_BH=30.0)
+    aer_switch = so / (k_o + so)
+    anox_switch = sno / (k_no + sno) * k_o / (k_o + so)
+    ratio = r["anox_growth_SB_bulk"] / r["aer_growth_SB_bulk"]
+    assert ratio == pytest.approx(0.51 * anox_switch / aer_switch, rel=1e-12)
+
+
+def test_fermentation_is_half_saturated_at_calabro_s_k_fe(net, cond):
+    """Bulk fermentation is half its S_B-saturated rate at S_B = K_fe = 20 g COD/m3,
+    the default of Calabro et al. (2009) Table 1 (#1584)."""
+    anaerobic = {"S_O": 0.0, "S_NO": 0.0, "X_BH": 30.0}
+    at_k = _rates_at(net, cond, S_B=20.0, **anaerobic)["fermentation_bulk"]
+    plenty = 1.0e7
+    saturated = _rates_at(net, cond, S_B=plenty, **anaerobic)["fermentation_bulk"]
+    assert at_k == pytest.approx(0.5 * saturated * (plenty + 20.0) / plenty, rel=1e-12)

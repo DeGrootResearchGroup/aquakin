@@ -133,11 +133,11 @@ parameters:
   k_h2: {value: 0.5, units: "1/d"}                           # WATS k_h2 slow hydrolysis = 0.5
   k_x1: {value: 1.5, units: "gCOD/gCOD"}                     # WATS/Calabro K_X1 fast = 1.5
   k_x2: {value: 0.5, units: "gCOD/gCOD"}                     # WATS/Calabro K_X2 slow = 0.5
-  eta_no: {value: 0.6, units: "-"}                           # JiangBF anoxic correction (~0.51)
+  eta_no: {value: 0.51, units: "-", reference: "Jiang, Leung, Li, Chen, Okabe & van Loosdrecht (2009), Water Res. 43, 3187-3198, Table 2: eta_NO 0.51"}  # JiangBF anoxic reduction factor
   eta_an: {value: 0.21, units: "-", prior: {range: [0.14, 0.21]}}            # Calabro anaerobic correction (range 0.14-0.21)
   q_m: {value: 1.0, units: "1/d", prior: {range: [0.5, 1.0]}}                # WATS q_m (range 0.5-1.0)
   q_ferm: {value: 3.0, units: "gCOD/gCOD/d", prior: {range: [1.0, 3.0]}}         # Calabro q_fe (range 1.0-3.0)
-  k_fe: {value: 10.0, units: "gCOD/m3"}                      # WATS/Calabro K_fe
+  k_fe: {value: 20.0, units: "gCOD/m3", reference: "Calabro, Mannina & Viviani (2009), Water Sci. Technol. 60(1), doi:10.2166/wst.2009.296, Table 1: K_fe 20, range 10-30"}  # Calabro K_fe
   k_h2sc: {value: 0.96, units: "(gS/m3)(gO2/m3) /d"}        # aerobic chemical sulfide ox, molecular H2S
   k_hsc: {value: 12.0, units: "(gS/m3)(gO2/m3) /d"}         # aerobic chemical sulfide ox, ionic HS-
   k_sII_b_pHopt: {value: 19.92, units: "(gS/m3)(gO2/m3) /d"} # aerobic biological bulk sulfide ox at pH optimum
