@@ -418,3 +418,62 @@ def test_an_influent_refuses_a_T_on_the_other_scale_from_its_declared_one(celsiu
     celsius_feed = InfluentSeries.constant(celsius_model, Q=1.0, T=15.0, units={"T": "degC"}, A=1.0, B=0.0)
     assert float(celsius_feed.T[0]) == pytest.approx(288.15)
     assert InfluentExpression(celsius_model, Q=1.0, T=288.15, composition={"A": 1.0}).T == 288.15
+
+
+def test_a_unit_temperature_parameter_in_celsius_is_refused_and_its_advice_runs(celsius_model):
+    """``"tank.T"`` is kelvin whatever the model's scale: a sweep setting it to 15
+    ran the kinetics at 15 K (#1591). Refused when a solve receives it; the
+    advised 298.15 K runs the model at 25 °C, the closed form's rate."""
+    plant = _celsius_tank(celsius_model)
+    i = plant.parameter_index("tank.T")
+    params = plant.parameter_values()
+    message = r"the plant parameter 'tank\.T' is in kelvin, but 25\.0 reads as Celsius; pass 298\.15 for 25 °C"
+    with pytest.raises(ValueError, match=message):
+        plant.solve((0.0, 1.0), params=params.at[i].set(25.0))
+    with pytest.raises(ValueError, match=message):
+        plant.derivative(jnp.asarray([0.6, 0.4]), params.at[i].set(25.0))
+    d = np.asarray(plant.derivative(jnp.asarray([0.6, 0.4]), params.at[i].set(298.15)))
+    np.testing.assert_allclose(d[0], _dA_dt(0.6, 25.0), rtol=1e-10, atol=0)
+
+
+def test_an_influent_temperature_expression_is_checked_built_and_at_a_runs_constants(celsius_model):
+    """An ``InfluentExpression`` T written as an expression is read at ``t = 0`` on
+    its declared scale when built, and again at the constants a run's
+    parameters set (#1591); the advised value builds and its stream is in kelvin."""
+    no_units = r"T, without units=\{'T': 'degC'\}, is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"
+    with pytest.raises(ValueError, match="the influent's " + no_units):
+        InfluentExpression(celsius_model, Q=1.0, T="15 + 2*sin(2*pi*t)", composition={"A": 1.0})
+    built = InfluentExpression(celsius_model, Q=1.0, T="288.15 + 2*sin(2*pi*t)", composition={"A": 1.0})
+    assert float(built.at(0.25).scalars["T"]) == pytest.approx(290.15, rel=1e-14)
+
+    feed = InfluentExpression(
+        celsius_model, Q=1.0, T="T_in", constants={"T_in": 15.0}, units={"T": "degC"},
+        composition={"A": 1.0},
+    )
+    plant = Plant("celsius-feed", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", celsius_model, volume=100.0, input_port_names=["inlet"], conditions={"T": 15.0}))
+    plant.add_influent("feed", feed, to="tank.inlet")
+    params = plant.parameter_values()
+    i = plant.parameter_index("feed.T_in")
+    with pytest.raises(
+        ValueError,
+        match=r"influent 'feed' \(at these parameters\): T is in Celsius, but 288\.15 reads as kelvin; pass 15",
+    ):
+        plant.solve((0.0, 1.0), params=params.at[i].set(288.15))
+    y = jnp.asarray([0.6, 0.4])
+    d = np.asarray(plant.derivative(y, params.at[i].set(25.0)))
+    np.testing.assert_allclose(d[0], _dA_dt(0.6, 25.0), rtol=1e-10, atol=0)
+
+
+def test_a_traced_temperature_parameter_is_not_checked(celsius_model):
+    """Under a trace the values are unknown, so the check passes them: a
+    gradient through a Celsius-sized ``"tank.T"`` is the closed form's, at 15 K."""
+    import jax
+
+    plant = _celsius_tank(celsius_model)
+    i = plant.parameter_index("tank.T")
+    params = plant.parameter_values()
+    y = jnp.asarray([0.6, 0.4])
+    got = jax.grad(lambda T: plant.derivative(y, params.at[i].set(T))[0])(jnp.asarray(15.0))
+    expected = -_K * np.log(_A) * _A ** (15.0 - 273.15 - 20.0) * 0.6
+    np.testing.assert_allclose(float(got), expected, rtol=1e-10)

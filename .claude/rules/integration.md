@@ -43,6 +43,14 @@ than building its own key, so the reactors cannot drift apart. What a reactor
 compiles into its right-hand side beyond the runtime `cond` (the axial
 reactors' inlet expressions) goes in as `rhs_key`, never left out of the key.
 
+## A reactor's conditions
+
+A reactor that carries `conditions` inherits `ScaleCheckedConditions` (`integrate/_config.py`) and reads a
+call's `conditions=` override through `_active_conditions`: a temperature on the wrong scale gives finite,
+wrong numbers, so construction, `reactor.conditions = ...` and an override are all checked by the one
+`refuse_conditions_on_other_scale`. A reactor taking conditions another way (a track, a CFD step's
+dict) calls that function where it receives them.
+
 ## A reactor's parameter names
 
 A tool that reads a reactor's parameters by name (`calibrate`, `fit`,

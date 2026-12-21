@@ -1,6 +1,7 @@
 """SpatialConditions, the OperatingConditions 0-D alias, and ``with_``."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -286,3 +287,78 @@ def test_biofilm_reactor_refuses_a_temperature_on_the_other_scale(simple_model):
     with pytest.raises(ValueError, match=r"BiofilmReactor: condition 'T' .* 20\.0 reads as Celsius"):
         build(20.0)
     assert float(build(293.15).conditions.fields["T"][0]) == pytest.approx(293.15)
+
+
+# ----- every route a reactor receives conditions by (#1591) -----------------
+
+
+def test_a_batch_reactor_refuses_celsius_assigned_or_given_to_one_solve_and_its_advice_runs(simple_model):
+    """``reactor.conditions = ...`` after construction and ``solve(conditions=...)``
+    are checked as construction is; the value the message advises solves as a
+    reactor built with it does."""
+    reactor = aquakin.BatchReactor(simple_model, OperatingConditions(T=293.15))
+    message = r"BatchReactor: condition 'T' \(declared 'K'\) is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"
+    with pytest.raises(ValueError, match=message):
+        reactor.conditions = OperatingConditions(T=15.0)
+    with pytest.raises(ValueError, match=message):
+        reactor.solve(jnp.array([1.0, 0.0]), (0.0, 1.0), conditions=OperatingConditions(T=15.0))
+    assert float(reactor.conditions.fields["T"][0]) == 293.15
+    advised = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 1.0), conditions=OperatingConditions(T=288.15))
+    built = aquakin.BatchReactor(simple_model, OperatingConditions(T=288.15)).solve(jnp.array([1.0, 0.0]), (0.0, 1.0))
+    assert jnp.array_equal(advised.C, built.C)
+    reactor.conditions = OperatingConditions(T=288.15)
+    assert float(reactor.conditions.fields["T"][0]) == 288.15
+
+
+def _pfr(model, T):
+    return aquakin.PlugFlowReactor(model, SpatialConditions.uniform(T=T), 5, 1.0, 0.1)
+
+
+def _biofilm(model, T):
+    return aquakin.BiofilmReactor(
+        model, SpatialConditions.uniform(T=T), n_layers=4, thickness=1e-3,
+        area_per_volume=100.0, diffusivity=1e-3, boundary_layer=1e-4,
+    )
+
+
+def _tanks(model, T):
+    return aquakin.TanksInSeries(model, SpatialConditions.uniform(T=T), 3, 1.0, inlet={"A": 1.0})
+
+
+@pytest.mark.parametrize(
+    ("build", "name", "call"),
+    [
+        (_pfr, "PlugFlowReactor", lambda r, c: r.solve(jnp.array([1.0, 0.0]), conditions=c)),
+        (_biofilm, "BiofilmReactor", lambda r, c: r.solve(jnp.array([1.0, 0.0]), (0.0, 1.0), conditions=c)),
+        (_tanks, "TanksInSeries", lambda r, c: r.solve(jnp.zeros(2), (0.0, 1.0), conditions=c)),
+    ],
+)
+def test_the_other_reactors_refuse_celsius_assigned_or_given_to_one_solve(simple_model, build, name, call):
+    """The plug-flow, biofilm and axial-flow reactors check the same two routes."""
+    reactor = build(simple_model, 293.15)
+    message = rf"{name}: condition 'T' \(declared 'K'\) is in kelvin, but 15\.0 reads as Celsius"
+    with pytest.raises(ValueError, match=message):
+        call(reactor, SpatialConditions.uniform(T=15.0))
+    with pytest.raises(ValueError, match=message):
+        reactor.conditions = SpatialConditions.uniform(T=15.0)
+    assert float(reactor.conditions.fields["T"][0]) == 293.15
+
+
+def test_a_particle_track_refuses_a_celsius_temperature_and_its_advice_builds(simple_model):
+    """Every sample of the track is checked, and the advised value builds."""
+    t = jnp.array([0.0, 1.0, 2.0])
+    with pytest.raises(ValueError, match=r"ParticleTrackReactor: condition 'T' .* 15\.0 reads as Celsius; pass 288\.15"):
+        aquakin.ParticleTrackReactor(simple_model, aquakin.Track(t=t, fields={"T": jnp.array([293.15, 15.0, 293.15])}))
+    track = aquakin.Track(t=t, fields={"T": jnp.array([293.15, 288.15, 293.15])})
+    assert aquakin.ParticleTrackReactor(simple_model, track).track is track
+
+
+def test_a_cfd_step_refuses_a_celsius_cell_and_its_advice_steps(simple_model):
+    """One cell of three in Celsius is refused before the step; the advised value
+    steps to the closed form (k = 0.1 1/s first-order decay of A over 1 s)."""
+    cfd = aquakin.CFDReactor(simple_model)
+    C = np.tile([1.0, 0.0], (3, 1))
+    with pytest.raises(ValueError, match=r"CFDReactor\.step: condition 'T' .* 15\.0 reads as Celsius; pass 288\.15"):
+        cfd.step(C, {"T": np.array([293.15, 15.0, 293.15])}, 1.0)
+    out = cfd.step(C, {"T": np.array([293.15, 288.15, 293.15])}, 1.0)
+    np.testing.assert_allclose(np.asarray(out)[:, 0], np.exp(-0.1), rtol=1e-5)

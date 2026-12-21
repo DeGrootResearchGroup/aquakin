@@ -1138,12 +1138,38 @@ class InfluentExpression:
                 check_time_unit(getattr(self, what), what)
         if self.units:
             _check_declared_units(self.units, self.model)
-        if isinstance(self.T, (int, float)):  # an expression is read in time
-            _refuse_T_on_other_scale(float(self.T), self.units, "the influent's")
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()
+        self.check_temperature_scale()
         self._check_constants_read()
+
+    def check_temperature_scale(self, values=None, owner: str = "the influent's") -> None:
+        """Refuse a ``T`` on the other scale from the one it is declared in.
+
+        ``T`` is read as written (Celsius when ``units["T"]`` says so, else
+        kelvin) at the start of its clock, ``t = 0``, with ``values`` for its
+        named constants, through the check every temperature entry point uses
+        (:func:`~aquakin.core.temperature.refuse_temperature_on_other_scale`).
+        An expression that reads on its scale at ``t = 0`` and leaves it later
+        is not found; a traced value is not checked. Called when the influent
+        is built, and by a plant run whose parameters set its constants.
+
+        Parameters
+        ----------
+        values : mapping of str to array-like, optional
+            The constants' values (``None``: those given).
+        owner : str, optional
+            What the message calls the influent.
+
+        Raises
+        ------
+        ValueError
+            If ``T`` reads as the other scale; the message gives the value to pass.
+        """
+        if self.T is None:
+            return
+        _refuse_T_on_other_scale(self._T_written(0.0, values), self.units, owner)
 
     def _values(self) -> dict:
         """Each expression's name to its value: the flow, the temperature when
@@ -1224,6 +1250,8 @@ class InfluentExpression:
             celsius = temperature_scale((self.units or {}).get("T", "")) == "celsius"
             t_scale = 1.0 if celsius else self._scale("T", "K")
             self._T_fn = read(self.T, "the temperature", t_scale, ZERO_CELSIUS if celsius else 0.0)
+            # ``read`` appended the expression as written, before its unit factor.
+            self._T_written = self._expressions[-1]
 
         self._C_fns = []
         assert self.composition is not None, "__post_init__ makes it a dict"

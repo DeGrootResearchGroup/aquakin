@@ -116,16 +116,20 @@ def refuse_temperature_on_other_scale(value, scale: str, *, what: str = "T") -> 
     """
     if is_traced(value):
         return
-    for v in np.ravel(np.asarray(value, dtype=float)):
-        if scale_of_value(float(v)) != scale:
-            given = SCALE_NAMES[scale_of_value(float(v))]
-            if scale == "kelvin":
-                advice = f"pass {to_kelvin(float(v), 'celsius'):.6g} for {float(v):g} °C"
-            else:
-                advice = f"pass {from_kelvin(float(v), 'celsius'):.6g} for {float(v):g} K"
-            raise ValueError(
-                f"{what} is in {SCALE_NAMES[scale]}, but {float(v)!r} reads as {given}; {advice}."
-            )
+    values = np.ravel(np.asarray(value, dtype=float))
+    # One comparison over the whole array, so a field of a million cells (a CFD
+    # step's) costs no Python loop; the first value on the other scale is named.
+    kelvin_like = values > KELVIN_LIKE
+    wrong = ~kelvin_like if scale == "kelvin" else kelvin_like
+    if not wrong.any():
+        return
+    v = float(values[np.argmax(wrong)])
+    given = SCALE_NAMES[scale_of_value(v)]
+    if scale == "kelvin":
+        advice = f"pass {to_kelvin(v, 'celsius'):.6g} for {v:g} °C"
+    else:
+        advice = f"pass {from_kelvin(v, 'celsius'):.6g} for {v:g} K"
+    raise ValueError(f"{what} is in {SCALE_NAMES[scale]}, but {v!r} reads as {given}; {advice}.")
 
 
 def to_kelvin(T, units: str):
