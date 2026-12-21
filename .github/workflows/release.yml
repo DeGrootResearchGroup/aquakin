@@ -11,6 +11,8 @@
 #   * Manual `workflow_dispatch`   -> build, then upload to TestPyPI (the
 #                                     rehearsal; run this before the first real
 #                                     release).
+# On both, the upload also waits for the `still-run` job: the weekly scripts
+# and examples checks, run on the commit being released.
 #
 # ---------------------------------------------------------------------------
 # ONE-TIME MANUAL SETUP (repo owner; cannot be automated -- needs a PyPI login):
@@ -45,6 +47,23 @@ permissions:
   contents: read
 
 jobs:
+  # ---- The scripts and examples still run (both triggers) -------------------
+  # The weekly checks of scripts/ and examples/ (script-runs.yml, as weekly.yml
+  # runs them), on the commit being released: a script or example a change
+  # broke since the last weekly run holds the publish. It writes no weekly
+  # issue (no `report`, and this workflow's token cannot write issues). It runs
+  # beside the build, so a tag that does not match the version still fails in
+  # minutes; both publish jobs need it.
+  still-run:
+    name: Pre-release check
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [scripts, examples]
+    uses: ./.github/workflows/script-runs.yml
+    with:
+      check: ${{ matrix.check }}
+
   # ---- Build + validate the distributions (both triggers) -------------------
   build:
     name: Build sdist + wheel
@@ -113,7 +132,7 @@ jobs:
   # ---- Rehearsal: publish to TestPyPI on a manual run -----------------------
   publish-testpypi:
     name: Publish to TestPyPI (rehearsal)
-    needs: build
+    needs: [build, still-run]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -138,7 +157,7 @@ jobs:
   # ---- Real publish: PyPI on a published GitHub Release ---------------------
   publish-pypi:
     name: Publish to PyPI
-    needs: build
+    needs: [build, still-run]
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10

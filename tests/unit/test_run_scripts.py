@@ -38,16 +38,82 @@ def test_a_script_run_elsewhere_is_named_in_the_file_said_to_run_it():
         assert f"scripts/{script}" in (ROOT / path).read_text(), (script, path)
 
 
-def test_the_workflow_runs_every_entry_weekly_and_reports_to_the_issue():
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
+WORKFLOWS = ROOT / ".github" / "workflows"
+#: The workflow that runs the scripts or the examples, for the weekly check and the release.
+SCRIPT_RUNS = "./.github/workflows/script-runs.yml"
+
+
+def _workflow(name):
+    return yaml.safe_load((WORKFLOWS / name).read_text())
+
+
+def _command(tmp_path, check, report):
+    """The arguments script-runs.yml passes to Python for ``check``, found by
+    running its step's shell with a ``python`` that prints them."""
+    fake = tmp_path / "bin"
+    fake.mkdir(exist_ok=True)
+    (fake / "python").write_text('#!/bin/sh\necho "$@"\n')
+    (fake / "python").chmod(0o755)
+    (step,) = [s for s in _workflow("script-runs.yml")["jobs"]["run"]["steps"] if "CHECK" in s.get("env", {})]
+    env = {
+        "PATH": f"{fake}:/usr/bin:/bin",
+        "CHECK": check,
+        "REPORT": str(report).lower(),
+        "GITHUB_REPOSITORY": "owner/name",
+        "RUN_URL": "https://ci/run",
+    }
+    proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+    return proc.returncode, proc.stdout.split()
+
+
+def test_the_workflow_runs_every_entry_weekly_and_reports_to_the_issue(tmp_path):
+    workflow = _workflow("weekly.yml")
     # PyYAML reads the bare key ``on`` as True.
     assert set(workflow[True]) == {"schedule", "workflow_dispatch"}
     job = workflow["jobs"]["scripts"]
     assert job["permissions"]["issues"] == "write"
-    commands = [s.get("run", "") for s in job["steps"]]
-    assert any(
-        c.startswith("python scripts/run_scripts.py --repo") and "--run-url" in c for c in commands
+    assert (job["uses"], job["with"]) == (SCRIPT_RUNS, {"check": "scripts", "report": True})
+    run = "scripts/run_scripts.py --repo owner/name --run-url https://ci/run".split()
+    assert _command(tmp_path, "scripts", True) == (0, run)
+
+
+def test_the_weekly_examples_run_four_at_a_time_and_report_to_their_issue(tmp_path):
+    job = _workflow("weekly.yml")["jobs"]["examples"]
+    assert job["permissions"]["issues"] == "write"
+    assert (job["uses"], job["with"]) == (SCRIPT_RUNS, {"check": "examples", "report": True})
+    run = "scripts/run_scripts.py --examples --jobs 4 --repo owner/name --run-url https://ci/run"
+    assert _command(tmp_path, "examples", True) == (0, run.split())
+
+
+def test_the_runs_without_report_write_no_issue(tmp_path):
+    assert _command(tmp_path, "scripts", False) == (0, ["scripts/run_scripts.py"])
+    assert _command(tmp_path, "examples", False) == (
+        0,
+        ["scripts/run_scripts.py", "--examples", "--jobs", "4"],
     )
+    status, out = _command(tmp_path, "docs", False)
+    assert status == 1
+    assert " ".join(out) == "::error::check must be scripts or examples, not 'docs'"  # Python never ran
+
+
+def test_a_release_publishes_only_after_the_scripts_and_examples_run():
+    """Both triggers (a release and the TestPyPI rehearsal) wait for both checks,
+    which run as the weekly ones do but write no issue: the release workflow's
+    token cannot write issues and its call does not ask to report."""
+    workflow = _workflow("release.yml")
+    assert set(workflow[True]) == {"release", "workflow_dispatch"}
+    assert workflow["permissions"] == {"contents": "read"}
+    job = workflow["jobs"]["still-run"]
+    assert "if" not in job and "permissions" not in job
+    assert job["uses"] == SCRIPT_RUNS
+    assert job["with"] == {"check": "${{ matrix.check }}"}
+    assert job["strategy"]["matrix"]["check"] == ["scripts", "examples"]
+    assert job["strategy"]["fail-fast"] is False
+    for publish in ("publish-pypi", "publish-testpypi"):
+        assert "still-run" in workflow["jobs"][publish]["needs"], publish
+    called = _workflow("script-runs.yml")
+    assert set(called[True]) == {"workflow_call"}
+    assert called[True]["workflow_call"]["inputs"]["report"]["default"] is False
 
 
 # ---- A run, on a throwaway repository -------------------------------------------
