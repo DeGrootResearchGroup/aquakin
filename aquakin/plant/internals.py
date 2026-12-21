@@ -22,6 +22,8 @@ Renaming or changing one of these is a change to the modules listed with it.
 """
 
 SHARED_INTERNALS: dict[str, frozenset[str]] = {
+    # The per-day defaults are filled in on every unit, unit groups included.
+    "plant/clock_defaults.py": frozenset({"_unit_groups"}),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.
@@ -175,5 +177,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
     "plant/wiring.py": frozenset({"_parse_endpoint"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
+    # The wrong-scale check of the temperatures a parameter vector sets.
+    "plant/temperature_check.py": frozenset({"_plant_param_index"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
 }

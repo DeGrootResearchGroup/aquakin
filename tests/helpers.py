@@ -471,18 +471,3 @@ reactions:
     stoichiometry: {{A: -1}}
 """
     )
-
-
-def renamed_model_file(directory: Path, name: str, renames: dict[str, str]) -> Path:
-    """Write the shipped model ``name`` with each species in ``renames`` renamed,
-    everywhere it is written, to ``directory``; return the file's path."""
-    import re
-
-    from aquakin.schema.loader import shipped_model_text
-
-    text = shipped_model_text(name)
-    for old, new in renames.items():
-        text = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(old)}(?![A-Za-z0-9_])", new, text)
-    path = directory / f"{name}_renamed.yaml"
-    path.write_text(text)
-    return path

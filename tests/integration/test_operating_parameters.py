@@ -103,8 +103,13 @@ def _mbr(m, **s):
     return _plant(m, unit, "mbr.feed")
 
 
+# The PI tuning these seconds-clock loops were written for, the BSM2 numbers
+# read per second; given, since a default is now per day on any clock (#1590).
+_PER_SECOND_LOOP = dict(Kp=25.0, Ti=0.002, Tt=0.001, kla_offset=120.0, kla_max=360.0)
+
+
 def _do_loop(m, do_setpoint=2.0, **pi):
-    aeration = Aeration(species="A", do_setpoint=do_setpoint, do_sat=4.0, **pi)
+    aeration = Aeration(species="A", do_setpoint=do_setpoint, do_sat=4.0, **{**_PER_SECOND_LOOP, **pi})
     plant = Plant("p", time_unit="s")
     plant.add_unit(_tank(m, aeration))
     plant.add_influent("feed", constant_feed(m), to="tank.inlet")
@@ -187,7 +192,9 @@ def _fixed_dose(m, flow=0.5):
 
 
 def _feedback_dose(m, setpoint=0.4):
-    return _dose(m, setpoint=setpoint, measured_species="A", sensor="tank")
+    # The dosing PI tuning this seconds-clock case was written for, given (#1590).
+    tuning = dict(Kp=1.0, Ti=0.05, Tt=0.02, flow_max=1.0e6)
+    return _dose(m, setpoint=setpoint, measured_species="A", sensor="tank", **tuning)
 
 
 def _storage(m, **s):

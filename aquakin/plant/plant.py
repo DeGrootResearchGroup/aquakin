@@ -49,6 +49,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import unit_group as _unit_group
+from aquakin.plant import wiring as _wiring
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.dynamic_solve import _auto_colored, _concrete_teval_key
@@ -100,6 +101,7 @@ from aquakin.plant.temperature import (
     TemperatureModel,
     inlet_flow_temperature,
 )
+from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -126,7 +128,6 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
-from aquakin.plant.wiring import check_port_names, feed_endpoint, refuse_doubled
 from aquakin.utils.units import check_time_unit, units_match
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
@@ -426,7 +427,7 @@ class Plant:
         splitter's flow setpoint instead of the kinetic rate).
         """
         check_name("unit", unit.name)
-        check_port_names(unit)
+        _wiring.check_port_names(unit)
         model = unit_model(unit)
         if model is not None:
             check_name("model", model.name)
@@ -487,7 +488,7 @@ class Plant:
         if name in self.influents:
             raise ValueError(f"Influent '{name}' already added")
         to = self.influent_endpoint if to is None else to
-        to_unit, to_port = feed_endpoint(self, to) if to is not None else ("", "")
+        to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
         self._influents_put[name] = self.influents[name]
@@ -665,7 +666,7 @@ class Plant:
             f"{src_unit}.{src_port}",
             f"{dst_unit}.{dst_port}",
         )
-        refuse_doubled(self, src_unit, src_port, dst_unit, dst_port)
+        _wiring.refuse_doubled(self, src_unit, src_port, dst_unit, dst_port)
         self.connections.append(
             Connection(
                 from_unit=src_unit,
@@ -1149,21 +1150,20 @@ class Plant:
         only the kinetic length -- e.g. one built by concatenating the model
         defaults, the convention before flow setpoints became parameters -- is
         padded with the default flow setpoints, so existing parameter vectors
-        keep working unchanged.
+        keep working unchanged; one on the wrong temperature scale is refused.
         """
         self._build_parameter_layout()
         params = jnp.asarray(params)
         total = self._parameter_layout.total_size
         kinetic = self._kinetic_param_size()
-        if params.shape == (total,):
-            return params
         if params.shape == (kinetic,) and total > kinetic:
-            flow_defaults = self.default_parameters()[kinetic:]
-            return jnp.concatenate([params, flow_defaults])
-        raise ValueError(
-            f"params has shape {params.shape}, expected ({total},) "
-            f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
-        )
+            params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
+        elif params.shape != (total,):
+            raise ValueError(
+                f"params has shape {params.shape}, expected ({total},) "
+                f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
+            )
+        return checked_temperatures(self, params)
 
     def default_parameters(self) -> jnp.ndarray:
         """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
@@ -2492,10 +2492,9 @@ class Plant:
 
     # ----- solve -----------------------------------------------------------
     #
-    # The dynamic solve -- the public ``solve`` router, its four paths and the
-    # jit builders that compile them -- is implemented as free functions taking
-    # the plant in :mod:`aquakin.plant.dynamic_solve`, bound here as methods so
-    # ``plant.solve(...)`` is unchanged.
+    # The dynamic solve -- the public ``solve`` router, its four paths and the jit builders that
+    # compile them -- is implemented as free functions taking the plant in
+    # :mod:`aquakin.plant.dynamic_solve`, bound here as methods so ``plant.solve(...)`` is unchanged.
 
     solve = _dynamic.solve
     _resolve_diff_config = staticmethod(_dynamic._resolve_diff_config)
@@ -2509,6 +2508,7 @@ class Plant:
     _event_segment_solver = _dynamic._event_segment_solver
     _build_jitted_solve = _dynamic._build_jitted_solve
     _materialize_control_loops = _control_loops.materialize_control_loops
+    remove_influent = _wiring.remove_influent
     _build_jitted_forward_fast = _dynamic._build_jitted_forward_fast
     _esdirk_stable_adjoint = _dynamic._esdirk_stable_adjoint
 
