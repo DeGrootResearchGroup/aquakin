@@ -107,3 +107,31 @@ def test_grad_of_bromate_matches_finite_difference(ozone_bromate):
     for name in ("O3_Br_direct.k1", "O3_decay_OH.k_dec", "OH_HOBr_to_bromate.k_OH_HOBr"):
         i = model.param_index[name]
         assert float(g[i]) == pytest.approx(central_fd(bromate, p0, i), rel=1e-5, abs=0.0)
+
+
+#: Pinkernell & von Gunten (2001), Table 1: HOBr + OH (reaction 9) and
+#: OBr- + OH (reaction 10), M-1 s-1.
+_K_OH_HOBR, _K_OH_OBR = 2.0e9, 4.5e9
+
+
+@pytest.mark.parametrize("pH", [7.0, 8.05, 9.5])
+def test_oh_oxidation_of_hypobromite_yields_half_a_bromite(ozone_bromate, pH):
+    """With ozone absent, only the OH-radical step moves bromine: HOBr and OBr-
+    react with OH at their own rates (reactions 9 and 10), and 2 BrO. -> BrO2-
+    + OBr- (reaction 14) returns half to the pool, so the pool loses and bromite
+    gains half the OH consumed by it, and no bromate forms directly
+    (Pinkernell & von Gunten 2001, p. 2528)."""
+    m = ozone_bromate
+    oh, hobr = 1.0e-12, 1.0e-4
+    C = m.concentrations({"O3": 0.0, "HOBr": hobr, "Br-": 0.0, "BrO2-": 0.0, "BrO3-": 0.0, "OH": oh})
+    params = m.default_parameters()
+    pka = float(params[m.param_index["pKa_HOBr"]])
+    cond = aquakin.SpatialConditions.uniform(1, pH=pH, OH_scavenging=0.0)
+    dCdt = m.dCdt(C, params, cond.fields, 0)
+    obr = 1.0 / (1.0 + 10.0 ** (pka - pH))
+    rate = (_K_OH_HOBR * (1.0 - obr) + _K_OH_OBR * obr) * oh * hobr
+    i = {s: k for k, s in enumerate(m.species)}
+    assert float(dCdt[i["OH"]]) == pytest.approx(-rate, rel=1e-12)
+    assert float(dCdt[i["HOBr"]]) == pytest.approx(-0.5 * rate, rel=1e-12)
+    assert float(dCdt[i["BrO2-"]]) == pytest.approx(0.5 * rate, rel=1e-12)
+    assert float(dCdt[i["BrO3-"]]) == 0.0

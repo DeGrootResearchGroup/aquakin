@@ -142,6 +142,9 @@ def _clock_of(doc: Flowsheet, settings: dict) -> tuple[str, dict]:
 def _placeholder(s: dict) -> str:
     if s["required"]:
         return "required"
+    if s.get("per_day"):  # a default stated per day, on the plant's clock when unset
+        value, time_power = s["per_day"]
+        return f"{_text(value)} {'per day' if time_power < 0 else 'd'} (default)"
     if s["default"] in (None, {}, []):
         return "not set"
     return f"{_text(s['default'])} (default)"

@@ -305,10 +305,10 @@ def test_check_nitrogen_does_not_credit_a_tracked_dinitrogen_twice(name):
     reduces with the N2 it produces, so ``check_nitrogen`` gives no gas credit
     on top: it finds what the plain N balance finds (nothing, on these models),
     where crediting the nitrate a second time flagged every anoxic reaction."""
-    from aquakin.utils.balance import nitrogen_residuals, tracked_dinitrogen
+    from aquakin.utils.balance import nitrogen_residuals, tracked_nitrogen_gases
 
     net = aquakin.load_model(name)
-    assert tracked_dinitrogen(net) == "SN2"
+    assert "SN2" in tracked_nitrogen_gases(net)
     assert net.check_conservation(quantities=["N"]) == []
     assert net.check_nitrogen() == []
     _, residual = nitrogen_residuals(net, net.composition())
@@ -323,10 +323,10 @@ def test_check_nitrogen_credits_the_nitrate_when_dinitrogen_is_not_a_state():
     """Without an N2 state (ASM1) the nitrate reduced leaves as untracked gas,
     so the plain N balance flags anoxic growth, and ``check_nitrogen`` and
     ``check_conservation`` both credit it."""
-    from aquakin.utils.balance import conservation_residuals, tracked_dinitrogen
+    from aquakin.utils.balance import conservation_residuals, tracked_nitrogen_gases
 
     net = aquakin.load_model("asm1")
-    assert tracked_dinitrogen(net) is None
+    assert tracked_nitrogen_gases(net) == []
     names, quantities, plain = conservation_residuals(net, net.composition())
     n = quantities.index("N")
     assert [r for r, v in zip(names, plain[:, n], strict=True) if abs(v) > 1e-2] == [
@@ -391,3 +391,80 @@ def test_dissolved_gas_needs_a_composition_and_the_liquid(tmp_path, phase, compo
     body = _DISSOLVED_GAS.format(phase=phase, composition=composition, flag=", dissolved_gas: true")
     with pytest.raises(ValueError, match=match):
         aquakin.load_model_from_file(_write(tmp_path, body))
+
+
+@pytest.fixture(scope="module", params=[("asm1", "SNO"), ("wats_sewer", "S_NO")], ids=str)
+def renamed_nitrate(request, tmp_path_factory):
+    """``(shipped model, the same model with its nitrate renamed "nitrate")``."""
+    from tests.helpers import renamed_model_file
+
+    name, old = request.param
+    path = renamed_model_file(tmp_path_factory.mktemp(name), name, {old: "nitrate"})
+    return aquakin.load_model(name), old, aquakin.load_model_from_file(path)
+
+
+def test_a_renamed_nitrate_keeps_its_dinitrogen_credit(renamed_nitrate):
+    """The nitrate is the species declared ``nitrogen_form: oxidized``, not one
+    of a list of names: renaming it changes neither the N2 credit nor the
+    audit (#1612; a name list left a nitrate called "nitrate" uncredited, so
+    ASM1's anoxic growth broke COD and N)."""
+    from aquakin.utils.balance import dinitrogen_credit, resolve_nitrate_species
+
+    shipped, old, renamed = renamed_nitrate
+    assert resolve_nitrate_species(renamed, None) == "nitrate"
+    credits = []
+    for net in (shipped, renamed):
+        stoich = np.asarray(net.compute_stoich(net.default_parameters()))
+        credits.append(dinitrogen_credit(net, net.composition(), stoich, ["COD", "N"]))
+    assert np.abs(credits[0]).max() > 0.0
+    np.testing.assert_array_equal(credits[1], credits[0])
+    assert renamed.check_conservation() == shipped.check_conservation() == []
+    assert renamed.check_nitrogen() == shipped.check_nitrogen() == []
+
+
+_TWO_OXIDIZED = """
+model: {name: toy_nitrite, version: "1.0"}
+species:
+  - {name: SNO2, units: gN/m3, default_concentration: 1.0, composition: {N: 1.0}, nitrogen_form: oxidized}
+  - {name: SNO3, units: gN/m3, default_concentration: 1.0, composition: {N: 1.0}, nitrogen_form: oxidized}
+parameters:
+  k: {value: 1.0}
+reactions:
+  - name: nitrate_to_nitrite
+    rate: "k * [SNO3]"
+    stoichiometry: {SNO3: -1, SNO2: 1}
+  - name: nitrite_to_n2
+    rate: "k * [SNO2]"
+    stoichiometry: {SNO2: -1}
+"""
+
+
+@pytest.fixture(scope="module")
+def two_oxidized(tmp_path_factory):
+    """A model with nitrite and nitrate and no nitrogen gas state."""
+    return aquakin.load_model_from_file(
+        _write(tmp_path_factory.mktemp("nitrite"), _TWO_OXIDIZED, "toy_nitrite.yaml")
+    )
+
+
+def test_several_oxidized_species_without_a_nitrogen_gas_must_name_the_nitrate(two_oxidized):
+    """With nitrite and nitrate declared oxidized and no nitrogen gas, which one
+    N2 is reduced from is not declared, so the audit asks for it; named, the
+    N2 that nitrite reduction releases is credited and its balance closes."""
+    from aquakin.utils.balance import conservation_residuals, nitrogen_residuals
+
+    with pytest.raises(ValueError, match="several oxidized nitrogen species"):
+        two_oxidized.check_nitrogen()
+    _, _, plain = conservation_residuals(two_oxidized, two_oxidized.composition())
+    np.testing.assert_array_equal(plain[:, 0], [0.0, -1.0])
+    _, credited = nitrogen_residuals(two_oxidized, two_oxidized.composition(), nitrate="SNO2")
+    np.testing.assert_array_equal(credited, [0.0, 0.0])
+    assert two_oxidized.check_nitrogen(nitrate="SNO2") == []
+
+
+def test_tracked_nitrogen_gases_are_the_species_declared_gas():
+    """Every species declared ``nitrogen_form: gas``, in model order."""
+    from aquakin.utils.balance import tracked_nitrogen_gases
+
+    assert tracked_nitrogen_gases(aquakin.load_model("asmn_n2o")) == ["SNO", "SN2O", "SN2"]
+    assert tracked_nitrogen_gases(aquakin.load_model("adm1")) == []

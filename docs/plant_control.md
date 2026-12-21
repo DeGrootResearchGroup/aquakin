@@ -84,6 +84,14 @@ fouled tank (`alpha` below 1) under DO control asks its controller for more,
 and reaches `kla_max` sooner. `signals_at` reports the controller's output, the
 clean-water kLa.
 
+The loop's tuning and bounds you leave unset are the BSM2 DO loop's, stated per
+day (`Kp` 25, `Ti` 0.002 d, `Tt` 0.001 d, `kla_offset` 120 and `kla_max` 360 per
+day) and given on the plant's clock: on an hour clock `kla_max` is 15 per hour.
+A value you give is on the plant's clock, like every unit setting, and a saved
+flowsheet holds the number the plant ran with. A feedback `DosingUnit`'s PI
+defaults, the headspace digester's `kla` and `k_p` and a settling model's
+`remix_rate` are read the same way.
+
 ## A pump a controller drives
 
 A `SetpointSplitter` pumps a fixed flow out of each port of `output_port_flows`;
