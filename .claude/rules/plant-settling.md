@@ -106,3 +106,8 @@ without flow cannot carry mass). The
 `PrimaryClarifier` its state-partition CSTR formulation — they share the species
 policy but not the split kernel, whose physics differs. When adding a separating
 unit, reuse these rather than re-deriving a mask/split.
+
+**SBR settling models (`plant/settling.py`).** A `SettlingModel`'s state is a ratio to the SBR's bulk, so a
+model must move it with the draws that change the bulk, in `draw_rhs` (the SBR adds it to `extra_rhs`):
+otherwise a decant keeps its clarity against a bulk it is enriching, and a later waste thickens twice.
+`InterfaceSettling`'s blanket is derived from its two zone states by mass; do not store it.
