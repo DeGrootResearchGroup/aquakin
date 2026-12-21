@@ -401,18 +401,6 @@ def _component_rows(rows, content, comps):
     return {q: rows @ content[q] for q in comps}
 
 
-def _over_saved_states(solution, start, size, fn):
-    """``fn`` of one unit's state (the slice ``start : start + size`` of the
-    plant state) at every saved time, evaluated once by :func:`jax.vmap` over
-    the saved states, with a leading ``n_t`` axis."""
-    import jax
-    import jax.numpy as jnp
-
-    return np.asarray(
-        jax.vmap(lambda row: fn(row[start : start + size]))(jnp.asarray(solution.state))
-    )
-
-
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
     """Change in each unit's component inventory, ``inventory(t1) − inventory(t0)``,
     ``{unit: {component: g}}`` over the units with a state (a stateless unit
