@@ -65,6 +65,7 @@ from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.settling import SettlingModel
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StateOutletsUnit, context_state
@@ -1316,7 +1317,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
     unit : str
         The SBR's name.
     params : jnp.ndarray, optional
-        The parameters the solve used (defaults to the plant's).
+        The parameters the solve used (default: the one the solution holds; another raises ``ValueError``).
 
     Returns
     -------
@@ -1332,7 +1333,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
         raise ValueError(
             f"'{unit}' is not an SBRUnit with feed='storage'; it has no holding volume."
         )
-    params = plant.default_parameters() if params is None else params
+    params = solution_parameters(plant, solution, params)
 
     def term(u, t, state, inputs, signals, unit_params):
         inflow = inputs[u.input_port].Q

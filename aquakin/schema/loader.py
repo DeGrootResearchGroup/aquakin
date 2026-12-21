@@ -14,6 +14,7 @@ from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.provenance import Source
 from aquakin.schema.inheritance import (
     apply_remove,
+    drop_removed_species,
     merge_spec,
     pop_inheritance_keys,
 )
@@ -82,7 +83,7 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     schema validation, and the chain of bases it read, nearest first (see
     :attr:`Source.bases <aquakin.core.provenance.Source.bases>`). ``remove:``
     is applied to the base before the merge, so a name it drops can be declared
-    afresh. A
+    afresh, and a species it drops loses its coefficients after the merge. A
     no-``extends`` mapping is returned unchanged, with an empty chain."""
     extends, remove = pop_inheritance_keys(data, source)
     if extends is None:
@@ -106,7 +107,8 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     )
     if remove is not None:
         base_data = apply_remove(base_data, remove, source)
-    return merge_spec(base_data, data, source=source), (base, *further)
+    merged = drop_removed_species(merge_spec(base_data, data, source=source), remove)
+    return merged, (base, *further)
 
 
 def resolve_extends(data: dict, source: str, base_dir=None) -> dict:

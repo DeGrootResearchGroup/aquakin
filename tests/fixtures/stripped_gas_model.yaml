@@ -10,8 +10,8 @@ model:
 species:
   - {name: SS,   units: "g_COD/m3", default_concentration: 50.0, composition: {COD: 1.0}}
   - {name: SO,   units: "g_O2/m3",  default_concentration: 2.0,  composition: {COD: -1.0}}
-  - {name: SN2O, units: "g_N/m3",   default_concentration: 0.5,  composition: {COD: -2.2857142857142856, N: 1.0}}
-  - {name: SN2,  units: "g_N/m3",   default_concentration: 0.0,  composition: {COD: -1.7142857142857142, N: 1.0}}
+  - {name: SN2O, units: "g_N/m3",   default_concentration: 0.5,  composition: {COD: -2.2857142857142856, N: 1.0}, nitrogen_form: gas}
+  - {name: SN2,  units: "g_N/m3",   default_concentration: 0.0,  composition: {COD: -1.7142857142857142, N: 1.0}, nitrogen_form: gas}
 
 conditions:
   - name: T

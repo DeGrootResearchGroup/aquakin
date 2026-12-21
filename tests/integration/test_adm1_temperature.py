@@ -103,7 +103,8 @@ def test_gas_outflow_uses_partial_pressures_at_T(adm1, T):
 
 @pytest.fixture(scope="module")
 def lone_digester(adm1):
-    """One ADM1 digester fed its default liquid, held at its initial state."""
+    """One ADM1 digester fed its default liquid, held at its initial state (by
+    hand, so it holds no parameter vector: it is read at each one given)."""
     plant = Plant("digester", time_unit="d")
     plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=3400.0,
                                     conditions={"T": 308.15}))

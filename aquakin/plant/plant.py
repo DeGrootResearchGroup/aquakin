@@ -82,6 +82,7 @@ from aquakin.plant.signal_bus import (
     producer_inputs,
     validate_control_signals,
 )
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solve_cache import (
     SolveCache,
     adopt_replaced_influents,
@@ -1935,10 +1936,9 @@ class Plant:
             unit). The semantic name is resolved to its port first, so an engineer
             asks for ``"effluent"`` without knowing the internal port.
         params : jnp.ndarray, optional
-            The plant parameters used for the run (defaults to
-            :meth:`default_parameters`). Output reconstruction is
-            parameter-independent for the shipped units, so the default is
-            usually fine.
+            The plant parameters the run was solved with: by default the ones
+            the solution holds (``solution.params``). Flows set by an operating
+            parameter (a pumped flow, a split) are read at them.
 
         Returns
         -------
@@ -1946,6 +1946,12 @@ class Plant:
             ``t``, ``Q``, ``C`` (shape ``(n_t, n_species)``), ``model`` and the
             temperature ``T`` (``None`` for a stream that carries none), with a
             ``C_named(species)`` accessor.
+
+        Raises
+        ------
+        ValueError
+            If ``params`` is not the vector the solution was solved with, or is
+            omitted for a solution that holds none.
         """
         resolved = self.named_streams.get(endpoint)
         if resolved is None and "." not in endpoint and endpoint not in self.units:
@@ -1958,7 +1964,7 @@ class Plant:
             )
         endpoint = resolved if resolved is not None else endpoint
         unit, port = self._parse_endpoint(endpoint, role="source")
-        params_full = self.default_parameters() if params is None else self._coerce_params(params)
+        params_full = solution_parameters(self, solution, params)
         streams, temperatures, organisms = self._stream_sweep(solution, params_full)
         Q, C = streams[(unit, port)]
         T = temperatures.get((unit, port))
@@ -2069,8 +2075,7 @@ class Plant:
             (dangling) output ports (final effluent, wasted sludge, disposal
             cake) -- the biogas is handled as a gas term, not a material port.
         params : jnp.ndarray, optional
-            Plant parameters used for the run (defaults to
-            :meth:`default_parameters`).
+            Plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
 
         Returns
         -------

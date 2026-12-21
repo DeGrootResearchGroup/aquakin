@@ -23,6 +23,7 @@ from aquakin.plant.saved.index import IndexInputs
 from aquakin.plant.saved.reader import find_table, load_file, read_slice
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import write_solution
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.utils.result_files import read_named_values
 from aquakin.utils.yaml_text import load_yaml
 
@@ -45,7 +46,7 @@ def save_solution(
             f"this one first"
         )
     plant = sol.plant
-    params = plant.default_parameters() if params is None else params
+    params = solution_parameters(plant, sol, params)
     streams = list(streams)
     observables = list(observables)
     folder.mkdir(parents=True, exist_ok=True)

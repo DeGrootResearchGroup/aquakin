@@ -27,7 +27,7 @@ species:
 - {name: X_S1, description: "Rapidly hydrolysable substrate", units: gCOD/m3, default_concentration: 160.3, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: X_S2, description: "Slowly hydrolysable substrate", units: gCOD/m3, default_concentration: 108.4, composition: {COD: 1.0, N: 0.07, S: 0.0015}, phase: particulate}
 - {name: S_O, description: "Dissolved oxygen", units: gO2/m3, default_concentration: 0.0, composition: {COD: -1.0}, phase: soluble}
-- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: "0.0 - 40.0 / 14.0", N: 1.0}, phase: soluble}
+- {name: S_NO, description: "Nitrate (as N)", units: gN/m3, default_concentration: 0.0, composition: {COD: "0.0 - 40.0 / 14.0", N: 1.0}, phase: soluble, nitrogen_form: oxidized}
 - {name: S_NH, description: "Ammonia (as N)", units: gN/m3, default_concentration: 44.0, composition: {N: 1.0}, phase: soluble}
 - {name: sumS, description: "Total dissolved sulfide (as S)", units: gS/m3, default_concentration: 0.65, composition: {COD: 2.0, S: 1.0}, phase: soluble}
 - {name: S_SO4, description: "Sulfate (as S)", units: gS/m3, default_concentration: 16.0, composition: {S: 1.0}, phase: soluble}

@@ -16,7 +16,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.context import CompileContext, resolve_param_key
-from aquakin.core.declared_composition import compile_declared_composition
+from aquakin.core.declared_composition import (
+    compile_declared_composition,
+    warn_undeclared_nitrogen_forms,
+)
 from aquakin.core.gases import compile_gases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel, _merge_derived
@@ -796,6 +799,8 @@ def compile_model(spec: Any) -> CompiledModel:
     # numeric. The caller's spec is left as written (`auto` stays `auto`): the
     # resolved reactions go on a shallow copy.
     declared_composition = compile_declared_composition(spec.species, param_index)
+    if declared_composition is not None:
+        warn_undeclared_nitrogen_forms(declared_composition, index.defaults)
     species_composition = {} if declared_composition is None else declared_composition.table
     written = _written_fields(spec)
     resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
