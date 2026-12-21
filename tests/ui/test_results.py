@@ -40,6 +40,34 @@ def test_a_steady_state_is_a_table_of_channels_by_stream():
     }
 
 
+def test_a_channel_in_different_units_names_each_values_unit():
+    """An ASM1 effluent's TSS in g/m³ and an ADM1 digester's in kg/m³ (#1588):
+    the row names no unit and each value carries its stream's, so the
+    digester's 15.33 kg/m³ is not read as 15.33 g/m³. A value about zero is
+    judged in its own unit, and a stream without the channel stays a dash."""
+    values = {
+        "effluent": {"TSS": 656.2, "SALK": 3e-12},
+        "digester": {"TSS": 15.33, "SALK": 3e-12},
+        "gas": {"Q": 2.0},
+    }
+    units = {
+        "effluent": {"TSS": "g/m³", "SALK": "g/m³"},
+        "digester": {"TSS": "kg/m³", "SALK": "mol/L"},
+        "gas": {"TSS": "m³/d"},
+    }
+    rows = steady_table(values, units)["rows"]
+    assert rows[0] == {
+        "channel": "TSS",
+        "unit": "",
+        "values": ["656.2 g/m³", "15.33 kg/m³", NO_VALUE],
+    }
+    assert rows[1]["values"] == ["≈ 0 g/m³", "3.000e-12 mol/L", NO_VALUE]
+
+
+def test_a_channel_no_stream_holds_keeps_its_unit():
+    rows = steady_table({"a": {"TN": None}}, {"a": {"TN": "g_N/m³"}})["rows"]
+    assert rows == [{"channel": "TN", "unit": "g_N/m³", "values": [NO_VALUE]}]
+
 
 def test_a_negligible_stream_value_reads_as_about_zero():
     """A washed-out population's remainder (``7.149e-14``) is about zero, on
