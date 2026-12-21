@@ -52,6 +52,8 @@ from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
+    BOD5_EFFLUENT_FACTOR,
+    BOD5_RAW_FACTOR,
     _composition,
     bsm2_oci_terms,
     derived_BOD,
@@ -273,13 +275,18 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     ``0.25·(base_t·Qt + base_b·Qb)``; this adds the extra ``(0.65 − 0.25)`` weight
     on the bypass BOD load. No solve -- exercised directly in the fast tests.
     """
-    base_t = derived_BOD(Ct, model, f_P=f_P) / 0.25  # SS+XS+(1-fP)(XBH+XBA)
-    base_b = derived_BOD(Cb, model, f_P=f_P) / 0.25
-    bod_load = time_average(0.25 * base_t * Qt, t) + time_average(0.65 * base_b * Qb, t)
+    base_t = derived_BOD(Ct, model, f_P=f_P, factor=1.0)  # SS+XS+(1-fP)(XBH+XBA)
+    base_b = derived_BOD(Cb, model, f_P=f_P, factor=1.0)
+    bod_load = time_average(BOD5_EFFLUENT_FACTOR * base_t * Qt, t) + time_average(
+        BOD5_RAW_FACTOR * base_b * Qb, t
+    )
     total_flow = time_average(Qt + Qb, t)
     bod_average = float(bod_load / total_flow)
     eqi = eqi_flat + float(
-        _EQI_WEIGHTS["BOD"] * (0.65 - 0.25) * time_average(base_b * Qb, t) * 1e-3
+        _EQI_WEIGHTS["BOD"]
+        * (BOD5_RAW_FACTOR - BOD5_EFFLUENT_FACTOR)
+        * time_average(base_b * Qb, t)
+        * 1e-3
     )
     return eqi, bod_average
 

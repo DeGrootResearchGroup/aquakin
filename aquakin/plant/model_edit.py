@@ -31,8 +31,8 @@ shipped model is never edited: the edits become a new project model,
 ``models/<name>.yaml``, that ``extends:`` it, and every unit of the flowsheet
 that used the shipped model switches to the new one. A reaction the base holds
 is removed by the file's ``remove:`` block, and a coefficient the base holds by
-writing it as ``0``, since an override's stoichiometry merges onto the base's
-key by key.
+writing it as ``null``, since an override's stoichiometry merges onto the
+base's key by key.
 """
 
 from __future__ import annotations
@@ -435,9 +435,10 @@ def _coefficient(text: str):
     return text if number is None else number
 
 
-def _inheritance(model: str, path) -> tuple[dict[str, dict], list[str]]:
-    """What the edited file inherits: the stoichiometry of each reaction its
-    base holds, by name, and the reactions its own ``remove:`` block drops.
+def _inheritance(model: str, path) -> dict[str, dict]:
+    """The stoichiometry of each reaction the edited file inherits, by name:
+    what its base holds, less the reactions its own ``remove:`` block drops
+    (``remove:`` applies to the base before the file is merged onto it).
 
     A shipped model's edits go into a new file that extends it, so its base is
     the whole shipped model; a project file without ``extends:`` has none.
@@ -451,15 +452,14 @@ def _inheritance(model: str, path) -> tuple[dict[str, dict], list[str]]:
         own = own if isinstance(own, dict) else {}
         extends, remove = pop_inheritance_keys(own, source)
         if extends is None:
-            return {}, []
+            return {}
         data = resolve_extends({"model": {"extends": extends}}, source, base_dir)
         dropped = list((remove or {}).get("reactions") or [])
-    inherited = {
+    return {
         r["name"]: dict(r.get("stoichiometry") or {})
         for r in data.get("reactions") or []
-        if isinstance(r, dict) and "name" in r
+        if isinstance(r, dict) and "name" in r and r["name"] not in dropped
     }
-    return inherited, dropped
 
 
 def _merge_edits(data: dict, edits: dict, errors: list, inherited: dict[str, dict]) -> dict:
@@ -506,9 +506,9 @@ def _merge_reaction(out: dict, name: str, fields: dict, inherited: dict, errors:
             if value is not None:
                 stoich[species] = _coefficient(value)
             elif species in inherited:
-                # A derived file's stoichiometry merges onto its base's key by key,
-                # so an inherited coefficient is dropped by writing it as zero.
-                stoich[species] = 0
+                # A derived file's stoichiometry merges onto its base's key by key;
+                # ``null`` drops the base's coefficient.
+                stoich[species] = None
         if stoich:
             entry["stoichiometry"] = stoich
         else:
@@ -540,10 +540,9 @@ def _remove_reactions(out: dict, names: list[str], inherited: dict[str, dict]) -
         out["remove"] = remove
 
 
-def _scope_errors(model: str, path, edits: dict, dropped: list[str]) -> list[dict]:
+def _scope_errors(model: str, path, edits: dict) -> list[dict]:
     """Edits that reach outside what the panel edits, and every edited expression's
-    own problem (with its position). ``dropped`` lists the reactions the file's
-    own ``remove:`` block drops from its base."""
+    own problem (with its position)."""
     ctx = _context(model, path)
     errors: list[dict] = []
     added = [p for p in edits.get("parameters") or {} if p not in ctx["parameters"]]
@@ -556,7 +555,7 @@ def _scope_errors(model: str, path, edits: dict, dropped: list[str]) -> list[dic
     for name, fields in (edits.get("reactions") or {}).items():
         where = f"reactions.{name}"
         if fields.get("new"):
-            errors += _new_reaction_errors(model, name, fields, ctx, dropped)
+            errors += _new_reaction_errors(model, name, fields, ctx)
         elif name not in ctx["local"]:
             errors.append(
                 _error(where, f"{model} has no reaction '{name}'{did_you_mean(name, ctx['local'])}")
@@ -591,10 +590,10 @@ def _removed(model: str, edits: dict, ctx: dict, errors: list) -> list[str]:
     return names
 
 
-def _new_reaction_errors(model: str, name: str, fields: dict, ctx: dict, dropped: list) -> list:
+def _new_reaction_errors(model: str, name: str, fields: dict, ctx: dict) -> list:
     """What stops ``name`` from being added as a new reaction: its name (one the
-    model has, or one its file's ``remove:`` block drops), a missing
-    coefficient, or local parameters (a new reaction uses the model's)."""
+    model has), a missing coefficient, or local parameters (a new reaction uses
+    the model's)."""
     where = f"reactions.{name}"
     errors = []
     if not name:
@@ -609,14 +608,6 @@ def _new_reaction_errors(model: str, name: str, fields: dict, ctx: dict, dropped
         )
     elif name in ctx["local"]:
         errors.append(_error(f"{where}.name", f"{model} already has a reaction '{name}'"))
-    elif name in dropped:
-        errors.append(
-            _error(
-                f"{where}.name",
-                f"'{name}' is a removed reaction's name (a model's remove: block drops it "
-                f"whatever the model says of it); give the new reaction another name",
-            )
-        )
     if not any(v is not None for v in (fields.get("stoichiometry") or {}).values()):
         errors.append(
             _error(f"{where}.stoichiometry", "give the new reaction at least one coefficient")
@@ -705,8 +696,8 @@ def _edited_text(
 
 def _edit_errors(model: str, path, edits: dict, name: str, dest: Path) -> tuple[str, list]:
     """``(file text, problems)`` for ``edits``: the text is meaningful only without problems."""
-    inherited, dropped = _inheritance(model, path)
-    errors = _scope_errors(model, path, edits, dropped)
+    inherited = _inheritance(model, path)
+    errors = _scope_errors(model, path, edits)
     text = _edited_text(model, path, edits, name, errors, inherited)
     if not errors:
         errors = _load_errors(text, str(dest), dest.parent)
