@@ -85,7 +85,7 @@ or an online sensor measures:
 | Channel | Measures |
 |---|---|
 | `"Q"`, `"T"` | the stream's flow and temperature (a stream carries a temperature when the influents upstream of it have one) |
-| `"COD"` | total COD as a COD test sees it: dissolved oxygen and nitrate count none, nor do dissolved hydrogen and methane |
+| `"COD"` | total COD as a COD test sees it: dissolved oxygen and nitrate count none, nor do the species declared `dissolved_gas` (ADM1's dissolved hydrogen and methane) |
 | `"TKN"` | total Kjeldahl nitrogen: ammonium and organic nitrogen |
 | `"NOx"` | nitrate plus nitrite nitrogen |
 | `"TN"` | `TKN + NOx`; dissolved N₂, N₂O and NO are in no nitrogen channel |

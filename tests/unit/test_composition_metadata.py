@@ -153,21 +153,6 @@ def test_shipped_composition_table_warns_for_no_species(recwarn, name):
     assert not unmapped, [str(w.message) for w in unmapped]
 
 
-class _StubModel:
-    """A minimal ``CompiledModel`` stand-in for driving the role-based builders
-    directly with an arbitrary species list (no parameters, so every ``i*``
-    fraction defaults to 0)."""
-
-    def __init__(self, name, species, populations=()):
-        self.name = name
-        self.species = species
-        self.populations = populations
-        self.param_index: dict = {}
-
-    def default_parameters(self):
-        return np.zeros(0)
-
-
 _ASM1_WITHOUT_NITRIFIERS = """
 model: {name: asm1_without_nitrifiers, extends: asm1}
 remove:
@@ -188,22 +173,43 @@ def test_the_declared_composition_does_not_follow_the_populations(tmp_path):
     assert comp["XB_H"] == {"COD": 1.0, "N": i_xb}
 
 
-@pytest.mark.parametrize(("builder", "substrate"), [("_adm1_composition", "S_su")])
-def test_a_declared_biomass_of_any_name_gets_the_biomass_content(builder, substrate):
-    """A population's biomass is biomass whatever it is called (with no
-    parameters, every N / P fraction is 0, so the content is COD 1)."""
-    from aquakin.core.populations import Population
-    from aquakin.utils import composition
+@pytest.fixture(scope="module")
+def renamed_adm1():
+    """ADM1 with every species renamed, and the new name of each."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
 
-    model = _StubModel(
-        "variant",
-        ["X_methylotrophs", substrate],
-        (Population("M", "X_methylotrophs", substrates=(substrate,)),),
+    data = shipped_model_data("adm1")
+    return compiled(with_renamed_species(data)), renamed_species(data)
+
+
+def test_a_declared_biomass_of_any_name_gets_the_biomass_content(renamed_adm1):
+    """ADM1 declares its composition, so a biomass, a substrate and a dissolved
+    gas keep their contents whatever they are called (#1614: the table was
+    built in code from ADM1's species names, and a renamed ADM1 had none)."""
+    renamed, renames = renamed_adm1
+    shipped = aquakin.load_model("adm1")
+    comp, base = renamed.composition(), shipped.composition()
+    for old, new in renames.items():
+        assert comp[new] == base[old]
+    assert comp[renames["X_su"]]["N"] == 14 * float(
+        shipped.default_parameters()[shipped.param_index["N_bac"]]
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # a declared biomass raises no warning
-        comp = getattr(composition, builder)(model)
-    assert comp["X_methylotrophs"] == {"COD": 1.0}
+
+
+def test_a_renamed_adm1_measures_what_adm1_measures(renamed_adm1):
+    """The COD, TKN and TN channels of a renamed ADM1 weigh each species as
+    ADM1's do, dissolved methane left out of COD by its declared
+    ``dissolved_gas``, not its name."""
+    from aquakin.plant.measures import measure_map
+
+    renamed, renames = renamed_adm1
+    shipped = aquakin.load_model("adm1")
+    channels = ("COD", "TKN", "TN")
+    got, want = measure_map(renamed, channels).W, measure_map(shipped, channels).W
+    np.testing.assert_array_equal(got, want)
+    assert got[renamed.species_index[renames["S_ch4"]], 0] == 0.0
+    assert got[renamed.species_index[renames["S_su"]], 0] == 1000.0
 
 
 def test_stores_carry_cod_and_polyphosphate_carries_phosphorus():
@@ -215,37 +221,38 @@ def test_stores_carry_cod_and_polyphosphate_carries_phosphorus():
 
 
 def test_the_adm1_table_carries_carbon_from_the_model_parameters():
-    """ADM1's carbon content is its ``C_*`` parameters (kmol C / kg COD; the
-    seven biomass species ``C_bac``, headspace CH4 ``C_ch4``), inorganic carbon
-    in liquid and headspace is 1 (kmol C / m³ itself), and hydrogen, ammonia and
+    """ADM1's contents are grams per gram or per mole of each species' own
+    measure: its carbon is 12 times its ``C_*`` parameters (kmol C / kg COD;
+    the seven biomass species ``C_bac``, headspace CH4 ``C_ch4``), inorganic
+    carbon in liquid and headspace 12 g C per mol, and hydrogen, ammonia and
     the strong ions carry none. The table follows a parameter vector moved off
     the defaults."""
     net = aquakin.load_model("adm1")
     p = net.default_parameters()
     comp = net.composition()
-    assert comp["S_IC"] == comp["S_gas_co2"] == {"C": 1.0}
-    assert comp["X_c"] == {"COD": 1.0, "N": 0.00268571, "C": 0.02786}
-    assert comp["S_gas_ch4"] == {"COD": 1.0, "C": 0.0156}
-    assert comp["S_ch4"] == {"COD": 1.0, "C": 0.0156}
-    assert comp["S_I"]["C"] == comp["X_I"]["C"] == 0.03
+    assert comp["S_IC"] == comp["S_gas_co2"] == {"C": 12.0}
+    assert comp["S_IN"] == {"N": 14.0}
+    assert comp["X_c"] == pytest.approx({"COD": 1.0, "N": 14 * 0.00268571, "C": 12 * 0.02786},
+                                        rel=1e-15)
+    assert comp["S_gas_ch4"] == comp["S_ch4"] == {"COD": 1.0, "C": 12 * 0.0156}
+    assert comp["S_I"]["C"] == comp["X_I"]["C"] == 12 * 0.03
     for g in ("su", "aa", "fa", "c4", "pro", "ac", "h2"):
-        assert comp[f"X_{g}"]["C"] == 0.0313
+        assert comp[f"X_{g}"]["C"] == 12 * 0.0313
     for sp in ("S_h2", "S_gas_h2", "S_IN", "S_cat", "S_an"):
         assert "C" not in comp[sp]
     moved = net.composition(params=p.at[net.param_index["C_bac"]].set(0.04))
-    assert moved["X_ac"]["C"] == pytest.approx(0.04, rel=1e-12)
-    assert moved["X_c"]["C"] == pytest.approx(0.02786, rel=1e-12)
+    assert moved["X_ac"]["C"] == pytest.approx(12 * 0.04, rel=1e-12)
+    assert moved["X_c"]["C"] == pytest.approx(12 * 0.02786, rel=1e-12)
 
 
-def test_unmapped_adm1_species_warns():
-    """The ADM1 builder is loud about an unrecognised species too."""
-    from aquakin.utils.composition import _adm1_composition
-
-    model = _StubModel("adm1", ["S_su", "S_IN", "S_cat", "X_NEW"])
-    with pytest.warns(UserWarning, match=r"X_NEW"):
-        comp = _adm1_composition(model)
-    assert comp["X_NEW"] == {}
-    assert comp["S_cat"] == {}  # known charge-only state -- silent
+def test_unmapped_adm1_species_is_refused(tmp_path):
+    """A species added to ADM1 without a composition is refused at load (the
+    code table it replaced only warned, and counted the species as inert)."""
+    body = aquakin.schema.loader.shipped_model_text("adm1").replace(
+        "\nspecies:\n", "\nspecies:\n  - {name: X_NEW, units: kgCOD/m3, phase: particulate}\n", 1
+    )
+    with pytest.raises(ValueError, match=r"species \['X_NEW'\] declare no `composition:`"):
+        aquakin.load_model_from_file(_write(tmp_path, body, "adm1_new.yaml"))
 
 
 def test_composition_rejects_non_finite(tmp_path):
@@ -346,36 +353,67 @@ def test_nitrogen_residuals_without_a_nitrate_species(simple_model):
     np.testing.assert_allclose(residual, [-0.5])
 
 
-def _renamed_copy(tmp_path_factory, name: str, old: str, new: str):
-    """Shipped model ``name`` loaded from a copy of its file with species ``old``
-    renamed ``new`` everywhere it is written."""
-    import re
+_DISSOLVED_GAS = """
+model: {{name: toy_methane, version: "1.0"}}
+species:
+  - {{name: S_ac, units: g/m3, phase: soluble, composition: {{COD: 1.0}}}}
+  - {{name: methane, units: g/m3, phase: {phase}, composition: {composition}{flag}}}
+parameters:
+  k: {{value: 1.0}}
+reactions:
+  - name: methanogenesis
+    rate: "k * [S_ac]"
+    stoichiometry: {{S_ac: -1, methane: 1}}
+"""
 
-    from aquakin.schema.loader import shipped_model_text
 
-    text = shipped_model_text(name)
-    text = re.sub(rf"(?<![A-Za-z0-9_]){old}(?![A-Za-z0-9_])", new, text)
-    path = tmp_path_factory.mktemp(name) / f"{name}_renamed.yaml"
-    path.write_text(text)
-    return aquakin.load_model_from_file(path)
+@pytest.mark.parametrize(("flag", "counted"), [(", dissolved_gas: true", 0.0), ("", 1.0)])
+def test_measured_cod_leaves_out_a_species_declared_dissolved_gas(tmp_path, flag, counted):
+    """A dissolved gas is left out of measured COD because it says so, whatever
+    its name (#1614: only ``S_h2``, ``S_ch4``, ``SH2`` and ``SCH4`` were)."""
+    from aquakin.plant.measures import measure_map
+    from aquakin.utils.composition import dissolved_gases
+
+    body = _DISSOLVED_GAS.format(phase="soluble", composition="{COD: 1.0}", flag=flag)
+    net = aquakin.load_model_from_file(_write(tmp_path, body))
+    assert dissolved_gases(net) == (frozenset({"methane"}) if flag else frozenset())
+    np.testing.assert_array_equal(measure_map(net, ("COD",)).W[:, 0], [1.0, counted])
+
+
+@pytest.mark.parametrize(
+    ("phase", "composition", "match"),
+    [
+        ("soluble", "null", "sets dissolved_gas but declares no composition"),
+        ("gas", "{COD: 1.0}", "sets dissolved_gas but is in the gas phase"),
+    ],
+)
+def test_dissolved_gas_needs_a_composition_and_the_liquid(tmp_path, phase, composition, match):
+    body = _DISSOLVED_GAS.format(phase=phase, composition=composition, flag=", dissolved_gas: true")
+    with pytest.raises(ValueError, match=match):
+        aquakin.load_model_from_file(_write(tmp_path, body))
 
 
 @pytest.fixture(scope="module", params=[("asm1", "SNO"), ("wats_sewer", "S_NO")], ids=str)
-def renamed_nitrate(request, tmp_path_factory):
-    """``(shipped model, the same model with its nitrate renamed "nitrate")``."""
+def renamed_nitrate(request):
+    """``(shipped model, its nitrate's new name, the model with every species renamed)``."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
+
     name, old = request.param
-    return aquakin.load_model(name), old, _renamed_copy(tmp_path_factory, name, old, "nitrate")
+    data = shipped_model_data(name)
+    renamed = compiled(with_renamed_species(data))
+    return aquakin.load_model(name), renamed_species(data)[old], renamed
 
 
 def test_a_renamed_nitrate_keeps_its_dinitrogen_credit(renamed_nitrate):
     """The nitrate is the species declared ``nitrogen_form: oxidized``, not one
     of a list of names: renaming it changes neither the N2 credit nor the
-    audit (#1612; a name list left a nitrate called "nitrate" uncredited, so
+    audit (#1612; a name list left a nitrate of another name uncredited, so
     ASM1's anoxic growth broke COD and N)."""
     from aquakin.utils.balance import dinitrogen_credit, resolve_nitrate_species
 
-    shipped, old, renamed = renamed_nitrate
-    assert resolve_nitrate_species(renamed, None) == "nitrate"
+    shipped, nitrate, renamed = renamed_nitrate
+    assert resolve_nitrate_species(renamed, None) == nitrate
     credits = []
     for net in (shipped, renamed):
         stoich = np.asarray(net.compute_stoich(net.default_parameters()))
