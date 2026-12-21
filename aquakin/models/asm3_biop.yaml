@@ -30,8 +30,8 @@ species:
   - {name: SO, default_concentration: 2.0, units: "g_O2/m3", description: "Dissolved oxygen (O2)", phase: soluble, composition: {COD: -1.0}}
   - {name: SS, default_concentration: 4.0, units: "g_COD/m3", description: "Soluble biodegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SS, P: iP_SS}}
   - {name: SNH4, default_concentration: 8.0, units: "g_N/m3", description: "Ammonia (NH4+ + NH3)", phase: soluble, composition: {N: 1.0}}
-  - {name: SNO, default_concentration: 2.0, units: "g_N/m3", description: "Nitrate and nitrite (NO3 + NO2)", phase: soluble, composition: {COD: iCOD_NO3, N: 1.0}, excluded_from_lab_cod: true}
-  - {name: SN2, default_concentration: 5.0, units: "g_N/m3", description: "Dissolved nitrogen (N2)", phase: soluble, composition: {COD: "iCOD_NO3 + iNO3_N2", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNO, default_concentration: 2.0, units: "g_N/m3", description: "Nitrate and nitrite (NO3 + NO2)", phase: soluble, composition: {COD: iCOD_NO3, N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
+  - {name: SN2, default_concentration: 5.0, units: "g_N/m3", description: "Dissolved nitrogen (N2)", phase: soluble, composition: {COD: "iCOD_NO3 + iNO3_N2", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: gas}
   - {name: SPO4, default_concentration: 4.0, units: "g_P/m3", description: "Orthophosphate (PO4)", phase: soluble, composition: {P: 1.0}}
   - {name: SHCO, default_concentration: 0.007, units: "kmol/m3", description: "Alkalinity (HCO3-)", phase: soluble, composition: {}}
   - {name: SI, default_concentration: 30.0, units: "g_COD/m3", description: "Soluble undegradable organics", phase: soluble, composition: {COD: 1.0, N: iN_SI, P: iP_SI}}

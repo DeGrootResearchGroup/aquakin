@@ -71,13 +71,13 @@ species:
   - {name: XB_NOB, default_concentration: 25.0,  units: "g_COD/m3", description: "Active nitrite-oxidizing biomass (NOB)", phase: particulate,            composition: {COD: 1.0, N: i_XB}}
   - {name: XP,     default_concentration: 50.0,  units: "g_COD/m3", description: "Debris from biomass death and lysis (ASMN X_D)", phase: particulate,    composition: {COD: 1.0, N: i_XD}}
   - {name: SO,     default_concentration: 2.0,   units: "g_O2/m3",  description: "Dissolved oxygen", phase: soluble,                                  composition: {COD: -1.0}}
-  - {name: SNO3,   default_concentration: 5.0,   units: "g_N/m3",   description: "Nitrate nitrogen", phase: soluble,                                  composition: {COD: -4.571428571428571, N: 1.0, charge: -0.07142857142857142}}
-  - {name: SNO2,   default_concentration: 0.5,   units: "g_N/m3",   description: "Nitrite nitrogen (total, NO2- + HNO2)", phase: soluble,             composition: {COD: -3.4285714285714284, N: 1.0, charge: -0.07142857142857142}}
-  - {name: SNO,    default_concentration: 0.0,   units: "g_N/m3",   description: "Nitric oxide nitrogen (dissolved)", phase: soluble,                 composition: {COD: -2.857142857142857, N: 1.0}}
-  - {name: SN2O,   default_concentration: 0.0,   units: "g_N/m3",   description: "Nitrous oxide nitrogen (dissolved)", phase: soluble,                composition: {COD: -2.2857142857142856, N: 1.0}}
-  - {name: SN2,    default_concentration: 0.0,   units: "g_N/m3",   description: "Dinitrogen gas nitrogen (dissolved)", phase: soluble,               composition: {COD: -1.7142857142857142, N: 1.0}}
+  - {name: SNO3,   default_concentration: 5.0,   units: "g_N/m3",   description: "Nitrate nitrogen", phase: soluble,                                  composition: {COD: -4.571428571428571, N: 1.0, charge: -0.07142857142857142}, nitrogen_form: oxidized}
+  - {name: SNO2,   default_concentration: 0.5,   units: "g_N/m3",   description: "Nitrite nitrogen (total, NO2- + HNO2)", phase: soluble,             composition: {COD: -3.4285714285714284, N: 1.0, charge: -0.07142857142857142}, nitrogen_form: oxidized}
+  - {name: SNO,    default_concentration: 0.0,   units: "g_N/m3",   description: "Nitric oxide nitrogen (dissolved)", phase: soluble,                 composition: {COD: -2.857142857142857, N: 1.0}, nitrogen_form: gas}
+  - {name: SN2O,   default_concentration: 0.0,   units: "g_N/m3",   description: "Nitrous oxide nitrogen (dissolved)", phase: soluble,                composition: {COD: -2.2857142857142856, N: 1.0}, nitrogen_form: gas}
+  - {name: SN2,    default_concentration: 0.0,   units: "g_N/m3",   description: "Dinitrogen gas nitrogen (dissolved)", phase: soluble,               composition: {COD: -1.7142857142857142, N: 1.0}, nitrogen_form: gas}
   - {name: SNH,    default_concentration: 10.0,  units: "g_N/m3",   description: "Ammonia nitrogen (total, NH4+ + NH3)", phase: soluble,              composition: {N: 1.0, charge: 0.07142857142857142}}
-  - {name: SNH2OH, default_concentration: 0.0,   units: "g_N/m3",   description: "Hydroxylamine nitrogen, AOB intermediate", phase: soluble,          composition: {COD: -1.1428571428571428, N: 1.0}}
+  - {name: SNH2OH, default_concentration: 0.0,   units: "g_N/m3",   description: "Hydroxylamine nitrogen, AOB intermediate", phase: soluble,          composition: {COD: -1.1428571428571428, N: 1.0}, nitrogen_form: reduced}
   - {name: SND,    default_concentration: 1.0,   units: "g_N/m3",   description: "Soluble biodegradable organic nitrogen", phase: soluble,            composition: {N: 1.0}}
   - {name: XND,    default_concentration: 5.0,   units: "g_N/m3",   description: "Particulate biodegradable organic nitrogen", phase: particulate,        composition: {N: 1.0}}
   - {name: SALK,   default_concentration: 5.0,   units: "mol/m3",   description: "Alkalinity", phase: soluble,                                        composition: {charge: -1.0}}
