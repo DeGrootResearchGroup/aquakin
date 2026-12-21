@@ -261,7 +261,11 @@ def _prepare(ex: Experiment, e: int, pair: _Pair) -> Experiment:
         raise ValueError(
             f"experiment {e}: each model is solved on its own reactor; leave reactor unset."
         )
-    return replace(ex, observed_species=observed, observation_fn=fn, sigma=pair.sigma)
+    # The fits' noise is in the model's units: the experiment's own sigma, and the
+    # units it is given in, are not used.
+    return replace(
+        ex, observed_species=observed, observation_fn=fn, sigma=pair.sigma, sigma_units=None
+    )
 
 
 def _setups(pair: _Pair, exps, t_end) -> tuple:
@@ -386,7 +390,7 @@ def optimize_discrimination(
     experiments : Experiment or list of Experiment
         The experiments to design. Each one measures what the fits observed:
         leave its ``observed_species`` and ``observation_fn`` unset (or equal
-        to the fits') and its ``reactor`` unset. Its ``sigma`` is not used.
+        to the fits') and its ``reactor`` unset. Its ``sigma`` and ``sigma_units`` are not used.
     criterion : {"buzzi_ferraris", "hunter_reiner"}
         ``"buzzi_ferraris"`` (default) weighs the gap by the noise and both
         models' prediction covariance, and needs each fit's Laplace posterior;

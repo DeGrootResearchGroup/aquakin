@@ -46,6 +46,7 @@ from aquakin.integrate.calibration.loss import (
     _n_obs_per_output,
     _observation_unit_factors,
     _observed_counts,
+    _sigma_in_model_units,
     _sigma_per_dataset,
 )
 from aquakin.integrate.calibration.multistart import _run_multistart
@@ -140,6 +141,7 @@ __all__ = [
     "_run_fit",
     "_run_multistart",
     "_run_sampler",
+    "_sigma_in_model_units",
     "_sigma_per_dataset",
     "_simplex_pools",
     "_subset_indices",

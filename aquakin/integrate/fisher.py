@@ -49,7 +49,12 @@ from aquakin.integrate._transforms import (
 )
 from aquakin.integrate.calibration.config import FreeICConfig, PriorConfig
 from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
-from aquakin.integrate.calibration.loss import _broadcast_sigma, _check_sigma_values
+from aquakin.integrate.calibration.loss import (
+    _broadcast_sigma,
+    _check_sigma_values,
+    _observation_unit_factors,
+    _sigma_in_model_units,
+)
 from aquakin.integrate.calibration.observation import observation_size, observe
 from aquakin.integrate.calibration.problem import (
     _active_priors,
@@ -105,6 +110,13 @@ class Experiment:
         unmeasured entry carries no information, the counterpart of a ``NaN``
         observation in :func:`aquakin.calibrate`. ``None`` (default) measures
         every output at every time.
+    sigma_units : dict[str, str], optional
+        ``species -> unit`` for an observed species whose ``sigma`` is given in
+        another unit than the model's (``{"SNH": "mg/L"}`` on a model in
+        ``g_N/m3``); it is converted into the model's unit. A unit of another
+        quantity, or one that cannot be read, is refused. Not offered with an
+        ``observation_fn``, whose outputs have no declared unit. ``None``
+        (default) takes ``sigma`` in the model's units.
     """
 
     C0: jnp.ndarray
@@ -115,6 +127,7 @@ class Experiment:
     observation_fn: Callable | None = None
     time_unit: str | None = None
     mask: jnp.ndarray | None = None
+    sigma_units: dict[str, str] | None = None
 
 
 @dataclass
@@ -210,6 +223,35 @@ class FisherInformation:
     def relative_std(self) -> dict[str, float]:
         """:meth:`std` divided by each quantity's magnitude."""
         return {n: s / abs(self.values[n]) for n, s in self.std().items()}
+
+
+def _experiment_noise(e: int, ex: Experiment, model, observed: list[str], n_t: int, n_out: int):
+    """Experiment ``e``'s noise as :func:`_observation_noise` gives it, with its
+    ``sigma`` first converted into the model's units from its ``sigma_units``."""
+    return _observation_noise(
+        f"experiment {e}",
+        _experiment_sigma(e, ex, model, observed),
+        getattr(ex, "mask", None),
+        n_t,
+        n_out,
+    )
+
+
+def _experiment_sigma(e: int, ex: Experiment, model, observed: list[str]):
+    """Experiment ``e``'s ``sigma`` in the model's units, converted from its
+    ``sigma_units``."""
+    if not ex.sigma_units:
+        return ex.sigma
+    if ex.observation_fn is not None:
+        raise ValueError(
+            f"experiment {e}: sigma_units converts observed species; an observation_fn's "
+            "outputs have no declared unit, so give its sigma in their unit."
+        )
+    columns = [(sp, model.species_units.get(sp, "")) for sp in observed]
+    factors = _observation_unit_factors(
+        columns, ex.sigma_units, what=f"experiment {e}: sigma_units"
+    )
+    return _sigma_in_model_units(ex.sigma, factors)
 
 
 def _observation_noise(label, sigma, mask, n_t: int, n_out: int):
@@ -629,9 +671,7 @@ class _FisherSetup:
             self.reactors.append(with_adjoint(rctr, forward_adjoint()))
             self.obs_idx.append(jnp.asarray([model.species_index[s] for s in obs], dtype=int))
             self.obs_fn.append(ex.observation_fn)
-            sig, keep, sigma_div = _observation_noise(
-                f"experiment {e}", ex.sigma, getattr(ex, "mask", None), tobs.shape[0], n_out
-            )
+            sig, keep, sigma_div = _experiment_noise(e, ex, model, obs, tobs.shape[0], n_out)
             self.keep.append(keep)
             self.sigma_div.append(sigma_div)
             self.sigma.append(sig)
