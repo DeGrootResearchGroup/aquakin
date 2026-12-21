@@ -635,11 +635,9 @@ reason:
   species or parameter named `NO`, `ON`, `Y` or `N` needs no quotes, and
   `1e-5` is a number. (Older YAML 1.1 tools read `NO` as `false`; quoting it,
   `"NO"`, still works and keeps the file readable by them.)
-- Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors),
-  and a species name must read as `[name]` in a rate expression (`NH4+`, not
-  an empty name or one holding a space or a bracket). A species may not be
-  named `Q` or `T`: those are a stream's flow and temperature, which share
-  its species' names in saved results and influents.
+- Every number must be finite (`.nan`, `.inf`, `1e999` and `true` are errors). A
+  species name must read as `[name]` in a rate expression (`NH4+`; no space or
+  bracket), and is not `Q` or `T`: those are a stream's flow and temperature.
 - A mapping may not repeat a key (a species listed twice in one
   stoichiometry, say): the error names the key and both lines.
 - `default_concentration` is a reference value, not an experimental initial
