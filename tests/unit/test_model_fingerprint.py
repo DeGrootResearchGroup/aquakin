@@ -22,7 +22,7 @@ SHIPPED = {
     "asm3_2step_n2o": "424ffd4ee8dc14929a8d1456d8d774bebbe35d4db2b96cd81c1cc65da0030723",
     "asm3_2step_n2o_nhx": "9693bfc3a261b26ac3003d703e81b64b98d46dfe136517a938a8605233196232",
     "asm3_biop": "845bc2236f1e9960c575045484a53f90e3a40fd472e152015bb896d834d73738",
-    "asmn_n2o": "f0c32018cc99a2b66eb0783f03ee991889464ac084dc09adb622112b2f7f99ed",
+    "asmn_n2o": "2da9a0a8020ba18d2fc284f2420364e9ba00124b28642d56ef6b675f0a7c3494",
     "ozone_bromate": "6c2432dbdb0dfd2e1bb9ed8929eb4f0044b721873a63b578ef8bb69ce447567a",
     "precipitation_metal_phosphate": "9ce8aaf343c7ccb7755dc20d7dcbf24b2f7b1ccdf32301950978f5687e4c9702",
     "precipitation_metal_phosphate_bounded": "cf4320fce3c390f6d6447a1fba908984e2801356e03204baf05698c061525e86",
