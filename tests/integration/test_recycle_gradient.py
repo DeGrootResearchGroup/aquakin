@@ -5,6 +5,12 @@ gradient (the default stable discrete adjoint) of the aerobic tank's oxygen
 with respect to its kLa is checked against forward mode through the solve at
 much tighter tolerances, a second AD route, and against a central finite
 difference of those tight solves.
+
+Both tests read the forward-mode reference, about 40 s of compile and over
+8192 steps at ``rtol=1e-10`` (the start's transient, whatever the horizon), so
+both are slow. The fast tier checks reverse mode through a recycle loop's
+transient against a central difference in
+``test_signal_pumps.py::test_the_dynamic_gradient_matches_a_finite_difference``.
 """
 
 import jax
@@ -51,6 +57,7 @@ def reference(loop):
     return float(jax.jacfwd(lambda k: loop(k, rtol=1e-10, atol=1e-12, diff=FORWARD))(KLA))
 
 
+@pytest.mark.slow  # reads the 40 s forward-mode reference (module docstring)
 def test_the_reference_matches_a_central_finite_difference(loop, reference):
     h = 0.12
     fd = (float(loop(KLA + h, rtol=1e-10, atol=1e-12)) - float(loop(KLA - h, rtol=1e-10, atol=1e-12))) / (2 * h)
@@ -58,6 +65,7 @@ def test_the_reference_matches_a_central_finite_difference(loop, reference):
     assert fd == pytest.approx(reference, rel=1e-4, abs=0)
 
 
+@pytest.mark.slow  # reads the 40 s forward-mode reference (module docstring)
 def test_reverse_gradient_through_a_recycle_converges_with_rtol(loop, reference):
     """With ``atol`` left to its default, tightening ``rtol`` to 1e-9 brings
     the reverse gradient to the reference: the default absolute floor follows
