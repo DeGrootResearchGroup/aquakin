@@ -1202,18 +1202,22 @@ class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Couplin
         # solids -- mass is conserved whatever the settling model reports. A waste
         # draw enters the same way, at the bottom-of-tank concentration.
         convection = q_in / V_safe * (C_in - C) - q_out / V_safe * (c_decant - C)
+        q_w = jnp.zeros(())
         if self._wastes:
             q_w, c_waste = self._waste_draw(idx, C, V, extra, params)
             convection = convection - q_w / V_safe * (c_waste - C)
-            q_out = q_out + q_w
 
         chemistry = self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
 
         aeration = self.aeration_term(C, inputs, params, signals, t)
 
         dC = convection + chemistry + aeration
-        dV = jnp.reshape(q_in - q_out, (1,))
-        d_extra = self.settling.extra_rhs(C, V, extra, settle_on, mix_on)
+        dV = jnp.reshape(q_in - q_out - q_w, (1,))
+        # The settling zones evolve, and the draws move them: each draw changes
+        # the bulk the settling state is a ratio to.
+        d_extra = self.settling.extra_rhs(C, V, extra, settle_on, mix_on) + self.settling.draw_rhs(
+            C, V, extra, q_out, q_w
+        )
         if not self._storage:
             return jnp.concatenate([dC, dV, d_extra])
         # The holding volume is a non-reacting mixed tank: the inlet in, the draw
