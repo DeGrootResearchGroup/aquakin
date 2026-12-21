@@ -312,6 +312,7 @@ def test_simultaneous_corrector_rejects_wrong_size_operator():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_non_1d_t_obs(model, cond):
     reactor = BatchReactor(model, cond)
     C0 = model.default_concentrations()
@@ -320,6 +321,7 @@ def test_fit_rejects_non_1d_t_obs(model, cond):
         aquakin.fit(reactor, C0, obs, jnp.array([[0.0], [1.0]]), ["A_to_B.k"])
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_negative_t_obs(model, cond):
     reactor = BatchReactor(model, cond)
     C0 = model.default_concentrations()
@@ -328,6 +330,7 @@ def test_fit_rejects_negative_t_obs(model, cond):
         aquakin.fit(reactor, C0, obs, jnp.array([-1.0, 1.0]), ["A_to_B.k"])
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_observations_row_mismatch(model, cond):
     reactor = BatchReactor(model, cond)
     C0 = model.default_concentrations()

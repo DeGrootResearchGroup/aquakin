@@ -40,12 +40,13 @@ observations = clean + sigma * rng.standard_normal(clean.shape)
 
 ## Fitting parameters to data
 
-Two entry points fit a model to observations:
-
-- `aquakin.fit`: a point estimate by box-constrained least squares.
-- `aquakin.calibrate`: a maximum a posteriori (MAP) fit with parameter
-  transforms, [priors](#priors), deterministic multistart and a Laplace
-  posterior for the uncertainty (`laplace=True` by default).
+`aquakin.calibrate` fits a model to observations: a maximum a posteriori
+(MAP) fit with parameter transforms, [priors](#priors), deterministic
+multistart and a Laplace posterior for the uncertainty (`laplace=True` by
+default). For a bare point estimate pass `priors=None, laplace=False`.
+`aquakin.fit`, the older least-squares point fitter, is deprecated: that call
+reaches the same optimum, and reports the mean squared residual where `fit`
+reported the sum.
 
 ```python
 result = aquakin.calibrate(
@@ -81,8 +82,7 @@ batches. `result.converged` is not checked for you: see
 1e-6 mol/L it is of order 1e-12. The optimizer's stopping tolerance
 (`OptimizerConfig(tol=)`) is therefore applied relative to the misfit at the
 start, which gives the same fit whatever unit the data are in; the reported
-`loss` and the Laplace posterior are of the `"mse"` itself. `aquakin.fit`
-scales its sum of squares the same way. Neither `"mse"` nor `"wmse"` is a
+`loss` and the Laplace posterior are of the `"mse"` itself. Neither `"mse"` nor `"wmse"` is a
 likelihood, even with the right `sigma`: being means over the N observed
 entries, their posterior has the right shape but not the right size (with
 `"wmse"` and the true `sigma` its standard deviations are √(N/2) times too
@@ -212,7 +212,7 @@ parameter's `transform:` in the model file
 - `"logit"`: for a fraction between 0 and 1.
 
 The fit keeps each free parameter inside the `bounds:` declared on it in the
-model, as `fit` does. Pass explicit absolute bounds, which replace the declared
+model. Pass explicit absolute bounds, which replace the declared
 ones, or an extra box around the starting value:
 
 ```python
