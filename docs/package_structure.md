@@ -164,7 +164,7 @@ aquakin/
 │   │   ├── particle.py              # Track, ParticleTrackReactor, integrate_ensemble
 │   │   ├── cfd.py                   # CFDReactor (Option C runtime coupling)
 │   │   ├── sensitivity.py           # sensitivity(): local autodiff sensitivity
-│   │   ├── fit.py                    # fit(), FitResult: L-BFGS-B point fitter
+│   │   ├── fit.py                    # fit(), FitResult: deprecated L-BFGS-B point fitter
 │   │   ├── global_sensitivity.py    # dgsm(), DGSMResult: derivative-based
 │   │   │                            #   global (Sobol total-index) screen
 │   │   ├── screen_inputs.py         # InputDistribution: a DGSM screen's uniform or

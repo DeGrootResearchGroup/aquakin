@@ -45,7 +45,7 @@ paths:
   channel names as `outputs=`, their units as `output_units=`), so `load_calibration` reads every one; an older
   plant study's `fit.yaml` (no `format`) is refused there but still read by the
   study readers. A new field is saved and read there, or `test_calibration_save.py`
-  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as `time_units` is, does not). `save` names vectors by `problem.model`'s
+  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as the `units` block is, does not). `save` names vectors by `problem.model`'s
   `param_index` / `species_index` / `models`, as `_PlantParamNamespace` must offer.
 
 ### The optimizer's objective scale
@@ -57,7 +57,7 @@ paths:
   `_objective_scale` (`min(1, start loss)`, floored at `_SCALE_FLOOR` times
   `_CalibrationProblem.data_mean_square`; `"mse"` only, `data_mean_square` is
   `None` for the other losses). Both resolvers set `data_mean_square` with
-  `_data_mean_square`. **`fit()` reuses the same two helpers** (its floor is
+  `_data_mean_square`. **`fit()` (deprecated; removed later) reuses the same two helpers** (its floor is
   the data's sum of squares, its loss being a sum); do not write another scale.
 - **Only the optimizer sees the scaled objective.** The reported `loss`
   (multiplied back in `_fit_result`), the Laplace Hessian and the profile use

@@ -255,6 +255,7 @@ def test_sensitivity_doutput_dconditions_matches_finite_diff():
         assert jnp.all(jnp.isfinite(g)), f"non-finite grad for {name}"
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_empty_free_params(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     with pytest.raises(ValueError, match=r"free_params must be non-empty"):
@@ -267,6 +268,7 @@ def test_fit_rejects_empty_free_params(simple_model):
         )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_unknown_method(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     with pytest.raises(ValueError, match=r"Unknown fit method 'newton'"):
@@ -280,6 +282,7 @@ def test_fit_rejects_unknown_method(simple_model):
         )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_unknown_param(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     with pytest.raises(KeyError, match=r"Unknown parameter 'nonexistent.k'"):
@@ -292,6 +295,7 @@ def test_fit_rejects_unknown_param(simple_model):
         )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_observation_shape_mismatch(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     with pytest.raises(ValueError, match=r"observations has 3 columns but 1 species"):
@@ -305,6 +309,7 @@ def test_fit_rejects_observation_shape_mismatch(simple_model):
         )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_rejects_descending_t_obs(simple_model):
     reactor = aquakin.BatchReactor(simple_model, aquakin.SpatialConditions.uniform(1, T=293.15))
     with pytest.raises(ValueError, match=r"t_obs must be strictly ascending"):
@@ -318,6 +323,7 @@ def test_fit_rejects_descending_t_obs(simple_model):
         )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_recovers_known_rate(simple_model):
     """Generate synthetic observations from a known k, then re-fit."""
     conditions = aquakin.SpatialConditions.uniform(1, T=293.15)
@@ -387,6 +393,7 @@ def _fit_ozone_loss_at_start(problem, observations):
     return float(jnp.sum((jnp.stack([pred["O3"], pred["BrO3-"]], axis=1) - observations) ** 2))
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_recovers_rates_from_mol_per_litre_data(ozone_fit_problem):
     """On mol/L data the sum of squares is ~5e-12 at the start, below SciPy's
     absolute stopping thresholds; unscaled, L-BFGS-B returned the start
@@ -405,6 +412,7 @@ def test_fit_recovers_rates_from_mol_per_litre_data(ozone_fit_problem):
     assert result.loss < 1e-6 * start_loss
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_is_independent_of_the_data_unit(simple_model):
     """``A -> B`` is linear, so ``C0`` and the data scaled by 1e-6 (the same
     batch in another unit) have the same best-fit rate. The fitted rate must
@@ -492,6 +500,7 @@ def _capture_bounds(monkeypatch):
     return captured
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_keeps_partial_bounds(tmp_path, monkeypatch):
     """A free param without declared bounds must NOT drop the other's bounds:
     it is left unbounded (+/-inf) while the bounded one keeps its box, and a
@@ -520,7 +529,8 @@ def test_fit_all_bounded_no_warning(tmp_path, monkeypatch):
     import warnings as _w
 
     with _w.catch_warnings():
-        _w.simplefilter("error")  # any warning fails the test
+        _w.simplefilter("error")  # any other warning fails the test
+        _w.filterwarnings("ignore", r"fit\(\) is deprecated", DeprecationWarning)  # by design
         aquakin.fit(
             reactor,
             C0,
@@ -540,6 +550,7 @@ def test_fit_all_unbounded_passes_none(tmp_path, monkeypatch):
 
     with _w.catch_warnings():
         _w.simplefilter("error")
+        _w.filterwarnings("ignore", r"fit\(\) is deprecated", DeprecationWarning)  # by design
         aquakin.fit(
             reactor,
             C0,

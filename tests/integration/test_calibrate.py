@@ -434,6 +434,7 @@ def test_calibrate_time_unit_converts_t_obs(setup):
     )
 
 
+@pytest.mark.filterwarnings(r"ignore:fit\(\) is deprecated:DeprecationWarning")  # tests fit itself
 def test_fit_time_unit_converts_t_obs(setup):
     reactor, C0, t_obs, obs_clean, true_k = setup
     native = aquakin.fit(
@@ -452,6 +453,22 @@ def test_fit_time_unit_converts_t_obs(setup):
         native.params_named["A_to_B.k"], rel=1e-6
     )
     assert in_hours.params_named["A_to_B.k"] == pytest.approx(true_k, rel=1e-3)
+
+
+def test_fit_is_deprecated_and_calibrate_gives_its_point_estimate(setup):
+    """``fit`` warns that it is deprecated, and the call its warning names in its
+    place reaches the same optimum, with the mean of the squared residuals for
+    ``fit``'s sum."""
+    reactor, C0, t_obs, obs_clean, _ = setup
+    noisy = obs_clean + 0.02 * np.random.default_rng(1).standard_normal(obs_clean.shape)
+    common = dict(observed_species=["B"], time_unit="s")
+    with pytest.warns(DeprecationWarning, match=r"calibrate\(reactor, C0, observations, t_obs, "
+                      r"free_params, priors=None, laplace=False\)"):
+        old = aquakin.fit(reactor, C0, noisy, t_obs, ["A_to_B.k"], **common)
+    new = aquakin.calibrate(reactor, C0, noisy, t_obs, ["A_to_B.k"], priors=None,
+                            laplace=False, **common)
+    assert new.params_named["A_to_B.k"] == pytest.approx(old.params_named["A_to_B.k"], rel=1e-5)
+    assert new.loss == pytest.approx(old.loss / noisy.size, rel=1e-5)
 
 
 def test_recovers_known_parameter_nll_with_noise(setup):

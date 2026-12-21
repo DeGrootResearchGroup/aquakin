@@ -1,6 +1,7 @@
-"""Lightweight least-squares parameter fitting via JAX autodiff.
+"""Lightweight least-squares parameter fitting via JAX autodiff (deprecated).
 
-A box-constrained sum-of-squares fitter (SciPy L-BFGS-B over a Diffrax adjoint
+:func:`fit` is deprecated in favour of :func:`aquakin.calibrate`, which gives the
+same point estimate with ``priors=None, laplace=False``. A box-constrained sum-of-squares fitter (SciPy L-BFGS-B over a Diffrax adjoint
 gradient) for a single batch. It is the quick point-estimate sibling of the full
 :func:`aquakin.calibrate` path (which adds parameter transforms, priors, a
 Laplace posterior, free initial conditions, and multi-batch support); prefer
@@ -21,6 +22,15 @@ from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
 from aquakin.integrate.calibration.problem import _check_dataset
 from aquakin.integrate.reactor_parameters import parameter_model
+
+_DEPRECATED = (
+    "fit() is deprecated and will be removed in a future release: call "
+    "aquakin.calibrate(reactor, C0, observations, t_obs, free_params, "
+    "priors=None, laplace=False) for the same point estimate. Its loss is "
+    "the mean squared error rather than the sum, and it leaves NaN "
+    "observations out of the fit rather than refusing them."
+)
+"""What :func:`fit` warns: it is deprecated, and the call that replaces it."""
 
 
 @dataclass
@@ -67,6 +77,14 @@ def fit(
 ) -> FitResult:
     """
     Least-squares fit of selected parameters to time-series observations.
+
+    .. deprecated::
+       ``fit`` will be removed in a future release. Call
+       ``aquakin.calibrate(reactor, C0, observations, t_obs, free_params,
+       priors=None, laplace=False)`` instead, with the same ``initial_params``,
+       ``observed_species`` and ``time_unit``: it reaches the same optimum.
+       ``priors=None`` leaves out the priors a model declares, which ``fit``
+       never applied.
 
     This is the lightweight fitter: box-constrained sum-of-squares least squares
     on a single batch, with no parameter transforms, priors, Laplace posterior,
@@ -123,6 +141,11 @@ def fit(
     -------
     FitResult
 
+    Warns
+    -----
+    DeprecationWarning
+        Always: ``fit`` is deprecated in favour of :func:`aquakin.calibrate`.
+
     Notes
     -----
     Box bounds are applied per parameter from each parameter's declared
@@ -137,6 +160,7 @@ def fit(
     (concentrations in mol/L) the unscaled loss would stop at the start. The
     scale does not move the minimum, and :attr:`FitResult.loss` is unscaled.
     """
+    warnings.warn(_DEPRECATED, DeprecationWarning, stacklevel=2)
     if method != "adjoint":
         raise ValueError(f"Unknown fit method {method!r}; only 'adjoint' is supported.")
     if not free_params:
