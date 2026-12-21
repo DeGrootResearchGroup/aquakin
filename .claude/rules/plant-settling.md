@@ -89,7 +89,12 @@ families) takes its settler `tss_factors` from `_constants.lumped_tss_weights`**
 state at 0), as `build_a2o`, `build_bsm1` (unless given `tss_species`) and
 `design.sludge_metrics` do; the Takács
 `tss_factors.get(sp, 1.0)` fallback otherwise adds COD, g P and the TSS state
-together into the TSS that sets the settling velocity. A shipped composition
+together into the TSS that sets the settling velocity. **A builder passes the
+Takács settler `_constants.lumped_tss_settler_factors` with
+`tss_factors_per_model_unit=True`**: those factors are g TSS per model unit of
+each species (per mol for a precipitate), so a further per-gram unit
+conversion would be wrong and the audit would report the species as assumed to
+be in g/m3. A shipped composition
 for such a model sets the TSS state with `with_lumped_tss`, never by hand. TSS
 from a weight vector is `tss_concentration(C, tss_vec)`; the Q-weighted multi-inlet
 feed is `mixed_feed(inputs, names)` and the total inflow `total_flow(...)` (the

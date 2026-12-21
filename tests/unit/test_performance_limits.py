@@ -74,6 +74,24 @@ def test_a_percentile_is_of_the_values_or_of_the_period_means():
     assert monthly.value == pytest.approx(1.5, rel=1e-12)  # the median of 0.5, 1.5, 2.5
 
 
+def test_a_percentile_weighs_each_sample_by_the_time_it_stands_for():
+    """10 sampled 1001 times over the first day, then 1 once a day for nine
+    days: 1 holds for nine of the ten days, so the median is 1, not the 10 of
+    the most samples."""
+    t = np.concatenate([np.linspace(0.0, 1.0, 1001), np.arange(2.0, 11.0)])
+    c = np.where(t <= 1.0, 10.0, 1.0)
+    median = check_limit(t, np.full(t.shape, FLOW), c, Limit("e", "TN", 5.0, basis="percentile", q=50))
+    assert median.value == 1.0 and median.passed
+    # Weights 1 for each daily sample (total 9), 0.001 for the dense day's
+    # samples and 0.5005 for its last (at t = 1, the last 10 sorted): the 1s sit
+    # at positions 0 to 8 of 10.5005 - 0.5005 = 10 and the first 10 at 9, so
+    # the 85th percentile is halfway from 1 to 10.
+    single = check_limit(t[:1], np.full(1, FLOW), c[:1], Limit("e", "TN", 5.0, basis="percentile", q=50))
+    assert single.value == 10.0  # one sample is every percentile of itself
+    q85 = check_limit(t, np.full(t.shape, FLOW), c, Limit("e", "TN", 5.0, basis="percentile", q=85))
+    assert q85.value == pytest.approx(5.5, rel=1e-12)
+
+
 def test_time_above_is_the_fraction_of_time_over_the_limit():
     """``C = t`` on 0..10 over 7.5: the indicator is 1 from the sample at 8, so
     the trapezoid gives (0.5 + 2) / 10 = 0.25, more than the 0.2 allowed."""

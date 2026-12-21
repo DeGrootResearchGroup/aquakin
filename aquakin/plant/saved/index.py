@@ -42,6 +42,10 @@ from aquakin.utils.yaml_text import load_yaml
 #: study's data table).
 DATA_TABLE = "data"
 
+#: The table of a calibration's fitted channels at the data times
+#: (``fitted.csv``).
+FITTED_TABLE = "fitted"
+
 
 @dataclass
 class IndexInputs:
@@ -319,7 +323,13 @@ def plant_observations(data: Path | None, names: list[str], units: dict[str, str
 def data_units(units: dict, clock: str | None, time_unit: str | None) -> dict[str, str]:
     """The unit each column of a flowsheet study's data table is read in,
     ``{"<stream>.<channel>": unit, "t": unit}``: the channels' units as
-    :func:`plant_units` gives them (``units``, by stream), and ``t`` in the
-    study's ``time_unit``, else the plant's ``clock``."""
-    out = {f"{stream}.{name}": unit for stream, by in units.items() for name, unit in by.items()}
+    :func:`plant_units` gives them (``units``, by stream), but a temperature
+    in kelvin, the plant's scale it is fitted on (:func:`plant_units` labels it
+    °C for display), and ``t`` in the study's ``time_unit``, else the plant's
+    ``clock``."""
+    out = {
+        f"{stream}.{name}": "K" if name == "T" else unit
+        for stream, by in units.items()
+        for name, unit in by.items()
+    }
     return {**out, "t": time_unit or clock or ""}

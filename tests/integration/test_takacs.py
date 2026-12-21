@@ -994,9 +994,10 @@ def test_per_species_settled_start_returns_zeros_when_no_particulates_count():
 def test_a2o_and_bsm1_settlers_do_not_double_scale_mixed_unit_lumped_tss(
     part_units, tss_units, stoich_w, expected_part_factor
 ):
-    """build_a2o and build_bsm1 scale lumped_tss_weights to g TSS per gram of
-    particulate so TakacsClarifier._resolve_species_indices puts them on the
-    g/m3 basis exactly once for mixed-unit models."""
+    """build_a2o and build_bsm1 give the settler lumped_tss_weights as g TSS per
+    model unit of each particulate, flagged tss_factors_per_model_unit, so
+    TakacsClarifier._resolve_species_indices applies them as given: each solid
+    is on the g/m3 basis exactly once for mixed-unit models."""
     from aquakin.core.compiler import compile_model
     from aquakin.plant.a2o import build_a2o
     from aquakin.plant.bsm.bsm1 import build_bsm1
@@ -1022,8 +1023,9 @@ reactions:
     model = compile_model(ModelSpec.model_validate(doc))
     aer = {f"tank{i}": Aeration(kla=240.0, species="SO2") for i in (3, 4, 5)}
     for clar in (build_a2o(model).units["clarifier"], build_bsm1(model, aeration=aer).units["clarifier"]):
-        assert clar.tss_factors["XS"] == pytest.approx(0.75, rel=1e-12)
-        assert clar.tss_factors["XH"] == pytest.approx(0.75, rel=1e-12)
+        assert clar.tss_factors_per_model_unit is True
+        assert clar.tss_factors["XS"] == pytest.approx(expected_part_factor, rel=1e-12)
+        assert clar.tss_factors["XH"] == pytest.approx(expected_part_factor, rel=1e-12)
         assert clar.tss_factors["XTSS"] == 0.0
         part = dict(zip(clar.particulate_species, clar._part_tss_factors, strict=True))
         assert part["XS"] == pytest.approx(expected_part_factor, rel=1e-12)

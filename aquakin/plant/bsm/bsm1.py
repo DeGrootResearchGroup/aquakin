@@ -44,8 +44,8 @@ from aquakin.plant._builder_support import (
 )
 from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
+    lumped_tss_settler_factors,
     lumped_tss_state,
-    lumped_tss_weights_grams,
     solids_species,
     tss_weights,
 )
@@ -121,7 +121,7 @@ def _settler_tss_factors(model, settling, tss, derived: bool) -> dict[str, float
     """
     if derived:
         weights = (
-            lumped_tss_weights_grams(model)
+            lumped_tss_settler_factors(model)
             if lumped_tss_state(model) is not None
             else tss_weights(model)
         )
@@ -714,6 +714,10 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
                 _settler_tss_factors(model, settling, tss, tss_species is None)
                 if use_takacs
                 else None
+            ),
+            # Factors derived from a TSS state are g TSS per model unit already.
+            tss_factors_per_model_unit=(
+                tss_species is None and lumped_tss_state(model) is not None
             ),
         ),
         ideal_kwargs=dict(particulate_species=list(settling)),

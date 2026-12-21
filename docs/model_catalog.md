@@ -106,7 +106,9 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   orthophosphate as strengite (FePO₄) and competes to form ferrihydrite
   (Fe(OH)₃), with the rate driven by the mineral saturation index — so the
   achievable effluent phosphate carries a pH-dependent floor. The bounded rate
-  form keeps a dynamic solve differentiable. The worked example of the
+  form keeps a dynamic solve differentiable. Each precipitate adds its formula
+  mass to the suspended solids (XTSS), so the chemical sludge settles in the
+  clarifier and counts in the sludge production. The worked example of the
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
 

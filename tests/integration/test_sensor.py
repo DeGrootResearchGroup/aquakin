@@ -349,6 +349,21 @@ def test_a_solved_sensor_publishes_the_erlang_response_plus_its_noise(simple_mod
     np.testing.assert_allclose(lags, _erlang(t), rtol=1e-6, atol=1e-9)  # the state stays noiseless
 
 
+def test_noise_written_in_minutes_is_put_on_the_plants_seconds_clock(simple_model):
+    """A noise record whose times are in minutes publishes what the same record
+    in seconds does, and the solve steps onto its samples in seconds."""
+    minutes = NoiseRecord([0.0, 1.0 / 60.0, 3.0 / 60.0], [0.0, 0.4, -0.2], time_unit="min")
+    plant = _mixer_plant(simple_model, (1.0, 0.0), measured="A", tau=TAU, order=ORDER, noise=minutes)
+    t = jnp.linspace(0.0, 4.0, 9)
+    sol = plant.solve(t_span=(0.0, 4.0), t_eval=t, rtol=1e-10, atol=1e-12)
+    noise = np.interp(np.asarray(t), [0.0, 1.0, 3.0], [0.0, 0.4, -0.2])
+    np.testing.assert_allclose(_readings(plant, sol), _erlang(t) + noise, rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(plant.units["probe"].input_sample_times(), [0.0, 1.0, 3.0], rtol=1e-15)
+    with pytest.raises(ValueError, match=r"a noise record states its times in 'min'"):
+        Sensor("p", model=simple_model, measured="A", signal_name="r", tau=1.0,
+               noise=minutes).set_time_unit(None)
+
+
 @pytest.mark.parametrize(
     ("t", "value", "message"),
     [
