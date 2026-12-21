@@ -242,7 +242,17 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)*
+  framework. *(7 species, 2 reactions.)* Validated against the calcite
+  titrations of Kazadi Mbamba et al. (2015a, Fig. 1), with the measured pH
+  imposed and that paper's fitted rate coefficient (0.0025 /min): the dissolved
+  calcium lies within the paper's 95% confidence bound on its fit. Its struvite
+  solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
+  at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
+  Ca²⁺ are the totals (no ion pairs), so the struvite solubility product is
+  1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
+  (curve 4). The shipped calcite rate constant, 10 /d, is above that paper's
+  95% interval (2.6–5.5 /d), and the solubility products have no temperature
+  correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -258,3 +268,16 @@ dissolution from the free-ion activities at the operating pH.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
     the rate Jacobian stays well-conditioned and a **dynamic** solve is
     differentiable, relaxing to the same equilibrium.
+
+  **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate they leave
+  about 1 mg P/L dissolved at pH 6 and 20 mg P/L at pH 7, where ferric dosing
+  reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
+  matches the closed form from the published constants. That check is close
+  to a tautology, since it shares the two solubility products with the models,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.
