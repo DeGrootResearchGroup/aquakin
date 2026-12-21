@@ -111,9 +111,9 @@ optional hooks); these are the invariants around it.
 ### The plant clock (`Plant(name, time_unit=...)`)
 
 - **Every user-supplied quantity with a time in it is on the plant's clock**
-  (`t_span`, flows, `kla`, `t_m`, SBR phases, PI integral times) and is never
-  converted. What *is* converted happens in `Plant._resolve_time_unit`: each
-  `PlantTimeUnitAware` unit is told the unit, and influents are re-expressed.
+  (`t_span`, flows, `kla`, `t_m`, SBR phases, PI integral times) unless it states its
+  unit. Those are converted in `Plant._resolve_time_unit`: each `PlantTimeUnitAware` unit is
+  told the clock (a record's `time_unit` goes through `TimeRecord.clock_factor`); influents are re-expressed.
 - **Kinetic units scale the model's rates through `ModelTimeScaling`**; a factor
   of exactly 1 must return the term untouched (bit-identical), and
   `balance._reaction_terms_at` must apply the same factor the unit does.

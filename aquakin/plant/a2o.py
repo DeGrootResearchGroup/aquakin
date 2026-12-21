@@ -40,7 +40,7 @@ from aquakin.plant._builder_support import (
     recycle_pump_flows,
     register_recycle_streams,
 )
-from aquakin.plant._constants import lumped_tss_weights_grams, solids_species, with_lumped_tss
+from aquakin.plant._constants import lumped_tss_settler_factors, solids_species, with_lumped_tss
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
@@ -230,7 +230,8 @@ def _add_a2o_clarifier(
             height=A2O_CLARIFIER_HEIGHT,
             init_underflow_Q=Q_underflow,
             particulate_species=particulates,
-            tss_factors=lumped_tss_weights_grams(model) if use_takacs else None,
+            tss_factors=lumped_tss_settler_factors(model) if use_takacs else None,
+            tss_factors_per_model_unit=True,
         ),
         ideal_kwargs=dict(particulate_species=particulates),
     )

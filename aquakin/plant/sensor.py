@@ -114,6 +114,8 @@ class Sensor(FlowParameterized):
     out_min: float | None = None
     out_max: float | None = None
     noise: NoiseRecord | None = field(default=None, metadata={"written_when_set": True})
+    # The plant's clock, from set_time_unit: the noise's times are put on it.
+    _clock: str | None = field(default=None, init=False, repr=False, compare=False)
 
     parameter_settings = ("tau",)
 
@@ -228,7 +230,7 @@ class Sensor(FlowParameterized):
         jnp.ndarray
             A scalar.
         """
-        value = state[-1] if self.noise is None else state[-1] + self.noise.at(t)
+        value = state[-1] if self.noise is None else state[-1] + self.noise.at(t, self._clock)
         return jnp.clip(value, self.out_min, self.out_max)
 
     def input_sample_times(self) -> np.ndarray | None:
@@ -236,7 +238,20 @@ class Sensor(FlowParameterized):
         without noise (:class:`~aquakin.plant.units.SampledInputUnit`): every
         dynamic solve steps onto them, so a short feature of the noise is not
         stepped over."""
-        return None if self.noise is None else np.asarray(self.noise.t)
+        return None if self.noise is None else self.noise.times_on(self._clock)
+
+    def set_time_unit(self, time_unit: str | None) -> None:
+        """Take the plant's clock, which the noise's times are put on
+        (:class:`~aquakin.plant.units.PlantTimeUnitAware`).
+
+        Raises
+        ------
+        ValueError
+            If the noise states a time unit and the plant has none.
+        """
+        self._clock = time_unit
+        if self.noise is not None:
+            self.noise.clock_factor(time_unit)  # refused now, not at the first solve
 
     def _measured_value(self, t, inputs: dict[str, Stream], params, signals: dict | None):
         """The value the first lag is driven toward: the measured species or

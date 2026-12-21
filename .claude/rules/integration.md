@@ -215,11 +215,10 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
 - **`load_model` is cached by name** and returns the same object
   (`clear_model_cache()` resets it); the solver caches key on that identity, so
   a `CompiledModel` must not be mutated after its first solve.
-- **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by
-  model identity, solver settings and call signature, across instances.
-  `BatchReactor`, `PlugFlowReactor` and `ParticleTrackReactor` use it (the
-  batch key carries only the `t_eval` shape, the PFR key its fixed geometry);
-  `BiofilmReactor` keeps a per-instance cache.
+- **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by model identity, solver
+  settings and call signature, across instances (the batch key holds only the `t_eval` shape, the PFR key its
+  geometry); `BiofilmReactor` keeps its own. `cached_jitted_solver` builds under `jax.ensure_compile_time_eval()`:
+  a first solve inside a fit's trace would otherwise close the shared program over a tracer of that trace.
 - **Times are runtime arguments, never baked into a compiled solve or its
   key**: the batch, biofilm and plant `t0` / `t1` (the plant's diffrax,
   `forward_fast` and sensitivity solves), the particle track's sample times

@@ -258,7 +258,16 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         the model's default particulate concentrations.
     tss_factors : dict of str to float
         TSS per unit of each particulate species (g TSS/g COD); a species not
-        listed counts 1.
+        listed counts 1. With the default settling parameters, each factor is
+        taken per gram of its species and scaled from the unit the model
+        declares for the species to ``g/m3`` (kgCOD/m3 gives 1000).
+    tss_factors_per_model_unit : bool
+        ``True`` when each factor is already the TSS, in g, per unit of its
+        species as the model declares it (g TSS per mol of a precipitate held
+        in mol/m3, say), as :func:`~aquakin.plant._constants.lumped_tss_settler_factors`
+        gives for a model with a TSS state. No unit conversion is then applied,
+        and no species is reported as assumed to be in ``g/m3``. Default
+        ``False``: the factors are per gram of each species.
     size_parameters : bool
         Make ``area`` and ``height`` the plant parameters ``"<unit>.area"`` and
         ``"<unit>.height"``, for a design study that sizes the settler (default
@@ -288,6 +297,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
     tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
+    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
     interface_flux: str = "godunov"
@@ -337,7 +347,7 @@ class TakacsClarifier(SizedUnit, NamedConstantsUnit, CouplingAware):
         )
         self._part_tss_factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
         self._unconverted_tss: list = []
-        if self.settling_params == _BSM1_TAKACS_DEFAULTS:
+        if self.settling_params == _BSM1_TAKACS_DEFAULTS and not self.tss_factors_per_model_unit:
             # The default settling parameters are per g/m3 of solids, so the TSS
             # each particulate contributes is put on that basis from the unit
             # the model declares for it (kgCOD/m3 gives 1000). The per-species

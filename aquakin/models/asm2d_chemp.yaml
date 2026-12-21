@@ -23,9 +23,9 @@ model:
     phosphate SPO4 stays in ASM2d's g_P/m3, so the precipitation reactions carry
     the P molar mass (`P_MW`) to convert between the two. Both precipitations take
     alkalinity (the Fe3+ and phosphate charges leaving solution: -1.5e-3 kmol per
-    mol FePO4, -3e-3 per mol Fe(OH)3). The ferric solids are not yet counted in
-    XTSS, so the chemical sludge adds nothing to the suspended solids, the
-    settler or the sludge production.
+    mol FePO4, -3e-3 per mol Fe(OH)3). Each precipitate adds its formula
+    mass to XTSS, so the chemical sludge counts in the suspended solids, the
+    settler and the sludge production.
   references:
     - "Henze, M. et al. (2000). Activated Sludge Models ASM1, ASM2, ASM2d and ASM3. IWA STR No. 9."
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
@@ -96,6 +96,11 @@ parameters:
   # removing it from solution takes three equivalents of alkalinity, as removing
   # phosphate (iCharge_SPO4, about -1.5 per mol P) gives some back.
   iCharge_SFe3: {value: 0.003, units: "kmol/mol", bounds: [0.003, 0.003], transform: none, reference: "Fe3+ carries a charge of +3; 1 mol = 1e-3 kmol"}
+  # Suspended solids of each ferric precipitate, its formula mass: the solids
+  # are tracked in mol/m3 and XTSS in g_TSS/m3, so the chemical sludge reaches
+  # the settler, the sludge production and the effluent TSS.
+  iTSS_XFePO4: {value: 150.82, units: "g_TSS/mol", bounds: [150.82, 150.82], transform: none, reference: "Formula mass of FePO4 from the IUPAC standard atomic weights (Fe 55.845, P 30.974, O 15.999)"}
+  iTSS_XFeOH3: {value: 106.87, units: "g_TSS/mol", bounds: [106.87, 106.87], transform: none, reference: "Formula mass of Fe(OH)3 from the IUPAC standard atomic weights (Fe 55.845, O 15.999, H 1.008)"}
 
 reactions:
   - name: FePO4_precipitation
@@ -108,6 +113,7 @@ reactions:
       # -1.5e-3 kmol alkalinity per mol, the acid the precipitation releases.
       SALK: "(-1) * P_MW * iCharge_SPO4 - iCharge_SFe3"
       X_FePO4: 1.0
+      XTSS: iTSS_XFePO4
 
   - name: FeOH3_precipitation
     description: "Fe3+ + 3 OH- -> Fe(OH)3 (saturation-index bounded-driver kinetics)."
@@ -117,3 +123,4 @@ reactions:
       # Fe3+ + 3 H2O -> Fe(OH)3 + 3 H+: -3e-3 kmol alkalinity per mol.
       SALK: "(-1) * iCharge_SFe3"
       X_FeOH3: 1.0
+      XTSS: iTSS_XFeOH3

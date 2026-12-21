@@ -13,7 +13,7 @@ SHIPPED = {
     "asm1": "bca960883e4d4af85e5a7618ec5c6c912d414be4328d99bbfb3d60df32f147c7",
     "asm1_ammonia_limitation": "2f87c5f5cac97ff338df499931314e00f4575d9df807d03bc46f459bb9a39807",
     "asm2d": "80cdda5a301eafb82e7cc60e4c793a739a0dce8d0b76b209c72224ff54002948",
-    "asm2d_chemp": "fb0798d6f6a9269a24482d170f6ef867b636636a056bd5dcf061ac682c8b2ebb",
+    "asm2d_chemp": "70a6a7ba42f5071c6fdcce12d28324ed52ae67616ecfc06a7c4e77232c7ed4cf",
     "asm2d_tud": "3e564730ed64abea61ba7008e6de59bf6d98ec52481bd0d02ec798fe6fdd9240",
     "asm3": "bbf75f30edb17b3299b7b2fd53872f115c080b73edb24a55b18de5ecd426e085",
     "asm3_2step": "42bf2d766c93b1abfa47cfdd6ef6e6f637736e761194c5abe1af5709370cefae",

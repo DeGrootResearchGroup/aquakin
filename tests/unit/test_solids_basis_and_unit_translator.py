@@ -146,6 +146,24 @@ def test_settler_reports_solids_declared_in_moles(asm1):
     assert mine.assumed_units() == {}
 
 
+def test_settler_takes_factors_per_model_unit_as_given(asm1, asm1_kg):
+    """With ``tss_factors_per_model_unit``, each factor is already g TSS per
+    unit of its species as the model declares it: the settler applies it as
+    given (no x1000 for a kg/m3 species) and reports no solid declared in moles
+    as assumed to be in g/m3."""
+    given = {"XS": 0.75, "XB_H": 113.0}
+    molar = dataclasses.replace(asm1_kg, species_units={**asm1_kg.species_units, "XB_H": "mol/m3"})
+    kwargs = dict(area=1500.0, height=4.0, underflow_Q=1.0e4, tss_factors=given)
+    per_unit = TakacsClarifier("u", molar, tss_factors_per_model_unit=True, **kwargs)
+    per_gram = TakacsClarifier("g", molar, **kwargs)
+    used = dict(zip(per_unit.particulate_species, per_unit._part_tss_factors, strict=True))
+    scaled = dict(zip(per_gram.particulate_species, per_gram._part_tss_factors, strict=True))
+    assert (used["XS"], used["XB_H"]) == (0.75, 113.0)
+    assert scaled["XS"] == pytest.approx(750.0, rel=1e-12)
+    assert per_unit.assumed_units() == {}
+    assert per_gram.assumed_units() == {"XB_H": "g/m3"}
+
+
 # ----- the unit-scaling translator ------------------------------------------------
 
 
