@@ -82,6 +82,12 @@ involved and the undetermined combination named
 calibration's optimum, with `loss="nll"` and no prior, the matrix equals the
 fit's Gauss-Newton Laplace Hessian (`joint_hessian` with `include_ic=True`).
 
+An experiment's `sigma` is in the model's units. For noise given in another
+unit, name it per species: `Experiment(..., sigma=20.0, sigma_units={"O3":
+"ug/L"})` converts it, and a unit of another quantity is refused. An
+`observation_fn`'s outputs have no declared unit, so their `sigma` is given in
+their own unit.
+
 ## Fisher information of any forward model
 
 `aquakin.fisher_information_from_fn` gives the Fisher information of a forward

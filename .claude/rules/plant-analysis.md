@@ -144,7 +144,11 @@ measured channel is linear in the stream. It reuses
 transforms, priors, the forward/reverse dispatch) and `_scaled_rows` (noise,
 mask, relative sigma, transform chain) are shared with
 `plant_fisher_information`, so a candidate's score is exactly the criterion
-of its own `plant_fisher_information`. Covered by
+of its own `plant_fisher_information`. Noise given in another unit (a
+`NoiseConfig`'s `units`, a `SensorSet`'s `sigma_units`) goes through
+`_in_plant_units` with the factors of `plant/calibrate.py`'s `unit_factors`,
+which `Plant.calibrate(observation_units=)` uses too: one conversion for data
+and noise. Covered by
 `tests/integration/test_plant_identifiability.py` (closed-form CSTR
 information in both modes, the hand-built `solve_sensitivity` Jacobian on the
 CSTR and on a downstream unit of a two-tank plant, forward = reverse, the Laplace-Hessian equality,
