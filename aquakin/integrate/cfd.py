@@ -35,6 +35,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.conditions import refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     friendly_solve_errors,
@@ -219,14 +220,21 @@ class CFDReactor(SolverAttributes):
                 f"conditions is missing required field(s): {sorted(missing)}. "
                 f"Provided: {sorted(conditions)}"
             )
-        cond_jax: dict[str, jnp.ndarray] = {}
+        cond_np: dict[str, np.ndarray] = {}
         for name in self.model.conditions_required:
             arr = np.asarray(conditions[name], dtype=np.float64)
             if arr.shape != (n_cells,):
                 raise ValueError(
                     f"conditions[{name!r}] has shape {arr.shape}, expected ({n_cells},)."
                 )
-            cond_jax[name] = jnp.asarray(arr)
+            cond_np[name] = arr
+        # A non-finite cell is on no scale: ``on_nan`` decides what becomes of it.
+        refuse_conditions_on_other_scale(
+            self.model.condition_units,
+            {name: arr[np.isfinite(arr)] for name, arr in cond_np.items()},
+            "CFDReactor.step",
+        )
+        cond_jax = {name: jnp.asarray(arr) for name, arr in cond_np.items()}
 
         dt_f = float(dt)
         if not (dt_f > 0):

@@ -36,7 +36,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
-from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
+from aquakin.core.conditions import SpatialConditions
 from aquakin.core.hints import did_you_mean
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.model import CompiledModel
@@ -55,7 +55,7 @@ from aquakin.integrate._common import (
     resolve_layered_atol,
     validate_t_eval,
 )
-from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
@@ -280,7 +280,7 @@ def _require_nonnegative(value, what: str):
         raise ValueError(f"{what} must be finite and >= 0, got {number}.")
 
 
-class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
+class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
     """The method-of-lines solve both axial-flow reactors share.
 
     A subclass sets ``self._fluxes(cells, inlet, dispersion) -> face fluxes``
@@ -305,9 +305,6 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
     def _setup(self, model, conditions, grid: Grid1D, settings: SolverSettings, inlet=None) -> None:
         conditions.validate_required(model.conditions_required)
-        refuse_conditions_on_other_scale(
-            model.condition_units, conditions.fields, type(self).__name__
-        )
         n_locations = max(conditions.n_locations, 1)
         if n_locations not in (1, grid.n_cells):
             raise ValueError(
@@ -387,7 +384,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin):
 
     def _fields(self, conditions):
         """The condition fields of a call: its override, or the reactor's own."""
-        active = conditions if conditions is not None else self.conditions
+        active = self._active_conditions(conditions)
         if active.n_locations != self.conditions.n_locations:
             raise ValueError(
                 f"conditions override must have n_locations={self.conditions.n_locations}, "
