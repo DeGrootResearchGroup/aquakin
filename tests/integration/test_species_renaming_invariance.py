@@ -142,6 +142,19 @@ def test_composition_and_nitrogen_forms_do_not_depend_on_species_names(name):
 
 
 @pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
+def test_the_conservation_check_does_not_depend_on_species_names(name):
+    """``check_conservation`` reports the same reactions, quantities and
+    residuals (the N2 credit finds nitrate and N2 by their declared nitrogen
+    form, not their names)."""
+    original, renamed = _pair(name)
+
+    def report(model):
+        return sorted((r, q, round(float(v), 12)) for r, q, v in model.check_conservation())
+
+    assert report(renamed) == report(original)
+
+
+@pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
 @pytest.mark.parametrize("channel", _CHANNELS)
 def test_measured_composition_channels_do_not_depend_on_species_names(name, channel):
     """A measured channel (COD, TKN, NOx, TN, TP) weighs the same species by the
