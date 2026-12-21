@@ -219,4 +219,9 @@ def test_shipped_acknowledgements_are_pinned():
             ("gas_outflow_ch4", "C"),
             ("gas_outflow_co2", "C"),
         },
+        "wats_sewer": {
+            ("sulfide_chemoxidation_bulk", "COD"),
+            ("sulfide_biooxidation_bulk", "COD"),
+            ("sulfide_oxidation_biofilm", "COD"),
+        },
     }

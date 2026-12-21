@@ -186,3 +186,73 @@ def test_biofilm_hydrolysis_uses_the_water_phase_temperature_coefficient(net, re
     r20 = rate(20.0)
     assert r20 > 0.0
     np.testing.assert_allclose(rate(10.0) / r20, a_w**-10.0, rtol=1e-10)
+
+
+def _rates_at(net, cond, **state):
+    si = net.species_index
+    C = np.asarray(net.default_concentrations(), dtype=float).copy()
+    for name, value in state.items():
+        C[si[name]] = value
+    r = net.rates(jnp.asarray(C), net.default_parameters(), cond.fields, 0)
+    return dict(zip(net.reaction_names, np.asarray(r).tolist(), strict=True))
+
+
+def test_anoxic_growth_runs_at_jiang_s_reduction_factor(net, cond):
+    """Anoxic bulk growth on S_B is aerobic growth's rate times eta_NO = 0.51,
+    Jiang et al. (2009) Table 2 (#1584), with the oxygen and nitrate switches
+    taking the place of the oxygen Monod term."""
+    p = net.default_parameters()
+    k_o, k_no = (float(p[net.param_index[n]]) for n in ("k_o", "k_no"))
+    so, sno = 0.02, 1.5
+    r = _rates_at(net, cond, S_O=so, S_NO=sno, S_B=40.0, X_BH=30.0)
+    aer_switch = so / (k_o + so)
+    anox_switch = sno / (k_no + sno) * k_o / (k_o + so)
+    ratio = r["anox_growth_SB_bulk"] / r["aer_growth_SB_bulk"]
+    assert ratio == pytest.approx(0.51 * anox_switch / aer_switch, rel=1e-12)
+
+
+def test_fermentation_is_half_saturated_at_calabro_s_k_fe(net, cond):
+    """Bulk fermentation is half its S_B-saturated rate at S_B = K_fe = 20 g COD/m3,
+    the default of Calabro et al. (2009) Table 1 (#1584)."""
+    anaerobic = {"S_O": 0.0, "S_NO": 0.0, "X_BH": 30.0}
+    at_k = _rates_at(net, cond, S_B=20.0, **anaerobic)["fermentation_bulk"]
+    plenty = 1.0e7
+    saturated = _rates_at(net, cond, S_B=plenty, **anaerobic)["fermentation_bulk"]
+    assert at_k == pytest.approx(0.5 * saturated * (plenty + 20.0) / plenty, rel=1e-12)
+
+
+#: Sulfide oxidized per O2 consumed (g S/g O2): chemical, Nielsen et al. (2004)
+#: p. 192; biological, Nielsen et al. (2006) Table 5 and, in the biofilm,
+#: Nielsen et al. (2005).
+_RC = {
+    "sulfide_chemoxidation_bulk": 0.8,
+    "sulfide_biooxidation_bulk": 2.0,
+    "sulfide_oxidation_biofilm": 2.0,
+}
+
+
+@pytest.mark.parametrize("reaction", sorted(_RC))
+def test_sulfide_oxidation_takes_one_over_rc_of_oxygen(net, reaction):
+    """Each sulfide oxidation consumes 1/RC g O2 per g S (book Table 9.4, #1584),
+    not the 2 g O2/g S of complete oxidation to sulfate, and moves the sulfur to
+    S_SO4 unchanged."""
+    S = np.asarray(net.compute_stoich(net.default_parameters()))
+    row = S[net.reaction_names.index(reaction)]
+    si = net.species_index
+    assert row[si["S_O"]] == pytest.approx(-1.0 / _RC[reaction], rel=1e-12)
+    assert row[si["sumS"]] == -1.0
+    assert row[si["S_SO4"]] == 1.0
+
+
+def test_only_the_sulfide_oxidations_acknowledge_a_cod_imbalance_of_the_kept_sulfur(net):
+    """The three oxidations book their partly oxidized sulfur as sulfate (COD 0)
+    while consuming 1/RC g O2, so each loses exactly 2 - 1/RC g COD per g S, and
+    nothing else in the model is acknowledged: the entries cannot hide another
+    imbalance."""
+    from aquakin.utils.balance import conservation_findings
+
+    findings, held, stale = conservation_findings(net, net.composition())
+    assert findings == [] and stale == []
+    assert {(a.reaction, a.quantity) for a in held} == {(r, "COD") for r in _RC}
+    for a in held:
+        assert a.residual == pytest.approx(1.0 / _RC[a.reaction] - 2.0, rel=1e-12)

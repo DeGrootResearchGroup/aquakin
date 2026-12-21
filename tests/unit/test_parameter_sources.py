@@ -44,7 +44,7 @@ RECORDED_UNSOURCED = {
     "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
     "aquakin/models/precipitation_struvite_calcite.yaml": 2,
     "aquakin/models/uv_h2o2.yaml": 3,
-    "aquakin/models/wats_sewer.yaml": 41,
+    "aquakin/models/wats_sewer.yaml": 39,
     "examples/ozone_demand.yaml": 2,
     "examples/plantwide/models/plantwide_bio_p.yaml": 55,
     "examples/plantwide/models/plantwide_core.yaml": 54,
