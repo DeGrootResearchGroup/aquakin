@@ -174,13 +174,13 @@ def test_the_declared_composition_does_not_follow_the_populations(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def renamed_adm1(tmp_path_factory):
-    """ADM1 with a biomass, a substrate and its dissolved methane renamed."""
-    from tests.helpers import renamed_model_file
+def renamed_adm1():
+    """ADM1 with every species renamed, and the new name of each."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
 
-    renames = {"X_su": "X_methylotrophs", "S_su": "sugars", "S_ch4": "methane"}
-    path = renamed_model_file(tmp_path_factory.mktemp("adm1"), "adm1", renames)
-    return aquakin.load_model_from_file(path), renames
+    data = shipped_model_data("adm1")
+    return compiled(with_renamed_species(data)), renamed_species(data)
 
 
 def test_a_declared_biomass_of_any_name_gets_the_biomass_content(renamed_adm1):
@@ -192,7 +192,7 @@ def test_a_declared_biomass_of_any_name_gets_the_biomass_content(renamed_adm1):
     comp, base = renamed.composition(), shipped.composition()
     for old, new in renames.items():
         assert comp[new] == base[old]
-    assert comp["X_methylotrophs"]["N"] == 14 * float(
+    assert comp[renames["X_su"]]["N"] == 14 * float(
         shipped.default_parameters()[shipped.param_index["N_bac"]]
     )
 
@@ -208,8 +208,8 @@ def test_a_renamed_adm1_measures_what_adm1_measures(renamed_adm1):
     channels = ("COD", "TKN", "TN")
     got, want = measure_map(renamed, channels).W, measure_map(shipped, channels).W
     np.testing.assert_array_equal(got, want)
-    assert got[renamed.species_index["methane"], 0] == 0.0
-    assert got[renamed.species_index["sugars"], 0] == 1000.0
+    assert got[renamed.species_index[renames["S_ch4"]], 0] == 0.0
+    assert got[renamed.species_index[renames["S_su"]], 0] == 1000.0
 
 
 def test_stores_carry_cod_and_polyphosphate_carries_phosphorus():
@@ -394,24 +394,26 @@ def test_dissolved_gas_needs_a_composition_and_the_liquid(tmp_path, phase, compo
 
 
 @pytest.fixture(scope="module", params=[("asm1", "SNO"), ("wats_sewer", "S_NO")], ids=str)
-def renamed_nitrate(request, tmp_path_factory):
-    """``(shipped model, the same model with its nitrate renamed "nitrate")``."""
-    from tests.helpers import renamed_model_file
+def renamed_nitrate(request):
+    """``(shipped model, its nitrate's new name, the model with every species renamed)``."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
 
     name, old = request.param
-    path = renamed_model_file(tmp_path_factory.mktemp(name), name, {old: "nitrate"})
-    return aquakin.load_model(name), old, aquakin.load_model_from_file(path)
+    data = shipped_model_data(name)
+    renamed = compiled(with_renamed_species(data))
+    return aquakin.load_model(name), renamed_species(data)[old], renamed
 
 
 def test_a_renamed_nitrate_keeps_its_dinitrogen_credit(renamed_nitrate):
     """The nitrate is the species declared ``nitrogen_form: oxidized``, not one
     of a list of names: renaming it changes neither the N2 credit nor the
-    audit (#1612; a name list left a nitrate called "nitrate" uncredited, so
+    audit (#1612; a name list left a nitrate of another name uncredited, so
     ASM1's anoxic growth broke COD and N)."""
     from aquakin.utils.balance import dinitrogen_credit, resolve_nitrate_species
 
-    shipped, old, renamed = renamed_nitrate
-    assert resolve_nitrate_species(renamed, None) == "nitrate"
+    shipped, nitrate, renamed = renamed_nitrate
+    assert resolve_nitrate_species(renamed, None) == nitrate
     credits = []
     for net in (shipped, renamed):
         stoich = np.asarray(net.compute_stoich(net.default_parameters()))
