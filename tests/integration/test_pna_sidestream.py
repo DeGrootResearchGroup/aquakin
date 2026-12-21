@@ -6,8 +6,9 @@ steady state: anammox is retained, NOB are out-competed for nitrite and wash
 out, and most of the ammonium leaves as N2 with no organic carbon. At the
 measured anammox growth rate (Strous et al. 1998) anammox survives only with
 the sludge retained; the tank's hydraulic retention alone washes it out. This is a long (slow-anammox) plant solve, so it runs in the
-merge-only slow suite; the gradient through the same plant is checked over a
-short window in the fast tier.
+merge-only slow suite, as does the gradient through the same plant over a
+short window; the fast tier checks that gradient through a batch solve of the
+model (test_asm_family.py).
 """
 import jax
 import jax.numpy as jnp
