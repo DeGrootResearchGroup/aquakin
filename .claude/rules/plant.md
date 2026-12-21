@@ -115,7 +115,8 @@ optional hooks); these are the invariants around it.
   of exactly 1 must return the term untouched (bit-identical), and
   `balance._reaction_terms_at` must apply the same factor the unit does.
 - **A new unit with a built-in time constant implements `set_time_unit`** (converting its constant, as UV, the primary
-  clarifier and Takács do), not `assumed_units`.
+  clarifier and Takács do), not `assumed_units`; **a published per-day default a user may leave unset is a
+  `clock_defaults.day_default` field** (`None`; `fill_plant` gives it on the clock before a solve or `to_spec` reads it).
 - A missing `time_unit` is deprecated (inferred with a `FutureWarning`). The
   builders (`build_bsm1`, `build_bsm2`, `build_a2o`) pass `"d"`.
 
