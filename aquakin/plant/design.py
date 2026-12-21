@@ -543,11 +543,11 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
-    params_full = solution_parameters(plant, solution, params)
     reactors = _reactor_units(plant, reactor_units)
     model = unit_model(plant.units[reactors[0]])
     if model is None:
         raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
+    params_full = solution_parameters(plant, solution, params)
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
     tss_of(model)

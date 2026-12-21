@@ -565,9 +565,10 @@ def test_time_unit_override_leaves_bsm2_metrics_unchanged(bsm2_asm1, adm1):
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     states = jnp.stack([y0, y0])
-    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
+    days = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant, params=params)
     hours = PlantSolution(
-        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h"
+        t=jnp.asarray([0.0, 24.0]), state=states, plant=plant, _requested_time_unit="h",
+        params=params,
     )
     np.testing.assert_allclose(np.asarray(hours.t_native), [0.0, 1.0])
 
@@ -605,7 +606,7 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     params = bsm2_parameters(bsm2_asm1, adm1)
     y0 = bsm2_warm_start(plant)
     t = jnp.asarray([0.0, 0.5, 1.0])
-    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant)
+    sol = PlantSolution(t=t, state=jnp.stack([y0 * (1.0 + 0.01 * i) for i in range(3)]), plant=plant, params=params)
     ev = evaluate_bsm2(plant, sol, params)
 
     net_heating = max(0.0, ev.heating_energy - 7.0 * ev.methane_production)

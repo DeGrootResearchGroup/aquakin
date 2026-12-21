@@ -69,7 +69,7 @@ def test_its_streams_and_figures_are_read_at_that_vector(solved):
                              waste_port="sludge_split.was")
     explicit = sludge_metrics(plant, sol, params, effluent_port="clarifier.overflow",
                               waste_port="sludge_split.was")
-    assert metrics.SRT == pytest.approx(explicit.SRT, rel=1e-12)
+    assert pytest.approx(explicit.SRT, rel=1e-12) == metrics.SRT
     assert plant.mass_balance(sol).summary() == plant.mass_balance(sol, params=params).summary()
 
 

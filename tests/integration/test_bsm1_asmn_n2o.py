@@ -40,7 +40,7 @@ def test_kla_history_reads_defaults_of_a_plant_that_was_never_solved(asmn_n2o):
     tanks = ["tank3", "tank4", "tank5"]
     plant = _plant(asmn_n2o)
     y = plant.initial_state()
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y, y]), plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y, y]), plant=plant, params=plant.default_parameters())
 
     kla = kla_history(plant, sol, None, tanks)
 
@@ -48,7 +48,7 @@ def test_kla_history_reads_defaults_of_a_plant_that_was_never_solved(asmn_n2o):
     # taken here must be that one, not an empty one that reads as no setpoints.
     reference = _plant(asmn_n2o)
     reference._build_parameter_layout()
-    ref_sol = PlantSolution(t=sol.t, state=sol.state, plant=reference)
+    ref_sol = PlantSolution(t=sol.t, state=sol.state, plant=reference, params=reference.default_parameters())
     expected = kla_history(reference, ref_sol, None, tanks)
 
     assert kla.shape == (2, 3)

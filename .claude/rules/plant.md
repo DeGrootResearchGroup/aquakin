@@ -147,6 +147,11 @@ optional hooks); these are the invariants around it.
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
   cached on the solution (`Plant._cached_streams`); do not add a per-stream or per-time loop.
+- **A solution is read at the parameters it was solved with** (owner's decision, #1478): every solve stores its full
+  vector on the `PlantSolution` (`params=`, also a restored one), and every reader that takes a solution resolves
+  `params` through `solution_parameters.solution_parameters` (omitted: the stored one; another: refused by name; none
+  stored: `params` required), never `plant.default_parameters()`. A test that reads states at other parameters builds
+  a `PlantSolution` without `params`.
 - **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
   never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to

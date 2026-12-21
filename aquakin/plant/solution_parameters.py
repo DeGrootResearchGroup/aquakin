@@ -52,6 +52,8 @@ def solution_parameters(plant, solution, params=None):
         given.
     """
     stored = solution.params
+    if stored is not None:
+        stored = plant._coerce_params(stored)  # a vector given by hand may be kinetic-only
     if params is None:
         if stored is None:
             raise ValueError(
