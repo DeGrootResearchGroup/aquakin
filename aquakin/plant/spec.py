@@ -1371,7 +1371,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
             # aeration the class refuses (a negative kla) builds no plant, so it
             # has no filled form: it is compared, and saved, as written.
             try:
-                filled = filled_aeration(settings_of[k], v) if v else v
+                filled = filled_aeration(v) if v else v
             except ValueError:
                 filled = v
             out[k] = {
