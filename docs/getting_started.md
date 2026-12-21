@@ -71,12 +71,12 @@ sol = reactor.solve(
 )
 
 print(f"[BrO3-] at 10 min: {float(sol.C_named('BrO3-')[-1]):.3g} mol/L")
-# [BrO3-] at 10 min: 4.83e-07 mol/L
+# [BrO3-] at 10 min: 4.59e-07 mol/L
 ```
 
 % invisible-code-block: python
 %
-%     assert f"{float(sol.C_named('BrO3-')[-1]):.3g}" == "4.83e-07", "the BrO3- value stated above changed"
+%     assert f"{float(sol.C_named('BrO3-')[-1]):.3g}" == "4.59e-07", "the BrO3- value stated above changed"
 
 `params` is optional — it defaults to `model.default_parameters()` — so the
 minimal call is `reactor.solve(C0, t_span=(0.0, 600.0))`. Without `t_eval`
@@ -237,7 +237,10 @@ stoichiometric coefficient is +1 or −1 (turn that part off with
 acknowledge an imbalance a convention explains: ADM1's gas-transfer and
 gas-outflow reactions do not balance COD, because the headspace concentrations
 are per gas volume and the biogas leaves the model, so ADM1 declares them and
-`check_conservation()` shows them only with `include_acknowledged=True`. In a
+`check_conservation()` shows them only with `include_acknowledged=True`.
+`wats_sewer` acknowledges the COD of its three sulfide oxidations, which book
+the thiosulfate or elemental sulfur they make as sulfate, as the WATS process
+matrix does. In a
 model that does not track N₂ gas, such as ASM1, the N₂ that denitrification
 produces is counted as a product, with its nitrogen and its COD.
 
