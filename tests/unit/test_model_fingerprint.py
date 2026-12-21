@@ -16,11 +16,11 @@ SHIPPED = {
     "asm2d_chemp": "5768307a3c012396035325c836fb63911476f7beb80bdf5d64920069a7ba419c",
     "asm2d_tud": "6b7640ab0f41cd828ab284671066335ef07246b821fc3f2ea208bb3a4112e7e1",
     "asm3": "51f3c36682bd8b8a43dddf0c71bb1217ad2298d26960569d017c0c13b9fe395f",
-    "asm3_2step": "6ed4fe35f2dc6cf799836b7982e5fce9970b0fb091fbcf8c918ef46e6e545506",
-    "asm3_2step_anammox": "a1082ac822ef44d9082fe3f1e5b8d97c5a29d1b64c47e943fe5761efbd471d5d",
-    "asm3_2step_comammox": "3f9eb81dcfb0c16711b94b9d02aaf6daee1d9f3eecc81f6bd6ee58451de45fe9",
-    "asm3_2step_n2o": "718fce3cb5e3a6a322fd46430b531fb018414ff979ea525c56c2469c6f4a29db",
-    "asm3_2step_n2o_nhx": "07274d40f6dc3e1aee37eea53960c7220118b4c7cdf9051ea0000c03e220d07a",
+    "asm3_2step": "7c983d3f98237e5cd3777184816f5c4571cd5276d74825457cc5f79a6a7c1e46",
+    "asm3_2step_anammox": "21aa11881725aba4987799f3f3f885a5eccc1e23224b4e3e937b48593658039a",
+    "asm3_2step_comammox": "ad2b4c64bde6edc1c94b85a9b45b991c4d41f3e1075e17311a472c3257b2215f",
+    "asm3_2step_n2o": "aaccb0e43058cd9e7439a87ba8f4baf55d3831b593f736823b59f741ad1ab044",
+    "asm3_2step_n2o_nhx": "9ed7dbb0fc07447c9b81a23f5f7efbd241f572fef3459bd04b19ad5040615a97",
     "asm3_biop": "564e01da369d93253910b75c5d47a3a9d93073ac9b5b8126b93e7fedcd7bc0d6",
     "asmn_n2o": "f17f7a61b528b35e110cabcb18ac731b82e966538a0c159243b663b7101d4c39",
     "ozone_bromate": "6c2432dbdb0dfd2e1bb9ed8929eb4f0044b721873a63b578ef8bb69ce447567a",
@@ -29,7 +29,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_equilibrium": "f2f5b40c5897b28f136a4af050f73947c81fd0138faba8dae565966f59f8a1ab",
     "precipitation_struvite_calcite": "cbbffc6eba950247821eeb89841088dca17f4323419bba7c425b5a133f3279c5",
     "uv_h2o2": "477f011b6d3b176843d1fef0069cb796064a6df1b70588b781e8780cdc0fbcb1",
-    "wats_sewer": "06c300f4b85d5530415b14afa895f4ed9974fba1d12aef6ce7bd391374deb9d5",}
+    "wats_sewer": "0acadbec64c061ba32252db086657fcd695776e8bb5faacb2ac4e22186b3b686",}
 
 
 def test_every_shipped_model_is_recorded():

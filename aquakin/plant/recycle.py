@@ -277,25 +277,13 @@ class RecycleResolver:
             gx = G(x)
             return jax.tree_util.tree_map(lambda a, b: a - b, x, gx)
 
-        def _relerr(x, xn):
-            # Per-leaf relative step (each channel -- a Q ~ 1e3, a C ~ 1e0 -- has
-            # its own scale), then the worst across leaves.
-            rel = jnp.array(0.0)
-            for a, b in zip(
-                jax.tree_util.tree_leaves(x), jax.tree_util.tree_leaves(xn), strict=True
-            ):
-                step = jnp.max(jnp.abs(b - a))
-                scale = jnp.max(jnp.abs(a)) + 1e-9
-                rel = jnp.maximum(rel, step / scale)
-            return rel
-
         def solve_root(f, init):
             def body(carry):
                 x, _err, i = carry
                 # G(x) = x - f(x): one nonlinear sweep, read back recycle edges.
                 fx = f(x)
                 xn = jax.tree_util.tree_map(lambda a, b: a - b, x, fx)
-                return xn, _relerr(x, xn), i + 1
+                return xn, _relative_step(x, xn), i + 1
 
             def cond(carry):
                 _x, err, i = carry
@@ -545,6 +533,11 @@ class RecycleResolver:
             return
 
         signals = self.plant._compute_signals(t, states, params_full)
+        if self.plant.recycle_tol is not None:
+            # The adaptive refine closes the fixed point to recycle_tol, so the
+            # mop-up passes have nothing left to remove unless it stopped short.
+            self._check_recycle_refine(t, states, params_full, signals)
+            return
 
         def sweep(passes):
             streams: dict[tuple[str | None, str], Stream] = {}
@@ -594,6 +587,64 @@ class RecycleResolver:
                 f"Plant(..., recycle_passes={deeper})) until this warning clears.",
                 stacklevel=3,
             )
+
+    def _check_recycle_refine(self, t, states, params_full, signals) -> None:
+        """Warn if the adaptive recycle refine stopped at ``recycle_max_passes``
+        before closing the fixed point to ``recycle_tol``.
+
+        The refine iterates ``x <- G(x)``, whose error falls by the loop's
+        contraction ``rho`` per pass, so a loop that returns nearly all of what it
+        receives (a thickener's underflow sent back to its own inlet returns its
+        captured solids, ``rho`` ~ the capture) needs ``log(tol) / log(rho)``
+        passes, far past the default cap. Two more passes from the refined
+        point measure the step left and ``rho``; a step above ten times
+        ``recycle_tol`` means the cap was hit and the recycle streams (flows
+        included) are not consistent. The warning names the loop and the
+        ``recycle_max_passes`` that would close it, or says that the loop does
+        not contract (``rho >= 1``) and no pass count will. Concrete-only.
+        """
+        keys = self.plant._recycle_keys
+        resolved_flows = self._resolve_flows(t, params_full, states, signals=signals)
+        refined = self._resolve_recycle_concentrations(
+            t, states, params_full, resolved_flows, signals
+        )
+        forward_full = self._recycle_context(t, states, params_full, resolved_flows, signals)[5]
+        T = {k: refined[k].scalars.get("T") for k in keys}
+
+        def G(Q, C):
+            Cn, _, Qn = forward_full(Q, C, T)
+            return Qn, Cn
+
+        x0 = ({k: refined[k].Q for k in keys}, {k: refined[k].C for k in keys})
+        x1 = G(*x0)
+        x2 = G(*x1)
+        left = float(_relative_step(x0, x1))
+        tol = self.plant.recycle_tol
+        assert tol is not None, "called only when the refine runs"
+        if left <= 10.0 * tol:
+            return
+        rho = float(_relative_step(x1, x2, ref=x0)) / left
+        units = _loop_units(self.plant.connections, self.plant._recycle_conns)
+        loop = ", ".join(repr(u) for u in self.plant._unit_order if u in units)
+        cap = self.plant.recycle_max_passes
+        if rho < 1.0:
+            needed = cap + int(np.ceil(np.log(tol / left) / np.log(rho)))
+            advice = (
+                f"it closes by about {rho:.4g} per pass, so it needs about {needed}: "
+                f"raise it, e.g. Plant(..., recycle_max_passes={int(np.ceil(1.5 * needed))})"
+            )
+        else:
+            advice = (
+                f"it does not close (each pass changes them by {rho:.4g} times the last), "
+                "so no pass count will: send more of the loop's flow out of it"
+            )
+        warnings.warn(
+            f"The recycle streams through {loop} did not converge to recycle_tol={tol:g} "
+            f"within recycle_max_passes={cap}: they still change by {left:.3g} (relative) "
+            f"per pass, so the flows and concentrations round the loop are not consistent. "
+            f"{advice[0].upper()}{advice[1:]}.",
+            stacklevel=4,
+        )
 
     def _check_recycle_map_constant(
         self,
@@ -1055,6 +1106,26 @@ class RecycleResolver:
 #: is refused as having no outlet. A real split passes on at most its inflow, so
 #: a valid plant's eigenvalues stay below 1 by the share of flow that leaves.
 CLOSED_LOOP_TOL = 1e-9
+
+
+def _relative_step(x, xn, ref=None):
+    """The largest relative change from ``x`` to ``xn``, two pytrees of the
+    recycle streams: per leaf (a flow ~ 1e3 and a concentration ~ 1e0 each have
+    their own scale), then the worst across leaves. Each leaf is scaled by its
+    magnitude in ``ref`` (``x`` by default), so two steps measured against one
+    ``ref`` compare."""
+    leaves = zip(
+        jax.tree_util.tree_leaves(x),
+        jax.tree_util.tree_leaves(xn),
+        jax.tree_util.tree_leaves(x if ref is None else ref),
+        strict=True,
+    )
+    rel = jnp.array(0.0)
+    for a, b, r in leaves:
+        step = jnp.max(jnp.abs(b - a))
+        scale = jnp.max(jnp.abs(r)) + 1e-9
+        rel = jnp.maximum(rel, step / scale)
+    return rel
 
 
 def _loop_units(connections, edges) -> set[str]:

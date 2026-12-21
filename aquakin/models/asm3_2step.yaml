@@ -346,7 +346,9 @@ reactions:
   # ---- Nitrite-oxidising bacteria (NOB) ---------------------------------------
   - name: Aerobic_growth_of_XNOB_nitratation
     description: "Aerobic growth of XNOB (nitratation, NO2 -> NO3)."
-    rate: "muNOB * M_SO2_NOB * M_SNO2_NOB * M_SALK_N * [XNOB]"
+    # Kaelin et al. (2009) Table 1, process 17: ammonium is the N source for
+    # NOB biomass, switched with the heterotrophs' K_H,NH4.
+    rate: "muNOB * M_SO2_NOB * M_SNO2_NOB * M_SALK_N * M_SNH4_H * [XNOB]"
     stoichiometry:
       SO2: "1 - (16/14) / YNOB"
       SNH4: "(-1) * iN_BM"

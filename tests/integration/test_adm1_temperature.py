@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from aquakin.core.ph_solver import equilibrium_constants
-from aquakin.plant import InfluentSeries, Plant
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant
 from aquakin.plant.biogas import digester_gas
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.results import PlantSolution
@@ -141,3 +141,37 @@ def test_reported_biogas_is_the_gas_the_model_vents_at_T(adm1, lone_digester, T)
         assert implied == pytest.approx(P_gas, rel=1e-9)
     else:  # the model stops venting below atmospheric pressure
         assert rate == 0.0
+
+
+@pytest.fixture(scope="module")
+def tank_digester(adm1):
+    """ADM1 in a plain tank set to 35 deg C, whose kinetics follow its feed's
+    temperature, fed at 55 deg C; held at its initial state."""
+    plant = Plant("tank_digester", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", adm1, 3400.0, ["in"], conditions={"T": 308.15}))
+    plant.add_influent("feed", InfluentSeries.constant(adm1, Q=170.0, T=328.15), to="tank.in")
+    t = jnp.linspace(0.0, 1.0, 3)
+    sol = PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant,
+                        params=plant.default_parameters())
+    return plant, sol
+
+
+def test_reported_biogas_is_at_the_temperature_the_kinetics_ran_at(adm1, tank_digester):
+    """A tank whose kinetics run at its 55 deg C feed vents its headspace at
+    55 deg C, so ``digester_gas`` reports Q = k_P (P_gas - P_atm) P_gas / P_atm
+    with the partial pressures and water vapour at 55 deg C, not at the tank's
+    configured 35 (which gave a negative flow)."""
+    plant, sol = tank_digester
+    T = 328.15
+    gas = digester_gas(plant, sol)
+    p = adm1.default_parameters()
+    pv = {n: float(p[i]) for n, i in adm1.param_index.items()}
+    state = jnp.asarray(sol.unit_state("tank"))[0]
+    s = {n: float(state[adm1.species_index[n]]) for n in ("S_gas_h2", "S_gas_ch4", "S_gas_co2")}
+    RT = pv["R_T"] * T / T_REF
+    P_gas = (RT * (s["S_gas_h2"] / 16 + s["S_gas_ch4"] / 64 + s["S_gas_co2"])
+             + pv["p_h2o"] * math.exp(5290 * (1 / T_REF - 1 / T)))
+    expected_Q = pv["k_P"] * (P_gas - pv["P_atm"]) * P_gas / pv["P_atm"]
+    np.testing.assert_allclose(np.asarray(gas.Q), expected_Q, rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(gas.p_ch4), RT / 64 * s["S_gas_ch4"], rtol=1e-12)
+    assert expected_Q > 0.0

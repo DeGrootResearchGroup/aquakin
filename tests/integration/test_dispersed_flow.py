@@ -228,6 +228,44 @@ def test_tanks_in_series_pulse_response_is_the_erlang_density(simple_model):
     np.testing.assert_allclose(sol.C_named("A"), erlang * TAU / 3, rtol=0, atol=1e-8)
 
 
+def _delayed_pulse_outlet(reactor, route):
+    """The integral of the outlet tracer over ``0 <= t <= 200`` s under a unit inlet
+    pulse over ``30 <= t < 32`` s, solved by one route."""
+    t = jnp.linspace(0.0, 200.0, 2001)
+    pulse = {"A": "step(t - 30) - step(t - 32)"}
+    if route == "solve":
+        sol = reactor.solve(jnp.zeros(2), (0.0, 200.0), t, inlet=pulse, params=TRACER)
+    elif route == "time_unit":
+        # The same pulse, span and grid in minutes on the model in seconds.
+        in_minutes = {"A": "step(t - 30/60) - step(t - 32/60)"}
+        sol = reactor.solve(
+            jnp.zeros(2), (0.0, 200.0 / 60), t / 60, inlet=in_minutes, params=TRACER,
+            time_unit="min",
+        )
+    else:
+        sol, _ = reactor.solve_sensitivity(
+            jnp.zeros(2), (0.0, 200.0), t, inlet=pulse, params=TRACER, sens_params=["A_to_B.k"]
+        )
+    return np.trapezoid(np.asarray(sol.C_named("A")), np.asarray(t))
+
+
+@pytest.mark.parametrize("route", ["solve", "time_unit", "sensitivity"])
+@pytest.mark.parametrize("kind", ["dispersed", "tanks"])
+def test_a_delayed_inlet_pulse_leaves_the_outlet_whole(simple_model, kind, route):
+    """A tracer pulse of dose 2 (unit concentration for 2 s) entering at ``t = 30`` s,
+    after the basin has sat quiet, leaves the outlet with the whole dose:
+    ``integral C_out dt = 2`` at constant flow. Without steps landing on the inlet's
+    switch times one step spans the pulse and the outlet sees none of it (#1589).
+    """
+    if kind == "dispersed":
+        reactor = DispersedFlowReactor(
+            simple_model, COND, AxialGeometry(LENGTH, 40), VELOCITY, dispersion_number=0.05
+        )
+    else:
+        reactor = TanksInSeries(simple_model, COND, 4, TAU)
+    assert _delayed_pulse_outlet(reactor, route) == pytest.approx(2.0, rel=1e-4)
+
+
 # --- fitting an RTD ----------------------------------------------------------
 
 

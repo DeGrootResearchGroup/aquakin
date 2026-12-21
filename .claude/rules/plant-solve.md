@@ -101,10 +101,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   / list item set (not an array changed in place) drops the programs and ends
   sharing. Keep state derived from a setting in private fields read through
   `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
-  `materialize_control_loops` re-derives the loops' PI controllers. **Read
-  `_influents_added` only after `adopt_replaced_influents`**, which takes an
-  entry of `plant.influents` that is not the plant's copy (`_influents_put`) as
-  the one given; else a replacement is lost before the first solve.
+  `materialize_control_loops` re-derives the loops' PI controllers. **Read `_influents_added` only after
+  `adopt_replaced_influents`**, which takes an entry of `plant.influents` that is not the plant's copy
+  (`_influents_put`) as the one given and refuses a deleted one (owner's decision, #1412: a feed is
+  removed with `Plant.remove_influent`, `plant/wiring.py`); else a replacement is lost before the first solve.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key
@@ -115,19 +115,19 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   solvers of one class with different Newton tolerances are different
   programs. The plant keys the caller's solver, before colouring replaces it.
 
-## Arclength continuation must not jump branches
-
-- In `arclength_continuation_solve`, reject (and retry shorter) a converged
-  corrector step farther than `max_correction * dsigma` from its predictor: near
-  a fold it lands on the other branch, hiding the fold.
-
 ## What a converged steady state is
 
+- **Arclength must not jump branches**: `arclength_continuation_solve` rejects
+  (and retries shorter) a corrector step farther than `max_correction * dsigma`
+  from its predictor; near a fold it lands on the other branch, hiding the fold.
 - **`converged` needs `relative_newton_step <= ROOT_STEP_MAX` besides the
   residual**, which alone accepts an unbounded state or a continuum of roots;
   `release_held_states` first frees a held state (zero row and zero rate).
 - **`converged` also needs a stable root** (`root_growth_rate <= tol`), taken on
   `J` before `release_held_states`: PTC can land on washout inside the basin.
+  It drops only a state absent at the start **and** the root (`start=y0`): PTC
+  itself cuts a washing-out population to ~0. Never apply it to a forward run:
+  a non-smooth unit (Takács `takacs` flux) shows growth at a root it reaches.
 - **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
   so without it a small or kg/m3 biomass has its growth reversed.
 - **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
@@ -162,20 +162,17 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   and so never enters the cyclic map), and on edges of different models not
   coupling. A new unit that breaks one of these inside a recycle loop must be
   handled by the refinement below, not by more probe passes.
-- **`recycle_tol` (default `1e-8`) closes the non-affine residual adaptively.**
-  `_adaptive_recycle_refine` iterates the full flow-and-concentration (and
-  temperature) fixed point from the affine seed with a `jax.lax.while_loop`
-  (capped at `recycle_max_passes`, default 100) inside `jax.lax.custom_root`, so
-  the derivative is the implicit-function-theorem tangent and AD cost does not
-  grow with the iteration count. It must iterate `Q` together with `C`:
-  iterating `C` alone solves the wrong problem when an in-loop flow depends on
-  concentration. Do not replace it with a fixed pass count: the fixed
-  `recycle_passes` mop-up (default 3, used when `recycle_tol=None`) leaves a
-  residual of order `rho**passes`, and `rho` (the loop's spectral radius) is
-  topology-dependent and not bounded away from 1, so a fixed count can give a
-  silently wrong steady state (`.claude/notes/plant-solve-log.md`).
-  `recycle_tol` is read inside `_resolve_recycle_concentrations`, so it reaches
-  every solve path without threading.
+- **`recycle_tol` (default `1e-8`) closes the non-affine residual adaptively.** `_adaptive_recycle_refine`
+  iterates the flow-and-concentration (and temperature) fixed point from the affine seed in a
+  `jax.lax.while_loop` (capped at `recycle_max_passes`, default 100) inside `jax.lax.custom_root`, so the
+  derivative is the implicit-function-theorem tangent and AD cost does not grow with the passes. It must
+  iterate `Q` with `C`: `C` alone solves the wrong problem when an in-loop flow depends on concentration.
+  Do not replace it with a fixed pass count: the `recycle_passes` mop-up (default 3, used when
+  `recycle_tol=None`) leaves a residual of order `rho**passes`, and `rho` (the loop's spectral radius) is
+  not bounded away from 1 (`.claude/notes/plant-solve-log.md`). `recycle_tol` is read inside
+  `_resolve_recycle_concentrations`, so it reaches every solve path. A refine that stops at the cap leaves
+  the loop's flows inconsistent: `_check_recycle_refine` (the one-time check when `recycle_tol` is set)
+  warns with the `recycle_max_passes` that closes the loop, never advice about a setting that does not apply.
 - **A recycle loop with no outlet is refused before any flow is solved**
   (`_refuse_closed_loops`, a `WiringError` naming the loop's units): every exit
   returning to the loop gives the flow map `A` an eigenvalue of 1, so

@@ -10,6 +10,7 @@ import aquakin
 from aquakin.plant.balance import ComponentBalance, MassBalance
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.plant import Plant
+from aquakin.plant.streams import Stream
 from aquakin.utils.balance import check_conservation
 from aquakin.utils.composition import canonical_content, composition_table
 
@@ -658,6 +659,92 @@ def test_a_balance_over_one_saved_point_is_refused_and_its_advice_closes(asm1):
     # Trapezoid gas integrals over a 0.01 d grid of a slow transient.
     assert mb.closed(rtol=1e-3)
 
+
+
+def test_digester_effluent_carries_the_liquid_and_none_of_the_headspace(adm1):
+    """Regression for #1594: the headspace gas leaves as biogas, not with the
+    liquid, so the digester's effluent stream carries the liquid states as they
+    are and zero of the three gas states. Before the fix it carried the
+    headspace concentrations at the liquid flow, which a boundary balance
+    counted as outflow (an 8 % COD imbalance on a lone digester)."""
+    dig = _digester(adm1)
+    state = dig.initial_state() + 0.5                 # every state, the gas ones too, > 0
+    feed = {"feed": Stream(Q=jnp.asarray(170.0), C=adm1.default_concentrations(), model=adm1)}
+    out = dig.compute_outputs(jnp.asarray(0.0), state, feed, adm1.default_parameters())
+    C = np.asarray(out["effluent"].C)
+    gas = [adm1.species_index[sp] for sp in ("S_gas_h2", "S_gas_ch4", "S_gas_co2")]
+    liquid = np.setdiff1d(np.arange(adm1.n_species), gas)
+    np.testing.assert_array_equal(C[gas], 0.0)
+    np.testing.assert_array_equal(C[liquid], np.asarray(state)[liquid])
+    assert float(out["effluent"].Q) == 170.0
+
+
+@pytest.mark.slow  # the ADM1 compile and solve take ~25 s
+def test_a_digester_whose_effluent_leaves_the_plant_closes_its_cod_balance(adm1):
+    """A lone digester's effluent is a plant boundary: its COD balance closes to
+    the sampling of the gas integral (8.4e-2 before #1594, the headspace counted
+    as liquid outflow)."""
+    p = Plant("dig", time_unit="d")
+    p.add_unit(_digester(adm1))
+    p.add_influent("feed", adm1.influent(Q=170.0), to="digester.feed")
+    sol = p.solve(t_span=(0.0, 5.0), t_eval=np.linspace(0.0, 5.0, 201))
+    assert abs(p.mass_balance(sol)["COD"].relative_imbalance) < 1e-3
+
+
+def _sbr_imbalance(plant, dt):
+    """The COD imbalance of the small continuously fed SBR over ten cycles
+    saved every ``dt`` seconds."""
+    t = jnp.linspace(0.0, 270.0, round(270.0 / dt) + 1)
+    sol = plant.solve(t_span=(0.0, 270.0), t_eval=t, rtol=1e-9, atol=1e-11)
+    return plant.mass_balance(sol, components=("COD",))["COD"].relative_imbalance
+
+
+def test_an_sbr_balance_converges_with_its_sampling_across_the_phase_switches(
+    make_small_sbr_plant,
+):
+    """Regression for #1594: the decant flow steps at each phase switch, and a
+    trapezoid across the step books half the jump over the interval it falls in,
+    so the balance leaked 2.7 % saved every 1 s and 1.4 % every 0.5 s (first
+    order in the spacing) though the solve conserves COD. Split at the switches,
+    the leak is that of a smooth trapezoid: 1.1e-3 and 2.8e-4, a quarter for
+    half the spacing."""
+    plant = make_small_sbr_plant("continuous")
+    coarse, fine = _sbr_imbalance(plant, 1.0), _sbr_imbalance(plant, 0.5)
+    assert abs(coarse) < 2e-3
+    assert abs(fine) < 5e-4
+    assert abs(fine) / abs(coarse) == pytest.approx(0.25, abs=0.05)
+
+
+def test_the_balance_splits_its_integrals_at_each_phase_switch(make_small_sbr_plant, asm1):
+    """The balance integrates over the saved times plus a point either side of
+    each switch in the window, the state there interpolated (it is continuous);
+    a switch on the first or last save (a cycle starts at 0 and 27) gets the
+    point inside the window. The first and last saved states, which the
+    accumulation reads, are kept. A plant without switches is integrated over
+    its own saves."""
+    from aquakin.plant.balance import SWITCH_OFFSET, _split_at_switches
+
+    plant = make_small_sbr_plant("continuous")
+    sol = plant.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 4), rtol=1e-8)
+    split = _split_at_switches(plant, sol)
+    switches = np.asarray([5.0, 15.0, 20.0, 25.0])
+    d = SWITCH_OFFSET * 27.0
+    ends = np.asarray([d, 27.0 - d])
+    expected_t = np.sort(
+        np.concatenate([np.linspace(0.0, 27.0, 4), switches - d, switches + d, ends])
+    )
+    np.testing.assert_allclose(np.asarray(split.t), expected_t, rtol=1e-15)
+    t, S = np.asarray(sol.t), np.asarray(sol.state)
+    at = np.searchsorted(np.asarray(split.t), switches + d)
+    for k in (0, S.shape[1] - 1):
+        np.testing.assert_allclose(np.asarray(split.state)[at, k],
+                                   np.interp(switches + d, t, S[:, k]), rtol=1e-12)
+    np.testing.assert_array_equal(np.asarray(split.state)[[0, -1]], S[[0, -1]])
+
+    cstr = Plant("tank", time_unit="d")
+    cstr.add_unit(CSTRUnit("tank", asm1, 1000.0, ["inlet"],
+                           conditions={"T": 293.15}))
+    assert _split_at_switches(cstr, sol) is sol
 
 
 def _delayed_tank(asm1, with_delay):

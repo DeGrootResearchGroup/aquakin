@@ -238,7 +238,12 @@ def release_held_states(J: jnp.ndarray, F: jnp.ndarray) -> tuple[jnp.ndarray, jn
     return jnp.where(held[:, None], jnp.eye(J.shape[0]), J), held
 
 
-def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -> jnp.ndarray:
+def root_growth_rate(
+    J: jnp.ndarray,
+    y: jnp.ndarray,
+    floor: float | jnp.ndarray,
+    start: ArrayLike | None = None,
+) -> jnp.ndarray:
     """The largest real part of an eigenvalue of ``dF/dy`` at a root, ignoring absent states.
 
     A root with an eigenvalue of positive real part is unstable: a perturbation
@@ -249,9 +254,9 @@ def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray)
     stability is part of what ``converged`` reports.
 
     A state that is numerically zero, ``|y_i| <= eps * floor_i`` (below the
-    rounding error of its own scale), is absent: a population that is absent
-    stays absent, and the root without it is the steady state the dynamics
-    reach from that start. Its diagonal entry is the rate at which it *would*
+    rounding error of its own scale), at the root **and** at the ``start`` the
+    solve began from, is absent: a population that is absent stays absent, and
+    the root without it is the steady state the dynamics reach from that start. Its diagonal entry is the rate at which it *would*
     grow if seeded, which says nothing about the stability of the root it is
     absent from, so it is left out (its row and column are replaced by ``-1``
     on the diagonal); every coupling it has to the others is proportional to
@@ -260,6 +265,13 @@ def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray)
     cuts it by at most ``_PTC_FTB_TAU``), so a population that washed out of
     a plant is left at a value such as ``1e-37`` rather than ``0``: from there
     it would take hundreds of days to grow back, longer than any run.
+
+    A state the solve itself drove to zero is not absent: it was present at
+    ``start``, so the dynamics from there keep it, and the iteration taking it
+    to zero is exactly the washout this test is for (a nitrifier population
+    seeded at 1% of its steady value, cut to ``1e-19`` by the pseudo-transient
+    step while its growth rate at that root is positive). Without ``start``,
+    a state is judged at the root alone.
 
     Parameters
     ----------
@@ -271,6 +283,10 @@ def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray)
         The root, shape ``(n,)``.
     floor : float or jnp.ndarray
         The scaling floor of :func:`scaled_resnorm`, a scalar or ``(n,)``.
+    start : array-like, optional
+        The state the solve started from, shape ``(n,)``. A state present
+        there is kept even when it is numerically zero at the root. ``None``
+        (default) judges absence at the root alone.
 
     Returns
     -------
@@ -282,7 +298,10 @@ def root_growth_rate(J: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray)
     # non-symmetric eigendecomposition without assumptions it cannot check).
     J, y, floor = jax.lax.stop_gradient((J, y, jnp.asarray(floor)))
     eye = jnp.eye(J.shape[0], dtype=bool)
-    absent = jnp.abs(y) <= jnp.finfo(y.dtype).eps * jnp.broadcast_to(floor, y.shape)
+    zero = jnp.finfo(y.dtype).eps * jnp.broadcast_to(floor, y.shape)
+    absent = jnp.abs(y) <= zero
+    if start is not None:
+        absent = absent & (jnp.abs(jax.lax.stop_gradient(jnp.asarray(start))) <= zero)
     out = absent[:, None] | absent[None, :]
     J = jnp.where(out, jnp.where(eye, -1.0, 0.0), J)
     growth = jnp.max(jnp.real(jnp.linalg.eigvals(J)))
@@ -678,7 +697,7 @@ def ptc_forward(
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
     y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
     F_star, J_star = F(y_star), jac(y_star)
-    growth = root_growth_rate(J_star, y_star, scale_floor)
+    growth = root_growth_rate(J_star, y_star, scale_floor, start=y0)
     if not isinstance(jac_fn, StructuredJacobian):
         J_star, _ = release_held_states(J_star, F_star)
     newton = relative_newton_step(F_star, J_star, solve, y_star, scale_floor)
