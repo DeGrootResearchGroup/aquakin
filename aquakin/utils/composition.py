@@ -28,7 +28,7 @@ from functools import cache
 
 import numpy as np
 
-from aquakin.core.declared_composition import compile_composition_table
+from aquakin.core.declared_composition import DeclaredComposition, compile_composition_table
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
 from aquakin.utils.unit_convert import conversion_factor
@@ -225,16 +225,54 @@ def composition_table(
         shipped base (pass an explicit composition to the
         :mod:`aquakin.utils.balance` / :meth:`Plant.mass_balance` functions).
     """
-    declared = model.declared_composition if isinstance(model, CompiledModel) else None
-    if declared is None:
-        base = composition_base(model)
-        if base in _CODE_TABLES:
-            return _CODE_TABLES[base](model, params)
-        if base is None:
-            raise _no_table(model)
-        declared = _borrowed(base, model)
+    declared = _declared_table(model)
+    if isinstance(declared, str):
+        return _CODE_TABLES[declared](model, params)
     p = model.default_parameters() if params is None else params
     return declared.evaluate(p, electron_acceptor_cod=electron_acceptor_cod)
+
+
+def nitrogen_forms(model: CompiledModel) -> dict[str, str]:
+    """What a nitrogen measurement takes each species for, as the model declares it.
+
+    The species' ``nitrogen_form`` (``"oxidized"``: nitrate, nitrite;
+    ``"gas"``: dissolved N2, N2O, NO; ``"kjeldahl"``: Kjeldahl nitrogen), read
+    from the model's declared composition or the shipped one it borrows (see
+    :func:`composition_table`). A species with none, and every species of a
+    table built in code (ADM1's, which carries no oxidized nitrogen), is
+    Kjeldahl nitrogen.
+
+    Parameters
+    ----------
+    model : CompiledModel
+
+    Returns
+    -------
+    dict
+        ``{species: form}`` of the species that declare one.
+
+    Raises
+    ------
+    KeyError
+        If the model has no composition table (as :func:`composition_table`).
+    """
+    declared = _declared_table(model)
+    return {} if isinstance(declared, str) else dict(declared.nitrogen_forms)
+
+
+def _declared_table(model) -> DeclaredComposition | str:
+    """The declared table a model's composition reads: its own, or its shipped
+    base's compiled for its parameters; for a table built in code, the name it
+    is built under in ``_CODE_TABLES``."""
+    declared = model.declared_composition if isinstance(model, CompiledModel) else None
+    if declared is not None:
+        return declared
+    base = composition_base(model)
+    if base in _CODE_TABLES:
+        return base
+    if base is None:
+        raise _no_table(model)
+    return _borrowed(base, model)
 
 
 def _no_table(model, why: str = "") -> KeyError:
@@ -272,7 +310,10 @@ def _borrowed_for(base: str, param_index: tuple):
     shipped = load_model(base).declared_composition
     assert shipped is not None, "_table_models lists only shipped models with a table"
     return compile_composition_table(
-        shipped.table, shipped.excluded_from_lab_cod, dict(param_index)
+        shipped.table,
+        shipped.excluded_from_lab_cod,
+        dict(param_index),
+        nitrogen_forms=shipped.nitrogen_forms,
     )
 
 
@@ -331,6 +372,7 @@ def _table_key(name: str):
         else (
             json.dumps(declared.table, sort_keys=True),
             tuple(sorted(declared.excluded_from_lab_cod)),
+            tuple(sorted(declared.nitrogen_forms.items())),
         )
     )
     return table, tuple(sorted(_CONTENT_FACTOR.get(name, {}).items()))

@@ -20,6 +20,7 @@ from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import time_average
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import (
     BiogasHeadspaceUnit,
     ReactionTemperatureUnit,
@@ -108,7 +109,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
     name = digester_unit_name(plant)
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    params_full = solution_parameters(plant, solution, params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
     if isinstance(plant.units[name], BiogasHeadspaceUnit):

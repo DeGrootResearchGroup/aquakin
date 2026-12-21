@@ -196,7 +196,7 @@ def test_a_channel_named_is_measured_or_refused(held_bsm1):
 def _held(plant):
     """A 'solution' holding the plant's initial state for one clock unit."""
     t = jnp.linspace(0.0, 1.0, 3)
-    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant)
+    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant, params=plant.default_parameters())
 
 
 @pytest.fixture(scope="module")
@@ -578,7 +578,7 @@ def _clocked_plant(asm1, clock: str):
     )
     y0 = plant.initial_state(overrides={"tank": tank})
     y1 = plant.initial_state(overrides={"tank": 1.2 * tank})
-    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant)
+    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
