@@ -83,12 +83,6 @@ RECORDED_DRAINS = {
     # nets to PHA -> glycogen, which consumes the acceptor; the glycogen rate
     # does not require PHA consumption to be running.
     "asm2d_tud/SN2",
-    # NOB growth takes ammonium for its biomass N with no ammonium switch.
-    "asm3_2step/SNH4",
-    "asm3_2step_anammox/SNH4",
-    "asm3_2step_comammox/SNH4",
-    "asm3_2step_n2o/SNH4",
-    "asm3_2step_n2o_nhx/SNH4",
     # ASMN as published: NOB growth (autotrophic and mixotrophic) takes ammonium
     # for its biomass N with no ammonium switch, nothing has an alkalinity
     # switch, and assimilative nitrate/nitrite reduction (ANRA) oxidizes SS
