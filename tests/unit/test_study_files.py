@@ -304,16 +304,18 @@ def test_a_trajectory_refuses_a_unit_it_cannot_convert_and_a_repeated_column(tmp
 
 def test_a_plant_studys_data_is_read_in_its_channels_units(tmp_path):
     """A flowsheet study's data columns are ``<stream>.<channel>``, read in the
-    units its results label them with, and ``t`` in the study's time unit."""
+    units its results label them with but a temperature on the plant's kelvin
+    (the scale it is fitted on; the results show it in °C), and ``t`` in the
+    study's time unit."""
     from aquakin.plant.saved.index import data_units, plant_observations
 
     units = data_units({"effluent": {"SNH": "g_N/m³", "T": "°C"}}, "d", None)
-    assert units == {"effluent.SNH": "g_N/m³", "effluent.T": "°C", "t": "d"}
+    assert units == {"effluent.SNH": "g_N/m³", "effluent.T": "K", "t": "d"}
     assert data_units({}, "d", "h") == {"t": "h"}
     path = tmp_path / "data.csv"
     path.write_text("t [h],effluent.SNH [kgN/m3],effluent.T [K]\n24,0.002,293.15\n")
     t, cols = plant_observations(path, ["effluent.SNH", "effluent.T"], units)
     np.testing.assert_allclose(t, [1.0], rtol=1e-15)
     np.testing.assert_allclose(cols["effluent.SNH"], [2.0], rtol=1e-12)
-    np.testing.assert_allclose(cols["effluent.T"], [20.0], atol=1e-12)
+    np.testing.assert_allclose(cols["effluent.T"], [293.15], rtol=1e-15)
     assert plant_observations(None, ["effluent.SNH"], units) is None
