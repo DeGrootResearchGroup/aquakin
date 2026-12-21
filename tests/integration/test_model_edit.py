@@ -641,8 +641,9 @@ MATRIX_EDITS = {
 
 def test_matrix_edits_of_a_shipped_model_are_written_through_extends_and_remove(bsm1_project):
     """A reaction of the base is removed by the new file's ``remove:`` block, and
-    a coefficient of the base by writing it as zero (an override's stoichiometry
-    merges onto the base's key by key, so leaving it out would keep it)."""
+    a coefficient of the base by writing it as ``null`` (an override's
+    stoichiometry merges onto the base's key by key, so leaving it out would
+    keep it)."""
     saved = save_model_edits(
         load_spec_file(bsm1_project), bsm1_project, model="asm1", edits=MATRIX_EDITS,
         name="asm1_strip",
@@ -653,7 +654,7 @@ def test_matrix_edits_of_a_shipped_model_are_written_through_extends_and_remove(
         "parameters": {"k_strip": {"value": 2.5, "units": "1/d"}},
         "reactions": [
             {"name": "hydrolysis_organics", "stoichiometry": {"SO": -0.1}},
-            {"name": "hydrolysis_organic_n", "stoichiometry": {"XND": 0}},
+            {"name": "hydrolysis_organic_n", "stoichiometry": {"XND": None}},
             {"name": "ammonia_stripping", "rate": "k_strip * [SNH]",
              "description": "stripped to air", "stoichiometry": {"SNH": -1.0}},
         ],
@@ -714,8 +715,8 @@ def test_a_plain_project_file_adds_and_drops_its_own_entries(decay_project):
 
 def test_an_extends_file_drops_its_override_of_a_reaction_it_removes(tmp_path):
     """An override of a base reaction goes with the reaction (listed in
-    ``remove:``); a coefficient the file itself added is left out, not zeroed,
-    and an override left with nothing in it goes."""
+    ``remove:``); a coefficient the file itself added is left out, one the base
+    holds is written as ``null``, and an override left with nothing in it goes."""
     (tmp_path / "models").mkdir()
     model_file = tmp_path / "models" / "asm1_x.yaml"
     model_file.write_text(
@@ -737,7 +738,7 @@ def test_an_extends_file_drops_its_override_of_a_reaction_it_removes(tmp_path):
     })
     assert yaml.safe_load(model_file.read_text()) == {
         "model": {"name": "asm1_x", "extends": "asm1"},
-        "reactions": [{"name": "ammonification", "stoichiometry": {"SND": 0}}],
+        "reactions": [{"name": "ammonification", "stoichiometry": {"SND": None}}],
         "remove": {"reactions": ["decay_autotrophs", "decay_heterotrophs"]},
     }
 
@@ -781,17 +782,22 @@ def test_each_problem_with_a_reaction_edit_is_reported_by_field(edits, field, me
     assert error["error"].startswith(message), error
 
 
-def test_a_new_reaction_may_not_take_a_name_the_file_removes(tmp_path):
-    """A model's ``remove:`` block drops the name whatever the model says of
-    it, so a new reaction under that name would vanish."""
+def test_a_new_reaction_may_take_the_name_of_one_the_file_removes(tmp_path):
+    """A model's ``remove:`` block applies to its base before the file merges
+    onto it, so a new reaction under a removed reaction's name replaces it."""
     model_file = tmp_path / "asm1_x.yaml"
-    model_file.write_text("model: {name: asm1_x, extends: asm1}\nremove: {reactions: [decay_autotrophs]}\n")
-    new = {"new": True, "rate": "bA * [XB_A]", "stoichiometry": {"XB_A": "-1"}}
-    found = check_model_edits("asm1_x", model_file, {"reactions": {"decay_autotrophs": new}})
-    assert found["errors"] == [{
-        "field": "reactions.decay_autotrophs.name",
-        "error": "'decay_autotrophs' is a removed reaction's name (a model's remove: block "
-        "drops it whatever the model says of it); give the new reaction another name",
-        "position": None,
-    }]
-    assert check_model_edits("asm1_x", model_file, {"reactions": {"decay_again": new}})["ok"]
+    model_file.write_text(
+        "model: {name: asm1_x, extends: asm1}\nremove: {reactions: [decay_autotrophs]}\n"
+    )
+    new = {"new": True, "rate": "bA * [XB_A]", "stoichiometry": {"XB_A": "-1", "XI": "1"}}
+    edits = {"reactions": {"decay_autotrophs": new}}
+    assert check_model_edits("asm1_x", model_file, edits)["ok"]
+    spec = {"format": 2, "name": "x", "models": {"asm1_x": {"source": "asm1_x.yaml"}},
+            "units": {}, "connections": []}
+    save_model_edits(spec, tmp_path / "flowsheet.yaml", model="asm1_x", edits=edits)
+    model = aquakin.load_model_from_file(model_file)
+    assert model.reaction_names[-1] == "decay_autotrophs"
+    row = np.asarray(model.compute_stoich(model.default_parameters()))[-1]
+    assert dict(zip(model.species, row, strict=True)) == {
+        **dict.fromkeys(model.species, 0.0), "XB_A": -1.0, "XI": 1.0
+    }

@@ -40,6 +40,7 @@ from aquakin.plant._constants import (
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import (
+    BOD5_RAW_FACTOR,
     derived_BOD,
     derived_COD,
     time_average,
@@ -514,7 +515,9 @@ def sludge_metrics(
     substrate : str, optional
         Substrate measure for the F:M load -- ``"BOD"`` (default) or ``"COD"``,
         each read from the reactors' model (:func:`derived_BOD`,
-        :func:`derived_COD`). A model whose stoichiometry does not determine
+        :func:`derived_COD`). The influent's BOD₅ is that of raw sewage, 0.65
+        of its biodegradable COD (:data:`~aquakin.plant.metrics.BOD5_RAW_FACTOR`),
+        not an effluent's 0.25. A model whose stoichiometry does not determine
         its biodegradable COD raises with ``"BOD"``; use ``"COD"`` for it.
 
     Returns
@@ -606,6 +609,7 @@ def sludge_metrics(
             grams_per_m3(inf_C, model),
             model,
             params=plant._params_for_unit(reactors[0], params_full),
+            factor=BOD5_RAW_FACTOR,  # an influent is raw sewage
         )
     else:
         load = derived_COD(grams_per_m3(inf_C, model), model)
