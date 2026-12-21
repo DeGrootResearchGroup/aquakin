@@ -77,7 +77,8 @@ STATEFUL_UNITS = sorted(n for n in CASES if n not in {"influent", "activated_slu
 def test_every_entry_is_classed_and_held_somewhere(name, project_models):
     """Each entry has a known phase; a non-material entry (phase ``none``)
     carries nothing; each carried species is the model's; every compartment
-    named has a positive, finite volume at the unit's initial state."""
+    named has a positive, finite volume at the unit's initial state, and no other
+    volume is given."""
     unit = _build(name, project_models)
     assert isinstance(unit, Unit)
     layout = unit.state_layout()
@@ -89,11 +90,11 @@ def test_every_entry_is_classed_and_held_somewhere(name, project_models):
         if e.carries:
             assert model is not None and {s for s, _ in e.carries} <= set(model.species), e
             assert e.phase in PHASES, e
-    if layout.compartments:
-        volumes = unit.compartment_volumes(unit.initial_state(), _unit_params(unit))
-        for c in layout.compartments:
-            v = float(volumes[c])
-            assert np.isfinite(v) and v > 0.0, (c, v)
+    volumes = unit.compartment_volumes(unit.initial_state(), _unit_params(unit))
+    assert set(volumes) == set(layout.compartments)
+    for c in layout.compartments:
+        v = float(volumes[c])
+        assert np.isfinite(v) and v > 0.0, (c, v)
 
 
 @pytest.mark.parametrize(

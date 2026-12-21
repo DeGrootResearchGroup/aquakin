@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
@@ -860,13 +861,14 @@ class OxygenTransferUnit(Protocol):
     ) -> tuple[jnp.ndarray, jnp.ndarray]: ...
 
 
-class DeclaredStateUnit:
+class DeclaredStateUnit(ABC):
     """Mixin giving a unit's ``state_size`` and ``state_names()`` from its
     declared ``state_layout()``, so the layout is the one statement of what
     the state holds."""
 
+    @abstractmethod
     def state_layout(self) -> StateLayout:
-        raise NotImplementedError(f"{type(self).__name__} declares no state_layout()")
+        """The unit's declared state layout."""
 
     @property
     def state_size(self) -> int:
