@@ -77,9 +77,9 @@ AWAITING_FIX = {
     "sbr": {
         "balance": "#1594 (PR #1606): the trapezoid integrates across decant starts",
         "pulse": "#1594 (PR #1606): the same integration of the outflow, 0.65 % high",
-        "temperature": "#1592: SBR outlets carry no temperature",
+        "temperature": "#1592 (PR #1603): SBR outlets carry no temperature",
     },
-    "delay": {"balance": "the balance counts no inventory in a hydraulic delay (reported)"},
+    "delay": {"balance": "#1615 (PR #1618): the balance counts no inventory in a hydraulic delay"},
     "digester": {"balance": "#1594 (PR #1606): headspace gas counted in the liquid outflow"},
 }
 
