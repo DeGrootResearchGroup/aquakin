@@ -130,7 +130,10 @@ shipped model is: `docs/model_catalog.md`.
 - **The conservation checks are advisory**: `check_conservation()` /
   `check_nitrogen()` never run at load and return the violations rather than
   raising. Both count the N2 a model without an N2 state releases through
-  `dinitrogen_credit` (`utils/balance.py`); do not credit it anywhere else. A model with no `composition:` falls back to
+  `dinitrogen_credit` (`utils/balance.py`); do not credit it anywhere else. It finds the
+  nitrate and the nitrogen gases from the species' declared `nitrogen_form`, never
+  a name: a model declaring a `gas` form gets no credit, and one declaring several
+  `oxidized` species and no gas must be given `nitrate=`. A model with no `composition:` falls back to
   `aquakin.composition_table` (ADM1's table built from its parameters, or the
   table of the shipped model it has the species of) so the API is uniform;
   `auto` does **not** use that fallback, requires declared `composition:`, and
