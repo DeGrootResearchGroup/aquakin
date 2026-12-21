@@ -35,18 +35,15 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from aquakin.plant._constants import USER_CALL_SKIP
 from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
 from aquakin.utils.unit_convert import temperature_scale
 from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
-
-# A warning about the plant names the user's call, the first frame outside here.
-_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 
 @dataclass(frozen=True)
@@ -224,7 +221,7 @@ def warn_unit_advisories(plant: Plant) -> None:
             f"Plant '{plant.name}', {issue.where}: {issue.detail} "
             "(plant.check_units() lists every such finding)",
             UserWarning,
-            skip_file_prefixes=(_PACKAGE_DIR,),
+            skip_file_prefixes=USER_CALL_SKIP,
         )
 
 

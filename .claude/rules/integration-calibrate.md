@@ -45,7 +45,7 @@ paths:
   channel names as `outputs=`, their units as `output_units=`), so `load_calibration` reads every one; an older
   plant study's `fit.yaml` (no `format`) is refused there but still read by the
   study readers. A new field is saved and read there, or `test_calibration_save.py`
-  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as `time_units` is, does not). `save` names vectors by `problem.model`'s
+  fails; a layout change raises `FORMAT` (an added key an older fit lacks, read with `.get` as the `units` block is, does not). `save` names vectors by `problem.model`'s
   `param_index` / `species_index` / `models`, as `_PlantParamNamespace` must offer.
 
 ### The optimizer's objective scale
@@ -190,7 +190,7 @@ SLSQP on `(value, jacfwd)` of the criterion over a [0, 1]-scaled design vector
 (`param_draws` `vmap`ped). That program is held in `cached_jitted_solver` under
 `_FisherSetup.structure_key()`: anything new `_FisherSetup.information` bakes
 in must join that key, or a repeat call reuses a stale program.
-`discrimination.py` shares that driver, builds one `_FisherSetup` per model in
+`discrimination.py` shares that driver (its rivals must agree on species units and clock, `_check_same_units`), builds one `_FisherSetup` per model in
 its fit's coordinates under one common noise (`sigma_estimate`, else `fit_sigma`,
 kept out of `struct_key`), and keys its programs on both setups' `structure_key()`.
 `fisher_information_from_fn` (in `fisher.py`) is the matrix-only path for a

@@ -184,7 +184,8 @@ _MAP = {"t": "day", "Q": "flow_m3d", "T": "temp_C", "total_cod": "COD",
 
 
 def test_column_map_fractionates_each_row(asm1):
-    inf = _influent_from_column_map(_LAB_CSV, asm1, _MAP, None, None, "<t>")
+    # temp_C is in degC; an undeclared T is read in kelvin.
+    inf = _influent_from_column_map(_LAB_CSV, asm1, _MAP, None, None, "<t>", {"T": "degC"})
     si = asm1.species_index
     assert inf.t.shape[0] == 3
     assert float(inf.C[0, si["SS"]]) == pytest.approx(

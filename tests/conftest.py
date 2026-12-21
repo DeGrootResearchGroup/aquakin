@@ -448,6 +448,13 @@ def make_cstr_plant(simple_model):
 
 
 @pytest.fixture(scope="session")
+def monod_biofilm_model():
+    """A Monod biofilm: soluble substrate ``SS`` used by attached biomass
+    ``XB``, both in plain g/m3 (no COD declared); loaded once."""
+    return aquakin.load_model_from_file(FIXTURES / "monod_biofilm.yaml")
+
+
+@pytest.fixture(scope="session")
 def sbr_model():
     """The A -> B decay model with a COD content on both species (so a plant's
     mass balance can be read), for the small SBR plant; loaded once."""

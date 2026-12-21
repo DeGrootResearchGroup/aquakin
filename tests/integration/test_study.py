@@ -2599,5 +2599,5 @@ def test_a_plant_calibration_studys_saved_fit_records_its_units(fitted_plant):
     rates are per."""
     project, _, _ = fitted_plant
     fit = yaml.safe_load((project / "studies" / "fit" / "results" / "fit.yaml").read_text())
-    assert fit["output_units"] == {"effluent.SNH": "g_N/m³", "effluent.SS": "g_COD/m³"}
-    assert fit["time_units"] == {"asm1_local": "d"}
+    assert fit["units"]["outputs"] == {"effluent.SNH": "g_N/m³", "effluent.SS": "g_COD/m³"}
+    assert fit["units"]["time"] == {"asm1_local": "d"}

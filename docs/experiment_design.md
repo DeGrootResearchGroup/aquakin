@@ -315,7 +315,10 @@ measurement noise and the uncertainty of their fitted parameters can explain.
 
 `aquakin.optimize_discrimination` designs that experiment, and
 `aquakin.rank_discrimination` scores candidate experiments for it. Each model
-is passed as a reactor with its calibration. For a design with predictions
+is passed as a reactor with its calibration. The two models must state each
+species in the same unit and run on the same time unit, since the design's
+initial state and sampling times are numbers both read: a rival in mmol/L, or
+with rates per hour, is refused rather than compared at face value. For a design with predictions
 `y1` and `y2` of the observed quantities, each model at its fitted parameters,
 the default criterion, Buzzi-Ferraris (also called Box-Hill), is
 

@@ -17,6 +17,7 @@ model. The two species sets are deliberately different:
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -26,6 +27,14 @@ from aquakin.core.phases import particulate_species
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
+
+#: The ``skip_file_prefixes`` of a warning about the user's setup, so that it
+#: names the user's call, the first frame outside the package: the installed
+#: ``aquakin`` directory, and the ``__init__`` a dataclass unit is given (it
+#: calls the unit's ``__post_init__``), whose file name is ``<string>``. That
+#: one is matched by ``<string`` because CPython 3.13 never matches a prefix
+#: as long as the whole file name.
+USER_CALL_SKIP = (str(Path(__file__).resolve().parents[1]), "<string")
 
 # Shared near-zero-denominator guard for the plant units' flow-/mass-weighted
 # concentration divisions -- mass/flow and load/flow mixing, the capture split,
@@ -238,13 +247,35 @@ def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ..
             f"model '{model.name}' has no particulate species; pass the "
             "settling and TSS species explicitly."
         )
-    # The model's composition table (declared, or a shipped base's), else {}.
+    return settling, cod_carrying_species(model, settling)
+
+
+def cod_carrying_species(model: CompiledModel, species) -> tuple[str, ...]:
+    """Those of ``species`` that carry COD, in the order given.
+
+    The rule :func:`solids_species` picks a model's TSS species by: COD
+    content from the model's composition table (declared, or a shipped
+    base's); without one, from the declared units, a species in a COD mass per
+    volume counting and one in other units (moles, g P, g TSS) not, and one
+    whose unit cannot be read counting unless it is ``XND`` (nitrogen carried
+    on ``XS``).
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the species belong to.
+    species : iterable of str
+        The species to sort.
+
+    Returns
+    -------
+    tuple of str
+        The COD-carrying species among ``species``.
+    """
     comp = model.composition()
     if comp:
-        tss = tuple(s for s in settling if comp.get(s, {}).get("COD", 0.0) > 0.0)
-    else:
-        tss = tuple(s for s in settling if _counts_as_cod_solid(s, model.species_units.get(s)))
-    return settling, tss
+        return tuple(s for s in species if comp.get(s, {}).get("COD", 0.0) > 0.0)
+    return tuple(s for s in species if _counts_as_cod_solid(s, model.species_units.get(s)))
 
 
 def _cod_tss_species(model: CompiledModel) -> tuple[str, ...]:

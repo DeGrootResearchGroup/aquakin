@@ -67,10 +67,16 @@ load-bearing and easy to get wrong.
   without it a uniform film drifts off its own density (measured 2%) and the
   incompressibility the velocity was derived from is violated. A growing film
   **freezes nothing** (`biofilm_fixed_mask` is refused), since its inventory is
-  what the balance solves for. **The density is the carried particulates less a lumped TSS state**
-  (`XTSS` / `XSS`, `_density_mask`): that state weighs the same solids again,
-  in g TSS, so it is carried with the film but stays out of the production that
-  sets the displacement velocity and out of the seeded-density check (#1474).
+  what the balance solves for. **The density is the carried particulates that carry COD**
+  (`_film_density_mask`, by `_constants.cod_carrying_species`, the rule that
+  picks a model's TSS species; owner's decision, #1544): a lumped TSS state
+  (`XTSS` / `XSS`, the same solids again in g TSS, #1474) and the solids in
+  other units (ASM1's `XND`, ASM2d's `XPP`, metal solids) are carried with the
+  film but stay out of the production that sets the displacement velocity, the
+  seed's total and the seeded-density check. A model with no COD-carrying
+  carried particulate falls back to all of them and warns once per build of
+  the derived state, only where the density is read (a growing film or the
+  default seed); its location skips `_constants.USER_CALL_SKIP`.
   The thickness row/column of the coupling pattern
   is declared **dense**, because those couplings run through saturated Monod
   terms an AD probe cannot see. Validated against `L_f = mu_net/lambda` for a
