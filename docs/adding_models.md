@@ -237,6 +237,12 @@ The same
 table gives the COD, TN and TP of a measured channel and the contents a plant's
 mass balance adds up.
 
+A content is in grams of the quantity per unit of the species' own measure, read
+in the unit the species declares. A species declared in an amount of substance
+states its content in grams per mole: ammonium in `kmolN/m3` is `{N: 14.007}`
+(grams of N per mole), and iron phosphate in `mol/m3` is `{P: 31.0}`. Written
+`{N: 1.0}`, the ammonium would count as 1 g N per mole, 14 times too little.
+
 A content may also be an expression of parameters and numbers, in the language
 of a stoichiometric coefficient, so a calibrated fraction moves the table with
 it:

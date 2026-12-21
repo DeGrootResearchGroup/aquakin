@@ -19,10 +19,11 @@ from aquakin.plant.cost import CostFactors
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
-from aquakin.plant.metrics import derived_TSS
+from aquakin.plant.metrics import derived_BOD, derived_TSS
 from aquakin.plant.performance import (
     EvaluationSettings,
     Limit,
+    channel_series,
     evaluate_plant,
     evaluate_streams,
     missing_roles,
@@ -437,6 +438,21 @@ def test_the_digester_temperature_sets_its_heating_from_the_feeds_own(digesting)
     ev = evaluate_plant(plant, sol, settings=settings)
     q_waste = 0.05 * 2002.0
     assert ev.digester["heating"] == pytest.approx(24.0 * 22.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
+
+
+def test_the_bod_of_a_kg_model_is_in_the_g_per_m3_its_label_says(digesting):
+    """The digester's ADM1 stream is in kg COD/m³: its BOD channel is the
+    model's BOD times 1000, labelled g/m³ as its COD is in g COD/m³, and so
+    below that COD (it was read in kg under the g label, 1000 times low)."""
+    plant, sol, _ = digesting
+    params = plant.parameter_values()
+    _, values, units = channel_series(plant, sol, params, "digester.effluent", ["COD", "BOD"])
+    s = sol.stream("digester.effluent")
+    in_kg = np.asarray(derived_BOD(s.C, s.model, params=plant._params_for_unit("digester", params)))
+    assert (units["COD"], units["BOD"]) == ("g_COD/m³", "g/m³")
+    np.testing.assert_allclose(values["BOD"], 1000.0 * in_kg, rtol=1e-12)
+    assert np.all(values["BOD"] > 1.0)
+    assert np.all(values["BOD"] < values["COD"])
 
 
 def test_roles_given_replace_the_plants_and_are_checked(digesting):
