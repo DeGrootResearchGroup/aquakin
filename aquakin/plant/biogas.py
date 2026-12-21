@@ -23,6 +23,7 @@ from aquakin.plant.metrics import time_average
 from aquakin.plant.units import (
     BiogasHeadspaceUnit,
     ReactionTemperatureUnit,
+    StaticReactionTemperatureUnit,
     StaticTemperatureUnit,
 )
 
@@ -155,9 +156,12 @@ def _digester_T(plant, solution, name: str, params_full, T_ref: float):
     temperature the headspace state evolved at; ``T_ref`` for a unit or model
     without one."""
     unit = plant.units[name]
-    if not isinstance(unit, ReactionTemperatureUnit):
-        return T_ref
-    T = unit_terms(plant, solution, params_full, [name], _reaction_temperature)[name]
+    if isinstance(unit, StaticReactionTemperatureUnit):
+        T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params_full))
+    elif isinstance(unit, ReactionTemperatureUnit):
+        T = unit_terms(plant, solution, params_full, [name], _reaction_temperature)[name]
+    else:
+        T = None
     return T_ref if T is None else T
 
 
@@ -249,11 +253,10 @@ def digester_temperature_C(plant, params=None) -> float:
     """
     name = digester_unit_name(plant)
     unit = plant.units[name]
-    if not isinstance(unit, StaticTemperatureUnit):
-        return BSM2_DIGESTER_T_C
     params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
-    T = unit.static_temperature_K(plant._params_for_unit(name, params_full))
+    p = plant._params_for_unit(name, params_full)
+    T = unit.static_temperature_K(p) if isinstance(unit, StaticTemperatureUnit) else None
     return BSM2_DIGESTER_T_C if T is None else float(T) - ZERO_CELSIUS
 
 

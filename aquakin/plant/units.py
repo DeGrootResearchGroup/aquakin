@@ -273,6 +273,8 @@ class Unit(Protocol):
     - :class:`ReactionTemperatureUnit` (``reaction_temperature_K``) -- the
       temperature (kelvin) its ``rhs`` runs its kinetics at, which a report
       rebuilt from its state (the digester gas) reads.
+    - :class:`StaticReactionTemperatureUnit` (``static_reaction_temperature_K``)
+      -- its kinetics always run at its static temperature, whatever its inlets.
     - :class:`TemperatureSettable` (``set_temperature``) -- its operating
       temperature can be set by :meth:`Plant.set_temperature`.
     - :class:`ReactionBalanceUnit` (``reaction_term`` / ``reaction_volumes`` /
@@ -766,6 +768,15 @@ class ReactionTemperatureUnit(Protocol):
     temperature the state evolved at, not the unit's configured ``T``."""
 
     def reaction_temperature_K(self, inputs, signals, params): ...
+
+
+@runtime_checkable
+class StaticReactionTemperatureUnit(Protocol):
+    """A unit whose kinetics always run at its static temperature, whatever its
+    inlets (the heated digesters, the SBR), so a report reads that temperature
+    from the parameters alone, without rebuilding the plant's streams."""
+
+    def static_reaction_temperature_K(self, params): ...
 
 
 @runtime_checkable

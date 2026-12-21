@@ -297,7 +297,6 @@ def evaluate_bsm2(
     do_saturation: float = DO_SATURATION,
     digester_feed_T_C: float = EvaluationSettings.digester_feed_T_C,
     aeration_system=None,
-    digester_T_C: float | None = EvaluationSettings.digester_T_C,
 ) -> BSM2Evaluation:
     """Compute the BSM2 performance indices from a solved plant.
 
@@ -333,12 +332,6 @@ def evaluate_bsm2(
         Digester-feed temperature (°C) for the heating term, used only when the
         plant's streams carry no temperature (the default constant-influent BSM2
         is temperature-agnostic). Default 15.
-    aeration_system : AerationSystem, optional
-        A diffuser and blower design for the aeration energy (see
-        :class:`~aquakin.plant.performance.EvaluationSettings`).
-    digester_T_C : float, optional
-        The temperature (°C) the heating brings the digester feed to. Default:
-        the digester's own (35 °C in ``build_bsm2``).
 
     Returns
     -------
@@ -366,7 +359,6 @@ def evaluate_bsm2(
         aeration_system=aeration_system,
         do_saturation=do_saturation,
         digester_feed_T_C=digester_feed_T_C,
-        digester_T_C=digester_T_C,
     )
     ev = evaluate_plant(plant, solution, params_full, settings)
     eqi = ev.indices["EQI"]

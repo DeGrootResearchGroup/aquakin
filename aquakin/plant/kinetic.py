@@ -12,7 +12,7 @@ implementation of each, so the units cannot drift apart.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import jax.numpy as jnp
 import numpy as np
@@ -29,6 +29,19 @@ from aquakin.utils.unit_convert import temperature_scale
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
     from aquakin.plant.streams import Stream
+
+
+class StaticReactionTemperature:
+    """Mixin of a kinetic unit whose kinetics always run at its static
+    temperature, whatever its inlets (the heated digesters, the SBR): it is a
+    :class:`~aquakin.plant.units.StaticReactionTemperatureUnit`, so a report
+    reads that temperature without rebuilding the unit's inlet streams."""
+
+    def static_reaction_temperature_K(self, params):
+        """The temperature (K) the unit's kinetics run at: its static ``T`` at
+        ``params`` (:meth:`KineticUnit.static_temperature_K`), ``None`` when
+        the model has no ``T`` condition."""
+        return cast("KineticUnit", self).static_temperature_K(params)
 
 
 def held_temperature_scalars(unit, scalars: dict, params) -> dict:

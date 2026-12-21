@@ -63,7 +63,11 @@ from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_correction
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
-from aquakin.plant.kinetic import AdjustableTemperatureUnit, held_temperature_scalars
+from aquakin.plant.kinetic import (
+    AdjustableTemperatureUnit,
+    StaticReactionTemperature,
+    held_temperature_scalars,
+)
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
@@ -247,7 +251,13 @@ class SBRAeration:
 
 
 @dataclass
-class SBRUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class SBRUnit(
+    StaticReactionTemperature,
+    StateOutletsUnit,
+    AdjustableTemperatureUnit,
+    AerationUnit,
+    CouplingAware,
+):
     """A sequencing batch reactor: variable-volume, time-phased single tank.
 
     It is an :class:`~aquakin.plant.cstr.AerationUnit` whose kLa follows its
