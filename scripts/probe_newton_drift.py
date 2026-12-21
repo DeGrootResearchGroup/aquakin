@@ -46,6 +46,7 @@ import jax.scipy.linalg as jsla
 import numpy as np
 import scipy.sparse.linalg as spla
 from _bsm2_window import ATOL, RTOL, bsm2_window
+from _lean_hooks import observe_calls
 from _lean_settings import LeanSettings
 
 import aquakin.integrate.forward_solve as forward_solve
@@ -124,17 +125,15 @@ class StageRecorder:
 
 def install(recorder):
     """Wrap the lean loop's stage solver so every state stage is recorded."""
-    solve_stage = forward_solve._stage_solve
 
-    def probed(residual, guess, lu, scale):
-        x, rate, conv, iterations = solve_stage(residual, guess, lu, scale)
+    def probed(out, residual, guess, lu, scale, **_):
+        x, rate, conv, iterations = out
         if guess.ndim == 1:
             eye = jnp.eye(guess.shape[0], dtype=guess.dtype)
             T = eye - jsla.lu_solve(lu, jax.jacfwd(residual)(x))
             jax.debug.callback(recorder, iterations, conv, T, jnp.broadcast_to(scale, x.shape))
-        return x, rate, conv, iterations
 
-    forward_solve._stage_solve = probed
+    observe_calls("_stage_solve", probed)
 
 
 def _summary(values):

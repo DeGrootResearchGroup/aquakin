@@ -49,9 +49,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from _bsm2_window import ATOL, RTOL, bsm2_window
+from _lean_hooks import observe_attempts, observe_calls
 from _lean_settings import LeanSettings
 
-import aquakin.integrate.forward_solve as forward_solve
 from aquakin.plant import PlantSensitivitySettings
 
 _OUTCOMES = ("accepted", "nonconverged", "rejected_state", "rejected_sensitivity")
@@ -91,31 +91,19 @@ class AttemptRecorder:
 
 
 def install(recorder):
-    integrate, wrms = forward_solve._integrate, forward_solve._wrms
-    stage_solve = forward_solve._stage_solve
+    def recorded_attempt(t, h, a):
+        jax.debug.callback(recorder.on_attempt, t, h, a.en, a.rate, a.conv, ordered=True)
 
-    def recorded_integrate(attempt, z0, t0, t1, t_eval, control):
-        def recorded_attempt(t, z, h):
-            a = attempt(t, z, h)
-            jax.debug.callback(recorder.on_attempt, t, h, a.en, a.rate, a.conv, ordered=True)
-            return a
-
-        return integrate(recorded_attempt, z0, t0, t1, t_eval, control)
-
-    def recorded_wrms(v, scale):
-        en = wrms(v, scale)
+    def recorded_wrms(en, **_):
         jax.debug.callback(recorder.on_state_error, en, ordered=True)
-        return en
 
-    def recorded_stage_solve(residual, guess, lu, scale):
-        out = stage_solve(residual, guess, lu, scale)
+    def recorded_stage_solve(out, guess, **_):
         block = "sensitivity" if guess.ndim == 2 else "state"
         jax.debug.callback(functools.partial(recorder.on_stage_solve, block), out[3])
-        return out
 
-    forward_solve._integrate = recorded_integrate
-    forward_solve._wrms = recorded_wrms
-    forward_solve._stage_solve = recorded_stage_solve
+    observe_attempts(recorded_attempt)
+    observe_calls("_wrms", recorded_wrms)
+    observe_calls("_stage_solve", recorded_stage_solve)
 
 
 def outcomes(rec):

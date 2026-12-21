@@ -44,6 +44,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
+from _lean_hooks import observe_attempts
 
 import aquakin
 import aquakin.integrate.forward_solve as forward_solve
@@ -80,23 +81,17 @@ def build(interface_flux):
 
 def record_lean(steps):
     """Record each lean-loop attempt as ``(t, h, accepted, 1)``."""
-    integrate = forward_solve._integrate
 
-    def recorded(attempt, z0, t0, t1, t_eval, control):
-        def recorded_attempt(t, z, h):
-            a = attempt(t, z, h)
-            jax.debug.callback(
-                lambda tt, hh, ok: steps.append((float(tt), float(hh), bool(ok), True)),
-                t,
-                h,
-                a.conv & (a.en <= 1.0),
-                ordered=True,
-            )
-            return a
+    def recorded(t, h, a):
+        jax.debug.callback(
+            lambda tt, hh, ok: steps.append((float(tt), float(hh), bool(ok), True)),
+            t,
+            h,
+            a.conv & (a.en <= 1.0),
+            ordered=True,
+        )
 
-        return integrate(recorded_attempt, z0, t0, t1, t_eval, control)
-
-    forward_solve._integrate = recorded
+    observe_attempts(recorded)
 
 
 def record_diffrax(steps):
