@@ -302,6 +302,34 @@ def test_a_trajectory_refuses_a_unit_it_cannot_convert_and_a_repeated_column(tmp
         read_trajectory(path)
 
 
+def test_a_trajectory_refuses_a_header_unit_it_cannot_read(tmp_path):
+    """A header unit the unit reader cannot read is refused when the column
+    is read in a unit (#1590): ``t [minutes]`` and ``A [umol/l]`` were read
+    as they stood, so a fit in hours or mol/L was off by 60 or 1e6. Read
+    without units, or asked for the same spelling, it reads as written."""
+    path = tmp_path / "data.csv"
+    path.write_text("t [minutes],A [umol/l]\n0,1\n60,0.5\n")
+    with pytest.raises(ValueError, match=r"column 't' states the unit 'minutes', which cannot be read"):
+        read_trajectory(path, units={"t": "h"})
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umol/l', which cannot be read.*'umol/L'"):
+        read_trajectory(path, units={"A": "mol/L"})
+    t, cols = read_trajectory(path)
+    np.testing.assert_array_equal(t, [0.0, 60.0])
+    np.testing.assert_array_equal(cols["A"], [1.0, 0.5])
+    path.write_text("t,pH [pH]\n0,7\n")
+    np.testing.assert_array_equal(read_trajectory(path, units={"pH": "pH"})[1]["pH"], [7.0])
+
+
+def test_following_the_header_unit_advice_converts_the_columns(tmp_path):
+    """Written in the units the refusal names (``min``, ``umol/L``), the same
+    table is converted: an hour in minutes is 1 h, and 1 umol/L is 1e-6 mol/L."""
+    path = tmp_path / "data.csv"
+    path.write_text("t [min],A [umol/L]\n0,1\n60,0.5\n")
+    t, cols = read_trajectory(path, units={"t": "h", "A": "mol/L"})
+    np.testing.assert_allclose(t, [0.0, 1.0], rtol=1e-15)
+    np.testing.assert_allclose(cols["A"], [1e-6, 5e-7], rtol=1e-15)
+
+
 def test_a_plant_studys_data_is_read_in_its_channels_units(tmp_path):
     """A flowsheet study's data columns are ``<stream>.<channel>``, read in the
     units its results label them with but a temperature on the plant's kelvin

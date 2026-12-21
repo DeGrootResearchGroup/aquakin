@@ -23,6 +23,7 @@ from aquakin.plant import (
     SetpointSplitter,
     TankZone,
 )
+from aquakin.plant.clock_defaults import with_clock_defaults
 from aquakin.plant.errors import UnknownPortError, WiringError
 from aquakin.plant.spec import SpecError
 
@@ -99,8 +100,9 @@ def test_the_tank_is_the_chain_of_cstrs_wired_by_hand(asm1):
     np.testing.assert_array_equal(np.asarray(chain.initial_state()), np.asarray(y))
     np.testing.assert_array_equal(np.asarray(tank.derivative(y)), np.asarray(chain.derivative(y)))
     # A zone without its own kla takes the tank's aeration; one with its own keeps alpha.
-    assert tank.units["basin_aer2"].aeration == Aeration(kla=240.0, alpha=0.8)
-    assert tank.units["basin_aer1"].aeration == Aeration(kla=120.0, alpha=0.8)
+    # The plant has given the per-day defaults on its day clock (#1590).
+    assert tank.units["basin_aer2"].aeration == with_clock_defaults(Aeration(kla=240.0, alpha=0.8), "d")
+    assert tank.units["basin_aer1"].aeration == with_clock_defaults(Aeration(kla=120.0, alpha=0.8), "d")
     assert tank.units["basin_anox1"].aeration is None
 
 

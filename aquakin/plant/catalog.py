@@ -42,6 +42,7 @@ import numpy as np
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.clarifier import IdealClarifier
+from aquakin.plant.clock_defaults import PER_DAY, fill_mapping, with_clock_defaults
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.cstr import AERATION_MODES, Aeration, CSTRUnit
 from aquakin.plant.delay import HydraulicDelayUnit
@@ -250,6 +251,10 @@ class Setting:
     choice_text : dict, optional
         The label of each choice, where :func:`label_of` cannot read one from
         the value (a time unit's ``min`` is minutes, not "Minimum").
+    per_day : tuple, optional
+        ``(value, power of time)`` for a setting whose default is stated per
+        day and given on the plant's clock (``clock_defaults.day_default``):
+        unset, it is that value on the plant's clock.
     """
 
     name: str
@@ -265,6 +270,7 @@ class Setting:
     written_when_set: bool = False
     advanced: bool = False
     choice_text: dict[str, str] | None = None
+    per_day: tuple[float, int] | None = None
 
     def to_json(self) -> dict:
         """The setting as plain data, with its ``label`` (:func:`label_of` its
@@ -679,6 +685,7 @@ def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting,
     _, helps, other = _docstring_sections(cls)
     factories = {}
     when_set: set[str] = set()
+    per_day: dict[str, tuple[float, int]] = {}
     if dataclasses.is_dataclass(cls):
         factories = {
             f.name: f.default_factory
@@ -686,6 +693,9 @@ def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting,
             if f.default_factory is not dataclasses.MISSING
         }
         when_set = {f.name for f in dataclasses.fields(cls) if f.metadata.get("written_when_set")}
+        per_day = {
+            f.name: f.metadata[PER_DAY] for f in dataclasses.fields(cls) if PER_DAY in f.metadata
+        }
     out = []
     for p in inspect.signature(cls).parameters.values():
         if p.name in skip:
@@ -713,6 +723,7 @@ def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting,
                 choices=_choices(_base(annotation)),
                 written_when_set=p.name in when_set,
                 advanced=p.name in other or kind in ("port_name", "port_names"),
+                per_day=per_day.get(p.name),
             )
         )
     return tuple(out)
@@ -905,6 +916,36 @@ def filled_value(s: Setting, value):
         raise ValueError(f"'{s.name}' must be a mapping, got {type(value).__name__}")
     skip = tuple(n for c in classes.values() for n in _private(c))
     return kind_settings(value, classes, f"'{s.name}'", skip)[1]
+
+
+def filled_on_clock(s: Setting, value, time_unit: str | None):
+    """:func:`filled_value` with each per-day default left unset given on ``time_unit``.
+
+    The canonical form a spec writes and fingerprints: a record's or a tagged
+    setting's argument declared with ``clock_defaults.day_default`` (a
+    settling model's ``remix_rate``) is the number the plant runs with.
+
+    Parameters
+    ----------
+    s : Setting
+        A setting of type ``records`` or ``tagged``.
+    value : list or dict
+        Its plain value.
+    time_unit : str or None
+        The plant's clock.
+
+    Returns
+    -------
+    list of dict or dict
+        As :func:`filled_value` returns, those arguments set.
+    """
+    filled = filled_value(s, value)
+    if s.type == "records":
+        cls = _RECORDS[_base(s.python_type)]
+        return [fill_mapping(cls, record, time_unit) for record in filled]
+    assert isinstance(filled, dict), "a tagged setting's filled value is a mapping"
+    cls = _TAGGED[_base(s.python_type)][filled["kind"]]
+    return fill_mapping(cls, filled, time_unit)
 
 
 def kind_plain(obj, classes: dict, what: str, skip=()) -> dict:
@@ -1920,9 +1961,10 @@ def _species_values(model, C, *, keep_zero=False) -> dict:
     }
 
 
-def filled_aeration(value: Mapping) -> dict:
+def filled_aeration(value: Mapping, time_unit: str | None) -> dict:
     """An ``aeration`` setting's mapping with every :class:`Aeration` field
-    filled in from its default, as a spec writes it.
+    filled in from its default, as a spec writes it: a default stated per day
+    on the plant's clock ``time_unit``.
 
     The canonical form :func:`~aquakin.plant.spec.spec_fingerprint` compares,
     so an aeration that leaves a default out and the one ``to_spec`` writes
@@ -1934,6 +1976,8 @@ def filled_aeration(value: Mapping) -> dict:
     value : mapping
         An ``aeration`` setting's plain value: a mapping of :class:`Aeration`
         arguments.
+    time_unit : str or None
+        The plant's clock (``None``: the per-day defaults as they are).
 
     Returns
     -------
@@ -1945,7 +1989,7 @@ def filled_aeration(value: Mapping) -> dict:
     ValueError
         If the arguments do not make an :class:`Aeration`.
     """
-    return _aeration_plain(Aeration(**value), full=True)
+    return _aeration_plain(with_clock_defaults(Aeration(**value), time_unit), full=True)
 
 
 def aeration_field_unset(name: str, value) -> bool:

@@ -52,6 +52,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.plant.clock_defaults import day_value, is_day_default
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import unit_model
@@ -334,6 +335,8 @@ class FlowParameterized:
         values = {}
         for name in self.parameter_settings:
             value = getattr(self, name)
+            if value is None and is_day_default(self, name):
+                value = day_value(self, name)  # unset per-day default, outside a plant
             if value is not None:
                 values[name] = value
         return values

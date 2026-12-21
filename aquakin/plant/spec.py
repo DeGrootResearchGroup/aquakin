@@ -92,6 +92,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aquakin.core.time_expr import is_time_expression
+from aquakin.plant.clock_defaults import fill_plant, on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.solve_cache import adopt_replaced_influents
@@ -1061,6 +1062,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     units: dict[str, dict] = {}
     adopt_replaced_influents(plant)
+    fill_plant(plant)  # a per-day default is written as the number the plant runs with
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
@@ -1333,16 +1335,19 @@ def _canonical_scheduled(v):
     return v if is_time_expression(v) else _canonical_number(float(v))
 
 
-def _canonical_settings(kind, settings: dict, where: str) -> dict:
+def _canonical_settings(kind, settings: dict, where: str, time_unit: str | None) -> dict:
     """``settings`` checked strictly against ``kind`` and with every number a float.
 
     So that ``1000`` and ``1000.0`` (a hand edit, a JSON writer) are one plant.
-    ``None`` values (unset; required ones too, in a draft) are kept as they are.
+    ``None`` values (unset; required ones too, in a draft) are kept as they are,
+    but for a default stated per day (``clock_defaults.day_default``), which is
+    its value on the plant's clock ``time_unit``, the number the plant runs with
+    and ``to_spec`` writes.
     """
     from aquakin.plant.catalog import (
         aeration_field_unset,
         filled_aeration,
-        filled_value,
+        filled_on_clock,
         validate_settings,
     )
 
@@ -1355,8 +1360,9 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
     out = {}
     for k, v in settings.items():
         t = types.get(k)
+        per_day = settings_of[k].per_day if k in settings_of else None
         if v is None:
-            out[k] = None
+            out[k] = None if per_day is None else on_clock(per_day[0], per_day[1], time_unit)
         elif t == "number":
             out[k] = _canonical_number(v)
         elif t in ("port_map", "number_map", "conditions", "species_values"):
@@ -1371,7 +1377,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
             # aeration the class refuses (a negative kla) builds no plant, so it
             # has no filled form: it is compared, and saved, as written.
             try:
-                filled = filled_aeration(v) if v else v
+                filled = filled_aeration(v, time_unit) if v else v
             except ValueError:
                 filled = v
             out[k] = {
@@ -1384,7 +1390,7 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
         elif t in ("records", "tagged"):
             # Every argument of every record, so a default left out and one
             # written out are one plant (and one fingerprint).
-            out[k] = filled_value(settings_of[k], v)
+            out[k] = filled_on_clock(settings_of[k], v, time_unit)
         elif t == "reagent":
             composition = {key: _canonical_number(x) for key, x in v.get("composition", {}).items()}
             out[k] = {**v, "composition": composition}
@@ -1465,7 +1471,8 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
             k = unit_kind(kind)
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
-        settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}")
+        clock = (spec.get("options") or {}).get("time_unit")
+        settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}", clock)
         planned = []  # (setting, file name in data/, content held in memory or None, what)
         if kind == "influent" and (settings.get("series") is not None or series_obj is not None):
             content = None if series_obj is None else _series_bytes(series_obj)
@@ -1621,7 +1628,9 @@ def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
         extra = _without_draft_keys(entry.model_extra or {})
-        settings = _canonical_settings(kind, {**kind.defaults(), **extra}, f"units.{uid}")
+        settings = _canonical_settings(
+            kind, {**kind.defaults(), **extra}, f"units.{uid}", doc.options.time_unit
+        )
         # A setting added after plants were first saved counts only once set.
         when_set = {s.name: s.default for s in kind.settings if s.written_when_set}
         settings = {k: v for k, v in settings.items() if k not in when_set or v != when_set[k]}

@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 import jax.numpy as jnp
 
 from aquakin.plant._constants import species_mask
+from aquakin.plant.clock_defaults import day_default, day_value
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -152,7 +153,7 @@ class InterfaceSettling(SettlingModel):
 
     v_settle: float
     area: float
-    remix_rate: float = 1.0e3
+    remix_rate: float | None = day_default(1.0e3, -1)
     max_thickening: float = 3.0
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
@@ -179,7 +180,7 @@ class InterfaceSettling(SettlingModel):
         # Settling grows c toward 1; active mixing relaxes it to 0; a quiescent
         # phase (decant/idle: neither flag set) holds c so the decant draw stays
         # clarified.
-        dc = settling_active * grow * (1.0 - c) - mixing_active * self.remix_rate * c
+        dc = settling_active * grow * (1.0 - c) - mixing_active * day_value(self, "remix_rate") * c
         return jnp.reshape(dc, (1,))
 
     def decant_multiplier(self, C, V, extra) -> jnp.ndarray:
@@ -234,7 +235,7 @@ class LayeredSettling(SettlingModel):
     n_layers: int = 4
     v_settle: float = 100.0
     area: float = 1.0
-    remix_rate: float = 1.0e3
+    remix_rate: float | None = day_default(1.0e3, -1)
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):
@@ -267,7 +268,7 @@ class LayeredSettling(SettlingModel):
         d_settle = inflow - flux
         # Re-mixing relaxes the profile to uniform (mean of r).
         mean_r = jnp.mean(r)
-        d_mix = self.remix_rate * (mean_r - r)
+        d_mix = day_value(self, "remix_rate") * (mean_r - r)
         # Settle -> redistribute; actively mixed -> relax to uniform; a quiescent
         # phase (decant/idle) holds the profile so the decant draw stays clarified.
         dr = settling_active * d_settle + mixing_active * d_mix

@@ -795,6 +795,7 @@ def test_an_sbrs_phases_and_settling_describe_their_fields():
 
 def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
     from aquakin.plant.catalog import build_unit, unit_settings
+    from aquakin.plant.clock_defaults import day_value
 
     sbr = build_unit("sbr", "s", BUILDABLE["sbr"])
     assert tuple(sbr.phases) == (
@@ -802,11 +803,13 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         plant.SBRPhase("decant", 0.1, decant=True),
     )
     assert type(sbr.settling) is plant.InterfaceSettling
+    # remix_rate is left unset: 1000/d, which a plant gives on its clock (#1590).
     assert (sbr.settling.v_settle, sbr.settling.area, sbr.settling.remix_rate) == (
         1.0,
         10.0,
-        1000.0,
+        None,
     )
+    assert day_value(sbr.settling, "remix_rate") == 1000.0
     _, written = unit_settings(sbr)
     assert written["phases"][1] == {
         "name": "decant",
@@ -822,7 +825,7 @@ def test_an_sbr_built_from_plain_settings_has_those_phases_and_settling():
         "kind": "interface",
         "v_settle": 1.0,
         "area": 10.0,
-        "remix_rate": 1000.0,
+        "remix_rate": None,  # unset outside a plant; to_spec writes it on the clock
         "max_thickening": 3.0,
     }
 

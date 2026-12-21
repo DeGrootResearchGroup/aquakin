@@ -83,7 +83,9 @@ def test_a_closed_loop_edit_rederives_its_controller(make_cstr_plant):
     withdraws the controller, and closing an open loop adds one: each solves as
     a plant built that way."""
     def loop(setpoint):
-        return Aeration(do_setpoint=setpoint, species="A", do_sat=2.0, Kp=5.0, Ti=1.0)
+        # The bounds stated, as this seconds-clock loop was written for them (#1590).
+        return Aeration(do_setpoint=setpoint, species="A", do_sat=2.0, Kp=5.0, Ti=1.0,
+                        Tt=0.001, kla_offset=120.0, kla_max=360.0)
 
     plant = make_cstr_plant(aeration=loop(0.6))
     assert _tank_A(plant)[-1] == pytest.approx(0.6, rel=1e-3)
