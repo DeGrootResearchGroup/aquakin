@@ -180,19 +180,31 @@ reactions:
 
   - name: OH_HOBr_to_bromate
     description: >
-      OH-driven direct conversion of HOBr/OBr- to bromate (lumped
-      representation of OH + HOBr -> BrO. -> BrO3- chain).
-    reference: "Pinkernell & von Gunten (2001)"
-    rate: "k_OH_HOBr * [OH] * [HOBr]"
+      OH-radical oxidation of the HOBr/OBr- pool, lumped through the BrO.
+      radical: HOBr + OH -> BrO. and OBr- + OH -> BrO. (each at its own
+      rate, weighted by the pool's pH split), then 2 BrO. -> BrO2- + OBr-.
+      Half the bromine the radical oxidizes goes on to bromite (and to
+      bromate through O3_BrO2_oxidation) and half returns to the pool, so
+      each reaction consumes a net half HOBr. The reaction is named for
+      its end product; renaming it would rename its parameters
+      (OH_HOBr_to_bromate.k_OH_HOBr), which saved calibrations refer to.
+    reference: "Pinkernell & von Gunten (2001), Table 1 reactions 9, 10 and 14; p. 2528"
+    rate: "(k_OH_HOBr * pH_switch(pKa_HOBr) + k_OH_OBr * (1 - pH_switch(pKa_HOBr))) * [OH] * [HOBr]"
     parameters:
       k_OH_HOBr:
         value: 2.0e9
         units: "M-1 s-1"
         bounds: [1.0e8, 1.0e10]
+        reference: "Pinkernell & von Gunten (2001), Table 1 reaction 9"
+      k_OH_OBr:
+        value: 4.5e9
+        units: "M-1 s-1"
+        bounds: [1.0e8, 1.0e10]
+        reference: "Pinkernell & von Gunten (2001), Table 1 reaction 10"
     stoichiometry:
       OH: -1
-      HOBr: -1
-      BrO3-: +1
+      HOBr: -0.5
+      BrO2-: +0.5
 
   - name: OH_scavenging
     description: >
