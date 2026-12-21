@@ -22,6 +22,17 @@ Renaming or changing one of these is a change to the modules listed with it.
 """
 
 SHARED_INTERNALS: dict[str, frozenset[str]] = {
+    # The mass balance's flux terms at an instant, read from that sweep.
+    "plant/boundary_flux.py": frozenset(
+        {
+            "_coerce_params",
+            "_params_for_unit",
+            "_recycle",
+            "_split_state",
+            "_state_layout",
+            "_unit_order",
+        }
+    ),
     # The one sweep of streams and signals at an instant, which the RHS and the
     # mass balance both read.
     "plant/unit_sweep.py": frozenset(
@@ -40,7 +51,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_build_parameter_layout",
             "_build_state_layout",
-            "_cached_streams",
             "_coerce_params",
             "_params_for_unit",
             "_parse_endpoint",
@@ -48,7 +58,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_split_state",
             "_state_layout",
             "_unit_inputs_and_signals",
-            "_unit_order",
         }
     ),
     "plant/units_check.py": frozenset(
