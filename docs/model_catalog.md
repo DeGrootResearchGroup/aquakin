@@ -142,6 +142,12 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia-oxidizing (AOB) and nitrite-oxidizing (NOB) organisms, and each
   denitrification step is resolved separately. Resolves nitrite peaks and the
   nitrite shunt, and is the basis for the N₂O, anammox, and comammox variants.
+  *Validated* against Kaelin et al.'s batch tests: the AOB and NOB net growth
+  rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
+  1.4 times above the measured points, within twice their scatter), and the
+  nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
+  the paper's batch-fit reduction factors. With the shipped pilot-plant factors
+  (Table 7) the modelled nitrite peak is 2–3 g N/m³ below the measured one.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -194,6 +200,11 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
   `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
+  measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
+  per ammonium). Its oxygen inhibition is weaker than measured: at 0.5 % air
+  saturation it keeps about 20 % of its anoxic activity, where Strous et al.
+  (1997) measured none.
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -201,7 +212,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   organism parameterized from Kits et al. (2017). Comammox performs complete
   nitrification (NH₄ → NO₃) in a single organism with a very high ammonia
   affinity, so it out-competes canonical AOB at low ammonium — the documented
-  niche differentiation. *(16 species, 22 reactions.)*
+  niche differentiation. *Validated* against Kits et al.'s apparent ammonium
+  affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
+  about five times their measured V_max at that temperature.
+  *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
 

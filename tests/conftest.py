@@ -262,6 +262,12 @@ def nitrogen_hydrolysis():
 
 
 @pytest.fixture(scope="session")
+def asm3_2step():
+    """The shipped two-step nitrification and denitrification ASM3."""
+    return aquakin.load_model("asm3_2step")
+
+
+@pytest.fixture(scope="session")
 def asm3_2step_n2o():
     """The shipped two-step-nitrification ASM3 with N2O."""
     return aquakin.load_model("asm3_2step_n2o")
