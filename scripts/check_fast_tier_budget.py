@@ -57,6 +57,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,10 +84,10 @@ ADVICE = (
 )
 
 
-def collected_ids(markers: str, root: Path = ROOT) -> set[str]:
-    """The node ids pytest collects from the fast tier's directories under ``markers``."""
+def collected_ids(markers: str, root: Path = ROOT, paths: Sequence[str] = FAST_TIER) -> set[str]:
+    """The node ids pytest collects from ``paths`` (the fast tier's directories) under ``markers``."""
     out = subprocess.run(
-        [sys.executable, "-m", "pytest", *FAST_TIER, "-m", markers]
+        [sys.executable, "-m", "pytest", *paths, "-m", markers]
         + ["--collect-only", "-q", "-p", "no:cacheprovider"],
         cwd=root,
         capture_output=True,
@@ -96,9 +97,10 @@ def collected_ids(markers: str, root: Path = ROOT) -> set[str]:
     return {line.strip() for line in out.splitlines() if "::" in line}
 
 
-def fast_tier_ids(root: Path = ROOT) -> set[str]:
-    """The node ids pytest collects for the sharded fast tier."""
-    return collected_ids(FAST_MARKERS, root)
+def fast_tier_ids(root: Path = ROOT, paths: Sequence[str] = FAST_TIER) -> set[str]:
+    """The node ids pytest collects for the sharded fast tier (from ``paths``, a
+    part of it, when given: collecting all of it takes about half a minute)."""
+    return collected_ids(FAST_MARKERS, root, paths)
 
 
 def slow_tier_ids(root: Path = ROOT) -> set[str]:
