@@ -66,7 +66,7 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -273,6 +273,10 @@ class ASM1toADM1:
     T_op : float
         Operating temperature (K) of the digester/interface (default 308.15).
     """
+
+    #: The species, by name, it reads from the source stream and writes into the target.
+    SOURCE_SPECIES: ClassVar[tuple[str, ...]] = tuple(_ASM1_UNITS)
+    TARGET_SPECIES: ClassVar[tuple[str, ...]] = tuple(_ADM1_UNITS)
 
     source_model: CompiledModel
     target_model: CompiledModel
@@ -583,6 +587,10 @@ class ADM1toASM1:
     pH_adm, T_op : float
         Digester pH and operating temperature for the charge balance.
     """
+
+    #: The species, by name, it reads from the source stream and writes into the target.
+    SOURCE_SPECIES: ClassVar[tuple[str, ...]] = tuple(_ADM1_UNITS)
+    TARGET_SPECIES: ClassVar[tuple[str, ...]] = tuple(_ASM1_UNITS)
 
     source_model: CompiledModel
     target_model: CompiledModel

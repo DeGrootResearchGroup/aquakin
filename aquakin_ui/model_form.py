@@ -1,8 +1,10 @@
 """The model panel's draft, held as plain data: no page, no worker.
 
-The panel shows a model's reactions (each ``rate`` and its stoichiometry) and
-its parameters (``value``, ``units``, ``description``) as the worker's
-``model_document`` gives them, every value as text. The page edits a copy of
+The panel shows a model's species (``units``, ``phase``,
+``default_concentration``, ``description`` and ``composition``), its reactions
+(each ``rate`` and its stoichiometry) and its parameters (``value``, ``units``,
+``description``) as the worker's ``model_document`` gives them, every value as
+text. The page edits a copy of
 that, the **draft**, and sends it whole; :func:`edits` turns it into the edit
 set aquakin checks and writes (``aquakin.plant.model_edit``), holding only what
 changed. Nothing here reads an expression or a number: a value goes to aquakin
@@ -13,11 +15,15 @@ the page can show it as a row of the Petersen matrix: first those the
 reaction names (``listed``), in its order, then the rest in the model's, their
 ``value`` empty. A value typed into an empty entry adds a coefficient, and
 emptying one removes it. A reaction the page adds is marked ``new``; one it
-removes is no longer in the draft.
+removes is no longer in the draft. Species likewise: a new one, filled in by
+the worker's ``new_species``, is marked ``new`` and gives every reaction an
+empty entry for it; a removed one leaves the draft with every reaction's entry
+for it (aquakin drops its coefficients).
 
 Each edited value has a **field**, the dotted path aquakin names it by in an
 error: ``reactions.<reaction>.rate``, ``reactions.<reaction>.stoichiometry.<species>``,
-``parameters.<name>.<field>`` and ``reactions.<reaction>.parameters.<name>.<field>``.
+``parameters.<name>.<field>``, ``reactions.<reaction>.parameters.<name>.<field>``,
+``species.<species>.<field>`` and ``species.<species>.composition.<element>``.
 """
 
 from __future__ import annotations
@@ -27,6 +33,9 @@ import re
 
 #: The parameter fields the panel edits, in the order it shows them.
 PARAMETER_FIELDS = ("value", "units", "description")
+
+#: A new species' fields given as text, in the order the panel shows them.
+SPECIES_FIELDS = ("units", "phase", "default_concentration", "description")
 
 
 def draft_of(document: dict) -> dict:
@@ -43,6 +52,7 @@ def draft_of(document: dict) -> dict:
             for r in document["reactions"]
         ],
         "parameters": [{**p, "new": False} for p in document["parameters"]],
+        "species": [{**d, "new": False} for d in document["species_details"]],
     }
 
 
@@ -81,6 +91,36 @@ def remove_reaction(draft: dict, index: int) -> dict:
     return out
 
 
+def add_species(draft: dict, entry: dict) -> dict:
+    """The draft with new species ``entry`` (as ``new_species`` fills it in)
+    at the end, and an empty entry for it in each reaction."""
+    out = copy.deepcopy(draft)
+    out["species"].append({**entry, "new": True})
+    for r in out["reactions"]:
+        r["stoichiometry"].append({"species": entry["name"], "value": "", "listed": False})
+    return out
+
+
+def remove_species(draft: dict, name: str) -> dict:
+    """The draft without species ``name``, nor any reaction's entry for it."""
+    out = copy.deepcopy(draft)
+    out["species"] = [d for d in out["species"] if d["name"] != name]
+    for r in out["reactions"]:
+        r["stoichiometry"] = [e for e in r["stoichiometry"] if e["species"] != name]
+    return out
+
+
+def added_species(draft: dict) -> list[str]:
+    """The names of the species the draft adds."""
+    return [d["name"] for d in draft["species"] if d.get("new")]
+
+
+def removed_species(document: dict, draft: dict) -> list[str]:
+    """The names of the model's species the draft removes, in the model's order."""
+    kept = {d["name"] for d in draft["species"]}
+    return [s for s in document["species"] if s not in kept]
+
+
 def parameter_key(row: dict) -> str:
     """The field prefix of a parameter row (``parameters.<name>`` or
     ``reactions.<reaction>.parameters.<name>``)."""
@@ -98,10 +138,15 @@ def edits(document: dict, draft: dict) -> dict:
     """The edit set the draft makes of ``document``: only what changed.
 
     A new parameter row is given with every field written, even with its name
-    or value left empty, and a new reaction with its name and rate, so aquakin
-    names what is missing. A coefficient emptied is ``None`` (removed).
+    or value left empty, a new reaction with its name and rate, and a new
+    species with its units and phase, so aquakin names what is missing. A
+    coefficient emptied is ``None`` (removed). A new species' composition holds
+    the contents given (none given is ``{}``: it contains nothing).
     """
     out: dict = {}
+    for d in draft["species"]:
+        if d.get("new"):
+            out.setdefault("species", {})[d["name"]] = _new_species(d)
     before = {r["name"]: r for r in document["reactions"]}
     kept = {r["name"] for r in draft["reactions"] if not r.get("new")}
     for r in draft["reactions"]:
@@ -111,6 +156,9 @@ def edits(document: dict, draft: dict) -> dict:
     removed = [r["name"] for r in document["reactions"] if r["name"] not in kept]
     if removed:
         out["remove"] = {"reactions": removed}
+    gone = removed_species(document, draft)
+    if gone:
+        out.setdefault("remove", {})["species"] = gone
     params = {(p["reaction"], p["name"]): p for p in document["parameters"]}
     for p in draft["parameters"]:
         name = str(p["name"]).strip()
@@ -130,6 +178,19 @@ def edits(document: dict, draft: dict) -> dict:
         else:
             out.setdefault("parameters", {})[name] = fields
     return out
+
+
+def _new_species(d: dict) -> dict:
+    """A species the draft adds, as the edit set gives it."""
+    change: dict = {"new": True}
+    for key in SPECIES_FIELDS:
+        if str(d[key]).strip() or key in ("units", "phase"):
+            change[key] = str(d[key]).strip()
+    if d["composition"] is not None:
+        change["composition"] = {
+            k: str(v).strip() for k, v in d["composition"].items() if str(v).strip()
+        }
+    return change
 
 
 def _name(reaction: dict) -> str:
@@ -171,8 +232,19 @@ def _reaction_change(old: dict, r: dict) -> dict:
 
 def expressions(edits: dict) -> list[dict]:
     """Each edited expression, as a ``check_expression`` request: ``field``,
-    ``expression``, ``kind`` and ``reaction``. A removed coefficient has none."""
+    ``expression``, ``kind`` and ``reaction``. A removed coefficient has none;
+    a new species' content is one (no reaction)."""
     out = []
+    for species, change in (edits.get("species") or {}).items():
+        for element, value in (change.get("composition") or {}).items():
+            out.append(
+                {
+                    "field": f"species.{species}.composition.{element}",
+                    "expression": value,
+                    "kind": "composition",
+                    "reaction": None,
+                }
+            )
     for reaction, change in (edits.get("reactions") or {}).items():
         if "rate" in change:
             out.append(
@@ -231,8 +303,18 @@ def page_keys(draft: dict) -> dict[str, str]:
     ``name.<i>`` for a new reaction's name (and anything about the reaction
     that has no field of its own) and ``param.<k>`` for parameter row ``k``
     (keyed by the row's own prefix, :func:`parameter_key`, which every one of
-    its fields starts with)."""
+    its fields starts with). A new species' fields are ``species.<k>.<field>``
+    for species row ``k``, its contents ``species.<k>.composition.<element>``
+    and anything else about it ``species.<k>``."""
     keys = {}
+    for k, d in enumerate(draft["species"]):
+        if d.get("new"):
+            where = f"species.{d['name']}"
+            keys[where] = f"species.{k}"
+            for key in (*SPECIES_FIELDS, "name", "composition"):
+                keys[f"{where}.{key}"] = f"species.{k}.{key}"
+            for element in d["composition"] or {}:
+                keys[f"{where}.composition.{element}"] = f"species.{k}.composition.{element}"
     for i, r in enumerate(draft["reactions"]):
         name = _name(r)
         keys.setdefault(f"reactions.{name}.rate", f"rate.{i}")

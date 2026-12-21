@@ -48,6 +48,14 @@ DOCUMENT = {
     "species": ["S", "X"],
     "conditions": ["T"],
     "expressions": [],
+    "species_details": [
+        {"name": "S", "description": "substrate", "units": "g/m3", "phase": "soluble",
+         "default_concentration": "0.0", "composition": {"COD": "1"}},
+        {"name": "X", "description": "", "units": "g/m3", "phase": "particulate",
+         "default_concentration": "0.0", "composition": {"COD": "1", "N": "0.08"}},
+    ],
+    "elements": ["COD", "N"],
+    "phases": ["soluble", "particulate", "gas"],
 }
 
 
@@ -160,6 +168,67 @@ def test_a_new_reactions_errors_go_under_its_name():
         {"name.2": "bad name", "stoich.2.1": "bad coefficient"}, []
     )
     assert model_form.draft_errors(draft) == {}
+
+
+#: A new species as the worker's ``new_species`` fills it in.
+N2 = {"name": "N2", "description": "", "units": "g/m3", "phase": "gas",
+      "default_concentration": "0", "composition": {"COD": "", "N": ""}}
+
+
+def test_a_species_added_and_one_removed_are_in_the_edits():
+    draft = model_form.remove_species(model_form.add_species(model_form.draft_of(DOCUMENT), N2),
+                                      "S")
+    assert [d["name"] for d in draft["species"]] == ["X", "N2"]
+    # Every reaction holds an entry for the new species and none for the removed one.
+    assert [[e["species"] for e in r["stoichiometry"]] for r in draft["reactions"]] == [
+        ["X", "N2"], ["X", "N2"]]
+    draft["species"][1]["composition"]["N"] = " 1 "
+    draft["species"][1]["description"] = "nitrogen gas"
+    draft["reactions"][1]["stoichiometry"][1]["value"] = "0.5"
+    edits = model_form.edits(DOCUMENT, draft)
+    assert edits == {
+        "species": {"N2": {"new": True, "units": "g/m3", "phase": "gas",
+                           "default_concentration": "0", "description": "nitrogen gas",
+                           "composition": {"N": "1"}}},
+        "reactions": {"decay": {"stoichiometry": {"N2": "0.5"}}},
+        "remove": {"species": ["S"]},
+    }
+    assert model_form.added_species(draft) == ["N2"]
+    assert model_form.removed_species(DOCUMENT, draft) == ["S"]
+    assert model_form.expressions(edits) == [
+        {"field": "species.N2.composition.N", "expression": "1", "kind": "composition",
+         "reaction": None},
+        {"field": "reactions.decay.stoichiometry.N2", "expression": "0.5",
+         "kind": "stoichiometry", "reaction": "decay"},
+    ]
+
+
+def test_a_new_species_without_contents_contains_nothing_and_one_removed_again_is_no_edit():
+    draft = model_form.add_species(model_form.draft_of(DOCUMENT), {**N2, "units": " "})
+    assert model_form.edits(DOCUMENT, draft) == {"species": {"N2": {
+        "new": True, "units": "", "phase": "gas", "default_concentration": "0",
+        "composition": {}}}}
+    plain = model_form.add_species(model_form.draft_of(DOCUMENT), {**N2, "composition": None})
+    assert "composition" not in model_form.edits(DOCUMENT, plain)["species"]["N2"]
+    assert model_form.edits(DOCUMENT, model_form.remove_species(draft, "N2")) == {}
+
+
+def test_a_new_species_errors_go_under_its_fields():
+    draft = model_form.add_species(model_form.draft_of(DOCUMENT), N2)
+    errors = [
+        {"field": "species.N2.name", "error": "bad name"},
+        {"field": "species.N2.units", "error": "give units"},
+        {"field": "species.N2.composition.N", "error": "bad content"},
+        {"field": "species.N2.composition", "error": "give contents"},
+        {"field": "species.N2", "error": "bad field"},
+        {"field": "species.S", "error": "not new"},
+    ]
+    assert model_form.field_errors(errors, draft) == (
+        {"species.2.name": "bad name", "species.2.units": "give units",
+         "species.2.composition.N": "bad content", "species.2.composition": "give contents",
+         "species.2": "bad field"},
+        ["species.S: not new"],
+    )
 
 
 def test_a_new_reaction_named_as_another_is_the_drafts_own_error():
@@ -437,7 +506,7 @@ def test_adding_a_reaction_before_a_model_is_open_does_nothing(bsm1):
     """The panel's button shows once the flowsheet has a model, which may not be
     read yet: with no model's species to give it, nothing is added."""
     ed, _, _ = bsm1
-    draft = {"reactions": [], "parameters": []}
+    draft = {"reactions": [], "parameters": [], "species": []}
     ed.add_model_reaction(draft)
     assert ed._model.draft is None and ed.state.model_draft == draft
     assert not ed.state.model_dirty
@@ -561,7 +630,7 @@ def test_without_a_model_open_discard_and_apply_do_nothing(bsm1):
     ed, worker, _ = bsm1
     ed.discard_model_edits()
     ed.apply_model({"reactions": [], "parameters": []})
-    assert ed.state.model_draft == {"reactions": [], "parameters": []}
+    assert ed.state.model_draft == {"reactions": [], "parameters": [], "species": []}
     assert worker.sent[-1][0] != "check_model_edits"
 
 
@@ -654,3 +723,113 @@ def test_a_model_without_comments_or_made_from_a_shipped_one_has_no_warning(bsm1
     ed.apply_model(draft)
     assert not ed.state.model_dialog_open and ed.state.model_dialog_warning == ""
     assert ed.state.message.startswith("saved model asm1_bsm1")
+
+
+# -- species -------------------------------------------------------------------
+
+
+def test_a_species_is_added_as_aquakin_fills_it_in_or_its_name_refused(bsm1):
+    ed, worker, _ = bsm1
+    ed.add_model_species(_draft(ed), "SPO4")  # no model open: nothing to add to
+    assert not [c for c, _ in worker.sent if c == "new_species"]
+    ed.open_model("asm1")
+    ed.state.model_species_name = "SPO4"
+    ed.add_model_species(_draft(ed), " SPO4 ")
+    draft = _draft(ed)
+    assert draft["species"][-1] == {
+        "name": "SPO4", "description": "", "units": "g_N/m3", "phase": "soluble",
+        "default_concentration": "0", "composition": {"COD": "", "N": ""}, "new": True}
+    assert all(r["stoichiometry"][-1] == {"species": "SPO4", "value": "", "listed": False}
+               for r in draft["reactions"])
+    assert ed.state.model_species_name == "" and ed.state.model_dirty
+    ed.add_model_species(draft, "SPO4")
+    assert ed.state.model_species_error == "the edits already add a species 'SPO4'"
+    ed.add_model_species(draft, "SO")
+    assert ed.state.model_species_error == "asm1 already has a species 'SO'"
+    worker.refuse["new_species"] = "the worker stopped"
+    ed.add_model_species(draft, "XPAO")
+    assert ed.state.model_species_error == "the worker stopped"
+    assert [d["name"] for d in _draft(ed)["species"]][-1] == "SPO4"
+
+
+def test_a_species_edit_is_checked_with_the_species_added_and_removed(bsm1):
+    ed, worker, _ = bsm1
+    ed.open_model("asm1")
+    ed.add_model_species(_draft(ed), "SPO4")
+    ed.remove_model_species(_draft(ed), "SND")
+    draft = _draft(ed)
+    assert "SND" not in [d["name"] for d in draft["species"]]
+    k = [d["name"] for d in draft["species"]].index("SPO4")
+    draft["species"][k]["composition"]["N"] = "1 +"
+    i = _reaction(draft, "ammonification")
+    draft["reactions"][i]["rate"] = "muH * [SPO4] * [XB_H]"
+    _check(ed, draft)
+    asked = [f for c, f in worker.sent if c == "check_expression"]
+    assert {(f["kind"], tuple(f["species"]), tuple(f["removed_species"])) for f in asked} == {
+        ("composition", ("SPO4",), ("SND",)), ("rate", ("SPO4",), ("SND",))}
+    assert "at position 3, got the end" in ed.state.model_errors[f"species.{k}.composition.N"]
+    assert f"rate.{i}" not in ed.state.model_errors  # the rate may use the species added
+
+
+def test_a_species_edit_is_saved_after_a_report_of_what_the_flowsheet_loses(bsm1):
+    ed, _, path = bsm1
+    ed.open_model("asm1")
+    ed.add_model_species(_draft(ed), "SPO4")
+    draft = _draft(ed)
+    k = [d["name"] for d in draft["species"]].index("SPO4")
+    draft["species"][k]["units"] = "g_P/m3"
+    ed.remove_model_species(draft, "XND")
+    draft = _draft(ed)
+    draft["reactions"].pop(_reaction(draft, "hydrolysis_organic_n"))
+    ed.apply_model(draft)
+    assert ed.state.model_dialog_open and ed.state.model_dialog_species
+    assert [r["message"] for r in ed.state.model_dialog_references] == [
+        "influent: its composition for XND is dropped",
+        "clarifier: XND is dropped from its particulate species",
+    ]
+    ed.answer_model_dialog("save", "asm1_p")
+    assert not ed.state.model_dialog_open, ed.state.model_dialog_error
+    written = yaml.safe_load((path.parent / "models" / "asm1_p.yaml").read_text())
+    assert written["species"] == [{"name": "SPO4", "units": "g_P/m3", "phase": "soluble",
+                                   "default_concentration": 0.0, "composition": {}}]
+    assert written["remove"]["species"] == ["XND"]
+    spec = yaml.safe_load(path.read_text())
+    assert "XND" not in spec["units"]["influent"]["composition"]
+    assert [d["name"] for d in ed.state.model_draft["species"]][-1] == "SPO4"
+    # A project model saves in place, but a species edit still reports first.
+    ed.add_model_species(_draft(ed), "SNO2")
+    ed.apply_model(_draft(ed))
+    assert ed.state.model_dialog_open and not ed.state.model_dialog_new
+    assert ed.state.model_dialog_species and ed.state.model_dialog_references == []
+    assert "SNO2" not in (path.parent / "models" / "asm1_p.yaml").read_text()
+
+
+def test_a_study_naming_a_removed_species_is_reported_and_holds_up_the_save(bsm1):
+    import shutil
+
+    ed, _, path = bsm1
+    shutil.copytree(PROJECTS / "bsm1" / "studies", path.parent / "studies")
+    ed.open_model("asm1")
+    ed.remove_model_species(_draft(ed), "XND")
+    draft = _draft(ed)
+    draft["reactions"].pop(_reaction(draft, "hydrolysis_organic_n"))
+    ed.apply_model(draft)
+    assert [r["message"] for r in ed.state.model_dialog_references
+            if r["action"] == "block"] == [
+        "study 'dry_weather': its file dry_weather.csv names XND",
+        "study 'dry_weather': its file steady_state.yaml names XND",
+    ]
+    ed.answer_model_dialog("save", "asm1_x")  # the page's Save is disabled; aquakin refuses too
+    assert ed.state.model_dialog_open
+    assert ed.state.model_dialog_error.startswith("the edits remove species still named:")
+    assert not (path.parent / "models").exists()
+
+
+def test_edits_that_change_no_species_report_nothing(bsm1):
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    draft["parameters"][0]["value"] = "5.0"
+    ed.apply_model(draft)
+    assert ed.state.model_dialog_open  # a shipped model is named first
+    assert not ed.state.model_dialog_species and ed.state.model_dialog_references == []

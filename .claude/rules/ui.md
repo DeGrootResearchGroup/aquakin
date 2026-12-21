@@ -210,7 +210,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   (`run_model_checks`, cached) and answered in state of its own (`model_errors`
   ...), so a check never redraws typing. Apply checks the whole model, then
   `save_model_edits` writes it and the flowsheet; never write model YAML here,
-  nor decide which units switch or what a rewrite loses (its dry run says). Matrix's **As written** edits the draft itself (a box redraws and sends it on blur); **Values** shows `model_document`'s `matrix` (as saved). A reaction is added or removed by Python (`model_form.add_reaction` / `remove_reaction`), never a record built in the page, so the draft's one-entry-per-species shape has one source.
+  nor decide which units switch or what a rewrite loses (its dry run says). Matrix's **As written** edits the draft itself (a box redraws and sends it on blur); **Values** shows `model_document`'s `matrix` (as saved). A reaction or species is added or removed by Python (`model_form.add_reaction` / `remove_reaction` / `add_species` / `remove_species`), never a record built in the page, so the draft's one-entry-per-species shape has one source; a new species is filled in by the worker's `new_species`, never by a phase or unit guessed here. Edits that add or remove a species always open the save dialog, which shows the dry run's `references` (drop / block / warn) as they come: never decide here what a flowsheet or study loses.
 
 ## The widget build
 

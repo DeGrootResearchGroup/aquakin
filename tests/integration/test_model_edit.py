@@ -21,12 +21,17 @@ from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.plant import Plant
 from aquakin.plant.model_edit import (
     ModelEditError,
+    SpeciesReferenceError,
     check_expression,
     check_model_edits,
     model_document,
+    new_species,
+    plan_model_save,
     save_model_edits,
+    write_model_save,
 )
 from aquakin.plant.spec import SpecError, load_spec_file, write_spec
+from aquakin.plant.species_references import drop_references, species_references
 from tests.helpers import serve_lines
 
 BSM1 = Path(__file__).parents[2] / "aquakin" / "projects" / "bsm1" / "flowsheet.yaml"
@@ -165,7 +170,9 @@ def test_a_coefficient_may_not_use_the_state_or_named_expressions(text, error):
 
 def test_an_empty_rate_and_an_unknown_kind_are_refused():
     assert check_expression("  ", model="asm1")["error"] == "write an expression"
-    with pytest.raises(ValueError, match="kind must be one of \\['rate', 'stoichiometry'\\]"):
+    with pytest.raises(
+        ValueError, match="kind must be one of \\['rate', 'stoichiometry', 'composition'\\]"
+    ):
         check_expression("k", model="asm1", kind="speciation")
 
 
@@ -282,7 +289,8 @@ def test_valid_edits_pass():
          "parameters.k new", "'k new' cannot be a parameter's name", None),
         ({"parameters": {"k_new": {"units": "1/d"}}},
          "parameters.k_new.value", "a new parameter needs a value", None),
-        ({"species": {"SS": {}}}, "species", "only reactions and parameters can be edited", None),
+        ({"conditions": {"T": {}}}, "conditions",
+         "only reactions, species and parameters can be edited", None),
         ({"parameters": {"rho_hetero_decay": {"value": "1"}}},
          "model", "Names appear in both model parameters and expressions", None),
     ],
@@ -359,7 +367,7 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     target = bsm1_project.parent / "models" / "asm1_bsm1.yaml"
     units = [u for u, e in spec["units"].items() if e.get("model") == "asm1"]
     assert planned == {"model": "asm1_bsm1", "model_file": str(target), "units": units,
-                       "warning": None, "spec": None}
+                       "warning": None, "references": [], "spec": None}
     assert not target.exists() and bsm1_project.read_bytes() == before
 
     saved = save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_bsm1")
@@ -769,7 +777,8 @@ def test_an_extends_file_drops_its_override_of_a_reaction_it_removes(tmp_path):
          "reactions.ammonification.stoichiometry.SQ", "'SQ' is not a species of asm1"),
         ({"remove": {"reactions": ["decay"]}},
          "reactions.decay", "asm1 has no reaction 'decay'"),
-        ({"remove": {"species": ["SS"]}}, "remove.species", "only reactions can be removed here"),
+        ({"remove": {"expressions": ["rho_hetero_decay"]}}, "remove.expressions",
+         "only reactions and species can be removed here"),
         ({"reactions": {"decay_autotrophs": {"rate": "bA * [XB_A]"}},
           "remove": {"reactions": ["decay_autotrophs"]}},
          "reactions.decay_autotrophs", "'decay_autotrophs' is removed by these edits"),
@@ -801,3 +810,422 @@ def test_a_new_reaction_may_take_the_name_of_one_the_file_removes(tmp_path):
     assert dict(zip(model.species, row, strict=True)) == {
         **dict.fromkeys(model.species, 0.0), "XB_A": -1.0, "XI": 1.0
     }
+
+
+# ---------------------------------------------------------------------------
+# Adding and removing species
+# ---------------------------------------------------------------------------
+
+SPO4 = {"new": True, "units": "g_P/m3", "phase": "soluble", "default_concentration": "2",
+        "description": "phosphate", "composition": {"P": "1"}}
+UPTAKE = {"new": True, "rate": "kh * [SPO4]", "stoichiometry": {"SPO4": "-1", "XI": "0.5"}}
+#: XND out of asm1: the reaction and the named expression only it used go too.
+NO_XND = {"remove": {"species": ["XND"], "reactions": ["hydrolysis_organic_n"]}}
+
+
+def test_the_document_gives_each_species_and_the_composition_s_elements(decay_project):
+    doc = model_document("asm1")
+    assert doc["elements"] == ["COD", "N"]
+    assert doc["phases"] == ["soluble", "particulate", "gas"]
+    assert doc["species_details"][doc["species"].index("SNO")] == {
+        "name": "SNO", "description": "Nitrate + nitrite nitrogen", "units": "g_N/m3",
+        "phase": "soluble", "default_concentration": "5.0",
+        "composition": {"COD": "-32/7", "N": "1.0"},
+    }
+    plain = model_document("simple_decay", decay_project.parent / "models" / "simple_decay.yaml")
+    assert plain["elements"] is None
+    assert plain["species_details"][1] == {  # no phase declared: read from the name
+        "name": "B", "description": "Product", "units": "mol/L", "phase": "soluble",
+        "default_concentration": "0.0", "composition": {},
+    }
+
+
+def test_an_expression_may_use_a_species_the_edit_adds_and_not_one_it_removes():
+    assert check_expression("kh * [SPO4]", model="asm1", species=["SPO4"])["ok"]
+    gone = check_expression("kh * [XND]", model="asm1", removed_species=["XND"])
+    assert gone["error"].startswith("'XND' is not a species of asm1") and gone["position"] == 5
+
+
+def test_a_species_added_to_a_shipped_model_is_written_and_used(bsm1_project):
+    """A new species is appended with every field given, and a new reaction may
+    use it; the saved model has it, with its composition."""
+    edits = {"species": {"SPO4": SPO4}, "reactions": {"p_uptake": UPTAKE}}
+    assert check_model_edits("asm1", None, edits) == {"ok": True, "errors": []}
+    saved = save_model_edits(load_spec_file(bsm1_project), bsm1_project, model="asm1",
+                             edits=edits, name="asm1_p")
+    data = yaml.safe_load(Path(saved["model_file"]).read_text())
+    assert data["species"] == [{"name": "SPO4", "description": "phosphate", "units": "g_P/m3",
+                                "phase": "soluble", "default_concentration": 2.0,
+                                "composition": {"P": 1.0}}]
+    model = aquakin.load_model_from_file(saved["model_file"])
+    assert model.species == [*aquakin.load_model("asm1").species, "SPO4"]
+    assert float(model.default_concentrations()[model.species_index["SPO4"]]) == 2.0
+    row = np.asarray(model.compute_stoich(model.default_parameters()))[-1]
+    assert dict(zip(model.species, row, strict=True)) == {
+        **dict.fromkeys(model.species, 0.0), "SPO4": -1.0, "XI": 0.5
+    }
+    assert saved["references"] == []  # BSM1 has no translator to warn about
+
+
+def test_a_species_removed_from_a_shipped_model_takes_its_unused_expression(bsm1_project):
+    """XND goes through ``remove:``, and with it the named expression only the
+    removed reaction used; every other coefficient of asm1 stays."""
+    saved = save_model_edits(load_spec_file(bsm1_project), bsm1_project, model="asm1",
+                             edits=NO_XND, name="asm1_x")
+    data = yaml.safe_load(Path(saved["model_file"]).read_text())
+    assert data == {"model": {"name": "asm1_x", "extends": "asm1"},
+                    "remove": {"reactions": ["hydrolysis_organic_n"], "species": ["XND"],
+                               "expressions": ["rho_hydrolysis_n"]}}
+    model = aquakin.load_model_from_file(saved["model_file"])
+    base = aquakin.load_model("asm1")
+    assert model.species == [s for s in base.species if s != "XND"]
+    stoich = np.asarray(model.compute_stoich(model.default_parameters()))
+    base_stoich = np.asarray(base.compute_stoich(base.default_parameters()))
+    for i, reaction in enumerate(model.reaction_names):
+        expected = dict(zip(base.species, base_stoich[base.reaction_names.index(reaction)],
+                            strict=True))
+        expected.pop("XND")
+        assert dict(zip(model.species, stoich[i], strict=True)) == expected
+    written = load_spec_file(bsm1_project)
+    assert "XND" not in written["units"]["influent"]["composition"]
+    assert "XND" not in written["units"]["clarifier"]["particulate_species"]
+    assert {r["action"] for r in saved["references"]} == {"drop"}
+
+
+def test_a_plain_project_file_drops_a_removed_species_and_its_coefficients(decay_project):
+    model_file = decay_project.parent / "models" / "simple_decay.yaml"
+    """Its own entries go, with its named expressions that only the removed
+    reaction used (the ``expressions:`` block with them, once empty)."""
+    model_file.write_text(model_file.read_text().replace(
+        "      B: +1", "      B: +1\n  - name: B_away\n    rate: r_b\n"
+        "    stoichiometry: {B: 1}\n").replace(
+            "reactions:", "parameters:\n  k2: {value: 0.2}\nexpressions:\n  r_b: k2 * [B]\n"
+            "reactions:"))
+    edits = {"remove": {"species": ["B"], "reactions": ["B_away"]}}
+    spec = load_spec_file(decay_project)
+    save_model_edits(spec, decay_project, model="simple_decay", edits=edits)
+    data = yaml.safe_load(model_file.read_text())
+    assert [s["name"] for s in data["species"]] == ["A"] and "remove" not in data
+    assert "expressions" not in data
+    assert [r["name"] for r in data["reactions"]] == ["A_to_B"]
+    assert data["reactions"][0]["stoichiometry"] == {"A": -1}
+    model = aquakin.load_model_from_file(model_file)
+    assert model.species == ["A"]
+
+
+CHAIN = """model: {name: chain}
+species: [{name: A, default_concentration: 1.0}, {name: B}, {name: C}]
+parameters: {k: {value: 0.1}}
+expressions: {r_a: "k * [A]", r_b: "k * [B]"}
+reactions:
+  - {name: A_to_B, rate: r_a, stoichiometry: {A: -1, B: 1}}
+  - {name: A_to_C, rate: "r_a", stoichiometry: {A: -1, C: 1}}
+  - {name: B_away, rate: r_b, stoichiometry: {B: -1}}
+"""
+
+
+def test_an_expression_two_rates_still_use_stays(tmp_path):
+    (tmp_path / "models").mkdir()
+    model_file = tmp_path / "models" / "chain.yaml"
+    model_file.write_text(CHAIN)
+    spec = {"format": 2, "name": "x", "models": {"chain": {"source": "models/chain.yaml"}},
+            "units": {}, "connections": []}
+    edits = {"remove": {"species": ["B"], "reactions": ["B_away"]}}
+    save_model_edits(spec, tmp_path / "flowsheet.yaml", model="chain", edits=edits)
+    data = yaml.safe_load(model_file.read_text())
+    assert data["expressions"] == {"r_a": "k * [A]"}
+    assert [r["stoichiometry"] for r in data["reactions"]] == [{"A": -1}, {"A": -1, "C": 1}]
+
+
+def test_a_removed_species_left_in_an_override_s_coefficients_leaves_the_file(tmp_path):
+    """An extends file's own override that names the species loses that
+    coefficient, and is dropped when nothing is left in it."""
+    (tmp_path / "models").mkdir()
+    model_file = tmp_path / "models" / "asm1_x.yaml"
+    model_file.write_text(
+        "model: {name: asm1_x, extends: asm1}\n"
+        "reactions:\n- {name: hydrolysis_organic_n, stoichiometry: {XND: -0.9}}\n"
+        "- {name: decay_autotrophs, stoichiometry: {XND: 0.1, XP: 0.05}}\n"
+    )
+    spec = {"format": 2, "name": "x", "models": {"asm1_x": {"source": "models/asm1_x.yaml"}},
+            "units": {}, "connections": []}
+    save_model_edits(spec, tmp_path / "flowsheet.yaml", model="asm1_x", edits=NO_XND)
+    assert yaml.safe_load(model_file.read_text()) == {
+        "model": {"name": "asm1_x", "extends": "asm1"},
+        "reactions": [{"name": "decay_autotrophs", "stoichiometry": {"XP": 0.05}}],
+        "remove": {"reactions": ["hydrolysis_organic_n"], "species": ["XND"],
+                   "expressions": ["rho_hydrolysis_n"]},
+    }
+
+
+def _species(**fields):
+    return {"species": {"SPO4": {**SPO4, **fields}}}
+
+
+@pytest.mark.parametrize(
+    "edits, field, message",
+    [
+        ({"species": {"SS": {"units": "g/m3"}}}, "species.SS", "only a new species can be given"),
+        ({"species": {"": SPO4}}, "species..name", "name the new species"),
+        ({"species": {"1P": SPO4}}, "species.1P.name", "'1P' cannot be a species' name"),
+        ({"species": {"SNH": SPO4}}, "species.SNH.name", "asm1 already has a species 'SNH'"),
+        (_species(colour="blue"), "species.SPO4", "'colour' is not a field an edit may set"),
+        (_species(units=" "), "species.SPO4.units", "give the new species its units"),
+        (_species(phase="liquid"), "species.SPO4.phase",
+         "choose its phase: soluble, particulate, gas"),
+        (_species(default_concentration="-1"), "species.SPO4.default_concentration",
+         "a concentration cannot be negative"),
+        (_species(default_concentration="lots"), "species.SPO4.default_concentration",
+         "'lots' is not a number"),
+        ({"species": {"SPO4": {k: v for k, v in SPO4.items() if k != "composition"}}},
+         "species.SPO4.composition",
+         "asm1 declares a composition on every species: give the new species its contents"),
+        (_species(composition={"P": "i_XB * ("}), "species.SPO4.composition.P", "Expected"),
+        (_species(composition={"P": "[SS]"}), "species.SPO4.composition.P",
+         "A species' content uses an unsupported expression element"),
+        (_species(composition={"P": " "}), "species.SPO4.composition.P", "write a content"),
+        (_species(composition={"P": "auto"}), "species.SPO4.composition.P",
+         "'auto' is not a content: write a number or an expression of parameters"),
+        ({"remove": {"species": ["SP"]}}, "species.SP", "asm1 has no species 'SP'"),
+        ({"remove": {"species": ["XND"], "reactions": ["hydrolysis_organic_n"]},
+          "reactions": {"decay_autotrophs": {"stoichiometry": {"XND": "0.1"}}}},
+         "reactions.decay_autotrophs.stoichiometry.XND", "'XND' is removed by these edits"),
+        ({"remove": {"species": ["XND"]}}, "expressions.rho_hydrolysis_n",
+         "named expression 'rho_hydrolysis_n' uses XND, which these edits remove, and a rate "
+         "still uses it"),
+        ({"remove": {"species": ["XND"]},
+          "reactions": {"hydrolysis_organic_n": {"rate": "kh * [XND]"}}},
+         "reactions.hydrolysis_organic_n.rate", "'XND' is not a species of asm1"),
+        ({**NO_XND, "reactions": {"x": {**UPTAKE, "rate": "kh * ("}}},
+         "reactions.x.rate", "Expected a number, a name"),
+    ],
+)
+def test_each_problem_with_a_species_edit_is_reported_by_field(edits, field, message):
+    found = check_model_edits("asm1", None, edits)
+    assert not found["ok"]
+    matching = [e for e in found["errors"] if e["field"] == field]
+    assert matching, found["errors"]
+    assert matching[0]["error"].startswith(message), matching[0]
+
+
+@pytest.mark.parametrize(
+    "name, phase, units",
+    [
+        # ASM1's soluble species: three in g_N/m3, two in g_COD/m3, one each in g_O2 and mol.
+        ("SPO4", "soluble", "g_N/m3"),
+        # Its particulates: five in g_COD/m3, XND in g_N/m3.
+        ("XPAO", "particulate", "g_COD/m3"),
+        # It has no gas, so nothing to take units from.
+        ("S_gas_CH4", "gas", ""),
+    ],
+)
+def test_a_new_species_takes_the_phase_its_name_gives_and_that_phase_s_usual_units(
+    name, phase, units
+):
+    assert new_species("asm1", None, f" {name} ") == {
+        "ok": True,
+        "error": "",
+        "species": {"name": name, "description": "", "units": units, "phase": phase,
+                    "default_concentration": "0", "composition": {"COD": "", "N": ""}},
+    }
+
+
+def test_a_new_species_name_the_model_cannot_take_is_refused_by_the_worker(decay_project):
+    model_file = decay_project.parent / "models" / "simple_decay.yaml"
+    taken, digit, filled = serve_lines(
+        {"id": 1, "command": "new_species", "model": "asm1", "name": "SO"},
+        {"id": 2, "command": "new_species", "model": "asm1", "name": "1x"},
+        {"id": 3, "command": "new_species", "model": "simple_decay", "path": str(model_file),
+         "name": "C"},
+    )
+    assert taken["result"]["error"] == "asm1 already has a species 'SO'"
+    assert not taken["result"]["ok"]
+    assert digit["result"]["error"].startswith("'1x' cannot be a species' name")
+    # A model without composition: its new species takes none; its units are mol/L.
+    assert filled["result"] == {"ok": True, "error": "", "species": {
+        "name": "C", "description": "", "units": "mol/L", "phase": "soluble",
+        "default_concentration": "0", "composition": None}}
+
+
+def test_a_model_without_composition_refuses_one_on_a_new_species(decay_project):
+    model_file = decay_project.parent / "models" / "simple_decay.yaml"
+    new = {"new": True, "units": "mol/L", "phase": "soluble"}
+    assert check_model_edits("simple_decay", model_file, {"species": {"C": new}})["ok"]
+    found = check_model_edits("simple_decay", model_file,
+                              {"species": {"C": {**new, "composition": {"N": "1"}}}})
+    assert found["errors"] == [{"field": "species.C.composition", "position": None,
+                                "error": "simple_decay declares no composition, so its species "
+                                "take none"}]
+
+
+def test_a_removed_species_named_by_a_rate_of_a_reaction_also_removed_is_no_problem():
+    """SND's one rate goes with ammonification; what is left uses it nowhere.
+    XB_A's go with the autotrophs' reactions, but the model's populations still
+    name it, which the model reports."""
+    edits = {"remove": {"species": ["SND"], "reactions": ["ammonification"]}}
+    assert check_model_edits("asm1", None, edits) == {"ok": True, "errors": []}
+    autotroph = ["aerobic_growth_autotrophs", "decay_autotrophs"]
+    found = check_model_edits("asm1", None, {"remove": {"species": ["XB_A"], "reactions": autotroph}})
+    assert found["errors"] == [{"field": "model", "position": None, "error": "Population 'A' "
+                                "biomass names undeclared species 'XB_A'. Did you mean: XB_H?"}]
+
+
+def test_a_rate_that_names_a_removed_species_is_reported_where_it_stands(decay_project):
+    model_file = decay_project.parent / "models" / "simple_decay.yaml"
+    found = check_model_edits("simple_decay", model_file, {"remove": {"species": ["A"]}})
+    assert found["errors"][0] == {
+        "field": "reactions.A_to_B.rate", "position": None,
+        "error": "the rate of 'A_to_B' uses 'A', which these edits remove",
+    }
+
+
+# -- where a flowsheet names a species ----------------------------------------
+
+
+def _report_spec(tmp_path):
+    """A flowsheet (as plain data) naming asm1's SNH in every way one can."""
+    (tmp_path / "feed.csv").write_text("t,Q,SS,SNH [g/m3]\n0,1,1,1\n")
+    return {
+        "units": {
+            "feed": {"kind": "influent", "model": "asm1",
+                     "composition": {"SS": 1.0, "SNH": 2.0}, "units": {"SNH": "mg/L"}},
+            "table": {"kind": "influent", "model": "asm1", "series": "feed.csv"},
+            "tank": {"kind": "cstr", "model": "asm1",
+                     "aeration": {"mode": "kla", "kla": 1.0, "species": "SNH",
+                                  "stripped": {"SNH": 0.5, "SS": 0.1}}},
+            "tank2": {"kind": "cstr", "model": "asm1",
+                      "aeration": {"mode": "kla", "kla": 1.0, "stripped": [["SNH", 0.5, 1.0]]}},
+            "clar": {"kind": "ideal_clarifier", "model": "asm1",
+                     "particulate_species": ["XS", "SNH"]},
+            "only": {"kind": "ideal_clarifier", "model": "asm1", "particulate_species": ["SNH"]},
+            "dose": {"kind": "dosing", "sensor": "tank", "measured_species": "SNH",
+                     "reagent": {"model": "asm1", "composition": {"SNH": 1.0, "SS": 2.0}}},
+            "probe": {"kind": "sensor", "model": "asm1", "measured": "SNH"},
+            "pi": {"kind": "pi_controller", "model": "asm1", "measured_species": "SNH"},
+            "probe2": {"kind": "sensor", "model": "asm1", "measured": "N = [SNH] + [SNO]"},
+            "law": {"kind": "expression_controller", "model": "asm1",
+                    "law": "k * ([SNH] - 1)", "constants": {"k": 2.0}},
+            "other": {"kind": "cstr", "model": "asm2d"},
+            "adm": {"kind": "cstr", "model": "adm1"},
+        },
+        "connections": [
+            {"from": "feed.out", "to": "tank.inlet",
+             "seed": {"concentrations": {"SNH": 1.0, "SS": 2.0}}},
+            "tank.out -> other.inlet",
+            {"from": "tank.out", "to": "adm.inlet", "translator": {"kind": "asm1_to_adm1"}},
+            {"from": "adm.out", "to": "tank2.inlet", "translator": {"kind": "adm1_to_asm1"}},
+            "tank2.out -> clar.inlet",
+        ],
+    }
+
+
+def test_every_place_a_flowsheet_names_a_removed_species_is_reported(tmp_path):
+    spec = _report_spec(tmp_path)
+    found = species_references(spec, "asm1", removed=["SNH"], added=["SPO4"],
+                               compiled=aquakin.load_model("asm1"), base_dir=tmp_path)
+    assert [(r["action"], r["path"], r["message"]) for r in found] == [
+        ("drop", ["units", "feed", "composition"], "feed: its composition for SNH is dropped"),
+        ("drop", ["units", "feed", "units"], "feed: its units for SNH is dropped"),
+        ("block", ["units", "table", "series"],
+         "table: its table feed.csv has a column for SNH; remove the column"),
+        ("block", ["units", "tank", "aeration", "species"], "tank: its aeration aerates SNH"),
+        ("drop", ["units", "tank", "aeration", "stripped"],
+         "tank: SNH is no longer stripped by its aeration"),
+        ("drop", ["units", "tank2", "aeration", "stripped"],
+         "tank2: SNH is no longer stripped by its aeration"),
+        ("drop", ["units", "clar", "particulate_species"],
+         "clar: SNH is dropped from its particulate species"),
+        ("block", ["units", "only", "particulate_species"],
+         "only: SNH is its only entry of particulate species; choose another"),
+        ("drop", ["units", "dose", "reagent", "composition"],
+         "dose: its reagent's content of SNH is dropped"),
+        ("block", ["units", "dose", "measured_species"], "dose: its measured species is SNH"),
+        ("block", ["units", "probe", "measured"], "probe: it senses SNH"),
+        ("block", ["units", "pi", "measured_species"], "pi: its measured species is SNH"),
+        ("block", ["units", "probe2", "measured"], "probe2: it senses SNH"),
+        ("block", ["units", "law", "law"], "law: its control law reads [SNH]"),
+        ("drop", ["connections", 0, "seed", "concentrations"],
+         "feed.out -> tank.inlet: its seed concentration of SNH is dropped"),
+        ("block", ["connections", 1], "tank.out -> other.inlet joins asm1 and asm2d with no "
+         "translator, and asm1 would no longer have the same species"),
+        ("block", ["connections", 1], "tank.out -> other.inlet joins asm1 and asm2d with no "
+         "translator, and asm1 would no longer have the same species"),
+        ("block", ["connections", 2, "translator"], "tank.out -> adm.inlet: its translator maps SNH"),
+        ("block", ["connections", 3, "translator"], "adm.out -> tank2.inlet: its translator maps SNH"),
+        ("warn", ["connections", 3, "translator"],
+         "adm.out -> tank2.inlet: its translator gives SPO4 nothing, so it arrives at zero"),
+    ]
+    assert species_references(spec, "asm2d", removed=["SNH"], base_dir=tmp_path) == [
+        r for r in species_references(spec, "asm2d", removed=["SNH"], base_dir=tmp_path)
+        if r["path"][:2] == ["connections", 1]
+    ]
+
+
+def test_dropping_takes_out_each_dropped_value_and_leaves_the_rest(tmp_path):
+    spec = _report_spec(tmp_path)
+    found = species_references(spec, "asm1", removed=["SNH"], base_dir=tmp_path)
+    out = drop_references(spec, found)
+    units = out["units"]
+    assert units["feed"]["composition"] == {"SS": 1.0} and units["feed"]["units"] == {}
+    assert units["tank"]["aeration"]["stripped"] == {"SS": 0.1}
+    assert units["tank"]["aeration"]["species"] == "SNH"  # a block is left for the user
+    assert units["tank2"]["aeration"]["stripped"] == []
+    assert units["clar"]["particulate_species"] == ["XS"]
+    assert units["only"]["particulate_species"] == ["SNH"]
+    assert units["dose"]["reagent"]["composition"] == {"SS": 2.0}
+    assert out["connections"][0]["seed"]["concentrations"] == {"SS": 2.0}
+    assert spec["units"]["feed"]["composition"] == {"SS": 1.0, "SNH": 2.0}  # not changed
+
+
+def test_a_flowsheet_read_without_the_model_or_tables_reports_what_it_can(tmp_path):
+    """A control law is read only with the model it senses; an unreadable law
+    or channel, a missing table and a translator of an unknown kind are the
+    flowsheet check's to report."""
+    spec = _report_spec(tmp_path)
+    spec["connections"][2]["translator"]["kind"] = "asm3_to_adm1"
+    found = species_references(spec, "asm1", removed=["SNH"])  # feed.csv is not where it looks
+    assert {"table"}.isdisjoint(r["path"][1] for r in found if r["path"][0] == "units")
+    assert ["connections", 2, "translator"] not in [r["path"] for r in found]
+    spec["units"]["table"]["series"] = "missing.csv"
+    spec["units"]["probe2"]["measured"] = "N = [SNH"
+    found = species_references(spec, "asm1", removed=["SNH"], base_dir=tmp_path)
+    units = {r["path"][1] for r in found if r["path"][0] == "units"}
+    assert {"law", "table", "probe2"}.isdisjoint(units) and "probe" in units
+    spec["units"]["law"]["law"] = "k * ([SNH] - "
+    found = species_references(spec, "asm1", removed=["SNH"],
+                               compiled=aquakin.load_model("asm1"), base_dir=tmp_path)
+    assert "law" not in {r["path"][1] for r in found if r["path"][0] == "units"}
+
+
+def test_a_save_that_a_reference_blocks_writes_nothing(bsm1_project):
+    spec = load_spec_file(bsm1_project)
+    spec["units"]["tank3"]["aeration"]["species"] = "SO"
+    edits = {"remove": {"species": ["SO"]}}
+    blocking = species_references(spec, "asm1", removed=["SO"], base_dir=bsm1_project.parent)
+    assert any(r["action"] == "block" for r in blocking)
+    before = bsm1_project.read_bytes()
+    with pytest.raises(ModelEditError, match="uses SO, which these edits remove"):  # first
+        save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_x")
+    other = [{"path": ["studies", "s"], "species": "XND", "action": "block",
+              "message": "study 's': observables.0.channels.0 names XND"}]
+    plan = plan_model_save(spec, bsm1_project, model="asm1", edits=NO_XND, name="asm1_x")
+    assert not any(r["action"] == "block" for r in plan.references)
+    plan.references += other
+    planned = write_model_save(plan, dry_run=True)
+    assert planned["references"][-1] == other[0]
+    with pytest.raises(SpeciesReferenceError, match=re.escape(
+            "the edits remove species still named: study 's': observables.0.channels.0 names XND"
+    )) as caught:
+        write_model_save(plan)
+    assert caught.value.references == planned["references"]
+    assert bsm1_project.read_bytes() == before
+    assert not (bsm1_project.parent / "models").exists()
+
+
+def test_each_translator_names_the_species_of_the_models_it_joins():
+    from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+
+    asm1, adm1 = aquakin.load_model("asm1").species, aquakin.load_model("adm1").species
+    assert set(ASM1toADM1.SOURCE_SPECIES) == set(asm1) and set(ASM1toADM1.TARGET_SPECIES) < set(adm1)
+    assert ADM1toASM1.SOURCE_SPECIES == ASM1toADM1.TARGET_SPECIES
+    assert ADM1toASM1.TARGET_SPECIES == ASM1toADM1.SOURCE_SPECIES

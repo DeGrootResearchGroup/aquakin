@@ -1,4 +1,4 @@
-"""The model panel: a model's reactions and parameters, edited and saved.
+"""The model panel: a model's species, reactions and parameters, edited and saved.
 
 The page edits a draft of the model (:mod:`aquakin_ui.model_form`) and sends it
 whole when a field loses focus; the edits are then checked in the background
@@ -9,6 +9,9 @@ each answer cached by what it checked. Apply checks the edits once more and
 saves them through the worker (``save_model_edits``), which writes the model
 file and the flowsheet together: a project model in place; a shipped model as a
 new project model, named in a dialog that lists the units that will use it.
+Edits that add or remove species always open that dialog: it reports every
+place the flowsheet and its studies name such a species (``references`` of the
+save's dry run), what saving drops, and what must be edited before it can save.
 Each function is bound onto :class:`~aquakin_ui.app.Editor` as a method
 (``self`` is the editor).
 """
@@ -29,6 +32,10 @@ if TYPE_CHECKING:
     import asyncio
 
     from aquakin_ui.app import Editor
+
+
+#: The draft with no model open.
+_EMPTY = {"reactions": [], "parameters": [], "species": []}
 
 
 @dataclass
@@ -62,7 +69,7 @@ def init_model_state(self: Editor) -> None:
     s.model_choices = []
     s.model_name = None
     s.model_source = ""
-    s.model_draft = {"reactions": [], "parameters": []}
+    s.model_draft = _EMPTY
     s.model_names = {}
     s.model_dirty = False
     s.model_errors = {}
@@ -77,8 +84,14 @@ def init_model_state(self: Editor) -> None:
     s.model_dialog_error = ""
     s.model_dialog_warning = ""
     s.model_dialog_new = True  # naming a model made from a shipped one
+    s.model_dialog_references = []  # where the flowsheet names a species added or removed
+    s.model_dialog_species = False  # the edits add or remove a species
+    s.model_elements = None  # the composition's elements (None: the model declares none)
+    s.model_phases = []  # the phases a species may be in
+    s.model_species_name = ""  # the name typed for a species to add
+    s.model_species_error = ""
     s.model_matrix = None  # the model as saved, as a Petersen matrix
-    s.model_values = {}  # each saved reaction's coefficients as numbers, by species
+    s.model_values = {}  # each saved reaction's coefficients as numbers, by species name
     s.model_matrix_open = False
     s.model_matrix_view = "written"  # the draft, edited; or "values": the saved numbers
 
@@ -108,7 +121,7 @@ def refresh_model_choices(self: Editor) -> None:
     ):
         self._model = ModelPanel()
         self.state.model_name = None
-        self.state.model_draft = {"reactions": [], "parameters": []}
+        self.state.model_draft = _EMPTY
         self.state.model_dirty = False
 
 
@@ -136,8 +149,14 @@ def open_model(self: Editor, name: str) -> None:
             else f"Apply writes the edits into {document['path']}."
         )
         self.state.model_matrix = document["matrix"]
+        self.state.model_elements = document["elements"]
+        self.state.model_phases = document["phases"]
+        self.state.model_species_name = ""
+        self.state.model_species_error = ""
+        columns = [c["name"] for c in document["matrix"]["species"]]
         self.state.model_values = {
-            r["name"]: [c["value"] for c in r["cells"]] for r in document["matrix"]["reactions"]
+            r["name"]: {s: c["value"] for s, c in zip(columns, r["cells"], strict=True)}
+            for r in document["matrix"]["reactions"]
         }
         self.state.model_names = {
             "species": document["species"],
@@ -206,14 +225,65 @@ def remove_model_reaction(self: Editor, draft: dict, index: int) -> None:
     self.schedule_checks()
 
 
+def add_model_species(self: Editor, draft: dict, name: str) -> None:
+    """Add a species named ``name`` to the page's draft, filled in by aquakin
+    (``new_species``: its phase from the name, the units of that phase), or
+    say why it cannot take that name."""
+    document = self._model.document
+    if document is None:
+        return
+    name = str(name).strip()
+    draft = _plain(draft)
+    if name in model_form.added_species(draft):
+        self.state.model_species_error = f"the edits already add a species '{name}'"
+        return
+
+    def done(answer):
+        if isinstance(answer, Exception):
+            self.state.model_species_error = str(answer)
+        elif not answer["ok"]:
+            self.state.model_species_error = answer["error"]
+        else:
+            self.state.model_species_error = ""
+            self.state.model_species_name = ""
+            self._model.draft = model_form.add_species(draft, answer["species"])
+            _show_draft(self)
+            self.schedule_checks()
+
+    self._off_page(
+        lambda: self.worker.request(
+            "new_species", model=document["name"], path=document["path"], name=name
+        ),
+        done,
+    )
+
+
+def remove_model_species(self: Editor, draft: dict, name: str) -> None:
+    """Remove species ``name`` from the page's draft, with every reaction's
+    entry for it."""
+    self._model.draft = model_form.remove_species(_plain(draft), str(name))
+    _show_draft(self)
+    self.schedule_checks()
+
+
 # -- the background checks ---------------------------------------------------
 
 
 def _expression_key(document: dict, draft: dict, request: dict) -> str:
     """What a ``check_expression`` answer depends on: the model (and its file's
-    content), the expression and the parameters the draft adds."""
+    content), the expression, and the parameters and species the draft adds and
+    the species it removes."""
     return json.dumps(
-        [document["name"], document["sha256"], request, model_form.added(draft)], sort_keys=True
+        [document["name"], document["sha256"], request, *_names(document, draft)], sort_keys=True
+    )
+
+
+def _names(document: dict, draft: dict) -> tuple[list[str], list[str], list[str]]:
+    """The parameters and species the draft adds, and the species it removes."""
+    return (
+        model_form.added(draft),
+        model_form.added_species(draft),
+        model_form.removed_species(document, draft),
     )
 
 
@@ -236,7 +306,7 @@ async def run_model_checks(self: Editor, loop: asyncio.AbstractEventLoop) -> Non
     document, draft = m.document, m.draft
     model, path = document["name"], document["path"]
     edits = model_form.edits(document, draft)
-    added = model_form.added(draft)
+    added, species, removed = _names(document, draft)
     requests = model_form.expressions(edits)
     for request in requests:
         key = _expression_key(document, draft, request)
@@ -246,7 +316,13 @@ async def run_model_checks(self: Editor, loop: asyncio.AbstractEventLoop) -> Non
                 None,
                 _ask,
                 lambda f=fields: self.worker.request(
-                    "check_expression", model=model, path=path, parameters=added, **f
+                    "check_expression",
+                    model=model,
+                    path=path,
+                    parameters=added,
+                    species=species,
+                    removed_species=removed,
+                    **f,
                 ),
             )
     if self._model is not m:
@@ -306,7 +382,8 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
     """Apply the panel's edits: check the whole edited model, then save it with
     the flowsheet. A shipped model asks for the new model's name first, and a
     project model asks first when rewriting its file loses something (its
-    comments)."""
+    comments) or when the edits add or remove species (the dialog reports
+    where the flowsheet and its studies name them)."""
     m = self._model
     if m.document is None or not self._apply_pending(pending):
         return
@@ -351,7 +428,7 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
         if not checked["ok"]:
             return {"checked": checked}
         planned = _save(self, request, dry_run=True)
-        if shipped or isinstance(planned, str) or planned["warning"]:
+        if shipped or isinstance(planned, str) or planned["warning"] or _species_changed(edits):
             return {"checked": checked, "planned": planned}
         return {"checked": checked, "saved": _save(self, request, dry_run=False)}
 
@@ -368,12 +445,18 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
         elif shipped or not isinstance(result["planned"], str):
             m.plan = request
             self.state.model_dialog_new = shipped
+            self.state.model_dialog_species = _species_changed(edits)
             _show_plan(self, request.get("name", ""), result["planned"])
             self.state.model_dialog_open = True
         else:
             _saved(self, path, request["spec"], result["planned"])
 
     self._off_page(work, done)
+
+
+def _species_changed(edits: dict) -> bool:
+    """Whether ``edits`` add or remove a species (Apply then always reports first)."""
+    return bool(edits.get("species") or (edits.get("remove") or {}).get("species"))
 
 
 def _save(self: Editor, request: dict, dry_run: bool) -> dict | str:
@@ -385,17 +468,20 @@ def _save(self: Editor, request: dict, dry_run: bool) -> dict | str:
 
 
 def _show_plan(self: Editor, name: str, planned: dict | str) -> None:
-    """The dialog's name, the units that will use the saved model, and what
-    saving loses (or why it cannot be saved under that name)."""
+    """The dialog's name, the units that will use the saved model, what saving
+    loses, and where the flowsheet names a species the edits add or remove (or
+    why it cannot be saved under that name)."""
     self.state.model_new_name = name
     if isinstance(planned, str):
         self.state.model_dialog_error = planned
         self.state.model_dialog_units = []
         self.state.model_dialog_warning = ""
+        self.state.model_dialog_references = []
     else:
         self.state.model_dialog_error = ""
         self.state.model_dialog_units = planned["units"]
         self.state.model_dialog_warning = planned["warning"] or ""
+        self.state.model_dialog_references = planned["references"]
 
 
 def plan_model_name(self: Editor, name: str) -> None:

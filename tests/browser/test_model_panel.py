@@ -130,3 +130,42 @@ def test_the_matrix_edits_coefficients_and_reactions_and_saves_them(page, tmp_pa
         ],
         "remove": {"reactions": ["decay_autotrophs"]},
     }
+
+
+def test_species_are_added_and_removed_and_apply_reports_what_the_flowsheet_loses(page):
+    """A chip closed removes a species, a name typed adds one filled in by
+    aquakin, the matrix's columns follow, and Apply opens the report."""
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_role("button", name="Remove XND").click()
+    expect(page.locator(".ak-species-removed")).to_have_text("Removed by these edits: XND")
+    # A rate still uses an expression of XND: aquakin says so before Apply.
+    expect(page.get_by_text(re.compile("'rho_hydrolysis_n' uses XND"))).to_be_visible()
+    page.locator(".ak-reaction").filter(has_text="hydrolysis_organic_n").locator(
+        ".ak-reaction-remove"
+    ).click()
+
+    page.locator(".ak-species-name input").fill("SPO4")
+    page.locator(".ak-species-add").click()
+    new = page.locator(".ak-new-species")
+    expect(new.get_by_label("phase")).to_have_value("soluble")
+    expect(new.get_by_label("units")).to_have_value("g_N/m3")  # most of asm1's soluble species
+    new.get_by_label("units").fill("g_P/m3")
+    new.get_by_label("units").press("Tab")
+    expect(page.get_by_text("aquakin loaded and compiled the edited model.")).to_be_visible()
+
+    page.locator(".ak-matrix-open").click()
+    header = page.locator(".ak-grid-species")
+    expect(header.filter(has_text="SPO4")).to_have_count(1)
+    expect(header.filter(has_text="XND")).to_have_count(0)
+    page.locator(".ak-matrix").get_by_role("button", name="Close", exact=True).click()
+    expect(page.locator(".ak-matrix")).to_be_hidden()
+
+    page.get_by_role("button", name="Apply", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".ak-dialog-drop")).to_contain_text(
+        "influent: its composition for XND is dropped"
+    )
+    expect(dialog.locator(".ak-dialog-block")).to_contain_text(
+        "study 'dry_weather': its file dry_weather.csv names XND"
+    )
+    expect(dialog.get_by_role("button", name="Save new model")).to_be_disabled()
