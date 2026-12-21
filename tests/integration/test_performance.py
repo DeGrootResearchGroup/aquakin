@@ -484,7 +484,8 @@ def test_the_heating_brings_the_feed_to_the_digesters_own_temperature(digesting)
     digester's temperature at the run's parameters, not a fixed 35 °C."""
     plant, sol, _ = digesting
     params = plant.default_parameters().at[plant.parameter_index("digester.T")].set(328.15)
-    ev = evaluate_plant(plant, sol, params, EvaluationSettings(channels=()))
+    held = PlantSolution(t=sol.t, state=sol.state, plant=plant, params=params)
+    ev = evaluate_plant(plant, held, settings=EvaluationSettings(channels=()))
     q_waste = 0.05 * 2002.0
     assert ev.digester["heating"] == pytest.approx(24.0 * 40.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 

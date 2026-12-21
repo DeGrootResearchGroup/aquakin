@@ -230,7 +230,7 @@ def per_day_factor(plant) -> float:
 BSM2_DIGESTER_T_C = 35.0
 
 
-def digester_temperature_C(plant, params=None) -> float:
+def digester_temperature_C(plant, params) -> float:
     """The temperature (°C) the anaerobic digester is held at.
 
     Its static temperature (its ``T`` parameter) at ``params``; 35 °C, BSM2's,
@@ -240,8 +240,8 @@ def digester_temperature_C(plant, params=None) -> float:
     ----------
     plant : Plant
         The plant.
-    params : array-like, optional
-        The plant's parameter vector; its defaults when ``None``.
+    params : jnp.ndarray
+        The plant's full parameter vector.
 
     Returns
     -------
@@ -254,9 +254,8 @@ def digester_temperature_C(plant, params=None) -> float:
     """
     name = digester_unit_name(plant)
     unit = plant.units[name]
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
     plant._build_parameter_layout()
-    p = plant._params_for_unit(name, params_full)
+    p = plant._params_for_unit(name, params)
     T = unit.static_temperature_K(p) if isinstance(unit, StaticTemperatureUnit) else None
     return BSM2_DIGESTER_T_C if T is None else float(T) - ZERO_CELSIUS
 

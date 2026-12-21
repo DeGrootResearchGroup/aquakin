@@ -1198,6 +1198,7 @@ def test_sbr_effluent_mixed_with_a_warm_stream_takes_the_flow_weighted_temperatu
                                                   composition={"A": 1.0}), to="mix.side")
     plant.connect("sbr.effluent", "mix.sbr")
     t = jnp.asarray([22.0])                          # in the decant
-    sol = PlantSolution(t=t, state=plant.initial_state()[None, :], plant=plant)
+    sol = PlantSolution(t=t, state=plant.initial_state()[None, :], plant=plant,
+                        params=plant.default_parameters())
     expected = (10.0 * 288.15 + 0.01 * 303.15) / 10.01
     assert float(sol.stream("mix.out").T[0]) == pytest.approx(expected, rel=1e-12)

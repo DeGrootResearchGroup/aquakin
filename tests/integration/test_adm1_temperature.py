@@ -151,7 +151,8 @@ def tank_digester(adm1):
     plant.add_unit(CSTRUnit("tank", adm1, 3400.0, ["in"], conditions={"T": 308.15}))
     plant.add_influent("feed", InfluentSeries.constant(adm1, Q=170.0, T=328.15), to="tank.in")
     t = jnp.linspace(0.0, 1.0, 3)
-    sol = PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant)
+    sol = PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant,
+                        params=plant.default_parameters())
     return plant, sol
 
 
