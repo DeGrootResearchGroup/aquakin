@@ -206,6 +206,7 @@ def species(base: dict) -> list[dict]:
             default_concentration=0.1,
             description="Nitrite nitrogen",
             composition={"COD": num(NO2_COD), "N": 1.0},
+            nitrogen_form="oxidized",
         ),
         group("XAOB", "Ammonia-oxidizing bacteria (NH4 to NO2)"),
         group("XNOB", "Nitrite-oxidizing bacteria (NO2 to NO3)"),

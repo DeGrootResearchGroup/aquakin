@@ -45,7 +45,7 @@ species:
   - {name: XB_A,  description: "Autotrophic (nitrifying) biomass",             units: "g_COD/m3", default_concentration: 100.0, phase: particulate, composition: {COD: 1.0, N: i_XB}}
   - {name: XP,    description: "Particulate products from biomass decay",      units: "g_COD/m3", default_concentration: 50.0, phase: particulate, composition: {COD: 1.0, N: i_XP}}
   - {name: SO,    description: "Dissolved oxygen",                             units: "g_O2/m3",  default_concentration: 2.0, phase: soluble, composition: {COD: -1.0}}
-  - {name: SNO,   description: "Nitrate + nitrite nitrogen",                   units: "g_N/m3",   default_concentration: 5.0, phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true}
+  - {name: SNO,   description: "Nitrate + nitrite nitrogen",                   units: "g_N/m3",   default_concentration: 5.0, phase: soluble, composition: {COD: "-32/7", N: 1.0}, excluded_from_lab_cod: true, nitrogen_form: oxidized}
   - {name: SNH,   description: "Ammonia + ammonium nitrogen",                  units: "g_N/m3",   default_concentration: 10.0, phase: soluble, composition: {N: 1.0}}
   - {name: SND,   description: "Soluble biodegradable organic nitrogen",       units: "g_N/m3",   default_concentration: 1.0, phase: soluble, composition: {N: 1.0}}
   - {name: XND,   description: "Particulate biodegradable organic nitrogen",   units: "g_N/m3",   default_concentration: 5.0, phase: particulate, composition: {N: 1.0}}

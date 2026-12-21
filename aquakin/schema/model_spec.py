@@ -106,6 +106,12 @@ class SpeciesSpec(BaseModel):
     # Leave this species' COD out of the lab-COD convention (what a COD test
     # measures): oxidized nitrogen, whose COD only closes the electron balance.
     excluded_from_lab_cod: bool = False
+    # What a nitrogen measurement takes this species for: ``oxidized`` (nitrate,
+    # nitrite: NOx, not Kjeldahl), ``gas`` (dissolved N2, N2O, NO: in neither
+    # TKN nor TN) or ``kjeldahl`` (Kjeldahl nitrogen such as hydroxylamine).
+    # Undeclared, a species counts in TKN; the compiler warns when one carrying
+    # nitrogen has a negative COD, the mark of an oxidized form.
+    nitrogen_form: Literal["oxidized", "gas", "kjeldahl"] | None = None
     # ``soluble``, ``particulate`` or ``gas`` (a gas-phase state the model
     # carries, such as a digester headspace); see aquakin.core.phases. When
     # omitted, a name starting with ``X`` is particulate and any other soluble.
@@ -146,6 +152,11 @@ class SpeciesSpec(BaseModel):
             raise ValueError(
                 f"species '{self.name}' sets excluded_from_lab_cod but its composition "
                 f"declares no COD to leave out; give it a `composition:` with a COD entry"
+            )
+        if self.nitrogen_form is not None and not (self.composition or {}).get("N"):
+            raise ValueError(
+                f"species '{self.name}' sets nitrogen_form but its composition declares no "
+                f"nitrogen; give it a `composition:` with an N entry"
             )
         return self
 
