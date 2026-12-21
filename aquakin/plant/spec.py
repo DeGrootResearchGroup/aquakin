@@ -1339,7 +1339,12 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
     So that ``1000`` and ``1000.0`` (a hand edit, a JSON writer) are one plant.
     ``None`` values (unset; required ones too, in a draft) are kept as they are.
     """
-    from aquakin.plant.catalog import aeration_field_unset, filled_value, validate_settings
+    from aquakin.plant.catalog import (
+        aeration_field_unset,
+        filled_aeration,
+        filled_value,
+        validate_settings,
+    )
 
     try:
         validate_settings(kind, {k: v for k, v in settings.items() if v is not None})
@@ -1361,11 +1366,19 @@ def _canonical_settings(kind, settings: dict, where: str) -> dict:
         elif t in ("scheduled_port_map", "scheduled_species_values"):
             out[k] = {key: _canonical_scheduled(x) for key, x in v.items()}
         elif t == "aeration":
+            # Every field, so a default left out and one written out are one
+            # plant (and one fingerprint), as for ``records`` below. A draft's
+            # aeration the class refuses (a negative kla) builds no plant, so it
+            # has no filled form: it is compared, and saved, as written.
+            try:
+                filled = filled_aeration(settings_of[k], v) if v else v
+            except ValueError:
+                filled = v
             out[k] = {
                 key: _canonical_number(x)
                 if isinstance(x, (int, float)) and not isinstance(x, bool)
                 else x
-                for key, x in v.items()
+                for key, x in filled.items()
                 if not aeration_field_unset(key, x)
             }
         elif t in ("records", "tagged"):

@@ -32,7 +32,7 @@ import dataclasses
 import inspect
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1918,6 +1918,35 @@ def _species_values(model, C, *, keep_zero=False) -> dict:
         for sp, v in zip(model.species, [float(x) for x in C], strict=True)
         if keep_zero or v != 0.0
     }
+
+
+def filled_aeration(s: Setting, value: Mapping) -> dict:
+    """An ``aeration`` setting's mapping with every :class:`Aeration` field
+    filled in from its default, as a spec writes it.
+
+    The canonical form :func:`~aquakin.plant.spec.spec_fingerprint` compares,
+    so an aeration that leaves a default out and the one ``to_spec`` writes
+    back with every field are one plant. A field written only when set
+    (:func:`aeration_field_unset`) stays out at its default, as in the spec.
+
+    Parameters
+    ----------
+    s : Setting
+        A setting of type ``aeration``.
+    value : mapping
+        Its plain value: a mapping of :class:`Aeration` arguments.
+
+    Returns
+    -------
+    dict
+        Every field's plain value.
+
+    Raises
+    ------
+    ValueError
+        If the arguments do not make an :class:`Aeration`.
+    """
+    return _setting_value(s, Aeration(**value), full=True)
 
 
 def aeration_field_unset(name: str, value) -> bool:
