@@ -54,6 +54,7 @@ from tests.one_unit_plants import (
     T_END,
     build_case,
     catalogue_kinds,
+    has_no_state,
     moves_material,
     one_unit_plant,
     pulse_feed,
@@ -169,3 +170,30 @@ def test_the_unit_keeps_the_contract_and_sees_the_pulse(kind):
     for name, check in CHECKS.items():
         if name not in AWAITING_FIX.get(kind, {}):
             check(kind, built, on, without)
+
+
+#: The stateless kinds that take and pass on a stream (a mixer, the splitters,
+#: the ideal separators, a UV or dosing unit), read from what each declares.
+STATELESS = [
+    k
+    for k in KINDS
+    if has_no_state(unit := build_case(k)) and list(unit.input_ports) and list(unit.output_ports)
+]
+
+
+@pytest.mark.parametrize("kind", STATELESS)
+def test_a_stateless_unit_alone_keeps_the_contract_and_sees_the_pulse(kind):
+    """A stateless unit is a plant on its own (#1616): with no sink tank, solved
+    with the pulse and without it, it passes each check (:data:`CHECKS`), its
+    own outlets being the plant's effluents."""
+    built = one_unit_plant(kind, feed=pulse_feed, sinks=False)
+    plant = built.plant
+    params = plant.default_parameters()
+    off = params
+    for feed in built.feeds:
+        off = off.at[plant.parameter_index(f"{feed}.amp")].set(0.0)
+    on = plant.solve(t_span=(0.0, T_END), t_eval=SAVED, params=params)
+    without = plant.solve(t_span=(0.0, T_END), t_eval=SAVED, params=off)
+    assert on.state.shape == (len(SAVED), 0)
+    for check in CHECKS.values():
+        check(kind, built, on, without)
