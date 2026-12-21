@@ -284,6 +284,8 @@ aquakin/
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── state_layout.py          # StateLayout: each state entry's phase, unit, compartment
+│   │   │                            #   and carried species, declared by every unit
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
