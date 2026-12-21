@@ -5,6 +5,7 @@ it measures in. These read the model only; the plant-wide tests are in
 
 import dataclasses
 import os
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,10 @@ FAMILIES = {
     "asm3": {"NOx": {"SNOX"}, "TP": None, "TSS": {"XSS"}},
     "asm3_2step_n2o": {"NOx": {"SNO2", "SNO3"}, "TP": None},
     "asm3_biop": {"NOx": {"SNO"}},
+    # Nitrate and nitrite oxidized; NO, N2O and N2 gases; hydroxylamine Kjeldahl.
+    "asmn_n2o": {"NOx": {"SNO2", "SNO3"}},
+    # A nitrate named as no ASM names it.
+    "wats_sewer": {"NOx": {"S_NO"}},
     "adm1": {
         "NOx": None,
         "TP": None,
@@ -71,6 +76,60 @@ def test_channels_of_every_model_family(name):
     assert tkn == {s for s in species if table[s].get("N", 0.0)} - nox - gases
     W = measure_map(m, ("TKN", "NOx", "TN") if nox else ("TKN", "TN")).W
     np.testing.assert_allclose(W[:, -1], W[:, :-1].sum(axis=1), atol=1e-15)
+
+
+_NITRIFYING = """\
+model: {{name: nitrifying}}
+species:
+  - {{name: ammonium, units: g_N/m3, composition: {{N: 1.0}}}}
+  - {{name: nitrate, units: g_N/m3, composition: {{COD: -4.571, N: 1.0}}{form}}}
+  - {{name: oxygen, units: g_O2/m3, composition: {{COD: -1.0}}}}
+reactions:
+  - name: nitrification
+    rate: "k * [ammonium]"
+    parameters: {{k: {{value: 1.0, units: 1/d}}}}
+    stoichiometry: {{ammonium: -1, nitrate: 1, oxygen: -4.571}}
+"""
+
+
+def _nitrifying(tmp_path, form=""):
+    """A model whose nitrate is named as no shipped model names it, declaring ``form``."""
+    path = tmp_path / "nitrifying.yaml"
+    path.write_text(_NITRIFYING.format(form=form and f", nitrogen_form: {form}"))
+    return path
+
+
+def test_an_undeclared_nitrogen_acceptor_warns_and_declaring_it_classifies_it(tmp_path):
+    """Nitrogen with a negative COD and no ``nitrogen_form`` warns at load and
+    counts in TKN; declaring the form the warning names files it there."""
+    with pytest.warns(UserWarning, match=r"\['nitrate'\] carry nitrogen and a negative COD"):
+        undeclared = aquakin.load_model_from_file(_nitrifying(tmp_path))
+    assert _species(undeclared, "TKN") == {"ammonium", "nitrate"}
+
+    expected = {"oxidized": ({"ammonium"}, {"nitrate"}, {"ammonium", "nitrate"}),
+                "gas": ({"ammonium"}, set(), {"ammonium"}),
+                "kjeldahl": ({"ammonium", "nitrate"}, set(), {"ammonium", "nitrate"})}
+    for form, (tkn, nox, tn) in expected.items():
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            model = aquakin.load_model_from_file(_nitrifying(tmp_path, form))
+        assert _species(model, "TKN") == tkn, form
+        assert _species(model, "TN") == tn, form
+        if nox:
+            assert _species(model, "NOx") == nox
+        else:
+            with pytest.raises(KeyError, match="'nitrifying' carries nothing measured as NOx"):
+                measure_map(model, ("NOx",))
+
+
+def test_a_nitrogen_form_needs_a_nitrogen_content(tmp_path):
+    path = tmp_path / "formless.yaml"
+    path.write_text(_NITRIFYING.format(form="").replace(
+        "composition: {N: 1.0}}", "composition: {}, nitrogen_form: kjeldahl}"
+    ))
+    with pytest.raises(ValueError, match="'ammonium' sets nitrogen_form but its composition "
+                                         "declares no nitrogen"):
+        aquakin.load_model_from_file(path)
 
 
 def test_composition_weights_follow_the_parameters():
@@ -467,3 +526,11 @@ def test_composition_expression_errors(name, kwargs, error, match, request):
 
     with pytest.raises(error, match=match):
         composition_expression(request.getfixturevalue(name), **kwargs)
+
+
+def test_asmn_n2o_counts_the_inert_organic_nitrogen_as_asm1_does(asm1, asmn_n2o):
+    """``asmn_n2o``'s inert particulates carry its debris content i_XD, as
+    ASM1's carry i_XP (both 0.06 g N/g COD), so TKN and TN weigh XI alike."""
+    for channel in ("TKN", "TN"):
+        weights = [measure_map(m, (channel,)).W[m.species_index["XI"], 0] for m in (asm1, asmn_n2o)]
+        assert weights == [pytest.approx(0.06, rel=1e-12)] * 2

@@ -231,12 +231,19 @@ def cached_jitted_solver(key, build, *keep_alive):
     are retained by the cache so their ``id()`` stays valid for the lifetime of
     the entry. A ``key`` of ``None`` (an un-cacheable, traced call) bypasses the
     cache and just builds.
+
+    A cached program is built under :func:`jax.ensure_compile_time_eval`: the
+    first solve may run inside another program's trace (a fit's jitted
+    objective), and a constant the build computes there (a reactor's ``atol``
+    broadcast over its cells) would otherwise be a tracer of that trace, closed
+    over by a program every later solve reuses.
     """
     if key is None:
         return build()
     entry = _SOLVER_CACHE.get(key)
     if entry is None:
-        fn = build()
+        with jax.ensure_compile_time_eval():
+            fn = build()
         _SOLVER_CACHE[key] = (fn, *keep_alive)
         return fn
     return entry[0]

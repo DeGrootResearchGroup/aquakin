@@ -21,6 +21,7 @@ from aquakin.plant import (
     load_results,
 )
 from aquakin.utils.result_files import read_trajectory
+from tests.helpers import single_cstr_plant, write_yaml
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
 
@@ -129,3 +130,41 @@ def test_a_kinetic_only_parameter_vector_is_padded_with_the_plants_own(tmp_path)
     assert saved.parameters["asm1.muH"] == 4.0
     assert saved.parameters["split.a"] == 0.6  # the default setpoint
     assert saved.parameters["tank.T"] == 293.15  # the tank's own temperature
+
+
+_NAMED = """
+model: {{name: named_like_a_stream, version: "1.0"}}
+species:
+  - {{name: {q}, units: g/m3, default_concentration: 1.0}}
+  - {{name: {t}, units: g/m3, default_concentration: 0.0}}
+conditions:
+  - {{name: T, units: K, default: 293.15}}
+reactions:
+  - name: decay
+    rate: "k * [{q}]"
+    parameters:
+      k: {{value: 0.1}}
+    stoichiometry:
+      {q}: -1
+      {t}: +1
+"""
+
+
+def test_a_species_named_like_a_streams_flow_or_temperature_is_refused(tmp_path):
+    """A species named ``Q`` or ``T`` would be saved as a stream's flow or
+    temperature (#1596: the flow 10 read back as the species' 0.5, the species
+    ``T`` as -272.65 °C), so loading refuses it; the rename its message
+    suggests saves the flow and the species apart."""
+    for q, t, taken in (("Q", "T_", "'Q' is its flow"), ("Q_", "T", "'T' is its temperature")):
+        bad = write_yaml(tmp_path, _NAMED.format(q=q, t=t))
+        with pytest.raises(ValueError, match=rf"is taken: a stream's {taken}.*rename the species \(e\.g\. '{taken[1]}_'\)"):
+            aquakin.load_model_from_file(bad)
+    net = aquakin.load_model_from_file(write_yaml(tmp_path, _NAMED.format(q="Q_", t="T_")))
+    plant = single_cstr_plant(net)
+    sol = plant.solve((0.0, 50.0))
+    saved = load_results(sol.save(tmp_path / "run", streams=["tank.out"]))
+    columns = saved.read("streams", columns=["tank.out.Q", "tank.out.Q_", "tank.out.T_"])["columns"]
+    out = plant.stream(sol, "tank.out")
+    np.testing.assert_allclose(columns["tank.out.Q"], 10.0, rtol=0)  # the flow
+    np.testing.assert_allclose(columns["tank.out.Q_"], np.asarray(out.C)[:, 0], rtol=1e-15)
+    np.testing.assert_allclose(columns["tank.out.T_"], np.asarray(out.C)[:, 1], rtol=1e-15)

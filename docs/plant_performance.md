@@ -1548,10 +1548,14 @@ influent on `sbr.feed`. **Modular settling** ([`plant/settling.py`](aquakin/plan
 a `SettlingModel` strategy reports, each step, how its internal clarity state
 evolves and a per-species multiplier the decant draw is scaled by (1 for solubles,
 < 1 for settled particulates); mass is conserved by the SBR (a clarified decant
-concentrates the retained solids). Two ship: `InterfaceSettling` (one state — a
-clarified fraction growing at a settling velocity while the tank settles) and
-`LayeredSettling` (a Takács-style vertical profile of the particulate distribution;
-the decant draws the top layer). New models slot in by implementing `SettlingModel`.
+concentrates the retained solids). Two ship: `InterfaceSettling` (two states — a
+clarified zone's share of the volume, growing at a settling velocity while the
+tank settles, and its particulate ratio to the bulk) and `LayeredSettling` (a
+Takács-style vertical profile of the particulate distribution; the decant draws
+the top layer). Both states are ratios to the bulk, so the SBR passes each
+draw's flow to `SettlingModel.draw_rhs`: a decant shrinks the clarified zone (or
+lifts the profile) and enriches the bulk, and the waste that follows is read
+against the blanket that is left (#1593). New models slot in by implementing `SettlingModel`.
 **Clarity is driven by three regimes**, so the decant actually draws a clarified
 effluent: the model's clarity *grows* while settling, *relaxes* back to mixed only
 while the tank is **actively mixed** (fed or aerated), and is **held** during a

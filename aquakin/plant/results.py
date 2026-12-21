@@ -158,6 +158,12 @@ class PlantSolution:
         with an explicit ``time_unit=``, or ``None`` for the plant's native unit.
         Backs the :attr:`time_unit` property; a declared field (rather than an
         attribute set after construction) so it participates in ``repr``/``eq``.
+    params : jnp.ndarray, optional
+        The full parameter vector the solve ran with, ``(n_params,)``. What is
+        read from the solution (its streams, an evaluation, a save) is read at
+        it: an omitted ``params`` takes it and another one is refused
+        (:func:`~aquakin.plant.solution_parameters.solution_parameters`).
+        ``None`` for a solution built by hand, which then needs ``params``.
     """
 
     t: jnp.ndarray
@@ -165,6 +171,7 @@ class PlantSolution:
     plant: Plant
     events_log: list | None = None
     _requested_time_unit: str | None = None
+    params: jnp.ndarray | None = None
 
     @property
     def time_unit(self) -> str | None:
@@ -226,7 +233,8 @@ class PlantSolution:
         """Reconstruct one output stream's trajectory -- ``sol.stream("effluent")``.
 
         A convenience for ``plant.stream(sol, endpoint, params)`` (the plant is
-        carried on the solution). **Inter-unit streams are not stored** -- the
+        carried on the solution), read at the parameters the solution was
+        solved with when ``params`` is omitted. **Inter-unit streams are not stored** -- the
         plant integrates unit states, so the effluent/recycle streams are
         recomputed from the saved states; the whole sweep is reconstructed once
         and cached on this solution, so repeated calls for different ports are
@@ -445,9 +453,9 @@ class PlantSolution:
             The folder to write (created if needed). It must not hold saved
             results already.
         params : array-like, optional
-            The parameter vector the solution was solved with; default the
-            plant's defaults, as :meth:`Plant.solve` uses. Streams and measured
-            channels are computed with it.
+            The parameter vector the solution was solved with: by default the
+            one it holds (:attr:`params`). Streams and measured channels are
+            computed with it, and ``parameters.yaml`` records it.
         streams : sequence of str, optional
             Streams to save whole, by name or ``"unit.port"``.
         observables : sequence of PlantObservable, optional
@@ -468,6 +476,9 @@ class PlantSolution:
         ResultsError
             If the folder already holds saved results, or ``states`` names a
             unit without a state.
+        ValueError
+            If ``params`` is not the vector the solution was solved with, or is
+            omitted for a solution that holds none.
 
         Examples
         --------

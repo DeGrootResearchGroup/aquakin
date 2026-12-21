@@ -70,5 +70,5 @@ def held_bsm1():
         C=jnp.tile(feed, (2, 1)), model=asm1), to="inlet_mix.fresh")
     y0 = bsm1_warm_start(plant)
     t = jnp.linspace(0.0, 1.0, 5)
-    sol = PlantSolution(t=t, state=jnp.tile(y0, (t.shape[0], 1)), plant=plant)
+    sol = PlantSolution(t=t, state=jnp.tile(y0, (t.shape[0], 1)), plant=plant, params=plant.default_parameters())
     return plant, sol, evaluate_bsm1(plant, sol, plant.default_parameters())
