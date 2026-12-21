@@ -1488,7 +1488,7 @@ def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_mo
 
         def state_layout(self):
             # Its concentrations are declared in no compartment.
-            return StateLayout.of(*(scalar(sp) for sp in self.model.species))
+            return StateLayout(tuple(scalar(sp) for sp in self.model.species))
 
     held = HoldsConcentrations("held", input_port_names=["a"], model=simple_model)
     plant = _plant(simple_model, _tank(simple_model), "tank.inlet", held)

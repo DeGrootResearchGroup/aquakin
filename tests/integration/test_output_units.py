@@ -190,7 +190,7 @@ class _Clock:
         return jnp.zeros(1)
 
     def state_layout(self):
-        return StateLayout.of(scalar("state_0"))
+        return StateLayout((scalar("state_0"),))
 
     def compartment_volumes(self, state, params):
         return {}
