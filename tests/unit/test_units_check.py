@@ -603,7 +603,7 @@ model: {{name: stoich_units, description: "unit-coefficient check"}}
 species:
   - {{name: X, units: g_COD/m3, default_concentration: 1.0}}
   - {{name: P, units: g_P/m3, default_concentration: 1.0}}
-  - {{name: Q, units: g_P/m3, default_concentration: 1.0}}
+  - {{name: P2, units: g_P/m3, default_concentration: 1.0}}
 conditions: []
 parameters:
   k: {{value: 0.1, units: "{k_units}"}}
@@ -611,7 +611,7 @@ parameters:
 reactions:
   - name: R
     rate: "k * [X]"
-    stoichiometry: {{P: -1, Q: {q_coef}}}
+    stoichiometry: {{P: -1, P2: {q_coef}}}
 """
 
 
@@ -622,12 +622,12 @@ def _stoich_model(tmp_path, k_units, q_coef="1"):
 
 
 def test_rate_must_match_a_unit_coefficient_species(tmp_path):
-    # P and Q change by exactly the rate (coefficients -1, +1), so the rate
+    # P and P2 change by exactly the rate (coefficients -1, +1), so the rate
     # must be in g P/m3 per day; with k in 1/d it is in g COD/m3 per day.
     net = _stoich_model(tmp_path, "1/d")
     ws = [w for w in net.check_units() if w.location == "stoichiometry"]
     assert len(ws) == 1 and ws[0].reaction == "R"
-    assert "'P'" in ws[0].detail and "'Q'" in ws[0].detail
+    assert "'P'" in ws[0].detail and "'P2'" in ws[0].detail
     assert net.check_units(check_stoichiometry=False) == []
     # The specific-rate unit makes it consistent.
     assert _stoich_model(tmp_path, "g_P/(g_COD*d)").check_units() == []
@@ -646,7 +646,7 @@ def test_stoichiometry_check_ignores_expression_coefficients(tmp_path):
     # evaluates to 1, so only P anchors the rate here; P still disagrees.
     net = _stoich_model(tmp_path, "1/d", q_coef='"y"')
     (w,) = [w for w in net.check_units() if w.location == "stoichiometry"]
-    assert "'P'" in w.detail and "'Q'" not in w.detail
+    assert "'P'" in w.detail and "'P2'" not in w.detail
 
 
 def test_mixed_time_units_flagged(tmp_path):

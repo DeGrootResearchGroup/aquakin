@@ -25,6 +25,7 @@ from aquakin.plant import (
     Stream,
 )
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.results import PlantSolution
 from tests.conftest import FIXTURES
 from tests.finite_difference import central_fd
 from tests.helpers import constant_feed
@@ -736,9 +737,11 @@ def test_solution_stream_convenience_delegates(make_cstr_plant):
 
 def test_stream_cache_keys_on_parameters(make_cstr_plant):
     """Different parameter vectors get separate cache entries (the cache never
-    serves a stream reconstructed for other parameters)."""
+    serves a stream reconstructed for other parameters). A solved run is read
+    only at its own vector, so the two are read off states that hold none."""
     plant = make_cstr_plant()
-    sol = plant.solve(t_span=(0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 3))
+    solved = plant.solve(t_span=(0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 3))
+    sol = PlantSolution(t=solved.t, state=solved.state, plant=plant)
     p = plant.default_parameters()
     plant.stream(sol, "tank", params=p)
     plant.stream(sol, "tank", params=p.at[0].set(p[0] * 1.5))
@@ -1240,7 +1243,7 @@ def test_solution_C_named_errors_and_available_streams():
     plant, _asm1, _adm1 = _bsm2_no_solve()
     plant._build_state_layout()
     y0 = bsm2_warm_start(plant)
-    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant, params=plant.default_parameters())
 
     # available_streams mirrors plant.list_ports()
     assert sol.available_streams() == plant.list_ports()
@@ -1267,7 +1270,7 @@ def test_plant_final_named_and_C_named_many():
     plant, _asm1, _adm1 = _bsm2_no_solve()
     plant._build_state_layout()
     y0 = bsm2_warm_start(plant)
-    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant, params=plant.default_parameters())
 
     # subset: floats equal to the last C_named point
     fn = sol.final_named("tank5", ["SNH", "XB_H"])
@@ -1299,7 +1302,7 @@ def test_plant_by_name_accessors_take_a_bare_name():
     plant, asm1, _adm1 = _bsm2_no_solve()
     plant._build_state_layout()
     y0 = bsm2_warm_start(plant)
-    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0]), state=y0[None, :], plant=plant, params=plant.default_parameters())
 
     snh = float(sol.C_named("tank5", "SNH")[-1])
     assert sol.final_named("tank5", "SNH") == {"SNH": snh}
@@ -1378,7 +1381,7 @@ def test_digester_gas_and_no_digester_error(make_cstr_plant):
     plant = build_bsm2()
     plant._build_state_layout()
     y0 = bsm2_warm_start(plant)
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=plant.default_parameters())
     gas = plant.digester_gas(sol)
     assert isinstance(gas, DigesterGas)
     assert float(gas.Q[0]) > 0.0 and float(gas.ch4[0]) > 0.0
@@ -1421,7 +1424,7 @@ def test_digester_gas_normalized_to_published_steady_state():
         jnp.array([REF_GAS[k] for k in REF_GAS])
     )
     y = plant.initial_state(overrides={"digester": dvec})
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y, y]), plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y, y]), plant=plant, params=plant.default_parameters())
     gas = plant.digester_gas(sol)
     assert float(gas.Q[0]) == pytest.approx(REF_QGAS, rel=2e-3)
     assert gas.methane_production() == pytest.approx(REF_CH4, rel=2e-3)

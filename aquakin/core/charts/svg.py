@@ -22,7 +22,8 @@ __all__ = ["MAX_HOVER", "MAX_POINTS", "fmt", "to_svg"]
 
 #: The most hover targets one chart carries; a longer series is sampled evenly.
 MAX_HOVER = 240
-#: The most points one line is drawn with; a longer series is thinned evenly.
+#: The most points one series is drawn with: a longer line is thinned evenly, a
+#: longer series of points to the lowest and highest of each run.
 MAX_POINTS = 2000
 #: What a missing value reads as in a tooltip: an en dash.
 NO_VALUE = "\u2013"
@@ -194,9 +195,32 @@ def _references(spec: ChartSpec, f: _Frame) -> list[str]:
     ]
 
 
+def _extremes(points: list, limit: int) -> list:
+    """``points`` thinned to at most ``limit``, over their whole span: split in
+    order into ``limit // 2`` even runs, each keeps its lowest and its highest
+    value (in their order), so an excursion is still drawn.
+
+    Examples
+    --------
+    >>> _extremes([(0, 1.0), (1, 9.0), (2, 2.0), (3, 3.0), (4, 0.0), (5, 4.0)], 4)
+    [(0, 1.0), (1, 9.0), (4, 0.0), (5, 4.0)]
+    """
+    if len(points) <= limit:
+        return points
+    runs = limit // 2
+    kept = []
+    for r in range(runs):
+        run = points[r * len(points) // runs : (r + 1) * len(points) // runs]
+        low = min(range(len(run)), key=lambda k: run[k][1])
+        high = max(range(len(run)), key=lambda k: run[k][1])
+        kept += [run[k] for k in sorted({low, high})]
+    return kept
+
+
 def _marks(spec: ChartSpec, f: _Frame) -> list[str]:
     """Each line as a polyline thinned to :data:`MAX_POINTS` (its last point
-    kept), then each series of points with its tooltip."""
+    kept), then each series of points, thinned to as many by :func:`_extremes`,
+    with its tooltip."""
     parts = []
     unit_x = f" {spec.x.unit}" if spec.x.unit else ""
     colours = _colours(spec.series)
@@ -215,7 +239,7 @@ def _marks(spec: ChartSpec, f: _Frame) -> list[str]:
         if s.mark != "points":
             continue
         who = f"{s.label} " if s.label else ""
-        for a, b in s.points[:MAX_POINTS]:
+        for a, b in _extremes(s.points, MAX_POINTS):
             tip = escape(f"{who}{at}{fmt(a)}{unit_x}: {fmt(b)} {s.unit}".rstrip())
             parts.append(
                 f'<circle class="{_class(s, colours[i])}" cx="{f.sx(a):.1f}" cy="{f.sy(b):.1f}" r="4">'
