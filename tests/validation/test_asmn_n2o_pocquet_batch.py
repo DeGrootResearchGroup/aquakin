@@ -1,6 +1,12 @@
-"""Validation: the shipped two-pathway AOB models (``asmn_n2o``,
+"""Calibration check: the shipped two-pathway AOB models (``asmn_n2o``,
 ``asm3_2step_n2o`` and ``asm3_2step_n2o_nhx``) reproduce the N2O emission
 factors of the Pocquet et al. (2016) nitritation batch tests.
+
+These batch tests are the data the paper calibrated its model on (p. 950,
+section 3.1, and p. 952, section 3.2: Table 1 and Fig. 2 are the calibration
+series, NO measurements included). Agreement here shows that the shipped
+models carry the published parameter set faithfully; it is not an independent
+validation of the model.
 
 Pocquet et al. (2016, Table 1) spiked a nitritating sludge (no NOB activity)
 with 10.5 mg N/L of ammonium at six initial nitrite levels, held dissolved

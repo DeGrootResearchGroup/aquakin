@@ -154,7 +154,17 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
   AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
-  it with temperature. *(18 species, 23 reactions.)*
+  it with temperature. **Validation:** the three N₂O models reproduce the
+  N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
+  (Table 1), the data the paper calibrated on, so this is a calibration check
+  rather than an independent validation. Independent data show them failing at
+  low nitrite. In Peng et al. (2014), with nitrite under
+  2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
+  measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
+  rises, where the measured one plateaus. They also underpredict the NO
+  emissions of Pocquet's batch tests about threefold. Their N₂O predictions
+  rest on high-nitrite (sidestream nitritation) data and do not carry over to
+  mainstream nitrite. *(18 species, 23 reactions.)*
 
 `asm3_2step_n2o_nhx`
 : `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
@@ -164,7 +174,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   the AOB wash out of a plant such as BSM1; on total ammonium they nitrify.
   Every other process and constant is `asm3_2step_n2o`'s, and in the source
   study's nitritation tests (pH 8.3, 28 °C) the two give the same N₂O emission
-  factors. *(18 species, 23 reactions.)*
+  factors. Its validation, and its limits at low nitrite, are those of
+  `asm3_2step_n2o`. *(18 species, 23 reactions.)*
 
 `asmn_n2o`
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
@@ -181,7 +192,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   growth rate carries a temperature correction. The salt, inhibitor, and
   priority-pollutant extensions of ASMN are not included. The nitrogen demand
   that drives assimilative nitrate reduction is written in g N, correcting the
-  mixed units of the published equations.
+  mixed units of the published equations. Its AOB N₂O validation, and its
+  limits at low nitrite, are those of `asm3_2step_n2o`.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`
