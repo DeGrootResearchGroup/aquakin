@@ -223,9 +223,10 @@ def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
     """ADM1's composition table carries carbon, so the default
     ``check_conservation()`` reports the #1465 leak: with the decay rows'
     ``S_IC: C_bac - C_xc`` removed, exactly the seven decay rows are reported,
-    each losing C_bac - C_xc = 0.00344 kmol C/kg COD, which is 11% of the
-    biomass carbon (C_bac = 0.0313) and so far beyond the default 0.1% relative
-    threshold although it is small in kmol. With them in place, carbon closes
+    each losing C_bac - C_xc = 0.00344 kmol C/kg COD (12 times that in g C per
+    g COD, the unit of ADM1's declared contents), which is 11% of the biomass
+    carbon (C_bac = 0.0313) and so far beyond the default 0.1% relative
+    threshold although it is small. With them in place, carbon closes
     on every reaction but the four gas rows, which acknowledge it."""
     from aquakin.schema.loader import shipped_model_text
 
@@ -240,7 +241,7 @@ def test_check_conservation_finds_the_adm1_decay_carbon_leak(tmp_path):
     assert [r for r, _, _ in findings] == decay
     for _, q, residual in findings:
         assert q == "C"
-        assert residual == pytest.approx(-(0.0313 - 0.02786), rel=1e-12)
+        assert residual == pytest.approx(-12 * (0.0313 - 0.02786), rel=1e-12)
 
     net = aquakin.load_model("adm1")
     assert net.check_conservation() == []
