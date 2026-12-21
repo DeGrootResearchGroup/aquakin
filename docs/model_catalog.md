@@ -67,6 +67,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   ammonia is exhausted. A recognized vendor-style extension (not part of the
   reference matrix); it is inert in ammonia-rich influent — matching `asm1`
   there — and only acts where ammonia is driven low. *(13 species, 8 reactions.)*
+  It is **not validated against data**: no published data set isolates the
+  switch. On BSM1 it reproduces `asm1` when ammonium is ample against `KNH_H`;
+  at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g N/m³) leave up to 3 %
+  more substrate, with nitrogen within 0.1 %. On a nitrogen-poor influent it
+  stops heterotroph growth where `asm1` drives ammonium negative.
 
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
