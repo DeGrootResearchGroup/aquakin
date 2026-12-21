@@ -236,7 +236,7 @@ def nitrogen_forms(model: CompiledModel) -> dict[str, str]:
     """What a nitrogen measurement takes each species for, as the model declares it.
 
     The species' ``nitrogen_form`` (``"oxidized"``: nitrate, nitrite;
-    ``"gas"``: dissolved N2, N2O, NO; ``"reduced"``: Kjeldahl nitrogen), read
+    ``"gas"``: dissolved N2, N2O, NO; ``"kjeldahl"``: Kjeldahl nitrogen), read
     from the model's declared composition or the shipped one it borrows (see
     :func:`composition_table`). A species with none, and every species of a
     table built in code (ADM1's, which carries no oxidized nitrogen), is

@@ -108,7 +108,7 @@ def test_an_undeclared_nitrogen_acceptor_warns_and_declaring_it_classifies_it(tm
 
     expected = {"oxidized": ({"ammonium"}, {"nitrate"}, {"ammonium", "nitrate"}),
                 "gas": ({"ammonium"}, set(), {"ammonium"}),
-                "reduced": ({"ammonium", "nitrate"}, set(), {"ammonium", "nitrate"})}
+                "kjeldahl": ({"ammonium", "nitrate"}, set(), {"ammonium", "nitrate"})}
     for form, (tkn, nox, tn) in expected.items():
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -125,7 +125,7 @@ def test_an_undeclared_nitrogen_acceptor_warns_and_declaring_it_classifies_it(tm
 def test_a_nitrogen_form_needs_a_nitrogen_content(tmp_path):
     path = tmp_path / "formless.yaml"
     path.write_text(_NITRIFYING.format(form="").replace(
-        "composition: {N: 1.0}}", "composition: {}, nitrogen_form: reduced}"
+        "composition: {N: 1.0}}", "composition: {}, nitrogen_form: kjeldahl}"
     ))
     with pytest.raises(ValueError, match="'ammonium' sets nitrogen_form but its composition "
                                          "declares no nitrogen"):

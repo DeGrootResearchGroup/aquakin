@@ -265,12 +265,12 @@ rather than counted as inert.
 `nitrogen_form` tells a nitrogen measurement which nitrogen a species is:
 `oxidized` (nitrate, nitrite) counts in `NOx` and `TN` but not `TKN`; `gas`
 (dissolved N₂, N₂O, NO) counts in none of `TKN`, `NOx` and `TN`, as a TN test
-does not see it; `reduced`, like a species that declares none, is Kjeldahl
+does not see it; `kjeldahl`, like a species that declares none, is Kjeldahl
 nitrogen and counts in `TKN` and `TN`. It is read from the declaration, never
 from the species' name. A species that carries nitrogen and a negative COD (the
 sign of an electron acceptor) but declares no form gets a warning when the
 model loads, since it is most likely oxidized nitrogen that `TKN` would
-otherwise count; declare `reduced` for one that is not, such as hydroxylamine.
+otherwise count; declare `kjeldahl` for one that is not, such as hydroxylamine.
 
 With the contents declared, a coefficient that a balance determines need not be
 worked out by hand. Write it as `auto` (or `?`), and name the quantities to

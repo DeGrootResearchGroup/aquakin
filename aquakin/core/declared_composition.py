@@ -35,7 +35,7 @@ class DeclaredComposition:
         The species whose COD the lab-COD convention leaves out.
     nitrogen_forms : dict[str, str]
         ``{species: form}`` for the species that declare a ``nitrogen_form``
-        (``"oxidized"``, ``"gas"`` or ``"reduced"``).
+        (``"oxidized"``, ``"gas"`` or ``"kjeldahl"``).
     """
 
     table: dict[str, dict[str, float | str]]
@@ -205,7 +205,7 @@ def warn_undeclared_nitrogen_forms(declared: DeclaredComposition, params) -> Non
             f"species {undeclared} carry nitrogen and a negative COD, as oxidized nitrogen "
             "does, but declare no nitrogen_form, so TKN counts them as Kjeldahl nitrogen. "
             "Give each `nitrogen_form: oxidized` (nitrate, nitrite), `gas` (dissolved N2, "
-            "N2O, NO) or `reduced` (Kjeldahl nitrogen, such as hydroxylamine).",
+            "N2O, NO) or `kjeldahl` (Kjeldahl nitrogen, such as hydroxylamine).",
             UserWarning,
             stacklevel=2,
         )
