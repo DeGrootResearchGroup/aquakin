@@ -29,10 +29,15 @@ so inventories and fluxes sum across models of different units (the ASM water
 line in g/m³, the ADM digester in kg/m³ and kmol/m³) via
 :func:`aquakin.canonical_content`.
 
-The gas integrals are evaluated from the saved trajectory, so they are exact at
-steady state (constant rates) and otherwise accurate to the ``t_eval`` sampling;
-the reaction integral evaluates each unit's kinetics at the conditions its
-``rhs`` used in the solve (its operating temperature).
+The flows in and out and the gas terms are the
+:class:`~aquakin.plant.boundary_flux.BoundaryTerms`, which each unit supplies as
+its ``rhs`` saw them in the solve (its inputs, signals and operating
+temperature). A solve with ``balance=True`` integrates them on its own steps and
+stages (``solution.boundary_flux``): the balance is then exact to the solver's
+accuracy, whatever the saved times. Otherwise they are integrated over the saved
+times by the trapezoid rule, with a point either side of each phase switch:
+exact at steady state (constant rates) and otherwise accurate to the ``t_eval``
+sampling. :attr:`MassBalance.fluxes` says which.
 
 One exception does not shrink with the sampling: a unit whose inventory only
 approximates a component (:class:`~aquakin.plant.units.ApproximateInventoryUnit`;
@@ -147,6 +152,10 @@ class MassBalance:
     influent_ports: list[str] = field(default_factory=list)
     effluent_ports: list[str] = field(default_factory=list)
     gas_detail: dict[str, float] = field(default_factory=dict)
+    #: How the flows in and out and the gas terms were integrated: ``"solve"``
+    #: (``Plant.solve(balance=True)``, on the solver's own steps, independent of
+    #: the saved times) or ``"saved times"`` (the trapezoid rule over them).
+    fluxes: str = "saved times"
 
     def __getitem__(self, component: str) -> ComponentBalance:
         return self.components[component]
@@ -170,6 +179,13 @@ class MassBalance:
                 f"{c.relative_imbalance:10.2e}"
             )
         lines.append(f"  closed (rtol=1e-2): {self.closed()}")
+        if self.fluxes == "solve":
+            lines.append("  fluxes integrated by the solve (balance=True)")
+        else:
+            lines.append(
+                "  fluxes integrated over the saved times (trapezoid rule); "
+                "solve with balance=True to integrate them with the solve"
+            )
         for name, c in self.components.items():
             lines.extend(f"  note ({name}): {note}" for note in c.notes)
         return "\n".join(lines)
@@ -420,7 +436,7 @@ def _accumulation_terms(plant, solution, comps, content_by_model, params):
     return accumulation
 
 
-def _gas_terms(plant, solution, terms, comps, content_by_model, params):
+def _gas_terms(parts, comps):
     """Component leaving as gas / via an untracked electron acceptor (g).
 
     By the integrated plant RHS identity, summed over all units the internal
@@ -432,13 +448,14 @@ def _gas_terms(plant, solution, terms, comps, content_by_model, params):
     denitrification oxidises COD and the digester gas-outflow exports biogas);
     for N, −R_N (denitrification N₂; nitrification and the digester conserve N).
 
-    Returns ``(gas, gas_detail)``.
+    ``parts`` is ``(o2_transfer, R, stripped, exported)``, integrated either from
+    the saved times (:func:`_sampled_flux_terms`) or by the solve
+    (:func:`_integrated_flux_terms`). Returns ``(gas, gas_detail)``.
     """
     gas = dict.fromkeys(comps, 0.0)
     gas_detail = {}
 
-    t = np.asarray(solution.t_native)  # native: the rates are per native time unit
-    o2_transfer, R, stripped = _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps)
+    o2_transfer, R, stripped, exported = parts
     if "COD" in comps:
         gas["COD"] += o2_transfer - R.get("COD", 0.0)
         gas_detail["aeration_O2"] = o2_transfer
@@ -454,14 +471,73 @@ def _gas_terms(plant, solution, terms, comps, content_by_model, params):
             gas_detail[f"stripped_{q}"] = -val
     # Material vented through a unit's own gas phase (a digester headspace that
     # belongs to the unit rather than the model), outside any reaction term.
-    for q, val in _gas_export_terms(plant, terms, t, comps, content_by_model).items():
+    for q, val in exported.items():
         if val != 0.0:
             gas[q] += val
             gas_detail[f"gas_export_{q}"] = val
-    biogas = _biogas_cod(plant, solution, params)  # informational only
-    if biogas is not None:
-        gas_detail["biogas_COD"] = biogas
     return gas, gas_detail
+
+
+def _sampled_flux_terms(plant, solution, params, comps, in_names, effluent_ports, content):
+    """The flux terms integrated over the saved times by the trapezoid rule.
+
+    For a solution without integrated fluxes (a solve without
+    ``balance=True``, saved results): the terms are read at each saved time
+    (:func:`~aquakin.plant.boundary_flux.boundary_terms`) and at a point either
+    side of each phase switch inside the window. Returns ``(influents, dosing,
+    outlets, gas parts)`` as :func:`_integrated_flux_terms` does.
+    """
+    t = np.asarray(solution.t_native)  # native: the rates are per native time unit
+    # Every flux term at every saved time, from one sweep of the plant per time.
+    terms = boundary_terms(plant, solution, params)
+    influents = _inflow_terms(plant, terms, t, comps, in_names, content)
+    dosing = _dosing_inflow(plant, solution, t, comps, content, params)
+    outlets = _outflow_terms(plant, terms, t, comps, effluent_ports, content)
+    o2_transfer, R, stripped = _reaction_and_aeration_gas(plant, terms, t, content, comps)
+    exported = _gas_export_terms(plant, terms, t, comps, content)
+    return influents, dosing, outlets, (o2_transfer, R, stripped, exported)
+
+
+def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content):
+    """The flux terms the solve integrated (``Plant.solve(balance=True)``).
+
+    Each is what its :class:`~aquakin.plant.boundary_flux.BoundaryFlux` block
+    gathered between the first and last saved times, weighed by the
+    components' content; the same terms :func:`_sampled_flux_terms` integrates
+    over the saved times, but integrated on the solver's own steps and stages.
+    Returns ``(influents, dosing, outlets, (o2_transfer, R, stripped,
+    exported))``.
+    """
+
+    def grams(kind, name, model):
+        moved = flux.over_window(kind, name)
+        return {q: float(moved @ content[model.name][q]) for q in comps}
+
+    influents = {name: grams("influent", name, plant.influents[name].model) for name in in_names}
+    dosing = {
+        name: grams("dose", name, plant.units[name].model) for name in flux.layout.named("dose")
+    }
+    outlets = {}
+    for ep in effluent_ports:
+        unit, port = plant._parse_endpoint(ep, role="source")
+        outlets[ep] = grams("outlet", (unit, port), plant.units[unit].model)
+    rqs = [q for q in comps if q in ("COD", "N")]
+    o2_transfer, R = 0.0, dict.fromkeys(rqs, 0.0)
+    stripped, exported = dict.fromkeys(comps, 0.0), dict.fromkeys(comps, 0.0)
+    for name in flux.layout.named("reaction"):
+        unit = plant.units[name]
+        reacted = grams("reaction", name, unit.model)
+        for q in rqs:
+            if q in unit.reaction_gas_components:
+                R[q] += reacted[q]
+    for name in flux.layout.named("oxygen"):
+        o2_transfer += float(np.sum(flux.over_window("oxygen", name)))
+        for q, g in grams("stripped", name, plant.units[name].model).items():
+            stripped[q] += g
+    for name in flux.layout.named("gas_export"):
+        for q, g in grams("gas_export", name, plant.units[name].model).items():
+            exported[q] += g
+    return influents, dosing, outlets, (o2_transfer, R, stripped, exported)
 
 
 def mass_balance(
@@ -493,8 +569,6 @@ def mass_balance(
             "run_to_steady_state result is one point). Solve over a window from it, "
             "e.g. plant.solve(t_span=(0, 1), y0=solution.state[-1]), and balance that."
         )
-    solution = _split_at_switches(plant, solution)
-    t = np.asarray(solution.t_native)
     comps = list(components)
     content_by_model = _content_by_model(plant, comps, params)
 
@@ -502,18 +576,25 @@ def mass_balance(
         effluent_ports = list(plant.check().dangling_outputs)
     in_names = list(plant.influents) if influent_ports is None else list(influent_ports)
 
-    # Every flux term at every saved time, from one sweep of the plant per time.
-    terms = boundary_terms(plant, solution, params)
-    influents = _inflow_terms(plant, terms, t, comps, in_names, content_by_model)
-    dosing = _dosing_inflow(plant, solution, t, comps, content_by_model, params)
-    outlets = _outflow_terms(plant, terms, t, comps, effluent_ports, content_by_model)
+    ports = (in_names, effluent_ports, content_by_model)
+    if solution.boundary_flux is not None:
+        fluxes = "solve"
+        flux_terms = _integrated_flux_terms(plant, solution.boundary_flux, comps, *ports)
+    else:
+        fluxes = "saved times"
+        solution = _split_at_switches(plant, solution)
+        flux_terms = _sampled_flux_terms(plant, solution, params, comps, *ports)
+    influents, dosing, outlets, gas_parts = flux_terms
     units = _accumulation_terms(plant, solution, comps, content_by_model, params)
     # Each total is summed in its sources' order, the dosed reagent after the influents.
     inflow = {q: _total(influents, q) + _total(dosing, q) for q in comps}
     outflow = {q: _total(outlets, q) for q in comps}
     accumulation = {q: _total(units, q) for q in comps}
     sources = {**influents, **dosing}
-    gas, gas_detail = _gas_terms(plant, solution, terms, comps, content_by_model, params)
+    gas, gas_detail = _gas_terms(gas_parts, comps)
+    biogas = _biogas_cod(plant, solution, params)  # informational only
+    if biogas is not None:
+        gas_detail["biogas_COD"] = biogas
 
     notes = _inventory_notes(plant, comps)
     for extra in (
@@ -543,6 +624,7 @@ def mass_balance(
         influent_ports=in_names,
         effluent_ports=list(effluent_ports),
         gas_detail=gas_detail,
+        fluxes=fluxes,
     )
 
 

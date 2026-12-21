@@ -401,3 +401,24 @@ def test_a_model_edit_rebuilds_the_headspace_as_a_unit_built_with_it(adm1_withou
     edited.model = aquakin.load_model("adm1")
     with pytest.raises(ValueError, match="declares no dissolved gases"):
         edited.state_size  # noqa: B018 -- the read that rebuilds the layout
+
+
+def test_the_vented_gas_is_integrated_by_the_solve(plantwide_core, steady_digester):
+    """``balance=True`` integrates what the headspace vents beside the other
+    boundary fluxes: a quarter day from the steady digester keeps the plain
+    solve's states exactly, closes COD and N to the solve's accuracy (1e-8,
+    two decades above the measured residual), and vents the COD the trapezoid
+    over a fine grid does, to that grid's error."""
+    _, _, steady = steady_digester
+    plant, _, _ = _digester_plant(plantwide_core)
+    y0 = jnp.asarray(steady.unit_state("digester"))[-1]
+    kw = dict(t_span=(0.0, 0.25), t_eval=jnp.linspace(0.0, 0.25, 41), y0=y0)
+    plain, integrated = plant.solve(**kw), plant.solve(**kw, balance=True)
+    assert np.array_equal(np.asarray(plain.state), np.asarray(integrated.state))
+    solved = plant.mass_balance(integrated, components=("COD", "N"))
+    for q in ("COD", "N"):
+        assert abs(solved[q].relative_imbalance) < 1e-8, solved.summary()
+    sampled = plant.mass_balance(plain, components=("COD", "N"))
+    assert solved.gas_detail["gas_export_COD"] == pytest.approx(
+        sampled.gas_detail["gas_export_COD"], rel=1e-4
+    )
