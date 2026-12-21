@@ -8,6 +8,7 @@ aquakin must still read, so they do not change.
 from __future__ import annotations
 
 import datetime as _dt
+from collections.abc import Mapping
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -178,6 +179,29 @@ REACTOR_KIND_FIELDS = {
         *_FIT_OPTIONS,
     ),
 }
+
+
+#: What a study file written before ``use_priors`` defaulted to ``False``
+#: meant when it left the key out.
+LEGACY_USE_PRIORS = True
+
+
+def takes_use_priors(study: Mapping) -> bool:
+    """Whether a study's kind fits with the models' priors (``use_priors``).
+
+    Parameters
+    ----------
+    study : mapping
+        The ``study:`` section of a study file, before it is checked: its
+        ``kind`` and whether it has a ``reactor``.
+
+    Returns
+    -------
+    bool
+        ``True`` for a calibrate or profile study, of a flowsheet or a reactor.
+    """
+    tables = KIND_FIELDS if study.get("reactor") is None else REACTOR_KIND_FIELDS
+    return "use_priors" in tables.get(str(study.get("kind")), ())
 
 
 #: The fields each kind shows, and takes, when it studies the flowsheet.

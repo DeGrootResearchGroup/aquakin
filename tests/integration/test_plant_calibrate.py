@@ -148,6 +148,79 @@ def test_plant_calibrate_gradient_matches_fd_through_the_plant(decay_plant, monk
     assert float(g[0]) == pytest.approx(fd, rel=1e-6)
 
 
+def test_plant_calibrate_leaves_a_declared_prior_out_by_default(decay_with_prior):
+    """``Plant.calibrate`` applies no rate prior unless asked, as
+    ``aquakin.calibrate``: from the true rate (0.1) on noise-free data, the
+    model's declared prior at 0.3 (std 0.003) neither enters the result nor moves
+    the fit off the truth. With the prior, the first step leaves it."""
+    plant = single_cstr_plant(decay_with_prior)
+    param = "decay_with_prior.A_to_B.k"
+    base = plant.default_parameters()
+    t_obs = jnp.linspace(1.0, 20.0, 5)
+    sol = plant.solve(t_span=(0.0, 20.0), t_eval=t_obs, params=base)
+    obs_B = plant.stream(sol, "tank", base).C_named("B")
+    common = dict(
+        target="tank",
+        observed_channels=["B"],
+        t_span=(0.0, 20.0),
+        params=base,
+        transforms={param: "positive_log"},
+        loss="nll",
+        sigma=0.01,
+        optimizer=OptimizerConfig(max_iter=1),
+    )
+    default = plant.calibrate(obs_B, t_obs, [param], **common)
+    assert default.priors_applied == {}
+    assert default.params_named[param] == pytest.approx(0.1, rel=1e-6)
+    with_prior = plant.calibrate(obs_B, t_obs, [param], priors=aquakin.PriorConfig(), **common)
+    assert with_prior.priors_applied == {param: (0.3, 0.003)}
+    assert with_prior.params_named[param] > 0.1 * (1 + 1e-3)
+
+
+@pytest.mark.slow  # a full BSM1 fit, about two minutes
+def test_plant_calibrate_recovers_a_bsm1_parameter_at_its_benchmark_value():
+    """On noise-free BSM1 data made at the benchmark's bH = 0.3, a fit started
+    at 0.6 recovers 0.3 with the default priors (none). The asm1 model declares
+    bH's prior at its textbook 0.62 with std 0.0124, 26 std away, which used to
+    hold the fit near 0.61 even from the truth."""
+    from aquakin import load_model
+    from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, load_bsm1_influent
+
+    asm1 = load_model("asm1")
+    plant = build_bsm1(asm1, use_takacs=False)
+    dry = load_bsm1_influent("dry", asm1)
+    plant.add_influent(
+        "influent",
+        InfluentSeries(
+            t=jnp.asarray([0.0, 200.0]),
+            Q=jnp.asarray([float(dry.Q[0]), float(dry.Q[0])]),
+            C=jnp.tile(dry.C[0], (2, 1)),
+            model=asm1,
+        ),
+    )
+    y0 = bsm1_warm_start(plant)
+    base = plant.default_parameters()
+    gidx = plant.parameter_index("asm1.bH")
+    assert float(base[gidx]) == pytest.approx(0.3, rel=1e-12)
+    t_obs = jnp.linspace(0.5, 8.0, 12)
+    sol = plant.solve(t_span=(0.0, 8.0), t_eval=t_obs, params=base, y0=y0)
+    eff = plant.stream(sol, "effluent", base)
+    obs = jnp.stack([eff.C_named("SNH"), eff.C_named("SNO")], axis=1)
+    result = plant.calibrate(
+        obs,
+        t_obs,
+        ["asm1.bH"],
+        target="effluent",
+        observed_channels=["SNH", "SNO"],
+        params=base.at[gidx].set(0.6),
+        y0=y0,
+        t_span=(0.0, 8.0),
+    )
+    assert result.priors_applied == {}
+    # The data and the fit are two adaptive solves of the plant at its rtol.
+    assert result.params_named["asm1.bH"] == pytest.approx(0.3, rel=1e-3)
+
+
 @pytest.mark.slow  # a plant solve inside an optimizer loop
 def test_plant_calibrate_multi_stream_recovers(two_tank_plant):
     """A single shared rate constant recovered from TWO output streams at once

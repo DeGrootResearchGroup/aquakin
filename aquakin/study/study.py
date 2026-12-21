@@ -76,6 +76,7 @@ from aquakin.study.common import (
     FITTED_FILE,
     FROZEN_FILE,
     KIND_FIELDS,
+    LEGACY_USE_PRIORS,
     PARAMETERS_FILE,
     PARTIAL,
     RANKING_FILE,
@@ -94,6 +95,7 @@ from aquakin.study.common import (
     _now,
     _times,
     _to_float,
+    takes_use_priors,
 )
 from aquakin.study.common import COVARIANCE_FILE as COVARIANCE_FILE
 from aquakin.study.common import FINAL_STATE_FILE as FINAL_STATE_FILE
@@ -366,7 +368,7 @@ class _Study(BaseModel):
     # weight of priors without a scale.
     estimate_sigma: bool = False
     transforms: dict[str, Literal["none", "positive_log", "logit"]] = {}
-    use_priors: bool = True
+    use_priors: bool = False
     n_starts: int = 1
     max_iter: int = 500
     laplace: bool = False
@@ -702,8 +704,12 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where} is not valid YAML: {exc}") from None
     if not isinstance(data, dict) or "study" not in data:
         raise StudyError(f"{where} has no 'study:' section")
+    settings = data["study"]
+    if isinstance(settings, dict) and "use_priors" not in settings and takes_use_priors(settings):
+        # Written when the setting defaulted to on: it keeps the meaning it had.
+        settings = {**settings, "use_priors": LEGACY_USE_PRIORS}
     try:
-        study = _Study.model_validate(data["study"])
+        study = _Study.model_validate(settings)
     except ValidationError as exc:
         lines = [
             f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"

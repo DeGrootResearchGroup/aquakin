@@ -906,7 +906,7 @@ def calibrate_plant(
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
-    priors: PriorConfig | None = PriorConfig(),
+    priors: PriorConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = False,
     check_finite: bool = True,
