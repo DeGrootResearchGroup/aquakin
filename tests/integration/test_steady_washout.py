@@ -197,3 +197,37 @@ def test_plant_chemostat_in_kg_m3_reaches_its_operating_point(chemostat_kg, x0):
     assert bool(ss.converged)
     assert ss.method == "ptc"
     np.testing.assert_allclose(np.asarray(ss.state) * 1e3, [S_STAR, X_STAR], rtol=1e-5)
+
+
+def _two_cells_and_a_slow_state(y, p):
+    """:func:`_two_cells` beside an uncoupled state ``z`` relaxing to 1 at
+    0.01 /d, which keeps the iteration going after the biomass has washed out,
+    as a plant's slow states do."""
+    return jnp.concatenate([_two_cells(y[:4], p), jnp.array([0.01 * (1.0 - y[4])])])
+
+
+def test_washout_the_solve_itself_drove_to_zero_is_not_reported_converged():
+    """From a seeded biomass of 0.01 the step cuts it by a fixed factor each
+    iteration while ``z`` settles, to about 1e-24: below the rounding error of
+    its floor, where an absent population is left out of the stability test.
+    It was present at the start, so it is kept, and the root's washout mode
+    (its positive eigenvalue at washout, in closed form below) makes it not
+    converged; judged at the root alone,
+    the largest eigenvalue left was ``z``'s ``-0.01`` and it was reported
+    converged."""
+    from aquakin.integrate.steady import root_growth_rate, steady_scale_floor
+
+    y0 = jnp.array([S0, 0.01, S0, 0.01, 10.0])
+    y, residual, _, converged = ptc_forward(_two_cells_and_a_slow_state, None, y0)
+    floor = steady_scale_floor(y0)
+    assert float(residual) <= 1e-6
+    assert float(jnp.max(y[jnp.array([1, 3])])) <= float(jnp.finfo(y.dtype).eps * floor[1])
+    assert not bool(converged)
+    J = jax.jacfwd(lambda v: _two_cells_and_a_slow_state(v, None))(y)
+    # The washout eigenvalue in closed form: at S = S0 the biomass block is
+    # [[g - D - E, E], [D + E, g - D - E]] with g = mu(S0), whose larger
+    # eigenvalue is g - D - E + sqrt(E (D + E)).
+    E, g = 5.0, MUMAX * S0 / (KS + S0)
+    washout = g - D - E + np.sqrt(E * (D + E))
+    assert float(root_growth_rate(J, y, floor, start=y0)) == pytest.approx(washout, rel=1e-6)
+    assert float(root_growth_rate(J, y, floor)) == pytest.approx(-0.01, rel=1e-6)

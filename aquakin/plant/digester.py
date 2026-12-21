@@ -11,7 +11,8 @@ state-derived charge-balance pH. The dilution term applies only to the liquid
 states; the three gas-headspace states (``S_gas_*``) are not diluted by the
 feed (``liquid_mask`` is 0 there) — they exchange with the liquid and leave as
 biogas purely through the reaction model. The liquid effluent leaves at the
-feed flow (constant liquid volume).
+feed flow (constant liquid volume) and carries the liquid states only (the gas
+states read 0 in it).
 """
 
 from __future__ import annotations
@@ -296,10 +297,13 @@ class ADM1DigesterUnit(StateOutletsUnit, KineticUnit, CouplingAware):
         signals: dict | None = None,
     ) -> dict[str, Stream]:
         # Constant liquid volume: effluent flow equals the total inflow, at the
-        # digester's operating temperature (heated_outlet_scalars).
+        # digester's operating temperature (heated_outlet_scalars). The liquid
+        # leaves; the headspace gas stays (it is vented as biogas), so the
+        # effluent carries none of the gas states.
         Q_total = total_flow(inputs[name].Q for name in self.input_port_names)
         scalars_out = heated_outlet_scalars(self, inputs, params)
-        return {self.output_port: Stream(Q=Q_total, C=state, model=self.model, scalars=scalars_out)}
+        C_out = state * self._liquid_mask
+        return {self.output_port: Stream(Q=Q_total, C=C_out, model=self.model, scalars=scalars_out)}
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         Q_total = total_flow(input_flows[name] for name in self.input_port_names)

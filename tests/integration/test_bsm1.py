@@ -374,6 +374,36 @@ def test_run_to_steady_state_default_reaches_the_bsm1_steady_state(bsm1_plant):
     assert float(snh) == pytest.approx(1.733, abs=5e-4)
 
 
+def test_a_washout_root_from_a_low_biomass_start_is_not_converged(bsm1_plant):
+    """From 1% of the warm start, PTC cuts the nitrifiers to about 1e-19 and
+    lands on the washout root, tank-5 ammonia about 40 against the published
+    1.733 g N/m3. The nitrifiers were present at the start and grow at that
+    root, so it is not a converged steady state (it was reported converged)."""
+    ss = bsm1_plant.steady_state(y0=0.01 * bsm1_warm_start(bsm1_plant), fallback=False)
+    tank5 = bsm1_plant.named_state(ss.state)["tank5"]
+    assert tank5["XB_A"] < 1e-12
+    assert tank5["SNH"] > 30.0
+    assert ss.method == "ptc"
+    assert not bool(ss.converged)
+
+
+@pytest.mark.slow
+def test_a_low_biomass_start_reaches_the_bsm1_steady_state_by_the_fallback(bsm1_plant):
+    """Refused by PTC, the same start goes on to the forward integration,
+    which regrows the nitrifiers to the steady state ``steady_state()`` finds
+    from the warm start (effluent SNH the published 1.733 g N/m3). The 1e-4
+    relative bound is the distance a scaled residual of 1e-6 allows for the
+    tanks' ~9 d time constant, with room, as for ``run_to_steady_state``."""
+    y0 = bsm1_warm_start(bsm1_plant)
+    ss = bsm1_plant.steady_state(y0=0.01 * y0)
+    root = bsm1_plant.steady_state(y0=y0)
+    assert bool(ss.converged) and bool(root.converged)
+    assert ss.method == "ptc->forward"
+    a, b = jnp.abs(root.state), jnp.abs(ss.state - root.state)
+    assert float(jnp.max(b / jnp.maximum(a, 1e-6 * jnp.max(a)))) < 1e-4
+    assert bsm1_plant.named_state(ss.state)["tank5"]["SNH"] == pytest.approx(1.733, abs=5e-4)
+
+
 @pytest.mark.slow
 def test_evaluate_bsm1_on_single_point_steady_state(asm1, constant_influent):
     """The natural 'run to steady state, then evaluate' flow used to crash with
