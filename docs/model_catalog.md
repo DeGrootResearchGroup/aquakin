@@ -118,6 +118,14 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
+  Validated against the batch tests of Koch et al. (2000), with their
+  calibrated parameter set (their Table 3) rather than these defaults. It
+  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
+  denitrification at 20 °C within the scatter of the measurements, with the
+  unpublished initial biomass and substrate estimated as the paper did. At
+  10 °C the calibrated set's storage rate is about 45 % above the measured
+  one. With the Gujer defaults the misfit is 3–4 times the measurements'
+  scatter.
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
