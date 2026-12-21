@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant.state_layout import StateLayout, scalar
 
 T_EVAL = jnp.linspace(0.0, 10.0, 6)
 
@@ -187,6 +188,12 @@ class _Clock:
 
     def initial_state(self):
         return jnp.zeros(1)
+
+    def state_layout(self):
+        return StateLayout.of(scalar("state_0"))
+
+    def compartment_volumes(self, state, params):
+        return {}
 
     def compute_outputs(self, t, state, inputs, params, signals=None):
         return {}

@@ -173,6 +173,42 @@ def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
 
 
 @runtime_checkable
+class _DeclaresStateLayout(Protocol):
+    """The two members of the :class:`Unit` contract that declare a state's
+    layout, checked when a unit is added."""
+
+    def state_layout(self) -> StateLayout: ...
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict: ...
+
+
+def check_state_layout(unit) -> None:
+    """Refuse a unit that does not declare its state layout, or whose layout
+    disagrees with its ``state_size``.
+
+    Raises
+    ------
+    TypeError
+        If the unit has no ``state_layout()`` / ``compartment_volumes()``.
+    ValueError
+        If its layout has a different number of entries than its state.
+    """
+    if not isinstance(unit, _DeclaresStateLayout):
+        raise TypeError(
+            f"unit '{unit.name}' ({type(unit).__name__}) declares no state layout: "
+            "give it state_layout() and compartment_volumes(state, params) -- inherit "
+            "DeclaredStateUnit and list its entries with species_block / scalar "
+            "(aquakin.plant.state_layout), or inherit StatelessUnit for a unit with no state."
+        )
+    size = unit.state_layout().size
+    if size != unit.state_size:
+        raise ValueError(
+            f"unit '{unit.name}' has state_size {unit.state_size} but its "
+            f"state_layout() declares {size} entries: declare one entry per state."
+        )
+
+
+@runtime_checkable
 class Unit(Protocol):
     """A plant unit operation.
 
@@ -199,6 +235,16 @@ class Unit(Protocol):
       a short name such as ``V`` or ``integral`` for anything else, a dotted
       prefix for a repeated block (``layer3.XS``, ``film1.SNH``). Stored
       results key a unit's state by these names, never by position.
+    - :meth:`state_layout` — the declared :class:`~aquakin.plant.state_layout.StateLayout`:
+      for each state entry its name, phase, unit, and the compartment and
+      species content it holds. Everything that reads what a state means (the
+      mass balance's inventory, species indexing, the steady clamp) reads it
+      here, never from the state's size. :class:`DeclaredStateUnit` derives
+      ``state_size`` and ``state_names`` from it; :class:`StatelessUnit` gives
+      the empty layout.
+    - :meth:`compartment_volumes` — ``{compartment: volume}`` for each
+      compartment the layout names, at a ``state`` and the unit's ``params``
+      (traceable; an empty dict when no entry holds material).
     - :meth:`compute_outputs` — given the current ``t``, internal ``state``,
       input streams, and the control-signal bus, return the output streams.
       Called by the plant in topological order on every RHS evaluation. It
@@ -338,6 +384,10 @@ class Unit(Protocol):
     def initial_state(self) -> jnp.ndarray: ...
 
     def state_names(self) -> tuple[str, ...]: ...
+
+    def state_layout(self) -> StateLayout: ...
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict: ...
 
     def compute_outputs(
         self,

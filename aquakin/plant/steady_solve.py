@@ -32,7 +32,6 @@ from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
-from aquakin.plant.units import SignedStateUnit
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -366,7 +365,7 @@ def _clamped_states(self, n_states: int, nonneg: bool) -> bool | tuple[bool, ...
     """The ``nonneg`` the PTC kernel takes: which states it clamps to ``>= 0``.
 
     ``False`` when ``nonneg`` is off. Otherwise every state but those a
-    :class:`~aquakin.plant.units.SignedStateUnit` declares signed (a PI
+    unit's declared layout marks signed (a PI
     controller's integral, which at steady state is negative whenever the loop
     needs less than its offset): ``True`` when there are none, else a tuple of
     one bool per state. A tuple is hashable and fixed by the plant's structure,
@@ -387,14 +386,12 @@ def _clamped_states(self, n_states: int, nonneg: bool) -> bool | tuple[bool, ...
         return False
     mask = [True] * n_states
     for name in self._unit_order:
-        unit = self.units[name]
-        names = unit.state_names()
-        if isinstance(unit, SignedStateUnit):
-            start, _ = self._state_layout[name]  # static ints: traces under jit
-            signed = set(unit.signed_states())
-            for offset, state in enumerate(names):
-                if state in signed:
-                    mask[start + offset] = False
+        layout = self.units[name].state_layout()
+        start, _ = self._state_layout[name]  # static ints: traces under jit
+        signed = set(layout.signed)
+        for offset, state in enumerate(layout.names):
+            if state in signed:
+                mask[start + offset] = False
     return True if all(mask) else tuple(mask)
 
 
@@ -945,8 +942,8 @@ def steady_state(
     nonneg : bool
         Clamp the state to ``>= 0`` each step (concentrations are
         non-negative). A state a unit declares signed
-        (:class:`~aquakin.plant.units.SignedStateUnit`, such as a PI
-        controller's integral) is never clamped.
+        in its declared layout (such as a PI controller's integral) is never
+        clamped.
     design : dict, optional
         Differentiable design-variable overrides folded into the quantity the
         implicit-function-theorem gradient is taken w.r.t., so a design sweep

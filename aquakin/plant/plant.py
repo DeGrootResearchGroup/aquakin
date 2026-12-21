@@ -118,6 +118,7 @@ from aquakin.plant.units import (
     TemperatureSettable,
     Unit,
     UnitGroup,
+    check_state_layout,
     stream_model,
     unit_as,
     unit_model,
@@ -406,6 +407,7 @@ class Plant:
         if unit.name in self.units:
             raise ValueError(f"Unit '{unit.name}' already added")
         self._check_unit_name(unit)
+        check_state_layout(unit)
         self.units[unit.name] = unit
         self._insertion_order.append(unit.name)
         # Seed the evaluation order with the insertion order so it is non-empty

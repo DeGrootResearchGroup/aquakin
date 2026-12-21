@@ -1473,17 +1473,22 @@ def test_the_volume_readers_return_the_volume_parameter(case_id, build):
 
 
 def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_model):
-    """A unit whose state is a concentration vector but which declares no
-    volume (no ``FixedVolumeUnit``) contributes no inventory, rather than one
-    at a volume it does not have; the tank beside it holds its volume times its
+    """A unit whose state is a concentration vector but whose layout puts it
+    in no compartment (no volume) contributes no inventory, rather than one at
+    a volume it does not have; the tank beside it holds its volume times its
     content."""
     from aquakin.plant import MixerUnit
     from aquakin.plant.balance import _unit_inventory
+    from aquakin.plant.state_layout import StateLayout, scalar
 
     class HoldsConcentrations(MixerUnit):
         @property
         def state_size(self):
             return self.model.n_species
+
+        def state_layout(self):
+            # Its concentrations are declared in no compartment.
+            return StateLayout.of(*(scalar(sp) for sp in self.model.species))
 
     held = HoldsConcentrations("held", input_port_names=["a"], model=simple_model)
     plant = _plant(simple_model, _tank(simple_model), "tank.inlet", held)
