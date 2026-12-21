@@ -46,6 +46,7 @@ from aquakin.plant.metrics import (
 )
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import SettledSolidsUnit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -498,7 +499,7 @@ def sludge_metrics(
         A solution from ``plant.solve``. For a representative steady SRT, solve
         to (near) steady state and save a few late points.
     params : jnp.ndarray, optional
-        Plant parameters used for the run (defaults to the plant defaults).
+        Plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
     reactor_units : list of str, optional
         Aeration reactors to count. Defaults to the auto-detected ASM CSTRs.
     influent_name : str, optional
@@ -542,7 +543,7 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
-    params_full = plant.default_parameters() if params is None else plant._coerce_params(params)
+    params_full = solution_parameters(plant, solution, params)
     reactors = _reactor_units(plant, reactor_units)
     model = unit_model(plant.units[reactors[0]])
     if model is None:
