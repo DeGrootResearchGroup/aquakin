@@ -245,8 +245,12 @@ class _Inlet:
             )
             for index, text in expressions
         )
-        times = [fn.switch_times() for _, fn in self._compiled]
-        self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
+        # Concrete even when the inlet is built inside an outer trace (a fit's
+        # jit): the times depend on the text alone, and a shared compiled solve
+        # closes over them, so a tracer here would leak into the next trace.
+        with jax.ensure_compile_time_eval():
+            times = [fn.switch_times() for _, fn in self._compiled]
+            self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
 
     def __call__(self, t, constants):
         """The inlet vector at ``t``."""
