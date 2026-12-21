@@ -122,8 +122,11 @@ def test_asm3_short_integration_and_ad_grad_finite():
 
 
 # The two-step-nitrification ASM3 variants: (model, conditions, initial state,
-# end time (d), summed output, a parameter the output must depend on). One runs
-# in the fast gate; the rest share its code path and run in the merge suite.
+# end time (d), summed output, a parameter the output must depend on). The first
+# two run in the fast gate; the rest share their code path and run in the merge
+# suite. The anammox case (about 14 s, nearly all compiling) is the fast tier's
+# gradient of the anammox growth rate through a solve, which the PN/A plant's
+# gradient test in test_pna_sidestream.py checks in the merge suite.
 _TWO_STEP_GRAD_CASES = [
     pytest.param(
         "asm3_2step", {"T": 293.15},
@@ -133,7 +136,7 @@ _TWO_STEP_GRAD_CASES = [
     pytest.param(
         "asm3_2step_anammox", {"T": 303.15},
         {"SO2": 0.0, "SNH4": 30.0, "SNO2": 30.0, "XAMX": 200.0},
-        0.5, "SN2", "mu_AMX", id="anammox", marks=pytest.mark.slow,
+        0.5, "SN2", "mu_AMX", id="anammox",
     ),
     pytest.param(
         "asm3_2step_comammox", {"T": 303.15},
