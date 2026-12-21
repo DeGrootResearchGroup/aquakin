@@ -10,6 +10,7 @@ its TSS as a state from its stoichiometry. These tests only build plants;
 nothing is solved.
 """
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from aquakin.plant._constants import (
     ASM1_SETTLING_SPECIES,
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
+    lumped_tss_settler_factors,
     lumped_tss_weights,
     solids_species,
     with_lumped_tss,
@@ -330,3 +332,17 @@ def test_lumped_tss_weights_refuses_what_the_model_does_not_determine(
         tss_factors=dict.fromkeys(parts, 0.8),
     )
     assert clar._part_tss_factors == [0.8] * len(parts)
+
+
+def test_settler_factors_put_the_tss_state_on_grams(asm3):
+    """The settler factors are the TSS weights in g TSS per model unit: the
+    weights themselves for a TSS state in g_TSS/m3, and 1000 times them for one
+    declared in kg_TSS/m3."""
+    assert lumped_tss_settler_factors(asm3) == lumped_tss_weights(asm3)
+    kilo = dataclasses.replace(asm3, species_units={**asm3.species_units, "XSS": "kg_TSS/m3"})
+    weights = lumped_tss_weights(kilo)
+    factors = lumped_tss_settler_factors(kilo)
+    assert set(factors) == set(weights)
+    for sp, w in weights.items():
+        assert factors[sp] == pytest.approx(1000.0 * w, rel=1e-12, abs=0.0)
+    assert factors["XS"] == pytest.approx(750.0, rel=1e-12)

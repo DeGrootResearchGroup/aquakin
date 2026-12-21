@@ -249,6 +249,7 @@ units:
       XB_A: 0.75
       XP: 0.75
       XND: 0.0
+    tss_factors_per_model_unit: false
     composition_mode: lumped_tss
     soluble_holdup: true
     interface_flux: godunov
