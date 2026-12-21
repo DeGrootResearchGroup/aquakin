@@ -202,6 +202,6 @@ def add_do_loop(
             tau=BSM1_KLA5_ACTUATOR.tau,
             order=BSM1_KLA5_ACTUATOR.order,
             out_min=aeration.kla_min,
-            out_max=aeration.kla_max,
+            out_max=day_value(aeration, "kla_max"),
         )
     )
