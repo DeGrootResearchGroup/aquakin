@@ -88,9 +88,32 @@ def _unit(units: dict, stream: str, channel: str) -> str:
     return (units.get(stream) or {}).get(channel, "")
 
 
+def _steady_row(channel: str, values: dict, units: dict, streams: list[str]) -> dict:
+    """One channel's row of :func:`steady_table`.
+
+    The row's unit is the one unit the streams holding the channel give it (a
+    stream that names none takes it). When they give different units (an
+    effluent's TSS in g/m³ and a digester's in kg/m³), the row names none and
+    each value carries its own stream's unit, so no value is read in another's.
+    """
+    held = [s for s in streams if values[s].get(channel) is not None]
+    named = list(dict.fromkeys(u for s in held or streams if (u := _unit(units, s, channel))))
+    if len(named) <= 1:
+        unit = named[0] if named else ""
+        texts = [amount(values[s].get(channel), unit) for s in streams]
+        return {"channel": channel, "unit": unit, "values": texts}
+    texts = []
+    for s in streams:
+        own = _unit(units, s, channel)
+        text = amount(values[s].get(channel), own)
+        texts.append(f"{text} {own}" if own and s in held else text)
+    return {"channel": channel, "unit": "", "values": texts}
+
+
 def steady_table(values: dict, units: dict) -> dict:
     """``{stream: {channel: value}}`` as a table: a column per stream, a row per
-    channel (in the order they first appear), each with its unit.
+    channel (in the order they first appear), each with its unit, or, where the
+    streams give the channel different units, each value with its own.
 
     Returns
     -------
@@ -101,17 +124,7 @@ def steady_table(values: dict, units: dict) -> dict:
     channels: list[str] = []
     for stream in streams:
         channels += [c for c in values[stream] if c not in channels]
-    rows = []
-    for channel in channels:
-        unit = next((_unit(units, s, channel) for s in streams if _unit(units, s, channel)), "")
-        rows.append(
-            {
-                "channel": channel,
-                "unit": unit,
-                "values": [amount(values[s].get(channel), unit) for s in streams],
-            }
-        )
-    return {"columns": streams, "rows": rows}
+    return {"columns": streams, "rows": [_steady_row(c, values, units, streams) for c in channels]}
 
 
 #: A simulation's tables in time, in the order their channels are offered:
