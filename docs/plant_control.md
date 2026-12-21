@@ -201,7 +201,11 @@ print([round(float(noisy.reading(t, lags)), 2) for t in (0.0, 1.0, 2.0)])
 Beyond its last sample a record holds its last value, so give one that covers
 the run. `read_noise_record` reads one from a table with the columns `t` and
 `value`, and a saved flowsheet keeps it as such a table in `data/` beside the
-spec. aquakin ships no noise record: the benchmark's own noise file is
+spec. A record's times are on the plant's clock unless it states their unit:
+`NoiseRecord(t, value, time_unit="min")`, or a header `t [min]` in its table,
+which the plant converts to its own clock when it is built (and refuses on a
+plant with no `time_unit`). The values take no unit: they are in the units of
+the reading they are added to. aquakin ships no noise record: the benchmark's own noise file is
 distributed with its reference implementation.
 
 A `PIController` reads a sensor with `measured_signal=` in place of a model and
@@ -219,7 +223,8 @@ controllers out and let each actuator follow its record. A `RecordedSignal`
 publishes a `SignalRecord` of samples `(t, value)` on the plant's clock as a
 signal, which an actuator reads by name as it reads a controller's output
 (`Aeration(kla_signal=...)`, a splitter's `flow_signals`). Like a noise record,
-it is interpolated linearly and holds its end values beyond its samples:
+it is interpolated linearly, holds its end values beyond its samples, and
+may state the unit of its times (`time_unit=`, or `t [min]` in its table):
 
 ```python
 from aquakin.plant import RecordedSignal, SignalRecord

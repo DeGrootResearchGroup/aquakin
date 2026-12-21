@@ -20,7 +20,7 @@ the spec, in ``data/``, as it stores a sensor's noise.
 
 from __future__ import annotations
 
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
@@ -149,6 +149,8 @@ class RecordedSignal(StatelessUnit):
     _: KW_ONLY
     signal_name: str
     record: SignalRecord
+    # The plant's clock, from set_time_unit: the record's times are put on it.
+    _clock: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.record, SignalRecord):
@@ -184,13 +186,25 @@ class RecordedSignal(StatelessUnit):
         signals: dict | None = None,
     ) -> dict:
         """Publish the record's value at ``t``."""
-        return {self.signal_name: self.record.at(t)}
+        return {self.signal_name: self.record.at(t, self._clock)}
 
     def input_sample_times(self) -> np.ndarray:
         """The record's sample times, on the plant's clock
         (:class:`~aquakin.plant.units.SampledInputUnit`): every dynamic solve
         steps onto them, so a short feature of the record is not stepped over."""
-        return np.asarray(self.record.t)
+        return self.record.times_on(self._clock)
+
+    def set_time_unit(self, time_unit: str | None) -> None:
+        """Take the plant's clock, which the record's times are put on
+        (:class:`~aquakin.plant.units.PlantTimeUnitAware`).
+
+        Raises
+        ------
+        ValueError
+            If the record states a time unit and the plant has none.
+        """
+        self._clock = time_unit
+        self.record.clock_factor(time_unit)  # refused now, not at the first solve
 
     def compute_outputs(
         self,
