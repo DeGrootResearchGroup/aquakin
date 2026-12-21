@@ -308,30 +308,47 @@ def canonical_content(
             raise _no_table(model, ", and it declares no `composition:` on its species")
     else:
         comp = composition
+    stated = _content_units(composition_base(model))
     vec = np.zeros(model.n_species)
     for sp, content in comp.items():
         if sp in model.species_index and component in content:
-            scale = _unit_scale(model, sp, bool(content[component]))
+            scale = _unit_scale(model, sp, stated.get(sp), bool(content[component]))
             value = content[component]
             vec[model.species_index[sp]] = value if scale == 1.0 else value * scale
     return vec
 
 
-def _unit_scale(model: CompiledModel, species: str, carries: bool) -> float:
+def _content_units(base: str | None) -> dict:
+    """The species units a shipped base's content is written for, by species."""
+    from aquakin.schema.loader import load_model
+
+    return {} if base is None else dict(load_model(base).species_units)
+
+
+def _unit_scale(model: CompiledModel, species: str, stated: str | None, carries: bool) -> float:
     """How many ``g/m3`` (or ``mol/m3``, for an amount of substance) make one of
     the unit ``model`` declares ``species`` in.
 
     A content is in grams per gram (or per mole) of the species' own measure
     (``g N / g COD``), so a species declared in ``kgCOD/m3`` holds 1000 times
     the content per unit of concentration. A blank or unreadable unit is taken
-    to be ``g/m3`` already.
+    to be ``g/m3`` already. ``stated`` is the unit the content was written for
+    (the shipped base's unit for the species), checked only: a species
+    redeclared in another quantity (grams where the content is per mole) would
+    read its content with the wrong reference.
 
     Raises
     ------
     ValueError
         If the species carries the component and its unit is neither a mass nor
-        an amount of substance per volume.
+        an amount of substance per volume, or measures another quantity than
+        ``stated``.
     """
+    if stated and carries:
+        try:
+            conversion_factor(model.species_units.get(species, ""), stated)
+        except ValueError:
+            raise _unreadable(model, species, repr(stated)) from None
     declared = model.species_units.get(species, "")
     for reference in ("g/m3", "mol/m3"):
         try:
@@ -341,8 +358,14 @@ def _unit_scale(model: CompiledModel, species: str, carries: bool) -> float:
         return 1.0 if factor is None else float(factor)
     if not carries:
         return 1.0
-    raise ValueError(
+    raise _unreadable(model, species, "g/m3 or mol/m3")
+
+
+def _unreadable(model: CompiledModel, species: str, against: str) -> ValueError:
+    """The error for a species whose unit its content cannot be read against."""
+    declared = model.species_units.get(species, "")
+    return ValueError(
         f"model '{model.name}' declares {species} in {declared!r}, which its composition "
-        f"content cannot be read against: the content is stated per g/m3 or mol/m3; declare "
+        f"content cannot be read against: the content is stated per {against}; declare "
         f"{species} in a unit of that quantity"
     )

@@ -108,7 +108,8 @@ model's declared table; for one that declares none it finds a shipped base
 (`composition_base`: the `extends:` chain via `_aquakin_source`, else an
 unambiguous species match) and evaluates that base's table at the model's own
 parameters. A content is grams per gram (or mole) of the species' own measure, scaled by
-its declared unit alone (`_unit_scale`); no model name or base picks a factor. Unknown-channel errors keep the historic "Unknown observed
+its declared unit alone (`_unit_scale`); no model name or base picks a factor (a
+base's units only refuse a species redeclared in another quantity). Unknown-channel errors keep the historic "Unknown observed
 channel" wording. The Fisher
 forward mode takes `S` from `Plant.solve_sensitivity` and maps it through the
 stream reconstruction (`outputs_at`, vmapped) with one `jax.linearize`, so it
