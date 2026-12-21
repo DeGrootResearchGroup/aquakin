@@ -112,6 +112,19 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
 
+  **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate it leaves
+  about 1 mg P/L dissolved at pH 6 and 20 mg P/L at pH 7, where ferric dosing
+  reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
+  constants, both minerals are saturated in the model. That check is close to
+  a tautology, since it shares the two solubility products with the model,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.
+
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
   products, rather than direct substrate uptake, mediate heterotrophic growth,
