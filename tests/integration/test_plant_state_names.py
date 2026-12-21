@@ -78,7 +78,7 @@ def test_layered_units_name_their_layers():
         assert names[0] == ("layer1.TSS" if mode == "lumped_tss" else "layer1.XS")
 
     for settling, extra in (
-        (InterfaceSettling(1.0, 10.0), ("clarity",)),
+        (InterfaceSettling(1.0, 10.0), ("clarity", "supernatant.ratio")),
         (LayeredSettling(n_layers=3), ("layer1.ratio", "layer2.ratio", "layer3.ratio")),
     ):
         sbr = SBRUnit(
