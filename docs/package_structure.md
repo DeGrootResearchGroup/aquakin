@@ -129,7 +129,9 @@ aquakin/
 │   │   │                            #   `conditions`; sensitivity, calibrate and
 │   │   │                            #   profile_likelihood require it. CFDReactor has
 │   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
-│   │   │                            #   (what solve() returns: a `C` array)
+│   │   │                            #   (what solve() returns: a `C` array);
+│   │   │                            #   ScaleCheckedConditions (a reactor's `conditions`, checked
+│   │   │                            #   for a temperature on the wrong scale on every route in)
 │   │   ├── _solution.py             # _HasNamedSpecies (C_named/units_named), Plottable /
 │   │   │                            #   ExportableSolutionMixin (to_dataframe/to_csv),
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
@@ -281,6 +283,10 @@ aquakin/
 │   │   │                            #   editor: read, check, save (with the flowsheet)
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
 │   │   │                            #   conservation audits (the worker and the MCP)
+│   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
+│   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
+│   │   │                            #   instant, from one unit_sweep
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
@@ -288,6 +294,8 @@ aquakin/
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
+│   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its

@@ -94,13 +94,11 @@ from aquakin.plant.solve_cache import (
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
-    OPERATING_T_SIGNAL as _OPERATING_T_SIGNAL,
-)
-from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
     inlet_flow_temperature,
 )
+from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -108,6 +106,7 @@ from aquakin.plant.translators import (
     apply_translator,
     translated_scalars,
 )
+from aquakin.plant.unit_sweep import unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
     LiquidVolumeUnit,
@@ -1149,21 +1148,20 @@ class Plant:
         only the kinetic length -- e.g. one built by concatenating the model
         defaults, the convention before flow setpoints became parameters -- is
         padded with the default flow setpoints, so existing parameter vectors
-        keep working unchanged.
+        keep working unchanged; one on the wrong temperature scale is refused.
         """
         self._build_parameter_layout()
         params = jnp.asarray(params)
         total = self._parameter_layout.total_size
         kinetic = self._kinetic_param_size()
-        if params.shape == (total,):
-            return params
         if params.shape == (kinetic,) and total > kinetic:
-            flow_defaults = self.default_parameters()[kinetic:]
-            return jnp.concatenate([params, flow_defaults])
-        raise ValueError(
-            f"params has shape {params.shape}, expected ({total},) "
-            f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
-        )
+            params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
+        elif params.shape != (total,):
+            raise ValueError(
+                f"params has shape {params.shape}, expected ({total},) "
+                f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
+            )
+        return checked_temperatures(self, params)
 
     def default_parameters(self) -> jnp.ndarray:
         """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
@@ -2217,7 +2215,8 @@ class Plant:
         temperature model a reactor's operating temperature (its lagged tank
         state) joins its signals under the reserved ``OPERATING_T_SIGNAL`` key.
         The RHS and the mass balance's reaction integral both read this, so the
-        balance evaluates the kinetics at the conditions the solve used.
+        balance evaluates the kinetics at the conditions the solve used. It is
+        :func:`~aquakin.plant.unit_sweep.unit_sweep` without the outputs.
 
         Returns
         -------
@@ -2229,30 +2228,8 @@ class Plant:
             ``{unit: temperature}`` for the heat-balance-tracked units (empty
             otherwise; see :meth:`_temperatures_by_unit`).
         """
-        signals = self._compute_signals(t, states, params_full)
-        all_outputs, streams = self._resolve_streams(
-            t,
-            states,
-            params_full,
-            signals=signals,
-            design=design,
-            recycle_map=recycle_map,
-            flow_map=flow_map,
-        )
-        inputs_by_unit = {
-            name: self._collect_inputs(name, all_outputs, streams, states, params_full)
-            for name in self._unit_order
-        }
-        temp_by_unit = self._temperatures_by_unit(states)
-        signals_by_unit = {
-            name: (
-                {**signals, _OPERATING_T_SIGNAL: temp_by_unit.get(name)}
-                if temp_by_unit
-                else signals
-            )
-            for name in self._unit_order
-        }
-        return inputs_by_unit, signals_by_unit, temp_by_unit
+        sweep = unit_sweep(self, t, states, params_full, design, recycle_map, flow_map)
+        return sweep.inputs, sweep.signals, sweep.temperatures
 
     def _compute_signals(
         self,

@@ -22,6 +22,28 @@ Renaming or changing one of these is a change to the modules listed with it.
 """
 
 SHARED_INTERNALS: dict[str, frozenset[str]] = {
+    # The mass balance's flux terms at an instant, read from that sweep.
+    "plant/boundary_flux.py": frozenset(
+        {
+            "_coerce_params",
+            "_params_for_unit",
+            "_recycle",
+            "_split_state",
+            "_state_layout",
+            "_unit_order",
+        }
+    ),
+    # The one sweep of streams and signals at an instant, which the RHS and the
+    # mass balance both read.
+    "plant/unit_sweep.py": frozenset(
+        {
+            "_collect_inputs",
+            "_compute_signals",
+            "_resolve_streams",
+            "_temperatures_by_unit",
+            "_unit_order",
+        }
+    ),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.
@@ -29,7 +51,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_build_parameter_layout",
             "_build_state_layout",
-            "_cached_streams",
             "_coerce_params",
             "_params_for_unit",
             "_parse_endpoint",
@@ -37,7 +58,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_split_state",
             "_state_layout",
             "_unit_inputs_and_signals",
-            "_unit_order",
         }
     ),
     "plant/units_check.py": frozenset(
@@ -175,5 +195,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
     "plant/wiring.py": frozenset({"_parse_endpoint"}),
     "plant/temperature.py": frozenset({"_temperature_units"}),
+    # The wrong-scale check of the temperatures a parameter vector sets.
+    "plant/temperature_check.py": frozenset({"_plant_param_index"}),
     "study/simulate.py": frozenset({"_parse_endpoint"}),
 }

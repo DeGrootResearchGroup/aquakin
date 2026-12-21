@@ -47,19 +47,17 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
-from functools import partial
 
 import numpy as np
 
+from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
-from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.units import (
     ApproximateInventoryUnit,
     ComponentInventoryUnit,
     CycleEventSource,
     FixedVolumeUnit,
-    GasExportUnit,
     LiquidVolumeUnit,
     ReagentDosingUnit,
     unit_model,
@@ -334,13 +332,13 @@ def _total(by_name: dict, q: str) -> float:
     return total
 
 
-def _inflow_terms(plant, t, comps, in_names, content_by_model, params):
-    """Component carried in by each influent series over the window, read at
-    ``params``, ``{influent: {component: g}}``."""
+def _inflow_terms(plant, terms, t, comps, in_names, content_by_model):
+    """Component carried in by each influent series over the window,
+    ``{influent: {component: g}}``, from the boundary terms at the saved times."""
     inflow = {}
     for name in in_names:
         cvec = content_by_model[plant.influents[name].model.name]
-        Q, C, _ = plant_influent_over_times(plant, name, t, params)
+        Q, C = terms.influents[name]
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q]), t)) for q in comps}
     return inflow
 
@@ -365,16 +363,14 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
     return inflow
 
 
-def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params):
+def _outflow_terms(plant, terms, t, comps, effluent_ports, content_by_model):
     """Component carried out by each terminal (boundary) material stream,
     ``{"unit.port": {component: g}}``."""
     outflow = {}
     if effluent_ports:
-        # The output sweep is rebuilt once and cached on the solution.
-        streams = plant._cached_streams(solution, params)
         for ep in effluent_ports:
             unit, port = plant._parse_endpoint(ep, role="source")
-            Q, C = streams[(unit, port)]
+            Q, C = terms.outlets[(unit, port)]
             cvec = content_by_model[plant.units[unit].model.name]
             outflow[ep] = {
                 q: float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q]), t))
@@ -383,21 +379,15 @@ def _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, 
     return outflow
 
 
-def _gas_export_terms(plant, solution, comps, content_by_model, params):
+def _gas_export_terms(plant, terms, t, comps, content_by_model):
     """Each component vented through the units' own gas phases over the window
     (g): the integral of every :class:`~aquakin.plant.units.GasExportUnit`'s
     ``gas_export`` dotted with its model's component content."""
     exported = dict.fromkeys(comps, 0.0)
-    t = np.asarray(solution.t_native)
-    for unit_name, (start, size) in plant._state_layout.items():
-        unit = plant.units[unit_name]
-        if not isinstance(unit, GasExportUnit):
-            continue
-        unit_params = plant._params_for_unit(unit_name, params)
-        rows = _over_saved_states(
-            solution, start, size, partial(unit.gas_export, params=unit_params)
-        )
-        for q, row in _component_rows(rows, content_by_model[unit.model.name], comps).items():
+    for unit_name, vented in terms.gas_exports.items():
+        rows = np.asarray(vented)
+        model = plant.units[unit_name].model
+        for q, row in _component_rows(rows, content_by_model[model.name], comps).items():
             exported[q] += float(np.trapezoid(row, t))
     return exported
 
@@ -409,18 +399,6 @@ def _component_rows(rows, content, comps):
     leaving a unit carries all its components, so stripping and venting are
     counted for the same components."""
     return {q: rows @ content[q] for q in comps}
-
-
-def _over_saved_states(solution, start, size, fn):
-    """``fn`` of one unit's state (the slice ``start : start + size`` of the
-    plant state) at every saved time, evaluated once by :func:`jax.vmap` over
-    the saved states, with a leading ``n_t`` axis."""
-    import jax
-    import jax.numpy as jnp
-
-    return np.asarray(
-        jax.vmap(lambda row: fn(row[start : start + size]))(jnp.asarray(solution.state))
-    )
 
 
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
@@ -442,7 +420,7 @@ def _accumulation_terms(plant, solution, comps, content_by_model, params):
     return accumulation
 
 
-def _gas_terms(plant, solution, comps, content_by_model, params):
+def _gas_terms(plant, solution, terms, comps, content_by_model, params):
     """Component leaving as gas / via an untracked electron acceptor (g).
 
     By the integrated plant RHS identity, summed over all units the internal
@@ -459,9 +437,8 @@ def _gas_terms(plant, solution, comps, content_by_model, params):
     gas = dict.fromkeys(comps, 0.0)
     gas_detail = {}
 
-    o2_transfer, R, stripped = _reaction_and_aeration_gas(
-        plant, solution, params, content_by_model, comps
-    )
+    t = np.asarray(solution.t_native)  # native: the rates are per native time unit
+    o2_transfer, R, stripped = _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps)
     if "COD" in comps:
         gas["COD"] += o2_transfer - R.get("COD", 0.0)
         gas_detail["aeration_O2"] = o2_transfer
@@ -477,7 +454,7 @@ def _gas_terms(plant, solution, comps, content_by_model, params):
             gas_detail[f"stripped_{q}"] = -val
     # Material vented through a unit's own gas phase (a digester headspace that
     # belongs to the unit rather than the model), outside any reaction term.
-    for q, val in _gas_export_terms(plant, solution, comps, content_by_model, params).items():
+    for q, val in _gas_export_terms(plant, terms, t, comps, content_by_model).items():
         if val != 0.0:
             gas[q] += val
             gas_detail[f"gas_export_{q}"] = val
@@ -525,16 +502,18 @@ def mass_balance(
         effluent_ports = list(plant.check().dangling_outputs)
     in_names = list(plant.influents) if influent_ports is None else list(influent_ports)
 
-    influents = _inflow_terms(plant, t, comps, in_names, content_by_model, params)
+    # Every flux term at every saved time, from one sweep of the plant per time.
+    terms = boundary_terms(plant, solution, params)
+    influents = _inflow_terms(plant, terms, t, comps, in_names, content_by_model)
     dosing = _dosing_inflow(plant, solution, t, comps, content_by_model, params)
-    outlets = _outflow_terms(plant, solution, t, comps, effluent_ports, content_by_model, params)
+    outlets = _outflow_terms(plant, terms, t, comps, effluent_ports, content_by_model)
     units = _accumulation_terms(plant, solution, comps, content_by_model, params)
     # Each total is summed in its sources' order, the dosed reagent after the influents.
     inflow = {q: _total(influents, q) + _total(dosing, q) for q in comps}
     outflow = {q: _total(outlets, q) for q in comps}
     accumulation = {q: _total(units, q) for q in comps}
     sources = {**influents, **dosing}
-    gas, gas_detail = _gas_terms(plant, solution, comps, content_by_model, params)
+    gas, gas_detail = _gas_terms(plant, solution, terms, comps, content_by_model, params)
 
     notes = _inventory_notes(plant, comps)
     for extra in (
@@ -762,7 +741,7 @@ def oxygen_transfer_history(plant, solution, params, names):
     return unit_terms(plant, solution, params, names, _oxygen_transfer_term)
 
 
-def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps):
+def _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps):
     """Integrate, over the saved trajectory, the aeration oxygen transfer (g O2/d
     == g COD/d removed) and the reaction-production of each component summed over
     every reactive unit (the activated-sludge reactors, the SBR and the ADM1
@@ -785,16 +764,7 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     dotted with their content (negative: a loss), for every one of ``comps``,
     as a unit's vented gas is: CO₂ stripped is carbon leaving.
     """
-    from aquakin.plant.units import OxygenTransferUnit, ReactionBalanceUnit
-
-    t = np.asarray(solution.t_native)  # native: the rates are per native time unit
-    layout = plant._state_layout
-
-    reactive = [n for n in plant._unit_order if isinstance(plant.units[n], ReactionBalanceUnit)]
-    aerated = [n for n in reactive if isinstance(plant.units[n], OxygenTransferUnit)]
     rqs = [q for q in comps if q in ("COD", "N")]
-    reactions = unit_terms(plant, solution, params, reactive, _reaction_term)
-    transfers = oxygen_transfer_history(plant, solution, params, aerated)
     # Each term is a rate per volume at every saved time, (n_t, n_species),
     # weighted by the unit's volumes there (a variable-volume unit reads them
     # from its state) and summed over the species and the units into one row
@@ -802,20 +772,16 @@ def _reaction_and_aeration_gas(plant, solution, params, content_by_model, comps)
     o2_rows = np.zeros(t.shape[0])
     R_rows = {q: np.zeros(t.shape[0]) for q in rqs}
     strip_rows = {q: np.zeros(t.shape[0]) for q in comps}
-    for name in reactive:
+    for name, (reaction, volumes) in terms.reactions.items():
         unit = plant.units[name]
-        start, size = layout[name]
-        unit_params = plant._params_for_unit(name, params)
-        vols = _over_saved_states(
-            solution, start, size, partial(unit.reaction_volumes, params=unit_params)
-        )
+        vols = np.asarray(volumes)
         cvec = content_by_model[unit.model.name]
-        react = np.asarray(reactions[name]) * vols
+        react = np.asarray(reaction) * vols
         for q in rqs:
             if q in unit.reaction_gas_components:
                 R_rows[q] += react @ cvec[q]
-        if name in aerated:
-            oxygen, stripped = (np.asarray(x) * vols for x in transfers[name])
+        if name in terms.transfers:
+            oxygen, stripped = (np.asarray(x) * vols for x in terms.transfers[name])
             # Aeration O2 source: transfer per volume times the volume.
             o2_rows += oxygen.sum(axis=1)
             # Co-stripped gases (N2O, NO, ...) leaving to the air: their
