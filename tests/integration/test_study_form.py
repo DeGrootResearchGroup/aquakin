@@ -537,6 +537,37 @@ def test_the_results_of_each_analysis_read_as_plain_data(project):
     assert stats["A"]["mean"] == 0.5 and stats["A"]["final"] == 0.5
 
 
+def test_a_calibrations_temperature_is_fitted_in_kelvin_and_shown_in_celsius(project):
+    """The fit reads a data column's temperature on the plant's kelvin (a
+    ``[degC]`` header converted, 15 °C to 288.15 K), and the ``data`` and
+    ``fitted`` tables show it in °C, as they label it, from the files' kelvin."""
+    from aquakin.study.simulate import study_plant
+    from aquakin.study.study import _observations, load_study
+
+    observables = [{"stream": "effluent", "channels": ["T", "SNH"]}]
+    data = project / "obs.csv"
+    data.write_text("t,effluent.T [degC],effluent.SNH\n0.5,15.0,1.0\n1.0,16.0,1.2\n")
+    fit = create_study(
+        project, "c", {"kind": "calibrate", "free": ["asm1.muH"], "observables": observables,
+                       "data": str(data), "sigma": 0.1}
+    )
+    study = load_study(fit)
+    plant = study_plant(fit, study).build()
+    _, observed, names = _observations(fit, study, plant)
+    assert names == ["effluent.T", "effluent.SNH"]
+    np.testing.assert_allclose(observed[:, 0], [288.15, 289.15], rtol=1e-12)
+    # A column without a unit is on the plant's kelvin, like the files.
+    data.write_text("t,effluent.T,effluent.SNH\n0.5,288.15,1.0\n1.0,289.15,1.2\n")
+    (fit / "results").mkdir()
+    write_trajectory(fit / "results" / "fitted.csv", [0.5, 1.0], {"effluent.T": [288.65, 289.65]})
+    shown = read_results(fit, "data")
+    assert shown["units"]["effluent.T"] == "°C"
+    assert shown["columns"]["effluent.T"] == pytest.approx([15.0, 16.0], rel=1e-12)
+    fitted = read_results(fit, "fitted")
+    assert fitted["units"]["effluent.T"] == "°C"
+    assert fitted["columns"]["effluent.T"] == pytest.approx([15.5, 16.5], rel=1e-12)
+
+
 def test_a_reactor_study_is_created_with_its_data_and_model_where_a_run_reads_them(
     project, tmp_path
 ):

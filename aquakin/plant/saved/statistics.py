@@ -19,7 +19,14 @@ import numpy as np
 
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant.saved.common import INDEX_FILE, STATES_DIR, STATISTICS_FILE, STREAM_PREFIX
-from aquakin.plant.saved.index import IndexInputs, build_index, by_group, finite
+from aquakin.plant.saved.index import (
+    DATA_TABLE,
+    FITTED_TABLE,
+    IndexInputs,
+    build_index,
+    by_group,
+    finite,
+)
 from aquakin.utils.result_files import read_trajectory, write_yaml
 from aquakin.utils.yaml_text import load_yaml
 
@@ -29,15 +36,21 @@ from aquakin.utils.yaml_text import load_yaml
 #: state.
 _CELSIUS_TABLES = ("streams", "measured")
 
+#: The tables of a calibration whose temperature columns are shown in °C: its
+#: fitted channels and the data they were fitted to, both on the plant's kelvin.
+_FIT_TABLES = (FITTED_TABLE, DATA_TABLE)
+
 _KEYS = ("min", "max", "mean", "p05", "p50", "p95", "final")
 
 
 def in_celsius(kind: str, name: str, entry: dict, values: dict) -> dict:
-    """``values`` with a simulation's temperature columns in °C (the others as
-    they are)."""
-    if kind != "simulate" or not (
+    """``values`` with the temperature columns of a simulation's tables and of
+    a calibration's fitted and data tables in °C (the others as they are), as
+    :func:`~aquakin.plant.saved.index.plant_units` labels them."""
+    simulated = kind == "simulate" and (
         name in _CELSIUS_TABLES or name.startswith((f"{STATES_DIR}/", STREAM_PREFIX))
-    ):
+    )
+    if not (simulated or name in _FIT_TABLES):
         return values
     groups = entry.get("groups") or {}
     kelvin = {f"{g}.T" for g, channels in groups.items() if "T" in channels}
