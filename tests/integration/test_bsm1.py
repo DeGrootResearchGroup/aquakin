@@ -341,7 +341,7 @@ def test_evaluate_bsm1_energy_terms_match_the_benchmark_definition(asm1, constan
     plant = build_bsm1(model=asm1)
     plant.add_influent("feed", constant_influent, to="inlet_mix.fresh")
     y0 = bsm1_warm_start(plant)
-    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant)
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=plant.default_parameters())
     ev = evaluate_bsm1(plant, sol, params=plant.default_parameters())
     assert ev.aeration_energy == pytest.approx(8.0 * 1333.0 * (240.0 + 240.0 + 84.0) / 1800.0,
                                                rel=1e-12)
