@@ -157,8 +157,10 @@ ASM_REFERENCE = {
         "value_constants": {"KNH_A": 1.0},
         "group_kinetics": [
             ("Aerobic_growth_of_XA",
-             ["KO_A", "KNH_A", "KHCO_A"],
-             ["KN_H", "KO_HYD"]),
+             ["KO_A", "KNH_A"],
+             # No alkalinity switch: Meijer (2004) Table 7b row 21, and
+             # Hauduc et al. (2010) Table 1 (alkalinity not limiting).
+             ["KN_H", "KO_HYD", "KHCO_H", "KHCO_PAO"]),
             ("Aerobic_storage_of_XPP", ["fPP_max"], []),
             ("Anoxic_storage_of_XPP", ["fPP_max"], []),
             # Heterotroph growth: one rate per substrate and electron acceptor.

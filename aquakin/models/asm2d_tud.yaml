@@ -21,9 +21,19 @@ model:
     only its sum with PHA consumption is the physical PHA -> glycogen
     conversion. The glycogen rate does not require PHA consumption to be
     running, so a state where glycogen forms while PHA consumption is stopped
-    produces O2 or nitrate.
+    produces O2 or nitrate. Alkalinity does not limit nitrification or
+    anoxic glycogen formation: as published (Meijer 2004, Table 7b) and
+    left so by the errata of Hauduc et al. (2010, Table 1), autotrophic
+    growth has no S_HCO switch. A run with too little alkalinity can
+    therefore drive S_HCO negative while nitrification continues; watch
+    S_HCO in a low-alkalinity influent. The corrections of Hauduc et al.
+    (2010) to the published tables are applied: K_Ac in the acetate
+    processes, the autotrophs' own oxygen constant K_A,O, a phosphate
+    (S_PO) switch and a +i_TSS,BM X_TSS coefficient in autotrophic growth
+    (Table 6), and an oxygen switch in aerobic hydrolysis (Table 7).
   references:
     - "Meijer, S.C.F. (2004). Theoretical and practical aspects of modelling activated sludge processes. PhD thesis, Delft University of Technology. Appendix III: Tables 1, 3a, 3b, 4 and 5 (stoichiometry and composition), 6a and 6b (parameters and temperature coefficients), 7a and 7b (rate equations)."
+    - "Hauduc, Rieger, Takács, Héduit, Vanrolleghem & Gillot (2010). A systematic approach for model verification: application on seven published activated sludge models. Water Sci. Technol. 61(4), 825-839. doi:10.2166/wst.2010.898. Tables 1, 6 and 7 (corrections to the ASM2d+TUD matrix)."
     - "Meijer, van Loosdrecht & Heijnen (2001). Metabolic modelling of full-scale biological nitrogen and phosphorus removing WWTP's. Water Res. 35(11), 2711-2723. doi:10.1016/S0043-1354(00)00567-4"
     - "Kuba, Wachtmeister, van Loosdrecht & Heijnen (1994). Effect of nitrate on phosphorus release in biological phosphorus removal systems. Water Sci. Technol. 30(6), 263-269. Table 2 (the anoxic acetate uptake rate)."
     - "Murnleitner, Kuba, van Loosdrecht & Heijnen (1997). An integrated metabolic model for the aerobic and denitrifying biological phosphorus removal. Biotechnol. Bioeng. 54(5), 434-450."
@@ -115,7 +125,6 @@ parameters:
   # fPP_max via (fPP_max - XPP/XPAO)/(KfPP + fPP_max - XPP/XPAO).
   KO_A: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_O2/m3"}
   KNH_A: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "g_N/m3"}
-  KHCO_A: {value: 0.0005, transform: positive_log, bounds: [5e-06, 0.05], units: "kmol/m3"}
   fGLY_max: {value: 0.5, transform: positive_log, bounds: [0.005, 5.0], units: "g_COD/g_COD", reference: "Meijer (2004), PhD thesis, TU Delft, Table 6b row 20 (Brdjanovic et al. 1998)"}
   fPP_max: {value: 0.35, transform: positive_log, bounds: [0.0035, 3.5], units: "g_P/g_COD", reference: "Meijer (2004), PhD thesis, TU Delft, Table 6b"}
   Kfe: {value: 20.0, transform: positive_log, bounds: [0.2, 2000.0], units: "g_COD/m3"}
@@ -232,7 +241,6 @@ expressions:
   # Autotroph-specific saturation terms (own half-saturations).
   Monod_SO_A: "monod([SO], KO_A)"
   Monod_SNH_A: "monod([SNH], KNH_A)"
-  Monod_SHCO_A: "monod([SHCO], KHCO_A)"
   # Glycogen-formation limiter: falls to zero as the stored ratio XGLY/XPAO
   # reaches its maximum fGLY_max (Table 7b rows 15 and 19), as poly-P
   # storage's Monod_XPP_max does. safe_div takes the ratio to 0 when XPAO = 0.
@@ -509,7 +517,7 @@ reactions:
 
   - name: Aerobic_growth_of_XA
     description: "Aerobic growth of XA"
-    rate: "muA * Monod_SO_A * Monod_SNH_A * Monod_SPO * Monod_SHCO_A * [XA]"
+    rate: "muA * Monod_SO_A * Monod_SNH_A * Monod_SPO * [XA]"
     stoichiometry:
       SO: "(-1) * ((-1) * iCOD_NO3 - YA) / YA"
       SNH: "(-1) * iN_BM - 1 / YA"

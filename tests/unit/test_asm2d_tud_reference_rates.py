@@ -4,7 +4,8 @@ Meijer (2004), PhD thesis, TU Delft, Appendix III gives the model: Tables 6a
 and 6b its parameters, Table 7b its rate equations. Each test computes a rate
 by hand from the table at a chosen state, with every switch at a value where
 it matters, and compares it with the model's rate (poly-P storage, rows 14 and
-18, is pinned by ``test_shipped_rate_singularities.py``).
+18, is pinned by ``test_shipped_rate_singularities.py``). Hauduc et al.
+(2010), Tables 1 and 6, give the errata the model applies.
 """
 
 import math
@@ -117,3 +118,19 @@ def test_hydrolysis_half_saturation_follows_temperature(asm2d_tud):
     got = _rates(m, T=283.15)["Aerobic_hydrolysis"]
     # theta is written to six decimals in the model file.
     assert got == pytest.approx(expected, rel=2e-5)
+
+
+@pytest.mark.parametrize("shco", [0.0, 2.0e-5, 5.0e-3])
+def test_autotroph_growth_has_no_alkalinity_switch(asm2d_tud, shco):
+    """Table 7b row 21 with Hauduc et al. (2010) Table 6: autotrophic growth
+    is mu_A S_O/(K_A,O + S_O) S_NH/(K_NH + S_NH) S_PO/(K_P + S_PO) X_A, with
+    no alkalinity switch (alkalinity not limiting, Hauduc Table 1), so the
+    rate is the same at no, little and ample alkalinity."""
+    m, s = asm2d_tud, {**STATE, "SHCO": shco}
+    expected = (
+        default_param(m, "muA") * s["XA"]
+        * _monod(s["SO"], default_param(m, "KO_A"))
+        * _monod(s["SNH"], default_param(m, "KNH_A"))
+        * _monod(s["SPO"], default_param(m, "KP_H"))
+    )
+    assert _rates(m, state=s)["Aerobic_growth_of_XA"] == pytest.approx(expected, rel=1e-12)
