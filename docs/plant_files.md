@@ -513,34 +513,37 @@ you edit and lists any errors.
   move it up or down, or remove it. Its settling model is a choice of kind,
   after which that model's arguments appear.
 
-The **Model** tab shows a model the flowsheet uses: each reaction's rate and
-stoichiometric coefficients, and each parameter's value, units and description,
-all editable, and **Add a parameter**. As you leave a field aquakin reads the
-edit: an error appears under it with a caret at the character it is about, and
-an edited expression lists the species, parameters and conditions it uses. A
-rate naming a parameter the model lacks offers to add it. **Add a reaction**
-and a reaction's delete button add and remove reactions, and **add a
-coefficient for** gives a reaction a coefficient for any species; emptying a
-coefficient removes it. A new reaction uses the model's parameters. Species,
-conditions and the model's other blocks are edited in its YAML file.
-
-**Matrix** shows the model as a Petersen matrix, a row per reaction and a
-column per species, which you can edit cell by cell: type a coefficient into
-any cell, empty one to remove it, edit a rate, add a reaction or remove one.
-A cell aquakin cannot read is outlined, and hovering it says why. **Values**
-shows the model as saved instead, each coefficient as its number at the
-default parameters.
+The **Model** tab shows a model the flowsheet uses: its species, each
+reaction's rate and coefficients, and each parameter's value, units and
+description, all editable with **Add a parameter**. As you leave a field
+aquakin reads the edit: an error appears under it, a caret at the character it
+is about, and an edited expression lists the names it uses. A rate naming a
+parameter the model lacks offers to add it. **Add a reaction** and a reaction's
+delete button add and remove reactions, **add a coefficient for** gives a
+reaction a coefficient for any species, and emptying a coefficient removes it.
+Closing a species' chip removes it with its coefficients and any named
+expression only it used; a name typed and **Add** adds one, with the phase its
+name gives and that phase's usual units, for you to check. Conditions and other
+blocks are edited in its YAML file. **Matrix** shows the model as a Petersen
+matrix, a row per reaction and a column per species, to edit cell by cell, with
+reactions added and removed and a species removed from its heading. A cell
+aquakin cannot read is outlined; hover it for why. **Values** shows the model
+as saved, each coefficient's number at the default parameters.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing
 unless it is valid. A model of the project is edited in its own file (written
-again without its comments), holding only the changed fields when it
-`extends:` another: a reaction removed from that other model is listed under
-`remove:`, and a coefficient removed from one of its reactions is written as
-`null`. A model shipped with aquakin is never changed: Apply asks
-for a name (`asm1_bsm1` for `asm1` in a flowsheet named BSM1, say) and saves
-the edits as `models/<name>.yaml`, which `extends:` the shipped model, and
-every unit that used it switches to the new model. The flowsheet file is saved
-in the same step, so it always names the model as saved.
+again without its comments), holding only the changed fields when it `extends:`
+another: what it removes from that model is listed under `remove:`, and a
+coefficient removed from one of its reactions is written as `null`. A shipped
+model is never changed: Apply asks for a name (`asm1_bsm1` for `asm1` in a
+flowsheet named BSM1, say), saves the edits as `models/<name>.yaml`, which
+`extends:` it, and switches every unit that used it, saving the flowsheet in
+the same step. Edits that add or remove species first list where the flowsheet
+and its studies name one: a value kept only for a removed species (an
+influent's concentration, a list's entry) is dropped, a translator that gives a
+new species nothing is a warning, and what would change meaning (a sensor, a
+control law, a translator, a study's settings or files) must be edited before
+saving; studies are never rewritten.
 
 **Simulate** saves the flowsheet, creates a study called `simulation` the first
 time (`simulation_<file name>` for a file not named `flowsheet.yaml`, so each

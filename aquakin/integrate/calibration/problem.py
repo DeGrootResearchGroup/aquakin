@@ -469,6 +469,33 @@ def _observed_columns(model, observed_species, observation_fn, C0_first, p0_full
     return obs_species_indices, len(observed_species), "species were specified"
 
 
+def default_t_span(t_obs) -> tuple[float, float]:
+    """The integration window of a fit or design given no ``t_span``.
+
+    The solve starts at ``t = 0``, where the initial state applies, and ends at
+    the last observation, so data whose first sample is late still sees the
+    trajectory from the initial state rather than having it restarted there.
+    Reactor and plant fits, and the plant information and sensor ranking, all
+    use it.
+
+    Parameters
+    ----------
+    t_obs : array-like, shape (n_t,)
+        The checked observation times (ascending, non-negative).
+
+    Returns
+    -------
+    tuple of float
+        ``(0.0, t_obs[-1])``.
+
+    Examples
+    --------
+    >>> default_t_span([0.25, 1.0, 2.0])
+    (0.0, 2.0)
+    """
+    return (0.0, float(t_obs[-1]))
+
+
 def check_t_obs(t_obs, *, where: str = "") -> jnp.ndarray:
     """Check a set of observation (or sampling) times.
 
@@ -634,7 +661,7 @@ def _resolve_datasets(
             (
                 C0_i,
                 tobs_i,
-                (0.0, float(tobs_i[-1])),
+                default_t_span(tobs_i),
                 _build_loss(loss, obs_i, sig_arr),
                 _build_residual(loss, obs_i, sig_arr),
             )

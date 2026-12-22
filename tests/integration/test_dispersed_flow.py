@@ -466,11 +466,13 @@ def test_an_unknown_colored_jacobian_setting_is_refused(simple_model):
 
 
 def test_gradient_through_a_colored_solve_matches_a_central_difference(simple_model):
-    """``jax.grad`` through a solve whose step is coloured and banded (30 cells)
-    equals a central difference in ``k`` to 1e-6, as the dense solve's does."""
+    """``jax.grad`` through a solve whose step is coloured and banded (12 cells,
+    which take the block solve: the test above) equals a central difference in
+    ``k`` to 1e-6, as the dense solve's does (measured: 2e-9). 30 cells took
+    44 s, 12 take 21."""
 
     def loss(k):
-        reactor = _reactor(simple_model, 30, True, rtol=1e-9)
+        reactor = _reactor(simple_model, 12, True, rtol=1e-9)
         return reactor.solve(jnp.zeros(2), (0.0, 10.0), params=jnp.array([k])).C[-1, 0]
 
     h = 1e-5
@@ -513,7 +515,9 @@ def test_a_colored_sensitivity_gives_the_dense_ones(simple_model, kind):
 def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(simple_model, monkeypatch):
     """Under ``"auto"`` a sensitivity solve of at least 120 states builds the
     coloured corrector on the step's pattern, one of fewer does not, and
-    ``shared_factor=False`` (no corrector) keeps the dense augmented solve."""
+    ``shared_factor=False`` (no corrector) keeps the dense augmented solve.
+    The choice is made when the solve is built, so a short window shows it:
+    over 1.0 the dense solves of 118 and 120 states took 44 s, over 0.01 18 s."""
     from aquakin.integrate._simultaneous_corrector import SimultaneousCorrector
 
     built = []
@@ -527,11 +531,11 @@ def test_auto_colors_the_sensitivity_from_120_states_unless_told_not_to(simple_m
     names = ["A_to_B.k"]
     for n_cells in (59, 60):
         _reactor(simple_model, n_cells, "auto").solve_sensitivity(
-            jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names
+            jnp.zeros(2), (0.0, 0.01), params=jnp.array([K]), sens_params=names
         )
     no_corrector = aquakin.SensitivityConfig(shared_factor=False)
     _, S = _reactor(simple_model, 60, "auto").solve_sensitivity(
-        jnp.zeros(2), (0.0, 1.0), params=jnp.array([K]), sens_params=names, options=no_corrector
+        jnp.zeros(2), (0.0, 0.01), params=jnp.array([K]), sens_params=names, options=no_corrector
     )
     assert REACTOR_COLORED_SENSITIVITY_MIN_STATES == 120
     assert built == [((120, 120), 1)]

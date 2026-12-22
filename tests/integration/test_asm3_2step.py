@@ -15,8 +15,8 @@ import aquakin
 
 
 @pytest.fixture
-def net():
-    return aquakin.load_model("asm3_2step")
+def net(asm3_2step):
+    return asm3_2step
 
 
 def _batch(net, t_end, t_n=21, **C0):

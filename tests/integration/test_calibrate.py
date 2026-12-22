@@ -81,6 +81,20 @@ def setup(simple_model):
 
 
 @pytest.fixture(scope="module")
+def forward_reactor(simple_model):
+    """``setup``'s reactor with ``max_steps`` capped
+    (:data:`tests.helpers.FORWARD_MODE_MAX_STEPS`), for the fits that form their
+    Jacobian in forward mode through the solve, whose compile grows with it."""
+    return aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
 def band_fit(setup):
     """The NLL + Laplace fit of the clean ``setup`` data (sigma = 0.02), shared
     by the tests that read its posterior. ``CalibrationResult`` methods do not
@@ -249,7 +263,7 @@ def test_mse_fit_and_posterior_do_not_depend_on_the_data_unit(setup, method):
 
 
 @pytest.mark.slow
-def test_ad_mode_forward_matches_reverse(setup, simple_model):
+def test_ad_mode_forward_matches_reverse(setup, forward_reactor):
     """ad_mode='forward' builds the forward-capable adjoint internally (no
     diffrax in user code) and reaches the same optimum as reverse mode.
 
@@ -260,13 +274,7 @@ def test_ad_mode_forward_matches_reverse(setup, simple_model):
     through this forward route, ``test_gauss_newton_recovers_known_parameter``
     in reverse mode."""
     _, C0, t_obs, obs_clean, true_k = setup
-    reactor = aquakin.BatchReactor(
-        simple_model,
-        aquakin.SpatialConditions.uniform(1, T=293.15),
-        settings=aquakin.SolverSettings(
-            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
-        ),
-    )
+    reactor = forward_reactor
     common = dict(
         observations=obs_clean,
         t_obs=t_obs,
@@ -354,13 +362,14 @@ def test_stable_calibration_stops_at_the_reactors_max_steps(simple_model, setup)
     assert "step budget (max_steps=2)" in str(exc.value.__cause__)
 
 
-def test_non_finite_gradient_forward_remedy_fits(setup):
+def test_non_finite_gradient_forward_remedy_fits(setup, forward_reactor):
     """Following the forward-mode remedy the non-finite-gradient error names
     (Gauss-Newton with ``mode="forward", method="through_solve"``) fits the true
-    rate on the same reverse-only-NaN observation."""
-    reactor, C0, t_obs, obs_clean, true_k = setup
+    rate on the same reverse-only-NaN observation. On the capped reactor: its
+    forward-mode compile grows with ``max_steps``."""
+    _, C0, t_obs, obs_clean, true_k = setup
     fwd = aquakin.calibrate(
-        reactor,
+        forward_reactor,
         C0,
         observations=obs_clean[:, None],
         t_obs=t_obs,

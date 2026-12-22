@@ -62,8 +62,21 @@ def bounded_model():
     return aquakin.load_model("precipitation_metal_phosphate_bounded")
 
 
-def _start(model):
+def start_state(model):
+    """Ferric and phosphate totals with both solids able to form; no aluminium."""
     return model.concentrations({"S_Fe3": FE_TOTAL, "S_PO4": P_TOTAL, "S_Al": 0.0})
+
+
+def equilibrium_state(model, ph):
+    """The equilibrium model's algebraic equilibrium at ``ph`` and 25 degC."""
+    conditions = model.default_conditions().with_(pH=ph, T=T_25C)
+    return jnp.ravel(model.precipitation_equilibrium(start_state(model), conditions))
+
+
+def relaxed_state(model, ph, days):
+    """The end of a ``days``-long batch solve of a kinetic or bounded model."""
+    reactor = aquakin.BatchReactor(model, model.default_conditions().with_(pH=ph, T=T_25C))
+    return reactor.solve(start_state(model), (0.0, days)).C[-1]
 
 
 def _on_the_line(model, C, ph):
@@ -77,8 +90,7 @@ def _on_the_line(model, C, ph):
 @pytest.mark.parametrize("ph", PH_VALUES)
 def test_equilibrium_model_on_the_coexistence_line(equilibrium_model, ph):
     """``precipitation_equilibrium`` gives the closed-form dissolved P at pH 4-7."""
-    conditions = equilibrium_model.default_conditions().with_(pH=ph, T=T_25C)
-    C = jnp.ravel(equilibrium_model.precipitation_equilibrium(_start(equilibrium_model), conditions))
+    C = equilibrium_state(equilibrium_model, ph)
     assert _on_the_line(equilibrium_model, C, ph) == pytest.approx(
         coexistence_log10_p(ph), abs=LOG_P_TOLERANCE
     )
@@ -95,8 +107,7 @@ def test_equilibrium_model_on_the_coexistence_line(equilibrium_model, ph):
 def test_dynamic_models_relax_onto_the_coexistence_line(request, which, days, ph):
     """A batch solve of the kinetic and bounded models ends on the closed-form line."""
     model = request.getfixturevalue(which)
-    reactor = aquakin.BatchReactor(model, model.default_conditions().with_(pH=ph, T=T_25C))
-    C = reactor.solve(_start(model), (0.0, days)).C[-1]
+    C = relaxed_state(model, ph, days)
     assert _on_the_line(model, C, ph) == pytest.approx(
         coexistence_log10_p(ph), abs=LOG_P_TOLERANCE
     )
