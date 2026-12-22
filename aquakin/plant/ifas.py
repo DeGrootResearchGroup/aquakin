@@ -53,6 +53,7 @@ from aquakin.plant._constants import (
     USER_CALL_SKIP,
     check_positive,
     cod_carrying_species,
+    grams_per_m3_factors,
     lumped_tss_state,
 )
 from aquakin.plant.coupling import CouplingAware
@@ -90,7 +91,8 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
 
 #: The film density (g COD/m^3) the default seed is scaled to when no
 #: ``biofilm_density`` is given: a typical attached biomass, tens of times
-#: thicker than a suspended liquor.
+#: thicker than a suspended liquor. It is converted to the model's units
+#: (10 on a model in kgCOD/m^3).
 DEFAULT_BIOFILM_DENSITY = 1.0e4
 
 
@@ -232,8 +234,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         COD counts them all, in their own units, and warns. Required
         when ``dynamic_thickness=True``: it is what converts production into a
         displacement velocity. Otherwise it only sets the COD-solids total of
-        the default seed (``biofilm_initial`` unset), which is
-        :data:`DEFAULT_BIOFILM_DENSITY` when it is unset too.
+        the default seed (``biofilm_initial`` unset). It is in the model's
+        units (``10`` kgCOD/m^3 on a model in kgCOD/m^3). Unset, the seed's
+        total is :data:`DEFAULT_BIOFILM_DENSITY` g COD/m^3, converted to the
+        model's units.
     detachment_law : {"quadratic", "linear", "constant", "balance"}
         What sets the detachment velocity at the surface, and so what the
         thickness does:
@@ -463,8 +467,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         ``biofilm_initial`` when given. Otherwise the model's default
         concentrations with the carried species scaled by one factor, so the
         solids that make up the density (``density_mask``) sum to
-        ``biofilm_density``, or to :data:`DEFAULT_BIOFILM_DENSITY` when that is
-        unset, and the film keeps the model's default composition. A model
+        ``biofilm_density`` in the model's units, or, when that is unset, to
+        :data:`DEFAULT_BIOFILM_DENSITY` g/m3 with each species converted from
+        its declared unit (:func:`~aquakin.plant._constants.grams_per_m3_factors`),
+        and the film keeps the model's default composition. A model
         whose defaults hold none of those solids has nothing to scale, and
         keeps its defaults.
 
@@ -475,13 +481,20 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         """
         if self.biofilm_initial is not None:
             return jnp.asarray(self.biofilm_initial)
-        density = DEFAULT_BIOFILM_DENSITY if self.biofilm_density is None else self.biofilm_density
+        defaults = self.model.default_concentrations()
+        if self.biofilm_density is None:
+            # The default is in g/m3, so the total it scales is weighed in g/m3.
+            density = DEFAULT_BIOFILM_DENSITY
+            factors, _ = grams_per_m3_factors(self.model, self.model.species)
+            weights = density_mask * jnp.asarray(factors)
+        else:
+            density = self.biofilm_density
+            weights = density_mask
         if not density > 0:
             raise ValueError(
                 f"IFASUnit '{self.name}' biofilm_density must be positive; got {density!r}."
             )
-        defaults = self.model.default_concentrations()
-        total = float(jnp.sum(defaults * density_mask))
+        total = float(jnp.sum(defaults * weights))
         if not total > 0:
             return defaults
         return jnp.where(advect_mask, defaults * (float(density) / total), defaults)
