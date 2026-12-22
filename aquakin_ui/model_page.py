@@ -121,6 +121,7 @@ def _model_panel(self: Editor) -> None:
             classes="mb-2 text-caption",
         )
         _offers(self)
+        _species(self, send)
         _reactions(self, send)
         _parameters(send)
         with v3.VSheet(rounded=True, border=True, classes="pa-2 mt-2 text-caption"):
@@ -316,12 +317,22 @@ def _grid(self: Editor, send: str) -> None:
                     style=f"{top} left: 0; z-index: 3; text-align: left;",
                 )
                 with html.Th(
-                    v_for="s in model_matrix.species",
+                    v_for="s in model_draft.species",
                     key="s.name",
-                    classes="text-no-wrap border-b",
+                    classes="text-no-wrap border-b ak-grid-species",
                     style=f"{top} {_MIDDLE} z-index: 2;",
                 ):
-                    html.Div("{{ s.name }}", style=_MONO)
+                    with html.Div(style=_MIDDLE):
+                        html.Span("{{ s.name }}", style=_MONO)
+                        v3.VBtn(
+                            icon="mdi-close",
+                            size="x-small",
+                            density="compact",
+                            variant="text",
+                            title=("'Remove ' + s.name + ' from the model'",),
+                            click=(self.remove_model_species, "[model_draft, s.name]"),
+                            classes="ak-grid-species-remove",
+                        )
                     html.Div("{{ s.units }}", classes="text-caption text-medium-emphasis")
                 html.Th("rate", classes="border-b", style=f"{top} z-index: 2; text-align: left;")
                 html.Th("", classes="border-b", style=f"{top} z-index: 2;")
@@ -342,7 +353,7 @@ def _grid(self: Editor, send: str) -> None:
                         classes="ak-grid-name",
                     )
                 with html.Td(
-                    v_for="(s, si) in model_matrix.species",
+                    v_for="s in model_draft.species",
                     key="s.name",
                     classes="border-b",
                     style=_PAD,
@@ -357,8 +368,8 @@ def _grid(self: Editor, send: str) -> None:
                         v_for="ei in [r.stoichiometry.findIndex(e => e.species === s.name)]",
                         key="ei",
                         title=(
-                            "((model_values[r.name] || [])[si] ? "
-                            "'= ' + model_values[r.name][si] : '')"
+                            "((model_values[r.name] || {})[s.name] ? "
+                            "'= ' + model_values[r.name][s.name] : '')"
                         ),
                         classes="ak-grid-cell",
                     )
@@ -440,6 +451,139 @@ def _matrix_table() -> None:
                     classes="text-caption text-no-wrap border-b ak-matrix-rate",
                     style=f"{_MONO} {_PAD}",
                 )
+
+
+#: The model's species the draft removes, in the model's order.
+_REMOVED = (
+    "(model_matrix ? model_matrix.species : []).map(s => s.name)"
+    ".filter(n => !model_draft.species.some(d => d.name === n))"
+)
+
+
+def _species(self: Editor, send: str) -> None:
+    """The model's species (a chip each, closed to remove it), those the draft
+    removes, a form per species it adds, and a name to add one by: aquakin
+    fills its phase and units in, and the form shows what it reports."""
+    html.Div("Species", classes="text-overline")
+    with html.Div(classes="d-flex flex-wrap ga-1 mb-1"):
+        v3.VChip(
+            "{{ d.name }}",
+            v_for="d in model_draft.species.filter(d => !d.new)",
+            key="d.name",
+            title=("d.units + ', ' + d.phase + (d.description ? ': ' + d.description : '')",),
+            closable=True,
+            close_label=("'Remove ' + d.name",),
+            click_close=(self.remove_model_species, "[model_draft, d.name]"),
+            size="small",
+            label=True,
+            style=_MONO,
+            classes="ak-species",
+        )
+    html.Div(
+        "Removed by these edits: {{ " + _REMOVED + ".join(', ') }}",
+        v_if=f"{_REMOVED}.length",
+        classes="text-caption text-warning mb-1 ak-species-removed",
+    )
+    with html.Template(v_for="(d, k) in model_draft.species", key="d.name"):
+        _new_species(self, send)
+    with html.Div(classes="d-flex align-start ga-1 mb-2"):
+        v3.VTextField(
+            v_model=("model_species_name",),
+            label="name of a species to add",
+            error_messages=("model_species_error ? [model_species_error] : []",),
+            density="compact",
+            variant="outlined",
+            hide_details="auto",
+            keyup_enter=(self.add_model_species, "[model_draft, model_species_name]"),
+            classes="ak-species-name",
+        )
+        v3.VBtn(
+            "Add",
+            click=(self.add_model_species, "[model_draft, model_species_name]"),
+            disabled=("!model_species_name.trim() || busy",),
+            prepend_icon="mdi-plus",
+            variant="tonal",
+            classes="text-none mt-1 ak-species-add",
+        )
+
+
+def _new_species(self: Editor, send: str) -> None:
+    """The form of species ``d`` (row ``k``) when the draft adds it: units,
+    phase, default concentration, description and, for a model with
+    ``composition:``, its content of each element."""
+    key = "'species.' + k"
+    with v3.VSheet(v_if="d.new", border=True, rounded=True, classes="pa-2 mb-2 ak-new-species"):
+        with html.Div(classes="d-flex align-start"):
+            html.Span("new species {{ d.name }}", classes="text-body-2 font-weight-medium")
+            v3.VSpacer()
+            v3.VBtn(
+                icon="mdi-delete-outline",
+                size="small",
+                variant="text",
+                title="Do not add this species",
+                click=(self.remove_model_species, "[model_draft, d.name]"),
+                classes="ak-new-species-remove",
+            )
+        html.Div(
+            f"{{{{ model_errors[{key} + '.name'] || model_errors[{key}] }}}}",
+            v_if=f"model_errors[{key} + '.name'] || model_errors[{key}]",
+            classes="text-caption text-error mb-1",
+        )
+        with html.Div(classes="d-flex ga-1 mb-1"):
+            _field(
+                f"{key} + '.units'",
+                send,
+                label="units",
+                style="flex: 1 1 0;",
+                **bound("d.units", "model_draft", _DIRTY),
+            )
+            v3.VSelect(
+                label="phase",
+                items=("model_phases",),
+                error_messages=(f"model_errors[{key} + '.phase'] || []",),
+                update_focused=send,
+                density="compact",
+                variant="outlined",
+                hide_details="auto",
+                style="flex: 1 1 0;",
+                **bound("d.phase", "model_draft", _DIRTY),
+            )
+        _field(
+            f"{key} + '.default_concentration'",
+            send,
+            label="default concentration",
+            classes="mb-1",
+            **bound("d.default_concentration", "model_draft", _DIRTY),
+        )
+        v3.VTextField(
+            label="description",
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+            update_focused=send,
+            classes="mb-1",
+            **bound("d.description", "model_draft", _DIRTY),
+        )
+        with html.Div(v_if="d.composition"):
+            html.Div(
+                "content of each element (empty: none)",
+                classes="text-caption text-medium-emphasis",
+            )
+            html.Div(
+                f"{{{{ model_errors[{key} + '.composition'] }}}}",
+                v_if=f"model_errors[{key} + '.composition']",
+                classes="text-caption text-error",
+            )
+            with html.Div(classes="d-flex flex-wrap ga-1"):
+                with html.Div(
+                    v_for="element in model_elements", key="element", style="flex: 0 0 31%;"
+                ):
+                    _field(
+                        f"{key} + '.composition.' + element",
+                        send,
+                        label=("element",),
+                        **bound("d.composition[element]", "model_draft", _DIRTY),
+                    )
 
 
 def _reactions(self: Editor, send: str) -> None:
@@ -571,9 +715,46 @@ def _parameters(send: str) -> None:
     add_button("Add a parameter", "model_draft.parameters", _NEW_PARAMETER, "model_draft", _DIRTY)
 
 
+#: Something the flowsheet or a study names stops the save until it is edited.
+_BLOCKED = "model_dialog_references.some(r => r.action === 'block')"
+
+#: The report's sections: what each action means, its alert type and its class.
+_REPORT = (
+    ("block", "Edit these first: they name a species the edits remove or add", "error"),
+    ("drop", "Saving drops these, which are there only for a removed species", "info"),
+    ("warn", "Check these", "warning"),
+)
+
+
+def _references() -> None:
+    """Where the flowsheet and its studies name a species the edits add or
+    remove, by what saving does: what must be edited first, what it drops,
+    and what to check."""
+    html.Div(
+        "Nothing in the flowsheet or its studies names the species added or removed.",
+        v_if="model_dialog_species && !model_dialog_references.length",
+        classes="mt-3 text-body-2 ak-dialog-no-references",
+    )
+    for action, heading, kind in _REPORT:
+        which = f"model_dialog_references.filter(r => r.action === '{action}')"
+        with v3.VAlert(
+            v_if=f"{which}.length",
+            type=kind,
+            variant="tonal",
+            density="compact",
+            classes=f"mt-3 text-body-2 ak-dialog-{action}",
+        ):
+            html.Div(heading, classes="font-weight-medium mb-1")
+            html.Div("{{ r.message }}", v_for=f"r in {which}", key="r.message")
+
+
 def _model_dialog(self: Editor) -> None:
     with v3.VDialog(v_model=("model_dialog_open",), max_width=520, persistent=True):
-        with v3.VCard(title=("model_dialog_new ? 'Save as a new model' : 'Save the model'",)):
+        with v3.VCard(
+            title=("model_dialog_new ? 'Save as a new model' : 'Save the model'",),
+            max_height="85vh",
+            classes="overflow-auto",
+        ):
             with v3.VCardText():
                 html.Div(
                     "{{ model_name }} is shipped with aquakin and is not changed. The edits "
@@ -617,6 +798,7 @@ def _model_dialog(self: Editor) -> None:
                     key="u",
                     classes="text-mono ak-dialog-unit",
                 )
+                _references()
             with v3.VCardActions():
                 v3.VSpacer()
                 v3.VBtn(
@@ -628,7 +810,7 @@ def _model_dialog(self: Editor) -> None:
                 v3.VBtn(
                     "{{ model_dialog_new ? 'Save new model' : 'Save' }}",
                     click=(self.answer_model_dialog, "['save', model_new_name]"),
-                    disabled=("busy || (model_dialog_new && !model_new_name)",),
+                    disabled=(f"busy || (model_dialog_new && !model_new_name) || {_BLOCKED}",),
                     color="primary",
                     variant="flat",
                     classes="text-none",
