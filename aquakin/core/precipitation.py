@@ -57,22 +57,28 @@ if TYPE_CHECKING:
     from aquakin.core.precipitation_plan import PrecipitationPlan
 
 
+def _phosphate_denominator(h, K):
+    """``[H3PO4] + [H2PO4-] + [HPO4 2-] + [PO4 3-]`` per ``[H3PO4]``, times ``h^3``."""
+    return (
+        h**3
+        + K["po4_1"] * h * h
+        + K["po4_1"] * K["po4_2"] * h
+        + K["po4_1"] * K["po4_2"] * K["po4_3"]
+    )
+
+
 # Free-ion fraction of a total acid/base system as a function of h = [H+].
-# Each returns the fraction present as the fully de/protonated ion the minerals
-# use: CO3^2-, PO4^3-, NH4+, S^2-.
+# Each returns the fraction present as one ion: the fully de/protonated ion the
+# minerals use (CO3^2-, PO4^3-, NH4+, S^2-), or one of the intermediate
+# phosphate ions (H2PO4-, HPO4^2-) a rate may read through an ``activities:``
+# field (phosphate adsorption onto a hydroxide, for one).
 _FRACTIONS = {
     "carbonate": lambda h, K: (
         (K["co3_1"] * K["co3_2"]) / (h * h + K["co3_1"] * h + K["co3_1"] * K["co3_2"])
     ),
-    "phosphate": lambda h, K: (
-        (K["po4_1"] * K["po4_2"] * K["po4_3"])
-        / (
-            h**3
-            + K["po4_1"] * h * h
-            + K["po4_1"] * K["po4_2"] * h
-            + K["po4_1"] * K["po4_2"] * K["po4_3"]
-        )
-    ),
+    "phosphate": lambda h, K: (K["po4_1"] * K["po4_2"] * K["po4_3"]) / _phosphate_denominator(h, K),
+    "hydrogen_phosphate": lambda h, K: (K["po4_1"] * K["po4_2"] * h) / _phosphate_denominator(h, K),
+    "dihydrogen_phosphate": lambda h, K: (K["po4_1"] * h * h) / _phosphate_denominator(h, K),
     "ammonia": lambda h, K: h / (h + K["nh"]),
     "sulfide": lambda h, K: (K["s_1"] * K["s_2"]) / (h * h + K["s_1"] * h + K["s_1"] * K["s_2"]),
 }
@@ -251,6 +257,39 @@ def _ion_activity(C, idx, mm, z2, frac, h, K, per_total):
     if frac == "hydroxide":
         return K["w"] / h
     return jnp.maximum(C[idx], 0.0) / mm * per_total(z2, frac)
+
+
+def build_activity_derived_fn(
+    plan: PrecipitationPlan,
+) -> tuple[Callable, list[str], set[str]]:
+    """Compile the block's ``activities:`` into a derived-condition callable.
+
+    Parameters
+    ----------
+    plan : PrecipitationPlan
+        The block resolved by :func:`~aquakin.core.precipitation_plan.plan_precipitation`.
+
+    Returns
+    -------
+    (derived_fn, produced_fields, required_fields)
+        ``derived_fn(C, params, condition_arrays, loc_idx) -> dict`` produces
+        each declared activity field, the free-ion activity (mol/L) at the
+        current state, computed exactly as a mineral's ion is. The fields are
+        read-only: they add nothing to the ionic strength, so declaring one
+        changes no saturation index. ``produced_fields`` is empty when the
+        block declares none.
+    """
+    activities = [(a.name, a.index, a.molar_mass, a.z2, a.fraction) for a in plan.activities]
+    state = _aqueous_state(plan)
+
+    def derived(C, params, condition_arrays, loc_idx) -> dict:
+        h, K, per_total, _ = state(C, condition_arrays, loc_idx)
+        return {
+            name: _ion_activity(C, idx, mm, z2, frac, h, K, per_total)
+            for name, idx, mm, z2, frac in activities
+        }
+
+    return derived, [a[0] for a in activities], plan.required_fields()
 
 
 def build_precipitation_derived_fn(
