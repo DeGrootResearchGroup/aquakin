@@ -116,9 +116,10 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
-  chemical-P removal at neutral pH; at 2 mM ferric and phosphate it leaves
-  about 0.1 mg P/L dissolved at pH 6 but 2.3 mg P/L at pH 7, where ferric
-  dosing reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  chemical-P removal at neutral pH: its residual phosphate comes from the
+  solubility products alone. At 2 mM ferric and phosphate and its default
+  20 °C it leaves about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
+  (0.13 and 2.3 at 25 °C). Only its thermodynamics are validated: on the
   strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
   constants, both minerals are saturated in the model. That check is close to
   a tautology, since it shares the two solubility products with the model;
@@ -155,6 +156,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia-oxidizing (AOB) and nitrite-oxidizing (NOB) organisms, and each
   denitrification step is resolved separately. Resolves nitrite peaks and the
   nitrite shunt, and is the basis for the N₂O, anammox, and comammox variants.
+  *Validated* against Kaelin et al.'s batch tests: the AOB and NOB net growth
+  rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
+  1.4 times above the measured points, within twice their scatter), and the
+  nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
+  the paper's batch-fit reduction factors. With the shipped defaults (the
+  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
+  measured with acetate, and 0.5 against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -207,6 +215,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
   `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
+  measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
+  per ammonium). Its oxygen inhibition is weaker than measured: with the
+  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
+  saturation, where Strous et al. (1997) measured none. A calibration check
+  (fitted to the same data, so not a validation) shows the model can match
+  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -214,7 +229,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   organism parameterized from Kits et al. (2017). Comammox performs complete
   nitrification (NH₄ → NO₃) in a single organism with a very high ammonia
   affinity, so it out-competes canonical AOB at low ammonium — the documented
-  niche differentiation. *(16 species, 22 reactions.)*
+  niche differentiation. *Validated* against Kits et al.'s apparent ammonium
+  affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
+  about five times their measured V_max at that temperature. A calibration
+  check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
+  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
+  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
 
@@ -261,10 +282,11 @@ dissolution from the free-ion activities at the operating pH.
   calcium lies within the paper's 95% confidence bound on its fit. Its struvite
   solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
   at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
-  Ca²⁺ are the totals (no ion pairs), so the struvite solubility product is
+  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
+  #1692), so the struvite solubility product is
   1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
   (curve 4). Calibration checks (fits to the same data, not validation) say
-  the misses are this structure, not a parameter: in the synthetic-wastewater
+  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
   titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
   early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
   0.45 /h, below every value that paper fits, delays it to the measured time.
@@ -295,9 +317,10 @@ dissolution from the free-ion activities at the operating pH.
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
-  chemical-P removal at neutral pH; at 2 mM ferric and phosphate they leave
-  about 0.1 mg P/L dissolved at pH 6 but 2.3 mg P/L at pH 7, where ferric
-  dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  chemical-P removal at neutral pH: their residual phosphate comes from the
+  solubility products alone. At 2 mM ferric and phosphate and their default
+  20 °C they leave about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
+  (0.13 and 2.3 at 25 °C). Only their thermodynamics are validated: the
   dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
   matches the closed form from the published constants. That check is close
   to a tautology, since it shares the two solubility products with the models;
