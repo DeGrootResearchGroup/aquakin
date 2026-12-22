@@ -7,6 +7,8 @@ settings and against inventories worked out by hand, independent of the
 mass balance that will read them.
 """
 
+from typing import ClassVar
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -18,7 +20,7 @@ from aquakin.plant.catalog import build_unit
 from aquakin.plant.plant import Plant
 from aquakin.plant.state_layout import STATE_PHASES, layout_inventory
 from aquakin.plant.steady_solve import _clamped_states
-from aquakin.plant.units import Unit, unit_model
+from aquakin.plant.units import StatelessUnit, Unit, unit_model
 from tests.catalog_cases import BUILDABLE
 
 #: Catalogue kinds plus the variants whose layouts differ: a lumped settler with
@@ -342,3 +344,59 @@ def test_a_newly_indexable_unit_reads_its_bulk_liquid_by_species(name, catalogue
     sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
     for i, sp in enumerate(unit.model.species):
         np.testing.assert_array_equal(np.asarray(sol.C_named("u", sp)), np.asarray(states[:, i]))
+
+
+class _NoLayout:
+    """A stateless unit of the user's own that declares no state layout."""
+
+    name = "bare"
+    state_size = 0
+    input_ports: ClassVar[list[str]] = []
+    output_ports: ClassVar[list[str]] = []
+
+    def initial_state(self):
+        return jnp.zeros(0)
+
+    def state_names(self):
+        return ()
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        return {}
+
+    def flow_outputs(self, input_flows, params, ctx=None):
+        return {}
+
+    def rhs(self, t, state, inputs, params, signals=None):
+        return jnp.zeros(0)
+
+
+def test_a_unit_that_declares_no_layout_is_refused_and_inheriting_stateless_unit_fixes_it():
+    """``add_unit`` refuses a unit without ``state_layout`` /
+    ``compartment_volumes``; following its advice (inherit ``StatelessUnit``
+    for a unit with no state) gives a unit the plant takes, with an empty
+    layout."""
+    plant = Plant("p", time_unit="d")
+    with pytest.raises(TypeError, match=r"unit 'bare' \(_NoLayout\) declares no state layout"):
+        plant.add_unit(_NoLayout())
+    assert "bare" not in plant.units
+
+    class Fixed(StatelessUnit, _NoLayout):
+        pass
+
+    plant.add_unit(Fixed())
+    assert plant.units["bare"].state_layout().size == 0
+    assert plant.units["bare"].compartment_volumes(jnp.zeros(0), None) == {}
+
+
+def test_a_layout_that_disagrees_with_the_state_size_is_refused():
+    """A unit whose ``state_size`` is not its layout's entry count is refused
+    when added, naming both numbers."""
+
+    class Undeclared(StatelessUnit, _NoLayout):
+        state_size = 2
+
+    plant = Plant("p", time_unit="d")
+    with pytest.raises(
+        ValueError, match=r"unit 'bare' has state_size 2 but its state_layout\(\) declares 0 entries"
+    ):
+        plant.add_unit(Undeclared())
