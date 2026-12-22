@@ -121,9 +121,9 @@ through the stiff solve disagree with finite differences. Use a first-order Gaus
 `H = JᵀJ` instead (see `calibrate(laplace=LaplaceConfig(method="gauss_newton"))`).
 
 **The default `atol` is `rtol` times each component's magnitude** (`resolve_state_atol`, `resolve_layered_atol`,
-the plant's `_solve_start`); a reactor's is the live `SolverAttributes.atol`, re-resolved when `rtol` changes. A reactor
-setting `atol_reference_scale` lowers it for a small start with `state_scaled_atol`, inside the compiled solve or in
-its key, never closed over under a key holding the unscaled floor (a start at another scale would reuse a stale one).
+the plant's `_solve_start`); a reactor's is the live `SolverAttributes.atol`, re-resolved when `rtol` changes, and lowered
+for a small start by `state_scaled_atol` inside the compiled solve or its key, never under a key holding the unscaled
+floor. Read a reactor's config through the live `SolverAttributes.integrator`, never a copy, so `solve` and `solve_sensitivity` agree.
 
 **A failed solve is checked on the host.** `_run_diffeqsolve`, the forward
 sensitivity and the lean `forward_solve` loop return a failed solve with its
