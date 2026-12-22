@@ -151,11 +151,14 @@ def figure_10_ratios(model, data, scavenging, overrides=None):
 def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
     """Each point within 0.8-1.4 of the measured bromate, the median within
     0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)"""
-    exposure = np.array(FIGURE_10)[:, 0]
+    _, ct, bromate = figure_10_bromate(model, FIGURE_10_SCAVENGING)
+    assert ct[-1] > FIGURE_10[-1][0], "the solve must reach the last measured exposure"
+
+    exposure, measured = np.array(FIGURE_10).T
     # Bounds this wide are the data's: the points are read from a figure, the
     # first is near the paper's 5-25 ug/L bromate detection limit, and the paper
     # itself states +/- 20-30 % between measured and modelled bromate.
-    ratios = figure_10_ratios(model, FIGURE_10, FIGURE_10_SCAVENGING)
+    ratios = np.interp(exposure, ct, bromate) / measured
     outside = [(float(e), round(float(r), 2)) for e, r in zip(exposure, ratios, strict=True) if not 0.8 <= r <= 1.4]
     assert outside == [], f"(exposure, model/measured) outside 0.8-1.4: {outside}"
     assert 0.9 <= np.median(ratios) <= 1.3
