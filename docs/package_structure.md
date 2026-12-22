@@ -349,7 +349,7 @@ aquakin/
 │   │   ├── asm1.yaml                # Activated Sludge Model No. 1
 │   │   ├── asm2d.yaml               # ASM2D (bio-P + denitrification)  [SUMO-derived]
 │   │   ├── asm2d_chemp.yaml         # ASM2D + saturation-driven chemical-P (ferric); extends: asm2d
-│   │   ├── asm2d_tud.yaml           # Delft TUD variant of ASM2D       [SUMO-derived]
+│   │   ├── asm2d_tud.yaml           # Delft TUD variant of ASM2D       [Meijer 2004 Tables 6–7; first imported from SUMO]
 │   │   ├── asm3.yaml                # ASM3 (storage products replace hydrolysis)  [SUMO-derived]
 │   │   ├── asm3_2step.yaml          # ASM3 + two-step nitrification/denitrification (explicit NO2; Kaelin 2009)
 │   │   ├── asm3_2step_n2o.yaml      # asm3_2step + two-pathway AOB N2O (NH2OH/NO/N2O; Pocquet 2016); extends: asm3_2step

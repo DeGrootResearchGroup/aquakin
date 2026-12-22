@@ -164,11 +164,13 @@ def _aerobic_state(net):
 
 
 def test_asm2d_tud_glycogen_formation_is_finite_with_no_stored_glycogen():
-    """``asm2d_tud`` glycogen formation takes its finite limit at XGLY = 0.
+    """``asm2d_tud`` glycogen formation is capped at XGLY = 0.
 
-    The published drive ``XPHA / XGLY * (f_GLY / (KfGLY + f_GLY)) * XPAO``,
-    f_GLY = XGLY / XPAO, tends to ``XPHA / KfGLY`` as XGLY -> 0; written as that
-    product it is ``inf * 0 = NaN`` there. Every other pool is at 1.0.
+    The published rate (Meijer 2004, Table 7b row 19) ``kGLY * XPHA / XGLY *
+    ... * (fGLY_max - f_GLY) / (KfGLY + fGLY_max - f_GLY) * XPAO`` has no
+    finite limit as XGLY -> 0. Its 1/XGLY is floored at f_min * XPAO
+    (f_min = 1e-3), so at XGLY = 0 the rate is ``kGLY * XPHA / f_min * ... *
+    fGLY_max / (KfGLY + fGLY_max)``. Every other pool is at 1.0.
     """
     net = aquakin.load_model("asm2d_tud")
     p = net.default_parameters()
@@ -190,11 +192,14 @@ def test_asm2d_tud_glycogen_formation_is_finite_with_no_stored_glycogen():
     def monod(x, k):
         return x / (k + x)
 
+    fmax = param("fGLY_max")
     expected = (
         param("qGLY")
-        * value("XPHA") / param("KfGLY")
-        * monod(value("SO"), param("KO_HYD"))
+        * value("XPHA") / (_F_MIN * value("XPAO"))
+        * monod(value("SO"), param("KO_PAO"))
         * monod(value("XPHA"), param("KPHA"))
+        * fmax / (param("KfGLY") + fmax)
+        * value("XPAO")
     )
     i = net.reaction_names.index("Aerobic_glycogen_formation")
     assert rates[i] == pytest.approx(expected, rel=1e-12)
@@ -245,19 +250,21 @@ def _polyp_storage_by_hand(net, c, p, divisor):
     fmax, kfpp = param("fPP_max"), param("KfPP")
     max_ratio = (fmax - f) / (kfpp + fmax - f)
     so, sno = value("SO"), value("SNO")
+    # Meijer (2004) Table 7b rows 14 and 18: the phosphate term on K_PO, the
+    # acceptor half-saturation reduced by g_PP.
     anoxic = (
         param("qPP") * param("etaNO_PAO") * xpao / divisor
         * (param("KO_PAO") / (param("KO_PAO") + so))
-        * monod(sno, param("KNO_HYD"))
-        * monod(value("SPO"), param("KP_H"))
+        * monod(sno, param("gPP") * param("KNO_PAO"))
+        * monod(value("SPO"), param("KPO"))
         * monod(value("XPHA"), param("KPHA"))
         * max_ratio
         * xpao
     )
     aerobic = (
         param("qPP") * xpao / divisor
-        * monod(so, param("KO_HYD"))
-        * monod(value("SPO"), param("KP_H"))
+        * monod(so, param("gPP") * param("KO_PAO"))
+        * monod(value("SPO"), param("KPO"))
         * monod(value("XPHA"), param("KPHA"))
         * max_ratio
         * xpao
