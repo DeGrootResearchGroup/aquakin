@@ -269,36 +269,6 @@ class ADM1DigesterUnit(
         """
         return self._state_volume_vector(params)
 
-    def component_inventory(self, state, content, params):
-        """Canonical-component inventory held in the digester (``{component:
-        grams}``).
-
-        Each liquid state is held at the liquid volume and each gas-headspace
-        state at ``V_gas`` (via :meth:`_state_volume_vector`), so the inventory
-        is ``Σ_species (C·volume)·content`` per component. Implements the shared
-        stateful-unit inventory contract consumed by
-        :func:`aquakin.plant.balance.mass_balance`.
-
-        Parameters
-        ----------
-        state : array
-            The digester's flat state vector, shape ``(n_species,)``.
-        content : dict of str to ndarray
-            ``{component: (n_species,) canonical content}`` for this model.
-        params : jnp.ndarray
-            This unit's parameter vector (to read ``V_gas``).
-
-        Returns
-        -------
-        dict of str to float
-            ``{component: grams}`` held in the digester.
-        """
-        import numpy as np
-
-        sv = np.asarray(state)
-        vol_vec = np.asarray(self._state_volume_vector(params))
-        return {comp: float(np.dot(sv * vol_vec, vec)) for comp, vec in content.items()}
-
     def compute_outputs(
         self,
         t: jnp.ndarray,

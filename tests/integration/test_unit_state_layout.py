@@ -17,7 +17,8 @@ from aquakin.core.phases import PHASES
 from aquakin.plant.catalog import build_unit
 from aquakin.plant.plant import Plant
 from aquakin.plant.state_layout import STATE_PHASES, layout_inventory
-from aquakin.plant.units import SignedStateUnit, Unit, unit_model
+from aquakin.plant.steady_solve import _clamped_states
+from aquakin.plant.units import Unit, unit_model
 from tests.catalog_cases import BUILDABLE
 
 #: Catalogue kinds plus the variants whose layouts differ: a lumped settler with
@@ -173,9 +174,9 @@ def test_a_lumped_settler_layer_carries_one_gram_of_tss_per_gram(catalogue_model
     factors = dict(zip(unit.particulate_species, unit._part_tss_factors, strict=True))
     for e in tss:
         assert sum(w * factors[s] for s, w in e.carries) == pytest.approx(1.0, rel=1e-12)
-        assert dict(e.approximate) == unit.inventory_caveats()
+        assert dict(e.approximate) == unit._inventory_caveats()
         assert set(dict(e.approximate)) == {"N", "P"}
-    assert unit.state_layout().caveats() == unit.inventory_caveats()
+    assert unit.state_layout().caveats() == unit._inventory_caveats()
 
 
 def test_a_per_species_settler_states_no_caveat(catalogue_models):
@@ -186,9 +187,19 @@ def test_a_per_species_settler_states_no_caveat(catalogue_models):
 
 @pytest.mark.parametrize("name", STATEFUL_UNITS)
 def test_signed_entries_are_those_the_steady_clamp_leaves_free(name, catalogue_models):
+    """Only a PI controller's integral is signed among the catalogue cases (the
+    catalogue sensor measures a species, so its lags are not), and the steady
+    clamp frees exactly the signed entries."""
     unit = _build(name, catalogue_models)
-    expected = tuple(unit.signed_states()) if isinstance(unit, SignedStateUnit) else ()
+    expected = ("integral",) if name == "pi_controller" else ()
     assert unit.state_layout().signed == expected
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    plant._build_state_layout()
+    mask = _clamped_states(plant, unit.state_size, True)
+    clamped = (True,) * unit.state_size if mask is True else mask
+    free = tuple(n for n, c in zip(unit.state_layout().names, clamped, strict=True) if not c)
+    assert free == expected
 
 
 def test_a_sensor_of_a_signal_has_signed_lags(catalogue_models):

@@ -59,7 +59,7 @@ optional hooks); these are the invariants around it.
   `FlowContext` every `flow_outputs`; a unit ignores what it does not use.
 - **A new optional capability is a named `runtime_checkable` Protocol in
   `plant/units.py`, detected with `isinstance`** (as `SignalProducer`,
-  `LiquidVolumeUnit`, `TemperatureSettable`, `ReactionBalanceUnit`,
+  `TemperatureSettable`, `ReactionBalanceUnit`,
   `OxygenTransferUnit`, ...), and is listed in the `Unit` docstring; a unit
   with operating parameters is a `FlowParameterized`. Only hooks read as values
   with a default (`signal_names`, `required_signals`, a translator's
@@ -68,8 +68,8 @@ optional hooks); these are the invariants around it.
 - **A stateless unit inherits `StatelessUnit`** rather than writing the zero-size state members.
 - **A stateful unit declares its state once, in `state_layout()`** (`plant/state_layout.py`, entries built with
   `species_block` from the model's metadata), and its compartments' volumes in a traceable `compartment_volumes`;
-  `DeclaredStateUnit` derives `state_size` / `state_names()` from it. Read what a state holds from the layout, never
-  its size (#1627). Names are unique and key stored results, never position; a heat-balance temperature is `"T"`.
+  `DeclaredStateUnit` derives `state_size` / `state_names()`; `add_unit` refuses a unit without both
+  (`units.check_state_layout`). Read what a state holds (inventory, sign, species) from the layout, never its size. Names are unique and key stored results, never position; a heat-balance temperature is `"T"`.
 
 ### Where `Plant` code goes
 
@@ -138,7 +138,7 @@ optional hooks); these are the invariants around it.
 - **Discover names with the introspection API** (`plant.list_units()`, `list_ports()`,
   `list_species()`, `list_streams()`; before a solve, with a "did you mean?"), not the builder.
 - **Species-indexed access is limited to units whose state leads with a concentration vector**, decided in one
-  place, `Plant._is_concentration_unit` (state size equal to the model's species count, or a `LiquidVolumeUnit`).
+  place, `Plant._is_concentration_unit` (the layout's `species_head`: the model's species, in its units, first).
   Other units (stateless units, the layered Takács settler) are read as streams, with an error that says so.
 - **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,

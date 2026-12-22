@@ -192,11 +192,6 @@ class Sensor(DeclaredStateUnit, FlowParameterized):
         """None: the lags hold no material."""
         return {}
 
-    def signed_states(self) -> tuple[str, ...]:
-        """The lags of a ``measured_signal``, which may be negative; a measured
-        species or channel is not (:class:`~aquakin.plant.units.SignedStateUnit`)."""
-        return () if self.measured_signal is None else self.state_names()
-
     @property
     def signal_names(self) -> tuple[str, ...]:
         """The one signal the sensor publishes, its reading."""
