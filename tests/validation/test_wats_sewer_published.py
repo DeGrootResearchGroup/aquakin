@@ -142,28 +142,34 @@ def _inorganic_carbon_for_ph(model, conditions, target_ph, **state):
     return brentq(offset, 20.0, 150.0)
 
 
+def formation_ratios(model, a_h2s_per_hour):
+    """Measured/modelled area-specific sulfide formation rate at each point of
+    Nielsen et al. (2008), Fig. 5, with ``a_h2s`` set to ``a_h2s_per_hour``
+    (g^0.5 m^-0.5 h^-1) and every other parameter at its shipped value.
+    Anaerobic, no nitrate, 20 degC, A/V = 1, the substrate given as S_B."""
+    params = model.parameter_values({"a_h2s": a_h2s_per_hour * HOURS_PER_DAY})
+    arrays = {"T": jnp.asarray([20.0]), "A_V": jnp.asarray([1.0]), "X_BF": jnp.asarray([0.0])}
+    reaction = model.reaction_names.index("sulfate_reduction_biofilm")
+    substrate, measured = np.array(FORMATION_RATES).T
+
+    def areal_rate(s):  # mg S m-2 h-1
+        C = _state(model, sulfide=0.0, oxygen=0.0, inorganic_carbon=20.0, readily_degradable=s)
+        return float(model.rates(C, params, arrays, 0)[reaction]) * 1e3 / HOURS_PER_DAY
+
+    return measured / np.array([areal_rate(s) for s in substrate])
+
+
 def test_sulfide_formation_rate_law_matches_nielsen_2008_field_rates(wats_sewer):
-    model = wats_sewer
     """With the mixed-class constant, the geometric mean of measured/modelled
     rate lies inside the mixed class (0.67-1.33 of its centre), and every
     measured rate lies between the model's rates at the lowest and highest
     class constants. (The model gives a geometric mean of 1.10; the points
-    span 0.34-1.98 of the model.)"""
+    span 0.34-1.98 of the model. With the shipped domestic-class a_h2s,
+    0.0015 h-1, the geometric mean is 3.31: the shipped default predicts a
+    third of this catchment's formation rate.)"""
     centre = 0.5 * sum(MIXED_CLASS)
-    params = model.parameter_values({"a_h2s": centre * HOURS_PER_DAY})
-    conditions = {"T": 20.0, "A_V": 1.0, "X_BF": 0.0}
-    arrays = {k: jnp.asarray([v]) for k, v in conditions.items()}
-    reaction = model.reaction_names.index("sulfate_reduction_biofilm")
-    substrate, measured = np.array(FORMATION_RATES).T
-
-    def areal_rate(s):
-        """mg S m-2 h-1 at A/V = 1, anaerobic and without nitrate, with the
-        substrate given as S_B."""
-        C = _state(model, sulfide=0.0, oxygen=0.0, inorganic_carbon=20.0, readily_degradable=s)
-        return float(model.rates(C, params, arrays, 0)[reaction]) * 1e3 / HOURS_PER_DAY
-
-    modelled = np.array([areal_rate(s) for s in substrate])
-    ratio = measured / modelled
+    substrate = np.array(FORMATION_RATES)[:, 0]
+    ratio = formation_ratios(wats_sewer, centre)
     geometric_mean = float(np.exp(np.log(ratio).mean()))
     low, high = (k / centre for k in MIXED_CLASS)
     assert low <= geometric_mean <= high, f"geometric mean measured/modelled {geometric_mean:.2f}"
@@ -220,8 +226,10 @@ def test_chemical_oxidation_lies_between_the_nielsen_2004_rate_sets(wats_sewer):
        about zero) and the second dose at 1.97 h. The high-rate run must have
        run out by then, and the low-rate run must still hold oxygen.
 
-    The measured points lie between the low-rate and average runs: the shipped
-    average set runs out of the first pulse's oxygen at about 1.2 h."""
+    The measured points lie between the low-rate and average runs. With the
+    shipped defaults (the average set) the first pulse's oxygen runs out at
+    about 1.2 h against 1.9 h measured, and the sulfide is 6.51 against 7.17
+    g S/m3 measured at 1.00 h and 1.49 against 1.95 at 6.00 h."""
     data = np.array(STERILE_SULFIDE)
     times, measured = data.T
     low, low_oxygen = _sterile_run(model, LOW_RATE)
@@ -237,38 +245,51 @@ def test_chemical_oxidation_lies_between_the_nielsen_2004_rate_sets(wats_sewer):
     assert low_oxygen[exhausted] > 0.05, "the low-rate run ran out of oxygen before 1.88 h"
 
 
-def test_biofilm_oxidation_lies_within_the_nielsen_2005_replicate_spread(wats_sewer):
-    model = wats_sewer
-    """With ``k_12_o2`` set from the first aeration cycle, every measured
-    sulfide point of the second cycle lies between the runs at ``k_sox_f``
-    x 0.6 and x 1.4 (plus the reading error)."""
+def biofilm_k_12_o2(model):
+    """``k_12_o2`` (d-1 units of the model) from the first aeration cycle of
+    Nielsen et al. (2005), Fig. 3, as the paper set its heterotrophic constant
+    (Eq. 2): under half-order uptake sqrt(DO) falls linearly in time at half
+    the bulk constant, which is k_12_o2 times A/V and the substrate saturation
+    of the model's biofilm growth rate."""
+    t, do = np.array(BIOFILM_FIRST_CYCLE_DO).T
+    slope = -np.polyfit(t, np.sqrt(do), 1)[0] * HOURS_PER_DAY
+    saturation = BIOFILM_S_B / (float(model.parameter_values()[model.param_index["k_sf"]]) + BIOFILM_S_B)
+    return 2.0 * slope / (BIOFILM_A_V * saturation)
+
+
+def biofilm_sulfide(model, *, k_sox_f_scale=1.0, k_12_o2=None):
+    """Sulfide at the sampling times of the second aeration cycle of Nielsen et
+    al. (2005), Fig. 3, with ``k_sox_f`` scaled from its shipped value and
+    ``k_12_o2`` as given (the shipped value when ``None``)."""
     conditions = {"T": 20.0, "A_V": BIOFILM_A_V, "X_BF": 10.0}
     t0, s0 = BIOFILM_SULFIDE[0]
     state = {"sulfide": s0, "oxygen": BIOFILM_DO, "readily_degradable": BIOFILM_S_B}
     s_co2 = _inorganic_carbon_for_ph(model, conditions, BIOFILM_PH, **state)
-    # Half-order heterotrophic uptake (the paper's Eq. 2): sqrt(DO) falls
-    # linearly in time at half the bulk constant, which is k_12_o2 times A/V
-    # and the substrate saturation of the model's biofilm growth rate.
-    t, do = np.array(BIOFILM_FIRST_CYCLE_DO).T
-    slope = -np.polyfit(t, np.sqrt(do), 1)[0] * HOURS_PER_DAY
-    saturation = BIOFILM_S_B / (float(model.parameter_values()[model.param_index["k_sf"]]) + BIOFILM_S_B)
-    k_12_o2 = 2.0 * slope / (BIOFILM_A_V * saturation)
-    k_sox_f = float(model.parameter_values()[model.param_index["k_sox_f"]])
-
-    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(**conditions))
+    shipped = model.parameter_values()
+    overrides = {"k_sox_f": float(shipped[model.param_index["k_sox_f"]]) * k_sox_f_scale}
+    if k_12_o2 is not None:
+        overrides["k_12_o2"] = k_12_o2
     times = np.array([t for t, _ in BIOFILM_SULFIDE])
-    measured = np.array([s for _, s in BIOFILM_SULFIDE])
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(**conditions))
+    sol = reactor.solve(
+        _state(model, inorganic_carbon=s_co2, **state),
+        params=model.parameter_values(overrides),
+        t_span=(t0 / HOURS_PER_DAY, times[-1] / HOURS_PER_DAY),
+        t_eval=jnp.asarray(times / HOURS_PER_DAY),
+    )
+    return np.asarray(sol.C).reshape(len(times), -1)[:, model.species_index["sumS"]]
 
-    def run(scale):
-        params = model.parameter_values({"k_12_o2": k_12_o2, "k_sox_f": k_sox_f * scale})
-        sol = reactor.solve(
-            _state(model, inorganic_carbon=s_co2, **state),
-            params=params,
-            t_span=(t0 / HOURS_PER_DAY, times[-1] / HOURS_PER_DAY),
-            t_eval=jnp.asarray(times / HOURS_PER_DAY),
-        )
-        return np.asarray(sol.C).reshape(len(times), -1)[:, model.species_index["sumS"]]
 
-    slow, fast = (run(scale) for scale in REPLICATE_SPREAD)
+def test_biofilm_oxidation_lies_within_the_nielsen_2005_replicate_spread(wats_sewer):
+    """With ``k_12_o2`` set from the first aeration cycle, every measured
+    sulfide point of the second cycle lies between the runs at ``k_sox_f``
+    x 0.6 and x 1.4 (plus the reading error). (The cycle gives k_12_o2 = 0.89
+    against the shipped 4.0, below the 2-6 range of its prior: this
+    reactor's pre-aerated wastewater held little degradable substrate. With the shipped defaults the heterotrophs take the oxygen
+    first and the sulfide stalls at 2.1-2.6 g S/m3 from 1.07 h, against
+    1.02-0.01 measured.)"""
+    times, measured = np.array(BIOFILM_SULFIDE).T
+    k_12_o2 = biofilm_k_12_o2(wats_sewer)
+    slow, fast = (biofilm_sulfide(wats_sewer, k_sox_f_scale=s, k_12_o2=k_12_o2) for s in REPLICATE_SPREAD)
     outside = (measured > slow + SULFIDE_READING) | (measured < fast - SULFIDE_READING)
     assert not outside.any(), f"outside the replicate spread at t = {times[outside]} h"
