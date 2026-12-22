@@ -250,10 +250,18 @@ dissolution from the free-ion activities at the operating pH.
   at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
   Ca²⁺ are the totals (no ion pairs), so the struvite solubility product is
   1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
-  (curve 4). With the shipped defaults the titrations give a calcium residual
-  sum of squares of 8765 against the paper's 95% bound of 2765 (815 with the
-  paper's rate coefficient): the shipped calcite rate constant, 10 /d, is above
-  that paper's 95% interval (2.6–5.5 /d). The solubility products have no
+  (curve 4). Calibration checks (fits to the same data, not validation) say
+  the misses are this structure, not a parameter: in the synthetic-wastewater
+  titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
+  early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
+  0.45 /h, below every value that paper fits, delays it to the measured time.
+  Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
+  against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
+  (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
+  With the shipped defaults the titrations give a calcium residual sum of
+  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
+  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
+  paper's 95% interval (2.6–5.5 /d). The solubility products have no
   temperature correction.
 
 `precipitation_metal_phosphate`
