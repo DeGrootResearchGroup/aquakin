@@ -300,7 +300,9 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
 
     # The block is read once, from the schema-validated spec, and both engines
     # build from the one plan.
-    plan = plan_precipitation(precip_cfg.model_dump(), species_index)
+    plan = plan_precipitation(
+        precip_cfg.model_dump(), species_index, {s.name: s.units for s in spec.species}
+    )
 
     fn = speciation_fn
     new_fields = list(derived_fields)
