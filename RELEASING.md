@@ -30,8 +30,17 @@ Run from a clean, green `main`.
 
 ### 1. Pre-flight
 
-- [ ] `main` is green (fast gate, lint, docs). Cut releases from `main`, not a
-      branch.
+- [ ] `main` is green (fast gate, lint, docs, and the `slow` and `validation`
+      jobs of the push that made it). Cut releases from `main`, not a branch.
+- [ ] Run the weekly checks on it: **Actions → Weekly → Run workflow** (its
+      four jobs run side by side, about an hour). Then no issue labelled
+      `weekly-*` may be open: fix what one reports first. A clean run closes
+      the scripts, examples, latest-deps and lowest-deps issues; the
+      fast-tier-budget issue is closed by a clean durations refresh (**Actions
+      → CI → Run workflow**, `docs/ci.md`). The release workflow re-runs the
+      scripts and examples itself and will not publish while they fail (its
+      **Pre-release check** job), but not the newest- and oldest-releases
+      tests, which this run is the check of.
 - [ ] Decide the version `X.Y.Z` (SemVer). For `0.1.0` this is the first release.
 
 ### 2. Stamp the version, changelog, and citation (one PR)
@@ -101,7 +110,9 @@ On a release-prep branch:
       publish it.
 - [ ] Publishing the Release triggers `release.yml`: it builds, checks the tag
       matches `__version__`, re-verifies the bundled model data is in both the
-      sdist and the wheel, then the **`publish-pypi`** job waits on the `pypi`
+      sdist and the wheel, and runs every script and example (the **Pre-release
+      check**, about an hour; a failure stops the release before anything is
+      uploaded). Then the **`publish-pypi`** job waits on the `pypi`
       environment's required reviewer. **Approve the deployment** (Actions →
       the run → Review deployments).
 - [ ] After the PyPI upload, the **`installers`** job attaches

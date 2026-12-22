@@ -102,7 +102,9 @@ def scaled_resnorm(F: jnp.ndarray, y: jnp.ndarray, floor: float | jnp.ndarray) -
     it the solver only ever sees the large biomass modes and the small soluble
     modes never converge.
     """
-    return jnp.max(jnp.abs(F) / jnp.maximum(jnp.abs(y), floor))
+    # ``initial=0``: an empty state (a plant of only stateless units) has no
+    # residual; the norm is non-negative, so it changes no other result.
+    return jnp.max(jnp.abs(F) / jnp.maximum(jnp.abs(y), floor), initial=0.0)
 
 
 #: The near-zero floor of the default steady-state scaling, as a fraction of the
@@ -204,7 +206,7 @@ def relative_newton_step(
     jnp.ndarray
         The scalar relative step.
     """
-    step = jnp.max(jnp.abs(solve(J, F)) / jnp.maximum(jnp.abs(y), floor))
+    step = jnp.max(jnp.abs(solve(J, F)) / jnp.maximum(jnp.abs(y), floor), initial=0.0)
     return jnp.where(jnp.isfinite(step), step, jnp.inf)
 
 
@@ -304,7 +306,10 @@ def root_growth_rate(
         absent = absent & (jnp.abs(jax.lax.stop_gradient(jnp.asarray(start))) <= zero)
     out = absent[:, None] | absent[None, :]
     J = jnp.where(out, jnp.where(eye, -1.0, 0.0), J)
-    growth = jnp.max(jnp.real(jnp.linalg.eigvals(J)))
+    # An empty Jacobian (a plant of only stateless units) has no mode that
+    # grows: the identity is the most negative finite value, so the non-finite
+    # guard below still flags only a non-finite eigenvalue.
+    growth = jnp.max(jnp.real(jnp.linalg.eigvals(J)), initial=jnp.finfo(y.dtype).min)
     return jnp.where(jnp.isfinite(growth), growth, jnp.inf)
 
 
