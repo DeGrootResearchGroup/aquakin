@@ -283,10 +283,11 @@ def _require_nonnegative(value, what: str):
 class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
     """The method-of-lines solve both axial-flow reactors share.
 
-    A subclass sets ``self._fluxes(cells, inlet, dispersion) -> face fluxes``
-    (a function of the fixed geometry only, so a compiled solve keyed on
-    :meth:`_geometry_key` can be shared across instances), ``self._dispersion``
-    and ``self._kind``, then calls :meth:`_setup`. A subclass with a parameter
+    A subclass defines ``_face_fluxes()``, which gives the face-flux function
+    ``fluxes(cells, inlet, dispersion)`` of its geometry and the settings it
+    holds now (a compiled solve keyed on :meth:`_geometry_key` and the settings
+    key can then be shared across instances), sets ``self._dispersion`` and
+    ``self._kind``, then calls :meth:`_setup`. A subclass with a parameter
     of its own to fit offers a ``parameter_model`` property
     (:func:`~aquakin.integrate.reactor_parameters.parameter_model`) and
     ``_dispersion_from``.
@@ -296,7 +297,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
     # Weights over the cells that give ``C`` (``reactor.at(...)``); ``None``
     # reads the outlet, the last cell.
     _probe: np.ndarray | None = None
-    _fluxes: Callable
+    _face_fluxes: Callable[[], Callable]
     _dispersion: ArrayLike
     _geometry_key: Callable[[], tuple]
     # The dispersion coefficient from the reactor's own parameter entries; only
@@ -412,7 +413,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
         gradient) reaches the parameter-dependent coefficients.
         """
         model = self.model
-        fluxes = self._fluxes
+        fluxes = self._face_fluxes()
         widths = self.grid.widths
         n = self.n_cells
         location = jnp.arange(n) if self.conditions.n_locations == n > 1 else jnp.zeros(n, int)
@@ -1014,10 +1015,15 @@ class DispersedFlowReactor(_AxialFlowReactor):
             _require_nonnegative(dispersion, "dispersion")
         self._dispersion = dispersion
         self._setup(model, conditions, grid, settings, inlet)
-        epsilon = jnp.asarray(self.atol) / grid.widths[:, None]
-        self._fluxes = _dispersed_flow_fluxes(grid, self.velocity, epsilon)
         own = ReactorParameter("dispersion_number", self.dispersion_number)
         self._parameter_model = ReactorParameters(model, (own,))
+
+    def _face_fluxes(self) -> Callable:
+        """The face fluxes, their limiter's flat-gradient scale ``atol / dx``
+        read from the ``atol`` the reactor holds now: a compiled solve is
+        keyed on that ``atol``, so the scale it closes over is the key's."""
+        epsilon = jnp.asarray(self.atol) / self.grid.widths[:, None]
+        return _dispersed_flow_fluxes(self.grid, self.velocity, epsilon)
 
     @property
     def parameter_model(self) -> ReactorParameters:
@@ -1148,8 +1154,12 @@ class TanksInSeries(_AxialFlowReactor):
         self.residence_time = float(residence_time)
         # Unit length, so a cell's width is its tank's share of the volume.
         grid = Grid1D.uniform(1.0, int(n_tanks))
-        self._fluxes = _tanks_fluxes(grid.n_cells, 1.0 / self.residence_time)
         self._setup(model, conditions, grid, settings, inlet)
+
+    def _face_fluxes(self) -> Callable:
+        """The first-order upwind exchange between the tanks, which no setting
+        enters."""
+        return _tanks_fluxes(self.n_cells, 1.0 / self.residence_time)
 
     @property
     def n_tanks(self) -> int:

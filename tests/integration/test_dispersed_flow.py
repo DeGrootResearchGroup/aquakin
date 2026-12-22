@@ -7,6 +7,7 @@ difference for the gradients. The model is the A -> B first-order decay
 (``k = 0.1``); ``k = 0`` makes A a non-reactive tracer.
 """
 
+import dataclasses
 import math
 import re
 import warnings
@@ -965,3 +966,41 @@ def test_the_non_convergence_warning_does_not_advise_loosening_tol(tanks):
     assert "defect of the scheme" in message
     forward = tanks.solve(stalled.profile[0], (0.0, 40.0), inlet=INLET)
     assert float(forward.C[-1, 0]) == pytest.approx(1.0 / (1.0 + K / 3.0) ** 3, rel=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("setting", "loose", "tight"),
+    [("rtol", 1e-2, 1e-10), ("atol", 1e-2, 1e-12)],
+)
+def test_a_tolerance_set_after_construction_reaches_the_flux_limiter(
+    simple_model, setting, loose, tight
+):
+    """An ``rtol`` or ``atol`` set after the first solve reaches the flux
+    limiter's flat-gradient scale (``atol / dx``) in ``solve`` and
+    ``solve_sensitivity`` alike (issue #1707): both equal, bit for bit, those
+    of a reactor built with the new value. The fresh reactor runs on a copy of
+    the model, so it compiles its own programs rather than sharing the changed
+    reactor's. The scale used to be fixed at construction, and the shared
+    ``solve`` program carried it to every later reactor with the same
+    settings, 1.5e-3 off in the state."""
+    model_copy = dataclasses.replace(simple_model)
+    span, t_eval = (0.0, 10.0), jnp.linspace(0.0, 10.0, 6)
+    C0 = jnp.asarray([1.0, 0.0])
+    params = simple_model.default_parameters()
+
+    def build(model, value):
+        return DispersedFlowReactor(
+            model, COND, AxialGeometry(10.0, 7), 1.0, dispersion_number=0.05,
+            inlet={"A": 1.0}, settings=SolverSettings(**{setting: value}),
+        )
+
+    def run(reactor):
+        C = np.asarray(reactor.solve(C0, span, t_eval, params=params).C)
+        sol, S = reactor.solve_sensitivity(C0, span, t_eval, params=params, sens_params=["A_to_B.k"])
+        return C, np.asarray(sol.C), np.asarray(S)
+
+    reactor = build(simple_model, loose)
+    run(reactor)
+    setattr(reactor, setting, tight)
+    for later, built in zip(run(reactor), run(build(model_copy, tight)), strict=True):
+        np.testing.assert_array_equal(later, built)
