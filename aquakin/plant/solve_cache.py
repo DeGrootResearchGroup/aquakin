@@ -255,7 +255,9 @@ def plant_edited(plant) -> None:
     kernels (:meth:`SolveCache.invalidate`, which also ends sharing) and the
     coloured-Jacobian builders, whose patterns and seed matrices were built
     for the plant's right-hand side and state length before the edit (a model
-    swapped in place changes the sparsity, an IFAS ``n_layers`` the length).
+    swapped in place changes the sparsity, an IFAS ``n_layers`` the length),
+    and the recycle maps' constancy verdicts, which an edit can change (a pump
+    flow made a schedule of time stops a cached map being constant).
     :func:`structure_changed` calls it, and so does every edit that keeps the
     structure: a unit setting or an influent changed in place, a temperature.
 
@@ -266,6 +268,7 @@ def plant_edited(plant) -> None:
     """
     plant._solve_cache.invalidate()
     plant._colored.reset()
+    plant._recycle.reset()
 
 
 def record_settings(plant) -> None:
@@ -395,7 +398,6 @@ def structure_changed(plant) -> None:
     """
     plant_edited(plant)
     record_settings(plant)
-    plant._recycle.reset()
     plant._params_unit_cache = None
     plant._flow_affinity_checked = False
     plant._recycle_convergence_checked = False

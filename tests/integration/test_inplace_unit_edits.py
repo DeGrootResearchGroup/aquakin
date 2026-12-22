@@ -492,3 +492,52 @@ def test_a_coloured_solve_after_an_ifas_grid_edit_is_the_new_grid_s(asm1):
     final(plant)
     plant.units["r"].n_layers = 6
     np.testing.assert_allclose(final(plant), final(plant_of(_ifas(asm1, n_layers=6))), rtol=1e-10)
+
+
+# --- the recycle maps' constancy verdicts follow an edit (#1712) -----------------
+
+
+def _clarifier_loop(asm1, pump):
+    """A recycle loop of stateless units whose concentrations depend on its
+    flows: a mixer, an ideal clarifier (underflow 200 m³/d) and a pump
+    returning ``pump`` of the underflow, the rest wasted into a tank. On the
+    fixed-pass recycle path (``recycle_tol=None``), so a stale cached map is
+    not iterated away."""
+    from aquakin.plant import CSTRUnit, MixerUnit, SetpointSplitter
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("loop", time_unit="d", recycle_tol=None)
+    plant.add_unit(MixerUnit(name="mix", input_port_names=["feed", "rec"], model=asm1))
+    plant.add_unit(IdealClarifier(name="clar", model=asm1, underflow_Q=200.0))
+    plant.add_unit(SetpointSplitter(name="pump", model=asm1, output_port_flows={"rec": pump},
+                                    remainder_port="waste"))
+    plant.add_unit(CSTRUnit(name="tank", model=asm1, volume=50.0, input_port_names=["in"],
+                            conditions={"T": 293.15}))
+    plant.connect("mix.out", "clar.inlet")
+    plant.connect("clar.underflow", "pump.in")
+    plant.connect("pump.rec", "mix.rec")
+    plant.connect("pump.waste", "tank.in")
+    plant.add_influent("in", InfluentSeries.constant(asm1, Q=1000.0, XS=100.0, SS=50.0),
+                       to="mix.feed")
+    return plant
+
+
+def test_a_pump_made_a_schedule_in_place_stops_the_cached_recycle_map(asm1):
+    """A constant recycle pump edited in place to a schedule of time: the
+    plant no longer caches the loop's recycle map (which the schedule moves),
+    and its tank follows the plant built with the schedule. The verdicts of
+    the constant pump were kept, and the map cached at the solve's start left
+    the tank 19 % low after the switch."""
+    schedule = "50 + 100*step(t - 0.5)"
+    t_eval = jnp.linspace(0.0, 1.0, 5)
+    plant = _clarifier_loop(asm1, 50.0)
+    plant.solve((0.0, 1.0), t_eval=t_eval)
+    plant.units["pump"].output_port_flows = {"rec": schedule}
+    edited = plant.solve((0.0, 1.0), t_eval=t_eval)
+    fresh = _clarifier_loop(asm1, schedule)
+    built = fresh.solve((0.0, 1.0), t_eval=t_eval)
+    assert plant._recycle.cache_flags() == fresh._recycle.cache_flags()
+    # The same solve of the same plant: rtol 1e-6 solves, held two decades above.
+    np.testing.assert_allclose(np.asarray(edited.C_named("tank", "XS")),
+                               np.asarray(built.C_named("tank", "XS")), rtol=1e-4)
+    assert float(built.C_named("tank", "XS")[-1]) > 1100.0  # the switch raised it
