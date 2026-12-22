@@ -150,6 +150,11 @@ def _comparable(a: str, b: str):
     pa, pb = parse_scaled_units(a), parse_scaled_units(b)
     if pa is None or pb is None:
         return None
+    return _comparable_dims(pa, pb)
+
+
+def _comparable_dims(pa: tuple[Dimension, float], pb: tuple[Dimension, float]):
+    """:func:`_comparable` of two parsed ``(dimension, scale)`` pairs."""
     (da, scale_a), (db, scale_b) = pa, pb
     if not (_has_currency(da) and _has_currency(db)):
         da, db = _drop_currency(da), _drop_currency(db)
@@ -197,6 +202,68 @@ def conversion_factor(from_unit: str, to_unit: str) -> float | None:
             f"quantities ({base_a} vs {base_b})."
         )
     return fa / fb
+
+
+def conversion_factor_from(dimension: Dimension, to_unit: str) -> float | None:
+    """:func:`conversion_factor` from a parsed dimension (an inferred one,
+    :func:`~aquakin.utils.units.expression_dimension`) to a unit string.
+
+    Parameters
+    ----------
+    dimension : Dimension
+        The dimension converted from, at scale 1.
+    to_unit : str
+        The unit converted to.
+
+    Returns
+    -------
+    float or None
+        The factor, or ``None`` when ``to_unit`` is blank or cannot be parsed.
+
+    Raises
+    ------
+    ValueError
+        If the two measure different quantities.
+    """
+    pb = parse_scaled_units(to_unit)
+    if pb is None:
+        return None
+    (base_a, fa), (base_b, fb) = _comparable_dims((dimension, 1.0), pb)
+    if base_a != base_b:
+        raise ValueError(
+            f"cannot convert '{dimension}' to '{to_unit}': they measure different "
+            f"quantities ({base_a} vs {base_b})."
+        )
+    return fa / fb
+
+
+def concentration_scale(unit: str) -> tuple[str, float] | None:
+    """How many ``g/m3``, or ``mol/m3``, one of a concentration unit makes.
+
+    Parameters
+    ----------
+    unit : str
+        A species' declared unit.
+
+    Returns
+    -------
+    tuple[str, float] or None
+        ``("g/m3", factor)`` for a mass per volume (``kg_COD/m3`` gives 1000),
+        ``("mol/m3", factor)`` for an amount of substance per volume; ``None``
+        when ``unit`` is blank or cannot be parsed.
+
+    Raises
+    ------
+    ValueError
+        If ``unit`` parses but is neither a mass nor an amount per volume.
+    """
+    for reference in ("g/m3", "mol/m3"):
+        try:
+            factor = conversion_factor(unit, reference)
+        except ValueError:
+            continue
+        return None if factor is None else (reference, float(factor))
+    raise ValueError(f"'{unit}' is neither a mass nor an amount of substance per volume.")
 
 
 def check_time_unit(time_unit: str, what: str = "time_unit") -> None:

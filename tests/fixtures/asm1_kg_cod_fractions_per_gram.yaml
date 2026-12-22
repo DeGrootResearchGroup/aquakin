@@ -1,0 +1,13 @@
+# asm1 with its COD species and KS in kg_COD/m3, the nitrogen fractions left
+# in g_N/g_COD (issue #1711, case A): the kinetics are 1000 times off in N.
+model: {name: asm1_kg_cod_fractions_per_gram, extends: asm1}
+species:
+  - {name: SI, units: "kg_COD/m3", default_concentration: 0.03}
+  - {name: SS, units: "kg_COD/m3", default_concentration: 0.06}
+  - {name: XI, units: "kg_COD/m3", default_concentration: 0.025}
+  - {name: XS, units: "kg_COD/m3", default_concentration: 0.2}
+  - {name: XB_H, units: "kg_COD/m3", default_concentration: 0.5}
+  - {name: XB_A, units: "kg_COD/m3", default_concentration: 0.1}
+  - {name: XP, units: "kg_COD/m3", default_concentration: 0.05}
+parameters:
+  KS: {value: 0.02, units: "kg_COD/m3", bounds: [0.001, 0.2], prior: {mean: 0.02, std: 0.01}}

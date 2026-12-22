@@ -67,6 +67,7 @@ from aquakin.core.nodes import (
     pHSwitchNode,
 )
 from aquakin.core.param_expressions import ParamExpression
+from aquakin.core.parser import parse_rate_expression
 from aquakin.utils.unit_convert import (
     _TO_BASE,
     CELSIUS_SPELLINGS,
@@ -577,6 +578,30 @@ def _model_dims(model) -> tuple[dict, dict, dict]:
         {name: parse_units(u) for name, u in model.parameter_units.items()},
         {name: parse_units(u) for name, u in model.condition_units.items()},
     )
+
+
+def expression_dimension(
+    expression: str | ASTNode, parameter_units: dict[str, str]
+) -> Dimension | None:
+    """The dimension an expression of parameters and numbers has, from the
+    parameters' declared units, as the units audit infers a coefficient's.
+
+    Parameters
+    ----------
+    expression : str or ASTNode
+        The expression (a single parameter's name included), or its parsed tree.
+    parameter_units : dict[str, str]
+        The parameters' declared units, by name (model-level names).
+
+    Returns
+    -------
+    Dimension or None
+        ``None`` when it cannot be determined (a parameter with no readable
+        unit).
+    """
+    param_dim = {name: parse_units(unit) for name, unit in parameter_units.items()}
+    tree = parse_rate_expression(expression) if isinstance(expression, str) else expression
+    return _infer(tree, _Ctx("", {}, param_dim, {}, []))
 
 
 def _reaction_contexts(model) -> list[tuple[_Ctx, Dimension | None]]:

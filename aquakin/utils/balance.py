@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 
 from aquakin.core.introspect import DEFAULT_ATOL, DEFAULT_RTOL
-from aquakin.utils.composition import nitrogen_forms
+from aquakin.utils.composition import canonical_content, nitrogen_forms
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -41,15 +41,40 @@ Composition = dict[str, dict[str, float]]
 def _composition_matrix(
     model: CompiledModel, composition: Composition
 ) -> tuple[list[str], np.ndarray]:
-    """(n_quantities, n_species) content matrix and the quantity-name list."""
+    """(n_quantities, n_species) content matrix and the quantity-name list.
+
+    Each row is :func:`~aquakin.utils.composition.canonical_content` (the grams
+    of the quantity per unit of each species' declared concentration) over the
+    model's reference scale (:func:`_reference_scale`), so a reaction's
+    coefficients, which are in the species' own units, sum to its balance
+    however the species are scaled (a biomass in ``kg_COD/m3`` holds 1000
+    times the content of one in ``g_COD/m3``), and a model whose species share
+    one scale (all in ``g/m3``, all in ``kg/m3``) reads its contents as
+    written. The mass balance reads the contents through the same function.
+    """
     quantities = sorted({q for c in composition.values() for q in c})
-    sidx = model.species_index
-    mat = np.zeros((len(quantities), len(sidx)))
+    reference = _reference_scale(model, composition)
+    mat = np.zeros((len(quantities), model.n_species))
     for j, q in enumerate(quantities):
-        for sp, content in composition.items():
-            if sp in sidx:
-                mat[j, sidx[sp]] = content.get(q, 0.0)
+        row = canonical_content(model, q, composition)
+        mat[j] = row if reference == 1.0 else row / reference
     return quantities, mat
+
+
+def _reference_scale(model: CompiledModel, composition: Composition) -> float:
+    """The smallest unit scale of the species ``composition`` gives a content:
+    how many ``g/m3`` (or ``mol/m3``) one of its declared unit makes
+    (:func:`~aquakin.utils.composition.canonical_content` over the content as
+    written). The conservation audits read contents per that unit, so their
+    residuals are in the model's own units when its species share one scale."""
+    scales = [
+        canonical_content(model, q, {sp: {q: 1.0}})[model.species_index[sp]]
+        for sp, content in composition.items()
+        if sp in model.species_index
+        for q, value in content.items()
+        if value
+    ]
+    return float(min(scales)) if scales else 1.0
 
 
 def conservation_residuals(
@@ -231,8 +256,15 @@ def dinitrogen_credit(
     n2 = {n_key: 1.0}
     if cod_key in nitrate_content:
         n2[cod_key] = nitrate_content[cod_key] + NITRATE_TO_DINITROGEN_COD
+    # Per unit of the nitrate's declared concentration, as the residual reads
+    # every content (:func:`_composition_matrix`).
+    reference = _reference_scale(model, composition)
+    per_unit = {
+        q: canonical_content(model, q, {nitrate: n2})[model.species_index[nitrate]] / reference
+        for q in n2
+    }
     for j, q in enumerate(quantities):
-        credit[:, j] = released * n2.get(q, 0.0)
+        credit[:, j] = released * per_unit.get(q, 0.0)
     return credit
 
 

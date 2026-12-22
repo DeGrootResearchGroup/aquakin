@@ -801,12 +801,17 @@ def compile_model(spec: Any) -> CompiledModel:
     # conservation laws (issue #291), so the stoichiometry read in Stage 4 is fully
     # numeric. The caller's spec is left as written (`auto` stays `auto`): the
     # resolved reactions go on a shallow copy.
-    declared_composition = compile_declared_composition(spec.species, param_index)
+    declared_composition = compile_declared_composition(spec.species, param_index, index.units)
     if declared_composition is not None:
         warn_undeclared_nitrogen_forms(declared_composition, index.defaults)
     species_composition = {} if declared_composition is None else declared_composition.table
     written = _written_fields(spec)
-    resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
+    resolved = resolve_auto_coefficients(
+        spec.reactions,
+        species_composition,
+        spec.conserved_for,
+        {sp.name: sp.units for sp in spec.species},
+    )
     spec = spec.model_copy(update={"reactions": resolved})
 
     # Stage 4: compile each reaction's stoichiometry + rate.
