@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 def _synthesize_precipitation_reactions(
-    precipitation: PrecipitationSpec, species_set: set
+    precipitation: PrecipitationSpec, species_units: dict[str, str]
 ) -> list[dict]:
     """Build the precipitation reactions implied by the mineral definitions.
 
@@ -58,23 +58,26 @@ def _synthesize_precipitation_reactions(
         # Resolved for every solid, so a mineral whose solid units cannot be
         # inferred is refused at load in either mode.
         solid_mm = resolve_solid_molar_mass(
-            m.name, m.solid_molar_mass, ((ion.fraction, ion.molar_mass) for ion in m.ions)
+            m.name,
+            m.solid_molar_mass,
+            ((ion.fraction, ion.molar_mass) for ion in m.ions),
+            species_units.get(m.solid, ""),
         )
         if m.mode == "equilibrium":
             continue
-        if m.solid not in species_set:
+        if m.solid not in species_units:
             raise ValueError(
                 f"mineral '{m.name}' solid '{m.solid}' is not a declared species."
-                f"{did_you_mean(m.solid, species_set)}"
+                f"{did_you_mean(m.solid, species_units)}"
             )
         stoich: dict[str, float] = {}
         for ion in m.ions:
             if ion.species is None:
                 continue
-            if ion.species not in species_set:
+            if ion.species not in species_units:
                 raise ValueError(
                     f"mineral '{m.name}' ion species '{ion.species}' is not declared."
-                    f"{did_you_mean(ion.species, species_set)}"
+                    f"{did_you_mean(ion.species, species_units)}"
                 )
             # One unit of solid state is 1/solid_mm mol/L of formula units,
             # which holds count * molar_mass / solid_mm units of the ion's state.

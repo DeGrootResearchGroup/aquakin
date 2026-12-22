@@ -1,14 +1,17 @@
 """Single-stage partial-nitritation/anammox (PN/A) sidestream deammonification.
 
-A continuously-fed low-DO CSTR on the asm3_2step_anammox model, with a
-clarifier returning its sludge, must reach an autotrophic-nitrogen-removal
-steady state: anammox is retained, NOB are out-competed for nitrite and wash
-out, and most of the ammonium leaves as N2 with no organic carbon. At the
-measured anammox growth rate (Strous et al. 1998) anammox survives only with
-the sludge retained; the tank's hydraulic retention alone washes it out. This is a long (slow-anammox) plant solve, so it runs in the
-merge-only slow suite, as does the gradient through the same plant over a
-short window; the fast tier checks that gradient through a batch solve of the
-model (test_asm_family.py).
+A continuously-fed CSTR on the asm3_2step_anammox model, with a clarifier
+returning its sludge, fed ammonium with no organic carbon. Under continuous low
+aeration the well-mixed tank does not reach autotrophic nitrogen removal: at the
+dissolved oxygen the ammonia oxidizers need, the anammox oxygen inhibition
+(``K_O2_AMX_inh``, fitted to Strous et al. 1997) leaves anammox a few per cent
+of its activity, so nitrite accumulates. Single-stage PN/A at a measurable bulk
+oxygen relies on granule or biofilm shielding, which a homogeneous model does
+not represent (Lu et al. 2018, as found for #1653). Intermittent aeration
+separates the two in time and restores the removal. These are long
+(slow-anammox) plant solves, so they run in the merge-only slow suite, as does
+the gradient through the same plant over a short window; the fast tier checks
+that gradient through a batch solve of the model (test_asm_family.py).
 """
 import jax
 import jax.numpy as jnp
@@ -96,31 +99,33 @@ def _pna_plant(cycle=None):
 
 
 @pytest.mark.slow
-def test_pna_autotrophic_nitrogen_removal(pna_effluent):
+def test_continuous_low_do_pna_accumulates_nitrite(pna_effluent):
+    """Under continuous low aeration (kLa 4/d, DO about 0.03 g/m3) the tank
+    removes under a fifth of the nitrogen: the AOB make nitrite, but anammox,
+    inhibited to a few per cent of its activity, cannot use it, so more than
+    150 g N/m3 of nitrite leaves. With the former ``K_O2_AMX_inh`` of 0.01
+    the same tank removed over 70 % with almost no nitrite. The NOB still
+    wash out, and anammox is retained by the sludge return."""
     e = pna_effluent[400.0]
     assert all(np.isfinite(v) for v in e.values())
     NH4_in = 500.0
-    tin_eff = e["SNH4"] + e["SNO2"] + e["SNO3"]
-    removal = (NH4_in - tin_eff) / NH4_in
-    assert removal > 0.7                              # autotrophic N removal
-    # Anammox retained; NOB out-competed and washed out (PN/A signature).
-    assert e["XAMX"] > 5.0
+    removal = (NH4_in - e["SNH4"] - e["SNO2"] - e["SNO3"]) / NH4_in
+    assert removal < 0.2
+    assert e["SNO2"] > 0.3 * NH4_in
     assert e["XNOB"] < 1.0
-    # Not full nitrification: nitrate stays near the anammox byproduct level,
-    # well below what nitrifying all the ammonium would give.
-    assert e["SNO3"] < 0.3 * NH4_in
-    # N2 is the dominant product.
-    assert e["SN2"] > 0.6 * NH4_in
+    assert e["XAMX"] > 5.0
 
 
 @pytest.mark.slow
-def test_pna_is_a_steady_state(pna_effluent):
-    # The reported state must be a genuine steady state, not a transient: the
-    # effluent at 400 d and 800 d agree.
-    e400 = pna_effluent[400.0]
-    e800 = pna_effluent[800.0]
-    for s in ("SNH4", "SNO2", "SNO3", "XAMX", "XNOB"):
-        assert e800[s] == pytest.approx(e400[s], abs=1.0)
+def test_continuous_low_do_pna_stays_failed(pna_effluent):
+    """The low removal is the tank's lasting state, not a start-up transient:
+    at 400 d and at 800 d alike it removes under a fifth of the nitrogen,
+    with more than 150 g N/m3 of nitrite in the effluent (with the former
+    constant both removed over 70 %)."""
+    for t in (400.0, 800.0):
+        e = pna_effluent[t]
+        assert (500.0 - e["SNH4"] - e["SNO2"] - e["SNO3"]) / 500.0 < 0.2
+        assert e["SNO2"] > 150.0
 
 
 @pytest.mark.slow  # about 37 s, half of it the reverse pass
@@ -159,11 +164,12 @@ def test_aeration_cycle_is_on_for_its_fraction_of_each_hour():
 
 @pytest.fixture(scope="module")
 def intermittent_last_day():
-    """The continuous PN/A plant run 400 d to its steady state, then each of
-    two aeration cycles of the same mean kLa (4/d) run 30 d from that state;
+    """The continuous plant run 400 d to its steady state, then each of two
+    aeration cycles of the same mean kLa (4/d) run 120 d from that state;
     the mean effluent nitrogen, reactor biomass and dissolved oxygen over the
     last day (24 whole cycles) of each run, keyed ``None`` for the continuous
-    run and by ``(kla_on, on_fraction)`` for a cycle."""
+    run and by ``(kla_on, on_fraction)`` for a cycle. The short strong pulses
+    take longer than a month to wash the AOB out, hence 120 d."""
     plant, y0 = _pna_plant()
     t_end = 400.0
     sol = plant.solve(t_span=(0.0, t_end), t_eval=jnp.linspace(t_end - 1.0, t_end, 97), y0=y0,
@@ -172,8 +178,8 @@ def intermittent_last_day():
     warm = sol.state[-1]
     for cycle in ((16.0, 0.25), (40.0, 0.10)):
         cyc, _ = _pna_plant(cycle=cycle)
-        s = cyc.solve(t_span=(0.0, 30.0), t_eval=jnp.linspace(29.0, 30.0, 97), y0=warm,
-                      integrator=aquakin.IntegratorConfig(max_steps=400_000))
+        s = cyc.solve(t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 97), y0=warm,
+                      integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
         out[cycle] = _last_day(cyc, s)
     return out
 
@@ -190,13 +196,20 @@ def _last_day(plant, sol):
 
 
 @pytest.mark.slow
-def test_intermittent_aeration_keeps_the_continuous_removal(intermittent_last_day):
-    """kLa 16/d for a quarter of each hour (the continuous mean, 4/d) keeps the
-    continuous tank's nitrogen removal and its anammox, while the dissolved
-    oxygen now swings: its peak is several times its mean."""
+def test_intermittent_aeration_restores_the_removal_continuous_aeration_loses(
+    intermittent_last_day,
+):
+    """kLa 16/d for a quarter of each hour (the continuous mean, 4/d) lets
+    anammox work while the air is off: from the continuous tank's state it
+    removes over 70 % of the nitrogen, at least half the feed more than the
+    continuous tank (with the former constant the two removed the same), with
+    the nitrite used up and the anammox grown, while the dissolved oxygen now
+    swings: its peak is several times its mean."""
     cont, cyc = intermittent_last_day[None], intermittent_last_day[(16.0, 0.25)]
-    assert cyc["removal"] == pytest.approx(cont["removal"], abs=0.01)
-    assert cyc["XAMX"] == pytest.approx(cont["XAMX"], rel=0.05)
+    assert cyc["removal"] > 0.7
+    assert cyc["removal"] > cont["removal"] + 0.5
+    assert cyc["SNO2"] < 0.01 * cont["SNO2"]
+    assert cyc["XAMX"] > 1.5 * cont["XAMX"]
     assert cyc["XNOB"] < 1.0
     assert cyc["DO_max"] > 3.0 * cyc["DO_mean"]
     assert cont["DO_max"] < 1.1 * cont["DO_mean"]  # continuous: no swing
@@ -205,9 +218,12 @@ def test_intermittent_aeration_keeps_the_continuous_removal(intermittent_last_da
 @pytest.mark.slow
 def test_short_strong_aeration_pulses_wash_out_the_ammonia_oxidizers(intermittent_last_day):
     """kLa 40/d for a tenth of each hour has the same mean kLa, but the AOB
-    grow only while the air is on: within a month most of them are gone, too
-    little nitrite is made and ammonium passes through."""
-    cont, cyc = intermittent_last_day[None], intermittent_last_day[(40.0, 0.10)]
-    assert cyc["XAOB"] < 0.3 * cont["XAOB"]
-    assert cyc["removal"] < 0.5
-    assert cyc["SNH4"] > 100.0 * cont["SNH4"]
+    grow only while the air is on: within 120 d most of them are gone, too
+    little nitrite is made and ammonium passes through, where the quarter-hour
+    cycle keeps removing it."""
+    cont = intermittent_last_day[None]
+    quarter, tenth = intermittent_last_day[(16.0, 0.25)], intermittent_last_day[(40.0, 0.10)]
+    assert tenth["XAOB"] < 0.3 * cont["XAOB"]
+    assert tenth["removal"] < 0.5
+    assert tenth["removal"] < quarter["removal"] - 0.5
+    assert tenth["SNH4"] > 0.8 * 500.0

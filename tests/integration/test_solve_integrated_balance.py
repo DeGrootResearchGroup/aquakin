@@ -156,6 +156,48 @@ def test_an_sbr_balance_holds_at_order_5_and_with_only_the_end_saved(make_small_
     )
 
 
+def _tank(t, a0, b0):
+    """The single tank's closed form (dilution 0.1, decay 0.1, feed A = 1):
+    ``A = 0.5 + c e^{-0.2t}``, ``B = 0.5 - c e^{-0.2t} + (b0 - 0.5 + c) e^{-0.1t}``,
+    ``c = a0 - 0.5``."""
+    c = a0 - 0.5
+    return 0.5 + c * np.exp(-0.2 * t), 0.5 - c * np.exp(-0.2 * t) + (b0 - 0.5 + c) * np.exp(-0.1 * t)
+
+
+def test_state_events_crossing_in_one_step_carry_the_integrals(sbr_model):
+    """Two state events whose roots fall inside one step (t = 3 and 3.001):
+    the driver solves the segment again to fire the earlier first, and keeps
+    only the integrals of the solve it keeps. The states and the event times
+    are the plain solve's. The resets are not fluxes: B set to 0 and A to 0.2
+    move ``V·(0.2 − A) − V·B`` grams of COD at their roots, so the integrated
+    balance misses exactly that. The model is linear, so its stage solves are
+    exact and the match is to the event roots' location (1e-6 of it). At rtol =
+    1e-6 one step spans both roots, so the earlier is found by a second solve:
+    keeping the first solve's integrals instead is off by the millisecond of
+    flux between the roots (6e-3 g), and losing a segment's integrals fails too."""
+    from aquakin.integrate.events import Event
+
+    plant = single_cstr_plant(sbr_model)
+    t_early, t_late = 3.0, 3.001
+    b = _tank(t_early, 0.2, 0.0)[1]
+    a = _tank(t_late, 0.2, 0.0)[0]
+    events = [
+        Event(cond_fn=lambda t, y, _: y[0] - a, direction=1,
+              apply=lambda t, y, _: y.at[0].set(0.2), name="late"),
+        Event(cond_fn=lambda t, y, _: y[1] - b, direction=1,
+              apply=lambda t, y, _: y.at[1].set(0.0), name="early"),
+    ]
+    kw = dict(t_span=(0.0, 4.0), t_eval=jnp.asarray([0.0, 2.0, 4.0]), y0=jnp.asarray([0.2, 0.0]),
+              events=events, rtol=1e-6, atol=1e-9)
+    plain, integrated = plant.solve(**kw), plant.solve(**kw, balance=True)
+    assert [name for _, name in integrated.events_log] == ["early", "late"]
+    assert integrated.events_log == plain.events_log
+    assert np.array_equal(np.asarray(plain.state), np.asarray(integrated.state))
+    mb = plant.mass_balance(integrated, components=("COD",))["COD"]
+    moved = 100.0 * ((0.2 - a) + (0.0 - b))  # COD 1 g per unit of A and of B
+    assert mb.imbalance == pytest.approx(-moved, rel=1e-6)
+
+
 def test_integrated_fluxes_are_on_the_native_clock(sbr_model):
     """A solve reported in minutes integrates the same grams as one on the
     plant's own clock (seconds): the fluxes are per native time unit."""

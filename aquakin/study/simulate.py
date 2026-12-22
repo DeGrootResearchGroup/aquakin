@@ -120,7 +120,7 @@ def _run_simulate(plant, folder: Path, study, params, y0, out: Path, progress) -
             channels = {}
             for observable, (endpoint, m) in zip(observables, resolved, strict=True):
                 s = outputs[plant._parse_endpoint(endpoint, role="source")]
-                values = np.asarray(measured(s.C, s.Q, s.scalars.get("T"), m, params))
+                values = np.asarray(measured(s.C, s.Q, s.scalars.get("T"), m, params, state))
                 names = channel_names(observable) or list(s.model.species)
                 channels[observable.stream] = dict(zip(names, values, strict=True))
             written.append(write_named_values(out / MEASURED_STEADY_FILE, channels))

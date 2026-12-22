@@ -589,10 +589,10 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
 
     A right-hand side carrying running integrals (a
     :class:`~aquakin.integrate.quadrature.Quadrature`) returns them after the
-    state. Each segment integrates them from zero; the driver adds them up
-    across the segments, applies every reset to the state alone (an integral is
-    not a state an event can reset) and reports the rows as ``[state;
-    integrals]``, each integral from ``t0``.
+    state. Each segment integrates them from zero; the driver adds those of the
+    solve it keeps (not a state-event retry's) across the segments, applies
+    every reset and event condition to the state alone, and reports the rows as
+    ``[state; integrals]``, each integral from ``t0``.
     """
     root_events = root_events_of(events)
     has_root = bool(root_events)
@@ -633,17 +633,15 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if seg_t1 <= seg_t0:
             seg_t0 = seg_t1
             continue
-        segment, result = solve_segment(ctx, y, seg_t0, seg_t1, args, t_eval, tol, atol)
-        t_seg_end, y_end, fired, mask, ys = check_solve_result(
-            result, segment, max_steps=settings.max_steps, what="event solve"
-        )
-        y_end, ys = carried.add_segment(y_end, ys, n)
+        stop = _Segment(solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps, n)
         if has_root:
-            fired_root = bool(fired)
-            t_end = float(t_seg_end)
+            t_end, y_end, stopped, ys, integrals = stop.earliest_root(
+                root_events, y, seg_t0, seg_t1
+            )
         else:
-            fired_root = False
-            t_end = seg_t1
+            _, y_end, _, _, ys, integrals = stop.solve(y, seg_t0, seg_t1)
+            t_end, stopped = seg_t1, []
+        carried.add(integrals)
         t_report, y_report = t_end, y_end
 
         # Emit the t_eval points in (previous end, t_end] (pre-reset); out and
@@ -660,9 +658,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         # ends the segment there too, and the next segment starts past that
         # time, so the time event fires now or never. A time at the segment's
         # start was applied when the previous segment ended.
-        firing = []
-        if fired_root:
-            firing = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+        firing = list(stopped)
         firing += [
             ev
             for ev in events
@@ -690,9 +686,9 @@ class _Carried:
     right-hand side has any.
 
     ``total`` is each integral from the solve's start to the end of the last
-    segment; ``rows`` its values at the ``t_eval`` points claimed so far (zero
-    at the points before the first segment). Both stay ``None`` for a plain
-    right-hand side.
+    accepted segment; ``rows`` its values at the ``t_eval`` points claimed so
+    far (zero at the points before the first segment). Both stay ``None`` for a
+    plain right-hand side.
     """
 
     def __init__(self):
@@ -700,20 +696,19 @@ class _Carried:
         self.rows = None
         self._segment_rows = None
 
-    def add_segment(self, y_end: jnp.ndarray, ys: Any, n: int) -> tuple[jnp.ndarray, Any]:
-        """Split a segment's end state and saved rows into the state's ``n``
-        entries and the integrals; add the segment's integrals to the total.
-        Returns the state parts ``(y_end, ys)``."""
-        if y_end.shape[0] == n:
-            return y_end, ys
-        start = jnp.zeros(y_end.shape[0] - n, y_end.dtype) if self.total is None else self.total
-        self.total = start + y_end[n:]
-        if ys is not None:
-            self._segment_rows = start + ys[:, n:]
+    def add(self, integrals) -> None:
+        """Add an accepted segment's integrals, ``(at its end, at its t_eval
+        points or None)`` from :meth:`_Segment.solve`, to the total; ``None``
+        for a plain right-hand side."""
+        if integrals is None:
+            return
+        at_end, at_points = integrals
+        start = jnp.zeros_like(at_end) if self.total is None else self.total
+        self.total = start + at_end
+        if at_points is not None:
+            self._segment_rows = start + at_points
             if self.rows is None:
                 self.rows = jnp.zeros_like(self._segment_rows)
-            ys = ys[:, :n]
-        return y_end[:n], ys
 
     def claim(self, own):
         """Take the integrals at the ``t_eval`` points ``own`` from the last segment."""
@@ -723,6 +718,102 @@ class _Carried:
     def joined(self, state):
         """``state`` with the integrals at its end appended (a single state)."""
         return state if self.total is None else jnp.concatenate([state, self.total])
+
+
+@dataclass(frozen=True)
+class _Segment:
+    """One segment's solve: the compiled ``solve_segment`` with what every
+    call of a drive passes it, checked as :func:`_drive` checks a segment."""
+
+    solve_segment: Callable
+    ctx: object
+    args: object
+    t_eval: object
+    tol: float
+    atol: object
+    max_steps: int
+    n: int
+
+    def solve(self, y, t0, t1) -> tuple[Any, ...]:
+        """``(t_end, y_end, fired, mask, ys, integrals)`` of the segment from
+        ``(t0, y)`` to ``t1``.
+
+        ``y_end`` and ``ys`` hold the state's ``n`` entries alone. A right-hand
+        side carrying running integrals returns them after the state; they come
+        back as ``integrals``, ``(at the end, at the t_eval points or None)``,
+        each from ``t0``, and ``None`` for a plain right-hand side. The driver
+        adds them only for the solve it keeps.
+        """
+        segment, result = self.solve_segment(
+            self.ctx, y, t0, t1, self.args, self.t_eval, self.tol, self.atol
+        )
+        t_end, y_end, fired, mask, ys = check_solve_result(
+            result, segment, max_steps=self.max_steps, what="event solve"
+        )
+        if y_end.shape[0] == self.n:
+            return t_end, y_end, fired, mask, ys, None
+        integrals = (y_end[self.n :], None if ys is None else ys[:, self.n :])
+        ys = None if ys is None else ys[:, : self.n]
+        return t_end, y_end[: self.n], fired, mask, ys, integrals
+
+    def earliest_root(self, root_events, y, t0, t1):
+        """The segment from ``(t0, y)``, ended at the earliest root of any state event.
+
+        Diffrax root-finds only the first-listed event whose condition crossed
+        in a step, so when two cross in one step the segment can end at the
+        later root, past the other's threshold, which would then never fire.
+        So after each stop, an event that also crossed since ``t0`` (diffrax's
+        own test, :func:`_crossed`) has its root earlier: the segment is solved
+        again to just short of the stop, where that root stops it first. Roots
+        within ``tol`` of each other fire together.
+
+        Returns
+        -------
+        t_end : float
+        y_end : jnp.ndarray
+            The state at ``t_end``, before any reset.
+        stopped : list of Event
+            The state events firing at ``t_end`` (none when none stopped it).
+        ys : jnp.ndarray or None
+            The segment's ``t_eval`` states, as :func:`build_segment_solver` gives them.
+        integrals : tuple or None
+            The running integrals of the solve kept (:meth:`solve`).
+        """
+        t_end, y_end, fired, mask, ys, integrals = self.solve(y, t0, t1)
+        while bool(fired):
+            stopped = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+            crossed = [
+                ev
+                for ev in root_events
+                if ev not in stopped and _crossed(ev, (t0, y), (t_end, y_end), self.args)
+            ]
+            earlier = float(t_end) - self.tol
+            if not crossed or earlier <= t0:
+                return float(t_end), y_end, stopped + crossed, ys, integrals
+            retry = self.solve(y, t0, earlier)
+            if not bool(retry[2]):
+                # Each crossed root is within tol of this stop: they fire together.
+                return float(t_end), y_end, stopped + crossed, ys, integrals
+            t_end, y_end, fired, mask, ys, integrals = retry
+        return float(t_end), y_end, [], ys, integrals
+
+
+def _crossed(ev: Event, before, after, args) -> bool:
+    """Whether the state event ``ev``'s condition crossed between the
+    ``(t, y)`` points ``before`` and ``after``, in its direction: the test
+    diffrax applies across a step (a boolean condition crosses when it holds)."""
+    fn = ev.cond_fn
+    assert fn is not None, "a state event has a cond_fn (Event.__post_init__)"
+    new = jnp.asarray(fn(after[0], after[1], args))
+    if jnp.issubdtype(new.dtype, jnp.bool_):
+        return bool(new)
+    old = jnp.sign(fn(before[0], before[1], args))
+    new = jnp.sign(new)
+    if ev.direction == 0:
+        return bool(old != new)
+    if ev.direction == 1:
+        return bool((old <= 0) & (new > 0))
+    return bool((old > 0) & (new <= 0))
 
 
 @dataclass(frozen=True)

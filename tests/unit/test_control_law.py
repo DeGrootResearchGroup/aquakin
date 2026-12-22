@@ -592,3 +592,72 @@ def test_a_species_read_from_integer_concentrations_is_a_float_array(asm1):
     value = law(0.0, C, {}, None)
     assert float(value) == 3.0
     assert jnp.asarray(value).dtype == jnp.float64
+
+
+# --- where a law's step() switches (#1640) -------------------------------------
+
+
+def test_a_law_s_steps_of_the_clock_switch_where_they_cross_zero():
+    """Each ``step`` of the clock alone, affine in ``t``, switches at
+    ``-b / a``, whatever the slope's sign: the times a solve lands on."""
+    law = compile_law("step(t - 300) - step(2*t - 604) + step(10 - t)", {}, what="c")
+    np.testing.assert_allclose(np.asarray(law.switch_times()), [300.0, 302.0, 10.0], rtol=1e-12)
+
+
+def test_a_law_s_switch_follows_the_constants_it_is_given():
+    """A switch a constant sets is at the compiled value, or at the value the
+    controller passes; through the controller, its parameter's value."""
+    law = compile_law("A*step(t - t_on)", {"A": 2.0, "t_on": 5.0}, what="c")
+    np.testing.assert_allclose(np.asarray(law.switch_times()), [5.0], rtol=1e-12)
+    np.testing.assert_allclose(
+        np.asarray(law.switch_times({"A": 2.0, "t_on": 7.5})), [7.5], rtol=1e-12
+    )
+    ctrl = _ctrl("step(t - t_on)", constants={"t_on": 5.0})
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(ctrl)
+    params = plant.default_parameters().at[plant.parameter_index("c.t_on")].set(9.0)
+    np.testing.assert_allclose(
+        np.asarray(ctrl.setpoint_switch_times(plant._params_for_unit("c", params))),
+        [9.0],
+        rtol=1e-12,
+    )
+
+
+@pytest.mark.parametrize(
+    "law",
+    [
+        "step([SNH] - 1)",
+        "step(t - [SNH])",
+        "step(TN - 1)",
+        "step(u - t)",
+        "step(sin(t))",
+        "step(3 - 1)",
+        "step(t*(t - 1)*(t - 2) + t - 3)",
+    ],
+)
+def test_a_step_of_the_state_or_not_a_line_in_t_is_not_located(asm1, law):
+    """A ``step`` of a species, a channel or a signal switches where the
+    solution puts it, and one not on a line in ``t`` where no line does: none
+    is given a time."""
+    assert compile_law(law, {}, asm1, what="c").switch_times().shape == (0,)
+
+
+def test_a_step_of_the_clock_inside_one_of_the_state_is_located(asm1):
+    """In ``step(step(t - 4) * [SNH])`` the inner step reads only the clock,
+    so it is located, and the outer one, which reads the state, is not."""
+    law = compile_law("step(step(t - 4) * [SNH] - 1) + step(t - 7)", {}, asm1, what="c")
+    np.testing.assert_allclose(np.asarray(law.switch_times()), [4.0, 7.0], rtol=1e-12)
+
+
+def test_a_law_with_no_step_has_no_switch():
+    assert compile_law("2*t + 1", {}, what="c").switch_times().shape == (0,)
+
+
+@pytest.mark.parametrize(
+    "law", ["[SNH] + step([SNH] - 1)", "TN + step(TN - 1)", "u + step(u - 1)"]
+)
+def test_a_step_of_a_name_read_before_it_is_still_of_the_state(asm1, law):
+    """A ``step`` of a species, channel or signal already read earlier in the
+    law is still a step of the state: no time is located (and none is read
+    from a stream the law has not been given)."""
+    assert compile_law(law, {}, asm1, what="c").switch_times().shape == (0,)

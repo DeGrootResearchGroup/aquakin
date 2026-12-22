@@ -2,24 +2,29 @@
 
 The single-stage sidestream tank of ``pna_sidestream.py`` (a low-DO CSTR whose
 clarifier returns its sludge) is first run with continuous aeration to its
-steady state, as an operator would start it up. The air is then switched to a
-cycle: on for part of each hour, off for the rest. While it is on, ammonia
-oxidizers (AOB) make nitrite; while it is off, the dissolved oxygen falls and
-anammox, whose oxygen inhibition is reversible (Strous et al. 1997), turns the
-ammonium and that nitrite into N2.
+steady state, as an operator would start it up. That state removes little
+nitrogen: the oxygen the ammonia oxidizers (AOB) need inhibits anammox, so the
+nitrite they make accumulates (see ``pna_sidestream.py``). The air is then
+switched to a cycle: on for part of each hour, off for the rest. While it is on,
+the AOB make nitrite; while it is off, the dissolved oxygen falls and anammox,
+whose oxygen inhibition is reversible (Strous et al. 1997), turns the ammonium
+and that nitrite into N2.
 
 The cycle is an ``ExpressionController`` whose law is a function of the plant
 clock ``t``, published as the signal the tank reads as its kLa:
 ``kla_on * step(on * P - mod(t, P))`` is ``kla_on`` for the first fraction ``on``
 of every period ``P`` and 0 for the rest.
 
-Two cycles with the same time-averaged kLa (4/d, the continuous value) show
-what the cycle has to respect:
+Two cycles with the same time-averaged kLa (4/d, the continuous value), each run
+120 days, show what the cycle has to respect:
 
-* kLa 16/d for a quarter of each hour keeps the removal of the continuous tank.
-* kLa 40/d for a tenth of each hour removes far less. The AOB only grow while
-  the air is on, and in pulses that short they no longer outgrow their wastage,
-  so too little nitrite is made and ammonium passes through.
+* kLa 16/d for a quarter of each hour removes about 80 % of the nitrogen, where
+  the continuous tank removed under 10 %.
+* kLa 40/d for a tenth of each hour removes almost none. The AOB only grow
+  while the air is on, and in pulses that short they no longer outgrow their
+  wastage, so too little nitrite is made and ammonium passes through. The
+  washout is slow: after one month this cycle still removes as much as the
+  other.
 """
 import jax.numpy as jnp
 import numpy as np
@@ -105,13 +110,13 @@ warm = startup.state[-1]
 print("PN/A sidestream, 30 C, 500 g NH4-N/m3, sludge returned (last day of each run)")
 report("continuous, kLa 4/d", last_day(continuous, startup))
 
-# Then 30 days of each cycle from that state. The tank's state is the same
+# Then 120 days of each cycle from that state. The tank's state is the same
 # whatever drives its aeration (the controller is stateless), so the start-up
 # state seeds the cycling plant directly.
 for kla_on, on in ((16.0, 0.25), (40.0, 0.10)):
     plant = build((kla_on, on))
     sol = plant.solve(
-        t_span=(0.0, 30.0), t_eval=jnp.linspace(29.0, 30.0, 97), y0=warm,
-        integrator=aquakin.IntegratorConfig(max_steps=400_000),
+        t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 97), y0=warm,
+        integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
     )
     report(f"kLa {kla_on:.0f}/d, {100 * on:.0f} % of each hour", last_day(plant, sol))

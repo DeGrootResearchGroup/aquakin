@@ -140,8 +140,8 @@ composition.
 
 **Units.** `molar_mass` (an ion) and `solid_molar_mass` (the solid) take a
 state to mol/L; the solid's is resolved only by `resolve_solid_molar_mass`
-(`core/precipitation_plan.py`: omitted, the ions' shared factor; differing,
-refused), for the synthesized reaction and the plan alike. The equilibrium
+(`core/precipitation_plan.py`: omitted, a molar solid's own unit factor, else
+the ions' shared one; ions differing, refused), both callers passing its units. The equilibrium
 solve converts ions and solids to one common unit and back
 (`EquilibriumSystem.ion_to_ref` / `solid_to_ref`), so **`Cmat` stays the
 integer counts: never scale it for units**, since the mass balance and the SI
@@ -234,8 +234,8 @@ kinetic engine does, and kinetic minerals in the same block are untouched
 *dynamic* solve, replace the power-law factor `sign(σ)·|σ|^order` with the
 thermodynamically-grounded **bounded driver** `R = tanh(SI/(2ν)·ln10) =
 (Ω^{1/ν}−1)/(Ω^{1/ν}+1)` (bounded in `(−1, 1)`, `0` at `SI = 0`, `±1` far from
-saturation). The rate Jacobian is then `~k` (non-stiff), so a reverse gradient
-through the *time integration* of the ultra-insoluble model is finite, and the
+saturation). Its Jacobian is `~k·X/(2ν·S)`: non-stiff only while every ion `S` stays
+well above its atol (not under an excess metal dose); then a reverse gradient is finite, and the
 steady state (`R = 0` ⇔ `SI = 0`) is the same equilibrium the projection gives —
 verified to agree. The driver is a per-mineral `supersaturation_form: bounded`
 flag (default `power`); the reaction expression `k·X·{R}` is unchanged, so it is a
