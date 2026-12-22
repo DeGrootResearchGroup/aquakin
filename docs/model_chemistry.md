@@ -102,9 +102,14 @@ pH is the hydrogen-ion activity with one and its concentration without, and a
 `SpeciationUnitsWarning` says when the two differ. `mode: equilibrium` solves the
 precipitate to its solubility limit algebraically instead, and
 `supersaturation_form: bounded` keeps a very insoluble mineral's kinetics
-well-conditioned. The shipped `precipitation_struvite_calcite`,
-`precipitation_metal_phosphate` (with its `_bounded` and `_equilibrium`
-variants) and `asm2d_chemp` models show each form.
+well-conditioned while its ions stay well above their solve tolerance. Its rate
+Jacobian is about `k·X/(2ν·S)` for an ion at concentration `S`, so where the
+equilibrium drives an ion far below its tolerance, as a metal dosed in excess of
+the phosphate does at neutral pH, the solve becomes stiff and can stop with a
+`StepCollapseError`; solve such a dose with `mode: equilibrium` (the
+`precipitation_metal_phosphate_equilibrium` model). The shipped
+`precipitation_struvite_calcite`, `precipitation_metal_phosphate` (with its
+`_bounded` and `_equilibrium` variants) and `asm2d_chemp` models show each form.
 
 ## Dissolved gases: `gases:`
 
