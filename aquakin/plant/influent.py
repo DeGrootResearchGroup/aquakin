@@ -37,8 +37,8 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.result_files import standard_row
-from aquakin.utils.unit_convert import temperature_scale
+from aquakin.utils.result_files import split_unit, standard_row
+from aquakin.utils.unit_convert import temperature_scale, units_match
 from aquakin.utils.units import (
     check_time_unit,
     conversion_factor,
@@ -511,10 +511,13 @@ def read_influent_csv(
         every other name must be a species the model declares. Defaults to the
         standard BSM1 ordering. A header row that names ``t``, ``Q`` and
         otherwise only ``T`` and the model's species (as
-        :func:`write_influent_table` writes it) gives the layout itself: its
-        columns are read by name, and a ``column_order`` that disagrees with
-        it is refused. A header of other names is skipped and the columns are
-        read by position.
+        :func:`write_influent_table` writes it, or with units, as
+        :meth:`~aquakin.plant.StreamSeries.to_csv` writes ``SI [g_COD/m3]``)
+        gives the layout itself: its columns are read by name, in the units
+        it states (a flow stating none beside a time that does is in m3 per
+        that time unit), and a ``column_order`` that disagrees with it is
+        refused. A header of other names is skipped and the columns are read
+        by position.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
         SCADA export) -- no renaming the file. Roles are ``"t"``, ``"Q"``,
@@ -537,7 +540,8 @@ def read_influent_csv(
     units : dict[str, str], optional
         The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"`` or a
         species name. The data are converted to the model's units on
-        construction (see :class:`InfluentSeries`).
+        construction (see :class:`InfluentSeries`). A unit the file's header
+        states needs no entry here; one that contradicts it is refused.
 
     Returns
     -------
@@ -550,7 +554,8 @@ def read_influent_csv(
     ValueError
         If a row has more or fewer fields than there are columns (a blank cell
         counts as a field), a column read holds a blank or non-numeric field,
-        or ``column_order`` disagrees with a header naming the columns.
+        ``column_order`` disagrees with a header naming the columns, or
+        ``units`` gives a column another unit than the header states.
     """
     p = Path(path)
     if not p.is_file():
@@ -710,7 +715,8 @@ def _influent_from_text(
         # which column is which when it names them all.
         if not rows and _looks_like_header(stripped):
             header = _header_fields(stripped, delimiter)
-            column_order = _order_from_header(header, column_order, model, source)
+            column_order, stated = _order_from_header(header, column_order, model, source)
+            units = _with_header_units(units, stated, source)
             continue
         if column_order is None:
             column_order = _BSM1_COLUMN_ORDER
@@ -799,13 +805,27 @@ def _header_fields(line: str, delimiter: str | None) -> list[str]:
 
 def _order_from_header(
     header: list[str], column_order: list[str] | None, model: CompiledModel, source: str
-) -> list[str] | None:
-    """The column layout a headed positional influent file is read with.
+) -> tuple[list[str] | None, dict[str, str]]:
+    """The column layout a headed positional influent file is read with, and
+    the units its header states.
 
     A header that names ``t``, ``Q`` and otherwise only ``T`` and the model's
-    species (as :func:`write_influent_table` writes it) is the layout: its
-    columns are read by name. A header of other names is only skipped, and the
-    columns are read by position, in ``column_order``.
+    species is the layout: its columns are read by name. A name may state its
+    unit as :func:`~aquakin.utils.result_files.unit_header` writes it
+    (``SI [g_COD/m3]``, as ``StreamSeries.to_csv`` heads its columns), and
+    :func:`write_influent_table` writes bare names. A header of other names is
+    only skipped, and the columns are read by position, in ``column_order``.
+
+    The units are those a column states other than the model's own (the data
+    are converted from them). A flow stating none, beside a time that states
+    one, is in m3 per that time unit, as ``StreamSeries.to_dataframe`` writes
+    it.
+
+    Returns
+    -------
+    (list of str or None, dict of str to str)
+        The column names, or ``column_order`` when the header does not name
+        the columns; the units the header states, empty in that case.
 
     Raises
     ------
@@ -813,16 +833,52 @@ def _order_from_header(
         If ``column_order`` is given and disagrees with a header that names
         the columns.
     """
+    names, stated = zip(*(split_unit(h) for h in header), strict=True)
+    names = list(names)
     known = {"t", "Q", "T", *model.species}
-    if not {"t", "Q"} <= set(header) or not set(header) <= known:
-        return column_order
-    if column_order is not None and list(column_order) != header:
+    if not {"t", "Q"} <= set(names) or not set(names) <= known:
+        return column_order, {}
+    if column_order is not None and list(column_order) != names:
         raise ValueError(
             f"Influent source {source} has the header {header}, which disagrees "
             f"with column_order {list(column_order)}; leave column_order out to "
             f"read the columns by their names."
         )
-    return header
+    own = {"t": model.time_unit, **model.species_units}
+    units = {
+        n: u
+        for n, u in zip(names, stated, strict=True)
+        if u and u != own.get(n) and not units_match(u, own.get(n) or "")
+    }
+    if "t" in units and "Q" not in units:
+        units["Q"] = f"m3/{units['t']}"
+    return names, units
+
+
+def _with_header_units(
+    units: dict[str, str] | None, stated: dict[str, str], source: str
+) -> dict[str, str] | None:
+    """The units an influent's data are in: ``units`` as the caller gave them,
+    with the units the file's header states.
+
+    Raises
+    ------
+    ValueError
+        If the caller's ``units`` give a column another unit than its header.
+    """
+    if not stated:
+        return units
+    given = dict(units or {})
+    clash = sorted(k for k in stated if k in given and given[k] != stated[k])
+    if clash:
+        raise ValueError(
+            f"Influent source {source} states "
+            + ", ".join(f"{k} in {stated[k]!r}" for k in clash)
+            + " in its header, but units gives "
+            + ", ".join(f"{k} in {given[k]!r}" for k in clash)
+            + "; leave those units out to read the columns in the header's."
+        )
+    return {**stated, **given}
 
 
 def _looks_like_header(line: str) -> bool:
