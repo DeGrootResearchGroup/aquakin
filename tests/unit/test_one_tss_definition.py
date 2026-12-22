@@ -9,6 +9,7 @@ must read the same solids on every model, not only ASM1 (#1423, step 7).
 """
 
 import dataclasses
+import warnings
 
 import jax.numpy as jnp
 import numpy as np
@@ -118,3 +119,83 @@ def test_tss_species_in_unreadable_or_mixed_units_are_taken_as_grams_per_m3(adm1
         adm1, species_units={s: ("not a unit" if s.startswith("X_") else u) for s, u in units.items()}
     )
     assert tss_unit(unreadable) == "g/m3"
+
+
+@pytest.fixture(scope="module", params=["asm3", "asm2d"])
+def renamed_tss(request):
+    """``(shipped model, the model with every species renamed, the new names)``."""
+    from aquakin.schema.loader import shipped_model_data
+    from tests.model_variants import compiled, renamed_species, with_renamed_species
+
+    data = shipped_model_data(request.param)
+    renamed = compiled(with_renamed_species(data))
+    return aquakin.load_model(request.param), renamed, renamed_species(data)
+
+
+def test_a_renamed_lumped_tss_state_is_still_the_model_s_tss(renamed_tss):
+    """The TSS state is the species declared ``lumped_tss``, whatever its name
+    (#1613: a name list made a renamed ASM3 ``XSS`` fall back to 0.75 on every
+    particulate, XH from 0.9 and XSTO from 0.6)."""
+    from aquakin.plant._constants import lumped_tss_state, tss_weights
+
+    shipped, renamed, names = renamed_tss
+    state = names[lumped_tss_state(shipped)]
+    assert lumped_tss_state(renamed) == state
+    want = {names[s]: w for s, w in tss_weights(shipped).items()}
+    assert tss_weights(renamed) == want
+    assert want[state] == 0.0 and len(set(want.values())) > 2
+    W = measure_map(renamed, ("TSS",)).W[:, 0]
+    np.testing.assert_array_equal(W, np.eye(renamed.n_species)[renamed.species_index[state]])
+
+
+_TSS_TOY = """
+model: {{name: toy_tss, version: "1.0"}}
+species:
+  - {{name: XB, units: g_COD/m3, phase: particulate}}
+  - {{name: solids, units: g_TSS/m3, phase: {phase}{flag}}}
+  - {{name: other, units: g_TSS/m3, phase: particulate{other_flag}}}
+parameters:
+  k: {{value: 1.0}}
+reactions:
+  - name: growth
+    rate: "k * [XB]"
+    stoichiometry: {{XB: 1, solids: 0.9}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("phase", "flag", "other_flag", "match"),
+    [
+        ("particulate", ", lumped_tss: true", ", lumped_tss: true", "all set lumped_tss"),
+        ("soluble", ", lumped_tss: true", "", "sets lumped_tss but is in the soluble phase"),
+    ],
+)
+def test_a_model_has_at_most_one_particulate_lumped_tss_state(
+    tmp_path, phase, flag, other_flag, match
+):
+    from tests.helpers import write_yaml
+
+    body = _TSS_TOY.format(phase=phase, flag=flag, other_flag=other_flag)
+    with pytest.raises(ValueError, match=match):
+        aquakin.load_model_from_file(write_yaml(tmp_path, body))
+
+
+def test_a_particulate_in_a_tss_unit_without_a_lumped_state_warns_until_one_is_declared(tmp_path):
+    """The TSS unit only prompts the warning; following it declares the state,
+    after which the model's TSS is that state, without a warning."""
+    from aquakin.plant._constants import lumped_tss_state
+    from tests.helpers import write_yaml
+
+    plain = _TSS_TOY.format(phase="particulate", flag="", other_flag="")
+    with pytest.warns(UserWarning, match=r"\['solids', 'other'\] are particulates in a TSS unit"):
+        unflagged = aquakin.load_model_from_file(write_yaml(tmp_path, plain))
+    assert lumped_tss_state(unflagged) is None
+
+    flagged = _TSS_TOY.format(phase="particulate", flag=", lumped_tss: true", other_flag="")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, flagged))
+    assert lumped_tss_state(model) == "solids"
+    np.testing.assert_array_equal(
+        measure_map(model, ("TSS",)).W[:, 0], np.eye(3)[model.species_index["solids"]]
+    )
