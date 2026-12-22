@@ -34,6 +34,10 @@ hides the gap from the coverage number.
   step supports. Anything looser than `1e-2` needs a comment giving the reason.
   Never loosen a tolerance, widen a bound, or add `abs=` to make a failing test
   pass: find out why it moved. If the new value is right, say why in the commit.
+- **Scale a profile's RMS deviation by the measured profile's own range** (its
+  peak or plateau), never by an input total or an axis limit larger than the
+  data reach, and check once that a deviation the size of the data's scatter
+  fails: a larger scale lets a profile that misses its peak pass.
 - **Pass `abs=` explicitly to `pytest.approx` when the expected value can be
   ≲1e-10** (a sensitivity, a small loss, a rate near depletion, an exact zero):
   its default `abs=1e-12` otherwise passes any answer that size, whatever `rel`
@@ -216,9 +220,7 @@ solve's adjoint.
 
 ## Coverage before the push
 
-Codecov's patch status targets 100% of the lines a PR adds or changes. Find the
-gaps **locally**, before pushing: every push runs the whole CI again, and a push
-made only to add the test Codecov asked for is a wasted run.
+Find patch-coverage gaps **locally**, before pushing (CLAUDE.md checklist item 2):
 
 ```bash
 pytest <the tests that exercise the change> -m "not validation and not slow" \
@@ -226,13 +228,11 @@ pytest <the tests that exercise the change> -m "not validation and not slow" \
 python scripts/patch_coverage.py
 ```
 
-It lists each changed line that is missed or only partly covered (a branch not
-taken) and exits non-zero below 100%, or when a `.py` file under the packages is
-untracked (no diff sees it: commit it or `git add -N` it). For each one: write
-the test that checks what the line does, or note in the PR why it cannot be
-covered. A line covered only by `slow` tests reads as missed on an ordinary PR;
-cover it from the fast tier or say the PR needs `full-ci`. Never close a gap
-with `# pragma: no cover` or a test that only executes the line.
+For each line it reports (an untracked `.py` file needs `git add -N`), write the
+test that checks what the line does, or say in the PR why it cannot be covered.
+A line only `slow` tests cover reads as missed: cover it from the fast tier or
+say the PR needs `full-ci`. Never close a gap with `# pragma: no cover` or a
+test that only executes the line.
 
 ## What to test for a change
 

@@ -197,10 +197,9 @@ class PriorConfig:
     """The Gaussian priors on the free rate parameters.
 
     Passed as ``priors=`` to the fits (:func:`aquakin.calibrate`,
-    :func:`aquakin.profile_likelihood`, ``Plant.calibrate``), where the default
-    ``PriorConfig()`` applies the model's declared priors, and to the Fisher
-    information and design functions, where the default ``None`` leaves every
-    prior out. ``priors=None`` means no rate priors in both.
+    :func:`aquakin.profile_likelihood`, ``Plant.calibrate``) and to the Fisher
+    information and design functions. Each defaults to ``None``, no rate
+    priors; ``PriorConfig()`` applies the model's declared priors.
 
     Parameters
     ----------

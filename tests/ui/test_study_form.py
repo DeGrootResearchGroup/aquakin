@@ -43,7 +43,7 @@ STUDIES = [
         "data": "obs.csv",
         "sigma": 0.5,
         "transforms": {"asm1.muH": "positive_log"},
-        "use_priors": False,
+        "use_priors": True,
         "n_starts": 3,
         "laplace": True,
     },
