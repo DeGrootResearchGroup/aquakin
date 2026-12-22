@@ -12,9 +12,12 @@
    confidence bound on that fit: the residual sum of squares of calcium (in
    g Ca/m3) must not exceed ``J_crit,95 = 2764.8`` (Eq. 9, p. 347; value on
    p. 348, Fig. 2). The measured pH is imposed along the run as a particle
-   track (the model's pH is a fixed operating condition). The shipped rate
-   constant, 10 /d, is outside the paper's 95% confidence interval for ``k``
-   (0.0018-0.0038 /min, i.e. 2.6-5.5 /d, p. 348).
+   track (the model's pH is a fixed operating condition). With the paper's
+   ``k`` the RSS is 815. With the shipped defaults (``k = 10 /d``) it is 8765
+   against the 2764.8 bound, so it is not asserted: 10 /d is outside the
+   paper's 95% confidence interval for ``k`` (0.0018-0.0038 /min, i.e.
+   2.6-5.5 /d, p. 348). The interval's ends give 1432 (2.6 /d) and 2841
+   (5.5 /d), reproducing it.
 
 2. **Struvite conditional solubility** (Ohlinger, Young & Schroeder 1998,
    Fig. 3, curve 3, p. 3612). Curve 3 is the solubility limit
@@ -130,11 +133,16 @@ _TITRATION_VARIANT = textwrap.dedent(
 )
 
 
-@pytest.fixture(scope="module")
-def titration_model(tmp_path_factory):
-    path = tmp_path_factory.mktemp("models") / "titration.yaml"
+def load_titration_model(directory):
+    """The shipped model at the titrations' ionic strength, written to ``directory``."""
+    path = directory / "titration.yaml"
     path.write_text(_TITRATION_VARIANT)
     return aquakin.load_model_from_file(path)
+
+
+@pytest.fixture(scope="module")
+def titration_model(tmp_path_factory):
+    return load_titration_model(tmp_path_factory.mktemp("models"))
 
 
 def _track(model, ph_values, start, stop):
@@ -158,7 +166,7 @@ def _seed_index(model, C0, params, ph_values):
     raise AssertionError("the titration never reaches calcite saturation")
 
 
-def _simulate_titration(model, params, name):
+def simulate_titration(model, params, name):
     """Dissolved calcium (g/m3) at the measured sample times of one titration."""
     run = TITRATIONS[name]
     ph_values = np.asarray(PH[name])
@@ -190,20 +198,23 @@ def _simulate_titration(model, params, name):
     return np.interp(t_meas, t, ca)
 
 
+def titration_residuals(model, k_per_day):
+    """Calcium RSS (g2/m6) of each titration at the calcite rate constant ``k_per_day``."""
+    params = model.parameter_values({"calcite_precipitation.k": k_per_day})
+    residuals = {}
+    for name in TITRATIONS:
+        measured = np.array([ca for _, ca in CALCIUM[name]])
+        residuals[name] = float(np.sum((simulate_titration(model, params, name) - measured) ** 2))
+    return residuals
+
+
 def test_calcite_titrations_within_the_published_fit_confidence(titration_model):
     """Calcium RSS over the three titrations is within J_crit,95 of the paper's fit.
 
     The model runs at the paper's fitted k (0.0025 /min) with the measured pH.
     The digitizing (+/- 1 g/m3 at 36 points) adds at most about 36 to the RSS.
     """
-    params = titration_model.parameter_values(
-        {"calcite_precipitation.k": K_CALCITE_PER_MIN * MIN_PER_DAY}
-    )
-    residuals = {}
-    for name in TITRATIONS:
-        measured = np.array([ca for _, ca in CALCIUM[name]])
-        modelled = _simulate_titration(titration_model, params, name)
-        residuals[name] = float(np.sum((modelled - measured) ** 2))
+    residuals = titration_residuals(titration_model, K_CALCITE_PER_MIN * MIN_PER_DAY)
     rss = sum(residuals.values())
     assert rss <= J_CRIT_95, f"calcium RSS {rss:.0f} > J_crit,95 = {J_CRIT_95}: {residuals}"
 
@@ -224,21 +235,26 @@ OHLINGER_CURVE_3 = [
 PPS_TOLERANCE = 0.04 + 0.04 + 0.03
 
 
-def test_struvite_solubility_matches_ohlinger_without_complexes(struvite_calcite):
-    """pPs from the shipped model at I = 0.1 M matches Ohlinger's Fig. 3 curve 3."""
-    model = struvite_calcite
-    params = model.default_parameters()
-    # 1 umol/L of each ion: its own contribution to the ionic strength is
-    # negligible, so the activities are those of the shipped 0.1 M background,
-    # the fixed ionic strength of the curve.
+def struvite_pps(model, ph):
+    """pPs, -log10 of the conditional solubility product in (mol/L)^3, at ``ph`` and 25 degC.
+
+    1 umol/L of each ion: its own contribution to the ionic strength is
+    negligible, so the activities are those of the model's background alone.
+    Ps is the product of the totals at saturation, and SI = log10(IAP/Ksp) is
+    linear in log10 of that product, so Ps = product * 10**(-SI).
+    """
     trace = 1.0e-3  # mol/m3
     C = model.concentrations(
         {"S_Mg": trace, "S_NH": trace, "S_PO4": trace, "S_Ca": 0.0, "S_IC": 0.0}
     )
+    fields = {"pH": jnp.array([ph]), "T": jnp.array([T_25C])}
+    si = float(model.derived_condition_fn(C, model.default_parameters(), fields, 0)["SI_struvite"])
+    return -(3.0 * np.log10(trace * 1e-3) - si)
+
+
+def test_struvite_solubility_matches_ohlinger_without_complexes(struvite_calcite):
+    """pPs from the shipped model at I = 0.1 M matches Ohlinger's Fig. 3 curve 3."""
     for ph, pps_published in OHLINGER_CURVE_3:
-        fields = {"pH": jnp.array([ph]), "T": jnp.array([T_25C])}
-        si = float(model.derived_condition_fn(C, params, fields, 0)["SI_struvite"])
-        # Ps is the product of the totals at saturation: SI = log10(IAP/Ksp) is
-        # linear in log10 of the product, so Ps = product * 10**(-SI).
-        pps_model = -(3.0 * np.log10(trace * 1e-3) - si)
-        assert pps_model == pytest.approx(pps_published, abs=PPS_TOLERANCE), f"pH {ph}"
+        assert struvite_pps(struvite_calcite, ph) == pytest.approx(
+            pps_published, abs=PPS_TOLERANCE
+        ), f"pH {ph}"

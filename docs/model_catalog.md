@@ -250,9 +250,11 @@ dissolution from the free-ion activities at the operating pH.
   at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
   Ca²⁺ are the totals (no ion pairs), so the struvite solubility product is
   1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
-  (curve 4). The shipped calcite rate constant, 10 /d, is above that paper's
-  95% interval (2.6–5.5 /d), and the solubility products have no temperature
-  correction.
+  (curve 4). With the shipped defaults the titrations give a calcium residual
+  sum of squares of 8765 against the paper's 95% bound of 2765 (815 with the
+  paper's rate coefficient): the shipped calcite rate constant, 10 /d, is above
+  that paper's 95% interval (2.6–5.5 /d). The solubility products have no
+  temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
