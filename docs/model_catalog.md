@@ -107,7 +107,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   up, aerobic PHA consumption stops and glycogen formation consumes PAO
   biomass, so ammonium rises where the measured ammonium falls; anoxic
   phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
-  falls to about 1; and acetate uptake runs ahead of the measured uptake.
+  falls to about 1. These are structural: Meijer's lab-scale model gives
+  poly-P storage its own phosphate affinity and glycogen formation another
+  form. Kuba's acetate uptake matches with the lab-scale uptake rate and
+  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
+  acetate fed); with the shipped defaults it runs ahead of the measured
+  uptake (15–29 %).
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`

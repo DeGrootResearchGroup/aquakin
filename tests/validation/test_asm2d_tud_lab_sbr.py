@@ -67,6 +67,10 @@ Tolerances come from that scatter:
 What does not match is not asserted here; it is reported in #1630 with the
 numbers, for the owner to decide on the model:
 
+- Meijer's lab-scale set cannot be run in the aerobic and anoxic phases: its
+  poly-P storage has its own K_PO (3.1 g P/m3) and g_PP, and its glycogen
+  formation another form (eq. 6.1), neither of which the shipped model has.
+  The misses there are structural:
 - After the phosphate is taken up (from about 0.12 d), the model's aerobic PHA
   consumption stops while the measured PHB keeps falling (Smolders 8 d: 249
   against 90 g COD/m3 at the end; 20 d: 238 against 108), and glycogen
@@ -81,11 +85,16 @@ numbers, for the owner to decide on the model:
   25 degC), where the measured phosphate falls to 1-2 (RMS deviation 27 % and
   21 % of the plateau).
 - The anaerobic phosphate release at Smolders 8 and 20 d is 10 % and 14 %
-  below the measured plateau: the shipped 0.35 g P/g COD released per acetate
-  is below Smolders' 0.44 P-mol/C-mol (0.43 g P/g COD; Table II, R1) at pH 7.
-- The acetate uptake runs ahead of the measured one except at Smolders 8 d
-  (RMS deviation 22 % and 17 % of the acetate fed at Smolders 5 and 20 d,
-  15 % and 29 % at Kuba 8 and 14 d at 20 degC, more at 25 degC):
+  below the measured plateau, with the shipped and the lab-scale set alike:
+  the 0.35 g P/g COD released per acetate is Meijer's own (Table 5,
+  0.184 pH - 0.94 at pH 7), below Smolders' 0.44 P-mol/C-mol (0.43 g P/g
+  COD; Table II, R1).
+- The acetate uptake with the shipped defaults runs ahead of the measured one
+  except at Smolders 8 d (RMS deviation 22 % and 17 % of the acetate fed at
+  Smolders 5 and 20 d, 15 % and 29 % at Kuba 8 and 14 d at 20 degC, more at
+  25 degC). With the lab-scale set Meijer used for these reactors
+  (``LAB_SET``), Kuba's match (4.0 % and 4.6 %) and are asserted; Smolders 5
+  and 20 d still miss (21 % and 14 %):
   the measured uptake slows as the acetate falls, as Meijer's lab-scale
   half-saturation of 32 g COD/m3 (Table 6c) would make it, where the shipped
   4 g COD/m3 keeps it near zero order.
@@ -190,6 +199,21 @@ KUBA = {
 SMOLDERS_X_PAO = {5: 1440.0, 8: 2196.0, 20: 3600.0}
 KUBA_X_PAO = {8: 1152.0, 14: 2160.0}
 
+#: The parameter set Meijer (2004, pp. 108-109) used for the lab-scale SBRs,
+#: where it differs from the shipped (full-scale) defaults, for the processes
+#: the shipped model has in the same form: the anaerobic acetate uptake rate
+#: (Table 6c: 9.67 for the A/O SBR, 4.3 for the A2 SBR, g COD/(g COD d) at
+#: 20 degC), its half-saturation constant (Table 6c, A/O: 32 g COD/m3, from
+#: Smolders et al. 1995a; Kuba et al. 1996, Table I, give the same 1.0 mmol
+#: C/L for the A2 SBR) and the PAOs' nitrate constant (Table 6c: 1.4 g N/m3).
+#: Its poly-P storage (own K_PO 3.1 and g_PP) and glycogen formation (eq. 6.1,
+#: kGLY 5.83) have forms the shipped model does not, so the set is used only
+#: for the anaerobic phase, which neither touches.
+LAB_SET = {
+    "A/O": {"qAc": 9.67, "Kac": 32.0, "KNO_PAO": 1.4},
+    "A2": {"qAc": 4.3, "Kac": 32.0, "KNO_PAO": 1.4},
+}
+
 #: The cases: (data, sludge age).
 CASES = {f"smolders-{srt}d": (SMOLDERS, srt) for srt in SMOLDERS_X_PAO} | {
     f"kuba-{srt}d": (KUBA, srt) for srt in KUBA_X_PAO
@@ -207,7 +231,7 @@ SMOLDERS_VOLUME = 2e-3  # m3
 #: Oxygen saturation at 20 degC; the measured DO stayed above half of it.
 DO_SAT = float(oxygen_saturation(SMOLDERS_T))
 #: kLa (1/d) that holds the DO above half saturation through the aerobic
-#: phase's oxygen demand (checked in ``_smolders_cycle``).
+#: phase's oxygen demand (checked in ``smolders_cycle``).
 SMOLDERS_KLA = 2000.0
 
 # Kuba et al. (1996), p. 687.
@@ -260,6 +284,23 @@ def _series(case, name, t_min=0.0, t_max=None):
     return pts[keep, 0], pts[keep, 1]
 
 
+def lab_parameters(model, system):
+    """The model's parameters with Meijer's lab-scale SBR values (``system``
+    ``"A/O"`` for Smolders, ``"A2"`` for Kuba)."""
+    params = model.default_parameters()
+    for name, value in LAB_SET[system].items():
+        params = params.at[model.param_index[name]].set(value)
+    return params
+
+
+def _plant_parameters(plant, model, params):
+    """A plant's parameters with its model block set to ``params``."""
+    full = plant.default_parameters()
+    for name, index in model.param_index.items():
+        full = full.at[plant.parameter_index(f"{model.name}.{name}")].set(params[index])
+    return full
+
+
 def _smolders_start(model, srt):
     data = SMOLDERS[srt]
     t_po4, po4 = data["PO4"][0]
@@ -300,15 +341,19 @@ def _smolders_aerobic_plant(model, C0):
     return plant
 
 
-def _smolders_cycle(model, srt):
-    """The modelled Smolders cycle: times (d) and ``{species: values}``."""
+def smolders_cycle(model, srt, params=None):
+    """The modelled Smolders cycle: times (d) and ``{species: values}``, at
+    the shipped parameters or at ``params``."""
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
     t_an = jnp.linspace(0.0, SMOLDERS_ANAEROBIC, N_SAVE)
-    anaerobic = reactor.solve(_smolders_start(model, srt), (0.0, SMOLDERS_ANAEROBIC), t_eval=t_an)
+    anaerobic = reactor.solve(
+        _smolders_start(model, srt), (0.0, SMOLDERS_ANAEROBIC), t_eval=t_an, params=params
+    )
     plant = _smolders_aerobic_plant(model, anaerobic.C[-1])
     t_ae = jnp.linspace(SMOLDERS_ANAEROBIC, SMOLDERS_END, N_SAVE)
     aerobic = plant.solve(
         t_span=(SMOLDERS_ANAEROBIC, SMOLDERS_END),
+        params=None if params is None else _plant_parameters(plant, model, params),
         t_eval=t_ae,
         y0=plant.initial_state({"tank": anaerobic.C[-1]}),
         rtol=1e-7,
@@ -373,8 +418,9 @@ def _kuba_influent(model):
     )
 
 
-def _kuba_cycle(model, srt, T):
-    """The modelled Kuba cycle at temperature ``T`` (K)."""
+def kuba_cycle(model, srt, T, params=None):
+    """The modelled Kuba cycle at temperature ``T`` (K), at the shipped
+    parameters or at ``params``."""
     phases = [
         SBRPhase("fill", KUBA_FILL, feed=True),
         SBRPhase("anaerobic", KUBA_ANAEROBIC - KUBA_FILL, mixed=True),
@@ -404,7 +450,13 @@ def _kuba_cycle(model, srt, T):
     plant.add_influent("feed", _kuba_influent(model), to="sbr.feed")
     t_end = _cycle_end(KUBA)
     t = jnp.linspace(0.0, t_end, 2 * N_SAVE)
-    sol = plant.solve(t_span=(0.0, t_end), t_eval=t, rtol=1e-7, atol=1e-9)
+    sol = plant.solve(
+        t_span=(0.0, t_end),
+        t_eval=t,
+        rtol=1e-7,
+        atol=1e-9,
+        params=None if params is None else _plant_parameters(plant, model, params),
+    )
     return np.asarray(t), {name: np.asarray(sol.C_named("sbr", name)) for name in model.species}
 
 
@@ -412,9 +464,9 @@ def _kuba_cycle(model, srt, T):
 def cycles(asm2d_tud):
     """Each case's modelled cycles: one for Smolders (20 degC), one at each end
     of Kuba's 20-25 degC."""
-    runs = {f"smolders-{srt}d": [_smolders_cycle(asm2d_tud, srt)] for srt in SMOLDERS_X_PAO}
+    runs = {f"smolders-{srt}d": [smolders_cycle(asm2d_tud, srt)] for srt in SMOLDERS_X_PAO}
     for srt in KUBA_X_PAO:
-        runs[f"kuba-{srt}d"] = [_kuba_cycle(asm2d_tud, srt, T) for T in KUBA_T]
+        runs[f"kuba-{srt}d"] = [kuba_cycle(asm2d_tud, srt, T) for T in KUBA_T]
     return runs
 
 
@@ -486,6 +538,37 @@ def test_acetate_uptake_profile_matches(cycles, case):
     t_min = 0.0 if data is SMOLDERS else KUBA_FILL - 0.001
     end = _anaerobic_end(data)
     rms = _best(cycles, case, lambda c: _rms(c, case, "Ac", "SA", t_min, end, ACETATE_FED))
+    assert rms <= REL_TOL
+
+
+#: The cases whose acetate uptake matches with Meijer's lab-scale set.
+LAB_SET_CASES = ("kuba-8d", "kuba-14d", "smolders-8d")
+
+
+@pytest.fixture(scope="module")
+def lab_cycles(asm2d_tud):
+    """The cases of ``LAB_SET_CASES`` run with Meijer's lab-scale set."""
+    runs = {}
+    for case in LAB_SET_CASES:
+        data, srt = CASES[case]
+        if data is SMOLDERS:
+            runs[case] = [smolders_cycle(asm2d_tud, srt, lab_parameters(asm2d_tud, "A/O"))]
+        else:
+            params = lab_parameters(asm2d_tud, "A2")
+            runs[case] = [kuba_cycle(asm2d_tud, srt, T, params) for T in KUBA_T]
+    return runs
+
+
+@pytest.mark.parametrize("case", LAB_SET_CASES)
+def test_acetate_uptake_profile_matches_with_the_lab_scale_set(lab_cycles, case):
+    """With Meijer's lab-scale acetate uptake rate and half-saturation
+    (``LAB_SET``), the anaerobic acetate profile is within 10 % of the acetate
+    fed in RMS deviation (Kuba 8 d: 4.0 %, 14 d: 4.6 %; Smolders 8 d: 5.9 %).
+    With the shipped defaults Kuba's misses (14.6 % and 28.7 %)."""
+    data, _ = CASES[case]
+    t_min = 0.0 if data is SMOLDERS else KUBA_FILL - 0.001
+    end = _anaerobic_end(data)
+    rms = _best(lab_cycles, case, lambda c: _rms(c, case, "Ac", "SA", t_min, end, ACETATE_FED))
     assert rms <= REL_TOL
 
 
