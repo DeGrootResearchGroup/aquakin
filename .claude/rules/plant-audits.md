@@ -200,7 +200,8 @@ paths:
   first order in the save spacing; every per-time term runs over the saved times plus a point either side
   of each switch, so a new per-time term reads `t` and the states from the solution `mass_balance` passes it.
   **A liquid outlet carries no headspace state** (the ADM1 digester zeroes its gas states in the effluent,
-  as the headspace digester's outlet has none): a boundary balance counts every outlet concentration as liquid.
+  as the headspace digester's outlet has none), and `balance._flux` counts no gas-phase species at a
+  boundary, in or out: no unit takes gas from its feed.
   **Every per-time term is one `jax.vmap` over the saved times, never a loop
   over them** (#1287): the influents through `flow_setpoint.plant_influent_over_times` (at the run's `params`),
   a unit's `reaction_volumes` and `gas_export` through `_over_saved_states`,

@@ -155,8 +155,8 @@ shipped model is: `docs/model_catalog.md`.
 - **Every shipped model with a composition declares it on every species**,
   as expressions of its own fractions, in grams per gram (or mole) of the
   species' own measure (ADM1: `14 * N_bac` g N/g COD; `S_IN` `14` g N/mol), so
-  no name picks a unit factor. Mark a dissolved gas `dissolved_gas: true`,
-  never by its name. A model that `extends:` one and adds species declares
+  no name picks a unit factor. Mark a dissolved gas `dissolved_gas: true` and
+  a lumped TSS state `lumped_tss: true`, never by name. A model that `extends:` one and adds species declares
   theirs. `tests/integration/test_declared_asm_composition.py` pins the ASM
   tables; change it only for a composition change the owner agreed to. A new
   sewer model declares it too (`tests/integration/test_mass_balance.py`).
