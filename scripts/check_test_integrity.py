@@ -505,16 +505,34 @@ def skip_findings(old: dict[str, str | None], new: dict[str, str | None]) -> lis
     ]
 
 
+#: A ``RECORDED*`` table named with this prefix is a floor, which may only rise
+#: (``RECORDED_FLOOR_COVERAGE``: reactions checked in full); every other
+#: ``RECORDED*`` table is a ceiling of recorded debt, which may only fall.
+FLOOR_PREFIX = "RECORDED_FLOOR"
+
+
+def is_floor(table: str) -> bool:
+    """Whether the ``RECORDED*`` table ``table`` is a floor (may only rise)."""
+    return table.startswith(FLOOR_PREFIX)
+
+
+def _kind(table: str) -> str:
+    return "floor" if is_floor(table) else "ceiling"
+
+
 def ratchet_findings(old: dict[str, str | None], new: dict[str, str | None]) -> list[Finding]:
     """
-    The ``RECORDED*`` entries that grew, were added or became expressions, and
-    the tables that stopped being literals, of tables the merge base has.
+    The ``RECORDED*`` changes that weaken a ratchet: a ceiling entry raised or
+    added, a floor entry lowered or removed, an entry or table rewritten as an
+    expression, a floor table removed, and a table replaced by one of the
+    other direction (:func:`_direction_findings`).
     """
     findings = []
-    for path, src in sorted(new.items()):
+    for path in sorted(set(old) | set(new)):
         before = recorded_entries(old.get(path))
-        lines = _assignment_lines(src)
-        for table, entries in recorded_entries(src).items():
+        after = recorded_entries(new.get(path))
+        lines = _assignment_lines(new.get(path))
+        for table, entries in after.items():
             if table not in before:
                 continue
             if entries is None:
@@ -523,6 +541,40 @@ def ratchet_findings(old: dict[str, str | None], new: dict[str, str | None]) -> 
                     findings.append(Finding(path, lines[table], why))
                 continue
             findings += _entry_findings(path, table, entries, before[table] or {})
+        old_lines = _assignment_lines(old.get(path))
+        findings += [
+            Finding(path, old_lines[table], f"removes the floor table {table}")
+            for table in sorted(before.keys() - after.keys())
+            if is_floor(table)
+        ]
+    return findings + _direction_findings(old, new)
+
+
+def _direction_findings(old: dict[str, str | None], new: dict[str, str | None]) -> list[Finding]:
+    """
+    Each ``RECORDED*`` table added where one of the other direction was
+    removed, in any changed file: a ceiling renamed to a floor (or the
+    reverse) turns the entries' growth from debt into progress, so the
+    switch itself waits for approval. The names need not match, and the two
+    may be in different files (a table moved); a new table with none removed
+    passes.
+    """
+    removed, added = [], []
+    for path in sorted(set(old) | set(new)):
+        before = set(recorded_entries(old.get(path)))
+        after = set(recorded_entries(new.get(path)))
+        removed += [(path, t) for t in sorted(before - after)]
+        added += [(path, t) for t in sorted(after - before)]
+    findings = []
+    for path, table in added:
+        gone = [f"{t} ({p})" for p, t in removed if is_floor(t) != is_floor(table)]
+        if gone:
+            other = "ceiling" if is_floor(table) else "floor"
+            why = (
+                f"adds the {_kind(table)} table {table} where the {other} table "
+                f"{', '.join(gone)} was removed, so its entries change direction"
+            )
+            findings.append(Finding(path, _assignment_lines(new.get(path))[table], why))
     return findings
 
 
@@ -532,18 +584,33 @@ def _assignment_lines(source: str | None) -> dict[str, int]:
 
 
 def _entry_findings(path: str, table: str, entries: dict, before: dict) -> list[Finding]:
-    """The entries of one ``RECORDED*`` table that grew, were added or became expressions."""
+    """The entries of one ``RECORDED*`` table that weaken it: of a ceiling, one
+    raised or added; of a floor, one lowered or removed; of either, one
+    rewritten as an expression."""
+    floor = is_floor(table)
     findings = []
     for key, (value, line) in entries.items():
         prior = before.get(key)
         if prior is None:
-            findings.append(Finding(path, line, f"adds {key!r} to {table}"))
+            if not floor:
+                findings.append(Finding(path, line, f"adds {key!r} to {table}"))
         elif isinstance(value, Expression):
             if value != prior[0]:
                 why = f"writes {table}[{key!r}] as the expression {value}"
                 findings.append(Finding(path, line, why))
-        elif isinstance(value, (int, float)) and isinstance(prior[0], (int, float)) and value > prior[0]:
-            findings.append(Finding(path, line, f"raises {table}[{key!r}] from {prior[0]} to {value}"))
+        elif isinstance(value, (int, float)) and isinstance(prior[0], (int, float)):
+            if not floor and value > prior[0]:
+                why = f"raises {table}[{key!r}] from {prior[0]} to {value}"
+                findings.append(Finding(path, line, why))
+            elif floor and value < prior[0]:
+                why = f"lowers the floor {table}[{key!r}] from {prior[0]} to {value}"
+                findings.append(Finding(path, line, why))
+    if floor:
+        findings += [
+            Finding(path, before[key][1], f"removes {key!r} from the floor table {table}")
+            for key in before
+            if key not in entries
+        ]
     return findings
 
 

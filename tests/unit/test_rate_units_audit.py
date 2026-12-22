@@ -272,7 +272,7 @@ def test_coverage_of_a_fully_declared_model_is_complete():
 # rest: the precipitation models' derived rate conditions declare no unit,
 # wats_sewer's T is in degC (not a unit the parser reads), uv_h2o2's fluence
 # unit is the model's own, and asm2d_chemp's precipitation conditions as above.
-RECORDED_COVERAGE = {
+RECORDED_FLOOR_COVERAGE = {
     "adm1": 25,
     "asm1": 8,
     "asm1_ammonia_limitation": 8,
@@ -298,13 +298,13 @@ RECORDED_COVERAGE = {
 
 
 def test_every_shipped_model_has_a_coverage_record():
-    assert sorted(RECORDED_COVERAGE) == shipped_model_names()
+    assert sorted(RECORDED_FLOOR_COVERAGE) == shipped_model_names()
 
 
-@pytest.mark.parametrize("name", sorted(RECORDED_COVERAGE))
+@pytest.mark.parametrize("name", sorted(RECORDED_FLOOR_COVERAGE))
 def test_a_shipped_model_s_unit_coverage_does_not_fall(name):
     checked = len(units_coverage(aquakin.load_model(name)).checked)
-    assert checked >= RECORDED_COVERAGE[name], f"{name}: fewer reactions checked in full"
-    assert checked == RECORDED_COVERAGE[name], (
-        f"{name}: {checked} reactions checked in full; raise its RECORDED_COVERAGE entry"
+    assert checked >= RECORDED_FLOOR_COVERAGE[name], f"{name}: fewer reactions checked in full"
+    assert checked == RECORDED_FLOOR_COVERAGE[name], (
+        f"{name}: {checked} reactions checked in full; raise its RECORDED_FLOOR_COVERAGE entry"
     )

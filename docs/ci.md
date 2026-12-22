@@ -56,7 +56,12 @@ nor concentrating it in a few files makes the whole suite fast.
   is matched, not counted), a test with fewer checks, an added `skip` / `xfail`
   (however `pytest` was imported), a loosened tolerance (also compared test by
   test through the syntax tree), a raised or added entry of an existing
-  `RECORDED*` ratchet or one written as an expression, a loosened threshold
+  `RECORDED*` ratchet or one written as an expression (a `RECORDED_FLOOR_*`
+  table, such as `RECORDED_FLOOR_COVERAGE`, counts what may only rise, so there
+  a lowered or removed entry, or the table removed, is the weakening), a table
+  added where one of the other direction was removed in any changed file
+  (whatever their names, as a ceiling renamed to a floor would turn its
+  recorded debt into progress), a loosened threshold
   constant (`MAX_*`, `*_BUDGET`, `*_ALLOWANCE`, `MIN_*`, an `ALLOWED*` entry), or
   a `pytest_*` hook of a `conftest.py` added, removed or rewritten. It needs only git and the standard library, so it installs nothing
   and finishes in seconds. When the owner agrees the change is right, the

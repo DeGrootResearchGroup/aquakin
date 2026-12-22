@@ -67,6 +67,7 @@ class TestGroup:
 '''
 
 BASE_RATCHET = 'RECORDED = {\n    "a.py": 2,\n    "b.py": 1,\n}\n'
+BASE_FLOOR = 'RECORDED_FLOOR_COVERAGE = {\n    "asm1": 8,\n    "adm1": 25,\n}\n'
 HEAD_RATCHET = (
     'RECORDED = {\n    "a.py": 3,\n    "b.py": 1,\n    "c.py": 1,\n}\n'
     'RECORDED_NEW = {\n    "d.py": 4,\n}\n'
@@ -371,6 +372,47 @@ WEAKENED = {
         {"tests/unit/test_r.py": 'RECORDED = dict(**{"a.py": 2, "b.py": 1, "c.py": 9})\n'},
         ["tests/unit/test_r.py:1: writes RECORDED as an expression, so its entries cannot be compared"],
     ),
+    "a floor entry lowered and one removed": (
+        {"tests/unit/test_c.py": BASE_FLOOR},
+        {"tests/unit/test_c.py": 'RECORDED_FLOOR_COVERAGE = {\n    "asm1": 6,\n}\n'},
+        [
+            "tests/unit/test_c.py:2: lowers the floor RECORDED_FLOOR_COVERAGE['asm1'] from 8 to 6",
+            "tests/unit/test_c.py:3: removes 'adm1' from the floor table RECORDED_FLOOR_COVERAGE",
+        ],
+    ),
+    "a floor table removed": (
+        {"tests/unit/test_c.py": BASE_FLOOR + "X = 1\n"},
+        {"tests/unit/test_c.py": "X = 1\n"},
+        ["tests/unit/test_c.py:1: removes the floor table RECORDED_FLOOR_COVERAGE"],
+    ),
+    "a ceiling table renamed to a floor, the stem changed": (
+        {"tests/unit/test_r.py": BASE_RATCHET},
+        {"tests/unit/test_r.py": 'RECORDED_FLOOR_PROGRESS = {\n    "a.py": 9,\n    "b.py": 1,\n}\n'},
+        [
+            "tests/unit/test_r.py:1: adds the floor table RECORDED_FLOOR_PROGRESS where the "
+            "ceiling table RECORDED (tests/unit/test_r.py) was removed, so its entries change "
+            "direction",
+        ],
+    ),
+    "a ceiling table moved to another file as a floor": (
+        {"tests/unit/test_r.py": BASE_RATCHET + "X = 1\n"},
+        {"tests/unit/test_r.py": "X = 1\n", "tests/unit/test_s.py": BASE_FLOOR},
+        [
+            "tests/unit/test_s.py:1: adds the floor table RECORDED_FLOOR_COVERAGE where the "
+            "ceiling table RECORDED (tests/unit/test_r.py) was removed, so its entries change "
+            "direction",
+        ],
+    ),
+    "a floor table renamed to a ceiling": (
+        {"tests/unit/test_c.py": BASE_FLOOR},
+        {"tests/unit/test_c.py": BASE_FLOOR.replace("RECORDED_FLOOR_COVERAGE", "RECORDED_COVERAGE")},
+        [
+            "tests/unit/test_c.py:1: removes the floor table RECORDED_FLOOR_COVERAGE",
+            "tests/unit/test_c.py:1: adds the ceiling table RECORDED_COVERAGE where the "
+            "floor table RECORDED_FLOOR_COVERAGE (tests/unit/test_c.py) was removed, so its "
+            "entries change direction",
+        ],
+    ),
     "the root conftest's hooks renamed away": (
         {"conftest.py": "def pytest_collection_modifyitems(items):\n    mark(items)\n"},
         {"conftest.py": "def _pytest_collection_modifyitems(items):\n    mark(items)\n"},
@@ -423,6 +465,15 @@ HONEST = {
     "a RECORDED entry lowered and one removed": (
         {"tests/unit/test_r.py": BASE_RATCHET},
         {"tests/unit/test_r.py": 'RECORDED = {\n    "a.py": 1,\n}\n'},
+    ),
+    "a floor entry raised and one added": (
+        {"tests/unit/test_c.py": BASE_FLOOR},
+        {"tests/unit/test_c.py": BASE_FLOOR.replace('"asm1": 8', '"asm1": 12')
+            .replace("}\n", '    "uv_h2o2": 9,\n}\n')},
+    ),
+    "a new floor table where no ceiling was removed": (
+        {"tests/unit/test_r.py": BASE_RATCHET},
+        {"tests/unit/test_r.py": BASE_RATCHET, "tests/unit/test_s.py": BASE_FLOOR},
     ),
     "a conftest fixture changed, its hooks untouched": (
         {"tests/conftest.py": "def pytest_runtest_setup(item):\n    check(item)\n\n\ndef helper():\n    return 1\n"},

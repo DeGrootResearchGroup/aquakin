@@ -47,10 +47,10 @@ hides the gap from the coverage number.
   `xfail` is only for a documented open defect, is `strict=True`, and names the
   defect. A `skip` needs a condition that is actually about the environment.
   The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
-  before pushing) refuses a removed test, fewer checks in a test, an added
-  `skip` / `xfail`, a loosened tolerance, a raised `RECORDED` entry, a loosened
-  threshold constant of a limit test or a changed `conftest.py` hook; only the
-  owner may approve one, with the `test-weakening-approved` label.
+  before pushing) refuses a removed test, fewer checks, an added `skip` / `xfail`,
+  a loosened tolerance, a raised `RECORDED` entry (a lowered `RECORDED_FLOOR_*` one,
+  or a table switching between the two), a loosened limit constant or a changed
+  `conftest.py` hook; only the owner approves one (`test-weakening-approved`).
 - **The numbers the shipped models and benchmark plants give are recorded** in
   `tests/golden/*.json` and compared by `tests/integration/test_golden_numbers.py`.
   When one fails, find what moved them; rewrite a record
