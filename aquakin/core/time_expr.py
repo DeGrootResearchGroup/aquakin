@@ -211,9 +211,14 @@ class ClosureParser(PrecedenceParser):
 
     def __init__(self, text: str) -> None:
         super().__init__(text)
-        #: The argument of each ``step`` call, in the order read: where each
-        #: crosses zero the expression switches (:meth:`TimeExpression.switch_times`).
+        #: The argument of each ``step`` call that reads only the clock and the
+        #: constants, in the order read: where each crosses zero the expression
+        #: switches at a time known before the solve (:meth:`TimeExpression.switch_times`).
         self.step_arguments: list[Callable] = []
+        #: How many leaves read anything else (a control law's species, channels
+        #: and signals): a language counts them in its :meth:`variable` and
+        #: :meth:`bracket`, so a ``step`` of the state is not located in time.
+        self.state_reads = 0  # pragma: no mutate - equivalent: only a change in it is read
 
     def parse(self) -> Callable:
         if self.peek().kind == "EOF":
@@ -291,6 +296,7 @@ class ClosureParser(PrecedenceParser):
             )
         func, arities = spec
         self.expect("LPAREN")
+        state_reads = self.state_reads
         args = self.arglist()
         self.expect("RPAREN")
         if not accepts(name, arities, len(args)):
@@ -300,7 +306,7 @@ class ClosureParser(PrecedenceParser):
                 f"(at position {token.pos})",
                 token.pos,
             )
-        if name == "step":
+        if name == "step" and self.state_reads == state_reads:
             self.step_arguments.append(args[0])
         if len(args) > max(arities):
             # An associative built-in called on more than it is defined for:
@@ -496,7 +502,7 @@ def compile_time_expression(
         fn, _, steps = _read(value, constants, what)
         # Each a float array, as every leaf of the language is.
         defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
-        affine = tuple(arg for arg in steps if _affine_in_t(arg, defaults))
+        affine = affine_steps(steps, lambda t: _Inputs(t, defaults))
     return TimeExpression(fn, defaults, time_scale, affine)
 
 
@@ -507,9 +513,61 @@ _AFFINE_PROBES = (0.0, 1.0, 2.0, 5.0)
 _AFFINE_RTOL = 1e-9
 
 
-def _affine_in_t(arg: Callable, defaults: Mapping) -> bool:
+def affine_steps(steps, inputs_at: Callable) -> tuple:
+    """The ``step`` arguments that are affine in ``t``: those whose switch
+    :func:`step_switch_times` places, in any language built on
+    :class:`ClosureParser`.
+
+    Parameters
+    ----------
+    steps : sequence of callable
+        A parser's ``step_arguments``.
+    inputs_at : callable
+        ``inputs_at(t)`` gives what an argument is evaluated on at the clock
+        ``t`` (the expression's own), with the constants at their compiled
+        values.
+
+    Returns
+    -------
+    tuple of callable
+    """
+    with jax.ensure_compile_time_eval():
+        return tuple(arg for arg in steps if _affine_in_t(arg, inputs_at))
+
+
+def step_switch_times(steps, inputs_at: Callable) -> jnp.ndarray:
+    """The times at which the affine ``step`` arguments ``steps`` cross zero.
+
+    Each ``a t + b`` switches at ``t = -b / a``, read on what ``inputs_at(t)``
+    gives, so a switch whose time a constant sets follows that constant,
+    traced or not. A time that is not finite (a constant made the slope zero)
+    is ``-inf``, before any solve.
+
+    Parameters
+    ----------
+    steps : sequence of callable
+        Arguments :func:`affine_steps` kept.
+    inputs_at : callable
+        ``inputs_at(t)`` gives what an argument is evaluated on at the
+        caller's clock ``t``, with the constants' values of this evaluation.
+
+    Returns
+    -------
+    jnp.ndarray
+        One time per argument, shape ``(n,)``; not sorted.
+    """
+    times = []
+    for arg in steps:
+        at_zero = arg(inputs_at(jnp.asarray(0.0)))
+        slope = arg(inputs_at(jnp.asarray(1.0))) - at_zero
+        root = -at_zero / slope
+        times.append(jnp.where(jnp.isfinite(root), root, -jnp.inf))
+    return jnp.stack(times) if times else jnp.zeros((0,))
+
+
+def _affine_in_t(arg: Callable, inputs_at: Callable) -> bool:
     """Whether a ``step`` argument is affine in ``t``, at the constants' compiled
-    values: the arguments whose switch :meth:`TimeExpression.switch_times` places.
+    values: the arguments whose switch :func:`step_switch_times` places.
 
     Sampled at :data:`_AFFINE_PROBES` on the expression's own clock (a line on
     one clock is a line on any), it must have a slope and lie on its line to
@@ -517,7 +575,7 @@ def _affine_in_t(arg: Callable, defaults: Mapping) -> bool:
     such as ``sin(t)`` crosses zero where no line puts it; it is left out, and an
     interval it opens can still be stepped over.
     """
-    h = [float(arg(_Inputs(t, defaults))) for t in _AFFINE_PROBES]
+    h = [float(arg(inputs_at(t))) for t in _AFFINE_PROBES]
     slope = h[1] - h[0]
     tolerance = _AFFINE_RTOL * max(abs(v) for v in h)
     if slope == 0.0:
@@ -584,10 +642,4 @@ class TimeExpression:
         jnp.ndarray
             One time per affine ``step`` argument, shape ``(n,)``; not sorted.
         """
-        times = []
-        for arg in self._steps:
-            at_zero = arg(self._inputs(jnp.asarray(0.0), values))
-            slope = arg(self._inputs(jnp.asarray(1.0), values)) - at_zero
-            root = -at_zero / slope
-            times.append(jnp.where(jnp.isfinite(root), root, -jnp.inf))
-        return jnp.stack(times) if times else jnp.zeros((0,))
+        return step_switch_times(self._steps, lambda t: self._inputs(t, values))

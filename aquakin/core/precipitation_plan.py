@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.precipitation import PH_SPECIALS
+from aquakin.utils.unit_convert import conversion_factor
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,10 @@ class PrecipitationPlan:
 
 
 def resolve_solid_molar_mass(
-    name: str, declared: float | None, ions: Iterable[tuple[str | None, float]]
+    name: str,
+    declared: float | None,
+    ions: Iterable[tuple[str | None, float]],
+    solid_units: str,
 ) -> float:
     """The factor taking a mineral's solid state value to mol/L.
 
@@ -145,25 +149,32 @@ def resolve_solid_molar_mass(
     ions : iterable of (str or None, float)
         Each ion's ``(fraction, molar_mass)``. A pH special (``proton`` /
         ``hydroxide``) has no state, so its molar mass is not used.
+    solid_units : str
+        The solid species' declared units (``""`` when unknown). An amount per
+        volume fixes the factor itself (1000 for ``mol/m3``, 1 for
+        ``kmol/m3``), whatever molar scale the ions are on.
 
     Returns
     -------
     float
-        ``declared`` when given; otherwise the molar mass every state-backed
-        ion shares, the units of an all-molar mineral (1000 for mol/m3 ions
-        and a mol/m3 solid).
+        ``declared`` when given. Otherwise, when the state-backed ions share
+        one molar mass: the factor ``solid_units`` implies if it is an amount
+        per volume (so ions in ``kmol/m3`` and a solid in ``mol/m3`` give
+        1000), else that shared molar mass (the solid's units are blank,
+        unreadable or a mass).
 
     Raises
     ------
     ValueError
-        If ``declared`` is not given and the state-backed ions do not share one
-        molar mass (or there is none), so the solid's units cannot be inferred.
+        If ``declared`` is not given and the state-backed ions do not share
+        one molar mass (or there is none), whatever ``solid_units`` is.
     """
     if declared is not None:
         return float(declared)
     factors = {float(mm) for frac, mm in ions if frac not in PH_SPECIALS}
     if len(factors) == 1:
-        return factors.pop()
+        per_litre = _molar_per_litre(solid_units)
+        return factors.pop() if per_litre is None else 1.0 / per_litre
     found = f"values {sorted(factors)} differ" if factors else "are none (no ion has a state)"
     raise ValueError(
         f"mineral {name!r}: its ions' molar_mass {found}, so the solid's units "
@@ -173,7 +184,20 @@ def resolve_solid_molar_mass(
     )
 
 
-def plan_precipitation(block: Mapping, species_index: Mapping[str, int]) -> PrecipitationPlan:
+def _molar_per_litre(units: str) -> float | None:
+    """The factor taking a state in ``units`` to mol/L, or ``None`` when
+    ``units`` is blank, unreadable or not an amount per volume (a mass)."""
+    try:
+        return conversion_factor(units, "mol/L")
+    except ValueError:
+        return None
+
+
+def plan_precipitation(
+    block: Mapping,
+    species_index: Mapping[str, int],
+    species_units: Mapping[str, str] | None = None,
+) -> PrecipitationPlan:
     """Resolve a validated ``precipitation:`` block against the state's species.
 
     Parameters
@@ -185,6 +209,10 @@ def plan_precipitation(block: Mapping, species_index: Mapping[str, int]) -> Prec
         special given a ``species``.
     species_index : Mapping[str, int]
         Map from species name to its index in the state vector.
+    species_units : Mapping[str, str], optional
+        Each species' declared units, which fix a molar solid's factor
+        (:func:`resolve_solid_molar_mass`). Without them every solid with no
+        ``solid_molar_mass`` takes its ions' molar mass.
 
     Returns
     -------
@@ -251,6 +279,7 @@ def plan_precipitation(block: Mapping, species_index: Mapping[str, int]) -> Prec
                     name,
                     m["solid_molar_mass"],
                     ((ion["fraction"], ion["molar_mass"]) for ion in m["ions"]),
+                    (species_units or {}).get(solid, ""),
                 ),
                 ions=tuple(ions),
             )

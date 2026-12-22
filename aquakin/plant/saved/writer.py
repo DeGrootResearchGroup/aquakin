@@ -67,10 +67,12 @@ def measured_columns(plant, sol, observables, params) -> dict:
     params : array-like
         The plant's parameter vector.
     """
-    return series_columns(plant, lambda name: plant.stream(sol, name, params), observables, params)
+    return series_columns(
+        plant, lambda name: plant.stream(sol, name, params), observables, params, sol.state
+    )
 
 
-def series_columns(plant, stream_of, observables, params) -> dict:
+def series_columns(plant, stream_of, observables, params, states=None) -> dict:
     """``{"<stream>.<channel>": values}`` of measured channels over streams.
 
     Parameters
@@ -82,6 +84,10 @@ def series_columns(plant, stream_of, observables, params) -> dict:
     observables : list of PlantObservable
     params : array-like
         The plant's parameter vector.
+    states : array-like, optional
+        The plant's flat state at the streams' times, ``(n_t, n_states)``,
+        which an observable naming a unit reads its headspace species from;
+        ``None`` where no state is kept (such an observable then raises).
     """
     from aquakin.plant.calibrate import _resolve_observable_columns, measured
 
@@ -89,7 +95,7 @@ def series_columns(plant, stream_of, observables, params) -> dict:
     resolved = _resolve_observable_columns(plant, observables)[0]
     for observable, (_, m) in zip(observables, resolved, strict=True):
         s = stream_of(observable.stream)
-        values = np.asarray(measured(s.C, s.Q, s.T, m, params))
+        values = np.asarray(measured(s.C, s.Q, s.T, m, params, states))
         names = channel_names(observable) or list(s.model.species)
         for j, channel in enumerate(names):
             columns[f"{observable.stream}.{channel}"] = values[:, j]

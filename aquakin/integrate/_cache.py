@@ -89,7 +89,9 @@ def solver_cache_key(solver):
     list or dict by its items, an array by its shape and values. Any other leaf
     (a norm function) is put in the key as itself: it is compared by its own
     equality, by identity for a function, and the key holds a reference to it,
-    so nothing else is needed to keep it alive.
+    so nothing else is needed to keep it alive. Any other settings dataclass
+    (an :class:`~aquakin.integrate.IntegratorConfig`) is keyed by value the same
+    way.
     """
     if solver is None:
         return None

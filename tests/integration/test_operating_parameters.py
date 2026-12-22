@@ -1533,3 +1533,31 @@ def test_a_ratio_splitter_bounds_an_unchecked_fraction(simple_model, a, expected
     unit = plant.units["split"]
     flows = unit.flow_outputs({"in": jnp.asarray(1000.0)}, plant._params_for_unit("split", params))
     assert (float(flows["a"]), float(flows["b"])) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("ratios", "step"),
+    [({"a": 0.0, "b": 1.0}, 1e-6), ({"a": 1.0, "b": 0.0}, -1e-6),
+     ({"a": 1.0, "b": 0.0, "c": 0.0}, -1e-6), ({"a": 0.3, "b": 0.7}, 1e-6)],
+)
+def test_a_ratio_splitter_fraction_on_a_bound_has_the_whole_gradient(simple_model, ratios, step):
+    """A fraction exactly on a bound (0, or the free fractions summing to 1: a
+    closed bypass, everything to one port) has the derivative of the fraction
+    inside the bounds, the one-sided finite difference taken into them, which
+    conserves flow: the outlet flows' derivatives sum to 0. The bounds' ties
+    once gave each side half the gradient (#1637)."""
+    unit = RatioSplitter(name="split", model=simple_model, output_port_ratios=ratios)
+    plant = _plant(simple_model, unit, "split.in")
+    params = plant._coerce_params(plant.default_parameters())
+    i = plant.parameter_index("split.a")
+
+    def flows(p):
+        out = unit.flow_outputs({"in": jnp.asarray(1000.0)}, plant._params_for_unit("split", p))
+        return jnp.stack([out[port] for port in ratios])
+
+    derivative = np.asarray(jax.jacfwd(flows)(params)[:, i])
+    one_sided = (np.asarray(flows(params.at[i].add(step))) - np.asarray(flows(params))) / step
+    np.testing.assert_allclose(derivative, one_sided, rtol=1e-6, atol=1e-6)
+    assert abs(derivative[0]) == pytest.approx(1000.0, rel=1e-12)
+    assert derivative.sum() == pytest.approx(0.0, abs=1e-9)
+    np.testing.assert_allclose(np.asarray(jax.jacrev(flows)(params)[:, i]), derivative, rtol=1e-12)

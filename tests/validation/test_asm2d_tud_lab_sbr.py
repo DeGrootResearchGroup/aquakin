@@ -73,7 +73,8 @@ numbers, for the owner to decide on the model:
 - Meijer's lab-scale set cannot be run in the aerobic and anoxic phases: its
   poly-P storage has its own K_PO (3.1 g P/m3) and g_PP, and its glycogen
   formation another form (eq. 6.1), neither of which the shipped model has.
-  The misses there are structural:
+  The calibration checks below show which of the misses there are parametric
+  and which need that structure:
 - After the phosphate is taken up (from about 0.12 d), the model's aerobic PHA
   consumption stops while the measured PHB keeps falling (Smolders 8 d: 249
   against 90 g COD/m3 at the end; 20 d: 238 against 108), and glycogen
@@ -115,6 +116,26 @@ numbers, for the owner to decide on the model:
 - The anaerobic glycogen at Smolders 20 d is not tested: the measured value
   rises during the anaerobic phase (192 at t = 0, 224-255 after), which acetate
   uptake cannot do (it consumes glycogen), so the t = 0 sample is suspect.
+
+**Calibration checks** (the end of the module; not validation, since each fits
+the data it is judged on, and they change no shipped default). A few of the
+shipped model's own rate constants, chosen as the ones the miss implicates and
+kept to the ones the data identify (KP_H, also tried, has no finite standard
+error), are fitted within literature ranges (``CALIBRATION_BOUNDS``):
+
+- parametric (the fit reaches the data within the tolerances above, every
+  parameter in range and off its bounds, asserted): the acetate uptake at
+  Smolders 5 and 20 d (qAc 4.73 and 5.60); the aerobic phase at Smolders 5 d
+  (qPHA 7.3, qGLY 0.65, qPP 0.125); the anoxic phase at Kuba 8 d (qPP 0.224,
+  etaNO_PAO 0.69, qGLY 2.1), its nitrate peak included. ``CALIBRATED`` holds
+  the values with their standard errors; qGLY is weakly identified (+-80 %).
+- not reached (the fit converges in range and off its bounds, but misses):
+  the aerobic phosphate at Smolders 8 and 20 d (RMS 13 % of the plateau,
+  qPP falling to 0.04-0.06 to keep phosphate for PHA consumption); the anoxic
+  nitrate at Kuba 14 d (20 % of its peak). Adding KP_H only takes it to its
+  upper bound (3.1 g P/m3, Meijer's lab K_PO) without reaching the data. So
+  these misses need the model's structure (poly-P storage with its own
+  phosphate affinity, a glycogen form like Meijer's eq. 6.1), not other values.
 
 References
 ----------
@@ -425,10 +446,11 @@ def _kuba_influent(model):
     )
 
 
-def kuba_cycle(model, srt, T, params=None):
-    """The modelled Kuba cycle at temperature ``T`` (K), at the shipped
-    parameters or at ``params``. It starts from the thickened heel, so its
-    particulates before the fill ends are about twice the t = 0 samples."""
+def kuba_plant(model, srt, T):
+    """Kuba's SBR at sludge age ``srt`` (d) and temperature ``T`` (K): the
+    heel, the fill and the nitrate pump as its influent. It starts from the
+    thickened heel, so its particulates before the fill ends are about twice
+    the t = 0 samples."""
     phases = [
         SBRPhase("fill", KUBA_FILL, feed=True),
         SBRPhase("anaerobic", KUBA_ANAEROBIC - KUBA_FILL, mixed=True),
@@ -456,6 +478,13 @@ def kuba_cycle(model, srt, T, params=None):
     plant = Plant("kuba_sbr", time_unit="d")
     plant.add_unit(sbr)
     plant.add_influent("feed", _kuba_influent(model), to="sbr.feed")
+    return plant
+
+
+def kuba_cycle(model, srt, T, params=None):
+    """The modelled Kuba cycle at temperature ``T`` (K), at the shipped
+    parameters or at ``params``: times (d) and ``{species: values}``."""
+    plant = kuba_plant(model, srt, T)
     t_end = _cycle_end(KUBA)
     t = jnp.linspace(0.0, t_end, 2 * N_SAVE)
     sol = plant.solve(
@@ -641,3 +670,223 @@ def test_second_phase_phb_consumption_matches(cycles, case):
     scale = _plateau(case, "PHB")
     rms = _best(cycles, case, lambda c: _rms(c, case, "PHB", "XPHA", *_second_phase(case), scale))
     assert rms <= REL_TOL
+
+
+# ----- Calibration checks ----------------------------------------------------
+#
+# Not validation: each fits a few of the shipped model's own rate constants to
+# the data it is then judged on. Where the fit reaches the data within the
+# validation tolerance, with every parameter inside its literature range and
+# off its bounds, the miss with the shipped defaults is parametric: the model
+# can match the data with other values. Where it cannot, the miss is evidence
+# of structure (the module docstring lists both). Only the cases that reach
+# the data are asserted; the fitted values never change a shipped default.
+
+#: Literature ranges the fitted rate constants are held to (g COD or g P per
+#: g COD of PAO per day, at 20 degC; KP_H in g P/m3).
+CALIBRATION_BOUNDS = {
+    # Meijer (2004) Table 6c: 4.3 (A2 SBR) to 9.67 (A/O SBR), widened by half.
+    "qAc": (2.0, 15.0),
+    # Meijer (2004) Table 6b: 5.51; Murnleitner et al. (1997): about 3-10.
+    "qPHA": (1.0, 15.0),
+    # Meijer (2004): 0.93 (Table 6b, full scale) to 5.83 (Table 6c, lab scale).
+    "qGLY": (0.1, 6.0),
+    # Meijer (2004) Table 6b: 0.10; a factor of five either way.
+    "qPP": (0.02, 0.5),
+    # Meijer (2004) Table 6b: 0.8; anoxic factors 0.2-1.0 (Henze et al. 1999).
+    "etaNO_PAO": (0.2, 1.0),
+}
+
+#: The fitted values as (value, Laplace standard error) that the checks below
+#: reach, for the record and the documentation's model-against-data figures.
+CALIBRATED = {
+    "smolders-5d": {
+        "anaerobic": {"qAc": (4.73, 0.04)},
+        "aerobic": {"qPHA": (7.3, 1.7), "qGLY": (0.65, 0.52), "qPP": (0.125, 0.016)},
+    },
+    "smolders-20d": {"anaerobic": {"qAc": (5.60, 0.04)}},
+    "kuba-8d": {"anoxic": {"qPP": (0.224, 0.032), "etaNO_PAO": (0.69, 0.21), "qGLY": (2.1, 1.7)}},
+}
+
+#: The free parameters of each phase's fit.
+ACETATE_FIT = ("qAc",)
+AEROBIC_FIT = ("qPHA", "qGLY", "qPP")
+ANOXIC_FIT = ("qPP", "etaNO_PAO", "qGLY")
+
+
+def _observation_grid(case, names, t_min, t_max):
+    """The union of the samples of ``names`` in ``[t_min, t_max]``: times and
+    an observation matrix with NaN where a species was not sampled."""
+    series = {name: _series(case, name, t_min, t_max) for name in names}
+    times = np.unique(np.concatenate([t for t, _ in series.values()]))
+    obs = np.full((len(times), len(names)), np.nan)
+    for j, name in enumerate(names):
+        t, values = series[name]
+        obs[np.searchsorted(times, t), j] = values
+    return times, obs
+
+
+def _optimizer(free):
+    return aquakin.OptimizerConfig(
+        bounds={f"asm2d_tud.{k}": CALIBRATION_BOUNDS[k] for k in free},
+        n_starts=2,
+        max_iter=300,
+    )
+
+
+def calibrate_acetate(model, srt):
+    """Fit the acetate uptake rate to a Smolders cycle's anaerobic acetate."""
+    case = f"smolders-{srt}d"
+    t, acetate = _series(case, "Ac", 1e-6, SMOLDERS_ANAEROBIC)
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
+    return aquakin.calibrate(
+        reactor,
+        _smolders_start(model, srt),
+        observations=jnp.asarray(acetate)[:, None],
+        t_obs=jnp.asarray(t),
+        free_params=list(ACETATE_FIT),
+        observed_species=["SA"],
+        priors=None,
+        optimizer=aquakin.OptimizerConfig(
+            bounds={k: CALIBRATION_BOUNDS[k] for k in ACETATE_FIT}, n_starts=2
+        ),
+    )
+
+
+#: The aerobic fit's channels (data name, species) and noise: 5 % of each
+#: anaerobic plateau (the data's scatter) and 0.5 g N/m3 for ammonium.
+AEROBIC_CHANNELS = (("PHB", "XPHA"), ("PO4", "SPO"), ("NH4", "SNH"))
+#: The anoxic fit's channels, with 5 % of the plateau or of the nitrate peak.
+ANOXIC_CHANNELS = (("PO4", "SPO"), ("NO3", "SNO"), ("PHB", "XPHA"))
+
+
+def calibrate_aerobic(model, srt):
+    """Fit the aerobic PAO rates to a Smolders cycle's aerobic phase, from the
+    shipped model's state at the end of the anaerobic phase. Returns the fit,
+    the plant, its start, the sample times and the observations."""
+    case = f"smolders-{srt}d"
+    t, states = smolders_cycle(model, srt)
+    start = jnp.asarray([np.interp(SMOLDERS_ANAEROBIC, t, states[s]) for s in model.species])
+    plant = _smolders_aerobic_plant(model, start)
+    y0 = plant.initial_state({"tank": start})
+    times, obs = _observation_grid(
+        case, [n for n, _ in AEROBIC_CHANNELS], SMOLDERS_ANAEROBIC + 0.002, SMOLDERS_END
+    )
+    sigma = jnp.asarray([0.05 * _plateau(case, "PHB"), 0.05 * _plateau(case, "PO4"), 0.5])
+    fit = plant.calibrate(
+        jnp.asarray(obs),
+        jnp.asarray(times),
+        [f"asm2d_tud.{k}" for k in AEROBIC_FIT],
+        target="tank.out",
+        observed_channels=[s for _, s in AEROBIC_CHANNELS],
+        t_span=(SMOLDERS_ANAEROBIC, SMOLDERS_END),
+        y0=y0,
+        sigma=sigma,
+        loss="wmse",
+        priors=None,
+        laplace=True,
+        optimizer=_optimizer(AEROBIC_FIT),
+    )
+    return fit, plant, y0, times, obs
+
+
+def calibrate_anoxic(model, srt, T):
+    """Fit the anoxic PAO rates to a Kuba cycle's anoxic phase at temperature
+    ``T`` (K), from the shipped model's state at the end of the anaerobic
+    phase. Returns the fit, the plant, its start, the sample times and the
+    observations."""
+    case = f"kuba-{srt}d"
+    plant = kuba_plant(model, srt, T)
+    y0 = plant.solve(t_span=(0.0, KUBA_ANAEROBIC), rtol=1e-7, atol=1e-9).final_state
+    times, obs = _observation_grid(case, [n for n, _ in ANOXIC_CHANNELS], *_second_phase(case))
+    no3_peak = np.nanmax(obs[:, 1])
+    sigma = jnp.asarray(
+        [0.05 * _plateau(case, "PO4"), 0.05 * no3_peak, 0.05 * _plateau(case, "PHB")]
+    )
+    fit = plant.calibrate(
+        jnp.asarray(obs),
+        jnp.asarray(times),
+        [f"asm2d_tud.{k}" for k in ANOXIC_FIT],
+        target="sbr",
+        observed_channels=[s for _, s in ANOXIC_CHANNELS],
+        t_span=(KUBA_ANAEROBIC, _cycle_end(KUBA)),
+        y0=y0,
+        sigma=sigma,
+        loss="wmse",
+        priors=None,
+        laplace=True,
+        optimizer=_optimizer(ANOXIC_FIT),
+    )
+    return fit, plant, y0, times, obs
+
+
+def _fitted_rms(fit, plant, unit, y0, times, obs, channels, scales, t_span):
+    """Each channel's RMS deviation at the fitted parameters, over ``scales``."""
+    sol = plant.solve(
+        t_span=t_span, t_eval=jnp.asarray(times), params=fit.params, y0=y0, rtol=1e-7, atol=1e-9
+    )
+    out = {}
+    for j, (name, species) in enumerate(channels):
+        if name not in scales:
+            continue
+        sampled = ~np.isnan(obs[:, j])
+        modelled = np.asarray(sol.C_named(unit, species))[sampled]
+        out[name] = np.sqrt(np.mean((modelled - obs[sampled, j]) ** 2)) / scales[name]
+    return out
+
+
+def _assert_fit_inside_its_ranges(fit, free):
+    assert fit.converged
+    assert not fit.at_bound, fit.at_bound
+    for name in free:
+        lo, hi = CALIBRATION_BOUNDS[name]
+        assert lo < float(fit.params_named[f"asm2d_tud.{name}"]) < hi
+
+
+@pytest.mark.parametrize("srt", [5, 20])
+def test_calibration_check_acetate_uptake_rate_reaches_the_data(asm2d_tud, srt):
+    """Calibration, not validation: fitting the acetate uptake rate alone
+    (literature range, off its bounds) brings the Smolders 5 and 20 d acetate
+    profiles within 10 % of the acetate fed in RMS (5 d: 4.73, 5.1 %; 20 d:
+    5.60, 3.5 %), so their miss with the shipped defaults is parametric."""
+    fit = calibrate_acetate(asm2d_tud, srt)
+    assert fit.converged
+    assert not fit.at_bound, fit.at_bound
+    case = f"smolders-{srt}d"
+    cycle = smolders_cycle(asm2d_tud, srt, fit.params)
+    assert _rms(cycle, case, "Ac", "SA", 0.0, SMOLDERS_ANAEROBIC, ACETATE_FED) <= REL_TOL
+
+
+def test_calibration_check_aerobic_rates_reach_the_smolders_5d_data(asm2d_tud):
+    """Calibration, not validation: fitting qPHA, qGLY and qPP (literature
+    ranges, off their bounds) brings the Smolders 5 d aerobic PHB and
+    phosphate within 10 % of their plateaus in RMS (4.2 % and 5.3 %)."""
+    fit, plant, y0, times, obs = calibrate_aerobic(asm2d_tud, 5)
+    _assert_fit_inside_its_ranges(fit, AEROBIC_FIT)
+    case = "smolders-5d"
+    scales = {"PHB": _plateau(case, "PHB"), "PO4": _plateau(case, "PO4")}
+    rms = _fitted_rms(
+        fit, plant, "tank", y0, times, obs, AEROBIC_CHANNELS, scales,
+        (SMOLDERS_ANAEROBIC, SMOLDERS_END),
+    )
+    assert max(rms.values()) <= REL_TOL, rms
+
+
+def test_calibration_check_anoxic_rates_reach_the_kuba_8d_data(asm2d_tud):
+    """Calibration, not validation: fitting qPP, etaNO_PAO and qGLY
+    (literature ranges, off their bounds) brings the Kuba 8 d anoxic phosphate
+    and PHB within 10 % of their plateaus and the nitrate within 10 % of its
+    measured peak in RMS (4.0 %, 2.1 % and 4.9 %), at 20 degC."""
+    fit, plant, y0, times, obs = calibrate_anoxic(asm2d_tud, 8, KUBA_T[0])
+    _assert_fit_inside_its_ranges(fit, ANOXIC_FIT)
+    case = "kuba-8d"
+    scales = {
+        "PO4": _plateau(case, "PO4"),
+        "NO3": np.nanmax(obs[:, 1]),
+        "PHB": _plateau(case, "PHB"),
+    }
+    rms = _fitted_rms(
+        fit, plant, "sbr", y0, times, obs, ANOXIC_CHANNELS, scales,
+        (KUBA_ANAEROBIC, _cycle_end(KUBA)),
+    )
+    assert max(rms.values()) <= REL_TOL, rms
