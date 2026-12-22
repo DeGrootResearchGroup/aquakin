@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.param_expressions import compile_param_expression
+from aquakin.utils.unit_convert import conversion_factor
 
 
 @dataclass(frozen=True)
@@ -84,8 +85,48 @@ class DeclaredComposition:
         return out
 
 
+def parameter_content_factor(content, species_unit: str, parameter_units: dict[str, str]) -> float:
+    """The factor that brings a content written as one parameter to a content
+    per gram (or per mole) of the species' own measure.
+
+    A content is grams of its quantity per gram of the species' measure (per
+    mole, for a species in an amount of substance per volume): ``g/g`` or
+    ``g/mol``. A content that is a parameter's name is read in the unit the
+    parameter declares, so ``i_XB`` in ``g_N/kg_COD`` gives a factor of 1e-3.
+
+    Parameters
+    ----------
+    content : float or str
+        The content as written.
+    species_unit : str
+        The unit the species is declared in.
+    parameter_units : dict[str, str]
+        The model's parameter units, by name.
+
+    Returns
+    -------
+    float
+        1.0 when the content is a number or an expression of several names,
+        when the parameter or the species declares no unit the factor can be
+        read from, or when the parameter's unit is not a ratio of that kind:
+        those contents are read as written.
+    """
+    unit = parameter_units.get(content.strip(), "") if isinstance(content, str) else ""
+    if not unit:
+        return 1.0
+    for reference, expected in (("g/m3", "g/g"), ("mol/m3", "g/mol")):
+        try:
+            if conversion_factor(species_unit, reference) is None:
+                return 1.0
+            factor = conversion_factor(unit, expected)
+        except ValueError:
+            continue
+        return 1.0 if factor is None else float(factor)
+    return 1.0
+
+
 def compile_declared_composition(
-    species, param_index: dict[str, int]
+    species, param_index: dict[str, int], parameter_units: dict[str, str] | None = None
 ) -> DeclaredComposition | None:
     """Compile the species' declared ``composition:``, or ``None`` when none declares one.
 
@@ -97,6 +138,9 @@ def compile_declared_composition(
     param_index : dict[str, int]
         The model's parameter index, which an expression's names resolve
         against as model-level parameters.
+    parameter_units : dict[str, str], optional
+        The model's parameter units, by name: a content written as one
+        parameter is converted from its unit (:func:`parameter_content_factor`).
 
     Returns
     -------
@@ -113,12 +157,20 @@ def compile_declared_composition(
     declared = [s for s in species if s.composition is not None]
     if not declared:
         return None
+    units = parameter_units or {}
+    factors = {
+        (s.name, q): factor
+        for s in declared
+        for q, v in s.composition.items()
+        if (factor := parameter_content_factor(v, s.units or "", units)) != 1.0
+    }
     return compile_composition_table(
         {s.name: dict(s.composition) for s in declared},
         frozenset(s.name for s in declared if s.excluded_from_lab_cod),
         param_index,
         nitrogen_forms={s.name: f for s in declared if (f := s.nitrogen_form) is not None},
         dissolved_gases=frozenset(s.name for s in declared if s.dissolved_gas),
+        content_factors=factors,
     )
 
 
@@ -129,6 +181,7 @@ def compile_composition_table(
     *,
     nitrogen_forms: dict[str, str],
     dissolved_gases: frozenset[str] = frozenset(),
+    content_factors: dict[tuple[str, str], float] | None = None,
 ) -> DeclaredComposition:
     """Compile a composition table as written against a parameter index.
 
@@ -146,6 +199,9 @@ def compile_composition_table(
         ``{species: form}`` of the species that declare a ``nitrogen_form``.
     dissolved_gases : frozenset[str], optional
         The species declared ``dissolved_gas``.
+    content_factors : dict[tuple[str, str], float], optional
+        ``{(species, quantity): factor}`` multiplying an expression content's
+        value (:func:`parameter_content_factor`); 1 for the rest.
 
     Returns
     -------
@@ -167,10 +223,17 @@ def compile_composition_table(
 
     # One compiled program gives every expression's value, so evaluating the
     # table (once per parameter probed by a measured channel's slope) is one call.
+    factors = [(content_factors or {}).get(key, 1.0) for key in keys]
+
     @jax.jit
     def values(params):
         p = jnp.asarray(params)
-        return jnp.stack([jnp.asarray(f(p), dtype=p.dtype) for f in fns])
+        return jnp.stack(
+            [
+                jnp.asarray(f(p) if c == 1.0 else f(p) * c, dtype=p.dtype)
+                for f, c in zip(fns, factors, strict=True)
+            ]
+        )
 
     return DeclaredComposition(
         table=table,

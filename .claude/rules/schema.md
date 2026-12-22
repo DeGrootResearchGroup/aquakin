@@ -123,7 +123,9 @@ shipped model is: `docs/model_catalog.md`.
   through `CompiledModel.composition(params=, electron_acceptor_cod=)`. Every
   consumer (conservation, measured channels, the mass balance) reads that one
   evaluation; do not read `species_composition` (the table as written) for
-  numbers. A model declares `composition:` on every species or on none, and
+  numbers. A content that is one parameter is read in that parameter's declared unit (`parameter_content_factor`),
+  and every audit reads contents per unit of declared concentration through `canonical_content`
+  (`_composition_matrix` in `utils/balance.py`), never raw. A model declares `composition:` on every species or on none, and
   `excluded_from_lab_cod` marks a species whose COD the lab-COD convention
   leaves out. A yield-dependent derived coefficient still belongs in the
   stoichiometry.

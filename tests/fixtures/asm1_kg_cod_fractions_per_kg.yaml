@@ -1,0 +1,15 @@
+# asm1 with its COD species and KS in kg_COD/m3 and the nitrogen fractions
+# declared in g_N/kg_COD (issue #1711, case B): consistent.
+model: {name: asm1_kg_cod_fractions_per_kg, extends: asm1}
+species:
+  - {name: SI, units: "kg_COD/m3", default_concentration: 0.03}
+  - {name: SS, units: "kg_COD/m3", default_concentration: 0.06}
+  - {name: XI, units: "kg_COD/m3", default_concentration: 0.025}
+  - {name: XS, units: "kg_COD/m3", default_concentration: 0.2}
+  - {name: XB_H, units: "kg_COD/m3", default_concentration: 0.5}
+  - {name: XB_A, units: "kg_COD/m3", default_concentration: 0.1}
+  - {name: XP, units: "kg_COD/m3", default_concentration: 0.05}
+parameters:
+  KS: {value: 0.02, units: "kg_COD/m3", bounds: [0.001, 0.2], prior: {mean: 0.02, std: 0.01}}
+  i_XB: {value: 86.0, units: "g_N/kg_COD", bounds: [40.0, 150.0], transform: positive_log, prior: {mean: 86.0, std: 6.88}}
+  i_XP: {value: 60.0, units: "g_N/kg_COD", bounds: [20.0, 100.0], transform: positive_log, prior: {mean: 60.0, std: 3.0}}

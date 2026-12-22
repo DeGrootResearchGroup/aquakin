@@ -15,6 +15,7 @@ import pytest
 import aquakin
 from aquakin.plant.measures import measure_map
 from aquakin.utils.composition import canonical_content
+from tests.conftest import FIXTURES
 from tests.helpers import write_yaml
 
 # Growth on S with yield Y; the biomass carries i_N of nitrogen, which the
@@ -161,3 +162,84 @@ def test_a_table_passed_in_is_used_instead_of_the_models_own(model):
     expected = np.zeros(model.n_species)
     expected[model.species_index["X"]] = 0.5
     np.testing.assert_array_equal(vec, expected)
+
+
+# --- a content written as a parameter is read in the parameter's unit (#1711) ---
+
+
+@pytest.fixture(scope="module")
+def asm1_kg_cod_models():
+    """``asm1`` with its COD species and ``KS`` in ``kg_COD/m3``, the nitrogen
+    fractions ``i_XB`` / ``i_XP`` left in ``g_N/g_COD`` (``"per_gram"``, whose
+    kinetics are 1000 times off in nitrogen) or declared in ``g_N/kg_COD``
+    (``"per_kg"``, consistent), each at the shipped model's state."""
+    return {
+        case: aquakin.load_model_from_file(FIXTURES / f"asm1_kg_cod_fractions_{case}.yaml")
+        for case in ("per_gram", "per_kg")
+    }
+
+
+def _shipped_state_in(model, asm1):
+    """The shipped ``asm1``'s default state written in ``model``'s units (its
+    COD species in kg rather than g)."""
+    scale = {sp: 1e-3 for sp, unit in model.species_units.items() if unit.startswith("kg")}
+    C = np.asarray(asm1.default_concentrations())
+    return np.array([C[asm1.species_index[sp]] * scale.get(sp, 1.0) for sp in model.species])
+
+
+@pytest.mark.parametrize("case", ["per_gram", "per_kg"])
+def test_a_parameter_content_is_read_in_its_declared_unit(asm1_kg_cod_models, asm1, case):
+    """The nitrogen a state holds is the shipped ``asm1``'s at the same
+    physical state (77.1 g N/m3), whether ``i_XB`` / ``i_XP`` declare
+    ``g_N/g_COD`` or ``g_N/kg_COD`` (issue #1711, owner's decision: convert).
+    Declared in ``g_N/kg_COD`` (86, 60) they used to be read as g N per g COD,
+    1000 times too much nitrogen (56 121 g N/m3)."""
+    model = asm1_kg_cod_models[case]
+    expected = float(canonical_content(asm1, "N") @ np.asarray(asm1.default_concentrations()))
+    assert expected == pytest.approx(77.1, rel=1e-9)
+    total = float(canonical_content(model, "N") @ _shipped_state_in(model, asm1))
+    assert total == pytest.approx(expected, rel=1e-12)
+
+
+def test_check_conservation_reads_contents_as_the_mass_balance_does(asm1_kg_cod_models):
+    """``check_conservation`` reads each content per unit of the species'
+    declared concentration, as ``canonical_content`` does (issue #1711).
+    Fractions left in ``g_N/g_COD`` beside biomass in ``kg_COD/m3`` give an
+    ammonia coefficient of -0.086 g N per kg of biomass formed, which carries
+    86 g N: every growth reaction loses 85.9 g N. Declared in ``g_N/kg_COD``
+    the same reactions balance nitrogen. The check used to compare raw
+    coefficients with raw contents, so it reported nothing for the first.
+    (Both models keep oxygen in ``g_O2/m3`` beside kg of biomass, so their COD
+    does not balance, which the check now reports too; nitrogen is the case.)"""
+    per_gram = asm1_kg_cod_models["per_gram"].check_conservation(quantities=["N"])
+    growth = {r: v for r, q, v in per_gram if r.endswith("growth_heterotrophs")}
+    assert set(growth) == {"aerobic_growth_heterotrophs", "anoxic_growth_heterotrophs"}
+    for residual in growth.values():
+        assert residual == pytest.approx(86.0 - 0.086, rel=1e-9)
+    assert asm1_kg_cod_models["per_kg"].check_conservation(quantities=["N"]) == []
+
+
+@pytest.mark.parametrize(
+    ("content", "species_unit", "parameter_unit", "factor"),
+    [
+        ("i_N", "kg_COD/m3", "g_N/kg_COD", 1e-3),  # per kg of the measure -> per g
+        ("i_N", "g_COD/m3", "g_N/g_COD", 1.0),  # already per gram
+        ("i_N", "mmol/m3", "g_N/mmol", 1e3),  # an amount: per mole
+        ("i_N", "g_COD/m3", "", 1.0),  # no declared unit: read as written
+        ("i_N", "widgets/m3", "g_N/kg_COD", 1.0),  # the species' unit cannot be read
+        ("i_N", "g_COD/m3", "1/d", 1.0),  # not a ratio of masses: read as written
+        ("2 * i_N", "kg_COD/m3", "g_N/kg_COD", 1.0),  # an expression: read as written
+        (0.08, "kg_COD/m3", "g_N/kg_COD", 1.0),  # a number
+    ],
+)
+def test_parameter_content_factor(content, species_unit, parameter_unit, factor):
+    """A content written as one parameter is brought to grams per gram (or per
+    mole) of the species' measure from the parameter's declared unit; a number,
+    an expression of several names, or a unit the factor cannot be read from
+    leaves the content as written."""
+    from aquakin.core.declared_composition import parameter_content_factor
+
+    units = {"i_N": parameter_unit} if parameter_unit else {}
+    assert parameter_content_factor(content, species_unit, units) == pytest.approx(
+        factor, rel=1e-12
+    )
