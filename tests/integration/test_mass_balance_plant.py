@@ -191,6 +191,11 @@ def test_stateful_units_own_their_component_inventory():
     liquid_states = [i for i in range(adm1.n_species) if vol[i] != v_gas]
     assert liquid_states  # there are liquid states
     assert all(vol[i] == pytest.approx(3400.0) for i in liquid_states)
+    # The layout holds the same three species in its gas compartment.
+    held = {e.name: e.compartment for e in dig.state_layout().entries}
+    assert sorted(n for n, c in held.items() if c == "gas") == sorted(
+        ("S_gas_h2", "S_gas_ch4", "S_gas_co2")
+    )
 
 
 def _layout_inventory(unit, state, content, params):
