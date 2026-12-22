@@ -367,7 +367,6 @@ def test_cached_flow_steady_state_matches_probe(primed):
     assert np.all(np.isfinite(np.asarray(cached.state)))
 
 
-@pytest.mark.slow
 def test_no_recycle_flow_trivially_constant(primed_once_through):
     plant, _ = primed_once_through
     assert plant._recycle._flow_map_constant is True           # no recycle edges

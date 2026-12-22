@@ -186,9 +186,36 @@ def test_nitrification_produces_n2o(asmn_n2o):
     assert np.asarray(sol.C_named("SNH"))[-1] < 20.0
 
 
+def test_grad_of_the_n2o_tendency_matches_finite_difference(asmn_n2o):
+    """The fast tier's AD check of this model's rates: d(dN2O/dt)/d(eta_ND) and
+    d(dN2O/dt)/d(SO), by reverse mode through the model's right-hand side, equal
+    central differences (relative step 1e-4, so the difference is good to
+    about 1e-8 of a smooth rate). The state is the solve test's start below
+    with the hydroxylamine the ND pathway needs (none at its start). The solve
+    test differentiates the same rates through a solve: about a minute, so it
+    is slow."""
+    cond = {"T": jnp.array([293.15]), "pH": jnp.array([7.5])}
+    n2o = asmn_n2o.species.index("SN2O")
+    C0 = _C(asmn_n2o, SNH=20.0, SNO2=10.0, SO=2.0, XB_AOB=200.0, XB_NOB=50.0,
+            SS=50.0, XB_H=500.0, SNH2OH=0.5)
+    p0 = asmn_n2o.default_parameters()
+    i_nd = asmn_n2o.param_index["eta_ND"]
+    i_so = asmn_n2o.species.index("SO")
+
+    # Compiled once: the model's rates run op by op take seconds per call.
+    tendency = jax.jit(lambda p, C: asmn_n2o.dCdt(C, p, cond, 0)[n2o])
+    by_p, by_c = jax.jit(jax.grad(tendency, (0, 1)))(p0, C0)
+    g_p, g_c = float(by_p[i_nd]), float(by_c[i_so])
+    assert g_p > 0.0  # more ND-pathway N2O
+    assert g_p == pytest.approx(central_fd(lambda p: tendency(p, C0), p0, i_nd), rel=1e-6)
+    assert g_c == pytest.approx(central_fd(lambda C: tendency(p0, C), C0, i_so), rel=1e-6)
+
+
+@pytest.mark.slow  # over 4096 steps at rtol 1e-10 and a minute of compile and solve
 def test_grad_through_solve_matches_finite_difference(asmn_n2o):
     """d(final N2O)/d(eta_ND) by reverse mode through the solve equals a central
-    finite difference of the same solve, and is positive (more ND-pathway N2O)."""
+    finite difference of the same solve, and is positive (more ND-pathway N2O).
+    Slow; the rates' gradient is checked in the fast tier above."""
     r = aquakin.BatchReactor(
         asmn_n2o, aquakin.SpatialConditions.uniform(T=293.15, pH=7.5),
         settings=aquakin.SolverSettings(rtol=1e-10, atol=1e-12))
