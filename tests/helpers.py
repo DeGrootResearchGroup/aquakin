@@ -238,7 +238,7 @@ def gauss_newton_through_solve_fit(simple_model, mode, param):
     keyword arguments.
 
     The data come from a concrete solve of the same plant over the fit's span
-    ``(t_obs[0], t_obs[-1])``, saved on a denser grid that holds ``t_obs``, so
+    ``(t_obs[0], t_obs[-1])``, passed as ``t_span``, saved on a denser grid that holds ``t_obs``, so
     the compiled solve the fit needs (keyed by the number of save times) is
     first built inside the traced start-gradient Jacobian, after a concrete
     solve has run. That cached solve once closed over an array made inside the
@@ -253,6 +253,7 @@ def gauss_newton_through_solve_fit(simple_model, mode, param):
     fit = dict(
         target="tank",
         observed_channels=["B"],
+        t_span=(1.0, 20.0),
         transforms={param: "positive_log"},
         priors=None,
         optimizer=aquakin.OptimizerConfig(method="gauss_newton"),

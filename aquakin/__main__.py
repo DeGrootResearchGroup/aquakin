@@ -12,15 +12,17 @@ Commands: ``ping``, ``catalog``, ``models`` (the shipped kinetic models),
 ``model`` (``name``, optional ``path`` of a model file: one model's species
 and conditions), ``model_document`` (``name``, optional ``path``: its reactions
 and parameters as text, for editing), ``check_expression`` (``expression``,
-``model``, optional ``path``, ``kind`` ``rate`` or ``stoichiometry``,
-``reaction``, ``parameters`` the edit adds: ``ok``, ``error`` and its
+``model``, optional ``path``, ``kind`` ``rate``, ``stoichiometry`` or ``composition``,
+``reaction``, ``parameters`` and ``species`` the edit adds, ``removed_species``: ``ok``, ``error`` and its
 ``position``, the names it ``references`` and the ``unknown`` ones),
-``check_model`` (``name`` or ``path`` of a model file: its load errors, unit
+``new_species`` (``model``, optional ``path``, ``name``: a species to add,
+filled in, and whether the name can be one), ``check_model`` (``name`` or ``path`` of a model file: its load errors, unit
 audit and conservation audit, see :func:`~aquakin.plant.model_check.check_model`),
 ``check_model_edits`` (``model``, optional ``path``, ``edits``: ``ok`` and the
 ``errors`` by field), ``save_model_edits`` (``spec``, ``path`` of the
 flowsheet, ``model``, ``edits``, optional ``name`` for a model made from a
-shipped one, ``sha256``, ``base_dir``, ``dry_run``; see
+shipped one, ``sha256``, ``base_dir``, ``dry_run``; the species it removes
+are looked for in the studies of the flowsheet's folder too; see
 :mod:`aquakin.plant.model_edit`), ``check_unit`` (``kind``, ``name``, ``settings``, optional
 ``model_files`` and ``base_dir``: build a unit and report its real ports or
 the constructor's error), ``check_spec`` (``spec``, optional ``base_dir`` for
@@ -71,6 +73,7 @@ import contextlib
 import json
 import os
 import sys
+from pathlib import Path
 
 # Named here too: the worker's replies carry it, and its protocol test reads it here.
 from aquakin.study.form import UNREADABLE as UNREADABLE
@@ -98,6 +101,30 @@ def _model_edit():
     return model_edit
 
 
+def _save_model_edits(req: dict) -> dict:
+    """Save a model's edits, the studies of the flowsheet's project read for
+    the species they remove (:mod:`aquakin.study.species_references`)."""
+    from aquakin.study.species_references import study_references
+
+    path = Path(req["path"])
+    base = Path(req.get("base_dir") or path.parent)
+    source = ((req["spec"].get("models") or {}).get(req["model"]) or {}).get("source", "shipped")
+    model_file = None if source == "shipped" else base / source
+    removed = (req["edits"].get("remove") or {}).get("species") or []
+    model_edit = _model_edit()
+    plan = model_edit.plan_model_save(
+        req["spec"],
+        path,
+        model=req["model"],
+        edits=req["edits"],
+        name=req.get("name"),
+        sha256=req.get("sha256"),
+        base_dir=req.get("base_dir"),
+    )
+    plan.references += study_references(path.parent, path, removed, model_file=model_file)
+    return model_edit.write_model_save(plan, dry_run=bool(req.get("dry_run")))
+
+
 def _model_check(name, path):
     from aquakin.plant.model_check import check_model
 
@@ -123,21 +150,17 @@ def _handlers():
             kind=req.get("kind", "rate"),
             reaction=req.get("reaction"),
             parameters=req.get("parameters", ()),
+            species=req.get("species", ()),
+            removed_species=req.get("removed_species", ()),
+        ),
+        "new_species": lambda req: _model_edit().new_species(
+            req["model"], req.get("path"), req.get("name", "")
         ),
         "check_model": lambda req: _model_check(req.get("name"), req.get("path")),
         "check_model_edits": lambda req: _model_edit().check_model_edits(
             req["model"], req.get("path"), req["edits"]
         ),
-        "save_model_edits": lambda req: _model_edit().save_model_edits(
-            req["spec"],
-            req["path"],
-            model=req["model"],
-            edits=req["edits"],
-            name=req.get("name"),
-            sha256=req.get("sha256"),
-            base_dir=req.get("base_dir"),
-            dry_run=bool(req.get("dry_run")),
-        ),
+        "save_model_edits": _save_model_edits,
         "check_spec": lambda req: check_spec(req["spec"], base_dir=req.get("base_dir")),
         "read_spec": lambda req: load_spec_file(req["path"]),
         "list_studies": lambda req: _study_module().list_studies(req["project"]),

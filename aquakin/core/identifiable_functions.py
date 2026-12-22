@@ -20,7 +20,10 @@ the set complete:
    function locally. Reduction modulo a prime and evaluation at a point can
    only lower a rank, so reaching it is a proof.
 
-A column no symmetry moves is identifiable by itself and is listed as such.
+A column no symmetry moves is identifiable by itself, and is listed as such,
+when the certificate is proved. Without a proof the symmetries found may miss
+some, so neither an unmoved column nor an invariant is known to be
+identifiable, and none is listed.
 
 :func:`reparameterize` gives a model whose every column is identifiable: it
 fixes one coordinate per symmetry (a parameter at a chosen value, or an initial
@@ -130,10 +133,13 @@ class IdentifiableFunctions:
         The rank test's rank: the number of independent identifiable
         functions.
     identifiable : tuple[str, ...]
-        The columns no symmetry moves, each identifiable by itself.
+        The columns no symmetry moves, each identifiable by itself. Empty when
+        the certificate is not proved: a symmetry not found could move any of
+        them.
     functions : tuple[IdentifiableFunction, ...]
         Further identifiable functions of the columns the symmetries move,
-        each proved invariant.
+        each proved invariant. Empty when the certificate is not proved, since
+        an invariant of only some of the symmetries need not be identifiable.
     complete : bool
         Whether ``identifiable`` and ``functions`` are ``rank`` independent
         functions and the certificate is proved: every identifiable function
@@ -172,7 +178,8 @@ def identifiable_functions(
     -------
     IdentifiableFunctions
         The columns identifiable by themselves, further identifiable
-        functions, and whether together they are complete.
+        functions, and whether together they are complete. Both are empty when
+        ``certificate.proved`` is false.
 
     Raises
     ------
@@ -200,6 +207,14 @@ def identifiable_functions(
                     f"The component on '{_spell(target)}' has degree {_degree(component)}; "
                     "identifiable functions are found for affine symmetries only."
                 )
+    if not certificate.proved:
+        return IdentifiableFunctions(
+            columns=certificate.columns,
+            rank=certificate.rank,
+            identifiable=(),
+            functions=(),
+            complete=False,
+        )
     columns = [_column_symbol(c) for c in certificate.columns]
     moved = {v for field in fields for v in field}
     still = tuple(c for c, v in zip(certificate.columns, columns, strict=True) if v not in moved)
@@ -227,7 +242,7 @@ def identifiable_functions(
         rank=certificate.rank,
         identifiable=still,
         functions=tuple(found),
-        complete=certificate.proved and span.size == certificate.rank,
+        complete=span.size == certificate.rank,
     )
 
 
