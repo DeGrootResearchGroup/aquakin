@@ -42,6 +42,7 @@ from aquakin.study.common import (
     STUDIES_DIR,
     STUDY_FILE,
     StudyError,
+    takes_use_priors,
 )
 from aquakin.study.evaluation import _AerationSystem, _Costs
 from aquakin.study.integrator import PlantIntegrator
@@ -345,7 +346,7 @@ _FIELDS = {
         "boolean",
         "Use the models' priors",
         "Add the literature priors the models declare on their parameters.",
-        True,
+        False,
     ),
     "n_starts": ("integer", "Starts", "Optimizer starts (the first from the start point).", 1),
     "max_iter": ("integer", "Iterations", "Most optimizer iterations per start.", 500),
@@ -1098,6 +1099,9 @@ def _write(folder: Path, study: dict, project: Path) -> Path:
         ]
         raise StudyError("the study is not valid:\n  " + "\n  ".join(lines)) from None
     _check_kind(checked, "the study")
+    if takes_use_priors(study):
+        # Always written, so the file keeps its meaning if the default moves.
+        study["use_priors"] = checked.use_priors
     for key in ("data", "initial_state"):
         _bring_in(folder, study, key, project)
     if study.get("influents"):

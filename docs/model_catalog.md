@@ -89,7 +89,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   the defaults). There the storage processes run backwards, releasing poly-P
   and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
   The rate constants are at 20 °C and follow the temperature `T` through the
-  published 10 °C and 20 °C values. *(19 species, 21 reactions.)*
+  published 10 °C and 20 °C values. Checked against the plain-ASM2d steady
+  states of the BSM1-P benchmark plant (Gernaey & Jørgensen 2004, Fig. 5),
+  run with the paper's 15 °C parameters: the effluent suspended solids match
+  the published values; the effluent ammonium is about 12 % higher and the
+  effluent phosphate up to 8 % lower than in the paper's own implementation.
+  *(19 species, 21 reactions.)*
 
 `asm2d_tud`
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
@@ -149,6 +154,18 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
+  Validated against the batch tests of Koch et al. (2000), with their
+  calibrated parameter set (their Table 3) rather than these defaults. It
+  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
+  denitrification at 20 °C within the scatter of the measurements, with the
+  unpublished initial biomass and substrate estimated as the paper did. At
+  10 °C the calibrated set's storage rate is about 45 % above the measured
+  one. With the Gujer defaults the misfit is 3–4 times the measurements'
+  scatter. A calibration check, which fits the same data and so validates
+  nothing, shows the acetate tests can be matched with the storage rate,
+  maximum growth rate and substrate affinity inside their published ranges.
+  The 10 °C test is matched only with the growth rate at the bottom of its
+  range.
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
@@ -160,6 +177,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` with the
   coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
+  Not yet validated: at the PAO state Rieger et al. report for their batch
+  test (their Fig. 3), the model releases phosphate 1.4–1.9 times as fast as
+  measured, depending on the batch temperature, which is not reported. A calibration check matches the acetate uptake with qPHA at
+  3 /d (ASM2d's value) instead of 6, but not the level the release reaches
+  by the end of the anaerobic phase.
 
 ### Two-step nitrogen variants
 
@@ -192,7 +214,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
   AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
-  it with temperature. *(18 species, 23 reactions.)*
+  it with temperature. **Validation:** the three N₂O models reproduce the
+  N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
+  (Table 1), the data the paper calibrated on, so this is a calibration check
+  rather than an independent validation. Independent data show them failing at
+  low nitrite. In Peng et al. (2014), with nitrite under
+  2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
+  measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
+  rises, where the measured one plateaus. They also underpredict the NO
+  emissions of Pocquet's batch tests about threefold. A calibration check
+  (fitted to the same data, so not a validation) shows the model cannot match
+  those tests' NO and N₂O together: raising the NO affinity of hydroxylamine
+  oxidoreductase about 2.7-fold matches the NO, but the N₂O then falls 30 %
+  short at high nitrite, and freeing more constants drives them to their
+  bounds. Their N₂O predictions
+  rest on high-nitrite (sidestream nitritation) data and do not carry over to
+  mainstream nitrite. *(18 species, 23 reactions.)*
 
 `asm3_2step_n2o_nhx`
 : `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
@@ -202,7 +239,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   the AOB wash out of a plant such as BSM1; on total ammonium they nitrify.
   Every other process and constant is `asm3_2step_n2o`'s, and in the source
   study's nitritation tests (pH 8.3, 28 °C) the two give the same N₂O emission
-  factors. *(18 species, 23 reactions.)*
+  factors. Its validation, and its limits at low nitrite, are those of
+  `asm3_2step_n2o`. *(18 species, 23 reactions.)*
 
 `asmn_n2o`
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
@@ -219,7 +257,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   growth rate carries a temperature correction. The salt, inhibitor, and
   priority-pollutant extensions of ASMN are not included. The nitrogen demand
   that drives assimilative nitrate reduction is written in g N, correcting the
-  mixed units of the published equations.
+  mixed units of the published equations. Its AOB N₂O validation, and its
+  limits at low nitrite, are those of `asm3_2step_n2o`.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`
@@ -282,6 +321,24 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
   maintenance, hydrolysis, fermentation) coupled to the sulfur cycle —
   sulfate reduction to sulfide and chemical plus biological sulfide oxidation.
   pH is state-derived by charge balance. *(15 species, 34 reactions.)*
+  The sulfur processes are validated against the papers they come from:
+  - **Biofilm sulfide formation:** the field rates of Nielsen et al. (2008),
+    Fig. 5, with the mixed domestic and industrial rate constant (0.0045 h⁻¹).
+    With the shipped domestic-class `a_h2s` (0.0015 h⁻¹) the measured rates
+    are 3.3 times the model's (geometric mean).
+  - **Chemical oxidation:** the sterilized-wastewater batch of Nielsen et al.
+    (2006), Fig. 2a. It lies inside the band of the low-rate and high-rate
+    sets of Nielsen et al. (2004). With the shipped defaults (the average
+    set) the first oxygen pulse runs out at about 1.2 h against 1.9 h
+    measured.
+  - **Biofilm oxidation:** the reactor run of Nielsen et al. (2005), Fig. 3,
+    which lies within the replicate spread of `k_sox_f` once the
+    heterotrophic `k_12_o2` is set from the run's first aeration cycle (0.89,
+    as the paper did). With the shipped `k_12_o2` (4.0) the heterotrophs take
+    the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
+    1.0–0.01 g S/m³ measured.
+
+  The heterotrophic carbon processes have not been validated against data.
 
 ## Mineral precipitation
 
