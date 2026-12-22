@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import json
 import os
 import subprocess
 import sys
@@ -238,7 +239,9 @@ def test_the_server_offers_the_tool_only_when_allowed(tmp_path):
     assert (hints.read_only_hint, hints.destructive_hint) == (False, True)
     assert "run_python runs a Python script" in server.build_server(allow_python=True).instructions
     assert not result.is_error
-    assert '"stdout": "42\\n"' in result.content[0].text
+    # The text is the SDK's JSON of the result, whose spacing changes between
+    # releases: compare what it says, not how it is written.
+    assert json.loads(result.content[0].text)["stdout"] == "42\n"
 
 
 def test_the_command_line_flag_turns_the_tool_on(monkeypatch):

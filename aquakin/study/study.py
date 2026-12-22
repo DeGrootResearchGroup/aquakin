@@ -42,6 +42,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
+from aquakin.integrate.calibration.problem import default_t_span
 from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
     IndexInputs,
@@ -966,7 +967,7 @@ def _span(study: _Study, t) -> tuple[float, float]:
     else from 0 to the last time of ``t``, so the study's initial state is the
     plant's at 0 (as in a simulation and in ``fitted.csv``), not at the first
     sampling time."""
-    return study.t_span or (0.0, float(t[-1]))
+    return study.t_span or default_t_span(t)
 
 
 def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progress) -> list[Path]:

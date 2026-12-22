@@ -24,6 +24,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import Plant
+from aquakin.plant.clock_defaults import day_value
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
@@ -99,7 +100,7 @@ def test_gas_transfer_and_outflow_equal_adm1s_bsm2_headspace(adm1_without_headsp
     pH = float(adm1.derived_condition_fn(full, adm1.default_parameters(), {"T": [308.15]}, 0)["pH"])
     for k, gas in enumerate(("h2", "ch4", "co2")):
         entry = unit._gases[k]
-        terms = unit.kla * float(volatile_concentration(entry, C[entry.index], 308.15, pH))
+        terms = day_value(unit, "kla") * float(volatile_concentration(entry, C[entry.index], 308.15, pH))
         np.testing.assert_allclose(
             transfer[k], adm1_rate[f"transfer_{gas}"], rtol=0, atol=1e-3 * terms
         )
@@ -274,7 +275,7 @@ def test_a_gas_without_a_ph_dependence_transfers_against_its_henry_saturation(tm
     unit = HeadspaceDigesterUnit(name="d", model=model, volume=10.0)
     T, C, G = 308.15, jnp.asarray([50.0]), jnp.asarray([400.0])  # g COD per m3
     p = 400.0 * 1000.0 / 64000.0 * 8.314462618 * T  # Pa, ideal gas
-    expected = unit.kla * (50.0 - float(henry(model.gases.entries[0], T)) * p * 64.0)
+    expected = day_value(unit, "kla") * (50.0 - float(henry(model.gases.entries[0], T)) * p * 64.0)
     transfer = unit._transfer(C, G, model.default_parameters())
     assert float(transfer[0]) == pytest.approx(expected, rel=1e-12)
 

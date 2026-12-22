@@ -118,10 +118,11 @@ paths:
   layers, both `composition_mode`s + `soluble_holdup`) and the
   **`ADM1DigesterUnit`** (liquid states at `V_liq`, the three gas-headspace states
   at `V_gas`, via its own `_state_volume_vector(params)` which its `reaction_volumes`
-  also reuses for the reaction integral), and the **`SBRUnit`** (the tank at its
+  also reuses for the reaction integral), the **`SBRUnit`** (the tank at its
   `V`, plus a `feed="storage"` holding volume, `[C_s, V_s]` at the state's
   tail: an inflow the unit holds is inventory, so the balance needs no SBR
-  case). A unit holding a single well-mixed
+  case), and the **`HydraulicDelayUnit`** (its held loads in transit, `tau·L`, at the
+  run's `"<unit>.tau"`). A unit holding a single well-mixed
   liquid volume (`StorageTank` / `MBRUnit`, whose states are
   `[C…, scalar(s)]`) instead declares that volume through **`liquid_volume(state)`**,
   so its inventory is `V·C` (`PrimaryClarifier` too, returning its fixed `volume`,
@@ -199,7 +200,8 @@ paths:
   first order in the save spacing; every per-time term runs over the saved times plus a point either side
   of each switch, so a new per-time term reads `t` and the states from the solution `mass_balance` passes it.
   **A liquid outlet carries no headspace state** (the ADM1 digester zeroes its gas states in the effluent,
-  as the headspace digester's outlet has none): a boundary balance counts every outlet concentration as liquid.
+  as the headspace digester's outlet has none), and `balance._flux` counts no gas-phase species at a
+  boundary, in or out: no unit takes gas from its feed.
   **Every per-time term is one `jax.vmap` over the saved times, never a loop
   over them** (#1287): every flux term from `boundary_flux.boundary_terms` (one `unit_sweep` per
   saved time), the dose through `dose_flow_series`, then one trapezoid. A new flux term joins

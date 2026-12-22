@@ -98,15 +98,18 @@ weights as well as the state). Temperature comes from the stream's `T` scalar
 `_union_columns` observes each stream whole (species, flow, temperature when
 any set reads it) with per-set maps `(M, idx, theta0, dM)`; `_set_channels`
 adds `y_all @ dM` for a free composition parameter. Classification:
-COD clips negative (electron acceptor) entries and drops `S_h2`/`S_ch4`;
+COD clips negative (electron acceptor) entries and drops the species declared
+`dissolved_gas` (`utils.composition.dissolved_gases`; ADM1's `S_h2`/`S_ch4`);
 the nitrogen channels read each species' declared `nitrogen_form`
-(`utils.composition.nitrogen_forms`), never its name; `S_gas_*` is in nothing. TSS is a model's `XTSS`/`XSS` species or
+(`utils.composition.nitrogen_forms`), never its name; `S_gas_*` is in nothing. TSS is a model's declared `lumped_tss` species or
 the ASM1 `0.75 × ASM1_TSS_SPECIES`; a model with neither raises. A species
 named like a keyword raises (use a `Measure`). `composition_table` is the
 model's declared table; for one that declares none it finds a shipped base
 (`composition_base`: the `extends:` chain via `_aquakin_source`, else an
 unambiguous species match) and evaluates that base's table at the model's own
-parameters. The base also gives the unit factors (ADM1's kg-based contents). Unknown-channel errors keep the historic "Unknown observed
+parameters. A content is grams per gram (or mole) of the species' own measure, scaled by
+its declared unit alone (`_unit_scale`); no model name or base picks a factor (a
+base's units only refuse a species redeclared in another quantity). Unknown-channel errors keep the historic "Unknown observed
 channel" wording. The Fisher
 forward mode takes `S` from `Plant.solve_sensitivity` and maps it through the
 stream reconstruction (`outputs_at`, vmapped) with one `jax.linearize`, so it

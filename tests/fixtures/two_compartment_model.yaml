@@ -1,0 +1,21 @@
+model:
+  name: two_compartment
+  version: "1.0"
+  description: >
+    The textbook linear two-compartment model: exchange between A and B and
+    elimination from each, measured in A. From known initial states the output
+    determines k01 + k21, k02 + k12 and k12 * k21, and no rate constant alone.
+  references: []
+species:
+  - {name: A, default_concentration: 1.0, units: "g/m3"}
+  - {name: B, default_concentration: 0.0, units: "g/m3"}
+parameters:
+  k21: {value: 1.0, units: "1/d"}
+  k12: {value: 0.5, units: "1/d"}
+  k01: {value: 0.3, units: "1/d"}
+  k02: {value: 0.2, units: "1/d"}
+reactions:
+  - {name: a_to_b, rate: "k21 * [A]", stoichiometry: {A: -1, B: 1}}
+  - {name: b_to_a, rate: "k12 * [B]", stoichiometry: {B: -1, A: 1}}
+  - {name: a_out, rate: "k01 * [A]", stoichiometry: {A: -1}}
+  - {name: b_out, rate: "k02 * [B]", stoichiometry: {B: -1}}
