@@ -11,12 +11,14 @@ the loss is `"mse"` and `laplace=False`, so pass `loss="nll"`, `sigma=` and
 
 ```{warning}
 The shipped `asm1` and `adm1` models declare priors on their calibration
-parameters, and `plant.calibrate` applies them by default (`priors=aquakin.PriorConfig()`).
-With the default `loss="mse"` the prior is added to a mean squared error in the
-square of the data's units, so how strongly it pulls the fit depends on the
-units the data happen to be in. Fit with `loss="nll"` and each channel's
-`sigma` (or `sigma="estimate"`) so the prior is weighed against a likelihood,
-or pass `priors=None`.
+parameters, centred on their textbook defaults. As for a reactor fit they are
+applied only with `priors=aquakin.PriorConfig()`; on a BSM plant, which runs
+the benchmark's own ASM1 set, they pull the fit away from it (a noise-free fit
+of `bH` at its benchmark 0.3 goes to 0.61). With the default `loss="mse"` the
+prior is added to a mean squared error in the square of the data's units, so
+how strongly it pulls the fit depends on the units the data happen to be in:
+apply priors with `loss="nll"` and each channel's `sigma` (or
+`sigma="estimate"`) so they are weighed against a likelihood.
 ```
 
 ## The data of a plant fit
@@ -25,10 +27,13 @@ or pass `priors=None`.
   (`Plant(name, time_unit=...)`; days for the BSM plants) unless you pass
   `time_unit=`, and, as for a reactor fit, are strictly ascending and not
   negative.
-- **The solve runs over `t_span`**, which defaults to `(t_obs[0], t_obs[-1])`.
-  Starting it earlier, `t_span=(t_start, t_obs[-1])` with `t_start` before the
-  first sample, gives a spin-up window in which a mismatch between `y0` and the
-  real plant decays before the first observation is compared.
+- **The solve runs over `t_span`**, which defaults to `(0, t_obs[-1])`, as for
+  a reactor fit, so the first samples may come after `t = 0`. Data that start
+  late on the plant's clock (a window from day 245) are solved from 0 too:
+  pass `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start` to start nearer
+  them. A `t_start` some time before the first sample gives a spin-up window in
+  which a mismatch between `y0` and the real plant decays before the first
+  observation is compared.
 - **`y0` is the state at `t_span[0]`.** Without it the fit starts from
   `plant.initial_state()`, the units' own default states, which need not
   resemble the plant's operating point. Pass a steady state
@@ -114,10 +119,27 @@ then the sum, with the species in brackets and the measurements above named as
 they are:
 
 ```python
-PlantObservable("effluent", ("SNH", "BOD5 = 0.65*[SS] + 0.65*[XS]", "sCOD = COD - [XS] - [XI]"))
+PlantObservable("effluent", (
+    "SNH",
+    "BOD5 = 0.65*[SS] + 0.65*[XS]",
+    "sCOD = COD - [XI] - [XS] - [XB_H] - [XB_A] - [XP]",
+))
 ```
 
-It is the same thing as `Measure("BOD5", {"SS": 0.65, "XS": 0.65})`, in a form
+% invisible-code-block: python
+%
+%     import numpy as np
+%     import aquakin
+%     from aquakin.plant.measures import measure_map
+%
+%     _asm1 = aquakin.load_model("asm1")
+%     _W = measure_map(_asm1, ["sCOD = COD - [XI] - [XS] - [XB_H] - [XB_A] - [XP]"]).W[:, 0]
+%     assert {s for s, w in zip(_asm1.species, _W) if w} == {"SI", "SS"}
+
+A soluble COD subtracts every particulate species from the total, the
+biomasses and their decay products as well as `XI` and `XS`, or it counts the
+solids still in the sample. The BOD5 channel is the same thing as
+`Measure("BOD5", {"SS": 0.65, "XS": 0.65})`, in a form
 that also fits in a study file and in the flowsheet editor, where it is typed
 straight into the channels field of the study dialog. Each is reported under
 its name, so the one above gives the columns `effluent.BOD5` and

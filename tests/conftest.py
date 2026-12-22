@@ -126,6 +126,13 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def decay_with_prior():
+    """The A -> B model with a declared prior far from its rate constant, once
+    per session: the reactor and plant tests of when a declared prior applies."""
+    return aquakin.load_model_from_file(FIXTURES / "decay_with_prior_model.yaml")
+
+
+@pytest.fixture(scope="session")
 def reference_one_model():
     """``A -> B`` at ``k [A]`` with both reference concentrations at 1, so the
     default ``atol`` of each species is ``rtol``, once per session (in
@@ -236,6 +243,12 @@ def adm1():
 
 
 @pytest.fixture(scope="session")
+def wats_sewer():
+    """The shipped WATS sewer model."""
+    return aquakin.load_model("wats_sewer")
+
+
+@pytest.fixture(scope="session")
 def asm2d():
     """The shipped ASM2d."""
     return aquakin.load_model("asm2d")
@@ -245,6 +258,18 @@ def asm2d():
 def asm2d_chemp():
     """The shipped ASM2d with saturation-driven chemical-P precipitation."""
     return aquakin.load_model("asm2d_chemp")
+
+
+@pytest.fixture(scope="session")
+def struvite_calcite():
+    """The shipped ``precipitation_struvite_calcite``."""
+    return aquakin.load_model("precipitation_struvite_calcite")
+
+
+@pytest.fixture(scope="session")
+def metal_phosphate():
+    """The shipped kinetic ``precipitation_metal_phosphate``."""
+    return aquakin.load_model("precipitation_metal_phosphate")
 
 
 @pytest.fixture(scope="session")
@@ -259,6 +284,12 @@ def nitrogen_hydrolysis():
     through ``TKN = N + iX X + iI I``, which its hydrolysis conserves."""
     model = aquakin.load_model_from_file(FIXTURES / "nitrogen_hydrolysis.yaml")
     return rational_system(model, observables={"TKN": "[N] + iX*[X] + iI*[I]"})
+
+
+@pytest.fixture(scope="session")
+def asm3_2step():
+    """The shipped two-step nitrification and denitrification ASM3."""
+    return aquakin.load_model("asm3_2step")
 
 
 @pytest.fixture(scope="session")

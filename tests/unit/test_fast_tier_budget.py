@@ -26,10 +26,12 @@ def budget():
     return module
 
 
-@pytest.fixture(scope="module")
-def collected_fast_ids(budget):
-    """The fast tier's node ids, collected once for this module."""
-    return budget.fast_tier_ids()
+def _files(node_ids):
+    """The test files of ``node_ids`` that exist: collecting only those is enough
+    to tell whether the ids are in the fast tier, in seconds rather than the
+    half minute the whole tier takes."""
+    root = Path(__file__).parents[2]
+    return sorted({n.split("::")[0] for n in node_ids if (root / n.split("::")[0]).is_file()})
 
 
 def test_budget_problems_ratchet(budget):
@@ -75,19 +77,22 @@ def test_cheap_slow_tests_lists_slow_tests_under_the_threshold(budget):
     ]
 
 
-def test_fast_tier_ids_follow_the_markers(collected_fast_ids):
+def test_fast_tier_ids_follow_the_markers(budget):
     plain = "tests/integration/test_batch_simple.py::test_first_order_decay_matches_analytical"
     marked_slow = "tests/integration/test_calibrate.py::test_gauss_newton_laplace_matches_fd"
+    collected_fast_ids = budget.fast_tier_ids(paths=_files([plain, marked_slow]))
     assert plain in collected_fast_ids
     assert marked_slow not in collected_fast_ids
 
 
-def test_recorded_entries_are_fast_tier_tests(budget, collected_fast_ids):
+def test_recorded_entries_are_fast_tier_tests(budget):
     """A RECORDED entry names a test that still exists in the fast tier.
 
     Unlike the budget itself this does not depend on recorded times, so it is
     safe in the fast gate, and a renamed or removed test is caught on its PR.
     """
+    files = _files(budget.RECORDED)
+    collected_fast_ids = budget.fast_tier_ids(paths=files) if files else set()
     stale = sorted(set(budget.RECORDED) - collected_fast_ids)
     assert not stale, f"delete these RECORDED entries, no such fast-tier test: {stale}"
 
