@@ -153,7 +153,7 @@ def _add_batch_tank(plant, name, model, names, no2, hno2_start):
     )
 
 
-def _emission_factor(model, names, no2, hno2_start):
+def emission_factor(model, names, no2, hno2_start):
     """N2O formed per ammonium oxidized in one batch test."""
     so, snh = names["SO"], names["SNH"]
     plant = Plant("pocquet_batch", time_unit="d")
@@ -173,11 +173,15 @@ def _emission_factor(model, names, no2, hno2_start):
     return float(sol.C_named("tank", "SN2O")[-1]) / (NH4_SPIKE - snh_end)
 
 
+def table1_emission_factors(model, names):
+    """The model's N2O emission factor in each Table 1 batch."""
+    return np.array([emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
+
+
 @pytest.fixture(scope="module", params=sorted(MODELS))
 def emission_factors(request):
     model = request.getfixturevalue(request.param)
-    names = MODELS[request.param]
-    return np.array([_emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
+    return table1_emission_factors(model, MODELS[request.param])
 
 
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):

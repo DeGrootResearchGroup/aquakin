@@ -102,7 +102,7 @@ def _batch(model, C0, pH, scavenging, t_end, params=None):
     return np.asarray(t), np.asarray(sol.C).reshape(len(t), -1)
 
 
-def _steady_state_k(model, pH, hobr_mM, br_mM, o3_mM, k_measured):
+def steady_state_k(model, pH, hobr_mM, br_mM, o3_mM, k_measured):
     """The model's ``k_ss``: the slope of ``-ln[O3]`` over the stretch where
     ozone has fallen from half to a twentieth of its start (by then Br- and OBr-
     have reached their steady state), divided by the total bromine."""
@@ -127,7 +127,7 @@ def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     Br- reduction it gave 0.15-0.48: ozone decayed five times too slowly.)"""
     # Bounds this wide are the data's: the paper gives k2 to +/- 20 % and the
     # measured k_ss scatter about that much between neighbouring pH values.
-    ratios = np.array([_steady_state_k(model, *row) / row[-1] for row in TABLE_I])
+    ratios = np.array([steady_state_k(model, *row) / row[-1] for row in TABLE_I])
     outside = [(row[0], round(float(r), 2)) for row, r in zip(TABLE_I, ratios, strict=True) if not 0.6 <= r <= 1.15]
     assert outside == [], f"(pH, model/measured) outside 0.6-1.15: {outside}"
     assert 0.8 <= np.median(ratios) <= 1.05
