@@ -255,7 +255,7 @@ def profile_likelihood(
     observation_units: dict[str, str] | None = None,
     loss: str = "nll",
     sigma=None,
-    priors: PriorConfig | None = PriorConfig(),
+    priors: PriorConfig | None = None,
     free_ic: FreeICConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(n_starts=8),
     progress=None,

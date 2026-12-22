@@ -285,6 +285,10 @@ aquakin/
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
 │   │   │                            #   conservation audits (the worker and the MCP)
+│   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
+│   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
+│   │   │                            #   instant, from one unit_sweep
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
