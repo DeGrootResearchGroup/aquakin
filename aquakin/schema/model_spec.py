@@ -963,7 +963,9 @@ class ModelSpec(BaseModel):
             existing = {r.name for r in self.reactions}
             self.reactions = self.reactions + [
                 ReactionSpec(**r)
-                for r in _synthesize_precipitation_reactions(self.precipitation, set(species_names))
+                for r in _synthesize_precipitation_reactions(
+                    self.precipitation, {sp.name: sp.units for sp in self.species}
+                )
                 if r["name"] not in existing
             ]
         if not self.reactions:

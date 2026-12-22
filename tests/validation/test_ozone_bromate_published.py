@@ -124,25 +124,207 @@ def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     assert 0.8 <= np.median(ratios) <= 1.05
 
 
-def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
-    """Each point within 0.8-1.4 of the measured bromate, the median within
-    0.9-1.3. (The model gives 1.11-1.35, median 1.21, at ``pKa_HOBr = 9``.)"""
-    idx = {s: i for i, s in enumerate(model.species)}
+def figure_10_bromate(model, scavenging, overrides=None):
+    """Ozone exposure (mg/L min) and bromate (ug/L) along a 3 h batch run of
+    von Gunten & Hoigne (1994), Figure 10: pH 8, 1 mg/L Br-, 2 mg/L ozone,
+    ``pKa_HOBr = 9`` as the paper uses, and ``overrides`` on the shipped
+    parameters."""
+    idx = model.species_index
     C0 = np.zeros(model.n_species)
     C0[idx["O3"]] = 2.0 / MW_O3 * 1e-3
     C0[idx["Br-"]] = 1.0 / MW_BR * 1e-3
-    params = model.default_parameters().at[model.param_index["pKa_HOBr"]].set(9.0)
-    t, C = _batch(model, C0, 8.0, FIGURE_10_SCAVENGING, t_end=3 * 3600.0, params=params)
+    params = model.parameter_values({"pKa_HOBr": 9.0, **(overrides or {})})
+    t, C = _batch(model, C0, 8.0, scavenging, t_end=3 * 3600.0, params=params)
     o3_mg = C[:, idx["O3"]] * MW_O3 * 1e3
     ct = np.concatenate([[0.0], np.cumsum(0.5 * (o3_mg[1:] + o3_mg[:-1]) * np.diff(t) / 60.0)])
+    return t, ct, C[:, idx["BrO3-"]] * MW_BRO3 * 1e6
+
+
+def figure_10_ratios(model, data, scavenging, overrides=None):
+    """Modelled/measured bromate at each (exposure, bromate) point of ``data``."""
+    _, ct, bromate = figure_10_bromate(model, scavenging, overrides)
+    assert ct[-1] > data[-1][0], "the solve must reach the last measured exposure"
+    exposure, measured = np.array(data).T
+    return np.interp(exposure, ct, bromate) / measured
+
+
+def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
+    """Each point within 0.8-1.4 of the measured bromate, the median within
+    0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)"""
+    _, ct, bromate = figure_10_bromate(model, FIGURE_10_SCAVENGING)
     assert ct[-1] > FIGURE_10[-1][0], "the solve must reach the last measured exposure"
 
     exposure, measured = np.array(FIGURE_10).T
-    modelled = np.interp(exposure, ct, C[:, idx["BrO3-"]] * MW_BRO3 * 1e6)
     # Bounds this wide are the data's: the points are read from a figure, the
     # first is near the paper's 5-25 ug/L bromate detection limit, and the paper
     # itself states +/- 20-30 % between measured and modelled bromate.
-    ratios = modelled / measured
+    ratios = np.interp(exposure, ct, bromate) / measured
     outside = [(float(e), round(float(r), 2)) for e, r in zip(exposure, ratios, strict=True) if not 0.8 <= r <= 1.4]
     assert outside == [], f"(exposure, model/measured) outside 0.8-1.4: {outside}"
     assert 0.9 <= np.median(ratios) <= 1.3
+
+
+# ---------------------------------------------------------------------------
+# Calibration checks. These fit the data they are judged on, so they are not
+# validation: they ask whether any parameter set within the literature ranges
+# can reproduce a run the shipped model misses, which tells a wrong value (a
+# fit inside the ranges reaches the data) from a missing process (it reaches
+# the data only with a parameter on its bound, or not at all).
+# ---------------------------------------------------------------------------
+
+# von Gunten & Hoigne (1994), Figure 10, squares (p. 1239): the circles' run
+# without tert-butanol, so the OH radicals reach bromine. (Ozone exposure
+# mg/L min, bromate ug/L), read to about +/- 0.1 mg/L min and +/- 4 ug/L.
+FIGURE_10_SQUARES = [(3.64, 34.3), (6.65, 87.2), (9.27, 136.2), (11.58, 175.9), (13.72, 214.2), (15.59, 235.6), (18.09, 276.0)]  # fmt: skip
+# The 2.5 mM HCO3- is then the only scavenger.
+SQUARES_SCAVENGING = 2.5e-3 * 8.5e6
+# Ranges for the OH-pathway constants: twice either side of the values the
+# paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9) and of Buxton et
+# al.'s OH + Br- (1.1e9 for the net oxidation, 1.1e10 for the adduct), and for
+# k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 read with a 50 % (70)
+# or a 100 % (150) OH yield (p. 1239).
+OH_PATHWAY_BOUNDS = {
+    "OH_Br_oxidation.k_OH_Br": (1.1e8, 1.1e10),
+    "OH_HOBr_to_bromate.k_OH_HOBr": (1.0e9, 4.0e9),
+    "OH_HOBr_to_bromate.k_OH_OBr": (2.25e9, 9.0e9),
+    "O3_decay_OH.k_dec": (70.0, 150.0),
+}
+# The circles' bounds, applied to the squares.
+FIGURE_10_RATIO_RANGE, FIGURE_10_MEDIAN_RANGE = (0.8, 1.4), (0.9, 1.3)
+
+# Haag & Hoigne (1983), Figure 4 (p. 264): ozone added to an HOBr solution at
+# pH 6.5. (Time min, uM), read to +/- 0.3 min and +/- 1 uM. Ozone starts at
+# about 390 uM (the figure's curve); HOBr at about 290 uM (the first two
+# points extrapolated back); OH radicals scavenged (p. 262).
+HAAG_FIGURE_4_BROMATE = [(2.3, 7.8), (4.3, 12.2), (7.3, 18.0), (10.9, 27.4), (16.1, 28.8), (21.3, 32.8), (30.2, 35.5), (41.4, 35.6), (50.4, 36.3), (60.3, 35.5), (74.2, 35.2)]  # fmt: skip
+HAAG_FIGURE_4_HOBR = [(1.7, 285.4), (3.4, 274.2), (8.2, 259.6), (11.7, 253.3), (17.2, 244.3), (22.0, 243.4), (31.0, 242.0), (41.0, 239.6), (51.1, 238.6), (75.1, 235.8)]  # fmt: skip
+HAAG_FIGURE_4_START = {"O3": 390e-6, "HOBr": 290e-6}
+# The spread of Haag & Hoigne's own k2 (the model's k_red) over Table I.
+K_RED_RANGE = (280.0, 430.0)
+# Haag & Hoigne give k3 (the model's k2) as 100 +/- 20 (p. 264), so bromate
+# from this run carries +/- 20 %.
+HAAG_BROMATE_TOLERANCE = 0.2
+
+
+def _times_at_exposure(model, exposures, overrides):
+    """The times (s) at which the squares' run reaches each ozone exposure."""
+    t, ct, _ = figure_10_bromate(model, SQUARES_SCAVENGING, overrides)
+    return np.interp(exposures, ct, t)
+
+
+def calibrate_squares(model):
+    """Fit the four OH-pathway constants within ``OH_PATHWAY_BOUNDS`` to the
+    squares. Bromate is fitted at the times the run reaches each measured
+    exposure; ``k_dec`` moves those times a little, so they are recomputed at
+    the fitted values and the fit repeated once. Returns the fit and the
+    fitted modelled/measured ratios."""
+    exposure, measured = np.array(FIGURE_10_SQUARES).T
+    idx = model.species_index
+    C0 = np.zeros(model.n_species)
+    C0[idx["O3"]] = 2.0 / MW_O3 * 1e-3
+    C0[idx["Br-"]] = 1.0 / MW_BR * 1e-3
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(pH=8.0, OH_scavenging=SQUARES_SCAVENGING))
+    free = list(OH_PATHWAY_BOUNDS)
+    overrides = {}
+    for _ in range(2):
+        times = _times_at_exposure(model, exposure, overrides)
+        result = aquakin.calibrate(
+            reactor,
+            jnp.asarray(C0),
+            jnp.asarray(measured[:, None] / MW_BRO3 * 1e-6),
+            jnp.asarray(times),
+            free,
+            initial_params=model.parameter_values({"pKa_HOBr": 9.0, **overrides}),
+            observed_species=["BrO3-"],
+            transforms=dict.fromkeys(free, "positive_log"),
+            loss="mse",
+            priors=None,
+            optimizer=aquakin.OptimizerConfig(bounds=OH_PATHWAY_BOUNDS, n_starts=4, seed=1),
+            laplace=False,
+        )
+        overrides = dict(result.params_named)
+    return result, figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, overrides)
+
+
+def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_bound(model):
+    """With all four OH-pathway constants at the top of their ranges, the
+    squares still miss the circles' bounds (0.72-1.01, median 0.89): the
+    OH pathway cannot be made strong enough by its constants alone. (The
+    shipped values give 0.65-0.85, median 0.76.)"""
+    top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
+    ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
+    low, _ = FIGURE_10_RATIO_RANGE
+    assert np.median(ratios) < FIGURE_10_MEDIAN_RANGE[0] or ratios.min() < low
+
+
+def test_calibration_check_squares_reach_the_data_only_with_k_oh_br_on_its_lower_bound(model):
+    """The bounded fit reaches the squares (0.87-1.05) only by setting the
+    OH + Br- oxidation to its lower bound, a tenth of Buxton et al.'s value,
+    and k_dec to its upper bound: the miss is structural (the model has no
+    carbonate radicals and no Br / Br2- chemistry; issue #1656), not a wrong
+    value. Should the structure change, this fails and the verdict needs
+    revisiting."""
+    result, ratios = calibrate_squares(model)
+    low, high = FIGURE_10_RATIO_RANGE
+    assert low <= ratios.min() and ratios.max() <= high, f"fitted model/measured {np.round(ratios, 2)}"
+    assert FIGURE_10_MEDIAN_RANGE[0] <= np.median(ratios) <= FIGURE_10_MEDIAN_RANGE[1]
+    assert result.at_bound.get("OH_Br_oxidation.k_OH_Br") == "lower", result.at_bound
+
+
+def haag_figure_4(model, overrides=None):
+    """Bromate and HOBr (uM) at the sampling times of Haag & Hoigne (1983),
+    Figure 4, with ``overrides`` on the shipped parameters."""
+    idx = model.species_index
+    C0 = np.zeros(model.n_species)
+    for species, value in HAAG_FIGURE_4_START.items():
+        C0[idx[species]] = value
+    params = model.parameter_values(overrides or {})
+    out = []
+    for data, species in ((HAAG_FIGURE_4_BROMATE, "BrO3-"), (HAAG_FIGURE_4_HOBR, "HOBr")):
+        times = np.array(data)[:, 0] * 60.0
+        reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(pH=6.5, OH_scavenging=SCAVENGED))
+        sol = reactor.solve(jnp.asarray(C0), params=params, t_span=(0.0, times[-1]), t_eval=jnp.asarray(times))
+        out.append(np.asarray(sol.C).reshape(len(times), -1)[:, idx[species]] * 1e6)
+    return tuple(out)
+
+
+def calibrate_haag_k_red(model):
+    """Fit ``k_red`` within ``K_RED_RANGE`` to the Figure 4 bromate, with k2
+    at Haag & Hoigne's 100. (Bromate pins only the ratio of k2 to k_red: a
+    joint fit puts k_red on a bound and leaves k2 free along the ratio.)"""
+    idx = model.species_index
+    C0 = np.zeros(model.n_species)
+    for species, value in HAAG_FIGURE_4_START.items():
+        C0[idx[species]] = value
+    times, bromate = np.array(HAAG_FIGURE_4_BROMATE).T
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(pH=6.5, OH_scavenging=SCAVENGED))
+    name = "O3_OBr_reduction.k_red"
+    return aquakin.calibrate(
+        reactor,
+        jnp.asarray(C0),
+        jnp.asarray(bromate[:, None] * 1e-6),
+        jnp.asarray(times * 60.0),
+        [name],
+        observed_species=["BrO3-"],
+        transforms={name: "positive_log"},
+        loss="mse",
+        priors=None,
+        optimizer=aquakin.OptimizerConfig(bounds={name: K_RED_RANGE}, n_starts=4, seed=1),
+        laplace=False,
+    )
+
+
+def test_calibration_check_haag_figure_4_bromate_needs_k_red_at_the_top_of_table_1(model):
+    """The fitted k_red brings every bromate point within +/- 20 % (0.83-1.05)
+    only at the top of Haag & Hoigne's own Table I spread (above 400 of
+    280-430; with the bound opened to 100-1000 and a 1 uM reading error,
+    429 +/- 7). The shipped 330 gives 0.89-1.28. The fitted run then holds 10-14
+    uM more HOBr than measured: the measured run loses about 17 uM more HOBr
+    than its bromate accounts for, so no set fits both, and the miss is a
+    finding about the data's bromine balance rather than a parameter value."""
+    result = calibrate_haag_k_red(model)
+    k_red = result.params_named["O3_OBr_reduction.k_red"]
+    assert 400.0 < k_red <= K_RED_RANGE[1], f"fitted k_red {k_red:.0f}"
+    bromate, _ = haag_figure_4(model, {"O3_OBr_reduction.k_red": k_red})
+    ratios = bromate / np.array(HAAG_FIGURE_4_BROMATE)[:, 1]
+    assert np.all(np.abs(ratios - 1.0) <= HAAG_BROMATE_TOLERANCE), f"fitted model/measured {np.round(ratios, 2)}"

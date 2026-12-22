@@ -385,3 +385,110 @@ def test_a_digester_gas_species_edit_dilutes_as_a_digester_built_with_it(adm1):
     fresh = ADM1DigesterUnit(name="d", model=adm1, volume=3400.0, gas_species=())
     np.testing.assert_array_equal(rhs(edited), rhs(fresh))
     assert np.max(np.abs(rhs(edited) - before)) > 1e-3
+
+
+# --- the coloured-Jacobian builders follow an edit (#1645) ----------------------
+
+_DECAY_TO = """
+model:
+  name: to_{product}
+  version: "1.0"
+  description: "A -> {product}, first order."
+  references: []
+species:
+  - {{name: A, units: mol/L, default_concentration: 1.0}}
+  - {{name: B, units: mol/L, default_concentration: 0.0}}
+  - {{name: C, units: mol/L, default_concentration: 0.0}}
+conditions:
+  - {{name: T, units: K, default: 293.15}}
+reactions:
+  - name: r
+    rate: "k * [A]"
+    parameters:
+      k: {{value: 0.1, units: "s-1"}}
+    stoichiometry: {{A: -1, {product}: +1}}
+"""
+
+
+@pytest.fixture(scope="module")
+def decay_to(tmp_path_factory):
+    """``{product: model}`` for A -> B and A -> C: the same species and rate,
+    so a swap changes only the Jacobian's sparsity (which of B, C A feeds)."""
+    import aquakin
+
+    folder = tmp_path_factory.mktemp("decay_to")
+    models = {}
+    for product in ("B", "C"):
+        path = folder / f"to_{product}.yaml"
+        path.write_text(_DECAY_TO.format(product=product))
+        models[product] = aquakin.load_model_from_file(path)
+    return models
+
+
+def _decay_tank(model):
+    """A CSTR (V = 100) on ``model``, fed Q = 10 of A = 1."""
+    from aquakin.plant import CSTRUnit
+    from aquakin.plant.influent import InfluentSeries
+
+    plant = Plant("decay", time_unit="s")
+    plant.add_unit(CSTRUnit(name="tank", model=model, volume=100.0, input_port_names=["inlet"],
+                            conditions={"T": 293.15}))
+    feed = InfluentSeries(t=jnp.asarray([0.0, 100.0]), Q=jnp.full((2,), 10.0),
+                          C=jnp.asarray([[1.0, 0.0, 0.0]] * 2), model=model)
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant
+
+
+def test_a_model_swapped_in_place_gives_the_coloured_gradient_of_the_new_model(decay_to):
+    """A tank's ``model`` swapped from A -> B to A -> C after a coloured
+    gradient: the next coloured gradient of C(20) by k is the new model's,
+    against a central finite difference of the edited plant. The builders of
+    the A -> B sparsity used to be kept, giving 12.45 for 2.64 (#1645)."""
+    import jax
+
+    import aquakin
+
+    colored = aquakin.IntegratorConfig(colored_jacobian=True)
+    plant = _decay_tank(decay_to["B"])
+
+    def C_at_20(params):
+        sol = plant.solve((0.0, 20.0), t_eval=jnp.asarray([20.0]), params=params,
+                          integrator=colored)
+        return sol.C_named("tank", "C")[0]
+
+    params = plant.default_parameters()
+    jax.grad(C_at_20)(params)  # builds the A -> B builders
+    plant.units["tank"].model = decay_to["C"]
+    params = plant.default_parameters()
+    i = plant.parameter_index("to_C.r.k")
+    gradient = float(jax.grad(C_at_20)(params)[i])
+    h = 1e-5
+    central = (float(C_at_20(params.at[i].add(h))) - float(C_at_20(params.at[i].add(-h)))) / (2 * h)
+    # rtol 1e-6 adaptive solves differenced at h = 1e-5 of k = 0.1: about 1e-5.
+    assert gradient == pytest.approx(central, rel=1e-4)
+    assert gradient == pytest.approx(2.6374, rel=1e-4)
+
+
+def test_a_coloured_solve_after_an_ifas_grid_edit_is_the_new_grid_s(asm1):
+    """``n_layers`` set in place after a coloured solve: the next coloured
+    solve is that of a tank built with the new grid. The builders sized for
+    the old state used to be kept, and the solve failed on their shapes."""
+    import aquakin
+
+    colored = aquakin.IntegratorConfig(colored_jacobian=True)
+
+    def plant_of(unit):
+        p = Plant("p", time_unit="d")
+        p.add_unit(unit)
+        p.add_influent("feed", asm1.influent({"SS": 100.0, "SNH": 30.0, "SALK": 7.0}, Q=2000.0),
+                       to="r.in")
+        return p
+
+    def final(p):
+        return np.asarray(p.solve((0.0, 0.5), t_eval=jnp.asarray([0.5]),
+                                  integrator=colored).state)[-1]
+
+    plant = plant_of(_ifas(asm1))
+    final(plant)
+    plant.units["r"].n_layers = 6
+    np.testing.assert_allclose(final(plant), final(plant_of(_ifas(asm1, n_layers=6))), rtol=1e-10)

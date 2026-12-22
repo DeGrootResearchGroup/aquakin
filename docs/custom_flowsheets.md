@@ -296,8 +296,8 @@ An integrated fixed-film activated sludge (IFAS) or moving-bed biofilm reactor
 class as `IFASUnit`. By default the attached biomass is a mature film held at
 its initial inventory, while solubles diffuse and react through it. Unless
 `biofilm_initial=` gives that inventory, the film starts as the model's default
-composition scaled to a biofilm's density: `biofilm_density=`, or 1e4 g COD/m³
-when that is unset. The density counts the attached solids that carry COD; the
+composition scaled to a biofilm's density: `biofilm_density=` in the model's
+units, or 1e4 g COD/m³ (10 kg COD/m³ on a model in kg) when that is unset. The density counts the attached solids that carry COD; the
 others (ASM1's `XND` in g N, ASM2d's `XPP` in g P and its metal solids, a lumped
 TSS state) are carried with the film but not counted. A model whose attached
 solids declare no COD units has its density summed in their own units, with a

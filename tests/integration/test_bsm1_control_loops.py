@@ -267,6 +267,18 @@ def test_the_benchmark_noise_is_scaled_to_each_sensors_range(asm1):
     assert only_do.units["nitrate_sensor"].noise is None
 
 
+def test_the_benchmark_noise_keeps_its_time_unit(asm1):
+    """Scaled to the sensor's range, a record in minutes stays in minutes: one
+    week of samples ends at 7 d on the plant's clock, not 10080 d (#1635)."""
+    week = NoiseRecord([0.0, 5040.0, 10080.0], [1.0, 0.0, -1.0], time_unit="min")
+    plant = build_bsm1_closed_loop(asm1, use_takacs=False, sensors="benchmark", noise={"do": week})
+    noise = plant.units["do_sensor"].noise
+    assert noise.time_unit == "min"
+    np.testing.assert_array_equal(np.asarray(noise.value), [0.25, 0.0, -0.25])
+    assert float(noise.t[-1]) * noise.clock_factor("d") == pytest.approx(7.0, rel=1e-12)
+    assert float(noise.at(3.5, clock="d")) == 0.0
+
+
 @pytest.mark.parametrize(
     ("kwargs", "error", "message"),
     [

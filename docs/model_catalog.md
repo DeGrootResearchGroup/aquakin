@@ -35,6 +35,24 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   8 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994), Acero
   & von Gunten (2001) and Pinkernell & von Gunten (2001).
 
+  **Validated: the molecular-ozone pathway.**
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The bromate against ozone exposure of von Gunten & Hoigné (1994), Fig. 10,
+    with the OH radicals scavenged.
+
+  **Not validated: the OH-radical pathway.**
+  - **Fig. 10 without the scavenger:** the shipped model gives 0.65–0.85 of
+    the measured bromate.
+  - **Calibration check** (a fit to the same data, so not a validation): the
+    model reaches that run only with its OH + Br⁻ oxidation at a tenth of the
+    literature value and `k_dec` at the top of its range. The model has no
+    carbonate-radical or Br•/Br₂•⁻ chemistry (issue #1656), so the miss is
+    structural.
+  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the shipped model
+    gives 0.89–1.28 of the measured bromate. Matching it needs `k_red` at the
+    top of the paper's own range, and the run's measured bromine does not
+    balance.
+
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
@@ -151,6 +169,19 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   clarifier and counts in the sludge production. The worked example of the
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
+
+  **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and the
+  default 20 °C it leaves about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 59 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
+  constants, both minerals are saturated in the model. That check is close to
+  a tautology, since it shares the two solubility products with the model,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.
 
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
@@ -354,7 +385,28 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)*
+  framework. *(7 species, 2 reactions.)* Validated against the calcite
+  titrations of Kazadi Mbamba et al. (2015a, Fig. 1), with the measured pH
+  imposed and that paper's fitted rate coefficient (0.0025 /min): the dissolved
+  calcium lies within the paper's 95% confidence bound on its fit. Its struvite
+  solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
+  at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
+  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
+  #1692), so the struvite solubility product is
+  1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
+  (curve 4). Calibration checks (fits to the same data, not validation) say
+  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
+  titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
+  early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
+  0.45 /h, below every value that paper fits, delays it to the measured time.
+  Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
+  against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
+  (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
+  With the shipped defaults the titrations give a calcium residual sum of
+  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
+  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
+  paper's 95% interval (2.6–5.5 /d). The solubility products have no
+  temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -370,3 +422,16 @@ dissolution from the free-ion activities at the operating pH.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
     the rate Jacobian stays well-conditioned and a **dynamic** solve is
     differentiable, relaxing to the same equilibrium.
+
+  **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and their
+  default 20 °C they leave about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 60 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
+  matches the closed form from the published constants. That check is close
+  to a tautology, since it shares the two solubility products with the models,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.

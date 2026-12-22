@@ -202,7 +202,7 @@ RECORDED = {
     "aquakin/plant/ifas.py": 1,
     "aquakin/plant/influent.py": 1,
     "aquakin/plant/metrics.py": 1,
-    "aquakin/plant/plant.py": 10,
+    "aquakin/plant/plant.py": 9,
     "aquakin/plant/recycle.py": 6,
     "aquakin/plant/sensitivity.py": 7,
     "aquakin/plant/solve_cache.py": 3,
