@@ -35,6 +35,24 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   8 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994), Acero
   & von Gunten (2001) and Pinkernell & von Gunten (2001).
 
+  **Validated: the molecular-ozone pathway.**
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The bromate against ozone exposure of von Gunten & Hoigné (1994), Fig. 10,
+    with the OH radicals scavenged.
+
+  **Not validated: the OH-radical pathway.**
+  - **Fig. 10 without the scavenger:** the shipped model gives 0.65–0.85 of
+    the measured bromate.
+  - **Calibration check** (a fit to the same data, so not a validation): the
+    model reaches that run only with its OH + Br⁻ oxidation at a tenth of the
+    literature value and `k_dec` at the top of its range. The model has no
+    carbonate-radical or Br•/Br₂•⁻ chemistry (issue #1656), so the miss is
+    structural.
+  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the shipped model
+    gives 0.89–1.28 of the measured bromate. Matching it needs `k_red` at the
+    top of the paper's own range, and the run's measured bromine does not
+    balance.
+
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
