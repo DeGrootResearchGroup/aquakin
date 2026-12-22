@@ -53,7 +53,10 @@ def default_atol(
     typ = jnp.abs(jnp.asarray(scale_like, dtype=float))
     if reference is not None:
         typ = jnp.maximum(typ, jnp.abs(jnp.asarray(reference, dtype=float)))
-    char = jnp.max(typ)
+    # ``initial=0`` gives an empty state (a plant of only stateless units) a
+    # zero bulk scale, handled below; magnitudes are non-negative, so it changes
+    # no other result.
+    char = jnp.max(typ, initial=0.0)
     # When every magnitude is zero there is no scale to floor against, so the
     # near-zero floor floor_frac*char would itself be 0 -- returning atol_i = 0,
     # which the solver literature warns against (the invariant this floor exists
