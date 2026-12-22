@@ -56,6 +56,7 @@ from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
 if TYPE_CHECKING:
     from aquakin.core.precipitation_plan import PrecipitationPlan
 
+
 # Free-ion fraction of a total acid/base system as a function of h = [H+].
 # Each returns the fraction present as the fully de/protonated ion the minerals
 # use: CO3^2-, PO4^3-, NH4+, S^2-.
@@ -183,6 +184,75 @@ def activity_per_total(h, K, I, A, model: str) -> Callable:
     return per_total
 
 
+def _aqueous_state(plan: PrecipitationPlan) -> Callable:
+    """The block's aqueous chemistry at one location, built once per plan.
+
+    Both the kinetic minerals' saturation indices and the ``activities:``
+    fields read their free-ion activities from this one function, so the two
+    cannot disagree on the pH, the temperature, the ionic strength or the
+    activity coefficients.
+
+    Parameters
+    ----------
+    plan : PrecipitationPlan
+        The block resolved by :func:`~aquakin.core.precipitation_plan.plan_precipitation`.
+
+    Returns
+    -------
+    callable
+        ``state(C, condition_arrays, loc_idx) -> (h, K, per_total, T_kelvin)``:
+        the H+ activity, the dissociation constants at the temperature, the
+        :func:`activity_per_total` of the location and the temperature in
+        kelvin.
+    """
+    temp_field, temp_units = plan.temperature_field, plan.temperature_units
+    pH_field, model = plan.pH_field, plan.activity_model
+    I_offset = plan.ionic_strength_offset
+    # If set, read the ionic strength from this condition field (e.g. the one a
+    # speciation block produces) instead of building it from ionic_strength_offset
+    # + the mineral ions -- so the activity coefficients here match the ionic
+    # strength the pH was solved at. The mineral ions are NOT added on top, since
+    # a shared field already reflects the full solution composition.
+    ic_field = plan.ionic_strength_field
+    ic_ions = plan.ionic_strength_ions
+
+    def state(C, condition_arrays, loc_idx):
+        T = condition_arrays[temp_field][loc_idx]
+        T_kelvin = to_kelvin(T, temp_units)
+        pH = condition_arrays[pH_field][loc_idx]
+        h = jnp.power(10.0, -pH)  # H+ activity (measurable-pH basis)
+        K = equilibrium_constants(T_kelvin)
+
+        # Ionic strength + activities (Davies / Debye-Hückel) once.
+        I = A = 0.0  # unused without an activity model
+        if model != "none":
+            A = debye_huckel_A(T_kelvin)
+            if ic_field is not None:
+                # Share the ionic strength the pH solver converged at.
+                I = condition_arrays[ic_field][loc_idx]
+            else:
+                # Self-contained: background electrolyte + each distinct
+                # mineral ion counted once.
+                I = mineral_ionic_strength(C, h, K, ic_ions, I_offset)
+        return h, K, activity_per_total(h, K, I, A, model), T_kelvin
+
+    return state
+
+
+def _ion_activity(C, idx, mm, z2, frac, h, K, per_total):
+    """The free activity of one ion of the block at the state ``C``.
+
+    ``proton`` is the H+ activity itself, ``hydroxide`` is ``Kw / [H+]``, and
+    any other ion is its species total (clipped at 0, in mol/L) times its
+    :func:`activity_per_total`.
+    """
+    if frac == "proton":
+        return h
+    if frac == "hydroxide":
+        return K["w"] / h
+    return jnp.maximum(C[idx], 0.0) / mm * per_total(z2, frac)
+
+
 def build_precipitation_derived_fn(
     plan: PrecipitationPlan,
 ) -> tuple[Callable, list[str], set[str]]:
@@ -207,16 +277,6 @@ def build_precipitation_derived_fn(
         lists them; ``required_fields`` are the condition fields it reads (pH,
         T, and the ionic strength when it is read from a field).
     """
-    temp_field, temp_units = plan.temperature_field, plan.temperature_units
-    pH_field, model = plan.pH_field, plan.activity_model
-    I_offset = plan.ionic_strength_offset
-    # If set, read the ionic strength from this condition field (e.g. the one a
-    # speciation block produces) instead of building it from ionic_strength_offset
-    # + the mineral ions -- so the activity coefficients here match the ionic
-    # strength the pH was solved at. The mineral ions are NOT added on top, since
-    # a shared field already reflects the full solution composition.
-    ic_field = plan.ionic_strength_field
-
     # Each kinetic mineral as plain numbers / indices (no per-call lookups).
     # Equilibrium-mode minerals are handled by the algebraic equilibrium engine
     # (core/precipitation_equilibrium.py), not the kinetic SI/R factor here.
@@ -229,27 +289,10 @@ def build_precipitation_derived_fn(
         minerals.append((m.name, Ksp_ref, m.dH_sp, m.order, nu, ions, m.supersaturation_form))
         produced += [f"SI_{m.name}", f"R_{m.name}"]
 
-    ic_ions = plan.ionic_strength_ions
+    state = _aqueous_state(plan)
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
-        T = condition_arrays[temp_field][loc_idx]
-        T_kelvin = to_kelvin(T, temp_units)
-        pH = condition_arrays[pH_field][loc_idx]
-        h = jnp.power(10.0, -pH)  # H+ activity (measurable-pH basis)
-        K = equilibrium_constants(T_kelvin)
-
-        # Ionic strength + activities (Davies / Debye-Hückel) once.
-        I = A = 0.0  # unused without an activity model
-        if model != "none":
-            A = debye_huckel_A(T_kelvin)
-            if ic_field is not None:
-                # Share the ionic strength the pH solver converged at.
-                I = condition_arrays[ic_field][loc_idx]
-            else:
-                # Self-contained: background electrolyte + each distinct
-                # mineral ion counted once.
-                I = mineral_ionic_strength(C, h, K, ic_ions, I_offset)
-        per_total = activity_per_total(h, K, I, A, model)
+        h, K, per_total, T_kelvin = state(C, condition_arrays, loc_idx)
 
         # van't Hoff temperature correction of each Ksp (unity when dH_sp = 0):
         # Ksp(T) = Ksp(T_ref) * exp(dH_sp * factor). Same form and reference
@@ -261,13 +304,7 @@ def build_precipitation_derived_fn(
             Ksp = Ksp_ref * jnp.exp(dH_sp * vant_hoff)
             log_iap = 0.0
             for idx, mm, count, z2, frac in ions:
-                if frac == "proton":  # H+ activity is h directly
-                    a = h
-                elif frac == "hydroxide":  # OH- activity = Kw / [H+]
-                    a = K["w"] / h
-                else:
-                    tot = jnp.maximum(C[idx], 0.0) / mm
-                    a = tot * per_total(z2, frac)
+                a = _ion_activity(C, idx, mm, z2, frac, h, K, per_total)
                 # guard the log against a depleted ion (a -> 0)
                 log_iap = log_iap + count * jnp.log(jnp.maximum(a, 1e-300))
             si = (log_iap - jnp.log(Ksp)) / jnp.log(10.0)  # log10(IAP/Ksp)
