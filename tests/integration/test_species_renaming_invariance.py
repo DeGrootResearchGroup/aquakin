@@ -23,7 +23,7 @@ import pytest
 
 from aquakin import BatchReactor
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant._constants import solids_species
+from aquakin.plant._constants import lumped_tss_state, solids_species, tss_weights
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
 from aquakin.utils.composition import dissolved_gases, nitrogen_forms
@@ -40,8 +40,7 @@ MODELS = shipped_model_names()
 _FAST_SOLVES = {"asm1"}
 
 #: The composition channels a measured stream can name (``plant/measures.py``).
-#: ``TSS`` is not among them yet: see the module's pending note in the PR.
-_CHANNELS = ("COD", "TKN", "NOx", "TN", "TP")
+_CHANNELS = ("COD", "TKN", "NOx", "TN", "TP", "TSS")
 
 
 @functools.cache
@@ -171,14 +170,22 @@ def test_measured_composition_channels_do_not_depend_on_species_names(name, chan
 
 @pytest.mark.parametrize("name", MODELS)
 def test_the_settling_solids_do_not_depend_on_species_names(name):
-    """The clarifiers' settling and TSS species (``solids_species``) are the same
-    species, read from each one's declared phase and content."""
+    """The clarifiers' settling and TSS species (``solids_species``), the TSS
+    each species carries (``tss_weights``) and the state that lumps the solids
+    (``lumped_tss_state``) are the same species, read from what each declares."""
     original, renamed = _pair(name)
     to_old = dict(zip(renamed.species, original.species, strict=True))
 
     def solids(model, rename=lambda s: s):
         settling, tss = solids_species(model)
-        return {rename(s) for s in settling}, {rename(s) for s in tss}
+        weights = {rename(s): w for s, w in tss_weights(model).items()}
+        lumped = lumped_tss_state(model)
+        return (
+            {rename(s) for s in settling},
+            {rename(s) for s in tss},
+            weights,
+            None if lumped is None else rename(lumped),
+        )
 
     assert _outcome(lambda m: solids(m, lambda s: to_old.get(s, s)), renamed) == _outcome(
         solids, original
