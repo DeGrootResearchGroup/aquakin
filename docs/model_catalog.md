@@ -137,17 +137,21 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
   14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
   phosphate released, glycogen consumed) and the anoxic PHB and glycogen
-  match the measurements. Known limitations: once phosphate is used
-  up, aerobic PHA consumption stops and glycogen formation consumes PAO
-  biomass, so ammonium rises where the measured ammonium falls; anoxic
-  phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
-  falls to about 1, and the nitrate is used up faster than measured. These
-  are structural: Meijer's lab-scale model gives
-  poly-P storage its own phosphate affinity and glycogen formation another
-  form. Kuba's acetate uptake matches with the lab-scale uptake rate and
-  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
-  acetate fed); with the shipped defaults it runs ahead of the measured
-  uptake (15–29 %).
+  match the measurements. Kuba's acetate uptake matches with the lab-scale
+  uptake rate and half-saturation Meijer used for these reactors (RMS
+  deviation 4–5 % of the acetate fed); with the shipped defaults it runs ahead
+  of the measured uptake (15–29 %). Known limitations, with the shipped
+  defaults: once phosphate is used up, aerobic PHA consumption stops and
+  glycogen formation consumes PAO biomass, so ammonium rises where the
+  measured ammonium falls; anoxic phosphate uptake stops with 25–34 g P/m³
+  left where the measured phosphate falls to about 1; and the nitrate is used
+  up faster than measured. A calibration check (fitting a few of the model's
+  own rate constants within literature ranges, so not a validation) shows
+  that the model can match the Smolders 5 d aerobic phase, the Kuba 8 d anoxic
+  phase and the Smolders 5 and 20 d acetate uptake with other values, but not
+  the aerobic phosphate at 8 and 20 d or the anoxic nitrate at 14 d: those
+  need poly-P storage with its own phosphate affinity and a glycogen form like
+  Meijer's lab-scale model, which the shipped model does not have.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
