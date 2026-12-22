@@ -11,16 +11,17 @@ meant to correspond to what a laboratory or an online sensor measures:
 - ``"Q"``: the stream's flow; ``"T"``: its temperature (the stream must carry
   one, i.e. an influent with a temperature);
 - ``"COD"``: total COD, as a COD test measures it: electron acceptors
-  (dissolved oxygen, nitrate) count none, nor do dissolved hydrogen and
-  methane;
+  (dissolved oxygen, nitrate) count none, nor do the species a model declares
+  ``dissolved_gas`` (ADM1's hydrogen and methane);
 - ``"TKN"``: total Kjeldahl nitrogen, ammonium plus organic nitrogen;
 - ``"NOx"``: nitrate plus nitrite nitrogen;
 - ``"TN"``: total nitrogen, ``TKN + NOx``. Dissolved nitrogen gas, nitrous oxide
   and nitric oxide are in none of the nitrogen channels (a TN analysis does
   not see them);
 - ``"TP"``: total phosphorus;
-- ``"TSS"``: total suspended solids, from the model's own TSS species (``XTSS``
-  or ``XSS``) or, for the ASM1 family, the benchmark convention
+- ``"TSS"``: total suspended solids, from the species the model declares
+  ``lumped_tss`` (ASM2d's ``XTSS``, ASM3's ``XSS``) or, for the ASM1 family,
+  the benchmark convention
   ``0.75 × (XS + XI + XB_H + XB_A + XP)``;
 - a :class:`Measure`: any other weighted sum (a custom TSS factor, BOD₅, ...);
 - a **measure expression**, the same weighted sum written as text --
@@ -36,8 +37,9 @@ weights at the model's defaults and their dependence on those parameters (exact
 for the content fractions, which enter affinely; linearized at the defaults
 otherwise), so a channel follows the parameters a run uses, and a fit of
 ``i_XB`` sees total nitrogen move with it. Gas-phase states (a digester's
-``S_gas_*`` headspace) are in no measurement, and dissolved hydrogen and
-methane are not in COD (they leave a sample before its COD is measured).
+``S_gas_*`` headspace) are in no measurement, and a species declared
+``dissolved_gas`` (dissolved hydrogen and methane) is not in COD (it leaves a
+sample before its COD is measured).
 """
 
 from __future__ import annotations
@@ -69,8 +71,6 @@ __all__ = [
 #: The channel names that are measurements rather than species.
 KEYWORDS = ("Q", "T", "COD", "TKN", "NOx", "TN", "TP", "TSS")
 _COMPOSITION = ("COD", "TKN", "NOx", "TN", "TP")
-# Dissolved gases carrying COD that a sample loses before its COD is measured.
-_GAS_COD = ("S_h2", "S_ch4", "SH2", "SCH4")
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,8 @@ class Measure:
     --------
     >>> bod5 = Measure("BOD5", {"SS": 0.65, "XS": 0.65})
     >>> PlantObservable("effluent", ("SNH", bod5))
-    >>> soluble_cod = Measure("sCOD", {"XS": -1.0, "XI": -1.0}, keywords={"COD": 1.0})
+    >>> particulate = {"XI": -1.0, "XS": -1.0, "XB_H": -1.0, "XB_A": -1.0, "XP": -1.0}
+    >>> soluble_cod = Measure("sCOD", particulate, keywords={"COD": 1.0})
 
     See Also
     --------
@@ -369,7 +370,7 @@ def parse_measure(text: str) -> Measure:
     --------
     >>> parse_measure("BOD5 = 0.65*[SS] + 0.65*[XS]")
     Measure(name='BOD5', weights=(('SS', 0.65), ('XS', 0.65)), keywords=(), flow=0.0, temperature=0.0)
-    >>> parse_measure("sCOD = COD - [XS] - [XI]").keywords
+    >>> parse_measure("sCOD = COD - [XI] - [XS] - [XB_H] - [XB_A] - [XP]").keywords
     (('COD', 1.0),)
     >>> parse_measure("Qm3 = Q / 1000").flow
     0.001
@@ -468,10 +469,12 @@ def _component(keyword: str) -> str:
 
 def _excluded_species(model, keyword: str) -> set[str]:
     """The species a composition keyword leaves out, whatever their content."""
+    from aquakin.utils.composition import dissolved_gases
+
     excluded = set(_gas_phase(model))
     nox, gases = _nitrogen_classes(model)
     if keyword == "COD":
-        excluded |= set(_GAS_COD) & set(model.species)
+        excluded |= dissolved_gases(model)
     elif keyword == "TKN":
         excluded |= nox | gases
     elif keyword == "NOx":

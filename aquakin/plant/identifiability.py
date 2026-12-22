@@ -59,7 +59,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.calibration.config import PriorConfig
-from aquakin.integrate.calibration.problem import check_t_obs
+from aquakin.integrate.calibration.problem import check_t_obs, default_t_span
 from aquakin.integrate.experiment_design import CandidateScore
 from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
@@ -275,8 +275,8 @@ def plant_fisher_information(
         entry carries no information. One per run in a multi-run design.
         ``None`` measures everything.
     t_span : tuple or list of tuple, optional
-        Integration window ``(t0, t1)``; defaults to ``(t_obs[0], t_obs[-1])``,
-        as in :meth:`Plant.calibrate`. One per run, or one shared by every run.
+        Integration window ``(t0, t1)``; defaults to ``(0, t_obs[-1])``, as in
+        :meth:`Plant.calibrate`, so ``y0`` is the state at ``t = 0``. One per run, or one shared by every run.
     y0 : jnp.ndarray or list, optional
         Initial plant state (e.g. ``bsm2_warm_start(plant)``); defaults to the
         plant's initial state. One per run, or one shared by every run.
@@ -578,7 +578,7 @@ class _PlantDesign:
             tobs = check_t_obs(jnp.asarray(tobs_list[r], dtype=float), where=f"run {r}: ")
             span = span_list[r]
             if span is None:
-                span = (float(tobs[0]), float(tobs[-1]))
+                span = default_t_span(tobs)
             self.runs.append(
                 {
                     "t_obs": tobs,

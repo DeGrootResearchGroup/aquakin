@@ -68,6 +68,8 @@ species:                  # list of species
     composition: {<quantity>: <float or expression>, ...}  # e.g. {COD: 1.0, N: i_XB}
     excluded_from_lab_cod: <bool>  # default false: its COD counts in lab COD
     nitrogen_form: <str>          # oxidized | gas | kjeldahl; omitted: kjeldahl
+    dissolved_gas: <bool>         # default false: a measured COD leaves it out
+    lumped_tss: <bool>            # default false: the model's suspended-solids state
     phase: <str>                  # soluble | particulate | gas (see "Your first model")
 
 conditions:               # list of condition fields (pH, T, light, ...)
@@ -350,33 +352,31 @@ heterotrophic growth in one step.
 
 ## Conservation: composition and `auto` coefficients
 
-How to declare a composition, and when to use `auto`, is in
-[Declaring each species' composition](adding_models.md#declaring-each-species-composition).
-The keys:
+How to declare a composition, and when to use `auto`, is in [Declaring each
+species' composition](adding_models.md#declaring-each-species-composition). The keys:
 
 - `species[].composition`: `{<quantity>: <content>}`, each species' content of
   a conserved quantity per unit of its own measure (quantity names are yours:
   `COD`, `N`, `P`, `S`, ...). A content is a number or an expression of
   parameters and numbers, as a stoichiometric coefficient is. `{}` declares a
   species that carries none. A model declares it on every species or on none.
-- `species[].excluded_from_lab_cod` (default `false`): leave the species' COD
-  out of the lab-COD convention (a measured `COD` channel, a plant's mass
-  balance); the conservation check keeps it. It needs a `COD` content.
-- `species[].nitrogen_form`: `oxidized` (in `NOx`), `gas` (in no nitrogen
-  channel) or `kjeldahl` (in `TKN`, as when omitted). It needs an `N` content.
-- `auto` (or `?`) as a stoichiometric coefficient: solved from the balances
-  named by `conserved_for:` (on the reaction, or model-level), when the model
-  is compiled. Every species in the reaction needs numeric contents for those
-  quantities, and with an expression among the other coefficients there must
-  be one conserved quantity per `auto`. Quantity names are case-sensitive: a
-  content under `cod` when the balance is on `COD` is refused.
-
+- `auto` (or `?`) as a stoichiometric coefficient: solved at compile time from
+  the balances named by `conserved_for:` (on the reaction, or model-level).
+  Every species in the reaction needs numeric contents for those quantities,
+  and with an expression among the other coefficients there must be one
+  conserved quantity per `auto`. Quantity names are case-sensitive.
 - `reactions[].conservation_acknowledged`: `{<quantity>: <reason>}`, the
   quantities the reaction knowingly does not balance, each with a written reason
   ([Acknowledging a known imbalance](adding_models.md#acknowledging-a-known-imbalance)).
 
-`model.composition(params=...)` gives the table at a parameter vector, and
-`model.check_conservation()` the reactions that do not balance.
+| Species key (default) | What it says | It needs |
+|---|---|---|
+| `excluded_from_lab_cod` (`false`) | leave its COD out of the lab-COD convention (a measured `COD` channel, a plant's mass balance); the conservation check keeps it | a `COD` content |
+| `nitrogen_form` | `oxidized` (in `NOx`), `gas` (in no nitrogen channel) or `kjeldahl` (in `TKN`, as when omitted) | an `N` content |
+| `dissolved_gas` (`false`) | a gas dissolved in the liquid (ADM1's hydrogen and methane), lost from a sample before it is analyzed: a measured `COD` leaves it out, the conservation check and the mass balance keep it | a `composition:` and the `soluble` phase |
+| `lumped_tss` (`false`) | the model's suspended-solids state (ASM2d's `XTSS`, ASM3's `XSS`), which its reactions keep at the TSS of its particulates: the measured `TSS` and the clarifiers read it; without one, TSS is 0.75 g per g COD of the particulates | the `particulate` phase; one per model |
+
+`model.composition(params=...)` gives the table, `model.check_conservation()` what does not balance.
 
 ## Built-in functions
 

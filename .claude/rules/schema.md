@@ -128,13 +128,13 @@ shipped model is: `docs/model_catalog.md`.
   leaves out. A yield-dependent derived coefficient still belongs in the
   stoichiometry.
 - **The conservation checks are advisory**: `check_conservation()` /
-  `check_nitrogen()` never run at load and return the violations rather than
-  raising. Both count the N2 a model without an N2 state releases through
-  `dinitrogen_credit` (`utils/balance.py`); do not credit it anywhere else. A model with no `composition:` falls back to
-  `aquakin.composition_table` (ADM1's table built from its parameters, or the
-  table of the shipped model it has the species of) so the API is uniform;
-  `auto` does **not** use that fallback, requires declared `composition:`, and
-  refuses a content written as an expression.
+  `check_nitrogen()` never run at load and return the violations. Both credit
+  the N2 a model without an N2 state releases through `dinitrogen_credit`
+  (`utils/balance.py`) only, which reads the declared `nitrogen_form`, never a
+  name (a `gas` form: no credit; several `oxidized` and no gas: `nitrate=`).
+  Without `composition:` a model falls back to `aquakin.composition_table`
+  (the table of the shipped model it has the species of); `auto` does **not**:
+  it requires declared contents, none an expression.
 - **Acknowledge a conservation finding (`conservation_acknowledged:`) only for
   a named convention** (an open boundary, concentrations on different volumes):
   an unexplained one is a stoichiometry error. The shipped set is pinned in
@@ -152,14 +152,14 @@ shipped model is: `docs/model_catalog.md`.
   ASM models), because the exact value moves their numbers off the reference.
   Elsewhere write the exact value (`wats_sewer` uses 40/14), so conservation
   closes exactly. `auto` is opt-in; do not convert a shipped model to `auto`.
-- **The shipped ASM models and `wats_sewer` declare `composition:` on every
-  species**, contents as expressions of the model's own nutrient fractions;
-  only ADM1's table is built in code. A shipped model that `extends:` one and
-  adds species declares theirs (every species or none).
-  `tests/integration/test_declared_asm_composition.py` pins the ASM tables to
-  the numbers the code tables gave; change that record only for a change to a
-  model's composition the owner agreed to. A new sewer model must declare it
-  too (`tests/integration/test_mass_balance.py` checks every `wats_sewer*`).
+- **Every shipped model with a composition declares it on every species**,
+  as expressions of its own fractions, in grams per gram (or mole) of the
+  species' own measure (ADM1: `14 * N_bac` g N/g COD; `S_IN` `14` g N/mol), so
+  no name picks a unit factor. Mark a dissolved gas `dissolved_gas: true` and
+  a lumped TSS state `lumped_tss: true`, never by name. A model that `extends:` one and adds species declares
+  theirs. `tests/integration/test_declared_asm_composition.py` pins the ASM
+  tables; change it only for a composition change the owner agreed to. A new
+  sewer model declares it too (`tests/integration/test_mass_balance.py`).
 
 ## `gases:`
 
@@ -186,9 +186,7 @@ shipped model is: `docs/model_catalog.md`.
 - `may_produce` lists only the oxidized nitrogen a nitrifier makes; a
   heterotroph or a PAO lists none, so the test fails if it oxidizes nitrogen.
 - **Read biomass and stores from `model.populations`, never from a list of
-  species names**: ADM1's composition table (`utils/composition.py`)
-  takes its biomass from the block, so a variant that adds or removes a
-  population gets the right content without a code change.
+  species names.**
 
 ## `phase:`
 
