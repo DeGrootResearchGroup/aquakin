@@ -24,9 +24,8 @@ What this does and does not validate. It is **close to a tautology for the two
 solubility products**, which the closed form shares with the model:
 strengite's pKsp 26.4 agrees with the held sources (Batstone & Flores-Alsina
 2022, Table 3.3, p. 32; Hauduc et al. 2015, Appendix table, from Smith et al.
-2008 at I = 0.02 M), but the Fe(OH)3 pKsp 38.8 the model cites to Lindsay (1979)
-could not be checked against it, and Batstone & Flores-Alsina (2022, Table 3.3)
-give 37.4, which would put the line 1.4 log units lower. It does not validate
+2008 at I = 0.02 M), and Fe(OH)3's 37.4 is Batstone & Flores-Alsina's (2022,
+Table 3.3). It does not validate
 chemical phosphorus removal: measured residual phosphate at neutral pH is set
 by adsorption onto hydrous ferric oxide, which the model does not have (see the
 model catalogue).

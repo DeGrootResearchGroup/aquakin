@@ -6,18 +6,16 @@
    once the solution reaches saturation (B, C); dissolved calcium is sampled
    through the precipitation. The paper is a calibration of the rate law this
    model uses, ``R = k X_CaCO3 sigma^2`` (Eq. 7, p. 346), against these three
-   titrations, so the case runs the paper's own fitted rate coefficient,
-   ``k = 0.0025 /min`` (p. 347-348), not the shipped default, and checks that
+   titrations, and the model's shipped rate coefficient is that paper's fit,
+   ``k = 0.0025 /min = 3.6 /d`` (p. 347-348); the case runs it and checks that
    the model reproduces the measured calcium within the paper's own 95%
    confidence bound on that fit: the residual sum of squares of calcium (in
    g Ca/m3) must not exceed ``J_crit,95 = 2764.8`` (Eq. 9, p. 347; value on
    p. 348, Fig. 2). The measured pH is imposed along the run as a particle
    track (the model's pH is a fixed operating condition). With the paper's
-   ``k`` the RSS is 815. With the shipped defaults (``k = 10 /d``) it is 8765
-   against the 2764.8 bound, so it is not asserted: 10 /d is outside the
-   paper's 95% confidence interval for ``k`` (0.0018-0.0038 /min, i.e.
-   2.6-5.5 /d, p. 348). The interval's ends give 1432 (2.6 /d) and 2841
-   (5.5 /d), reproducing it.
+   ``k`` the RSS is 815 (8765 at 10 /d, outside the paper's 95% confidence
+   interval for ``k``, 0.0018-0.0038 /min, i.e. 2.6-5.5 /d, p. 348). The
+   interval's ends give 1432 (2.6 /d) and 2841 (5.5 /d), reproducing it.
 
 2. **Struvite conditional solubility** (Ohlinger, Young & Schroeder 1998,
    Fig. 3, curve 3, p. 3612). Curve 3 is the solubility limit
@@ -211,10 +209,15 @@ def titration_residuals(model, k_per_day):
 def test_calcite_titrations_within_the_published_fit_confidence(titration_model):
     """Calcium RSS over the three titrations is within J_crit,95 of the paper's fit.
 
-    The model runs at the paper's fitted k (0.0025 /min) with the measured pH.
-    The digitizing (+/- 1 g/m3 at 36 points) adds at most about 36 to the RSS.
+    The model runs at its shipped calcite rate constant, which is the paper's
+    fitted k (0.0025 /min = 3.6 /d), with the measured pH. The digitizing
+    (+/- 1 g/m3 at 36 points) adds at most about 36 to the RSS.
     """
-    residuals = titration_residuals(titration_model, K_CALCITE_PER_MIN * MIN_PER_DAY)
+    shipped = float(
+        titration_model.default_parameters()[titration_model.param_index["calcite_precipitation.k"]]
+    )
+    assert shipped == pytest.approx(K_CALCITE_PER_MIN * MIN_PER_DAY, rel=1e-12)
+    residuals = titration_residuals(titration_model, shipped)
     rss = sum(residuals.values())
     assert rss <= J_CRIT_95, f"calcium RSS {rss:.0f} > J_crit,95 = {J_CRIT_95}: {residuals}"
 
