@@ -157,8 +157,10 @@ ASM_REFERENCE = {
         "value_constants": {"KNH_A": 1.0},
         "group_kinetics": [
             ("Aerobic_growth_of_XA",
-             ["KO_A", "KNH_A", "KHCO_A"],
-             ["KN_H", "KO_HYD"]),
+             ["KO_A", "KNH_A"],
+             # No alkalinity switch: Meijer (2004) Table 7b row 21, and
+             # Hauduc et al. (2010) Table 1 (alkalinity not limiting).
+             ["KN_H", "KO_HYD", "KHCO_H", "KHCO_PAO"]),
             ("Aerobic_storage_of_XPP", ["fPP_max"], []),
             ("Anoxic_storage_of_XPP", ["fPP_max"], []),
             # Heterotroph growth: one rate per substrate and electron acceptor.
@@ -337,6 +339,12 @@ def test_heterotroph_growth_switches_on_electron_acceptor(name):
 # Rate at 10 deg C over rate at 20 deg C for a process whose only temperature-
 # dependent constant is the one named: the published 10 deg C value over the
 # 20 deg C one (IWA STR No. 9: Table 4.3 for ASM2d, Table 8.1 for ASM3).
+#: asm2d_tud's hydrolysis saturation XS/(XS + K_X (XH + XPAO)) at 10 degC over
+#: 20 degC, at the default XS = 80, XH = 1500, XPAO = 900 (K_X 0.1 at 20 degC,
+#: times exp(1.10) at 10 degC; Meijer 2004, Table 6a row 6).
+_TUD_X = 80.0 / 2400.0
+_TUD_KX_SATURATION_RATIO = (_TUD_X / (0.1 * math.exp(1.10) + _TUD_X)) / (_TUD_X / (0.1 + _TUD_X))
+
 _PUBLISHED_10C_RATIOS = {
     "asm2d": [
         ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
@@ -382,16 +390,18 @@ _PUBLISHED_10C_RATIOS = {
         ("Aerobic_lysis_of_XPP", math.exp(-0.7)),
         ("Aerobic_respiration_of_XPHA", math.exp(-0.7)),
     ],
-    # The TUDP model (van Veldhuizen et al. 1999): ASM2's 10 / 20 deg C pairs
-    # for the processes it takes from ASM2, theta = exp(0.069) per K for every
-    # PAO rate.
+    # The TUD model (Meijer 2004): each rate constant k(T) = k20 * exp(c (T -
+    # 20)) with Table 6a's c for hydrolysis, heterotrophs and nitrifiers. The
+    # hydrolysis half-saturation K_X also falls with temperature (Table 6a row
+    # 6, c = -0.110), so the hydrolysis ratio carries its saturation term at the
+    # test state, X_S / (X_H + X_PAO) = 80 / 2400 (the defaults).
     "asm2d_tud": [
-        ("Aerobic_hydrolysis", 2.0 / 3.0),            # K_h 3 -> 2
-        ("Fermentation", 0.5),                        # q_fe 3 -> 1.5
-        ("Aerobic_growth_of_XH_on_SF", 0.5),          # mu_H 6 -> 3
-        ("Lysis_1", 0.5),                             # b_H 0.4 -> 0.2
-        ("Aerobic_growth_of_XA", 0.35),               # mu_AUT 1 -> 0.35
-        ("Lysis_2", 1.0 / 3.0),                       # b_AUT 0.15 -> 0.05
+        ("Aerobic_hydrolysis", math.exp(-0.406) * _TUD_KX_SATURATION_RATIO),
+        ("Fermentation", math.exp(-0.69)),                # q_fe, c 0.069
+        ("Aerobic_growth_of_XH_on_SF", math.exp(-0.69)),  # mu_H, c 0.069
+        ("Lysis_1", math.exp(-0.69)),                     # b_H, c 0.069
+        ("Aerobic_growth_of_XA", math.exp(-1.05)),        # mu_A, c 0.105
+        ("Lysis_2", math.exp(-1.10)),                     # b_A, c 0.110
         # The PAO rates take each one's own coefficient c, k(T) = k20 *
         # exp(c (T - 20)) (Meijer 2004, Table 6b; #1547).
         ("Anaerobic_storage_of_SA", math.exp(-0.90)),     # qAc, c 0.090

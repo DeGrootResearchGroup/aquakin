@@ -147,26 +147,30 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   temperature `T`: ASM2's temperature dependence for the processes taken from
   it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
   coefficient from Meijer (2004).
+  Its rate equations, switching functions and constants are those of the
+  reference TUD model (Meijer 2004, Tables 6a, 6b, 7a and 7b): poly-P storage
+  has its own phosphate affinity, glycogen formation stops at a maximum
+  glycogen fraction, and the PAOs have their own nutrient switches. The
+  errata of Hauduc et al. (2010) to those tables are applied. Alkalinity
+  does not limit nitrification, as published: a run with too little
+  alkalinity can drive `SHCO` negative while nitrification continues, so
+  watch `SHCO` with a low-alkalinity influent.
   Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
   replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
   14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
-  phosphate released, glycogen consumed) and the anoxic PHB and glycogen
-  match the measurements. Kuba's acetate uptake matches with the lab-scale
-  uptake rate and half-saturation Meijer used for these reactors (RMS
-  deviation 4–5 % of the acetate fed); with the shipped defaults it runs ahead
-  of the measured uptake (15–29 %). Known limitations, with the shipped
-  defaults: once phosphate is used up, aerobic PHA consumption stops and
-  glycogen formation consumes PAO biomass, so ammonium rises where the
-  measured ammonium falls; anoxic phosphate uptake stops with 25–34 g P/m³
-  left where the measured phosphate falls to about 1; and the nitrate is used
-  up faster than measured. A calibration check (fitting a few of the model's
-  own rate constants within literature ranges, so not a validation) shows
-  that the model can match the Smolders 5 d aerobic phase, the Kuba 8 d anoxic
-  phase and the Smolders 5 and 20 d acetate uptake with other values, but not
-  the aerobic phosphate at 8 and 20 d or the anoxic nitrate at 14 d: those
-  need poly-P storage with its own phosphate affinity and a glycogen form like
-  Meijer's lab-scale model, which the shipped model does not have.
+  phosphate released, glycogen consumed), the anoxic PHB and glycogen, and
+  most of the aerobic PHB and the phosphate uptake match the measurements.
+  Kuba's acetate uptake matches with the lab-scale uptake rate and
+  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
+  acetate fed); with the shipped defaults it runs ahead of the measured
+  uptake (15–29 %). Known limitations, with the shipped defaults: after the
+  phosphate is taken up, aerobic PHA consumption slows too early and ammonium
+  rises where the measured ammonium falls; anoxic phosphate uptake at 8 d stops
+  with about 30 g P/m³ left; and the nitrate is used up faster than measured.
+  A calibration check (fitting a few of the model's own rate constants within
+  literature ranges, so not a validation) shows that these misses are
+  parametric: the model matches all five cycles with in-range values.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
