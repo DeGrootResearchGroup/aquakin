@@ -295,6 +295,24 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
   maintenance, hydrolysis, fermentation) coupled to the sulfur cycle —
   sulfate reduction to sulfide and chemical plus biological sulfide oxidation.
   pH is state-derived by charge balance. *(15 species, 34 reactions.)*
+  The sulfur processes are validated against the papers they come from:
+  - **Biofilm sulfide formation:** the field rates of Nielsen et al. (2008),
+    Fig. 5, with the mixed domestic and industrial rate constant (0.0045 h⁻¹).
+    With the shipped domestic-class `a_h2s` (0.0015 h⁻¹) the measured rates
+    are 3.3 times the model's (geometric mean).
+  - **Chemical oxidation:** the sterilized-wastewater batch of Nielsen et al.
+    (2006), Fig. 2a. It lies inside the band of the low-rate and high-rate
+    sets of Nielsen et al. (2004). With the shipped defaults (the average
+    set) the first oxygen pulse runs out at about 1.2 h against 1.9 h
+    measured.
+  - **Biofilm oxidation:** the reactor run of Nielsen et al. (2005), Fig. 3,
+    which lies within the replicate spread of `k_sox_f` once the
+    heterotrophic `k_12_o2` is set from the run's first aeration cycle (0.89,
+    as the paper did). With the shipped `k_12_o2` (4.0) the heterotrophs take
+    the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
+    1.0–0.01 g S/m³ measured.
+
+  The heterotrophic carbon processes have not been validated against data.
 
 ## Mineral precipitation
 

@@ -243,6 +243,12 @@ def adm1():
 
 
 @pytest.fixture(scope="session")
+def wats_sewer():
+    """The shipped WATS sewer model."""
+    return aquakin.load_model("wats_sewer")
+
+
+@pytest.fixture(scope="session")
 def asm2d():
     """The shipped ASM2d."""
     return aquakin.load_model("asm2d")
