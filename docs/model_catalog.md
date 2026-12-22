@@ -231,9 +231,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
   1.4 times above the measured points, within twice their scatter), and the
   nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
-  the paper's batch-fit reduction factors. With the shipped defaults (the
-  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
-  measured with acetate, and 0.5 against 2.5 without substrate.
+  the paper's batch-fit reduction factors. The shipped reduction factors and
+  AOB growth rate are Kaelin et al.'s pilot-plant set (Table 7); with them the
+  nitrite peak is 1.5 against 4.5 g N/m³ measured with acetate, and 0.5
+  against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -299,17 +300,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   directly to dinitrogen. With AOB, NOB, and anammox all present the model
   supports partial-nitritation/anammox (PN/A) deammonification for sidestream
   autotrophic nitrogen removal. The anammox maximum growth rate is the
-  0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), and
-  oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
-  `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
-  and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), so a
+  PN/A tank must retain its sludge. Oxygen inhibits anammox strongly, so a
+  well-mixed tank under continuous low aeration does not reach PN/A: the
+  oxygen the AOB need leaves anammox a few per cent of its activity, and
+  nitrite accumulates (`examples/pna_sidestream.py`). Full-scale single-stage
+  PN/A relies on granules or biofilm shielding the anammox from the oxygen
+  (Lu et al. 2018), which a homogeneous model does not represent; intermittent
+  aeration separates the two steps in time and restores the removal
+  (`examples/pna_intermittent_aeration.py`).
   *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
   measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
-  per ammonium). Its oxygen inhibition is weaker than measured: with the
-  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
-  saturation, where Strous et al. (1997) measured none. A calibration check
-  (fitted to the same data, so not a validation) shows the model can match
-  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
+  per ammonium), and against the oxygen inhibition Strous et al. (1997)
+  measured: at 0.5 % air saturation it removes no measurable nitrite, as they
+  found. The inhibition constant `K_O2_AMX_inh`, 0.002 g O₂/m³, was fitted to
+  those same batches (the 95 % profile upper limit, since the data bound it
+  only from above), so that case checks consistency rather than prediction.
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -323,6 +329,9 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
   below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
   no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  Its rates are therefore not validated against Kits et al.'s data; a
+  temperature form with an optimum is tracked in
+  [issue #1696](https://github.com/DeGrootResearchGroup/aquakin/issues/1696).
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion

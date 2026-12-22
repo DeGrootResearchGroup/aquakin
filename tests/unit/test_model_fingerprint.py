@@ -17,7 +17,7 @@ SHIPPED = {
     "asm2d_tud": "6550f774be5b8fbb7ac706db726a9e7ee1d7a9cb90e554efae949120da1ca20e",
     "asm3": "b0774605d1e8ad1ebbe20ef655ea5896b8b92e027b90ae6bcf5c04c81346227d",
     "asm3_2step": "2f5eb7da7cba48672831375cd3e9e9fb707926c9e4b1c71ffafd5caaae4b6d06",
-    "asm3_2step_anammox": "4745e1da7459f5b402e5b12f0cc905a07ba08ad5bb6f1732f8c0d0bfcc64c647",
+    "asm3_2step_anammox": "628fa6d03cae6f2d056fc2c2002d6fb8032ed96feff463c0bb9e5b94d0d1ac93",
     "asm3_2step_comammox": "deb3d23f85ca9d8cadc6e0153f2fc37f35d8b5b8d9e6f7e8c423da85a3277f63",
     "asm3_2step_n2o": "cc19b8557fcb41f7094e8a2818c32b076a9e826520c91d90dbcd5cc031404395",
     "asm3_2step_n2o_nhx": "c54d7f2030e7b5edca1eb915404163a694946744d694f19affda7d5e5997b264",
