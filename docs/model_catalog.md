@@ -162,7 +162,12 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
   measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
   rises, where the measured one plateaus. They also underpredict the NO
-  emissions of Pocquet's batch tests about threefold. Their N₂O predictions
+  emissions of Pocquet's batch tests about threefold. A calibration check
+  (fitted to the same data, so not a validation) shows the model cannot match
+  those tests' NO and N₂O together: raising the NO affinity of hydroxylamine
+  oxidoreductase about 2.7-fold matches the NO, but the N₂O then falls 30 %
+  short at high nitrite, and freeing more constants drives them to their
+  bounds. Their N₂O predictions
   rest on high-nitrite (sidestream nitritation) data and do not carry over to
   mainstream nitrite. *(18 species, 23 reactions.)*
 
