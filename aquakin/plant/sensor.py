@@ -44,7 +44,9 @@ from aquakin.plant.control_law import CHANNELS, ControlLaw, compile_law, measure
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.noise import NoiseRecord
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import DeclaredStateUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -53,7 +55,7 @@ __all__ = ["Sensor"]
 
 
 @dataclass
-class Sensor(FlowParameterized):
+class Sensor(DeclaredStateUnit, FlowParameterized):
     """An instrument whose reading lags what it measures.
 
     The measured value passes through ``order`` first-order lags in series, each
@@ -179,14 +181,16 @@ class Sensor(FlowParameterized):
             f"'{self.model.name}' nor a measurement channel ({', '.join(CHANNELS)}).{hint}"
         )
 
-    @property
-    def state_size(self) -> int:
-        return self.order
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the lags, ``lag_1`` to ``lag_<order>``,
+        which hold no material; those of a ``measured_signal`` may be
+        negative."""
+        signed = self.measured_signal is not None
+        return StateLayout.of(scalar(f"lag_{k}", signed=signed) for k in range(1, self.order + 1))
 
-    def state_names(self) -> tuple[str, ...]:
-        """The lags in series, ``"lag_1"`` (fed by the measured value) to
-        ``"lag_<order>"`` (the reading, before the range clip)."""
-        return tuple(f"lag_{k}" for k in range(1, self.order + 1))
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the lags hold no material."""
+        return {}
 
     def signed_states(self) -> tuple[str, ...]:
         """The lags of a ``measured_signal``, which may be negative; a measured
