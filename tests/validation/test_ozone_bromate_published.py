@@ -80,6 +80,15 @@ FIGURE_10 = [(3.7, 16.0), (6.8, 53.0), (9.6, 89.0), (12.0, 116.0), (14.1, 137.0)
 SCAVENGED = 1.0e7
 FIGURE_10_SCAVENGING = 1.0e-4 * 6.0e8 + 2.5e-3 * 8.5e6
 
+# von Gunten & Hoigne (1994), Figure 10, squares (p. 1239): the circles' run
+# without tert-butanol, so the OH radicals reach bromine. (Ozone exposure
+# mg/L min, bromate ug/L), read to about +/- 0.1 mg/L min and +/- 4 ug/L.
+FIGURE_10_SQUARES = [(3.64, 34.3), (6.65, 87.2), (9.27, 136.2), (11.58, 175.9), (13.72, 214.2), (15.59, 235.6), (18.09, 276.0)]  # fmt: skip
+# The 2.5 mM HCO3- is then the only scavenger: as a pure OH sink when the
+# carbonate radicals are off, as the carbonate total C_T when they are on.
+SQUARES_SCAVENGING = 2.5e-3 * 8.5e6
+CARBONATE_TOTAL = 2.5e-3
+
 
 @pytest.fixture(scope="module")
 def model():
@@ -124,15 +133,18 @@ def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     assert 0.8 <= np.median(ratios) <= 1.05
 
 
-def figure_10_bromate(model, scavenging, overrides=None):
+def figure_10_bromate(model, scavenging, overrides=None, carbonate=0.0):
     """Ozone exposure (mg/L min) and bromate (ug/L) along a 3 h batch run of
     von Gunten & Hoigne (1994), Figure 10: pH 8, 1 mg/L Br-, 2 mg/L ozone,
     ``pKa_HOBr = 9`` as the paper uses, and ``overrides`` on the shipped
-    parameters."""
+    parameters. ``carbonate`` (mol/L) is the carbonate total ``C_T``; at its
+    default of zero the carbonate radicals are off, and any carbonate is a
+    pure OH sink inside ``scavenging``."""
     idx = model.species_index
     C0 = np.zeros(model.n_species)
     C0[idx["O3"]] = 2.0 / MW_O3 * 1e-3
     C0[idx["Br-"]] = 1.0 / MW_BR * 1e-3
+    C0[idx["C_T"]] = carbonate
     params = model.parameter_values({"pKa_HOBr": 9.0, **(overrides or {})})
     t, C = _batch(model, C0, 8.0, scavenging, t_end=3 * 3600.0, params=params)
     o3_mg = C[:, idx["O3"]] * MW_O3 * 1e3
@@ -140,9 +152,9 @@ def figure_10_bromate(model, scavenging, overrides=None):
     return t, ct, C[:, idx["BrO3-"]] * MW_BRO3 * 1e6
 
 
-def figure_10_ratios(model, data, scavenging, overrides=None):
+def figure_10_ratios(model, data, scavenging, overrides=None, carbonate=0.0):
     """Modelled/measured bromate at each (exposure, bromate) point of ``data``."""
-    _, ct, bromate = figure_10_bromate(model, scavenging, overrides)
+    _, ct, bromate = figure_10_bromate(model, scavenging, overrides, carbonate)
     assert ct[-1] > data[-1][0], "the solve must reach the last measured exposure"
     exposure, measured = np.array(data).T
     return np.interp(exposure, ct, bromate) / measured
@@ -164,6 +176,24 @@ def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(mode
     assert 0.9 <= np.median(ratios) <= 1.3
 
 
+def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(model):
+    """Without tert-butanol the OH radicals reach bromine, directly and through
+    the carbonate radicals they make from the 2.5 mM carbonate (given as
+    ``C_T``, with no other OH scavenger). Each point within 0.8-1.4 of the
+    measured bromate and the median within 0.9-1.3, the bounds of the circles.
+    (The model gives 0.90-1.02, median 0.95. With the carbonate radicals off,
+    the carbonate a pure OH sink, it gave 0.65-0.85.)"""
+    _, ct, bromate = figure_10_bromate(model, 0.0, carbonate=CARBONATE_TOTAL)
+    assert ct[-1] > FIGURE_10_SQUARES[-1][0], "the solve must reach the last measured exposure"
+    exposure, measured = np.array(FIGURE_10_SQUARES).T
+    # The circles' bounds, for the same reasons: read from the same figure, the
+    # paper's +/- 20-30 % between measured and modelled bromate.
+    ratios = np.interp(exposure, ct, bromate) / measured
+    outside = [(float(e), round(float(r), 2)) for e, r in zip(exposure, ratios, strict=True) if not 0.8 <= r <= 1.4]
+    assert outside == [], f"(exposure, model/measured) outside 0.8-1.4: {outside}"
+    assert 0.9 <= np.median(ratios) <= 1.3
+
+
 # ---------------------------------------------------------------------------
 # Calibration checks. These fit the data they are judged on, so they are not
 # validation: they ask whether any parameter set within the literature ranges
@@ -172,12 +202,6 @@ def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(mode
 # the data only with a parameter on its bound, or not at all).
 # ---------------------------------------------------------------------------
 
-# von Gunten & Hoigne (1994), Figure 10, squares (p. 1239): the circles' run
-# without tert-butanol, so the OH radicals reach bromine. (Ozone exposure
-# mg/L min, bromate ug/L), read to about +/- 0.1 mg/L min and +/- 4 ug/L.
-FIGURE_10_SQUARES = [(3.64, 34.3), (6.65, 87.2), (9.27, 136.2), (11.58, 175.9), (13.72, 214.2), (15.59, 235.6), (18.09, 276.0)]  # fmt: skip
-# The 2.5 mM HCO3- is then the only scavenger.
-SQUARES_SCAVENGING = 2.5e-3 * 8.5e6
 # Ranges for the OH-pathway constants: twice either side of the values the
 # paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9) and of Buxton et
 # al.'s OH + Br- (1.1e9 for the net oxidation, 1.1e10 for the adduct), and for
@@ -247,10 +271,12 @@ def calibrate_squares(model):
 
 
 def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_bound(model):
-    """With all four OH-pathway constants at the top of their ranges, the
-    squares still miss the circles' bounds (0.72-1.01, median 0.89): the
-    OH pathway cannot be made strong enough by its constants alone. (The
-    shipped values give 0.65-0.85, median 0.76.)"""
+    """With the carbonate radicals off (the carbonate a pure OH sink) and all
+    four OH-pathway constants at the top of their ranges, the squares still
+    miss the circles' bounds (0.72-1.01, median 0.89): the OH pathway cannot be
+    made strong enough by its constants alone. (The shipped values give
+    0.65-0.85, median 0.76.) This is the evidence for the carbonate radicals,
+    with which the squares pass (the validation test above)."""
     top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
     ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
     low, _ = FIGURE_10_RATIO_RANGE
@@ -258,11 +284,11 @@ def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_boun
 
 
 def test_calibration_check_squares_reach_the_data_only_with_k_oh_br_on_its_lower_bound(model):
-    """The bounded fit reaches the squares (0.87-1.05) only by setting the
-    OH + Br- oxidation to its lower bound, a tenth of Buxton et al.'s value,
-    and k_dec to its upper bound: the miss is structural (the model has no
-    carbonate radicals and no Br / Br2- chemistry; issue #1656), not a wrong
-    value. Should the structure change, this fails and the verdict needs
+    """With the carbonate radicals off, the bounded fit reaches the squares
+    (0.87-1.05) only by setting the OH + Br- oxidation to its lower bound, a
+    tenth of Buxton et al.'s value, and k_dec to its upper bound: without them
+    the miss is structural, not a wrong value (issue #1656). Should the
+    remaining OH pathway change, this fails and the verdict needs
     revisiting."""
     result, ratios = calibrate_squares(model)
     low, high = FIGURE_10_RATIO_RANGE
