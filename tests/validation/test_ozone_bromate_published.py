@@ -162,7 +162,14 @@ def figure_10_ratios(model, data, scavenging, overrides=None, carbonate=0.0):
 
 def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
     """Each point within 0.8-1.4 of the measured bromate, the median within
-    0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)"""
+    0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)
+
+    The carbonate is lumped into the OH scavenging here, with ``C_T`` at zero,
+    so the carbonate radicals are off. Given as ``C_T`` instead, they raise the
+    bromate to 1.18-1.57 of measured (median 1.27), the lowest point (16 ug/L,
+    near the paper's detection limit) above the bound. The likely cause is the
+    superoxide the tert-butanol's peroxyl radicals make, which consumes
+    carbonate radicals and reduces HOBr; the model has neither reaction."""
     _, ct, bromate = figure_10_bromate(model, FIGURE_10_SCAVENGING)
     assert ct[-1] > FIGURE_10[-1][0], "the solve must reach the last measured exposure"
 

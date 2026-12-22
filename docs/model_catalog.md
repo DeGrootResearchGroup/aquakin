@@ -55,8 +55,9 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   **Not validated:**
   - **Fig. 10 with the OH radicals scavenged and `C_T` given:** the lowest
     point, near the paper's detection limit, comes out 1.57 times the measured
-    bromate. The model has no superoxide, which the scavenger's radicals make
-    and which consumes carbonate radicals.
+    bromate. The likely cause is the superoxide the scavenger's radicals make,
+    which consumes carbonate radicals and reduces HOBr; the model has neither
+    reaction.
   - **The pilot plant of von Gunten & Hoigné (1994), Table 3:** the model gives
     0.60–2.58 of the measured bromate, against 0.7–1.3 for the paper's own
     model. The pilot water's organic matter is not known.
