@@ -257,7 +257,6 @@ def test_missing_observation_validation(decay_reactor, truth):
         aquakin.calibrate(decay_reactor, C0, jnp.full(truth.shape, jnp.nan), T_OBS, FREE, laplace=False)
 
 
-@pytest.mark.slow  # full fits / Fisher solves; cheap fast-tier coverage in tests/unit
 def test_fisher_mask_matches_per_entry_sigma(decay_reactor, simple_model):
     """Experiment(mask=...) equals the same design with huge sigma on the
     unmeasured entries, and the measured and unmeasured entries' information

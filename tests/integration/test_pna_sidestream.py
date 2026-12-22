@@ -6,8 +6,9 @@ steady state: anammox is retained, NOB are out-competed for nitrite and wash
 out, and most of the ammonium leaves as N2 with no organic carbon. At the
 measured anammox growth rate (Strous et al. 1998) anammox survives only with
 the sludge retained; the tank's hydraulic retention alone washes it out. This is a long (slow-anammox) plant solve, so it runs in the
-merge-only slow suite; the gradient through the same plant is checked over a
-short window in the fast tier.
+merge-only slow suite, as does the gradient through the same plant over a
+short window; the fast tier checks that gradient through a batch solve of the
+model (test_asm_family.py).
 """
 import jax
 import jax.numpy as jnp
@@ -122,15 +123,17 @@ def test_pna_is_a_steady_state(pna_effluent):
         assert e800[s] == pytest.approx(e400[s], abs=1.0)
 
 
+@pytest.mark.slow  # about 37 s, half of it the reverse pass
 def test_grad_in_anammox_growth_rate_matches_finite_difference():
     """``jax.grad`` of the effluent N2 after 2 d in the anammox ``mu_AMX``,
     through the same plant solve, matches a central finite difference (relative
     step 1e-4). Faster anammox makes more N2, so the derivative is positive. The
     solve runs at the default ``rtol = 1e-6``; they agree to about 1e-5.
 
-    About 15 s, nearly all of it compiling the plant's forward and reverse solve:
-    this is the fast tier's only check of the PN/A plant, as the 800 d solves
-    above are slow.
+    About 37 s: 15 s compiling the plant's forward and reverse solve and 19 s
+    in the reverse pass, whatever the horizon. The fast tier checks the same
+    gradient through a batch solve of the model
+    (``test_asm_family.py::test_two_step_variant_grad_matches_fd[anammox]``).
     """
     plant, y0 = _pna_plant()
     i = plant.parameter_index("asm3_2step_anammox.mu_AMX")
