@@ -146,8 +146,9 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
   1.4 times above the measured points, within twice their scatter), and the
   nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
-  the paper's batch-fit reduction factors. With the shipped pilot-plant factors
-  (Table 7) the modelled nitrite peak is 2–3 g N/m³ below the measured one.
+  the paper's batch-fit reduction factors. With the shipped defaults (the
+  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
+  measured with acetate, and 0.5 against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`

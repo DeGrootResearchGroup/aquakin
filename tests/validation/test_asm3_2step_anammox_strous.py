@@ -62,14 +62,12 @@ def _measured_ratio(numerator, n_atoms=1.0):
     return ratio, ratio * math.hypot(sd / value, nh4_sd / nh4)
 
 
-@pytest.fixture(scope="module")
-def batch_conversions():
-    """The conversions over an anaerobic, nitrite-limited batch of the shipped
-    model at 33 degC: ammonium and nitrate start 5 mM above what the run uses
+def batch_conversions(model):
+    """The conversions over an anaerobic, nitrite-limited batch of ``model``
+    at 33 degC: ammonium and nitrate start 5 mM above what the run uses
     (Strous's "5 mM surplus", p. 593), and the run ends with the nitrite gone.
     Returns each compound's change, nitrogen species in mol N/m3 and the
     biomass in C-mol/m3."""
-    model = aquakin.load_model("asm3_2step_anammox")
     reactor = aquakin.BatchReactor(
         model,
         aquakin.SpatialConditions.uniform(T=306.15),
@@ -103,6 +101,12 @@ def batch_conversions():
     }
 
 
+@pytest.fixture(scope="module")
+def shipped_conversions():
+    """The batch conversions of the shipped model."""
+    return batch_conversions(aquakin.load_model("asm3_2step_anammox"))
+
+
 @pytest.mark.parametrize(
     ("compound", "n_atoms"),
     [
@@ -112,7 +116,7 @@ def batch_conversions():
         ("biomass", 1.0),
     ],
 )
-def test_conversion_ratio_matches_table_3(batch_conversions, compound, n_atoms):
+def test_conversion_ratio_matches_table_3(shipped_conversions, compound, n_atoms):
     """Each modelled conversion per mole of ammonium is within two s.d. of the
     measured ratio (Table 3, before reconciliation): nitrite consumed
     1.21 +/- 0.08, nitrate formed 0.254 +/- 0.021, nitrogen gas formed
@@ -120,5 +124,5 @@ def test_conversion_ratio_matches_table_3(batch_conversions, compound, n_atoms):
     nitrite ratio, 1.33, is the reconciled one and sits 1.6 s.d. above the
     measured mean."""
     measured, sd = _measured_ratio(compound, n_atoms)
-    modelled = batch_conversions[compound] / batch_conversions["NH4"]
+    modelled = shipped_conversions[compound] / shipped_conversions["NH4"]
     assert abs(modelled - measured) <= 2.0 * sd

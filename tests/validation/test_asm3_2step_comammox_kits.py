@@ -53,11 +53,9 @@ BIOMASS = 1e-3
 WINDOW = 0.5 / 1440.0  # 30 s, in d
 
 
-@pytest.fixture(scope="module")
-def initial_rates():
-    """Initial total-ammonium oxidation rates (g N/m3/d) of the assay at each
-    of ``AMMONIUM_UM``."""
-    model = aquakin.load_model("asm3_2step_comammox")
+def initial_rates(model):
+    """Initial total-ammonium oxidation rates (g N/m3/d) of the assay of
+    ``model`` at each of ``AMMONIUM_UM``."""
     reactor = aquakin.BatchReactor(
         model,
         aquakin.SpatialConditions.uniform(T=ASSAY_T),
@@ -83,7 +81,13 @@ def initial_rates():
     return np.array(rates)
 
 
-def test_apparent_km_matches_kits(initial_rates):
+@pytest.fixture(scope="module")
+def shipped_rates():
+    """The assay's initial rates for the shipped model."""
+    return initial_rates(aquakin.load_model("asm3_2step_comammox"))
+
+
+def test_apparent_km_matches_kits(shipped_rates):
     """The Michaelis-Menten K_m fitted to the modelled initial rates is within
     two s.d. of the measured 0.84 +/- 0.17 uM total ammonium."""
 
@@ -91,7 +95,7 @@ def test_apparent_km_matches_kits(initial_rates):
         return v_max * s / (k_m + s)
 
     (_, k_m), _ = curve_fit(
-        michaelis_menten, AMMONIUM_UM, initial_rates, p0=(initial_rates.max(), 1.0)
+        michaelis_menten, AMMONIUM_UM, shipped_rates, p0=(shipped_rates.max(), 1.0)
     )
     mean, sd = KM_TOTAL_AMMONIUM
     assert abs(k_m - mean) <= 2.0 * sd

@@ -26,9 +26,15 @@ Fig. 4 shows the paper's batch fit of the anoxic reduction factors
 values the model ships (Table 7: 0.15 / 0.25 and 0.25 / 0.70). The Fig. 4
 check runs the paper's batch-fit set, as the paper itself does for that figure:
 it validates the two-step structure (how the factors split the electron flow
-between the two steps), not the shipped factors. The shipped factors give a
-nitrite peak 2 to 3 g N/m3 below the measured one in both panels; that is a
-finding reported to the owner in #1630, not a case here.
+between the two steps), not the shipped factors.
+
+With the shipped defaults (heterotrophs fitted the same way), the nitrite peak
+at the sampling times is 1.53 against 4.50 g N/m3 measured with acetate, and
+0.51 against 2.51 without substrate: not asserted, since it misses.
+
+Each set-up is a plain function (``build_growth_batch``, ``net_growth_rate``,
+``build_anoxic_batch``, ``fit_panel``) that runs outside pytest; the fixtures
+only wrap them.
 
 References
 ----------
@@ -83,13 +89,11 @@ INOCULUM = 0.1  # g COD/m3: small, so the dosed substrate stays far above satura
 ALKALINITY = 0.05
 
 
-@pytest.fixture(scope="module")
-def growth_batch(asm3_2step):
-    """A 7.5 L aerated tank with no flow (Section 3.2), its oxygen held by a
-    controller tuned for a laboratory reactor's high kLa; temperature and the
-    oxygen setpoint are plant parameters, so one compiled solve serves every
-    case."""
-    model = asm3_2step
+def build_growth_batch(model):
+    """A 7.5 L aerated tank of ``model`` with no flow (Section 3.2), its oxygen
+    held by a controller tuned for a laboratory reactor's high kLa;
+    temperature and the oxygen setpoint are plant parameters, so one compiled
+    solve serves every case."""
     zero = dict.fromkeys(model.species, 0.0)
     plant = Plant("kaelin_growth_batch", time_unit="d")
     plant.add_unit(
@@ -126,7 +130,13 @@ def growth_batch(asm3_2step):
     return plant
 
 
-def _net_growth_rate(plant, model, population, t_celsius):
+@pytest.fixture(scope="module")
+def growth_batch(asm3_2step):
+    """The aerated growth batch of the shipped model."""
+    return build_growth_batch(asm3_2step)
+
+
+def net_growth_rate(plant, model, population, t_celsius):
     """The exponential rate (1/d) of the product's accumulation in the
     aerated batch, with the dissolved oxygen held at air saturation.
 
@@ -177,7 +187,7 @@ def test_net_growth_rate_matches_fig_3(growth_batch, asm3_2step, population, t_c
     """
     measured = FIG_3[population][t_celsius]
     mean, sd = TABLE_5[population]
-    modelled = _net_growth_rate(growth_batch, asm3_2step, population, t_celsius)
+    modelled = net_growth_rate(growth_batch, asm3_2step, population, t_celsius)
     # Two s.d. of the 20 degC measurement, relative (AOB 28 %, NOB 17 %), and
     # the digitizing error of the figure.
     tolerance = 2.0 * (sd / mean) * measured + DIGITIZING
@@ -241,26 +251,34 @@ PANELS = {
 PEAK_TOLERANCE = 0.7
 
 
-@pytest.fixture(scope="module")
-def anoxic_batch(asm3_2step):
-    """An anoxic batch of the shipped model (aeration off, Section 3.3). The
+def build_anoxic_batch(model):
+    """An anoxic batch of ``model`` (aeration off, Section 3.3). The
     temperature of the tests is not given; 20 degC is the model's reference,
     and the fitted heterotroph concentration absorbs it, since the nitrate
     and nitrite rates scale with the same rate constants."""
     return aquakin.BatchReactor(
-        asm3_2step,
+        model,
         aquakin.SpatialConditions.uniform(T=293.15),
         settings=aquakin.SolverSettings(rtol=1e-8),
     )
 
 
-def _denitrification(reactor, panel, x_h):
+@pytest.fixture(scope="module")
+def anoxic_batch(asm3_2step):
+    """The anoxic batch of the shipped model."""
+    return build_anoxic_batch(asm3_2step)
+
+
+def denitrification(reactor, panel, x_h, eta=None):
     """Nitrate and nitrite against time for one panel at heterotroph
-    concentration ``x_h`` (g COD/m3), with the paper's batch-fit factors."""
+    concentration ``x_h`` (g COD/m3), with the reduction factors ``eta``
+    (a name -> value mapping over the model's defaults; ``None`` is the
+    paper's batch fit for the panel, ``{}`` the shipped defaults)."""
     model = reactor.model
     spec = PANELS[panel]
+    eta = spec["eta"] if eta is None else eta
     params = model.default_parameters()
-    for name, value in spec["eta"].items():
+    for name, value in eta.items():
         params = params.at[model.param_index[name]].set(value)
     zero = dict.fromkeys(model.species, 0.0)
     C0 = model.concentrations(
@@ -279,15 +297,16 @@ def _denitrification(reactor, panel, x_h):
     return np.asarray(sol.t), np.asarray(sol.C_named("SNO3")), np.asarray(sol.C_named("SNO2"))
 
 
-@pytest.fixture(scope="module", params=sorted(PANELS))
-def fitted_panel(request, anoxic_batch):
-    """The panel, its heterotroph concentration fitted to the nitrate series by
-    least squares, and the modelled nitrate and nitrite at that fit."""
-    panel = request.param
+def fit_panel(reactor, panel, eta=None):
+    """Fit the heterotroph concentration of one panel to its nitrate series by
+    least squares, with the reduction factors ``eta`` (as in
+    ``denitrification``). Returns the fitted concentration (g COD/m3), the
+    sum of squared nitrate residuals, and the modelled time, nitrate and
+    nitrite at the fit."""
     t_data, no3_data = np.array(FIG_4[panel]["NO3"]).T
 
     def loss(log_x_h):
-        t, no3, _ = _denitrification(anoxic_batch, panel, math.exp(log_x_h))
+        t, no3, _ = denitrification(reactor, panel, math.exp(log_x_h), eta)
         return float(np.sum((np.interp(t_data, t, no3) - no3_data) ** 2))
 
     fit = minimize_scalar(
@@ -295,7 +314,13 @@ def fitted_panel(request, anoxic_batch):
         options={"xatol": 1e-4},
     )
     x_h = math.exp(fit.x)
-    return panel, x_h, fit.fun, _denitrification(anoxic_batch, panel, x_h)
+    return x_h, fit.fun, denitrification(reactor, panel, x_h, eta)
+
+
+@pytest.fixture(scope="module", params=sorted(PANELS))
+def fitted_panel(request, anoxic_batch):
+    """The panel and its fit with the paper's batch-fit factors."""
+    return (request.param, *fit_panel(anoxic_batch, request.param))
 
 
 def test_nitrate_fit_reproduces_the_nitrate_series(fitted_panel):
