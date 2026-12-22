@@ -698,37 +698,6 @@ class SBRUnit(
             volumes["storage"] = self._split_storage(state)[1]
         return volumes
 
-    def liquid_volume(self, state: jnp.ndarray, params=None):
-        """The tank's current liquid volume (the settling-state tail carries no
-        mass), whose concentrations head the state. ``params`` is unused: the
-        volume is a state."""
-        return self._split(state)[1]
-
-    def component_inventory(self, state: jnp.ndarray, content: dict, params) -> dict:
-        """The unit's component inventory: the tank's ``V*C``, plus the holding
-        volume's with ``feed="storage"`` (the settling state carries no mass).
-
-        Parameters
-        ----------
-        state : jnp.ndarray
-            The unit's state.
-        content : dict
-            ``{component: (n_species,) content per unit concentration}``.
-        params : jnp.ndarray
-            The unit's parameter vector (unused).
-
-        Returns
-        -------
-        dict
-            ``{component: grams}``.
-        """
-        C, V, _ = self._split(state)
-        held = [(float(V), np.asarray(C))]
-        if self._storage:
-            C_s, V_s = self._split_storage(state)
-            held.append((float(V_s), np.asarray(C_s)))
-        return {q: sum(v * float(np.dot(c, vec)) for v, c in held) for q, vec in content.items()}
-
     @property
     def input_ports(self) -> list[str]:
         return [self.input_port]
@@ -1204,7 +1173,7 @@ class SBRUnit(
         jnp.ndarray
             Shape ``(n_species,)`` (m³).
         """
-        return jnp.full(self.model.n_species, self.liquid_volume(state, params), dtype=float)
+        return jnp.full(self.model.n_species, self._split(state)[1], dtype=float)
 
     def rhs(
         self,

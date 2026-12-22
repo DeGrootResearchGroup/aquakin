@@ -42,6 +42,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.errors import UnknownPortError, WiringError
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.state_layout import StateLayout
 from aquakin.plant.units import SensedUnit, sensed_concentration
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
@@ -264,6 +265,12 @@ class _Reader:
 
     def state_names(self):
         return ()
+
+    def state_layout(self):
+        return StateLayout()
+
+    def compartment_volumes(self, state, params):
+        return {}
 
     def compute_outputs(self, t, state, inputs, params, signals=None):
         return {}

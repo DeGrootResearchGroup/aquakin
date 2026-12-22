@@ -188,16 +188,6 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         """The tank's liquid volume (m³), its ``V`` state."""
         return {"liquid": state[self.model.n_species]}
 
-    def liquid_volume(self, state: jnp.ndarray, params=None):
-        """The liquid volume held (the trailing state entry; ``params`` is unused).
-
-        The explicit mass-balance inventory contract (see
-        :func:`aquakin.plant.balance._unit_inventory`): a unit holding a single
-        well-mixed liquid volume returns it here, so its inventory is ``V*C`` with
-        no fragile state-shape guessing.
-        """
-        return state[self.model.n_species]
-
     @property
     def input_ports(self) -> list[str]:
         return [self.input_port]

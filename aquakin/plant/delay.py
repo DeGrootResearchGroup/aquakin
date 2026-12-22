@@ -21,7 +21,7 @@ resolving the flow network.
 
 The lag holds material in transit: the outflow is the held load ``L_i``, so
 ``d(held mass)/dt = Q_in*C_in,i - L_i`` is satisfied by a held mass of
-``tau*L_i``. :meth:`component_inventory` reports that mass to the plant mass
+``tau*L_i``. Its declared layout reports that mass to the plant mass
 balance.
 
 The BSM2 reference uses ``tau`` ~ 1e-4 d -- a near-instantaneous lag whose role
@@ -37,7 +37,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
-import numpy as np
 
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -154,31 +153,6 @@ class HydraulicDelayUnit(DeclaredStateUnit, StateOutletsUnit, FlowParameterized)
                 Q=Q, C=C, model=self.model, scalars=inputs[self.input_port].scalars
             )
         }
-
-    def component_inventory(self, state, content, params) -> dict[str, float]:
-        """Component inventory in transit (``{component: grams}``).
-
-        The held load ``L`` (g per plant time unit) leaves at rate ``L`` and is
-        refilled at the inlet load, so the material in transit is ``tau*L``:
-        the inventory is ``tau * sum(L * content)``.
-
-        Parameters
-        ----------
-        state : jnp.ndarray
-            The unit's state ``[load_0..load_{n-1}, Q]``, shape ``(n_species + 1,)``.
-        content : dict[str, jnp.ndarray]
-            Per-component content of each species, each shape ``(n_species,)``.
-        params : jnp.ndarray
-            The unit's parameter vector (``tau`` is the plant parameter
-            ``"<unit>.tau"``).
-
-        Returns
-        -------
-        dict[str, float]
-            Grams of each component held in the lag.
-        """
-        held = float(self._setting("tau", params)) * np.asarray(state)[: self.model.n_species]
-        return {comp: float(np.dot(held, vec)) for comp, vec in content.items()}
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         """The outlet flow is the held-flow state (the delayed flow), read from

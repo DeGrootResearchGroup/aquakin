@@ -18,7 +18,7 @@ from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.metrics import aeration_energy
 from aquakin.plant.sized import unit_volume
-from aquakin.plant.units import FixedVolumeUnit, LiquidVolumeUnit
+from aquakin.plant.units import FixedVolumeUnit
 
 #: The dissolved-oxygen saturation of the benchmark aeration energy (g O₂/m³).
 DO_SATURATION = 8.0
@@ -158,9 +158,8 @@ def tank_volumes(plant, solution, params, tanks) -> jnp.ndarray:
 
     A tank with a fixed volume (:class:`~aquakin.plant.units.FixedVolumeUnit`)
     reads it from ``params`` (:func:`~aquakin.plant.sized.unit_volume`), and is
-    a constant column of the history; a tank whose level varies
-    (:class:`~aquakin.plant.units.LiquidVolumeUnit`, an SBR) reads it from its
-    saved states. The metric kernels take either shape.
+    a constant column of the history; a tank whose level varies (an SBR) reads
+    its declared ``"liquid"`` compartment volume from its saved states. The metric kernels take either shape.
 
     Parameters
     ----------
@@ -192,11 +191,11 @@ def tank_volumes(plant, solution, params, tanks) -> jnp.ndarray:
     for name, unit in zip(tanks, units, strict=True):
         if isinstance(unit, FixedVolumeUnit):
             columns.append(jnp.full((n_t,), float(unit_volume(plant, name, params))))
-        elif isinstance(unit, LiquidVolumeUnit):
+        elif "liquid" in unit.state_layout().compartments:
             p = plant._params_for_unit(name, params_full)
-            volume = unit.liquid_volume
+            volumes = unit.compartment_volumes
             states = jnp.asarray(solution.unit_state(name))
-            columns.append(jax.vmap(lambda row, v=volume, q=p: v(row, q))(states))
+            columns.append(jax.vmap(lambda row, v=volumes, q=p: v(row, q)["liquid"])(states))
         else:
             raise TypeError(
                 f"'{name}' has neither a fixed volume nor a liquid volume, so its "
