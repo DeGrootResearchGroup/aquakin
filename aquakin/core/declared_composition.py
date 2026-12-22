@@ -36,11 +36,15 @@ class DeclaredComposition:
     nitrogen_forms : dict[str, str]
         ``{species: form}`` for the species that declare a ``nitrogen_form``
         (``"oxidized"``, ``"gas"`` or ``"kjeldahl"``).
+    dissolved_gases : frozenset[str]
+        The species declared ``dissolved_gas``: gases dissolved in the liquid,
+        which a measured COD leaves out.
     """
 
     table: dict[str, dict[str, float | str]]
     excluded_from_lab_cod: frozenset[str] = frozenset()
     nitrogen_forms: dict[str, str] = field(default_factory=dict)
+    dissolved_gases: frozenset[str] = frozenset()
     # The expression entries, in order, and one function giving all their
     # values from a parameter vector (``None`` when every entry is a number).
     _keys: tuple[tuple[str, str], ...] = field(default=(), repr=False)
@@ -89,7 +93,7 @@ def compile_declared_composition(
     ----------
     species : list of SpeciesSpec
         The validated species (each with ``name``, ``composition``,
-        ``excluded_from_lab_cod`` and ``nitrogen_form``).
+        ``excluded_from_lab_cod``, ``nitrogen_form`` and ``dissolved_gas``).
     param_index : dict[str, int]
         The model's parameter index, which an expression's names resolve
         against as model-level parameters.
@@ -114,6 +118,7 @@ def compile_declared_composition(
         frozenset(s.name for s in declared if s.excluded_from_lab_cod),
         param_index,
         nitrogen_forms={s.name: f for s in declared if (f := s.nitrogen_form) is not None},
+        dissolved_gases=frozenset(s.name for s in declared if s.dissolved_gas),
     )
 
 
@@ -123,6 +128,7 @@ def compile_composition_table(
     param_index: dict[str, int],
     *,
     nitrogen_forms: dict[str, str],
+    dissolved_gases: frozenset[str] = frozenset(),
 ) -> DeclaredComposition:
     """Compile a composition table as written against a parameter index.
 
@@ -138,6 +144,8 @@ def compile_composition_table(
         model-level parameters.
     nitrogen_forms : dict[str, str]
         ``{species: form}`` of the species that declare a ``nitrogen_form``.
+    dissolved_gases : frozenset[str], optional
+        The species declared ``dissolved_gas``.
 
     Returns
     -------
@@ -168,6 +176,7 @@ def compile_composition_table(
         table=table,
         excluded_from_lab_cod=excluded_from_lab_cod,
         nitrogen_forms=dict(nitrogen_forms),
+        dissolved_gases=dissolved_gases,
         _keys=keys,
         _values=values if fns else None,
     )

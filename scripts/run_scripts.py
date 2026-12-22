@@ -4,8 +4,9 @@ The probes, benchmarks and generators under ``scripts/``, and the examples under
 ``examples/``, are run by hand, months apart, so a change to the package can
 break one unnoticed: a renamed private attribute, a changed call signature. A
 test of each on every pull request would cost minutes for a check that cannot
-catch everything anyway, so this runs weekly (``.github/workflows/weekly.yml``)
-and on demand.
+catch everything anyway, so this runs weekly (``.github/workflows/weekly.yml``),
+before every release (``.github/workflows/release.yml``) and on demand; both
+call ``.github/workflows/script-runs.yml``.
 
 Each entry of ``RUNS`` is one short real run. A run passes when it exits 0 within
 ``TIMEOUT``; a run marked ``reproduces`` must also leave the files it rewrites
