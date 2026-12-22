@@ -885,14 +885,14 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     check_tolerances(float(settings.rtol), settings.atol)
     reactor.model = model
     reactor.rtol = float(settings.rtol)
-    reactor.integrator = integrator
+    reactor._integrator_given = integrator
     reactor.diff = diff
     reactor.adjoint = diff.reactor_adjoint()
     reactor.dtmax = integrator.dtmax
     reactor.max_steps = int(integrator.max_steps)
     reactor.order = int(integrator.order)
     reactor.factormax = integrator.factormax
-    reactor.solver = configured_solver(integrator)
+    reactor.solver = reactor._configured_solver = configured_solver(integrator)
     reactor.atol_reference_scale = None
 
 
