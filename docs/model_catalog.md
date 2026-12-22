@@ -142,6 +142,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia-oxidizing (AOB) and nitrite-oxidizing (NOB) organisms, and each
   denitrification step is resolved separately. Resolves nitrite peaks and the
   nitrite shunt, and is the basis for the N₂O, anammox, and comammox variants.
+  *Validated* against Kaelin et al.'s batch tests: the AOB and NOB net growth
+  rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
+  1.4 times above the measured points, within twice their scatter), and the
+  nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
+  the paper's batch-fit reduction factors. With the shipped defaults (the
+  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
+  measured with acetate, and 0.5 against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -194,6 +201,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
   `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
+  measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
+  per ammonium). Its oxygen inhibition is weaker than measured: with the
+  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
+  saturation, where Strous et al. (1997) measured none. A calibration check
+  (fitted to the same data, so not a validation) shows the model can match
+  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -201,7 +215,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   organism parameterized from Kits et al. (2017). Comammox performs complete
   nitrification (NH₄ → NO₃) in a single organism with a very high ammonia
   affinity, so it out-competes canonical AOB at low ammonium — the documented
-  niche differentiation. *(16 species, 22 reactions.)*
+  niche differentiation. *Validated* against Kits et al.'s apparent ammonium
+  affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
+  about five times their measured V_max at that temperature. A calibration
+  check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
+  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
+  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
 
