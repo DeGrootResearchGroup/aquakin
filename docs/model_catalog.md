@@ -73,6 +73,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   ammonia is exhausted. A recognized vendor-style extension (not part of the
   reference matrix); it is inert in ammonia-rich influent — matching `asm1`
   there — and only acts where ammonia is driven low. *(13 species, 8 reactions.)*
+  It is **not validated against data**: no published data set isolates the
+  switch. On BSM1 it reproduces `asm1` when ammonium is ample against `KNH_H`;
+  at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g N/m³) leave up to 3 %
+  more substrate, with nitrogen within 0.1 %. On a nitrogen-poor influent it
+  stops heterotroph growth where `asm1` drives ammonium negative.
 
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
@@ -140,6 +145,18 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
+  Validated against the batch tests of Koch et al. (2000), with their
+  calibrated parameter set (their Table 3) rather than these defaults. It
+  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
+  denitrification at 20 °C within the scatter of the measurements, with the
+  unpublished initial biomass and substrate estimated as the paper did. At
+  10 °C the calibrated set's storage rate is about 45 % above the measured
+  one. With the Gujer defaults the misfit is 3–4 times the measurements'
+  scatter. A calibration check, which fits the same data and so validates
+  nothing, shows the acetate tests can be matched with the storage rate,
+  maximum growth rate and substrate affinity inside their published ranges.
+  The 10 °C test is matched only with the growth rate at the bottom of its
+  range.
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
@@ -151,6 +168,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` with the
   coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
+  Not yet validated: at the PAO state Rieger et al. report for their batch
+  test (their Fig. 3), the model releases phosphate 1.4–1.9 times as fast as
+  measured, depending on the batch temperature, which is not reported. A calibration check matches the acetate uptake with qPHA at
+  3 /d (ASM2d's value) instead of 6, but not the level the release reaches
+  by the end of the anaerobic phase.
 
 ### Two-step nitrogen variants
 
@@ -282,6 +304,24 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
   maintenance, hydrolysis, fermentation) coupled to the sulfur cycle —
   sulfate reduction to sulfide and chemical plus biological sulfide oxidation.
   pH is state-derived by charge balance. *(15 species, 34 reactions.)*
+  The sulfur processes are validated against the papers they come from:
+  - **Biofilm sulfide formation:** the field rates of Nielsen et al. (2008),
+    Fig. 5, with the mixed domestic and industrial rate constant (0.0045 h⁻¹).
+    With the shipped domestic-class `a_h2s` (0.0015 h⁻¹) the measured rates
+    are 3.3 times the model's (geometric mean).
+  - **Chemical oxidation:** the sterilized-wastewater batch of Nielsen et al.
+    (2006), Fig. 2a. It lies inside the band of the low-rate and high-rate
+    sets of Nielsen et al. (2004). With the shipped defaults (the average
+    set) the first oxygen pulse runs out at about 1.2 h against 1.9 h
+    measured.
+  - **Biofilm oxidation:** the reactor run of Nielsen et al. (2005), Fig. 3,
+    which lies within the replicate spread of `k_sox_f` once the
+    heterotrophic `k_12_o2` is set from the run's first aeration cycle (0.89,
+    as the paper did). With the shipped `k_12_o2` (4.0) the heterotrophs take
+    the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
+    1.0–0.01 g S/m³ measured.
+
+  The heterotrophic carbon processes have not been validated against data.
 
 ## Mineral precipitation
 

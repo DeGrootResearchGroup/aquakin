@@ -180,6 +180,47 @@ def test_a_study_is_created_read_and_updated(project, tmp_path):
     assert (folder / "obs.csv").exists()  # the copy is kept, not needed again
 
 
+def test_a_new_fit_study_writes_priors_off_and_an_older_one_keeps_them_on(project, tmp_path):
+    """A calibrate study created without ``use_priors`` fits without the
+    models' priors, and its file says so. A study file written when priors were
+    on by default, with no ``use_priors`` key, still fits with them, and its
+    fingerprint is the one an explicit ``use_priors: true`` gives, so its saved
+    results stay current. A simulation, which fits nothing, is left alone."""
+    from aquakin.study.study import _study_fingerprint, load_study
+
+    assert study_form()["fields"]["use_priors"]["default"] is False
+    fit = {
+        "kind": "calibrate",
+        "free": ["asm1.muH"],
+        "observables": [{"stream": "effluent", "channels": ["SNH"]}],
+        "data": "obs.csv",
+        "sigma": 0.1,
+    }
+    data = tmp_path / "obs.csv"
+    data.write_text("t,effluent.SNH\n0.5,1.0\n")
+    folder = create_study(project, "new", {**fit, "data": str(data)})
+    assert yaml.safe_load((folder / "study.yaml").read_text())["study"]["use_priors"] is False
+    assert load_study(folder).use_priors is False
+
+    older = project / "studies" / "older"
+    older.mkdir()
+    (older / "study.yaml").write_text(yaml.safe_dump({"study": fit}))
+    assert load_study(older).use_priors is True
+    explicit = project / "studies" / "explicit"
+    explicit.mkdir()
+    (explicit / "study.yaml").write_text(yaml.safe_dump({"study": {**fit, "use_priors": True}}))
+    assert _study_fingerprint(older, load_study(older)) == _study_fingerprint(
+        explicit, load_study(explicit)
+    )
+
+    simulation = project / "studies" / "simulation"
+    simulation.mkdir()
+    (simulation / "study.yaml").write_text(
+        yaml.safe_dump({"study": {"kind": "simulate", "streams": ["effluent"]}})
+    )
+    assert load_study(simulation).use_priors is False
+
+
 def test_bad_studies_are_refused_and_leave_nothing(project):
     simulate = {"kind": "simulate", "streams": ["effluent"]}
     with pytest.raises(StudyError, match="study name 'a b'"):

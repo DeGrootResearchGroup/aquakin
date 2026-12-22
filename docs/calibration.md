@@ -184,12 +184,15 @@ result_prior.priors_applied     # {'O3_Br_direct.k1': (160.0, 40.0)}
 
 A model can also declare priors on its parameters with a `prior:` block
 ([Model file format](model_format.md#bounds-transforms-and-priors)); the
-shipped `asm1`, `adm1` and `wats_*` models do. **These are applied by
-default** (the default `priors=aquakin.PriorConfig()`) to every free parameter
-that declares one, so a fit of those models is pulled toward the literature
-values unless you say otherwise. An `extra` entry replaces the declared prior
-of that parameter, `PriorConfig(use_model=False)` ignores the declared ones,
-and `priors=None` applies no rate prior at all. Check
+shipped `asm1`, `adm1` and `wats_*` models do. **They are not applied
+unless you ask**: the default `priors=None` applies no rate prior, and
+`priors=aquakin.PriorConfig()` applies the declared prior of every free
+parameter that has one, pulling the fit toward the literature values. The
+declared priors are centred on the model's textbook defaults, so a system run
+at other values (the BSM plants run the benchmark's own ASM1 set) is pulled
+away from them. An `extra` entry adds a prior or replaces the declared prior
+of that parameter, and `PriorConfig(use_model=False)` keeps only the `extra`
+ones. Check
 `result.priors_applied` to see which priors a fit used. A fitted initial pool
 takes a prior in log space with `FreeICConfig(prior_log_std=)`.
 
