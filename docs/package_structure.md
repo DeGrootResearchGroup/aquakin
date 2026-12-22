@@ -129,7 +129,9 @@ aquakin/
 │   │   │                            #   `conditions`; sensitivity, calibrate and
 │   │   │                            #   profile_likelihood require it. CFDReactor has
 │   │   │                            #   step() not solve() -> not a Reactor); ReactorSolution
-│   │   │                            #   (what solve() returns: a `C` array)
+│   │   │                            #   (what solve() returns: a `C` array);
+│   │   │                            #   ScaleCheckedConditions (a reactor's `conditions`, checked
+│   │   │                            #   for a temperature on the wrong scale on every route in)
 │   │   ├── _solution.py             # _HasNamedSpecies (C_named/units_named), Plottable /
 │   │   │                            #   ExportableSolutionMixin (to_dataframe/to_csv),
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
@@ -143,6 +145,10 @@ aquakin/
 │   │   │                            #   validate_t_eval, atol coercion / resolution,
 │   │   │                            #   init_solver_settings / validate_C0_params, time units,
 │   │   │                            #   friendly_solve_errors
+│   │   ├── quadrature.py            # Quadrature / QuadratureSolver: running integrals of
+│   │   │                            #   the state advanced from a Runge--Kutta solve's own
+│   │   │                            #   stages, outside its Newton system and error test
+│   │   │                            #   (the state's solve stays bit-identical)
 │   │   ├── batch.py                 # BatchReactor, BatchSolution
 │   │   ├── biofilm.py               # BiofilmReactor (layered 1-D diffusion-reaction)
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
@@ -273,8 +279,10 @@ aquakin/
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
-│   │   ├── model_edit.py            # a model's reactions / parameters edited from the
-│   │   │                            #   editor: read, check, save (with the flowsheet)
+│   │   ├── model_edit.py            # a model's species / reactions / parameters edited
+│   │   │                            #   from the editor: read, check, save (with the flowsheet)
+│   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
+│   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
@@ -284,6 +292,8 @@ aquakin/
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
+│   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
@@ -294,6 +304,7 @@ aquakin/
 │   │   │                            #   as CSTRs in series plus an internal-recycle pump
 │   │   ├── control.py               # PIController, ExpressionController (signal producers)
 │   │   ├── control_law.py           # control laws as expressions, compiled to JAX
+│   │   ├── clock_defaults.py        # per-day defaults given on the plant's clock (day_default, fill_plant)
 │   │   ├── control_loops.py         # auto-wires the PI controllers of units' feedback loops
 │   │   │                            #   (ControlLoopSource: closed-loop aeration, feedback dosing),
 │   │   │                            #   re-derived when a loop is edited
@@ -412,6 +423,8 @@ aquakin/
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
 │       │                            #   restored (restore.py)
+│       ├── species_references.py    # study_references: the studies of a flowsheet (or of
+│       │                            #   a model file) that name a species a model edit removes
 │       ├── query.py                 # read_results: a study's table (its data, a rebuilt
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── balance.py               # study_mass_balance: a run's mass balance, no solve

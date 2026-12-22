@@ -94,6 +94,8 @@ class CompiledModel:
     species_descriptions: dict[str, str] = field(default_factory=dict)
     # Each species' phase (aquakin.core.phases), declared or by the X-name rule.
     species_phases: dict[str, str] = field(default_factory=dict)
+    # The species declared ``lumped_tss`` (ASM2d's XTSS, ASM3's XSS), or None.
+    lumped_tss: str | None = None
     # The YAML ``species[].composition`` as written (a number or an expression
     # per content; empty unless declared), and its compiled form, which
     # :meth:`composition` evaluates at a parameter vector.

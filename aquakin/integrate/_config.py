@@ -16,6 +16,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.conditions import refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.core.tracing import is_traced
 
@@ -729,3 +730,41 @@ class ConditionedReactor(Reactor, Protocol):
     """
 
     conditions: SpatialConditions
+
+
+class ScaleCheckedConditions:
+    """A reactor's ``conditions``, checked for a temperature on the wrong scale
+    wherever the reactor receives them.
+
+    A Celsius ``T`` given to a kelvin model (or the other way round) changes every
+    temperature-corrected rate by about ``theta ** 273`` and solves without
+    complaint, so it is refused on every route in: construction, assigning
+    ``reactor.conditions`` afterwards, and a solve's ``conditions=`` override
+    (:meth:`_active_conditions`), each through
+    :func:`~aquakin.core.conditions.refuse_conditions_on_other_scale`. A traced
+    field (a derivative with respect to a condition) cannot be read and passes.
+    The reactor sets ``model`` before its conditions.
+    """
+
+    model: CompiledModel
+    _conditions: SpatialConditions
+
+    @property
+    def conditions(self) -> SpatialConditions:
+        """The reactor's own conditions."""
+        return self._conditions
+
+    @conditions.setter
+    def conditions(self, value: SpatialConditions) -> None:
+        self._conditions = self._checked_conditions(value)
+
+    def _checked_conditions(self, conditions: SpatialConditions) -> SpatialConditions:
+        """``conditions``, refused if a temperature reads as the other scale."""
+        refuse_conditions_on_other_scale(
+            self.model.condition_units, conditions.fields, type(self).__name__
+        )
+        return conditions
+
+    def _active_conditions(self, override: SpatialConditions | None) -> SpatialConditions:
+        """The conditions of a call: its checked ``override``, or the reactor's own."""
+        return self.conditions if override is None else self._checked_conditions(override)

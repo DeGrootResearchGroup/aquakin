@@ -93,13 +93,12 @@ def test_plant_calibrate_recovers_synthetic_parameter(decay_plant):
         optimizer=OptimizerConfig(max_iter=60),
     )
     assert result.converged
-    # Recovery is to a few percent: the synthetic data uses the concrete forward
-    # solve while the fit's reverse gradient runs the stable-adjoint ESDIRK, so the
-    # loss minimum sits within the solver-path difference of true_k -- the fit
+    # The fit's default window starts at 0, where the data's solve started, so
+    # the loss minimum is at true_k up to the optimizer's tolerance -- the fit
     # finding it confirms the gradient flows correctly through the whole plant.
-    assert result.params_named[PARAM] == pytest.approx(true_k, rel=5e-2)
+    assert result.params_named[PARAM] == pytest.approx(true_k, rel=1e-3)
     # The fitted full vector carries the recovered value at the right slot.
-    assert float(result.params[gidx]) == pytest.approx(true_k, rel=5e-2)
+    assert float(result.params[gidx]) == pytest.approx(true_k, rel=1e-3)
 
 
 def test_plant_calibrate_gradient_matches_fd_through_the_plant(decay_plant, monkeypatch):
@@ -146,6 +145,54 @@ def test_plant_calibrate_gradient_matches_fd_through_the_plant(decay_plant, monk
     fd = (float(value_and_grad(x + h)[0]) - float(value_and_grad(x - h)[0])) / (2 * h)
     assert fd < 0.0                                   # loss falls toward the true k
     assert float(g[0]) == pytest.approx(fd, rel=1e-6)
+
+
+def test_plant_calibrate_starts_at_zero_by_default(decay_plant):
+    """Data generated from ``t = 0`` and first sampled at ``t = 1`` are matched
+    exactly at the true rate with no ``t_span``: the default window starts at 0,
+    as for ``aquakin.calibrate``, so ``y0`` is the state at 0 and not restarted
+    at the first sample. Starting at the first sample instead leaves a loss of
+    1.8e-3 at the truth (a 2.5 % bias in the fitted rate). The bound is the
+    agreement of two adaptive solves of the same trajectory: the loss is a mean
+    square of differences of order ``rtol`` times B (about 1e-13), measured at
+    3e-17."""
+    net, plant = decay_plant
+    base = plant.default_parameters()
+    t_obs = jnp.linspace(1.0, 20.0, 5)
+    sol = plant.solve(t_span=(0.0, 20.0), t_eval=t_obs, params=base)
+    obs_B = plant.stream(sol, "tank", base).C_named("B")
+    result = plant.calibrate(
+        obs_B,
+        t_obs,
+        [PARAM],
+        target="tank",
+        observed_channels=["B"],
+        params=base,
+        transforms={PARAM: "positive_log"},
+        priors=None,
+        optimizer=OptimizerConfig(max_iter=1),
+    )
+    assert result.loss < 1e-12
+
+
+def test_plant_fisher_information_starts_at_zero_by_default(decay_plant):
+    """The plant Fisher information with no ``t_span`` is the one over
+    ``(0, t_obs[-1])``, not over a window starting at the first sample, which
+    gives a different matrix (the trajectory restarted from ``y0`` at t = 1)."""
+    from aquakin.plant import plant_fisher_information
+
+    net, plant = decay_plant
+    t_obs = jnp.linspace(1.0, 20.0, 5)
+    kw = {"sigma": 0.1, "transforms": {PARAM: "none"}}
+    default = plant_fisher_information(plant, [("tank", ["B"])], t_obs, [PARAM], **kw)
+    from_zero = plant_fisher_information(
+        plant, [("tank", ["B"])], t_obs, [PARAM], t_span=(0.0, 20.0), **kw
+    )
+    from_first = plant_fisher_information(
+        plant, [("tank", ["B"])], t_obs, [PARAM], t_span=(1.0, 20.0), **kw
+    )
+    np.testing.assert_allclose(default.matrix, from_zero.matrix, rtol=1e-12)
+    assert abs(float(from_first.matrix[0, 0]) / float(default.matrix[0, 0]) - 1.0) > 1e-2
 
 
 def test_plant_calibrate_leaves_a_declared_prior_out_by_default(decay_with_prior):
@@ -359,6 +406,8 @@ def test_plant_calibrate_bsm1_gradient_matches_fd(monkeypatch):
             observed_channels=["SNH", "SNO"],
             params=base.at[gidx].set(true_muH * 0.7),
             y0=y0,
+            # The window the step study above was made on.
+            t_span=(0.5, 8.0),
             transforms={"asm1.muH": "positive_log"},
             priors=None,
         )

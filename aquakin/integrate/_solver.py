@@ -14,7 +14,7 @@ import inspect
 import math
 import warnings
 from collections.abc import Callable, Mapping
-from typing import TypeVar
+from typing import Protocol, TypeVar, runtime_checkable
 
 import diffrax
 import equinox as eqx
@@ -1346,17 +1346,50 @@ def landing_save_times(fn: Callable, saveat: diffrax.SaveAt, solver) -> Callable
     return fn
 
 
-def build_step_controller(rtol, atol, *, factormax=None, dtmax=None):
+def build_step_controller(rtol, atol, *, factormax=None, dtmax=None, norm=None):
     """The single source of truth for the PID step-size controller core, shared by
     the forward solve (which uses it directly) and the discrete adjoint (which
     wraps it in a ``ClipStepSizeController``) -- so ``factormax`` / the tolerances
-    cannot drift between the two paths."""
+    cannot drift between the two paths. ``norm`` replaces the controller's
+    default root-mean-square error norm (a solve whose state carries rows the
+    error test must not read, :class:`SolveAugmentation`); ``None`` keeps it."""
     kw = {} if factormax is None else {"factormax": factormax}
+    if norm is not None:
+        kw["norm"] = norm
     return diffrax.PIDController(rtol=rtol, atol=atol, dtmax=dtmax, **kw)
 
 
+@runtime_checkable
+class SolveAugmentation(Protocol):
+    """A right-hand side that carries more than the state through a solve.
+
+    :func:`_run_diffeqsolve` sets the solve up for ``rhs`` exactly as for a
+    plain right-hand side (its solver, its landing and sample times, its
+    tolerances), then hands the pieces to ``augment``, which returns the term,
+    solver, start, ``atol`` and error norm the solve runs with instead. The
+    solve's saved rows are then the augmented state.
+    :class:`~aquakin.integrate.quadrature.Quadrature` (running integrals of the
+    state, advanced from the solver's own stages) is the one implementation.
+
+    Attributes
+    ----------
+    rhs : callable
+        The state's own right-hand side ``rhs(t, y, args)``.
+    """
+
+    rhs: Callable
+
+    def augment(
+        self, rhs: Callable, solver: diffrax.AbstractSolver, y0: jnp.ndarray, atol
+    ) -> tuple[diffrax.ODETerm, diffrax.AbstractSolver, jnp.ndarray, ArrayLike, Callable]:
+        """``(term, solver, y0, atol, norm)`` of the augmented solve, given the
+        plain solve's right-hand side (with its landing times), solver, start
+        and ``atol``."""
+        ...
+
+
 def recording_step_controller(
-    rtol, atol, *, factormax=None, dtmax=None, step_ts=None
+    rtol, atol, *, factormax=None, dtmax=None, step_ts=None, norm=None
 ) -> diffrax.AbstractAdaptiveStepSizeController:
     """:func:`build_step_controller` wrapped in a :class:`StepRecorder`.
 
@@ -1371,6 +1404,8 @@ def recording_step_controller(
         The controller's tolerances.
     factormax, dtmax : float, optional
         Passed to :func:`build_step_controller`.
+    norm : callable, optional
+        The error norm, passed to :func:`build_step_controller`.
     step_ts : jnp.ndarray, optional
         Ascending times every solve must step to: the samples of an input that
         is interpolated between them (a particle track, a PFR condition grid).
@@ -1384,7 +1419,9 @@ def recording_step_controller(
         The :class:`StepRecorder`, inside a ``diffrax.ClipStepSizeController``
         when ``step_ts`` is given (:func:`solve_status` finds it there).
     """
-    recorder = StepRecorder(build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax))
+    recorder = StepRecorder(
+        build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax, norm=norm)
+    )
     if step_ts is None:
         return recorder
     return diffrax.ClipStepSizeController(recorder, step_ts=step_ts)
@@ -1452,6 +1489,11 @@ def _run_diffeqsolve(
     This is reverse-mode-specific and independent of the adjoint flavour. See
     the "Differentiating stiff models" discussion in CLAUDE.md.
 
+    A right-hand side that is a :class:`SolveAugmentation` (a
+    :class:`~aquakin.integrate.quadrature.Quadrature`) is set up as its state's
+    own and then augmented: the saved rows carry its extra entries after the
+    state's, and the state's steps are unchanged.
+
     The solve runs with ``throw=False``: a failed solve (out of steps, a
     collapsed step size) is returned, not raised inside the program, so **every
     caller must check** ``sol.result`` with :func:`check_solve_result` -- a
@@ -1459,24 +1501,33 @@ def _run_diffeqsolve(
     host. Raising inside the program would make JAX log the callback's
     traceback and Equinox's banner before the error.
     """
-    term = diffrax.ODETerm(rhs)
+    # A right-hand side carrying more than the state (running integrals) is set
+    # up as its state's alone, then augmented just before the solve.
+    augmentation: SolveAugmentation | None = None
+    state_rhs: Callable = rhs
+    if isinstance(rhs, SolveAugmentation):
+        augmentation, state_rhs = rhs, rhs.rhs
     # Build the solver + controller from the shared single-source-of-truth helpers
     # (the decoupled-Newton default solver and the PID controller) so this forward
     # path and the discrete-adjoint forward pass cannot drift in their per-step
     # configuration. A user-supplied ``solver`` is honoured verbatim here.
     built = build_implicit_solver(rtol, atol, order=order, solver=solver)
     # A solver of higher order than its dense output lands on the save times.
-    rhs = landing_save_times(rhs, saveat, built)
-    solver = differentiable_through_rejections(built)
+    state_rhs = landing_save_times(state_rhs, saveat, built)
+    run_solver = differentiable_through_rejections(built)
     # The recorder takes the bare controller's steps; with the controller state
     # saved, ``solve_status(sol)`` tells a collapsed step size from a long
     # transient when the budget runs out.
+    step_ts = sample_times(state_rhs)
+    term, norm = diffrax.ODETerm(state_rhs), None
+    if augmentation is not None:
+        term, run_solver, y0, atol, norm = augmentation.augment(state_rhs, run_solver, y0, atol)
     controller = recording_step_controller(
-        rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=sample_times(rhs)
+        rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=step_ts, norm=norm
     )
     return diffrax.diffeqsolve(
         term,
-        solver,
+        run_solver,
         t0=t0,
         t1=t1,
         dt0=None,

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 
 from aquakin.core.introspect import DEFAULT_ATOL, DEFAULT_RTOL
+from aquakin.utils.composition import nitrogen_forms
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -83,32 +84,34 @@ def conservation_residuals(
     return list(model.reaction_names), quantities, residuals
 
 
-# Nitrate species names used by the shipped models, tried in order when the
-# caller does not name the nitrate species explicitly.
-NITRATE_SPECIES_NAMES = ("S_NO", "SNO", "S_NO3", "SNO3", "S_NOX", "SNOX")
+def _declared_forms(model: CompiledModel) -> dict[str, str]:
+    """The model's declared ``nitrogen_form`` of each species; none without a table."""
+    try:
+        return nitrogen_forms(model)
+    except KeyError:
+        return {}
 
 
-# Dinitrogen species names used by the shipped models: a model that declares one
-# tracks the N2 its denitrification produces.
-DINITROGEN_SPECIES_NAMES = ("S_N2", "SN2", "N2")
+def tracked_nitrogen_gases(model: CompiledModel) -> list[str]:
+    """The species a model declares as dissolved nitrogen gas (N2, N2O, NO).
 
-
-def tracked_dinitrogen(model: CompiledModel) -> str | None:
-    """The species a model tracks dinitrogen (N2) gas as, or None.
+    A model that tracks one carries the gas its denitrification produces as a
+    state, so its nitrate reduced is balanced by that state and it gets no
+    :func:`dinitrogen_credit`.
 
     Parameters
     ----------
     model : CompiledModel
-        The model whose species are searched for one of
-        :data:`DINITROGEN_SPECIES_NAMES`.
+        The model whose species' declared ``nitrogen_form`` is read.
 
     Returns
     -------
-    str or None
-        The first of those names the model declares, or None when the N2 its
-        denitrification produces leaves untracked.
+    list of str
+        The species declared ``nitrogen_form: gas``, in model order; empty when
+        the N2 its denitrification produces leaves untracked.
     """
-    return next((name for name in DINITROGEN_SPECIES_NAMES if name in model.species_index), None)
+    forms = _declared_forms(model)
+    return [sp for sp in model.species if forms.get(sp) == "gas"]
 
 
 def resolve_nitrate_species(model: CompiledModel, nitrate: str | None) -> str | None:
@@ -119,30 +122,41 @@ def resolve_nitrate_species(model: CompiledModel, nitrate: str | None) -> str | 
     model : CompiledModel
         The model whose species are searched.
     nitrate : str or None
-        An explicit species name, or None to auto-detect the first of
-        :data:`NITRATE_SPECIES_NAMES` the model declares.
+        An explicit species name, or None for the one species the model
+        declares ``nitrogen_form: oxidized``.
 
     Returns
     -------
     str or None
-        The nitrate species name, or None when auto-detection finds no nitrate
-        species (the model has no denitrification to credit).
+        The nitrate species name, or None when the model declares no oxidized
+        nitrogen (it has no denitrification to credit).
 
     Raises
     ------
     ValueError
-        If ``nitrate`` is given but is not a species of ``model``.
+        If ``nitrate`` is given but is not a species of ``model``, or is None
+        and the model declares several oxidized nitrogen species (nitrate and
+        nitrite), so which one N2 is reduced from is not declared.
     """
     sidx = model.species_index
     if nitrate is None:
-        return next((name for name in NITRATE_SPECIES_NAMES if name in sidx), None)
+        forms = _declared_forms(model)
+        oxidized = [sp for sp in model.species if forms.get(sp) == "oxidized"]
+        if len(oxidized) > 1:
+            raise ValueError(
+                f"model {model.name!r} declares several oxidized nitrogen species "
+                f"{oxidized} and no nitrogen gas, so the nitrate reduced to untracked "
+                f"N2 is not declared; pass nitrate= naming it, or declare the N2 the "
+                f"model produces as a species with nitrogen_form: gas."
+            )
+        return oxidized[0] if oxidized else None
     if nitrate not in sidx:
         from aquakin.core.hints import did_you_mean
 
         raise ValueError(
             f"nitrate species {nitrate!r} is not a species of model "
             f"{model.name!r}.{did_you_mean(nitrate, sidx)} Pass nitrate=None to "
-            f"auto-detect it."
+            f"take the species the model declares nitrogen_form: oxidized."
         )
     return nitrate
 
@@ -172,8 +186,8 @@ def dinitrogen_credit(
     :data:`NITRATE_TO_DINITROGEN_COD` (so ``-24/14`` g COD/g N when nitrate is
     ``-64/14``, counted from ammonia, and 0 when it is ``-40/14``, counted from
     N2). Where nitrate carries no COD (the lab-COD convention), neither does the
-    N2. A model that tracks N2 (:func:`tracked_dinitrogen`), or has no nitrate
-    species, gets no credit.
+    N2. A model that tracks a nitrogen gas (:func:`tracked_nitrogen_gases`), or
+    declares no nitrate species, gets no credit.
 
     Parameters
     ----------
@@ -186,8 +200,8 @@ def dinitrogen_credit(
     quantities : list[str]
         The quantities, in the order of the returned columns.
     nitrate : str, optional
-        The nitrate species; None auto-detects it
-        (:func:`resolve_nitrate_species`).
+        The nitrate species; None takes the species the
+        model declares ``nitrogen_form: oxidized`` (:func:`resolve_nitrate_species`).
     n_key, cod_key : str
         The composition keys of nitrogen and COD.
 
@@ -200,11 +214,17 @@ def dinitrogen_credit(
     Raises
     ------
     ValueError
-        If ``nitrate`` is given but is not a species of ``model``.
+        If ``nitrate`` is given but is not a species of ``model``, or is None
+        and the model declares several oxidized nitrogen species and no
+        nitrogen gas (:func:`resolve_nitrate_species`).
     """
     credit = np.zeros((stoich.shape[0], len(quantities)))
+    if tracked_nitrogen_gases(model):
+        if nitrate is not None:
+            resolve_nitrate_species(model, nitrate)  # an unknown name still raises
+        return credit
     nitrate = resolve_nitrate_species(model, nitrate)
-    if nitrate is None or tracked_dinitrogen(model) is not None:
+    if nitrate is None:
         return credit
     released = np.maximum(0.0, -stoich[:, model.species_index[nitrate]])
     nitrate_content = composition.get(nitrate, {})
@@ -235,7 +255,7 @@ def nitrogen_residuals(
 
         residual = (stoich . N_content)  +  max(0, -stoich[nitrate])
 
-    A model that tracks N2 as a state (:func:`tracked_dinitrogen`; ASM2d,
+    A model that tracks N2 as a state (:func:`tracked_nitrogen_gases`; ASM2d,
     ASM3) already balances the nitrate reduced with the N2 produced, so it gets
     no credit: its residual is the plain stoichiometric N balance. The credit
     is :func:`dinitrogen_credit`, the one :func:`check_conservation` applies.
@@ -244,8 +264,8 @@ def nitrogen_residuals(
     residual must itself be zero, verifying NH3 -> NO3) and denitrification (the
     consumed nitrate is added back as the N2 that left).
 
-    ``nitrate`` names the nitrate species; the default None auto-detects it
-    from the common names (``S_NO``, ``SNO``, ``SNO3``, ...; see
+    ``nitrate`` names the nitrate species; the default None takes the species
+    the model declares ``nitrogen_form: oxidized`` (see
     :func:`resolve_nitrate_species`). An explicit name the model does not
     declare raises ``ValueError``.
 
@@ -359,7 +379,8 @@ def conservation_findings(
         Restrict the findings and acknowledgements to these quantities.
     nitrate : str, optional
         The nitrate species for the untracked-N2 credit
-        (:func:`dinitrogen_credit`); None auto-detects it.
+        (:func:`dinitrogen_credit`); None takes the one the model declares
+        ``nitrogen_form: oxidized``.
     include_acknowledged : bool, default False
         Keep the acknowledged findings among the findings.
 
@@ -496,7 +517,8 @@ def check_nitrogen(
     params : array-like, optional
         Parameter vector; the defaults if omitted.
     nitrate : str, optional
-        The nitrate species; None auto-detects it.
+        The nitrate species; None takes the one the model declares
+        ``nitrogen_form: oxidized``.
     n_key : str, default "N"
         The composition's nitrogen quantity.
     include_acknowledged : bool, default False
@@ -575,7 +597,7 @@ def check_conservation(
     In a model that does not track N2, the N2 denitrification releases is
     counted as a product (:func:`dinitrogen_credit`), so the nitrogen and the
     COD it carries out of the balance are not reported. ``nitrate`` names the
-    nitrate species; None auto-detects it, and a name the model does not
+    nitrate species; None takes the one the model declares oxidized, and a name the model does not
     declare raises ``ValueError``. :func:`conservation_residuals` stays the
     plain stoichiometric balance.
 
@@ -598,7 +620,8 @@ def check_conservation(
     quantities : list of str, optional
         Restrict to these quantities; all when None.
     nitrate : str, optional
-        The nitrate species; None auto-detects it.
+        The nitrate species; None takes the one the model declares
+        ``nitrogen_form: oxidized``.
     include_acknowledged : bool, default False
         Also report the pairs the model acknowledges.
     tol : float, optional

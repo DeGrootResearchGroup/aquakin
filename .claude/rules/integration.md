@@ -20,28 +20,28 @@ it on demand when a change elsewhere touches the topic):
 
 ## Layering
 
-`integrate` must not import `plant` or `study`, not even inside a function
-body (`tests/unit/test_layering.py` checks every import). Solvers generic in
-the right-hand side that the plant also uses live here: the PTC steady-state
-kernel and the continuation drivers are in `integrate/steady.py`, which
-`plant/steady.py` re-exports. Within `integrate`, the shared internals
-`_config.py`, `_solution.py`, `_cache.py` and `_solver.py` import no other
-`integrate` module, and `_common.py` only re-exports them (its `__all__` is
-pinned by `tests/unit/test_common_exports.py`; do not grow it, and put new
-shared code in the module for its concern). The private names the plant
-layer reuses are listed in `integrate/seam.py`, the only route `plant` and
-`study` may take to them (`tests/unit/test_integrate_seam.py`), so renaming one
-means updating the seam and its plant caller in the same change.
+`integrate` must not import `plant` or `study`, not even inside a function body (`tests/unit/test_layering.py`
+checks every import). Solvers generic in the right-hand side that the plant also uses live here: the PTC
+steady-state kernel and the continuation drivers are in `integrate/steady.py`, which `plant/steady.py` re-exports.
+Within `integrate`, the shared internals `_config.py`, `_solution.py`, `_cache.py` and `_solver.py` import no
+other `integrate` module, and `_common.py` only re-exports them (its `__all__` is pinned by
+`tests/unit/test_common_exports.py`; do not grow it, and put new shared code in the module for its concern). The
+private names the plant layer reuses are listed in `integrate/seam.py`, the only route `plant` and `study` may
+take to them (`tests/unit/test_integrate_seam.py`), so renaming one means updating the seam and its plant caller
+in the same change.
 
-**A reactor's `solve_sensitivity` supplies only its flat right-hand side, state,
-span and solution wrapping.** The argument resolution (`sensitivity_request`),
-the error-control vector, the compile-cache key and the solve itself are
-`ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`,
-which `BatchReactor`, `PlugFlowReactor`, `BiofilmReactor` and the axial-flow
-reactors inherit; a new reactor with a sensitivity solve inherits it too rather
-than building its own key, so the reactors cannot drift apart. What a reactor
-compiles into its right-hand side beyond the runtime `cond` (the axial
-reactors' inlet expressions) goes in as `rhs_key`, never left out of the key.
+**A reactor's `solve_sensitivity` supplies only its flat right-hand side, state, span and solution wrapping.** The
+argument resolution (`sensitivity_request`), the error-control vector, the compile-cache key and the solve itself
+are `ForwardSensitivityMixin._forward_sensitivity_solve` in `forward_sensitivity.py`, which `BatchReactor`,
+`PlugFlowReactor`, `BiofilmReactor` and the axial-flow reactors inherit; a new reactor with a sensitivity solve
+inherits it too rather than building its own key, so the reactors cannot drift apart. What a reactor compiles into
+its right-hand side beyond the runtime `cond` (the axial reactors' inlet expressions) goes in as `rhs_key`, never
+left out of the key.
+
+**A reactor that carries `conditions` inherits `ScaleCheckedConditions`** (`integrate/_config.py`) and reads a
+call's `conditions=` override through `_active_conditions`, so construction, assignment and an override all pass
+`refuse_conditions_on_other_scale` (a wrong-scale temperature gives finite, wrong numbers); a reactor taking
+conditions another way (a track, a CFD step) calls it where it receives them.
 
 ## A reactor's parameter names
 
@@ -148,15 +148,16 @@ a finite state is also a `StepCollapseError`, through the same check and message
 short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 
-**Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
-the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`
-on its own tolerances and whose solver takes the `SimultaneousCorrector` as its
-linear solver; and the discrete adjoint's forward pass, which needs a
-`ClipStepSizeController` landing on the observation times, `SaveAt(steps=True)`
-with the stages, and no diffrax adjoint (its backward is written by hand).
-Both still build their solver and controller with `build_implicit_solver` /
-`build_step_controller`; a new solve uses `_run_diffeqsolve` unless it needs
-something it does not take, and then builds from those two the same way.
+**A running integral of the state is a quadrature (`integrate/quadrature.py`, `_run_diffeqsolve`'s rhs), never an
+ODE state.** Keep its rows out of the Newton system, the error norm (`StateBlockNorm`) and a joint interpolation
+(`BlockInterpolation`): each changes the state's steps or saves, which stay bit-identical (`tests/integration/test_quadrature.py`).
+
+**Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:** the reactor forward
+sensitivity (its controller bounds `[y; S]`, its linear solver is the `SimultaneousCorrector`) and
+the discrete adjoint's forward pass (a `ClipStepSizeController` on the observation times,
+`SaveAt(steps=True)` with the stages, no diffrax adjoint). Both build their solver and controller with
+`build_implicit_solver` / `build_step_controller`; a new solve uses `_run_diffeqsolve` unless it
+needs something it does not take, and then builds from those two the same way.
 
 ### Operator Splitting
 
