@@ -87,7 +87,7 @@ from aquakin.integrate.seam import (
 )
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
-from aquakin.plant.units import stream_model
+from aquakin.plant.units import DeclaredStateUnit, stream_model
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
@@ -214,7 +214,7 @@ class _PlantForwardModel:
         cols = []
         for endpoint, measurement in self.observables:
             stream = self.plant.stream(sol, endpoint, p)
-            cols.append(measured(stream.C, stream.Q, stream.T, measurement, p))
+            cols.append(measured(stream.C, stream.Q, stream.T, measurement, p, sol.state))
         return jnp.concatenate(cols, axis=1)  # (n_t, n_observed)
 
     def forward_capable(self) -> bool:
@@ -381,6 +381,10 @@ class _Measurement:
     theta0: jnp.ndarray
     dW: jnp.ndarray
     uses_temperature: bool
+    #: ``(species column, flat state index)`` of each species an observable
+    #: naming a unit reads from that unit's state rather than its outlet: one
+    #: the unit holds only in its headspace (:func:`_held_in_headspace`).
+    held: tuple[tuple[int, int], ...] = ()
 
     @property
     def width(self) -> int:
@@ -426,13 +430,46 @@ def _resolve_observable_columns(plant: Plant, observables) -> tuple[tuple, int]:
             theta0=jnp.asarray(mm.theta0),
             dW=jnp.asarray(mm.dW),
             uses_temperature=mm.uses_temperature,
+            held=_held_in_headspace(plant, observable.stream, endpoint, stream_model),
         )
         n_observed += measurement.width
         resolved.append((endpoint, measurement))
     return tuple(resolved), n_observed
 
 
-def measured(C, Q, T, measurement: _Measurement, p):
+def _held_in_headspace(plant: Plant, target: str, endpoint: str, model) -> tuple:
+    """``(species column, flat state index)`` of each species an observable
+    naming the unit ``target`` reads from the unit's state.
+
+    A unit name reads the unit's outlet, except for a species the unit holds
+    only in its headspace (a digester's ``S_gas_*``, which the liquid outlet
+    carries none of): that is read from the state, so it can be measured
+    (owner's decision, #1636). Which species those are is read from the unit's
+    declared state layout: one entry, in the ``"gas"`` compartment, carrying
+    the species alone. A registered stream name and a ``"unit.port"`` read
+    the outlet as it is.
+    """
+    if endpoint != target or target not in plant.units:
+        return ()
+    unit = plant.units[target]
+    if not isinstance(unit, DeclaredStateUnit):
+        return ()
+    entries = unit.state_layout().entries
+    plant._build_state_layout()
+    start = plant._state_layout[target][0]
+    held = []
+    for species, column in model.species_index.items():
+        rows = [k for k, e in enumerate(entries) if any(sp == species for sp, _ in e.carries)]
+        if (
+            len(rows) == 1
+            and entries[rows[0]].compartment == "gas"
+            and entries[rows[0]].carries == ((species, 1.0),)
+        ):
+            held.append((column, start + rows[0]))
+    return tuple(held)
+
+
+def measured(C, Q, T, measurement: _Measurement, p, state=None):
     """The measured channels of a stream (any leading time axes).
 
     Parameters
@@ -447,6 +484,9 @@ def measured(C, Q, T, measurement: _Measurement, p):
         The resolved channels.
     p : jnp.ndarray
         The plant parameter vector of the run.
+    state : jnp.ndarray, optional
+        The plant's flat state at the same times, ``(..., n_states)``: what a
+        measurement that reads species from a unit's state (``held``) reads.
 
     Returns
     -------
@@ -456,8 +496,18 @@ def measured(C, Q, T, measurement: _Measurement, p):
     Raises
     ------
     ValueError
-        If a channel reads the temperature of a stream that carries none.
+        If a channel reads the temperature of a stream that carries none, or
+        the measurement reads a unit's state and none is given.
     """
+    if measurement.held:
+        if state is None:
+            raise ValueError(
+                f"stream '{measurement.stream}' reads species from its unit's state, "
+                f"which was not given"
+            )
+        columns = np.asarray([c for c, _ in measurement.held])
+        rows = np.asarray([i for _, i in measurement.held])
+        C = jnp.asarray(C).at[..., columns].set(jnp.asarray(state)[..., rows])
     out = C @ measurement.weights(p) + jnp.asarray(Q)[..., None] * measurement.q
     if measurement.uses_temperature:
         if T is None:
