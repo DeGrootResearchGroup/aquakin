@@ -33,6 +33,16 @@ model:
     can also leak nitrite (its nitrite affinity is poor; Kits 2017 Fig 2), which a
     two-internal-step variant could capture -- here it is modelled as complete
     nitrification with no nitrite release.
+
+    TEMPERATURE: the growth rate carries the ASM theta^(T - 20 degC)
+    correction, which keeps rising with temperature and has no optimum. It is
+    meant for mainstream activated sludge, about 10-30 degC. Kits et al. (2017)
+    assayed N. inopinata, a moderately thermophilic isolate, at its 37 degC
+    optimum, outside that range, so the model does not reproduce their maximum
+    rate there (it is about five times higher); their ammonium affinity, which
+    carries no temperature correction, it does reproduce. No published comammox
+    kinetics at several mainstream temperatures exist to support a form with an
+    optimum.
   references:
     - "Kits, K.D., Sedlacek, C.J., Lebedeva, E.V., et al. (2017). Kinetic analysis of a complete nitrifier reveals an oligotrophic lifestyle. Nature 549(7671), 269-272."
     - "Daims, H., Lebedeva, E.V., Pjevac, P., et al. (2015). Complete nitrification by Nitrospira bacteria. Nature 528(7583), 504-509."
@@ -46,7 +56,8 @@ populations:
 parameters:
   # Oligotroph: high ammonia affinity (K_NH4_CMX ~ 0.012 gN/m3, Kits 2017), low
   # maximum rate (below the AOB max so the AOB win at high ammonium). Growth
-  # carries a nitrifier-like temperature dependency (optimum ~37 C).
+  # carries the ASM theta^(T - 20 degC) correction, which has no optimum and is
+  # meant for mainstream temperatures, about 10-30 degC (see the description).
   mu_CMX:     {value: 0.5,   units: "1/d", bounds: [0.05, 2.0], transform: positive_log, temperature: {theta: 1.10, ref_T: 293.15}}
   b_CMX_O2:   {value: 0.10,  units: "1/d", bounds: [0.01, 1.0], transform: positive_log}
   K_NH4_CMX:  {value: 0.012, units: "g_N/m3",  bounds: [0.001, 0.5], transform: positive_log}
