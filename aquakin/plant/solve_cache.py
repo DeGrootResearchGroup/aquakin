@@ -247,6 +247,30 @@ class SolveCache:
         self._published.clear()
 
 
+def plant_edited(plant) -> None:
+    """Drop everything compiled or built for ``plant`` as it was before an edit.
+
+    The one invalidation path of an edit, so a cache keyed on the plant cannot
+    be cleared in one place and kept in another: the compiled solves and
+    kernels (:meth:`SolveCache.invalidate`, which also ends sharing) and the
+    coloured-Jacobian builders, whose patterns and seed matrices were built
+    for the plant's right-hand side and state length before the edit (a model
+    swapped in place changes the sparsity, an IFAS ``n_layers`` the length),
+    and the recycle maps' constancy verdicts, which an edit can change (a pump
+    flow made a schedule of time stops a cached map being constant).
+    :func:`structure_changed` calls it, and so does every edit that keeps the
+    structure: a unit setting or an influent changed in place, a temperature.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant that was edited.
+    """
+    plant._solve_cache.invalidate()
+    plant._colored.reset()
+    plant._recycle.reset()
+
+
 def record_settings(plant) -> None:
     """Record the settings of every unit of ``plant`` as built.
 
@@ -299,7 +323,7 @@ def check_settings(plant) -> None:
         cache.influent_settings is not None and cache.influent_settings != influents
     )
     if edited:
-        cache.invalidate()
+        plant_edited(plant)
     cache.unit_settings = units
     cache.influent_settings = influents
 
@@ -351,7 +375,7 @@ def adopt_replaced_influents(plant) -> None:
     if replaced:
         plant._influents_added.update(replaced)
         plant._influents_put.update(replaced)
-        plant._solve_cache.invalidate()
+        plant_edited(plant)
 
 
 def structure_changed(plant) -> None:
@@ -372,10 +396,8 @@ def structure_changed(plant) -> None:
     plant : Plant
         The plant whose structure changed.
     """
-    plant._solve_cache.invalidate()
+    plant_edited(plant)
     record_settings(plant)
-    plant._colored.reset()
-    plant._recycle.reset()
     plant._params_unit_cache = None
     plant._flow_affinity_checked = False
     plant._recycle_convergence_checked = False

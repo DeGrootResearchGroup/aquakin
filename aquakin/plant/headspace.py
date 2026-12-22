@@ -39,8 +39,9 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.digester import heated_outlet_scalars
 from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
+from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
-from aquakin.plant.units import Biogas, StateOutletsUnit
+from aquakin.plant.units import Biogas, DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from aquakin.core.model import CompiledModel
@@ -48,7 +49,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 @dataclass
 class HeadspaceDigesterUnit(
-    StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
+    DeclaredStateUnit, StaticReactionTemperature, StateOutletsUnit, KineticUnit, CouplingAware
 ):
     """A continuously fed digester at a fixed temperature, with a gas headspace.
 
@@ -145,13 +146,28 @@ class HeadspaceDigesterUnit(
     def n_species(self) -> int:
         return self.model.n_species
 
-    @property
-    def state_size(self) -> int:
-        return self.model.n_species + len(self._gases)
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the species concentrations in the liquid,
+        then each headspace gas (``gas.<species>``), held in ``"gas"`` in the
+        units of the species it dissolves as, whose content it carries."""
+        gases = tuple(
+            StateEntry(
+                name=f"gas.{g.species}",
+                phase="gas",
+                unit=self.model.units_of(g.species),
+                compartment="gas",
+                carries=((g.species, 1.0),),
+            )
+            for g in self._gases
+        )
+        return StateLayout.of(species_block(self.model), gases)
 
-    def state_names(self) -> tuple[str, ...]:
-        """The species, then ``gas.<species>`` for each headspace state."""
-        return tuple(self.model.species) + tuple(f"gas.{g.species}" for g in self._gases)
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The liquid ``volume`` and the headspace ``gas_volume`` (m³)."""
+        return {
+            "liquid": self._size("volume", params),
+            "gas": self._size("gas_volume", params),
+        }
 
     @property
     def input_ports(self) -> list[str]:

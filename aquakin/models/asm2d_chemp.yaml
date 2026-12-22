@@ -15,9 +15,12 @@ model:
     metal) -- the thermodynamics the empirical kPRE law cannot represent.
 
     The minerals use the bounded supersaturation driver
-    (`R = tanh(SI/(2*nu)*ln10)`), so the rate Jacobian is ~k (non-stiff) and a
+    (`R = tanh(SI/(2*nu)*ln10)`), so while the ions stay well above their solve
+    tolerance the rate Jacobian is moderate (~k*X/(2*nu*S) for an ion at S) and a
     dynamic reactor / plant solve is differentiable -- `jax.grad` of the effluent
-    phosphate w.r.t. the ferric dose flows through the time integration. pH is a
+    phosphate w.r.t. the ferric dose flows through the time integration. Ferric
+    dosed in excess of the phosphate at neutral pH drives the phosphate far below
+    it, where the solve is stiff and can stop with a StepCollapseError. pH is a
     fixed operating condition (a `speciation:` charge-balance pH could supply it
     instead). The metal and the solids are tracked in mol/m3; the biological
     phosphate SPO4 stays in ASM2d's g_P/m3, so the precipitation reactions carry
@@ -30,6 +33,7 @@ model:
     - "Henze, M. et al. (2000). Activated Sludge Models ASM1, ASM2, ASM2d and ASM3. IWA STR No. 9."
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
     - "Flores-Alsina, X. et al. (2016). Modelling phosphorus (P), sulfur (S) and iron (Fe) interactions. Water Research 95, 370-382."
+    - "Batstone, D.J. & Flores-Alsina, X. (2022). The PCM report. IWA Publishing. doi:10.2166/9781780409832 (Fe(OH)3 solubility product, Table 3.3)"
 
 # Drop ASM2d's simple metal-hydroxide precipitation model; the saturation-driven
 # engine below replaces it.
@@ -78,7 +82,7 @@ precipitation:
         # PO4^3- free-ion fraction at the operating pH.
         - {species: SPO4, molar_mass: 31000, count: 1, charge: 3, fraction: phosphate}
     - name: FeOH3
-      pKsp: 38.8
+      pKsp: 37.4
       supersaturation_form: bounded
       ions:
         - {species: S_Fe3, molar_mass: 1000, count: 1, charge: 3}

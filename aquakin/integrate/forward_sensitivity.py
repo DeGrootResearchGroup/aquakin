@@ -65,8 +65,10 @@ import jax.numpy as jnp
 import numpy as np
 from jax.typing import ArrayLike
 
+from aquakin.integrate._cache import solver_cache_key
 from aquakin.integrate._common import (
     build_implicit_solver,
+    reactor_settings_key,
     validate_C0_params,
     validate_t_eval,
 )
@@ -599,8 +601,9 @@ class ForwardSensitivityMixin(SolverAttributes):
           the key -- and call :func:`augmented_forward_sensitivity` directly.
         - **The default path** is cached: a jitted solve from
           :func:`build_jitted_sensitivity_solve` is built once per key (the
-          ``t_eval`` shape, the indices, ``shared_factor``, ``sens_rtol`` and
-          ``rhs_key``) in ``self._sens_jit_cache`` and reused, called with the
+          ``t_eval`` shape, the indices, ``shared_factor``, ``sens_rtol``,
+          ``rhs_key``, the reactor's solver settings and its integrator) in
+          ``self._sens_jit_cache`` and reused, called with the
           (runtime) conditions, span and ``t_eval``.
 
         Parameters
@@ -675,15 +678,25 @@ class ForwardSensitivityMixin(SolverAttributes):
             return check_solve_result(
                 result, (ts, y_traj, S_traj), max_steps=self.max_steps, what=_SENS_WHAT
             )
+        # The build compiles in ``rtol`` and the integrator, both settable after
+        # construction, so the key holds the reactor's solver settings and the
+        # integrator by value; a traced ``atol`` gives no key and builds afresh.
+        settings = reactor_settings_key(self)
         cache_key = (
-            None if t_eval_arr is None else tuple(t_eval_arr.shape),
-            tuple(int(i) for i in free_idx),
-            bool(request.shared_factor),
-            request.pattern is not None,
-            None if request.sens_rtol is None else float(request.sens_rtol),
-            rhs_key,
+            None
+            if settings is None
+            else (
+                None if t_eval_arr is None else tuple(t_eval_arr.shape),
+                tuple(int(i) for i in free_idx),
+                bool(request.shared_factor),
+                request.pattern is not None,
+                None if request.sens_rtol is None else float(request.sens_rtol),
+                rhs_key,
+                settings,
+                solver_cache_key(self.integrator),
+            )
         )
-        jitted = self._sens_jit_cache.get(cache_key)
+        jitted = None if cache_key is None else self._sens_jit_cache.get(cache_key)
         if jitted is None:
             jitted = build_jitted_sensitivity_solve(
                 make_f_flat,
@@ -694,7 +707,8 @@ class ForwardSensitivityMixin(SolverAttributes):
                 shared_factor=request.corrector(y0_flat.shape[0]),
                 integrator=self.integrator,
             )
-            self._sens_jit_cache[cache_key] = jitted
+            if cache_key is not None:
+                self._sens_jit_cache[cache_key] = jitted
         # The span goes in as float arrays, so an integer or a float end time
         # traces the same program.
         span_args = (jnp.asarray(t0, dtype=float), jnp.asarray(t1, dtype=float))

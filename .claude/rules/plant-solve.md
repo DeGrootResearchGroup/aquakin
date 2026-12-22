@@ -30,9 +30,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   manager only builds when asked. The report (`_auto_colored`), the forward
   solve and the stable-adjoint backward must all read the one gate through
   `wants_colored_jacobian`, so the reported choice is the one the solves make.
-- **A state-layout change must call `plant._colored.reset()`** (a temperature
-  block appended changes the state length), because the builders cache patterns
-  keyed to the layout.
+- **Every edit resets the coloured-Jacobian builders**, through `solve_cache.plant_edited`
+  (structure changes and in-place edits alike): the builders cache patterns and seed matrices
+  built for the right-hand side and state length before the edit, so a model swapped in place
+  or an IFAS `n_layers` edit would otherwise give wrong gradients or mismatched shapes.
 - **The structural pattern covers unit-state and signal couplings.** It places a
   source block for every stateful unit that emits a stream, composed with the
   state entries that unit's outlets read, which `_output_state_pattern` traces
@@ -73,9 +74,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   drops it.
 - **A program that traces the cached maps (`RecycleResolver.cached_rhs` / `cached_maps` / `rhs_with_maps`)
   keys on `RecycleResolver.cache_flags()`**, whose verdicts select that code; the dense PTC forward (`_cached_steady_forward`) probes each RHS, so its key omits them.
-- **A condition mutator calls `plant._solve_cache.invalidate()`**, never
-  hand-clears named dicts: clearing some caches and not others silently reuses
-  stale conditions.
+- **A condition mutator calls `solve_cache.plant_edited(plant)`** (the compiled programs, the
+  coloured builders and the recycle maps' constancy verdicts), never `invalidate()` alone or
+  hand-cleared dicts: clearing some caches and not others silently reuses stale conditions.
 - **A structure change goes through `plant._structure_changed()`**
   (`solve_cache.structure_changed`). Every mutator that adds a unit, a
   connection or an influent calls it, and so does `set_temperature_model` (it
@@ -98,8 +99,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   arclength kernels close over the call's `rhs`, so they are not shared.
 - **A unit setting or an influent edited in place is caught by
   `check_settings`** (`solve_cache.py`, every solve): a field reassigned or a dict
-  / list item set (not an array changed in place) drops the programs and ends
-  sharing. Keep state derived from a setting in private fields read through
+  / list item set (not an array changed in place) drops the programs, the coloured
+  builders and the recycle verdicts (`plant_edited`) and ends sharing. Keep state derived from a setting in private fields read through
   `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
   `materialize_control_loops` re-derives the loops' PI controllers. **Read `_influents_added` only after
   `adopt_replaced_influents`**, which takes an entry of `plant.influents` that is not the plant's copy

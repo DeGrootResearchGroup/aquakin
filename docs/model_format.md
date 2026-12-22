@@ -575,8 +575,8 @@ remove:
 
 The derived file is merged onto the base before it is validated:
 
-- `remove:` first drops what it names from the base (an unknown name is an error), so a
-  name declared again is replaced; a species not declared again leaves every stoichiometry.
+- `remove:` first drops what it names from the base (an unknown name is an error), so a name
+  declared again is replaced; a species not declared again leaves the base's stoichiometry (a coefficient the file gives it is an error).
 - In `species:`, `conditions:`, `reactions:` and `populations:`, an entry
   whose `name` is in the base changes only the fields it gives (a new `rate`
   keeps the reaction's `stoichiometry`); a new name is added at the end. One

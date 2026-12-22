@@ -235,7 +235,33 @@ fim_plant.std()                      # Cramér-Rao standard deviations
 ```
 
 A unit name reads that unit's outlet, so a reactor's or the digester's state
-can be measured directly, as above. `sigma` is absolute by default. With
+can be measured directly, as above. The digester's headspace gas (`S_gas_*`),
+which its liquid outlet does not carry, is read from the digester's state: the
+methane it holds informs the information, here on a digester alone:
+
+```python
+import aquakin
+import jax.numpy as jnp
+from aquakin.plant import ADM1DigesterUnit, InfluentSeries, Plant, plant_fisher_information
+
+adm1 = aquakin.load_model("adm1")
+lone = Plant("digester", time_unit="d")
+lone.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=3400.0,
+                               conditions={"T": 308.15}, input_port_names=["feed"]))
+sludge = dict(zip(adm1.species, map(float, adm1.default_concentrations())))
+lone.add_influent("sludge", InfluentSeries.constant(adm1, Q=170.0, **sludge),
+                  to="digester.feed")
+fim_methane = plant_fisher_information(
+    lone, [("digester", ["S_gas_ch4"])], jnp.asarray([0.5, 1.0, 2.0]),
+    ["adm1.k_m_ac"], sigma=0.005, t_span=(0.0, 2.0),
+)
+```
+
+% invisible-code-block: python
+%     assert float(fim_methane.matrix[0, 0]) > 0.0
+
+Through `"digester.effluent"`, the outlet, the same channel reads 0.
+`sigma` is absolute by default. With
 `relative_sigma=True` it is a fraction of the predicted signal, with
 `sigma_floor` as a lower bound. `sigma` is in each channel's unit; for noise
 given in another unit pass `sigma=NoiseConfig(0.2, units={"SNH": "mg/L"})`

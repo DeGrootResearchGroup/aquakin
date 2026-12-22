@@ -53,6 +53,7 @@ from aquakin.plant._constants import (
     USER_CALL_SKIP,
     check_positive,
     cod_carrying_species,
+    grams_per_m3_factors,
     lumped_tss_state,
 )
 from aquakin.plant.coupling import CouplingAware
@@ -62,8 +63,9 @@ from aquakin.plant.cstr import (
 )
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
-from aquakin.plant.units import StateOutletsUnit
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -90,7 +92,8 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
 
 #: The film density (g COD/m^3) the default seed is scaled to when no
 #: ``biofilm_density`` is given: a typical attached biomass, tens of times
-#: thicker than a suspended liquor.
+#: thicker than a suspended liquor. It is converted to the model's units
+#: (10 on a model in kgCOD/m^3).
 DEFAULT_BIOFILM_DENSITY = 1.0e4
 
 
@@ -109,7 +112,9 @@ class _FilmCore:
 
 
 @dataclass
-class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class IFASUnit(
+    DeclaredStateUnit, StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware
+):
     """An IFAS / MBBR tank: a CSTR bulk coupled to a depth-resolved biofilm.
 
     Parameters
@@ -232,8 +237,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         COD counts them all, in their own units, and warns. Required
         when ``dynamic_thickness=True``: it is what converts production into a
         displacement velocity. Otherwise it only sets the COD-solids total of
-        the default seed (``biofilm_initial`` unset), which is
-        :data:`DEFAULT_BIOFILM_DENSITY` when it is unset too.
+        the default seed (``biofilm_initial`` unset). It is in the model's
+        units (``10`` kgCOD/m^3 on a model in kgCOD/m^3). Unset, the seed's
+        total is :data:`DEFAULT_BIOFILM_DENSITY` g COD/m^3, converted to the
+        model's units.
     detachment_law : {"quadratic", "linear", "constant", "balance"}
         What sets the detachment velocity at the surface, and so what the
         thickness does:
@@ -463,8 +470,10 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         ``biofilm_initial`` when given. Otherwise the model's default
         concentrations with the carried species scaled by one factor, so the
         solids that make up the density (``density_mask``) sum to
-        ``biofilm_density``, or to :data:`DEFAULT_BIOFILM_DENSITY` when that is
-        unset, and the film keeps the model's default composition. A model
+        ``biofilm_density`` in the model's units, or, when that is unset, to
+        :data:`DEFAULT_BIOFILM_DENSITY` g/m3 with each species converted from
+        its declared unit (:func:`~aquakin.plant._constants.grams_per_m3_factors`),
+        and the film keeps the model's default composition. A model
         whose defaults hold none of those solids has nothing to scale, and
         keeps its defaults.
 
@@ -475,13 +484,20 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
         """
         if self.biofilm_initial is not None:
             return jnp.asarray(self.biofilm_initial)
-        density = DEFAULT_BIOFILM_DENSITY if self.biofilm_density is None else self.biofilm_density
+        defaults = self.model.default_concentrations()
+        if self.biofilm_density is None:
+            # The default is in g/m3, so the total it scales is weighed in g/m3.
+            density = DEFAULT_BIOFILM_DENSITY
+            factors, _ = grams_per_m3_factors(self.model, self.model.species)
+            weights = density_mask * jnp.asarray(factors)
+        else:
+            density = self.biofilm_density
+            weights = density_mask
         if not density > 0:
             raise ValueError(
                 f"IFASUnit '{self.name}' biofilm_density must be positive; got {density!r}."
             )
-        defaults = self.model.default_concentrations()
-        total = float(jnp.sum(defaults * density_mask))
+        total = float(jnp.sum(defaults * weights))
         if not total > 0:
             return defaults
         return jnp.where(advect_mask, defaults * (float(density) / total), defaults)
@@ -593,19 +609,25 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
 
     # --- Unit protocol surface ------------------------------------------------
 
-    @property
-    def state_size(self) -> int:
-        return self._n_comp * self._n + int(self.dynamic_thickness)
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the bulk concentrations in the tank's
+        liquid, then each biofilm layer's (``film<k>.<species>``) in that
+        layer, and -- when the biofilm grows -- its thickness ``L_f`` (m)."""
+        films = (
+            species_block(self.model, prefix=f"film{k}", compartment=f"film{k}")
+            for k in range(1, self.n_layers + 1)
+        )
+        tail = (scalar("L_f", "m"),) if self.dynamic_thickness else ()
+        return StateLayout.of(species_block(self.model), *films, tail)
 
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the bulk concentrations (by
-        species), then each biofilm layer's, ``film1.<species>`` at the surface
-        to ``film<n_layers>.<species>`` at the carrier, and -- when the biofilm
-        grows -- the thickness ``L_f`` as the final entry."""
-        species = tuple(self.model.species)
-        films = (f"film{k}.{sp}" for k in range(1, self.n_layers + 1) for sp in species)
-        tail = ("L_f",) if self.dynamic_thickness else ()
-        return species + tuple(films) + tail
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The bulk liquid ``volume`` and each biofilm layer's volume (m³):
+        the carrier area times the thickness (the ``L_f`` state of a growing
+        film), split evenly over the layers."""
+        _, thickness = self._split(jnp.asarray(state).reshape(-1))
+        volume = self._size("volume", params)
+        layer = volume * (self._area_per_volume_at(params) * thickness / self.n_layers)
+        return {"liquid": volume, **{f"film{k}": layer for k in range(1, self.n_layers + 1)}}
 
     @property
     def input_ports(self) -> list[str]:

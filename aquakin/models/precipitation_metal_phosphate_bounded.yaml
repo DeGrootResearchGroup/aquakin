@@ -14,9 +14,13 @@ model:
     sensitivity / gradient method survives the dosing transient. This variant
     declares every mineral ``supersaturation_form: bounded``, replacing the driver
     with the thermodynamically-grounded ``R = tanh(SI/(2*nu) * ln10)`` (bounded in
-    (-1, 1)). The rate Jacobian is then ~k_cryst (non-stiff), so a DYNAMIC reactor
-    / plant solve of this model is differentiable -- ``jax.grad`` / ``calibrate``
-    / ``sensitivity`` all flow through the time integration. The driver is 0 at
+    (-1, 1)). The rate Jacobian is then ~k_cryst*X/(2*nu*S) for an ion at S: it
+    stays non-stiff while every ion is well above its solve tolerance, and there a
+    DYNAMIC reactor / plant solve of this model is differentiable -- ``jax.grad`` /
+    ``calibrate`` / ``sensitivity`` all flow through the time integration. A metal
+    dosed in excess of the phosphate drives an ion far below that tolerance, where
+    the solve is stiff and can stop with a StepCollapseError; solve such a dose
+    with ``precipitation_metal_phosphate_equilibrium``. The driver is 0 at
     SI = 0, so the steady state is the same precipitation equilibrium as the power
     law (which ``precipitation_metal_phosphate_equilibrium`` also gives directly);
     the trade-off is a slower precipitation rate far from saturation. Raise
@@ -30,7 +34,8 @@ model:
   references:
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
     - "Flores-Alsina, X., Solon, K., Kazadi Mbamba, C., Tait, S., Gernaey, K.V., Jeppsson, U. & Batstone, D.J. (2016). Modelling phosphorus (P), sulfur (S) and iron (Fe) interactions for dynamic simulations of anaerobic digestion processes. Water Research 95, 370-382."
-    - "Lindsay, W.L. (1979). Chemical Equilibria in Soils. Wiley, New York. (mineral solubility products)"
+    - "Lindsay, W.L. (1979). Chemical Equilibria in Soils. Wiley, New York. (the solubility products other than Fe(OH)3's)"
+    - "Batstone, D.J. & Flores-Alsina, X. (2022). The PCM report. IWA Publishing. doi:10.2166/9781780409832 (Fe(OH)3 solubility product, Table 3.3)"
 
 species:
   - {name: S_Fe3, default_concentration: 2.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed", phase: soluble}
@@ -67,7 +72,7 @@ precipitation:
         - {species: S_Al,  molar_mass: 1000, count: 1, charge: 3}
         - {species: S_PO4, molar_mass: 1000, count: 1, charge: 3, fraction: phosphate}
     - name: FeOH3
-      pKsp: 38.8
+      pKsp: 37.4
       supersaturation_form: bounded
       ions:
         - {species: S_Fe3, molar_mass: 1000, count: 1, charge: 3}

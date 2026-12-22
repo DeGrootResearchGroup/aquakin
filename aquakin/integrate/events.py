@@ -610,16 +610,12 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if seg_t1 <= seg_t0:
             seg_t0 = seg_t1
             continue
-        segment, result = solve_segment(ctx, y, seg_t0, seg_t1, args, t_eval, tol, atol)
-        t_seg_end, y_end, fired, mask, ys = check_solve_result(
-            result, segment, max_steps=settings.max_steps, what="event solve"
-        )
+        stop = _Segment(solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps)
         if has_root:
-            fired_root = bool(fired)
-            t_end = float(t_seg_end)
+            t_end, y_end, stopped, ys = stop.earliest_root(root_events, y, seg_t0, seg_t1)
         else:
-            fired_root = False
-            t_end = seg_t1
+            _, y_end, _, _, ys = stop.solve(y, seg_t0, seg_t1)
+            t_end, stopped = seg_t1, []
         t_report, y_report = t_end, y_end
 
         # Emit the t_eval points in (previous end, t_end] (pre-reset); out and
@@ -635,9 +631,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         # ends the segment there too, and the next segment starts past that
         # time, so the time event fires now or never. A time at the segment's
         # start was applied when the previous segment ended.
-        firing = []
-        if fired_root:
-            firing = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+        firing = list(stopped)
         firing += [
             ev
             for ev in events
@@ -658,6 +652,84 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             )
 
     return _assemble(out, claimed, t_eval, y, t_report, y_report, log)
+
+
+@dataclass(frozen=True)
+class _Segment:
+    """One segment's solve: the compiled ``solve_segment`` with what every
+    call of a drive passes it, checked as :func:`_drive` checks a segment."""
+
+    solve_segment: Callable
+    ctx: object
+    args: object
+    t_eval: object
+    tol: float
+    atol: object
+    max_steps: int
+
+    def solve(self, y, t0, t1):
+        """``(t_end, y_end, fired, mask, ys)`` of the segment from ``(t0, y)`` to ``t1``."""
+        segment, result = self.solve_segment(
+            self.ctx, y, t0, t1, self.args, self.t_eval, self.tol, self.atol
+        )
+        return check_solve_result(result, segment, max_steps=self.max_steps, what="event solve")
+
+    def earliest_root(self, root_events, y, t0, t1):
+        """The segment from ``(t0, y)``, ended at the earliest root of any state event.
+
+        Diffrax root-finds only the first-listed event whose condition crossed
+        in a step, so when two cross in one step the segment can end at the
+        later root, past the other's threshold, which would then never fire.
+        So after each stop, an event that also crossed since ``t0`` (diffrax's
+        own test, :func:`_crossed`) has its root earlier: the segment is solved
+        again to just short of the stop, where that root stops it first. Roots
+        within ``tol`` of each other fire together.
+
+        Returns
+        -------
+        t_end : float
+        y_end : jnp.ndarray
+            The state at ``t_end``, before any reset.
+        stopped : list of Event
+            The state events firing at ``t_end`` (none when none stopped it).
+        ys : jnp.ndarray or None
+            The segment's ``t_eval`` states, as :func:`build_segment_solver` gives them.
+        """
+        t_end, y_end, fired, mask, ys = self.solve(y, t0, t1)
+        while bool(fired):
+            stopped = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
+            crossed = [
+                ev
+                for ev in root_events
+                if ev not in stopped and _crossed(ev, (t0, y), (t_end, y_end), self.args)
+            ]
+            earlier = float(t_end) - self.tol
+            if not crossed or earlier <= t0:
+                return float(t_end), y_end, stopped + crossed, ys
+            retry = self.solve(y, t0, earlier)
+            if not bool(retry[2]):
+                # Each crossed root is within tol of this stop: they fire together.
+                return float(t_end), y_end, stopped + crossed, ys
+            t_end, y_end, fired, mask, ys = retry
+        return float(t_end), y_end, [], ys
+
+
+def _crossed(ev: Event, before, after, args) -> bool:
+    """Whether the state event ``ev``'s condition crossed between the
+    ``(t, y)`` points ``before`` and ``after``, in its direction: the test
+    diffrax applies across a step (a boolean condition crosses when it holds)."""
+    fn = ev.cond_fn
+    assert fn is not None, "a state event has a cond_fn (Event.__post_init__)"
+    new = jnp.asarray(fn(after[0], after[1], args))
+    if jnp.issubdtype(new.dtype, jnp.bool_):
+        return bool(new)
+    old = jnp.sign(fn(before[0], before[1], args))
+    new = jnp.sign(new)
+    if ev.direction == 0:
+        return bool(old != new)
+    if ev.direction == 1:
+        return bool((old <= 0) & (new > 0))
+    return bool((old > 0) & (new <= 0))
 
 
 @dataclass(frozen=True)

@@ -134,7 +134,7 @@ def _observed_channels(plant: Plant, resolved_observables, ts_native, states, p)
         outputs = plant.outputs_at(t, y, p)
         return jnp.concatenate(
             [
-                measured(outputs[key].C, outputs[key].Q, outputs[key].scalars.get("T"), m, p)
+                measured(outputs[key].C, outputs[key].Q, outputs[key].scalars.get("T"), m, p, y)
                 for key, (_, m) in zip(keys, resolved_observables, strict=True)
             ]
         )
@@ -802,7 +802,8 @@ def _union_columns(plant: Plant, sensor_sets):
     measurements are linear in the stream, so the same ``M(p)`` maps the
     sensitivities, and a free composition parameter adds ``union_values @ dM``.
     Two spellings of one port (a registered name and its ``"unit.port"``) share
-    columns."""
+    columns; a unit name that reads species from the unit's state (a digester's
+    headspace, ``_Measurement.held``) has its own."""
     sets = []
     temperature: set = set()
     for ss in sensor_sets:
@@ -810,7 +811,9 @@ def _union_columns(plant: Plant, sensor_sets):
         resolved, _ = _resolve_observable_columns(plant, specs)
         pieces = []
         for endpoint, m in resolved:
-            key = plant._parse_endpoint(endpoint, role="source")
+            # A unit name reading species from the unit's state (m.held) is
+            # not the same columns as its port read as the outlet.
+            key = (plant._parse_endpoint(endpoint, role="source"), m.held)
             if m.uses_temperature:
                 temperature.add(key)
             pieces.append((key, endpoint, m))
@@ -823,7 +826,8 @@ def _union_columns(plant: Plant, sensor_sets):
         for key, endpoint, m in pieces:
             if key in offsets:
                 continue
-            n = stream_model(plant.units[key[0]], key[0], "be a sensor").n_species
+            unit = key[0][0]
+            n = stream_model(plant.units[unit], unit, "be a sensor").n_species
             extra = 2 if key in temperature else 1
             whole = np.concatenate([np.eye(n), np.zeros((n, extra))], axis=1)
             flow = np.zeros(n + extra)
@@ -844,6 +848,7 @@ def _union_columns(plant: Plant, sensor_sets):
                         theta0=jnp.zeros(0),
                         dW=jnp.zeros((0, n, n + extra)),
                         uses_temperature=extra == 2,
+                        held=m.held,
                     ),
                 )
             )

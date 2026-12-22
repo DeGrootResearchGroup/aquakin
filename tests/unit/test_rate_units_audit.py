@@ -287,7 +287,7 @@ RECORDED_COVERAGE = {
     "asm3_2step_n2o_nhx": 23,
     "asm3_biop": 23,
     "asmn_n2o": 20,
-    "ozone_bromate": 8,
+    "ozone_bromate": 12,
     "precipitation_metal_phosphate": 0,
     "precipitation_metal_phosphate_bounded": 0,
     "precipitation_metal_phosphate_equilibrium": 0,

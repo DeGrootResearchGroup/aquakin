@@ -200,7 +200,7 @@ SHIPPED = {
     "asm3_2step_n2o_nhx": (("pKa_HNO2",), _ND_ROOT),
     "asm3_biop": ((), {}),
     "asmn_n2o": ((), _ND_ROOT),
-    "ozone_bromate": (("pKa_HOBr",), {}),
+    "ozone_bromate": (("pKa_HOBr", "pKa_H2CO3", "pKa_HCO3"), {}),
     "precipitation_metal_phosphate": _IMPLICIT,
     "precipitation_metal_phosphate_bounded": _IMPLICIT,
     "precipitation_metal_phosphate_equilibrium": _IMPLICIT,

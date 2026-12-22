@@ -75,7 +75,10 @@ from_table = read_influent_table("feed.csv", model)
 The table is in the model's units; `units=` on `InfluentSeries` declares others
 ([Influent units](#influent-units)), and `read_influent_csv` reads a file with
 columns of its own naming ([A feed from laboratory
-measurements](#a-feed-from-laboratory-measurements)).
+measurements](#a-feed-from-laboratory-measurements)). `read_influent_csv` also
+reads a stream saved with `StreamSeries.to_csv`, so a plant's effluent can feed
+another plant: its columns are read by name, in the units its header states
+(`t [h]`, `SI [g_COD/m3]`).
 
 ## A feed that follows a pattern
 

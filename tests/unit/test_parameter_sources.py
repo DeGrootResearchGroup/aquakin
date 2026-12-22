@@ -34,7 +34,7 @@ RECORDED_UNSOURCED = {
     "aquakin/models/asm2d_tud.yaml": 60,
     "aquakin/models/asm3.yaml": 41,
     "aquakin/models/asm3_2step.yaml": 49,
-    "aquakin/models/asm3_2step_anammox.yaml": 6,
+    "aquakin/models/asm3_2step_anammox.yaml": 5,
     "aquakin/models/asm3_2step_comammox.yaml": 5,
     "aquakin/models/asm3_2step_n2o.yaml": 17,
     "aquakin/models/asm3_biop.yaml": 66,

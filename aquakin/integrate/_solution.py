@@ -18,6 +18,7 @@ import numpy as np
 from aquakin.core.charts import Axis, ChartSpec, Series, draw
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.utils.result_files import unit_header
 
 # --- Tabular export helpers (optional pandas) --------------------------------
 
@@ -127,13 +128,10 @@ def build_dataframe(
         data[name] = np.asarray(arr)
     for name, arr in columns:
         unit = units.get(name, "")
-        label = f"{name} [{unit}]" if (units_in_columns and unit) else name
-        data[label] = np.asarray(arr)
+        data[unit_header(name, unit) if units_in_columns else name] = np.asarray(arr)
     index_units = {name: unit for name, unit in (index_units or {}).items() if unit}
     if units_in_columns and index_units:
-        idx = idx.set_names(
-            [f"{n} [{index_units[n]}]" if n in index_units else n for n in idx.names]
-        )
+        idx = idx.set_names([unit_header(n, index_units.get(n)) for n in idx.names])
     df = pd.DataFrame(data, index=idx)
     df.attrs["units"] = dict(units)
     df.attrs["index_units"] = index_units

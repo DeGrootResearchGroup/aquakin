@@ -1,11 +1,13 @@
 """Integration tests: batch reactor against analytical first-order decay."""
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate import StepBudgetError
 
 
 def test_x64_enabled():
@@ -524,3 +526,101 @@ def test_a_defaulted_atol_first_read_under_jit_stays_concrete(simple_model):
     np.testing.assert_array_equal(reactor.atol, built.atol)
     np.testing.assert_allclose(traced, built.solve(C0, span).C, rtol=1e-12)
     np.testing.assert_array_equal(reactor.solve(C0, span).C, built.solve(C0, span).C)
+
+
+def test_an_rtol_set_after_a_sensitivity_solve_is_used_by_the_next(simple_model):
+    """Setting ``reactor.rtol`` after ``solve_sensitivity`` changes the next
+    call (issue #1639): state and sensitivity equal, bit for bit, those of a
+    reactor built at that ``rtol``, and match the closed forms ``exp(-k t)``
+    and ``-t exp(-k t)`` within a decade or two of it. The sensitivity solve
+    compiled at the first ``rtol`` (1e-2) used to be reused, leaving errors
+    of 1.2e-4 (state) and 3.4e-3 (sensitivity)."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 10.0)
+    params = simple_model.default_parameters()
+    k = float(params[0])
+    reactor = _loose_decay_reactor(simple_model)
+    reactor.solve_sensitivity(C0, span, params=params, sens_params=["A_to_B.k"])
+    reactor.rtol = 1e-10
+    sol, S = reactor.solve_sensitivity(C0, span, params=params, sens_params=["A_to_B.k"])
+    built_sol, built_S = _loose_decay_reactor(simple_model, rtol=1e-10).solve_sensitivity(
+        C0, span, params=params, sens_params=["A_to_B.k"]
+    )
+    np.testing.assert_array_equal(sol.C, built_sol.C)
+    np.testing.assert_array_equal(S, built_S)
+    assert float(sol.C[-1, 0]) == pytest.approx(np.exp(-k * 10.0), rel=1e-9, abs=0)
+    assert float(S[-1, 0, 0]) == pytest.approx(-10.0 * np.exp(-k * 10.0), rel=1e-8, abs=0)
+
+
+def test_a_traced_atol_sensitivity_solve_is_right_and_not_cached(simple_model):
+    """A ``solve_sensitivity`` whose reactor holds a traced ``atol`` (set
+    inside ``jax.jit``) has no concrete settings key, so it is built for that
+    trace and kept out of ``_sens_jit_cache``, where it would hold a tracer of
+    a finished trace; its sensitivity is the closed form ``-t exp(-k t)``."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 10.0)
+    params = simple_model.default_parameters()
+    k = float(params[0])
+    reactor = _loose_decay_reactor(simple_model, rtol=1e-10)
+
+    def sensitivity(atol):
+        reactor.atol = atol
+        _, S = reactor.solve_sensitivity(C0, span, params=params, sens_params=["A_to_B.k"])
+        return S[-1, 0, 0]
+
+    value = float(jax.jit(sensitivity)(jnp.full(2, 1e-14)))
+    assert value == pytest.approx(-10.0 * np.exp(-k * 10.0), rel=1e-8, abs=0)
+    assert reactor._sens_jit_cache == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("dtmax", 0.05),
+        ("order", 5),
+        ("factormax", 1.5),
+        ("solver", diffrax.Kvaerno4()),
+    ],
+)
+def test_an_integrator_setting_set_after_construction_reaches_solve_sensitivity(
+    simple_model, name, value
+):
+    """A ``dtmax``, ``order``, ``factormax`` or ``solver`` set on the reactor
+    after construction is used by ``solve_sensitivity`` as by ``solve``
+    (issue #1674): state and sensitivity equal, bit for bit, those of a
+    reactor built with it, and differ from the unchanged reactor's. The
+    sensitivity solve used to read the configuration the reactor was built
+    with and ignore the change."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 10.0)
+    params = simple_model.default_parameters()
+
+    def sensitivity(reactor):
+        sol, S = reactor.solve_sensitivity(C0, span, params=params, sens_params=["A_to_B.k"])
+        return np.asarray(sol.C), np.asarray(S)
+
+    unchanged = sensitivity(_loose_decay_reactor(simple_model, rtol=1e-4))
+    reactor = _loose_decay_reactor(simple_model, rtol=1e-4)
+    sensitivity(reactor)
+    setattr(reactor, name, value)
+    later = sensitivity(reactor)
+    built = sensitivity(
+        _loose_decay_reactor(
+            simple_model, rtol=1e-4, integrator=aquakin.IntegratorConfig(**{name: value})
+        )
+    )
+    for a, b, c in zip(later, built, unchanged, strict=True):
+        np.testing.assert_array_equal(a, b)
+        assert not np.array_equal(a, c)
+
+
+def test_a_max_steps_set_after_construction_bounds_solve_sensitivity(simple_model):
+    """A ``max_steps`` set after construction bounds ``solve_sensitivity`` as
+    it bounds ``solve`` (issue #1674): two steps are too few for either, and
+    the sensitivity solve raises the step-budget error naming that budget. It
+    used to run to the end on the budget the reactor was built with."""
+    C0, span = jnp.asarray([1.0, 0.0]), (0.0, 10.0)
+    params = simple_model.default_parameters()
+    reactor = _loose_decay_reactor(simple_model)
+    reactor.max_steps = 2
+    with pytest.raises(StepBudgetError, match=r"max_steps=2\b"):
+        reactor.solve(C0, span, params=params)
+    with pytest.raises(StepBudgetError, match=r"forward-sensitivity solve .*max_steps=2\b"):
+        reactor.solve_sensitivity(C0, span, params=params, sens_params=["A_to_B.k"])

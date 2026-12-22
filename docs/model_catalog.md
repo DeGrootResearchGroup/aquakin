@@ -31,9 +31,42 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   drinking water, with explicit hydroxyl-radical chemistry — the direct
   (molecular ozone) and indirect (·OH) oxidation pathways that together set the
   bromate yield, including ozone's reduction of hypobromite back to bromide,
-  which consumes most of the ozone in a bromide-containing water. *(6 species,
-  8 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994), Acero
-  & von Gunten (2001) and Pinkernell & von Gunten (2001).
+  which consumes most of the ozone in a bromide-containing water, and the
+  carbonate radicals (CO₃•⁻) that OH makes from bicarbonate and carbonate,
+  which oxidize hypobromite and bromite on towards bromate. *(8 species,
+  12 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994),
+  Acero & von Gunten (2001) and Pinkernell & von Gunten (2001).
+
+  Give the water's carbonate as its total, the species `C_T` (mol/L), and
+  leave it out of `OH_scavenging`, which then holds the other scavengers
+  only. At the default `C_T` of zero the carbonate radicals are off, and
+  carbonate counted in `OH_scavenging` is a pure OH sink. As in von Gunten &
+  Hoigné's mechanism, the carbonate radical has no sink but bromine, so a
+  water rich in organic matter, which also scavenges it, gets too much
+  bromate from it.
+
+  **Validated:**
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The bromate against ozone exposure of von Gunten & Hoigné (1994),
+    Fig. 10, both with the OH radicals scavenged (the molecular pathway, with
+    `C_T` at zero) and without (0.90–1.02 of the measured bromate, with
+    2.5 mM `C_T`).
+
+  **Not validated:**
+  - **Fig. 10 with the OH radicals scavenged and `C_T` given:** the lowest
+    point, near the paper's detection limit, comes out 1.57 times the measured
+    bromate. The likely cause is the superoxide the scavenger's radicals make,
+    which consumes carbonate radicals and reduces HOBr; the model has neither
+    reaction.
+  - **The pilot plant of von Gunten & Hoigné (1994), Table 3:** the model gives
+    0.60–2.58 of the measured bromate, against 0.7–1.3 for the paper's own
+    model. The pilot water's organic matter is not known.
+  - **Without the carbonate radicals the OH pathway cannot match Fig. 10.**
+    A calibration check (a fit to the same data, so not a validation) reaches
+    it only with OH + Br⁻ at a tenth of its literature value.
+  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the model gives
+    0.89–1.28 of the measured bromate. Matching it needs `k_red` at the top of
+    the paper's own range, and the run's measured bromine does not balance.
 
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen
@@ -138,17 +171,21 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
   14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
   phosphate released, glycogen consumed) and the anoxic PHB and glycogen
-  match the measurements. Known limitations: once phosphate is used
-  up, aerobic PHA consumption stops and glycogen formation consumes PAO
-  biomass, so ammonium rises where the measured ammonium falls; anoxic
-  phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
-  falls to about 1, and the nitrate is used up faster than measured. These
-  are structural: Meijer's lab-scale model gives
-  poly-P storage its own phosphate affinity and glycogen formation another
-  form. Kuba's acetate uptake matches with the lab-scale uptake rate and
-  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
-  acetate fed); with the shipped defaults it runs ahead of the measured
-  uptake (15–29 %).
+  match the measurements. Kuba's acetate uptake matches with the lab-scale
+  uptake rate and half-saturation Meijer used for these reactors (RMS
+  deviation 4–5 % of the acetate fed); with the shipped defaults it runs ahead
+  of the measured uptake (15–29 %). Known limitations, with the shipped
+  defaults: once phosphate is used up, aerobic PHA consumption stops and
+  glycogen formation consumes PAO biomass, so ammonium rises where the
+  measured ammonium falls; anoxic phosphate uptake stops with 25–34 g P/m³
+  left where the measured phosphate falls to about 1; and the nitrate is used
+  up faster than measured. A calibration check (fitting a few of the model's
+  own rate constants within literature ranges, so not a validation) shows
+  that the model can match the Smolders 5 d aerobic phase, the Kuba 8 d anoxic
+  phase and the Smolders 5 and 20 d acetate uptake with other values, but not
+  the aerobic phosphate at 8 and 20 d or the anoxic nitrate at 14 d: those
+  need poly-P storage with its own phosphate affinity and a glycogen form like
+  Meijer's lab-scale model, which the shipped model does not have.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
@@ -163,20 +200,35 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
 
+  **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
+  chemical-P removal at neutral pH: its residual phosphate comes from the
+  solubility products alone. At 2 mM ferric and phosphate and its default
+  20 °C it leaves about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
+  (0.13 and 2.3 at 25 °C). Only its thermodynamics are validated: on the
+  strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
+  constants, both minerals are saturated in the model. That check is close to
+  a tautology, since it shares the two solubility products with the model;
+  its Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
+  Table 3.3).
+
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
   products, rather than direct substrate uptake, mediate heterotrophic growth,
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
-  Validated against the batch tests of Koch et al. (2000), with their
-  calibrated parameter set (their Table 3) rather than these defaults. It
-  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
-  denitrification at 20 °C within the scatter of the measurements, with the
-  unpublished initial biomass and substrate estimated as the paper did. At
-  10 °C the calibrated set's storage rate is about 45 % above the measured
-  one. With the Gujer defaults the misfit is 3–4 times the measurements'
-  scatter. A calibration check, which fits the same data and so validates
+  The shipped defaults are Gujer et al.'s (1999). The set validated against
+  data is Koch et al.'s (2000) calibrated one (their Table 3), which a user
+  passes as parameters: with it the model reproduces Koch's aerobic
+  respiration on wastewater at 15 °C and anoxic denitrification at 20 °C
+  within the scatter of the measurements, with the unpublished initial
+  biomass and substrate estimated as the paper did. The shipped defaults miss
+  the same data by 2.8–4.2 times the measurements' scatter. At 10 °C Koch's
+  own set gives a storage rate about 45 % above the measured one, a finding
+  about Koch's data or table rather than the model. A calibration check, which fits the same data and so validates
   nothing, shows the acetate tests can be matched with the storage rate,
   maximum growth rate and substrate affinity inside their published ranges.
   The 10 °C test is matched only with the growth rate at the bottom of its
@@ -214,9 +266,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
   1.4 times above the measured points, within twice their scatter), and the
   nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
-  the paper's batch-fit reduction factors. With the shipped defaults (the
-  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
-  measured with acetate, and 0.5 against 2.5 without substrate.
+  the paper's batch-fit reduction factors. The shipped reduction factors and
+  AOB growth rate are Kaelin et al.'s pilot-plant set (Table 7); with them the
+  nitrite peak is 1.5 against 4.5 g N/m³ measured with acetate, and 0.5
+  against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -282,17 +335,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   directly to dinitrogen. With AOB, NOB, and anammox all present the model
   supports partial-nitritation/anammox (PN/A) deammonification for sidestream
   autotrophic nitrogen removal. The anammox maximum growth rate is the
-  0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), and
-  oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
-  `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
-  and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  0.065 d⁻¹ Strous et al. measured at 33 °C (about 0.018 d⁻¹ at 20 °C), so a
+  PN/A tank must retain its sludge. Oxygen inhibits anammox strongly, so a
+  well-mixed tank under continuous low aeration does not reach PN/A: the
+  oxygen the AOB need leaves anammox a few per cent of its activity, and
+  nitrite accumulates (`examples/pna_sidestream.py`). Full-scale single-stage
+  PN/A relies on granules or biofilm shielding the anammox from the oxygen
+  (Lu et al. 2018), which a homogeneous model does not represent; intermittent
+  aeration separates the two steps in time and restores the removal
+  (`examples/pna_intermittent_aeration.py`).
   *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
   measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
-  per ammonium). Its oxygen inhibition is weaker than measured: with the
-  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
-  saturation, where Strous et al. (1997) measured none. A calibration check
-  (fitted to the same data, so not a validation) shows the model can match
-  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
+  per ammonium), and against the oxygen inhibition Strous et al. (1997)
+  measured: at 0.5 % air saturation it removes no measurable nitrite, as they
+  found. The inhibition constant `K_O2_AMX_inh`, 0.002 g O₂/m³, was fitted to
+  those same batches (the 95 % profile upper limit, since the data bound it
+  only from above), so that case checks consistency rather than prediction.
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -306,6 +364,9 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
   below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
   no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  Its rates are therefore not validated against Kits et al.'s data; a
+  temperature form with an optimum is tracked in
+  [issue #1696](https://github.com/DeGrootResearchGroup/aquakin/issues/1696).
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
@@ -382,11 +443,10 @@ dissolution from the free-ion activities at the operating pH.
   Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
   against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
   (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
-  With the shipped defaults the titrations give a calcium residual sum of
-  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
-  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
-  paper's 95% interval (2.6–5.5 /d). The solubility products have no
-  temperature correction.
+  The shipped calcite rate constant is that paper's fit (0.0025 /min = 3.6 /d,
+  95% interval 2.6–5.5 /d), with which the titrations give a calcium residual
+  sum of squares of 815 against the paper's 95% bound of 2765. The solubility
+  products have no temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -407,11 +467,12 @@ dissolution from the free-ion activities at the operating pH.
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
-  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and their
-  default 20 °C they leave about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
-  pH 7 (3 and 60 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  chemical-P removal at neutral pH: their residual phosphate comes from the
+  solubility products alone. At 2 mM ferric and phosphate and their default
+  20 °C they leave about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
+  (0.13 and 2.3 at 25 °C). Only their thermodynamics are validated: the
   dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
   matches the closed form from the published constants. That check is close
-  to a tautology, since it shares the two solubility products with the models,
-  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
-  Flores-Alsina (2022, Table 3.3) give.
+  to a tautology, since it shares the two solubility products with the models;
+  their Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
+  Table 3.3).

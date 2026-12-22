@@ -1,6 +1,6 @@
 """A plant around one unit of each catalogue kind, for the contract tests that
-must hold for every unit (``tests/integration/test_unit_contract.py``,
-``test_unit_clock_invariance.py``, ``test_unit_feature_detection.py``).
+must hold for every unit (``tests/integration/test_unit_contract.py`` and
+``test_unit_clock_invariance.py``).
 
 :func:`one_unit_plant` builds the unit from the settings :mod:`tests.catalog_cases`
 gives each kind (:data:`CASES`), adds it to a plant on the given clock and
@@ -10,8 +10,8 @@ what the unit declares, never from its kind:
 
 - a unit with input ports and no output ports (a controller or a sensor, which
   reads a stream as a tap) senses a well-mixed buffer tank the feed enters;
-- a unit with no state of its own has a sink tank on each outlet, since a plant
-  must hold a state to be solved;
+- a unit with no state of its own has a sink tank on each outlet, so the solve
+  carries what it passes on through a state (``sinks=False`` leaves it alone);
 - every other unit is fed directly and its outlets are the plant's effluents.
 """
 
@@ -66,19 +66,28 @@ def catalogue_kinds() -> list[str]:
     return sorted(k for k in unit_kinds() if k != "influent")
 
 
-def stream_model_of(unit, settings: dict):
+def case_models(models: dict | None = None) -> dict:
+    """The models a case's settings may name beyond the shipped ones
+    (:data:`MODEL_FILES`), with ``models`` standing in for any of those names
+    (a variant of a shipped model, under the shipped model's name)."""
+    return {**{k: load_model_file(v) for k, v in MODEL_FILES.items()}, **(models or {})}
+
+
+def stream_model_of(unit, settings: dict, models: dict | None = None):
     """The model of the streams ``unit`` takes: its own, or for a unit group
     (whose members hold the model) the one its settings name."""
     if not isinstance(unit, UnitGroup):
         return unit_model(unit)
     name = settings["model"]
-    return load_model_file(MODEL_FILES[name]) if name in MODEL_FILES else aquakin.load_model(name)
+    known = case_models(models)
+    return known[name] if name in known else aquakin.load_model(name)
 
 
-def build_case(kind: str, settings: dict | None = None):
-    """The unit ``u`` of ``kind``, from its case or the ``settings`` given."""
-    models = {k: load_model_file(v) for k, v in MODEL_FILES.items()}
-    return build_unit(kind, "u", CASES[kind] if settings is None else settings, models=models)
+def build_case(kind: str, settings: dict | None = None, models: dict | None = None):
+    """The unit ``u`` of ``kind``, from its case or the ``settings`` given;
+    ``models`` stand in for the models the settings name (:func:`case_models`)."""
+    settings = CASES[kind] if settings is None else settings
+    return build_unit(kind, "u", settings, models=case_models(models))
 
 
 def moves_material(unit) -> bool:
@@ -171,7 +180,9 @@ def has_no_state(unit) -> bool:
     return not isinstance(unit, UnitGroup) and unit.state_size == 0
 
 
-def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant:
+def one_unit_plant(
+    kind, *, clock="d", feed=None, settings=None, sinks=True, models=None
+) -> OneUnitPlant:
     """A plant on ``clock`` around one unit ``u`` of ``kind``.
 
     Parameters
@@ -185,12 +196,18 @@ def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant
         :func:`default_feed` by default.
     settings : dict, optional
         The unit's settings, on ``clock``; :data:`CASES` by default.
+    sinks : bool
+        Whether a stateless unit drains into sink tanks (so the solve carries
+        its outflow through a state); ``False`` leaves it alone in the plant.
+    models : dict, optional
+        Models standing in for those the settings name, by name
+        (:func:`case_models`).
     """
     settings = CASES[kind] if settings is None else settings
     Q = FEED_Q.get(kind, DEFAULT_FEED_Q)
     feed = default_feed if feed is None else feed
-    unit = build_case(kind, settings)
-    model = stream_model_of(unit, settings)
+    unit = build_case(kind, settings, models)
+    model = stream_model_of(unit, settings, models)
     plant = Plant(f"one_{kind}", time_unit=clock)
     plant.add_unit(unit)
     feeds = []
@@ -205,7 +222,7 @@ def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant
         feeds.append(f"feed{i}")
         plant.add_influent(f"feed{i}", feed(model, Q), to=f"u.{port}")
     outlets = [f"u.{port}" for port in unit.output_ports]
-    if not has_no_state(unit):
+    if not (sinks and has_no_state(unit)):
         return OneUnitPlant(plant, unit, outlets, feeds, outlets)
     for port in unit.output_ports:
         plant.add_unit(_tank(f"sink_{port}", model))

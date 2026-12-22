@@ -421,8 +421,27 @@ def trajectory_units(path) -> dict[str, str]:
 _UNIT_HEADER = re.compile(r"^(?P<name>.*?\S)\s*\[(?P<unit>[^\[\]]*)\]$")
 
 
+def unit_header(name: str, unit: str | None) -> str:
+    """The column header that states ``unit``: ``name [unit]``, or ``name``
+    alone for no unit or a blank one. :func:`split_unit` reads it back.
+
+    Parameters
+    ----------
+    name : str
+        The column's name.
+    unit : str or None
+        The unit its values are in.
+
+    Returns
+    -------
+    str
+    """
+    return f"{name} [{unit}]" if unit else name
+
+
 def split_unit(header: str) -> tuple[str, str | None]:
-    """A column header as its name and the unit it states (``None`` if none)."""
+    """A column header as its name and the unit it states (``None`` if none);
+    the inverse of :func:`unit_header`."""
     match = _UNIT_HEADER.match(header.strip())
     if match is None:
         return header, None
