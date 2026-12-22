@@ -11,8 +11,8 @@ species. A result that changes was decided by a name.
 The models are every one :func:`shipped_model_names` lists, so a model shipped
 later is covered without a change here. A check that reads the composition
 table applies only to a model that declares ``composition:`` on its species: a
-model without one borrows a table the library keys by its name and species
-names (ADM1's, built in code), which renaming takes away by construction.
+model without one (the ozone, UV and precipitation models) has no table to
+compare.
 """
 
 import functools
@@ -23,10 +23,10 @@ import pytest
 
 from aquakin import BatchReactor
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant._constants import solids_species
+from aquakin.plant._constants import lumped_tss_state, solids_species, tss_weights
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
-from aquakin.utils.composition import nitrogen_forms
+from aquakin.utils.composition import dissolved_gases, nitrogen_forms
 from tests.model_variants import compiled, renamed_species, with_renamed_species
 
 MODELS = shipped_model_names()
@@ -40,8 +40,7 @@ MODELS = shipped_model_names()
 _FAST_SOLVES = {"asm1"}
 
 #: The composition channels a measured stream can name (``plant/measures.py``).
-#: ``TSS`` is not among them yet: see the module's pending note in the PR.
-_CHANNELS = ("COD", "TKN", "NOx", "TN", "TP")
+_CHANNELS = ("COD", "TKN", "NOx", "TN", "TP", "TSS")
 
 
 @functools.cache
@@ -133,12 +132,27 @@ def test_phases_and_populations_do_not_depend_on_species_names(name):
 
 @pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
 def test_composition_and_nitrogen_forms_do_not_depend_on_species_names(name):
-    """The composition table (every content, at the default parameters) and the
-    nitrogen form each species declares are the same, species for species."""
+    """The composition table (every content, at the default parameters), the
+    nitrogen form each species declares and the dissolved gases a measured COD
+    leaves out are the same, species for species."""
     original, renamed = _pair(name)
     to_old = dict(zip(renamed.species, original.species, strict=True))
     assert {to_old[s]: c for s, c in renamed.composition().items()} == original.composition()
     assert {to_old[s]: f for s, f in nitrogen_forms(renamed).items()} == nitrogen_forms(original)
+    assert {to_old[s] for s in dissolved_gases(renamed)} == dissolved_gases(original)
+
+
+@pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
+def test_the_conservation_check_does_not_depend_on_species_names(name):
+    """``check_conservation`` reports the same reactions, quantities and
+    residuals (the N2 credit finds nitrate and N2 by their declared nitrogen
+    form, not their names)."""
+    original, renamed = _pair(name)
+
+    def report(model):
+        return sorted((r, q, round(float(v), 12)) for r, q, v in model.check_conservation())
+
+    assert report(renamed) == report(original)
 
 
 @pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
@@ -156,14 +170,22 @@ def test_measured_composition_channels_do_not_depend_on_species_names(name, chan
 
 @pytest.mark.parametrize("name", MODELS)
 def test_the_settling_solids_do_not_depend_on_species_names(name):
-    """The clarifiers' settling and TSS species (``solids_species``) are the same
-    species, read from each one's declared phase and content."""
+    """The clarifiers' settling and TSS species (``solids_species``), the TSS
+    each species carries (``tss_weights``) and the state that lumps the solids
+    (``lumped_tss_state``) are the same species, read from what each declares."""
     original, renamed = _pair(name)
     to_old = dict(zip(renamed.species, original.species, strict=True))
 
     def solids(model, rename=lambda s: s):
         settling, tss = solids_species(model)
-        return {rename(s) for s in settling}, {rename(s) for s in tss}
+        weights = {rename(s): w for s, w in tss_weights(model).items()}
+        lumped = lumped_tss_state(model)
+        return (
+            {rename(s) for s in settling},
+            {rename(s) for s in tss},
+            weights,
+            None if lumped is None else rename(lumped),
+        )
 
     assert _outcome(lambda m: solids(m, lambda s: to_old.get(s, s)), renamed) == _outcome(
         solids, original
