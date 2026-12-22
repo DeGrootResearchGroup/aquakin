@@ -4,7 +4,14 @@ A fixture here that builds and solves a full plant must also be listed in
 ``_SLOW_PLANT_FIXTURES`` in ``tests/conftest.py`` (as
 ``tests/integration/conftest.py::<name>``), so every test using it is
 deferred to the merge-only ``slow`` job.
+
+A model-file warning (``aquakin.ModelFileWarning``) is an error here: a test
+model that warns on load can take a calculation path the test was not written
+for and still pass. Declare what the warning names; a test of the warning
+itself catches it with ``pytest.warns``.
 """
+
+from pathlib import Path
 
 import jax.numpy as jnp
 import pytest
@@ -22,6 +29,22 @@ from aquakin.plant.bsm import (
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.results import PlantSolution
+
+_HERE = Path(__file__).parent
+_MODEL_WARNINGS_ARE_ERRORS = pytest.mark.filterwarnings("error::aquakin.ModelFileWarning")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Make a model-file warning an error in every test under this directory.
+
+    The warnings are issued with ``stacklevel=2``, so they are attributed to the
+    loader's caller, not to a module a ``filterwarnings`` module pattern could
+    select: the mark goes on each item instead. It is prepended, so a test's own
+    ``filterwarnings`` mark still takes precedence.
+    """
+    for item in items:
+        if _HERE in item.path.parents:
+            item.add_marker(_MODEL_WARNINGS_ARE_ERRORS, append=False)
 
 
 @pytest.fixture(scope="session")
