@@ -225,6 +225,31 @@ def test_the_plant_fisher_information_over_a_window_from_zero_is_the_reactors(
     assert float(on_plant.matrix[0, 0]) == pytest.approx(expected, rel=SENSITIVITY_RTOL)
 
 
+
+def test_the_plant_fisher_information_by_default_starts_at_zero_as_the_reactors(
+    shared_cstr_plant, decay_tank
+):
+    """B sampled from t = 2.5 on, the plant given no window: its solve starts at
+    t = 0, as the reactor's always does, so the Fisher information is the
+    closed form's ``sum((dB/dk)**2) / sigma**2`` on both."""
+    expected = np.sum(closed_dB_dk(LATER) ** 2) / SIGMA**2
+    on_reactor = aquakin.fisher_information(
+        decay_tank,
+        Experiment(C0=C0, t_obs=LATER, sigma=SIGMA, observed_species=["B"]),
+        [REACTOR_K],
+        transforms={REACTOR_K: "none"},
+    )
+    on_plant = plant_fisher_information(
+        shared_cstr_plant,
+        [("tank", ["B"])],
+        LATER,
+        [PLANT_K],
+        sigma=SIGMA,
+        transforms={PLANT_K: "none"},
+    )
+    assert float(on_reactor.matrix[0, 0]) == pytest.approx(expected, rel=SENSITIVITY_RTOL)
+    assert float(on_plant.matrix[0, 0]) == pytest.approx(expected, rel=SENSITIVITY_RTOL)
+
 # --- calibration --------------------------------------------------------------
 
 
@@ -276,5 +301,15 @@ def test_plant_and_reactor_calibration_agree_on_later_data_over_one_window(
     """Data sampled from t = 2.5, the plant's solve given the reactor's window
     ``t_span = (0, 40)`` (the reactor always starts at 0): both recover k."""
     on_reactor, on_plant = fit_both(shared_cstr_plant, decay_tank, LATER, t_span=(0.0, 40.0))
+    assert on_reactor == pytest.approx(K, rel=SENSITIVITY_RTOL)
+    assert on_plant == pytest.approx(K, rel=SENSITIVITY_RTOL)
+
+
+def test_plant_and_reactor_calibration_agree_on_later_data_by_default(
+    shared_cstr_plant, decay_tank
+):
+    """Data sampled from t = 2.5, the plant given no window: both solves start at
+    t = 0, so both fits recover the k the data were made with."""
+    on_reactor, on_plant = fit_both(shared_cstr_plant, decay_tank, LATER)
     assert on_reactor == pytest.approx(K, rel=SENSITIVITY_RTOL)
     assert on_plant == pytest.approx(K, rel=SENSITIVITY_RTOL)

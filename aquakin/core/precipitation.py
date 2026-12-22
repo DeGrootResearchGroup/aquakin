@@ -274,8 +274,11 @@ def build_precipitation_derived_fn(
             if form == "bounded":
                 # Thermodynamic driver bounded in (-1, 1): tanh(SI/(2 nu) ln10) =
                 # (Omega^(1/nu) - 1)/(Omega^(1/nu) + 1). R -> +-1 far from
-                # saturation (so the rate Jacobian stays ~k, differentiable) and
-                # is 0 at SI = 0 (the same equilibrium as the power law).
+                # saturation and is 0 at SI = 0 (the same equilibrium as the
+                # power law). Near SI = 0, dR/dC_ion = count / (2 nu C_ion), so
+                # the rate Jacobian is ~k*X/(2 nu C_ion): ~k only while each ion
+                # stays well above its solve tolerance, and stiff where an
+                # equilibrium drives one far below it (a metal dosed in excess).
                 r_factor = jnp.tanh(si * jnp.log(10.0) / (2.0 * nu))
             else:
                 ratio = jnp.power(10.0, si)
