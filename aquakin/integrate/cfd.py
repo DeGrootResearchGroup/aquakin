@@ -40,6 +40,7 @@ from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     friendly_solve_errors,
     init_solver_settings,
+    reactor_settings_key,
     resolve_state_atol,
     solve_chemistry,
 )
@@ -123,8 +124,8 @@ class CFDReactor(SolverAttributes):
         init_solver_settings(self, model, settings)
         init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
         self.on_nan = on_nan
-        # Cache jit-compiled vmapped step keyed on n_cells.
-        self._jit_cache: dict[int, Callable] = {}
+        # Cache jit-compiled vmapped step keyed on n_cells and the solver settings.
+        self._jit_cache: dict[tuple, Callable] = {}
 
         def entry_finite(C_cell, cond_cell, params):
             cond_arrays = {name: v[None] for name, v in cond_cell.items()}
@@ -250,10 +251,14 @@ class CFDReactor(SolverAttributes):
                 )
             params_jax = jnp.asarray(params_np)
 
-        inner = self._jit_cache.get(n_cells)
+        # The step compiles in the solver settings (``rtol``, ``dtmax``, ...),
+        # which can be set after construction, so they are keyed with the cell
+        # count; ``atol`` is a runtime argument and is never traced here.
+        cache_key = (n_cells, reactor_settings_key(self))
+        inner = self._jit_cache.get(cache_key)
         if inner is None:
             inner = self._build_step()
-            self._jit_cache[n_cells] = inner
+            self._jit_cache[cache_key] = inner
 
         solvable = self._solvable_cells(C_np, cond_jax, params_jax)
         if solvable is not None and not solvable.any():
