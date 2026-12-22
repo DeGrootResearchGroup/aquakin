@@ -122,6 +122,12 @@ class _SplitterBase(StatelessUnit, FlowParameterized):
         return Stream(Q=Q, C=s_in.C, model=self.model, scalars=s_in.scalars)
 
 
+def _at_least(x, bound: float) -> jnp.ndarray:
+    """``max(x, bound)``, whose derivative is ``x``'s at ``x == bound`` (``jnp.maximum``
+    gives each argument half of it there)."""
+    return jnp.where(x < bound, bound, x)
+
+
 @dataclass
 class RatioSplitter(_SplitterBase):
     """Splits the inlet flow into fixed *fractions*: each output gets
@@ -196,15 +202,21 @@ class RatioSplitter(_SplitterBase):
         A traced vector (an optimizer step) is not checked, so the fractions
         are bounded instead: a negative one is taken as 0, and fractions summing
         past 1 are scaled down to sum to 1, leaving the last port none. Within
-        those bounds the fractions are used unchanged."""
+        those bounds the fractions are used unchanged.
+
+        Each bound is a ``where`` on the strict inequality, not a ``maximum``: a
+        fraction exactly on a bound (a closed bypass, everything to one port)
+        keeps the derivative it has inside the bounds, which conserves flow,
+        where a ``maximum`` would split it in half at the tie."""
         given = self.output_port_ratios
         *free, last = given
-        ratios = {port: jnp.maximum(self._setting(port, params), 0.0) for port in free}
+        ratios = {port: _at_least(self._setting(port, params), 0.0) for port in free}
         total = sum(ratios.values(), jnp.asarray(0.0))
-        scale = jnp.maximum(total, 1.0)
+        # Summing to exactly 1 is inside the bounds, so the tie takes the constant.
+        scale = jnp.where(total > 1.0, total, 1.0)
         ratios = {port: r / scale for port, r in ratios.items()}
         moved = sum((ratios[port] - given[port] for port in free), jnp.asarray(0.0))
-        return {**ratios, last: jnp.maximum(given[last] - moved, 0.0)}
+        return {**ratios, last: _at_least(given[last] - moved, 0.0)}
 
     def compute_outputs(
         self,

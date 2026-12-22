@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3, per_day
+from aquakin.plant._constants import EPS_Q, grams_per_m3, model_tss_grams, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -46,7 +46,7 @@ from aquakin.plant.biogas import (
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import main_influent, sludge_metrics, tss_of
+from aquakin.plant.design import main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
@@ -1021,7 +1021,7 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    tss = tss_of(s.model)(grams_per_m3(s.C, s.model))  # g/m3
+    tss = model_tss_grams(s.C, s.model)  # g/m3, as sludge_metrics reads it
     flow = per_day(s.Q, run.plant.time_unit)  # m3/d
     return float(time_average(tss * flow * 1e-3, run.t))
 

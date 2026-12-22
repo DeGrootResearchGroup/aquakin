@@ -119,7 +119,7 @@ def _scaled(instrument: BenchmarkInstrument, record: NoiseRecord | None) -> Nois
         return None
     assert instrument.out_max is not None and instrument.out_min is not None, "a sensor has a range"
     level = BSM1_NOISE_SHARE * (instrument.out_max - instrument.out_min)
-    return NoiseRecord(record.t, level * record.value)
+    return dataclasses.replace(record, value=level * record.value)
 
 
 def benchmark_sensor(
