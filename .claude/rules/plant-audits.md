@@ -118,10 +118,11 @@ paths:
   layers, both `composition_mode`s + `soluble_holdup`) and the
   **`ADM1DigesterUnit`** (liquid states at `V_liq`, the three gas-headspace states
   at `V_gas`, via its own `_state_volume_vector(params)` which its `reaction_volumes`
-  also reuses for the reaction integral), and the **`SBRUnit`** (the tank at its
+  also reuses for the reaction integral), the **`SBRUnit`** (the tank at its
   `V`, plus a `feed="storage"` holding volume, `[C_s, V_s]` at the state's
   tail: an inflow the unit holds is inventory, so the balance needs no SBR
-  case). A unit holding a single well-mixed
+  case), and the **`HydraulicDelayUnit`** (its held loads in transit, `tau·L`, at the
+  run's `"<unit>.tau"`). A unit holding a single well-mixed
   liquid volume (`StorageTank` / `MBRUnit`, whose states are
   `[C…, scalar(s)]`) instead declares that volume through **`liquid_volume(state)`**,
   so its inventory is `V·C` (`PrimaryClarifier` too, returning its fixed `volume`,
@@ -185,8 +186,8 @@ paths:
   kinetic unit takes part, and the digester narrows the components to COD and
   its volumes to `_state_volume_vector`) and `units.OxygenTransferUnit`
   (`oxygen_transfer(t, state, inputs, params, signals) -> (oxygen, stripped)`
-  per volume, `required_signals`; `AerationUnit` and the SBR). Both are
-  evaluated over the saved times by `unit_terms` (which `sbr.storage_report` shares), fed what `rhs` is fed, so
+  per volume, `required_signals`; `AerationUnit` and the SBR). Both are read at each
+  saved time by `boundary_flux.boundary_terms_at` from the `unit_sweep` the `rhs` reads, fed what `rhs` is fed, so
   `AerationUnit.oxygen_transfer` returns its `aeration_term` (temperature
   correction and declared gases included) rather than rebuilding `kla*(sat-C)`. A variable-volume or
   time-phased unit must read its volume and phase from the `state` and `t` it
@@ -199,11 +200,12 @@ paths:
   first order in the save spacing; every per-time term runs over the saved times plus a point either side
   of each switch, so a new per-time term reads `t` and the states from the solution `mass_balance` passes it.
   **A liquid outlet carries no headspace state** (the ADM1 digester zeroes its gas states in the effluent,
-  as the headspace digester's outlet has none): a boundary balance counts every outlet concentration as liquid.
+  as the headspace digester's outlet has none), and `balance._flux` counts no gas-phase species at a
+  boundary, in or out: no unit takes gas from its feed.
   **Every per-time term is one `jax.vmap` over the saved times, never a loop
-  over them** (#1287): the influents through `flow_setpoint.plant_influent_over_times` (at the run's `params`),
-  a unit's `reaction_volumes` and `gas_export` through `_over_saved_states`,
-  a signal-driven dose through `dose_flow_series`, then one trapezoid. A loop
+  over them** (#1287): every flux term from `boundary_flux.boundary_terms` (one `unit_sweep` per
+  saved time), the dose through `dose_flow_series`, then one trapezoid. A new flux term joins
+  `BoundaryTerms`, read from that sweep, never a reconstruction of its own. A loop
   with an eager call per time took minutes on a run saved every 15 min, so
   those unit methods must trace (no `float()` of the state or parameters).
 - **`derived_COD` / `derived_BOD` (`metrics.py`) read the model, never a list

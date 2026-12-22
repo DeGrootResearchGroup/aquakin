@@ -40,6 +40,12 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
   competition with background scavenging. *(4 species, 4 reactions.)* After
   Glaze et al. (1987) with rate constants from Buxton et al. (1988).
+  Validated against Wols & Hofman-Caris (2012), Fig. 1: the hydroxyl-radical
+  removal of atrazine in MilliQ water in a collimated beam, with `k_photo` built
+  from the primary quantum yield 0.5 (two ·OH per H₂O₂ photolysed). The model
+  matches the paper's own simulation at 150–450 mJ/cm² and the measurements at
+  150 and 300 mJ/cm². The target has no direct photolysis, so that part of a
+  removal is the user's to add. H₂O₂ consumption has not been validated.
 
 ## Activated sludge (ASM family)
 
@@ -67,6 +73,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   ammonia is exhausted. A recognized vendor-style extension (not part of the
   reference matrix); it is inert in ammonia-rich influent — matching `asm1`
   there — and only acts where ammonia is driven low. *(13 species, 8 reactions.)*
+  It is **not validated against data**: no published data set isolates the
+  switch. On BSM1 it reproduces `asm1` when ammonium is ample against `KNH_H`;
+  at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g N/m³) leave up to 3 %
+  more substrate, with nitrogen within 0.1 %. On a nitrogen-poor influent it
+  stops heterotroph growth where `asm1` drives ammonium negative.
 
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
@@ -78,7 +89,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   the defaults). There the storage processes run backwards, releasing poly-P
   and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
   The rate constants are at 20 °C and follow the temperature `T` through the
-  published 10 °C and 20 °C values. *(19 species, 21 reactions.)*
+  published 10 °C and 20 °C values. Checked against the plain-ASM2d steady
+  states of the BSM1-P benchmark plant (Gernaey & Jørgensen 2004, Fig. 5),
+  run with the paper's 15 °C parameters: the effluent suspended solids match
+  the published values; the effluent ammonium is about 12 % higher and the
+  effluent phosphate up to 8 % lower than in the paper's own implementation.
+  *(19 species, 21 reactions.)*
 
 `asm2d_tud`
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
@@ -98,6 +114,22 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   temperature `T`: ASM2's temperature dependence for the processes taken from
   it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
   coefficient from Meijer (2004).
+  Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
+  replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
+  of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
+  14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
+  phosphate released, glycogen consumed) and the anoxic PHB and glycogen
+  match the measurements. Known limitations: once phosphate is used
+  up, aerobic PHA consumption stops and glycogen formation consumes PAO
+  biomass, so ammonium rises where the measured ammonium falls; anoxic
+  phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
+  falls to about 1, and the nitrate is used up faster than measured. These
+  are structural: Meijer's lab-scale model gives
+  poly-P storage its own phosphate affinity and glycogen formation another
+  form. Kuba's acetate uptake matches with the lab-scale uptake rate and
+  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
+  acetate fed); with the shipped defaults it runs ahead of the measured
+  uptake (15–29 %).
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
@@ -112,12 +144,37 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
 
+  **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and the
+  default 20 °C it leaves about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 59 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
+  constants, both minerals are saturated in the model. That check is close to
+  a tautology, since it shares the two solubility products with the model,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.
+
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
   products, rather than direct substrate uptake, mediate heterotrophic growth,
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
+  Validated against the batch tests of Koch et al. (2000), with their
+  calibrated parameter set (their Table 3) rather than these defaults. It
+  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
+  denitrification at 20 °C within the scatter of the measurements, with the
+  unpublished initial biomass and substrate estimated as the paper did. At
+  10 °C the calibrated set's storage rate is about 45 % above the measured
+  one. With the Gujer defaults the misfit is 3–4 times the measurements'
+  scatter. A calibration check, which fits the same data and so validates
+  nothing, shows the acetate tests can be matched with the storage rate,
+  maximum growth rate and substrate affinity inside their published ranges.
+  The 10 °C test is matched only with the growth rate at the bottom of its
+  range.
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
@@ -129,6 +186,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` with the
   coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
+  Not yet validated: at the PAO state Rieger et al. report for their batch
+  test (their Fig. 3), the model releases phosphate 1.4–1.9 times as fast as
+  measured, depending on the batch temperature, which is not reported. A calibration check matches the acetate uptake with qPHA at
+  3 /d (ASM2d's value) instead of 6, but not the level the release reaches
+  by the end of the anaerobic phase.
 
 ### Two-step nitrogen variants
 
@@ -142,6 +204,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia-oxidizing (AOB) and nitrite-oxidizing (NOB) organisms, and each
   denitrification step is resolved separately. Resolves nitrite peaks and the
   nitrite shunt, and is the basis for the N₂O, anammox, and comammox variants.
+  *Validated* against Kaelin et al.'s batch tests: the AOB and NOB net growth
+  rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
+  1.4 times above the measured points, within twice their scatter), and the
+  nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
+  the paper's batch-fit reduction factors. With the shipped defaults (the
+  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
+  measured with acetate, and 0.5 against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -154,7 +223,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
   AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
-  it with temperature. *(18 species, 23 reactions.)*
+  it with temperature. **Validation:** the three N₂O models reproduce the
+  N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
+  (Table 1), the data the paper calibrated on, so this is a calibration check
+  rather than an independent validation. Independent data show them failing at
+  low nitrite. In Peng et al. (2014), with nitrite under
+  2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
+  measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
+  rises, where the measured one plateaus. They also underpredict the NO
+  emissions of Pocquet's batch tests about threefold. A calibration check
+  (fitted to the same data, so not a validation) shows the model cannot match
+  those tests' NO and N₂O together: raising the NO affinity of hydroxylamine
+  oxidoreductase about 2.7-fold matches the NO, but the N₂O then falls 30 %
+  short at high nitrite, and freeing more constants drives them to their
+  bounds. Their N₂O predictions
+  rest on high-nitrite (sidestream nitritation) data and do not carry over to
+  mainstream nitrite. *(18 species, 23 reactions.)*
 
 `asm3_2step_n2o_nhx`
 : `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
@@ -164,7 +248,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   the AOB wash out of a plant such as BSM1; on total ammonium they nitrify.
   Every other process and constant is `asm3_2step_n2o`'s, and in the source
   study's nitritation tests (pH 8.3, 28 °C) the two give the same N₂O emission
-  factors. *(18 species, 23 reactions.)*
+  factors. Its validation, and its limits at low nitrite, are those of
+  `asm3_2step_n2o`. *(18 species, 23 reactions.)*
 
 `asmn_n2o`
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
@@ -181,7 +266,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   growth rate carries a temperature correction. The salt, inhibitor, and
   priority-pollutant extensions of ASMN are not included. The nitrogen demand
   that drives assimilative nitrate reduction is written in g N, correcting the
-  mixed units of the published equations.
+  mixed units of the published equations. Its AOB N₂O validation, and its
+  limits at low nitrite, are those of `asm3_2step_n2o`.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`
@@ -194,6 +280,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
   `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
+  measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
+  per ammonium). Its oxygen inhibition is weaker than measured: with the
+  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
+  saturation, where Strous et al. (1997) measured none. A calibration check
+  (fitted to the same data, so not a validation) shows the model can match
+  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -201,7 +294,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   organism parameterized from Kits et al. (2017). Comammox performs complete
   nitrification (NH₄ → NO₃) in a single organism with a very high ammonia
   affinity, so it out-competes canonical AOB at low ammonium — the documented
-  niche differentiation. *(16 species, 22 reactions.)*
+  niche differentiation. *Validated* against Kits et al.'s apparent ammonium
+  affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
+  about five times their measured V_max at that temperature. A calibration
+  check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
+  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
+  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
 
@@ -231,6 +330,24 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
   maintenance, hydrolysis, fermentation) coupled to the sulfur cycle —
   sulfate reduction to sulfide and chemical plus biological sulfide oxidation.
   pH is state-derived by charge balance. *(15 species, 34 reactions.)*
+  The sulfur processes are validated against the papers they come from:
+  - **Biofilm sulfide formation:** the field rates of Nielsen et al. (2008),
+    Fig. 5, with the mixed domestic and industrial rate constant (0.0045 h⁻¹).
+    With the shipped domestic-class `a_h2s` (0.0015 h⁻¹) the measured rates
+    are 3.3 times the model's (geometric mean).
+  - **Chemical oxidation:** the sterilized-wastewater batch of Nielsen et al.
+    (2006), Fig. 2a. It lies inside the band of the low-rate and high-rate
+    sets of Nielsen et al. (2004). With the shipped defaults (the average
+    set) the first oxygen pulse runs out at about 1.2 h against 1.9 h
+    measured.
+  - **Biofilm oxidation:** the reactor run of Nielsen et al. (2005), Fig. 3,
+    which lies within the replicate spread of `k_sox_f` once the
+    heterotrophic `k_12_o2` is set from the run's first aeration cycle (0.89,
+    as the paper did). With the shipped `k_12_o2` (4.0) the heterotrophs take
+    the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
+    1.0–0.01 g S/m³ measured.
+
+  The heterotrophic carbon processes have not been validated against data.
 
 ## Mineral precipitation
 
@@ -242,7 +359,28 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)*
+  framework. *(7 species, 2 reactions.)* Validated against the calcite
+  titrations of Kazadi Mbamba et al. (2015a, Fig. 1), with the measured pH
+  imposed and that paper's fitted rate coefficient (0.0025 /min): the dissolved
+  calcium lies within the paper's 95% confidence bound on its fit. Its struvite
+  solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
+  at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
+  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
+  #1692), so the struvite solubility product is
+  1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
+  (curve 4). Calibration checks (fits to the same data, not validation) say
+  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
+  titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
+  early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
+  0.45 /h, below every value that paper fits, delays it to the measured time.
+  Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
+  against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
+  (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
+  With the shipped defaults the titrations give a calcium residual sum of
+  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
+  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
+  paper's 95% interval (2.6–5.5 /d). The solubility products have no
+  temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -258,3 +396,16 @@ dissolution from the free-ion activities at the operating pH.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
     the rate Jacobian stays well-conditioned and a **dynamic** solve is
     differentiable, relaxing to the same equilibrium.
+
+  **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and their
+  default 20 °C they leave about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 60 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
+  matches the closed form from the published constants. That check is close
+  to a tautology, since it shares the two solubility products with the models,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.

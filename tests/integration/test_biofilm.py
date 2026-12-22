@@ -165,7 +165,6 @@ def test_solve_validates_t_eval(simple_model, uniform_conditions):
         )
 
 
-@pytest.mark.slow
 def test_max_steps_is_enforced(simple_model, uniform_conditions):
     # ``max_steps`` is a construction-time attribute threaded into BOTH solve
     # paths (with and without t_eval). A budget far too small for the adaptive
@@ -420,7 +419,6 @@ def test_steady_state_converges_to_a_fixed_point(simple_model, uniform_condition
     assert float(g) == pytest.approx(fd, rel=1e-4)
 
 
-@pytest.mark.slow
 def test_a_stalled_steady_state_warns_and_is_not_steady(simple_model, uniform_conditions):
     """The failure mode: given too few iterations (or a poor seed) the solver
     returns the last iterate rather than raising. Here a 1-iteration solve from a

@@ -53,6 +53,7 @@ from aquakin.integrate.calibrate import (
 )
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.loss import SigmaArg
+from aquakin.integrate.calibration.problem import default_t_span
 from aquakin.integrate.seam import (
     _array_digest,
     _build_loss,
@@ -791,7 +792,7 @@ def _plant_datasets(per_dataset, C0_list, n_observed: int, loss):
         n_seen_per_output += _observed_counts(ds, obs_i)
         span_i = span_list[ds]
         if span_i is None:
-            span_i = (float(tobs_i[0]), float(tobs_i[-1]))
+            span_i = default_t_span(tobs_i)
         tspan_i = (float(span_i[0]), float(span_i[1]))
         sig_i = _coerce_sigma(sigma_list[ds], obs_i, f"dataset {ds}")
         digest_parts += [obs_i, sig_i, tobs_i]
@@ -956,7 +957,7 @@ def calibrate_plant(
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
-    priors: PriorConfig | None = PriorConfig(),
+    priors: PriorConfig | None = None,
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = False,
     check_finite: bool = True,
@@ -1020,7 +1021,8 @@ def calibrate_plant(
         the fit (see :func:`aquakin.calibrate`). ``None`` (default) takes the
         observations to be in the models' units.
     t_span : tuple or list of tuple, optional
-        ``(t0, t1)`` integration window. Defaults to ``(t_obs[0], t_obs[-1])``. A
+        ``(t0, t1)`` integration window. Defaults to ``(0, t_obs[-1])``, as for
+        :func:`aquakin.calibrate`, so ``y0`` is the state at ``t = 0``. A
         list of windows (one per batch) in multi-batch mode; a single window
         broadcasts to every batch.
     y0 : jnp.ndarray or list of jnp.ndarray, optional
