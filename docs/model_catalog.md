@@ -108,7 +108,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   the defaults). There the storage processes run backwards, releasing poly-P
   and returning oxygen (or nitrate from N₂). aquakin keeps the published form.
   The rate constants are at 20 °C and follow the temperature `T` through the
-  published 10 °C and 20 °C values. *(19 species, 21 reactions.)*
+  published 10 °C and 20 °C values. Checked against the plain-ASM2d steady
+  states of the BSM1-P benchmark plant (Gernaey & Jørgensen 2004, Fig. 5),
+  run with the paper's 15 °C parameters: the effluent suspended solids match
+  the published values; the effluent ammonium is about 12 % higher and the
+  effluent phosphate up to 8 % lower than in the paper's own implementation.
+  *(19 species, 21 reactions.)*
 
 `asm2d_tud`
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
@@ -224,7 +229,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
   AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
-  it with temperature. *(18 species, 23 reactions.)*
+  it with temperature. **Validation:** the three N₂O models reproduce the
+  N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
+  (Table 1), the data the paper calibrated on, so this is a calibration check
+  rather than an independent validation. Independent data show them failing at
+  low nitrite. In Peng et al. (2014), with nitrite under
+  2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
+  measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
+  rises, where the measured one plateaus. They also underpredict the NO
+  emissions of Pocquet's batch tests about threefold. A calibration check
+  (fitted to the same data, so not a validation) shows the model cannot match
+  those tests' NO and N₂O together: raising the NO affinity of hydroxylamine
+  oxidoreductase about 2.7-fold matches the NO, but the N₂O then falls 30 %
+  short at high nitrite, and freeing more constants drives them to their
+  bounds. Their N₂O predictions
+  rest on high-nitrite (sidestream nitritation) data and do not carry over to
+  mainstream nitrite. *(18 species, 23 reactions.)*
 
 `asm3_2step_n2o_nhx`
 : `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
@@ -234,7 +254,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   the AOB wash out of a plant such as BSM1; on total ammonium they nitrify.
   Every other process and constant is `asm3_2step_n2o`'s, and in the source
   study's nitritation tests (pH 8.3, 28 °C) the two give the same N₂O emission
-  factors. *(18 species, 23 reactions.)*
+  factors. Its validation, and its limits at low nitrite, are those of
+  `asm3_2step_n2o`. *(18 species, 23 reactions.)*
 
 `asmn_n2o`
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
@@ -251,7 +272,8 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   growth rate carries a temperature correction. The salt, inhibitor, and
   priority-pollutant extensions of ASMN are not included. The nitrogen demand
   that drives assimilative nitrate reduction is written in g N, correcting the
-  mixed units of the published equations.
+  mixed units of the published equations. Its AOB N₂O validation, and its
+  limits at low nitrite, are those of `asm3_2step_n2o`.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`
@@ -314,6 +336,24 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
   maintenance, hydrolysis, fermentation) coupled to the sulfur cycle —
   sulfate reduction to sulfide and chemical plus biological sulfide oxidation.
   pH is state-derived by charge balance. *(15 species, 34 reactions.)*
+  The sulfur processes are validated against the papers they come from:
+  - **Biofilm sulfide formation:** the field rates of Nielsen et al. (2008),
+    Fig. 5, with the mixed domestic and industrial rate constant (0.0045 h⁻¹).
+    With the shipped domestic-class `a_h2s` (0.0015 h⁻¹) the measured rates
+    are 3.3 times the model's (geometric mean).
+  - **Chemical oxidation:** the sterilized-wastewater batch of Nielsen et al.
+    (2006), Fig. 2a. It lies inside the band of the low-rate and high-rate
+    sets of Nielsen et al. (2004). With the shipped defaults (the average
+    set) the first oxygen pulse runs out at about 1.2 h against 1.9 h
+    measured.
+  - **Biofilm oxidation:** the reactor run of Nielsen et al. (2005), Fig. 3,
+    which lies within the replicate spread of `k_sox_f` once the
+    heterotrophic `k_12_o2` is set from the run's first aeration cycle (0.89,
+    as the paper did). With the shipped `k_12_o2` (4.0) the heterotrophs take
+    the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
+    1.0–0.01 g S/m³ measured.
+
+  The heterotrophic carbon processes have not been validated against data.
 
 ## Mineral precipitation
 
@@ -325,7 +365,28 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)*
+  framework. *(7 species, 2 reactions.)* Validated against the calcite
+  titrations of Kazadi Mbamba et al. (2015a, Fig. 1), with the measured pH
+  imposed and that paper's fitted rate coefficient (0.0025 /min): the dissolved
+  calcium lies within the paper's 95% confidence bound on its fit. Its struvite
+  solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
+  at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
+  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
+  #1692), so the struvite solubility product is
+  1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
+  (curve 4). Calibration checks (fits to the same data, not validation) say
+  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
+  titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
+  early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
+  0.45 /h, below every value that paper fits, delays it to the measured time.
+  Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
+  against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
+  (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
+  With the shipped defaults the titrations give a calcium residual sum of
+  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
+  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
+  paper's 95% interval (2.6–5.5 /d). The solubility products have no
+  temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -341,3 +402,16 @@ dissolution from the free-ion activities at the operating pH.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
     the rate Jacobian stays well-conditioned and a **dynamic** solve is
     differentiable, relaxing to the same equilibrium.
+
+  **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and their
+  default 20 °C they leave about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 60 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
+  matches the closed form from the published constants. That check is close
+  to a tautology, since it shares the two solubility products with the models,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.

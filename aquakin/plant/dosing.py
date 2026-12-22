@@ -393,6 +393,30 @@ class DosingUnit(FlowParameterized):
         return jnp.zeros((0,))  # stateless
 
 
+def dose_flow_at(unit: ReagentDosingUnit, signals: dict | None, unit_params):
+    """A dosing unit's dose flow at one instant, from the signal bus there.
+
+    A fixed dose reads no signal, so it is its flow whatever ``signals`` holds;
+    a dose on a control signal reads it from ``signals``. Shared by
+    :func:`dose_flow_series` and the mass balance's boundary terms.
+
+    Parameters
+    ----------
+    unit : ReagentDosingUnit
+        The dosing unit.
+    signals : dict or None
+        The signal bus at the instant (``None`` for a fixed dose).
+    unit_params : jnp.ndarray or None
+        The unit's parameters (``None`` for its own settings).
+
+    Returns
+    -------
+    jnp.ndarray
+        The dose flow, a scalar.
+    """
+    return unit.dose_flow(signals if unit.required_signals else None, unit_params)
+
+
 def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
     """
     A dosing unit's dose flow at each saved time of a plant solution.
@@ -428,10 +452,10 @@ def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
         None if params is None else plant._params_for_unit(name, plant._coerce_params(params))
     )
     if not unit.required_signals:
-        return np.full(len(t), float(unit.dose_flow(None, unit_params)))
+        return np.full(len(t), float(dose_flow_at(unit, None, unit_params)))
 
     def flow(ti, state_row):
-        return unit.dose_flow(plant.signals_at(ti, state_row, params), unit_params)
+        return dose_flow_at(unit, plant.signals_at(ti, state_row, params), unit_params)
 
     # One evaluation over every saved (time, state) row.
     return np.asarray(

@@ -20,30 +20,25 @@ import aquakin
 from tests.finite_difference import central_fd
 
 
-@pytest.fixture
-def net():
-    return aquakin.load_model("precipitation_struvite_calcite")
-
-
-def _solve(net, t_end=1.0, n=11, T=308.15, pH=7.8, **C0):
+def _solve(struvite_calcite, t_end=1.0, n=11, T=308.15, pH=7.8, **C0):
     cond = aquakin.SpatialConditions.uniform(T=T, pH=pH)
-    r = aquakin.BatchReactor(net, cond)
-    C = net.concentrations(C0) if C0 else net.default_concentrations()
-    sol = r.solve(C, params=net.default_parameters(), t_span=(0.0, t_end),
+    r = aquakin.BatchReactor(struvite_calcite, cond)
+    C = struvite_calcite.concentrations(C0) if C0 else struvite_calcite.default_concentrations()
+    sol = r.solve(C, params=struvite_calcite.default_parameters(), t_span=(0.0, t_end),
                   t_eval=jnp.linspace(0.0, t_end, n))
     return sol
 
 
-def test_structure(net):
-    assert net.n_species == 7 and net.n_reactions == 2
+def test_structure(struvite_calcite):
+    assert struvite_calcite.n_species == 7 and struvite_calcite.n_reactions == 2
     # The precipitation block exposes SI_/R_ fields per mineral as conditions.
-    assert set(net.derived_fields) == {"SI_struvite", "R_struvite",
+    assert set(struvite_calcite.derived_fields) == {"SI_struvite", "R_struvite",
                                        "SI_calcite", "R_calcite"}
-    assert "X_struvite" in net.species and "X_calcite" in net.species
+    assert "X_struvite" in struvite_calcite.species and "X_calcite" in struvite_calcite.species
 
 
-def test_precipitation_and_exact_mass_balance(net):
-    sol = _solve(net)
+def test_precipitation_and_exact_mass_balance(struvite_calcite):
+    sol = _solve(struvite_calcite)
     s = lambda n: np.asarray(sol.C_named(n))
     # Ions consumed, solids formed.
     assert s("S_PO4")[-1] < s("S_PO4")[0] and s("S_Ca")[-1] < s("S_Ca")[0]
@@ -59,12 +54,12 @@ def test_precipitation_and_exact_mass_balance(net):
             assert np.allclose(tot, tot[0], rtol=1e-5), f"{el} not conserved"
 
 
-def test_relaxes_to_saturation(net):
+def test_relaxes_to_saturation(struvite_calcite):
     # As ions deplete the supersaturation falls toward the saturation index 0.
-    sol = _solve(net)
-    p = net.default_parameters()
+    sol = _solve(struvite_calcite)
+    p = struvite_calcite.default_parameters()
     def SI(C, name):
-        d = net.derived_condition_fn(jnp.asarray(C), p,
+        d = struvite_calcite.derived_condition_fn(jnp.asarray(C), p,
                                      {"T": jnp.array([308.15]), "pH": jnp.array([7.8])}, 0)
         return float(d[name])
     assert SI(sol.C[0], "SI_struvite") > 0.5          # starts supersaturated
@@ -72,38 +67,38 @@ def test_relaxes_to_saturation(net):
     assert 0.0 <= SI(sol.C[-1], "SI_calcite") < 0.2
 
 
-def test_undersaturated_solid_dissolves(net):
+def test_undersaturated_solid_dissolves(struvite_calcite):
     # Solid present but the solution dilute (undersaturated): the sign-preserving
     # rate runs in reverse -- the solid dissolves and ions return to solution.
-    sol = _solve(net, S_Mg=0.2, S_PO4=0.1, S_NH=5.0, S_Ca=0.1, S_IC=2.0,
+    sol = _solve(struvite_calcite, S_Mg=0.2, S_PO4=0.1, S_NH=5.0, S_Ca=0.1, S_IC=2.0,
                  X_struvite=2.0, X_calcite=2.0)
     s = lambda n: np.asarray(sol.C_named(n))
     assert s("X_struvite")[-1] < s("X_struvite")[0]    # dissolves
     assert s("S_PO4")[-1] > s("S_PO4")[0]              # ions return
 
 
-def test_struvite_favoured_at_higher_pH(net):
+def test_struvite_favoured_at_higher_pH(struvite_calcite):
     # Struvite supersaturation rises with pH (the deprotonated PO4^3- fraction
     # grows), so the same supernatant precipitates more struvite at pH 8.5 than 7.
-    hi = _solve(net, pH=8.5)
-    lo = _solve(net, pH=7.0)
+    hi = _solve(struvite_calcite, pH=8.5)
+    lo = _solve(struvite_calcite, pH=7.0)
     assert float(hi.C_named("X_struvite")[-1]) > float(lo.C_named("X_struvite")[-1])
 
 
-def test_grad_through_solve_matches_fd(net):
+def test_grad_through_solve_matches_fd(struvite_calcite):
     cond = aquakin.SpatialConditions.uniform(T=308.15, pH=7.8)
-    r = aquakin.BatchReactor(net, cond)
-    C0 = net.default_concentrations()
+    r = aquakin.BatchReactor(struvite_calcite, cond)
+    C0 = struvite_calcite.default_concentrations()
 
     def loss(p):
         sol = r.solve(C0, params=p, t_span=(0.0, 0.2),
                       t_eval=jnp.linspace(0.0, 0.2, 4))
         return jnp.sum(sol.C_named("X_struvite"))
 
-    p = net.default_parameters()
+    p = struvite_calcite.default_parameters()
     g = jax.grad(loss)(p)
     assert jnp.all(jnp.isfinite(g))
-    i = net.param_index["struvite_precipitation.k"]
+    i = struvite_calcite.param_index["struvite_precipitation.k"]
     assert float(g[i]) != 0.0
     assert float(g[i]) == pytest.approx(central_fd(loss, p, i), rel=1e-4)
 
@@ -230,32 +225,27 @@ def test_schema_rejects_undeclared_species():
 # hydroxide ion fraction itself is AD-clean at moderate supersaturation, which
 # the toy below verifies (this is what the new engine code path needs to prove).
 
-@pytest.fixture
-def metal():
-    return aquakin.load_model("precipitation_metal_phosphate")
-
-
-def _solve_metal(metal, t_end=3.0, n=7, T=293.15, pH=7.0, **C0):
+def _solve_metal(metal_phosphate, t_end=3.0, n=7, T=293.15, pH=7.0, **C0):
     cond = aquakin.SpatialConditions.uniform(T=T, pH=pH)
-    r = aquakin.BatchReactor(metal, cond)
-    C = metal.concentrations(C0) if C0 else metal.default_concentrations()
-    return r.solve(C, params=metal.default_parameters(),
+    r = aquakin.BatchReactor(metal_phosphate, cond)
+    C = metal_phosphate.concentrations(C0) if C0 else metal_phosphate.default_concentrations()
+    return r.solve(C, params=metal_phosphate.default_parameters(),
                    t_span=(0.0, t_end), t_eval=jnp.linspace(0.0, t_end, n))
 
 
-def test_metal_phosphate_structure(metal):
-    assert metal.n_species == 7 and metal.n_reactions == 4
-    assert set(metal.derived_fields) == {
+def test_metal_phosphate_structure(metal_phosphate):
+    assert metal_phosphate.n_species == 7 and metal_phosphate.n_reactions == 4
+    assert set(metal_phosphate.derived_fields) == {
         "SI_FePO4", "R_FePO4", "SI_AlPO4", "R_AlPO4",
         "SI_FeOH3", "R_FeOH3", "SI_AlOH3", "R_AlOH3"}
     # Aluminium is off by default; ferric is the dosed metal.
-    assert float(metal.concentrations({})[metal.species_index["S_Al"]]) == 0.0
+    assert float(metal_phosphate.concentrations({})[metal_phosphate.species_index["S_Al"]]) == 0.0
 
 
-def test_ferric_removes_phosphate_with_hydroxide_competition(metal):
+def test_ferric_removes_phosphate_with_hydroxide_competition(metal_phosphate):
     # The default ferric dose removes phosphate as FePO4, with the excess iron
     # going to Fe(OH)3; iron and phosphorus are conserved exactly.
-    sol = _solve_metal(metal, pH=7.0)
+    sol = _solve_metal(metal_phosphate, pH=7.0)
     s = lambda n: np.asarray(sol.C_named(n))
     assert s("S_PO4")[-1] < s("S_PO4")[0]          # phosphate removed
     assert s("X_FePO4")[-1] > 0.1                  # iron phosphate is a real sink
@@ -266,18 +256,18 @@ def test_ferric_removes_phosphate_with_hydroxide_competition(metal):
     assert np.allclose(p, p[0], rtol=1e-5), "P not conserved"
 
 
-def test_chemical_p_removal_worsens_at_higher_pH(metal):
+def test_chemical_p_removal_worsens_at_higher_pH(metal_phosphate):
     # The metal hydroxide buffers the free metal, setting a pH-dependent floor on
     # the achievable phosphate: more OH- at higher pH -> less P removal.
-    res = [float(_solve_metal(metal, pH=pH).C_named("S_PO4")[-1])
+    res = [float(_solve_metal(metal_phosphate, pH=pH).C_named("S_PO4")[-1])
            for pH in (6.5, 7.0, 7.5)]
     assert res[0] < res[1] < res[2], f"residual P should rise with pH: {res}"
 
 
-def test_aluminium_dosing_removes_phosphate(metal):
+def test_aluminium_dosing_removes_phosphate(metal_phosphate):
     # Dose aluminium instead of iron: AlPO4 forms and aluminium / phosphorus are
     # conserved (exercises the AlPO4 / Al(OH)3 minerals).
-    sol = _solve_metal(metal, pH=6.5, S_Fe3=0.0, S_Al=2.0, S_PO4=2.0)
+    sol = _solve_metal(metal_phosphate, pH=6.5, S_Fe3=0.0, S_Al=2.0, S_PO4=2.0)
     s = lambda n: np.asarray(sol.C_named(n))
     assert s("S_PO4")[-1] < 0.5 * s("S_PO4")[0]    # phosphate removed
     assert s("X_AlPO4")[-1] > 0.1
@@ -285,10 +275,10 @@ def test_aluminium_dosing_removes_phosphate(metal):
     assert np.allclose(al, al[0], rtol=1e-5), "Al not conserved"
 
 
-def test_metal_phosphate_forward_solve_is_finite(metal):
+def test_metal_phosphate_forward_solve_is_finite(metal_phosphate):
     # The far-from-equilibrium dose is extremely stiff (SI ~ 14); the L-stable
     # solver still integrates it to a finite trajectory.
-    sol = _solve_metal(metal, pH=7.0)
+    sol = _solve_metal(metal_phosphate, pH=7.0)
     assert np.all(np.isfinite(sol.C))
 
 
