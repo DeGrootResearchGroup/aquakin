@@ -72,9 +72,11 @@ The reaction written for you is `<name>_precipitation`, with rate
 give the solid a small seed `default_concentration` or nothing precipitates.
 One unit of the solid consumes `count * molar_mass / solid_molar_mass` units of
 each ion, where `solid_molar_mass` converts the solid's units to mol/L as
-`molar_mass` does an ion's. When the ions and the solid are all in mol/m³ the
-ions' shared `molar_mass` is used and each ion is consumed at `count`. When
-their units differ, give it: calcite in g/m³ with calcium and carbon in g/m³ is
+`molar_mass` does an ion's. Left out, it is the factor of the solid's own unit
+when that is an amount (1000 for mol/m³, 1 for kmol/m³), so ions in kmol/m³ and
+a solid in mol/m³ are consumed at `count / 1000`; for a solid whose unit is not
+an amount it is the ions' shared `molar_mass`. When the solid is a mass, give
+it: calcite in g/m³ with calcium and carbon in g/m³ is
 
 ```yaml
     - name: calcite
