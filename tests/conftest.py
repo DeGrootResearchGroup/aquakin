@@ -248,6 +248,18 @@ def asm2d_chemp():
 
 
 @pytest.fixture(scope="session")
+def struvite_calcite():
+    """The shipped ``precipitation_struvite_calcite``."""
+    return aquakin.load_model("precipitation_struvite_calcite")
+
+
+@pytest.fixture(scope="session")
+def metal_phosphate():
+    """The shipped kinetic ``precipitation_metal_phosphate``."""
+    return aquakin.load_model("precipitation_metal_phosphate")
+
+
+@pytest.fixture(scope="session")
 def asm3():
     """The shipped ASM3."""
     return aquakin.load_model("asm3")
