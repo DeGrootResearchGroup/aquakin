@@ -203,9 +203,11 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
   *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
   measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
-  per ammonium). Its oxygen inhibition is weaker than measured: at 0.5 % air
-  saturation it keeps about 20 % of its anoxic activity, where Strous et al.
-  (1997) measured none.
+  per ammonium). Its oxygen inhibition is weaker than measured: with the
+  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
+  saturation, where Strous et al. (1997) measured none. A calibration check
+  (fitted to the same data, so not a validation) shows the model can match
+  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -215,7 +217,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   affinity, so it out-competes canonical AOB at low ammonium — the documented
   niche differentiation. *Validated* against Kits et al.'s apparent ammonium
   affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
-  about five times their measured V_max at that temperature.
+  about five times their measured V_max at that temperature. A calibration
+  check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
+  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
+  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
