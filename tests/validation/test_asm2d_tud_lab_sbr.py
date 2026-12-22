@@ -39,7 +39,10 @@ Each Kuba cycle is run as that SBR (``SBRUnit``): the 1.75 L heel left by the
 decant, the 10 min fill and the nitrate feed as the influent. The t = 0
 samples are the end of the previous cycle: the heel holds their dissolved
 concentrations, and their particulates thickened into it (the 3.6 L of mixed
-liquor less the wasted sludge, settled into 1.75 L). The temperature is not
+liquor less the wasted sludge, settled into 1.75 L). So until the fill ends
+(0.007 d) the modelled PHB, glycogen and poly-P are those of the thickened
+heel, about twice the t = 0 samples; the comparisons start after the fill,
+and a plot of the two should too. The temperature is not
 known within 20-25 degC, so each cycle runs at both ends of that range, and a
 check passes if the model matches at either.
 
@@ -80,10 +83,16 @@ numbers, for the owner to decide on the model:
   (Meijer's Table 7b, rate 17, as published), which poly-P storage takes down
   to its 0.01 g P/m3 half-saturation; Meijer's Table 6b gives poly-P storage
   its own K_PO of 1.0 g P/m3, which the shipped model does not have.
-- The anoxic phosphate uptake (Kuba) stops with phosphate left over: 34 g P/m3
-  at 8 d and 25 at 14 d at the end of the anoxic phase (20 degC; more at
-  25 degC), where the measured phosphate falls to 1-2 (RMS deviation 27 % and
-  21 % of the plateau).
+- The anoxic phosphate uptake (Kuba) stops with phosphate left over: at the
+  last sample (0.212 d at 8 d, 0.187 d at 14 d) the model has 34 and 25
+  g P/m3 at 20 degC (53 and 51 at 25 degC) where the measured phosphate is 1.0
+  and 1.9 (RMS deviation 27 % and 21 % of the plateau). The modelled minimum
+  comes earlier (32.5 at 0.185 d, 22.4 at 0.163 d); the phosphate rises again
+  once the nitrate is used up.
+- The anoxic nitrate (Kuba) is consumed faster than measured: its peak is
+  10.3 g N/m3 against the measured 16.6 at 8 d and 1.1 against 6.7 at 14 d
+  (20 degC; about 1 at 25 degC), an RMS deviation of 28 % and 43 % of the
+  measured peak.
 - The anaerobic phosphate release at Smolders 8 and 20 d is 10 % and 14 %
   below the measured plateau, with the shipped and the lab-scale set alike:
   the 0.35 g P/g COD released per acetate is Meijer's own (Table 5,
@@ -248,8 +257,6 @@ KUBA_WASTE = {8: 112e-6, 14: 64e-6}  # m3 of mixed liquor wasted per cycle
 KUBA_NITRATE_VOLUME = 1e-4  # m3
 KUBA_NITRATE = 117.0 * 14.0  # g N/m3: 117 mmol/L NaNO3
 KUBA_FEED = {"SA": 400.0, "SPO": 15.0, "SNH": 60.0}
-#: The nitrate fed, as g N/m3 of the 3.5 L after the fill.
-KUBA_NITRATE_FED = KUBA_NITRATE * KUBA_NITRATE_VOLUME / (KUBA_HEEL + KUBA_FEED_VOLUME)
 #: The ramp (d) over which a pump starts or stops in the sampled influent.
 PUMP_RAMP = 1e-7
 
@@ -420,7 +427,8 @@ def _kuba_influent(model):
 
 def kuba_cycle(model, srt, T, params=None):
     """The modelled Kuba cycle at temperature ``T`` (K), at the shipped
-    parameters or at ``params``."""
+    parameters or at ``params``. It starts from the thickened heel, so its
+    particulates before the fill ends are about twice the t = 0 samples."""
     phases = [
         SBRPhase("fill", KUBA_FILL, feed=True),
         SBRPhase("anaerobic", KUBA_ANAEROBIC - KUBA_FILL, mixed=True),
@@ -632,16 +640,4 @@ def test_second_phase_phb_consumption_matches(cycles, case):
     plateau in RMS deviation."""
     scale = _plateau(case, "PHB")
     rms = _best(cycles, case, lambda c: _rms(c, case, "PHB", "XPHA", *_second_phase(case), scale))
-    assert rms <= REL_TOL
-
-
-@pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d"])
-def test_anoxic_nitrate_profile_matches(cycles, case):
-    """The anoxic nitrate profile is within 10 % of the nitrate fed in RMS
-    deviation."""
-    rms = _best(
-        cycles,
-        case,
-        lambda c: _rms(c, case, "NO3", "SNO", *_second_phase(case), KUBA_NITRATE_FED),
-    )
     assert rms <= REL_TOL

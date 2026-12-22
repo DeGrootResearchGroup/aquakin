@@ -102,12 +102,13 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
   14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
-  phosphate released, glycogen consumed) and the anoxic PHB, glycogen and
-  nitrate match the measurements. Known limitations: once phosphate is used
+  phosphate released, glycogen consumed) and the anoxic PHB and glycogen
+  match the measurements. Known limitations: once phosphate is used
   up, aerobic PHA consumption stops and glycogen formation consumes PAO
   biomass, so ammonium rises where the measured ammonium falls; anoxic
   phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
-  falls to about 1. These are structural: Meijer's lab-scale model gives
+  falls to about 1, and the nitrate is used up faster than measured. These
+  are structural: Meijer's lab-scale model gives
   poly-P storage its own phosphate affinity and glycogen formation another
   form. Kuba's acetate uptake matches with the lab-scale uptake rate and
   half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
