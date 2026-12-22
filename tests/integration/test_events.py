@@ -56,6 +56,69 @@ def test_state_event_locates_crossing():
     assert res.log[0][0] == pytest.approx(0.5, abs=1e-5)
 
 
+@pytest.mark.parametrize("order", [("A", "B"), ("B", "A")])
+@pytest.mark.parametrize("gap", [5e-4, 0.0])
+@pytest.mark.parametrize(("rate", "direction"), [(1.0, 1), (-1.0, -1), (1.0, 0)])
+def test_two_state_events_crossing_in_one_step_fire_in_time_order(order, gap, rate, direction):
+    """``y' = (r, r)`` from ``y = 1 - r``: A crosses 1 at t = 1 and B crosses
+    ``1 + r gap`` at ``1 + gap``, inside one step, upward or downward. The
+    earliest root fires first, whichever is listed first, and the other at its
+    own root; with no gap both fire at once. Each reset moves its own state
+    back by 0.9, so both end at ``1 - r + 1.5 r - 0.9 r = 1 - 0.4 r``. The later-listed
+    event's crossing used to be lost when it came first (#1651)."""
+    threshold = {"A": 1.0, "B": 1.0 + rate * gap}
+    index = {"A": 0, "B": 1}
+
+    def event(name):
+        i = index[name]
+        return Event(cond_fn=lambda t, y, _, i=i, c=threshold[name]: y[i] - c,
+                     direction=direction, apply=lambda t, y, _, i=i: y.at[i].add(-0.9 * rate),
+                     name=name)
+
+    res = solve_with_events(_const_rhs(rate), jnp.full(2, 1.0 - rate), None, t0=0.0, t1=1.5,
+                            t_eval=jnp.asarray([1.5]), events=[event(n) for n in order],
+                            rtol=1e-8, atol=1e-10)
+    times = {name: t for t, name in res.log}
+    assert len(res.log) == 2 and set(times) == {"A", "B"}
+    assert res.log[0][1] == ("A" if gap else order[0])
+    assert times["A"] == pytest.approx(1.0, abs=1e-9)
+    assert times["B"] == pytest.approx(1.0 + gap, abs=1e-9)
+    np.testing.assert_allclose(np.asarray(res.ys[-1]), 1.0 - 0.4 * rate, rtol=1e-9)
+
+
+def test_two_state_roots_within_the_tolerance_fire_together():
+    """B's root 1e-10 before A's, below the boundary tolerance (1.5e-9 here):
+    the segment the listed-first A stops is not cut short to fire B alone;
+    both fire at A's root, in that order, and both resets apply."""
+    events = [
+        Event(cond_fn=lambda t, y, _: y[0] - 1.0, direction=1,
+              apply=lambda t, y, _: y.at[0].add(-0.9), name="A"),
+        Event(cond_fn=lambda t, y, _: y[1] - (1.0 - 1e-10), direction=1,
+              apply=lambda t, y, _: y.at[1].add(-0.9), name="B"),
+    ]
+    res = solve_with_events(_const_rhs(1.0), jnp.zeros(2), None, t0=0.0, t1=1.5,
+                            t_eval=jnp.asarray([1.5]), events=events, rtol=1e-8, atol=1e-10)
+    assert [name for _, name in res.log] == ["A", "B"]
+    assert res.log[0][0] == res.log[1][0] == pytest.approx(1.0, abs=1e-9)
+    np.testing.assert_allclose(np.asarray(res.ys[-1]), [0.6, 0.6], rtol=1e-9)
+
+
+def test_a_boolean_state_event_that_holds_first_fires_first():
+    """A boolean condition (B: ``y[1] > 0.9``) fires at the end of the step it
+    first holds in. Listed after A (``y[0]`` crossing 1, at t = 1), it holds
+    from t = 0.9 inside the same step, so it fires before A rather than after."""
+    events = [
+        Event(cond_fn=lambda t, y, _: y[0] - 1.0, direction=1,
+              apply=lambda t, y, _: y.at[0].add(-0.9), name="A"),
+        Event(cond_fn=lambda t, y, _: y[1] > 0.9, direction=1,
+              apply=lambda t, y, _: y.at[1].add(-0.9), name="B", terminal=True),
+    ]
+    res = solve_with_events(_const_rhs(1.0), jnp.zeros(2), None, t0=0.0, t1=1.5,
+                            t_eval=None, events=events, rtol=1e-8, atol=1e-10)
+    assert [name for _, name in res.log] == ["B"]
+    assert 0.9 < res.log[0][0] < 1.0
+
+
 def test_state_event_just_after_a_time_event_does_not_repeat_it():
     """A state event located within the boundary tolerance after a time event
     (its threshold sits 1e-10 above where the reset lands, for dy/dt = 1)
@@ -430,6 +493,36 @@ def test_plant_time_event_reset_matches_closed_form(cstr_plant):
     # An adaptive solve at rtol = 1e-9: two decades above it.
     np.testing.assert_allclose(np.asarray(sol.state), expected,
                                rtol=1e-7, atol=1e-10)
+
+
+@pytest.mark.parametrize("listed", [("late", "early"), ("early", "late")])
+def test_plant_state_events_crossing_in_one_step_both_fire(cstr_plant, listed):
+    """From ``(A, B) = (0.2, 0)``, ``B`` crosses its value at t = 3 and ``A``
+    its value at t = 3.001, inside one step of the plant solve. Each event
+    fires at its own root, the earlier first, whichever is listed first: B is
+    reset to 0 at t = 3 (``A`` does not depend on ``B``, so its root stays
+    put) and A to 0.2 at t = 3.001, and the tank at t = 4 is the closed form
+    through both resets. The later-listed event used to be lost when it
+    crossed first (#1651)."""
+    t_early, t_late = 3.0, 3.001
+    b = _tank_closed_form(t_early, 0.2, 0.0)[1]
+    a = _tank_closed_form(t_late, 0.2, 0.0)[0]
+    events = {
+        "early": Event(cond_fn=lambda t, y, _: y[1] - b, direction=1,
+                       apply=lambda t, y, _: y.at[1].set(0.0), name="early"),
+        "late": Event(cond_fn=lambda t, y, _: y[0] - a, direction=1,
+                      apply=lambda t, y, _: y.at[0].set(0.2), name="late"),
+    }
+    sol = cstr_plant.solve((0.0, 4.0), jnp.asarray([4.0]), y0=jnp.asarray([0.2, 0.0]),
+                           events=[events[n] for n in listed], rtol=1e-8, atol=1e-11)
+    assert [name for _, name in sol.events_log] == ["early", "late"]
+    np.testing.assert_allclose([t for t, _ in sol.events_log], [t_early, t_late], rtol=1e-6)
+    at_early = _tank_closed_form(t_early, 0.2, 0.0)
+    at_late = _tank_closed_form(t_late - t_early, at_early[0], 0.0)
+    expected = _tank_closed_form(4.0 - t_late, 0.2, at_late[1])
+    # An adaptive solve at rtol = 1e-8 (whose steps span both roots): two
+    # decades above it.
+    np.testing.assert_allclose(np.asarray(sol.state[-1]), expected, rtol=1e-6)
 
 
 def test_plant_events_reject_unsupported_integrator(cstr_plant):
