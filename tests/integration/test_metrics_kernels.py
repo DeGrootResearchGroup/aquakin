@@ -260,7 +260,7 @@ species:
   - {{name: XB_H, description: "Heterotrophs", default_concentration: 0.1, units: "kg COD/m3"}}
   - {{name: XB_A, description: "Autotrophs", default_concentration: 0.0, units: "kg_COD/m3"}}
   - {{name: XP, description: "Products", default_concentration: 0.0, units: "kg_COD/m3"}}
-  - {{name: XTSS, description: "Total suspended solids", default_concentration: {75.0 * tss_stoich_scale}, units: "{tss_units}"}}
+  - {{name: XTSS, description: "Total suspended solids", default_concentration: {75.0 * tss_stoich_scale}, units: "{tss_units}", lumped_tss: true}}
 parameters:
   i_XB: {{value: 0.086, units: "g/g"}}
   i_XP: {{value: 0.06, units: "g/g"}}
