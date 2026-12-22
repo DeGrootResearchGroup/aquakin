@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate._cache import reactor_settings_key
 from aquakin.integrate._solver import StepBudgetError
 
 
@@ -116,14 +117,15 @@ def test_step_jit_cache_hit(fresh_reactor, simple_state):
 
 
 def test_step_jit_cache_keyed_on_n_cells(fresh_reactor, simple_model):
-    """Different cell counts get separate cache entries."""
+    """Different cell counts get separate cache entries (the cell count leads
+    the key, the solver settings follow)."""
     C2 = np.zeros((2, simple_model.n_species))
     C2[:, simple_model.species_index["A"]] = 1.0
     C5 = np.zeros((5, simple_model.n_species))
     C5[:, simple_model.species_index["A"]] = 1.0
     fresh_reactor.step(C2, {"T": np.full(2, 293.15)}, dt=1.0)
     fresh_reactor.step(C5, {"T": np.full(5, 293.15)}, dt=1.0)
-    assert set(fresh_reactor._jit_cache.keys()) == {2, 5}
+    assert {key[0] for key in fresh_reactor._jit_cache} == {2, 5}
 
 
 def test_step_raises_on_pathological_inputs(reactor, fresh_reactor, simple_state):
@@ -161,7 +163,7 @@ def _inject_nonfinite_inner(reactor, n_cells, bad_row):
     def fake(C, cond, dt, params, *_floor):
         return C.at[bad_row, 0].set(jnp.nan), diffrax.RESULTS.successful
 
-    reactor._jit_cache[n_cells] = fake
+    reactor._jit_cache[(n_cells, reactor_settings_key(reactor))] = fake
 
 
 def test_step_ignore_returns_nonfinite_without_raising(simple_model, simple_state):
@@ -269,3 +271,22 @@ def test_default_atol_follows_a_field_below_the_reference(reference_one_model, s
     # rtol=1e-6 over a 50 s decay; 2e-4 is the batch reactor's bound on the
     # same decay, which leaves a factor of five over its measured error.
     np.testing.assert_allclose(out[:, 0], C[:, 0] * np.exp(-k * 50.0), rtol=2e-4, atol=0)
+
+
+def test_an_rtol_set_after_a_step_is_used_by_the_next_step(simple_model, simple_state):
+    """Setting ``reactor.rtol`` after a step changes the next one (issue
+    #1638): it equals, bit for bit, the step of a reactor built at that
+    ``rtol``, which holds the decay to ``exp(-k dt)`` within a decade of it.
+    The step compiled at the first ``rtol`` (1e-2) used to be reused, and the
+    error stayed at 2.4e-4."""
+    C, conds = simple_state
+    loose = aquakin.SolverSettings(rtol=1e-2)
+    reactor = aquakin.CFDReactor(simple_model, settings=loose)
+    reactor.step(C, conds, dt=10.0)
+    reactor.rtol = 1e-10
+    later = reactor.step(C, conds, dt=10.0)
+    tight = aquakin.SolverSettings(rtol=1e-10)
+    built = aquakin.CFDReactor(simple_model, settings=tight).step(C, conds, dt=10.0)
+    np.testing.assert_array_equal(later, built)
+    k = float(simple_model.default_parameters()[0])
+    np.testing.assert_allclose(later[:, 0], np.exp(-k * 10.0), rtol=1e-9, atol=0)

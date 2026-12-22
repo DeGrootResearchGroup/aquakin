@@ -15,9 +15,12 @@ model:
     metal) -- the thermodynamics the empirical kPRE law cannot represent.
 
     The minerals use the bounded supersaturation driver
-    (`R = tanh(SI/(2*nu)*ln10)`), so the rate Jacobian is ~k (non-stiff) and a
+    (`R = tanh(SI/(2*nu)*ln10)`), so while the ions stay well above their solve
+    tolerance the rate Jacobian is moderate (~k*X/(2*nu*S) for an ion at S) and a
     dynamic reactor / plant solve is differentiable -- `jax.grad` of the effluent
-    phosphate w.r.t. the ferric dose flows through the time integration. pH is a
+    phosphate w.r.t. the ferric dose flows through the time integration. Ferric
+    dosed in excess of the phosphate at neutral pH drives the phosphate far below
+    it, where the solve is stiff and can stop with a StepCollapseError. pH is a
     fixed operating condition (a `speciation:` charge-balance pH could supply it
     instead). The metal and the solids are tracked in mol/m3; the biological
     phosphate SPO4 stays in ASM2d's g_P/m3, so the precipitation reactions carry

@@ -12,8 +12,9 @@ Merge semantics (applied to the raw mappings, before validation):
 - ``remove:`` first drops named entries / keys from the base, so an entry both
   removed and declared in the derived file replaces the base's outright. A
   species it removes and the derived file does not declare again also loses
-  its coefficient in every reaction, after the merge
-  (:func:`drop_removed_species`).
+  its coefficient in every base reaction, after the merge
+  (:func:`drop_removed_species`); a coefficient the derived file gives it
+  itself is refused (:func:`refuse_own_removed_coefficients`).
 - **named-list blocks** (``species``, ``conditions``, ``reactions``,
   ``populations``) are matched
   by ``name``: a derived entry's fields are deep-merged onto the base entry (so
@@ -191,6 +192,47 @@ def apply_remove(data: dict, remove, source: str) -> dict:
                 raise ValueError(f"{source}: remove.{block} '{name}' is not in the base model.")
             del block_map[name]
     return data
+
+
+def refuse_own_removed_coefficients(data: dict, remove, source: str) -> None:
+    """Refuse a coefficient the derived file itself gives a species its
+    ``remove:`` removes, in a reaction of its own or one it restates.
+
+    Only the base's coefficients for a removed species are dropped
+    (:func:`drop_removed_species`): one the derived file writes is input it
+    meant, and dropping it would change the model silently. A species declared
+    again under ``species:`` keeps its coefficients, and one written as
+    ``null`` (the derived file taking it out of a base reaction) is accepted.
+
+    Parameters
+    ----------
+    data : dict
+        The derived file's mapping, before the merge.
+    remove : dict or None
+        Its ``remove:`` mapping, already checked by :func:`apply_remove`.
+    source : str
+        The derived file, named in the error.
+
+    Raises
+    ------
+    ValueError
+        Naming the reaction and the species, with the remedy.
+    """
+    removed = set((remove or {}).get("species") or [])
+    declared = {e.get("name") for e in data.get("species") or [] if isinstance(e, dict)}
+    gone = removed - declared
+    for reaction in data.get("reactions") or []:
+        stoich = reaction.get("stoichiometry") if isinstance(reaction, dict) else None
+        if not isinstance(stoich, dict):
+            continue
+        named = sorted(k for k, v in stoich.items() if k in gone and v is not None)
+        if named:
+            raise ValueError(
+                f"{source}: reaction '{reaction.get('name')}' gives a coefficient to "
+                f"{', '.join(repr(k) for k in named)}, which remove: removes; declare "
+                f"{'it' if len(named) == 1 else 'them'} again under species:, or leave "
+                f"the coefficient out."
+            )
 
 
 def drop_removed_species(data: dict, remove) -> dict:

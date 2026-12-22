@@ -171,7 +171,8 @@ def _draws(setup, param_draws):
 
 def _structure_key(ex: Experiment) -> tuple:
     """What fixes the shape of an experiment's compiled evaluation: everything
-    except its sampling-time values and initial state."""
+    except its sampling-time values and initial state. ``sigma_units`` is part
+    of it, since the noise is converted with it when the evaluation is built."""
     sigma = np.asarray(ex.sigma, dtype=float)
     obs = tuple(ex.observed_species) if ex.observed_species is not None else None
     mask = getattr(ex, "mask", None)
@@ -185,6 +186,7 @@ def _structure_key(ex: Experiment) -> tuple:
         sigma.shape,
         sigma.tobytes(),
         None if mask is None else (mask.shape, mask.tobytes()),
+        tuple(sorted((ex.sigma_units or {}).items())),
     )
 
 

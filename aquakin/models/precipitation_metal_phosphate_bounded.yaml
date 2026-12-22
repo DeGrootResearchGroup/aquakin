@@ -14,9 +14,13 @@ model:
     sensitivity / gradient method survives the dosing transient. This variant
     declares every mineral ``supersaturation_form: bounded``, replacing the driver
     with the thermodynamically-grounded ``R = tanh(SI/(2*nu) * ln10)`` (bounded in
-    (-1, 1)). The rate Jacobian is then ~k_cryst (non-stiff), so a DYNAMIC reactor
-    / plant solve of this model is differentiable -- ``jax.grad`` / ``calibrate``
-    / ``sensitivity`` all flow through the time integration. The driver is 0 at
+    (-1, 1)). The rate Jacobian is then ~k_cryst*X/(2*nu*S) for an ion at S: it
+    stays non-stiff while every ion is well above its solve tolerance, and there a
+    DYNAMIC reactor / plant solve of this model is differentiable -- ``jax.grad`` /
+    ``calibrate`` / ``sensitivity`` all flow through the time integration. A metal
+    dosed in excess of the phosphate drives an ion far below that tolerance, where
+    the solve is stiff and can stop with a StepCollapseError; solve such a dose
+    with ``precipitation_metal_phosphate_equilibrium``. The driver is 0 at
     SI = 0, so the steady state is the same precipitation equilibrium as the power
     law (which ``precipitation_metal_phosphate_equilibrium`` also gives directly);
     the trade-off is a slower precipitation rate far from saturation. Raise

@@ -181,6 +181,71 @@ def test_a_short_pulse_in_a_unit_record_is_not_stepped_over(simple_model, source
     assert a == pytest.approx(float(capped.C_named("tank", "A")[0]), rel=1e-4)
 
 
+def _law_pulse_plant(model, law, constants=None):
+    """The aerated tank of :func:`_kla_pulse_plant`, its kLa the value of an
+    ``ExpressionController`` law of the clock (a 2 s pulse of 1), which senses
+    the tank."""
+    from aquakin.plant import Aeration, ExpressionController
+
+    plant = Plant("law_pulse", time_unit="s")
+    plant.add_unit(
+        CSTRUnit(name="tank", model=model, volume=100.0, input_port_names=["inlet"],
+                 conditions={"T": 293.15},
+                 aeration=Aeration(species="A", kla_signal="kla", do_sat=4.0))
+    )
+    plant.add_influent(
+        "feed",
+        InfluentSeries(t=jnp.asarray([0.0, T_END]), Q=jnp.full((2,), 10.0),
+                       C=jnp.zeros((2, 2)), model=model),
+        to="tank.inlet",
+    )
+    plant.add_unit(ExpressionController("pulse", model=model, signal_name="kla", law=law,
+                                        constants=constants or {}))
+    plant.connect("tank.out", "pulse.measured")
+    return plant
+
+
+#: ``A`` 5 s after an ideal 2 s kLa pulse of 1 into the empty tank: it relaxes
+#: to the saturation 4 at the rate kLa + D + k = 1.2, then decays at D + k = 0.2.
+_LAW_PULSE = 4.0 / 1.2 * (1.0 - np.exp(-1.2 * WIDTH)) * np.exp(-0.2 * AFTER)
+
+
+@pytest.mark.parametrize(
+    "route",
+    [{}, {"forward_fast": True}, {"events": [aquakin.Event(at_times=[350.0])]}],
+    ids=["diffrax", "forward_fast", "events"],
+)
+def test_a_step_pulse_in_a_control_law_is_not_stepped_over(simple_model, route):
+    """A law ``step(t - 300) - step(t - 302)`` driving the kLa: its switches
+    are located as an influent expression's are, so every forward route gives
+    the closed-form response. It used to give 0 (#1640)."""
+    plant = _law_pulse_plant(simple_model, "step(t - 300) - step(t - 302)")
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=y0, **route)
+    # An adaptive solve at the default rtol 1e-6, held two decades above it.
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(_LAW_PULSE, rel=1e-4)
+
+
+def test_a_control_law_pulse_set_by_a_constant_follows_its_parameter(simple_model):
+    """``step(t - t_on) - step(t - t_on - 2)`` with ``t_on`` the plant parameter
+    ``pulse.t_on``, moved from 300 to 200: the switch is located where the
+    parameter puts it, and a step that reads the state (``step([A] - 1)``) is
+    left to the step controller rather than located."""
+    plant = _law_pulse_plant(
+        simple_model, "(step(t - t_on) - step(t - t_on - 2)) * (1 + 0*step([A] - 1))",
+        constants={"t_on": 300.0},
+    )
+    unit = plant.units["pulse"]
+    params = plant.default_parameters().at[plant.parameter_index("pulse.t_on")].set(200.0)
+    np.testing.assert_array_equal(
+        np.sort(np.asarray(unit.setpoint_switch_times(plant._params_for_unit("pulse", params)))),
+        [200.0, 202.0],
+    )
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([207.0]), params=params, y0=y0)
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(_LAW_PULSE, rel=1e-4)
+
+
 # --- a step() in an expression of time -----------------------------------------
 
 

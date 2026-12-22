@@ -1231,6 +1231,25 @@ def test_an_unseeded_film_starts_at_the_films_density(request, name, density):
     np.testing.assert_array_equal(rows[0], np.asarray(model.default_concentrations()))
 
 
+@pytest.mark.parametrize(("density", "expected"), [(None, 10.0), (25.0, 25.0)])
+def test_an_unseeded_film_on_a_kgcod_model_starts_at_the_films_density(adm1, density, expected):
+    """ADM1's solids are in kgCOD/m3, so the default film density of 1e4 g COD/m3
+    is a total of 10 there, not 1e4 (#1643); a given ``biofilm_density`` is in
+    the model's units and is used as given."""
+    conditions = dict.fromkeys(adm1.conditions_required, 308.15)
+    u = _ifas(adm1, conditions=conditions, n_layers=3, biofilm_density=density)
+    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, adm1.n_species)
+    solids = np.asarray(u._density_mask)
+    assert {adm1.species_units[s] for s, m in zip(adm1.species, solids, strict=True) if m} == {
+        "kgCOD/m³"
+    }
+    np.testing.assert_allclose(rows[1:, solids].sum(axis=1), expected, rtol=1e-12)
+    # The film keeps the default composition: every solid scaled by one factor.
+    d = np.asarray(adm1.default_concentrations())
+    np.testing.assert_allclose(rows[1:, solids], np.tile(d[solids] * expected / d[solids].sum(), (3, 1)),
+                               rtol=1e-12)
+
+
 def test_an_unseeded_film_refuses_a_non_positive_density(asm1):
     with pytest.raises(ValueError, match="biofilm_density must be positive"):
         _ifas(asm1, biofilm_density=0.0)

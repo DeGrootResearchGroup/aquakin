@@ -507,6 +507,63 @@ def test_a_removed_species_may_still_be_nulled_by_hand(tmp_path, override):
     assert _stoich_row(net, "R") == [-1.0, 0.0]
 
 
+_NEW_REACTION_NAMING_B = """
+model: {name: derived, extends: base.yaml}
+remove: {species: [B], reactions: [other]}
+reactions:
+  - name: extra
+    rate: "k * [A]"
+    parameters: {k: {value: 0.3, units: "1/s"}}
+    stoichiometry: {A: -1, B: 0.5}
+"""
+
+
+@pytest.mark.parametrize(
+    ("reactions", "name"),
+    [
+        (_NEW_REACTION_NAMING_B.split("reactions:\n", 1)[1], "extra"),
+        ("  - name: R\n    stoichiometry: {B: 2}\n", "R"),
+    ],
+    ids=["new reaction", "restated base reaction"],
+)
+def test_a_coefficient_the_file_gives_a_removed_species_is_refused(tmp_path, reactions, name):
+    """A coefficient the derived file itself gives a species its `remove:`
+    removes, in a new reaction or a restated base one, is refused naming the
+    reaction and the species (issue #1642, owner's decision): it used to be
+    dropped with the base's, and the model loaded without it."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    path = _derived(
+        tmp_path,
+        "model: {name: derived, extends: base.yaml}\n"
+        "remove: {species: [B], reactions: [other]}\n"
+        "reactions:\n" + reactions,
+    )
+    with pytest.raises(
+        ValueError,
+        match=rf"reaction '{name}' gives a coefficient to 'B', which remove: removes; "
+        r"declare it again under species:, or leave the coefficient out\.",
+    ):
+        aquakin.load_model_from_file(path)
+
+
+def test_a_refused_coefficient_loads_once_its_species_is_declared_again(tmp_path):
+    """Following the refusal's advice, declaring the removed species again
+    under `species:`, keeps the file's own coefficient: the new reaction is
+    A -> 0.5 B, and the base reaction R keeps its B too."""
+    _write(tmp_path, "base.yaml", _BASE_AB)
+    net = aquakin.load_model_from_file(
+        _derived(
+            tmp_path,
+            _NEW_REACTION_NAMING_B.replace(
+                "reactions:\n  - name: extra", "species:\n  - {name: B}\nreactions:\n  - name: extra"
+            ),
+        )
+    )
+    assert net.species == ["A", "C", "B"]
+    assert _stoich_row(net, "extra") == [-1.0, 0.0, 0.5]
+    assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
+
+
 def test_a_removed_and_redeclared_species_keeps_its_coefficients(tmp_path):
     """A species removed and declared again replaces the base entry; the
     reactions still name it."""
