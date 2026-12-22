@@ -140,9 +140,8 @@ composition.
 
 **Units.** `molar_mass` (an ion) and `solid_molar_mass` (the solid) take a
 state to mol/L; the solid's is resolved only by `resolve_solid_molar_mass`
-(`core/precipitation_plan.py`: omitted, the solid's own unit factor when it
-is an amount, else the ions' shared factor; ions differing, refused), for the
-synthesized reaction and the plan alike, so both must pass the solid's units. The equilibrium
+(`core/precipitation_plan.py`: omitted, a molar solid's own unit factor, else
+the ions' shared one; ions differing, refused), both callers passing its units. The equilibrium
 solve converts ions and solids to one common unit and back
 (`EquilibriumSystem.ion_to_ref` / `solid_to_ref`), so **`Cmat` stays the
 integer counts: never scale it for units**, since the mass balance and the SI
