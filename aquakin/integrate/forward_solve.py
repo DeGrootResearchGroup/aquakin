@@ -121,6 +121,7 @@ References
   staggered corrector and its sensitivity error norm.)
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -301,15 +302,24 @@ def _hermite(y0_, y1_, f0_, f1_, h, theta):
     return h00 * y0_ + h10 * h * f0_ + h01 * y1_ + h11 * h * f1_
 
 
+def _mean_square(v, scale):
+    """``mean((v / scale)**2)`` over the last axis, ``0`` over an empty one (an
+    empty state, a plant of only stateless units, has no error to weigh, where
+    ``jnp.mean`` would give NaN and reject every step)."""
+    if v.shape[-1] == 0:
+        return jnp.zeros(v.shape[:-1], v.dtype)
+    return jnp.mean((v / scale) ** 2, axis=-1)
+
+
 def _wrms(v, scale):
     """Weighted root-mean-square norm ``sqrt(mean((v / scale)**2))``."""
-    return jnp.sqrt(jnp.mean((v / scale) ** 2))
+    return jnp.sqrt(_mean_square(v, scale))
 
 
 def _wrms_max_row(v, scale):
     """Largest per-row weighted RMS norm of a ``(k, n)`` block -- the CVODES
     sensitivity norm, so no single parameter's column is averaged away."""
-    return jnp.max(jnp.sqrt(jnp.mean((v / scale) ** 2, axis=-1)), initial=0.0)
+    return jnp.max(jnp.sqrt(_mean_square(v, scale)), initial=0.0)
 
 
 def _weighted(weights, ks):
@@ -380,7 +390,9 @@ def _stage_solve(residual, guess, lu, scale):
         The number of iterations taken.
     """
     depth = _ANDERSON_DEPTH
-    rows = guess.reshape((-1, guess.shape[-1]))
+    # The row count is spelled out rather than ``-1``, which is ambiguous for an
+    # empty state (a plant of only stateless units).
+    rows = guess.reshape((math.prod(guess.shape[:-1]), guess.shape[-1]))
     weight = 1.0 / jnp.broadcast_to(scale, guess.shape).reshape(rows.shape)
     history = jnp.zeros((rows.shape[0], max(depth, 1), rows.shape[1]), guess.dtype)
 
