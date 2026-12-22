@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import diffrax
@@ -64,7 +65,9 @@ from aquakin.integrate.events import (
     run_segmented,
     segment_signature,
 )
+from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
+from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -524,6 +527,7 @@ def solve(
     events: Sequence[Event] | None = None,
     progress_meter: diffrax.AbstractProgressMeter | None = None,
     forward_fast: bool = False,
+    balance: bool = False,
 ) -> PlantSolution:
     """Integrate the plant over ``t_span``.
 
@@ -609,6 +613,15 @@ def solve(
         ``integrator.max_steps``; a non-default integrator ``solver`` /
         ``order`` / ``factormax`` / ``dtmax`` / ``colored_jacobian`` is
         **rejected** (rather than silently dropped).
+    balance : bool, optional
+        Also integrate everything that crosses the plant's boundary (each
+        influent, dose, unit output, reaction, aeration transfer and vented
+        gas) on the solver's own steps, into ``solution.boundary_flux``, so
+        :meth:`mass_balance` of the solution does not depend on ``t_eval``.
+        The states solved are the same, bit for bit; the solve costs one more
+        evaluation of the boundary terms per stage. Default ``False``. Not with
+        ``forward_fast`` or a solve differentiated through the stable discrete
+        adjoint.
 
     Returns
     -------
@@ -621,7 +634,8 @@ def solve(
         the entries), if ``rtol`` is not finite, ``>= 0`` and below 1, or
         ``atol`` not finite and ``>= 0``, or if both are zero; or if a
         concrete ``t_eval`` is not 1-D, lies outside ``t_span`` or is not
-        strictly ascending.
+        strictly ascending; or if ``balance=True`` meets ``forward_fast`` or
+        the stable discrete adjoint.
     """
     # Resolve the public config objects into the internal primitive locals the
     # rest of this method (and the build helpers) operate on. IntegratorConfig
@@ -653,6 +667,7 @@ def solve(
         gradient=gradient,
         params=params,
         y0=y0,
+        balance=balance,
     )
 
     # Run before the events branch too, so an events-only plant (an SBR/control
@@ -663,6 +678,10 @@ def solve(
     # the time unit to report in.
     window = (t0, t1, t_eval, params, y0)
     common = dict(rtol=rtol, atol=atol_eff, time_factor=_time_factor, time_unit=time_unit)
+    # The routes that can integrate the boundary fluxes take what to report as one.
+    flux = flux_layout(self, t0, y0, params) if balance else None
+    tolerances = dict(rtol=rtol, atol=atol_eff)
+    report = _Report(_time_factor, time_unit, flux)
     if events is not None:
         # (argument combinations validated above, before the concrete checks)
         return self._solve_with_events(
@@ -674,12 +693,14 @@ def solve(
             order=order,
             factormax=factormax,
             solver=solver,
-            **common,
+            report=report,
+            **tolerances,
         )
 
     if gradient == "auto":
         gradient = _auto_gradient(params, y0, event=event, adjoint=adjoint, dtmax=dtmax)
     if gradient == "stable_adjoint":
+        _refuse_stable_balance(balance)
         return self._solve_stable_adjoint(
             *window,
             solver=solver,
@@ -710,8 +731,32 @@ def solve(
         factormax=factormax,
         order=order,
         colored_jacobian=colored_jacobian,
-        **common,
+        report=report,
+        **tolerances,
     )
+
+
+@dataclass(frozen=True)
+class _Report:
+    """What a solve reports besides its states: the unit its times are given in
+    (``time_factor`` from native, ``time_unit``) and, for ``balance=True``, the
+    layout of the boundary fluxes it integrated (``None`` otherwise)."""
+
+    time_factor: float
+    time_unit: str | None
+    flux: FluxLayout | None = None
+
+
+def _refuse_stable_balance(balance: bool) -> None:
+    """Refuse ``balance=True`` on a solve routed to the stable discrete adjoint,
+    whose hand-written backward carries no boundary fluxes."""
+    if balance:
+        raise ValueError(
+            "balance=True integrates the boundary fluxes in the forward diffrax solve; "
+            f"a solve differentiated through the stable discrete adjoint ({STABLE_REVERSE_DIFF}) "
+            f"does not carry them. Differentiate through the solve ({THROUGH_SOLVE_DIFF}), "
+            "or solve without balance=True."
+        )
 
 
 def _resolve_diff_config(diff):
@@ -752,7 +797,9 @@ def _resolve_diff_config(diff):
     return gradient, adjoint, int(diff.adjoint_max_steps), bool(diff.adjoint_low_memory)
 
 
-def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradient, params, y0):
+def _validate_solve_args(
+    self, *, events, event, integrator, forward_fast, gradient, params, y0, balance=False
+):
     """Reject incompatible :meth:`solve` argument combinations up front.
 
     Raises ``ValueError`` for: an out-of-range ``gradient`` /
@@ -815,6 +862,12 @@ def _validate_solve_args(self, *, events, event, integrator, forward_fast, gradi
     # optimistix / lineax machinery, so the result is NOT differentiable and it
     # needs concrete inputs to build its colored-Jacobian pattern once.
     if forward_fast:
+        if balance:
+            raise ValueError(
+                "forward_fast cannot integrate the boundary fluxes (balance=True): its "
+                "hand-rolled ESDIRK carries the states only. Drop one; the default solve "
+                "takes balance=True."
+            )
         if events is not None:
             raise ValueError(
                 "forward_fast is not supported with events=; the located-event "
@@ -912,7 +965,7 @@ def _run_one_time_guards(self, t0, params, y0):
         # so a forward jax_adjoint solve never builds it.)
 
 
-def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_log=None):
+def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_log=None, flux=None):
     """Wrap a solved ``(ts, ys)`` pair into a :class:`PlantSolution`.
 
     Rescales the native solver times back to the caller's requested unit
@@ -922,6 +975,10 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     The solution keeps ``params``, the full vector the solve ran with, so what
     is read from it later is read at those parameters.
     """
+    boundary_flux = None
+    if flux is not None:  # the integrated boundary fluxes follow the states
+        ys, values = split_quadrature(ys, flux.size)
+        boundary_flux = BoundaryFlux(values, flux)
     if time_factor != 1.0:
         ts = ts / time_factor  # native -> requested unit
     return PlantSolution(
@@ -931,6 +988,7 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,
+        boundary_flux=boundary_flux,
     )
 
 
@@ -1133,8 +1191,7 @@ def _solve_jax_adjoint(
     factormax,
     order,
     colored_jacobian,
-    time_factor,
-    time_unit,
+    report,
 ):
     """The diffrax solve (the internal ``"jax_adjoint"`` route) -- the default path.
 
@@ -1145,7 +1202,8 @@ def _solve_jax_adjoint(
     a separate method (:meth:`solve_sensitivity`). Supports an optional colored
     per-step implicit Jacobian. The compiled solve is cached per instance and
     reused across repeat solves; an event-terminated or traced call bypasses
-    the cache.
+    the cache. ``report`` (a :class:`_Report`) is how the result reports its
+    times and, with ``balance=True``, the boundary fluxes the solve integrates.
     """
     # The compiled solve is cached per instance
     # and reused across repeat solves of this plant (see ``_jit_cache``). An
@@ -1197,21 +1255,34 @@ def _solve_jax_adjoint(
     cache_key = (
         None
         if (settings is None or event is not None or progress_meter is not None)
-        else ("forward", grid, settings, solver_key, factormax, recycle_key, colored_active, order)
+        else (
+            "forward",
+            grid,
+            settings,
+            solver_key,
+            factormax,
+            recycle_key,
+            colored_active,
+            order,
+            report.flux is not None,
+        )
     )
     jitted = self._solve_cache.get("jit", cache_key)
     if jitted is None:
         jitted = self._build_jitted_solve(
             event=event,
-            rtol=rtol,
-            atol=atol,
-            adjoint=adjoint,
-            dtmax=dtmax,
-            max_steps=max_steps,
-            progress_meter=progress_meter,
-            solver=solver,
-            factormax=factormax,
-            order=order,
+            settings=_DiffraxSettings(
+                rtol=rtol,
+                atol=atol,
+                adjoint=adjoint,
+                dtmax=dtmax,
+                max_steps=max_steps,
+                progress_meter=progress_meter,
+                solver=solver,
+                factormax=factormax,
+                order=order,
+            ),
+            flux=report.flux,
         )
         if cache_key is not None:
             # An adjoint keyed by identity (see _adjoint_key) is kept alive with it.
@@ -1221,7 +1292,12 @@ def _solve_jax_adjoint(
         ts, ys, result = jitted(y0, params, None, jnp.asarray(t0), jnp.asarray(t1), t_eval)
         ts, ys = check_solve_result(result, (ts, ys), max_steps=max_steps, what="plant solve")
     return self._finalize_solution(
-        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+        ts,
+        ys,
+        params=params,
+        time_factor=report.time_factor,
+        time_unit=report.time_unit,
+        flux=report.flux,
     )
 
 
@@ -1239,8 +1315,7 @@ def _solve_with_events(
     dtmax,
     adjoint,
     max_steps,
-    time_factor,
-    time_unit,
+    report,
     order=5,
     factormax=None,
     solver=None,
@@ -1262,7 +1337,9 @@ def _solve_with_events(
     so a time-event gradient still flows through them) at ``(t0, y0)`` and
     reused by every segment -- the same per-RHS saving the forward solve gets;
     ``None`` (the probe path) when a map is state-coupled or the constancy check
-    has not run.
+    has not run. With ``balance=True`` (``report.flux``) each segment also
+    integrates the boundary fluxes, which the driver carries across the
+    segments (:func:`~aquakin.integrate.events.run_segmented`).
     """
     maps = self._recycle.cached_maps(jnp.asarray(t0), self._split_state(y0), params)
     settings = SegmentSettings(
@@ -1275,7 +1352,9 @@ def _solve_with_events(
         factormax=factormax,
         solver=solver,
     )
-    solve_segment = self._event_segment_solver(settings, events, has_t_eval=t_eval is not None)
+    solve_segment = self._event_segment_solver(
+        settings, events, has_t_eval=t_eval is not None, flux=report.flux
+    )
 
     with friendly_solve_errors(what="plant solve"):
         res = run_segmented(
@@ -1289,19 +1368,20 @@ def _solve_with_events(
             settings=settings,
         )
     log = res.log
-    if time_factor != 1.0:  # native -> requested unit
-        log = [(t / time_factor, name) for t, name in log]
+    if report.time_factor != 1.0:  # native -> requested unit
+        log = [(t / report.time_factor, name) for t, name in log]
     return self._finalize_solution(
         res.ts,
         res.ys,
         params=params,
-        time_factor=time_factor,
-        time_unit=time_unit,
+        time_factor=report.time_factor,
+        time_unit=report.time_unit,
         events_log=log,
+        flux=report.flux,
     )
 
 
-def _event_segment_solver(self, settings, events, *, has_t_eval):
+def _event_segment_solver(self, settings, events, *, has_t_eval, flux=None):
     """The compiled one-segment solve of the ``events=`` path, cached per plant.
 
     Keyed, in ``_jit_cache``, by everything the compiled program depends on:
@@ -1324,6 +1404,9 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
         The (native-time) events of the solve.
     has_t_eval : bool
         Whether the solve reports a ``t_eval`` grid.
+    flux : FluxLayout, optional
+        The boundary fluxes each segment integrates (``balance=True``), or
+        ``None``.
 
     Returns
     -------
@@ -1339,6 +1422,7 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
             has_t_eval,
             segment_signature(events),
             self._recycle.cache_flags(),
+            flux is not None,
         )
         cached = self._solve_cache.get("jit", key)
         if cached is not None:
@@ -1348,7 +1432,10 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
         # The context is the solve's (maps, params): the params place the
         # switches of the expressions of time.
         maps, params = ctx
-        return sampled_rhs(self, self._recycle.rhs_with_maps(maps), params)
+        rhs = sampled_rhs(self, self._recycle.rhs_with_maps(maps), params)
+        if flux is None:
+            return rhs
+        return Quadrature(rhs, flux_integrand(self, maps), flux.size)
 
     solve_segment = build_segment_solver(
         rhs_with_maps, settings, root_events_of(events), has_t_eval=has_t_eval
@@ -1360,20 +1447,7 @@ def _event_segment_solver(self, settings, events, *, has_t_eval):
     return solve_segment
 
 
-def _build_jitted_solve(
-    self,
-    *,
-    event,
-    rtol,
-    atol,
-    adjoint,
-    dtmax,
-    max_steps,
-    progress_meter=None,
-    solver=None,
-    factormax=None,
-    order=5,
-):
+def _build_jitted_solve(self, *, event, settings, flux=None):
     """Build the jit-compiled forward solve for one set of solver settings.
 
     The returned solve closes over the (static) plant RHS and the solver
@@ -1390,31 +1464,41 @@ def _build_jitted_solve(
     sweep stays correct) and passed into every RHS call as ``recycle_map=``,
     collapsing the per-RHS recycle resolution from ``n_recycle_edges + 1``
     sweeps to one. Bit-identical to probing it every call.
+
+    ``settings`` (:class:`_DiffraxSettings`) are passed to the diffrax solve as
+    they are. With ``flux`` (``balance=True``) the solve also integrates the
+    boundary fluxes, from the same cached maps, after the states.
     """
-    kw: dict[str, Any] = dict(
-        rtol=rtol,
-        atol=atol,
-        adjoint=adjoint,
-        dtmax=dtmax,
-        max_steps=max_steps,
-        event=event,
-        progress_meter=progress_meter,
-        solver=solver,
-        factormax=factormax,
-        order=order,
-    )
+    kw: dict[str, Any] = dict(vars(settings), event=event)
 
     def run(y0, params, _no_conditions, t0, t1, saveat):
         # The maps are built inside the compiled solve's own trace, from its
         # runtime ``t0``: an array made at build time would be a tracer when the
         # build runs inside an outer ``jax.jit`` / ``jacfwd``, and the cached
         # solve would carry it into every later trace.
-        rhs, _ = self._recycle.cached_rhs(t0, self._split_state(y0), params)
-        return _run_diffeqsolve(
-            sampled_rhs(self, rhs, params), t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw
-        )
+        rhs, maps = self._recycle.cached_rhs(t0, self._split_state(y0), params)
+        rhs = sampled_rhs(self, rhs, params)
+        if flux is not None:
+            rhs = Quadrature(rhs, flux_integrand(self, maps), flux.size)
+        return _run_diffeqsolve(rhs, t0=t0, t1=t1, y0=y0, args=params, saveat=saveat, **kw)
 
     return jitted_span_solve(run)
+
+
+@dataclass(frozen=True)
+class _DiffraxSettings:
+    """The settings the plant's compiled diffrax solve passes to
+    :func:`~aquakin.integrate._solver._run_diffeqsolve` as they are."""
+
+    rtol: Any
+    atol: Any
+    adjoint: Any
+    dtmax: Any
+    max_steps: int
+    progress_meter: Any = None
+    solver: Any = None
+    factormax: Any = None
+    order: int = 5
 
 
 def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):

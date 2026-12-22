@@ -208,6 +208,12 @@ paths:
   `BoundaryTerms`, read from that sweep, never a reconstruction of its own. A loop
   with an eager call per time took minutes on a run saved every 15 min, so
   those unit methods must trace (no `float()` of the state or parameters).
+- **`Plant.solve(balance=True)` integrates the same terms on the solver's stages** (`boundary_flux.flux_integrand`,
+  a `Quadrature`; `PlantSolution.boundary_flux`), and `mass_balance` reads them (`_integrated_flux_terms`) whenever a
+  solution has them, else the trapezoid (`_sampled_flux_terms`); both feed `_gas_terms`. A new flux term goes in
+  `BoundaryTerms`, `flux_rates` and both readers, never in one path only. The flux states never change the solved
+  states: keep them out of the step (`integration.md`), and a solve route that cannot carry them refuses `balance=True`.
+  A solution cut to fewer saved times cuts its `boundary_flux` the same way (`BoundaryFlux.rows`).
 - **`derived_COD` / `derived_BOD` (`metrics.py`) read the model, never a list
   of species names**: COD content from `_constants.cod_content` (the
   composition, else the declared units), each species' biodegradable share from

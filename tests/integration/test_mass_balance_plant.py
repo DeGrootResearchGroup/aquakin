@@ -829,3 +829,19 @@ def test_a_feed_brings_in_none_of_its_gas_phase_species(adm1):
     gas = np.isin(adm1.species, ["S_gas_h2", "S_gas_ch4", "S_gas_co2"])
     assert C[gas] @ cod[gas] > 0.0                    # the feed does carry gas
     assert inflow == pytest.approx(170.0 * float(C[~gas] @ cod[~gas]), rel=1e-12)
+
+
+def test_an_integrated_balance_brings_in_none_of_a_feeds_gas_phase(adm1):
+    """The same feed solved with ``balance=True``: the flux the solve integrates
+    is read with the gas phase left out too, so one day at 170 m3/d brings in
+    the liquid species' COD times the flow, and none of the S_gas_* states."""
+    p = Plant("dig", time_unit="d")
+    p.add_unit(_digester(adm1))
+    feed = adm1.influent(base="defaults", Q=170.0)
+    p.add_influent("feed", feed, to="digester.feed")
+    sol = p.solve(t_span=(0.0, 1.0), t_eval=jnp.asarray([0.0, 1.0]), balance=True)
+    inflow = p.mass_balance(sol, components=("COD",))["COD"].inflow
+    cod = np.asarray(canonical_content(adm1, "COD", electron_acceptor_cod=False))
+    C = np.asarray(feed.C)[0]
+    gas = np.isin(adm1.species, ["S_gas_h2", "S_gas_ch4", "S_gas_co2"])
+    assert inflow == pytest.approx(170.0 * float(C[~gas] @ cod[~gas]), rel=1e-12)
