@@ -288,3 +288,46 @@ def test_a_settler_inventory_traces_over_saved_states(catalogue_models):
     mapped = np.asarray(jax.vmap(one)(states))
     looped = [float(one(y)) for y in states]
     np.testing.assert_allclose(mapped, looped, rtol=1e-14)
+
+
+#: The units indexable by species before the layout decided it (state size equal
+#: to the model's species count, or a well-mixed liquid volume).
+INDEXABLE_BEFORE = {
+    "cstr", "mbr", "digester", "primary_clarifier", "primary_filtered", "storage",
+    "sbr", "sbr_storage",
+}
+#: Indexable once the layout decides it: their bulk liquid leads their state.
+NEWLY_INDEXABLE = {"ifas", "ifas_growing", "headspace_digester"}
+
+
+@pytest.mark.parametrize("name", STATEFUL_UNITS)
+def test_a_unit_is_indexed_by_species_when_its_layout_leads_with_concentrations(
+    name, catalogue_models
+):
+    """Every unit indexable before still is, IFAS and the headspace digester now
+    are, and nothing else (the delay holds loads, the settler layers): what
+    ``list_species`` takes and what it refuses."""
+    unit = _build(name, catalogue_models)
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    if name in INDEXABLE_BEFORE | NEWLY_INDEXABLE:
+        assert plant.list_species("u") == list(unit.model.species)
+    else:
+        with pytest.raises(KeyError, match="state is not a concentration vector"):
+            plant.list_species("u")
+
+
+@pytest.mark.parametrize("name", sorted(NEWLY_INDEXABLE))
+def test_a_newly_indexable_unit_reads_its_bulk_liquid_by_species(name, catalogue_models):
+    """``C_named`` on an IFAS tank or a headspace digester reads its bulk
+    liquid: the leading species block of its state, not a film or gas entry."""
+    from aquakin.plant.results import PlantSolution
+
+    unit = _build(name, catalogue_models)
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    plant._build_state_layout()
+    states = jnp.stack([_random_state(unit, seed) for seed in (1, 2)])
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
+    for i, sp in enumerate(unit.model.species):
+        np.testing.assert_array_equal(np.asarray(sol.C_named("u", sp)), np.asarray(states[:, i]))

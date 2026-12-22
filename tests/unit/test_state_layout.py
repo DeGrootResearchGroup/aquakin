@@ -127,13 +127,21 @@ def test_a_compartment_without_a_volume_is_refused():
 
 
 def test_species_head_recognizes_a_leading_concentration_vector(asm1):
-    assert StateLayout.of(species_block(asm1), (scalar("V", "m3"),)).species_head(asm1.species)
+    assert StateLayout.of(species_block(asm1), (scalar("V", "m3"),)).species_head(asm1)
     assert not StateLayout.of(
         species_block(asm1, prefix="layer1", compartment="layer1")
-    ).species_head(asm1.species)
-    assert not StateLayout.of((scalar("V", "m3"),), species_block(asm1)).species_head(
-        asm1.species
+    ).species_head(asm1)
+    assert not StateLayout.of((scalar("V", "m3"),), species_block(asm1)).species_head(asm1)
+
+
+def test_a_head_of_loads_is_not_a_concentration_vector(asm1):
+    """A species block in another unit than the model's (a delay's held loads)
+    is not indexable as concentrations."""
+    loads = tuple(
+        StateEntry(sp, e.phase, f"{e.unit}·m3/d", "transit", ((sp, 1.0),))
+        for sp, e in zip(asm1.species, species_block(asm1), strict=True)
     )
+    assert not StateLayout.of(loads).species_head(asm1)
 
 
 def test_an_unknown_phase_is_refused():

@@ -110,7 +110,6 @@ from aquakin.plant.translators import (
 from aquakin.plant.unit_sweep import unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
-    LiquidVolumeUnit,
     PHOperating,
     PlantTimeUnitAware,
     SignalProducer,
@@ -1377,19 +1376,18 @@ class Plant:
         """Whether a unit's state leads with its model's concentration vector (so
         it can be indexed by species).
 
-        True for a state that *is* the concentration vector (a CSTR, the
-        digester) and for a well-mixed liquid volume declaring
-        ``liquid_volume`` (:class:`LiquidVolumeUnit`), whose state is
-        ``[C..., one-or-more scalars]`` (the filtered primary clarifier, a
-        storage tank, an MBR, an SBR). False for a stateless
-        mixer/splitter/ideal-clarifier and for the layered Takacs settler.
+        Read from its declared layout
+        (:meth:`~aquakin.plant.state_layout.StateLayout.species_head`): true when
+        the layout starts with the model's species as concentrations (a CSTR,
+        a digester, a storage tank, an MBR, an SBR, the filtered primary
+        clarifier, the bulk liquid of an IFAS tank or a headspace digester).
+        False for a stateless unit, the layered Takacs settler, and a hydraulic
+        delay, whose state holds loads.
         """
         net = unit_model(unit)
         if net is None:
             return False
-        if isinstance(unit, LiquidVolumeUnit):
-            return True
-        return unit.state_size == net.n_species
+        return unit.state_layout().species_head(net)
 
     def list_species(self, unit: str) -> list[str]:
         """The species names of a concentration-vector unit's model.

@@ -247,8 +247,8 @@ class PlantSolution:
         """Return a single species' trajectory in a single unit.
 
         Only valid for units whose state leads with a concentration vector in
-        the unit's model (CSTRs, the digester, and well-mixed tanks such as the
-        primary clarifier, storage, MBR and SBR). See ``plant.list_units()`` /
+        the unit's model (CSTRs, the digesters, well-mixed tanks such as the
+        primary clarifier, storage, MBR and SBR, and an IFAS tank's bulk liquid). See ``plant.list_units()`` /
         ``plant.list_species(unit)`` for the valid names. ``units`` (e.g.
         ``"mg/L"``) returns it in that unit instead of the one the unit's model
         declares; only the scale changes, so a unit of another quantity raises
