@@ -31,27 +31,42 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   drinking water, with explicit hydroxyl-radical chemistry — the direct
   (molecular ozone) and indirect (·OH) oxidation pathways that together set the
   bromate yield, including ozone's reduction of hypobromite back to bromide,
-  which consumes most of the ozone in a bromide-containing water. *(6 species,
-  8 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994), Acero
-  & von Gunten (2001) and Pinkernell & von Gunten (2001).
+  which consumes most of the ozone in a bromide-containing water, and the
+  carbonate radicals (CO₃•⁻) that OH makes from bicarbonate and carbonate,
+  which oxidize hypobromite and bromite on towards bromate. *(8 species,
+  12 reactions.)* After Haag & Hoigné (1983), von Gunten & Hoigné (1994),
+  Acero & von Gunten (2001) and Pinkernell & von Gunten (2001).
 
-  **Validated: the molecular-ozone pathway.**
+  Give the water's carbonate as its total, the species `C_T` (mol/L), and
+  leave it out of `OH_scavenging`, which then holds the other scavengers
+  only. At the default `C_T` of zero the carbonate radicals are off, and
+  carbonate counted in `OH_scavenging` is a pure OH sink. As in von Gunten &
+  Hoigné's mechanism, the carbonate radical has no sink but bromine, so a
+  water rich in organic matter, which also scavenges it, gets too much
+  bromate from it.
+
+  **Validated:**
   - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
-  - The bromate against ozone exposure of von Gunten & Hoigné (1994), Fig. 10,
-    with the OH radicals scavenged.
+  - The bromate against ozone exposure of von Gunten & Hoigné (1994),
+    Fig. 10, both with the OH radicals scavenged (the molecular pathway, with
+    `C_T` at zero) and without (0.90–1.02 of the measured bromate, with
+    2.5 mM `C_T`).
 
-  **Not validated: the OH-radical pathway.**
-  - **Fig. 10 without the scavenger:** the shipped model gives 0.65–0.85 of
-    the measured bromate.
-  - **Calibration check** (a fit to the same data, so not a validation): the
-    model reaches that run only with its OH + Br⁻ oxidation at a tenth of the
-    literature value and `k_dec` at the top of its range. The model has no
-    carbonate-radical or Br•/Br₂•⁻ chemistry (issue #1656), so the miss is
-    structural.
-  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the shipped model
-    gives 0.89–1.28 of the measured bromate. Matching it needs `k_red` at the
-    top of the paper's own range, and the run's measured bromine does not
-    balance.
+  **Not validated:**
+  - **Fig. 10 with the OH radicals scavenged and `C_T` given:** the lowest
+    point, near the paper's detection limit, comes out 1.57 times the measured
+    bromate. The likely cause is the superoxide the scavenger's radicals make,
+    which consumes carbonate radicals and reduces HOBr; the model has neither
+    reaction.
+  - **The pilot plant of von Gunten & Hoigné (1994), Table 3:** the model gives
+    0.60–2.58 of the measured bromate, against 0.7–1.3 for the paper's own
+    model. The pilot water's organic matter is not known.
+  - **Without the carbonate radicals the OH pathway cannot match Fig. 10.**
+    A calibration check (a fit to the same data, so not a validation) reaches
+    it only with OH + Br⁻ at a tenth of its literature value.
+  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the model gives
+    0.89–1.28 of the measured bromate. Matching it needs `k_red` at the top of
+    the paper's own range, and the run's measured bromine does not balance.
 
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen

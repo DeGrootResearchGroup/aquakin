@@ -9,7 +9,12 @@ model:
     hypobromite (OBr-) are treated as a single total pool; the OBr- fraction
     available for ozonation is computed via a pH switch around pKa(HOBr) =
     8.8. Background matrix OH-scavenging is lumped into a single
-    pseudo-first-order condition field, OH_scavenging (s^-1).
+    pseudo-first-order condition field, OH_scavenging (s^-1). Carbonate is
+    the exception: given as its total concentration (the species C_T), it
+    takes OH to the carbonate radical CO3-, which oxidizes hypobromite and
+    bromite on towards bromate (von Gunten & Hoigne 1994), so it is not a
+    pure sink. OH_scavenging then holds only the other scavengers. As in that
+    mechanism, the carbonate radical has no sink but bromine.
   references:
     - "Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267."
     - "Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100."
@@ -17,6 +22,7 @@ model:
     - "Staehelin, J. & Hoigne, J. (1985). Environ. Sci. Technol. 19(12), 1206-1213."
     - "Buxton, G.V. et al. (1988). J. Phys. Chem. Ref. Data 17(2), 513-886."
     - "Pinkernell, U. & von Gunten, U. (2001). Environ. Sci. Technol. 35(12), 2525-2531."
+    - "Liao, C.-H. & Gurol, M.D. (1995). Environ. Sci. Technol. 29(12), 3007-3014."
 
 species:
   - name: O3
@@ -49,6 +55,19 @@ species:
     description: "Hydroxyl radical (transient, ~1e-12 M)"
     units: mol/L
     default_concentration: 0.0
+  - name: C_T
+    phase: soluble
+    description: >
+      Total dissolved inorganic carbon (H2CO3 + HCO3- + CO3^2-). Its HCO3-
+      and CO3^2- take OH to the carbonate radical; no reaction changes it.
+      Zero (the default) turns the carbonate-radical reactions off.
+    units: mol/L
+    default_concentration: 0.0
+  - name: CO3rad
+    phase: soluble
+    description: "Carbonate radical anion CO3- (transient)"
+    units: mol/L
+    default_concentration: 0.0
 
 conditions:
   - name: pH
@@ -59,8 +78,10 @@ conditions:
     units: "1/s"
     description: >
       Lumped pseudo-first-order OH consumption by background matrix
-      (carbonate + DOC + ...), units s^-1. 5e4 s^-1 is typical of a
-      moderately scavenging natural water.
+      (DOC + ...), units s^-1. 5e4 s^-1 is typical of a moderately
+      scavenging natural water. It holds carbonate too when C_T is left at
+      zero; when C_T is given, leave carbonate out of it, or its OH is
+      counted twice.
     default: 5.0e4
 
 # Evaluate the rates with negative concentrations treated as zero. A stiff solve
@@ -78,6 +99,18 @@ parameters:
     units: "-"
     bounds: [8.0, 9.5]
     reference: "Haag & Hoigne (1983)"
+  # The acidity constants of the carbonate system, which split
+  # C_T into the HCO3- and CO3^2- that react with OH.
+  pKa_H2CO3:
+    value: 6.3
+    units: "-"
+    bounds: [6.0, 6.6]
+    reference: "Liao & Gurol (1995), Table 1 footnote c"
+  pKa_HCO3:
+    value: 10.3
+    units: "-"
+    bounds: [10.0, 10.6]
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 21"
 
 reactions:
   # ---------------- Direct (molecular) pathway ----------------
@@ -215,3 +248,76 @@ reactions:
     parameters: {}
     stoichiometry:
       OH: -1
+
+  # Carbonate radical (CO3-) pathway, von Gunten & Hoigne (1994), Table 2.
+  # HCO3- and CO3^2- are the fractions of C_T at the pH, written as products
+  # of the two acid-base switches: (1 - pH_switch(pKa_H2CO3)) times
+  # pH_switch(pKa_HCO3) for HCO3-, and times 1 - pH_switch(pKa_HCO3) for
+  # CO3^2-. The product differs from the exact three-species fraction only
+  # by the term 10^(pKa_H2CO3 - pKa_HCO3) = 1e-4 in its denominator. The HCO3
+  # radical the bicarbonate step forms is CO3- at drinking-water pH (pKa 9.6,
+  # Table 2 reaction 22).
+  - name: OH_HCO3
+    description: "OH + HCO3- -> CO3- + H2O (reaction 20)."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    rate: "k_OH_HCO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * pH_switch(pKa_HCO3)"
+    parameters:
+      k_OH_HCO3:
+        value: 8.5e6
+        units: "M-1 s-1"
+        bounds: [1.0e6, 5.0e7]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: OH_CO3
+    description: "OH + CO3^2- -> CO3- + OH- (reaction 19)."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    rate: "k_OH_CO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * (1 - pH_switch(pKa_HCO3))"
+    parameters:
+      k_OH_CO3:
+        value: 3.9e8
+        units: "M-1 s-1"
+        bounds: [5.0e7, 2.0e9]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: CO3_OBr_oxidation
+    description: >
+      CO3- + OBr- -> BrO. + CO3^2- (reaction 18), then 2 BrO. -> BrO2- + OBr-
+      (reaction 23), lumped as in OH_HOBr_to_bromate: half the bromine the
+      radical oxidizes goes on to bromite and half returns to the pool. Only
+      the OBr- fraction reacts.
+    reference: "von Gunten & Hoigne (1994), Table 2 reactions 18 and 23"
+    rate: "k_CO3_OBr * [CO3rad] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
+    parameters:
+      k_CO3_OBr:
+        value: 4.3e7
+        units: "M-1 s-1"
+        bounds: [1.0e7, 2.0e8]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 18"
+    stoichiometry:
+      CO3rad: -1
+      HOBr: -0.5
+      BrO2-: +0.5
+
+  - name: CO3_BrO2_oxidation
+    description: >
+      CO3- + BrO2- -> BrO2 + CO3^2- (reaction 25), then 2 BrO2 <-> Br2O4 and
+      Br2O4 + OH- -> BrO3- + BrO2- (reactions 26-27): half the bromite the
+      radical oxidizes goes on to bromate and half returns as bromite.
+    reference: "von Gunten & Hoigne (1994), Table 2 reactions 25-27"
+    rate: "k_CO3_BrO2 * [CO3rad] * [BrO2-]"
+    parameters:
+      k_CO3_BrO2:
+        value: 1.1e8
+        units: "M-1 s-1"
+        bounds: [1.0e7, 1.0e9]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 25"
+    stoichiometry:
+      CO3rad: -1
+      BrO2-: -0.5
+      BrO3-: +0.5
