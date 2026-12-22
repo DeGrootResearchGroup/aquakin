@@ -406,9 +406,12 @@ Before pushing, run locally everything CI would tell you: ruff, pyright (for
 to a public docstring, the strict docs build CI runs:
 `sphinx-build -b html -W --keep-going docs <out>` (prefix
 `AQUAKIN_DOCS_OFFLINE=1` where the network cannot reach the intersphinx
-inventories, as in a cloud session). Collect follow-up fixes into
-one push; do not push to see what CI says, and do not push again only to change
-an informational status.
+inventories, as in a cloud session). Before every push that changes package
+code or a Claude-facing file, also run the fast unit tier,
+`pytest tests/unit -m "not validation and not slow" -n 4`: the repository-wide
+checks live there and fail on files you did not think to test. Collect
+follow-up fixes into one push; do not push to see what CI says, and do not push
+again only to change an informational status.
 
 **Pushing and merging.**
 - Opening a PR or an issue, or adding a dependency: the issue link a PR
