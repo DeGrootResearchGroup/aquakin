@@ -14,10 +14,9 @@ The constants and their sources:
 
 - strengite pKsp 26.4: Batstone & Flores-Alsina (2022, Table 3.3, p. 32) and
   Hauduc et al. (2015, Appendix table, from Smith et al. 2008 at I = 0.02 M);
-- Fe(OH)3 pKsp 38.8: the value the shipped models cite to Lindsay (1979), which
-  is not held. Batstone & Flores-Alsina (2022, Table 3.3) give 37.4, which would
-  put the line 1.4 log units lower; so a check against this line is close to a
-  tautology for the two solubility products;
+- Fe(OH)3 pKsp 37.4: Batstone & Flores-Alsina (2022, Table 3.3), the value the
+  shipped models carry; a check against this line is close to a tautology for
+  the two solubility products, which it shares with the models;
 - the phosphoric-acid pK 2.148, 7.198, 12.375 and pKw 13.997: the NIST values at
   25 degC tabulated by Hauduc et al. (2015, Appendix table);
 - I = 0.02 M: the shipped models' background, and Smith et al.'s conditions.
@@ -36,7 +35,7 @@ import numpy as np
 T_25C = 298.15  # K
 
 PKSP_FEPO4 = 26.4  # strengite: Batstone & Flores-Alsina 2022 Table 3.3; Hauduc 2015
-PKSP_FEOH3 = 38.8  # the models' value (Lindsay 1979, not held); see the docstring
+PKSP_FEOH3 = 37.4  # Batstone & Flores-Alsina 2022 Table 3.3
 PK_H3PO4, PK_H2PO4, PK_HPO4 = 2.148, 7.198, 12.375  # Hauduc 2015, Appendix (NIST)
 PK_W = 13.997  # Hauduc 2015, Appendix (NIST)
 DAVIES_A_25C = 0.509  # Debye-Hueckel A for water at 25 degC

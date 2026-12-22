@@ -17,10 +17,8 @@ What this does and does not validate. It checks the models' thermodynamics:
 the phosphate speciation, the activity corrections, the water constant and the
 equilibrium solve. It is **close to a tautology for the two solubility
 products**, which the closed form shares with the models: strengite's pKsp 26.4
-agrees with the held sources, but the Fe(OH)3 pKsp 38.8 the models cite to
-Lindsay (1979) could not be checked against them, and Batstone & Flores-Alsina
-(2022, Table 3.3) give 37.4, which would put the line 1.4 log units lower. It
-does not validate chemical phosphorus removal: measured residual phosphate at
+and Fe(OH)3's 37.4 are those of the held sources (Batstone & Flores-Alsina 2022,
+Table 3.3). It does not validate chemical phosphorus removal: measured residual phosphate at
 neutral pH is set by adsorption onto hydrous ferric oxide, which these models
 do not have (see the model catalogue).
 """

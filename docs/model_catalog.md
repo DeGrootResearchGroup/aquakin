@@ -117,13 +117,13 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
   chemical-P removal at neutral pH; at 2 mM ferric and phosphate it leaves
-  about 1 mg P/L dissolved at pH 6 and 20 mg P/L at pH 7, where ferric dosing
-  reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  about 0.1 mg P/L dissolved at pH 6 but 2.3 mg P/L at pH 7, where ferric
+  dosing reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
   strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
   constants, both minerals are saturated in the model. That check is close to
-  a tautology, since it shares the two solubility products with the model,
-  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
-  Flores-Alsina (2022, Table 3.3) give.
+  a tautology, since it shares the two solubility products with the model;
+  its Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
+  Table 3.3).
 
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
@@ -271,11 +271,10 @@ dissolution from the free-ion activities at the operating pH.
   Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
   against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
   (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
-  With the shipped defaults the titrations give a calcium residual sum of
-  squares of 8765 against the paper's 95% bound of 2765 (815 with the paper's
-  rate coefficient): the shipped calcite rate constant, 10 /d, is above that
-  paper's 95% interval (2.6–5.5 /d). The solubility products have no
-  temperature correction.
+  The shipped calcite rate constant is that paper's fit (0.0025 /min = 3.6 /d,
+  95% interval 2.6–5.5 /d), with which the titrations give a calcium residual
+  sum of squares of 815 against the paper's 95% bound of 2765. The solubility
+  products have no temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -297,10 +296,10 @@ dissolution from the free-ion activities at the operating pH.
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
   chemical-P removal at neutral pH; at 2 mM ferric and phosphate they leave
-  about 1 mg P/L dissolved at pH 6 and 20 mg P/L at pH 7, where ferric dosing
-  reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  about 0.1 mg P/L dissolved at pH 6 but 2.3 mg P/L at pH 7, where ferric
+  dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
   dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
   matches the closed form from the published constants. That check is close
-  to a tautology, since it shares the two solubility products with the models,
-  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
-  Flores-Alsina (2022, Table 3.3) give.
+  to a tautology, since it shares the two solubility products with the models;
+  their Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
+  Table 3.3).

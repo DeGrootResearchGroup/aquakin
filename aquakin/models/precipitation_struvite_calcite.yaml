@@ -68,7 +68,8 @@ precipitation:
       pKsp: 8.48                      # CaCO3 (Plummer & Busenberg 1982)
       order: 2
       solid: X_calcite                # Ca2+ + CO3^2- -> CaCO3 (auto-derived reaction)
-      rate_constant: {value: 10.0, units: "1/d", bounds: [1.0, 1000.0], transform: positive_log}
+      # Kazadi Mbamba et al. (2015a) fit: 0.0025 /min = 3.6 /d (95% interval 2.6-5.5 /d).
+      rate_constant: {value: 3.6, units: "1/d", bounds: [1.0, 1000.0], transform: positive_log}
       ions:
         - {species: S_Ca, molar_mass: 1000, count: 1, charge: 2}                        # Ca2+ (free)
         - {species: S_IC, molar_mass: 1000, count: 1, charge: 2, fraction: carbonate}   # CO3^2- fraction at pH

@@ -211,10 +211,15 @@ def titration_residuals(model, k_per_day):
 def test_calcite_titrations_within_the_published_fit_confidence(titration_model):
     """Calcium RSS over the three titrations is within J_crit,95 of the paper's fit.
 
-    The model runs at the paper's fitted k (0.0025 /min) with the measured pH.
-    The digitizing (+/- 1 g/m3 at 36 points) adds at most about 36 to the RSS.
+    The model runs at its shipped calcite rate constant, which is the paper's
+    fitted k (0.0025 /min = 3.6 /d), with the measured pH. The digitizing
+    (+/- 1 g/m3 at 36 points) adds at most about 36 to the RSS.
     """
-    residuals = titration_residuals(titration_model, K_CALCITE_PER_MIN * MIN_PER_DAY)
+    shipped = float(
+        titration_model.default_parameters()[titration_model.param_index["calcite_precipitation.k"]]
+    )
+    assert shipped == pytest.approx(K_CALCITE_PER_MIN * MIN_PER_DAY, rel=1e-12)
+    residuals = titration_residuals(titration_model, shipped)
     rss = sum(residuals.values())
     assert rss <= J_CRIT_95, f"calcium RSS {rss:.0f} > J_crit,95 = {J_CRIT_95}: {residuals}"
 
