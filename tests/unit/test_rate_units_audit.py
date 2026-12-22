@@ -292,7 +292,7 @@ RECORDED_COVERAGE = {
     "precipitation_metal_phosphate_bounded": 0,
     "precipitation_metal_phosphate_equilibrium": 0,
     "precipitation_struvite_calcite": 0,
-    "uv_h2o2": 3,
+    "uv_h2o2": 9,
     "wats_sewer": 0,
 }
 

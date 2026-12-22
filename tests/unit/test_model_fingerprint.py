@@ -28,7 +28,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_bounded": "1daaf02f4884417fd89169d3665d5ca1f26b8d1f07f6a775db483626d88f1760",
     "precipitation_metal_phosphate_equilibrium": "86544def2c41d13b593f1fcae343def4e2e204169fe3a9cfe6205fa5e8e8003a",
     "precipitation_struvite_calcite": "748f51b856c4e3878604bc29203b61d9756ea44c8ccb46783dff4710127da1d2",
-    "uv_h2o2": "477f011b6d3b176843d1fef0069cb796064a6df1b70588b781e8780cdc0fbcb1",
+    "uv_h2o2": "89aaf30f1c8f90fad3e90e84b66e3658e5ddc6059dc86a1ab381343aebd30a0f",
     "wats_sewer": "0acadbec64c061ba32252db086657fcd695776e8bb5faacb2ac4e22186b3b686",}
 
 

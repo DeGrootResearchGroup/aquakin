@@ -71,14 +71,33 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
-  competition with background scavenging. *(4 species, 4 reactions.)* After
-  Glaze et al. (1987) with rate constants from Buxton et al. (1988).
-  Validated against Wols & Hofman-Caris (2012), Fig. 1: the hydroxyl-radical
-  removal of atrazine in MilliQ water in a collimated beam, with `k_photo` built
-  from the primary quantum yield 0.5 (two ·OH per H₂O₂ photolysed). The model
-  matches the paper's own simulation at 150–450 mJ/cm² and the measurements at
-  150 and 300 mJ/cm². The target has no direct photolysis, so that part of a
-  removal is the user's to add. H₂O₂ consumption has not been validated.
+  competition with background scavenging. The radicals OH leaves behind are
+  carried too: HO₂•/O₂•⁻ from OH + H₂O₂, whose dismutation returns H₂O₂, and
+  carbonate radicals from OH + HCO₃⁻/CO₃²⁻, which consume H₂O₂ and O₂•⁻.
+  *(7 species, 10 reactions.)* After Glaze et al. (1987) and Liao & Gurol
+  (1995), with rate constants from Buxton et al. (1988), Liao & Gurol (1995)
+  and von Gunten & Hoigné (1994).
+
+  `pH` is a required condition (the same field as `ozone_bromate`'s). Give the
+  water's carbonate as its total, the species `C_T` (mol/L), and leave it out
+  of `OH_scavenging`.
+
+  **Validated:**
+  - **The OH removal of atrazine** in MilliQ water in a collimated beam (Wols &
+    Hofman-Caris 2012, Fig. 1), with `k_photo` built from the primary quantum
+    yield 0.5 (two ·OH per H₂O₂ photolysed). The model matches the paper's
+    own simulation at 150–450 mJ/cm² and the measurements at 150 and
+    300 mJ/cm². At 450 mJ/cm² the measurement is near its detection limit, and
+    the paper's model misses it as this one does.
+  - **n-Chlorobutane and H₂O₂ in a CSTR** with 4–90 mM carbonate at pH 8.2
+    (Liao & Gurol 1995, Fig. 4), within the paper's own criterion: mean
+    relative error −8 % for the chlorobutane and −1.5 % for H₂O₂.
+  - **H₂O₂ loss in pure water** (Liao & Gurol 1995, Fig. 2): an overall
+    quantum yield of about 1.
+
+  The target has no direct photolysis, so that part of a removal is the
+  user's to add. A water's organic matter, which also consumes the
+  carbonate radical, is not modelled.
 
 ## Activated sludge (ASM family)
 
