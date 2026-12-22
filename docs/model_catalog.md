@@ -248,10 +248,11 @@ dissolution from the free-ion activities at the operating pH.
   calcium lies within the paper's 95% confidence bound on its fit. Its struvite
   solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
   at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
-  Ca²⁺ are the totals (no ion pairs), so the struvite solubility product is
+  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
+  #1692), so the struvite solubility product is
   1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
   (curve 4). Calibration checks (fits to the same data, not validation) say
-  the misses are this structure, not a parameter: in the synthetic-wastewater
+  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
   titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
   early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
   0.45 /h, below every value that paper fits, delays it to the measured time.
