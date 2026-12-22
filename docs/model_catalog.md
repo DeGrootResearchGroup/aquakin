@@ -185,14 +185,15 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
-  Validated against the batch tests of Koch et al. (2000), with their
-  calibrated parameter set (their Table 3) rather than these defaults. It
-  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
-  denitrification at 20 °C within the scatter of the measurements, with the
-  unpublished initial biomass and substrate estimated as the paper did. At
-  10 °C the calibrated set's storage rate is about 45 % above the measured
-  one. With the Gujer defaults the misfit is 3–4 times the measurements'
-  scatter. A calibration check, which fits the same data and so validates
+  The shipped defaults are Gujer et al.'s (1999). The set validated against
+  data is Koch et al.'s (2000) calibrated one (their Table 3), which a user
+  passes as parameters: with it the model reproduces Koch's aerobic
+  respiration on wastewater at 15 °C and anoxic denitrification at 20 °C
+  within the scatter of the measurements, with the unpublished initial
+  biomass and substrate estimated as the paper did. The shipped defaults miss
+  the same data by 2.8–4.2 times the measurements' scatter. At 10 °C Koch's
+  own set gives a storage rate about 45 % above the measured one, a finding
+  about Koch's data or table rather than the model. A calibration check, which fits the same data and so validates
   nothing, shows the acetate tests can be matched with the storage rate,
   maximum growth rate and substrate affinity inside their published ranges.
   The 10 °C test is matched only with the growth rate at the bottom of its
