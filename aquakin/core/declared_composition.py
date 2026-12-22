@@ -20,7 +20,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.param_expressions import compile_param_expression
-from aquakin.utils.unit_convert import conversion_factor
+from aquakin.utils.unit_convert import concentration_scale, conversion_factor_from
+from aquakin.utils.units import expression_dimension
 
 
 @dataclass(frozen=True)
@@ -85,19 +86,21 @@ class DeclaredComposition:
         return out
 
 
-def parameter_content_factor(content, species_unit: str, parameter_units: dict[str, str]) -> float:
-    """The factor that brings a content written as one parameter to a content
+def content_unit_factor(content, species_unit: str, parameter_units: dict[str, str]) -> float:
+    """The factor that brings a content written with parameters to a content
     per gram (or per mole) of the species' own measure.
 
     A content is grams of its quantity per gram of the species' measure (per
     mole, for a species in an amount of substance per volume): ``g/g`` or
-    ``g/mol``. A content that is a parameter's name is read in the unit the
-    parameter declares, so ``i_XB`` in ``g_N/kg_COD`` gives a factor of 1e-3.
+    ``g/mol``. A content written with parameters has the unit they declare, as
+    the units audit infers a coefficient's
+    (:func:`~aquakin.utils.units.expression_dimension`), so ``i_XB`` in
+    ``g_N/kg_COD``, or ``2 * i_XB``, gives a factor of 1e-3.
 
     Parameters
     ----------
-    content : float or str
-        The content as written.
+    content : float, str or ASTNode
+        The content as written, or its parsed expression.
     species_unit : str
         The unit the species is declared in.
     parameter_units : dict[str, str]
@@ -106,23 +109,25 @@ def parameter_content_factor(content, species_unit: str, parameter_units: dict[s
     Returns
     -------
     float
-        1.0 when the content is a number or an expression of several names,
-        when the parameter or the species declares no unit the factor can be
-        read from, or when the parameter's unit is not a ratio of that kind:
-        those contents are read as written.
+        1.0 for a number, and for a content whose unit cannot be derived (a
+        parameter with no readable unit), whose species' unit cannot be read,
+        or whose unit is not a ratio of that kind: those are read as written.
     """
-    unit = parameter_units.get(content.strip(), "") if isinstance(content, str) else ""
-    if not unit:
+    if isinstance(content, (int, float)):
         return 1.0
-    for reference, expected in (("g/m3", "g/g"), ("mol/m3", "g/mol")):
-        try:
-            if conversion_factor(species_unit, reference) is None:
-                return 1.0
-            factor = conversion_factor(unit, expected)
-        except ValueError:
-            continue
-        return 1.0 if factor is None else float(factor)
-    return 1.0
+    dimension = expression_dimension(content, parameter_units)
+    try:
+        scale = concentration_scale(species_unit)
+    except ValueError:
+        return 1.0
+    if dimension is None or scale is None:
+        return 1.0
+    expected = "g/g" if scale[0] == "g/m3" else "g/mol"
+    try:
+        factor = conversion_factor_from(dimension, expected)
+    except ValueError:
+        return 1.0
+    return 1.0 if factor is None else float(factor)
 
 
 def compile_declared_composition(
@@ -139,8 +144,8 @@ def compile_declared_composition(
         The model's parameter index, which an expression's names resolve
         against as model-level parameters.
     parameter_units : dict[str, str], optional
-        The model's parameter units, by name: a content written as one
-        parameter is converted from its unit (:func:`parameter_content_factor`).
+        The model's parameter units, by name: a content written with
+        parameters is converted from their units (:func:`content_unit_factor`).
 
     Returns
     -------
@@ -157,20 +162,14 @@ def compile_declared_composition(
     declared = [s for s in species if s.composition is not None]
     if not declared:
         return None
-    units = parameter_units or {}
-    factors = {
-        (s.name, q): factor
-        for s in declared
-        for q, v in s.composition.items()
-        if (factor := parameter_content_factor(v, s.units or "", units)) != 1.0
-    }
     return compile_composition_table(
         {s.name: dict(s.composition) for s in declared},
         frozenset(s.name for s in declared if s.excluded_from_lab_cod),
         param_index,
         nitrogen_forms={s.name: f for s in declared if (f := s.nitrogen_form) is not None},
         dissolved_gases=frozenset(s.name for s in declared if s.dissolved_gas),
-        content_factors=factors,
+        species_units={s.name: s.units or "" for s in declared},
+        parameter_units=parameter_units,
     )
 
 
@@ -181,7 +180,8 @@ def compile_composition_table(
     *,
     nitrogen_forms: dict[str, str],
     dissolved_gases: frozenset[str] = frozenset(),
-    content_factors: dict[tuple[str, str], float] | None = None,
+    species_units: dict[str, str] | None = None,
+    parameter_units: dict[str, str] | None = None,
 ) -> DeclaredComposition:
     """Compile a composition table as written against a parameter index.
 
@@ -199,9 +199,10 @@ def compile_composition_table(
         ``{species: form}`` of the species that declare a ``nitrogen_form``.
     dissolved_gases : frozenset[str], optional
         The species declared ``dissolved_gas``.
-    content_factors : dict[tuple[str, str], float], optional
-        ``{(species, quantity): factor}`` multiplying an expression content's
-        value (:func:`parameter_content_factor`); 1 for the rest.
+    species_units, parameter_units : dict[str, str], optional
+        The species' and the parameters' declared units, by name. Given both,
+        each expression content is read in the unit its parameters declare
+        (:func:`content_unit_factor`); otherwise as written.
 
     Returns
     -------
@@ -223,7 +224,12 @@ def compile_composition_table(
 
     # One compiled program gives every expression's value, so evaluating the
     # table (once per parameter probed by a measured channel's slope) is one call.
-    factors = [(content_factors or {}).get(key, 1.0) for key in keys]
+    factors = [
+        1.0
+        if species_units is None or parameter_units is None
+        else content_unit_factor(fn.ast, species_units.get(sp, ""), parameter_units)
+        for (sp, _), fn in zip(keys, fns, strict=True)
+    ]
 
     @jax.jit
     def values(params):

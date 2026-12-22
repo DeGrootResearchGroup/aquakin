@@ -227,19 +227,158 @@ def test_check_conservation_reads_contents_as_the_mass_balance_does(asm1_kg_cod_
         ("i_N", "mmol/m3", "g_N/mmol", 1e3),  # an amount: per mole
         ("i_N", "g_COD/m3", "", 1.0),  # no declared unit: read as written
         ("i_N", "widgets/m3", "g_N/kg_COD", 1.0),  # the species' unit cannot be read
+        ("i_N", "-", "g_N/kg_COD", 1.0),  # the species' unit is not a concentration
         ("i_N", "g_COD/m3", "1/d", 1.0),  # not a ratio of masses: read as written
-        ("2 * i_N", "kg_COD/m3", "g_N/kg_COD", 1.0),  # an expression: read as written
+        ("2 * i_N", "kg_COD/m3", "g_N/kg_COD", 2e-3 / 2),  # an expression: its unit is i_N's
         (0.08, "kg_COD/m3", "g_N/kg_COD", 1.0),  # a number
     ],
 )
-def test_parameter_content_factor(content, species_unit, parameter_unit, factor):
-    """A content written as one parameter is brought to grams per gram (or per
-    mole) of the species' measure from the parameter's declared unit; a number,
-    an expression of several names, or a unit the factor cannot be read from
-    leaves the content as written."""
-    from aquakin.core.declared_composition import parameter_content_factor
+def test_content_unit_factor(content, species_unit, parameter_unit, factor):
+    """A content written with parameters is brought to grams per gram (or per
+    mole) of the species' measure from the unit its parameters declare (an
+    expression's unit inferred as the units audit infers a coefficient's); a
+    number, or a unit the factor cannot be read from, leaves the content as
+    written."""
+    from aquakin.core.declared_composition import content_unit_factor
 
     units = {"i_N": parameter_unit} if parameter_unit else {}
-    assert parameter_content_factor(content, species_unit, units) == pytest.approx(
+    assert content_unit_factor(content, species_unit, units) == pytest.approx(
         factor, rel=1e-12
     )
+
+
+def test_an_expression_content_is_read_in_its_parameters_units(tmp_path):
+    """A content written as an expression of parameters (``2 * h_N``) is read in
+    the unit the expression has from its parameters' declared units: with
+    ``h_N`` = 43 g N/kg COD, the biomass holds 0.086 g N per g COD, 86 g N per
+    kg of its declared concentration, which the decay's 86 g N of ammonia per
+    kg balances. It used to be read as 86 g N per g COD."""
+    model = aquakin.load_model_from_file(
+        write_yaml(
+            tmp_path,
+            """
+model: {name: expression_content}
+parameters:
+  h_N: {value: 43.0, units: "g_N/kg_COD"}
+species:
+  - {name: X, units: kg_COD/m3, composition: {COD: 1.0, N: "2 * h_N"}}
+  - {name: NH, units: g_N/m3, composition: {N: 1.0}}
+reactions:
+  - name: decay
+    rate: "b * [X]"
+    parameters: {b: {value: 0.1, units: "1/d"}}
+    stoichiometry: {X: -1, NH: 86.0}
+""",
+        )
+    )
+    assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(
+        86.0, rel=1e-12
+    )
+    assert model.check_conservation(quantities=["N"]) == []
+
+
+def test_an_auto_coefficient_is_solved_in_its_species_units(tmp_path):
+    """An ``auto`` coefficient is solved with each content read at its species'
+    unit scale: substrate and biomass in ``kg_COD/m3`` and oxygen in
+    ``g_O2/m3``, growth on 1.5 kg of substrate per kg of biomass takes 500 g of
+    oxygen per kg, as ``check_conservation`` agrees. It used to be solved on the
+    contents as written, giving -0.5, 1000 times too little."""
+    model = aquakin.load_model_from_file(
+        write_yaml(
+            tmp_path,
+            """
+model: {name: auto_on_two_scales}
+species:
+  - {name: S, units: kg_COD/m3, composition: {COD: 1.0}}
+  - {name: X, units: kg_COD/m3, composition: {COD: 1.0}}
+  - {name: O, units: g_O2/m3, composition: {COD: -1.0}}
+reactions:
+  - name: growth
+    rate: "mu * [S]"
+    parameters: {mu: {value: 1.0, units: "1/d"}}
+    stoichiometry: {S: -1.5, X: 1.0, O: auto}
+    conserved_for: [COD]
+""",
+        )
+    )
+    oxygen = float(np.asarray(model.stoich_matrix)[0, model.species_index["O"]])
+    assert oxygen == pytest.approx(-500.0, rel=1e-12)
+    assert model.check_conservation() == []
+
+
+def test_a_borrowed_table_is_read_in_the_borrowing_models_units(tmp_path, asm1):
+    """A model with ``asm1``'s species and no ``composition:`` borrows asm1's
+    table, and reads each content in its own parameters' units: with its
+    biomass in ``kg_COD/m3`` and ``i_XB`` / ``i_XP`` in ``g_N/kg_COD`` it
+    holds the shipped model's 77.1 g N/m3 at the same state. The borrowed
+    table used to read ``i_XB`` = 86 as g N per g COD (56 121 g N/m3)."""
+    import re
+    from importlib.resources import files
+
+    from aquakin.utils.composition import composition_base
+
+    text = (files("aquakin.models") / "asm1.yaml").read_text(encoding="utf-8")
+    text = re.sub(r", (composition: \{[^}]*\}|excluded_from_lab_cod: true|nitrogen_form: \w+)", "", text)
+    text = re.sub(r"^  name: asm1\s*$", "  name: asm1_flat_kg", text, count=1, flags=re.M)
+    for sp in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"):
+        text = re.sub(
+            rf'(name: {sp},.*?)units: "g_COD/m3",(\s+)default_concentration: ([0-9.]+)',
+            lambda m: f'{m[1]}units: "kg_COD/m3",{m[2]}default_concentration: {float(m[3]) / 1000}',
+            text,
+        )
+    text = re.sub(r"^  KS: .*$", '  KS: {value: 0.02, units: "kg_COD/m3", bounds: [0.001, 0.2]}', text, flags=re.M)
+    for name, value in (("i_XB", 86.0), ("i_XP", 60.0)):
+        text = re.sub(
+            rf"^  {name}: .*$",
+            f'  {name}: {{value: {value}, units: "g_N/kg_COD", bounds: [1.0, 200.0], transform: positive_log}}',
+            text,
+            flags=re.M,
+        )
+    model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    assert model.declared_composition is None and composition_base(model) == "asm1"
+    expected = float(canonical_content(asm1, "N") @ np.asarray(asm1.default_concentrations()))
+    total = float(canonical_content(model, "N") @ _shipped_state_in(model, asm1))
+    assert total == pytest.approx(expected, rel=1e-12)
+
+
+def test_an_auto_coefficient_reads_a_non_concentration_species_as_written(tmp_path):
+    """A species whose unit is not a concentration (a dimensionless tracer)
+    is read at scale 1 when an ``auto`` coefficient is solved, and leaves the
+    other species' scales as they are: oxygen still takes 500 g per kg of
+    biomass grown."""
+    model = aquakin.load_model_from_file(
+        write_yaml(
+            tmp_path,
+            """
+model: {name: auto_with_a_tracer}
+species:
+  - {name: S, units: kg_COD/m3, composition: {COD: 1.0}}
+  - {name: X, units: kg_COD/m3, composition: {COD: 1.0}}
+  - {name: O, units: g_O2/m3, composition: {COD: -1.0}}
+  - {name: TR, units: "-", composition: {}}
+reactions:
+  - name: growth
+    rate: "mu * [S]"
+    parameters: {mu: {value: 1.0, units: "1/d"}}
+    stoichiometry: {S: -1.5, X: 1.0, O: auto, TR: 1.0}
+    conserved_for: [COD]
+""",
+        )
+    )
+    oxygen = float(np.asarray(model.stoich_matrix)[0, model.species_index["O"]])
+    assert oxygen == pytest.approx(-500.0, rel=1e-12)
+
+
+def test_conversion_factor_from_an_inferred_dimension():
+    """``conversion_factor_from`` converts a parsed dimension as
+    ``conversion_factor`` converts its unit string: ``g_N/kg_COD`` to grams
+    per gram is 1e-3; an unreadable target gives ``None``; a target of another
+    quantity is refused naming both."""
+    from aquakin.utils.unit_convert import conversion_factor_from
+    from aquakin.utils.unit_parse import parse_units
+
+    dimension = parse_units("g_N/kg_COD")
+    assert conversion_factor_from(dimension, "g/g") == pytest.approx(1e-3, rel=1e-12)
+    assert conversion_factor_from(dimension, "widgets") is None
+    with pytest.raises(ValueError, match=r"cannot convert .* they measure different quantities"):
+        conversion_factor_from(dimension, "1/d")

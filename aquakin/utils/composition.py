@@ -31,7 +31,7 @@ import numpy as np
 from aquakin.core.declared_composition import DeclaredComposition, compile_composition_table
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
-from aquakin.utils.unit_convert import conversion_factor
+from aquakin.utils.unit_convert import concentration_scale, conversion_factor
 
 # species name -> {component -> content per unit of the species' own measure}
 Composition = dict[str, dict[str, float]]
@@ -166,12 +166,19 @@ def _table_models() -> frozenset[str]:
 
 
 def _borrowed(base: str, model: CompiledModel):
-    """The shipped model ``base``'s declared table, compiled for ``model``'s parameters."""
-    return _borrowed_for(base, tuple(sorted(model.param_index.items())))
+    """The shipped model ``base``'s declared table, compiled for ``model``'s
+    parameters, each content read in the units ``model`` declares
+    (:func:`~aquakin.core.declared_composition.content_unit_factor`)."""
+    return _borrowed_for(
+        base,
+        tuple(sorted(model.param_index.items())),
+        tuple(sorted(model.species_units.items())),
+        tuple(sorted(model.parameter_units.items())),
+    )
 
 
 @cache
-def _borrowed_for(base: str, param_index: tuple):
+def _borrowed_for(base: str, param_index: tuple, species_units: tuple, parameter_units: tuple):
     from aquakin.schema.loader import load_model
 
     shipped = load_model(base).declared_composition
@@ -182,6 +189,8 @@ def _borrowed_for(base: str, param_index: tuple):
         dict(param_index),
         nitrogen_forms=shipped.nitrogen_forms,
         dissolved_gases=shipped.dissolved_gases,
+        species_units=dict(species_units),
+        parameter_units=dict(parameter_units),
     )
 
 
@@ -349,16 +358,13 @@ def _unit_scale(model: CompiledModel, species: str, stated: str | None, carries:
             conversion_factor(model.species_units.get(species, ""), stated)
         except ValueError:
             raise _unreadable(model, species, repr(stated)) from None
-    declared = model.species_units.get(species, "")
-    for reference in ("g/m3", "mol/m3"):
-        try:
-            factor = conversion_factor(declared, reference)
-        except ValueError:
-            continue
-        return 1.0 if factor is None else float(factor)
-    if not carries:
-        return 1.0
-    raise _unreadable(model, species, "g/m3 or mol/m3")
+    try:
+        scale = concentration_scale(model.species_units.get(species, ""))
+    except ValueError:
+        if not carries:
+            return 1.0
+        raise _unreadable(model, species, "g/m3 or mol/m3") from None
+    return 1.0 if scale is None else scale[1]
 
 
 def _unreadable(model: CompiledModel, species: str, against: str) -> ValueError:

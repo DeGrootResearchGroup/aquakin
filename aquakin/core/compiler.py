@@ -806,7 +806,12 @@ def compile_model(spec: Any) -> CompiledModel:
         warn_undeclared_nitrogen_forms(declared_composition, index.defaults)
     species_composition = {} if declared_composition is None else declared_composition.table
     written = _written_fields(spec)
-    resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
+    resolved = resolve_auto_coefficients(
+        spec.reactions,
+        species_composition,
+        spec.conserved_for,
+        {sp.name: sp.units for sp in spec.species},
+    )
     spec = spec.model_copy(update={"reactions": resolved})
 
     # Stage 4: compile each reaction's stoichiometry + rate.

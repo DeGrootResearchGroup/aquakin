@@ -357,8 +357,8 @@ species' composition](adding_models.md#declaring-each-species-composition). The 
 
 - `species[].composition`: `{<quantity>: <content>}`, each species' content of a conserved quantity in grams
   per gram (or per mole) of its own measure (quantity names are yours: `COD`, `N`, `P`, `S`, ...). A content
-  is a number or an expression of parameters and numbers, as a stoichiometric coefficient is; a content that
-  is one parameter is read in that parameter's declared unit (`g_N/kg_COD` is converted to grams per gram).
+  is a number or an expression of parameters and numbers, as a stoichiometric coefficient is, and one written
+  with parameters is read in the unit they declare (`g_N/kg_COD` is converted to grams per gram).
   `{}` declares a species that carries none. A model declares it on every species or on none.
 - `auto` (or `?`) as a stoichiometric coefficient: solved at compile time from
   the balances named by `conserved_for:` (on the reaction, or model-level).

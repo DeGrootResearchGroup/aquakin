@@ -39,6 +39,8 @@ from typing import Any
 
 import numpy as np
 
+from aquakin.utils.unit_convert import concentration_scale
+
 # Sentinels: a coefficient equal to one of these (after stripping) is solved from
 # the conservation laws rather than read as a number or a parameter expression.
 _AUTO_TOKENS = frozenset({"auto", "?"})
@@ -88,7 +90,26 @@ def _numeric_content(species_composition: dict, sp: str, q: str, rxn_name: str) 
     return float(value)
 
 
-def resolve_auto_coefficients(reactions, species_composition: dict, model_conserved_for) -> list:
+def _unit_scales(species, species_units: dict) -> dict[str, float]:
+    """Each species' unit scale relative to the smallest among ``species``:
+    the factor its content is read with, so the balances are summed in one
+    unit, as :func:`~aquakin.utils.composition.canonical_content` reads them.
+    A species whose unit cannot be read as a concentration counts as 1, and
+    when every species shares one scale every factor is exactly 1."""
+    scales = {}
+    for sp in species:
+        try:
+            scale = concentration_scale(species_units.get(sp, ""))
+        except ValueError:
+            scale = None
+        scales[sp] = 1.0 if scale is None else scale[1]
+    reference = min(scales.values(), default=1.0)
+    return {sp: 1.0 if v == reference else v / reference for sp, v in scales.items()}
+
+
+def resolve_auto_coefficients(
+    reactions, species_composition: dict, model_conserved_for, species_units: dict | None = None
+) -> list:
     """The reactions with every ``auto`` / ``?`` coefficient replaced by its
     conservation-derived value; the reactions passed in are left unchanged.
 
@@ -104,6 +125,11 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
     model_conserved_for : list[str] or None
         The model-level default list of conserved quantities, used for any
         reaction that does not declare its own ``conserved_for``.
+    species_units : dict, optional
+        ``{species: unit}``. A content is per unit of its species' measure, so
+        each is read at its species' unit scale (:func:`_unit_scales`): a
+        biomass in ``kg_COD/m3`` holds 1000 times the COD of one in
+        ``g_COD/m3``, and the coefficient solved is in each species' own unit.
 
     Returns
     -------
@@ -120,10 +146,11 @@ def resolve_auto_coefficients(reactions, species_composition: dict, model_conser
         balances cannot all be satisfied at once, or (symbolic case) the system is
         not square, or a content the balance reads is an expression.
     """
-    return [_resolved(rxn, species_composition, model_conserved_for) for rxn in reactions]
+    units = species_units or {}
+    return [_resolved(rxn, species_composition, model_conserved_for, units) for rxn in reactions]
 
 
-def _resolved(rxn, species_composition: dict, model_conserved_for):
+def _resolved(rxn, species_composition: dict, model_conserved_for, species_units: dict):
     """``rxn``, or a copy of it with its ``auto`` coefficients resolved."""
     auto_species = [sp for sp, c in rxn.stoichiometry.items() if is_auto(c)]
     if not auto_species:
@@ -143,8 +170,11 @@ def _resolved(rxn, species_composition: dict, model_conserved_for):
     # (the symbolic path); all-numeric neighbours fold to a constant.
     symbolic = any(not isinstance(stoich[sp], (int, float)) for sp in known)
 
+    scales = _unit_scales(stoich, species_units)
+
     def content(sp: str, q: str, rxn=rxn) -> float:
-        return _numeric_content(species_composition, sp, q, rxn.name)
+        value = _numeric_content(species_composition, sp, q, rxn.name)
+        return value if scales[sp] == 1.0 else value * scales[sp]
 
     n_eq, n_unknown = len(conserved), len(auto_species)
     # M[q, a] is auto-species a's content of quantity q.
