@@ -66,8 +66,10 @@ optional hooks); these are the invariants around it.
   `needs_src_pH` / `needs_dest_pH`) stay plain look-ups; a unit's `model` (`None` or absent for
   a controller) is read only through `units.unit_model`, or `units.stream_model` where one is needed.
 - **A stateless unit inherits `StatelessUnit`** rather than writing the zero-size state members.
-- **`state_names()` is unique within the unit, and stored results key states by
-  it**, never by position; a heat-balance temperature is the unit's `"T"` entry.
+- **A stateful unit declares its state once, in `state_layout()`** (`plant/state_layout.py`, entries built with
+  `species_block` from the model's metadata), and its compartments' volumes in a traceable `compartment_volumes`;
+  `DeclaredStateUnit` derives `state_size` / `state_names()` from it. Read what a state holds from the layout, never
+  its size (#1627). Names are unique and key stored results, never position; a heat-balance temperature is `"T"`.
 
 ### Where `Plant` code goes
 
@@ -135,11 +137,9 @@ optional hooks); these are the invariants around it.
 
 - **Discover names with the introspection API** (`plant.list_units()`, `list_ports()`,
   `list_species()`, `list_streams()`; before a solve, with a "did you mean?"), not the builder.
-- **Species-indexed access is limited to units whose state leads with a
-  concentration vector**, decided in one place, `Plant._is_concentration_unit`
-  (state size equal to the model's species count, or a `LiquidVolumeUnit`).
-  Other units (stateless units, the layered Takács settler) are read as streams,
-  with an error that says so, never an `IndexError`.
+- **Species-indexed access is limited to units whose state leads with a concentration vector**, decided in one
+  place, `Plant._is_concentration_unit` (state size equal to the model's species count, or a `LiquidVolumeUnit`).
+  Other units (stateless units, the layered Takács settler) are read as streams, with an error that says so.
 - **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and

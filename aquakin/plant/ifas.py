@@ -62,8 +62,9 @@ from aquakin.plant.cstr import (
 )
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
-from aquakin.plant.units import StateOutletsUnit
+from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -109,7 +110,9 @@ class _FilmCore:
 
 
 @dataclass
-class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware):
+class IFASUnit(
+    DeclaredStateUnit, StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, CouplingAware
+):
     """An IFAS / MBBR tank: a CSTR bulk coupled to a depth-resolved biofilm.
 
     Parameters
@@ -593,19 +596,25 @@ class IFASUnit(StateOutletsUnit, AdjustableTemperatureUnit, AerationUnit, Coupli
 
     # --- Unit protocol surface ------------------------------------------------
 
-    @property
-    def state_size(self) -> int:
-        return self._n_comp * self._n + int(self.dynamic_thickness)
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the bulk concentrations in the tank's
+        liquid, then each biofilm layer's (``film<k>.<species>``) in that
+        layer, and -- when the biofilm grows -- its thickness ``L_f`` (m)."""
+        films = (
+            species_block(self.model, prefix=f"film{k}", compartment=f"film{k}")
+            for k in range(1, self.n_layers + 1)
+        )
+        tail = (scalar("L_f", "m"),) if self.dynamic_thickness else ()
+        return StateLayout.of(species_block(self.model), *films, tail)
 
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state entries, in order: the bulk concentrations (by
-        species), then each biofilm layer's, ``film1.<species>`` at the surface
-        to ``film<n_layers>.<species>`` at the carrier, and -- when the biofilm
-        grows -- the thickness ``L_f`` as the final entry."""
-        species = tuple(self.model.species)
-        films = (f"film{k}.{sp}" for k in range(1, self.n_layers + 1) for sp in species)
-        tail = ("L_f",) if self.dynamic_thickness else ()
-        return species + tuple(films) + tail
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """The bulk liquid ``volume`` and each biofilm layer's volume (m³):
+        the carrier area times the thickness (the ``L_f`` state of a growing
+        film), split evenly over the layers."""
+        _, thickness = self._split(jnp.asarray(state).reshape(-1))
+        volume = self._size("volume", params)
+        layer = volume * (self._area_per_volume_at(params) * thickness / self.n_layers)
+        return {"liquid": volume, **{f"film{k}": layer for k in range(1, self.n_layers + 1)}}
 
     @property
     def input_ports(self) -> list[str]:

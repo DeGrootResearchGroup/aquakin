@@ -46,7 +46,9 @@ from jax.typing import ArrayLike
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import EPS_Q, SECONDS_PER_DAY, check_positive
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -157,7 +159,7 @@ def _apply_log_removal(org_in, log_inactivation):
 
 
 @dataclass
-class UVUnit(SizedUnit):
+class UVUnit(StatelessUnit, SizedUnit):
     """A UV disinfection reactor (stateless): dose-driven log-inactivation.
 
     Passes the process stream through unchanged and reduces the indicator-organism
@@ -218,14 +220,6 @@ class UVUnit(SizedUnit):
         check_positive(self.name, "volume", self.volume)
 
     @property
-    def state_size(self) -> int:
-        return 0
-
-    def state_names(self) -> tuple[str, ...]:
-        """No state entries."""
-        return ()
-
-    @property
     def input_ports(self) -> list[str]:
         return [self.input_port]
 
@@ -238,12 +232,6 @@ class UVUnit(SizedUnit):
         seconds from ``time_unit``; days when the plant has none (see
         :class:`~aquakin.plant.units.PlantTimeUnitAware`)."""
         self._seconds_per_time = _seconds_per(time_unit)
-
-    def initial_state(self) -> jnp.ndarray:
-        return jnp.zeros((0,))
-
-    def rhs(self, t, state, inputs, params, signals=None) -> jnp.ndarray:
-        return jnp.zeros((0,))
 
     # ----- behaviour ------------------------------------------------------
     def exposure_seconds(self, flow, params=None) -> jnp.ndarray:
@@ -283,7 +271,7 @@ class UVUnit(SizedUnit):
 
 
 @dataclass
-class ChlorineContactUnit(SizedUnit):
+class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
     """A chlorine contact tank: CT-driven log-removal with residual decay.
 
     The applied chlorine **residual** is a dynamic state (a completely-mixed tank
@@ -388,13 +376,15 @@ class ChlorineContactUnit(SizedUnit):
         ]
 
     # ----- one-state: chlorine residual -----------------------------------
-    @property
-    def state_size(self) -> int:
-        return 1
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the chlorine ``residual`` (g/m³), a
+        dissolved material the model does not track, so it carries no model
+        content."""
+        return StateLayout.of((scalar("residual", "g/m3", phase="soluble"),))
 
-    def state_names(self) -> tuple[str, ...]:
-        """The one state entry: the chlorine ``residual``."""
-        return ("residual",)
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the residual carries no model content."""
+        return {}
 
     @property
     def input_ports(self) -> list[str]:

@@ -1,6 +1,6 @@
 """A plant around one unit of each catalogue kind, for the contract tests that
-must hold for every unit (``tests/integration/test_unit_contract.py``,
-``test_unit_clock_invariance.py``, ``test_unit_feature_detection.py``).
+must hold for every unit (``tests/integration/test_unit_contract.py`` and
+``test_unit_clock_invariance.py``).
 
 :func:`one_unit_plant` builds the unit from the settings :mod:`tests.catalog_cases`
 gives each kind (:data:`CASES`), adds it to a plant on the given clock and
@@ -10,8 +10,8 @@ what the unit declares, never from its kind:
 
 - a unit with input ports and no output ports (a controller or a sensor, which
   reads a stream as a tap) senses a well-mixed buffer tank the feed enters;
-- a unit with no state of its own has a sink tank on each outlet, since a plant
-  must hold a state to be solved;
+- a unit with no state of its own has a sink tank on each outlet, so the solve
+  carries what it passes on through a state (``sinks=False`` leaves it alone);
 - every other unit is fed directly and its outlets are the plant's effluents.
 """
 
@@ -171,7 +171,7 @@ def has_no_state(unit) -> bool:
     return not isinstance(unit, UnitGroup) and unit.state_size == 0
 
 
-def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant:
+def one_unit_plant(kind, *, clock="d", feed=None, settings=None, sinks=True) -> OneUnitPlant:
     """A plant on ``clock`` around one unit ``u`` of ``kind``.
 
     Parameters
@@ -185,6 +185,9 @@ def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant
         :func:`default_feed` by default.
     settings : dict, optional
         The unit's settings, on ``clock``; :data:`CASES` by default.
+    sinks : bool
+        Whether a stateless unit drains into sink tanks (so the solve carries
+        its outflow through a state); ``False`` leaves it alone in the plant.
     """
     settings = CASES[kind] if settings is None else settings
     Q = FEED_Q.get(kind, DEFAULT_FEED_Q)
@@ -205,7 +208,7 @@ def one_unit_plant(kind, *, clock="d", feed=None, settings=None) -> OneUnitPlant
         feeds.append(f"feed{i}")
         plant.add_influent(f"feed{i}", feed(model, Q), to=f"u.{port}")
     outlets = [f"u.{port}" for port in unit.output_ports]
-    if not has_no_state(unit):
+    if not (sinks and has_no_state(unit)):
         return OneUnitPlant(plant, unit, outlets, feeds, outlets)
     for port in unit.output_ports:
         plant.add_unit(_tank(f"sink_{port}", model))

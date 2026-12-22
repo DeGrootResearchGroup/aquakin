@@ -36,8 +36,9 @@ from aquakin.plant.control_law import (
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import StatelessUnit
+from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -79,7 +80,7 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
 
 
 @dataclass
-class PIController(FlowParameterized):
+class PIController(DeclaredStateUnit, FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -226,13 +227,14 @@ class PIController(FlowParameterized):
             values.pop("Tt")
         return values
 
-    @property
-    def state_size(self) -> int:
-        return 1  # the integral state x_i
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the ``integral``, which holds no material
+        and may be negative."""
+        return StateLayout.of((scalar("integral", signed=True),))
 
-    def state_names(self) -> tuple[str, ...]:
-        """The one state entry: the controller's ``integral``."""
-        return ("integral",)
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the integral holds no material."""
+        return {}
 
     def signed_states(self) -> tuple[str, ...]:
         """The ``integral``, signed: at steady state it is the output less the

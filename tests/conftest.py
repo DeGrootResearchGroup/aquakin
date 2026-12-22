@@ -334,6 +334,16 @@ def plantwide_core():
 
 
 @pytest.fixture(scope="module")
+def catalogue_models():
+    """The models the catalogue cases name (``tests.catalog_cases.MODEL_FILES``),
+    loaded once per module (a file load is not cached)."""
+    from aquakin.plant.catalog import load_model_file
+    from tests.catalog_cases import MODEL_FILES
+
+    return {k: load_model_file(v) for k, v in MODEL_FILES.items()}
+
+
+@pytest.fixture(scope="module")
 def uniform_conditions():
     """One-location conditions at 293.15 K."""
     return aquakin.SpatialConditions.uniform(T=293.15)
