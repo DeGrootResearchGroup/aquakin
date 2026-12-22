@@ -675,12 +675,31 @@ demand. None of the four jobs is a required check:
   than aquakin's floor, so it is not installed and the `test_mcp_*` files are
   left out.
 
+The scripts and examples jobs are one reusable workflow,
+`.github/workflows/script-runs.yml` (`workflow_call`, inputs `check` and
+`report`), which the release workflow also calls (**Release gate**, below).
+
 Each job reports to its own issue, labelled `weekly-<check>`
 (`scripts/weekly_issue.py`): a failure opens it, or comments on it when it is
 open, and the next clean run closes it. A test job's issue step runs whatever
 the earlier steps did, so a failed install is reported too, with the log's last
 lines. Run `python scripts/run_scripts.py [--examples] [name ...]` locally on a
 clean working tree.
+
+**Release gate (`.github/workflows/release.yml`).** On both of its triggers
+(a published GitHub Release and the manual TestPyPI rehearsal), the
+**`Pre-release check`** job calls `script-runs.yml` for the scripts and the
+examples, without `report`: the same commands as the weekly jobs, on the
+commit being released, writing no issue (the release workflow's token cannot
+write issues either). It runs beside the build, about an hour, and both
+publish jobs `needs:` it, so a script or example broken since the last weekly
+run holds the upload. The newest- and oldest-releases jobs and the slow and
+validation suites are not in it: the slow and validation suites run on every
+push to `main` and the integration and slow tiers nightly on 3.12, and the
+dependency jobs are the release checklist's pre-flight (run the weekly
+workflow by hand, no open `weekly-*` issue; `RELEASING.md`).
+`tests/unit/test_run_scripts.py` checks that both publish jobs need it and
+the command each caller runs.
 
 **Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
 tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
