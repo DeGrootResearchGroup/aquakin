@@ -81,6 +81,20 @@ def setup(simple_model):
 
 
 @pytest.fixture(scope="module")
+def forward_reactor(simple_model):
+    """``setup``'s reactor with ``max_steps`` capped
+    (:data:`tests.helpers.FORWARD_MODE_MAX_STEPS`), for the fits that form their
+    Jacobian in forward mode through the solve, whose compile grows with it."""
+    return aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
 def band_fit(setup):
     """The NLL + Laplace fit of the clean ``setup`` data (sigma = 0.02), shared
     by the tests that read its posterior. ``CalibrationResult`` methods do not
@@ -249,7 +263,7 @@ def test_mse_fit_and_posterior_do_not_depend_on_the_data_unit(setup, method):
 
 
 @pytest.mark.slow
-def test_ad_mode_forward_matches_reverse(setup, simple_model):
+def test_ad_mode_forward_matches_reverse(setup, forward_reactor):
     """ad_mode='forward' builds the forward-capable adjoint internally (no
     diffrax in user code) and reaches the same optimum as reverse mode.
 
@@ -260,13 +274,7 @@ def test_ad_mode_forward_matches_reverse(setup, simple_model):
     through this forward route, ``test_gauss_newton_recovers_known_parameter``
     in reverse mode."""
     _, C0, t_obs, obs_clean, true_k = setup
-    reactor = aquakin.BatchReactor(
-        simple_model,
-        aquakin.SpatialConditions.uniform(1, T=293.15),
-        settings=aquakin.SolverSettings(
-            integrator=aquakin.IntegratorConfig(max_steps=FORWARD_MODE_MAX_STEPS)
-        ),
-    )
+    reactor = forward_reactor
     common = dict(
         observations=obs_clean,
         t_obs=t_obs,
@@ -354,13 +362,14 @@ def test_stable_calibration_stops_at_the_reactors_max_steps(simple_model, setup)
     assert "step budget (max_steps=2)" in str(exc.value.__cause__)
 
 
-def test_non_finite_gradient_forward_remedy_fits(setup):
+def test_non_finite_gradient_forward_remedy_fits(setup, forward_reactor):
     """Following the forward-mode remedy the non-finite-gradient error names
     (Gauss-Newton with ``mode="forward", method="through_solve"``) fits the true
-    rate on the same reverse-only-NaN observation."""
-    reactor, C0, t_obs, obs_clean, true_k = setup
+    rate on the same reverse-only-NaN observation. On the capped reactor: its
+    forward-mode compile grows with ``max_steps``."""
+    _, C0, t_obs, obs_clean, true_k = setup
     fwd = aquakin.calibrate(
-        reactor,
+        forward_reactor,
         C0,
         observations=obs_clean[:, None],
         t_obs=t_obs,
@@ -727,6 +736,31 @@ def test_prior_pulls_estimate_toward_prior_mean(setup):
     # to write instead, which is the call above.
     with pytest.raises(TypeError, match=r"pass priors=aquakin\.PriorConfig\(extra="):
         aquakin.calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
+
+
+def test_a_declared_prior_applies_only_when_asked(decay_with_prior):
+    """A model's declared prior is left out by default: a fit of noise-free data
+    made at k = 0.1 recovers it although the model declares a prior at 0.3 with
+    std 0.003. ``priors=PriorConfig()`` applies the declared prior, which then
+    pulls the estimate most of the way to 0.3 (the prior is 67 std away)."""
+    reactor = aquakin.BatchReactor(decay_with_prior, aquakin.SpatialConditions.uniform(1, T=293.15))
+    C0 = jnp.asarray([1.0, 0.0])
+    t_obs = jnp.linspace(0.5, 10.0, 20)
+    obs = reactor.solve(C0, t_span=(0.0, 10.0), t_eval=t_obs).C_named("B")
+    common = dict(
+        observations=obs,
+        t_obs=t_obs,
+        free_params=["A_to_B.k"],
+        transforms={"A_to_B.k": "positive_log"},
+        observed_species=["B"],
+        initial_params=decay_with_prior.default_parameters().at[0].set(0.05),
+    )
+    default = aquakin.calibrate(reactor, C0, **common)
+    assert default.priors_applied == {}
+    assert default.params_named["A_to_B.k"] == pytest.approx(0.1, rel=1e-4)
+    with_prior = aquakin.calibrate(reactor, C0, priors=aquakin.PriorConfig(), **common)
+    assert with_prior.priors_applied == {"A_to_B.k": (0.3, 0.003)}
+    assert with_prior.params_named["A_to_B.k"] > 0.2
 
 
 def test_priors_ignored_when_not_free(zero_order_pair):

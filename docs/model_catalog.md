@@ -40,6 +40,12 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
   competition with background scavenging. *(4 species, 4 reactions.)* After
   Glaze et al. (1987) with rate constants from Buxton et al. (1988).
+  Validated against Wols & Hofman-Caris (2012), Fig. 1: the hydroxyl-radical
+  removal of atrazine in MilliQ water in a collimated beam, with `k_photo` built
+  from the primary quantum yield 0.5 (two ·OH per H₂O₂ photolysed). The model
+  matches the paper's own simulation at 150–450 mJ/cm² and the measurements at
+  150 and 300 mJ/cm². The target has no direct photolysis, so that part of a
+  removal is the user's to add. H₂O₂ consumption has not been validated.
 
 ## Activated sludge (ASM family)
 
@@ -67,6 +73,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   ammonia is exhausted. A recognized vendor-style extension (not part of the
   reference matrix); it is inert in ammonia-rich influent — matching `asm1`
   there — and only acts where ammonia is driven low. *(13 species, 8 reactions.)*
+  It is **not validated against data**: no published data set isolates the
+  switch. On BSM1 it reproduces `asm1` when ammonium is ample against `KNH_H`;
+  at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g N/m³) leave up to 3 %
+  more substrate, with nitrogen within 0.1 %. On a nitrogen-poor influent it
+  stops heterotroph growth where `asm1` drives ammonium negative.
 
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
@@ -98,6 +109,22 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   temperature `T`: ASM2's temperature dependence for the processes taken from
   it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
   coefficient from Meijer (2004).
+  Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
+  replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
+  of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
+  14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
+  phosphate released, glycogen consumed) and the anoxic PHB and glycogen
+  match the measurements. Known limitations: once phosphate is used
+  up, aerobic PHA consumption stops and glycogen formation consumes PAO
+  biomass, so ammonium rises where the measured ammonium falls; anoxic
+  phosphate uptake stops with 25–34 g P/m³ left where the measured phosphate
+  falls to about 1, and the nitrate is used up faster than measured. These
+  are structural: Meijer's lab-scale model gives
+  poly-P storage its own phosphate affinity and glycogen formation another
+  form. Kuba's acetate uptake matches with the lab-scale uptake rate and
+  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
+  acetate fed); with the shipped defaults it runs ahead of the measured
+  uptake (15–29 %).
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
@@ -118,6 +145,18 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   giving a cleaner separation of storage and growth (Gujer et al. 1999). The
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
+  Validated against the batch tests of Koch et al. (2000), with their
+  calibrated parameter set (their Table 3) rather than these defaults. It
+  reproduces the aerobic respiration on wastewater at 15 °C and the anoxic
+  denitrification at 20 °C within the scatter of the measurements, with the
+  unpublished initial biomass and substrate estimated as the paper did. At
+  10 °C the calibrated set's storage rate is about 45 % above the measured
+  one. With the Gujer defaults the misfit is 3–4 times the measurements'
+  scatter. A calibration check, which fits the same data and so validates
+  nothing, shows the acetate tests can be matched with the storage rate,
+  maximum growth rate and substrate affinity inside their published ranges.
+  The 10 °C test is matched only with the growth rate at the bottom of its
+  range.
 
 `asm3_biop`
 : ASM3 extended with the EAWAG Bio-P module (Rieger et al. 2001):
@@ -129,6 +168,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` with the
   coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
+  Not yet validated: at the PAO state Rieger et al. report for their batch
+  test (their Fig. 3), the model releases phosphate 1.4–1.9 times as fast as
+  measured, depending on the batch temperature, which is not reported. A calibration check matches the acetate uptake with qPHA at
+  3 /d (ASM2d's value) instead of 6, but not the level the release reaches
+  by the end of the anaerobic phase.
 
 ### Two-step nitrogen variants
 
@@ -142,6 +186,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia-oxidizing (AOB) and nitrite-oxidizing (NOB) organisms, and each
   denitrification step is resolved separately. Resolves nitrite peaks and the
   nitrite shunt, and is the basis for the N₂O, anammox, and comammox variants.
+  *Validated* against Kaelin et al.'s batch tests: the AOB and NOB net growth
+  rates at 8–30 °C (Table 5, Fig. 3; at air saturation the AOB sit about
+  1.4 times above the measured points, within twice their scatter), and the
+  nitrite peak of the anoxic tests with and without acetate (Fig. 4), run with
+  the paper's batch-fit reduction factors. With the shipped defaults (the
+  pilot-plant factors of Table 7): nitrite peak 1.5 against 4.5 g N/m³
+  measured with acetate, and 0.5 against 2.5 without substrate.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -194,6 +245,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   oxygen inhibits it strongly, so a PN/A tank must retain its sludge.
   `examples/pna_sidestream.py` runs such a tank with continuous low aeration,
   and `examples/pna_intermittent_aeration.py` switches it to an aeration cycle.
+  *Validated* against the nitrogen conversions Strous et al. (1998, Table 3)
+  measured in their enrichment reactor (nitrite, nitrate, dinitrogen and biomass
+  per ammonium). Its oxygen inhibition is weaker than measured: with the
+  shipped defaults it keeps about 20 % of its anoxic activity at 0.5 % air
+  saturation, where Strous et al. (1997) measured none. A calibration check
+  (fitted to the same data, so not a validation) shows the model can match
+  them with `K_O2_AMX_inh` at or below 0.002 g O₂/m³ (95 % profile limit).
   *(16 species, 22 reactions.)*
 
 `asm3_2step_comammox`
@@ -201,7 +259,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   organism parameterized from Kits et al. (2017). Comammox performs complete
   nitrification (NH₄ → NO₃) in a single organism with a very high ammonia
   affinity, so it out-competes canonical AOB at low ammonium — the documented
-  niche differentiation. *(16 species, 22 reactions.)*
+  niche differentiation. *Validated* against Kits et al.'s apparent ammonium
+  affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
+  about five times their measured V_max at that temperature. A calibration
+  check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
+  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
+  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
+  *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
 

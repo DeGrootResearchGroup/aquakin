@@ -109,7 +109,7 @@ def calibrate(
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
-    priors: PriorConfig | None = PriorConfig(),
+    priors: PriorConfig | None = None,
     diff: DifferentiationConfig = DifferentiationConfig(method="through_solve"),
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
@@ -217,11 +217,11 @@ def calibrate(
         re-estimating it, to a stationary point of the concentrated objective.
     priors : PriorConfig or None, optional
         The Gaussian priors on the free parameters, added to the objective (see
-        :class:`PriorConfig`). The default ``PriorConfig()`` applies every
-        ``prior:`` block the model declares for a free parameter;
-        ``PriorConfig(extra={name: (mean, std)})`` adds priors or replaces
-        declared ones, ``PriorConfig(use_model=False)`` ignores the declared
-        ones, and ``None`` applies no rate prior. Priors regularize
+        :class:`PriorConfig`). The default ``None`` applies no rate prior;
+        ``PriorConfig()`` applies every ``prior:`` block the model declares for
+        a free parameter, ``PriorConfig(extra={name: (mean, std)})`` adds
+        priors or replaces declared ones, and ``PriorConfig(use_model=False)``
+        ignores the declared ones. Priors regularize
         otherwise non-identifiable parameter combinations toward literature
         values; for a proper Bayesian MAP / posterior, combine them with
         ``loss="nll"`` and a measurement ``sigma`` so the data term is a true
