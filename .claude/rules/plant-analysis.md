@@ -90,7 +90,9 @@ the weights depend on with `theta0`/`dW`: a central-difference probe, exact for
 the affine content fractions, linearized otherwise, e.g. ASM2d's
 `fMeP_PO4_MW`). `_resolve_observable_columns` turns it into `(endpoint,
 _Measurement)` with the parameters addressed in the plant flat vector, and
-every consumer reads `measured(C, Q, T, measurement, p) = C @ W(p) + Q q + T t`
+every consumer reads `measured(C, Q, T, measurement, p, state) = C @ W(p) + Q q + T t`, passing the plant state:
+an observable naming a unit reads a species the unit holds only in its headspace (one `"gas"` entry of its
+`state_layout`, a digester's `S_gas_*`) from that state (`_Measurement.held`; owner's decision, #1636)
 (`W(p)` follows the run's parameters, so a free `i_XB` is seen through TN's
 weights as well as the state). Temperature comes from the stream's `T` scalar
 (`StreamSeries.T`, filled by `_stream_sweep` in the same pass as `(Q, C)`); a
@@ -135,7 +137,7 @@ plant problem's `data_key` fingerprints the loss, sigma, observations and
 times. `plant_rank_sensor_sets` (with `SensorSet`) is the plant
 `rank_experiments`: `_union_columns` resolves every candidate's streams to one
 union, observed whole (all species, then the flow), keyed by the parsed
-`(unit, port)` so two spellings share columns; one `_PlantDesign.sensitivity`
+`(unit, port)` and `held` so two spellings share columns; one `_PlantDesign.sensitivity`
 call per run per parameter draw then serves every candidate through its own
 linear map `M` (`y @ M`, `einsum("tok,os->tsk", dy, M)`), exact because every
 measured channel is linear in the stream. It reuses
