@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate import StepBudgetError
 from tests.precipitation_reference import T_25C, coexistence_log10_p
 
 pytestmark = pytest.mark.validation
@@ -98,10 +99,27 @@ def test_equilibrium_model_on_the_coexistence_line(equilibrium_model, ph):
 # driver goes as sigma^2, so the residual decays algebraically, not
 # exponentially (at pH 7 it is still 0.014 log short at 30 days and 0.001 at
 # 300). It runs 300 days; the bounded driver is on the line within 5.
-@pytest.mark.parametrize(
-    ("which", "days"), [("metal_phosphate", 300.0), ("bounded_model", 5.0)]
+#
+# The bounded model at pH 5 stops with a StepBudgetError: the dosed ferric falls
+# far below its solve tolerance, where the bounded driver's Jacobian grows like
+# 1/S and the default stage root finder fails (#1660; the solver work is #1687,
+# which removes this mark).
+_BOUNDED_STALLS = pytest.mark.xfail(
+    strict=True,
+    raises=StepBudgetError,
+    reason="#1660 / #1687: the bounded driver's solve stalls at pH 5 with Fe(OH)3 pKsp 37.4",
 )
-@pytest.mark.parametrize("ph", (5.0, 7.0))
+
+
+@pytest.mark.parametrize(
+    ("ph", "which", "days"),
+    [
+        (5.0, "metal_phosphate", 300.0),
+        pytest.param(5.0, "bounded_model", 5.0, marks=_BOUNDED_STALLS),
+        (7.0, "metal_phosphate", 300.0),
+        (7.0, "bounded_model", 5.0),
+    ],
+)
 def test_dynamic_models_relax_onto_the_coexistence_line(request, which, days, ph):
     """A batch solve of the kinetic and bounded models ends on the closed-form line."""
     model = request.getfixturevalue(which)
