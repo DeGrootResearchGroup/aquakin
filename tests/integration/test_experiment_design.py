@@ -304,10 +304,11 @@ def _criterion_of_design(res, criterion, free_ic=False):
 
 
 def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, xla_compiles):
-    """The cached program is keyed on what it bakes in: a different criterion,
-    estimated set or reactor setting compiles a new program instead of reusing
-    the first one, and each result is the criterion of its own design (the
-    closed form: the program is decay at the fixed rate ``K``)."""
+    """The cached program is keyed on what it bakes in: a different criterion or
+    estimated set compiles a new program instead of reusing the first one, and
+    each result is the criterion of its own design (the closed form: the
+    program is decay at the fixed rate ``K``). A changed reactor setting: the
+    next test (apart, as the four compiles took over 30 s on a CI runner)."""
     k = ["A_to_B.k"]
     kw = dict(params=decay_params, time_bounds=(0.1, 20.0), min_spacing=0.5)
     start = _exp([1.0, 2.0, 3.0])
@@ -321,7 +322,16 @@ def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, x
         # rel 1e-5: a solve at the reactor's default rtol (1e-6) against the closed form.
         assert res.value == pytest.approx(expected, rel=1e-5)
 
-    # A reactor attribute changed in place is re-read: a new program.
+
+def test_a_reactor_setting_changed_in_place_compiles_a_new_program(
+    decay_reactor, decay_params, xla_compiles
+):
+    """A reactor attribute changed in place is re-read: a new program, whose
+    result is the criterion of its own design."""
+    k = ["A_to_B.k"]
+    kw = dict(params=decay_params, time_bounds=(0.1, 20.0), min_spacing=0.5)
+    start = _exp([1.0, 2.0, 3.0])
+    aquakin.optimize_experiment(decay_reactor, start, k, **kw)
     decay_reactor.rtol = 1e-9
     xla_compiles.clear()
     res = aquakin.optimize_experiment(decay_reactor, start, k, **kw)
