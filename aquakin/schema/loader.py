@@ -17,6 +17,7 @@ from aquakin.schema.inheritance import (
     drop_removed_species,
     merge_spec,
     pop_inheritance_keys,
+    refuse_own_removed_coefficients,
 )
 from aquakin.schema.model_spec import ModelSpec
 from aquakin.utils.yaml_text import load_yaml
@@ -107,6 +108,7 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     )
     if remove is not None:
         base_data = apply_remove(base_data, remove, source)
+        refuse_own_removed_coefficients(data, remove, source)
     merged = drop_removed_species(merge_spec(base_data, data, source=source), remove)
     return merged, (base, *further)
 
