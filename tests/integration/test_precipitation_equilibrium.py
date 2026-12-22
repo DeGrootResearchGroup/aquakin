@@ -113,10 +113,10 @@ def test_kinetic_default_is_unchanged():
     assert float(d["R_FePO4"]) > 1e10
 
 
-@pytest.mark.parametrize("pH", [7.2, 7.4])
+@pytest.mark.parametrize("pH", [7.4, 7.6])
 def test_bounded_batch_solve_completes_through_the_iron_kink_with_persistent_newton(pH):
-    """Above pH 7 the dosed Fe3+ falls from ~1e-3 to its Fe(OH)3 solubility
-    (~1e-14 mol/m3) at the rate ceiling, and the Fe rate turns there with a
+    """Above pH 7.3 the dosed Fe3+ falls from ~1e-3 to its Fe(OH)3 solubility
+    (below 1e-12 mol/m3) at the rate ceiling, and the Fe rate turns there with a
     Jacobian ~1e15. At the golden-number tolerances the default solve stalls
     there (diffrax's two-iteration stage test rejects every representable
     step), and its error names ``persistent_newton``. Following that advice the

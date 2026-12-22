@@ -128,7 +128,7 @@ def test_equilibrium_ionic_strength_field_not_required_without_activity():
 
 def test_equilibrium_adds_mineral_ions_to_background():
     # Without a field the dissolved mineral ions add to ionic_strength_offset, so
-    # the result differs from reading just the offset through a field. At pH 2.2
+    # the result differs from reading just the offset through a field. At pH 2.7
     # with no phosphate, a millimolar Fe3+ stays dissolved over Fe(OH)3 and
     # raises the ionic strength.
     net = aquakin.load_model(_EQ)
@@ -140,8 +140,8 @@ def test_equilibrium_adds_mineral_ions_to_background():
     )
     C = net.default_concentrations().at[si["S_Fe3"]].set(5.0).at[si["S_PO4"]].set(0.0)
     I0 = pc["ionic_strength_offset"]
-    x_own = float(own(C, None, _eq_conditions(pH=2.2), 0)["Xeq_FeOH3"])
-    x_off = float(offset_only(C, None, _eq_conditions(pH=2.2, I_aq=I0), 0)["Xeq_FeOH3"])
+    x_own = float(own(C, None, _eq_conditions(pH=2.7), 0)["Xeq_FeOH3"])
+    x_off = float(offset_only(C, None, _eq_conditions(pH=2.7, I_aq=I0), 0)["Xeq_FeOH3"])
     assert np.isfinite(x_own)
     # More ions -> smaller activity coefficients -> less Fe(OH)3.
     assert x_off - x_own > 1e-6 * x_off
