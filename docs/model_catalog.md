@@ -112,7 +112,11 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   Its rate equations, switching functions and constants are those of the
   reference TUD model (Meijer 2004, Tables 6a, 6b, 7a and 7b): poly-P storage
   has its own phosphate affinity, glycogen formation stops at a maximum
-  glycogen fraction, and the PAOs have their own nutrient switches.
+  glycogen fraction, and the PAOs have their own nutrient switches. The
+  errata of Hauduc et al. (2010) to those tables are applied. Alkalinity
+  does not limit nitrification, as published: a run with too little
+  alkalinity can drive `SHCO` negative while nitrification continues, so
+  watch `SHCO` with a low-alkalinity influent.
   Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
   replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
