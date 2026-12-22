@@ -34,7 +34,8 @@ model:
   references:
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
     - "Flores-Alsina, X., Solon, K., Kazadi Mbamba, C., Tait, S., Gernaey, K.V., Jeppsson, U. & Batstone, D.J. (2016). Modelling phosphorus (P), sulfur (S) and iron (Fe) interactions for dynamic simulations of anaerobic digestion processes. Water Research 95, 370-382."
-    - "Lindsay, W.L. (1979). Chemical Equilibria in Soils. Wiley, New York. (mineral solubility products)"
+    - "Lindsay, W.L. (1979). Chemical Equilibria in Soils. Wiley, New York. (the solubility products other than Fe(OH)3's)"
+    - "Batstone, D.J. & Flores-Alsina, X. (2022). The PCM report. IWA Publishing. doi:10.2166/9781780409832 (Fe(OH)3 solubility product, Table 3.3)"
 
 species:
   - {name: S_Fe3, default_concentration: 2.0, units: "mol/m3", description: "Total ferric iron (Fe3+), dosed", phase: soluble}
@@ -71,7 +72,7 @@ precipitation:
         - {species: S_Al,  molar_mass: 1000, count: 1, charge: 3}
         - {species: S_PO4, molar_mass: 1000, count: 1, charge: 3, fraction: phosphate}
     - name: FeOH3
-      pKsp: 38.8
+      pKsp: 37.4
       supersaturation_form: bounded
       ions:
         - {species: S_Fe3, molar_mass: 1000, count: 1, charge: 3}

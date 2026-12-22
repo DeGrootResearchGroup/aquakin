@@ -34,7 +34,9 @@ The advective face value is reconstructed from the upwind cell with the
 Green–Gauss gradient and the van Albada slope with its constant
 (`a = 2 g_C - b`, `b` the gradient toward the downwind node, `ε = atol / Δx`
 per species), so the scheme is second order on smooth, monotone profiles and
-does not oscillate at fronts; dispersion is the central difference. A slope
+does not oscillate at fronts; dispersion is the central difference. `ε` is read from the reactor's current
+`atol` when a solve is built (`_face_fluxes`), never fixed at construction: the shared compiled solve is keyed on
+that `atol`, so a scale it closes over from elsewhere reaches every reactor with that key. A slope
 limiter used with the implicit solver must be differentiable at a = b = 0; one
 with no constant is not, and Newton stalls on flat regions. `steady_state` and
 `solve` share the fluxes, so they use the same `ε`. The axial reactors pass

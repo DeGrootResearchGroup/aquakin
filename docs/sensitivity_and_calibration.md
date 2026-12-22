@@ -222,11 +222,11 @@ def residual_P(p):
 
 h = 1e-4 * float(fe_params[j])
 dP_dk = (residual_P(fe_params.at[j].add(h)) - residual_P(fe_params.at[j].add(-h))) / (2 * h)
-dP_dk    # -0.00981: d[PO4](0.1 d) / d k_FePO4
+dP_dk    # -0.00176: d[PO4](0.1 d) / d k_FePO4
 ```
 
 % invisible-code-block: python
-%     assert round(dP_dk, 5) == -0.00981
+%     assert round(dP_dk, 5) == -0.00176
 
 ### Global sensitivity (DGSM)
 

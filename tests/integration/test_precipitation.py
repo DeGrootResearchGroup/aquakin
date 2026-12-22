@@ -243,9 +243,10 @@ def test_metal_phosphate_structure(metal_phosphate):
 
 
 def test_ferric_removes_phosphate_with_hydroxide_competition(metal_phosphate):
-    # The default ferric dose removes phosphate as FePO4, with the excess iron
-    # going to Fe(OH)3; iron and phosphorus are conserved exactly.
-    sol = _solve_metal(metal_phosphate, pH=7.0)
+    # A ferric dose above the phosphate (3 against 2 mol/m3) removes phosphate
+    # as FePO4, with the excess iron going to Fe(OH)3; iron and phosphorus are
+    # conserved exactly.
+    sol = _solve_metal(metal_phosphate, pH=7.0, S_Fe3=3.0)
     s = lambda n: np.asarray(sol.C_named(n))
     assert s("S_PO4")[-1] < s("S_PO4")[0]          # phosphate removed
     assert s("X_FePO4")[-1] > 0.1                  # iron phosphate is a real sink

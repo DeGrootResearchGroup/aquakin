@@ -74,9 +74,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   drops it.
 - **A program that traces the cached maps (`RecycleResolver.cached_rhs` / `cached_maps` / `rhs_with_maps`)
   keys on `RecycleResolver.cache_flags()`**, whose verdicts select that code; the dense PTC forward (`_cached_steady_forward`) probes each RHS, so its key omits them.
-- **A condition mutator calls `solve_cache.plant_edited(plant)`** (the compiled programs and the
-  coloured builders), never `invalidate()` alone or hand-cleared dicts: clearing some caches and
-  not others silently reuses stale conditions.
+- **A condition mutator calls `solve_cache.plant_edited(plant)`** (the compiled programs, the
+  coloured builders and the recycle maps' constancy verdicts), never `invalidate()` alone or
+  hand-cleared dicts: clearing some caches and not others silently reuses stale conditions.
 - **A structure change goes through `plant._structure_changed()`**
   (`solve_cache.structure_changed`). Every mutator that adds a unit, a
   connection or an influent calls it, and so does `set_temperature_model` (it
@@ -99,8 +99,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   arclength kernels close over the call's `rhs`, so they are not shared.
 - **A unit setting or an influent edited in place is caught by
   `check_settings`** (`solve_cache.py`, every solve): a field reassigned or a dict
-  / list item set (not an array changed in place) drops the programs and the coloured
-  builders (`plant_edited`) and ends sharing. Keep state derived from a setting in private fields read through
+  / list item set (not an array changed in place) drops the programs, the coloured
+  builders and the recycle verdicts (`plant_edited`) and ends sharing. Keep state derived from a setting in private fields read through
   `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
   `materialize_control_loops` re-derives the loops' PI controllers. **Read `_influents_added` only after
   `adopt_replaced_influents`**, which takes an entry of `plant.influents` that is not the plant's copy

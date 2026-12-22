@@ -11,17 +11,22 @@ applies to every model shipped now or later:
   what the model declares;
 - :func:`with_temperature_on_other_scale` declares the temperature condition on
   the other scale (kelvin <-> Celsius) and rewrites everything that reads it, so
-  a result that changes was decided by the scale rather than by the temperature.
+  a result that changes was decided by the scale rather than by the temperature;
+- :func:`with_amounts_in_smaller_units` declares every amount (mass or amount of
+  substance), or one currency's, in a unit a thousand times smaller and scales
+  every number declared in it, so a result that changes was decided by the unit
+  a model writes its amounts in rather than by the amounts.
 
 Expressions are rewritten through the expression languages' one tokenizer
 (``core/lexer.py``), never by a regular expression.
 """
 
 import copy
+import re
 
 from aquakin.core.lexer import tokenize
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.utils.unit_convert import temperature_scale
+from aquakin.utils.unit_convert import conversion_factor, temperature_scale
 
 #: The scale a block that converts the temperature itself reads it on when it
 #: does not say (``temperature_units``), as the schema defaults it.
@@ -69,6 +74,13 @@ def _rename_bracketed(text: str, names: dict) -> str:
             out += [text[last : opening.pos + 1], names[name]]
             last = closing.pos
     return "".join([*out, text[last:]])
+
+
+def declares_composition(data: dict) -> bool:
+    """Whether every species of a model's ``data`` declares its ``composition``
+    (a model without one borrows a table keyed by its name, so a check that
+    reads the table applies only to a model that declares it)."""
+    return all("composition" in s for s in data["species"])
 
 
 def renamed_species(data: dict) -> dict:
@@ -170,3 +182,128 @@ def compiled(data: dict):
     from aquakin.schema.model_spec import ModelSpec
 
     return compile_model(ModelSpec.model_validate(data))
+
+
+# --- amounts in smaller units ------------------------------------------------
+
+#: An amount symbol in a unit string: a mass (``g``), an amount of substance
+#: (``mol``) or a molarity (``M``), with its SI prefix, and the currency that
+#: follows it (``g_COD``, ``kgCOD``, ``mgO2``). Only the symbol is rewritten;
+#: the factor every value takes comes from the library's unit reader
+#: (:func:`~aquakin.utils.unit_convert.conversion_factor`).
+_AMOUNT = re.compile(r"(?<![A-Za-z])([kmu]?)(g|mol|M)(?![a-z])(_?[A-Z][A-Za-z0-9]*)?")
+#: The prefix a thousand times smaller than each; micro has none the reader takes.
+_SMALLER = {"k": "", "": "m", "m": "u"}
+
+#: Blocks whose numbers are amounts written without a unit (a positivity
+#: threshold in the consumed species' units, a ``molar_mass`` relating a
+#: species' unit to mol/L), so no declared unit says how to scale them.
+UNITLESS_AMOUNT_BLOCKS = ("positivity_limiter", "speciation", "precipitation", "gases")
+
+
+def smaller_amount_unit(unit: str, currency: str | None = None) -> str | None:
+    """``unit`` with each amount (of ``currency`` only, when given) in a unit a
+    thousand times smaller (``g_COD/m3`` -> ``mg_COD/m3``), or ``None`` when an
+    amount already carries the smallest prefix."""
+    refused = False
+
+    def smaller(match):
+        nonlocal refused
+        prefix, symbol, cur = match.group(1), match.group(2), match.group(3) or ""
+        if currency is not None and cur.lstrip("_") != currency:
+            return match.group(0)
+        if prefix not in _SMALLER:
+            refused = True
+            return match.group(0)
+        return _SMALLER[prefix] + symbol + cur
+
+    out = _AMOUNT.sub(smaller, unit)
+    return None if refused else out
+
+
+def _scaled(holder: dict, keys, unit: str, currency) -> str | None:
+    """Rescale the numbers at ``keys`` of ``holder``, declared in ``unit``, to
+    :func:`smaller_amount_unit`; ``None``, or why it cannot be done. With one
+    currency rescaled, a rescaled parameter's ``transform`` (a calibration hint
+    on its value, such as ``logit`` for a fraction) is dropped: a ratio of a
+    rescaled amount to another leaves the transform's domain."""
+    new = smaller_amount_unit(unit, currency)
+    if new is None:
+        return f"'{unit}' has no smaller prefix"
+    if new == unit:
+        holder["units"] = unit
+        return None
+    factor = conversion_factor(unit, new)
+    if factor is None:
+        return f"'{unit}' cannot be read"
+    for key in keys:
+        value = holder.get(key)
+        if isinstance(value, list):
+            holder[key] = [v * factor for v in value]
+        elif isinstance(value, dict):
+            holder[key] = {k: (v * factor if k in ("mean", "std") else v) for k, v in value.items()}
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            holder[key] = value * factor
+    holder["units"] = new
+    if currency is not None:
+        holder.pop("transform", None)
+    return None
+
+
+def _parameter_entries(data: dict):
+    yield from (data.get("parameters") or {}).items()
+    for reaction in data.get("reactions", []):
+        yield from (reaction.get("parameters") or {}).items()
+
+
+def amount_scaling_refusal(data: dict) -> str | None:
+    """Why a model's ``data`` cannot have its amounts rescaled consistently, read
+    from what it declares, or ``None`` when it can: a block of unitless amounts
+    (:data:`UNITLESS_AMOUNT_BLOCKS`), a reaction whose rate it acknowledges is
+    not in its declared units (``units_acknowledged``: an amount written as a
+    bare number), or a parameter with no ``units``."""
+    blocks = [b for b in UNITLESS_AMOUNT_BLOCKS if b in data]
+    if blocks:
+        return f"declares amounts without a unit in {blocks}"
+    acknowledged = [r["name"] for r in data.get("reactions", []) if r.get("units_acknowledged")]
+    if acknowledged:
+        return f"acknowledges rates not in their declared units: {acknowledged}"
+    bare = [name for name, p in _parameter_entries(data) if not isinstance(p, dict) or not p.get("units")]
+    if bare:
+        return f"parameters without units: {bare}"
+    return None
+
+
+def with_amounts_in_smaller_units(data: dict, currency: str | None = None) -> dict:
+    """A model's ``data`` with every amount (of ``currency`` only, when given)
+    declared in a unit a thousand times smaller, and the model renamed.
+
+    Every number declared in such a unit is converted by the library's unit
+    reader: each species' default concentration, each parameter's value, bounds
+    and prior, each condition's default. With every amount rescaled a
+    stoichiometric coefficient (an amount per amount) keeps its value, so the
+    model describes the same system with its states a thousand times larger.
+    With one currency rescaled the kinetics no longer agree (a coefficient
+    relating COD to O2 is a number with no unit), so that variant is only for
+    what reads a state, not for what integrates one.
+
+    Raises
+    ------
+    ValueError
+        If a unit cannot be rescaled (its amount already has the smallest
+        prefix, or it cannot be read).
+    """
+    out = copy.deepcopy(data)
+    holders = [(s, ("default_concentration",)) for s in out["species"]]
+    holders += [(p, ("value", "bounds", "prior")) for _, p in _parameter_entries(out)]
+    holders += [(c, ("default",)) for c in out.get("conditions") or []]
+    for holder, keys in holders:
+        unit = holder.get("units")
+        if not unit:
+            continue
+        problem = _scaled(holder, keys, unit, currency)
+        if problem:
+            raise ValueError(f"model '{data['model']['name']}': {problem}")
+    suffix = "smaller" if currency is None else f"smaller_{currency}"
+    out["model"] = {**out["model"], "name": f"{data['model']['name']}_{suffix}"}
+    return out
