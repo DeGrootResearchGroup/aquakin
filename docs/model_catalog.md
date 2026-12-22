@@ -46,7 +46,10 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   bromate from it.
 
   **Validated:**
-  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I: 0.69–1.00
+    of the measured rate constant, median 0.86. The model is low throughout,
+    and lowest (0.69–0.76) at pH 5.5–6.7, the pH of the bromite-route run
+    below.
   - The bromate against ozone exposure of von Gunten & Hoigné (1994),
     Fig. 10, both with the OH radicals scavenged (the molecular pathway, with
     `C_T` at zero) and without (0.90–1.02 of the measured bromate, with
