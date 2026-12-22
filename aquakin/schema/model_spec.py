@@ -20,6 +20,8 @@ from pydantic.types import AllowInfNan
 from aquakin.core.gases import GAS_LIBRARY as _GAS_LIBRARY
 from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACTIONS
 from aquakin.core.hints import did_you_mean
+from aquakin.core.ion_pairs import COMPONENTS as ION_PAIR_COMPONENTS
+from aquakin.core.ion_pairs import ION_PAIRS
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.phases import phase_from_name
@@ -28,6 +30,7 @@ from aquakin.core.precipitation import VALID_PRECIP_FRACTIONS as _VALID_PRECIP_F
 from aquakin.core.speciation import VALID_TOTAL_KEYS as _VALID_TOTAL_KEYS
 from aquakin.schema.precipitation import (
     _audit_speciation_molar_mass,
+    _check_ion_pairs_without_speciation,
     _synthesize_precipitation_reactions,
 )
 
@@ -727,6 +730,64 @@ class PrecipitationActivitySpec(BaseModel):
     fraction: str | None = None
 
 
+class IonPairComponentSpec(BaseModel):
+    """The species a paired component's total is read from (``molar_mass``
+    converts its state to mol/L)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    species: str
+    molar_mass: Real = Field(default=1.0, gt=0.0)
+
+
+class IonPairsSpec(BaseModel):
+    """``precipitation.ion_pairs``: the aqueous ion pairs that lower the free ions.
+
+    ``components`` maps each paired component (``Ca``, ``Mg``, ``carbonate``,
+    ``phosphate``) to the species holding its total; ``pairs`` names the pairs
+    to form, from :data:`aquakin.core.ion_pairs.ION_PAIRS` (``CaCO3``,
+    ``CaHCO3``, ``CaOH``, ``CaHPO4``, ``CaH2PO4``, ``CaPO4``, ``MgPO4``,
+    ``MgHPO4``, ``MgH2PO4``, ``MgOH``). Every mineral ion and ``activities:``
+    field of a paired species then reads its unpaired share, and the ionic
+    strength counts the charged pairs.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    components: dict[str, IonPairComponentSpec]
+    pairs: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate(self) -> IonPairsSpec:
+        unknown = [c for c in self.components if c not in ION_PAIR_COMPONENTS]
+        if unknown:
+            raise ValueError(
+                f"ion_pairs component(s) {unknown} unknown; valid: {ION_PAIR_COMPONENTS}."
+            )
+        if len(set(self.pairs)) != len(self.pairs):
+            raise ValueError(f"duplicate ion pairs: {self.pairs}")
+        for name in self.pairs:
+            if name not in ION_PAIRS:
+                raise ValueError(
+                    f"ion pair {name!r} is not in the library; valid: {sorted(ION_PAIRS)}."
+                )
+            pair = ION_PAIRS[name]
+            missing = [c for c in (pair.cation, pair.ligand) if c and c not in self.components]
+            if missing:
+                raise ValueError(
+                    f"ion pair {name!r} needs the component(s) {missing}: declare the "
+                    f"species holding each total under ion_pairs.components."
+                )
+        used = {c for name in self.pairs for c in (ION_PAIRS[name].cation, ION_PAIRS[name].ligand)}
+        unused = [c for c in self.components if c not in used]
+        if unused:
+            raise ValueError(f"ion_pairs component(s) {unused} are in no declared pair.")
+        species = [c.species for c in self.components.values()]
+        if len(set(species)) != len(species):
+            raise ValueError(f"ion_pairs components share a species: {species}")
+        return self
+
+
 class MineralSpec(BaseModel):
     """One mineral in a ``precipitation.minerals`` list.
 
@@ -853,6 +914,8 @@ class PrecipitationSpec(BaseModel):
     # Free-ion activities exposed as condition fields (e.g. H2PO4- for a
     # phosphate adsorption rate); read-only, they change no saturation index.
     activities: list[PrecipitationActivitySpec] = Field(default_factory=list)
+    # Aqueous ion pairs (CaCO3, MgHPO4, ...) that lower the free ions; opt-in.
+    ion_pairs: IonPairsSpec | None = None
 
     @model_validator(mode="after")
     def _validate(self) -> PrecipitationSpec:
@@ -879,6 +942,13 @@ class PrecipitationSpec(BaseModel):
                         f"fraction is one of {_PRECIP_PH_SPECIALS}."
                     )
         self._validate_activities()
+        if self.ion_pairs is not None:
+            equilibrium = [m.name for m in self.minerals if m.mode == "equilibrium"]
+            if equilibrium:
+                raise ValueError(
+                    f"precipitation.ion_pairs is not supported with mode: equilibrium "
+                    f"minerals ({equilibrium}): the equilibrium solve does not pair."
+                )
         return self
 
     def _validate_activities(self) -> None:
@@ -1093,6 +1163,7 @@ class ModelSpec(BaseModel):
         errors = temperature_unit_findings(self)
         if errors:
             raise ValueError("; ".join(errors))
+        _check_ion_pairs_without_speciation(self.speciation, self.precipitation)
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
         for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)

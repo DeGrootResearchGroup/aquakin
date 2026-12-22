@@ -27,9 +27,9 @@ rate factor ``R_<name>`` as condition fields. A precipitation reaction then read
 ``{R_<name>}`` in its rate and consumes the constituent ions / produces the solid
 through ordinary stoichiometry.
 
-NOTE: free Ca/Mg are taken as the full declared total (ion-pairing with
-carbonate/phosphate is not yet subtracted -- a documented simplification of the
-source aqueous model); the ionic strength for the activity coefficients is the
+Free Ca/Mg are the full declared total unless the block declares
+``ion_pairs:`` (:mod:`aquakin.core.ion_pairs`), which leaves each paired
+species its unpaired share; the ionic strength for the activity coefficients is the
 declared ``ionic_strength_offset`` plus the mineral ions' contribution (each
 distinct dissolved ion counted once, however many minerals share it), unless an
 ``ionic_strength_field`` is given (then it is read from that condition -- e.g.
@@ -40,10 +40,12 @@ saturation indices share one ionic strength).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax.numpy as jnp
+import numpy as np
 
+from aquakin.core.ion_pairs import TOTAL_FLOOR, solve_unpaired
 from aquakin.core.kernels import safe_pow
 from aquakin.core.ph_solver import (
     _conditional_constants,
@@ -54,7 +56,7 @@ from aquakin.core.ph_solver import (
 from aquakin.core.temperature import to_kelvin, van_t_hoff_factor
 
 if TYPE_CHECKING:
-    from aquakin.core.precipitation_plan import PrecipitationPlan
+    from aquakin.core.precipitation_plan import PlannedPairing, PrecipitationPlan
 
 
 def _phosphate_denominator(h, K):
@@ -69,12 +71,15 @@ def _phosphate_denominator(h, K):
 
 # Free-ion fraction of a total acid/base system as a function of h = [H+].
 # Each returns the fraction present as one ion: the fully de/protonated ion the
-# minerals use (CO3^2-, PO4^3-, NH4+, S^2-), or one of the intermediate
-# phosphate ions (H2PO4-, HPO4^2-) a rate may read through an ``activities:``
-# field (phosphate adsorption onto a hydroxide, for one).
+# minerals use (CO3^2-, PO4^3-, NH4+, S^2-), or one of the intermediate ions
+# (HCO3-, H2PO4-, HPO4^2-) an ion pair forms with or a rate may read through an
+# ``activities:`` field (phosphate adsorption onto a hydroxide, for one).
 _FRACTIONS = {
     "carbonate": lambda h, K: (
         (K["co3_1"] * K["co3_2"]) / (h * h + K["co3_1"] * h + K["co3_1"] * K["co3_2"])
+    ),
+    "bicarbonate": lambda h, K: (
+        (K["co3_1"] * h) / (h * h + K["co3_1"] * h + K["co3_1"] * K["co3_2"])
     ),
     "phosphate": lambda h, K: (K["po4_1"] * K["po4_2"] * K["po4_3"]) / _phosphate_denominator(h, K),
     "hydrogen_phosphate": lambda h, K: (K["po4_1"] * K["po4_2"] * h) / _phosphate_denominator(h, K),
@@ -97,7 +102,7 @@ PH_SPECIALS = ("proton", "hydroxide")
 VALID_PRECIP_FRACTIONS = tuple(_FRACTIONS) + PH_SPECIALS
 
 
-def mineral_ionic_strength(C, h, K, ions, I_offset):
+def mineral_ionic_strength(C, h, K, ions, I_offset, unpaired=None):
     """Ionic strength of the background electrolyte plus the mineral ions.
 
     ``I = I_offset + 1/2 * sum_i z_i^2 * c_i`` over the distinct ions from
@@ -118,6 +123,9 @@ def mineral_ionic_strength(C, h, K, ions, I_offset):
         The distinct ions from :attr:`~aquakin.core.precipitation_plan.PrecipitationPlan.ionic_strength_ions`.
     I_offset : float
         Background ionic strength (mol/L).
+    unpaired : dict, optional
+        The unpaired share of each paired species, by state index (see
+        :func:`_pairing_solver`); a species not in it is wholly unpaired.
 
     Returns
     -------
@@ -126,7 +134,7 @@ def mineral_ionic_strength(C, h, K, ions, I_offset):
     """
     I = I_offset
     for idx, mm, z2, frac in ions:
-        tot = jnp.maximum(C[idx], 0.0) / mm
+        tot = jnp.maximum(C[idx], 0.0) / mm * (1.0 if unpaired is None else unpaired.get(idx, 1.0))
         free = tot * (_FRACTIONS[frac](h, K) if frac in _FRACTIONS else 1.0)
         I = I + 0.5 * z2 * free
     return I
@@ -190,6 +198,31 @@ def activity_per_total(h, K, I, A, model: str) -> Callable:
     return per_total
 
 
+class Aqueous(NamedTuple):
+    """The aqueous chemistry of a block at one state and location.
+
+    Attributes
+    ----------
+    h : scalar
+        The H+ activity ``10^-pH``.
+    K : dict
+        The dissociation constants at the temperature.
+    per_total : callable
+        The :func:`activity_per_total` at the location's ionic strength.
+    T_kelvin : scalar
+        The temperature.
+    unpaired : dict
+        Each paired species' unpaired share by state index (empty without
+        ``ion_pairs:``).
+    """
+
+    h: jnp.ndarray
+    K: dict
+    per_total: Callable
+    T_kelvin: jnp.ndarray
+    unpaired: dict
+
+
 def _aqueous_state(plan: PrecipitationPlan) -> Callable:
     """The block's aqueous chemistry at one location, built once per plan.
 
@@ -206,10 +239,7 @@ def _aqueous_state(plan: PrecipitationPlan) -> Callable:
     Returns
     -------
     callable
-        ``state(C, condition_arrays, loc_idx) -> (h, K, per_total, T_kelvin)``:
-        the H+ activity, the dissociation constants at the temperature, the
-        :func:`activity_per_total` of the location and the temperature in
-        kelvin.
+        ``state(C, condition_arrays, loc_idx) -> Aqueous``.
     """
     temp_field, temp_units = plan.temperature_field, plan.temperature_units
     pH_field, model = plan.pH_field, plan.activity_model
@@ -221,6 +251,10 @@ def _aqueous_state(plan: PrecipitationPlan) -> Callable:
     # a shared field already reflects the full solution composition.
     ic_field = plan.ionic_strength_field
     ic_ions = plan.ionic_strength_ions
+    pair = None
+    if plan.pairing is not None:
+        solve_I = model != "none" and ic_field is None
+        pair = _pairing_solver(plan.pairing, ic_ions, I_offset, model, solve_I)
 
     def state(C, condition_arrays, loc_idx):
         T = condition_arrays[temp_field][loc_idx]
@@ -240,23 +274,105 @@ def _aqueous_state(plan: PrecipitationPlan) -> Callable:
                 # Self-contained: background electrolyte + each distinct
                 # mineral ion counted once.
                 I = mineral_ionic_strength(C, h, K, ic_ions, I_offset)
-        return h, K, activity_per_total(h, K, I, A, model), T_kelvin
+        unpaired: dict = {}
+        if pair is not None:
+            unpaired, I = pair(C, h, K, T_kelvin, I, A)
+        return Aqueous(h, K, activity_per_total(h, K, I, A, model), T_kelvin, unpaired)
 
     return state
 
 
-def _ion_activity(C, idx, mm, z2, frac, h, K, per_total):
+def _pairing_solver(pairing: PlannedPairing, ic_ions, I_offset, model: str, solve_I: bool):
+    """The block's ion pairing at one state, built once per plan.
+
+    Parameters
+    ----------
+    pairing : PlannedPairing
+        The block's ``ion_pairs:``.
+    ic_ions, I_offset
+        The mineral ions and the background of the self-contained ionic
+        strength (:func:`mineral_ionic_strength`).
+    model : str
+        The activity model.
+    solve_I : bool
+        Solve the ionic strength with the pairs (the self-contained ionic
+        strength with an activity model): it counts the unpaired ions and the
+        charged pairs, and sets the activity coefficients the pairs form at.
+        Otherwise the ionic strength given is used as it is.
+
+    Returns
+    -------
+    callable
+        ``pair(C, h, K, T_kelvin, I, A) -> (unpaired, I)``: each paired
+        species' unpaired share by state index, and the ionic strength.
+    """
+    comps = pairing.components
+    n = len(comps)
+    pairs = pairing.pairs
+    incidence = np.zeros((n, len(pairs)))
+    for j, p in enumerate(pairs):
+        incidence[p.cation, j] = 1.0
+        if p.ligand >= 0:
+            incidence[p.ligand, j] = 1.0
+    log_K = np.array([p.log_K for p in pairs])
+    dH = np.array([p.dH for p in pairs])
+    pair_z2 = np.array([p.z2 for p in pairs])
+
+    def pair(C, h, K, T_kelvin, I, A):
+        totals = jnp.stack([jnp.maximum(C[idx], 0.0) / mm for _, idx, mm in comps])
+        totals = jnp.maximum(totals, TOTAL_FLOOR)
+        K_pair = jnp.power(10.0, log_K) * jnp.exp(dH * van_t_hoff_factor(T_kelvin))
+
+        def unpack(z):
+            return jnp.exp(z[:n]), (jnp.exp(z[n]) if solve_I else I)
+
+        def concentrations(u, I_):
+            per_total = activity_per_total(h, K, I_, A, model)
+            out = []
+            for j, p in enumerate(pairs):
+                a_cation = u[p.cation] * per_total(4.0, None)
+                a_ligand = (
+                    K["w"] / h
+                    if p.ligand < 0
+                    else u[p.ligand] * per_total(p.ligand_z2, p.ligand_fraction)
+                )
+                out.append(K_pair[j] * a_cation * a_ligand / per_total(p.z2, None))
+            return jnp.stack(out)
+
+        def shares(u):
+            return {idx: u[k] / totals[k] for k, (_, idx, _) in enumerate(comps)}
+
+        def residual(z):
+            u, I_ = unpack(z)
+            conc = concentrations(u, I_)
+            r = jnp.log(u + incidence @ conc) - jnp.log(totals)
+            if solve_I:
+                I_new = mineral_ionic_strength(C, h, K, ic_ions, I_offset, shares(u))
+                r = jnp.append(r, z[n] - jnp.log(I_new + 0.5 * jnp.sum(pair_z2 * conc)))
+            return r
+
+        z0 = jnp.log(totals)
+        if solve_I:
+            z0 = jnp.append(z0, jnp.log(jnp.maximum(I, 1e-12)))
+        u, I_ = unpack(solve_unpaired(residual, z0))
+        return shares(u), I_
+
+    return pair
+
+
+def _ion_activity(C, idx, mm, z2, frac, aq: Aqueous):
     """The free activity of one ion of the block at the state ``C``.
 
     ``proton`` is the H+ activity itself, ``hydroxide`` is ``Kw / [H+]``, and
     any other ion is its species total (clipped at 0, in mol/L) times its
+    unpaired share (1 unless the block pairs it) and its
     :func:`activity_per_total`.
     """
     if frac == "proton":
-        return h
+        return aq.h
     if frac == "hydroxide":
-        return K["w"] / h
-    return jnp.maximum(C[idx], 0.0) / mm * per_total(z2, frac)
+        return aq.K["w"] / aq.h
+    return jnp.maximum(C[idx], 0.0) / mm * aq.unpaired.get(idx, 1.0) * aq.per_total(z2, frac)
 
 
 def build_activity_derived_fn(
@@ -283,10 +399,9 @@ def build_activity_derived_fn(
     state = _aqueous_state(plan)
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
-        h, K, per_total, _ = state(C, condition_arrays, loc_idx)
+        aq = state(C, condition_arrays, loc_idx)
         return {
-            name: _ion_activity(C, idx, mm, z2, frac, h, K, per_total)
-            for name, idx, mm, z2, frac in activities
+            name: _ion_activity(C, idx, mm, z2, frac, aq) for name, idx, mm, z2, frac in activities
         }
 
     return derived, [a[0] for a in activities], plan.required_fields()
@@ -331,19 +446,19 @@ def build_precipitation_derived_fn(
     state = _aqueous_state(plan)
 
     def derived(C, params, condition_arrays, loc_idx) -> dict:
-        h, K, per_total, T_kelvin = state(C, condition_arrays, loc_idx)
+        aq = state(C, condition_arrays, loc_idx)
 
         # van't Hoff temperature correction of each Ksp (unity when dH_sp = 0):
         # Ksp(T) = Ksp(T_ref) * exp(dH_sp * factor). Same form and reference
         # temperature as the dissociation constants above.
-        vant_hoff = van_t_hoff_factor(T_kelvin)
+        vant_hoff = van_t_hoff_factor(aq.T_kelvin)
 
         out = {}
         for name, Ksp_ref, dH_sp, order, nu, ions, form in minerals:
             Ksp = Ksp_ref * jnp.exp(dH_sp * vant_hoff)
             log_iap = 0.0
             for idx, mm, count, z2, frac in ions:
-                a = _ion_activity(C, idx, mm, z2, frac, h, K, per_total)
+                a = _ion_activity(C, idx, mm, z2, frac, aq)
                 # guard the log against a depleted ion (a -> 0)
                 log_iap = log_iap + count * jnp.log(jnp.maximum(a, 1e-300))
             si = (log_iap - jnp.log(Ksp)) / jnp.log(10.0)  # log10(IAP/Ksp)
