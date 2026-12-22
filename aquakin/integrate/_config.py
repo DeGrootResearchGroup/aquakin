@@ -502,7 +502,7 @@ def with_dtmax(reactor, dtmax):
     Reactor
         The copy.
     """
-    return _clone_reactor(reactor, dtmax=dtmax, integrator=replace(reactor.integrator, dtmax=dtmax))
+    return _clone_reactor(reactor, dtmax=dtmax)
 
 
 def _clone_reactor(reactor, **attributes):
@@ -560,11 +560,17 @@ class SolverAttributes:
     one (``SolverSettings(atol=None)``) is resolved from the current ``rtol``,
     so a later ``rtol`` change moves it too. The reactor sets it up with
     :func:`~aquakin.integrate._solver.init_atol`.
+
+    ``integrator`` is a property too: the :class:`IntegratorConfig` the
+    reactor was given, with the ``dtmax``, ``max_steps``, ``order``,
+    ``factormax`` and ``solver`` it holds now, so a solve that reads the config
+    (the forward sensitivity) runs what ``solve`` runs after any of them is set.
     """
 
     model: CompiledModel
     rtol: float
-    integrator: IntegratorConfig
+    _integrator_given: IntegratorConfig
+    _configured_solver: diffrax.AbstractSolver | None
     diff: DifferentiationConfig
     adjoint: diffrax.AbstractAdjoint | None
     dtmax: float | None
@@ -576,6 +582,33 @@ class SolverAttributes:
     _atol_given: Any
     _resolve_atol: Callable[..., jnp.ndarray]
     _default_reference_scale: float | None
+
+    @property
+    def integrator(self) -> IntegratorConfig:
+        """The integrator configuration the reactor's solves run with.
+
+        The config the reactor was given (``SolverSettings.integrator``), with
+        the step settings it holds now. The solver is the one ``solve`` uses
+        (``self.solver``, already configured, so ``persistent_newton`` is
+        carried in it), so one setting has one value whichever reads it.
+        While the reactor holds the settings it was given, this is the given
+        config itself.
+        """
+        given = self._integrator_given
+        held = (self.dtmax, self.max_steps, self.order, self.factormax)
+        if held == (given.dtmax, given.max_steps, given.order, given.factormax) and (
+            self.solver is self._configured_solver
+        ):
+            return given
+        return replace(
+            given,
+            dtmax=self.dtmax,
+            max_steps=self.max_steps,
+            order=self.order,
+            factormax=self.factormax,
+            solver=self.solver,
+            persistent_newton=False,
+        )
 
     @property
     def atol(self) -> jnp.ndarray:
@@ -700,7 +733,6 @@ class Reactor(Protocol):
     model: CompiledModel
     rtol: float
     atol: float | jnp.ndarray
-    integrator: IntegratorConfig
     diff: DifferentiationConfig
     adjoint: diffrax.AbstractAdjoint | None
     dtmax: float | None
@@ -709,6 +741,12 @@ class Reactor(Protocol):
     factormax: float | None
     solver: diffrax.AbstractSolver | None
     atol_reference_scale: float | None
+
+    @property
+    def integrator(self) -> IntegratorConfig:
+        """The integrator configuration the reactor's solves run with
+        (:attr:`SolverAttributes.integrator`); read-only."""
+        ...
 
     def solve(
         self, C0: jnp.ndarray, *args: Any, **kwargs: Any
