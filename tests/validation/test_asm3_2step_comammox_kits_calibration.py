@@ -37,8 +37,8 @@ A ``theta`` correction has no optimum, so it multiplies the 20 degC rate by
 five at 37 degC, the organism's optimum (Extended Data Fig. 3a), where a
 mainstream-range ``mu_CMX`` then cannot match a rate measured at that optimum.
 The model's temperature correction is meant for about 10-30 degC, so this
-37 degC rate lies outside its stated range; no published comammox data at
-mainstream temperatures support a form with an optimum.
+37 degC rate lies outside its stated range; we found no published comammox
+data at mainstream temperatures to support a form with an optimum.
 
 References
 ----------

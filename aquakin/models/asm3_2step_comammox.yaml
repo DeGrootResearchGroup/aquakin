@@ -40,9 +40,9 @@ model:
     assayed N. inopinata, a moderately thermophilic isolate, at its 37 degC
     optimum, outside that range, so the model does not reproduce their maximum
     rate there (it is about five times higher); their ammonium affinity, which
-    carries no temperature correction, it does reproduce. No published comammox
-    kinetics at several mainstream temperatures exist to support a form with an
-    optimum.
+    carries no temperature correction, it does reproduce. We found no published
+    comammox kinetics at several mainstream temperatures to support a form with
+    an optimum (three candidate sources have not yet been read).
   references:
     - "Kits, K.D., Sedlacek, C.J., Lebedeva, E.V., et al. (2017). Kinetic analysis of a complete nitrifier reveals an oligotrophic lifestyle. Nature 549(7671), 269-272."
     - "Daims, H., Lebedeva, E.V., Pjevac, P., et al. (2015). Complete nitrification by Nitrospira bacteria. Nature 528(7583), 504-509."

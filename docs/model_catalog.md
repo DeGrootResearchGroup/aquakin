@@ -345,9 +345,9 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   below the 0.15–0.69 d⁻¹ literature range. The growth rate's `theta`
   temperature correction has no optimum and is meant for about 10–30 °C;
   Kits et al. assayed at the organism's 37 °C optimum, outside that range, so
-  the model's rates are not validated against their data. No published
-  comammox kinetics at several mainstream temperatures support a form with an
-  optimum.
+  the model's rates are not validated against their data. We found no
+  published comammox kinetics at several mainstream temperatures to support a
+  form with an optimum.
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
