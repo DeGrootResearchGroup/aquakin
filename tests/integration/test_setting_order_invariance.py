@@ -16,8 +16,16 @@ for bit, that of a reactor built at the tight value. That result must also
 differ from the loose reactor's, so a route the setting does not reach is not
 counted as a pass. ``rtol`` and ``atol`` are checked; the integrator settings
 ``solve_sensitivity`` reads only at construction are #1674.
+
+Reactors of one model with the same settings share their compiled programs, so
+an edit must not leak through them either: after one reactor's setting is
+changed and run, a fresh reactor built with that setting must give what a
+reactor of its own (on a copy of the model, so sharing nothing) gives. The
+dispersed-flow limiter's scale, once fixed at construction, was carried this
+way to every later reactor with those settings (#1707).
 """
 
+import dataclasses
 import inspect
 
 import jax.numpy as jnp
@@ -113,11 +121,7 @@ _ROUTE_NAMES = ("solve", "solve_sensitivity", "step")
 
 #: Routes that fail on a known open bug, left out until its fix lands and put
 #: back by the change that merges the fix (never skipped or xfailed).
-AWAITING_FIX = {
-    ("DispersedFlowReactor", "solve_sensitivity"): (
-        "reported: the flux limiter's scale is fixed from the atol at construction"
-    ),
-}
+AWAITING_FIX: dict[tuple[str, str], str] = {}
 
 
 def _reactors_with_settings() -> set[str]:
@@ -161,3 +165,25 @@ def test_a_setting_changed_after_a_solve_reaches_the_next(simple_model, route, s
     )
     assert not np.array_equal(before, built), f"{name}: {setting} does not change this route"
     np.testing.assert_array_equal(after, built)
+
+
+@pytest.mark.parametrize("setting", sorted(SETTINGS))
+@pytest.mark.parametrize("route", sorted(set(ROUTES) - set(AWAITING_FIX)), ids="-".join)
+def test_an_edited_reactor_s_programs_do_not_reach_a_fresh_one(simple_model, route, setting):
+    """A reactor built at the tight setting after another was loosened, run,
+    tightened and run again gives, bit for bit, what a reactor sharing no
+    program with them gives."""
+    name, _ = route
+    loose, tight = SETTINGS[setting]
+    run = ROUTES[route]
+    params = simple_model.default_parameters()
+    isolated = BUILDERS[name](
+        dataclasses.replace(simple_model), aquakin.SolverSettings(**{setting: tight})
+    )
+    alone = np.asarray(run(isolated, params))
+    edited = BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: loose}))
+    run(edited, params)
+    setattr(edited, setting, tight)
+    run(edited, params)
+    fresh = BUILDERS[name](simple_model, aquakin.SolverSettings(**{setting: tight}))
+    np.testing.assert_array_equal(np.asarray(run(fresh, params)), alone)
