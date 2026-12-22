@@ -126,6 +126,13 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def decay_with_prior():
+    """The A -> B model with a declared prior far from its rate constant, once
+    per session: the reactor and plant tests of when a declared prior applies."""
+    return aquakin.load_model_from_file(FIXTURES / "decay_with_prior_model.yaml")
+
+
+@pytest.fixture(scope="session")
 def reference_one_model():
     """``A -> B`` at ``k [A]`` with both reference concentrations at 1, so the
     default ``atol`` of each species is ``rtol``, once per session (in
