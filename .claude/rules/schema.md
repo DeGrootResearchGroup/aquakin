@@ -36,7 +36,7 @@ shipped model is: `docs/model_catalog.md`.
   `time_unit`** (`test_units_check.py::test_shipped_models_are_unit_clean`),
   because the plant unit audit relies on both. What it skipped is
   `units_coverage`; each model's fully checked count is a ratchet
-  (`RECORDED_COVERAGE`, `tests/unit/test_rate_units_audit.py`): raise it.
+  (`RECORDED_FLOOR_COVERAGE`, `tests/unit/test_rate_units_audit.py`): raise it.
 - **Do not reach for `units_acknowledged:` first.** Check the parameter units
   against the model's source: a finding is usually a mislabelled unit, not a
   property of the rate (the ASM2d-TUD findings were: `qPP` / `mAN` are
