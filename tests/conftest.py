@@ -298,6 +298,12 @@ def ozone_bromate():
     return aquakin.load_model("ozone_bromate")
 
 
+@pytest.fixture(scope="session")
+def uv_h2o2():
+    """The shipped UV/H2O2 model."""
+    return aquakin.load_model("uv_h2o2")
+
+
 @pytest.fixture(scope="module")
 def bsm2_asm1():
     """ASM1 with its temperature corrections referenced to BSM2's 15 °C. Built

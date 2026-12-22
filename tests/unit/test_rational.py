@@ -205,7 +205,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_bounded": _IMPLICIT,
     "precipitation_metal_phosphate_equilibrium": _IMPLICIT,
     "precipitation_struvite_calcite": _IMPLICIT,
-    "uv_h2o2": ((), {}),
+    "uv_h2o2": (("pKa_H2O2", "pKa_HO2", "pKa_H2CO3", "pKa_HCO3"), {}),
     "wats_sewer": _IMPLICIT,
 }
 

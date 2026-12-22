@@ -148,7 +148,7 @@ uv_sol, S = uv_reactor.solve_sensitivity(
     t_eval=jnp.linspace(0.0, 5.0, 6), params=uv.default_parameters(),
     sens_params=["H2O2_photolysis.k_photo", "OH_target.k_OH_target"],
 )
-S.shape    # (6, 4, 2): (n_t, n_species, n_sens_params)
+S.shape    # (6, 7, 2): (n_t, n_species, n_sens_params)
 
 # The same with by-name accessors:
 res = aquakin.forward_sensitivity(
