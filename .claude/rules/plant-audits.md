@@ -186,8 +186,8 @@ paths:
   kinetic unit takes part, and the digester narrows the components to COD and
   its volumes to `_state_volume_vector`) and `units.OxygenTransferUnit`
   (`oxygen_transfer(t, state, inputs, params, signals) -> (oxygen, stripped)`
-  per volume, `required_signals`; `AerationUnit` and the SBR). Both are
-  evaluated over the saved times by `unit_terms` (which `sbr.storage_report` shares), fed what `rhs` is fed, so
+  per volume, `required_signals`; `AerationUnit` and the SBR). Both are read at each
+  saved time by `boundary_flux.boundary_terms_at` from the `unit_sweep` the `rhs` reads, fed what `rhs` is fed, so
   `AerationUnit.oxygen_transfer` returns its `aeration_term` (temperature
   correction and declared gases included) rather than rebuilding `kla*(sat-C)`. A variable-volume or
   time-phased unit must read its volume and phase from the `state` and `t` it
@@ -203,9 +203,9 @@ paths:
   as the headspace digester's outlet has none), and `balance._flux` counts no gas-phase species at a
   boundary, in or out: no unit takes gas from its feed.
   **Every per-time term is one `jax.vmap` over the saved times, never a loop
-  over them** (#1287): the influents through `flow_setpoint.plant_influent_over_times` (at the run's `params`),
-  a unit's `reaction_volumes` and `gas_export` through `_over_saved_states`,
-  a signal-driven dose through `dose_flow_series`, then one trapezoid. A loop
+  over them** (#1287): every flux term from `boundary_flux.boundary_terms` (one `unit_sweep` per
+  saved time), the dose through `dose_flow_series`, then one trapezoid. A new flux term joins
+  `BoundaryTerms`, read from that sweep, never a reconstruction of its own. A loop
   with an eager call per time took minutes on a run saved every 15 min, so
   those unit methods must trace (no `float()` of the state or parameters).
 - **`derived_COD` / `derived_BOD` (`metrics.py`) read the model, never a list
