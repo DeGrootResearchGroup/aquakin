@@ -71,29 +71,23 @@ What does not match is not asserted here; it is reported in #1630 with the
 numbers, for the owner to decide on the model:
 
 - Meijer's lab-scale set cannot be run in the aerobic and anoxic phases: its
-  poly-P storage has its own K_PO (3.1 g P/m3) and g_PP, and its glycogen
-  formation another form (eq. 6.1), neither of which the shipped model has.
-  The calibration checks below show which of the misses there are parametric
-  and which need that structure:
-- After the phosphate is taken up (from about 0.12 d), the model's aerobic PHA
-  consumption stops while the measured PHB keeps falling (Smolders 8 d: 249
-  against 90 g COD/m3 at the end; 20 d: 238 against 108), and glycogen
-  formation goes on from PAO biomass, releasing its nitrogen: the modelled
-  ammonium rises (8 d: 17.7 to 22.7; 20 d: 15.3 to 27.0) where the measured
-  one falls (to 12.4 and 8.8). PHA consumption needs external phosphate
-  (Meijer's Table 7b, rate 17, as published), which poly-P storage takes down
-  to its 0.01 g P/m3 half-saturation; Meijer's Table 6b gives poly-P storage
-  its own K_PO of 1.0 g P/m3, which the shipped model does not have.
-- The anoxic phosphate uptake (Kuba) stops with phosphate left over: at the
-  last sample (0.212 d at 8 d, 0.187 d at 14 d) the model has 34 and 25
-  g P/m3 at 20 degC (53 and 51 at 25 degC) where the measured phosphate is 1.0
-  and 1.9 (RMS deviation 27 % and 21 % of the plateau). The modelled minimum
-  comes earlier (32.5 at 0.185 d, 22.4 at 0.163 d); the phosphate rises again
+  poly-P storage has another K_PO (3.1 g P/m3, against Table 6b's 1.0) and
+  its glycogen formation another form (eq. 6.1). The calibration checks below
+  show that the misses there are parametric. With the shipped defaults:
+- After the phosphate is taken up, the aerobic PHA consumption slows too
+  early (Smolders 8 d: 185 against 90 g COD/m3 at the end; 20 d: 160 against
+  108), and glycogen formation outruns growth, so the modelled ammonium rises
+  (8 d: 17.7 to 19.1; 20 d: 15.3 to 23.0) where the measured one falls (to
+  12.4 and 8.8). The aerobic PHB at 8 d misses (RMS 18 % of the plateau).
+- The anoxic phosphate uptake at Kuba 8 d stops with phosphate left over: at
+  the last sample (0.212 d) the model has 31 g P/m3 at 20 degC (43 at 25
+  degC) where the measured phosphate is 1.0 (RMS 24 % of the plateau). The
+  modelled minimum comes earlier (30 at 0.185 d); the phosphate rises again
   once the nitrate is used up.
 - The anoxic nitrate (Kuba) is consumed faster than measured: its peak is
-  10.3 g N/m3 against the measured 16.6 at 8 d and 1.1 against 6.7 at 14 d
-  (20 degC; about 1 at 25 degC), an RMS deviation of 28 % and 43 % of the
-  measured peak.
+  9.9 g N/m3 against the measured 16.6 at 8 d and 1.0 against 6.7 at 14 d
+  (20 degC; about 1 or less at 25 degC), an RMS deviation of 29 % and 44 % of
+  the measured peak.
 - The anaerobic phosphate release at Smolders 8 and 20 d is 10 % and 14 %
   below the measured plateau, with the shipped and the lab-scale set alike:
   the 0.35 g P/g COD released per acetate is Meijer's own (Table 5,
@@ -109,8 +103,9 @@ numbers, for the owner to decide on the model:
   half-saturation of 32 g COD/m3 (Table 6c) would make it, where the shipped
   4 g COD/m3 keeps it near zero order.
 - The ammonium uptake in every Smolders cycle, the aerobic phosphate uptake at
-  Smolders 5 and 8 d, the aerobic glycogen at 20 d (the model raises it by 283
-  g COD/m3 where the measured one barely moves), and the poly-P left after
+  Smolders 5 and 8 d (RMS 15 % and 11 % of the plateau), the aerobic
+  glycogen at 20 d (the model raises it by 290 g COD/m3 where the measured one
+  barely moves), and the poly-P left after
   the anaerobic phase at Smolders 5 d (79 against 63 g P/m3) and Kuba 8 d
   (167 against 149).
 - The anaerobic glycogen at Smolders 20 d is not tested: the measured value
@@ -123,19 +118,17 @@ shipped model's own rate constants, chosen as the ones the miss implicates and
 kept to the ones the data identify (KP_H, also tried, has no finite standard
 error), are fitted within literature ranges (``CALIBRATION_BOUNDS``):
 
-- parametric (the fit reaches the data within the tolerances above, every
-  parameter in range and off its bounds, asserted): the acetate uptake at
-  Smolders 5 and 20 d (qAc 4.73 and 5.60); the aerobic phase at Smolders 5 d
-  (qPHA 7.3, qGLY 0.65, qPP 0.125); the anoxic phase at Kuba 8 d (qPP 0.224,
-  etaNO_PAO 0.69, qGLY 2.1), its nitrate peak included. ``CALIBRATED`` holds
-  the values with their standard errors; qGLY is weakly identified (+-80 %).
-- not reached (the fit converges in range and off its bounds, but misses):
-  the aerobic phosphate at Smolders 8 and 20 d (RMS 13 % of the plateau,
-  qPP falling to 0.04-0.06 to keep phosphate for PHA consumption); the anoxic
-  nitrate at Kuba 14 d (20 % of its peak). Adding KP_H only takes it to its
-  upper bound (3.1 g P/m3, Meijer's lab K_PO) without reaching the data. So
-  these misses need the model's structure (poly-P storage with its own
-  phosphate affinity, a glycogen form like Meijer's eq. 6.1), not other values.
+- every case reaches the data within the tolerances above, every parameter
+  in range and off its bounds (asserted): the acetate uptake at Smolders 5
+  and 20 d (qAc 4.73 and 5.60); the aerobic phase at Smolders 5, 8 and 20 d;
+  the anoxic phase at Kuba 8 and 14 d, its nitrate peak included.
+  ``CALIBRATED`` holds the values with their standard errors; qGLY is weakly
+  identified. So with the reference model's structure every miss with the
+  shipped defaults is parametric: the model can match all five cycles with
+  in-range values of its own rate constants. (Before the model's poly-P
+  storage and glycogen formation took the reference forms, the aerobic
+  phosphate at 8 and 20 d and the anoxic nitrate at 14 d could not be
+  reached.)
 
 References
 ----------
@@ -289,11 +282,6 @@ REL_TOL = 0.10
 #: Measured glycogen is uncertain by up to 50 % (Murnleitner et al. 1997, p. 446).
 GLYCOGEN_REL_TOL = 0.5
 N_SAVE = 91  # saved points per phase
-
-
-@pytest.fixture(scope="module")
-def asm2d_tud():
-    return aquakin.load_model("asm2d_tud")
 
 
 def _anaerobic_end(data):
@@ -654,7 +642,7 @@ def test_second_phase_glycogen_formation_matches(cycles, case):
     assert _best(cycles, case, error) <= GLYCOGEN_REL_TOL
 
 
-@pytest.mark.parametrize("case", ["smolders-20d"])
+@pytest.mark.parametrize("case", ["kuba-14d", "smolders-20d"])
 def test_second_phase_phosphate_uptake_matches(cycles, case):
     """The aerobic or anoxic phosphate profile is within 10 % of the anaerobic
     plateau in RMS deviation."""
@@ -663,7 +651,7 @@ def test_second_phase_phosphate_uptake_matches(cycles, case):
     assert rms <= REL_TOL
 
 
-@pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d"])
+@pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d", "smolders-20d"])
 def test_second_phase_phb_consumption_matches(cycles, case):
     """The aerobic or anoxic PHB profile is within 10 % of the anaerobic
     plateau in RMS deviation."""
@@ -702,10 +690,15 @@ CALIBRATION_BOUNDS = {
 CALIBRATED = {
     "smolders-5d": {
         "anaerobic": {"qAc": (4.73, 0.04)},
-        "aerobic": {"qPHA": (7.3, 1.7), "qGLY": (0.65, 0.52), "qPP": (0.125, 0.016)},
+        "aerobic": {"qPHA": (7.4, 1.6), "qGLY": (0.82, 0.53), "qPP": (0.136, 0.019)},
     },
-    "smolders-20d": {"anaerobic": {"qAc": (5.60, 0.04)}},
-    "kuba-8d": {"anoxic": {"qPP": (0.224, 0.032), "etaNO_PAO": (0.69, 0.21), "qGLY": (2.1, 1.7)}},
+    "smolders-8d": {"aerobic": {"qPHA": (5.8, 0.9), "qGLY": (0.79, 0.27), "qPP": (0.053, 0.008)}},
+    "smolders-20d": {
+        "anaerobic": {"qAc": (5.60, 0.04)},
+        "aerobic": {"qPHA": (5.9, 1.2), "qGLY": (0.24, 0.13), "qPP": (0.068, 0.011)},
+    },
+    "kuba-8d": {"anoxic": {"qPP": (0.27, 0.05), "etaNO_PAO": (0.54, 0.17), "qGLY": (1.2, 1.6)}},
+    "kuba-14d": {"anoxic": {"qPP": (0.157, 0.013), "etaNO_PAO": (0.72, 0.13), "qGLY": (2.7, 1.1)}},
 }
 
 #: The free parameters of each phase's fit.
@@ -857,13 +850,15 @@ def test_calibration_check_acetate_uptake_rate_reaches_the_data(asm2d_tud, srt):
     assert _rms(cycle, case, "Ac", "SA", 0.0, SMOLDERS_ANAEROBIC, ACETATE_FED) <= REL_TOL
 
 
-def test_calibration_check_aerobic_rates_reach_the_smolders_5d_data(asm2d_tud):
+@pytest.mark.parametrize("srt", [5, 8, 20])
+def test_calibration_check_aerobic_rates_reach_the_smolders_data(asm2d_tud, srt):
     """Calibration, not validation: fitting qPHA, qGLY and qPP (literature
-    ranges, off their bounds) brings the Smolders 5 d aerobic PHB and
-    phosphate within 10 % of their plateaus in RMS (4.2 % and 5.3 %)."""
-    fit, plant, y0, times, obs = calibrate_aerobic(asm2d_tud, 5)
+    ranges, off their bounds) brings each Smolders cycle's aerobic PHB and
+    phosphate within 10 % of their plateaus in RMS (5 d: 2.3 % and 3.4 %;
+    8 d: 7.6 % and 8.9 %; 20 d: 4.6 % and 7.7 %)."""
+    fit, plant, y0, times, obs = calibrate_aerobic(asm2d_tud, srt)
     _assert_fit_inside_its_ranges(fit, AEROBIC_FIT)
-    case = "smolders-5d"
+    case = f"smolders-{srt}d"
     scales = {"PHB": _plateau(case, "PHB"), "PO4": _plateau(case, "PO4")}
     rms = _fitted_rms(
         fit, plant, "tank", y0, times, obs, AEROBIC_CHANNELS, scales,
@@ -872,14 +867,16 @@ def test_calibration_check_aerobic_rates_reach_the_smolders_5d_data(asm2d_tud):
     assert max(rms.values()) <= REL_TOL, rms
 
 
-def test_calibration_check_anoxic_rates_reach_the_kuba_8d_data(asm2d_tud):
+@pytest.mark.parametrize("srt", [8, 14])
+def test_calibration_check_anoxic_rates_reach_the_kuba_data(asm2d_tud, srt):
     """Calibration, not validation: fitting qPP, etaNO_PAO and qGLY
-    (literature ranges, off their bounds) brings the Kuba 8 d anoxic phosphate
-    and PHB within 10 % of their plateaus and the nitrate within 10 % of its
-    measured peak in RMS (4.0 %, 2.1 % and 4.9 %), at 20 degC."""
-    fit, plant, y0, times, obs = calibrate_anoxic(asm2d_tud, 8, KUBA_T[0])
+    (literature ranges, off their bounds) brings each Kuba cycle's anoxic
+    phosphate and PHB within 10 % of their plateaus and the nitrate within 10 %
+    of its measured peak in RMS, at 20 degC (8 d: 3.9 %, 2.6 % and 4.9 %;
+    14 d: 5.5 %, 1.3 % and 6.1 %)."""
+    fit, plant, y0, times, obs = calibrate_anoxic(asm2d_tud, srt, KUBA_T[0])
     _assert_fit_inside_its_ranges(fit, ANOXIC_FIT)
-    case = "kuba-8d"
+    case = f"kuba-{srt}d"
     scales = {
         "PO4": _plateau(case, "PO4"),
         "NO3": np.nanmax(obs[:, 1]),

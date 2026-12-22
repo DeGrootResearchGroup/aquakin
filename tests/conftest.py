@@ -255,6 +255,12 @@ def asm2d():
 
 
 @pytest.fixture(scope="session")
+def asm2d_tud():
+    """The shipped TU Delft ASM2d (Meijer 2004)."""
+    return aquakin.load_model("asm2d_tud")
+
+
+@pytest.fixture(scope="session")
 def asm2d_chemp():
     """The shipped ASM2d with saturation-driven chemical-P precipitation."""
     return aquakin.load_model("asm2d_chemp")
