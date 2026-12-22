@@ -1,30 +1,34 @@
-"""Single-stage partial-nitritation/anammox (PN/A) sidestream deammonification.
+"""Single-stage partial-nitritation/anammox (PN/A) under continuous low aeration.
 
 A continuously-fed, low-dissolved-oxygen CSTR with a clarifier returning its
-sludge, treating a high-ammonium sidestream
-(e.g. digester reject water) by autotrophic nitrogen removal -- no organic carbon.
-Three groups coexist in one tank: ammonia oxidisers (AOB) partially nitritate the
-ammonium to nitrite, anammox combines the remaining ammonium with that nitrite to
-N2, and nitrite oxidisers (NOB) are out-competed for nitrite and wash out.
+sludge, treating a high-ammonium sidestream (e.g. digester reject water) with no
+organic carbon. PN/A needs three groups in one tank: ammonia oxidizers (AOB)
+partially nitritate the ammonium to nitrite, anammox combines the remaining
+ammonium with that nitrite to N2, and nitrite oxidizers (NOB) are out-competed
+and wash out.
 
-The process is controlled by three couplings that this run demonstrates:
+This run shows why continuous low aeration does **not** reach PN/A in a
+well-mixed suspended tank. The AOB need some dissolved oxygen (kLa = 4/d holds
+it near 0.03 gO2/m3), but anammox is strongly, reversibly oxygen-inhibited: it
+shows no activity at 0.5 % air saturation (Strous et al. 1997), and the model's
+inhibition constant, fitted to those batches, leaves it only a few per cent of
+its activity at this oxygen. So the AOB make nitrite that anammox cannot use:
+nitrite accumulates to about half the feed, and only about a tenth of the nitrogen is
+removed. No continuous aeration rate fixes it (less air starves the AOB, more
+inhibits anammox further).
 
-* Sludge retention keeps the slow-growing anammox. Its maximum growth rate is
-  0.065/d at 33 C (Strous et al. 1998), about 0.049/d at 30 C, and in the low-DO
-  tank the oxygen inhibition leaves only a fraction of that, so the tank's own
-  30 d hydraulic retention would wash it out. The clarifier returns the sludge
-  and wastes 10 % of its underflow, a sludge age of about five months.
-* Low aeration holds the dissolved oxygen near ~0.045 gO2/m3. Anammox is strongly
-  (reversibly) oxygen-inhibited (no activity at 0.5 % air saturation, Strous et
-  al. 1997), so DO must stay low; it also limits nitratation. The window is
-  narrow: at kLa = 6/d nitrite builds up to over 300 g N/m3 and the removal
-  falls to about a third.
-* Limited feed alkalinity caps nitritation at roughly half the ammonium (AOB stop
-  when the alkalinity is spent), supplying anammox with a ~1:1.3 NH4:NO2 mix.
+Full-scale single-stage PN/A does run at a measurable bulk oxygen, because the
+anammox sit inside granules or a biofilm that the oxygen does not reach: the
+ammonium removal Lu et al. (2018) measured in a granular reactor is 5 to 15
+times what this model gives at that reactor's bulk oxygen. A well-mixed model
+has no such shielding.
+To run PN/A in one suspended tank, separate the two steps in time:
+``pna_intermittent_aeration.py`` switches this tank to an aeration cycle and
+restores the removal.
 
-NOB suppression here is competitive: anammox keeps nitrite low, starving the NOB,
-which (with the low DO) wash out. The residual effluent nitrate is the anammox
-autotrophic-growth byproduct (~0.26 mol per mol N removed), not NOB activity.
+The other two couplings still hold: the sludge return keeps the slow-growing
+anammox (0.065/d at 33 C, Strous et al. 1998; the tank's 30 d hydraulic
+retention alone would wash it out), and the NOB, starved of oxygen, wash out.
 """
 import jax.numpy as jnp
 
@@ -33,7 +37,7 @@ from aquakin.plant import Aeration, CSTRUnit, IdealClarifier, InfluentSeries, Pl
 
 net = aquakin.load_model("asm3_2step_anammox")
 
-# One low-DO CSTR (V/Q = 30 d HRT; kLa = 4/d holds DO ~ 0.045) and an ideal
+# One low-DO CSTR (V/Q = 30 d HRT; kLa = 4/d holds DO ~ 0.03) and an ideal
 # clarifier: its underflow returns to the tank, less 10 % wasted.
 V, Q = 3000.0, 100.0
 solids = [s for s, phase in net.species_phases.items() if phase == "particulate"]
@@ -75,11 +79,10 @@ x = lambda s: float(mixed.C_named(s)[-1])
 tin_eff = g("SNH4") + g("SNO2") + g("SNO3")
 removal = 100.0 * (NH4_IN - tin_eff) / NH4_IN
 
-print("Single-stage PN/A sidestream deammonification (30 C, HRT 30 d, sludge returned)")
+print("Single-stage PN/A, continuous low aeration (30 C, HRT 30 d, sludge returned)")
 print(f"  feed: {NH4_IN:.0f} g NH4-N/m3, no organic carbon")
 print(f"  effluent  NH4 {g('SNH4'):6.1f}  NO2 {g('SNO2'):6.1f}  NO3 {g('SNO3'):6.1f}  "
       f"N2 {g('SN2'):6.1f}  (g N/m3), DO {x('SO2'):.3f} gO2/m3")
 print(f"  biomass   AOB {x('XAOB'):6.1f}  NOB {x('XNOB'):6.1f}  AMX {x('XAMX'):6.1f}  (g COD/m3, in the tank)")
-print(f"  total inorganic-N removal: {removal:.0f}%  (autotrophic, no carbon)")
-print(f"  NOB {'washed out' if x('XNOB') < 1.0 else 'present'}; "
-      f"effluent nitrate is the anammox byproduct (~26% of N removed)")
+print(f"  total inorganic-N removal: {removal:.0f}%: nitrite accumulates, because the")
+print("  oxygen the AOB need inhibits anammox; see pna_intermittent_aeration.py")

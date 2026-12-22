@@ -230,7 +230,6 @@ RECORDED = {
     "examples/plant_parameter_override.py": 1,
     "examples/plantwide/models/_make_plantwide_bio_p.py": 1,
     "examples/plantwide/models/_make_plantwide_nitrite.py": 2,
-    "examples/pna_sidestream.py": 2,
     "examples/scenario_monte_carlo.py": 1,
     "examples/sensitivity_demo.py": 2,
     "scripts/_bsm2_window.py": 2,

@@ -52,7 +52,7 @@ parameters:
   b_AMX_O2:     {value: 0.003, units: "1/d", bounds: [1.0e-4, 0.05], transform: positive_log}
   K_NH4_AMX:    {value: 0.07,  units: "g_N/m3",  bounds: [0.005, 1.0],  transform: positive_log}
   K_NO2_AMX:    {value: 0.05,  units: "g_N/m3",  bounds: [0.005, 1.0],  transform: positive_log}
-  K_O2_AMX_inh: {value: 0.01,  units: "g_O2/m3", bounds: [0.001, 1.0],  transform: positive_log}
+  K_O2_AMX_inh: {value: 0.002, units: "g_O2/m3", bounds: [0.001, 1.0],  transform: positive_log, reference: "Strous, van Gerven, Kuenen & Jetten (1997), Appl. Environ. Microbiol. 63(6), 2446-2448, Fig. 2: no activity at 0.5 % air saturation; 0.002 is the 95 % profile-likelihood upper limit of the constant fitted to both panels (the data bound it only from above)"}
   # Stoichiometry. Y_AMX (g COD biomass / g NH4-N) and f_NO3_AMX (the Strous
   # NO3-produced : NH4-consumed mol ratio, ~0.26) together set the canonical
   # NH4 : NO2 : NO3 ~ 1 : 1.32 : 0.26 anammox stoichiometry.
