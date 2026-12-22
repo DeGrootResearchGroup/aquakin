@@ -127,6 +127,15 @@ what lets metal hydroxides (Fe(OH)₃, Al(OH)₃) and hydroxide-bearing minerals
 `species`-optional subset), imported by the Pydantic schema so an unknown
 `fraction` (or an undeclared `species`) is a load-time error.
 
+**Free-ion activity fields (`activities:`).** An entry exposes one ion's
+activity as the condition field `{<name>}`, for a hand-written rate (surface
+adsorption reads H2PO4⁻). It is planned as a `PlannedActivity` and computed by
+`build_activity_derived_fn` through the same `_ion_activity` as a mineral's ion,
+so the two cannot disagree. **It must stay read-only**: it is never added to the
+ionic strength, so declaring one changes no `SI_`/`R_`. `dihydrogen_phosphate`
+and `hydrogen_phosphate` are fractions like any other, valid for a mineral ion
+too; a pH special is refused, since an activity reads a species total.
+
 **Composition with speciation.** `precipitation:` is wired in a `_compile_precipitation`
 stage in `core/compiler.py` *after* `_compile_speciation`, so when both blocks
 are present the precipitation reads the **charge-balance pH** the speciation
@@ -148,29 +157,16 @@ integer counts: never scale it for units**, since the mass balance and the SI
 exponents must be one matrix for the convex formulation to hold. Equal factors
 convert by exactly 1, keeping the mol/m3 models' numbers bit-identical.
 
-**Chemical-P removal model + AD limitation at extreme supersaturation.**
+**Chemical-P removal model: forward only under the power law.**
 [`precipitation_metal_phosphate.yaml`](aquakin/models/precipitation_metal_phosphate.yaml)
-is the second worked model: ferric / aluminium dosing precipitates
-orthophosphate as the very insoluble phosphates FePO₄ / AlPO₄ (after the
-plant-wide P/S/Fe extension of Flores-Alsina et al. 2016), while the same dosed
-metal competes to form the hydroxides Fe(OH)₃ / Al(OH)₃ (the `hydroxide`
-fraction). The metal hydroxide buffers the free metal, so it sets a
-**pH-dependent floor** on the achievable phosphate — chemical-P removal worsens
-at higher pH (more OH⁻) and needs a metal dose in excess of stoichiometric. Its
-forward behaviour is exact (P removal, the pH trend, machine-precision Fe/Al/P
-conservation), but the metal phosphates are so insoluble that a far-from-
-equilibrium dose sits at `SI ~ 14`, where the SI-driven rate Jacobian is `~1e13`:
-the L-stable `Kvaerno5` damps this so the **forward solve is fine**, but **no
-sensitivity method survives the initial transient** (reverse adjoint, even with a
-`dtmax` cap; and the cap-free `forward_sensitivity`/`DirectAdjoint` — all return
-non-finite). This is the extreme end of the documented stiff-AD spectrum and is
-intrinsic to the chemistry (lowering `order` 2→1 cuts the Jacobian ~7 decades and
-still fails). So with the **default power-law** kinetics this model is a
-forward-simulation demonstration; `precipitation_struvite_calcite` (modest
-`SI ~ 1–3`) remains the differentiable / calibratable power-law example. The
-`hydroxide` *engine* path is itself AD-clean at moderate supersaturation
-(verified on a mild `M(OH)₂` toy in the test suite — `jax.grad` through the solve
-is finite).
+precipitates FePO₄ / AlPO₄ while the dosed metal competes to form Fe(OH)₃ /
+Al(OH)₃ (the `hydroxide` fraction), which sets a pH-dependent floor on the
+phosphate. Its forward solve is exact, but a far-from-equilibrium dose sits at
+`SI ~ 14`, where the rate Jacobian is `~1e13` and no sensitivity method survives
+the transient (lowering `order` does not help): the stiffness is in the
+chemistry. Do not present this model as differentiable or calibratable;
+`precipitation_struvite_calcite` (`SI ~ 1–3`) is the power-law example for
+that, and the two opt-ins below are the differentiable forms.
 
 ### Differentiable ultra-insoluble precipitation — algebraic equilibrium + bounded driver (#295)
 
