@@ -261,8 +261,15 @@ def _flux(Q, C, content_vec, model):
     (the ADM1 digester's dilution skips its gas states) and sends none out with
     its liquid, so a value an influent gives one is not an inflow.
     """
+    return np.asarray(Q) * (np.asarray(C) @ _liquid_content(content_vec, model))
+
+
+def _liquid_content(content_vec, model):
+    """``content_vec`` with the gas-phase species of ``model`` at zero: what a
+    liquid stream of ``model`` carries of the component per unit concentration
+    (:func:`_flux`)."""
     gas = np.asarray([model.species_phases.get(sp) == "gas" for sp in model.species])
-    return np.asarray(Q) * (np.asarray(C) @ np.where(gas, 0.0, content_vec))
+    return np.where(gas, 0.0, content_vec)
 
 
 def _models_and_params(plant, params):
@@ -520,18 +527,24 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
     exported))``.
     """
 
-    def grams(kind, name, model):
+    def grams(kind, name, model, liquid=False):
         moved = flux.over_window(kind, name)
-        return {q: float(moved @ content[model.name][q]) for q in comps}
+        weights = content[model.name]
+        if liquid:  # a stream at the boundary carries no gas phase, as _flux counts it
+            return {q: float(moved @ _liquid_content(weights[q], model)) for q in comps}
+        return {q: float(moved @ weights[q]) for q in comps}
 
-    influents = {name: grams("influent", name, plant.influents[name].model) for name in in_names}
+    influents = {
+        name: grams("influent", name, plant.influents[name].model, liquid=True) for name in in_names
+    }
     dosing = {
-        name: grams("dose", name, plant.units[name].model) for name in flux.layout.named("dose")
+        name: grams("dose", name, plant.units[name].model, liquid=True)
+        for name in flux.layout.named("dose")
     }
     outlets = {}
     for ep in effluent_ports:
         unit, port = plant._parse_endpoint(ep, role="source")
-        outlets[ep] = grams("outlet", (unit, port), plant.units[unit].model)
+        outlets[ep] = grams("outlet", (unit, port), plant.units[unit].model, liquid=True)
     rqs = [q for q in comps if q in ("COD", "N")]
     o2_transfer, R = 0.0, dict.fromkeys(rqs, 0.0)
     stripped, exported = dict.fromkeys(comps, 0.0), dict.fromkeys(comps, 0.0)
