@@ -95,7 +95,7 @@ RECORDED_PARAMS = {
     "aquakin/plant/dynamic_solve.py::_solve_jax_adjoint": 17,
     "aquakin/plant/dynamic_solve.py::_solve_stable_adjoint": 18,
     "aquakin/plant/dynamic_solve.py::_solve_with_events": 15,
-    "aquakin/plant/dynamic_solve.py::solve": 13,
+    "aquakin/plant/dynamic_solve.py::solve": 14,  # balance= (owner decision, #1627 step 2)
     "aquakin/plant/identifiability.py::_PlantDesign.__init__": 11,
     "aquakin/plant/identifiability.py::plant_fisher_information": 20,
     "aquakin/plant/identifiability.py::plant_profile_likelihood": 14,
