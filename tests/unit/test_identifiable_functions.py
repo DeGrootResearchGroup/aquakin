@@ -107,6 +107,23 @@ def test_an_unproved_certificate_is_never_complete(nitrogen_hydrolysis):
     assert not identifiable_functions(nitrogen_hydrolysis, cert).complete
 
 
+@pytest.fixture(scope="module")
+def two_compartment():
+    return rational_system(load_model_from_file(FIXTURES / "two_compartment_model.yaml"))
+
+
+def test_without_a_proof_no_column_is_listed_identifiable(two_compartment):
+    """The two-compartment model measured in A from known initial states has
+    rank 3 of 4 (the output gives ``k01 + k21``, ``k02 + k12`` and
+    ``k12 * k21``) and none of its rate constants is identifiable alone. No
+    symmetry is found, so the certificate is unproved and nothing is listed."""
+    _, cert = _proved(two_compartment, ["A"], known_initial=("A", "B"))
+    assert (cert.rank, cert.proved, cert.symmetries) == (3, False, ())
+    found = identifiable_functions(two_compartment, cert)
+    assert (found.identifiable, found.functions, found.complete) == ((), (), False)
+    assert found.columns == ("k21", "k12", "k01", "k02")
+
+
 def test_a_symmetry_of_higher_degree_is_refused(nitrogen_hydrolysis):
     _, cert = _proved(nitrogen_hydrolysis, ["TKN", "S", "N"])
     with pytest.raises(ValueError, match="'x0\\[X\\]' has degree 3; identifiable functions"):

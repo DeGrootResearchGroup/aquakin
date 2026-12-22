@@ -43,6 +43,14 @@ conditions:
 # Protect the rate's supersaturation term from a transiently-negative ion state.
 clip_negative_states: true
 
+# No aqueous ion pairing: the free Mg2+, Ca2+, PO4 3- and CO3 2- activities come
+# from the totals, with no MgHPO4, MgPO4-, CaCO3(aq) or other complexes. This is
+# what keeps the model from the measured struvite equilibria of Ohlinger et al.
+# (1998, Table 2), from their calculation with the Mg-phosphate complexes (Fig. 3,
+# curve 4; the solubility product is 1.4-2.2x low at pH 6-9.5), from the onset of
+# struvite in the titration of Kazadi Mbamba et al. (2015b, Exp. 1), and from the
+# residual calcium of the calcite titrations (2015a, Fig. 1). Adding ion pairing
+# is aquakin issue #1692. See the model catalogue for the validation.
 precipitation:
   pH_field: pH
   temperature_field: T

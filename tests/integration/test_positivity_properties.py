@@ -38,7 +38,6 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant._constants import LUMPED_TSS_SPECIES
 from aquakin.plant.catalog import shipped_models
 from tests.helpers import random_states
 
@@ -222,7 +221,7 @@ def test_a_lumped_solids_tracker_is_excluded_from_the_limiter(name):
     particulates, not a reactant: a process that lowers it must not stop
     because it is low. Every limited model that tracks one excludes it."""
     model = aquakin.load_model(name)
-    lumped = {model.species_index[s] for s in model.species if s in LUMPED_TSS_SPECIES}
+    lumped = {model.species_index[s] for s in model.species if s == model.lumped_tss}
     assert lumped <= set(model.positivity_excluded)
 
 

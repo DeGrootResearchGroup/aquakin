@@ -21,7 +21,7 @@ import aquakin
 from aquakin.core.rational import RationalSystem
 from aquakin.core.rational_expr import ONE, Const, Symbol, add, divide, mul, neg
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant._constants import LUMPED_TSS_SPECIES, lumped_tss_weights
+from aquakin.plant._constants import lumped_tss_weights
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.streams import Stream
 
@@ -238,7 +238,7 @@ def gauss_newton_through_solve_fit(simple_model, mode, param):
     keyword arguments.
 
     The data come from a concrete solve of the same plant over the fit's span
-    ``(t_obs[0], t_obs[-1])``, saved on a denser grid that holds ``t_obs``, so
+    ``(t_obs[0], t_obs[-1])``, passed as ``t_span``, saved on a denser grid that holds ``t_obs``, so
     the compiled solve the fit needs (keyed by the number of save times) is
     first built inside the traced start-gradient Jacobian, after a concrete
     solve has run. That cached solve once closed over an array made inside the
@@ -253,6 +253,7 @@ def gauss_newton_through_solve_fit(simple_model, mode, param):
     fit = dict(
         target="tank",
         observed_channels=["B"],
+        t_span=(1.0, 20.0),
         transforms={param: "positive_log"},
         priors=None,
         optimizer=aquakin.OptimizerConfig(method="gauss_newton"),
@@ -285,7 +286,7 @@ def random_states(model, n_per_species, zero_share, seed=0):
     C = scale * 10.0 ** rng.uniform(-3.0, 1.0, size=(n_per_species * n, n))
     zero = rng.random(C.shape) < zero_share
     zero[np.arange(n_per_species * n), np.repeat(np.arange(n), n_per_species)] = True
-    tss = [i for i, s in enumerate(model.species) if s in LUMPED_TSS_SPECIES]
+    tss = [model.species_index[model.lumped_tss]] if model.lumped_tss else []
     zero[:, tss] = False
     C[zero] = 0.0
     if tss:

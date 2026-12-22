@@ -682,11 +682,13 @@ def test_digester_effluent_carries_the_liquid_and_none_of_the_headspace(adm1):
 @pytest.mark.slow  # the ADM1 compile and solve take ~25 s
 def test_a_digester_whose_effluent_leaves_the_plant_closes_its_cod_balance(adm1):
     """A lone digester's effluent is a plant boundary: its COD balance closes to
-    the sampling of the gas integral (8.4e-2 before #1594, the headspace counted
-    as liquid outflow)."""
+    the sampling of the gas integral, fed the model's default composition, gas
+    states included (8.4e-2 before #1594 on an empty feed, the headspace counted
+    as liquid outflow; 7.3e-2 at 20000 m3/d with the feed's gas counted as
+    inflow)."""
     p = Plant("dig", time_unit="d")
     p.add_unit(_digester(adm1))
-    p.add_influent("feed", adm1.influent(Q=170.0), to="digester.feed")
+    p.add_influent("feed", adm1.influent(base="defaults", Q=170.0), to="digester.feed")
     sol = p.solve(t_span=(0.0, 5.0), t_eval=np.linspace(0.0, 5.0, 201))
     assert abs(p.mass_balance(sol)["COD"].relative_imbalance) < 1e-3
 
@@ -806,3 +808,24 @@ def test_mass_balance_closes_with_a_hydraulic_delay(delayed_tank_balance):
         plant, sol = delayed_tank_balance[with_delay]
         mb = plant.mass_balance(sol, components=("COD",))
         assert abs(mb["COD"].relative_imbalance) < 1e-4, (with_delay, mb.summary())
+
+
+def test_a_feed_brings_in_none_of_its_gas_phase_species(adm1):
+    """Regression for #1594: the digester takes no gas from its feed, so the gas
+    states a feed of the model's defaults carries are no inflow. Over one day at
+    a constant 170 m3/d the COD brought in is the liquid species' content times
+    the flow; before the fix it included the S_gas_* states (7.9 % more)."""
+    from aquakin.plant.results import PlantSolution
+
+    p = Plant("dig", time_unit="d")
+    p.add_unit(_digester(adm1))
+    feed = adm1.influent(base="defaults", Q=170.0)
+    p.add_influent("feed", feed, to="digester.feed")
+    y0 = p.initial_state()
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=p)
+    inflow = p.mass_balance(sol, components=("COD",), params=p.default_parameters())["COD"].inflow
+    cod = np.asarray(canonical_content(adm1, "COD", electron_acceptor_cod=False))
+    C = np.asarray(feed.C)[0]
+    gas = np.isin(adm1.species, ["S_gas_h2", "S_gas_ch4", "S_gas_co2"])
+    assert C[gas] @ cod[gas] > 0.0                    # the feed does carry gas
+    assert inflow == pytest.approx(170.0 * float(C[~gas] @ cod[~gas]), rel=1e-12)

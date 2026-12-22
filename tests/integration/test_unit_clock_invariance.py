@@ -42,9 +42,7 @@ RTOL = 1e-5
 
 #: Kinds whose case fails on a known open bug, left out until its fix lands
 #: and added back by the change that merges the fix (never skipped or xfailed).
-AWAITING_FIX = {
-    "headspace_digester": "#1590 (session A): the kla and k_p defaults are read per day",
-}
+AWAITING_FIX: dict[str, str] = {}
 
 #: Kinds whose two solves took over 12 s (13-38 s measured: the IFAS film, the
 #: digesters, the zoned tank, the clarifiers, the SBR, and the stateless units

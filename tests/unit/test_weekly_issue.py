@@ -116,7 +116,15 @@ def _workflow(name="weekly.yml"):
 
 
 def _commands(job):
-    return [" ".join(step.get("run", "").split()) for step in job["steps"]]
+    return [" ".join(step.get("run", "").split()) for step in job.get("steps", [])]
+
+
+def _called_check(job):
+    """The check a job runs and reports by calling script-runs.yml, if it does."""
+    reports = job.get("with", {}).get("report") is True
+    if job.get("uses") == "./.github/workflows/script-runs.yml" and reports:
+        return job["with"]["check"]
+    return None
 
 
 def test_the_workflow_runs_weekly_and_on_demand_only():
@@ -129,10 +137,10 @@ def test_every_check_has_a_job_that_reports_to_its_issue():
     for workflow in ("weekly.yml", "nightly.yml", "ci.yml"):
         for name, job in _workflow(workflow)["jobs"].items():
             for command in _commands(job):
-                if command.startswith("python scripts/run_scripts.py") and "--repo" in command:
-                    reported[name] = "examples" if "--examples" in command else "scripts"
                 if command.startswith("python scripts/weekly_issue.py"):
                     reported[name] = command.split("--check ")[1].split()[0]
+            if _called_check(job):
+                reported[name] = _called_check(job)
             if name in reported:
                 assert job["permissions"]["issues"] == "write", name
     assert sorted(reported.values()) == sorted(weekly.CHECKS)
@@ -142,7 +150,7 @@ def test_a_test_jobs_issue_is_written_whatever_the_earlier_steps_did():
     """An install that fails is a finding too, so the issue step always runs
     and reads the job's status, not the test step's."""
     for name, job in _workflow()["jobs"].items():
-        for step in job["steps"]:
+        for step in job.get("steps", []):
             if "scripts/weekly_issue.py" in step.get("run", ""):
                 assert step["if"] == "always()", name
                 assert '--outcome "${{ job.status }}"' in step["run"], name
