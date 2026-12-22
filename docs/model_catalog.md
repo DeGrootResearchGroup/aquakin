@@ -366,11 +366,12 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   affinity at 37 °C (0.84 µM total ammonium); the shipped maximum rate is
   about five times their measured V_max at that temperature. A calibration
   check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
-  below the 0.15–0.69 d⁻¹ literature range: the `theta` correction, which has
-  no optimum, cannot carry a mainstream rate to the organism's 37 °C optimum.
-  Its rates are therefore not validated against Kits et al.'s data; a
-  temperature form with an optimum is tracked in
-  [issue #1696](https://github.com/DeGrootResearchGroup/aquakin/issues/1696).
+  below the 0.15–0.69 d⁻¹ literature range. The growth rate's `theta`
+  temperature correction has no optimum and is meant for about 10–30 °C;
+  Kits et al. assayed at the organism's 37 °C optimum, outside that range, so
+  the model's rates are not validated against their data. We found no
+  published comammox kinetics at several mainstream temperatures to support a
+  form with an optimum.
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
