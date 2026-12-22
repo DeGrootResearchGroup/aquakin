@@ -88,6 +88,7 @@ from aquakin.plant.solve_cache import (
     SolveCache,
     adopt_replaced_influents,
     check_settings,
+    plant_edited,
     settle_structure,
     structure_changed,
 )
@@ -586,9 +587,8 @@ class Plant:
         for unit in targets:
             unit.set_temperature(kelvin)
         # The compiled solves bake in the (now-changed) condition values, so they
-        # must be recompiled on the next solve. The colored-Jacobian pattern is a
-        # structural property of the (unchanged) state layout, so it stays valid.
-        self._solve_cache.invalidate()
+        # must be recompiled on the next solve: dropped as any edit drops them.
+        plant_edited(self)
         return self
 
     def set_temperature_model(self, model: TemperatureModel) -> Plant:
