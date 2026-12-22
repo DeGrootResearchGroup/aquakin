@@ -668,6 +668,63 @@ def test_read_influent_csv_refuses_a_column_order_the_header_contradicts(asm1, t
         read_influent_csv(path, asm1, column_order=[*_BSM1_COLUMN_ORDER, "T"])
 
 
+def _distinct_stream(model, time_unit=None):
+    """:func:`_distinct_feed`'s samples as a ``StreamSeries`` (no temperature),
+    on ``time_unit``'s clock when given."""
+    from aquakin.plant import StreamSeries
+
+    feed = _distinct_feed(model)
+    return StreamSeries(
+        t=feed.t, Q=feed.Q, C=feed.C, model=model, _requested_time_unit=time_unit
+    )
+
+
+def test_a_stream_written_by_to_csv_reads_back_by_name(asm1, tmp_path):
+    """A stream written with ``StreamSeries.to_csv`` (its header naming each
+    column with its unit, ``SI [g_COD/m3]``) reads back column for column
+    (issue #1641). The header used to fall back to the BSM1 order, which also
+    has 15 columns, so Q read as the SALK column and SI as the flow."""
+    import numpy as np
+
+    stream = _distinct_stream(asm1)
+    path = tmp_path / "stream.csv"
+    stream.to_csv(path)
+    back = read_influent_csv(path, asm1)
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(back, field), getattr(stream, field))
+
+
+def test_a_stream_csv_in_other_units_is_converted_from_its_header(asm1, tmp_path):
+    """The units a ``to_csv`` header states are the units the columns are read
+    in: a stream on an hourly clock, with ``SI`` in kg_COD/m3, reads back on
+    the model's daily clock (``t / 24``, the flow, unlabelled, in m3/h, so
+    ``Q * 24``) and with ``SI`` in g_COD/m3 (``* 1000``)."""
+    import numpy as np
+
+    stream = _distinct_stream(asm1, time_unit="h")
+    path = tmp_path / "stream.csv"
+    stream.to_csv(path, units={"SI": "kg_COD/m3"})
+    back = read_influent_csv(path, asm1)
+    feed = _distinct_feed(asm1)
+    np.testing.assert_allclose(back.t, feed.t / 24.0, rtol=1e-15, atol=0)
+    np.testing.assert_allclose(back.Q, feed.Q * 24.0, rtol=1e-15, atol=0)
+    np.testing.assert_allclose(back.C, feed.C, rtol=1e-15, atol=0)
+
+
+def test_units_that_contradict_a_csv_header_are_refused(asm1, tmp_path):
+    """``units`` that give a column another unit than the file's header
+    states are refused rather than one silently winning; the same unit, or
+    one for a column the header leaves bare, is accepted."""
+    import numpy as np
+
+    path = tmp_path / "stream.csv"
+    _distinct_stream(asm1).to_csv(path, units={"SI": "kg_COD/m3"})
+    with pytest.raises(ValueError, match=r"states SI in 'kg_COD/m3' in its header, but units"):
+        read_influent_csv(path, asm1, units={"SI": "mg/L"})
+    back = read_influent_csv(path, asm1, units={"SI": "kg_COD/m3", "Q": "m3/d"})
+    np.testing.assert_allclose(back.C, _distinct_feed(asm1).C, rtol=1e-15, atol=0)
+
+
 _LAB_MAP = {"t": "time", "Q": "flow", "total_cod": "COD", "tkn": "TKN", "ammonia": "NH4"}
 
 

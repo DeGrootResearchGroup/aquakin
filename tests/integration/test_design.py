@@ -657,10 +657,10 @@ def test_sludge_metrics_ignores_a_time_unit_override(asm1):
         assert getattr(b, name) == pytest.approx(getattr(a, name), rel=1e-12), name
 
 
-@pytest.mark.parametrize(("tss_units", "tss_scale"), [("g_TSS/m3", 1.0), ("kg_TSS/m3", 1e-3)])
-def test_sludge_metrics_scales_lumped_tss_once_for_mixed_units(tss_units, tss_scale):
-    """sludge_metrics uses model_tss_grams so a mixed-unit lumped-TSS plant
-    reports solids on a g/m3 basis without double-scaling particulates."""
+def _mixed_unit_sludge_plant(tss_units, tss_scale):
+    """A CSTR and an ideal clarifier on a model whose particulates are in
+    kgCOD/m3 and whose lumped TSS is in ``tss_units``: the plant and a
+    two-point solution at its influent state."""
     from aquakin.core.compiler import compile_model
     from aquakin.plant import CSTRUnit, Plant
     from aquakin.plant.clarifier import IdealClarifier
@@ -675,7 +675,7 @@ model: {{name: mixed_unit_sludge, version: "1.0", description: "mixed-unit SRT",
 species:
   - {{name: SS, description: "Readily biodegradable", default_concentration: 0.0, units: "g_COD/m3"}}
   - {{name: XB_H, description: "Heterotrophs", default_concentration: 0.1, units: "kg_COD/m3"}}
-  - {{name: XTSS, description: "Total suspended solids", default_concentration: {75.0 * tss_scale}, units: "{tss_units}"}}
+  - {{name: XTSS, description: "Total suspended solids", default_concentration: {75.0 * tss_scale}, units: "{tss_units}", lumped_tss: true}}
 parameters:
   k: {{value: 0.0, units: "1/d"}}
 reactions:
@@ -704,6 +704,14 @@ reactions:
     )
     y0 = plant.initial_state(overrides={"r1": c_inf[0]})
     sol = PlantSolution(t=jnp.array([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=plant.default_parameters())
+    return plant, sol
+
+
+@pytest.mark.parametrize(("tss_units", "tss_scale"), [("g_TSS/m3", 1.0), ("kg_TSS/m3", 1e-3)])
+def test_sludge_metrics_scales_lumped_tss_once_for_mixed_units(tss_units, tss_scale):
+    """sludge_metrics uses model_tss_grams so a mixed-unit lumped-TSS plant
+    reports solids on a g/m3 basis without double-scaling particulates."""
+    plant, sol = _mixed_unit_sludge_plant(tss_units, tss_scale)
     m = sludge_metrics(
         plant, sol, effluent_port="clar.overflow", waste_port="clar.underflow", substrate="COD"
     )
@@ -715,3 +723,15 @@ reactions:
     assert m.solids_effluent == pytest.approx(0.75, rel=1e-12)
     assert m.solids_wasted == pytest.approx(0.75, rel=1e-12)
     assert pytest.approx(5.0, rel=1e-12) == m.SRT
+
+
+@pytest.mark.parametrize(("tss_units", "tss_scale"), [("g_TSS/m3", 1.0), ("kg_TSS/m3", 1e-3)])
+def test_evaluate_sludge_production_scales_lumped_tss_once_for_mixed_units(tss_units, tss_scale):
+    """plant.evaluate reports the same sludge production as sludge_metrics'
+    solids wasted on the mixed-unit plant above, 0.75 kg/d whatever unit the
+    lumped TSS is in (#1644: 750 kg/d with it in g_TSS/m3)."""
+    plant, sol = _mixed_unit_sludge_plant(tss_units, tss_scale)
+    plant.register_stream("wastage", "clar.underflow")
+    plant.register_stream("effluent", "clar.overflow")
+    ev = plant.evaluate(sol)
+    assert ev.sludge["production"] == pytest.approx(0.75, rel=1e-12)

@@ -132,6 +132,23 @@ def test_rank_experiments_orders_by_information(decay_reactor, decay_params):
     assert ranked[0].value < ranked[-1].value
 
 
+@pytest.mark.parametrize("b_first", [False, True])
+def test_rank_experiments_scores_each_candidate_in_its_sigma_units(
+    decay_reactor, decay_params, b_first
+):
+    """Two candidates alike but for ``sigma_units`` are scored each in its own
+    unit, whatever their order (issue #1634): ``b``'s sigma in mmol/L is 1000
+    times smaller in the model's mol/L, so its information is 1e6 times
+    larger, a D gain of ``log(1e6)``. Both used to get the first one's score."""
+    a = _exp([4.0])
+    b = _exp([4.0], sigma_units={"A": "mmol/L"})
+    cands = [b, a] if b_first else [a, b]
+    ranked = aquakin.rank_experiments(decay_reactor, cands, ["A_to_B.k"], params=decay_params)
+    value = {cands[c.index] is b: c.value for c in ranked}
+    assert value[False] == pytest.approx(np.log(_info(4.0)), rel=1e-6)
+    assert value[True] == pytest.approx(np.log(_info(4.0) * 1e6), rel=1e-6)
+
+
 def test_rank_experiments_draws_and_subset(decay_reactor, decay_params, simple_model):
     draws = jnp.stack([decay_params.at[0].set(0.2), decay_params.at[0].set(0.3)])
     ranked = aquakin.rank_experiments(

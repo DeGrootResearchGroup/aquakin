@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
@@ -10,6 +11,7 @@ import jax.numpy as jnp
 
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.errors import NoModelError
+from aquakin.plant.state_layout import StateLayout
 from aquakin.plant.streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -859,6 +861,23 @@ class OxygenTransferUnit(Protocol):
     ) -> tuple[jnp.ndarray, jnp.ndarray]: ...
 
 
+class DeclaredStateUnit(ABC):
+    """Mixin giving a unit's ``state_size`` and ``state_names()`` from its
+    declared ``state_layout()``, so the layout is the one statement of what
+    the state holds."""
+
+    @abstractmethod
+    def state_layout(self) -> StateLayout:
+        """The unit's declared state layout."""
+
+    @property
+    def state_size(self) -> int:
+        return self.state_layout().size
+
+    def state_names(self) -> tuple[str, ...]:
+        return self.state_layout().names
+
+
 class StatelessUnit(CouplingAware):
     """Mixin for units that own no ODE state (``state_size == 0``).
 
@@ -884,6 +903,12 @@ class StatelessUnit(CouplingAware):
 
     def initial_state(self) -> jnp.ndarray:
         return jnp.zeros((0,))
+
+    def state_layout(self) -> StateLayout:
+        return StateLayout()
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        return {}
 
     def rhs(
         self,

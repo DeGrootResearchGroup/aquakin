@@ -68,6 +68,24 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
     0.89–1.28 of the measured bromate. Matching it needs `k_red` at the top of
     the paper's own range, and the run's measured bromine does not balance.
 
+  **Validated: the molecular-ozone pathway.**
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The bromate against ozone exposure of von Gunten & Hoigné (1994), Fig. 10,
+    with the OH radicals scavenged.
+
+  **Not validated: the OH-radical pathway.**
+  - **Fig. 10 without the scavenger:** the shipped model gives 0.65–0.85 of
+    the measured bromate.
+  - **Calibration check** (a fit to the same data, so not a validation): the
+    model reaches that run only with its OH + Br⁻ oxidation at a tenth of the
+    literature value and `k_dec` at the top of its range. The model has no
+    carbonate-radical or Br•/Br₂•⁻ chemistry (issue #1656), so the miss is
+    structural.
+  - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the shipped model
+    gives 0.89–1.28 of the measured bromate. Matching it needs `k_red` at the
+    top of the paper's own range, and the run's measured bromine does not
+    balance.
+
 `uv_h2o2`
 : UV/H₂O₂ advanced oxidation of a generic target micropollutant: hydrogen
   peroxide photolysis generates hydroxyl radicals that oxidize the target, in
@@ -176,6 +194,19 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   clarifier and counts in the sludge production. The worked example of the
   precipitation engine composed with a full biological model. *(20 species, 21
   reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
+
+  **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
+  (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
+  no ferric phosphate forms, and the residual phosphate is set by adsorption
+  (Batstone & Flores-Alsina 2022, §3.2.2). So it cannot reproduce measured
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and the
+  default 20 °C it leaves about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 59 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only its thermodynamics are validated: on the
+  strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
+  constants, both minerals are saturated in the model. That check is close to
+  a tautology, since it shares the two solubility products with the model,
+  and the Fe(OH)₃ pKsp of 38.8 differs from the 37.4 that Batstone &
+  Flores-Alsina (2022, Table 3.3) give.
 
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal

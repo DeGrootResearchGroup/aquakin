@@ -163,6 +163,75 @@ def test_equilibrium_gradient_in_mass_units_is_the_molar_one_rescaled(calcite):
     assert grads[True] == pytest.approx(grads[False] * 100.09 / 40.078, rel=1e-6)
 
 
+#: Ions and solid on different molar scales (#1633): ``(ion units, ion
+#: molar_mass, solid units, mol/m3 per unit of ion state, per unit of solid)``.
+_MIXED_SCALES = {
+    "kmol ions, mol solid": ("kmol/m3", 1.0, "mol/m3", 1000.0, 1.0),
+    "mol ions, kmol solid": ("mol/m3", 1000.0, "kmol/m3", 1.0, 1000.0),
+}
+
+
+def _mixed_scale_calcite(directory, case: str, *, equilibrium: bool):
+    """The calcite water of :func:`_calcite` with its ions and its solid on the
+    molar scales of ``_MIXED_SCALES[case]``, and no ``solid_molar_mass``."""
+    ion_units, mm, solid_units, ion_scale, solid_scale = _MIXED_SCALES[case]
+    name = f"calcite_{case.replace(' ', '_').replace(',', '')}_{'eq' if equilibrium else 'kin'}"
+    text = _TEMPLATE.format(
+        name=name,
+        ca=5.0 / ion_scale,
+        ic=5.0 / ion_scale,
+        x=1.0e-3 / solid_scale,
+        u="UNITS",
+        mm_ca=mm,
+        mm_ic=mm,
+        solid_mm="",
+        mode="mode: equilibrium"
+        if equilibrium
+        else 'order: 2\n      rate_constant: {value: 50.0, units: "1/d"}',
+        reactions=_RELAX if equilibrium else "",
+    )
+    text = text.replace('units: "UNITS", phase: soluble', f'units: "{ion_units}", phase: soluble')
+    text = text.replace('units: "UNITS", phase: particulate', f'units: "{solid_units}", phase: particulate')
+    path = directory / f"{name}.yaml"
+    path.write_text(text)
+    scale = np.array([ion_scale, ion_scale, solid_scale])
+    return aquakin.load_model_from_file(str(path)), scale
+
+
+@pytest.mark.parametrize("case", list(_MIXED_SCALES))
+def test_a_molar_solid_on_another_scale_than_its_ions_conserves_the_moles(
+    tmp_path, calcite, case
+):
+    """A molar solid takes its factor from its own units, not its ions' (#1633).
+
+    Ions in kmol/m3 and calcite in mol/m3 (or the reverse), with no
+    ``solid_molar_mass``, precipitate the same moles as the water written in
+    mol/m3 throughout, and keep the calcium. The solid used to get the ions'
+    factor: 5.001 mol/m3 of calcium fell to 0.97 (or rose to 4037)."""
+    for equilibrium in (False, True):
+        model, scale = _mixed_scale_calcite(tmp_path, case, equilibrium=equilibrium)
+        reference = calcite[False, equilibrium]
+        if equilibrium:
+            final = model.precipitation_equilibrium(model.concentrations(), model.default_conditions())
+            expected = reference.precipitation_equilibrium(
+                reference.concentrations(), reference.default_conditions()
+            )
+            rtol = 1e-9  # the same algebraic projection, in other units
+        else:
+            final = aquakin.BatchReactor(model, model.default_conditions()).solve(
+                model.concentrations(), t_span=(0.0, 50.0)
+            ).C[-1]
+            expected = aquakin.BatchReactor(reference, reference.default_conditions()).solve(
+                reference.concentrations(), t_span=(0.0, 50.0)
+            ).C[-1]
+            rtol = 1e-5  # two adaptive solves at rtol 1e-6, as the mass-unit test above
+        ca, ic, x = np.asarray(final) * scale
+        assert x > 4.0
+        np.testing.assert_allclose([ca, ic, x], np.asarray(expected), rtol=rtol)
+        assert ca + x == pytest.approx(5.001, rel=1e-9)
+        assert ic + x == pytest.approx(5.001, rel=1e-9)
+
+
 @pytest.mark.parametrize("equilibrium", [False, True])
 def test_mixed_ion_units_without_a_solid_molar_mass_are_refused(tmp_path, equilibrium):
     with pytest.raises(ValueError, match=r"mineral 'calcite'.*Give solid_molar_mass"):

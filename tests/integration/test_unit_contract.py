@@ -17,9 +17,9 @@ resolved (the fastest, a 500 m3 sink tank at 20000 m3/d, has a time constant
 of 0.025 d). The balance integrates its fluxes with the trapezoidal rule, so
 its closure has an integration error: measured at most 1.1e-4 (the layered
 settler) and 4e-5 elsewhere. A term the balance misses shows well above
-:data:`CLOSURE`: a hydraulic delay of 0.01 d, whose held load it does not
-count, gives 5e-3 over this window, and a digester whose headspace gas it
-counts in the liquid outflow (#1594) gives 5e-2.
+:data:`CLOSURE`: leaving out the load a 0.01 d hydraulic delay holds in
+transit (#1615) gives 5e-3 over this window, and counting a digester's
+headspace gas in its liquid outflow (#1594) gives 5e-2.
 
 **Outlet temperature.** Every material outlet carries a temperature at every
 saved time, between the feed's and the unit's own (a heated digester's): no
@@ -54,6 +54,7 @@ from tests.one_unit_plants import (
     T_END,
     build_case,
     catalogue_kinds,
+    has_no_state,
     moves_material,
     one_unit_plant,
     pulse_feed,
@@ -73,9 +74,7 @@ COMPONENTS = ("COD", "N")
 #: Checks a kind's case fails on a known open bug, left out until its fix
 #: lands and put back by the change that merges the fix (never skipped or
 #: xfailed): ``{kind: {check: why}}``.
-AWAITING_FIX = {
-    "delay": {"balance": "#1615 (PR #1618): the balance counts no inventory in a hydraulic delay"},
-}
+AWAITING_FIX: dict[str, dict[str, str]] = {}
 
 #: Kinds whose two solves take over 10 s to compile and run (measured 11-28 s:
 #: the IFAS film, the digesters, the zoned tank, the layered settler); the rest
@@ -171,3 +170,30 @@ def test_the_unit_keeps_the_contract_and_sees_the_pulse(kind):
     for name, check in CHECKS.items():
         if name not in AWAITING_FIX.get(kind, {}):
             check(kind, built, on, without)
+
+
+#: The stateless kinds that take and pass on a stream (a mixer, the splitters,
+#: the ideal separators, a UV or dosing unit), read from what each declares.
+STATELESS = [
+    k
+    for k in KINDS
+    if has_no_state(unit := build_case(k)) and list(unit.input_ports) and list(unit.output_ports)
+]
+
+
+@pytest.mark.parametrize("kind", STATELESS)
+def test_a_stateless_unit_alone_keeps_the_contract_and_sees_the_pulse(kind):
+    """A stateless unit is a plant on its own (#1616): with no sink tank, solved
+    with the pulse and without it, it passes each check (:data:`CHECKS`), its
+    own outlets being the plant's effluents."""
+    built = one_unit_plant(kind, feed=pulse_feed, sinks=False)
+    plant = built.plant
+    params = plant.default_parameters()
+    off = params
+    for feed in built.feeds:
+        off = off.at[plant.parameter_index(f"{feed}.amp")].set(0.0)
+    on = plant.solve(t_span=(0.0, T_END), t_eval=SAVED, params=params)
+    without = plant.solve(t_span=(0.0, T_END), t_eval=SAVED, params=off)
+    assert on.state.shape == (len(SAVED), 0)
+    for check in CHECKS.values():
+        check(kind, built, on, without)

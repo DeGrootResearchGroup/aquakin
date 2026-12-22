@@ -36,8 +36,9 @@ from aquakin.plant.control_law import (
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
-from aquakin.plant.units import StatelessUnit
+from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -79,7 +80,7 @@ def check_sensed_model(owner: str, model, sensed, what: str) -> None:
 
 
 @dataclass
-class PIController(FlowParameterized):
+class PIController(DeclaredStateUnit, FlowParameterized):
     """A PI controller with back-calculation anti-windup.
 
     Reads ``measured_species`` from the stream on ``input_port`` (e.g. the
@@ -226,13 +227,14 @@ class PIController(FlowParameterized):
             values.pop("Tt")
         return values
 
-    @property
-    def state_size(self) -> int:
-        return 1  # the integral state x_i
+    def state_layout(self) -> StateLayout:
+        """The declared state layout: the ``integral``, which holds no material
+        and may be negative."""
+        return StateLayout.of((scalar("integral", signed=True),))
 
-    def state_names(self) -> tuple[str, ...]:
-        """The one state entry: the controller's ``integral``."""
-        return ("integral",)
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
+        """None: the integral holds no material."""
+        return {}
 
     def signed_states(self) -> tuple[str, ...]:
         """The ``integral``, signed: at steady state it is the output less the
@@ -480,6 +482,29 @@ class ExpressionController(StatelessUnit, FlowParameterized):
                     f"plant publishes.{did_you_mean(name, known)}"
                 )
 
+    def setpoint_switch_times(self, params_unit) -> jnp.ndarray:
+        """The times at which the law's ``step`` calls of the clock switch
+        (:meth:`~aquakin.plant.control_law.ControlLaw.switch_times`), its
+        constants read from ``params_unit`` as :meth:`signal_outputs` reads
+        them, so a solve ends a step on each and a short pulse in the law is
+        not stepped over (:class:`~aquakin.plant.units.SwitchingSetpointUnit`).
+
+        Parameters
+        ----------
+        params_unit : jnp.ndarray or None
+            The unit's parameter vector, possibly traced.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times on the plant's clock, unsorted, shape ``(n,)``.
+        """
+        return self._law.switch_times(self._constant_values(params_unit))
+
+    def _constant_values(self, params) -> dict:
+        """Each of the law's named constants at the unit's parameter vector."""
+        return {name: self._setting(name, params) for name in self.constants}
+
     def signal_outputs(
         self,
         t: jnp.ndarray,
@@ -502,8 +527,9 @@ class ExpressionController(StatelessUnit, FlowParameterized):
                 f"ExpressionController '{self.name}'", self.model, stream.model, "its law"
             )
             C = stream.C
-        constants = {name: self._setting(name, params) for name in self.constants}
-        return {self.signal_name: self._law(t, C, signals or {}, params, constants)}
+        return {
+            self.signal_name: self._law(t, C, signals or {}, params, self._constant_values(params))
+        }
 
     def compute_outputs(
         self,
