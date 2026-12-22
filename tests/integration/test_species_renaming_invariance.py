@@ -27,7 +27,12 @@ from aquakin.plant._constants import lumped_tss_state, solids_species, tss_weigh
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
 from aquakin.utils.composition import dissolved_gases, nitrogen_forms
-from tests.model_variants import compiled, renamed_species, with_renamed_species
+from tests.model_variants import (
+    compiled,
+    declares_composition,
+    renamed_species,
+    with_renamed_species,
+)
 
 MODELS = shipped_model_names()
 
@@ -48,9 +53,6 @@ def _pair(name):
     """The shipped model and its renamed variant (compiled once per process)."""
     return load_model(name), compiled(with_renamed_species(shipped_model_data(name)))
 
-
-def _declares_composition(name) -> bool:
-    return all("composition" in s for s in shipped_model_data(name)["species"])
 
 
 def _outcome(f, model):
@@ -130,7 +132,7 @@ def test_phases_and_populations_do_not_depend_on_species_names(name):
     assert roles(renamed, lambda s: to_old.get(s, s)) == roles(original)
 
 
-@pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
+@pytest.mark.parametrize("name", [n for n in MODELS if declares_composition(shipped_model_data(n))])
 def test_composition_and_nitrogen_forms_do_not_depend_on_species_names(name):
     """The composition table (every content, at the default parameters), the
     nitrogen form each species declares and the dissolved gases a measured COD
@@ -142,7 +144,7 @@ def test_composition_and_nitrogen_forms_do_not_depend_on_species_names(name):
     assert {to_old[s] for s in dissolved_gases(renamed)} == dissolved_gases(original)
 
 
-@pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
+@pytest.mark.parametrize("name", [n for n in MODELS if declares_composition(shipped_model_data(n))])
 def test_the_conservation_check_does_not_depend_on_species_names(name):
     """``check_conservation`` reports the same reactions, quantities and
     residuals (the N2 credit finds nitrate and N2 by their declared nitrogen
@@ -155,7 +157,7 @@ def test_the_conservation_check_does_not_depend_on_species_names(name):
     assert report(renamed) == report(original)
 
 
-@pytest.mark.parametrize("name", [n for n in MODELS if _declares_composition(n)])
+@pytest.mark.parametrize("name", [n for n in MODELS if declares_composition(shipped_model_data(n))])
 @pytest.mark.parametrize("channel", _CHANNELS)
 def test_measured_composition_channels_do_not_depend_on_species_names(name, channel):
     """A measured channel (COD, TKN, NOx, TN, TP) weighs the same species by the
@@ -192,7 +194,7 @@ def test_the_settling_solids_do_not_depend_on_species_names(name):
     )
 
 
-@pytest.mark.parametrize("name", _solve_cases([n for n in MODELS if _declares_composition(n)]))
+@pytest.mark.parametrize("name", _solve_cases([n for n in MODELS if declares_composition(shipped_model_data(n))]))
 def test_a_one_tank_plant_and_its_mass_balance_do_not_depend_on_species_names(name):
     """A CSTR of the model fed its default composition for a tenth of its time
     unit: the same outlet, and the same mass-balance terms (inflow, outflow,
