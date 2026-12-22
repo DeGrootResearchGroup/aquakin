@@ -148,15 +148,16 @@ a finite state is also a `StepCollapseError`, through the same check and message
 short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
 
-**Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:**
-the reactor forward sensitivity, whose controller bounds the augmented `[y; S]`
-on its own tolerances and whose solver takes the `SimultaneousCorrector` as its
-linear solver; and the discrete adjoint's forward pass, which needs a
-`ClipStepSizeController` landing on the observation times, `SaveAt(steps=True)`
-with the stages, and no diffrax adjoint (its backward is written by hand).
-Both still build their solver and controller with `build_implicit_solver` /
-`build_step_controller`; a new solve uses `_run_diffeqsolve` unless it needs
-something it does not take, and then builds from those two the same way.
+**A running integral of the state is a quadrature (`integrate/quadrature.py`, `_run_diffeqsolve`'s rhs), never an
+ODE state.** Keep its rows out of the Newton system, the error norm (`StateBlockNorm`) and a joint interpolation
+(`BlockInterpolation`): each changes the state's steps or saves, which stay bit-identical (`tests/integration/test_quadrature.py`).
+
+**Two solves call `diffrax.diffeqsolve` themselves, not `_run_diffeqsolve`:** the reactor forward
+sensitivity (its controller bounds `[y; S]`, its linear solver is the `SimultaneousCorrector`) and
+the discrete adjoint's forward pass (a `ClipStepSizeController` on the observation times,
+`SaveAt(steps=True)` with the stages, no diffrax adjoint). Both build their solver and controller with
+`build_implicit_solver` / `build_step_controller`; a new solve uses `_run_diffeqsolve` unless it
+needs something it does not take, and then builds from those two the same way.
 
 ### Operator Splitting
 
