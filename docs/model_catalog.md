@@ -284,9 +284,9 @@ dissolution from the free-ion activities at the operating pH.
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
   no ferric phosphate forms, and the residual phosphate is set by adsorption
   (Batstone & Flores-Alsina 2022, §3.2.2). So they cannot reproduce measured
-  chemical-P removal at neutral pH; at 2 mM ferric and phosphate they leave
-  about 1 mg P/L dissolved at pH 6 and 20 mg P/L at pH 7, where ferric dosing
-  reaches well under 1 mg P/L. Only their thermodynamics are validated: the
+  chemical-P removal at neutral pH; at 2 mM ferric and phosphate and their
+  default 20 °C they leave about 1 mg P/L dissolved at pH 6 and 20 mg P/L at
+  pH 7 (3 and 60 at 25 °C), where ferric dosing reaches well under 1 mg P/L. Only their thermodynamics are validated: the
   dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
   matches the closed form from the published constants. That check is close
   to a tautology, since it shares the two solubility products with the models,
