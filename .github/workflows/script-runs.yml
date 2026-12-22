@@ -1,0 +1,66 @@
+name: Scripts and examples still run
+
+# One real run of each script under scripts/, or of each examples/*.py
+# (scripts/run_scripts.py). It is called, never triggered by itself:
+#  - weekly.yml calls it with `report: true`, so each check writes its
+#    weekly-scripts / weekly-examples issue;
+#  - release.yml calls it before building, without `report`, so a release
+#    waits for both checks to pass and writes no issue.
+# Its jobs take the caller job's token permissions: the weekly caller grants
+# `issues: write`, the release caller only `contents: read`.
+on:
+  workflow_call:
+    inputs:
+      check:
+        description: "scripts or examples"
+        type: string
+        required: true
+      report:
+        description: "write the check's weekly issue (needs issues: write)"
+        type: boolean
+        default: false
+
+# The same single-threaded XLA / BLAS settings the CI test jobs use.
+env:
+  OMP_NUM_THREADS: "1"
+  XLA_FLAGS: "--xla_cpu_multi_thread_eigen=false"
+
+jobs:
+  run:
+    name: ${{ inputs.check }} still run
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The test extra: Pillow and the golden-number helpers for the scripts,
+      # pandas and matplotlib for the examples.
+      - name: Install aquakin with the test extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      # The examples are about an hour of solves one at a time; the runner has
+      # four cores. The scripts rewrite files in the checkout, so they run one
+      # at a time.
+      - name: Run the ${{ inputs.check }}
+        env:
+          CHECK: ${{ inputs.check }}
+          REPORT: ${{ inputs.report }}
+          # Only a reporting run is handed the token run_scripts.py writes with.
+          GH_TOKEN: ${{ inputs.report && github.token || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$CHECK" in
+            scripts) args=() ;;
+            examples) args=(--examples --jobs 4) ;;
+            *) echo "::error::check must be scripts or examples, not '$CHECK'"; exit 1 ;;
+          esac
+          if [ "$REPORT" = true ]; then
+            args+=(--repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL")
+          fi
+          python scripts/run_scripts.py "${args[@]}"

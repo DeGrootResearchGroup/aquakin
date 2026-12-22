@@ -41,7 +41,7 @@ species:
   - {name: XPP, default_concentration: 250.0, units: "g_P/m3", description: "Stored polyphosphate (PP)", phase: particulate, composition: {P: 1.0}}
   - {name: XPHA, default_concentration: 20.0, units: "g_COD/m3", description: "Stored polyhydroxyalkanoates (PHA)", phase: particulate, composition: {COD: 1.0}}
   - {name: XAUT, default_concentration: 150.0, units: "g_COD/m3", description: "Autotrophic nitrifying organisms (NH4+ to NO3-)", phase: particulate, composition: {COD: 1.0, N: iN_BM, P: iP_BM}}
-  - {name: XTSS, default_concentration: 4299.5, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}}
+  - {name: XTSS, default_concentration: 4299.5, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}, lumped_tss: true}
   - {name: XMeOH, default_concentration: 0.0, units: "g_TSS/m3", description: "Metal hydroxide compounds", phase: particulate, composition: {}}
   - {name: XMeP, default_concentration: 0.0, units: "g_TSS/m3", description: "Metal phosphate compounds", phase: particulate, composition: {P: "1 / fMeP_PO4_MW"}}
 

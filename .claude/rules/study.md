@@ -27,7 +27,7 @@ progress) < `project.py` (the project's `aquakin.yaml`) < `analysis.py` (what bo
 study's plant, a simulation's run) < `study.py` (schema,
 run, check, freeze) < `rebuild.py` (`rebuild_run`), `manage.py` (delete, rename) < `form.py`, `query.py` (`read_results`), `preview.py`,
 `balance.py` (`study_mass_balance`), `size.py` (`estimate_results`) < `charts.py`
-(`study_charts`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
+(`study_charts`), `species_references.py` (`study_references`). A lower module never imports a higher one; `study.py` re-exports what tests and the worker take. The results
 folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/`.
 
 ## Files of a study (`<project>/studies/<name>/`)
@@ -229,15 +229,13 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   "running" from a process handle or a pid alone: `run_state` asks the lock.
   Rewrite `running.yaml` in place (the lock is on that file; replacing it
   would release it), and remove it before releasing the lock.
-- **Setting a study up** (`form.py`): `study_form()` describes every `_Study`
-  field and each kind's fields and required ones; a test pins that it covers
-  every field but `kind` and `flowsheet`, so a new setting needs an entry. The
-  editor's dialog shows only `fields`, so it refuses to edit a reactor study
-  (saving would drop the reactor). `create_study` / `update_study` validate
-  exactly as a run reads (`_Study` + `_check_kind`) and copy a data or
-  initial-state file in, never overwriting another of that name. `by_group`
-  splits `<stream>.<channel>` columns by the study's own stream names (a stream
-  name may hold a dot). The worker answers every study function.
+- **Setting a study up** (`form.py`): `study_form()` describes every `_Study` field and each kind's fields and
+  required ones; a test pins that it covers every field but `kind` and `flowsheet`, so a new setting needs an entry.
+  The editor's dialog shows only `fields`, so it refuses to edit a reactor study (saving would drop the reactor).
+  `create_study` / `update_study` validate exactly as a run reads (`_Study` + `_check_kind`) and copy a data or
+  initial-state file in, never overwriting another of that name. `by_group` splits `<stream>.<channel>` columns by the
+  study's own stream names (a stream name may hold a dot). The worker answers every study function.
+- **A model edit never rewrites a study** (owner's decision on #929): `study_references` reports each live study of the flowsheet (or of the model file, for a reactor study) whose settings or files name a removed species, and each one blocks the save until the user edits it; a frozen study reads its snapshot and is left out.
 - **Records are replaced atomically** (`write_yaml`); an unreadable `run.yaml` is `damaged` (`_read_yaml`); an influent table is on the plant's clock (`influents._FEED`).
 - **States**: `STATES` lists every state `check_study` reports (`RESULT_STATES`
   those with results); the worker adds `UNREADABLE` (`list_studies`) for a listed

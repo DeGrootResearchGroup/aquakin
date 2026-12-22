@@ -64,7 +64,7 @@ species:
   - {name: XSTO, default_concentration: 10.0, units: "g_COD/m3", description: "Storage compound in OHOs", phase: particulate, composition: {COD: 1.0}}
   - {name: XAOB, default_concentration: 50.0, units: "g_COD/m3", description: "Ammonia-oxidising bacteria (NH4 -> NO2)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
   - {name: XNOB, default_concentration: 50.0, units: "g_COD/m3", description: "Nitrite-oxidising bacteria (NO2 -> NO3)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
-  - {name: XSS,  default_concentration: 1000.0, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}}
+  - {name: XSS,  default_concentration: 1000.0, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}, lumped_tss: true}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for

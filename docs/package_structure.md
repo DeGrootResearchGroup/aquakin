@@ -275,8 +275,10 @@ aquakin/
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
-│   │   ├── model_edit.py            # a model's reactions / parameters edited from the
-│   │   │                            #   editor: read, check, save (with the flowsheet)
+│   │   ├── model_edit.py            # a model's species / reactions / parameters edited
+│   │   │                            #   from the editor: read, check, save (with the flowsheet)
+│   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
+│   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
@@ -417,6 +419,8 @@ aquakin/
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
 │       │                            #   restored (restore.py)
+│       ├── species_references.py    # study_references: the studies of a flowsheet (or of
+│       │                            #   a model file) that name a species a model edit removes
 │       ├── query.py                 # read_results: a study's table (its data, a rebuilt
 │       │                            #   stream) through plant/saved/reader.py
 │       ├── balance.py               # study_mass_balance: a run's mass balance, no solve

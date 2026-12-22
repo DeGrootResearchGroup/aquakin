@@ -32,7 +32,7 @@ species:
   - {name: XH, default_concentration: 500.0, units: "g_COD/m3", description: "Ordinary heterotrophic organisms (OHO)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
   - {name: XSTO, default_concentration: 0.0, units: "g_COD/m3", description: "Storage compound in OHOs", phase: particulate, composition: {COD: 1.0}}
   - {name: XA, default_concentration: 100.0, units: "g_COD/m3", description: "Autotrophic nitrifying organisms (NH4+ to NO3-)", phase: particulate, composition: {COD: 1.0, N: iN_BM}}
-  - {name: XSS, default_concentration: 746.2, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}}
+  - {name: XSS, default_concentration: 746.2, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}, lumped_tss: true}
 
 # The microbial populations: each one's biomass, its internal stores, the
 # species it grows on, and the oxidized nitrogen it may produce. Metadata for
