@@ -482,6 +482,29 @@ class ExpressionController(StatelessUnit, FlowParameterized):
                     f"plant publishes.{did_you_mean(name, known)}"
                 )
 
+    def setpoint_switch_times(self, params_unit) -> jnp.ndarray:
+        """The times at which the law's ``step`` calls of the clock switch
+        (:meth:`~aquakin.plant.control_law.ControlLaw.switch_times`), its
+        constants read from ``params_unit`` as :meth:`signal_outputs` reads
+        them, so a solve ends a step on each and a short pulse in the law is
+        not stepped over (:class:`~aquakin.plant.units.SwitchingSetpointUnit`).
+
+        Parameters
+        ----------
+        params_unit : jnp.ndarray or None
+            The unit's parameter vector, possibly traced.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times on the plant's clock, unsorted, shape ``(n,)``.
+        """
+        return self._law.switch_times(self._constant_values(params_unit))
+
+    def _constant_values(self, params) -> dict:
+        """Each of the law's named constants at the unit's parameter vector."""
+        return {name: self._setting(name, params) for name in self.constants}
+
     def signal_outputs(
         self,
         t: jnp.ndarray,
@@ -504,8 +527,9 @@ class ExpressionController(StatelessUnit, FlowParameterized):
                 f"ExpressionController '{self.name}'", self.model, stream.model, "its law"
             )
             C = stream.C
-        constants = {name: self._setting(name, params) for name in self.constants}
-        return {self.signal_name: self._law(t, C, signals or {}, params, constants)}
+        return {
+            self.signal_name: self._law(t, C, signals or {}, params, self._constant_values(params))
+        }
 
     def compute_outputs(
         self,

@@ -38,7 +38,14 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token, located, prefixed
-from aquakin.core.time_expr import RESERVED, ClosureParser, check_constant_names, read
+from aquakin.core.time_expr import (
+    RESERVED,
+    ClosureParser,
+    affine_steps,
+    check_constant_names,
+    read,
+    step_switch_times,
+)
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
 __all__ = ["CHANNELS", "ControlLaw", "ControlLawError", "compile_law", "measured_law_text"]
@@ -97,10 +104,12 @@ class _LawParser(ClosureParser):
         if name == "t":
             return read(lambda x: x.t)
         if name in CHANNELS:
+            self.state_reads += 1  # pragma: no mutate - any change in it is the same
             if name not in self.channels:
                 self.channels.append(name)
             j = self.channels.index(name)
             return lambda x, j=j: x.channels[j]
+        self.state_reads += 1  # pragma: no mutate - any change in it is the same
         if name not in self.signals:
             self.signals.append(name)
         return read(lambda x, s=name: x.signals[s])
@@ -117,6 +126,7 @@ class _LawParser(ClosureParser):
                 f"model.{hint}",
                 token.pos,
             )
+        self.state_reads += 1  # pragma: no mutate - any change in it is the same
         if name.value not in self.species:
             self.species.append(name.value)
         # The index is looked up when the law is evaluated: a law compiled with no
@@ -147,6 +157,9 @@ class ControlLaw:
     _fn: Callable
     _weights: tuple | None
     _constants: Mapping
+    #: The arguments of its ``step`` calls of the clock alone, affine in ``t``
+    #: (:func:`~aquakin.core.time_expr.affine_steps`).
+    _steps: tuple = ()
 
     @property
     def reads_stream(self) -> bool:
@@ -176,6 +189,30 @@ class ControlLaw:
             read.update(sp for sp, w in zip(species, weighted, strict=True) if w)
         return frozenset(read)
 
+    def switch_times(self, constants=None) -> jnp.ndarray:
+        """The times at which the law's ``step`` calls of the clock switch, so
+        a solve ends a step on each and a short pulse is not stepped over.
+
+        Only a ``step`` whose argument reads nothing but ``t`` and the
+        constants, and is affine in ``t``, has a time known before the solve
+        (:func:`~aquakin.core.time_expr.step_switch_times`); one of a species,
+        a channel or a signal switches where the solution puts it, which the
+        step controller finds.
+
+        Parameters
+        ----------
+        constants : mapping, optional
+            The value of each named constant (its controller's parameters,
+            possibly traced); ``None`` (default) uses the compiled values.
+
+        Returns
+        -------
+        jnp.ndarray
+            The switch times on the plant's clock, unsorted, shape ``(n,)``.
+        """
+        values = _float_values(self._constants if constants is None else constants)
+        return step_switch_times(self._steps, _clock_inputs(values))
+
     def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.
 
@@ -204,11 +241,21 @@ class ControlLaw:
         if self._weights is not None:
             W, idx, theta0, dW = self._weights
             channels = C @ weights_at(W, idx, theta0, dW, params)
-        values = self._constants if constants is None else constants
-        # Each a float array, as every leaf of the language is (core/time_expr.py),
-        # so the law's value is one too.
-        values = {k: jnp.asarray(v, dtype=float) for k, v in values.items()}
+        values = _float_values(self._constants if constants is None else constants)
         return self._fn(_Inputs(t, C, channels, signals, values))
+
+
+def _clock_inputs(values: Mapping) -> Callable:
+    """``t -> inputs`` of a ``step`` argument that reads only the clock and the
+    constants ``values``: no stream and no signal (those of the state are
+    never located, :class:`~aquakin.core.time_expr.ClosureParser`)."""
+    return lambda t: _Inputs(t, None, None, {}, values)  # pragma: no mutate - signals unread
+
+
+def _float_values(constants: Mapping) -> dict:
+    """Each constant a float array, as every leaf of the language is
+    (``core/time_expr.py``), so the law's value is one too."""
+    return {k: jnp.asarray(v, dtype=float) for k, v in constants.items()}
 
 
 def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: str) -> ControlLaw:
@@ -265,6 +312,8 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
             f"unit to its 'measured' port."
         )
     weights = _channel_weights(model, parser.channels, what) if parser.channels else None
+    defaults = _float_values(constants)
+    steps = affine_steps(parser.step_arguments, _clock_inputs(defaults))
     return ControlLaw(
         text,
         tuple(parser.species),
@@ -273,6 +322,7 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         fn,
         weights,
         dict(constants),
+        steps,
     )
 
 
