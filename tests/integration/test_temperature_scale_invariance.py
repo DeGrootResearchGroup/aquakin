@@ -14,8 +14,10 @@ the ``"<unit>.T"`` parameter).
 **Refusal.** A temperature on the wrong scale (15 for a kelvin model, 288.15 for
 a Celsius one) runs every corrected rate at ``theta ** 273`` and gives finite,
 wrong numbers, so each entry point refuses it, and the value its message
-advises is accepted. The entry points the library does not guard yet (#1591)
-are added when the fix lands; see the PR.
+advises is accepted. That holds on every route: a reactor's construction, its
+``conditions`` assigned later or given to one solve, a particle track, a CFD
+step, a unit's static condition, ``set_temperature``, an influent's ``T`` (a
+number or an expression of time) and the ``"<unit>.T"`` plant parameter.
 """
 
 import inspect
@@ -29,7 +31,7 @@ import aquakin.integrate
 from aquakin import SpatialConditions
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.plant import CSTRUnit, Plant
-from aquakin.plant.catalog import build_unit, load_model_file, unit_kinds
+from aquakin.plant.catalog import build_unit, unit_kinds
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.schema.loader import (
     load_model,
@@ -38,7 +40,7 @@ from aquakin.schema.loader import (
     shipped_model_names,
 )
 from aquakin.utils.unit_convert import temperature_scale
-from tests.catalog_cases import BUILDABLE, MODEL_FILES
+from tests.catalog_cases import BUILDABLE
 from tests.model_variants import compiled, temperature_scale_of, with_temperature_on_other_scale
 
 #: Two temperatures away from every reference temperature a shipped model uses
@@ -290,8 +292,8 @@ def test_every_route_of_a_plant_temperature_gives_the_same_derivative(scale_pair
 
 # ----- refusal of a temperature on the wrong scale -------------------------------
 
-#: The reactors whose construction checks the temperature condition. The
-#: particle track and the CFD step are not guarded yet (#1591).
+#: The reactors built from ``conditions``, and how each solves once at
+#: ``conditions`` given to that solve.
 _CONSTRUCTED = {
     "BatchReactor": lambda m, c: aquakin.BatchReactor(m, c),
     "PlugFlowReactor": lambda m, c: aquakin.PlugFlowReactor(m, c, 5, 1.0, 1.0),
@@ -303,6 +305,14 @@ _CONSTRUCTED = {
         m, c, n_layers=4, thickness=1e-3, area_per_volume=100.0, diffusivity=1e-3,
         boundary_layer=1e-4,
     ),
+}
+
+_SOLVE_AT = {
+    "BatchReactor": lambda r, c: r.solve(jnp.array([1.0, 0.0]), (0.0, 1.0), conditions=c),
+    "PlugFlowReactor": lambda r, c: r.solve(jnp.array([1.0, 0.0]), conditions=c),
+    "DispersedFlowReactor": lambda r, c: r.solve(jnp.zeros(2), (0.0, 1.0), conditions=c),
+    "TanksInSeries": lambda r, c: r.solve(jnp.zeros(2), (0.0, 1.0), conditions=c),
+    "BiofilmReactor": lambda r, c: r.solve(jnp.array([1.0, 0.0]), (0.0, 1.0), conditions=c),
 }
 
 
@@ -335,11 +345,6 @@ def test_the_catalogue_kinds_with_conditions_are_checked():
     """Every kind with a ``conditions`` setting has settings that build it."""
     assert _CONDITIONED_KINDS
     assert set(_CONDITIONED_KINDS) <= set(BUILDABLE)
-
-
-@pytest.fixture(scope="module")
-def catalogue_models():
-    return {k: load_model_file(v) for k, v in MODEL_FILES.items()}
 
 
 @pytest.mark.parametrize("kind", _CONDITIONED_KINDS)
@@ -404,3 +409,99 @@ def test_an_influent_refuses_a_temperature_on_the_wrong_scale(scale_pair, scale)
     assert float(advised.T[0]) == pytest.approx(288.15, rel=1e-15)
     assert float(InfluentExpression(model, Q=1.0, T=288.15, composition={"A": 1.0}).T) == 288.15
 
+
+
+def test_every_constructed_reactor_has_a_solve_route():
+    """Each reactor built from ``conditions`` is also checked on its solve route."""
+    assert set(_SOLVE_AT) == set(_CONSTRUCTED)
+
+
+@pytest.mark.parametrize("scale", ["kelvin", "celsius"])
+@pytest.mark.parametrize("reactor", sorted(_CONSTRUCTED))
+def test_a_reactor_refuses_a_wrong_scale_assigned_later_or_given_to_one_solve(
+    scale_pair, reactor, scale
+):
+    """``reactor.conditions = ...`` and ``solve(conditions=...)`` refuse 15 °C on
+    the wrong scale as construction does, and leave the reactor's own conditions
+    as they were."""
+    model = scale_pair[0 if scale == "kelvin" else 1]
+    built = _CONSTRUCTED[reactor](model, SpatialConditions.uniform(T=_on_scale(model, 20.0)))
+    wrong = SpatialConditions.uniform(T=_on_other_scale(model, 15.0))
+    message = rf"{reactor}: condition 'T' .*{_advice(model)}"
+    with pytest.raises(ValueError, match=message):
+        built.conditions = wrong
+    with pytest.raises(ValueError, match=message):
+        _SOLVE_AT[reactor](built, wrong)
+    assert float(built.conditions.fields["T"][0]) == _on_scale(model, 20.0)
+
+
+@pytest.mark.parametrize("scale", ["kelvin", "celsius"])
+def test_a_particle_track_refuses_a_temperature_on_the_wrong_scale(scale_pair, scale):
+    """One sample of a track on the wrong scale is refused; the advised value builds."""
+    model = scale_pair[0 if scale == "kelvin" else 1]
+    t = jnp.array([0.0, 1.0, 2.0])
+    on, off = _on_scale(model, 20.0), _on_other_scale(model, 15.0)
+    with pytest.raises(ValueError, match=rf"ParticleTrackReactor: condition 'T' .*{_advice(model)}"):
+        aquakin.ParticleTrackReactor(model, aquakin.Track(t=t, fields={"T": jnp.array([on, off, on])}))
+    advised = jnp.array([on, _on_scale(model, 15.0), on])
+    track = aquakin.Track(t=t, fields={"T": advised})
+    assert aquakin.ParticleTrackReactor(model, track).track is track
+
+
+@pytest.mark.parametrize("scale", ["kelvin", "celsius"])
+def test_a_cfd_step_refuses_a_cell_on_the_wrong_scale(scale_pair, scale):
+    """One cell of three on the wrong scale is refused before the step; with the
+    advised value the step is the same for the kelvin and the Celsius model."""
+    model = scale_pair[0 if scale == "kelvin" else 1]
+    cfd = aquakin.CFDReactor(model)
+    C = np.tile([1.0, 0.0], (3, 1))
+    on = _on_scale(model, 20.0)
+    with pytest.raises(ValueError, match=rf"CFDReactor\.step: condition 'T' .*{_advice(model)}"):
+        cfd.step(C, {"T": np.array([on, _on_other_scale(model, 15.0), on])}, 0.1)
+    stepped = cfd.step(C, {"T": np.array([on, _on_scale(model, 15.0), on])}, 0.1)
+    other = scale_pair[1 if scale == "kelvin" else 0]
+    reference = aquakin.CFDReactor(other).step(
+        C, {"T": np.array([_on_scale(other, c) for c in (20.0, 15.0, 20.0)])}, 0.1
+    )
+    np.testing.assert_allclose(np.asarray(stepped), np.asarray(reference), rtol=1e-10, atol=0)
+
+
+@pytest.mark.parametrize("scale", ["kelvin", "celsius"])
+def test_a_unit_temperature_parameter_on_the_wrong_scale_is_refused(scale_pair, scale):
+    """``"<unit>.T"`` is kelvin whatever the model's scale: 15 is refused when a
+    solve or a derivative receives it, and the advised 288.15 gives the tank
+    built at 15 °C."""
+    model = scale_pair[0 if scale == "kelvin" else 1]
+    plant = _tank(model, static_celsius=30.0)
+    params = plant.parameter_values()
+    i = plant.parameter_index("tank.T")
+    message = r"the plant parameter 'tank\.T' is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"
+    with pytest.raises(ValueError, match=message):
+        plant.derivative(_STATE, params.at[i].set(15.0))
+    with pytest.raises(ValueError, match=message):
+        plant.solve((0.0, 1.0), params=params.at[i].set(15.0))
+    advised = _derivative(plant, params.at[i].set(288.15))
+    np.testing.assert_allclose(
+        advised, _derivative(_tank(model, static_celsius=15.0)), rtol=1e-12, atol=1e-15
+    )
+
+
+@pytest.mark.parametrize("scale", ["kelvin", "celsius"])
+def test_an_influent_temperature_expression_on_the_wrong_scale_is_refused(scale_pair, scale):
+    """An ``InfluentExpression`` T written as an expression of time is read on its
+    declared scale, kelvin unless ``units`` say degC, whatever the model's; the
+    advised expression holds 15 °C at t = 0 in kelvin."""
+    model = scale_pair[0 if scale == "kelvin" else 1]
+    with pytest.raises(ValueError, match=r"T, without units=\{'T': 'degC'\}, is in kelvin, but 15\.0 reads as Celsius; pass 288\.15"):
+        InfluentExpression(model, Q=1.0, T="15 + 2*sin(2*pi*t)", composition={"A": 1.0})
+    with pytest.raises(ValueError, match=r"T is in Celsius, but 288\.15 reads as kelvin; pass 15"):
+        InfluentExpression(
+            model, Q=1.0, T="288.15 + 2*sin(2*pi*t)", units={"T": "degC"}, composition={"A": 1.0}
+        )
+    for feed in (
+        InfluentExpression(model, Q=1.0, T="288.15 + 2*sin(2*pi*t)", composition={"A": 1.0}),
+        InfluentExpression(
+            model, Q=1.0, T="15 + 2*sin(2*pi*t)", units={"T": "degC"}, composition={"A": 1.0}
+        ),
+    ):
+        assert float(feed.at(0.0).scalars["T"]) == pytest.approx(288.15, rel=1e-14)

@@ -243,6 +243,12 @@ def adm1():
 
 
 @pytest.fixture(scope="session")
+def wats_sewer():
+    """The shipped WATS sewer model."""
+    return aquakin.load_model("wats_sewer")
+
+
+@pytest.fixture(scope="session")
 def asm2d():
     """The shipped ASM2d."""
     return aquakin.load_model("asm2d")
@@ -252,6 +258,18 @@ def asm2d():
 def asm2d_chemp():
     """The shipped ASM2d with saturation-driven chemical-P precipitation."""
     return aquakin.load_model("asm2d_chemp")
+
+
+@pytest.fixture(scope="session")
+def struvite_calcite():
+    """The shipped ``precipitation_struvite_calcite``."""
+    return aquakin.load_model("precipitation_struvite_calcite")
+
+
+@pytest.fixture(scope="session")
+def metal_phosphate():
+    """The shipped kinetic ``precipitation_metal_phosphate``."""
+    return aquakin.load_model("precipitation_metal_phosphate")
 
 
 @pytest.fixture(scope="session")
@@ -313,6 +331,16 @@ def plantwide_core():
     """The plant-wide core model from the examples, once per module (a file
     load is not cached)."""
     return aquakin.load_model_from_file(EXAMPLES / "plantwide" / "models" / "plantwide_core.yaml")
+
+
+@pytest.fixture(scope="module")
+def catalogue_models():
+    """The models the catalogue cases name (``tests.catalog_cases.MODEL_FILES``),
+    loaded once per module (a file load is not cached)."""
+    from aquakin.plant.catalog import load_model_file
+    from tests.catalog_cases import MODEL_FILES
+
+    return {k: load_model_file(v) for k, v in MODEL_FILES.items()}
 
 
 @pytest.fixture(scope="module")

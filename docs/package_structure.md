@@ -297,6 +297,8 @@ aquakin/
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use
+│   │   ├── state_layout.py          # StateLayout: each state entry's phase, unit, compartment
+│   │   │                            #   and carried species, declared by every unit
 │   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
 │   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
