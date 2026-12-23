@@ -54,6 +54,16 @@ class Correspondence:
     parameters: dict = field(default_factory=dict)
 
 
+def monod(s, k):
+    """The saturation switch S / (K + S) of the published rate tables."""
+    return s / (k + s)
+
+
+def inhibition(s, k):
+    """The inhibition switch K / (K + S) of the published rate tables."""
+    return k / (k + s)
+
+
 def balanced_matrix(species, processes, given: dict, unknowns: dict, balances: dict,
                     observable=None) -> np.ndarray:
     """A published process matrix whose open coefficients the paper leaves to

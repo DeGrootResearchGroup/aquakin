@@ -34,6 +34,8 @@ and 2); the printed "/2.86" is the exact 40/14 those rows imply.
 import numpy as np
 
 from tests.published_rhs import balanced_matrix
+from tests.published_rhs import inhibition as _i
+from tests.published_rhs import monod as _m
 
 SPECIES = (
     "S_O", "S_S", "S_I", "S_NH", "S_NO", "S_N2", "S_PO4", "S_HCO",
@@ -215,14 +217,6 @@ def stoichiometry(scale: dict | None = None) -> np.ndarray:
         {j: r[1] for j, r in rows.items()}, _balances(p),
         {"species": "X_TSS", "content": solids},
     )
-
-
-def _m(s, k):
-    return s / (k + s)
-
-
-def _i(s, k):
-    return k / (k + s)
 
 
 def rates(

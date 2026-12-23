@@ -26,6 +26,8 @@ table prints rounded as -4.57 and -1.71.
 import numpy as np
 
 from tests.published_rhs import balanced_matrix
+from tests.published_rhs import inhibition as _i
+from tests.published_rhs import monod as _m
 
 #: The thirteen compounds of Table 5.1, in its order (X_SS, the suspended
 #: solids, is the observable row 4 and has no rate of its own here).
@@ -179,14 +181,6 @@ def stoichiometry(scale: dict | None = None) -> np.ndarray:
               "X_STO": p["i_SS_STO"], "X_A": p["i_SS_BM"]}
     return balanced_matrix(SPECIES, PROCESSES, given, unknowns, _balances(p),
                            {"species": "X_SS", "content": solids})
-
-
-def _m(s, k):
-    return s / (k + s)
-
-
-def _i(s, k):
-    return k / (k + s)
 
 
 def rates(
