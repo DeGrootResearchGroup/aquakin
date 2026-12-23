@@ -36,7 +36,7 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   which consumes most of the ozone in a bromide-containing water, and the
   carbonate radicals (CO₃•⁻) that OH makes from bicarbonate and carbonate,
   which oxidize hypobromite and bromite on towards bromate. Ozone's
-  hydroxide-catalysed decay forms 2 OH radicals per 3 ozone, as Staehelin &
+  hydroxide-catalyzed decay forms 2 OH radicals per 3 ozone, as Staehelin &
   Hoigné (1985) give it. *(8 species, 12 reactions.)* After Haag & Hoigné
   (1983), Staehelin & Hoigné (1985), von Gunten & Hoigné (1994), Acero & von
   Gunten (2001) and Pinkernell & von Gunten (2001).

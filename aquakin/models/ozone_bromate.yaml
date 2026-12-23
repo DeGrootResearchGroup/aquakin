@@ -182,7 +182,7 @@ reactions:
   # ---------------- Indirect (OH-radical) pathway ----------------
   - name: O3_decay_OH
     description: >
-      Hydroxide-catalysed ozone decay producing OH radicals, the Staehelin &
+      Hydroxide-catalyzed ozone decay producing OH radicals, the Staehelin &
       Hoigne (1985) initiation chain lumped into one reaction. O3 + OH- (step 1,
       k_dec) gives two radicals, O2- and HO2; each O2- then reacts with a further
       ozone molecule and becomes an OH radical (steps 2-4). With no promoter or
