@@ -95,6 +95,7 @@ NO_FIGURE = {
     "test_plantwide_nitrite_bsm1": _PLANTWIDE,
     "test_primclar_vs_bsm2_reference": _BENCHMARK,
     "test_takacs_vs_bsm1_reference": _BENCHMARK,
+    "test_n2o_pocquet_sbr": "its figure is drawn with the nitrogen validation page (the follow-up to #1769)",
 }
 
 
@@ -839,33 +840,6 @@ def n2o_emission_factor():
     ax.errorbar(hno2_end, 100.0 * measured, yerr=10.0 * measured, label="measured (±10 %)", **MEASURED)
     ax.set(xlabel="HNO₂ at the end of the test (µg N/L)", ylabel="N₂O emission factor (%)")
     legend_below(fig, ncol=1)
-    return fig
-
-
-@figure(
-    "n2o_sbr_cycles",
-    "test_n2o_pocquet_sbr",
-    "Pocquet et al. (2016), Water Res. 88, Fig. 4 and SI Fig. S6",
-)
-def n2o_sbr_cycles():
-    v = validation_module("test_n2o_pocquet_sbr")
-    c = v.cycle_columns(v.CYCLES)
-    sub = v.CYCLES[:: v.SUBSET_STEP]
-    hno2_sub = v.cycle_columns(sub)["hno2"]
-    fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.4))
-    styles = (SHIPPED, {**SHIPPED, "color": "#5b8fc7"}, {**SHIPPED, "color": "#0b3560"})
-    markers = ("^", "v", "D")
-    for (name, names), style, marker in zip(sorted(v.MODELS.items()), styles, markers, strict=True):
-        n2o, no, _, _ = v.cycle_emissions(aquakin.load_model(name), names, sub)
-        for ax, ef in zip(axes, (n2o, no), strict=True):
-            ax.plot(hno2_sub, 100.0 * ef, linestyle="none", marker=marker, markersize=3.5, fillstyle="none",
-                    color=style["color"], label=f"aquakin, {name}, shipped defaults (every 4th cycle)")
-    for ax, q, label in zip(axes, ("n2o", "no"), ("N₂O", "NO"), strict=True):
-        ax.plot(c["hno2"], 100.0 * c[f"{q}_sim"], **{**PUBLISHED_MODEL, "markersize": 3.5}, label="authors' simulation")
-        ax.plot(c["hno2"], 100.0 * c[q], linestyle="none", marker="o", markersize=2.5, color="black",
-                label="measured (one point per cycle)")
-        ax.set(xlabel="maximum HNO₂ in the cycle (µg N/L)", ylabel=f"{label} emission factor (%)")
-    legend_below(fig, ncol=2)
     return fig
 
 
