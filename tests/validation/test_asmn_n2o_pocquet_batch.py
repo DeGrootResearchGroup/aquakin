@@ -53,9 +53,15 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin import composition_table
-from aquakin.plant import Aeration, CSTRUnit, Plant, PlantObservable
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant import Plant, PlantObservable
+from tests.validation.pocquet_reactor import (
+    MODELS,
+    NH4_SPIKE,
+    T_K,
+    X_AOB,
+    add_batch_tank,
+    nitrogen_contents,
+)
 
 pytestmark = pytest.mark.validation
 
@@ -72,26 +78,8 @@ TABLE_1 = [
     (68.5, 0.50, 0.57, 0.0261),
     (112.5, 0.87, 0.95, 0.0458),
 ]
-NH4_SPIKE = 10.5  # mg N/L
-T_K = 273.15 + 27.9
 DO = 2.0  # mg O2/L
-VOLUME = 1.43e-3  # m3
-X_AOB = 300.0  # g COD/m3, oxidizes the spike in about 10 minutes
 T_END = 20.0 / 1440.0  # 20 minutes, in days
-#: kLa(NO)/kLa(O2): the square root of the diffusivity ratio, close to 1 for
-#: NO (the emission factors do not change between 0.8 and 1.2).
-NO_STRIPPING = 1.0
-
-
-#: Per model: its oxygen, ammonium and AOB names, and its alkalinity in the
-#: feed and at the start (in its own units: mol/m3 for ASMN, kmol/m3 for ASM3).
-MODELS = {
-    "asmn_n2o": {"SO": "SO", "SNH": "SNH", "XAOB": "XB_AOB", "SALK": (5.0, 10.0)},
-    **{
-        name: {"SO": "SO2", "SNH": "SNH4", "XAOB": "XAOB", "SALK": (0.005, 0.01)}
-        for name in ("asm3_2step_n2o", "asm3_2step_n2o_nhx")
-    },
-}
 
 #: Every model's HNO2 pKa at the test temperature: Anthonisen et al. (1976).
 PKA_HNO2 = 2300.0 / (T_K * math.log(10.0))
@@ -104,49 +92,14 @@ def _ph_for(pka, no2, hno2_ug):
 
 
 def _add_batch_tank(plant, name, model, names, no2, hno2_start):
-    """Add one Table 1 batch test to ``plant``: a 1.43 L tank at the test's
-    pH, its DO held at 2 mg/L and its NO stripped by the aeration, with a
-    zero-flow feed; returns its state at the ammonium spike."""
-    so, snh = names["SO"], names["SNH"]
-    alk_feed, alk_start = names["SALK"]
+    """Add one Table 1 batch test to ``plant``: the reactor at the test's pH
+    with its DO held at 2 mg/L; returns its state at the ammonium spike."""
+    _, alk_start = names["SALK"]
     zero = dict.fromkeys(model.species, 0.0)
-    plant.add_unit(
-        CSTRUnit(
-            name=name,
-            model=model,
-            volume=VOLUME,
-            input_port_names=["inlet"],
-            conditions={"T": T_K, "pH": _ph_for(PKA_HNO2, no2, hno2_start)},
-            # A laboratory reactor's kLa is far above a full-scale tank's, so
-            # the controller's range and gains are widened to hold DO at 2
-            # through the oxygen demand of the spike (within 0.013 mg/L for
-            # every model at these gains).
-            aeration=Aeration(
-                species=so,
-                do_setpoint=DO,
-                stripped={"SNO": NO_STRIPPING},
-                kla_max=1e5,
-                kla_offset=3000.0,
-                Kp=5000.0,
-                Ti=1e-4,
-                Tt=5e-5,
-            ),
-        )
+    start = model.concentrations(
+        {**zero, "SALK": alk_start, names["SO"]: DO, names["SNH"]: NH4_SPIKE, "SNO2": no2, names["XAOB"]: X_AOB}
     )
-    no_feed = model.concentrations({**zero, "SALK": alk_feed})
-    plant.add_influent(
-        f"{name}_feed",
-        InfluentSeries(
-            t=jnp.asarray([0.0, 1.0]),
-            Q=jnp.zeros(2),
-            C=jnp.tile(no_feed, (2, 1)),
-            model=model,
-        ),
-        to=f"{name}.inlet",
-    )
-    return model.concentrations(
-        {**zero, "SALK": alk_start, so: DO, snh: NH4_SPIKE, "SNO2": no2, names["XAOB"]: X_AOB}
-    )
+    return add_batch_tank(plant, name, model, names, ph=_ph_for(PKA_HNO2, no2, hno2_start), do=DO, start=start)
 
 
 def emission_factor(model, names, no2, hno2_start):
@@ -269,8 +222,7 @@ def table1_observations(model, starts):
     by the model's composition), with their standard deviations: 10 % on N2O
     (p. 950) and the runs' scatter on NO. The N2O of the two lowest-nitrite
     runs is left out (NaN), as the paper's own model misses it (Fig. 3a)."""
-    comp = composition_table(model)
-    n_of = np.array([comp[s].get("N", 0.0) for s in model.species])
+    n_of = nitrogen_contents(model)
     no_sd = float(np.std(NO_EF, ddof=1)) * NH4_SPIKE
     obs, sigma = [], []
     for k, (start, (_, _, _, ef)) in enumerate(zip(starts, TABLE_1, strict=True)):
@@ -302,8 +254,7 @@ def table1_emissions(model, names, values):
     params = plant.parameter_values({f"{model.name}.{k}": v for k, v in values.items()})
     sol = plant.solve(t_span=(0.0, T_END), t_eval=jnp.asarray([T_END]), y0=y0, params=params,
                       rtol=1e-7, atol=1e-9)
-    comp = composition_table(model)
-    n_of = np.array([comp[s].get("N", 0.0) for s in model.species])
+    n_of = nitrogen_contents(model)
     no, n2o = [], []
     for k, start in enumerate(starts, 1):
         end = np.array([float(sol.C_named(f"run{k}", s)[-1]) for s in model.species])
