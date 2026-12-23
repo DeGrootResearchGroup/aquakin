@@ -707,6 +707,46 @@ def test_a_header_mixing_species_with_unknown_names_is_refused(asm1, tmp_path):
     _same_feed(read_influent_csv(path, asm1), feed)
 
 
+@pytest.mark.parametrize("missing", ["t", "Q"])
+def test_a_header_of_species_without_t_or_q_is_refused(asm1, tmp_path, missing):
+    """``t, <species>, T`` has as many columns as the BSM1 order, so without
+    ``Q`` the temperature used to be read as the flow (and without ``t`` the
+    flow as the time). The missing column is named; adding it, or giving a
+    ``column_order`` for a header that is wrong, reads the feed as written."""
+    import numpy as np
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = _distinct_feed(asm1)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    whole = path.read_text()
+    rows = [line.split(",") for line in whole.splitlines()]
+    drop = rows[0].index(missing)
+    path.write_text("\n".join(",".join(r[:drop] + r[drop + 1 :]) for r in rows) + "\n")
+    with pytest.raises(ValueError, match=f"no '{missing}' column. Add what is missing"):
+        read_influent_csv(path, asm1)
+    path.write_text(whole)
+    _same_feed(read_influent_csv(path, asm1), feed)
+
+    # The column is there but headed "T", beside the temperature's own "T".
+    path.write_text(whole.replace(f"{missing},", "T,", 1))
+    order = ["t", "Q", "T", *asm1.species]
+    with pytest.raises(ValueError, match=f"no '{missing}' column"):
+        read_influent_csv(path, asm1)
+    back = read_influent_csv(path, asm1, column_order=order)
+    _same_feed(back, feed)
+    np.testing.assert_array_equal(back.T, feed.T)
+
+
+def test_a_species_named_twice_in_place_of_another_is_refused(asm1, tmp_path):
+    """``SS`` twice and no ``SNH``: the header is read by name, so the missing
+    species is reported rather than a column read under another's name."""
+    feed, path = _mixed_header_table(asm1, tmp_path)
+    path.write_text(path.read_text().replace("NH4", "SS"))
+    with pytest.raises(ValueError, match="missing species column 'SNH'"):
+        read_influent_csv(path, asm1)
+
+
 def test_an_extra_column_beside_the_species_is_refused_until_removed(asm1, tmp_path):
     """A header naming every species and one more column (``TSS [g/m3]``) is
     refused by that name; with the column removed, or named in

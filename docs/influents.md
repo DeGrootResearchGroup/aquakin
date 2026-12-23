@@ -81,7 +81,8 @@ another plant: its columns are read by name, in the units its header states
 (`t [h]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
 the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
-what the columns are with `column_order=` or `column_map=`.
+what the columns are with `column_order=` or `column_map=`. So is one that names
+species but lacks `t` or `Q`.
 
 ## A feed that follows a pattern
 

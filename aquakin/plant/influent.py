@@ -517,8 +517,8 @@ def read_influent_csv(
         it states (a flow stating none beside a time that does is in m3 per
         that time unit), and a ``column_order`` that disagrees with it is
         refused. A header with none of the model's species is skipped and the
-        columns are read by position. One that mixes them with other names is
-        refused unless ``column_order`` (or ``column_map``) says what the
+        columns are read by position. One that mixes them with other
+        names, or names them but no ``t`` or no ``Q``, is refused unless ``column_order`` (or ``column_map``) says what the
         columns are; a ``column_order`` name that is no species is not read.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
@@ -557,8 +557,8 @@ def read_influent_csv(
         If a row has more or fewer fields than there are columns (a blank cell
         counts as a field), a column read holds a blank or non-numeric field,
         ``column_order`` disagrees with a header naming the columns, the header
-        mixes the model's species with unknown names and neither
-        ``column_order`` nor ``column_map`` is given, or ``units`` gives a
+        mixes the model's species with unknown names or lacks ``t`` or ``Q``
+        beside them and neither ``column_order`` nor ``column_map`` is given, or ``units`` gives a
         column another unit than the header states.
     """
     p = Path(path)
@@ -820,7 +820,8 @@ def _order_from_header(
     :func:`write_influent_table` writes bare names. A header with none of the
     model's species is only skipped, and the columns are read by position, in
     ``column_order``. One that mixes species with unknown names is most likely
-    a mistake (a renamed column, another model's species), so it is refused
+    a mistake (a renamed column, another model's species), and one that names
+    species but no ``t`` or ``Q`` cannot be read by name, so either is refused
     unless ``column_order`` says what each column is.
 
     The units are those a column states other than the model's own (the data
@@ -838,14 +839,24 @@ def _order_from_header(
     ------
     ValueError
         If ``column_order`` is given and disagrees with a header that names
-        the columns, or is not given and the header mixes the model's species
-        with names it does not know.
+        the columns, or is not given and the header names some of the model's
+        species but mixes them with names it does not know or lacks ``t`` or
+        ``Q``.
     """
     names, stated = zip(*(split_unit(h) for h in header), strict=True)
     names = list(names)
     known = {"t", "Q", "T", *model.species}
     unknown = [n for n in names if n not in known]
-    if unknown and column_order is None and not set(model.species).isdisjoint(names):
+    missing = [n for n in ("t", "Q") if n not in names]
+    names_species = not set(model.species).isdisjoint(names)
+    if missing and not unknown and column_order is None and names_species:
+        raise ValueError(
+            f"Influent source {source} has a header that names species of model "
+            f"'{model.name}' but no {' or '.join(map(repr, missing))} column. Add what is "
+            f"missing, or pass column_order= with a name for every column in the file's "
+            f"order if the header is wrong."
+        )
+    if unknown and column_order is None and names_species:
         raise ValueError(
             f"Influent source {source} has a header that mixes species of model "
             f"'{model.name}' with names it does not know: {unknown}. Rename those "
@@ -854,7 +865,7 @@ def _order_from_header(
             f"file's order, or column_map= with the header name of 't', 'Q' and each "
             f"species to read."
         )
-    if unknown or not {"t", "Q"} <= set(names):
+    if unknown or missing:
         return column_order, {}
     if column_order is not None and list(column_order) != names:
         raise ValueError(
