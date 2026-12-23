@@ -23,6 +23,8 @@ from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
+from tests.validation.plant_steady import steady_holding
+from tests.validation.plant_steady import with_values as _with_values
 
 # --- Table 1 (p. 2713): volumes (m3) --------------------------------------------
 V_R1 = 1480.0
@@ -204,24 +206,6 @@ def particulate_cod(model, C):
     return float(np.sum(np.asarray(C)[index]))
 
 
-def model_parameters(model, values):
-    """``model``'s default parameters with the constants ``values``."""
-    params = model.default_parameters()
-    for name, value in values.items():
-        params = params.at[model.param_index[name]].set(value)
-    return params
-
-
-def total_phosphorus(model, C, values):
-    """Total phosphorus (g P/m3) of a stream of ``model`` whose constants are
-    the defaults with ``values``: each species' P content at those constants."""
-    contents = model.composition(params=model_parameters(model, values))
-    weights = np.array([float(contents[s].get("P", 0.0)) for s in model.species])
-    return float(np.asarray(C) @ weights)
-
-
-
-
 #: The waste flow is found to this precision of R4's particulate COD (g COD/m3),
 #: a ten-thousandth of the controlled value.
 X_R4_TOLERANCE = 0.5
@@ -243,53 +227,19 @@ def _waste_parameters(plant, params, q_waste):
 
 def with_values(plant, model, values, temperature_c=T_CELSIUS):
     """The plant's default parameters with the model constants ``values`` and
-    every tank at ``temperature_c``."""
-    params = plant.default_parameters()
-    for name, value in values.items():
-        params = params.at[plant.parameter_index(f"{model.name}.{name}")].set(value)
-    for name in plant.parameter_names():
-        if name.endswith(".T") and not name.startswith(f"{model.name}."):
-            params = params.at[plant.parameter_index(name)].set(273.15 + temperature_c)
-    return params
+    every tank at ``temperature_c`` (17.6 degC by default)."""
+    return _with_values(plant, model, values, temperature_c)
 
 
-@dataclass(frozen=True)
-class Steady:
-    """A steady state that holds R4's particulate COD at ``X_R4``."""
-
-    q_waste: float
-    state: object
-    streams: dict
-
-
-def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None, max_steps=12):
-    """The steady state whose waste flow holds R4's particulate COD at ``X_R4``.
-
-    The secant method on the waste flow, each steady state warm-started from
-    the last (the plant parameters change, not the plant, so nothing recompiles).
-
-    Raises
-    ------
-    RuntimeError
-        If a steady state does not converge, or the waste flow is not found in
-        ``max_steps``.
-    """
-
-    def r4_solids(q):
-        nonlocal y0
-        p = _waste_parameters(plant, params, q)
-        steady = plant.steady_state(p, y0, tol=1e-8)
-        if not bool(steady.converged):
-            raise RuntimeError(f"the steady state at a waste flow of {q:g} m3/d did not converge")
-        y0 = steady.state
-        streams = plant.outputs_at(0.0, steady.state, p)
-        return particulate_cod(model, streams[("R46", "out")].C) - X_R4, steady.state, streams
-
-    q0, q1 = q_waste, q_waste * 1.1
-    f0, _, _ = r4_solids(q0)
-    for _ in range(max_steps):
-        f1, state, streams = r4_solids(q1)
-        if abs(f1) < X_R4_TOLERANCE:
-            return Steady(q1, state, streams)
-        q0, q1, f0 = q1, q1 - f1 * (q1 - q0) / (f1 - f0), f1
-    raise RuntimeError(f"no waste flow held R4 at {X_R4} g COD/m3 in {max_steps} steps")
+def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None):
+    """The steady state whose waste flow holds R4's particulate COD at ``X_R4``."""
+    return steady_holding(
+        plant,
+        params,
+        set_waste=lambda p, q: _waste_parameters(plant, p, q),
+        measured=lambda streams: particulate_cod(model, streams[("R46", "out")].C),
+        target=X_R4,
+        tolerance=X_R4_TOLERANCE,
+        q_waste=q_waste,
+        y0=y0,
+    )
