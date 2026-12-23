@@ -73,6 +73,8 @@ separate test checks lies inside the book's range.
 
 import numpy as np
 
+from tests.published_rhs import inhibition, monod
+
 #: The book's species, in its order: fermentable substrate, fermentation
 #: products (VFA), suspended heterotrophs, fast and slow hydrolysable
 #: substrate, dissolved oxygen, nitrate, dissolved sulfide S(-II) (g S/m3).
@@ -174,14 +176,6 @@ BOOK_RANGES = {
 O2_PER_NO3_N = 40.0 / 14.0
 
 
-def _on(s, k):  # S / (K + S)
-    return s / (k + s)
-
-
-def _off(s, k):  # K / (K + S), Eq. 5.27
-    return k / (k + s)
-
-
 def rates(
     c: dict,
     T_celsius: float,
@@ -216,9 +210,9 @@ def rates(
     share = {"S_F": S_F / S_S if S_S > 0 else 1.0, "S_A": S_A / S_S if S_S > 0 else 0.0}
     aw = k["alpha_w"] ** (T_celsius - 20.0)
     af = k["alpha_f"] ** (T_celsius - 20.0)
-    aerobic = _on(S_O, k["K_O"])
-    anoxic = _off(S_O, k["K_O"]) * _on(S_NO3, k["K_NO3"])
-    anaerobic = _off(S_O, k["K_O"]) * _off(S_NO3, k["K_NO3"])
+    aerobic = monod(S_O, k["K_O"])
+    anoxic = inhibition(S_O, k["K_O"]) * monod(S_NO3, k["K_NO3"])
+    anaerobic = inhibition(S_O, k["K_O"]) * inhibition(S_NO3, k["K_NO3"])
     biomass = {"water": X_Hw, "biofilm": k["eps"] * X_BF * A_V}  # Eq. 5.4's sum, split
     if maintenance_K is None:
         from_substrate = 1.0 if S_S > 0 else 0.0
@@ -239,7 +233,7 @@ def rates(
             flux = k["k_half"] * half(S_O) * k["Y_Hf"] / (1.0 - k["Y_Hf"])
         else:  # Eq. 5.30, nitrate flux in oxygen equivalents
             flux = (k["k_half_NO3"] * half(S_NO3) * O2_PER_NO3_N * k["Y_H_NO3"]
-                    / (1.0 - k["Y_H_NO3"]) * _off(S_O, k["K_O"]))
+                    / (1.0 - k["Y_H_NO3"]) * inhibition(S_O, k["K_O"]))
         return flux * S_S / (k["K_Sf"] + S_S) * A_V * af
 
     def hydrolysis(cond, n, phase):  # Eqs 5.4, 5.31, 6.21
@@ -262,7 +256,7 @@ def rates(
     oxygen_power = power(S_SII, k["n1"]) * power(S_O, k["n2"])  # Eq. 5.13
     sulfur = {
         "sulfide_formation": (k["a_SRB"] * half(S_F + S_A + c["X_S1"])  # Eq. 6.24
-                              * _off(S_O, k["K_O"]) * _off(S_NO3, k["K_NO3"]) * A_V
+                              * inhibition(S_O, k["K_O"]) * inhibition(S_NO3, k["K_NO3"]) * A_V
                               * k["alpha_s"] ** (T_celsius - 20.0)),
         # Chemical oxidation's alpha is 1.07 (p. 199), the value of alpha_w.
         "sulfide_oxidation_chemical": k_c * oxygen_power * aw,
