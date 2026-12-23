@@ -765,6 +765,16 @@ CALIBRATED = {
     "kuba-14d": {"anoxic": {"qPP": (0.157, 0.013), "etaNO_PAO": (0.72, 0.13), "qGLY": (2.7, 1.1)}},
 }
 
+def calibrated_parameters(model, case):
+    """The shipped parameters with the case's ``CALIBRATED`` values, every
+    phase's fit together (each fit moves rates of its own phase only)."""
+    params = model.default_parameters()
+    for fitted in CALIBRATED[case].values():
+        for name, (value, _) in fitted.items():
+            params = params.at[model.param_index[name]].set(value)
+    return params
+
+
 #: The free parameters of each phase's fit.
 ACETATE_FIT = ("qAc",)
 AEROBIC_FIT = ("qPHA", "qGLY", "qPP")

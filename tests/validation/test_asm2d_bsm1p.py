@@ -31,8 +31,8 @@ its own.
 
 What does not match within that, and is therefore not asserted here (reported
 in #1630, at Qws 250, 400 and 450 m3/d): the effluent ammonium is 11-13 % high
-(4.77, 10.18, 13.27 against 4.30, 9.02, 11.94 g N/m3); the effluent phosphate
-1.9-7.6 % low (7.30, 7.56, 6.93 against 7.45, 8.02, 7.51 g P/m3); the
+(4.77, 10.18, 13.27 g N/m3 against ``EFFLUENT_NH4``); the effluent phosphate
+1.9-7.6 % low (7.30, 7.56, 6.93 g P/m3 against ``EFFLUENT_PO4``); the
 phosphate in tank 2 2.0-5.8 % high (15.89, 12.65, 12.89 against 15.57, 11.99,
 12.18); the nitrate in tank 1 2.6-4.3 % low; the suspended solids in tank 7
 0.4-1.3 % high (4901, 3459, 3205 against 4880, 3424, 3165 g/m3). The effluent
@@ -89,6 +89,10 @@ QWS = (250.0, 400.0, 450.0)
 EFFLUENT_TSS = {250.0: 15.364, 400.0: 12.831, 450.0: 12.352}
 #: 2 px on panel (e)'s axis: 50 g/m3 over 1253 px.
 EFFLUENT_TSS_ABS = 2.0 * 50.0 / 1253.0
+#: Fig. 5 (p. 366): the effluent ammonium (g N/m3) and phosphate (g P/m3) of
+#: the ASM2d stars, read the same way; not asserted (module docstring).
+EFFLUENT_NH4 = {250.0: 4.30, 400.0: 9.02, 450.0: 11.94}
+EFFLUENT_PO4 = {250.0: 7.45, 400.0: 8.02, 450.0: 7.51}
 
 
 def bsm1p_plant(model, qws):

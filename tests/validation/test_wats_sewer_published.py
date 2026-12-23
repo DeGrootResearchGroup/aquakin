@@ -142,21 +142,30 @@ def _inorganic_carbon_for_ph(model, conditions, target_ph, **state):
     return brentq(offset, 20.0, 150.0)
 
 
-def formation_ratios(model, a_h2s_per_hour):
-    """Measured/modelled area-specific sulfide formation rate at each point of
-    Nielsen et al. (2008), Fig. 5, with ``a_h2s`` set to ``a_h2s_per_hour``
-    (g^0.5 m^-0.5 h^-1) and every other parameter at its shipped value.
-    Anaerobic, no nitrate, 20 degC, A/V = 1, the substrate given as S_B."""
+def areal_formation_rate(model, a_h2s_per_hour, substrate):
+    """The model's area-specific sulfide formation rate (mg S m-2 h-1) at each
+    readily degradable substrate in ``substrate`` (g COD/m3), with ``a_h2s``
+    set to ``a_h2s_per_hour`` (g^0.5 m^-0.5 h^-1) and every other parameter at
+    its shipped value. Anaerobic, no nitrate, 20 degC, A/V = 1, the substrate
+    given as S_B."""
     params = model.parameter_values({"a_h2s": a_h2s_per_hour * HOURS_PER_DAY})
     arrays = {"T": jnp.asarray([20.0]), "A_V": jnp.asarray([1.0]), "X_BF": jnp.asarray([0.0])}
     reaction = model.reaction_names.index("sulfate_reduction_biofilm")
-    substrate, measured = np.array(FORMATION_RATES).T
 
     def areal_rate(s):  # mg S m-2 h-1
         C = _state(model, sulfide=0.0, oxygen=0.0, inorganic_carbon=20.0, readily_degradable=s)
         return float(model.rates(C, params, arrays, 0)[reaction]) * 1e3 / HOURS_PER_DAY
 
-    return measured / np.array([areal_rate(s) for s in substrate])
+    return np.array([areal_rate(s) for s in substrate])
+
+
+def formation_ratios(model, a_h2s_per_hour):
+    """Measured/modelled area-specific sulfide formation rate at each point of
+    Nielsen et al. (2008), Fig. 5, with ``a_h2s`` set to ``a_h2s_per_hour``
+    (g^0.5 m^-0.5 h^-1) and every other parameter at its shipped value
+    (``areal_formation_rate``)."""
+    substrate, measured = np.array(FORMATION_RATES).T
+    return measured / areal_formation_rate(model, a_h2s_per_hour, substrate)
 
 
 @pytest.mark.validates(

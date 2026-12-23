@@ -53,7 +53,7 @@ COD_PER_CMOL = 4.55 * 8.0
 N_MOLAR_MASS = 14.0
 
 
-def _measured_ratio(numerator, n_atoms=1.0):
+def measured_ratio(numerator, n_atoms=1.0):
     """A conversion over the ammonium conversion, and its s.d. propagated from
     the two measurements' relative s.d. (independent measurements)."""
     value, sd = TABLE_3[numerator]
@@ -107,15 +107,17 @@ def shipped_conversions():
     return batch_conversions(aquakin.load_model("asm3_2step_anammox"))
 
 
-@pytest.mark.parametrize(
-    ("compound", "n_atoms"),
-    [
-        ("NO2", 1.0),
-        ("NO3", 1.0),
-        ("N2", 2.0),  # the table gives mmol N2/h; the model's N2 is in g N
-        ("biomass", 1.0),
-    ],
-)
+#: The ratios compared, each a compound over ammonium, with the atoms of N per
+#: unit of the compound as Table 3 counts it.
+RATIOS = [
+    ("NO2", 1.0),
+    ("NO3", 1.0),
+    ("N2", 2.0),  # the table gives mmol N2/h; the model's N2 is in g N
+    ("biomass", 1.0),
+]
+
+
+@pytest.mark.parametrize(("compound", "n_atoms"), RATIOS)
 @pytest.mark.validates("asm3_2step_anammox", source="Strous et al. 1998, Table 3", against="source_data", parameters="shipped")
 def test_conversion_ratio_matches_table_3(shipped_conversions, compound, n_atoms):
     """Each modelled conversion per mole of ammonium is within two s.d. of the
@@ -124,6 +126,6 @@ def test_conversion_ratio_matches_table_3(shipped_conversions, compound, n_atoms
     1.96 +/- 0.13 mol N, biomass formed 0.060 +/- 0.009 C-mol. The shipped
     nitrite ratio, 1.33, is the reconciled one and sits 1.6 s.d. above the
     measured mean."""
-    measured, sd = _measured_ratio(compound, n_atoms)
+    measured, sd = measured_ratio(compound, n_atoms)
     modelled = shipped_conversions[compound] / shipped_conversions["NH4"]
     assert abs(modelled - measured) <= 2.0 * sd

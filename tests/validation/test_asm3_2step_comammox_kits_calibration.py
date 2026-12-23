@@ -110,6 +110,30 @@ def build_reactor(model):
     )
 
 
+def assay_state(model, ammonium_um):
+    """The culture at the injection: ``ammonium_um`` uM total ammonium, air
+    saturation, the buffered medium and the culture's biomass."""
+    zero = dict.fromkeys(model.species, 0.0)
+    return model.concentrations(
+        {
+            **zero,
+            "SALK": 0.05,  # the medium is buffered
+            "SNH4": ammonium_um * G_N_PER_UMOL_L,
+            "SO2": float(oxygen_saturation(T_ASSAY)),
+            "XCMX": PROTEIN * COD_PER_PROTEIN,
+        }
+    )
+
+
+def uptake_rate_um_per_h(reactor, params, ammonium_um):
+    """The culture's instantaneous ammonium oxidation rate (uM N/h) at
+    ``ammonium_um`` with ``params``, as the microsensor slopes measured it."""
+    model = reactor.model
+    conditions = reactor.conditions.fields
+    rate = -model.dCdt(assay_state(model, ammonium_um), params, conditions, 0)[model.species_index["SNH4"]]
+    return float(rate) / (G_N_PER_UMOL_L * HOURS_PER_DAY)
+
+
 def fit_kinetics(reactor, bounds=None):
     """Fit ``mu_CMX`` and ``K_NH4_CMX`` to ``FIG_1A`` with
     ``aquakin.calibrate`` (concentrated likelihood, no priors), each point a
@@ -118,24 +142,11 @@ def fit_kinetics(reactor, bounds=None):
     model = reactor.model
     conditions = reactor.conditions.fields
     ammonium = model.species_index["SNH4"]
-    zero = dict.fromkeys(model.species, 0.0)
-    biomass = PROTEIN * COD_PER_PROTEIN
 
     def uptake_rate(C, params):
         return -model.dCdt(C, params, conditions, 0)[ammonium]
 
-    C0s = [
-        model.concentrations(
-            {
-                **zero,
-                "SALK": 0.05,  # the medium is buffered
-                "SNH4": s * G_N_PER_UMOL_L,
-                "SO2": float(oxygen_saturation(T_ASSAY)),
-                "XCMX": biomass,
-            }
-        )
-        for s, _ in FIG_1A
-    ]
+    C0s = [assay_state(model, s) for s, _ in FIG_1A]
     rates = [jnp.array([[v * G_N_PER_UMOL_L * HOURS_PER_DAY]]) for _, v in FIG_1A]
     times = [jnp.array([1e-7]) for _ in FIG_1A]  # the state at the injection
     return aquakin.calibrate(
