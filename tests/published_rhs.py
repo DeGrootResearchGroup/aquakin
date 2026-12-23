@@ -210,6 +210,18 @@ def compare(
     )
 
 
+def idle_processes(reference, corr, states, temperatures=(10.0, 20.0)) -> list:
+    """The reference's processes whose rate is zero in every one of
+    ``states`` at every one of ``temperatures`` (at the defaults). A test
+    asserts there are none: a process that never runs is compared only as
+    0 = 0, so an error in it would pass."""
+    running = np.zeros(len(reference.PROCESSES), dtype=bool)
+    for c in states:
+        for T in temperatures:
+            running |= np.asarray(reference.rates(c, T, scale=None, **corr.options)) != 0.0
+    return [p for p, on in zip(reference.PROCESSES, running, strict=True) if not on]
+
+
 def planted_failures(name, old, new, tmp_path, reference, corr, states, temperatures) -> int:
     """How many comparisons fail on shipped model ``name`` with ``old``
     replaced by ``new`` in its file (each of ``states`` at each of

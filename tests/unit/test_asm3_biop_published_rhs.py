@@ -10,7 +10,7 @@ import pytest
 import aquakin
 from tests.helpers import default_param
 from tests.published import asm3_biop as published
-from tests.published_rhs import Correspondence, compare, planted_failures
+from tests.published_rhs import Correspondence, compare, idle_processes, planted_failures
 
 ASM3_BIOP = Correspondence(
     species={
@@ -131,3 +131,8 @@ def test_the_comparison_fails_on_a_planted_error(tmp_path, corr, plant):
         "asm3_biop", old, new, tmp_path, published, corr, STATES, (10.0, 20.0)
     )
     assert failures > 0, f"the planted {plant} passed the comparison"
+
+
+def test_every_process_runs_in_some_state(corr):
+    """A process with a zero rate in every state is compared only as 0 = 0."""
+    assert not idle_processes(published, corr, STATES)

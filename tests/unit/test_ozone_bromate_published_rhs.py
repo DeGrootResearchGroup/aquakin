@@ -132,6 +132,7 @@ def test_an_elementary_reaction_runs_at_the_published_rate(reaction, pH):
     reactants, key, _ = MODEL[reaction]
     k, _ = PUBLISHED[key]
     expected = k * np.prod([_published_concentration(s, pH) for s in reactants])
+    assert expected > 0.0  # a reaction that never runs is compared only as 0 = 0
     assert rates[reaction] == pytest.approx(expected, rel=1e-9)
 
 

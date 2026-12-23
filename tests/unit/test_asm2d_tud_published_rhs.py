@@ -8,7 +8,7 @@ import pytest
 
 import aquakin
 from tests.published import asm2d_tud as published
-from tests.published_rhs import Correspondence, compare, planted_failures
+from tests.published_rhs import Correspondence, compare, idle_processes, planted_failures
 
 SPECIES = ("S_O", "S_F", "S_A", "S_NH", "S_NO", "S_N2", "S_PO", "S_I", "S_HCO", "X_I", "X_S",
            "X_H", "X_PAO", "X_PP", "X_PHA", "X_GLY", "X_A", "X_TSS")
@@ -123,3 +123,8 @@ def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
         "asm2d_tud", old, new, tmp_path, published, ASM2D_TUD, STATES, (10.0, 20.0)
     )
     assert failures > 0, f"the planted {plant} passed the comparison"
+
+
+def test_every_process_runs_in_some_state():
+    """A process with a zero rate in every state is compared only as 0 = 0."""
+    assert not idle_processes(published, ASM2D_TUD, STATES)

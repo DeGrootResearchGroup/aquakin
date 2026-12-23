@@ -15,7 +15,7 @@ import aquakin
 from tests.helpers import default_param
 from tests.published import asm3_2step as kaelin
 from tests.published.asm3_2step_model import ASM3_2STEP, STATES
-from tests.published_rhs import Correspondence, compare
+from tests.published_rhs import Correspondence, compare, idle_processes
 
 COMAMMOX = (
     "Complete_nitrification_by_XCMX",
@@ -55,3 +55,14 @@ def test_the_ammonium_affinity_is_kits():
     model = aquakin.load_model(MODEL)
     low, high = KITS_K_NH4
     assert low <= default_param(model, "K_NH4_CMX") <= high
+
+
+def test_every_inherited_process_runs_in_some_state():
+    """A process with a zero rate in every state is compared only as 0 = 0."""
+    model = aquakin.load_model(MODEL)
+    corr = Correspondence(**{
+        **ASM3_2STEP.__dict__,
+        "options": {**ASM3_2STEP.options, "mu_NOB": default_param(model, "muNOB")},
+        "extra": COMAMMOX,
+    })
+    assert not idle_processes(kaelin, corr, STATES)
