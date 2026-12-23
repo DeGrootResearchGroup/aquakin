@@ -15,9 +15,10 @@ oldest of them was opened, and lists:
   finished it without saying so;
 - **epic items**: an unticked item that names an issue (``- [ ] #12``) which is
   closed;
-- **reports**: a report issue (its title ends in the date it covers, as
-  ``CI health: week of 2026-12-15`` does) with a newer open one of the same
-  kind, or whose issues are all closed;
+- **reports**: a report issue with a newer open one of the same kind; its title
+  ends in the day or month it covers, as ``CI health: week of 2026-12-15`` and
+  ``Rule audit: November 2026`` do. One for a day is also listed when every issue
+  it names is closed;
 - **quiet**: an issue with no activity for ``--days`` days;
 - **type label**: an issue without exactly one ``type`` label of
   ``.github/labels.toml``;
@@ -51,8 +52,12 @@ TITLE = "Issue hygiene"
 LABELS_SECTION = (
     "Labels that differ from .github/labels.toml: declare them, or run `scripts/sync_labels.py --apply`"
 )
-#: The title of a report issue: what it reports, then the date it covers.
-_REPORT = re.compile(r"(.*?)\s*\(?(\d{4}-\d{2}-\d{2})\)?")
+MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
+#: The title of a report issue: what it reports, then the day or month it covers.
+_REPORT = re.compile(rf"(.*?)\s*\(?(?:(\d{{4}}-\d{{2}}-\d{{2}})|({'|'.join(MONTHS)}) (\d{{4}}))\)?")
 #: An epic's item: a checkbox whose text starts with the issue that does it.
 _ITEM = re.compile(r"(?:\d+[.)]\s+)?\**#(\d+)\b")
 _MENTION = re.compile(r"(?<![\w/])#(\d+)\b")
@@ -184,23 +189,48 @@ def _closed_items(issue, open_numbers, github):
     return lines
 
 
+def _report(title):
+    """What a report issue's ``title`` reports and the date it covers, or ``None``.
+
+    The date is ``(year, month, day)``, the day 0 for a month, so dates sort in
+    time order.
+    """
+    match = _REPORT.fullmatch(title.strip())
+    if not match:
+        return None
+    kind, day, month, year = match.groups()
+    if day:
+        return kind, tuple(map(int, day.split("-")))
+    return kind, (int(year), MONTHS.index(month) + 1, 0)
+
+
 def _finished_reports(issues, open_numbers):
-    """The lines for the report issues a newer one replaces, or that name no open issue."""
+    """The lines for the report issues a newer one replaces, or whose issues are all closed.
+
+    Only a report for a day is judged by the issues it names: a weekly one opens
+    an issue for each problem it finds. A monthly audit holds its findings itself
+    and names finished work as evidence. One with unticked steps is still being
+    worked on, so a newer one does not replace it.
+    """
     kinds = defaultdict(list)
     for issue in issues:
-        if match := _REPORT.fullmatch(issue["title"].strip()):
-            kinds[match.group(1)].append((match.group(2), issue["number"], issue))
+        if report := _report(issue["title"]):
+            kinds[report[0]].append((report[1], issue["number"], issue))
     lines = []
     for reports in kinds.values():
         newest = max(reports, key=lambda r: r[:2])[1]
-        for _, number, issue in reports:
-            named = {int(n) for n in _MENTION.findall(issue.get("body") or "")} - {number}
-            if number != newest:
-                lines.append((number, f"#{newest} is a newer report of the same kind"))
-            elif named and not named & open_numbers:
-                lines.append((number, "every issue it names is closed"))
-    titles = {issue["number"]: issue["title"] for issue in issues}
-    return [f"- #{n} {titles[n]}: {why}; close it" for n, why in sorted(lines)]
+        for (_, _, day), number, issue in reports:
+            body = issue.get("body")
+            named = {int(n) for n in _MENTION.findall(body or "")} - {number}
+            advice = "close it" if day else "close it, or say what is left of it"
+            if number != newest and all(step.ticked for step in checklist(body)):
+                why = f"#{newest} is a newer report of the same kind"
+            elif number == newest and day and named and not named & open_numbers:
+                why = "every issue it names is closed"
+            else:
+                continue
+            lines.append((number, f"- #{number} {issue['title']}: {why}; {advice}"))
+    return [line for _, line in sorted(lines)]
 
 
 def finished_findings(listed, issues, pulls, github):

@@ -524,6 +524,37 @@ def test_a_report_is_listed_once_a_newer_one_of_its_kind_is_open():
     }
 
 
+@pytest.mark.parametrize("kind", ["Rule audit", "Parallel-path drift"])
+def test_a_monthly_audit_is_replaced_by_the_next_month_in_time_order(kind):
+    """``January 2027`` sorts before ``December 2026`` as text; a lower issue
+    number shows the date decides."""
+    issues = [
+        {**_open(1900), "title": f"{kind}: December 2026"},
+        {**_open(1850), "title": f"{kind}: January 2027"},
+        {**_open(1424), "title": "Epic: process-engineer usability (June 2026 review)"},
+    ]
+    assert _finished(issues) == {
+        REPORTS: [
+            f"- #1900 {kind}: December 2026: #1850 is a newer report of the same kind; "
+            "close it, or say what is left of it"
+        ]
+    }
+
+
+def test_a_monthly_audit_is_not_finished_because_the_work_it_cites_is():
+    """As #1017 did, it names merged pull requests and closed issues as evidence."""
+    audit_ = {**_open(1017, "- *Evidence:* #798, fixed by #816."), "title": "Rule audit: November 2026"}
+    assert _finished([audit_], closed=[issue(n, state="closed") for n in (798, 816)]) == {}
+
+
+def test_a_report_with_steps_left_is_not_replaced():
+    """#1423 became the checklist of its own fixes."""
+    newer = {**_open(1900), "title": "Parallel-path drift: December 2026"}
+    older = {**_open(1423, "- [x] 1. a\n- [ ] 2. b"), "title": "Parallel-path drift: November 2026"}
+    assert _finished([newer, older]) == {}
+    assert list(_finished([newer, {**older, "body": "- [x] 1. a"}])) == [REPORTS]
+
+
 def _hygiene(state, *issues):
     """A GitHub whose labels match the file, with ``issues`` and a hygiene issue in ``state`` (or none)."""
     declared = audit._labels.load()
