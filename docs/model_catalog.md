@@ -19,6 +19,8 @@ the [YAML model format](model_format.md) if you want to write your own.
 
 Each entry below lists the model's size as *(species, reactions)*, as reported
 by the compiled model itself; `model.references` lists the full citations.
+How each model compares with published data, its misses included, is on the
+[Model validation](model_validation.md) page.
 
 A model's rate constants set the unit its time axis is read in: the
 oxidation-chemistry models integrate in **seconds**, and the biological and
@@ -220,6 +222,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   a tautology, since it shares the two solubility products with the model;
   its Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
+
+  Against the chemical-P experiments of Szabó et al. (2008), its chemical
+  part is not for residual phosphate at neutral pH: it leaves up to 370 times
+  the measured phosphate in their jar tests and removes all of it in their
+  short-contact continuous system. At a high metal dose a solve can stop; see
+  *Solving at a high metal dose* under `precipitation_metal_phosphate`.
 
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
@@ -534,8 +542,8 @@ dissolution from the free-ion activities at the operating pH.
     **equilibrium** algebraically (`IAP = Ksp` with mass balance) via
     `model.precipitation_equilibrium(...)`, exact and `jax.grad`-clean.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
-    the rate Jacobian stays well-conditioned and a **dynamic** solve is
-    differentiable, relaxing to the same equilibrium.
+    a **dynamic** solve is differentiable, relaxing to the same equilibrium
+    (its rate Jacobian is very stiff where an ion falls far below tolerance).
 
   **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
@@ -550,3 +558,17 @@ dissolution from the free-ion activities at the operating pH.
   to a tautology, since it shares the two solubility products with the models;
   their Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
+
+  Against the chemical-P experiments of Szabó et al. (2008) the error has no
+  fixed sign, so these are not models for residual phosphate at neutral pH: in
+  jar tests at Fe/P 1.5 the power-law model leaves 0.05–0.10 mg P/L where
+  0.65–0.75 was measured, the bounded variant leaves up to 370 times the
+  measured phosphate, and with recycled sludge both leave 2–3 times too much.
+
+  **Solving at a high metal dose.** When the dose drives a dissolved metal or
+  phosphate far below the solve tolerance, a solve can stop with
+  `StepBudgetError` or `StepCollapseError`; in our tests every solve that
+  completed reached the same equilibrium. Retrying with
+  `IntegratorConfig(persistent_newton=True)` completed every failing case we
+  tried but stopped one that had completed: a retry, not a guarantee. For an
+  equilibrium in a batch, use `precipitation_metal_phosphate_equilibrium`.

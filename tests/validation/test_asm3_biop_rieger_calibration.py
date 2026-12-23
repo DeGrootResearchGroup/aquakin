@@ -148,13 +148,20 @@ def _observed(model):
     return np.asarray(times) - DOSE_TIME, obs, output
 
 
+def anaerobic_course(model, params, t):
+    """Phosphate (g P/m3) and filtered COD (g COD/m3) at ``t``, d after the
+    dose, one row per time."""
+    _, _, output = _observed(model)
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    sol = reactor.solve(anaerobic_start(model), (0.0, float(t[-1])), jnp.asarray(np.r_[0.0, t]), params=params)
+    return np.asarray(jax.vmap(lambda c: output(c, params))(sol.C[1:]))
+
+
 def rms_ratios(model, params):
     """The RMS misfit of phosphate and filtered COD at ``params``, as
     multiples of ``SIGMA``."""
-    t, obs, output = _observed(model)
-    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
-    sol = reactor.solve(anaerobic_start(model), (0.0, float(t[-1])), jnp.asarray(np.r_[0.0, t]), params=params)
-    modelled = np.asarray(jax.vmap(lambda c: output(c, params))(sol.C[1:]))
+    t, obs, _ = _observed(model)
+    modelled = anaerobic_course(model, params, t)
     rms = np.sqrt(np.nanmean((modelled - obs) ** 2, axis=0))
     return tuple(float(r / s) for r, s in zip(rms, SIGMA, strict=True))
 
