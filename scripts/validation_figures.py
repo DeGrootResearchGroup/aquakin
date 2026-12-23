@@ -462,13 +462,13 @@ TUD_SERIES = {
 
 
 def tud_cycle_figure(v, model, cases, names, run):
-    """One row per case, one column per measured series: the measured points
+    """One column per case, one row per measured series: the measured points
     and each parameter set's modelled cycle, from ``run(case, params) ->
     [(t, states), ...]`` (Kuba's 20 and 25 °C, shaded between)."""
-    sets = [(None, SHIPPED, "aquakin, shipped defaults")]
-    fig, axes = plt.subplots(len(cases), len(names), figsize=(2.1 * len(names), 1.9 * len(cases)), squeeze=False)
-    for row, case in zip(axes, cases, strict=True):
-        runs = list(sets)
+    fig, axes = plt.subplots(len(names), len(cases), figsize=(2.9 * len(cases) + 0.8, 1.75 * len(names)),
+                             squeeze=False, sharex=True)
+    for column, case in zip(axes.T, cases, strict=True):
+        runs = [(None, SHIPPED, "aquakin, shipped defaults")]
         if case in v.LAB_SET_CASES:
             runs.append((v.lab_parameters(model, "A/O" if case.startswith("smolders") else "A2"), PAPER_SET,
                          "aquakin, Meijer's lab-scale set (anaerobic phase)"))
@@ -477,7 +477,7 @@ def tud_cycle_figure(v, model, cases, names, run):
                          "calibration check: rates fitted to these data (values on the page)"))
         for params, style, label in runs:
             cycles = run(case, params)
-            for ax, name in zip(row, names, strict=True):
+            for ax, name in zip(column, names, strict=True):
                 species = TUD_SERIES[name][0]
                 t, states = cycles[0]
                 ax.plot(t, states[species], label=label, **style)
@@ -485,17 +485,16 @@ def tud_cycle_figure(v, model, cases, names, run):
                     ax.fill_between(t, states[species], cycles[1][1][species], color=style["color"], alpha=0.15,
                                     linewidth=0)
         data, srt = v.CASES[case]
-        for ax, name in zip(row, names, strict=True):
+        for ax, name in zip(column, names, strict=True):
             if data[srt].get(name):
                 td, yd = np.array(data[srt][name]).T
                 ax.errorbar(td, yd, label="measured", **{**MEASURED, "markersize": 3.5})
             ax.tick_params(labelsize=7)
-        row[0].set_ylabel(case.replace("-", ", SRT ").replace("smolders", "Smolders").replace("kuba", "Kuba"),
-                          fontsize=8)
-    for ax, name in zip(axes[0], names, strict=True):
-        ax.set_title(TUD_SERIES[name][1], fontsize=8)
-    for ax in axes[-1]:
-        ax.set_xlabel("time (d)", fontsize=8)
+        title = case.replace("-", ", sludge age ").replace("smolders", "Smolders").replace("kuba", "Kuba")
+        column[0].set_title(title, fontsize=9)
+        column[-1].set_xlabel("time (d)", fontsize=8)
+    for ax, name in zip(axes[:, 0], names, strict=True):
+        ax.set_ylabel(TUD_SERIES[name][1], fontsize=7.5)
     legend_below(fig, ncol=2)
     return fig
 

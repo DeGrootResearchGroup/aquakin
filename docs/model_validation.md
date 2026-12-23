@@ -80,8 +80,9 @@ ozone exposure with the OH radicals scavenged and with them active (von Gunten
 :width: 85%
 
 Asserted: every row within 0.6–1.15 of the measured k_ss and the median within
-0.8–1.05 (the model gives 0.69–1.00, median 0.88). The paper gives its rate
-constant to ±20 %, and neighbouring rows scatter about as much.
+0.8–1.05 (the model gives 0.69–1.00, median 0.86). The paper gives its rate
+constant to ±20 %, and neighbouring rows scatter about as much. The model
+under-predicts throughout, most at pH 5.5–6.7 (0.69–0.76).
 ```
 
 ```{figure} images/validation/ozone_bromate_bromate.png
@@ -474,9 +475,12 @@ Hvitved-Jacobsen, T. (2008). *Water Environ. Res.* 80(1), 16–25.
 
 ## asmn_n2o, asm3_2step_n2o and asm3_2step_n2o_nhx
 
-**Validated:** the N₂O emitted by nitritating sludge against free nitrous acid
-(Pocquet et al. 2016, Table 1), with Pocquet's parameter set, which the
-shipped models carry.
+**Calibration check only.** The N₂O constants of all three models (the
+nitrifier-denitrification and NN-pathway factors and their affinities) are
+Pocquet et al.'s (2016, Table 5), fitted to the batch tests of their Table 1.
+Reproducing those tests therefore checks the implementation, not the
+constants. `asmn_n2o`'s ammonia oxidation follows ASMN's own rate law
+(process R9), not Pocquet's.
 
 ```{figure} images/validation/n2o_emission_factor.png
 :alt: N2O emission factor against HNO2, three models against measured
@@ -488,11 +492,27 @@ asserted: at the two lowest nitrite levels all three models give 0.8–1.0 %
 against 0.12–0.16 % measured, as the paper's own model does.
 ```
 
-**Calibration check.** The models give NO emission factors near 0.024 %, a
-third of the measured 0.069 %. Fitted to the NO, the HAO affinity for NO and
-the nitrifier-denitrification factor reach it (K_NO_AOB_HAO 2.6–2.9 times
-Pocquet's, the factor 0.145 ± 0.008 against 0.250), but the N₂O then misses.
-The models cannot match the NO and the N₂O together with constants in range.
+The models give NO emission factors of about a third of the measured 0.069 %
+(`asmn_n2o` about a fifth, 0.015 %). Fitted to the NO, the HAO affinity for NO
+and the nitrifier-denitrification factor reach it, but the N₂O then falls
+about 30 % short at high nitrite, and freeing more constants drives them to
+their bounds: the models cannot match the NO and the N₂O together with
+constants in range.
+
+**Independent data: the constants miss.** Run at each paper's measured
+conditions, the three models give the same emission factors, and all miss
+(see the [model catalogue](model_catalog.md)):
+
+- Peng et al. (2014), 22.5 °C, pH 7.5, DO 0.2–3 g O₂/m³: 2.4–6.4 times below
+  the measured 2.4–10.6 %, and the modelled N₂O falls as DO rises where the
+  measured one plateaus;
+- Peng et al. (2015), nitrite 3–50 g N/m³: from a third to twice the measured
+  factors, rising 7–8 times with nitrite against about twice measured;
+- Law et al. (2013), an enriched AOB culture at 33 °C and nitrite up to
+  1000 g N/m³: 53–67 % against about 1 % measured.
+
+So the N₂O predictions are supported only near Pocquet's conditions; elsewhere,
+fit the N₂O constants to the plant's own data.
 
 **Source.** Pocquet, M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two
 pathway model for N₂O emissions by ammonium oxidizing bacteria supported by the
