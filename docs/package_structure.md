@@ -333,7 +333,8 @@ aquakin/
 │   │       │                        #   PlantSolution.save): one writer, one reader
 │   │       ├── common.py            # the file names, ResultsError
 │   │       ├── index.py             # index.yaml: each table's columns, rows,
-│   │       │                        #   time range and units
+│   │       │                        #   time range and units (a unit's states'
+│   │       │                        #   units and phases from its layout)
 │   │       ├── statistics.py        # statistics.yaml: each series' statistics,
 │   │       │                        #   a stream's flow-weighted means and loads
 │   │       ├── saving.py            # each unit's state over time, the influents and outlets

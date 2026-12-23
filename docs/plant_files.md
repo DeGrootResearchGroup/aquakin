@@ -195,8 +195,8 @@ result is keyed by name (parameters by `model.param`, states by unit and state
 name, trajectories as CSV columns such as `effluent.SNH`), so results stay
 readable after the flowsheet is reorganized. Each run also writes
 `results/index.yaml`, which lists every result table with its columns (grouped
-by stream), its number of rows, its time range and its units, so you can see
-what a run saved without opening the tables.
+by stream), rows, time range and units (a unit's states also their phases, as
+the unit declares them), so you can see what a run saved without opening them.
 
 A simulation in time keeps everything its solve computed unless told
 otherwise: every unit's state over time, one table per unit
