@@ -227,6 +227,47 @@ def scan_validation_marks(directory=VALIDATION_DIR, shipped=None):
     return declarations, problems
 
 
+def undeclared_modules(directory=VALIDATION_DIR, root=ROOT):
+    """
+    The validation modules that declare nothing and are not calibration checks
+    alone.
+
+    Every module in ``tests/validation`` either declares what it validates
+    (a ``validates`` mark on one of its tests, ``closed_form`` included), holds
+    only calibration checks (``test_calibration_check_*``), or is listed, with
+    the reason, as validating no shipped model (a plant unit against a
+    benchmark, a generated model). So a new validation module cannot be added
+    without saying what it validates.
+
+    Parameters
+    ----------
+    directory : path-like
+        The validation directory.
+    root : path-like
+        What the returned paths are relative to (the repository).
+
+    Returns
+    -------
+    list of str
+        Paths of such modules relative to ``root``, sorted.
+    """
+    found = []
+    for path in sorted(Path(directory).glob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        tests = [test for test, _ in _tests(tree)]
+        declares = any(
+            _mark_name(d) == "validates"
+            for test, class_decorators in _tests(tree)
+            for d in class_decorators + test.decorator_list
+        )
+        calibration_only = bool(tests) and all(
+            t.name.startswith(CALIBRATION_PREFIX) for t in tests
+        )
+        if not (declares or calibration_only):
+            found.append(path.relative_to(root).as_posix())
+    return found
+
+
 def evidence_levels(declarations, shipped):
     """
     Each shipped model's evidence level: the best counted ``against=`` among its

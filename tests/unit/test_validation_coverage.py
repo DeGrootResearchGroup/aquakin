@@ -27,6 +27,7 @@ from tests.validation_coverage import (
     scan_source,
     scan_validation_marks,
     shipped_models,
+    undeclared_modules,
     unloaded_models,
     unvalidated_counts,
 )
@@ -51,6 +52,24 @@ RECORDED_UNVALIDATED = {
     "aquakin/models/precipitation_metal_phosphate_bounded.yaml": 1,
     # Only the coexistence closed form (declared against="closed_form").
     "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
+}
+
+# Validation modules that validate no shipped model, each with the reason. A
+# new module declares what it validates instead (tests/validation_coverage.py).
+NOT_A_MODEL_VALIDATION = {
+    "tests/validation/test_asm1_ammonia_limitation_bsm1.py": (
+        "compares the variant with asm1 on BSM1; no data isolates the switch (#1630, step 5)"
+    ),
+    "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
+    "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
+    "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
+    "tests/validation/test_plantwide_bio_p_a2o.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_bio_p_competition.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_core_bsm1.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_core_digester.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_nitrite_bsm1.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_primclar_vs_bsm2_reference.py": "the primary clarifier unit against BSM2",
+    "tests/validation/test_takacs_vs_bsm1_reference.py": "the Takacs settler unit against BSM1",
 }
 
 SHIPPED = ("asm1", "adm1")
@@ -85,6 +104,34 @@ def test_unvalidated_shipped_models_only_shrink():
         too_many=too_many,
     )
     assert problems == []
+
+
+def test_every_validation_module_says_what_it_validates():
+    """Each validation module declares a model, holds only calibration checks, or
+    is listed as validating no shipped model; the list has no stale entry."""
+    undeclared = undeclared_modules()
+    new = sorted(set(undeclared) - set(NOT_A_MODEL_VALIDATION))
+    stale = sorted(set(NOT_A_MODEL_VALIDATION) - set(undeclared))
+    assert not new, (
+        f"{new} validate no declared model: mark each validation test with "
+        f"@pytest.mark.validates (tests/validation_coverage.py), or, if the module "
+        f"validates no shipped model, list it with the reason in NOT_A_MODEL_VALIDATION."
+    )
+    assert not stale, f"delete these NOT_A_MODEL_VALIDATION entries: {stale}"
+
+
+def test_a_module_of_calibration_checks_alone_needs_no_declaration(tmp_path):
+    """A module of calibration checks needs no mark; one with any other test does."""
+    (tmp_path / "test_calib.py").write_text("def test_calibration_check_a(): pass\n")
+    (tmp_path / "test_new.py").write_text(
+        "def test_calibration_check_a(): pass\n\ndef test_matches_the_data(): pass\n"
+    )
+    (tmp_path / "test_marked.py").write_text(
+        "import pytest\n\n@pytest.mark.validates('asm1', source='B', against='benchmark', "
+        "parameters='shipped')\ndef test_a(): pass\n"
+    )
+    found = undeclared_modules(directory=tmp_path, root=tmp_path)
+    assert found == ["test_new.py"]
 
 
 def test_a_well_formed_declaration_is_found_with_its_source():
