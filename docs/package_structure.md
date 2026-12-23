@@ -82,6 +82,8 @@ aquakin/
 │   │   ├── ph_solver.py             # differentiable charge-balance pH solver
 │   │   │                            #   (safeguarded Newton-bisection: globally convergent, no NaN)
 │   │   ├── speciation.py            # speciation block -> derived pH condition fn
+│   │   ├── ion_pairs.py             # aqueous ion pairs (CaCO3, MgHPO4, ...): the constant library
+│   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines
 │   │   ├── precipitation.py         # precipitation block -> derived SI_/R_ condition fn
