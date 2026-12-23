@@ -263,12 +263,12 @@ def test_recorded_misses_still_miss_at_their_recorded_value(asm2d_tud, steady, k
 
 def reproduce_recorded_cases(model):
     """Every case the module docstring records but CI does not run, as
-    ``{case: {(zone, variable): value}}``: A2, B with KP_H alone, A at the
+    ``{case: {(zone, variable): value}}``: A2, A' (the published set, ``tud_published_constants``, with Table 7 on top), B with KP_H alone, A at the
     temperature band's ends, A with S and R2 as one tank, and each run with the
     shipped organic phosphorus contents. About ten minutes."""
     plant = hardenberg_plant(model, 207.0, MAIN)
     out, start = {}, None
-    cases = [(run, p) for run in ("A", "A2", "B", "B_KP") for p in P_CASES]
+    cases = [(run, p) for run in ("A", "A2", "A_prime", "B", "B_KP") for p in P_CASES]
     for run, p_case in cases:
         start = solve(model, plant, run, p_case, start=start)
         out[(run, p_case, "main")] = _table(model, start, run_values(run, p_case))
