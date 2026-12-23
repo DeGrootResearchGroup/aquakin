@@ -422,7 +422,28 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
     the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
     1.0–0.01 g S/m³ measured.
 
-  The heterotrophic carbon processes have not been validated against data.
+  The heterotrophic carbon processes are checked against oxygen-uptake-rate
+  (OUR) data:
+  - **Acetate spikes** (Vollertsen & Hvitved-Jacobsen 1999, in the book's
+    Fig. 10.9): a calibration check, since the runs' own parameter sets
+    (Table 10.2) were derived from them. With those sets the oxygen taken up
+    per spike is within 15 % of the measured. The shipped yield (`y_hw` 0.55,
+    within the book's 0.50–0.60) gives 1.24 times the measured oxygen; this
+    wastewater's yields are 0.65–0.71.
+  - **Biofilm oxygen uptake** (Bjerre et al. 1998b, the book's Table 5.2):
+    the model's half-order dependence on DO lies within the measured orders.
+    With the shipped `k_12_o2` (4) the uptake is 1.3–2.4 times the measured
+    at 20 °C; the experiments' temperature is not given.
+  - **Anaerobic periods** (Tanaka & Hvitved-Jacobsen 1998, the book's
+    Example 10.3): the heterotrophs resume at the rate they left.
+  - **Raw-wastewater OUR curves** (Nielsen & Vollertsen 2021; the book's
+    Fig. 3.11): with the initial state fitted, the curves imply the authors'
+    biomass, but their shape is not reproduced (the model's OUR peaks
+    sharper), even with the growth and hydrolysis rates calibrated within
+    their published ranges.
+
+  Anoxic heterotrophic growth has no test: no held data measure it with the
+  COD known.
 
 ## Mineral precipitation
 
