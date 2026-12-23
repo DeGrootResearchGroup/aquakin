@@ -10,7 +10,10 @@ keeps two questions apart:
 
 A "no" to the second question is common and expected. Wastewater models are
 normally calibrated to the plant they describe, so a miss with the default
-constants is no sign of a wrong implementation. Where a model misses, a
+constants is not, by itself, a sign of a wrong implementation. Nor does a miss
+that calibration closes prove the implementation right, which is why the first
+question is answered separately; independent checks of every model against its
+paper are being added (#1739). Where a model misses, a
 **calibration check** fits a few of its constants, within their published
 ranges, to the same data. If that closes the gap, the miss is one of constants,
 and calibrating to your own plant will deal with it. The misses that matter are
@@ -38,7 +41,7 @@ are described in the [model catalogue](model_catalog.md).
   implemented as published more than that it predicts.
 - **Benchmark only:** a published simulation or reference implementation, not
   measurements.
-- **Not validated:** no published measurements are tested yet.
+- **Not validated:** no comparison with measurements that the model passes.
 
 ## At a glance
 
@@ -131,13 +134,13 @@ photolytic decomposition of hydrogen peroxide. *Environ. Sci. Technol.* 29(12),
 
 ## ozone_bromate
 
-**Evidence:** own source data. The rate constants come from these two papers.
+**Evidence:** own source data: the rate constants come from these two papers.
 
 **Implemented as published?** Checked only through the data below.
 
-**Does it describe the data?** Within the papers' own uncertainty (±20 %
-on the rate constants). The ozone decay is under-predicted throughout, most at
-pH 5.5–6.7.
+**Does it describe the data?** Mostly within the papers' own uncertainty
+(±20 % on the rate constants). The ozone decay is under-predicted throughout,
+and outside that uncertainty at pH 5.5–6.7 (0.69–0.76 of measured).
 
 ```{figure} images/validation/ozone_bromate_ozone_decay.png
 :alt: steady-state ozone decay constant against pH, model against measured
@@ -592,9 +595,6 @@ Away from Pocquet's conditions, fit the N₂O constants to the plant's own data.
 pathway model for N₂O emissions by ammonium oxidizing bacteria supported by the
 NO/N₂O variation. *Water Res.* 88, 948–959.
 
-## Other checks without figures
-
-The biofilm unit is compared with the IWA biofilm benchmarks BM1 and BM3 and
-an analytical solution, and the plant-wide example models with the shipped
-models or a reference implementation of their source; none of these are
-measurements.
+The biofilm unit (IWA benchmarks BM1 and BM3, and an analytical solution) and
+the plant-wide example models (against the shipped models) are checked too,
+not against measurements.
