@@ -492,7 +492,13 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
     the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
     1.0–0.01 g S/m³ measured.
 
-  The heterotrophic carbon processes have not been validated against data.
+  The heterotrophic carbon processes compute the book's equations
+  (checked to round-off). Against oxygen-uptake data: the shipped `y_hw`
+  (0.55) uses about 25 % more oxygen per gram than Vollertsen's
+  wastewater; the shipped `k_12_o2` (4) gives 1.3–2.4 times Bjerre's
+  biofilm rates at 20 °C (published 0.89–6: calibrate it to the sewer); the
+  shipped set does not reproduce the shape of raw-wastewater OUR curves
+  (peaks a quarter high), even recalibrated. Anoxic growth is untested.
 
 ## Mineral precipitation
 
