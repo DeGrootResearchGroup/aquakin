@@ -106,7 +106,9 @@ nor concentrating it in a few files makes the whole suite fast.
   a change that the checks exist to stop. Both jobs are required through
   `fast gate`, which needs them (a push to `main` skips them, which the gate
   accepts). Because they run on the `labeled` event, applying an approval
-  label re-runs `fast gate`, which then passes on the approved report.
+  label re-runs `fast gate`, which then passes on the approved report. They read
+  the labels live (`scripts/pr_labels.sh`, as `fast gate` does for `full-ci`),
+  so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
   (`pyproject.toml`): the expression languages, pure Python whose tests run in
@@ -516,6 +518,17 @@ nor concentrating it in a few files makes the whole suite fast.
   deliberately does **not** re-run the fast shards / smoke (they already ran on
   the latest commit) and does not cancel an in-progress run; the `fast gate`
   job itself re-runs, re-reading the labels and accepting the skipped shards.
+  The slow suites start only for the `full-ci` label's own event (and for each
+  push while the PR carries it), not when another label is added later.
+  - **Label runs never cancel each other.** GitHub reads a required check from
+    the commit's **newest** check suite, whatever order the runs finish in (its
+    documentation does not say so; this repository's merged PRs show it). When
+    label runs shared a concurrency group, two labels applied together could
+    leave the newer run cancelled and its `fast gate` failed beside the green one,
+    blocking the PR (#1717). Each now has a group of its own. `fast gate` stays
+    `always()`, and fails on a cancelled job: a **skipped** required check
+    passes on GitHub, so a gate that skipped when cancelled would let a PR
+    through.
   - **A PR that touches convergence-sensitive code must carry `full-ci`, and
     `fast gate` checks it.** Its last step runs `scripts/check_full_ci.py` on
     the PR's changed files; `CONVERGENCE_SENSITIVE` there lists the code: the
