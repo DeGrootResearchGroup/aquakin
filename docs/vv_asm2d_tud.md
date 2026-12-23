@@ -143,10 +143,10 @@ over measured average; grey is the measured average ± one standard deviation.
 ```
 
 **At full scale, WWTP Holten** (van Veldhuizen et al. 1999: two days of
-sampling, the zone ends of their Fig. 3 and their calibrated simulation,
-Table 8), at steady state on the averaged inputs with the mixed liquor held at
-the measured 6.5 g/L: the model **does not nitrify**, a recorded finding rather
-than a validation.
+sampling in November 1995, at 12 °C, the zone ends of their Fig. 3 and their
+calibrated simulation, Table 8), at steady state on the averaged inputs with
+the mixed liquor held at the measured 6.5 g/L: the model **does not nitrify**,
+a recorded finding rather than a validation.
 
 - With the default constants the aerated phosphate falls to about 0.003 g
   P/m³, below the 0.01 at which the nitrifiers' growth is limited, and they
@@ -159,9 +159,10 @@ than a validation.
   1999 equations to Meijer's 2004 revision, which this model follows, or a
   detail of the set-up the paper does not give.
 - No steady state found nitrifies: started from a nitrifying state at the same
-  constants, the plant loses its nitrifiers within about 200 days. Nothing
-  passes a band: 0 of 7 measured quantities with either set, 0 of 9 of the
-  paper's simulated values.
+  constants, the plant loses its nitrifiers within about 200 days. The
+  simulated sludge age is 24 d; the paper's "about 50 d" looks unreachable at
+  the 6.5 g/L held, so nothing was tuned to it. Nothing passes a band: 0 of 7
+  measured quantities with either set, 0 of 9 of the paper's simulated values.
 - Not asserted: with the nitrifiers' phosphate affinity at 0.001 g P/m³
   (Meijer et al.'s 2001 value at Hardenberg), the paper's set nitrifies and
   meets 3 of the 7 measured quantities.
