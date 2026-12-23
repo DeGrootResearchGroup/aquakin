@@ -8,13 +8,34 @@ keeps two questions apart:
 - **Does it describe the data?** With its default constants, how close does
   it come to measurements?
 
+## In short
+
+- **Implemented as published, checked rate by rate or to a benchmark's
+  precision:** `asm1` and `adm1` (the IWA benchmarks BSM1 and BSM2), `asm3`
+  (every rate against an independent transcription of ASM3), `asm2d_tud`'s
+  PAO rates, and calcite in `precipitation_struvite_calcite`. The other models
+  are checked in part, or only through how well they describe their data.
+- **Compared with plant or field data:** only `wats_sewer`, on sulfide formed
+  in a force main. Every other comparison is with laboratory batches, pilot or
+  enrichment reactors, or a benchmark simulation; none yet follows a
+  full-scale plant over time.
+- **Not validated** (no comparison with measurements that the model passes):
+  `asm1_ammonia_limitation`, `asm3_biop`, `asm2d_chemp` and the three
+  `precipitation_metal_phosphate` models. `asm1`, `asm2d` and `adm1` are
+  compared with benchmark simulations only.
+
+The tables [at a glance](#at-a-glance) give each model's evidence, where it was
+tested and how close it came; each family's page has the figures.
+
+## Reading the comparisons
+
 A "no" to the second question is common and expected. Wastewater models are
 normally calibrated to the plant they describe, so a miss with the default
 constants is not, by itself, a sign of a wrong implementation. Nor does a miss
 that calibration closes prove the implementation right, which is why the first
 question is answered separately; independent checks of every model against its
-paper are being added (#1739), and `asm3`'s agrees to round-off. Where a model misses, a
-**calibration check** fits a few of its constants, within their published
+paper are being added (#1739), and `asm3`'s agrees to round-off. Where a model
+misses, a **calibration check** fits a few of its constants, within their published
 ranges, to the same data. If that closes the gap, the miss is one of constants,
 and calibrating to your own plant will deal with it. The misses that matter are
 the ones calibration does not close:
@@ -32,25 +53,6 @@ same simulation set-up, so a figure cannot show a case the tests do not run.
 Every shipped model that declares its species' composition is also checked to
 conserve that COD, nitrogen and phosphorus in every reaction (to 0.1 %). The models themselves
 are described in the [model catalogue](model_catalog.md).
-
-## In short
-
-- **Implemented as published, checked rate by rate or to a benchmark's
-  precision:** `asm1` and `adm1` (the IWA benchmarks BSM1 and BSM2), `asm3`
-  (every rate against an independent transcription of ASM3), `asm2d_tud`'s
-  PAO rates, and calcite in `precipitation_struvite_calcite`. The other models
-  are checked in part, or only through how well they describe their data.
-- **Compared with plant or field data:** only `wats_sewer`, on sulfide formed
-  in a force main. Every other comparison is with laboratory batches, pilot or
-  enrichment reactors, or a benchmark simulation; none yet follows a
-  full-scale plant over time.
-- **Not validated** (no comparison with measurements that the model passes):
-  `asm1_ammonia_limitation`, `asm3_biop`, `asm2d_chemp` and the three
-  `precipitation_metal_phosphate` models. `asm1`, `asm2d` and `adm1` are
-  compared with benchmark simulations only.
-
-The tables below give each model's evidence, where it was tested and how close
-it came; each family's page has the figures.
 
 ## Evidence levels
 
