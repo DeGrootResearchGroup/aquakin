@@ -357,13 +357,15 @@ def _smolders_aerobic_plant(model, C0):
     return plant
 
 
-def smolders_cycle(model, srt, params=None):
+def smolders_cycle(model, srt, params=None, start=None):
     """The modelled Smolders cycle: times (d) and ``{species: values}``, at
-    the shipped parameters or at ``params``."""
+    the shipped parameters or at ``params``, from ``start(model, srt)`` (this
+    module's ``asm2d_tud`` start by default; another model's validation passes
+    its own)."""
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
     t_an = jnp.linspace(0.0, SMOLDERS_ANAEROBIC, N_SAVE)
     anaerobic = reactor.solve(
-        _smolders_start(model, srt), (0.0, SMOLDERS_ANAEROBIC), t_eval=t_an, params=params
+        (start or _smolders_start)(model, srt), (0.0, SMOLDERS_ANAEROBIC), t_eval=t_an, params=params
     )
     plant = _smolders_aerobic_plant(model, anaerobic.C[-1])
     t_ae = jnp.linspace(SMOLDERS_ANAEROBIC, SMOLDERS_END, N_SAVE)
