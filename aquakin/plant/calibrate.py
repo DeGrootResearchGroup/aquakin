@@ -385,6 +385,8 @@ class _Measurement:
     #: naming a unit reads from that unit's state rather than its outlet: one
     #: the unit holds only in its headspace (:func:`_held_in_headspace`).
     held: tuple[tuple[int, int], ...] = ()
+    #: The ``"unit.port"`` the stream leaves, which reads the outlet alone.
+    outlet: str = ""
 
     @property
     def width(self) -> int:
@@ -430,11 +432,21 @@ def _resolve_observable_columns(plant: Plant, observables) -> tuple[tuple, int]:
             theta0=jnp.asarray(mm.theta0),
             dW=jnp.asarray(mm.dW),
             uses_temperature=mm.uses_temperature,
-            held=_held_in_headspace(plant, observable.stream, endpoint, stream_model),
+            held=_read_from_state(
+                mm, _held_in_headspace(plant, observable.stream, endpoint, stream_model)
+            ),
+            outlet=".".join(plant._parse_endpoint(endpoint, role="source")),
         )
         n_observed += measurement.width
         resolved.append((endpoint, measurement))
     return tuple(resolved), n_observed
+
+
+def _read_from_state(measure, held: tuple) -> tuple:
+    """Those of the species ``held`` that ``measure``'s channels weigh, so a
+    channel of the liquid (``S_IN``) needs no state."""
+    W, dW = np.asarray(measure.W), np.asarray(measure.dW)
+    return tuple((c, i) for c, i in held if W[c].any() or dW[:, c].any())
 
 
 def _held_in_headspace(plant: Plant, target: str, endpoint: str, model) -> tuple:
@@ -503,7 +515,8 @@ def measured(C, Q, T, measurement: _Measurement, p, state=None):
         if state is None:
             raise ValueError(
                 f"stream '{measurement.stream}' reads species from its unit's state, "
-                f"which was not given"
+                f"which was not given: only the streams were. Name '{measurement.outlet}' "
+                f"to read the outlet alone, or save every unit's state"
             )
         columns = np.asarray([c for c, _ in measurement.held])
         rows = np.asarray([i for _, i in measurement.held])
