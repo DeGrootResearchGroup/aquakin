@@ -1,7 +1,7 @@
 """``ozone_bromate``'s elementary reactions are von Gunten & Hoigne (1994)'s
-(#1739). This verification is PARTIAL: the ozone decay (``O3_decay_OH``,
-Staehelin & Hoigne 1985) and ``k_OH_CO3`` (Buxton et al. 1988) are not
-verified, their sources not being held, nor are the lumped reactions (below).
+(#1739), with the ozone decay of Staehelin & Hoigne (1985) and the OH +
+carbonate constants of Buxton et al. (1988). This verification is PARTIAL:
+the lumped reactions (below) are checked only in their first step's rate.
 
 von Gunten & Hoigne (1994), Environ. Sci. Technol. 28(7), 1234-1242, Table 1
 (molecular ozone mechanism) and Table 2 (hydroxyl radical mechanism) give
@@ -12,15 +12,25 @@ the reacting species, with HOBr split into OBr- by pKa 8.8 (Table 1 reaction
 5) and C_T into HCO3- and CO3^2- by the carbonate pKa's, at several pH, and
 its stoichiometry in the bromine species.
 
+- **OH + CO3^2-** (``k_OH_CO3``): reaction 19's constant is illegible in the
+  held copy of von Gunten & Hoigne; Buxton et al. (1988), J. Phys. Chem. Ref.
+  Data 17(2), 513-886, Table 8 entry 19 (p. 677) selects 3.9e8 M-1 s-1. Entry
+  18 there selects 8.5e6 for OH + HCO3-, von Gunten & Hoigne's reaction 20.
+- **Ozone decay** (``O3_decay_OH``): Staehelin & Hoigne (1985), Environ. Sci.
+  Technol. 19(12), 1206-1213, Schemes I and II: O3 + OH- (step 1) at k1 =
+  70 M-1 s-1 gives O2- and HO2, two radicals. Its rate is checked. Its
+  stoichiometry is a known difference, #1756, for the owner to decide: with no
+  promoter or initiator, eq 11a gives an ozone loss of 3 k1 [OH-][O3] (the
+  initiation and the O3 each O2- then consumes) and eqs 2 and 9 an OH
+  formation of 2 k1 [OH-][O3], where the model has 1 and 1.
+
 Not covered, and why:
 
 - **Lumped reactions**: ``OH_Br_oxidation`` (bromide to HOBr through OH,
   Table 2 reactions 11-13 and later steps lumped), ``OH_HOBr_to_bromate``'s
-  products (reactions 16-17 then 23-27 lumped into bromate), ``O3_decay_OH``
-  (Staehelin & Hoigne 1985, not held) and ``OH_scavenging`` (a condition).
-  Their rate constants for the first step are checked where one is printed.
-- **k_OH_CO3**: reaction 19's constant is illegible in the held PDF and its
-  source (Buxton et al. 1988) is not held.
+  products (reactions 16-17 then 23-27 lumped into bromate) and
+  ``OH_scavenging`` (a condition). Their rate constants for the first step are
+  checked where one is printed.
 - **Reaction 3b** (O3 + HOBr, < 0.013 M-1 s-1) is not in the model: below
   any rate that matters next to reaction 3a's 100 M-1 s-1 on OBr-.
 - **Reaction 4** is printed as > 1e5 M-1 s-1: the model takes the bound.
@@ -49,6 +59,8 @@ PUBLISHED = {
     "CO3- + OBr-": (4.3e7, "18"),
     "HCO3- + OH": (8.5e6, "20"),
     "BrO2- + CO3-": (1.1e8, "25"),
+    "OH + CO3^2-": (3.9e8, "19 (Buxton et al. 1988, Table 8 entry 19)"),
+    "O3 + OH-": (70.0, "Staehelin & Hoigne (1985), step 1"),
 }
 PKA_HOBR = 8.8  # Table 1 reaction 5: "9 (8.8)"
 PKA_HCO3 = 10.3  # Table 2 reaction 21
@@ -62,6 +74,8 @@ MODEL = {
     "O3_OBr_oxidation": (("O3", "OBr-"), "O3 + OBr- -> BrO2- + O2", {"HOBr": -1, "BrO2-": 1}),
     "O3_BrO2_oxidation": (("O3", "BrO2-"), "BrO2- + O3 -> BrO3-", {"BrO2-": -1, "BrO3-": 1}),
     "OH_HCO3": (("OH", "HCO3-"), "HCO3- + OH", {}),
+    "OH_CO3": (("OH", "CO3^2-"), "OH + CO3^2-", {}),
+    "O3_decay_OH": (("O3", "OH-"), "O3 + OH-", {}),
     "CO3_OBr_oxidation": (("CO3rad", "OBr-"), "CO3- + OBr-", None),
     "CO3_BrO2_oxidation": (("CO3rad", "BrO2-"), "BrO2- + CO3-", None),
 }
@@ -80,7 +94,18 @@ def _published_concentration(name, pH):
         return STATE["HOBr"] / (1 + 10 ** (pH - PKA_HOBR))
     if name == "HCO3-":
         return STATE["C_T"] * _hco3_fraction(pH, exact=False)
+    if name == "CO3^2-":
+        return STATE["C_T"] * _co3_fraction(pH)
+    if name == "OH-":
+        return 10.0 ** (pH - 14.0)  # [OH-] in mol/L, as the model writes it
     return STATE[name]
+
+
+def _co3_fraction(pH):
+    """CO3^2-'s share of C_T as the model writes it: the product of the two
+    switches (the named difference)."""
+    h, k1, k2 = 10.0**-pH, 10.0**-6.3, 10.0**-PKA_HCO3
+    return k1 / (h + k1) * k2 / (h + k2)
 
 
 def _hco3_fraction(pH, exact):
@@ -137,9 +162,26 @@ def test_the_carbonate_product_is_within_its_stated_bound(pH):
     assert _hco3_fraction(pH, exact=False) == pytest.approx(exact, rel=1.0001e-4)
 
 
+#: The ozone decay's stoichiometry: Staehelin & Hoigne (1985) eqs 11a and
+#: 2/9 against the model's, a known difference (#1756) the owner has not
+#: decided. When the model changes, this test fails: compare it with the
+#: published one then.
+O3_DECAY = {"published": {"O3": -3.0, "OH": 2.0}, "model (#1756)": {"O3": -1.0, "OH": 1.0}}
+
+
+def test_the_ozone_decay_stoichiometry_is_the_recorded_difference():
+    m, _ = _model_rates(7.5)
+    S = np.asarray(m.compute_stoich(m.default_parameters()))[m.reaction_names.index("O3_decay_OH")]
+    got = {s: S[m.species.index(s)] for s in ("O3", "OH")}
+    assert got == O3_DECAY["model (#1756)"]
+    assert got != O3_DECAY["published"]
+
+
 #: Errors planted in the model file: each must move a checked rate.
 PLANTED = {
     "a rate constant": ("value: 160.0", "value: 170.0", "O3_Br_direct"),
+    "the OH + CO3^2- constant": ("value: 3.9e8", "value: 4.2e8", "OH_CO3"),
+    "the ozone decay constant": ("value: 70.0", "value: 140.0", "O3_decay_OH"),
     "the OBr- speciation dropped": (
         'rate: "k2 * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"', 'rate: "k2 * [O3] * [HOBr]"',
         "O3_OBr_oxidation",
