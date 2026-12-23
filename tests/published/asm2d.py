@@ -105,8 +105,13 @@ def kinetic_constants(T_celsius, scale=None, shared=None, theta=None) -> dict:
     return _with({**rates_T, **CONSTANTS}, scale, shared)
 
 
-def stoichiometry(scale=None, shared=None, **_) -> np.ndarray:
-    """Tables 3.2 to 3.6, with the open coefficients closing Table 3.1."""
+def stoichiometry(scale=None, shared=None, exact_metal=False, **_) -> np.ndarray:
+    """Tables 3.2 to 3.6, with the open coefficients closing Table 3.1.
+
+    ``exact_metal`` takes the ferric hydroxide and phosphate per g P from their
+    molar masses (106.8 and 150.8 g/mol) where Table 3.6 prints 3.45 and 4.87.
+    """
+    MeOH, MeP = (106.8 / 31, 150.8 / 31) if exact_metal else (3.45, 4.87)
     p = _with(STOICHIOMETRIC, scale, shared)
     YH, YP, YA = p["Y_H"], p["Y_PAO"], p["Y_A"]
     biomass = ("X_H", "X_PAO", "X_AUT")
@@ -146,11 +151,11 @@ def stoichiometry(scale=None, shared=None, **_) -> np.ndarray:
         "lysis_PHA": {"S_A": 1.0, "X_PHA": -1.0},
         "growth_AUT": {"S_NO3": 1 / YA, "X_AUT": 1.0},
         "lysis_AUT": lysis("X_AUT", p["f_XI_A"]),
-        "precipitation": {"S_PO4": -1.0, "X_MeOH": -3.45, "X_MeP": 4.87},
-        "redissolution": {"S_PO4": 1.0, "X_MeOH": 3.45, "X_MeP": -4.87},
+        "precipitation": {"S_PO4": -1.0, "X_MeOH": -MeOH, "X_MeP": MeP},
+        "redissolution": {"S_PO4": 1.0, "X_MeOH": MeOH, "X_MeP": -MeP},
     }
     nutrients = ("S_NH4", "S_PO4", "S_ALK")
-    unknowns = {process: nutrients for process in PROCESSES}
+    unknowns = dict.fromkeys(PROCESSES, nutrients)
     unknowns |= dict.fromkeys(("precipitation", "redissolution"), ("S_ALK",))
     for process in ("aerobic_growth_SF", "aerobic_growth_SA", "aerobic_storage_PP",
                     "aerobic_growth_PAO", "growth_AUT"):
