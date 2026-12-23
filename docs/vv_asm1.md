@@ -3,8 +3,9 @@
 **Verified** against the BSM1 and BSM2 benchmarks to their published precision.
 **Validated in the literature** by full-scale calibrations judged sufficiently
 accurate for their purpose (Gernaey et al. 2004). **Compared here** with one
-of them, the Zele plant: the sludge, solids and mean effluent match; the
-ammonium over time misses.
+of them, the Zele plant: the sludge production and mean effluent ammonium
+match with the defaults and the authors' constants, the solids and effluent
+COD with the authors' only; the ammonium over time misses.
 
 IWA Activated Sludge Model No. 1 (Henze et al. 1987, in the form of Henze et
 al. 2000), with the BSM temperature factors. Part of

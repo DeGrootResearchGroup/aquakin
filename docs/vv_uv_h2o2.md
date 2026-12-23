@@ -37,9 +37,11 @@ measured atrazine removal in a laboratory UV/H₂O₂ reactor.
 
 ### In aquakin
 
-- **Independent** data, Wols & Hofman-Caris's atrazine removal: within the
-  measured error at 150 and 300 mJ/cm²; at 450 mJ/cm² it removes 6 % more than
-  measured, as the paper's own simulation does.
+- **Independent** data, Wols & Hofman-Caris's atrazine removal (the shipped
+  constants, with the photolysis constant built from the paper's quantum yield
+  and absorption and atrazine's OH rate constant, both set by the experiment):
+  within the measured error at 150 and 300 mJ/cm²; at 450 mJ/cm² it removes
+  6 % more than measured, as the paper's own simulation does.
 - **Own source** data, Liao & Gurol's n-chlorobutane in a continuous reactor
   with carbonate: a mean error of −8 % for n-chlorobutane (the paper's own
   criterion is below 12 %) and −1.5 % for H₂O₂ (below 5 %), every H₂O₂ point

@@ -17,19 +17,23 @@ here is not untested: it carries the published model's record.
 
 ## In short
 
-- **Verified** rate by rate or against a benchmark: every model, some in part
-  (each page says which part).
+- **Verified** rate by rate against the published equations, except `asm1`
+  and `adm1` (against the BSM benchmarks) and `asm1_ammonia_limitation`
+  (against `asm1`). In part only: `uv_h2o2`'s radical chemistry,
+  `ozone_bromate`'s lumped reactions, the precipitation rate law (25 °C) and the
+  anammox and comammox additions; `wats_sewer` and the N₂O models with named
+  departures.
 - **Validated in the literature** at pilot or full scale: `asm1`, `asm3`,
   `asm2d_tud`, `asm3_biop`, `asm3_2step` and `adm1`; in laboratory reactors,
   the two-pathway N₂O model and comammox's structure.
 - **Compared with measurements here, and met:** the models marked **own
   source** below, on the data their constants came from; `uv_h2o2` and part of
   `wats_sewer` also on independent data.
-- **Compared, and missed:** at full scale, `asm1`'s ammonium dynamics,
-  `asm2d_tud`'s defaults and `uv_h2o2`'s H₂O₂ use; the N₂O models away from
-  their batches; part of `asm3_biop`; comammox at 37 °C; `ozone_bromate` in
-  low-bromide water; and the iron chemistry of `asm2d_chemp` and the
-  metal-phosphate models.
+- **Compared, and missed:** at full scale, `asm1`'s ammonium dynamics (and
+  its effluent COD with the defaults), `asm2d_tud`'s defaults and `uv_h2o2`'s
+  H₂O₂ use; the N₂O models away from their batches; part of `asm3_biop`;
+  comammox at 37 °C; `ozone_bromate` in low-bromide water; and the iron
+  chemistry of `asm2d_chemp` and the metal-phosphate models.
 - **No measured comparison here yet:** `asm2d`, `adm1` and
   `asm1_ammonia_limitation`.
 
@@ -80,7 +84,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: compared with one (Zele), partial: sludge, solids and mean effluent match, ammonium over time misses |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: compared with one (Zele), partial: sludge production and mean ammonium match with the defaults, solids and effluent COD only with the authors' constants; ammonium over time misses |
 | [`asm1_ammonia_limitation`](vv_asm1_ammonia_limitation.md) | ammonium-limited heterotrophs | against `asm1` on BSM1 | in the literature: none for its switch; here: no measured comparison |
 | [`asm2d`](vv_asm2d.md) | nitrogen and biological phosphorus removal | rate by rate; **benchmark**: BSM1-P, ammonium up to 13 % off | in the literature: none found of ASM2d's own structure; here: no measured comparison |
 | [`asm2d_tud`](vv_asm2d_tud.md) | metabolic bio-P (PHA, glycogen) | rate by rate | in the literature: full-scale, Hardenberg (Meijer et al. 2001); here: **own source**, laboratory SBR cycles and Hardenberg with the authors' constants (8 of 9); defaults 2 of 9 |
