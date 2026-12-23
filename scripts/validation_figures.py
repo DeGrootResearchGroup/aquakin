@@ -18,9 +18,10 @@ after a change that moves a shipped model's numbers::
     python scripts/validation_figures.py --only uv_h2o2_oh_removal
     python scripts/validation_figures.py --out /tmp/figs --list
 
-``tests/integration/test_validation_figures.py`` checks that every figure the
-page shows exists and every validation module has an entry here; a ``slow``
-test draws them all into a temporary directory.
+``tests/unit/test_validation_page.py`` checks that every figure the page shows
+is committed and every validation module has a figure here or a reason for
+none (``NO_FIGURE``); the ``slow`` ``tests/integration/test_validation_figures.py``
+draws each into a temporary directory.
 """
 
 from __future__ import annotations
@@ -122,7 +123,8 @@ def legend_below(fig: plt.Figure, ncol: int = 2) -> None:
         for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
             seen.setdefault(label, handle)
     fig.tight_layout()
-    fig.legend(list(seen.values()), list(seen), loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=ncol,
+    # loc 9 is matplotlib's code for the middle of the legend's top edge.
+    fig.legend(list(seen.values()), list(seen), loc=9, bbox_to_anchor=(0.5, 0.0), ncol=ncol,
                fontsize=7.5, frameon=False)
 
 
@@ -526,7 +528,14 @@ def asm2d_tud_kuba():
     cases = [f"kuba-{srt}d" for srt in sorted(v.KUBA_X_PAO)]
 
     def run(case, params):
-        return [v.kuba_cycle(model, v.CASES[case][1], T, params) for T in v.KUBA_T]
+        # From the end of the fill: until then the model holds the thickened heel
+        # (about twice the t = 0 samples), which the samples do not measure.
+        cycles = []
+        for T in v.KUBA_T:
+            t, states = v.kuba_cycle(model, v.CASES[case][1], T, params)
+            keep = t >= v.KUBA_FILL
+            cycles.append((t[keep], {k: x[keep] for k, x in states.items()}))
+        return cycles
 
     return tud_cycle_figure(v, model, cases, ["Ac", "PO4", "PHB", "GLY", "NO3"], run)
 
@@ -850,7 +859,20 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     for name in args.only or sorted(FIGURES):
         print(save(FIGURES[name].draw(), name, args.out), flush=True)
+        release_compiled_programs()
     return 0
+
+
+def release_compiled_programs() -> None:
+    """Drop the models and compiled programs one figure built, so a run of
+    them all stays within memory (each figure compiles its own solves)."""
+    import gc
+
+    import jax
+
+    aquakin.clear_model_cache()
+    jax.clear_caches()
+    gc.collect()
 
 
 if __name__ == "__main__":
