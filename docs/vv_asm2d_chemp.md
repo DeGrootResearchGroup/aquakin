@@ -1,10 +1,11 @@
 # asm2d_chemp
 
-**Verified in part**, against the closed form for strengite and Fe(OH)₃
+**Verified** rate by rate against ASM2d's and the precipitation framework's
+published equations, and against the closed form for strengite and Fe(OH)₃
 coexisting. **Compared with measurements, and missed:** its chemistry lacks
 the adsorption that sets residual phosphate at neutral pH.
 
-ASM2d with chemical phosphorus removal by ferric dosing in the generalised
+ASM2d with chemical phosphorus removal by ferric dosing in the generalized
 precipitation framework (Kazadi Mbamba et al. 2015), in place of ASM2d's
 empirical metal-hydroxide precipitation. Part of
 [Verification and validation](model_validation.md).
@@ -16,6 +17,13 @@ minerals form. Not for the residual phosphate a dosed plant reaches at neutral
 pH.
 
 ## Verification
+
+Every process rate, coefficient and dC/dt agrees with independent
+transcriptions of ASM2d (Henze et al. 2000) and of the precipitation framework
+(Kazadi Mbamba et al. 2015a, b), written before the model file was read; the
+precipitation is checked at 25 °C only. No paper publishes this combination,
+and the ferric minerals' rate constants name no source, so what is checked is
+the equations, not those constants.
 
 On the line where strengite and Fe(OH)₃ coexist, which the published
 solubility products and acid constants give in closed form at 25 °C, both
@@ -59,10 +67,10 @@ None.
 
 ## Sources
 
-Batstone, D. & Flores-Alsina, X. (2022). *Generalised Physicochemical Model
-(PCM) for Wastewater Processes.* IWA Publishing, Table 3.3. Henze, M. et al.
-(2000). *Activated Sludge Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific
-and Technical Report No. 9. Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina,
-X. & Tait, S. (2015). *Water Res.* 68, 342–353. Smith, S., Takács, I.,
-Murthy, S., Daigger, G.T. & Szabó, A. (2008). *Water Environ. Res.* 80(5),
-428–438. Szabó, A. et al. (2008). *Water Environ. Res.* 80(5), 407–416.
+Batstone, D. & Flores-Alsina, X. (2022). IWA Publishing (the Physicochemical
+Model report), Table 3.3. Henze, M. et al. (2000). *Activated Sludge Models
+ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No. 9. Kazadi
+Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). *Water Res.*
+68, 342–353. Smith, S., Takács, I., Murthy, S., Daigger, G.T. & Szabó, A.
+(2008). *Water Environ. Res.* 80(5), 428–438. Szabó, A. et al. (2008). *Water
+Environ. Res.* 80(5), 407–416.

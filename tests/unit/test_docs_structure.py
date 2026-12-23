@@ -33,9 +33,9 @@ ROOT = Path(__file__).parents[2]
 DOCS = ROOT / "docs"
 DOCS_RULE = ROOT / ".claude" / "rules" / "docs.md"
 
-SECTIONS = ["getting_started", "models", "simulation", "analysis", "reference"]
+SECTIONS = ["getting_started", "models", "model_validation", "simulation", "analysis", "reference"]
 # Getting started is a section of one page, so it has no landing table.
-LANDING_PAGES = ["models", "simulation", "analysis", "reference"]
+LANDING_PAGES = ["models", "model_validation", "simulation", "analysis", "reference"]
 GENERATED_PAGES = {"api"}
 
 PAGE_BUDGET = 600

@@ -1,4 +1,4 @@
-"""Draw the figures of the model validation page, ``docs/model_validation.md``.
+"""Draw the figures of the Verification and validation pages, ``docs/vv_<model>.md``.
 
 Each figure plots a shipped model against the published data its validation
 test checks, from the same digitized data and the same simulation set-up: the
@@ -18,7 +18,7 @@ after a change that moves a shipped model's numbers::
     python scripts/validation_figures.py --only uv_h2o2_oh_removal
     python scripts/validation_figures.py --out /tmp/figs --list
 
-``tests/unit/test_validation_page.py`` checks that every figure the page shows
+``tests/unit/test_validation_page.py`` checks that every figure the pages show
 is committed and every validation module has a figure here or a reason for
 none (``NO_FIGURE``); the ``slow`` ``tests/integration/test_validation_figures.py``
 draws each into a temporary directory.
@@ -62,7 +62,7 @@ ION = {"SNO2": "NO₂⁻", "SNO3": "NO₃⁻", "SNH4": "NH₄⁺", "SNH": "NH₄
 
 @dataclass(frozen=True)
 class Figure:
-    """One figure of the page: the validation modules whose cases it plots,
+    """One figure of the pages: the validation modules whose cases it plots,
     the function that draws it and the source line printed under it."""
 
     modules: tuple[str, ...]
@@ -73,11 +73,11 @@ class Figure:
 #: Figure name (its file is ``<name>.png``) -> the figure.
 FIGURES: dict[str, Figure] = {}
 
-_BENCHMARK = "a benchmark reference implementation, not published measurements (stated in its model's section, without a figure)"
+_BENCHMARK = "a benchmark reference implementation, not published measurements (stated on its model's page, without a figure)"
 _PLANTWIDE = "a plant-wide example model against another model or a reference implementation, not measurements"
-_ANALYTICAL = "an analytical solution, not published measurements (the hub page's closing note)"
+_ANALYTICAL = "an analytical solution, not published measurements (not a model's validation)"
 
-#: Validation modules with no figure on the page, and why.
+#: Validation modules with no figure on the pages, and why.
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",

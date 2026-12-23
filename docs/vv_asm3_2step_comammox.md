@@ -58,10 +58,8 @@ it misses by 45 µM/h.
 
 ## Sources
 
-Kaelin, D. et al. (2009). *Water Res.* 43(6), 1680–1692. Kits, K.D.,
-Sedlacek, C.J., Lebedeva, E.V. et al. (2017). Kinetic analysis of a complete
-nitrifier reveals an oligotrophic lifestyle. *Nature* 549(7671), 269–272.
-Mehrani, M.-J., Lu, X., Kowal, P., Sobotka, D. & Mąkinia, J. (2021).
-Incorporation of the complete ammonia oxidation (comammox) process for
-modeling nitrification in suspended growth wastewater treatment systems. *J.
-Environ. Manage.* 297, 113223.
+Kaelin, D. et al. (2009). *Water Res.* 43(6), 1680–1692. Kits, K.D., Sedlacek,
+C.J., Lebedeva, E.V. et al. (2017). Kinetic analysis of a complete nitrifier
+reveals an oligotrophic lifestyle. *Nature* 549(7671), 269–272. Mehrani, M.-J.,
+Lu, X., Kowal, P., Sobotka, D. & Mąkinia, J. (2021). *J. Environ. Manage.* 297,
+113223.

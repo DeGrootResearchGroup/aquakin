@@ -53,6 +53,7 @@ None.
 ## Sources
 
 Alex, J. et al. (2008). *Benchmark Simulation Model no. 1 (BSM1).* IWA Task
-Group report. Keskitalo, J., la Cour Jansen, J. & Leiviskä, K. (2010). Calibration and
-validation of a modified ASM1 using long-term simulation of a full-scale pulp
-mill wastewater treatment plant. *Environ. Technol.* 31(5), 555–566.
+Group report. Keskitalo, J., la Cour Jansen, J. & Leiviskä, K. (2010).
+Calibration and validation of a modified ASM1 using long-term simulation of a
+full-scale pulp mill wastewater treatment plant. *Environ. Technol.* 31(5),
+555–566.

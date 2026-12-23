@@ -74,13 +74,12 @@ None.
 Alex, J. et al. (2008). *Benchmark Simulation Model no. 1 (BSM1).* IWA Task
 Group report. Gernaey, K.V., van Loosdrecht, M.C.M., Henze, M., Lind, M. &
 Jørgensen, S.B. (2004). Activated sludge wastewater treatment plant modelling
-and simulation: state of the art. *Environ. Model. Softw.* 19(9), 763–783. Gernaey, K.V. et al. (2014). *Benchmarking of Control Strategies
-for Wastewater Treatment Plants.* IWA Scientific and Technical Report No. 23.
-Hauduc, H., Rieger, L., Oehmen, A. et al. (2013). Critical review of activated
-sludge modeling: state of process knowledge, modeling concepts, and
-limitations. *Biotechnol. Bioeng.* 110(1), 24–46. Henze, M., Gujer, W., Mino,
-T. & van Loosdrecht, M. (2000). *Activated Sludge Models ASM1, ASM2, ASM2d and
-ASM3.* IWA Scientific and Technical Report No. 9. Petersen, B., Gernaey, K.,
-Henze, M. & Vanrolleghem, P.A. (2002). Evaluation of an ASM1 model
-calibration procedure on a municipal–industrial wastewater treatment plant.
-*J. Hydroinformatics* 4(1), 15–38.
+and simulation: state of the art. *Environ. Model. Softw.* 19(9), 763–783.
+Gernaey, K.V. et al. (2014). *Benchmarking of Control Strategies for Wastewater
+Treatment Plants.* IWA Scientific and Technical Report No. 23. Hauduc, H.,
+Rieger, L., Oehmen, A. et al. (2013). *Biotechnol. Bioeng.* 110(1), 24–46.
+Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000). *Activated Sludge
+Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No. 9.
+Petersen, B., Gernaey, K., Henze, M. & Vanrolleghem, P.A. (2002). Evaluation of
+an ASM1 model calibration procedure on a municipal–industrial wastewater
+treatment plant. *J. Hydroinformatics* 4(1), 15–38.

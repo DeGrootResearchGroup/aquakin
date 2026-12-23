@@ -18,23 +18,32 @@ here is not untested: it carries the published model's record.
 ## In short
 
 - **Verified rate by rate** against an independent transcription of the
-  paper's equations: `asm3`, `asm3_biop`, `asm2d_tud`, `asm3_2step` (and the
-  inherited processes of `asm3_2step_anammox` and `asm3_2step_comammox`), and
-  the elementary reactions of `ozone_bromate`. **Verified against a
-  benchmark** to its precision: `asm1` and `adm1` (BSM1, BSM2).
-- **Validated in the literature** (each page cites what was compared): `asm1`,
-  by full-scale calibrations judged sufficiently accurate for their purpose
-  (Gernaey et al. 2004); the others are listed as their pages are written.
+  paper's equations: `asm2d`, `asm2d_tud`, `asm3`, `asm3_biop`, `asm3_2step`,
+  `asmn_n2o`, `uv_h2o2`'s radical chemistry, `asm2d_chemp`, the inherited
+  processes of `asm3_2step_anammox` and `asm3_2step_comammox`, the
+  precipitation models' rate law (at 25 °C) and `ozone_bromate`'s elementary
+  reactions. **Verified against a benchmark** to its precision: `asm1` and
+  `adm1` (BSM1, BSM2). Not yet rate by rate: `asm1`, `adm1`, `wats_sewer` and
+  `asm3_2step_n2o`.
+- **Validated in the literature**, each page saying what was compared: `asm1`
+  (full-scale calibrations judged fit for purpose, Gernaey et al. 2004),
+  `asm3` (pilot and full-scale, Koch et al. 2000), the TUD bio-P model of
+  `asm2d_tud` (full-scale, Meijer et al. 2001), `asm3_biop` (its authors'
+  calibration), `asm3_2step` (its authors' pilot) and the two-pathway N₂O
+  model (its authors' reactor). Little or nothing is published for the
+  others' structure.
 - **Compared with measurements in aquakin, and met** on the data each one's
-  constants came from: `ozone_bromate`, `wats_sewer`, `asm3`, `asm2d_tud`,
-  `asm3_2step`, the anammox, comammox and N₂O models and calcite; `uv_h2o2`
-  on independent data too. None yet follows a full-scale plant over time.
-- **Compared with measurements in aquakin, and missed:** the N₂O models on
-  independent data, and the `precipitation_metal_phosphate` models and
-  `asm2d_chemp`'s chemistry on Szabó et al.'s chemical-P experiments (not yet
-  tests).
-- **No measured comparison here, and little published:**
-  `asm1_ammonia_limitation`.
+  constants came from: `ozone_bromate`, `wats_sewer`'s sulfur, `asm3`,
+  `asm2d_tud`, `asm3_2step`, the anammox, comammox and N₂O models and
+  calcite; on independent data, `uv_h2o2` and two of `wats_sewer`'s carbon
+  checks. None yet follows a full-scale plant over time.
+- **Compared, and missed in part or whole:** `asm3_biop` (partial), the N₂O
+  models on independent data, comammox's rate at 37 °C, and the
+  `precipitation_metal_phosphate` models and `asm2d_chemp` on Szabó et al.'s
+  chemical-P experiments.
+- **No measured comparison here:** `asm1`, `asm2d` and `adm1` (each carries
+  the published model's record, above), and `asm1_ammonia_limitation`, whose
+  switch has none published.
 
 ## Reading the results
 
@@ -60,6 +69,11 @@ constants a dashed orange one, and a calibration check a dotted green one,
 with its fitted values and standard errors (or "on its bound"). The source of
 each figure's data is printed under it.
 
+The biofilm unit (the IWA benchmarks BM1 and BM3, and an analytical
+solution), the plant units of the benchmarks and the plant-wide example models
+are checked too, against benchmarks or the shipped models rather than
+measurements.
+
 Validation data are of two kinds:
 
 - **independent:** measurements the model's constants were not fitted to;
@@ -73,8 +87,24 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1 and BSM2 to their published precision | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: no measured comparison |
-| [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | no rate-by-rate check yet | in the literature: the authors' own SBR (same reactor and culture); here: **own source** (Pocquet's batches); independent data missed |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: no measured comparison |
+| [`asm1_ammonia_limitation`](vv_asm1_ammonia_limitation.md) | ammonium-limited heterotrophs | against `asm1` on BSM1 | in the literature: none for its switch; here: no measured comparison |
+| [`asm2d`](vv_asm2d.md) | nitrogen and biological phosphorus removal | rate by rate; **benchmark**: BSM1-P, ammonium up to 13 % off | in the literature: none of ASM2d itself held; here: no measured comparison |
+| [`asm2d_tud`](vv_asm2d_tud.md) | metabolic bio-P (PHA, glycogen) | rate by rate | in the literature: full-scale, Hardenberg (Meijer et al. 2001); here: **own source**, laboratory SBR cycles |
+| [`asm2d_chemp`](vv_asm2d_chemp.md) | ASM2d with iron dosing; not residual phosphate at neutral pH | rate by rate (precipitation at 25 °C); closed form | in the literature: little; here: compared, misses Szabó's jar tests |
+| [`asm3`](vv_asm3.md) | storage-based COD removal | rate by rate | in the literature: pilot and full-scale (Koch et al. 2000); here: **own source**, Koch's batch tests |
+| [`asm3_biop`](vv_asm3_biop.md) | bio-P with ASM3, for diluted municipal wastewater | rate by rate | in the literature: its authors' calibration (Rieger et al. 2001); here: compared, partial match |
+| [`asm3_2step`](vv_asm3_2step.md) | nitrite as an intermediate | rate by rate | in the literature: its authors' pilot plant; here: **own source**, Kaelin's batch tests |
+| [`asm3_2step_anammox`](vv_asm3_2step_anammox.md) | anammox stoichiometry and oxygen inhibition | inherited processes rate by rate; stoichiometry | in the literature: little; here: **own source**, Strous's enrichment |
+| [`asm3_2step_comammox`](vv_asm3_2step_comammox.md) | comammox ammonium affinity; not rates at 37 °C | inherited processes rate by rate; affinity | in the literature: little; here: **own source**, Kits's culture, rate 5.6 times high |
+| [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | not yet rate by rate | in the literature: the authors' own SBR; here: **own source**, Pocquet's batches; independent data missed |
+| [`asmn_n2o`](vv_asmn_n2o.md) | N₂O with ASMN | rate by rate | in the literature: its parts, not the combination; here: **own source**, Pocquet's batches; independent data missed |
+| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester | in the literature: none held yet; here: no measured comparison |
+| [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
+| [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none of this structure; here: compared, misses Szabó's jar tests |
+| [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol) |
+| [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5 | elementary reactions rate by rate | in the literature: the authors' batches; here: **own source**, the same batches |
+| [`wats_sewer`](vv_wats_sewer.md) | sulfide in sewers; carbon processes in part | not yet rate by rate | in the literature: a field study (Nielsen et al. 2008); here: **independent** (carbon, two checks) and own source (sulfide) |
 
 ## Sources
 
@@ -86,5 +116,21 @@ state of the art. *Environ. Model. Softw.* 19(9), 763–783.
 :hidden:
 
 vv_asm1
+vv_asm1_ammonia_limitation
+vv_asm2d
+vv_asm2d_tud
+vv_asm2d_chemp
+vv_asm3
+vv_asm3_biop
+vv_asm3_2step
+vv_asm3_2step_anammox
+vv_asm3_2step_comammox
 vv_asm3_2step_n2o
+vv_asmn_n2o
+vv_adm1
+vv_precipitation_struvite_calcite
+vv_precipitation_metal_phosphate
+vv_uv_h2o2
+vv_ozone_bromate
+vv_wats_sewer
 ```

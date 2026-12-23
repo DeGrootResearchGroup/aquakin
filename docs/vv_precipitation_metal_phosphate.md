@@ -1,12 +1,13 @@
 # precipitation_metal_phosphate (all three)
 
-**Verified in part**, against the closed form for strengite and Fe(OH)₃
-coexisting. **Compared with measurements, and missed:** residual phosphate at
-neutral pH is set by an adsorption these models lack.
+**Verified in part**: the rate law against the published one (at 25 °C), and
+the equilibria against the closed form for strengite and Fe(OH)₃ coexisting.
+**Compared with measurements, and missed:** residual phosphate at neutral pH is
+set by an adsorption these models lack.
 
 Chemical phosphorus removal by ferric and aluminium dosing: the phosphates
 strengite and variscite, and the competing hydroxides ferrihydrite and
-gibbsite, in the generalised precipitation framework of Kazadi Mbamba et al.
+gibbsite, in the generalized precipitation framework of Kazadi Mbamba et al.
 (2015). Three forms: `precipitation_metal_phosphate` (kinetic, power-law
 driver), `_bounded` (kinetic, bounded driver) and `_equilibrium` (solved to
 saturation equilibrium). Part of
@@ -19,6 +20,13 @@ minerals can form, and in what order, at a given pH and dose. Not for the
 residual phosphate a dosed plant reaches at neutral pH.
 
 ## Verification
+
+Every process rate, coefficient and dC/dt agrees with an independent
+transcription of Kazadi Mbamba et al.'s rate law, written before the model file
+was read, at 25 °C only. Not checked, for want of a held source that prints
+them: the enthalpies of the acid–base constants, the solubility products taken
+from Lindsay (1979), and the metals' rate constants, which the model files call
+fast enough rather than sourced.
 
 On the line where strengite and Fe(OH)₃ coexist, which the published
 solubility products and acid constants give in closed form at 25 °C, the
@@ -75,16 +83,14 @@ None.
 
 ## Sources
 
-Batstone, D. & Flores-Alsina, X. (2022). *Generalised Physicochemical Model
-(PCM) for Wastewater Processes.* IWA Publishing, Table 3.3. Hauduc, H.,
-Takács, I., Smith, S., Szabo, A., Murthy, S., Daigger, G.T. & Spérandio, M.
-(2015). A dynamic physicochemical model for chemical phosphorus removal.
-*Water Res.* 73, 157–170. Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina,
-X. & Tait, S. (2015). A generalised chemical precipitation modelling approach
-in wastewater treatment applied to calcite. *Water Res.* 68, 342–353. Smith,
-S., Takács, I., Murthy, S., Daigger, G.T. & Szabó, A. (2008). Phosphate
-complexation model and its implications for chemical phosphorus removal.
-*Water Environ. Res.* 80(5), 428–438. Szabó, A., Takács, I., Murthy, S.,
-Daigger, G.T., Licskó, I. & Smith, S. (2008). Significance of design and
-operational variables in chemical phosphorus removal. *Water Environ. Res.*
-80(5), 407–416.
+Batstone, D. & Flores-Alsina, X. (2022). IWA Publishing (the Physicochemical
+Model report), Table 3.3. Hauduc, H., Takács, I., Smith, S., Szabo, A., Murthy,
+S., Daigger, G.T. & Spérandio, M. (2015). A dynamic physicochemical model for
+chemical phosphorus removal. *Water Res.* 73, 157–170. Lindsay, W.L. (1979).
+*Chemical Equilibria in Soils.* Wiley, New York. Kazadi Mbamba, C., Batstone,
+D.J., Flores-Alsina, X. & Tait, S. (2015). *Water Res.* 68, 342–353. Smith, S.,
+Takács, I., Murthy, S., Daigger, G.T. & Szabó, A. (2008). Phosphate
+complexation model and its implications for chemical phosphorus removal. *Water
+Environ. Res.* 80(5), 428–438. Szabó, A., Takács, I., Murthy, S., Daigger,
+G.T., Licskó, I. & Smith, S. (2008). Significance of design and operational
+variables in chemical phosphorus removal. *Water Environ. Res.* 80(5), 407–416.

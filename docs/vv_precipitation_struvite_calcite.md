@@ -1,10 +1,10 @@
 # precipitation_struvite_calcite
 
-**Verified** for struvite's solubility against MINTEQA2, with and without ion
-pairs. **Validated** for calcite on the titrations its rate constant was
-fitted to.
+**Verified** rate by rate against the published rate law (at 25 °C), and for
+struvite's solubility against MINTEQA2, with and without ion pairs.
+**Validated** for calcite on the titrations its rate constant was fitted to.
 
-Struvite and calcite precipitation in the generalised precipitation framework
+Struvite and calcite precipitation in the generalized precipitation framework
 of Kazadi Mbamba et al. (2015a), with calcium and magnesium ion pairs. Part of
 [Verification and validation](model_validation.md).
 
@@ -14,6 +14,11 @@ Struvite and calcite formation in digester liquors and dosed streams: whether
 they saturate, and how fast they precipitate.
 
 ## Verification
+
+Every process rate, coefficient and dC/dt agrees with an independent
+transcription of Kazadi Mbamba et al.'s rate law, written before the model
+file was read, at 25 °C only. Not checked, for want of a held source that
+prints them: the enthalpies of the acid–base constants.
 
 Struvite's conditional solubility product against Ohlinger et al.'s (1998)
 MINTEQA2 calculation at an ionic strength of 0.1 M: at trace totals, where the
@@ -65,10 +70,8 @@ None.
 
 Hauduc, H. et al. (2015). A dynamic physicochemical model for chemical
 phosphorus removal. *Water Res.* 73, 157–170. Kazadi Mbamba, C., Batstone,
-D.J., Flores-Alsina, X. & Tait, S. (2015a). A generalised chemical
-precipitation modelling approach in wastewater treatment applied to calcite.
-*Water Res.* 68, 342–353. Kazadi Mbamba, C., Tait, S., Flores-Alsina, X. &
-Batstone, D.J. (2015b). A systematic study of multiple minerals precipitation
-modelling in wastewater treatment. *Water Res.* 85, 359–370. Ohlinger, K.N.,
-Young, T.M. & Schroeder, E.D. (1998). Predicting struvite formation in
-digestion. *Water Res.* 32(12), 3607–3614.
+D.J., Flores-Alsina, X. & Tait, S. (2015a). *Water Res.* 68, 342–353. Kazadi
+Mbamba, C., Tait, S., Flores-Alsina, X. & Batstone, D.J. (2015b). A systematic
+study of multiple minerals precipitation modelling in wastewater treatment.
+*Water Res.* 85, 359–370. Ohlinger, K.N., Young, T.M. & Schroeder, E.D. (1998).
+Predicting struvite formation in digestion. *Water Res.* 32(12), 3607–3614.

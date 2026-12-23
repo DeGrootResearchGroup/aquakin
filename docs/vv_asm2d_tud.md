@@ -106,19 +106,18 @@ well above the measured values.
 
 ## Sources
 
-Brdjanovic, D., van Loosdrecht, M.C.M., Versteeg, P., Hooijmans, C.M.,
-Alaerts, G.J. & Heijnen, J.J. (2000). Modeling COD, N and P removal in a
-full-scale WWTP Haarlem Waarderpolder. *Water Res.* 34(3), 846–858. Gernaey,
-K.V. et al. (2004). *Environ. Model. Softw.* 19(9), 763–783. Hauduc, H. et
-al. (2010). *Water Sci. Technol.* 61(4), 825–839. Kuba, T., Murnleitner, E.,
-van Loosdrecht, M.C.M. & Heijnen, J.J. (1996). A metabolic model for
-biological phosphorus removal by denitrifying organisms. *Biotechnol. Bioeng.*
-52(6), 685–695. Meijer, S.C.F. (2004). *Theoretical and practical aspects of
-modelling activated sludge processes.* PhD thesis, Delft University of
-Technology. Meijer, S.C.F., van Loosdrecht, M.C.M. & Heijnen, J.J. (2001).
-Metabolic modelling of full-scale biological nitrogen and phosphorus removing
-WWTP's. *Water Res.* 35(11), 2711–2723. Smolders, G.J.F., van der Meij, J.,
-van Loosdrecht, M.C.M. & Heijnen, J.J. (1995). *Biotechnol. Bioeng.* 47(3),
+Brdjanovic, D., van Loosdrecht, M.C.M., Versteeg, P., Hooijmans, C.M., Alaerts,
+G.J. & Heijnen, J.J. (2000). *Water Res.* 34(3), 846–858. Gernaey, K.V. et al.
+(2004). *Environ. Model. Softw.* 19(9), 763–783. Hauduc, H. et al. (2010).
+*Water Sci. Technol.* 61(4), 825–839. Kuba, T., Murnleitner, E., van
+Loosdrecht, M.C.M. & Heijnen, J.J. (1996). A metabolic model for biological
+phosphorus removal by denitrifying organisms. *Biotechnol. Bioeng.* 52(6),
+685–695. Meijer, S.C.F. (2004). *Theoretical and practical aspects of modelling
+activated sludge processes.* PhD thesis, Delft University of Technology.
+Meijer, S.C.F., van Loosdrecht, M.C.M. & Heijnen, J.J. (2001). Metabolic
+modelling of full-scale biological nitrogen and phosphorus removing WWTP's.
+*Water Res.* 35(11), 2711–2723. Smolders, G.J.F., van der Meij, J., van
+Loosdrecht, M.C.M. & Heijnen, J.J. (1995). *Biotechnol. Bioeng.* 47(3),
 277–287. van Veldhuizen, H.M., van Loosdrecht, M.C.M. & Heijnen, J.J. (1999).
 Modelling biological phosphorus and nitrogen removal in a full scale activated
 sludge process. *Water Res.* 33(16), 3459–3468.

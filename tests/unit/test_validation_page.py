@@ -1,11 +1,12 @@
-"""The model validation page and its figures stay in step with the validation tests.
+"""The Verification and validation pages and their figures stay in step with the tests.
 
-``docs/model_validation.md`` shows figures that ``scripts/validation_figures.py``
-draws from the cases of ``tests/validation/``. Drawing them takes minutes (the
+``docs/model_validation.md`` (the section's landing page) and its page per
+model, ``docs/vv_<model>.md``, show figures that
+``scripts/validation_figures.py`` draws from the cases of ``tests/validation/``. Drawing them takes minutes (the
 ``slow`` ``tests/integration/test_validation_figures.py`` does), so here only
 what can go stale without a solve is checked: every validation module has a
-figure or a stated reason for none, every figure is committed and shown on the
-page, and the page shows no image the script does not draw. The script's own
+figure or a stated reason for none, every figure is committed and shown on a
+page, and no page shows an image the script does not draw. The script's own
 helpers are checked by value.
 """
 
@@ -20,6 +21,7 @@ from tests.script_repo import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "model_validation.md"
+MODEL_PAGES = sorted((ROOT / "docs").glob("vv_*.md"))
 IMAGES = ROOT / "docs" / "images" / "validation"
 
 figures = load_script("validation_figures")
@@ -30,8 +32,9 @@ def _validation_modules():
 
 
 def _page_images():
-    """The validation images the page shows, by figure name."""
-    return set(re.findall(r"images/validation/([\w-]+)\.png", PAGE.read_text()))
+    """The validation images the pages show, by figure name."""
+    text = "".join(page.read_text() for page in (PAGE, *MODEL_PAGES))
+    return set(re.findall(r"images/validation/([\w-]+)\.png", text))
 
 
 def test_every_validation_module_has_a_figure_or_a_reason_for_none():
@@ -48,8 +51,14 @@ def test_every_figure_is_committed_and_shown_on_the_page():
 
 
 def test_the_page_is_in_the_models_section():
-    assert "model_validation" in (ROOT / "docs" / "models.md").read_text()
+    """The section is a root entry of the documentation, after Models, the
+    catalogue links it, and its landing page links every model page."""
+    index = (ROOT / "docs" / "index.md").read_text()
+    assert "\nmodels\nmodel_validation\n" in index
     assert "(model_validation.md)" in (ROOT / "docs" / "model_catalog.md").read_text()
+    assert MODEL_PAGES, "the model pages are docs/vv_<model>.md"
+    for page in MODEL_PAGES:
+        assert f"({page.name})" in PAGE.read_text(), page.name
 
 
 class _Fit:
@@ -106,13 +115,13 @@ def test_dissolved_log10_p_converts_mol_per_m3_to_mol_per_litre():
     assert figures.dissolved_log10_p(Model(), np.array([5.0, 2.0])) == pytest.approx(np.log10(2e-3), rel=1e-12)
 
 
-#: The page's evidence wording -> the ``against=`` level of the validates marks
-#: (``tests/validation_coverage.py``).
+#: The landing table's wording -> the ``against=`` level of the validates marks
+#: (``tests/validation_coverage.py``): the first bold term of the Validation
+#: cell's "here:" part, or **benchmark** in its Verification cell.
 PAGE_LEVELS = {
     "independent": "independent_data",
     "own source": "source_data",
-    "benchmark only": "benchmark",
-    "not validated": "not validated",
+    "benchmark": "benchmark",
 }
 
 
@@ -133,18 +142,32 @@ def _row_models(cell, shipped):
     return models
 
 
+def _row_level(verification, validation):
+    """A row's level: the first bold term after "here:" in its Validation cell,
+    else a **benchmark** in its Verification cell, else not validated."""
+    here = validation.split("here:", 1)[1] if "here:" in validation else ""
+    bold = re.search(r"\*\*([^*]+)\*\*", here)
+    if bold:
+        return PAGE_LEVELS[bold.group(1)]
+    if "**benchmark**" in verification:
+        return PAGE_LEVELS["benchmark"]
+    return "not validated"
+
+
 def page_levels(text, shipped):
-    """Model -> evidence level, from the first bold term of each row's evidence
-    cell in the page's "At a glance" tables."""
-    glance = text.split("## At a glance", 1)[1].split("\n## ", 1)[0]
+    """Model -> evidence level, from each row of the landing page's table of
+    models (columns: model, use, verification, validation). A model named in
+    two rows raises, so each shipped model is listed exactly once."""
+    table = text.split("## The models", 1)[1].split("\n## ", 1)[0]
     levels = {}
-    for line in glance.splitlines():
+    for line in table.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 3 or not cells[0].startswith("`"):
+        if len(cells) < 4 or not cells[0].startswith(("`", "[`")):
             continue
-        bold = re.search(r"\*\*([^*]+)\*\*", cells[2])
         for model in _row_models(cells[0], shipped):
-            levels[model] = PAGE_LEVELS[bold.group(1)]
+            if model in levels:
+                raise ValueError(f"{model} is listed twice in the table of models")
+            levels[model] = _row_level(cells[2], cells[3])
     return levels
 
 
@@ -160,13 +183,15 @@ def test_the_page_states_each_models_level_as_the_validates_marks_do():
 
 
 def test_page_levels_reads_abbreviations_groups_and_the_first_bold_term():
-    """An abbreviated name, a group row and a second bold term are read as the
-    page means them."""
+    """An abbreviated name, a linked row, a group row, a bold term outside the
+    "here:" part, the benchmark fallback and the next section's rows are read as
+    the page means them."""
     text = (
-        "## At a glance\n\n| Model | Use | Evidence | Agreement |\n|---|---|---|---|\n"
-        "| `asm3_2step_n2o`, `_n2o_nhx` | x | **own source**; **independent** missed | y |\n"
-        "| `precipitation_metal_phosphate` (all three) | x | **not validated**; pH 4-7 | y |\n"
-        "| `asm1` | x | **benchmark only**; BSM1 | y |\n\n## Next\n| `adm1` | x | **independent** | y |\n"
+        "## The models\n\n| Model | Use | Verification | Validation |\n|---|---|---|---|\n"
+        "| [`asm3_2step_n2o`, `_n2o_nhx`](p.md) | x | y | literature; here: **own source**; **independent** missed |\n"
+        "| `precipitation_metal_phosphate` (all three) | x | **benchmark** | in the literature: **independent**; here: misses |\n"
+        "| `asm1` | x | **benchmark**: BSM1 | here: no measured comparison |\n\n"
+        "## Next\n| `adm1` | x | y | here: **independent** |\n"
     )
     shipped = [
         "adm1",
@@ -179,7 +204,15 @@ def test_page_levels_reads_abbreviations_groups_and_the_first_bold_term():
     assert page_levels(text, shipped) == {
         "asm3_2step_n2o": "source_data",
         "asm3_2step_n2o_nhx": "source_data",
-        "precipitation_metal_phosphate": "not validated",
-        "precipitation_metal_phosphate_bounded": "not validated",
+        "precipitation_metal_phosphate": "benchmark",
+        "precipitation_metal_phosphate_bounded": "benchmark",
         "asm1": "benchmark",
     }
+    unverified = "## The models\n\n| `asm1` | x | y | here: none |\n"
+    assert page_levels(unverified, shipped) == {"asm1": "not validated"}
+
+
+def test_page_levels_refuses_a_model_listed_twice():
+    text = "## The models\n\n| `asm1` | x | y | here: **own source** |\n| `asm1` | x | y | z |\n"
+    with pytest.raises(ValueError, match="asm1 is listed twice"):
+        page_levels(text, ["asm1"])
