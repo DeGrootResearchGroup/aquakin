@@ -314,6 +314,12 @@ def biofilm_flux(model, oxygen):
     return -float(rate) / HOURS_PER_DAY
 
 
+@pytest.mark.validates(
+    "wats_sewer",
+    source="Bjerre et al. 1998b, as Hvitved-Jacobsen, Vollertsen & Nielsen 2013, Table 5.2 and Fig. 5.7, give it",
+    against="independent_data",
+    parameters="shipped",
+)
 def test_biofilm_uptake_order_in_oxygen_lies_in_bjerre_s_range(wats_sewer):
     """A validation of the form: the model's biofilm uptake order in the bulk
     DO (the slope of log rate on log DO between 0.5 and 6 g O2/m3) lies inside
@@ -351,6 +357,12 @@ def our_after_anaerobic_period(model, our_before=OUR_BEFORE_AFTER[0], hours=ANAE
     return float(our(after[None])[0])
 
 
+@pytest.mark.validates(
+    "wats_sewer",
+    source="Tanaka & Hvitved-Jacobsen 1998, as Hvitved-Jacobsen, Vollertsen & Nielsen 2013, Example 10.3 and Fig. 10.14, give it",
+    against="independent_data",
+    parameters="shipped",
+)
 def test_heterotrophs_resume_after_an_anaerobic_period_at_the_rate_they_left(wats_sewer):
     """A validation: biomass giving 16 g O2/m3/h with substrate in excess,
     held anaerobic for 5 h (no DO, no nitrate), resumes within the reading of
