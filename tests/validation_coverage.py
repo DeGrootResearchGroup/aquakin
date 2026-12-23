@@ -348,7 +348,19 @@ class LoadRecorder:
         return self.loaded.get(Path(path).resolve(), set())
 
 
-def unloaded_models(declared, fixture_values, loaded):
+def models_in(values):
+    """The shipped models the compiled models among ``values`` stand for
+    (:func:`credited_models`); other values are ignored."""
+    from aquakin.core.model import CompiledModel
+
+    names = set()
+    for value in values:
+        if isinstance(value, CompiledModel):
+            names |= credited_models(value)
+    return names
+
+
+def unloaded_models(declared, used):
     """
     The declared models a test never used.
 
@@ -356,21 +368,13 @@ def unloaded_models(declared, fixture_values, loaded):
     ----------
     declared : iterable of str
         The models the test's ``validates`` mark names.
-    fixture_values : iterable
-        The test's fixture values (``request.node.funcargs.values()``).
-    loaded : collection of str
-        The model names a loader returned with the test's module on the stack.
+    used : collection of str
+        The models its fixture values stand for (:func:`models_in`) and those a
+        loader returned with its module on the call stack.
 
     Returns
     -------
     list of str
-        The declared names neither credited to a fixture value
-        (:func:`credited_models`) nor in ``loaded``, sorted.
+        The declared names not in ``used``, sorted.
     """
-    from aquakin.core.model import CompiledModel
-
-    used = set(loaded)
-    for value in fixture_values:
-        if isinstance(value, CompiledModel):
-            used |= credited_models(value)
-    return sorted(set(declared) - used)
+    return sorted(set(declared) - set(used))

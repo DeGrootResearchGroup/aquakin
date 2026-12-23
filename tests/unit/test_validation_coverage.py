@@ -23,6 +23,7 @@ from tests.validation_coverage import (
     NOT_VALIDATED,
     LoadRecorder,
     evidence_levels,
+    models_in,
     scan_source,
     scan_validation_marks,
     shipped_models,
@@ -33,34 +34,16 @@ from tests.validation_coverage import (
 # Shipped models without a validation test, each with the reason. Delete an
 # entry when its model gains one. Never add one without the owner's approval.
 RECORDED_UNVALIDATED = {
-    # Its BSM1 file says it is not a validation against measured data: no
-    # published data set isolates the heterotroph ammonium switch (#1630, step 5).
+    # Its BSM1 file compares it with asm1 only and says it is not a validation
+    # against measured data: no published data set isolates the heterotroph
+    # ammonium switch (#1630, step 5).
     "aquakin/models/asm1_ammonia_limitation.yaml": 1,
-    # Validated against the BSM1-P reference (Gernaey & Jorgensen 2004), whose
-    # file #1732 rewrites; declared once it merges.
-    "aquakin/models/asm2d.yaml": 1,
     # Only the strengite / Fe(OH)3 coexistence line, a closed form from published
     # solubility products, which the owner ruled is not a validation (#1630): it
     # shows the model implements its constants, not that it matches measured data.
     "aquakin/models/asm2d_chemp.yaml": 1,
-    # Validated against Smolders' and Kuba's SBR cycles (Meijer 2004), whose file
-    # #1732 rewrites; declared once it merges.
-    "aquakin/models/asm2d_tud.yaml": 1,
-    # Validated against Koch et al. 2000, whose file #1732 rewrites; declared
-    # once it merges.
-    "aquakin/models/asm3.yaml": 1,
-    # Only the Pocquet 2016 batch, the data the paper calibrated on: a
-    # calibration check, not an independent validation.
-    "aquakin/models/asm3_2step_n2o.yaml": 1,
-    # Only the Pocquet 2016 batch, as for asm3_2step_n2o.
-    "aquakin/models/asm3_2step_n2o_nhx.yaml": 1,
     # Only the Rieger 2001 calibration check: the shipped model misses its data.
     "aquakin/models/asm3_biop.yaml": 1,
-    # Only the Pocquet 2016 batch, as for asm3_2step_n2o.
-    "aquakin/models/asmn_n2o.yaml": 1,
-    # Validated against Haag & Hoigne and von Gunten & Hoigne, whose file #1732
-    # rewrites; declared once it merges.
-    "aquakin/models/ozone_bromate.yaml": 1,
     # Only the coexistence closed form, as for asm2d_chemp; its test also has an
     # xfail case (#1660), which no declaration may carry.
     "aquakin/models/precipitation_metal_phosphate.yaml": 1,
@@ -68,12 +51,6 @@ RECORDED_UNVALIDATED = {
     "aquakin/models/precipitation_metal_phosphate_bounded.yaml": 1,
     # Only the coexistence closed form (declared against="closed_form").
     "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
-    # Validated against Wols & Hofman-Caris 2012 and Liao & Gurol 1995, whose
-    # file #1732 rewrites; declared once it merges.
-    "aquakin/models/uv_h2o2.yaml": 1,
-    # Validated against Nielsen 2004, 2005 and 2008, whose file #1732 rewrites;
-    # declared once it merges.
-    "aquakin/models/wats_sewer.yaml": 1,
 }
 
 SHIPPED = ("asm1", "adm1")
@@ -349,8 +326,10 @@ def test_a_declared_model_counts_as_used_from_a_fixture_or_a_load():
     """A declared model is used when a fixture value is that model or a loader
     returned it; the names neither covers are reported."""
     asm1 = aquakin.load_model("asm1")
-    assert unloaded_models(["asm1", "adm1", "asm3"], [asm1, 3.0], {"adm1"}) == ["asm3"]
-    assert unloaded_models(["asm1"], [], set()) == ["asm1"]
+    used = models_in([asm1, 3.0, "asm3"]) | {"adm1"}
+    assert used == {"asm1", "adm1"}
+    assert unloaded_models(["asm1", "adm1", "asm3"], used) == ["asm3"]
+    assert unloaded_models(["asm1"], set()) == ["asm1"]
 
 
 def test_a_test_written_extends_file_stands_for_its_nearest_shipped_model(tmp_path):
@@ -374,4 +353,4 @@ def test_a_test_written_extends_file_stands_for_its_nearest_shipped_model(tmp_pa
     assert credited_models(aquakin.load_model("asm1_ammonia_limitation")) == {
         "asm1_ammonia_limitation"
     }
-    assert unloaded_models(["asm1"], [direct], set()) == []
+    assert unloaded_models(["asm1"], models_in([direct])) == []

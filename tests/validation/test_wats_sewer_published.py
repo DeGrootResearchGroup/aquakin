@@ -159,6 +159,12 @@ def formation_ratios(model, a_h2s_per_hour):
     return measured / np.array([areal_rate(s) for s in substrate])
 
 
+@pytest.mark.validates(
+    "wats_sewer",
+    source="Nielsen et al. 2008, Fig. 5",
+    against="source_data",
+    parameters="published",
+)
 def test_sulfide_formation_rate_law_matches_nielsen_2008_field_rates(wats_sewer):
     """With the mixed-class constant, the geometric mean of measured/modelled
     rate lies inside the mixed class (0.67-1.33 of its centre), and every
@@ -214,6 +220,12 @@ def sterile_run(model, scale):
     return np.concatenate(sulfide), np.concatenate(oxygen)
 
 
+@pytest.mark.validates(
+    "wats_sewer",
+    source="Nielsen et al. 2004",
+    against="source_data",
+    parameters="shipped",
+)
 def test_chemical_oxidation_lies_between_the_nielsen_2004_rate_sets(wats_sewer):
     model = wats_sewer
     """Two checks of the measured run against the low-rate and high-rate sets.
@@ -280,6 +292,12 @@ def biofilm_sulfide(model, *, k_sox_f_scale=1.0, k_12_o2=None):
     return np.asarray(sol.C).reshape(len(times), -1)[:, model.species_index["sumS"]]
 
 
+@pytest.mark.validates(
+    "wats_sewer",
+    source="Nielsen et al. 2005",
+    against="source_data",
+    parameters="published",
+)
 def test_biofilm_oxidation_lies_within_the_nielsen_2005_replicate_spread(wats_sewer):
     """With ``k_12_o2`` set from the first aeration cycle, every measured
     sulfide point of the second cycle lies between the runs at ``k_sox_f``

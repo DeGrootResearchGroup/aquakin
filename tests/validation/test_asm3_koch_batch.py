@@ -263,6 +263,12 @@ def table_3_fit(model, name):
     return reactor, residual, fitted
 
 
+@pytest.mark.validates(
+    "asm3",
+    source="Koch et al. 2000, Table 3 on Figs. 4 and 5",
+    against="source_data",
+    parameters="published",
+)
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_koch_table_3_reproduces_the_batch_within_the_authors_fit_scatter(asm3, name):
     """With Table 3 fixed and the unpublished start fitted, the RMS misfit over

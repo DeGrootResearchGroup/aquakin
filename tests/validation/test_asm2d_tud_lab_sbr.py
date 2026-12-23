@@ -540,6 +540,12 @@ ALL = sorted(CASES)
 # others and by how much they miss.
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ALL)
 def test_anaerobic_phb_plateau_matches(cycles, case):
     """The PHB at the end of the anaerobic phase is within 10 % of the
@@ -550,6 +556,12 @@ def test_anaerobic_phb_plateau_matches(cycles, case):
     assert _best(cycles, case, lambda c: _rel_error(_at(c, "XPHA", end), measured)) <= REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d"])
 def test_anaerobic_phosphate_release_plateau_matches(cycles, case):
     """The phosphate at the end of the anaerobic phase is within 10 % of the
@@ -560,6 +572,12 @@ def test_anaerobic_phosphate_release_plateau_matches(cycles, case):
     assert _best(cycles, case, lambda c: _rel_error(_at(c, "SPO", end), measured)) <= REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["smolders-8d"])
 def test_acetate_uptake_profile_matches(cycles, case):
     """The anaerobic acetate profile (the samples after the fill) is within
@@ -594,6 +612,12 @@ def lab_cycles(asm2d_tud):
     return lab_set_cycles(asm2d_tud)
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Meijer 2004, Figs. 6.1 and 6.3, with Meijer's lab-scale set",
+    against="source_data",
+    parameters="published",
+)
 @pytest.mark.parametrize("case", LAB_SET_CASES)
 def test_acetate_uptake_profile_matches_with_the_lab_scale_set(lab_cycles, case):
     """With Meijer's lab-scale acetate uptake rate and half-saturation
@@ -607,6 +631,12 @@ def test_acetate_uptake_profile_matches_with_the_lab_scale_set(lab_cycles, case)
     assert rms <= REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-14d", "smolders-8d"])
 def test_anaerobic_poly_p_matches(cycles, case):
     """The poly-P at the last anaerobic sample is within 10 % of the measured
@@ -616,6 +646,12 @@ def test_anaerobic_poly_p_matches(cycles, case):
     assert _best(cycles, case, lambda c: _rel_error(_at(c, "XPP", t[-1]), pp[-1])) <= REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d", "smolders-8d"])
 def test_anaerobic_glycogen_consumption_matches(cycles, case):
     """The glycogen consumed between the start and the end of the anaerobic
@@ -637,6 +673,12 @@ def _second_phase(case):
     return _anaerobic_end(data) + 0.002, _cycle_end(data)
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d", "smolders-8d"])
 def test_second_phase_glycogen_formation_matches(cycles, case):
     """The glycogen formed from the end of the anaerobic phase to the last
@@ -652,6 +694,12 @@ def test_second_phase_glycogen_formation_matches(cycles, case):
     assert _best(cycles, case, error) <= GLYCOGEN_REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-14d", "smolders-20d"])
 def test_second_phase_phosphate_uptake_matches(cycles, case):
     """The aerobic or anoxic phosphate profile is within 10 % of the anaerobic
@@ -661,6 +709,12 @@ def test_second_phase_phosphate_uptake_matches(cycles, case):
     assert rms <= REL_TOL
 
 
+@pytest.mark.validates(
+    "asm2d_tud",
+    source="Smolders 1995a and Kuba 1996 SBR cycles, as Meijer 2004 Figs. 6.1 and 6.3 replot them",
+    against="source_data",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("case", ["kuba-8d", "kuba-14d", "smolders-5d", "smolders-20d"])
 def test_second_phase_phb_consumption_matches(cycles, case):
     """The aerobic or anoxic PHB profile is within 10 % of the anaerobic
