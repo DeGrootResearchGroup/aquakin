@@ -24,7 +24,9 @@ their set is **source data** here, never independent evidence. The shipped
 set was not fitted to these data.
 
 A. **Nitrification (Fig. 4a): the temperature dependence of the specific
-   rate, a validation of that quantity only.** Five aerated tests at 10, 16,
+   rate, a check of that quantity only.** It is not counted as a validation
+   of the model: one narrow pass cannot stand for comparisons that are
+   partial or undetermined. Five aerated tests at 10, 16,
    18, 20 and 20 degC, MLSS 2.2-3.0 kg/m3, each started at the NH4 read at
    t = 0. Each test's nitrification rate is the slope of a straight line
    through the NH4 points above 3 g N/m3. The slope of ``ln(rate / MLSS)``
@@ -82,8 +84,10 @@ B. **Denitrification (Fig. 4b): nitrate uptake after a dose of settled
    Asserted, because these met the rules:
    - Makinia's set replicates test 7.
    - Makinia's set meets the rate rule in both tests.
-   - The shipped set meets the rate rule in test 6, which is a validation of
-     the nitrate uptake rate of this sludge at 21 degC only.
+   - The shipped set meets the rate rule in test 6. This is a **weak check,
+     not evidence** for the shipped model (see below), and the module is not
+     counted as a validation of ``asm3_biop`` (``NOT_A_MODEL_VALIDATION`` in
+     ``tests/unit/test_validation_coverage.py``).
 
    What test 6 can and cannot detect:
    - It is a weak test of a model that is too fast. The modelled nitrate runs
@@ -369,8 +373,10 @@ def test_makinia_set_nitrate_uptake_rate_matches_the_measured(nur, test):
 
 
 def test_shipped_nitrate_uptake_rate_at_21c_matches_the_measured(nur):
-    """Validation of test 6 only: the shipped model takes up nitrate at the
-    measured mean rate, within ``RATE_TOL``, at both doses and both
-    conversions. (Test 7 is undetermined: ``FIG_4B_RECORDED``.)"""
+    """A weak check, not evidence: the shipped model takes up nitrate at the
+    measured mean rate of test 6, within ``RATE_TOL``, at both doses and both
+    conversions. It cannot fail a model that is too fast, and it does not
+    respond to ``eta_NO,H`` alone (module docstring). (Test 7 is undetermined:
+    ``FIG_4B_RECORDED``.)"""
     ratios = _over_doses_and_conversions(nur, "shipped", "test_6", nur_ratio)
     assert all(abs(r - 1.0) <= RATE_TOL for r in ratios), ratios

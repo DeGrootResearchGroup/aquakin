@@ -64,6 +64,10 @@ NOT_A_MODEL_VALIDATION = {
         "partial checks: the anaerobic plateau, poly-P and aerobic PHA at 8 d, and the Haarlem "
         "P/HAc range match; the full comparison doesn't (#1630)"
     ),
+    "tests/validation/test_asm3_biop_makinia_batch.py": (
+        "partial checks: the 10-20 degC slope of the specific nitrification rate matches, and "
+        "a weak 21 degC nitrate uptake check passes; the absolute rates are undetermined (#1630)"
+    ),
     "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
     "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
     "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
