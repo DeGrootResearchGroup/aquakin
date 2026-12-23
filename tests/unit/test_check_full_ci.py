@@ -159,7 +159,7 @@ def test_the_check_runs_only_on_a_pull_request(event):
     leaves ``fast gate`` to the shards."""
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["fast-gate"]["steps"]
     guarded = [s for s in steps if s.get("name") != "Require all fast shards to pass"]
-    assert len(guarded) == 3
+    assert len(guarded) == 4
     for s in guarded:
         assert evaluate(s["if"], {"github.event_name": event}) is False
         assert evaluate(s["if"], {"github.event_name": "pull_request"}) is True

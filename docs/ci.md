@@ -518,6 +518,13 @@ nor concentrating it in a few files makes the whole suite fast.
   deliberately does **not** re-run the fast shards / smoke (they already ran on
   the latest commit) and does not cancel an in-progress run; the `fast gate`
   job itself re-runs, re-reading the labels and accepting the skipped shards.
+  Its last step then waits for the push run of the same commit
+  (`scripts/check_push_run.py`) and passes only if the lint, type and test jobs
+  passed there: GitHub reads the newest gate, so without this any label would
+  turn a red or unfinished PR green (#1792). It waits rather than fails while
+  they run, because a failure would outlast the push run's green. If a failed push
+  run is re-run and passes, the label run's gate is still red: re-run that too,
+  or add a label again.
   The slow suites start only for the `full-ci` label's own event (and for each
   push while the PR carries it), not when another label is added later.
   - **Label runs never cancel each other.** GitHub reads a required check from
