@@ -47,6 +47,9 @@ class Correspondence:
         Model reactions (and species) the reference does not hold, checked by
         another test: a model that extends a published one adds them. Every
         other model reaction must be mapped.
+    stoich_options : dict
+        Keyword arguments of the reference's ``stoichiometry`` that reproduce
+        a listed difference exactly (rounded yields, exact nitrogen).
     parameters : dict
         ``{reference constant: model parameter}``: the constants
         :func:`compare` moves apart with ``scaled=True``, so that two constants
@@ -60,6 +63,7 @@ class Correspondence:
     options: dict = field(default_factory=dict)
     parameters: dict = field(default_factory=dict)
     extra: tuple = ()
+    stoich_options: dict = field(default_factory=dict)
 
 
 def monod(s, k):
@@ -180,7 +184,7 @@ def compare(
     C = model_state(model, reference, corr, c)
     rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params))
     ref_rates = reference.rates(c, T_celsius, scale=scale, **corr.options)
-    ref_stoich = reference.stoichiometry(scale=scale)
+    ref_stoich = reference.stoichiometry(scale=scale, **corr.stoich_options)
     units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
     cols = [model.species.index(corr.species[s]) for s in reference.SPECIES]
     rows = [model.reaction_names.index(corr.processes[p]) for p in reference.PROCESSES]
