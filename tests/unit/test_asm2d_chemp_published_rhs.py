@@ -34,11 +34,10 @@ SOLID_MASS = {"FePO4": 150.82, "FeOH3": 106.87}
 MINERALS = {"FePO4": "ferric_phosphate_crystalline", "FeOH3": "ferric_hydroxide"}
 
 #: ASM2d's states with iron: ferric in excess, and both minerals dissolving.
-#: ``S_ALK`` is above 1 mol/m3 in each, where the positivity limiter that
-#: ``asm2d_chemp`` inherits is the identity (see ``test_asm2d_published_rhs.py``).
+#: Alkalinity is also taken low, near ASM2d's own constants for it (#1761).
 STATES = [
-    ({**ASM2D_STATES[0], "S_PO4": 0.03}, {"S_Fe3": 0.4, "X_FePO4": 0.05, "X_FeOH3": 0.02}, 7.0),
-    ({**ASM2D_STATES[1], "S_PO4": 0.4}, {"S_Fe3": 1e-13, "X_FePO4": 0.3, "X_FeOH3": 0.5}, 7.6),
+    ({**ASM2D_STATES[0], "S_PO4": 0.03, "S_ALK": 0.15}, {"S_Fe3": 0.4, "X_FePO4": 0.05, "X_FeOH3": 0.02}, 7.0),
+    ({**ASM2D_STATES[1], "S_PO4": 0.4, "S_ALK": 0.4}, {"S_Fe3": 1e-13, "X_FePO4": 0.3, "X_FeOH3": 0.5}, 7.6),
     ({**ASM2D_STATES[2], "S_PO4": 3.0}, {"S_Fe3": 1e-10, "X_FePO4": 0.2, "X_FeOH3": 0.1}, 5.4),
 ]
 

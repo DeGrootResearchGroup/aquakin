@@ -44,9 +44,8 @@ ASM2D = Correspondence(
         "shared constants": "the model has one K_P for heterotrophs and nitrifiers and one f_XI "
         "for the three biomasses, where the report lists each per group with one value",
         "positivity limiter": "dC/dt runs each process at S/threshold of its rate when a "
-        "species it consumes is below 1e-3 in its own unit. For alkalinity, in kmol/m3, that "
-        "is 1 mol/m3, a level plants reach, so dC/dt is the published one only above it; the "
-        "rates themselves are the published ones at any alkalinity",
+        "species it consumes is below 1e-3 g/m3, or 1e-3 mol/m3 for alkalinity: the identity "
+        "at these states",
         "metal molar masses": "the ferric hydroxide and phosphate per g P are 106.8/31 and "
         "150.8/31, where Table 3.6 prints 3.45 and 4.87 (0.15 % apart)",
     },
@@ -73,8 +72,7 @@ ASM2D = Correspondence(
 
 _SOLIDS = {"X_I": 1000.0, "X_H": 1500.0, "X_AUT": 100.0, "X_TSS": 4000.0, "S_I": 30.0, "S_N2": 5.0}
 #: States where the switches sit away from 0 and 1, poly-phosphate below its
-#: maximum fraction of the PAO, and metal present. Alkalinity is above the
-#: model's positivity threshold (1 mol/m3), where the limiter is the identity.
+#: maximum fraction of the PAO, and metal present.
 STATES = [
     {**_SOLIDS, "S_O2": 0.3, "S_F": 6.0, "S_A": 3.0, "S_NH4": 0.08, "S_NO3": 0.6, "S_PO4": 0.03,
      "S_ALK": 1.2, "X_S": 120.0, "X_PAO": 900.0, "X_PP": 270.0, "X_PHA": 8.0, "X_MeOH": 20.0,
@@ -138,9 +136,20 @@ def test_asm2d_computes_the_published_rates_and_right_hand_side(T, state, scaled
 @pytest.mark.parametrize("T", [10.0, 20.0])
 @pytest.mark.parametrize("S_ALK", [0.05, 0.15, 0.6])
 @pytest.mark.parametrize("state", range(len(STATES)))
+def test_asm2d_is_the_published_model_at_low_alkalinity(T, state, S_ALK):
+    """Around the alkalinity constants (0.1 and 0.5 mol/m3) dC/dt too is the
+    published one: the positivity limiter does not slow the processes that
+    consume alkalinity a second time (#1761)."""
+    c = {**STATES[state], "S_ALK": S_ALK}
+    compare(aquakin.load_model("asm2d"), published, ASM2D, c, T)
+
+
+@pytest.mark.parametrize("T", [10.0, 20.0])
+@pytest.mark.parametrize("S_ALK", [0.05, 0.15, 0.6])
+@pytest.mark.parametrize("state", range(len(STATES)))
 def test_the_rates_are_the_published_ones_at_low_alkalinity(T, state, S_ALK):
-    """Around the alkalinity constants (0.1 and 0.5 mol/m3), below the
-    positivity threshold, the process rates are compared without dC/dt."""
+    """Around the alkalinity constants (0.1 and 0.5 mol/m3) the process rates
+    are the published ones, before the positivity limiter acts on them."""
     c = {**STATES[state], "S_ALK": S_ALK}
     model = aquakin.load_model("asm2d")
     got, _, _ = model_terms(model, model_state(model, published, ASM2D, c), T)
