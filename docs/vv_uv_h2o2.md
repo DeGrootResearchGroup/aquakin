@@ -3,6 +3,8 @@
 **Verified** rate by rate against Liao & Gurol's radical chemistry, and
 against Wols & Hofman-Caris's own simulation. **Validated** on independent
 laboratory data (Wols & Hofman-Caris) and on its source data (Liao & Gurol).
+At full scale (Audenaert et al. 2011) its H₂O₂ consumption misses, as the
+published model's does; its radical chemistry is untested there.
 
 Hydroxyl-radical oxidation in UV/H₂O₂ treatment: H₂O₂ photolysis, the radical
 chain and carbonate scavenging, with a target compound and lumped background
@@ -35,9 +37,11 @@ measured atrazine removal in a laboratory UV/H₂O₂ reactor.
 
 ### In aquakin
 
-- **Independent** data, Wols & Hofman-Caris's atrazine removal: within the
-  measured error at 150 and 300 mJ/cm²; at 450 mJ/cm² it removes 6 % more than
-  measured, as the paper's own simulation does.
+- **Independent** data, Wols & Hofman-Caris's atrazine removal (the shipped
+  constants, with the photolysis constant built from the paper's quantum yield
+  and absorption and atrazine's OH rate constant, both set by the experiment):
+  within the measured error at 150 and 300 mJ/cm²; at 450 mJ/cm² it removes
+  6 % more than measured, as the paper's own simulation does.
 - **Own source** data, Liao & Gurol's n-chlorobutane in a continuous reactor
   with carbonate: a mean error of −8 % for n-chlorobutane (the paper's own
   criterion is below 12 %) and −1.5 % for H₂O₂ (below 5 %), every H₂O₂ point
@@ -58,6 +62,30 @@ OH part of the removal: with H₂O₂ minus without.
 :width: 85%
 ```
 
+**At full scale**, the five validation runs of Audenaert et al.'s (2011)
+four-lamp reactor treating secondary effluent (**independent** data: the
+authors calibrated on five other runs, and no constant of this model was
+fitted to the plant; the light input and the water's scavenging are the
+authors' values, fitted on those calibration runs). No micropollutant was
+measured, so the comparison is the H₂O₂ consumed across the reactor:
+
+- the model consumes 1.60 times the measured H₂O₂ (pooled), inside the
+  measured confidence interval in one of the four informative runs: it
+  misses, as the published model does (1.50 times; the authors attribute it
+  to the validation water being about 8 °C colder);
+- against the authors' own prediction it is 1.07 times, but 1.28 times at the
+  highest dose (3.8 mM), a difference not explained;
+- run 3 is uninformative: its measured effluent H₂O₂ is above its influent.
+
+The test cannot see the radical chemistry: removing the HO₂ dismutation or OH +
+H₂O₂ moves the result by under 10 %. The OH exposure and the micropollutant
+removal, the model's main use, are untested at full scale.
+
+```{figure} images/validation/uv_h2o2_audenaert.png
+:alt: H2O2 consumed in five full-scale validation runs, measured with confidence intervals, model and the authors' prediction
+:width: 80%
+```
+
 ## Calibration checks
 
 None.
@@ -65,10 +93,15 @@ None.
 ## Limits
 
 - No direct photolysis of the target.
-- Laboratory reactors only.
+- Validated in laboratory reactors only; at full scale only the H₂O₂
+  consumption is compared, and it misses.
 
 ## Sources
 
+- Audenaert, W.T.M., Vermeersch, Y., Van Hulle, S.W.H., Dejans, P., Dumoulin,
+  A. & Nopens, I. (2011). Application of a mechanistic UV/hydrogen peroxide
+  model at full-scale: sensitivity analysis, calibration and performance
+  evaluation. *Chem. Eng. J.* 171, 113–126.
 - Glaze, W.H., Kang, J.W. & Chapin, D.H. (1987). *Ozone Sci. Eng.* 9, 335–352.
 - Liao, C.-H. & Gurol, M.D. (1995). Chemical oxidation by photolytic
   decomposition of hydrogen peroxide. *Environ. Sci. Technol.* 29(12),

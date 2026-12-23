@@ -638,12 +638,20 @@ order).
   the same seconds can lose a tick, which the audit then lists.
 - **`issue audit`** (weekly, Monday 05:37 UTC, and on demand) runs
   `scripts/audit_issues.py --write`, which rewrites the description of the
-  open issue labelled `issue-hygiene` (opening one if there is none) with the
-  open issues whose steps are all ticked, those that merged PRs are part of
-  but that have no checklist, steps a merged PR said it finished that are
-  unticked, issues quiet for 30 days, open issues without exactly one `type`
-  label, and labels on GitHub that differ from `.github/labels.toml`. Run it
-  without `--write` to print the report.
+  issue labelled `issue-hygiene` with:
+  - open issues whose steps are all ticked, and those that merged PRs are part
+    of but that have no checklist;
+  - steps a merged PR said it finished that are unticked;
+  - unticked steps merged PRs worked on `(in part)` that no open PR names;
+  - an epic's unticked items (`- [ ] #N`) whose issue is closed;
+  - a report issue (its title ends in the date it covers, such as
+    `CI health: week of 2026-12-15`) with a newer open one of the same kind, or
+    whose issues are all closed;
+  - issues quiet for 30 days, open issues without exactly one `type` label, and
+    labels on GitHub that differ from `.github/labels.toml`.
+
+  The issue is closed when there is nothing to report, and reopened (or opened,
+  if there is none) when there is. Run it without `--write` to print the report.
 
 - **`issue type`** (an issue opened, reopened, labelled or unlabelled) runs
   `scripts/label_issue_type.py`, which adds `needs-type` to an open issue
@@ -657,8 +665,8 @@ only when code is pushed, and a description edit pushes nothing.
 **Labels (`.github/labels.toml`).** The file declares every label and its
 group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
 `documentation`, `testing`, `question`); optional `area:*` labels named after the
-packages; the `parity` theme; GitHub's triage labels; the labels the issue
-scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
+packages, and `area:ci` for the workflows and their scripts; the `parity` theme;
+GitHub's triage labels; the labels the issue scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
 `needs-type`); and the
 `pull-request` labels `ci.yml` reads by name. A pull request carries only the
 last kind, since its issue carries the type. No label is named after the review

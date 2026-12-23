@@ -36,9 +36,9 @@ against ozone exposure in their own batch experiments, the data used here.
 
 ### In aquakin
 
-On **own source** data (the rate constants come from these papers), bromate
-is over-predicted by about a sixth to a fifth, within the bounds the data
-allow; the ozone decay is under-predicted throughout, and beyond the papers'
+On **own source** data (the rate constants come from these papers), bromate is
+over-predicted by about a sixth to a fifth, within the bounds the data allow;
+the ozone decay is under-predicted almost throughout, and beyond the papers'
 ±20 % at pH 5.5–6.7.
 
 ```{figure} images/validation/ozone_bromate_ozone_decay.png
@@ -53,12 +53,13 @@ constant (median 0.86), 0.69–0.76 at pH 5.5–6.7.
 :alt: bromate against ozone exposure, two runs, model against measured
 :width: 100%
 
-von Gunten & Hoigné (1994): bromate is 1.10–1.34 of measured (median 1.20)
-with the OH radicals scavenged, and 1.11–1.27 (median 1.15) with them active
-and the carbonate radicals they make. Given as the carbonate total instead of
-a pure OH sink, the carbonate raises the scavenged run to 1.32–1.85: probably
-the superoxide that the scavenger's radicals make, which the model does not
-have.
+von Gunten & Hoigné (1994), with their HOBr pKa of 9 for these
+low-ionic-strength waters (the default 8.8 follows Haag & Hoigné's buffers):
+bromate is 1.10–1.34 of measured (median 1.20) with the OH radicals scavenged,
+and 1.11–1.27 (median 1.15) with them active and the carbonate radicals they
+make. Given as the carbonate total instead of a pure OH sink, the carbonate
+raises the scavenged run to 1.32–1.85: probably the superoxide that the
+scavenger's radicals make, which the model does not have.
 ```
 
 ## Calibration checks
