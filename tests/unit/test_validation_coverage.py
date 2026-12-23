@@ -37,7 +37,8 @@ RECORDED_UNVALIDATED = {
     # file #1732 rewrites; declared once it merges.
     "aquakin/models/asm2d.yaml": 1,
     # Only the strengite / Fe(OH)3 coexistence line, a closed form from published
-    # solubility products (the owner is deciding whether that counts).
+    # solubility products, which the owner ruled is not a validation (#1630): it
+    # shows the model implements its constants, not that it matches measured data.
     "aquakin/models/asm2d_chemp.yaml": 1,
     # Validated against Smolders' and Kuba's SBR cycles (Meijer 2004), whose file
     # #1732 rewrites; declared once it merges.
