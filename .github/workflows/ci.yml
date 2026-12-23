@@ -1368,22 +1368,24 @@ jobs:
 
   # ---- Pre-merge smoke slice: a rotating shard of the slow suite, on PRs -------
   # The `slow`/`validation` suites run only on push-to-main, so a regression that
-  # lives solely in them is invisible on the PR and surfaces only after merge (the
-  # class behind the recent test_asm_family signature break and the slow-suite
-  # OOM). The fast gate's signature-contract test catches the *signature* sub-case
-  # cheaply; this job adds breadth -- it EXECUTES a bounded ~1/18 slice of the
-  # slow set on every PR, so shared-fixture breaks, whole-plant call-site
-  # regressions, and memory creep get an early warning before merge. It is
-  # deliberately probabilistic: a single PR runs only ~8 of the ~141 slow tests,
-  # but the shard ROTATES by run number, so consecutive runs cover the whole set,
-  # and a fixture break (which hits most slow tests) is caught by any shard
-  # immediately. Scope is `slow and not validation`: those tests have no recorded
-  # durations, so pytest-split partitions them EVENLY by count (no empty shard,
-  # unlike a duration-skewed slow+validation split), and it excludes the heaviest
-  # ~4-min published-data validation tests, keeping the slice time predictable.
+  # lives solely in them is invisible on the PR and surfaces only after merge.
+  # The fast gate's signature-contract test catches a broken call signature
+  # cheaply; this job adds breadth -- it EXECUTES one shard of the slow set on
+  # every PR, so shared-fixture breaks, whole-plant call-site regressions, and
+  # memory creep get an early warning before merge. It is deliberately
+  # probabilistic: a single PR runs only a few percent of the slow tests, but the
+  # shard ROTATES by run number, so consecutive runs cover the whole set, and a
+  # fixture break (which hits most slow tests) is caught by any shard. The
+  # validation tests are left out: the longest slow solves are already enough.
   # A bare `--collect-only` would NOT catch the kind of runtime call-site break
   # this targets, so the slice must execute. Off the fast-gate critical path
-  # (runs in parallel); 20 min is a safety ceiling, not the target.
+  # (runs in parallel).
+  #
+  # The number of shards is worked out on each run by scripts/smoke_shard.py from
+  # the collected tests and `.test_durations`, so that every shard is predicted
+  # to take at most half of the 20 min limit however many slow tests there are.
+  # A fixed number went out of date as tests were added, and its longest shards
+  # were cancelled at the limit (#1702).
   smoke:
     name: pre-merge smoke (rotating slow shard)
     # PRs only, but not on a bare `labeled` event (it already ran on the latest
@@ -1391,6 +1393,8 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SMOKE_MARKERS: slow and not validation and not heavy
     steps:
       - uses: actions/checkout@v7
 
@@ -1408,31 +1412,27 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]" -c constraints.txt
 
-      - name: Run a rotating slow-suite shard
-        # Pick the shard from the run number so consecutive runs rotate through
-        # all 18 groups (GitHub expression syntax has no modulo, so compute it in
-        # the shell). 1-indexed for pytest-split (--group is 1..N).
+      - name: Choose the shard
+        id: shard
         run: |
-          group=$(( ${{ github.run_number }} % 18 + 1 ))
-          echo "Pre-merge smoke: slow shard ${group}/18 (rotates by run number)"
-          set +e
-          pytest -m "slow and not validation and not heavy" -q -n 1 \
-            --splits 18 --group "${group}" \
-            --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
-          ec=$?
-          # Exit code 5 = pytest collected no tests. The duration-based-chunks
-          # split front-loads the groups, so a trailing group (e.g. 18/18) can be
-          # empty; the rotating sampler then lands on it. That is benign for a
-          # smoke check -- consecutive runs rotate to non-empty groups -- so treat
-          # "no tests collected" as a pass. Any real test failure still fails.
-          if [ "$ec" -eq 5 ]; then
-            echo "Empty rotating shard (no tests in group ${group}); treating as pass."
-            exit 0
-          fi
-          exit $ec
+          out=$(python scripts/smoke_shard.py --markers "$SMOKE_MARKERS" \
+            --run-number "${{ github.run_number }}")
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Run a rotating slow-suite shard
+        # `-v` prints a line per finished test and `faulthandler_timeout` the
+        # stack of one still running after 120 s, so a shard that is cancelled
+        # at the limit shows which test it was in. The stack is no failure (some
+        # slow tests take longer than that); `--timeout` fails a test, at 900 s.
+        run: >-
+          pytest -m "$SMOKE_MARKERS" -v -rs -n 1
+          -o faulthandler_timeout=120
+          --splits ${{ steps.shard.outputs.splits }}
+          --group ${{ steps.shard.outputs.group }}
+          --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
   # ---- Weekly refresh of .test_durations (schedule only) ----------------------
-  # The slow (6) and validation (4) jobs pytest-split-shard by `.test_durations`;
+  # The slow (8) and validation (4) jobs pytest-split-shard by `.test_durations`;
   # as tests are added the file drifts (a test with no recorded duration gets the
   # fallback average), so the shards lose their duration balance. This weekly job
   # re-records every slow/validation test's duration and commits the result back.
