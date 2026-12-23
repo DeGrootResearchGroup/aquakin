@@ -21,6 +21,9 @@ from aquakin.plant.bsm.bsm1 import _bsm1_solids, _settler_tss_factors
 from aquakin.plant.design import tss_of
 from aquakin.plant.measures import channel_unit, measure_map
 from aquakin.plant.metrics import derived_TSS
+from aquakin.schema.loader import shipped_model_data, shipped_model_names
+from tests.helpers import write_yaml
+from tests.model_variants import compiled, renamed_species, with_renamed_species
 
 #: Activated-sludge, digestion and sewer models without a TSS state: the
 #: clarifier counts every particulate carrying COD at 0.75.
@@ -124,9 +127,6 @@ def test_tss_species_in_unreadable_or_mixed_units_are_taken_as_grams_per_m3(adm1
 @pytest.fixture(scope="module", params=["asm3", "asm2d"])
 def renamed_tss(request):
     """``(shipped model, the model with every species renamed, the new names)``."""
-    from aquakin.schema.loader import shipped_model_data
-    from tests.model_variants import compiled, renamed_species, with_renamed_species
-
     data = shipped_model_data(request.param)
     renamed = compiled(with_renamed_species(data))
     return aquakin.load_model(request.param), renamed, renamed_species(data)
@@ -173,8 +173,6 @@ reactions:
 def test_a_model_has_at_most_one_particulate_lumped_tss_state(
     tmp_path, phase, flag, other_flag, match
 ):
-    from tests.helpers import write_yaml
-
     body = _TSS_TOY.format(phase=phase, flag=flag, other_flag=other_flag)
     with pytest.raises(ValueError, match=match):
         aquakin.load_model_from_file(write_yaml(tmp_path, body))
@@ -184,7 +182,6 @@ def test_a_particulate_in_a_tss_unit_without_a_lumped_state_warns_until_one_is_d
     """The TSS unit only prompts the warning; following it declares the state,
     after which the model's TSS is that state, without a warning."""
     from aquakin.plant._constants import lumped_tss_state
-    from tests.helpers import write_yaml
 
     plain = _TSS_TOY.format(phase="particulate", flag="", other_flag="")
     with pytest.warns(UserWarning, match=r"\['solids', 'other'\] are particulates in a TSS unit"):
@@ -199,3 +196,79 @@ def test_a_particulate_in_a_tss_unit_without_a_lumped_state_warns_until_one_is_d
     np.testing.assert_array_equal(
         measure_map(model, ("TSS",)).W[:, 0], np.eye(3)[model.species_index["solids"]]
     )
+
+
+def _asm3_without_its_tss_flag(units):
+    """ASM3 as a user's own file, its XSS state in ``units`` and not declared."""
+    data = shipped_model_data("asm3")
+    (xss,) = [s for s in data["species"] if s["name"] == "XSS"]
+    del xss["lumped_tss"]
+    xss["units"] = units
+    return data, xss
+
+
+@pytest.mark.parametrize("with_composition", [True, False])
+@pytest.mark.parametrize("units", ["g/m3", "mg/L", "g_SS/m3", "g_VSS/m3", "g_TSS/m3"])
+def test_an_undeclared_solids_state_is_reported_whatever_its_unit(units, with_composition):
+    """#1800: XSS in ``g/m3`` was left out of the TSS with no warning. Declaring it, as
+    the warning says, makes the model's TSS that state."""
+    data, xss = _asm3_without_its_tss_flag(units)
+    if not with_composition:
+        for species in data["species"]:
+            for key in ("composition", "excluded_from_lab_cod", "nitrogen_form"):
+                species.pop(key, None)
+    with pytest.warns(aquakin.ModelFileWarning, match=r"species \['XSS'\] are particulates"):
+        compiled(data)
+
+    xss["lumped_tss"] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model = compiled(data)
+    np.testing.assert_array_equal(
+        measure_map(model, ("TSS",)).W[:, 0], np.eye(model.n_species)[model.species_index["XSS"]]
+    )
+
+
+@pytest.mark.parametrize(("units", "warned"), [("mol/m3", True), ("g_P/m3", False)])
+def test_a_model_extending_asm1_is_warned_of_a_solid_but_not_of_a_content(tmp_path, units, warned):
+    """A precipitate added to ASM1 is solids its TSS estimate leaves out; phosphorus
+    carried on the solids, like ASM1's own XND, is not a solid of its own."""
+    path = write_yaml(
+        tmp_path,
+        f"""
+model: {{name: asm1_added, extends: asm1}}
+species:
+  - {{name: X_added, units: {units}, phase: particulate, composition: {{P: 1.0}}}}
+""",
+    )
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        aquakin.load_model_from_file(path)
+    messages = [str(w.message) for w in record]
+    assert len(messages) == warned
+    assert all("['X_added'] are particulates not measured as COD" in m for m in messages)
+
+
+def test_a_model_with_no_particulate_cod_is_not_told_its_tss_is_estimated():
+    """Its TSS is refused where it is read, so there is no estimate to report."""
+    from aquakin.plant._constants import model_tss
+
+    data = {
+        "model": {"name": "one_solid"},
+        "species": [{"name": "X", "units": "g/m3", "phase": "particulate"}],
+        "parameters": {"k": {"value": 1.0}},
+        "reactions": [{"name": "r", "rate": "k * [X]", "stoichiometry": {"X": -1}}],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model = compiled(data)
+    with pytest.raises(ValueError, match="no particulate of it carries COD"):
+        model_tss(np.ones(1), model)
+
+
+@pytest.mark.parametrize("name", shipped_model_names())
+def test_no_shipped_model_warns_of_an_undeclared_solids_state(name):
+    """Each declares its TSS state or has only COD, nitrogen or no COD particulates."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ModelFileWarning)
+        assert compiled(shipped_model_data(name)).name
