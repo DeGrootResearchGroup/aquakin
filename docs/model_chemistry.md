@@ -108,9 +108,36 @@ precipitation:
 
 An activity is computed exactly as a mineral's ion is, and adds nothing to the
 ionic strength, so declaring one changes no saturation index. Besides the
-acid/base fractions below, `dihydrogen_phosphate` (H2PO4⁻) and
-`hydrogen_phosphate` (HPO4²⁻) select the intermediate phosphate ions, for an
-activity or a mineral ion alike.
+acid/base fractions below, `bicarbonate` (HCO3⁻), `dihydrogen_phosphate`
+(H2PO4⁻) and `hydrogen_phosphate` (HPO4²⁻) select the intermediate ions, for
+an activity or a mineral ion alike.
+
+Calcium and magnesium pair in solution with carbonate, phosphate and
+hydroxide (CaCO3⁰, MgHPO4⁰, CaOH⁺, ...), which leaves fewer free ions to
+precipitate. A block opts in to pairing with `ion_pairs:`, naming the species
+that holds each paired total and the pairs to form:
+
+```yaml
+precipitation:
+  # ... as above ...
+  ion_pairs:
+    components:
+      Ca: {species: S_Ca, molar_mass: 1000}
+      Mg: {species: S_Mg, molar_mass: 1000}
+      carbonate: {species: S_IC, molar_mass: 1000}
+      phosphate: {species: S_PO4, molar_mass: 1000}
+    pairs: [CaCO3, CaHCO3, CaOH, CaHPO4, CaH2PO4, CaPO4, MgPO4, MgHPO4, MgH2PO4, MgOH]
+```
+
+The formation constants of the calcium pairs, with their enthalpies, are the
+NIST values Hauduc et al. (2015, Table D.2) tabulate; those of the magnesium
+pairs are Ohlinger et al.'s (1998, Table 1), at 25 °C without a temperature
+correction. Every mineral ion and activity of a paired species then reads its
+unpaired share, and the ionic strength the block builds counts the charged
+pairs. Pairing is not yet available with `mode: equilibrium` minerals or
+beside a `speciation:` block, whose charge-balance pH is solved without the
+pairs; the model is refused at load.
+
 `fraction:` takes the free ion from an acid/base total at the current pH; an
 ion without it is taken as fully free. With an `activity_model`, that
 speciation is activity-corrected the same way the pH solver's is, so a

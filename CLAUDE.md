@@ -41,7 +41,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/core.md` | `aquakin/core/**`, `aquakin/utils/**` | rate evaluation, parser, the shared tokenizer `core/lexer.py` |
 | `.claude/rules/core-rate-functions.md` | `core/nodes.py`, `registry.py`, `parser.py`, `vector_kernel.py` | rate functions, nodes, the vectorized kernel |
 | `.claude/rules/core-speciation.md` | `core/ph_solver.py`, `core/speciation.py` | pH solver, the `speciation:` block |
-| `.claude/rules/core-precipitation.md` | `core/precipitation*.py` | mineral precipitation |
+| `.claude/rules/core-precipitation.md` | `core/precipitation*.py`, `core/ion_pairs.py` | mineral precipitation, ion pairs |
 | `.claude/rules/integration.md` | `aquakin/integrate/**` | solvers, splitting, events, solve caching |
 | `.claude/rules/integration-calibrate.md` | calibration, Fisher, profile and design modules | `calibrate()` and what `Plant.calibrate` shares |
 | `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` |
