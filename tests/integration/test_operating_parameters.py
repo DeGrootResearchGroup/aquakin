@@ -1456,9 +1456,9 @@ def test_unit_volume_refuses_a_unit_without_a_fixed_volume(simple_model):
 @pytest.mark.parametrize("case_id", [k for k, c in SIZE_CASES.items() if "volume" in str(c.changes)])
 def test_the_volume_readers_return_the_volume_parameter(case_id, build):
     """``unit_volume`` (the plant-level reader) and, for a unit that declares
-    one, ``liquid_volume`` read the volume parameter, not the built volume."""
+    one, its ``"liquid"`` compartment volume read the volume parameter, not the
+    built volume."""
     from aquakin.plant.sized import unit_volume
-    from aquakin.plant.units import LiquidVolumeUnit
 
     case = CASES[case_id]
     name, (_, value) = next((n, c) for n, c in case.changes.items() if n.endswith(".volume"))
@@ -1467,23 +1467,29 @@ def test_the_volume_readers_return_the_volume_parameter(case_id, build):
     params = plant.parameter_values({name: value})
     assert float(unit_volume(plant, unit_name, params)) == value
     unit = plant.units[unit_name]
-    if isinstance(unit, LiquidVolumeUnit) and not isinstance(unit, StorageTank):
+    if "liquid" in unit.state_layout().compartments and not isinstance(unit, StorageTank):
         y = plant.states_by_unit(_state(case, plant))[unit_name]
-        assert float(unit.liquid_volume(y, plant._params_for_unit(unit_name, params))) == value
+        volumes = unit.compartment_volumes(y, plant._params_for_unit(unit_name, params))
+        assert float(volumes["liquid"]) == value
 
 
 def test_a_stateful_unit_without_a_volume_holds_nothing_in_the_balance(simple_model):
-    """A unit whose state is a concentration vector but which declares no
-    volume (no ``FixedVolumeUnit``) contributes no inventory, rather than one
-    at a volume it does not have; the tank beside it holds its volume times its
+    """A unit whose state is a concentration vector but whose layout puts it
+    in no compartment (no volume) contributes no inventory, rather than one at
+    a volume it does not have; the tank beside it holds its volume times its
     content."""
     from aquakin.plant import MixerUnit
     from aquakin.plant.balance import _unit_inventory
+    from aquakin.plant.state_layout import StateLayout, scalar
 
     class HoldsConcentrations(MixerUnit):
         @property
         def state_size(self):
             return self.model.n_species
+
+        def state_layout(self):
+            # Its concentrations are declared in no compartment.
+            return StateLayout(tuple(scalar(sp) for sp in self.model.species))
 
     held = HoldsConcentrations("held", input_port_names=["a"], model=simple_model)
     plant = _plant(simple_model, _tank(simple_model), "tank.inlet", held)

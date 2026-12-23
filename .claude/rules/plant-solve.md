@@ -131,8 +131,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   a non-smooth unit (Takács `takacs` flux) shows growth at a root it reaches.
 - **Keep `_PTC_GROWTH_GUARD`**: `s_i / dt` has the state's unit and `J_ii` not,
   so without it a small or kg/m3 biomass has its growth reversed.
-- **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit with a
-  signed state is a `SignedStateUnit`, read by `_clamped_states`.
+- **Clamp per state**: `nonneg` takes a mask (`nonneg_mask`); a unit declares a
+  signed state `signed=True` in its layout, read by `_clamped_states`.
 - **A floor comes from the state's own scale** (`steady_scale_floor`, the kernels'
   default), never a literal 1, which makes the test absolute for mol/L.
 

@@ -147,21 +147,20 @@ def test_mass_balance_closes_with_time_unit_override():
 
 
 def test_stateful_units_own_their_component_inventory():
-    """The #505 inversion: a unit whose state layout is non-trivial (the layered
-    Takács settler, the ADM1 digester with its gas headspace) declares its own
-    ``component_inventory`` contract, so the mass balance dispatches on a method
-    instead of reaching into private layout attributes. A plain
-    concentration-vector unit does *not* implement the contract -- it falls
-    through to the generic ``volume·C`` path in ``_unit_inventory``.
+    """The #505 inversion, now through the declared layout: a unit whose state
+    is not one concentration vector (the layered Takács settler, the ADM1
+    digester with its gas headspace) declares where each state entry is held
+    (``state_layout``) and how large each compartment is
+    (``compartment_volumes``), so the mass balance never reaches into private
+    layout attributes. A plain CSTR declares one liquid compartment.
     """
     from aquakin.plant.digester import ADM1DigesterUnit
     from aquakin.plant.takacs import TakacsClarifier
 
-    # The two special-layout units expose the contract; a plain CSTR does not.
-    assert hasattr(TakacsClarifier, "component_inventory")
-    assert hasattr(ADM1DigesterUnit, "component_inventory")
+    asm1_model = aquakin.load_model("asm1")
+    cstr = CSTRUnit("c", asm1_model, 100.0, ["in"], conditions={"T": 293.15})
+    assert cstr.state_layout().compartments == ("liquid",)
     assert hasattr(ADM1DigesterUnit, "_state_volume_vector")
-    assert not hasattr(CSTRUnit, "component_inventory")
 
     asm1 = aquakin.load_model("asm1")
     tak = TakacsClarifier(name="t", model=asm1, area=1000.0, height=4.0, overflow_Q=1.0)
@@ -174,7 +173,10 @@ def test_stateful_units_own_their_component_inventory():
     prof[:, 0] = 1.0
     state = np.zeros(tak.state_size)
     state[: tak._part_block_size] = prof.reshape(-1)
-    inv = tak.component_inventory(state, {"X": content_vec}, asm1.default_parameters())
+    assert tak.state_layout().compartments == tuple(
+        f"layer{k}" for k in range(1, tak.n_layers + 1)
+    )
+    inv = _layout_inventory(tak, state, {"X": content_vec}, asm1.default_parameters())
     assert inv["X"] == pytest.approx(layer_vol * tak.n_layers)
 
     # Digester: the three gas-headspace states live in V_gas, the liquid states
@@ -189,6 +191,21 @@ def test_stateful_units_own_their_component_inventory():
     liquid_states = [i for i in range(adm1.n_species) if vol[i] != v_gas]
     assert liquid_states  # there are liquid states
     assert all(vol[i] == pytest.approx(3400.0) for i in liquid_states)
+    # The layout holds the same three species in its gas compartment.
+    held = {e.name: e.compartment for e in dig.state_layout().entries}
+    assert sorted(n for n, c in held.items() if c == "gas") == sorted(
+        ("S_gas_h2", "S_gas_ch4", "S_gas_co2")
+    )
+
+
+def _layout_inventory(unit, state, content, params):
+    """What the mass balance reads as the unit's inventory: its declared layout
+    at its compartment volumes, ``{component: amount}``."""
+    from aquakin.plant.state_layout import layout_inventory
+
+    volumes = unit.compartment_volumes(state, params)
+    held = layout_inventory(unit.state_layout(), unit.model.species, state, volumes, content)
+    return {q: float(v) for q, v in held.items()}
 
 
 def _digester(adm1):
@@ -260,7 +277,8 @@ def test_digester_held_balance_counts_no_nitrogen_gas_and_holds_its_inventory():
     vol = np.full(adm1.n_species, 3400.0)
     for sp in ("S_gas_h2", "S_gas_ch4", "S_gas_co2"):
         vol[adm1.species_index[sp]] = float(params[adm1.param_index["V_gas"]])
-    inventory = dig.component_inventory(state, {"COD": cod}, params)["COD"]
+    assert dig.state_layout().compartments == ("liquid", "gas")
+    inventory = _layout_inventory(dig, state, {"COD": cod}, params)["COD"]
     assert inventory == pytest.approx(float(np.sum(state * vol * cod)), rel=1e-12)
 
 
@@ -405,9 +423,8 @@ def test_mass_balance_closes_on_bsm1_takacs_lumped_settler():
     steady state. ``build_bsm1(use_takacs=True)`` defaults to the reference
     ``settler1dv4``'s form (``composition_mode="lumped_tss"``, soluble holdup),
     whose head block is one TSS value per layer rather than per species -- the
-    regression guard for the lumped-settler branch of the settler's
-    ``component_inventory`` (which would otherwise fail to reshape the TSS head
-    block). This one stays at steady state: the lumped blanket's N inventory
+    regression guard for the lumped-settler branch of the settler's declared
+    layout (one TSS entry per layer, carrying the particulates). This one stays at steady state: the lumped blanket's N inventory
     assumes the model-default solids composition, so it is exact only where
     the blanket does not accumulate."""
     from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
