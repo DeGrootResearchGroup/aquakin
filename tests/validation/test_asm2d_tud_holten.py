@@ -23,8 +23,9 @@ established. It may be the change from the 1999 equations to Meijer's (2004)
 revision that the shipped model follows, or a detail of the set-up the paper
 does not give.
 
-Both are asserted as strict recorded misses, so a change to the model that
-makes the plant nitrify is seen. Nothing here passes a band, and the module
+Both are asserted as the finding itself (aerobic NH4 above 30 g N/m3,
+nitrifiers below 5 g COD/m3), so a change to the model that makes the plant
+nitrify is seen. Nothing here passes a band, and the module
 carries no ``validates`` mark: it is a finding, not a validation.
 
 **Not an artefact.** Run B's steady state is converged (scaled residual 7e-12)
@@ -36,8 +37,11 @@ X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0, 50, 100 and 200 d, NH4 from 0.5 to
 glycogen (X_PAO 1200 against 860, X_GLY 660 against 1420 g COD/m3), MLSS 6.35
 g/L and X_A 0.43 (0.52 in a run from a slightly different start). Run A' from
 that nitrifying start ends at NH4 41.8 and X_A 0.49. No steady state found
-nitrifies; the recorded values are those of the steady state the solve reaches
-from the model's default initial state.
+nitrifies. The values quoted here are those of the steady state the solve
+reaches from the model's default initial state (A': NH4 41.13, X_A 0.346; B:
+42.12 and 3.24). They are not pinned, since a harmless change to the solver
+could land on another branch; the thresholds asserted hold on every branch
+found.
 
 **Scorecards** (bands: the larger of 20 % and 0.5 g/m3, plus the reading error
 for a value read from Fig. 3; a verdict counts only where the shipped and the
@@ -124,14 +128,8 @@ pytestmark = pytest.mark.validation
 NOT_NITRIFYING_NH4 = 30.0
 NOT_NITRIFYING_XA = 5.0
 
-#: The recorded misses: (run, species) -> the value in the last aerobic tank.
-RECORDED_MISSES = {
-    ("A_prime", "SNH"): 41.13,
-    ("A_prime", "XA"): 0.346,
-    ("B", "SNH"): 42.12,
-    ("B", "XA"): 3.24,
-}
-
+#: The finding asserted: (run, species) for the last aerobic tank.
+FINDING = [(run, species) for run in ("A_prime", "B") for species in ("SNH", "XA")]
 
 def run_values(run):
     """The constants of ``run`` with the shipped influent organic P."""
@@ -154,16 +152,13 @@ def aerobic(asm2d_tud):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize(("key", "recorded"), list(RECORDED_MISSES.items()), ids=lambda k: "-".join(k) if isinstance(k, tuple) else str(k))
-def test_the_plant_does_not_nitrify(asm2d_tud, aerobic, key, recorded):
+@pytest.mark.parametrize(("run", "species"), FINDING)
+def test_the_plant_does_not_nitrify(asm2d_tud, aerobic, run, species):
     """Recorded finding: neither the shipped defaults nor the paper's full
-    constant set nitrify (aerobic NH4 above 30 g N/m3, nitrifiers below 5 g
-    COD/m3), each at its recorded value (to 2 %), so a model change that makes
-    the plant nitrify is seen."""
-    run, species = key
+    constant set nitrify: aerobic NH4 above 30 g N/m3 and nitrifiers below 5 g
+    COD/m3, on every steady state found."""
     value = float(aerobic[run][asm2d_tud.species.index(species)])
     if species == "SNH":
         assert value > NOT_NITRIFYING_NH4
     else:
         assert value < NOT_NITRIFYING_XA
-    assert value == pytest.approx(recorded, rel=0.02)
