@@ -185,6 +185,12 @@ def emission_factors(request):
     return table1_emission_factors(model, MODELS[request.param])
 
 
+@pytest.mark.validates(
+    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
+    source="Pocquet et al. 2016, Table 1",
+    against="source_data",
+    parameters="shipped",
+)
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):
     """The modelled emission factor increases with HNO2, and its least-squares
     slope against the end-of-test HNO2 is within 15 % of the measured slope
@@ -197,6 +203,12 @@ def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_fact
     assert slope_model == pytest.approx(slope_measured, rel=0.15)
 
 
+@pytest.mark.validates(
+    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
+    source="Pocquet et al. 2016, Table 1",
+    against="source_data",
+    parameters="shipped",
+)
 def test_n2o_emission_factor_at_high_nitrite_matches_the_measurement(emission_factors):
     """At 112.5 mg N/L nitrite (HNO2 0.87-0.95 ug N/L), where the ND pathway
     makes nearly all the N2O, the emission factor is within 20 % of the

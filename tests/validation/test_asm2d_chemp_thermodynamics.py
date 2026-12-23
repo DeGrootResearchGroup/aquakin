@@ -81,6 +81,12 @@ def saturation_indices(model, ph):
     return float(derived["SI_FePO4"]), float(derived["SI_FeOH3"])
 
 
+@pytest.mark.validates(
+    "asm2d_chemp",
+    source="the strengite and Fe(OH)3 solubility products the module cites",
+    against="closed_form",
+    parameters="shipped",
+)
 @pytest.mark.parametrize("ph", (4.0, 5.0, 6.0, 7.0))
 def test_both_minerals_are_saturated_on_the_coexistence_line(asm2d_chemp, ph):
     """On the published line the strengite and Fe(OH)3 saturation indices are

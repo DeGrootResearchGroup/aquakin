@@ -88,6 +88,7 @@ def shipped_rates():
     return initial_rates(aquakin.load_model("asm3_2step_comammox"))
 
 
+@pytest.mark.validates("asm3_2step_comammox", source="Kits et al. 2017, the N. inopinata ammonium K_m", against="source_data", parameters="shipped")
 def test_apparent_km_matches_kits(shipped_rates):
     """The Michaelis-Menten K_m fitted to the modelled initial rates is within
     two s.d. of the measured 0.84 +/- 0.17 uM total ammonium."""

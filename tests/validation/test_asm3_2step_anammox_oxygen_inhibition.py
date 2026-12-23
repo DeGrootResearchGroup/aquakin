@@ -68,6 +68,12 @@ def assay():
     return reactor, panel_b_activity(reactor)
 
 
+@pytest.mark.validates(
+    "asm3_2step_anammox",
+    source="Strous et al. 1997, Fig. 2",
+    against="source_data",
+    parameters="shipped",
+)
 def test_no_measurable_nitrite_is_removed_at_half_a_percent_air_saturation(assay):
     """With the activity of panel B, the shipped model removes less nitrite
     in panel A's 4.5 h than ``PANEL_A_TOLERANCE`` (twice the 0.01 mM a
