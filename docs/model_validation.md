@@ -27,8 +27,8 @@ here is not untested: it carries the published model's record.
   `wats_sewer` also on independent data.
 - **Compared, and missed:** `asm1`'s ammonium over time at Zele, the N₂O
   models on independent data, part of `asm3_biop`, comammox's rate at 37 °C,
-  and the iron chemistry of
-  `asm2d_chemp` and the metal-phosphate models on chemical-P experiments.
+  and the iron chemistry of `asm2d_chemp` and the metal-phosphate models on
+  chemical-P experiments.
 - **No measured comparison here yet:** `asm2d`, `adm1` and
   `asm1_ammonia_limitation`.
 
