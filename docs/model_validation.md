@@ -20,9 +20,9 @@ here is not untested: it carries the published model's record.
 - **Verified** rate by rate against the published equations, except `asm1`
   and `adm1` (against the BSM benchmarks) and `asm1_ammonia_limitation`
   (against `asm1`). In part only: `uv_h2o2`'s radical chemistry,
-  `ozone_bromate`'s lumped reactions, the precipitation rate law (25 °C) and the
-  anammox and comammox additions; `wats_sewer` and the N₂O models with named
-  departures.
+  `ozone_bromate`'s lumped reactions, the precipitation rate law (25 °C) and
+  the anammox and comammox additions; `wats_sewer` and the N₂O models with
+  named departures.
 - **Validated in the literature** at pilot or full scale: `asm1`, `asm3`,
   `asm2d_tud`, `asm3_biop`, `asm3_2step` and `adm1`; in laboratory reactors,
   the two-pathway N₂O model and comammox's structure.
