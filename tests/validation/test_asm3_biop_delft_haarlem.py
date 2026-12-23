@@ -4,6 +4,17 @@ match, most of the rest miss, and the Haarlem case checks one constant. The
 module's equations match Rieger et al.'s to round-off (#1746), so the misses
 are of constants or model form, not of the implementation.
 
+Smolders' culture is **outside the model's intended use**: an acetate-fed
+enrichment that runs on glycogen, which the module leaves out by design.
+Rieger et al. (2001, p. 3888): "measurements in pilot and full-scale
+experiments in Swiss municipal waste water did not show the expected
+significant influence of glycogen on the EBPR process and therefore the
+authors consider a model including glycogen unnecessary complex. This
+assumption is to be seen with a view to diluted Swiss municipal waste water
+under typical conditions." So case A tests the model beyond what it claims;
+its misses say where that boundary lies, not that the model fails at its
+purpose.
+
 Rieger et al. (2001) calibrated the module's PAO constants on the Neugut and
 Tueffenwies sludges ("The module was calibrated on the basis of measurements
 made within the scope of a project at the Neugut WWTP, Duebendorf and at a
