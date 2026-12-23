@@ -232,13 +232,16 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
 # Ranges for the OH-pathway constants: twice either side of the values the
 # paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9) and of Buxton et
 # al.'s OH + Br- (1.1e9 for the net oxidation, 1.1e10 for the adduct), and for
-# k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 read with a 50 % (70)
-# or a 100 % (150) OH yield (p. 1239).
+# k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 (p. 1239) read as OH
+# formed, at a 50 % or 100 % OH yield: 0.75e-4 to 1.5e-4 s-1. The decay
+# initiates at k_dec [OH-] = k_dec 1e-6 s-1 and forms 2 OH per initiation
+# (#1756), so OH forms at 2 k_dec 1e-6 s-1 and k_dec is 37.5 to 75. Read as ozone lost instead (3 per initiation), the 1.5e-4 gives
+# k_dec = 50, inside the range.
 OH_PATHWAY_BOUNDS = {
     "OH_Br_oxidation.k_OH_Br": (1.1e8, 1.1e10),
     "OH_HOBr_to_bromate.k_OH_HOBr": (1.0e9, 4.0e9),
     "OH_HOBr_to_bromate.k_OH_OBr": (2.25e9, 9.0e9),
-    "O3_decay_OH.k_dec": (70.0, 150.0),
+    "O3_decay_OH.k_dec": (37.5, 75.0),
 }
 # The circles' bounds, applied to the squares.
 FIGURE_10_RATIO_RANGE, FIGURE_10_MEDIAN_RANGE = (0.8, 1.4), (0.9, 1.3)
@@ -297,29 +300,26 @@ def calibrate_squares(model):
     return result, figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, overrides)
 
 
-def test_calibration_check_squares_are_within_reach_with_every_oh_constant_at_its_upper_bound(model):
+def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_bound(model):
     """With the carbonate radicals off (the carbonate a pure OH sink) and all
-    four OH-pathway constants at the top of their ranges, the squares come
-    within the circles' bounds (0.92-1.32, median 1.16). (The shipped values
-    give 0.73-0.94, median 0.84.) Before the ozone decay formed its published
-    2 OH per 3 O3 (#1756) they did not (0.72-1.01, median 0.89), and that miss
-    was the evidence for the carbonate radicals; this check no longer gives
-    it on its own."""
+    four OH-pathway constants at the top of their ranges, the squares still
+    miss the circles' bounds (0.72-1.01, median 0.89): the OH pathway cannot be
+    made strong enough by its constants alone. (The shipped values give
+    0.73-0.94, median 0.84.) This is the evidence for the carbonate radicals,
+    with which the squares pass (the validation test above)."""
     top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
     ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
-    low, high = FIGURE_10_RATIO_RANGE
-    assert low <= ratios.min() and ratios.max() <= high, f"model/measured {np.round(ratios, 2)}"
-    assert FIGURE_10_MEDIAN_RANGE[0] <= np.median(ratios) <= FIGURE_10_MEDIAN_RANGE[1]
+    low, _ = FIGURE_10_RATIO_RANGE
+    assert np.median(ratios) < FIGURE_10_MEDIAN_RANGE[0] or ratios.min() < low
 
 
 def test_calibration_check_squares_reach_the_data_only_with_k_oh_br_on_its_lower_bound(model):
     """With the carbonate radicals off, the bounded fit reaches the squares
-    (0.82-1.03, median 0.93) by setting the OH + Br- oxidation to its lower
-    bound, a tenth of Buxton et al.'s value, with OH + HOBr and OH + OBr- on
-    their lower bounds too and k_dec inside its range (120). Before #1756 it
-    needed the same OH + Br- bound and k_dec on its upper bound (0.87-1.05);
-    issue #1656. Should the remaining OH pathway change, this fails and the
-    verdict needs revisiting."""
+    (0.87-1.05) only by setting the OH + Br- oxidation to its lower bound, a
+    tenth of Buxton et al.'s value, and k_dec to its upper bound: without them
+    the miss is structural, not a wrong value (issue #1656). Should the
+    remaining OH pathway change, this fails and the verdict needs
+    revisiting."""
     result, ratios = calibrate_squares(model)
     low, high = FIGURE_10_RATIO_RANGE
     assert low <= ratios.min() and ratios.max() <= high, f"fitted model/measured {np.round(ratios, 2)}"

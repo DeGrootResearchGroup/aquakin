@@ -73,11 +73,9 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
     organic matter is not known. **In low-bromide water the model's bromate is
     not to be relied on:** for the 0.22 mg/L bromide run it gives 20 µg/L
     against the 5 µg/L measured, about four times.
-  - **The OH pathway without the carbonate radicals.** With its four
-    constants at the top of their ranges it reaches Fig. 10's run without
-    scavenger (0.92–1.32 of the measured bromate). A calibration check (a fit
-    to the same data, so not a validation) reaches it with OH + Br⁻ at a tenth
-    of its literature value and OH + HOBr / OBr⁻ at the bottom of theirs.
+  - **Without the carbonate radicals the OH pathway cannot match Fig. 10.**
+    A calibration check (a fit to the same data, so not a validation) reaches
+    it only with OH + Br⁻ at a tenth of its literature value.
   - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the model gives
     0.89–1.28 of the measured bromate. Matching it needs `k_red` at the top of
     the paper's own range, and the run's measured bromine does not balance.
