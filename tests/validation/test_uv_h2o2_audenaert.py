@@ -59,7 +59,62 @@ read (``test_the_rule_cannot_see_the_radical_chemistry``): over the validation
 runs, without HO2/O2- dismutation the consumption is 1.08 times the model's,
 without OH + H2O2 0.99 times, and with I0 20 % lower or higher 0.82 or 1.18
 times. All fall inside [0.8, 1.25]: this test cannot see the radical chemistry,
-and only just sees a 20 % error in the light.
+and only just sees a 20 % error in the light. Without dismutation one might
+expect 1.5 times, as no HO2 then returns H2O2; but ``uv_h2o2`` has no OH + HO2,
+so the HO2 simply accumulates (validation run 2's effluent: 2.5 uM with
+dismutation, 209 uM without) and the carbonate radical then reacts with O2.-
+rather than with H2O2 (that run's CO3- + H2O2 flux falls from 0.031 to
+0.002 mM), which offsets part of the loss. Run 2, at 3.8 mM where H2O2 takes
+most of the OH, consumes 1.29 times as much without dismutation, run 1 1.06
+times, and runs 3-5 (at pH 8.1) at most 1.01 times.
+
+**Results.** The figures' measured influents, used here, differ from Table 4's
+nominal ones by at most 0.02 mM. Consumed H2O2 (mM) on the validation runs:
+
+=====  =====  ======================  ==================
+run    ours   measured (95 % CI)      authors' prediction
+=====  =====  ======================  ==================
+1      0.094  0.110 +/- 0.071         0.087
+2      0.342  0.204 +/- 0.099         0.267
+3      0.102  -0.030 +/- 0.064        0.107
+4      0.348  0.231 +/- 0.103         0.348
+5      0.486  0.341 +/- 0.188         0.475
+=====  =====  ======================  ==================
+
+- (iii) ``uv_h2o2`` **misses the validation data**: the pooled ratio is 1.60,
+  and of the four informative runs only run 1's effluent lies inside the
+  measured CI. Run 3 is uninformative: its measured effluent H2O2 is above its
+  influent (a negative consumption, -0.030 mM, whose CI includes zero).
+- (ii) **so does the published model**: its pooled ratio is 1.50. The authors
+  note the slight underestimate of the effluent H2O2 and attribute it to the
+  validation water being on average 8 degC colder than the calibration water
+  (p. 123).
+- (i) against the authors' prediction the pooled ratio is 1.07 (per run 1.07,
+  1.28, 0.95, 1.00, 1.02). The excess grows with the dose (on the calibration
+  runs 1.08 at 0.7 mM to 1.23 at 4 mM). A hand balance accounts for ours: the
+  net loss is ``phi I0 f (1 - 10^-A) (1 + g)``, g in [0, 1] being the share of
+  the OH that ends up costing H2O2 after dismutation returns half. For run 2 at
+  its influent conditions that is 0.17-0.18 mM over 85 s for g = 0 and about
+  0.36 for g = 1; ours, 0.342 (photolysis 0.172), is near g = 1, as expected at
+  3.8 mM, where H2O2 takes most of the OH (0.274 mM of it, against 0.061 for
+  bicarbonate). The authors' 0.267 is g about 0.5, below their run 4's (about
+  0.77) at less than half the dose, which that balance does not predict. The
+  difference from the authors at high dose is not explained.
+- The test cannot see the radical chemistry, and OH exposure and
+  micropollutant removal are untested.
+
+The light and scavenging follow the authors' original model, which uses the
+total UVA310 for both (p. 116): "For the original model, the absorbance of
+the solution at 254 nm (A254) was calculated during each time step as follows:
+A254 = b x (eps_H2O2 x [H2O2] + eps_HO2- x [HO2-] + eps_UVA310 x [UVA310])"
+(Eq. 4), and "For describing UV shielding and radical scavenging with the
+original model, one molar extinction coefficient, eps_UVA310 (cm-1/cm-1), and
+a rate constant, k16 ((1/cm-1) s-1), were used, respectively."
+
+The calibration runs (``CALIBRATION_FIGURE_6``), to which I0 was fitted, are
+recorded and not counted: ours/measured 1.02 pooled, dominated by calibration
+run 1, whose measured 0.33 mM (47 % of its influent) is four to five times
+every model's 0.07-0.10; ours/authors 1.17; authors/measured 0.87.
 
 References
 ----------
@@ -102,6 +157,29 @@ K16, K19 = 17138.0, 16704.0  # per cm-1 per s, M-1 s-1
 PKA_H2O2, PKA_H2CO3, PKA_HCO3 = 11.6, 6.3, 10.3
 N_TANKS = 25
 POOLED_BOUNDS = (0.8, 1.25)
+WITHIN_CI_SHARE = 0.8
+MIN_INFORMATIVE = 3
+
+#: Fig. 9 (p. 123) and Fig. 6 (p. 121), per run: measured influent and its 95 %
+#: CI half-width, measured effluent and its half-width, and the authors'
+#: predicted effluent (mM). Read from the vector bars, scaled by the 0.5 mM
+#: ticks (residual 0.0015 mM in Fig. 9, 0.0002 in Fig. 6); the CIs are the
+#: error-bar lines, of three replicates.
+VALIDATION_FIGURE_9 = [
+    (1.0194, 0.0501, 0.9092, 0.0501, 0.9327),
+    (3.8036, 0.0701, 3.5997, 0.0701, 3.5362),
+    (0.4813, 0.0450, 0.5114, 0.0449, 0.3745),
+    (1.6511, 0.1031, 1.4205, 0.0000, 1.3036),
+    (2.3397, 0.1838, 1.9987, 0.0390, 1.8651),
+]
+CALIBRATION_FIGURE_6 = [
+    (0.6985, 0.0236, 0.3687, 0.0234, 0.6310),
+    (1.0992, 0.0235, 1.0213, 0.0000, 0.9930),
+    (1.8014, 0.0234, 1.7091, 0.0236, 1.6347),
+    (2.6986, 0.0235, 2.4609, 0.0236, 2.4681),
+    (4.0000, 0.0236, 3.7198, 0.0406, 3.6809),
+]
+READING = 0.0015  # mM
 
 
 def run_conditions(run, i0=I0):
@@ -172,6 +250,7 @@ def consumed_h2o2(model, runs, params=None, i0=I0):
     return 1e3 * (np.array([c["h2o2"] for c in conds]) - np.asarray(out)[:, h2o2])
 
 
+@pytest.mark.slow  # five 25-tank steady states of the five runs, about 4 minutes
 def test_the_rule_cannot_see_the_radical_chemistry(uv_h2o2):
     """Over the validation runs, removing HO2/O2- dismutation or OH + H2O2, or
     changing I0 by 20 %, moves the pooled consumption by less than the
@@ -195,3 +274,51 @@ def test_the_rule_cannot_see_the_radical_chemistry(uv_h2o2):
     assert light == pytest.approx([0.816, 1.177], rel=5e-3)
     low, high = POOLED_BOUNDS
     assert all(low <= r <= high for r in (no_dismutation, no_oh_h2o2, *light))
+
+
+def with_measured_influent(runs, figure):
+    """``runs`` with the figure's measured influent H2O2 in place of Table 4's."""
+    return [run[:3] + (row[0],) + run[4:] for run, row in zip(runs, figure, strict=True)]
+
+
+def scores(ours, figure):
+    """The rules on ``ours`` (consumed, mM) against ``figure``: the pooled
+    ratios against the measurements and the authors, the authors' against the
+    measurements, the informative runs and which of those our effluent lies
+    in the measured CI of."""
+    fig = np.asarray(figure)
+    measured, predicted = fig[:, 0] - fig[:, 2], fig[:, 0] - fig[:, 4]
+    informative = np.abs(measured) > np.hypot(fig[:, 1], fig[:, 3])
+    inside = np.abs(fig[:, 0] - ours - fig[:, 2]) <= fig[:, 3] + READING
+    return dict(
+        ours_measured=float(ours.sum() / measured.sum()),
+        ours_authors=float(ours.sum() / predicted.sum()),
+        authors_measured=float(predicted.sum() / measured.sum()),
+        informative=informative,
+        inside=inside[informative],
+    )
+
+
+@pytest.fixture(scope="module")
+def validation_consumed(uv_h2o2):
+    return consumed_h2o2(uv_h2o2, with_measured_influent(VALIDATION_RUNS, VALIDATION_FIGURE_9))
+
+
+def test_uv_h2o2_misses_the_validation_runs_as_the_published_model_does(validation_consumed):
+    """On the five validation runs ``uv_h2o2`` consumes 1.60 times the measured
+    H2O2 (pooled) and lies inside the measured CI in one of the four informative
+    runs (run 3, whose measured effluent is above its influent, is not
+    informative): both (iii) rules miss. The published model misses by 1.50,
+    and ours is 1.07 times the authors' prediction, inside the band."""
+    s = scores(validation_consumed, VALIDATION_FIGURE_9)
+    low, high = POOLED_BOUNDS
+    assert s["informative"].tolist() == [True, True, False, True, True]
+    assert s["inside"].tolist() == [True, False, False, False]
+    assert s["inside"].mean() < WITHIN_CI_SHARE and s["informative"].sum() >= MIN_INFORMATIVE
+    assert not low <= s["ours_measured"] <= high
+    assert low <= s["ours_authors"] <= high
+    # Recorded to 5 %: a change detector for the model, not a measurement tolerance.
+    assert s["ours_measured"] == pytest.approx(1.604, rel=0.05)
+    assert s["ours_authors"] == pytest.approx(1.070, rel=0.05)
+    assert s["authors_measured"] == pytest.approx(1.500, abs=5e-3)  # from the figure alone
+    np.testing.assert_allclose(validation_consumed, [0.0943, 0.3424, 0.1015, 0.3478, 0.4864], rtol=0.05)
