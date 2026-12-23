@@ -17,15 +17,17 @@ model:
     Concentrations are in mol/m3 (= mmol/L) so the precipitation stoichiometry is
     exact (one mole of mineral consumes one mole of each constituent ion); the
     block's per-ion molar_mass = 1000 converts mol/m3 to the mol/L the
-    ion-activity product / Ksp use. Free Ca/Mg are taken as the declared total
-    (ion-pairing not yet subtracted -- a documented simplification of the source
-    aqueous model). Activity coefficients use the Davies approximation at the
+    ion-activity product / Ksp use. Ca and Mg pair with carbonate, phosphate and
+    hydroxide (ion_pairs:), so each saturation index is built from the ions the
+    pairs leave free. Activity coefficients use the Davies approximation at the
     declared background ionic strength. pH is a fixed operating condition here; a
     ``speciation:`` block can instead supply a charge-balance pH that the
     precipitation reads (the two compose).
   references:
     - "Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A generalised chemical precipitation modelling approach in wastewater treatment applied to calcite. Water Research 68, 342-353."
     - "Kazadi Mbamba, C., Tait, S., Flores-Alsina, X. & Batstone, D.J. (2015). A systematic study of multiple minerals precipitation modelling in wastewater treatment. Water Research 85, 359-370."
+    - "Hauduc, H., Takács, I., Smith, S., Szabo, A., Murthy, S., Daigger, G.T. & Spérandio, M. (2015). A dynamic physicochemical model for chemical phosphorus removal. Water Research 73, 157-170. (Table D.2: the calcium ion-pair constants and enthalpies)"
+    - "Ohlinger, K.N., Young, T.M. & Schroeder, E.D. (1998). Predicting struvite formation in digestion. Water Research 32(12), 3607-3614. (Table 1: the magnesium ion-pair constants)"
 
 species:
   - {name: S_Mg,  default_concentration: 5.2,   units: "mol/m3", description: "Total magnesium (Mg2+)", phase: soluble}
@@ -43,20 +45,24 @@ conditions:
 # Protect the rate's supersaturation term from a transiently-negative ion state.
 clip_negative_states: true
 
-# No aqueous ion pairing: the free Mg2+, Ca2+, PO4 3- and CO3 2- activities come
-# from the totals, with no MgHPO4, MgPO4-, CaCO3(aq) or other complexes. This is
-# what keeps the model from the measured struvite equilibria of Ohlinger et al.
-# (1998, Table 2), from their calculation with the Mg-phosphate complexes (Fig. 3,
-# curve 4; the solubility product is 1.4-2.2x low at pH 6-9.5), from the onset of
-# struvite in the titration of Kazadi Mbamba et al. (2015b, Exp. 1), and from the
-# residual calcium of the calcite titrations (2015a, Fig. 1). Adding ion pairing
-# is aquakin issue #1692. See the model catalogue for the validation.
+# Aqueous ion pairing (ion_pairs:): Ca and Mg pair with carbonate, phosphate and
+# hydroxide, so the free Mg2+, Ca2+, PO4 3- and CO3 2- activities are what the
+# pairs leave. The calcium constants are the NIST values of Hauduc et al. (2015,
+# Table D.2), the magnesium ones those of Ohlinger et al. (1998, Table 1). See the
+# model catalogue for the validation.
 precipitation:
   pH_field: pH
   temperature_field: T
   temperature_units: kelvin
   activity_model: davies
   ionic_strength_offset: 0.1          # background electrolyte (mol/L)
+  ion_pairs:
+    components:
+      Ca: {species: S_Ca, molar_mass: 1000}
+      Mg: {species: S_Mg, molar_mass: 1000}
+      carbonate: {species: S_IC, molar_mass: 1000}
+      phosphate: {species: S_PO4, molar_mass: 1000}
+    pairs: [CaCO3, CaHCO3, CaOH, CaHPO4, CaH2PO4, CaPO4, MgPO4, MgHPO4, MgH2PO4, MgOH]
   minerals:
     - name: struvite
       pKsp: 13.26                     # MgNH4PO4 (Ohlinger et al. 1998)

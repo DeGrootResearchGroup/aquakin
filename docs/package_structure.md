@@ -82,6 +82,8 @@ aquakin/
 │   │   ├── ph_solver.py             # differentiable charge-balance pH solver
 │   │   │                            #   (safeguarded Newton-bisection: globally convergent, no NaN)
 │   │   ├── speciation.py            # speciation block -> derived pH condition fn
+│   │   ├── ion_pairs.py             # aqueous ion pairs (CaCO3, MgHPO4, ...): the constant library
+│   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines
 │   │   ├── precipitation.py         # precipitation block -> derived SI_/R_ condition fn
@@ -520,6 +522,8 @@ aquakin/
 │   ├── model_format.md
 │   ├── model_chemistry.md
 │   ├── adding_models.md
+│   ├── model_validation.md          # each shipped model against published data, with figures
+│   ├── images/validation/           # its figures, drawn by scripts/validation_figures.py from tests/validation
 │   └── project_reference.md         # reference moved out of CLAUDE.md (not built)
 │
 ├── .github/

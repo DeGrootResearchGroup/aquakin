@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.ion_pairs import COMPONENTS, ION_PAIRS
 from aquakin.core.precipitation import PH_SPECIALS
 from aquakin.utils.unit_convert import conversion_factor
 
@@ -106,6 +107,56 @@ class PlannedActivity:
 
 
 @dataclass(frozen=True)
+class PlannedPair:
+    """One aqueous ion pair of the block, resolved against its components.
+
+    Attributes
+    ----------
+    name : str
+        The pair's key in :data:`~aquakin.core.ion_pairs.ION_PAIRS`.
+    cation : int
+        The position of its cation in :attr:`PlannedPairing.components`.
+    ligand : int
+        The position of its ligand there, or ``-1`` for hydroxide.
+    ligand_fraction : str
+        The free ion of the ligand system that pairs (or ``"hydroxide"``).
+    ligand_z2 : float
+        That ion's squared charge.
+    z2 : float
+        The pair's squared charge, for its activity coefficient and the ionic
+        strength.
+    log_K : float
+        ``log10`` of the formation constant at 25 °C.
+    dH : float
+        The formation enthalpy (J/mol).
+    """
+
+    name: str
+    cation: int
+    ligand: int
+    ligand_fraction: str
+    ligand_z2: float
+    z2: float
+    log_K: float
+    dH: float
+
+
+@dataclass(frozen=True)
+class PlannedPairing:
+    """The block's ``ion_pairs:``, resolved to state indices.
+
+    Attributes
+    ----------
+    components : tuple of tuple
+        ``(name, index, molar_mass)`` of each paired component, cations first.
+    pairs : tuple of PlannedPair
+    """
+
+    components: tuple[tuple[str, int, float], ...]
+    pairs: tuple[PlannedPair, ...]
+
+
+@dataclass(frozen=True)
 class PrecipitationPlan:
     """A validated ``precipitation:`` block with its species resolved.
 
@@ -129,6 +180,8 @@ class PrecipitationPlan:
     activities : tuple of PlannedActivity
         The free-ion activities exposed as condition fields, in declaration
         order. They add nothing to ``ionic_strength_ions``.
+    pairing : PlannedPairing or None
+        The aqueous ion pairs, when the block declares ``ion_pairs:``.
     """
 
     pH_field: str
@@ -140,6 +193,7 @@ class PrecipitationPlan:
     minerals: tuple[PlannedMineral, ...]
     ionic_strength_ions: tuple[tuple[int, float, float, str | None], ...]
     activities: tuple[PlannedActivity, ...] = ()
+    pairing: PlannedPairing | None = None
 
     def of_mode(self, mode: str) -> tuple[PlannedMineral, ...]:
         """The minerals of one ``mode``, in declaration order."""
@@ -256,8 +310,9 @@ def plan_precipitation(
     Raises
     ------
     KeyError
-        If a mineral's ion species, its ``solid`` or an ``activities:`` entry's
-        species is not a declared species.
+        If a mineral's ion species, its ``solid``, an ``activities:`` entry's
+        species or an ``ion_pairs:`` component's species is not a declared
+        species.
     ValueError
         If a mineral's solid molar mass cannot be resolved
         (:func:`resolve_solid_molar_mass`).
@@ -324,6 +379,9 @@ def plan_precipitation(
         minerals=tuple(minerals),
         ionic_strength_ions=tuple(distinct.values()),
         activities=tuple(_plan_activity(a, species_index) for a in block["activities"]),
+        pairing=None
+        if block["ion_pairs"] is None
+        else _plan_pairing(block["ion_pairs"], species_index),
     )
 
 
@@ -342,3 +400,36 @@ def _plan_activity(entry: Mapping, species_index: Mapping[str, int]) -> PlannedA
         z2=float(entry["charge"]) ** 2,
         fraction=entry["fraction"],
     )
+
+
+def _plan_pairing(block: Mapping, species_index: Mapping[str, int]) -> PlannedPairing:
+    """A validated ``ion_pairs:`` resolved to state indices: the components
+    in :data:`~aquakin.core.ion_pairs.COMPONENTS` order, each pair pointing at
+    its cation's and ligand's positions there."""
+    declared = block["components"]
+    components = []
+    for name in (c for c in COMPONENTS if c in declared):
+        sp = declared[name]["species"]
+        if sp not in species_index:
+            raise KeyError(
+                f"ion_pairs component {name!r} references undeclared species "
+                f"{sp!r}.{did_you_mean(sp, species_index)}"
+            )
+        components.append((name, species_index[sp], float(declared[name]["molar_mass"])))
+    position = {name: i for i, (name, _, _) in enumerate(components)}
+    pairs = []
+    for name in block["pairs"]:
+        pair = ION_PAIRS[name]
+        pairs.append(
+            PlannedPair(
+                name=name,
+                cation=position[pair.cation],
+                ligand=-1 if pair.ligand is None else position[pair.ligand],
+                ligand_fraction=pair.ligand_fraction,
+                ligand_z2=float(pair.ligand_charge) ** 2,
+                z2=float(pair.charge) ** 2,
+                log_K=pair.log_K,
+                dH=pair.dH,
+            )
+        )
+    return PlannedPairing(components=tuple(components), pairs=tuple(pairs))

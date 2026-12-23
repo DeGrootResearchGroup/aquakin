@@ -9,6 +9,8 @@ convention. A model declares a composition on every species or on none, and
 ``auto`` refuses to balance on an expression content.
 """
 
+import re
+
 import numpy as np
 import pytest
 
@@ -382,3 +384,89 @@ def test_conversion_factor_from_an_inferred_dimension():
     assert conversion_factor_from(dimension, "widgets") is None
     with pytest.raises(ValueError, match=r"cannot convert .* they measure different quantities"):
         conversion_factor_from(dimension, "1/d")
+
+
+# --- a content read as written is reported on load (#1725) ---------------------
+
+_CONTENT_UNITS_MODEL = """
+model: {{name: content_units}}
+parameters:
+  i_N: {{value: {value}, units: "{unit}"}}
+species:
+  - {{name: X, units: kg_COD/m3, composition: {{COD: 1.0, N: "{content}"}}}}
+  - {{name: NH, units: g_N/m3, composition: {{N: 1.0}}}}
+reactions:
+  - name: decay
+    rate: "b * [X]"
+    parameters: {{b: {{value: 0.1, units: "1/d"}}}}
+    stoichiometry: {{X: -1, NH: 86.0}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("unit", "content", "found"),
+    [
+        ("", "i_N", r"whose unit cannot be derived \(a parameter in it declares no readable unit\)"),
+        ("kmol_N/kg_COD", "i_N", r"whose unit is N\.kmol/COD\.kg"),
+        ("1/d", "14 * i_N", r"whose unit is 1/d"),
+    ],
+    ids=["unit cannot be derived", "not the expected ratio", "a number times neither"],
+)
+def test_a_content_read_as_written_warns_on_load(tmp_path, unit, content, found):
+    """A content whose unit cannot be derived (its parameter declares none),
+    or is not the ratio a content has (an amount of nitrogen per mass of COD,
+    with no molar mass; nor a number times a content per mole), is read as
+    written, and loading warns, naming the species, the content, the unit
+    found and the unit expected (issue #1725, owner's decision). Each used to
+    load silently."""
+    text = _CONTENT_UNITS_MODEL.format(value=0.086, unit=unit, content=content)
+    with pytest.warns(
+        aquakin.ModelFileWarning,
+        match=rf"species 'X' \(in 'kg_COD/m3'\) gives its N content as '{re.escape(content)}', {found}, "
+        r"where g/g is expected; it is read as written",
+    ):
+        aquakin.load_model_from_file(write_yaml(tmp_path, text))
+
+
+def test_a_molar_mass_times_a_content_per_mole_does_not_warn(tmp_path):
+    """``14 * i_N`` with ``i_N`` in ``kmol_N/kg_COD`` (the molar-mass form ADM1
+    writes its nitrogen and carbon in) is grams of nitrogen per gram of COD, so
+    loading gives no composition warning."""
+    import warnings
+
+    text = _CONTENT_UNITS_MODEL.format(value=0.006, unit="kmol_N/kg_COD", content="14 * i_N")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ModelFileWarning)
+        aquakin.load_model_from_file(write_yaml(tmp_path, text))
+
+
+def test_declaring_the_parameters_unit_as_the_warning_advises_converts_the_content(tmp_path):
+    """Following the warning's advice, declaring ``i_N``'s unit (``g_N/g_COD``),
+    silences it and converts the content: the biomass holds 0.086 g N per g COD,
+    86 g N per kg of its declared concentration."""
+    import warnings
+
+    text = _CONTENT_UNITS_MODEL.format(value=0.086, unit="g_N/g_COD", content="i_N")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ModelFileWarning)
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(
+        86.0, rel=1e-12
+    )
+
+
+def test_no_shipped_or_example_model_warns_of_a_content_unit(restored_model_cache):
+    """Every shipped model, and every project and example model file, loads
+    with no composition-unit warning: each content written with parameters
+    converts, or is the molar-mass form (ADM1's 34)."""
+    import warnings
+
+    from aquakin.schema.loader import clear_model_cache
+    from tests.helpers import load_model_file, model_files
+
+    clear_model_cache()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for path in model_files():
+            load_model_file(path)
+    assert [str(w.message) for w in caught if "content as" in str(w.message)] == []

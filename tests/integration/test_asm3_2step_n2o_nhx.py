@@ -76,7 +76,7 @@ def test_aob_keep_up_at_mainstream_ph_where_the_free_ammonia_form_does_not(
     conc = {**_STATE, "SNH4": 2.0}
     i = asm3_2step_n2o.reaction_names.index(_AMO)
     T, pH = 288.15, 7.0
-    q = default_param(asm3_2step_n2o, "q_AOB_AMO") * 1.098566 ** (T - 293.15)
+    q = default_param(asm3_2step_n2o, "q_AOB_AMO") * 1.098560 ** (T - 293.15)
     full = q * 2.0 / (2.0 + 1.0) * 100.0
     nhx = _rates(asm3_2step_n2o_nhx, conc, pH=pH, T=T)[i]
     base = _rates(asm3_2step_n2o, conc, pH=pH, T=T)[i]

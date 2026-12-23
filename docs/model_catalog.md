@@ -19,6 +19,8 @@ the [YAML model format](model_format.md) if you want to write your own.
 
 Each entry below lists the model's size as *(species, reactions)*, as reported
 by the compiled model itself; `model.references` lists the full citations.
+How each model compares with published data, its misses included, is on the
+[Model validation](model_validation.md) page.
 
 A model's rate constants set the unit its time axis is read in: the
 oxidation-chemistry models integrate in **seconds**, and the biological and
@@ -220,6 +222,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   a tautology, since it shares the two solubility products with the model;
   its Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
+
+  Against the chemical-P experiments of Szabó et al. (2008), its chemical
+  part is not for residual phosphate at neutral pH: it leaves up to 370 times
+  the measured phosphate in their jar tests and removes all of it in their
+  short-contact continuous system. At a high metal dose a solve can stop; see
+  *Solving at a high metal dose* under `precipitation_metal_phosphate`.
 
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
@@ -496,27 +504,29 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)* Validated against the calcite
+  framework. *(7 species, 2 reactions.)* Calcium and magnesium pair with
+  carbonate, phosphate and hydroxide (`ion_pairs:`; the NIST constants of
+  Hauduc et al. 2015 for calcium, Ohlinger et al. 1998 for magnesium, the
+  latter without a temperature correction; no sodium, potassium or chloride
+  pairs, and no MgCO₃⁰ or MgHCO₃⁺). Validated against the calcite
   titrations of Kazadi Mbamba et al. (2015a, Fig. 1), with the measured pH
-  imposed and that paper's fitted rate coefficient (0.0025 /min): the dissolved
-  calcium lies within the paper's 95% confidence bound on its fit. Its struvite
-  solubility matches Ohlinger et al. (1998, Fig. 3, curve 3), the calculation
-  at 0.1 M ionic strength without magnesium–phosphate complexes. Free Mg²⁺ and
-  Ca²⁺ are the totals (no aqueous ion pairing; adding it is aquakin issue
-  #1692), so the struvite solubility product is
-  1.4–2.2× lower at pH 6–9.5 than Ohlinger's calculation with the complexes
-  (curve 4). Calibration checks (fits to the same data, not validation) say
-  the misses are this missing ion pairing, not a parameter: in the synthetic-wastewater
-  titration of Kazadi Mbamba et al. (2015b, Exp. 1) magnesium falls 0.5–0.6 h
-  early with that paper's struvite rate (3.2 ± 1.0 /h), and only a rate near
-  0.45 /h, below every value that paper fits, delays it to the measured time.
-  Ohlinger's measured equilibria (Table 2) would need a struvite pKsp near 13.6
-  against his 13.26 ± 0.04, and the residual calcium of the calcite titrations
-  (1–2 g/m³ at pH 12) a calcite pKsp of 7.3–7.7 against the published 8.48.
-  The shipped calcite rate constant is that paper's fit (0.0025 /min = 3.6 /d,
-  95% interval 2.6–5.5 /d), with which the titrations give a calcium residual
-  sum of squares of 815 against the paper's 95% bound of 2765. The solubility
-  products have no temperature correction.
+  imposed and that paper's fitted rate coefficient (0.0025 /min): the
+  dissolved calcium lies within the paper's 95% confidence bound on its fit
+  (residual sum of squares 2268 against 2765; 815 without the pairs). Its
+  struvite solubility matches Ohlinger et al. (1998, Fig. 3) both without the
+  magnesium–phosphate complexes (curve 3, at trace totals) and with them
+  (curve 4, at the totals that saturate it, within 0.08 in pPs). Calibration
+  checks (fits to the same data, not validation): Ohlinger's measured
+  equilibria (Table 2) give a mean saturation index of +0.06 to +0.16 for a
+  background ionic strength of 0.03 to 0.01 M (+0.31 to +0.45 without the
+  pairs); in the synthetic-wastewater titration of Kazadi Mbamba et al.
+  (2015b, Exp. 1), with that paper's struvite rate (3.2 /h), magnesium falls
+  to half at 3.4 h against the measured 3.65 h (3.05 h without the pairs);
+  and the calcite titrations end with 0.4 g/m³ of calcium at pH 12 against
+  the measured 0.8–2.4. The shipped calcite rate constant is that paper's
+  fit (0.0025 /min = 3.6 /d, 95% interval 2.6–5.5 /d); with the pairs the
+  best fit lies near the top of that interval (5.5 /d gives 1168, 2.6 /d
+  5695). The solubility products have no temperature correction.
 
 `precipitation_metal_phosphate`
 : Chemical phosphorus removal by ferric or aluminium dosing: the metal
@@ -530,8 +540,8 @@ dissolution from the free-ion activities at the operating pH.
     **equilibrium** algebraically (`IAP = Ksp` with mass balance) via
     `model.precipitation_equilibrium(...)`, exact and `jax.grad`-clean.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
-    the rate Jacobian stays well-conditioned and a **dynamic** solve is
-    differentiable, relaxing to the same equilibrium.
+    a **dynamic** solve is differentiable, relaxing to the same equilibrium
+    (its rate Jacobian is very stiff where an ion falls far below tolerance).
 
   **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
@@ -546,3 +556,17 @@ dissolution from the free-ion activities at the operating pH.
   to a tautology, since it shares the two solubility products with the models;
   their Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
+
+  Against the chemical-P experiments of Szabó et al. (2008) the error has no
+  fixed sign, so these are not models for residual phosphate at neutral pH: in
+  jar tests at Fe/P 1.5 the power-law model leaves 0.05–0.10 mg P/L where
+  0.65–0.75 was measured, the bounded variant leaves up to 370 times the
+  measured phosphate, and with recycled sludge both leave 2–3 times too much.
+
+  **Solving at a high metal dose.** When the dose drives a dissolved metal or
+  phosphate far below the solve tolerance, a solve can stop with
+  `StepBudgetError` or `StepCollapseError`; in our tests every solve that
+  completed reached the same equilibrium. Retrying with
+  `IntegratorConfig(persistent_newton=True)` completed every failing case we
+  tried but stopped one that had completed: a retry, not a guarantee. For an
+  equilibrium in a batch, use `precipitation_metal_phosphate_equilibrium`.

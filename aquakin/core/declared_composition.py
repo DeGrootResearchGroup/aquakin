@@ -19,7 +19,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.nodes import ConstantNode, MultiplyNode
 from aquakin.core.param_expressions import compile_param_expression
+from aquakin.core.parser import parse_rate_expression
 from aquakin.utils.unit_convert import concentration_scale, conversion_factor_from
 from aquakin.utils.units import expression_dimension
 
@@ -111,23 +113,79 @@ def content_unit_factor(content, species_unit: str, parameter_units: dict[str, s
     float
         1.0 for a number, and for a content whose unit cannot be derived (a
         parameter with no readable unit), whose species' unit cannot be read,
-        or whose unit is not a ratio of that kind: those are read as written.
+        or whose unit is not a ratio of that kind: those are read as written
+        (:func:`content_unit_issue` says which).
     """
+    return _content_unit(content, species_unit, parameter_units)[0]
+
+
+def content_unit_issue(content, species_unit: str, parameter_units: dict[str, str]) -> str | None:
+    """Why a content written with parameters is read as written, or ``None``.
+
+    Parameters
+    ----------
+    content : float, str or ASTNode
+        The content as written, or its parsed expression.
+    species_unit : str
+        The unit the species is declared in.
+    parameter_units : dict[str, str]
+        The model's parameter units, by name.
+
+    Returns
+    -------
+    str or None
+        A phrase naming the unit found and the unit expected, when the
+        content's unit cannot be derived or is not the expected ratio; ``None``
+        when the content converts (:func:`content_unit_factor`), is a number,
+        or belongs to a species whose unit is not a readable concentration.
+        A number times a content per mole of the measure (``12 * C_su``, a
+        molar mass times ``kmol C/kg COD``) is the molar-mass form, read as
+        grams, and gives ``None``.
+    """
+    return _content_unit(content, species_unit, parameter_units)[1]
+
+
+def _content_unit(content, species_unit: str, parameter_units: dict[str, str]):
+    """``(factor, issue)``: :func:`content_unit_factor` and :func:`content_unit_issue`."""
     if isinstance(content, (int, float)):
-        return 1.0
-    dimension = expression_dimension(content, parameter_units)
+        return 1.0, None
     try:
         scale = concentration_scale(species_unit)
     except ValueError:
-        return 1.0
-    if dimension is None or scale is None:
-        return 1.0
+        return 1.0, None
+    if scale is None:
+        return 1.0, None
     expected = "g/g" if scale[0] == "g/m3" else "g/mol"
+    tree = parse_rate_expression(content) if isinstance(content, str) else content
+    dimension = expression_dimension(tree, parameter_units)
+    if dimension is None:
+        return 1.0, (
+            f"whose unit cannot be derived (a parameter in it declares no readable unit), "
+            f"where {expected} is expected"
+        )
     try:
         factor = conversion_factor_from(dimension, expected)
     except ValueError:
-        return 1.0
-    return 1.0 if factor is None else float(factor)
+        if _molar_mass_form(tree, dimension, expected):
+            return 1.0, None
+        return 1.0, f"whose unit is {dimension}, where {expected} is expected"
+    return (1.0 if factor is None else float(factor)), None
+
+
+def _molar_mass_form(tree, dimension, expected: str) -> bool:
+    """Whether ``tree`` is a number times a content per mole of the measure
+    (``12 * C_su`` with ``C_su`` in ``kmol/kg``): the number is a molar mass
+    in g/mol, which carries no unit, so the product is in grams as expected."""
+    per_mole = "mol/g" if expected == "g/g" else "mol/mol"
+    if not (
+        isinstance(tree, MultiplyNode)
+        and any(isinstance(child, ConstantNode) for child in tree.children())
+    ):
+        return False
+    try:
+        return conversion_factor_from(dimension, per_mole) is not None
+    except ValueError:
+        return False
 
 
 def compile_declared_composition(
