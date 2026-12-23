@@ -19,8 +19,9 @@ the check is partly circular; it tests that the constant is on the paper's
 basis (total ammonium, not free ammonia) in the right units, and that no other
 switch of the rate shifts the apparent affinity.
 
-The maximum rate is not checked here: the shipped model's is about five times
-the measured one at 37 degC, a finding reported to the owner in #1630.
+The maximum rate is not checked here: the model's temperature correction is
+meant for about 10-30 degC, so 37 degC is outside its stated range, and there
+the shipped model's maximum rate is about five times the measured one.
 
 References
 ----------

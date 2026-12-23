@@ -34,8 +34,10 @@ import dataclasses
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import diffrax
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import optimistix as optx
@@ -46,6 +48,7 @@ from aquakin.integrate._common import (
     friendly_solve_errors,
 )
 from aquakin.integrate._solver import (
+    SolveAugmentation,
     build_implicit_solver,
     check_solve_result,
     outruns_dense_output,
@@ -331,8 +334,10 @@ def build_segment_solver(
     @jax.jit
     def solve_segment(ctx, y0, t0, t1, args, t_eval, tol, atol):
         rhs = make_rhs(ctx)
+        if land_on_grid:
+            rhs = _landing_on(rhs, t_eval)
         sol = _run_diffeqsolve(
-            with_sample_times(rhs, t_eval) if land_on_grid else rhs,
+            rhs,
             t0=t0,
             t1=t1,
             y0=y0,
@@ -373,6 +378,15 @@ def build_segment_solver(
         return (t_end, y_end, fired, mask, ys), solve_status(sol)
 
     return solve_segment
+
+
+def _landing_on(rhs, t_eval):
+    """``rhs`` with ``t_eval`` among its step times; for a right-hand side
+    carrying running integrals (a :class:`~aquakin.integrate._solver.SolveAugmentation`),
+    its state's own right-hand side, which is what the solve steps."""
+    if isinstance(rhs, SolveAugmentation):
+        return eqx.tree_at(lambda r: r.rhs, rhs, with_sample_times(rhs.rhs, t_eval))
+    return with_sample_times(rhs, t_eval)
 
 
 def _apply_resets(events_to_fire, t, y, args):
@@ -572,6 +586,13 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     first segment whose end it does not exceed, by more than the tolerance), so
     the grid need not be concrete. Each segment's solve result is checked with
     ``settings.max_steps``; ``settings.max_segments`` caps a state-event loop.
+
+    A right-hand side carrying running integrals (a
+    :class:`~aquakin.integrate.quadrature.Quadrature`) returns them after the
+    state. Each segment integrates them from zero; the driver adds those of the
+    solve it keeps (not a state-event retry's) across the segments, applies
+    every reset and event condition to the state alone, and reports the rows as
+    ``[state; integrals]``, each integral from ``t0``.
     """
     root_events = root_events_of(events)
     has_root = bool(root_events)
@@ -583,6 +604,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
 
     log = []
     y = jnp.asarray(y0)
+    n = y.shape[0]
+    carried = _Carried()
     out = claimed = None
     if t_eval is not None:
         # Points at the very start (t == t0) take the initial state.
@@ -599,7 +622,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     for ev in firing:
         log.append((t0, ev.name))
     if terminal:
-        return _assemble(out, claimed, t_eval, y, t_report, y_report, log)
+        return _assemble(out, claimed, t_eval, y, t_report, y_report, log, carried)
 
     n_iter = settings.max_segments if has_root else len(time_times) + 1
     for _ in range(n_iter):
@@ -610,12 +633,15 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if seg_t1 <= seg_t0:
             seg_t0 = seg_t1
             continue
-        stop = _Segment(solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps)
+        stop = _Segment(solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps, n)
         if has_root:
-            t_end, y_end, stopped, ys = stop.earliest_root(root_events, y, seg_t0, seg_t1)
+            t_end, y_end, stopped, ys, integrals = stop.earliest_root(
+                root_events, y, seg_t0, seg_t1
+            )
         else:
-            _, y_end, _, _, ys = stop.solve(y, seg_t0, seg_t1)
+            _, y_end, _, _, ys, integrals = stop.solve(y, seg_t0, seg_t1)
             t_end, stopped = seg_t1, []
+        carried.add(integrals)
         t_report, y_report = t_end, y_end
 
         # Emit the t_eval points in (previous end, t_end] (pre-reset); out and
@@ -623,6 +649,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if t_eval is not None and out is not None and claimed is not None:
             own = ~claimed & (t_eval <= t_end + tol)
             out = jnp.where(own[:, None], ys, out)
+            carried.claim(own)
             claimed = claimed | own
 
         # Determine which events fire at the segment end and apply their resets:
@@ -651,7 +678,46 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
                 f"apply reset moves the state off the threshold)."
             )
 
-    return _assemble(out, claimed, t_eval, y, t_report, y_report, log)
+    return _assemble(out, claimed, t_eval, y, t_report, y_report, log, carried)
+
+
+class _Carried:
+    """The running integrals the driver carries across segments, if the
+    right-hand side has any.
+
+    ``total`` is each integral from the solve's start to the end of the last
+    accepted segment; ``rows`` its values at the ``t_eval`` points claimed so
+    far (zero at the points before the first segment). Both stay ``None`` for a
+    plain right-hand side.
+    """
+
+    def __init__(self):
+        self.total = None
+        self.rows = None
+        self._segment_rows = None
+
+    def add(self, integrals) -> None:
+        """Add an accepted segment's integrals, ``(at its end, at its t_eval
+        points or None)`` from :meth:`_Segment.solve`, to the total; ``None``
+        for a plain right-hand side."""
+        if integrals is None:
+            return
+        at_end, at_points = integrals
+        start = jnp.zeros_like(at_end) if self.total is None else self.total
+        self.total = start + at_end
+        if at_points is not None:
+            self._segment_rows = start + at_points
+            if self.rows is None:
+                self.rows = jnp.zeros_like(self._segment_rows)
+
+    def claim(self, own):
+        """Take the integrals at the ``t_eval`` points ``own`` from the last segment."""
+        if self._segment_rows is not None and self.rows is not None:
+            self.rows = jnp.where(own[:, None], self._segment_rows, self.rows)
+
+    def joined(self, state):
+        """``state`` with the integrals at its end appended (a single state)."""
+        return state if self.total is None else jnp.concatenate([state, self.total])
 
 
 @dataclass(frozen=True)
@@ -666,13 +732,29 @@ class _Segment:
     tol: float
     atol: object
     max_steps: int
+    n: int
 
-    def solve(self, y, t0, t1):
-        """``(t_end, y_end, fired, mask, ys)`` of the segment from ``(t0, y)`` to ``t1``."""
+    def solve(self, y, t0, t1) -> tuple[Any, ...]:
+        """``(t_end, y_end, fired, mask, ys, integrals)`` of the segment from
+        ``(t0, y)`` to ``t1``.
+
+        ``y_end`` and ``ys`` hold the state's ``n`` entries alone. A right-hand
+        side carrying running integrals returns them after the state; they come
+        back as ``integrals``, ``(at the end, at the t_eval points or None)``,
+        each from ``t0``, and ``None`` for a plain right-hand side. The driver
+        adds them only for the solve it keeps.
+        """
         segment, result = self.solve_segment(
             self.ctx, y, t0, t1, self.args, self.t_eval, self.tol, self.atol
         )
-        return check_solve_result(result, segment, max_steps=self.max_steps, what="event solve")
+        t_end, y_end, fired, mask, ys = check_solve_result(
+            result, segment, max_steps=self.max_steps, what="event solve"
+        )
+        if y_end.shape[0] == self.n:
+            return t_end, y_end, fired, mask, ys, None
+        integrals = (y_end[self.n :], None if ys is None else ys[:, self.n :])
+        ys = None if ys is None else ys[:, : self.n]
+        return t_end, y_end[: self.n], fired, mask, ys, integrals
 
     def earliest_root(self, root_events, y, t0, t1):
         """The segment from ``(t0, y)``, ended at the earliest root of any state event.
@@ -694,8 +776,10 @@ class _Segment:
             The state events firing at ``t_end`` (none when none stopped it).
         ys : jnp.ndarray or None
             The segment's ``t_eval`` states, as :func:`build_segment_solver` gives them.
+        integrals : tuple or None
+            The running integrals of the solve kept (:meth:`solve`).
         """
-        t_end, y_end, fired, mask, ys = self.solve(y, t0, t1)
+        t_end, y_end, fired, mask, ys, integrals = self.solve(y, t0, t1)
         while bool(fired):
             stopped = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
             crossed = [
@@ -705,13 +789,13 @@ class _Segment:
             ]
             earlier = float(t_end) - self.tol
             if not crossed or earlier <= t0:
-                return float(t_end), y_end, stopped + crossed, ys
+                return float(t_end), y_end, stopped + crossed, ys, integrals
             retry = self.solve(y, t0, earlier)
             if not bool(retry[2]):
                 # Each crossed root is within tol of this stop: they fire together.
-                return float(t_end), y_end, stopped + crossed, ys
-            t_end, y_end, fired, mask, ys = retry
-        return float(t_end), y_end, [], ys
+                return float(t_end), y_end, stopped + crossed, ys, integrals
+            t_end, y_end, fired, mask, ys, integrals = retry
+        return float(t_end), y_end, [], ys, integrals
 
 
 def _crossed(ev: Event, before, after, args) -> bool:
@@ -793,7 +877,7 @@ def _wrap_cond(ev: Event):
     return lambda t, y, args, **kwargs: fn(t, y, args)
 
 
-def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log):
+def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log, carried):
     """Build the final EventedResult on the requested ``t_eval`` grid.
 
     ``out`` holds the states emitted on ``t_eval`` so far, ``claimed`` which of
@@ -802,9 +886,12 @@ def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log):
     state ``y_final`` (the solve holds there after terminating), so ``ys``
     always matches the ``t_eval`` shape. With ``t_eval`` None the result is the
     single point ``(t_end, y_end)``: the time the solve actually stopped and its
-    pre-reset state there.
+    pre-reset state there. Running integrals the driver ``carried`` follow
+    the state in each row (an unreached point takes their final values).
     """
     if t_eval is None:
-        return EventedResult(ts=jnp.asarray([t_end]), ys=y_end[None, :], log=log)
+        return EventedResult(ts=jnp.asarray([t_end]), ys=carried.joined(y_end)[None, :], log=log)
     ys = jnp.where(claimed[:, None], out, y_final)
+    if carried.rows is not None and carried.total is not None:
+        ys = jnp.concatenate([ys, jnp.where(claimed[:, None], carried.rows, carried.total)], axis=1)
     return EventedResult(ts=t_eval, ys=ys, log=log)

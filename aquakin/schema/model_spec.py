@@ -691,6 +691,29 @@ class MineralIonSpec(BaseModel):
     fraction: str | None = None
 
 
+class PrecipitationActivitySpec(BaseModel):
+    """One free-ion activity in ``precipitation.activities``, exposed as a
+    condition field a rate can read.
+
+    The field ``name`` holds the ion's free activity (mol/L) at the current
+    state, computed as a mineral's ion is: the ``species`` total (``molar_mass``
+    converts it to mol/L) times the ``fraction`` present as this ion at the pH,
+    times its activity coefficient for ``charge``. ``fraction`` is any
+    acid/base form a mineral ion may use, including ``dihydrogen_phosphate``
+    (H2PO4-) and ``hydrogen_phosphate`` (HPO4 2-), or omitted for a free ion;
+    not a pH special, whose activity the pH already gives. The field is
+    read-only: it adds nothing to the ionic strength.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    species: str
+    molar_mass: Real = Field(default=1.0, gt=0.0)
+    charge: Real = Field(ge=0.0)
+    fraction: str | None = None
+
+
 class MineralSpec(BaseModel):
     """One mineral in a ``precipitation.minerals`` list.
 
@@ -814,6 +837,9 @@ class PrecipitationSpec(BaseModel):
     # the saturation indices use the same ionic strength.
     ionic_strength_field: str | None = None
     minerals: list[MineralSpec] = Field(min_length=1)
+    # Free-ion activities exposed as condition fields (e.g. H2PO4- for a
+    # phosphate adsorption rate); read-only, they change no saturation index.
+    activities: list[PrecipitationActivitySpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate(self) -> PrecipitationSpec:
@@ -839,7 +865,28 @@ class PrecipitationSpec(BaseModel):
                         f"mineral '{m.name}' ion needs a 'species' unless its "
                         f"fraction is one of {_PRECIP_PH_SPECIALS}."
                     )
+        self._validate_activities()
         return self
+
+    def _validate_activities(self) -> None:
+        """Each ``activities:`` entry has a unique identifier name and a
+        fraction taken from a species total (not a pH special)."""
+        names = [a.name for a in self.activities]
+        if len(set(names)) != len(names):
+            raise ValueError(f"duplicate precipitation activity names: {names}")
+        totals = tuple(f for f in _VALID_PRECIP_FRACTIONS if f not in _PRECIP_PH_SPECIALS)
+        for a in self.activities:
+            if not a.name.isidentifier():
+                raise ValueError(
+                    f"precipitation activity name {a.name!r} is not an identifier; "
+                    f"a rate reads it as {{name}}, so use letters, digits and '_'."
+                )
+            if a.fraction is not None and a.fraction not in totals:
+                raise ValueError(
+                    f"precipitation activity {a.name!r} fraction {a.fraction!r} is "
+                    f"invalid; valid: {totals} (or omit for a free ion). The pH "
+                    f"specials {_PRECIP_PH_SPECIALS} have no species total."
+                )
 
 
 def _check_composition_declared(species: list[SpeciesSpec]) -> None:

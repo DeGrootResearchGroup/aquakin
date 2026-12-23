@@ -251,6 +251,12 @@ def _audit_speciation_molar_mass(
                 )
             if mineral.solid is not None:
                 messages.extend(_solid_findings(mineral, units_of))
+        for activity in precipitation.activities:
+            _check(
+                f"precipitation activity '{activity.name}'",
+                activity.species,
+                activity.molar_mass,
+            )
     return [*messages, *_audit_activity_models(speciation, precipitation)]
 
 

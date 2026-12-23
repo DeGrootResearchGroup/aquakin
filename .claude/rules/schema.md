@@ -36,7 +36,7 @@ shipped model is: `docs/model_catalog.md`.
   `time_unit`** (`test_units_check.py::test_shipped_models_are_unit_clean`),
   because the plant unit audit relies on both. What it skipped is
   `units_coverage`; each model's fully checked count is a ratchet
-  (`RECORDED_COVERAGE`, `tests/unit/test_rate_units_audit.py`): raise it.
+  (`RECORDED_FLOOR_COVERAGE`, `tests/unit/test_rate_units_audit.py`): raise it.
 - **Do not reach for `units_acknowledged:` first.** Check the parameter units
   against the model's source: a finding is usually a mislabelled unit, not a
   property of the rate (the ASM2d-TUD findings were: `qPP` / `mAN` are
@@ -123,7 +123,9 @@ shipped model is: `docs/model_catalog.md`.
   through `CompiledModel.composition(params=, electron_acceptor_cod=)`. Every
   consumer (conservation, measured channels, the mass balance) reads that one
   evaluation; do not read `species_composition` (the table as written) for
-  numbers. A model declares `composition:` on every species or on none, and
+  numbers. A content written with parameters is read in the unit they declare (`content_unit_factor`), and every
+  reader (the audits' `_composition_matrix`, `auto`'s `_unit_scales`) reads contents per unit of declared
+  concentration (`concentration_scale`), never raw. A model declares `composition:` on every species or on none, and
   `excluded_from_lab_cod` marks a species whose COD the lab-COD convention
   leaves out. A yield-dependent derived coefficient still belongs in the
   stoichiometry.

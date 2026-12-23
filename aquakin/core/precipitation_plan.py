@@ -81,6 +81,31 @@ class PlannedMineral:
 
 
 @dataclass(frozen=True)
+class PlannedActivity:
+    """One free-ion activity the block exposes as a condition field.
+
+    Attributes
+    ----------
+    name : str
+        The derived condition field it produces.
+    index : int
+        The ion's species index in the state vector.
+    molar_mass : float
+        Converts the species' state value to mol/L.
+    z2 : float
+        The squared charge, for the activity coefficient.
+    fraction : str or None
+        An acid/base system key, or ``None`` for a free ion.
+    """
+
+    name: str
+    index: int
+    molar_mass: float
+    z2: float
+    fraction: str | None
+
+
+@dataclass(frozen=True)
 class PrecipitationPlan:
     """A validated ``precipitation:`` block with its species resolved.
 
@@ -101,6 +126,9 @@ class PrecipitationPlan:
     ionic_strength_ions : tuple of tuple
         The distinct dissolved ions ``(index, molar_mass, z2, fraction)`` of
         every mineral, each counted once (see :func:`plan_precipitation`).
+    activities : tuple of PlannedActivity
+        The free-ion activities exposed as condition fields, in declaration
+        order. They add nothing to ``ionic_strength_ions``.
     """
 
     pH_field: str
@@ -111,6 +139,7 @@ class PrecipitationPlan:
     ionic_strength_field: str | None
     minerals: tuple[PlannedMineral, ...]
     ionic_strength_ions: tuple[tuple[int, float, float, str | None], ...]
+    activities: tuple[PlannedActivity, ...] = ()
 
     def of_mode(self, mode: str) -> tuple[PlannedMineral, ...]:
         """The minerals of one ``mode``, in declaration order."""
@@ -227,7 +256,8 @@ def plan_precipitation(
     Raises
     ------
     KeyError
-        If a mineral's ion species or its ``solid`` is not a declared species.
+        If a mineral's ion species, its ``solid`` or an ``activities:`` entry's
+        species is not a declared species.
     ValueError
         If a mineral's solid molar mass cannot be resolved
         (:func:`resolve_solid_molar_mass`).
@@ -293,4 +323,22 @@ def plan_precipitation(
         ionic_strength_field=block["ionic_strength_field"],
         minerals=tuple(minerals),
         ionic_strength_ions=tuple(distinct.values()),
+        activities=tuple(_plan_activity(a, species_index) for a in block["activities"]),
+    )
+
+
+def _plan_activity(entry: Mapping, species_index: Mapping[str, int]) -> PlannedActivity:
+    """One validated ``activities:`` entry resolved to its state index."""
+    sp = entry["species"]
+    if sp not in species_index:
+        raise KeyError(
+            f"precipitation activity {entry['name']!r} references undeclared species "
+            f"{sp!r}.{did_you_mean(sp, species_index)}"
+        )
+    return PlannedActivity(
+        name=entry["name"],
+        index=species_index[sp],
+        molar_mass=float(entry["molar_mass"]),
+        z2=float(entry["charge"]) ** 2,
+        fraction=entry["fraction"],
     )

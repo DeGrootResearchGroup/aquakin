@@ -585,16 +585,16 @@ print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
 % invisible-code-block: python
 %     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0003
 
-The gas terms are integrated over the saved points, so save them finely enough
-to resolve the dynamics (the 15-minute output above is ample). `accumulation_by_unit`,
+The flows and gas terms are integrated over the saved points, so save them finely enough
+to resolve the dynamics. Or solve with `balance=True`: the solve then integrates them on its own
+steps (`sol.boundary_flux`, `mb.fluxes == "solve"`) and the balance closes to the solver's
+accuracy whatever `t_eval`, with the same states. `accumulation_by_unit`,
 `inflow_by_source` and `outflow_by_outlet` locate an imbalance by unit and stream.
 
-One closure is approximate however finely you save: a `TakacsClarifier` with
-`composition_mode="lumped_tss"` (the default of both BSM plants) tracks only
-the total solids in each layer, so it values the nitrogen and phosphorus held in
-its sludge blanket at the model's default solids composition. COD is exact. While the blanket is filling or emptying,
-nitrogen misses by about 0.2% (on BSM1 over days 1 to 3 from the warm start);
-at steady state it closes. The balance then lists the reason in
-`mb["N"].notes` and `mb["P"].notes`, and `summary()` prints it. Use
-`composition_mode="per_species"` when you need the transient nitrogen and
-phosphorus balance exact.
+One closure is approximate however it is integrated: a `TakacsClarifier` with
+`composition_mode="lumped_tss"` (the default of both BSM plants) tracks only the total solids
+in each layer, so it values the nitrogen and phosphorus in its sludge blanket at the model's
+default solids composition (COD is exact). While the blanket fills or empties, nitrogen misses
+by about 0.2% (BSM1, days 1 to 3 from the warm start); at steady state it closes. The balance
+lists the reason in `mb["N"].notes` and `mb["P"].notes`, and `summary()` prints it. Use
+`composition_mode="per_species"` for an exact transient nitrogen and phosphorus balance.

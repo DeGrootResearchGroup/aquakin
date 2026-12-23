@@ -94,7 +94,23 @@ A mineral whose ions' `molar_mass` values differ and that gives no
 `solid_molar_mass` is refused when the model loads, and a solid in mass units
 without one raises a `SpeciationUnitsWarning`.
 Each mineral also provides its saturation index `{SI_<name>}` and rate factor
-`{R_<name>}` as condition fields, for a reaction you write yourself.
+`{R_<name>}` as condition fields, for a reaction you write yourself. A rate
+that needs an ion's free activity itself (phosphate adsorbing onto a metal
+hydroxide reads H2PO4⁻, say) declares it under `activities:`, and reads it as
+`{<name>}`, in mol/L:
+
+```yaml
+precipitation:
+  # ... as above ...
+  activities:
+    - {name: a_H2PO4, species: S_PO4, molar_mass: 1000, charge: 1, fraction: dihydrogen_phosphate}
+```
+
+An activity is computed exactly as a mineral's ion is, and adds nothing to the
+ionic strength, so declaring one changes no saturation index. Besides the
+acid/base fractions below, `dihydrogen_phosphate` (H2PO4⁻) and
+`hydrogen_phosphate` (HPO4²⁻) select the intermediate phosphate ions, for an
+activity or a mineral ion alike.
 `fraction:` takes the free ion from an acid/base total at the current pH; an
 ion without it is taken as fully free. With an `activity_model`, that
 speciation is activity-corrected the same way the pH solver's is, so a

@@ -35,6 +35,7 @@ from aquakin.plant.saved.folder import save_solution
 from aquakin.plant.units import stream_model, unit_model
 
 if TYPE_CHECKING:
+    from aquakin.plant.boundary_flux import BoundaryFlux
     from aquakin.plant.plant import Plant
 
 
@@ -164,6 +165,11 @@ class PlantSolution:
         it: an omitted ``params`` takes it and another one is refused
         (:func:`~aquakin.plant.solution_parameters.solution_parameters`).
         ``None`` for a solution built by hand, which then needs ``params``.
+    boundary_flux : BoundaryFlux, optional
+        With ``Plant.solve(balance=True)``, what crossed the plant's boundary
+        from the solve's start to each saved time, integrated on the solver's
+        own steps (:class:`~aquakin.plant.boundary_flux.BoundaryFlux`);
+        :meth:`Plant.mass_balance` reads it. ``None`` otherwise.
     """
 
     t: jnp.ndarray
@@ -172,6 +178,7 @@ class PlantSolution:
     events_log: list | None = None
     _requested_time_unit: str | None = None
     params: jnp.ndarray | None = None
+    boundary_flux: BoundaryFlux | None = None
 
     @property
     def time_unit(self) -> str | None:

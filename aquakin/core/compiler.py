@@ -286,13 +286,17 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
     Composes after the speciation pH: the precipitation derived-fn needs the
     system pH, which may be a declared condition OR produced by ``speciation:``.
     Returns ``(derived_condition_fn, derived_fields, condition_fields)`` with the
-    valid condition set extended by each mineral's ``SI_<name>`` / ``R_<name>``.
+    valid condition set extended by each mineral's ``SI_<name>`` / ``R_<name>`` and each
+    declared ``activities:`` field.
     """
     precip_cfg = spec.precipitation
     if precip_cfg is None:
         return speciation_fn, derived_fields, condition_fields, None
 
-    from aquakin.core.precipitation import build_precipitation_derived_fn
+    from aquakin.core.precipitation import (
+        build_activity_derived_fn,
+        build_precipitation_derived_fn,
+    )
     from aquakin.core.precipitation_equilibrium import (
         build_precipitation_equilibrium_derived_fn,
     )
@@ -332,6 +336,11 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
     kin_fn, kin_produced, kin_required = build_precipitation_derived_fn(plan)
     if kin_produced:
         _add(kin_fn, kin_produced, kin_required, "kinetic")
+
+    # Declared free-ion activities -> their named fields (read-only probes).
+    act_fn, act_produced, act_required = build_activity_derived_fn(plan)
+    if act_produced:
+        _add(act_fn, act_produced, act_required, "activities")
 
     # Equilibrium-mode minerals -> Xeq_ (the algebraic equilibrium amount), plus
     # a projection fn that snaps a composition onto the precipitation equilibrium.
@@ -801,12 +810,17 @@ def compile_model(spec: Any) -> CompiledModel:
     # conservation laws (issue #291), so the stoichiometry read in Stage 4 is fully
     # numeric. The caller's spec is left as written (`auto` stays `auto`): the
     # resolved reactions go on a shallow copy.
-    declared_composition = compile_declared_composition(spec.species, param_index)
+    declared_composition = compile_declared_composition(spec.species, param_index, index.units)
     if declared_composition is not None:
         warn_undeclared_nitrogen_forms(declared_composition, index.defaults)
     species_composition = {} if declared_composition is None else declared_composition.table
     written = _written_fields(spec)
-    resolved = resolve_auto_coefficients(spec.reactions, species_composition, spec.conserved_for)
+    resolved = resolve_auto_coefficients(
+        spec.reactions,
+        species_composition,
+        spec.conserved_for,
+        {sp.name: sp.units for sp in spec.species},
+    )
     spec = spec.model_copy(update={"reactions": resolved})
 
     # Stage 4: compile each reaction's stoichiometry + rate.

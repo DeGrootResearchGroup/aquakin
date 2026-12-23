@@ -21,10 +21,20 @@ model:
     attenuation into the rate instead when it depends on the *state* -- a
     self-absorbing species whose concentration changes during the run -- which
     a static condition field cannot express.
+
+    The radicals the OH makes from H2O2 and from carbonate are carried too, after
+    Liao & Gurol (1995): OH + H2O2 gives HO2./O2.- (the species HO2), whose
+    dismutation returns H2O2, so the overall quantum yield of H2O2 loss is about
+    1 rather than 1.5; and OH + HCO3-/CO3^2- gives the carbonate radical CO3-,
+    which consumes H2O2 and O2.-. Give the water's carbonate as its total, the
+    species C_T, and leave it out of OH_scavenging. The pH sets the acid-base
+    splits of H2O2, HO2. and the carbonate.
   references:
     - "Glaze, W.H., Kang, J.W. & Chapin, D.H. (1987). Ozone Sci. Eng. 9, 335-352."
     - "Crittenden, J.C. et al. (2012). MWH Water Treatment: Principles and Design (3rd ed.), Ch. 18."
     - "Buxton, G.V. et al. (1988). J. Phys. Chem. Ref. Data 17(2), 513-886."
+    - "Liao, C.-H. & Gurol, M.D. (1995). Environ. Sci. Technol. 29(12), 3007-3014."
+    - "von Gunten, U. & Hoigne, J. (1994). Environ. Sci. Technol. 28(7), 1234-1242."
 
 species:
   - name: H2O2
@@ -44,7 +54,25 @@ species:
     default_concentration: 1.0e-7
   - name: products
     phase: soluble
-    description: "Lumped OH-attack products / HO2 sink"
+    description: "Lumped OH-attack products of the target"
+    units: mol/L
+    default_concentration: 0.0
+  - name: HO2
+    phase: soluble
+    description: "Hydroperoxyl radical and superoxide, HO2. + O2.- (transient)"
+    units: mol/L
+    default_concentration: 0.0
+  - name: C_T
+    phase: soluble
+    description: >
+      Total dissolved inorganic carbon (H2CO3 + HCO3- + CO3^2-). Its HCO3-
+      and CO3^2- take OH to the carbonate radical; no reaction changes it.
+      Zero (the default) turns the carbonate-radical reactions off.
+    units: mol/L
+    default_concentration: 0.0
+  - name: CO3rad
+    phase: soluble
+    description: "Carbonate radical anion CO3- (transient)"
     units: mol/L
     default_concentration: 0.0
 
@@ -60,9 +88,14 @@ conditions:
     units: "1/s"
     description: >
       Lumped pseudo-first-order OH consumption by background matrix
-      (carbonate + DOC + ...), units s^-1. Same field name as the
-      ozone_bromate model so workflows can compose.
+      (DOC + ...), units s^-1. Same field name as the ozone_bromate model
+      so workflows can compose. It holds carbonate too when C_T is left at
+      zero; when C_T is given, leave carbonate out of it.
     default: 5.0e4
+  - name: pH
+    description: "Solution pH (-log10[H+]); the same field as the ozone_bromate model's"
+    units: "-"
+    default: 7.5
 
 # Evaluate the rates with negative concentrations treated as zero. A stiff solve
 # can step a nearly depleted species slightly below zero, where a Monod or ratio
@@ -70,6 +103,30 @@ conditions:
 # and the outputs, so this is identity wherever every concentration is
 # non-negative.
 clip_negative_states: true
+
+parameters:
+  # Acid-base constants: H2O2/HO2- and HO2./O2.- (Liao & Gurol 1995, Table 1
+  # footnote c and reaction 6), and the carbonate system as in ozone_bromate.
+  pKa_H2O2:
+    value: 11.8
+    units: "-"
+    bounds: [11.4, 12.0]
+    reference: "Liao & Gurol (1995), Table 1 footnote c"
+  pKa_HO2:
+    value: 4.8
+    units: "-"
+    bounds: [4.6, 5.0]
+    reference: "Liao & Gurol (1995), reaction 6"
+  pKa_H2CO3:
+    value: 6.3
+    units: "-"
+    bounds: [6.0, 6.6]
+    reference: "Liao & Gurol (1995), Table 1 footnote c"
+  pKa_HCO3:
+    value: 10.3
+    units: "-"
+    bounds: [10.0, 10.6]
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 21"
 
 reactions:
   - name: H2O2_photolysis
@@ -86,18 +143,58 @@ reactions:
       OH: +2
 
   - name: OH_H2O2
-    description: "OH scavenging by hydrogen peroxide itself."
-    reference: "Buxton et al. (1988)"
-    rate: "k_OH_H2O2 * [OH] * [H2O2]"
+    description: >
+      OH + H2O2 -> HO2. + H2O and OH + HO2- -> O2.- + H2O, each on its own
+      fraction of the peroxide (reaction 2).
+    reference: "Liao & Gurol (1995), Table 1 reaction 2; Buxton et al. (1988)"
+    rate: "(k_OH_H2O2 * pH_switch(pKa_H2O2) + k_OH_HO2m * (1 - pH_switch(pKa_H2O2))) * [OH] * [H2O2]"
     parameters:
       k_OH_H2O2:
         value: 2.7e7
         units: "M-1 s-1"
         bounds: [1.0e6, 1.0e8]
+        reference: "Liao & Gurol (1995), Table 1 k2"
+      k_OH_HO2m:
+        value: 7.5e9
+        units: "M-1 s-1"
+        bounds: [1.0e9, 2.0e10]
+        reference: "Liao & Gurol (1995), Table 1 k2"
     stoichiometry:
       OH: -1
       H2O2: -1
-      products: +1
+      HO2: +1
+
+  - name: HO2_dismutation
+    description: >
+      HO2. + HO2. -> H2O2 + O2 (reaction 4), on the protonated fraction of
+      the HO2 pool.
+    reference: "Liao & Gurol (1995), Table 1 k4"
+    rate: "k_HO2_HO2 * ([HO2] * pH_switch(pKa_HO2)) ** 2"
+    parameters:
+      k_HO2_HO2:
+        value: 8.3e5
+        units: "M-1 s-1"
+        bounds: [1.0e5, 5.0e6]
+        reference: "Liao & Gurol (1995), Table 1 k4"
+    stoichiometry:
+      HO2: -2
+      H2O2: +1
+
+  - name: HO2_O2_dismutation
+    description: >
+      HO2. + O2.- + H2O -> H2O2 + O2 + OH- (reaction 5), the dominant
+      dismutation at drinking-water pH.
+    reference: "Liao & Gurol (1995), Table 1 k5"
+    rate: "k_HO2_O2 * [HO2] ** 2 * pH_switch(pKa_HO2) * (1 - pH_switch(pKa_HO2))"
+    parameters:
+      k_HO2_O2:
+        value: 9.7e7
+        units: "M-1 s-1"
+        bounds: [1.0e7, 5.0e8]
+        reference: "Liao & Gurol (1995), Table 1 k5"
+    stoichiometry:
+      HO2: -2
+      H2O2: +1
 
   - name: OH_target
     description: "OH oxidation of the target micropollutant."
@@ -122,3 +219,72 @@ reactions:
     parameters: {}
     stoichiometry:
       OH: -1
+
+  # Carbonate radical (CO3-) pathway. Formation as in ozone_bromate (von
+  # Gunten & Hoigne 1994, Table 2; Liao & Gurol 1995 Table 1 k7 has the same
+  # constants), with HCO3- and CO3^2- the fractions of C_T written as
+  # products of the two acid-base switches; consumption by H2O2/HO2- and by
+  # O2.- (Liao & Gurol 1995, reactions 9 and 10).
+  - name: OH_HCO3
+    description: "OH + HCO3- -> CO3- + H2O."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    rate: "k_OH_HCO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * pH_switch(pKa_HCO3)"
+    parameters:
+      k_OH_HCO3:
+        value: 8.5e6
+        units: "M-1 s-1"
+        bounds: [1.0e6, 5.0e7]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: OH_CO3
+    description: "OH + CO3^2- -> CO3- + OH-."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    rate: "k_OH_CO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * (1 - pH_switch(pKa_HCO3))"
+    parameters:
+      k_OH_CO3:
+        value: 3.9e8
+        units: "M-1 s-1"
+        bounds: [5.0e7, 2.0e9]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: CO3_H2O2
+    description: >
+      CO3- + H2O2 -> HCO3- + HO2. and CO3- + HO2- -> CO3^2- + O2.- (reaction
+      9), each on its own fraction of the peroxide.
+    reference: "Liao & Gurol (1995), Table 1 k9"
+    rate: "(k_CO3_H2O2 * pH_switch(pKa_H2O2) + k_CO3_HO2m * (1 - pH_switch(pKa_H2O2))) * [CO3rad] * [H2O2]"
+    parameters:
+      k_CO3_H2O2:
+        value: 4.3e5
+        units: "M-1 s-1"
+        bounds: [1.0e5, 2.0e6]
+        reference: "Liao & Gurol (1995), Table 1 k9"
+      k_CO3_HO2m:
+        value: 3.0e7
+        units: "M-1 s-1"
+        bounds: [5.0e6, 1.0e8]
+        reference: "Liao & Gurol (1995), Table 1 k9"
+    stoichiometry:
+      CO3rad: -1
+      H2O2: -1
+      HO2: +1
+
+  - name: CO3_O2
+    description: "CO3- + O2.- -> CO3^2- + O2 (reaction 10), on the O2.- fraction of the HO2 pool."
+    reference: "Liao & Gurol (1995), Table 1 k10"
+    rate: "k_CO3_O2 * [CO3rad] * [HO2] * (1 - pH_switch(pKa_HO2))"
+    parameters:
+      k_CO3_O2:
+        value: 6.5e8
+        units: "M-1 s-1"
+        bounds: [1.0e8, 2.0e9]
+        reference: "Liao & Gurol (1995), Table 1 k10"
+    stoichiometry:
+      CO3rad: -1
+      HO2: -1

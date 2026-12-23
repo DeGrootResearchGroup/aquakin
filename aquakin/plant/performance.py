@@ -694,7 +694,13 @@ def _windowed(solution, window):
     if window is None:
         return solution
     keep = _window_mask(np.asarray(solution.t, dtype=float), window, solution.time_unit)
-    return replace(solution, t=solution.t[keep], state=solution.state[keep])
+    flux = solution.boundary_flux
+    return replace(
+        solution,
+        t=solution.t[keep],
+        state=solution.state[keep],
+        boundary_flux=None if flux is None else flux.rows(keep),
+    )
 
 
 def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
