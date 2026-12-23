@@ -187,6 +187,10 @@ def test_the_ozone_decay_has_the_published_stoichiometry():
     S = np.asarray(m.compute_stoich(m.default_parameters()))[m.reaction_names.index("O3_decay_OH")]
     got = {s: S[m.species.index(s)] for s in ("O3", "OH")}
     assert got == O3_DECAY
+    # The lumped chain's radicals (O2-, HO2, O3-) are not carried, so the
+    # reaction changes no other species.
+    others = {s: S[k] for k, s in enumerate(m.species) if s not in O3_DECAY and S[k] != 0.0}
+    assert others == {}
 
 
 #: Errors planted in the model file: each must move a checked rate.
