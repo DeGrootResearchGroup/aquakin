@@ -508,7 +508,7 @@ def read_influent_csv(
     column_order : list[str], optional
         Positional column layout, used when ``column_map`` is not given. The
         first column is time ``t``, the column named ``"Q"`` is the flow, and
-        every other name must be a species the model declares. Defaults to the
+        the others are the species the model declares. Defaults to the
         standard BSM1 ordering. A header row that names ``t``, ``Q`` and
         otherwise only ``T`` and the model's species (as
         :func:`write_influent_table` writes it, or with units, as
@@ -516,8 +516,10 @@ def read_influent_csv(
         gives the layout itself: its columns are read by name, in the units
         it states (a flow stating none beside a time that does is in m3 per
         that time unit), and a ``column_order`` that disagrees with it is
-        refused. A header of other names is skipped and the columns are read
-        by position.
+        refused. A header with none of the model's species is skipped and the
+        columns are read by position. One that mixes them with other names is
+        refused unless ``column_order`` (or ``column_map``) says what the
+        columns are; a ``column_order`` name that is no species is not read.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
         SCADA export) -- no renaming the file. Roles are ``"t"``, ``"Q"``,
@@ -554,8 +556,10 @@ def read_influent_csv(
     ValueError
         If a row has more or fewer fields than there are columns (a blank cell
         counts as a field), a column read holds a blank or non-numeric field,
-        ``column_order`` disagrees with a header naming the columns, or
-        ``units`` gives a column another unit than the header states.
+        ``column_order`` disagrees with a header naming the columns, the header
+        mixes the model's species with unknown names and neither
+        ``column_order`` nor ``column_map`` is given, or ``units`` gives a
+        column another unit than the header states.
     """
     p = Path(path)
     if not p.is_file():
@@ -813,8 +817,11 @@ def _order_from_header(
     species is the layout: its columns are read by name. A name may state its
     unit as :func:`~aquakin.utils.result_files.unit_header` writes it
     (``SI [g_COD/m3]``, as ``StreamSeries.to_csv`` heads its columns), and
-    :func:`write_influent_table` writes bare names. A header of other names is
-    only skipped, and the columns are read by position, in ``column_order``.
+    :func:`write_influent_table` writes bare names. A header with none of the
+    model's species is only skipped, and the columns are read by position, in
+    ``column_order``. One that mixes species with unknown names is most likely
+    a mistake (a renamed column, another model's species), so it is refused
+    unless ``column_order`` says what each column is.
 
     The units are those a column states other than the model's own (the data
     are converted from them). A flow stating none, beside a time that states
@@ -831,12 +838,23 @@ def _order_from_header(
     ------
     ValueError
         If ``column_order`` is given and disagrees with a header that names
-        the columns.
+        the columns, or is not given and the header mixes the model's species
+        with names it does not know.
     """
     names, stated = zip(*(split_unit(h) for h in header), strict=True)
     names = list(names)
     known = {"t", "Q", "T", *model.species}
-    if not {"t", "Q"} <= set(names) or not set(names) <= known:
+    unknown = [n for n in names if n not in known]
+    if unknown and column_order is None and not set(model.species).isdisjoint(names):
+        raise ValueError(
+            f"Influent source {source} has a header that mixes species of model "
+            f"'{model.name}' with names it does not know: {unknown}. Rename those "
+            f"columns to 't', 'Q', 'T' or a species, or remove them, to read the file "
+            f"by its names; or pass column_order= with a name for every column in the "
+            f"file's order, or column_map= with the header name of 't', 'Q' and each "
+            f"species to read."
+        )
+    if unknown or not {"t", "Q"} <= set(names):
         return column_order, {}
     if column_order is not None and list(column_order) != names:
         raise ValueError(
@@ -1041,9 +1059,11 @@ def load_bsm1_influent(profile: str, model: CompiledModel) -> InfluentSeries:
             f"BSM1 influent file 'BSM1_{profile}.csv' not found in package data."
         )
     # Parse the package data directly from text -- no temporary-file round-trip.
+    # The layout is given, so a model with only some of the ASM1 species reads it.
     return _influent_from_text(
         resource.read_text(encoding="utf-8"),
         model,
+        column_order=_BSM1_COLUMN_ORDER,
         source=f"BSM1_{profile}.csv",
         units=_declared_for(model, _BSM1_INFLUENT_UNITS),
     )
