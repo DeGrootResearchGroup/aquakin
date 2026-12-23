@@ -148,10 +148,10 @@ mis-hitting; the reactor is not keyed, so never share a cache across reactors),
 `_run_multistart`, and `_laplace_posterior`, whose `_LaplaceOut` fields map
 one-to-one onto the `CalibrationResult` posterior fields (both call sites splat
 `**laplace_out._asdict()`). Its Hessian is over the rates (pools at the MAP); with
-`LaplaceConfig(include_ic=True)` it is over rates + log-space pools jointly
-(`joint_cov` / `joint_hessian` / `joint_names`), and `posterior_cov` becomes the
-rate block of the joint covariance (marginal over the pools), while
-`hessian_unconstrained` stays the rate-rate block in both modes. The FD Hessian
+`LaplaceConfig(include_ic=True)`, or in a pools-only fit (`n_rate == 0`: use `stack_scalars`, not `jnp.stack`;
+`_check_frees_something` guards every fit and Fisher information), it is over rates + log-space pools jointly
+(`joint_cov` / `joint_hessian` / `joint_names`), and `posterior_cov` becomes its
+rate block (marginal over the pools); `hessian_unconstrained` stays the rate-rate block. The FD Hessian
 reuses the fit's `_ObjectiveBundle.objective_value_and_grad` unless `laplace_dtmax`
 changes the forward model; never write it a second objective. The standalone
 `fisher_information` ([`integrate/fisher.py`](aquakin/integrate/fisher.py)) is

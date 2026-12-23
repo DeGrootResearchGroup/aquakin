@@ -58,7 +58,7 @@ from aquakin.integrate.calibration.config import (
     PriorConfig,
     _SweepPoint,
 )
-from aquakin.integrate.calibration.coords import _free_ic_fields
+from aquakin.integrate.calibration.coords import _check_frees_something, _free_ic_fields
 from aquakin.integrate.calibration.driver import (
     _check_start_args,
     _fit_ad_selectors,
@@ -143,7 +143,8 @@ def calibrate(
         a list of time grids, one per dataset. In the model's native time unit
         unless ``time_unit`` is given.
     free_params : list[str]
-        Namespaced parameter names to calibrate. Others held fixed.
+        Namespaced parameter names to calibrate. Others held fixed. May be
+        empty with ``free_ic``, which then fits the initial pools alone.
     transforms : dict[str, str], optional
         Per-parameter transform. Keys may be any subset of ``free_params``;
         unspecified entries fall back to the parameter's declared
@@ -266,8 +267,11 @@ def calibrate(
         a biofilm reservoir) is not known. With ``fixed_total=True`` the pools'
         sum is held at its value in ``C0`` and only their split is fitted. The
         fitted pools are returned on ``CalibrationResult.C0_fitted`` /
-        ``ic_named``; the Laplace posterior is taken over the rate parameters
-        with the pools held at their optimum. Default ``None`` (no free ICs).
+        ``ic_named``. The Laplace posterior is taken over the rate parameters
+        with the pools held at their optimum, over both with
+        ``LaplaceConfig(include_ic=True)``, and over the pools (``joint_cov``,
+        ``ic_named_std``) when ``free_params`` is empty. Default ``None`` (no
+        free ICs).
     progress : callable, optional
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
@@ -312,8 +316,7 @@ def calibrate(
     # "stable_adjoint" / "jax_adjoint"), refusing what a fit cannot run.
     ad_mode, gradient = _fit_ad_selectors(diff)
 
-    if not free_params:
-        raise ValueError("free_params must be non-empty.")
+    _check_frees_something(free_params, free_ic)
     # Plant.calibrate has no check of its own here: _build_loss in
     # calibration/loss.py refuses an unknown loss for it, also before any
     # solve. The two messages differ in wording and both list the valid losses.
