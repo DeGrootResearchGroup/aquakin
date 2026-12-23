@@ -133,7 +133,7 @@ def conditions(model, c: dict, T: float) -> dict:
     "wats_sewer",
     source="Hvitved-Jacobsen et al. 2013, Tables 9.1-9.4",
     against="published_equations",
-    scope="full",
+    scope="partial: the pH, which the reference takes from the model's own charge balance and the engine's acid-base constants",
 )
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", TEMPERATURES)

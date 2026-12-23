@@ -1,7 +1,8 @@
 # wats_sewer
 
-**Verified** rate by rate against the WATS book's process matrices, with named
-departures. **Validated** on the sulfur processes' source data, and on two
+**Verified in part**: rate by rate against the WATS book's process matrices,
+with named departures; its pH, from the model's own charge balance, is not
+checked. **Validated** on the sulfur processes' source data, and on two
 independent checks of its heterotrophic carbon processes; other carbon checks
 are calibration checks or misses.
 
