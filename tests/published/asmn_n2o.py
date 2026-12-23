@@ -22,6 +22,9 @@ How the printed equations are read:
   paper's Fig. 2 settles it: its curve peaks near 190 mg N/L of nitrite at pH
   7.6 and 32 degC, which the printed form makes 5e-6 mg/L of free nitrous
   acid, far below the K_FNA of 1e-4, and the product form 9e-3.
+- **K_FNA is Table 2's**, 1e-4 mg/L. The curves of Figs 2 and 3 (32 degC) are not
+  drawn with it: they need about 1e-3, with K_I10FNA 0.04 to 0.09. The paper
+  does not say why; Table 2 states the model's defaults.
 - **k_a's unit.** Table 2 prints 0.1608 L/(mg COD h); every other starred rate
   is per day, and 0.1608 per hour would be some fifty times ASM1's 0.08
   m3/(g COD d). Read as per day.
@@ -31,6 +34,8 @@ How the printed equations are read:
 - **K_OH in R3's numerator** (Table 3) is K_OH3, as in its denominator.
 - **R11's K_S1** (Table 3) is Table 2's K_S11, "half-saturation coefficient for
   substrate, S_S, R11"; both are 20.
+- **Nitrogen gas** has no column in Table 4; R5 reduces its B of nitrous oxide to
+  it (Table 3's description), so S_N2 gains B.
 - **R17, R18** (an inhibitory and a special-interest compound) and the salt
   terms are not carried: they are zero without S_J, S_W and S_Z.
 - **K_N1.** Table 3 leaves out, "to emphasize the most important factors", a
@@ -53,7 +58,7 @@ from tests.published_rhs import monod as _m
 
 SPECIES = (
     "X_S", "X_BH", "X_BA1", "X_BA2", "X_D", "S_S", "S_O", "S_NO3", "S_NO2", "S_NO", "S_N2O",
-    "S_NH", "S_NS", "X_NS", "S_ALK", "S_NH2OH",
+    "S_N2", "S_NH", "S_NS", "X_NS", "S_ALK", "S_NH2OH",
 )
 
 PROCESSES = (
@@ -76,6 +81,7 @@ HIATT_GRADY = {
     "K_I9FA": 1.0, "K_I9FNA": 0.1, "K_I10FA": 0.2, "K_I10FNA": 0.04,
     "f_D": 0.08, "i_NXB": 0.086, "i_NXD": 0.06, "eta_h": 0.4, "k_a": 0.1608, "K_X": 0.15,
     "K_N1": 0.1, "k_h": 2.208,
+    "f_ANRA": 1.2,  # printed as a number in Eqs 12 and 13
 }
 #: Table 2's AOB growth rate and yield, which Pocquet's processes replace.
 HIATT_GRADY_AOB = {"mu_A1": 0.78, "Y_A1": 0.18}
@@ -139,7 +145,7 @@ def stoichiometry(scale=None, shared=None, exact_nitrogen=False, **_) -> np.ndar
         "R2": {**anoxic, "S_NO3": -A, "S_NO2": A},
         "R3": {**anoxic, "S_NO2": -B, "S_NO": B, "S_ALK": C},
         "R4": {**anoxic, "S_NO": -B, "S_N2O": B},
-        "R5": {**anoxic, "S_N2O": -B},
+        "R5": {**anoxic, "S_N2O": -B, "S_N2": B},
         "R6": {"S_S": -o1b, "S_NO3": -1.0, "S_NO2": 1.0},
         "R7": {"S_S": -o3, "S_NO2": -1.0, "S_NH": 1.0, "S_ALK": 1 / 7},
         "R8": {**lysis, "X_BH": -1.0},
@@ -212,8 +218,8 @@ def rates(c, T_celsius, scale=None, *, pH, shared=None, theta=THETA_AOB, zero_ce
         demand = k["i_NXB"] * (growth - a2) + k["i_NBM"] * a2 - r14
     else:
         demand = k["i_NXB"] * (growth - r14)
-    r6 = 1.2 * demand * _m(no3, k["K_6NO3"]) * _i(nh, k["K_I6NH"]) * _i(no2, k["K_I6NO2"])
-    r7 = 1.2 * demand * _m(no2, k["K_7NO2"]) * _i(nh, k["K_I7NH"])
+    r6 = k["f_ANRA"] * demand * _m(no3, k["K_6NO3"]) * _i(nh, k["K_I6NH"]) * _i(no2, k["K_I6NO2"])
+    r7 = k["f_ANRA"] * demand * _m(no2, k["K_7NO2"]) * _i(nh, k["K_I7NH"])
     nox = no3 + no2 + no + n2o
     r15 = (k["k_h"] * xh * _m(xs / xh, k["K_X"])
            * (_m(so, k["K_OH1"]) + k["eta_h"] * _i(so, k["K_OH1"]) * _m(nox, k["K_NO3"])))

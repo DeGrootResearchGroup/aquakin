@@ -145,11 +145,12 @@ def distinct_scale(corr: Correspondence) -> dict:
     return {name: 1.0 + 0.01 * (k + 1) for k, name in enumerate(sorted(corr.parameters))}
 
 
-def model_terms(model, C, T_celsius: float, params=None):
+def model_terms(model, C, T_celsius: float, params=None, conditions=None):
     """The model's process rates (by reaction name), stoichiometric matrix and
-    dC/dt at ``C`` and ``T_celsius``."""
+    dC/dt at ``C``, ``T_celsius`` and any other ``conditions`` (``{"pH": 7.2}``)."""
     params = model.default_parameters() if params is None else params
-    cond = {"T": jnp.asarray([T_celsius + 273.15])}
+    cond = {"T": T_celsius + 273.15, **(conditions or {})}
+    cond = {name: jnp.asarray([value]) for name, value in cond.items()}
     rates = np.asarray(model.rates(C, params, cond, 0))
     stoich = np.asarray(model.compute_stoich(params))
     dcdt = np.asarray(model.dCdt(C, params, cond, 0))
@@ -157,7 +158,8 @@ def model_terms(model, C, T_celsius: float, params=None):
 
 
 def compare(
-    model, reference, corr: Correspondence, c: dict, T_celsius: float, scaled: bool = False
+    model, reference, corr: Correspondence, c: dict, T_celsius: float, scaled: bool = False,
+    conditions: dict | None = None,
 ) -> None:
     """Assert the model computes the reference's rates, stoichiometry and
     dC/dt at reference concentrations ``c`` and ``T_celsius``, to :data:`RTOL`.
@@ -165,7 +167,9 @@ def compare(
     With ``scaled``, both sides first multiply each of ``corr.parameters`` by
     its :func:`distinct_scale` factor (a rate constant's value at every
     temperature), so a constant used in place of another of equal default
-    value is caught.
+    value is caught. ``conditions`` are the conditions other than temperature
+    that the model declares (``{"pH": 7.2}``), passed to the reference's
+    ``rates`` under the same names.
 
     Raises
     ------
@@ -177,8 +181,10 @@ def compare(
     for name, factor in scale.items():
         params[model.param_index[corr.parameters[name]]] *= factor
     C = model_state(model, reference, corr, c)
-    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params))
-    ref_rates = reference.rates(c, T_celsius, scale=scale, **corr.options)
+    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params), conditions)
+    ref_rates = reference.rates(
+        c, T_celsius, scale=scale, **corr.options, **(conditions or {})
+    )
     ref_stoich = reference.stoichiometry(scale=scale, **corr.stoich_options)
     units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
     cols = [model.species.index(corr.species[s]) for s in reference.SPECIES]
@@ -200,10 +206,13 @@ def compare(
     )
 
 
-def planted_failures(name, old, new, tmp_path, reference, corr, states, temperatures) -> int:
+def planted_failures(
+    name, old, new, tmp_path, reference, corr, states, temperatures, conditions=None
+) -> int:
     """How many comparisons fail on shipped model ``name`` with ``old``
     replaced by ``new`` in its file (each of ``states`` at each of
-    ``temperatures``, at the defaults and ``scaled``). A test asserts it is
+    ``temperatures``, at the defaults and ``scaled``; ``conditions`` holds each
+    state's, for a model with conditions other than temperature). A test asserts it is
     positive: proof that a passing comparison says something.
 
     Raises
@@ -217,11 +226,11 @@ def planted_failures(name, old, new, tmp_path, reference, corr, states, temperat
     path.write_text(text.replace(old, new))
     planted = aquakin.load_model_from_file(path)
     failures = 0
-    for c in states:
+    for c, others in zip(states, conditions or [None] * len(states), strict=True):
         for T in temperatures:
             for scaled in (False, True):
                 try:
-                    compare(planted, reference, corr, c, T, scaled)
+                    compare(planted, reference, corr, c, T, scaled, others)
                 except AssertionError:
                     failures += 1
     return failures
