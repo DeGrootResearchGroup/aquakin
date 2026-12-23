@@ -1,0 +1,93 @@
+"""``asm3_2step_n2o``'s five AOB processes are Pocquet et al. (2016)'s
+two-pathway model: every rate, stoichiometric coefficient and dC/dt of
+``tests/published/pocquet_n2o.py``, transcribed from the paper before
+reading the model file (#1739). The processes it inherits are
+``asm3_2step``'s, checked by that model's test (#1749); the alkalinity and
+TSS the model adds to Pocquet's matrix are not in the paper.
+"""
+
+import pytest
+
+import aquakin
+from tests.published import pocquet_n2o as published
+from tests.published_rhs import Correspondence, compare, planted_failures
+
+MODEL = "asm3_2step_n2o"
+
+PROCESSES = {
+    "AMO": "AOB_NH3_oxidation_to_NH2OH",
+    "HAO_growth": "AOB_NH2OH_oxidation_to_NO_growth",
+    "HAO_NO": "AOB_NO_oxidation_to_NO2",
+    "N2O_NN": "AOB_N2O_production_NN_pathway",
+    "N2O_ND": "AOB_N2O_production_ND_pathway",
+}
+
+
+def _correspondence():
+    model = aquakin.load_model(MODEL)
+    return Correspondence(
+        species={"S_NH": "SNH4", "S_NH2OH": "SNH2OH", "S_NO": "SNO", "S_NO2": "SNO2",
+                 "S_N2O": "SN2O", "S_O2": "SO2", "X_AOB": "XAOB"},
+        processes=PROCESSES,
+        differences={
+            "temperature factor to six decimals": "exp(0.094) written as 1.098566",
+            "nitrous acid pKa fixed": "the model takes HNO2's pKa as 3.4 at every "
+            "temperature (its parameters' comment: ~20 degC) where Anthonisen's is "
+            "2300/(T ln 10), 3.41 at 20 degC and 3.53 at 10 degC: at 10 degC its free "
+            "nitrous acid, and so the ND pathway's rate, is up to 1.34 times the paper's",
+            "growth's ammonium switch": "1e-9 g N/m3 for Table 3 footnote's 1e-12 (a "
+            "near-step switch either way)",
+            "q's are parameters": "q_AMO and q_HAO are parameters set to mu/Y (5.20 1/d) "
+            "rather than computed from mu and Y",
+        },
+        options={"theta_decimals": 6, "pKa_HNO2": 3.4, "nh_floor": 1e-9, "own_q": True,
+                 "pH": 7.5},
+        conditions={"pH": 7.5},
+        parameters={
+            "mu_AOB": "muAOB", "Y_AOB": "YAOB", "i_N_BM": "iN_BM", "eta_ND": "eta_AOB_ND",
+            "eta_NN": "eta_AOB_NN", "K_NH3": "K_NH3_AOB", "K_NH2OH": "K_NH2OH_AOB",
+            "K_HNO2": "K_HNO2_AOB", "K_NO_HAO": "K_NO_AOB_HAO", "K_NO_NN": "K_NO_AOB_NN",
+            "K_I_O2": "KI_O2_AOB", "K_O2_ND": "K_O2_AOB_ND", "K_O2_1": "K_O2_AOB_1",
+            "K_O2_2": "K_O2_AOB_2", "q_AMO": "q_AOB_AMO", "q_HAO": "q_AOB_HAO",
+        },
+        extra=tuple(r for r in model.reaction_names if r not in PROCESSES.values()),
+    )
+
+
+#: States with every switch away from 0 and 1 (oxygen near K_O2,AOB,2 and
+#: K_O2,ND; NO near K_NO,NN; nitrite giving free nitrous acid near K_HNO2).
+STATES = [
+    {"S_NH": 8.0, "S_NH2OH": 0.5, "S_NO": 0.006, "S_NO2": 20.0, "S_N2O": 0.1, "S_O2": 0.8,
+     "X_AOB": 80.0},
+    {"S_NH": 2.0, "S_NH2OH": 1.5, "S_NO": 0.02, "S_NO2": 60.0, "S_N2O": 0.2, "S_O2": 0.3,
+     "X_AOB": 120.0},
+    {"S_NH": 25.0, "S_NH2OH": 0.2, "S_NO": 0.0005, "S_NO2": 5.0, "S_N2O": 0.05, "S_O2": 1.5,
+     "X_AOB": 60.0},
+]
+
+
+@pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
+@pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
+@pytest.mark.parametrize("state", range(len(STATES)))
+def test_the_n2o_processes_are_pocquets(T, state, scaled):
+    compare(aquakin.load_model(MODEL), published, _correspondence(), STATES[state], T, scaled)
+
+
+#: Errors planted in the model file: each must fail the comparison.
+PLANTED = {
+    "swapped NO affinity": (
+        "monod([SNO], K_NO_AOB_NN) * [XAOB]", "monod([SNO], K_NO_AOB_HAO) * [XAOB]"
+    ),
+    "free nitrous acid as total nitrite": (
+        'S_HNO2: "[SNO2] * pH_switch(pKa_HNO2)"', 'S_HNO2: "[SNO2]"'
+    ),
+    "NN stoichiometry": ("      SNO: -4.0", "      SNO: -2.0"),
+}
+
+
+@pytest.mark.parametrize("plant", sorted(PLANTED))
+def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
+    old, new = PLANTED[plant]
+    failures = planted_failures(MODEL, old, new, tmp_path, published, _correspondence(), STATES,
+                                (10.0, 20.0))
+    assert failures > 0, f"the planted {plant} passed the comparison"
