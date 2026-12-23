@@ -305,6 +305,9 @@ def test_grad_of_the_n2o_tendency_matches_finite_difference(asmn_n2o):
 def test_grad_through_solve_matches_finite_difference(asmn_n2o):
     """d(final N2O)/d(eta_ND) by reverse mode through the solve equals a central
     finite difference of the same solve, and is positive (more ND-pathway N2O).
+    The batch is unaerated, so it ends while oxygen remains (about 3 minutes):
+    the ND pathway stops at zero oxygen, and over a longer, anoxic run the
+    sign is set by the other pathways' small responses, not by ND.
     Slow; the rates' gradient is checked in the fast tier above."""
     r = aquakin.BatchReactor(
         asmn_n2o, aquakin.SpatialConditions.uniform(T=293.15, pH=7.5),
@@ -314,7 +317,7 @@ def test_grad_through_solve_matches_finite_difference(asmn_n2o):
     i_nd = asmn_n2o.param_index["eta_ND"]
 
     def final_n2o(p):
-        sol = r.solve(C0, params=p, t_span=(0.0, 0.02), t_eval=jnp.array([0.02]))
+        sol = r.solve(C0, params=p, t_span=(0.0, 0.002), t_eval=jnp.array([0.002]))
         return sol.C_named("SN2O")[-1]
 
     p0 = asmn_n2o.default_parameters()
