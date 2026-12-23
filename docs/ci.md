@@ -499,8 +499,9 @@ nor concentrating it in a few files makes the whole suite fast.
   slow tests) is caught by any shard. The number of shards is not written in the
   workflow: `scripts/smoke_shard.py` works out, from the collected tests and
   `.test_durations`, the smallest at which every shard is predicted to take at
-  most 10 min, half of the job's 20 min limit. (A shard has taken up to about 1.5
-  times its recorded time; 32 shards in December 2026, for 380 tests.) As slow
+  most 8 min of the job's 20 min limit. (A shard on a slow runner, with a long
+  test too new to have a recorded time, has taken 1.9 times its predicted time;
+  37 shards in December 2026, for 380 tests.) As slow
   tests are added each PR runs a smaller share of them, rather than a shard being
   cancelled at the limit. It complements the
   fast-gate signature-contract test (`tests/unit/test_api_signatures.py`), which

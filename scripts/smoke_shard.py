@@ -9,10 +9,11 @@ worked out here from the tests pytest collects and their times in
 ``TARGET`` seconds. pytest-split's own algorithm makes the prediction, so the
 shards are the ones ``pytest --splits N --group g`` then runs.
 
-``TARGET`` is half of the job's 20 min limit because a shard takes longer than
-its recorded times say: up to about 1.5 times as long, for the runner's speed
-and for tests too new to have a recorded time (pytest-split gives those the
-average), plus about 2 min to install and collect.
+``TARGET`` is well under the job's 20 min limit because a shard can take much
+longer than predicted. A slow runner has taken 1.5 times the recorded time, and
+a long test too new to have one (pytest-split gives it the average) adds to
+that: one shard with such a test took 1.9 times its prediction. Installing and
+collecting take about 2 min more.
 
 The algorithm fills the shards in order, so the last ones can be empty. The
 rotation leaves those out: every run gets tests to run.
@@ -36,7 +37,7 @@ from typing import NamedTuple
 from check_fast_tier_budget import ROOT, collected_ids
 from pytest_split.algorithms import Algorithms
 
-TARGET = 10 * 60.0
+TARGET = 8 * 60.0
 
 
 class _Item(NamedTuple):

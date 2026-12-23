@@ -1383,7 +1383,7 @@ jobs:
   #
   # The number of shards is worked out on each run by scripts/smoke_shard.py from
   # the collected tests and `.test_durations`, so that every shard is predicted
-  # to take at most half of the 20 min limit however many slow tests there are.
+  # to take at most 8 of the 20 min allowed however many slow tests there are.
   # A fixed number went out of date as tests were added, and its longest shards
   # were cancelled at the limit (#1702).
   smoke:

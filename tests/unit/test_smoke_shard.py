@@ -75,11 +75,11 @@ def test_the_output_is_what_the_workflow_reads(smoke, monkeypatch, capsys):
 
 
 def test_the_target_leaves_room_under_the_job_limit(smoke):
-    """The job runs the shard the script chose, and its limit is at least twice
-    the predicted time (a shard has taken 1.5 times its recorded time)."""
+    """The job runs the shard the script chose, and its limit leaves room for one
+    that takes twice its predicted time (1.9 times has been seen) and for 2 min of set-up."""
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     job = workflow["jobs"]["smoke"]
-    assert job["timeout-minutes"] * 60 >= 2 * smoke.TARGET
+    assert job["timeout-minutes"] * 60 >= 2 * smoke.TARGET + 120
     runs = [step.get("run", "") for step in job["steps"]]
     assert sum('smoke_shard.py --markers "$SMOKE_MARKERS"' in r for r in runs) == 1
     (pytest_run,) = [r for r in runs if r.startswith("pytest ")]
