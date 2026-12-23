@@ -52,16 +52,16 @@ hides the gap from the coverage number.
   or a table switching between the two), a loosened limit constant or a changed
   `conftest.py` hook; only the owner approves one (`test-weakening-approved`).
 - **The numbers the shipped models and benchmark plants give are recorded** in
-  `tests/golden/*.json` and compared by `tests/integration/test_golden_numbers.py`.
-  When one fails, find what moved them; rewrite a record
-  (`python scripts/update_golden.py <name>`) only for a change the owner agreed
-  to, never to get green. A new shipped model gets a record in the same change
-  (the test fails on a model without one). The `test integrity` job refuses a
-  changed record until the owner applies `numbers-changed-approved`. The
-  example projects' flowsheet fingerprints are recorded the same way
-  (`tests/golden/fingerprints/projects.json`, rewritten with
-  `update_golden.py --fingerprints`), since a moved one turns every saved
-  study of that plant stale.
+  `tests/golden/*.json` (`tests/integration/test_golden_numbers.py`). When one
+  fails, find what moved it; rewrite a record (`python scripts/update_golden.py
+  <name>`) only for a change the owner agreed to, never to get green, and the
+  `test integrity` job waits for their `numbers-changed-approved`. A new shipped
+  model gets a record in the same change. The example projects' flowsheet
+  fingerprints are recorded the same way (`update_golden.py --fingerprints`),
+  since a moved one turns every saved study of that plant stale. A change that
+  re-records a model redraws its validation figures in the same PR
+  (`python scripts/validation_figures.py --only <names>`): the page shows them
+  as current.
 - **Physical invariants are property tests**: over every shipped model,
   conservation (`check_conservation`) and positivity
   (`test_positivity_properties.py`: no reaction drains a species at zero),

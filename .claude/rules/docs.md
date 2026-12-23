@@ -31,6 +31,7 @@ paths:
   - "docs/model_chemistry.md"
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
+  - "docs/model_validation.md"
   - "docs/public_api.md"
   - "conftest.py"
 ---
@@ -71,6 +72,8 @@ moving content.
   recorded exception and may not grow). Past it, split the page by task into
   sibling pages of the same section; do not shorten it by deleting content a
   reader needs, or move only its tail onto an "advanced" page.
+- **Before pushing a change to a docs page, run `tests/unit/test_docs_structure.py`**: it holds the page
+  budget and the structure checks, which `sphinx-build -W` does not run (a docs-only push skips the unit tier).
 - **When you split a page**: the first part keeps the file name; each new page
   opens with its own setup block so it runs on its own (below); every link to an
   anchor that moved is updated (`sphinx-build -W` reports a missing one); the
