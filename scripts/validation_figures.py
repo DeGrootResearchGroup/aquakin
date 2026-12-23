@@ -81,6 +81,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (the page's la
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
+    "test_asm1_zele_petersen": "drawn with the page's split by model family (#1670): the page is at its line budget",
     "test_biofilm_analytical": _ANALYTICAL,
     "test_bm1_biofilm_benchmark": _BENCHMARK,
     "test_bm3_biofilm_benchmark": _BENCHMARK,

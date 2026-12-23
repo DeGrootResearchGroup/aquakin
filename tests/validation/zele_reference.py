@@ -70,9 +70,9 @@ TABLE5_DEFAULT = {
 TABLE5_CALIBRATED = {**TABLE5_DEFAULT, "muH": 2.8, "muA": 0.31, "bH": 0.5, "bA": 0.02,
                      "KS": 15.0, "KOH": 0.5, "etag": 0.6}
 
-#: Table 6 (p. 31): the measured removal of each, in %, is described to
-#: 94-100 % by the authors' model.
-TABLE6_SHARE_MIN = 94.0
+#: Table 6 (p. 32): the measured removal (%) of each, which the authors' model
+#: describes to 94-100 %.
+TABLE6_MEASURED = {"CODtot": 84.0, "CODsol": 73.0, "TKN": 68.0, "NH4": 58.0}
 
 #: Sludge wasting (Fig. 3, from the operation logbook): (start, end, m3/d).
 WASTE_PULSES = ((0.342, 0.652, 753.0), (1.345, 1.655, 961.0), (2.347, 2.657, 788.0), (5.341, 5.654, 943.0))
