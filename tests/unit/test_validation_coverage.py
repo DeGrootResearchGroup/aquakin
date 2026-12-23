@@ -60,6 +60,7 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_asm1_ammonia_limitation_bsm1.py": (
         "compares the variant with asm1 on BSM1; no data isolates the switch (#1630, step 5)"
     ),
+    "tests/validation/test_asm2d_tud_holten.py": "a recorded finding, no comparison passes",
     "tests/validation/test_asm3_biop_delft_haarlem.py": (
         "partial checks: the anaerobic plateau, poly-P and aerobic PHA at 8 d, and the Haarlem "
         "P/HAc range match; the full comparison doesn't (#1630)"
