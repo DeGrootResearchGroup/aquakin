@@ -117,7 +117,6 @@ from tests.validation.hardenberg_plant import (
     hardenberg_plant,
     particulate_cod,
     steady_at_controlled_solids,
-    with_values,
 )
 from tests.validation.hardenberg_targets import (
     ASSERTED_P_CASE,
@@ -128,7 +127,7 @@ from tests.validation.hardenberg_targets import (
     measured_band,
     simulated_band,
 )
-from tests.validation.plant_steady import total_phosphorus
+from tests.validation.plant_steady import total_phosphorus, with_values
 
 pytestmark = pytest.mark.validation
 

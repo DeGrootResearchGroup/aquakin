@@ -113,8 +113,9 @@ models ASM1, ASM2, ASM2d and ASM3. IWA Scientific and Technical Report No. 9.
 
 import pytest
 
-from tests.validation.holten_plant import holten_plant, steady_at_held_mlss, with_values
+from tests.validation.holten_plant import T_CELSIUS, holten_plant, steady_at_held_mlss
 from tests.validation.holten_targets import P_CASES, RUNS
+from tests.validation.plant_steady import with_values
 
 pytestmark = pytest.mark.validation
 
@@ -141,7 +142,7 @@ def aerobic_steady(model, run):
     """The last aerobic tank's concentrations at ``run``'s steady state."""
     values = run_values(run)
     plant = holten_plant(model, values)
-    steady = steady_at_held_mlss(plant, model, with_values(plant, model, values))
+    steady = steady_at_held_mlss(plant, model, with_values(plant, model, values, T_CELSIUS))
     return steady.streams[("Ae4", "out")].C
 
 

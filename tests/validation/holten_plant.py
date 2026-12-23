@@ -19,7 +19,6 @@ from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
 from tests.validation.plant_steady import model_parameters, steady_holding
-from tests.validation.plant_steady import with_values as _with_values
 
 # --- Table 4: the SIMBA tanks (m3) ------------------------------------------------
 ANAEROBIC = (("An1", 87.5), ("An2", 87.5), ("An3", 80.5))
@@ -170,11 +169,6 @@ def _waste_parameters(plant, params, q_waste):
         params = params.at[plant.parameter_index(name)].set(value)
     return params
 
-
-def with_values(plant, model, values, temperature_c=T_CELSIUS):
-    """The plant's default parameters with the model constants ``values``, every
-    tank at ``temperature_c`` (12 degC by default)."""
-    return _with_values(plant, model, values, temperature_c)
 
 
 def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None):

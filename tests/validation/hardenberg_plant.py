@@ -24,7 +24,6 @@ from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
 from tests.validation.plant_steady import steady_holding
-from tests.validation.plant_steady import with_values as _with_values
 
 # --- Table 1 (p. 2713): volumes (m3) --------------------------------------------
 V_R1 = 1480.0
@@ -224,11 +223,6 @@ def _waste_parameters(plant, params, q_waste):
         params = params.at[plant.parameter_index(name)].set(value)
     return params
 
-
-def with_values(plant, model, values, temperature_c=T_CELSIUS):
-    """The plant's default parameters with the model constants ``values`` and
-    every tank at ``temperature_c`` (17.6 degC by default)."""
-    return _with_values(plant, model, values, temperature_c)
 
 
 def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None):
