@@ -31,6 +31,7 @@ paths:
   - "docs/model_chemistry.md"
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
+  - "docs/model_validation.md"
   - "docs/public_api.md"
   - "conftest.py"
 ---
