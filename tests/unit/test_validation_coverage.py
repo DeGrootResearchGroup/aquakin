@@ -60,6 +60,7 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_asm1_ammonia_limitation_bsm1.py": (
         "compares the variant with asm1 on BSM1; no data isolates the switch (#1630, step 5)"
     ),
+    "tests/validation/test_asm2d_tud_holten.py": "a recorded finding, no comparison passes",
     "tests/validation/test_asm1_zele_petersen.py": (
         "partial: sludge, solids and mean effluent match; NH4 removal and the ammonium dynamics miss (#1630)"
     ),
