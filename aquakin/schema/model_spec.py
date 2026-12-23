@@ -17,6 +17,7 @@ from pydantic.types import AllowInfNan
 # The valid keys, specials and fractions below are defined once, in core, by the
 # runtime that consumes them, so the schema validators and the runtime builders
 # can never disagree.
+from aquakin.core.declared_composition import content_unit_issue
 from aquakin.core.gases import GAS_LIBRARY as _GAS_LIBRARY
 from aquakin.core.gases import VALID_VOLATILE_FRACTIONS as _VALID_VOLATILE_FRACTIONS
 from aquakin.core.hints import did_you_mean
@@ -988,6 +989,47 @@ def _check_composition_declared(species: list[SpeciesSpec]) -> None:
         )
 
 
+def _warn_composition_units(
+    species: list[SpeciesSpec], parameters: dict[str, ParameterSpec]
+) -> None:
+    """Warn of each composition content written with parameters whose unit
+    cannot be derived, or is not the ratio a content has, so it is read as
+    written (:func:`~aquakin.core.declared_composition.content_unit_issue`).
+
+    A content is grams of its quantity per gram (or mole) of the species'
+    measure; one written with parameters is converted from the units they
+    declare. A content that does not parse, or names something other than a
+    model-level parameter, is left to the compiler, which refuses it.
+
+    Warns
+    -----
+    ModelFileWarning
+        Naming the species, the quantity, the content, the unit found and the
+        unit expected.
+    """
+    units = {name: p.units for name, p in parameters.items()}
+    for sp in species:
+        for quantity, content in (sp.composition or {}).items():
+            if not isinstance(content, str):
+                continue
+            try:
+                tree = parse_rate_expression(content)
+            except ParseError:
+                continue
+            if not set(tree.param_names()) <= set(units):
+                continue
+            issue = content_unit_issue(tree, sp.units, units)
+            if issue is not None:
+                warnings.warn(
+                    f"species '{sp.name}' (in {sp.units!r}) gives its {quantity} content as "
+                    f"{content!r}, {issue}; it is read as written. A content is the grams of "
+                    f"{quantity} per gram (or mole) of the species' measure: declare the units "
+                    f"of the parameters in it so it can be converted.",
+                    ModelFileWarning,
+                    stacklevel=2,
+                )
+
+
 def _check_lumped_tss(species: list[SpeciesSpec]) -> None:
     """At most one species is the lumped TSS state, and it is particulate.
 
@@ -1125,6 +1167,7 @@ class ModelSpec(BaseModel):
         _check_populations(self.populations, species_set)
         _check_composition_declared(self.species)
         _check_lumped_tss(self.species)
+        _warn_composition_units(self.species, self.parameters)
 
         # Bare-identifier namespace collisions. Within a rate expression the
         # parser sees `name` as a parameter or expression reference; species
