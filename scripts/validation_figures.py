@@ -95,6 +95,7 @@ NO_FIGURE = {
     "test_plantwide_nitrite_bsm1": _PLANTWIDE,
     "test_primclar_vs_bsm2_reference": _BENCHMARK,
     "test_takacs_vs_bsm1_reference": _BENCHMARK,
+    "test_wats_sewer_carbon": "its figure (the respirometer OUR curves against Vollertsen and Nielsen) is not drawn yet",
 }
 
 
