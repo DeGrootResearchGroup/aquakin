@@ -1,7 +1,8 @@
 """The model validation page and its figures stay in step with the validation tests.
 
-``docs/model_validation.md`` shows figures that ``scripts/validation_figures.py``
-draws from the cases of ``tests/validation/``. Drawing them takes minutes (the
+``docs/model_validation.md`` and its family pages, ``docs/validation_*.md``,
+show figures that ``scripts/validation_figures.py`` draws from the cases of
+``tests/validation/``. Drawing them takes minutes (the
 ``slow`` ``tests/integration/test_validation_figures.py`` does), so here only
 what can go stale without a solve is checked: every validation module has a
 figure or a stated reason for none, every figure is committed and shown on the
@@ -20,6 +21,7 @@ from tests.script_repo import load_script
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "model_validation.md"
+FAMILY_PAGES = sorted((ROOT / "docs").glob("validation_*.md"))
 IMAGES = ROOT / "docs" / "images" / "validation"
 
 figures = load_script("validation_figures")
@@ -30,8 +32,9 @@ def _validation_modules():
 
 
 def _page_images():
-    """The validation images the page shows, by figure name."""
-    return set(re.findall(r"images/validation/([\w-]+)\.png", PAGE.read_text()))
+    """The validation images the pages show, by figure name."""
+    text = "".join(page.read_text() for page in (PAGE, *FAMILY_PAGES))
+    return set(re.findall(r"images/validation/([\w-]+)\.png", text))
 
 
 def test_every_validation_module_has_a_figure_or_a_reason_for_none():
@@ -48,8 +51,13 @@ def test_every_figure_is_committed_and_shown_on_the_page():
 
 
 def test_the_page_is_in_the_models_section():
-    assert "model_validation" in (ROOT / "docs" / "models.md").read_text()
+    models = (ROOT / "docs" / "models.md").read_text()
+    assert "model_validation" in models
     assert "(model_validation.md)" in (ROOT / "docs" / "model_catalog.md").read_text()
+    assert FAMILY_PAGES, "the family pages are docs/validation_*.md"
+    for page in FAMILY_PAGES:
+        assert page.stem in models, page.name
+        assert f"({page.name})" in PAGE.read_text(), page.name
 
 
 class _Fit:

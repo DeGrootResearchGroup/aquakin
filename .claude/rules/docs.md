@@ -32,6 +32,10 @@ paths:
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
   - "docs/model_validation.md"
+  - "docs/validation_oxidation_sewers.md"
+  - "docs/validation_activated_sludge.md"
+  - "docs/validation_nitrogen.md"
+  - "docs/validation_digestion_precipitation.md"
   - "docs/public_api.md"
   - "conftest.py"
 ---
