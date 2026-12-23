@@ -101,13 +101,21 @@ The aerobic and anoxic uptake phases are not tested: across the unreported
 heterotroph biomass, slowly degradable COD and temperature, their misfit
 ranges from −7 to +25 g P/m³.
 
+In Makinia et al.'s (2005) batch tests, the specific nitrification rate rises
+with temperature from 10 to 20 °C as measured (slope 0.108–0.109 /K against
+0.107 ± 0.015); its absolute value is undetermined, because the batch DO is not
+stated. Of the two nitrate-uptake tests, one is within 20 % but cannot detect
+too fast a rate, and the other is undetermined.
+
 A whole-plant check (Rieger's Tüffenwies pilot, Fig. 10) put 3 of 9 tank means
 inside bands set beforehand; it is not used as evidence: only the average
 influent is tabulated and the result flips with the wastage flow (#1630).
 
-**Source.** Rieger, L., Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2001).
+**Sources.** Rieger, L., Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2001).
 The EAWAG Bio-P module for activated sludge model No. 3. *Water Res.* 35(16),
-3887–3903.
+3887–3903. Makinia, J., Rosenwinkel, K.-H. & Spering, V. (2005). Long-term
+simulation of the activated sludge process at the Hanover-Gümmerwald pilot
+WWTP. *Water Res.* 39(8), 1489–1502.
 
 ## asm2d
 

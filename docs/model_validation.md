@@ -33,6 +33,25 @@ Every shipped model that declares its species' composition is also checked to
 conserve that COD, nitrogen and phosphorus in every reaction (to 0.1 %). The models themselves
 are described in the [model catalogue](model_catalog.md).
 
+## In short
+
+- **Implemented as published, checked rate by rate or to a benchmark's
+  precision:** `asm1` and `adm1` (the IWA benchmarks BSM1 and BSM2), `asm3`
+  (every rate against an independent transcription of ASM3), `asm2d_tud`'s
+  PAO rates, and calcite in `precipitation_struvite_calcite`. The other models
+  are checked in part, or only through how well they describe their data.
+- **Compared with plant or field data:** only `wats_sewer`, on sulfide formed
+  in a force main. Every other comparison is with laboratory batches, pilot or
+  enrichment reactors, or a benchmark simulation; none yet follows a
+  full-scale plant over time.
+- **Not validated** (no comparison with measurements that the model passes):
+  `asm1_ammonia_limitation`, `asm3_biop`, `asm2d_chemp` and the three
+  `precipitation_metal_phosphate` models. `asm1`, `asm2d` and `adm1` are
+  compared with benchmark simulations only.
+
+The tables below give each model's evidence, where it was tested and how close
+it came; each family's page has the figures.
+
 ## Evidence levels
 
 - **Independent data:** measurements the model's constants were not fitted to.
