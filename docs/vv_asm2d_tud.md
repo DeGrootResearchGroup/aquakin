@@ -3,7 +3,8 @@
 **Verified** rate by rate against the TUD model's published equations.
 **Validated in the literature** at full scale by its authors; here, on the
 laboratory cycles its stoichiometry came from, and at the Hardenberg plant
-with the authors' constants (the defaults meet 2 of 9 measured quantities).
+with the authors' constants (the defaults meet 2 of 9 measured quantities). At
+the Holten plant it does not nitrify, with the defaults or the paper's set.
 
 ASM2d with the Delft (TUD) metabolic model of the phosphorus-accumulating
 organisms, as given in Meijer (2004). Part of
@@ -141,6 +142,30 @@ The nine quantities whose measured band does not reach zero, each as model
 over measured average; grey is the measured average ± one standard deviation.
 ```
 
+**At full scale, WWTP Holten** (van Veldhuizen et al. 1999: two days of
+sampling, the zone ends of their Fig. 3 and their calibrated simulation,
+Table 8), at steady state on the averaged inputs with the mixed liquor held at
+the measured 6.5 g/L: the model **does not nitrify**, a recorded finding rather
+than a validation.
+
+- With the default constants the aerated phosphate falls to about 0.003 g
+  P/m³, below the 0.01 at which the nitrifiers' growth is limited, and they
+  wash out: aerobic ammonium 42 against 0 measured, nitrate 0.01 against
+  14.3 g N/m³.
+- With the paper's whole published constant set, temperature coefficients
+  included, it does not nitrify either (aerobic ammonium 41 g N/m³), where the
+  paper's own simulation did (aerobic nitrate 14.1). So the constants are not
+  the reason; the cause is not established. It may be the change from the
+  1999 equations to Meijer's 2004 revision, which this model follows, or a
+  detail of the set-up the paper does not give.
+- No steady state found nitrifies: started from a nitrifying state at the same
+  constants, the plant loses its nitrifiers within about 200 days. Nothing
+  passes a band: 0 of 7 measured quantities with either set, 0 of 9 of the
+  paper's simulated values.
+- Not asserted: with the nitrifiers' phosphate affinity at 0.001 g P/m³
+  (Meijer et al.'s 2001 value at Hardenberg), the paper's set nitrifies and
+  meets 3 of the 7 measured quantities.
+
 ## Calibration checks
 
 A few of the model's own rate constants, fitted within their literature ranges
@@ -156,6 +181,9 @@ values.
 - The aerobic and anoxic phases need calibration to a given sludge.
 - At full scale (Hardenberg), the defaults under-denitrify and take up
   phosphate too early; the authors' constants for that plant close it.
+- At Holten it does not nitrify, with the defaults or the paper's own set, for
+  a reason not established: check nitrification before relying on it at a
+  plant with low aerated phosphate.
 
 ## Sources
 

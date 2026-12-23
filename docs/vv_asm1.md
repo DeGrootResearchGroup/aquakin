@@ -81,8 +81,9 @@ What misses:
   calibrated constants, against the authors' 1.3;
 - the ammonium removal, and the nitrifiers' share of the sludge (two thirds of
   the authors');
-- with the defaults, the effluent readily biodegradable COD, which stays well
-  below the measured (not one of the tested checks; the figure shows it).
+- with the defaults, the effluent readily biodegradable COD: about 1–2
+  against 4–8 g COD/m³ measured (not one of the tested checks; the figure
+  shows it).
 
 The oxygen dominates the misses: at 1 g O₂/m³ the nitrifiers wash out, at 3
 the ammonium bias changes sign. Neither run, nor the authors' own simulation,
