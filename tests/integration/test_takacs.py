@@ -539,16 +539,15 @@ def test_lumped_tss_mass_balance_notes_approximate_nitrogen(transient_balances):
 
 
 def test_inventory_caveats_name_n_and_p_only_in_lumped_mode(asm1):
-    """``inventory_caveats`` is the declared interface the balance reads: N and P
-    for a lumped_tss settler, nothing for per_species."""
-    from aquakin.plant.units import ApproximateInventoryUnit
-
+    """The declared layout's caveats are what the balance reads: N and P for a
+    lumped_tss settler, on every layer's TSS entry, and nothing for
+    per_species."""
     kw = dict(model=asm1, area=1500.0, height=4.0, overflow_Q=18446.0)
     lumped = TakacsClarifier(name="a", composition_mode="lumped_tss", **kw)
     exact = TakacsClarifier(name="b", composition_mode="per_species", **kw)
-    assert isinstance(lumped, ApproximateInventoryUnit)
-    assert sorted(lumped.inventory_caveats()) == ["N", "P"]
-    assert exact.inventory_caveats() == {}
+    assert all(e.approximate for e in lumped.state_layout().entries)
+    assert sorted(lumped.state_layout().caveats()) == ["N", "P"]
+    assert exact.state_layout().caveats() == {}
 
 
 @pytest.mark.parametrize("interface_flux", ["takacs", "godunov"])

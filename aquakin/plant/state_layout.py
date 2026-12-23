@@ -166,12 +166,26 @@ class StateLayout:
                 out[row, index[sp]] += weight
         return out
 
-    def species_head(self, species: Sequence[str]) -> bool:
-        """Whether the layout starts with ``species``' concentrations, unprefixed
-        and in that order (so the state can be indexed by species)."""
+    def species_head(self, model: CompiledModel) -> bool:
+        """Whether the layout starts with ``model``'s species as concentrations:
+        unprefixed, in the model's order, each in the model's own unit and
+        carrying itself (so the state can be indexed by species). A head that
+        holds something else per species (a delay's loads) is not one.
+
+        Parameters
+        ----------
+        model : CompiledModel
+            The unit's model.
+
+        Returns
+        -------
+        bool
+        """
+        species = model.species
         head = self.entries[: len(species)]
         return len(head) == len(species) and all(
-            e.name == sp and e.carries == ((sp, 1.0),) for e, sp in zip(head, species, strict=True)
+            e.name == sp and e.carries == ((sp, 1.0),) and e.unit == model.units_of(sp)
+            for e, sp in zip(head, species, strict=True)
         )
 
 

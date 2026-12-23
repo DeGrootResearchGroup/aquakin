@@ -48,7 +48,10 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   bromate from it.
 
   **Validated:**
-  - The steady-state ozone decay of Haag & Hoigné (1983), Table I.
+  - The steady-state ozone decay of Haag & Hoigné (1983), Table I: 0.69–1.00
+    of the measured rate constant, median 0.86. The model is low throughout,
+    and lowest (0.69–0.76) at pH 5.5–6.7, the pH of the bromite-route run
+    below.
   - The bromate against ozone exposure of von Gunten & Hoigné (1994),
     Fig. 10, both with the OH radicals scavenged (the molecular pathway, with
     `C_T` at zero) and without (0.90–1.02 of the measured bromate, with
@@ -286,7 +289,7 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   dissolved oxygen. Ammonia oxidation is Monod in free ammonia with the
   published affinity of 0.2 g N/m³, estimated in a nitritation reactor at
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
-  AOB, so for a mainstream plant use `asm3_2step_n2o_nhx`. The N₂O production
+  AOB, so for a mainstream plant use `asm3_2step_n2o_nhx` (or `asmn_n2o`). The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
   it with temperature. **Validation:** the three N₂O models reproduce the
   N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
@@ -320,6 +323,21 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
 : The Activated Sludge Model for Nitrogen (ASMN) of Hiatt & Grady (2008), an
   ASM1-based model, with its ammonia oxidation replaced by the two-pathway AOB
   model of Pocquet et al. (2016). Both microbial groups make N₂O.
+  The first AOB step, ammonia to hydroxylamine, keeps the ASMN ammonia
+  oxidation rate law (process R9) and its constants: free ammonia is the
+  substrate (affinity `K_NH3_AOB` 0.0075 g N/m³) with substrate inhibition
+  (`KI9FA`, 1 g N/m³), free nitrous acid inhibits (`KI9FNA`, 0.1 g N/m³), and
+  the oxygen affinity is 0.6 g O₂/m³. With it the AOB nitrify at mainstream
+  pH and temperature: a 10-day-SRT chemostat at pH 7, 20 °C and DO 2 settles
+  at the 0.92 g N/m³ of ammonia the law gives in closed form (Hiatt & Grady
+  report 0.9 for their single-tank case), and BSM1 nitrifies to about
+  1.5 g N/m³. The trade-off is at high free ammonia: in the Pocquet et al.
+  (2016) batch tests (about 2 g N/m³ of free ammonia) the inhibition holds
+  ammonia oxidation to 0.40–0.50 times the rate of the uninhibited Monod law
+  those authors fitted, who did not consider ammonia inhibition. The N₂O
+  emission factors of those tests are unchanged, as they are ratios to the
+  ammonia oxidized. `KI9FA` and `KI9FNA` are ordinary parameters, so a user
+  with high-ammonia data can recalibrate them.
   Heterotrophs denitrify in four steps (NO₃ → NO₂ → NO → N₂O → N₂), each with
   its own anoxic growth factor and nitric oxide inhibition, so anoxic zones can
   both produce and consume N₂O. AOB produce N₂O by the NN and ND pathways. NOB
@@ -328,11 +346,17 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonia and free nitrous acid follow the `pH` and `T` conditions. State names
   follow ASM1 where the meaning is the same, but nitrate is `SNO3` and `SNO`
   is nitric oxide. Rate constants are the published 20 °C values. Only the AOB
-  growth rate carries a temperature correction. The salt, inhibitor, and
+  growth rate carries a temperature correction, and with it the AOB rates
+  derived from it (ammonia and hydroxylamine oxidation and both N₂O
+  pathways). Heterotroph growth, NOB growth, every decay rate, hydrolysis,
+  ammonification and assimilative nitrate reduction have none, so at other
+  than 20 °C those rates must be supplied. The salt, inhibitor, and
   priority-pollutant extensions of ASMN are not included. The nitrogen demand
   that drives assimilative nitrate reduction is written in g N, correcting the
   mixed units of the published equations. Its AOB N₂O validation, and its
-  limits at low nitrite, are those of `asm3_2step_n2o`.
+  limits at low nitrite, are those of `asm3_2step_n2o`; matching the NO of
+  the Pocquet tests needs a 4.7-fold NO affinity of hydroxylamine
+  oxidoreductase rather than 2.7-fold.
   *(19 species, 20 reactions.)*
 
 `asm3_2step_anammox`

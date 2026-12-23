@@ -111,28 +111,14 @@ paths:
   `gas_detail["gas_export_<q>"]`, integrated from its `gas_export`) and
   **accumulation** (ΔInventory across every unit — reactor / clarifier
   / digester liquid+headspace at `V_liq`/`V_gas` / storage / Takács blanket).
-  `_unit_inventory` **dispatches on unit-implemented contracts, never on private
-  state layout** (#505): a unit whose state layout is non-trivial declares
-  **`component_inventory(state, content, params)`** returning its own
-  `{component: grams}` — the layered **`TakacsClarifier`** (blanket summed over
-  layers, both `composition_mode`s + `soluble_holdup`) and the
-  **`ADM1DigesterUnit`** (liquid states at `V_liq`, the three gas-headspace states
-  at `V_gas`, via its own `_state_volume_vector(params)` which its `reaction_volumes`
-  also reuses for the reaction integral), the **`SBRUnit`** (the tank at its
-  `V`, plus a `feed="storage"` holding volume, `[C_s, V_s]` at the state's
-  tail: an inflow the unit holds is inventory, so the balance needs no SBR
-  case), and the **`HydraulicDelayUnit`** (its held loads in transit, `tau·L`, at the
-  run's `"<unit>.tau"`). A unit holding a single well-mixed
-  liquid volume (`StorageTank` / `MBRUnit`, whose states are
-  `[C…, scalar(s)]`) instead declares that volume through **`liquid_volume(state)`**,
-  so its inventory is `V·C` (`PrimaryClarifier` too, returning its fixed `volume`,
-  since its filter state trails the concentrations); a plain concentration-vector
-  unit (`CSTRUnit`) falls through to the generic `volume·C`. This completes the
-  inversion `liquid_volume` started — the balance no longer reaches into
-  `_part_block_size` / `_n_part` / `param_index["V_gas"]` etc., and a unit with a
-  new state representation participates by implementing `component_inventory`
-  rather than editing the balance helper. Contract covered by
-  `test_mass_balance_plant.py::test_stateful_units_own_their_component_inventory`.
+  `_unit_inventory` **reads each unit's declared layout, never its private
+  state or its size** (#505, #1627): `layout_inventory` (`plant/state_layout.py`)
+  is `(state · V[compartment]) @ carries @ content`, from the unit's
+  `state_layout()` and `compartment_volumes(state, params)`. A unit with a new
+  state representation declares its entries (where each is held, what it
+  carries); never add a per-unit branch to the balance. Covered by
+  `test_mass_balance_plant.py::test_stateful_units_own_their_component_inventory`
+  and `tests/integration/test_unit_state_layout.py`.
   `imbalance = in − out − gas − accumulation` is the closure; `mb["N"]`,
   `mb.closed(rtol)`, `mb.summary()`, `mb[q].relative_imbalance`. The
   per-name breakdowns (`inflow_by_source`, `outflow_by_outlet`,
@@ -156,14 +142,13 @@ paths:
   otherwise accurate to the `t_eval` sampling. **Exception: a lumped-TSS
   inventory is approximate in N and P, and the balance must say so.** A
   `TakacsClarifier` with `composition_mode="lumped_tss"` has no blanket
-  composition, so `component_inventory` values its N/P at the model-default
+  composition, so its layout carries the blanket's N/P at the model-default
   solids composition (COD is exact); off steady state that leaves an N/P
   closure error that does not shrink with `t_eval` (2.2e-3 relative N on BSM1,
   days 1–3 from the warm start; zero at steady state). Do not tighten a
   transient N/P closure test on such a plant; use `per_species` or balance at
-  steady state. A unit whose inventory only estimates a component declares
-  `units.ApproximateInventoryUnit` (`inventory_caveats() -> {component: note}`)
-  and `mass_balance` copies each note into that component's
+  steady state. A unit whose inventory only estimates a component marks the
+  entry's `approximate` (`StateLayout.caveats()`), and `mass_balance` copies each note into that component's
   `ComponentBalance.notes` (printed by `summary()`); never detect the case by
   probing a unit's class or private state. **The closure cannot see a
   non-conserving model**: the gas term is what the reactions remove, so mass a

@@ -16,6 +16,9 @@ model:
     supplies growth nitrogen when ammonia runs out.
 
     AOB oxidize free ammonia to hydroxylamine (NH2OH), then to NO and nitrite.
+    The first step keeps the ASMN ammonia oxidation rate law (process R9):
+    free ammonia is the substrate, with substrate inhibition at high free
+    ammonia and inhibition by FNA, at the ASMN affinities.
     N2O comes from two AOB pathways: NO reduction coupled to NH2OH oxidation
     (the NN pathway) and FNA reduction coupled to NH2OH oxidation (the ND
     pathway). The ND pathway rises as dissolved oxygen falls, to a maximum,
@@ -172,14 +175,19 @@ parameters:
   Y_AOB:        {value: 0.15,   units: "g_COD/g_N", bounds: [0.05, 0.4],      transform: logit, reference: "Pocquet et al. (2016), Table 5"}
   eta_ND:       {value: 0.25,   units: "-",         bounds: [0.01, 1.0],      transform: logit, reference: "Pocquet et al. (2016), Table 5"}
   eta_NN:       {value: 0.0015, units: "-",         bounds: [1.0e-5, 0.1],    transform: logit, reference: "Pocquet et al. (2016), Table 5"}
-  K_NH3_AOB:    {value: 0.20,   units: "g_N/m3",    bounds: [0.01, 2.0],      transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
+  # Ammonia oxidation (AMO) follows ASMN process R9 (Hiatt & Grady 2008,
+  # Table 3): free-ammonia substrate with Andrews (Haldane) self-inhibition,
+  # FNA inhibition and its own oxygen affinity, with the Table 2 constants.
+  K_NH3_AOB:    {value: 0.0075, units: "g_N/m3",    bounds: [1.0e-4, 2.0],    transform: positive_log, reference: "Hiatt & Grady (2008), Table 2 (K_FA)"}
+  KI9FA:        {value: 1.0,    units: "g_N/m3",    bounds: [0.01, 100.0],    transform: positive_log, reference: "Hiatt & Grady (2008), Table 2"}
+  KI9FNA:       {value: 0.1,    units: "g_N/m3",    bounds: [1.0e-3, 10.0],   transform: positive_log, reference: "Hiatt & Grady (2008), Table 2"}
   K_NH2OH_AOB:  {value: 0.90,   units: "g_N/m3",    bounds: [0.05, 10.0],     transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   K_HNO2_AOB:   {value: 0.004,  units: "g_N/m3",    bounds: [1.0e-4, 0.1],    transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   K_NO_AOB_HAO: {value: 3.0e-4, units: "g_N/m3",    bounds: [1.0e-5, 0.01],   transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   K_NO_AOB_NN:  {value: 0.008,  units: "g_N/m3",    bounds: [1.0e-4, 0.5],    transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   KI_O2_AOB:    {value: 0.8,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   K_O2_AOB_ND:  {value: 0.5,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
-  K_O2_AOB_1:   {value: 1.0,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
+  K_O2_AOB_1:   {value: 0.6,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log, reference: "Hiatt & Grady (2008), Table 2 (K_O,A1)"}
   K_O2_AOB_2:   {value: 0.6,    units: "g_O2/m3",   bounds: [0.05, 10.0],     transform: positive_log, reference: "Pocquet et al. (2016), Table 5"}
   # Near-step ammonium switch on AOB growth: growth stops only when SNH = 0.
   K_NH_limit:   {value: 1.0e-12, units: "g_N/m3",   bounds: [1.0e-14, 1.0e-6], transform: positive_log, reference: "Pocquet et al. (2016), Table 3"}
@@ -205,7 +213,7 @@ expressions:
   # q_AMO = q_HAO = muAOB / Y_AOB; the N2O rates scale q_HAO by eta_NN, eta_ND. ---
   q_AOB_HAO: "muAOB / Y_AOB"
   f_O2_ND: "[SO] / (K_O2_AOB_ND + (1 - 2 * (K_O2_AOB_ND / KI_O2_AOB) ** 0.5) * [SO] + [SO] * [SO] / KI_O2_AOB)"
-  R_AMO: "q_AOB_HAO * [SO] / ([SO] + K_O2_AOB_1) * S_FA / (S_FA + K_NH3_AOB) * [XB_AOB]"
+  R_AMO: "q_AOB_HAO * [SO] / ([SO] + K_O2_AOB_1) * S_FA / (K_NH3_AOB + S_FA + S_FA * S_FA / KI9FA) * KI9FNA / (KI9FNA + S_FNA) * [XB_AOB]"
   R_HAO_growth: "muAOB * [SO] / ([SO] + K_O2_AOB_2) * [SNH2OH] / ([SNH2OH] + K_NH2OH_AOB) * [SNH] / ([SNH] + K_NH_limit) * [XB_AOB]"
   R_HAO_NO: "q_AOB_HAO * [SO] / ([SO] + K_O2_AOB_2) * [SNO] / ([SNO] + K_NO_AOB_HAO) * [XB_AOB]"
   R_NN: "q_AOB_HAO * eta_NN * [SNH2OH] / ([SNH2OH] + K_NH2OH_AOB) * [SNO] / ([SNO] + K_NO_AOB_NN) * [XB_AOB]"

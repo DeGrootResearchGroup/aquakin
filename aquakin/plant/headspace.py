@@ -308,18 +308,6 @@ class HeadspaceDigesterUnit(
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
         return {self.output_port: total_flow(input_flows[name] for name in self.input_port_names)}
 
-    def component_inventory(self, state, content, params):
-        """Canonical-component inventory (``{component: grams}``): the liquid at
-        ``V_liq`` and the headspace at ``V_gas``, each gas valued with the
-        content of the species it is carried as."""
-        n = self.n_species
-        sv = np.asarray(state)
-        gas_species = np.zeros(n)
-        np.add.at(gas_species, np.asarray(self._gas_index), sv[n:])
-        volume = float(self._size("volume", params))
-        held = sv[:n] * volume + gas_species * float(self._size("gas_volume", params))
-        return {comp: float(np.dot(held, vec)) for comp, vec in content.items()}
-
     def coupling_pattern(self):
         """Structural sparsity: the model's kinetics, plus the gas phase.
 

@@ -21,6 +21,7 @@ from aquakin.plant import Aeration
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.plant import Plant
+from aquakin.plant.state_layout import StateLayout
 
 
 def _do_controller(asm1, signal_name):
@@ -49,6 +50,12 @@ class _SignalConsumer:
 
     def initial_state(self):
         return jnp.zeros((0,))
+
+    def state_layout(self):
+        return StateLayout()
+
+    def compartment_volumes(self, state, params):
+        return {}
 
     def compute_outputs(self, t, state, inputs, params):
         return {}
@@ -128,6 +135,12 @@ def test_unknown_publisher_skips_validation(asm1):
 
         def initial_state(self):
             return jnp.zeros((0,))
+
+        def state_layout(self):
+            return StateLayout()
+
+        def compartment_volumes(self, state, params):
+            return {}
 
         def rhs(self, t, state, inputs, params, signals=None):
             return jnp.zeros((0,))

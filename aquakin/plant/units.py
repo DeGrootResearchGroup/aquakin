@@ -173,6 +173,43 @@ def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
 
 
 @runtime_checkable
+class _DeclaresStateLayout(Protocol):
+    """The two members of the :class:`Unit` contract that declare a state's
+    layout, checked when a unit is added."""
+
+    def state_layout(self) -> StateLayout: ...
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict: ...
+
+
+def check_state_layout(unit) -> None:
+    """Refuse a unit that does not declare its state layout, or whose layout
+    disagrees with its ``state_size``.
+
+    Raises
+    ------
+    TypeError
+        If the unit has no ``state_layout()`` / ``compartment_volumes()``.
+    ValueError
+        If its layout has a different number of entries than its state.
+    """
+    name, state_size = unit.name, unit.state_size
+    if not isinstance(unit, _DeclaresStateLayout):
+        raise TypeError(
+            f"unit '{name}' ({type(unit).__name__}) declares no state layout: "
+            "give it state_layout() and compartment_volumes(state, params) -- inherit "
+            "DeclaredStateUnit and list its entries with species_block / scalar "
+            "(aquakin.plant.state_layout), or inherit StatelessUnit for a unit with no state."
+        )
+    size = unit.state_layout().size
+    if size != state_size:
+        raise ValueError(
+            f"unit '{name}' has state_size {state_size} but its "
+            f"state_layout() declares {size} entries: declare one entry per state."
+        )
+
+
+@runtime_checkable
 class Unit(Protocol):
     """A plant unit operation.
 
@@ -199,6 +236,16 @@ class Unit(Protocol):
       a short name such as ``V`` or ``integral`` for anything else, a dotted
       prefix for a repeated block (``layer3.XS``, ``film1.SNH``). Stored
       results key a unit's state by these names, never by position.
+    - :meth:`state_layout` — the declared :class:`~aquakin.plant.state_layout.StateLayout`:
+      for each state entry its name, phase, unit, and the compartment and
+      species content it holds. Everything that reads what a state means (the
+      mass balance's inventory, species indexing, the steady clamp) reads it
+      here, never from the state's size. :class:`DeclaredStateUnit` derives
+      ``state_size`` and ``state_names`` from it; :class:`StatelessUnit` gives
+      the empty layout.
+    - :meth:`compartment_volumes` — ``{compartment: volume}`` for each
+      compartment the layout names, at a ``state`` and the unit's ``params``
+      (traceable; an empty dict when no entry holds material).
     - :meth:`compute_outputs` — given the current ``t``, internal ``state``,
       input streams, and the control-signal bus, return the output streams.
       Called by the plant in topological order on every RHS evaluation. It
@@ -236,21 +283,13 @@ class Unit(Protocol):
       expression controller, whose bare names may be signals).
     - :class:`PHOperating` (``operating_pH``) -- exposes its state-derived pH to a
       pH-coupled interface translator.
-    - :class:`LiquidVolumeUnit` (``liquid_volume``) -- a single well-mixed liquid
-      volume whose state leads with its concentration vector, read by the
-      results-level mass balance and the per-species readers.
     - :class:`FixedVolumeUnit` (``volume``) -- has a fixed liquid volume setting
       (m³), read by the reactor sizing and warm starts and by the heat-balance
       temperature model.
-    - :class:`ComponentInventoryUnit` (``component_inventory``) -- owns its
-      COD/N/P inventory for a non-concentration-vector state layout.
     - :class:`GasExportUnit` (``gas_export``) -- vents material through its own
       gas phase (a digester headspace), for the mass balance's gas term.
     - :class:`BiogasHeadspaceUnit` (``biogas``) -- its headspace vents biogas,
       which :meth:`Plant.digester_gas` reports.
-    - :class:`ApproximateInventoryUnit` (``inventory_caveats``) -- names the
-      components its inventory only approximates, with why, for the mass
-      balance to report.
     - :class:`CycleEventSource` (``cycle_events``) -- schedules located phase
       events (an SBR's fill/react/settle/decant boundaries).
     - :class:`InletFlowCheckedUnit` (``check_inlet_flows``) -- requires its
@@ -298,9 +337,6 @@ class Unit(Protocol):
       from a feedback loop it does not supply (a DO setpoint, a feedback dose);
       the plant adds the PI controller the returned :class:`ControlLoop`
       describes.
-    - :class:`SignedStateUnit` (``signed_states``) -- has states that may be
-      negative (a controller's integral), which the steady-state solve does not
-      clamp to zero.
     - :class:`PlantTimeUnitAware` (``set_time_unit``) -- told the plant's time
       unit before a solve, so it can convert rates or built-in constants that
       are in another time unit (a kinetic model's rates, a UV reactor's
@@ -338,6 +374,10 @@ class Unit(Protocol):
     def initial_state(self) -> jnp.ndarray: ...
 
     def state_names(self) -> tuple[str, ...]: ...
+
+    def state_layout(self) -> StateLayout: ...
+
+    def compartment_volumes(self, state: jnp.ndarray, params) -> dict: ...
 
     def compute_outputs(
         self,
@@ -537,25 +577,12 @@ class PHOperating(Protocol):
 
 
 @runtime_checkable
-class LiquidVolumeUnit(Protocol):
-    """A unit holding a single well-mixed liquid volume, with state
-    ``[C..., one-or-more scalars]``: a variable-volume storage tank / MBR / SBR,
-    or the primary clarifier with its filtered-flow state. The results-level
-    mass balance weights ``C`` by this volume to get the unit's component
-    inventory, and the plant reads the concentration head by species."""
-
-    def liquid_volume(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
-
-
-@runtime_checkable
 class FixedVolumeUnit(Protocol):
     """A unit with a fixed liquid volume, its ``volume`` setting (m³): a CSTR,
     the digester, an MBR, a storage tank, the Takacs clarifier (area × height).
 
-    It differs from :class:`LiquidVolumeUnit`, which reads a volume from the
-    *state* (``liquid_volume(state)``, for a tank whose level varies) and
-    promises a state that leads with the concentration vector. This one
-    promises only the setting: :meth:`Plant.activated_sludge_reactors` requires
+    It promises only the setting (a tank whose level varies declares its
+    volume in ``compartment_volumes`` instead): :meth:`Plant.activated_sludge_reactors` requires
     it of a reactor by default (sizing and warm starts read it), and the
     heat-balance temperature model gives each unit with a positive one a
     temperature state. A reader that has the plant's parameters takes the
@@ -565,18 +592,6 @@ class FixedVolumeUnit(Protocol):
     volume: float
 
     def volume_at(self, params_unit) -> float | jnp.ndarray: ...
-
-
-@runtime_checkable
-class ComponentInventoryUnit(Protocol):
-    """A unit that owns its component (COD/N/P) inventory, for a state layout that
-    is not a plain concentration vector (the layered Takacs settler, the ADM1
-    digester with its gas headspace). Takes precedence over the generic
-    ``volume * C`` inventory in the mass balance."""
-
-    def component_inventory(
-        self, state: jnp.ndarray, content: dict, params: jnp.ndarray
-    ) -> dict: ...
 
 
 @runtime_checkable
@@ -628,17 +643,6 @@ class BiogasHeadspaceUnit(Protocol):
     ``params``, so it does not need to know how the unit holds its gas phase."""
 
     def biogas(self, state: jnp.ndarray, params=None) -> Biogas: ...
-
-
-@runtime_checkable
-class ApproximateInventoryUnit(Protocol):
-    """A unit whose ``component_inventory`` is exact for some components only (the
-    Takacs settler in ``lumped_tss`` mode values its blanket's N and P with an
-    assumed solids composition). The mass balance attaches each returned note to
-    that component's closure, so a user knows the closure there is approximate
-    rather than exact to the ``t_eval`` sampling."""
-
-    def inventory_caveats(self) -> dict: ...
 
 
 @runtime_checkable
@@ -1042,16 +1046,6 @@ class ControlLoopSource(Protocol):
     ``None`` when the unit runs open loop."""
 
     def control_loop(self) -> ControlLoop | None: ...
-
-
-@runtime_checkable
-class SignedStateUnit(Protocol):
-    """A unit with states that may be negative (a PI controller's integral, the
-    lags of a sensed signal). ``signed_states()`` names them, from
-    ``state_names()``; the steady-state solve's non-negativity clamp, meant for
-    concentrations, leaves them free so a negative root can be reached."""
-
-    def signed_states(self) -> tuple[str, ...]: ...
 
 
 @dataclass(frozen=True)

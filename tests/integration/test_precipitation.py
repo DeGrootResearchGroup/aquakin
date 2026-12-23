@@ -203,6 +203,7 @@ def test_schema_rejects_unknown_fraction():
 def test_schema_rejects_undeclared_species():
     block = textwrap.dedent("""
     precipitation:
+      temperature_units: kelvin
       minerals:
         - {name: m, pKsp: 8.0, order: 2, ions: [
             {species: S_ghost, molar_mass: 1000, count: 1, charge: 2}]}
@@ -375,6 +376,7 @@ def test_schema_hydroxide_ion_may_omit_species():
     product, the saturation index rises by exactly 2 per pH unit."""
     block = textwrap.dedent("""
     precipitation:
+      temperature_units: kelvin
       minerals:
         - {name: m, pKsp: 8.0, order: 1, ions: [
             {species: S_Ca, molar_mass: 1000, count: 1, charge: 2},

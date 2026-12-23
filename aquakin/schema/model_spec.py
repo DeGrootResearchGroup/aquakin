@@ -63,7 +63,20 @@ Real = Annotated[float, AllowInfNan(False), BeforeValidator(_refuse_bool)]
 _NotBool = Annotated[float, BeforeValidator(_refuse_bool)]
 
 
-class SpeciationUnitsWarning(UserWarning):
+class ModelFileWarning(UserWarning):
+    """Advisory: a model file loads, but something in it looks unintended.
+
+    The base class of every warning model loading issues about the file itself
+    (a positivity-limiter threshold above a consumed species' normal range,
+    particulates in a TSS unit with no lumped TSS state, a ``speciation:`` /
+    ``precipitation:`` block that disagrees with its species' units or its
+    temperature scale). Such a model still runs, but on a path its author may
+    not have meant, so declare what the message names. Filter them all with
+    ``warnings.filterwarnings("ignore", category=aquakin.ModelFileWarning)``.
+    """
+
+
+class SpeciationUnitsWarning(ModelFileWarning):
     """Advisory: a ``speciation:`` / ``precipitation:`` ``molar_mass`` looks
     dimensionally inconsistent with the referenced species' declared ``units``.
 
@@ -591,7 +604,7 @@ def _warn_limiter_threshold(limiter: PositivityLimiterSpec | None, species, reac
             "throttles their reactions across their normal range. Set "
             "positivity_limiter.threshold in the model's concentration units, or "
             "list these species under positivity_limiter.exclude.",
-            UserWarning,
+            ModelFileWarning,
             stacklevel=2,
         )
 
@@ -934,7 +947,7 @@ def _check_lumped_tss(species: list[SpeciesSpec]) -> None:
             f"lumped_tss: the model's TSS is then estimated as 0.75 g TSS per g COD of "
             f"its particulates. Set `lumped_tss: true` on the state that holds the "
             f"model's suspended solids, if it has one.",
-            UserWarning,
+            ModelFileWarning,
             stacklevel=2,
         )
 
