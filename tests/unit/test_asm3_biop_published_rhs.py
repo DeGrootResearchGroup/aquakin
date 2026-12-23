@@ -5,14 +5,12 @@ Hauduc et al. (2010)'s corrections, written from the paper before reading the
 model file (#1739).
 """
 
-from pathlib import Path
-
 import pytest
 
 import aquakin
 from tests.helpers import default_param
 from tests.published import asm3_biop as published
-from tests.published_rhs import Correspondence, compare
+from tests.published_rhs import Correspondence, compare, planted_failures
 
 ASM3_BIOP = Correspondence(
     species={
@@ -117,26 +115,19 @@ def test_asm3_biop_computes_the_published_rates_and_right_hand_side(corr, T, sta
 #: Errors planted in the model file that conserve mass: the comparison must
 #: catch each.
 PLANTED = {
-    "swapped biomass": ("[XPAO]", "[XH]"),
-    "an uncorrected Hauduc erratum (b_H for b_STO)": ("bSto * ", "bH * "),
+    "swapped biomass": ('rate: "bPAO * Monod_SO_PAO * [XPAO]"', 'rate: "bPAO * Monod_SO_PAO * [XH]"'),
+    "an uncorrected Hauduc erratum (b_H for b_STO)": (
+        'rate: "bSto * Monod_SO * [XSTO]"', 'rate: "bH * Monod_SO * [XSTO]"'
+    ),
     "wrong half-saturation": ("KPHA: {value: 0.1,", "KPHA: {value: 0.11,"),
 }
 
 
 @pytest.mark.parametrize("plant", sorted(PLANTED))
 def test_the_comparison_fails_on_a_planted_error(tmp_path, corr, plant):
+    """Each planted error fails the comparison somewhere."""
     old, new = PLANTED[plant]
-    text = (Path(aquakin.__file__).parent / "models" / "asm3_biop.yaml").read_text()
-    assert old in text
-    path = tmp_path / "asm3_biop.yaml"
-    path.write_text(text.replace(old, new, 1))
-    planted = aquakin.load_model_from_file(path)
-    failures = 0
-    for c in STATES:
-        for T in (10.0, 20.0):
-            for scaled in (False, True):
-                try:
-                    compare(planted, published, corr, c, T, scaled)
-                except AssertionError:
-                    failures += 1
+    failures = planted_failures(
+        "asm3_biop", old, new, tmp_path, published, corr, STATES, (10.0, 20.0)
+    )
     assert failures > 0, f"the planted {plant} passed the comparison"

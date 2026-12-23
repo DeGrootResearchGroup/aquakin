@@ -12,9 +12,12 @@ with its reason, never a looser tolerance.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
+
+import aquakin
 
 #: The agreement expected of two evaluations of the same formula: round-off.
 RTOL = 1e-12
@@ -191,3 +194,30 @@ def compare(
     np.testing.assert_allclose(
         dcdt[cols], expected, rtol=RTOL, atol=RTOL * np.abs(expected).max(), err_msg="dC/dt"
     )
+
+
+def planted_failures(name, old, new, tmp_path, reference, corr, states, temperatures) -> int:
+    """How many comparisons fail on shipped model ``name`` with ``old``
+    replaced by ``new`` in its file (each of ``states`` at each of
+    ``temperatures``, at the defaults and ``scaled``). A test asserts it is
+    positive: proof that a passing comparison says something.
+
+    Raises
+    ------
+    AssertionError
+        If ``old`` does not occur exactly once in the model file.
+    """
+    text = (Path(aquakin.__file__).parent / "models" / f"{name}.yaml").read_text()
+    assert text.count(old) == 1, f"{old!r} occurs {text.count(old)} times in {name}.yaml"
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(text.replace(old, new))
+    planted = aquakin.load_model_from_file(path)
+    failures = 0
+    for c in states:
+        for T in temperatures:
+            for scaled in (False, True):
+                try:
+                    compare(planted, reference, corr, c, T, scaled)
+                except AssertionError:
+                    failures += 1
+    return failures
