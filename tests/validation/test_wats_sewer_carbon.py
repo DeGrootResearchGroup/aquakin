@@ -127,7 +127,7 @@ NON_LIMITING_DO = 500.0
 FLASK = {"T": 20.0, "A_V": 0.0, "X_BF": 0.0}
 
 
-def _respirometer(model, params, conditions=FLASK):
+def respirometer(model, params, conditions=FLASK):
     """A batch reactor under ``conditions`` and its OUR (g O2/m3/h) as a
     function of a stack of states."""
     arrays = {k: jnp.asarray([v]) for k, v in conditions.items()}
@@ -136,7 +136,7 @@ def _respirometer(model, params, conditions=FLASK):
     return aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(**conditions)), our
 
 
-def _wastewater(model, **amounts):
+def wastewater(model, **amounts):
     """A sample with the given COD fractions (g COD/m3), no nitrate or sulfide,
     and the DO non-limiting."""
     base = {"S_B": 0.0, "S_VFA": 0.0, "X_BH": 0.0, "X_S1": 0.0, "X_S2": 0.0, "S_NO": 0.0, "S_H2": 0.0, "sumS": 0.0}
@@ -222,12 +222,12 @@ def modelled_spike(model, params, dose, spike):
     whose OUR best matches the measured rising branch: the peak time (h), and
     the oxygen (g O2/m3) above the model's own pre-dose rate from the dose to
     its peak."""
-    reactor, our = _respirometer(model, params)
+    reactor, our = respirometer(model, params)
     hours = np.linspace(0.0, spike.peak[0] + 2.0, 401)
 
     def run(biomass):
         sol = reactor.solve(
-            _wastewater(model, S_VFA=dose, X_BH=biomass), params=params,
+            wastewater(model, S_VFA=dose, X_BH=biomass), params=params,
             t_span=(0.0, hours[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(hours / HOURS_PER_DAY),
         )
         return np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(hours), -1))))
@@ -240,7 +240,7 @@ def modelled_spike(model, params, dose, spike):
     )
     biomass = float(np.exp(fit.x))
     rate = run(biomass)
-    before = float(our(_wastewater(model, X_BH=biomass)[None])[0])
+    before = float(our(wastewater(model, X_BH=biomass)[None])[0])
     k = int(np.argmax(rate))
     return float(hours[k]), float(np.trapezoid(rate[: k + 1] - before, hours[: k + 1]))
 
@@ -297,7 +297,7 @@ def biofilm_flux(model, oxygen):
     substrate saturating, no suspended biomass, 20 degC."""
     conditions = {"T": 20.0, "A_V": 1.0, "X_BF": 10.0}
     arrays = {k: jnp.asarray([v]) for k, v in conditions.items()}
-    C = _wastewater(model, S_B=BIOFILM_SUBSTRATE).at[model.species_index["S_O"]].set(oxygen)
+    C = wastewater(model, S_B=BIOFILM_SUBSTRATE).at[model.species_index["S_O"]].set(oxygen)
     rate = model.dCdt(C, model.parameter_values(), arrays, 0)[model.species_index["S_O"]]
     return -float(rate) / HOURS_PER_DAY
 
@@ -323,20 +323,27 @@ OUR_READING = 1.0
 ANAEROBIC_PRODUCTION = {"g_COD_per_m3": 6.4, "rate_per_h": 1.3, "shipped_X_S1_over_X_BH": 1.5}
 
 
+def our_after_anaerobic_period(model, our_before=OUR_BEFORE_AFTER[0], hours=ANAEROBIC_HOURS):
+    """The OUR (g O2/m3/h) on re-aeration of biomass that took up
+    ``our_before`` with substrate in excess, after ``hours`` with no DO and
+    no nitrate."""
+    params = model.parameter_values()
+    reactor, our = respirometer(model, params)
+    plenty = {"S_B": 400.0, "X_S1": 100.0}
+    biomass = our_before / float(our(wastewater(model, X_BH=1.0, **plenty)[None])[0])
+    oxygen = model.species_index["S_O"]
+    start = wastewater(model, X_BH=biomass, **plenty).at[oxygen].set(0.0)
+    sol = reactor.solve(start, params=params, t_span=(0.0, hours / HOURS_PER_DAY),
+                        t_eval=jnp.asarray([hours / HOURS_PER_DAY]))
+    after = jnp.asarray(np.asarray(sol.C).reshape(1, -1)[0]).at[oxygen].set(NON_LIMITING_DO)
+    return float(our(after[None])[0])
+
+
 def test_heterotrophs_resume_after_an_anaerobic_period_at_the_rate_they_left(wats_sewer):
     """A validation: biomass giving 16 g O2/m3/h with substrate in excess,
     held anaerobic for 5 h (no DO, no nitrate), resumes within the reading of
     the measured OUR after it, as Tanaka & Hvitved-Jacobsen measured."""
-    params = wats_sewer.parameter_values()
-    reactor, our = _respirometer(wats_sewer, params)
-    plenty = {"S_B": 400.0, "X_S1": 100.0}
-    per_biomass = float(our(_wastewater(wats_sewer, X_BH=1.0, **plenty)[None])[0])
-    biomass = OUR_BEFORE_AFTER[0] / per_biomass
-    start = _wastewater(wats_sewer, X_BH=biomass, **plenty).at[wats_sewer.species_index["S_O"]].set(0.0)
-    sol = reactor.solve(start, params=params, t_span=(0.0, ANAEROBIC_HOURS / HOURS_PER_DAY),
-                        t_eval=jnp.asarray([ANAEROBIC_HOURS / HOURS_PER_DAY]))
-    after = jnp.asarray(np.asarray(sol.C).reshape(1, -1)[0]).at[wats_sewer.species_index["S_O"]].set(NON_LIMITING_DO)
-    assert float(our(after[None])[0]) == pytest.approx(OUR_BEFORE_AFTER[1], abs=OUR_READING)
+    assert our_after_anaerobic_period(wats_sewer) == pytest.approx(OUR_BEFORE_AFTER[1], abs=OUR_READING)
 
 
 # --- D. Raw-wastewater OUR curves (Nielsen & Vollertsen 2021, Fig. 2) ----------
@@ -375,11 +382,11 @@ def fit_initial_pools(model, curve):
     OUR curve with ``model``'s shipped kinetics (least squares, three
     starts), and the RMS misfit (g O2/m3/h)."""
     params = model.parameter_values()
-    reactor, our = _respirometer(model, params)
+    reactor, our = respirometer(model, params)
     t, measured = np.array(curve).T
 
     def misfit(log_pools):
-        start = _wastewater(model, **dict(zip(POOL_BOUNDS, np.exp(log_pools), strict=True)))
+        start = wastewater(model, **dict(zip(POOL_BOUNDS, np.exp(log_pools), strict=True)))
         sol = reactor.solve(start, params=params, t_span=(0.0, t[-1] / HOURS_PER_DAY),
                             t_eval=jnp.asarray(t / HOURS_PER_DAY))
         return np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1)))) - measured
@@ -442,11 +449,11 @@ FIG_3_11_RECORDED = {
 
 def fig_3_11_rms(model, params):
     """The RMS misfit of each curve at ``params``, in units of its reading."""
-    reactor, our = _respirometer(model, params)
+    reactor, our = respirometer(model, params)
     out = {}
     for name, curve in FIG_3_11.items():
         t, measured = np.array(curve).T
-        sol = reactor.solve(_wastewater(model, **FIG_3_11_FRACTIONS[name]), params=params,
+        sol = reactor.solve(wastewater(model, **FIG_3_11_FRACTIONS[name]), params=params,
                             t_span=(0.0, t[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(t / HOURS_PER_DAY))
         modelled = np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1))))
         out[name] = float(np.sqrt(np.mean((modelled - measured) ** 2)) / FIG_3_11_READING[name])
@@ -461,7 +468,7 @@ def calibrate_fig_3_11(model):
     starts, observed, times, sigma = [], [], [], []
     for name, curve in FIG_3_11.items():
         t, measured = np.array(curve).T
-        starts.append(_wastewater(model, **FIG_3_11_FRACTIONS[name]))
+        starts.append(wastewater(model, **FIG_3_11_FRACTIONS[name]))
         observed.append(jnp.asarray(measured)[:, None])
         times.append(jnp.asarray(t / HOURS_PER_DAY))
         sigma.append(jnp.asarray([FIG_3_11_READING[name]]))
