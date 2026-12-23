@@ -22,8 +22,9 @@ here is not untested: it carries the published model's record.
   inherited processes of `asm3_2step_anammox` and `asm3_2step_comammox`), and
   the elementary reactions of `ozone_bromate`. **Verified against a
   benchmark** to its precision: `asm1` and `adm1` (BSM1, BSM2).
-- **Validated in the literature** (each page cites what was compared): `asm1`
-  and the others, listed when their pages are written.
+- **Validated in the literature** (each page cites what was compared): `asm1`,
+  by full-scale calibrations tested on further plant data (Gernaey et al.
+  2004); the others are listed as their pages are written.
 - **Compared with measurements in aquakin, and met** on the data each one's
   constants came from: `ozone_bromate`, `wats_sewer`, `asm3`, `asm2d_tud`,
   `asm3_2step`, the anammox, comammox and N₂O models and calcite; `uv_h2o2`
@@ -42,8 +43,10 @@ are calibrated to the plant they describe. It is not, by itself, a sign of a
 wrong implementation, which is why verification is answered separately. Where
 a model misses, a **calibration check** fits a few of its constants, within
 their published ranges, to the same data. If that closes the gap, the miss is
-one of constants, and calibration to your own plant can close it; the misses
-that matter are the ones calibration does not close.
+one of constants, and calibration to your own plant can close it; only a few
+parameters usually need to change to calibrate an activated sludge model to
+plant data (Gernaey et al. 2004). The misses that matter are the ones
+calibration does not close.
 
 The comparisons are the tests under `tests/validation/` (validation) and
 `tests/unit/test_*_published_rhs.py` (rate-by-rate verification). Each figure
@@ -70,8 +73,14 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1 and BSM2 to their published precision | in the literature: the most reported ASM; calibrated at full scale (Zele); here: no measured comparison |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1 and BSM2 to their published precision | in the literature: full-scale calibrations tested on further data (three listed by Gernaey et al. 2004); here: no measured comparison |
 | [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | no rate-by-rate check yet | in the literature: the authors' own SBR (same reactor and culture); here: **own source** (Pocquet's batches); independent data missed |
+
+## Sources
+
+Gernaey, K.V., van Loosdrecht, M.C.M., Henze, M., Lind, M. & Jørgensen, S.B.
+(2004). Activated sludge wastewater treatment plant modelling and simulation:
+state of the art. *Environ. Model. Softw.* 19(9), 763–783.
 
 ```{toctree}
 :hidden:
