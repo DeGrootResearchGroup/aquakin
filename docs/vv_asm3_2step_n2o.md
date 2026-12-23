@@ -40,8 +40,8 @@ Fig. 2), and then compared it, without refitting, with 187 cycles of the
 sequencing batch reactor the sludge came from (their Fig. 4). They report a
 good prediction of the N₂O emissions as the nitrite level varied, and a
 variation of the NO/N₂O ratio with nitrite that no single-pathway model could
-describe. Those cycles are the authors' own reactor and culture, so they are not
-independent of the fit in the way another plant would be. Their model
+describe. Those cycles are the authors' own reactor and culture, so they are
+not independent of the fit in the way another plant would be. Their model
 describes the ammonium-oxidizing bacteria only; here the two pathways sit in
 ASM3 with two-step nitrification.
 
@@ -84,11 +84,12 @@ bounds: calibration cannot match the NO and the N₂O together.
 
 ## Sources
 
-Anthonisen, A.C., Loehr, R.C., Prakasam, T.B.S. & Srinath, E.G. (1976).
-Inhibition of nitrification by ammonia and nitrous acid. *J. Water Pollut.
-Control Fed.* 48(5), 835–852. Kaelin, D. et al. (2009). Extension of ASM3 for
-two-step nitrification and denitrification and its calibration and validation
-with batch tests and pilot scale data. *Water Res.* 43(6), 1680–1692. Pocquet,
-M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model for N₂O
-emissions by ammonium oxidizing bacteria supported by the NO/N₂O variation.
-*Water Res.* 88, 948–959.
+- Anthonisen, A.C., Loehr, R.C., Prakasam, T.B.S. & Srinath, E.G. (1976).
+  Inhibition of nitrification by ammonia and nitrous acid. *J. Water Pollut.
+  Control Fed.* 48(5), 835–852.
+- Kaelin, D. et al. (2009). Extension of ASM3 for two-step nitrification and
+  denitrification and its calibration and validation with batch tests and pilot
+  scale data. *Water Res.* 43(6), 1680–1692.
+- Pocquet, M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model
+  for N₂O emissions by ammonium oxidizing bacteria supported by the NO/N₂O
+  variation. *Water Res.* 88, 948–959.

@@ -17,7 +17,7 @@ they saturate, and how fast they precipitate.
 
 Every process rate, coefficient and dC/dt agrees with an independent
 transcription of Kazadi Mbamba et al.'s rate law, written before the model
-file was read, at 25 °C only. Not checked, for want of a held source that
+file was read, at 25 °C only. Not yet checked against a source that
 prints them: the enthalpies of the acid–base constants.
 
 Struvite's conditional solubility product against Ohlinger et al.'s (1998)
@@ -68,10 +68,13 @@ None.
 
 ## Sources
 
-Hauduc, H. et al. (2015). A dynamic physicochemical model for chemical
-phosphorus removal. *Water Res.* 73, 157–170. Kazadi Mbamba, C., Batstone,
-D.J., Flores-Alsina, X. & Tait, S. (2015a). *Water Res.* 68, 342–353. Kazadi
-Mbamba, C., Tait, S., Flores-Alsina, X. & Batstone, D.J. (2015b). A systematic
-study of multiple minerals precipitation modelling in wastewater treatment.
-*Water Res.* 85, 359–370. Ohlinger, K.N., Young, T.M. & Schroeder, E.D. (1998).
-Predicting struvite formation in digestion. *Water Res.* 32(12), 3607–3614.
+- Hauduc, H. et al. (2015). A dynamic physicochemical model for chemical
+  phosphorus removal. *Water Res.* 73, 157–170.
+- Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015a). A
+  generalised chemical precipitation modelling approach in wastewater treatment
+  applied to calcite. *Water Res.* 68, 342–353.
+- Kazadi Mbamba, C., Tait, S., Flores-Alsina, X. & Batstone, D.J. (2015b). A
+  systematic study of multiple minerals precipitation modelling in wastewater
+  treatment. *Water Res.* 85, 359–370.
+- Ohlinger, K.N., Young, T.M. & Schroeder, E.D. (1998). Predicting struvite
+  formation in digestion. *Water Res.* 32(12), 3607–3614.

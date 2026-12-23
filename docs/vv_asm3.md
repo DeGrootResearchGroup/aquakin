@@ -75,12 +75,14 @@ is not one of constants.
 
 ## Sources
 
-Gernaey, K.V. et al. (2004). Activated sludge wastewater treatment plant
-modelling and simulation: state of the art. *Environ. Model. Softw.* 19(9),
-763–783. Gujer, W., Henze, M., Mino, T. & van Loosdrecht, M. (1999).
-Activated Sludge Model No. 3. *Water Sci. Technol.* 39(1), 183–193. Henze,
-M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000). *Activated Sludge Models
-ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No. 9. Koch,
-G., Kühni, M., Gujer, W. & Siegrist, H. (2000). Calibration and validation of
-activated sludge model no. 3 for Swiss municipal wastewater. *Water Res.*
-34(14), 3580–3590.
+- Gernaey, K.V. et al. (2004). Activated sludge wastewater treatment plant
+  modelling and simulation: state of the art. *Environ. Model. Softw.* 19(9),
+  763–783.
+- Gujer, W., Henze, M., Mino, T. & van Loosdrecht, M. (1999). Activated Sludge
+  Model No. 3. *Water Sci. Technol.* 39(1), 183–193.
+- Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000). *Activated Sludge
+  Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No.
+  9.
+- Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000). Calibration and
+  validation of activated sludge model no. 3 for Swiss municipal wastewater.
+  *Water Res.* 34(14), 3580–3590.

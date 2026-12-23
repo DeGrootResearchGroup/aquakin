@@ -17,8 +17,8 @@ direct photolysis of the target, which the model does not have.
 
 Every process rate and dC/dt of the radical and carbonate reactions agrees with
 an independent transcription of Liao & Gurol (1995), written before the model
-file was read. Partial: the photolysis and target reactions follow Glaze et
-al. (1987), which is not held, so only their form is compared with Liao &
+file was read. Partial: the photolysis and target reactions follow Glaze et al.
+(1987), which has not been checked, so only their form is compared with Liao &
 Gurol's; the lumped background scavenging is the model's own.
 
 The model also reproduces Wols & Hofman-Caris's (2012) own simulated removal
@@ -69,9 +69,10 @@ None.
 
 ## Sources
 
-Glaze, W.H., Kang, J.W. & Chapin, D.H. (1987). *Ozone Sci. Eng.* 9,
-335–352. Liao, C.-H. & Gurol, M.D. (1995).
-Chemical oxidation by photolytic decomposition of hydrogen peroxide. *Environ.
-Sci. Technol.* 29(12), 3007–3014. Wols, B.A. & Hofman-Caris, C.H.M. (2012).
-Modelling micropollutant degradation in UV/H₂O₂ systems: Lagrangian versus
-Eulerian method. *Chem. Eng. J.* 210, 289–297.
+- Glaze, W.H., Kang, J.W. & Chapin, D.H. (1987). *Ozone Sci. Eng.* 9, 335–352.
+- Liao, C.-H. & Gurol, M.D. (1995). Chemical oxidation by photolytic
+  decomposition of hydrogen peroxide. *Environ. Sci. Technol.* 29(12),
+  3007–3014.
+- Wols, B.A. & Hofman-Caris, C.H.M. (2012). Modelling micropollutant
+  degradation in UV/H₂O₂ systems: Lagrangian versus Eulerian method. *Chem.
+  Eng. J.* 210, 289–297.

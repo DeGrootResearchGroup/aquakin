@@ -74,8 +74,9 @@ None beyond the fitted heterotroph concentration above.
 
 ## Sources
 
-Kaelin, D., Manser, R., Rieger, L., Eugster, J., Rottermann, K. & Siegrist, H.
-(2009). Extension of ASM3 for two-step nitrification and denitrification and
-its calibration and validation with batch tests and pilot scale data. *Water
-Res.* 43(6), 1680–1692. Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000).
-*Water Res.* 34(14), 3580–3590.
+- Kaelin, D., Manser, R., Rieger, L., Eugster, J., Rottermann, K. & Siegrist,
+  H. (2009). Extension of ASM3 for two-step nitrification and denitrification
+  and its calibration and validation with batch tests and pilot scale data.
+  *Water Res.* 43(6), 1680–1692.
+- Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000). *Water Res.* 34(14),
+  3580–3590.

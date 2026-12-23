@@ -86,20 +86,23 @@ the defaults the sulfide stalls at 2.1–2.6 g S/m³.
 
 ## Sources
 
-Hvitved-Jacobsen, T., Vollertsen, J. & Nielsen, A.H. (2013). *Sewer Processes:
-Microbial and Chemical Process Engineering of Sewer Networks*, 2nd ed. CRC
-Press. Nielsen, A.H., Vollertsen, J. & Hvitved-Jacobsen, T. (2004). Chemical
-sulfide oxidation of wastewater – effects of pH and temperature. *Water Sci.
-Technol.* 50(4), 185–192. Nielsen, A.H., Hvitved-Jacobsen, T. & Vollertsen, J.
-(2005). Kinetics and stoichiometry of sulfide oxidation by sewer biofilms.
-*Water Res.* 39, 4119–4125. Nielsen, A.H., Vollertsen, J. & Hvitved-Jacobsen,
-T. (2006). Kinetics and stoichiometry of aerobic sulfide oxidation in
-wastewater from sewers: effects of pH and temperature. *Water Environ. Res.*
-78(3), 275–283. Nielsen, A.H., Vollertsen, J., Jensen, H.S., Madsen, H.I. &
-Hvitved-Jacobsen, T. (2008). Aerobic and anaerobic transformations of sulfide
-in a sewer system – field study and model simulations. *Water Environ. Res.*
-80(1), 16–25. Nielsen, A.H. & Vollertsen, J. (2021). Model parameters for
-aerobic biological sulfide oxidation in sewer wastewater. *Water* 13(7), 981.
-Vollertsen, J. & Hvitved-Jacobsen, T. (1999). Stoichiometric and kinetic model
-parameters for microbial transformations of suspended solids in combined sewer
-systems. *Water Res.* 33(14), 3127–3141.
+- Hvitved-Jacobsen, T., Vollertsen, J. & Nielsen, A.H. (2013). *Sewer
+  Processes: Microbial and Chemical Process Engineering of Sewer Networks*, 2nd
+  ed. CRC Press.
+- Nielsen, A.H., Vollertsen, J. & Hvitved-Jacobsen, T. (2004). Chemical sulfide
+  oxidation of wastewater – effects of pH and temperature. *Water Sci.
+  Technol.* 50(4), 185–192.
+- Nielsen, A.H., Hvitved-Jacobsen, T. & Vollertsen, J. (2005). Kinetics and
+  stoichiometry of sulfide oxidation by sewer biofilms. *Water Res.* 39,
+  4119–4125.
+- Nielsen, A.H., Vollertsen, J. & Hvitved-Jacobsen, T. (2006). Kinetics and
+  stoichiometry of aerobic sulfide oxidation in wastewater from sewers: effects
+  of pH and temperature. *Water Environ. Res.* 78(3), 275–283.
+- Nielsen, A.H., Vollertsen, J., Jensen, H.S., Madsen, H.I. & Hvitved-Jacobsen,
+  T. (2008). Aerobic and anaerobic transformations of sulfide in a sewer system
+  – field study and model simulations. *Water Environ. Res.* 80(1), 16–25.
+- Nielsen, A.H. & Vollertsen, J. (2021). Model parameters for aerobic
+  biological sulfide oxidation in sewer wastewater. *Water* 13(7), 981.
+- Vollertsen, J. & Hvitved-Jacobsen, T. (1999). Stoichiometric and kinetic
+  model parameters for microbial transformations of suspended solids in
+  combined sewer systems. *Water Res.* 33(14), 3127–3141.

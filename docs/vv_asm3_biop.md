@@ -86,16 +86,20 @@ remains: constants within their ranges cannot reach those data.
 
 ## Sources
 
-Brdjanovic, D., van Loosdrecht, M.C.M., Versteeg, P., Hooijmans, C.M., Alaerts,
-G.J. & Heijnen, J.J. (2000). *Water Res.* 34(3), 846–858. Gernaey, K.V. et al.
-(2004). *Environ. Model. Softw.* 19(9), 763–783. Hauduc, H. et al. (2010). A
-systematic approach for model verification: application on seven published
-activated sludge models. *Water Sci. Technol.* 61(4), 825–839. Makinia, J.,
-Rosenwinkel, K.-H. & Spering, V. (2005). Long-term simulation of the activated
-sludge process at the Hanover-Gümmerwald pilot WWTP. *Water Res.* 39(8),
-1489–1502. Rieger, L., Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2001).
-The EAWAG Bio-P module for activated sludge model No. 3. *Water Res.* 35(16),
-3887–3903. Smolders, G.J.F., van der Meij, J., van Loosdrecht, M.C.M. &
-Heijnen, J.J. (1995). A structured metabolic model for anaerobic and aerobic
-stoichiometry and kinetics of the biological phosphorus removal process.
-*Biotechnol. Bioeng.* 47(3), 277–287.
+- Brdjanovic, D., van Loosdrecht, M.C.M., Versteeg, P., Hooijmans, C.M.,
+  Alaerts, G.J. & Heijnen, J.J. (2000). Modeling COD, N and P removal in a
+  full-scale WWTP Haarlem Waarderpolder. *Water Res.* 34(3), 846–858.
+- Gernaey, K.V. et al. (2004). *Environ. Model. Softw.* 19(9), 763–783.
+- Hauduc, H. et al. (2010). A systematic approach for model verification:
+  application on seven published activated sludge models. *Water Sci. Technol.*
+  61(4), 825–839.
+- Makinia, J., Rosenwinkel, K.-H. & Spering, V. (2005). Long-term simulation of
+  the activated sludge process at the Hanover-Gümmerwald pilot WWTP. *Water
+  Res.* 39(8), 1489–1502.
+- Rieger, L., Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2001). The EAWAG
+  Bio-P module for activated sludge model No. 3. *Water Res.* 35(16),
+  3887–3903.
+- Smolders, G.J.F., van der Meij, J., van Loosdrecht, M.C.M. & Heijnen, J.J.
+  (1995). A structured metabolic model for anaerobic and aerobic stoichiometry
+  and kinetics of the biological phosphorus removal process. *Biotechnol.
+  Bioeng.* 47(3), 277–287.

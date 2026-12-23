@@ -29,8 +29,9 @@ to the decimals the paper gives, and the biomass yield to the paper's
 
 ### In the literature
 
-Little is published on this combination of ASM3 two-step nitrification with
-anammox; its anammox constants come from Strous et al.'s enrichment studies.
+We have found no published comparison of this combination (ASM3 two-step
+nitrification with anammox) with measurements. Its anammox constants come from
+Strous et al.'s enrichment studies.
 
 ### In aquakin
 
@@ -66,11 +67,11 @@ inhibition constant ends on the model's lower bound (0.001 g O₂/m³), with a
 
 ## Sources
 
-Kaelin, D. et al. (2009). *Water Res.* 43(6), 1680–1692. Strous, M.,
-Heijnen, J.J., Kuenen, J.G. & Jetten, M.S.M. (1998). The sequencing batch
-reactor as a powerful tool for the study of slowly growing anaerobic
-ammonium-oxidizing microorganisms. *Appl. Microbiol. Biotechnol.* 50(5),
-589–596. Strous, M., van Gerven, E., Kuenen, J.G. & Jetten, M.S.M. (1997).
-Effects of aerobic and microaerobic conditions on anaerobic
-ammonium-oxidizing (anammox) sludge. *Appl. Environ. Microbiol.* 63(6),
-2446–2448.
+- Kaelin, D. et al. (2009). *Water Res.* 43(6), 1680–1692.
+- Strous, M., Heijnen, J.J., Kuenen, J.G. & Jetten, M.S.M. (1998). The
+  sequencing batch reactor as a powerful tool for the study of slowly growing
+  anaerobic ammonium-oxidizing microorganisms. *Appl. Microbiol. Biotechnol.*
+  50(5), 589–596.
+- Strous, M., van Gerven, E., Kuenen, J.G. & Jetten, M.S.M. (1997). Effects of
+  aerobic and microaerobic conditions on anaerobic ammonium-oxidizing (anammox)
+  sludge. *Appl. Environ. Microbiol.* 63(6), 2446–2448.

@@ -76,14 +76,16 @@ the data's bromine balance.
 
 ## Sources
 
-Buxton, G.V., Greenstock, C.L., Helman, W.P. & Ross, A.B. (1988). Critical
-review of rate constants for reactions of hydrated electrons, hydrogen atoms
-and hydroxyl radicals in aqueous solution. *J. Phys. Chem. Ref. Data* 17(2),
-513–886. Haag, W.R. & Hoigné, J. (1983). Ozonation of bromide-containing
-waters: kinetics of formation of hypobromous acid and bromate. *Environ. Sci.
-Technol.* 17(5), 261–267. Staehelin, J. & Hoigné, J. (1985). Decomposition of
-ozone in water in the presence of organic solutes acting as promoters and
-inhibitors of radical chain reactions. *Environ. Sci. Technol.* 19(12),
-1206–1213. von Gunten, U. & Hoigné, J. (1994). Bromate formation during
-ozonation of bromide-containing waters: interaction of ozone and hydroxyl
-radical reactions. *Environ. Sci. Technol.* 28(7), 1234–1242.
+- Buxton, G.V., Greenstock, C.L., Helman, W.P. & Ross, A.B. (1988). Critical
+  review of rate constants for reactions of hydrated electrons, hydrogen atoms
+  and hydroxyl radicals in aqueous solution. *J. Phys. Chem. Ref. Data* 17(2),
+  513–886.
+- Haag, W.R. & Hoigné, J. (1983). Ozonation of bromide-containing waters:
+  kinetics of formation of hypobromous acid and bromate. *Environ. Sci.
+  Technol.* 17(5), 261–267.
+- Staehelin, J. & Hoigné, J. (1985). Decomposition of ozone in water in the
+  presence of organic solutes acting as promoters and inhibitors of radical
+  chain reactions. *Environ. Sci. Technol.* 19(12), 1206–1213.
+- von Gunten, U. & Hoigné, J. (1994). Bromate formation during ozonation of
+  bromide-containing waters: interaction of ozone and hydroxyl radical
+  reactions. *Environ. Sci. Technol.* 28(7), 1234–1242.

@@ -49,11 +49,14 @@ difference between the two implementations is amplified there.
 
 ### In the literature
 
-No study of ASM2d itself against plant measurements is held here.
-Gernaey et al. (2004, Table 3) list a full-scale calibration of ASM2 (Çinar et
-al. 1998), the model without denitrifying phosphorus uptake, which is not
-ASM2d. Brun et al. (2002) calibrated a modified ASM2d to a plant with a
-reconstructed influent, so it is not a comparison of this model.
+We have found no study of ASM2d itself, with its published structure, against
+plant measurements. Gernaey et al. (2004, Table 3) list a full-scale
+calibration of ASM2 (Çinar et al. 1998), the model without denitrifying
+phosphorus uptake, which is not ASM2d. Brun et al. (2002) calibrated a modified
+ASM2d to a plant with a reconstructed influent, so it is not a comparison of
+this model. Wang et al. (2025) calibrated and validated ASM2d with
+nitrification split into two steps at a full-scale combined-sewage plant, in
+dry and wet seasons; that too is a modified structure.
 
 ### In aquakin
 
@@ -70,15 +73,20 @@ None.
 
 ## Sources
 
-Gernaey, K.V. & Jørgensen, S.B. (2004). Benchmarking combined biological
-phosphorus and nitrogen removal wastewater treatment processes. *Control Eng.
-Pract.* 12(3), 357–373. Gernaey, K.V., van Loosdrecht, M.C.M., Henze, M.,
-Lind, M. & Jørgensen, S.B. (2004). Activated sludge wastewater treatment plant
-modelling and simulation: state of the art. *Environ. Model. Softw.* 19(9),
-763–783. Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000).
-*Activated Sludge Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and
-Technical Report No. 9. Hauduc, H. et al. (2010). *Water Sci. Technol.*
-61(4), 825–839. Brun, R., Kühni, M., Siegrist, H., Gujer, W. &
-Reichert, P. (2002). Practical identifiability of ASM2d parameters –
-systematic selection and tuning of parameter subsets. *Water Res.* 36(16),
-4113–4127.
+- Gernaey, K.V. & Jørgensen, S.B. (2004). Benchmarking combined biological
+  phosphorus and nitrogen removal wastewater treatment processes. *Control Eng.
+  Pract.* 12(3), 357–373.
+- Gernaey, K.V., van Loosdrecht, M.C.M., Henze, M., Lind, M. & Jørgensen, S.B.
+  (2004). Activated sludge wastewater treatment plant modelling and simulation:
+  state of the art. *Environ. Model. Softw.* 19(9), 763–783.
+- Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000). *Activated Sludge
+  Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No.
+  9.
+- Hauduc, H. et al. (2010). *Water Sci. Technol.* 61(4), 825–839.
+- Brun, R., Kühni, M., Siegrist, H., Gujer, W. & Reichert, P. (2002). Practical
+  identifiability of ASM2d parameters – systematic selection and tuning of
+  parameter subsets. *Water Res.* 36(16), 4113–4127.
+- Wang, S., Mei, P., Liang, H., Shang, P., Vanrolleghem, P.A. & Li, Y. (2025).
+  Assessment of the ASM2d two-step nitrification model across different
+  seasons: Parameter calibration, microbial analysis, and model validation. *J.
+  Environ. Chem. Eng.* 13, 117521.

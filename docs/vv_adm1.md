@@ -1,8 +1,8 @@
 # adm1
 
 **Verified** against the BSM2 digester benchmark to its published precision.
-**No comparison with measurements here**, and none of ADM1 against digester
-data is held yet.
+**Validated in the literature** at full scale with its default constants
+(Shang et al. 2005); no comparison with measurements here yet.
 
 IWA Anaerobic Digestion Model No. 1 (Batstone et al. 2002), in the BSM2
 implementation of Rosen & Jeppsson (2006). Part of
@@ -26,10 +26,17 @@ matrix yet.
 
 ### In the literature
 
-Batstone et al. (2015) review the research that followed ADM1's publication.
-No study comparing ADM1 itself with digester measurements is held here yet.
-Siegrist et al. (2002), which compared a sludge-digestion model with
-laboratory and full-scale digesters, is a different model.
+Shang et al. (2005) ran ADM1 at steady state, with its suggested constants
+unchanged, against the digesters of two full-scale municipal plants (36 °C,
+hydraulic retention times of 15 and 21 days). The digested solids, volatile
+solids, volatile solids destruction, biogas production and biogas yield were
+within 10 % of the plant data at the smaller plant and within 2 % at the
+larger. Two cautions: the digester feed's COD fractions were not measured but
+estimated with a proprietary plant simulator, with half of the primary sludge
+assumed to bypass disintegration; and the printed biogas yields (0.09–0.11 m³
+per kg of volatile solids destroyed) are about a tenth of what a COD balance
+gives, so the gas comparison is of the paper's own figures. Batstone et al.
+(2015) review the research that followed ADM1's publication.
 
 ### In aquakin
 
@@ -45,14 +52,15 @@ None.
 
 ## Sources
 
-Batstone, D.J. et al. (2002). *Anaerobic Digestion Model No. 1 (ADM1).* IWA
-Scientific and Technical Report No. 13. Batstone, D.J., Puyol, D.,
-Flores-Alsina, X. & Rodríguez, J. (2015). Mathematical modelling of anaerobic
-digestion processes: applications and future needs. *Rev. Environ. Sci.
-Biotechnol.* 14. Gernaey, K.V. et al. (2014). *Benchmarking of
-Control Strategies for Wastewater Treatment Plants.* IWA Scientific and
-Technical Report No. 23. Rosen, C. & Jeppsson, U. (2006). *Aspects on ADM1
-Implementation within the BSM2 Framework.* Lund University. Siegrist, H.,
-Vogt, D., Garcia-Heras, J.L. & Gujer, W. (2002). Mathematical model for meso-
-and thermophilic anaerobic sewage sludge digestion. *Environ. Sci. Technol.*
-36(5), 1113–1123.
+- Batstone, D.J. et al. (2002). *Anaerobic Digestion Model No. 1 (ADM1).* IWA
+  Scientific and Technical Report No. 13.
+- Batstone, D.J., Puyol, D., Flores-Alsina, X. & Rodríguez, J. (2015).
+  Mathematical modelling of anaerobic digestion processes: applications and
+  future needs. *Rev. Environ. Sci. Biotechnol.* 14.
+- Gernaey, K.V. et al. (2014). *Benchmarking of Control Strategies for
+  Wastewater Treatment Plants.* IWA Scientific and Technical Report No. 23.
+- Rosen, C. & Jeppsson, U. (2006). *Aspects on ADM1 Implementation within the
+  BSM2 Framework.* Lund University.
+- Shang, Y., Johnson, B.R. & Sieger, R. (2005). Application of the IWA
+  Anaerobic Digestion Model (ADM1) for simulating full-scale anaerobic sewage
+  sludge digestion. *Water Sci. Technol.* 52(1–2), 487–492.

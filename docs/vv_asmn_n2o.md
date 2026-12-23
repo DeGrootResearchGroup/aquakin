@@ -71,10 +71,11 @@ None for this model; the ASM3 form's NO calibration is on its page.
 
 ## Sources
 
-Anthonisen, A.C., Loehr, R.C., Prakasam, T.B.S. & Srinath, E.G. (1976).
-*J. Water Pollut. Control Fed.* 48(5), 835–852. Hiatt, W.C. & Grady, C.P.L.
-Jr. (2008). An updated process model for carbon oxidation, nitrification, and
-denitrification. *Water Environ. Res.* 80(11), 2145–2156. Pocquet, M., Wu,
-Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model for N₂O
-emissions by ammonium oxidizing bacteria supported by the NO/N₂O variation.
-*Water Res.* 88, 948–959.
+- Anthonisen, A.C., Loehr, R.C., Prakasam, T.B.S. & Srinath, E.G. (1976). *J.
+  Water Pollut. Control Fed.* 48(5), 835–852.
+- Hiatt, W.C. & Grady, C.P.L. Jr. (2008). An updated process model for carbon
+  oxidation, nitrification, and denitrification. *Water Environ. Res.* 80(11),
+  2145–2156.
+- Pocquet, M., Wu, Z., Queinnec, I. & Sperandio, M. (2016). A two pathway model
+  for N₂O emissions by ammonium oxidizing bacteria supported by the NO/N₂O
+  variation. *Water Res.* 88, 948–959.

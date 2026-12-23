@@ -23,10 +23,10 @@ residual phosphate a dosed plant reaches at neutral pH.
 
 Every process rate, coefficient and dC/dt agrees with an independent
 transcription of Kazadi Mbamba et al.'s rate law, written before the model file
-was read, at 25 °C only. Not checked, for want of a held source that prints
-them: the enthalpies of the acid–base constants, the solubility products taken
-from Lindsay (1979), and the metals' rate constants, which the model files call
-fast enough rather than sourced.
+was read, at 25 °C only. Not yet checked against a source that prints them: the
+enthalpies of the acid–base constants, the solubility products taken from
+Lindsay (1979), and the metals' rate constants, which the model files call fast
+enough rather than sourced.
 
 On the line where strengite and Fe(OH)₃ coexist, which the published
 solubility products and acid constants give in closed form at 25 °C, the
@@ -40,19 +40,24 @@ the models.
 :alt: dissolved phosphate against pH on the coexistence line, three precipitation models against the closed form
 :width: 85%
 
-The bounded model's solve at pH 5 can stall on some machines (#1660).
+The bounded model's solve at pH 5 can stop with a step-size failure on some
+machines; the kinetic and equilibrium forms solve there.
 ```
 
 ## Validation
 
 ### In the literature
 
-No comparison of this structure (precipitation of the metal phosphates and
-hydroxides, without adsorption) with measured residual phosphate is held.
+We have found no comparison of this structure (precipitation of the metal
+phosphates and hydroxides, without adsorption) with measured residual
+phosphate.
 Smith et al. (2008, Fig. 1) found from titrations that FePO₄(s) does not form
 above pH 5, and propose instead a model of phosphate complexation on hydrous
-ferric oxide; Hauduc et al. (2015) build that adsorption into a dynamic model.
-These models do not have it.
+ferric oxide. Models that add adsorption and co-precipitation on hydrous
+ferric oxide have been compared with measurements: Hauduc et al. (2015)
+calibrated and validated one on Smith's and Szabó's experiments, and Kazadi
+Mbamba et al. (2019) found simulated phosphorus within 5–10 % of the measured
+in an iron-dosed pilot plant. These models do not have that adsorption.
 
 ### In aquakin
 
@@ -67,8 +72,8 @@ the residual phosphate (mg P/L) misses:
 The error has no fixed sign: too much removal at short contact, too little
 with recycled sludge. `_equilibrium`, at Fe/P 1.4 and 4 mg P/L, leaves 0.047
 at pH 6.0, rising to 0.82 at pH 7.0 and 4.0 (no removal) at pH 7.5. These
-numbers come from a comparison run for #1718 with Szabó's jar figures
-digitized; it is not yet one of the validation tests.
+numbers come from a one-off comparison with Szabó's jar figures digitized;
+it is not yet one of the validation tests, so it is not rerun on each change.
 
 ## Calibration checks
 
@@ -83,14 +88,22 @@ None.
 
 ## Sources
 
-Batstone, D. & Flores-Alsina, X. (2022). IWA Publishing (the Physicochemical
-Model report), Table 3.3. Hauduc, H., Takács, I., Smith, S., Szabo, A., Murthy,
-S., Daigger, G.T. & Spérandio, M. (2015). A dynamic physicochemical model for
-chemical phosphorus removal. *Water Res.* 73, 157–170. Lindsay, W.L. (1979).
-*Chemical Equilibria in Soils.* Wiley, New York. Kazadi Mbamba, C., Batstone,
-D.J., Flores-Alsina, X. & Tait, S. (2015). *Water Res.* 68, 342–353. Smith, S.,
-Takács, I., Murthy, S., Daigger, G.T. & Szabó, A. (2008). Phosphate
-complexation model and its implications for chemical phosphorus removal. *Water
-Environ. Res.* 80(5), 428–438. Szabó, A., Takács, I., Murthy, S., Daigger,
-G.T., Licskó, I. & Smith, S. (2008). Significance of design and operational
-variables in chemical phosphorus removal. *Water Environ. Res.* 80(5), 407–416.
+- Batstone, D. & Flores-Alsina, X. (2022). *Generalised Physicochemical Model
+  (PCM) for Wastewater Processes.* IWA Publishing, Table 3.3.
+- Hauduc, H., Takács, I., Smith, S., Szabo, A., Murthy, S., Daigger, G.T. &
+  Spérandio, M. (2015). A dynamic physicochemical model for chemical phosphorus
+  removal. *Water Res.* 73, 157–170.
+- Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S. (2015). A
+  generalised chemical precipitation modelling approach in wastewater treatment
+  applied to calcite. *Water Res.* 68, 342–353.
+- Kazadi Mbamba, C., Lindblom, E., Flores-Alsina, X., Tait, S., Anderson, S.,
+  Saagi, R., Batstone, D.J., Gernaey, K.V. & Jeppsson, U. (2019). Plant-wide
+  model-based analysis of iron dosage strategies for chemical phosphorus
+  removal in wastewater treatment systems. *Water Res.* 155, 12–25.
+- Lindsay, W.L. (1979). *Chemical Equilibria in Soils.* Wiley, New York.
+- Smith, S., Takács, I., Murthy, S., Daigger, G.T. & Szabó, A. (2008).
+  Phosphate complexation model and its implications for chemical phosphorus
+  removal. *Water Environ. Res.* 80(5), 428–438.
+- Szabó, A., Takács, I., Murthy, S., Daigger, G.T., Licskó, I. & Smith, S.
+  (2008). Significance of design and operational variables in chemical
+  phosphorus removal. *Water Environ. Res.* 80(5), 407–416.
