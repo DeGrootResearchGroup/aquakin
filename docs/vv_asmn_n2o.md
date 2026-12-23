@@ -50,9 +50,13 @@ it with). Their combination here is not published as such.
 On the batches the N₂O constants were fitted to (**own source** data), it
 reproduces the emission factor's slope against HNO₂ within 15 % and the
 highest-nitrite factor within 20 %, as the ASM3 models do. Its NO is a fifth
-of measured. On independent data, compared for the
-[model catalogue](model_catalog.md) but not yet tests, it misses as they do;
-see [asm3_2step_n2o](vv_asm3_2step_n2o.md).
+of measured. On Pocquet et al.'s own SBR cycles (a test, on the
+[asm3_2step_n2o](vv_asm3_2step_n2o.md) page with the figure) its N₂O is 0.57
+and 1.29 of the measured in the two periods and its NO a fifth to a third,
+because its ammonia oxidation, slowed by free ammonia at these cycles' pH,
+takes about twice as long. On other laboratories' data, compared for the
+[model catalogue](model_catalog.md) but not yet tests, it misses as the ASM3
+models do.
 
 ```{figure} images/validation/n2o_emission_factor.png
 :alt: N2O emission factor against HNO2, three models against measured

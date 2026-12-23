@@ -1,7 +1,8 @@
 # asm3_2step_n2o and asm3_2step_n2o_nhx
 
-**Not yet verified rate by rate.** **Validated** on the batches its N₂O
-constants were fitted to; misses independent data, in both directions.
+**Verified** rate by rate against Pocquet et al.'s two-pathway model, with
+named departures. **Validated** on the batches its N₂O constants were fitted
+to; misses independent data, in both directions, and Pocquet's own SBR cycles.
 
 ASM3 with two-step nitrification (Kaelin et al. 2009) and the two-pathway
 model of N₂O production by ammonium-oxidizing bacteria of Pocquet et al.
@@ -19,8 +20,15 @@ the N₂O constants to the plant's own data.
 
 ## Verification
 
-No rate-by-rate check against Pocquet et al.'s equations yet. Two departures
-from the paper are deliberate:
+The five AOB processes agree, rate, stoichiometric coefficient and dC/dt, with
+an independent transcription of Pocquet et al. (2016), written before the
+model file was read; the processes inherited from `asm3_2step` are checked on
+[its page](vv_asm3_2step.md). The paper's matrix has no alkalinity, so the
+model's is checked against each reaction's charge. Small departures, each
+reproduced in the comparison: the temperature factor to six decimals, a
+near-step ammonium switch at 10⁻⁹ rather than 10⁻¹² g N/m³, the AMO and HAO
+rates as parameters set to µ/Y, and 273.15 K in the equilibria. Two departures
+are deliberate:
 
 - free nitrous acid and free ammonia are the acid and base fractions of
   nitrite and ammonium with Anthonisen et al. (1976)'s temperature-dependent
@@ -40,8 +48,9 @@ Fig. 2), and then compared it, without refitting, with 187 cycles of the
 sequencing batch reactor the sludge came from (their Fig. 4). They report a
 good prediction of the N₂O emissions as the nitrite level varied, and a
 variation of the NO/N₂O ratio with nitrite that no single-pathway model could
-describe. Those cycles are the authors' own reactor and culture, so they are
-not independent of the fit in the way another plant would be. Their model
+describe. Those cycles were not used to fit any constant, but they are the
+authors' own reactor and culture, so they test the constants across DO, pH and
+six months, not across sludges. Their model
 describes the ammonium-oxidizing bacteria only; here the two pathways sit in
 ASM3 with two-step nitrification.
 
@@ -57,9 +66,34 @@ give 0.8–1.0 % against 0.12–0.16 % measured, as Pocquet's own model does.
 :width: 85%
 ```
 
-The models give a third of the measured NO emissions. On independent data,
-compared for the [model catalogue](model_catalog.md) but not yet tests, they
-miss:
+The models give a third of the measured NO emissions.
+
+Pocquet et al.'s SBR, 156 of the cycles (their Fig. 4 and SI Fig. S6, days
+36–45 and 116–126), is run cycle by cycle at its mean DO and maximum HNO₂, and
+three comparisons are kept apart (geometric means over each period):
+
+- *Is it the same model* (ours against the authors' simulation)? For N₂O in
+  the second period, yes (0.95, 0.91 and 0.83 for `asm3_2step_n2o`, `_nhx`
+  and `asmn_n2o`); in the first, ours is 0.73–0.79 of theirs. NO in the second
+  period is 1.7–1.8 times theirs for the two ASM3 models, which is not
+  explained: it stays 1.4–1.9 times theirs over the NO transfer ratio, the
+  feed and biomass ranges, constant air flow in place of DO control, and the
+  counting of the cycle's end.
+- *Does the published model fit its data*? Its N₂O is 0.78 and 1.55 of the
+  measured in the two periods, its NO 0.91 and 1.24, and its slope against
+  HNO₂ 0.67 of the measured: part of every N₂O miss below is the published
+  model's.
+- *Does ours fit the data*? N₂O is 0.57–0.62 and 1.29–1.47 of the measured,
+  the slope 0.47–0.51; NO 1.1–1.4 and 2.1–2.2 for the ASM3 models. No rule
+  passes.
+
+```{figure} images/validation/n2o_sbr_cycles.png
+:alt: N2O and NO emission factors against maximum HNO2 per SBR cycle, three models, the authors' simulation and measured
+:width: 95%
+```
+
+On other laboratories' data, compared for the
+[model catalogue](model_catalog.md) but not yet tests, the models also miss:
 
 - Peng et al. (2014), 22.5 °C, DO 0.2–3 g O₂/m³: 2.4–6.4 times below the
   measured 2.4–10.6 %;
@@ -81,6 +115,8 @@ bounds: calibration cannot match the NO and the N₂O together.
   nitrite and far too high at Law et al.'s high nitrite, so no single scaling
   of the N₂O production fixes them.
 - NO and N₂O cannot both be matched with one set of constants.
+- On Pocquet's own SBR the N₂O is too low in one period and too high in the
+  other, and the NO up to twice the measured.
 
 ## Sources
 

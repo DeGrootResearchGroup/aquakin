@@ -2,7 +2,9 @@
 
 **Verified** rate by rate against the TUD model's published equations.
 **Validated in the literature** at full scale by its authors; here, on the
-laboratory cycles its stoichiometry came from.
+laboratory cycles its stoichiometry came from, and at the Hardenberg plant
+with the authors' constants (the defaults meet 2 of 9 measured quantities). At
+the Holten plant it does not nitrify, with the defaults or the paper's set.
 
 ASM2d with the Delft (TUD) metabolic model of the phosphorus-accumulating
 organisms, as given in Meijer (2004). Part of
@@ -89,6 +91,82 @@ constants for these reactors (dashed). The misses:
   anoxic phosphate at Kuba 8 d (31 g P/m³ left against 1.0 measured) and the
   anoxic nitrate (peak 9.9 against 16.6 g N/m³ at 8 d).
 
+**At full scale, WWTP Hardenberg** (Meijer et al. 2001, Table 3: zone averages
+over a 60-hour campaign), at steady state on the averaged inputs, 17.6 °C, the
+waste flow holding the aerated carrousel's solids at the measured 4693 g
+COD/m³. **Own source** data for the authors' constants: they calibrated K_O2,
+g_PP, the nitrifiers' phosphate affinity and two recycle flows on these same
+averages, so with their constants this reproduces a calibrated fit rather than
+predicting. The shipped equations are Meijer's 2004 revision, not the 2001
+model, so this checks the shipped model against the plant's data; it does not
+replicate the paper's simulation.
+
+The paper's model influent carries 11.3 g P/m³ with the shipped organic
+phosphorus contents, against the measured 8.4; the contents are set to 0.0038
+g P/g COD to match the measured total, an inference rather than a published
+value. A comparison counts only if its band, the measured average ± one
+standard deviation or the simulated value ± 20 % (5 % for solids, 10 % for
+total phosphorus, at least 0.2 g/m³), does not reach zero.
+
+| Constants, against | Informative | Pass | Miss |
+|---|---|---|---|
+| Table 7's (the rest shipped), the authors' simulation | 16 | 15 | R3 phosphate 0.85 against 1.2 (band 0.96–1.44) g P/m³ |
+| Table 7's, the measurements | 9 | 8 | waste sludge total P 289 against 268 ± 17 g P/m³ |
+| The paper's whole published set, the simulation | 16 | 13 | R2 phosphate 9.4, R3 phosphate 1.54, R3 nitrate 2.64 |
+| The whole published set, the measurements | 9 | 8 | R2 nitrate 0.37 against 0.2 ± 0.1 g N/m³ |
+| Defaults, the measurements | 9 | 2 | the seven below |
+
+With the default constants, denitrification is too low and phosphate is taken
+up too early. Each miss, and what closes it among the recorded runs:
+
+- nitrate: effluent 5.9 against 3.2 ± 0.5 g N/m³, R4 5.9 against 2.8 ± 1.6,
+  R2 0.87 against 0.2 ± 0.1; closed by the authors' K_O2 and g_PP
+  together (2.8, 2.8, 0.14);
+- phosphate: R1 17.4 against 24 ± 5 g P/m³, R2 2.8 against 7.4 ± 3.9; closed
+  the same way (20.1, 5.4);
+- R4 total phosphorus 164 against 155 ± 6: closed only with the authors'
+  storage rates as well (161);
+- waste sludge total phosphorus 294 against 268 ± 17: closed by the whole
+  published set (281), not by Table 7's constants alone (289).
+
+The default model gives heterotrophs and nitrifiers one phosphate affinity
+(0.01 g P/m³); with the aerated phosphate near 0.01–0.04 g P/m³ the nitrifiers
+are phosphate-limited: the authors' 0.001 alone lowers the effluent ammonium
+from 0.60 to 0.31 g N/m³.
+
+```{figure} images/validation/asm2d_tud_hardenberg.png
+:alt: model over measured average for nine Hardenberg quantities, shipped defaults and the authors' constants, with the measured band
+:width: 95%
+
+The nine quantities whose measured band does not reach zero, each as model
+over measured average; grey is the measured average ± one standard deviation.
+```
+
+**At full scale, WWTP Holten** (van Veldhuizen et al. 1999: two days of
+sampling in November 1995, at 12 °C, the zone ends of their Fig. 3 and their
+calibrated simulation, Table 8), at steady state on the averaged inputs with
+the mixed liquor held at the measured 6.5 g/L: the model **does not nitrify**,
+a recorded finding rather than a validation.
+
+- With the default constants the aerated phosphate falls to about 0.003 g
+  P/m³, below the 0.01 at which the nitrifiers' growth is limited, and they
+  wash out: aerobic ammonium 42 against 0 measured, nitrate 0.01 against
+  14.3 g N/m³.
+- With the paper's whole published constant set, temperature coefficients
+  included, it does not nitrify either (aerobic ammonium 41 g N/m³), where the
+  paper's own simulation did (aerobic nitrate 14.1). So the constants are not
+  the reason; the cause is not established. It may be the change from the
+  1999 equations to Meijer's 2004 revision, which this model follows, or a
+  detail of the set-up the paper does not give.
+- No steady state found nitrifies: started from a nitrifying state at the same
+  constants, the plant loses its nitrifiers within about 200 days. The
+  simulated sludge age is 24 d; the paper's "about 50 d" looks unreachable at
+  the 6.5 g/L held, so nothing was tuned to it. Nothing passes a band: 0 of 7
+  measured quantities with either set, 0 of 9 of the paper's simulated values.
+- Not asserted: with the nitrifiers' phosphate affinity at 0.001 g P/m³
+  (Meijer et al.'s 2001 value at Hardenberg), the paper's set nitrifies and
+  meets 3 of the 7 measured quantities.
+
 ## Calibration checks
 
 A few of the model's own rate constants, fitted within their literature ranges
@@ -102,7 +180,11 @@ values.
 ## Limits
 
 - The aerobic and anoxic phases need calibration to a given sludge.
-- Not yet compared here with a full-scale plant.
+- At full scale (Hardenberg), the defaults under-denitrify and take up
+  phosphate too early; the authors' constants for that plant close it.
+- At Holten it does not nitrify, with the defaults or the paper's own set, for
+  a reason not established: check nitrification before relying on it at a
+  plant with low aerated phosphate.
 
 ## Sources
 

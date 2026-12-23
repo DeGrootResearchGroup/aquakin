@@ -1,8 +1,9 @@
 # wats_sewer
 
-**Not yet verified rate by rate.** **Validated** on the sulfur processes'
-source data, and on two independent checks of its heterotrophic carbon
-processes; other carbon checks are calibration checks or misses.
+**Verified** rate by rate against the WATS book's process matrices, with named
+departures. **Validated** on the sulfur processes' source data, and on two
+independent checks of its heterotrophic carbon processes; other carbon checks
+are calibration checks or misses.
 
 The WATS sewer process model (Hvitved-Jacobsen et al. 2013): the carbon cycle
 of heterotrophic biomass in wastewater and biofilm, with sulfide formation and
@@ -17,7 +18,20 @@ recovery after an anaerobic period are tested against independent data.
 
 ## Verification
 
-No rate-by-rate check against the published WATS equations yet.
+Every process rate, stoichiometric coefficient and dC/dt agrees with a
+transcription of Hvitved-Jacobsen et al. (2013, Tables 9.1–9.4 and the
+equations they cite), at 12, 20 and 25 °C. The transcription was written by a
+session that had already read the model file, so it is not blind; each of its
+terms cites the book's equation. Named departures:
+
+- no anaerobic decay (the book gives it no value and applies it only after
+  long anaerobic exposure);
+- the anoxic constants tied to the aerobic ones, as the book's Eqs 5.28–5.31
+  allow, with one anoxic yield for water and biofilm;
+- the fractional powers and the |pH − pH_opt| written so that their
+  derivatives stay finite at zero;
+- the pH taken from the model's own charge balance, which is not checked
+  here.
 
 ## Validation
 
