@@ -1,8 +1,9 @@
 # Model validation
 
-Each shipped model below is compared with published data: measurements where
-the paper has them, otherwise the paper's own simulation of the same
-experiment. The comparisons are the validation tests under
+Each shipped model below is compared with published data where any can test
+it: measurements where the paper has them, otherwise the paper's own
+simulation of the same experiment. One group, the iron-phosphate models, has
+no such data yet and is marked not yet validated. The comparisons are the validation tests under
 `tests/validation/`, which run on every merge to `main`. The figures are drawn
 from those same tests: the same digitized data and the same simulation set-up,
 so a figure cannot show a case the tests do not run.
@@ -371,11 +372,13 @@ phosphorus removal by denitrifying organisms. *Biotechnol. Bioeng.* 52(6),
 
 ## asm2d_chemp and the metal-phosphate models
 
-**Validated:** the precipitation thermodynamics, on the line where strengite
-and Fe(OH)₃ coexist, which the published solubility products and acid
-constants give in closed form at 25 °C. This is close to a tautology for the
-two solubility products, which the closed form shares with the models; it
-checks the speciation, the activities and the equilibrium solve.
+**Not yet validated.** No published measurements of these four models'
+chemistry are tested yet. What the check below does show: on the line where
+strengite and Fe(OH)₃ coexist, which the published solubility products and acid
+constants give in closed form at 25 °C, the models' phosphate speciation,
+activity corrections and equilibrium solve agree with that closed form. It
+cannot test the two solubility products, which the closed form shares with the
+models, so it is a consistency check, not a validation.
 
 ```{figure} images/validation/asm2d_chemp_saturation.png
 :alt: strengite and Fe(OH)3 saturation indices of asm2d_chemp on the coexistence line against pH
