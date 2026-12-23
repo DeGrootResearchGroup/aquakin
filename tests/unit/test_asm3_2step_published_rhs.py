@@ -45,8 +45,10 @@ ASM3_2STEP = Correspondence(
         "temperature factors to six decimals": "the model writes each exp(theta) rounded "
         "to six decimals",
         "b_STO,O2 follows temperature": "Table 2 gives b_STO,O2 no temperature "
-        "coefficient; the model gives it the heterotrophs' exp(0.07), as ASM3 halves "
-        "b_H and b_STO between 20 and 10 degC (its parameters' comment)",
+        "coefficient, but cites Koch et al. (2000) for it, whose Table 3 sets b_STO "
+        "equal to b_H, which carries exp(0.07): the model follows that source, and the "
+        "blank looks like an omission. At 10 degC the model's b_STO,O2 is exp(-0.7) = "
+        "0.50 times the printed table's",
     },
     options={"theta_decimals": 6, "theta": {"b_STO_O2": 0.07}},
     parameters={
