@@ -42,10 +42,7 @@ Gernaey et al. (2004) call ASM1 the reference activated sludge model, "in
 many cases still the state of the art". Their table of full-scale plant
 calibrations (their Table 3) lists three with ASM1 (Coen et al. 1996;
 Hulsbeek et al. 2002, ASM1 or a general model; Petersen et al. 2002), each
-calibrated to plant data and then "unfalsified": judged "sufficiently accurate
-for its intended purpose … with respect to the available data". They note
-that only a few parameters usually need to change to calibrate such a model to
-plant data.
+calibrated to plant data and then unfalsified.
 
 Of those three, Petersen et al. (2002) publish all their inputs: the Zele
 plant (Belgium, municipal and industrial wastewater), six days sampled every

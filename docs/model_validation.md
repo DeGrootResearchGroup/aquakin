@@ -57,6 +57,11 @@ parameters usually need to change to calibrate an activated sludge model to
 plant data (Gernaey et al. 2004). The misses that matter are the ones
 calibration does not close.
 
+Evidence **in the literature** is mostly full-scale calibration: a model
+calibrated to a plant's data and then "unfalsified", which Gernaey et al.
+(2004) define as judged "sufficiently accurate for its intended purpose … with
+respect to the available data". Each model's page says what was compared.
+
 The comparisons are the tests under `tests/validation/` (validation) and
 `tests/unit/test_*_published_rhs.py` (rate-by-rate verification). Each figure
 is drawn from the same test, with the same digitized data and the same set-up,
