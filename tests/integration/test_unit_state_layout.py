@@ -7,6 +7,8 @@ settings and against inventories worked out by hand, independent of the
 mass balance that will read them.
 """
 
+from typing import ClassVar
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -17,7 +19,8 @@ from aquakin.core.phases import PHASES
 from aquakin.plant.catalog import build_unit
 from aquakin.plant.plant import Plant
 from aquakin.plant.state_layout import STATE_PHASES, layout_inventory
-from aquakin.plant.units import SignedStateUnit, Unit, unit_model
+from aquakin.plant.steady_solve import _clamped_states
+from aquakin.plant.units import StatelessUnit, Unit, unit_model
 from tests.catalog_cases import BUILDABLE
 
 #: Catalogue kinds plus the variants whose layouts differ: a lumped settler with
@@ -173,9 +176,9 @@ def test_a_lumped_settler_layer_carries_one_gram_of_tss_per_gram(catalogue_model
     factors = dict(zip(unit.particulate_species, unit._part_tss_factors, strict=True))
     for e in tss:
         assert sum(w * factors[s] for s, w in e.carries) == pytest.approx(1.0, rel=1e-12)
-        assert dict(e.approximate) == unit.inventory_caveats()
+        assert dict(e.approximate) == unit._inventory_caveats()
         assert set(dict(e.approximate)) == {"N", "P"}
-    assert unit.state_layout().caveats() == unit.inventory_caveats()
+    assert unit.state_layout().caveats() == unit._inventory_caveats()
 
 
 def test_a_per_species_settler_states_no_caveat(catalogue_models):
@@ -186,9 +189,19 @@ def test_a_per_species_settler_states_no_caveat(catalogue_models):
 
 @pytest.mark.parametrize("name", STATEFUL_UNITS)
 def test_signed_entries_are_those_the_steady_clamp_leaves_free(name, catalogue_models):
+    """Only a PI controller's integral is signed among the catalogue cases (the
+    catalogue sensor measures a species, so its lags are not), and the steady
+    clamp frees exactly the signed entries."""
     unit = _build(name, catalogue_models)
-    expected = tuple(unit.signed_states()) if isinstance(unit, SignedStateUnit) else ()
+    expected = ("integral",) if name == "pi_controller" else ()
     assert unit.state_layout().signed == expected
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    plant._build_state_layout()
+    mask = _clamped_states(plant, unit.state_size, True)
+    clamped = (True,) * unit.state_size if mask is True else mask
+    free = tuple(n for n, c in zip(unit.state_layout().names, clamped, strict=True) if not c)
+    assert free == expected
 
 
 def test_a_sensor_of_a_signal_has_signed_lags(catalogue_models):
@@ -288,3 +301,102 @@ def test_a_settler_inventory_traces_over_saved_states(catalogue_models):
     mapped = np.asarray(jax.vmap(one)(states))
     looped = [float(one(y)) for y in states]
     np.testing.assert_allclose(mapped, looped, rtol=1e-14)
+
+
+#: The units indexable by species before the layout decided it (state size equal
+#: to the model's species count, or a well-mixed liquid volume).
+INDEXABLE_BEFORE = {
+    "cstr", "mbr", "digester", "primary_clarifier", "primary_filtered", "storage",
+    "sbr", "sbr_storage",
+}
+#: Indexable once the layout decides it: their bulk liquid leads their state.
+NEWLY_INDEXABLE = {"ifas", "ifas_growing", "headspace_digester"}
+
+
+@pytest.mark.parametrize("name", STATEFUL_UNITS)
+def test_a_unit_is_indexed_by_species_when_its_layout_leads_with_concentrations(
+    name, catalogue_models
+):
+    """Every unit indexable before still is, IFAS and the headspace digester now
+    are, and nothing else (the delay holds loads, the settler layers): what
+    ``list_species`` takes and what it refuses."""
+    unit = _build(name, catalogue_models)
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    if name in INDEXABLE_BEFORE | NEWLY_INDEXABLE:
+        assert plant.list_species("u") == list(unit.model.species)
+    else:
+        with pytest.raises(KeyError, match="state is not a concentration vector"):
+            plant.list_species("u")
+
+
+@pytest.mark.parametrize("name", sorted(NEWLY_INDEXABLE))
+def test_a_newly_indexable_unit_reads_its_bulk_liquid_by_species(name, catalogue_models):
+    """``C_named`` on an IFAS tank or a headspace digester reads its bulk
+    liquid: the leading species block of its state, not a film or gas entry."""
+    from aquakin.plant.results import PlantSolution
+
+    unit = _build(name, catalogue_models)
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    plant._build_state_layout()
+    states = jnp.stack([_random_state(unit, seed) for seed in (1, 2)])
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=states, plant=plant)
+    for i, sp in enumerate(unit.model.species):
+        np.testing.assert_array_equal(np.asarray(sol.C_named("u", sp)), np.asarray(states[:, i]))
+
+
+class _NoLayout:
+    """A stateless unit of the user's own that declares no state layout."""
+
+    name = "bare"
+    state_size = 0
+    input_ports: ClassVar[list[str]] = []
+    output_ports: ClassVar[list[str]] = []
+
+    def initial_state(self):
+        return jnp.zeros(0)
+
+    def state_names(self):
+        return ()
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        return {}
+
+    def flow_outputs(self, input_flows, params, ctx=None):
+        return {}
+
+    def rhs(self, t, state, inputs, params, signals=None):
+        return jnp.zeros(0)
+
+
+def test_a_unit_that_declares_no_layout_is_refused_and_inheriting_stateless_unit_fixes_it():
+    """``add_unit`` refuses a unit without ``state_layout`` /
+    ``compartment_volumes``; following its advice (inherit ``StatelessUnit``
+    for a unit with no state) gives a unit the plant takes, with an empty
+    layout."""
+    plant = Plant("p", time_unit="d")
+    with pytest.raises(TypeError, match=r"unit 'bare' \(_NoLayout\) declares no state layout"):
+        plant.add_unit(_NoLayout())
+    assert "bare" not in plant.units
+
+    class Fixed(StatelessUnit, _NoLayout):
+        pass
+
+    plant.add_unit(Fixed())
+    assert plant.units["bare"].state_layout().size == 0
+    assert plant.units["bare"].compartment_volumes(jnp.zeros(0), None) == {}
+
+
+def test_a_layout_that_disagrees_with_the_state_size_is_refused():
+    """A unit whose ``state_size`` is not its layout's entry count is refused
+    when added, naming both numbers."""
+
+    class Undeclared(StatelessUnit, _NoLayout):
+        state_size = 2
+
+    plant = Plant("p", time_unit="d")
+    with pytest.raises(
+        ValueError, match=r"unit 'bare' has state_size 2 but its state_layout\(\) declares 0 entries"
+    ):
+        plant.add_unit(Undeclared())

@@ -161,15 +161,6 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
         """The clarifier's liquid volume (m³), its ``volume`` setting."""
         return {"liquid": self.volume_at(params)}
 
-    def liquid_volume(self, state: jnp.ndarray, params=None):
-        """The liquid volume held: the tank volume (:meth:`volume_at`).
-
-        Declares the concentration vector as the head of the state (the trailing
-        filtered-flow entry, when present, is not a concentration), so the mass
-        balance and the per-species readers index it as ``state[:n_species]``.
-        """
-        return self.volume_at(params)
-
     @property
     def input_ports(self) -> list[str]:
         return list(self.input_port_names)

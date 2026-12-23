@@ -200,7 +200,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
           reference settlers ``settler1dv4`` and ``settler1dv5_bsm2``. The two modes agree at steady state but
           diverge under dynamic flow, because the lumped form has no per-layer
           composition memory. Having no composition, the lumped blanket's N
-          and P inventory is only estimated (see :meth:`component_inventory`),
+          and P inventory is only estimated (see :meth:`state_layout`),
           so off steady state :meth:`aquakin.plant.Plant.mass_balance` closes
           N and P only approximately (COD stays exact) and says so in their
           ``notes``.
@@ -460,7 +460,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
                 if tss_per_unit > 0
                 else ()
             )
-            caveats = tuple(self.inventory_caveats().items())
+            caveats = tuple(self._inventory_caveats().items())
             solids = tuple(
                 StateEntry(
                     name=f"layer{k}.TSS",
@@ -808,83 +808,6 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             tss_per_layer = jnp.sum(layered * self._factors_arr[None, :], axis=1)
         return jnp.sum(tss_per_layer) * self._layer_volume(params)
 
-    def component_inventory(self, state, content, params):
-        """Canonical-component inventory held in the settler blanket
-        (``{component: grams}``).
-
-        Implements the shared stateful-unit inventory contract consumed by
-        :func:`aquakin.plant.balance.mass_balance`, so the balance never has to
-        know this unit's layered state layout. The blanket is summed over the
-        layers at the per-layer volume (``area × height / n_layers``):
-
-        - In ``per_species`` mode the particulate head block is
-          ``(n_layers, n_part)`` and each species' content is summed directly.
-        - In ``lumped_tss`` mode the head block is one TSS value per layer with
-          no per-species split (the lumped model scales the outlet particulates
-          from the feed), so the stored TSS is distributed over the particulate
-          species by the model-default solids composition to recover the
-          per-component content per unit TSS. That is exact for COD (the TSS
-          factors are COD ratios, so g COD per g TSS does not depend on the
-          composition) but only an estimate for N and P: whenever the blanket's
-          real composition differs from the default and its solids mass
-          changes, the N/P inventory change is off by that mass change times
-          the difference in N (P) per g TSS. At steady state the blanket does
-          not change and the balance closes; off it, the error does not shrink
-          with finer ``t_eval``. On BSM1 with this settler, days 1-3 from the
-          warm start, it is a 2.2e-3 relative N imbalance.
-          :meth:`inventory_caveats` reports this to the mass balance. Use
-          ``per_species`` for an exact inventory.
-
-        With ``soluble_holdup`` the soluble tail block ``(n_layers, n_sol)``
-        adds its own convective-only inventory (the liquid holdup), same layout
-        in both modes.
-
-        Parameters
-        ----------
-        state : array
-            The settler's flat state vector.
-        content : dict of str to ndarray
-            ``{component: (n_species,) canonical content}`` for this model.
-        params : jnp.ndarray
-            This unit's parameter vector (for ``area`` and ``height`` when they
-            are parameters).
-
-        Returns
-        -------
-        dict of str to float
-            ``{component: grams}`` held in the blanket (plus the soluble holdup
-            when enabled).
-        """
-        import numpy as np
-
-        area, height = self._size("area", params), self._size("height", params)
-        layer_vol = float(area) * float(height) / int(self.n_layers)
-        sv = np.asarray(state)
-        pb = int(self._part_block_size)
-        out = {}
-        if self.composition_mode == "lumped_tss":
-            solids_mass = layer_vol * float(np.sum(sv[:pb]))  # total g TSS held
-            frac, tss_per_unit = self._default_solids()
-            for comp, vec in content.items():
-                part_content = np.asarray([vec[i] for i in self._part_indices])
-                per_tss = (
-                    float(np.sum(frac * part_content)) / tss_per_unit if tss_per_unit > 0 else 0.0
-                )
-                out[comp] = solids_mass * per_tss
-        else:
-            prof = sv[:pb].reshape(int(self.n_layers), self._n_part)
-            for comp, vec in content.items():
-                part_content = np.asarray([vec[i] for i in self._part_indices])
-                out[comp] = layer_vol * float(np.sum(prof * part_content[None, :]))
-        if self.soluble_holdup:
-            sol = sv[pb:].reshape(int(self.n_layers), self._n_sol)
-            for comp, vec in content.items():
-                sol_content = np.asarray([vec[i] for i in self._soluble_indices])
-                out[comp] = out.get(comp, 0.0) + layer_vol * float(
-                    np.sum(sol * sol_content[None, :])
-                )
-        return out
-
     def _default_solids(self) -> tuple[np.ndarray, float]:
         """The model-default particulate concentrations and their TSS.
 
@@ -902,10 +825,20 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         factors = np.asarray(self._part_tss_factors)
         return frac, float(np.sum(frac * factors))
 
-    def inventory_caveats(self):
-        """The components :meth:`component_inventory` only approximates, each
-        with the reason, for :func:`aquakin.plant.balance.mass_balance` to attach
-        to that component's closure.
+    def _inventory_caveats(self):
+        """The components the declared layout only estimates, each with the
+        reason, for :func:`aquakin.plant.balance.mass_balance` to attach to that
+        component's closure.
+
+        The lumped blanket stores one TSS per layer, so its layout carries the
+        particulate species at the model-default solids composition. That is
+        exact for COD (the TSS factors are COD ratios) but an estimate for N
+        and P: when the blanket's real composition differs from the default
+        and its solids mass changes, the N (P) inventory change is off by that
+        mass change times the difference in N (P) per g TSS. At steady state
+        the balance closes; off it, the error does not shrink with finer
+        ``t_eval`` (2.2e-3 relative in N on BSM1, days 1-3 from the warm
+        start). ``per_species`` mode is exact.
 
         Returns
         -------

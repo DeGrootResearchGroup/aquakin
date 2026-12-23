@@ -716,46 +716,6 @@ class IFASUnit(
             out[name] = float(np.max(np.abs(np.diff(column))) / abs(surface))
         return out
 
-    def component_inventory(self, state, content, params) -> dict[str, float]:
-        """Component mass held in the tank: the bulk liquid plus the biofilm.
-
-        The unit's state is a profile rather than a single concentration vector,
-        so without this the plant's mass balance skips the tank entirely -- not
-        only its attached biomass but its bulk liquid too, which shows up as an
-        imbalance the size of the whole unit. The biofilm holds
-        ``A_V * L_f * mean(C)`` per unit bulk volume, and when the film grows
-        that inventory moves with ``L_f``, so it has to be read from the state
-        rather than from the configured thickness.
-
-        Parameters
-        ----------
-        state : jnp.ndarray
-            This unit's flat state.
-        content : dict
-            ``{component: (n_species,) array}`` of per-species content.
-        params : jnp.ndarray
-            This unit's parameter slice (for the sizes when they are parameters).
-
-        Returns
-        -------
-        dict
-            ``{component: grams}``.
-        """
-        rows, thickness = self._split(jnp.asarray(state).reshape(-1))
-        rows = np.asarray(rows)
-        bulk, layers = rows[0], rows[1:]
-        # Biofilm volume per unit bulk volume: area ratio times thickness, split
-        # evenly across the layers.
-        film_volume = float(self._area_per_volume_at(params)) * float(thickness) / self.n_layers
-        volume = float(self._size("volume", params))
-        out: dict[str, float] = {}
-        for component, vec in content.items():
-            vec = np.asarray(vec)
-            out[component] = volume * (
-                float(np.dot(bulk, vec)) + film_volume * float(np.sum(layers @ vec))
-            )
-        return out
-
     def _area_per_volume_at(self, params):
         """The carrier area per bulk volume ``A_V`` (1/m) at the unit's
         parameter vector ``params``: ``specific_surface_area * fill_fraction``."""

@@ -41,7 +41,7 @@ has 120 states = 10 TSS + 10×10 solubles + 10 temperature). `"per_species"`
 `build_bsm2` defaulted to `"per_species"` without holdup before v0.2.0. Earlier docs said `per_species` "matches settler1dv5"; it
 does not. With a solids-free feed there is no feed composition to scale, so the lumped
 outlets carry the boundary layers' TSS at the model-default solids composition
-(`_solids_per_tss`, the composition `component_inventory` values the blanket at):
+(`_solids_per_tss`, the composition the layout carries the blanket at):
 the solids the state loses always leave in the streams. The soluble holdup is a tail block of shape
 `(n_layers, n_soluble)` appended to the state (so the particulate layout /
 `state_size` are unchanged when off), orthogonal to `composition_mode`. **It

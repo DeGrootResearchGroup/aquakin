@@ -229,18 +229,13 @@ class PIController(DeclaredStateUnit, FlowParameterized):
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: the ``integral``, which holds no material
-        and may be negative."""
+        and is signed: at steady state it is the output less the offset,
+        negative when the loop needs less than the offset."""
         return StateLayout.of((scalar("integral", signed=True),))
 
     def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
         """None: the integral holds no material."""
         return {}
-
-    def signed_states(self) -> tuple[str, ...]:
-        """The ``integral``, signed: at steady state it is the output less the
-        offset, negative when the loop needs less than the offset
-        (:class:`~aquakin.plant.units.SignedStateUnit`)."""
-        return ("integral",)
 
     @property
     def signal_names(self) -> tuple[str, ...]:

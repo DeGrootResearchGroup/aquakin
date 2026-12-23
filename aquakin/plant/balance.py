@@ -40,7 +40,7 @@ exact at steady state (constant rates) and otherwise accurate to the ``t_eval``
 sampling. :attr:`MassBalance.fluxes` says which.
 
 One exception does not shrink with the sampling: a unit whose inventory only
-approximates a component (:class:`~aquakin.plant.units.ApproximateInventoryUnit`;
+approximates a component (an entry of its declared layout marked ``approximate``;
 the Takács settler with ``composition_mode="lumped_tss"`` values its blanket's N
 and P at the model-default solids composition) leaves a closure error in that
 component whenever its inventory changes -- about 2e-3 relative in N on BSM1
@@ -58,12 +58,9 @@ import numpy as np
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.units import (
-    ApproximateInventoryUnit,
-    ComponentInventoryUnit,
     CycleEventSource,
-    FixedVolumeUnit,
-    LiquidVolumeUnit,
     ReagentDosingUnit,
     unit_model,
 )
@@ -197,58 +194,32 @@ class MassBalance:
 def _unit_inventory(plant, unit_name, state_vec, content_by_model, params):
     """Component inventory held in one unit (a ``{component: grams}`` dict).
 
-    Dispatches on the unit's own inventory contract, never on its private state
-    layout:
-
-    - a unit that declares ``component_inventory(state, content, params)`` (the
-      layered Takács settler summing its blanket over layers, the ADM1 digester
-      weighting its three gas-headspace states by ``V_gas``) returns its own
-      inventory;
-    - a unit holding a single well-mixed liquid volume declares that volume via
-      ``liquid_volume(state, params)`` (StorageTank / MBR / SBR / the primary clarifier,
-      whose states are ``[C..., one-or-more scalars]``), so the inventory is
-      ``V·Σ C·content`` over the concentration head block;
-    - a plain concentration-vector unit at its fixed ``volume`` (CSTR) holds
-      ``volume·Σ C·content``;
-    - anything else -- a stateless unit, or a non-concentration state such as an
-      attached-growth biofilm -- holds nothing.
-
-    A unit with a novel state representation participates by implementing the
-    ``component_inventory`` contract, not by editing this helper.
+    Read from the unit's declared layout (:meth:`~aquakin.plant.units.Unit.state_layout`)
+    and its ``compartment_volumes``: each entry holds its state times its
+    compartment's volume, carrying its species' content by its weights
+    (:func:`~aquakin.plant.state_layout.layout_inventory`). A unit with no model,
+    or no entry that carries material, holds nothing.
     """
     unit = plant.units[unit_name]
     net = unit_model(unit)
-    if net is None or state_vec.size == 0:
+    layout = unit.state_layout()
+    if net is None or not layout.compartments:
         return {}
-    content = content_by_model[net.name]  # {component: (n_species,) array}
-
     params_unit = plant._params_for_unit(unit_name, params)
-    if isinstance(unit, ComponentInventoryUnit):
-        return unit.component_inventory(state_vec, content, params_unit)
-
-    sv = np.asarray(state_vec)
-    if isinstance(unit, LiquidVolumeUnit):
-        V = float(unit.liquid_volume(state_vec, params_unit))
-        C = sv[: net.n_species]
-        return {comp: V * float(np.dot(C, vec)) for comp, vec in content.items()}
-
-    if sv.size != net.n_species:
-        return {}  # non-concentration state; skip
-    if not isinstance(unit, FixedVolumeUnit):
-        return {}
-    volume = float(unit.volume_at(params_unit))
-    return {comp: volume * float(np.dot(sv, vec)) for comp, vec in content.items()}
+    volumes = unit.compartment_volumes(state_vec, params_unit)
+    held = layout_inventory(layout, net.species, state_vec, volumes, content_by_model[net.name])
+    return {q: float(v) for q, v in held.items()}
 
 
 def _inventory_notes(plant, comps):
     """``{component: [note, ...]}``: why each component's closure is approximate,
-    from every unit declaring :class:`ApproximateInventoryUnit` (in plant order)."""
+    from every unit whose declared layout only estimates it
+    (:meth:`~aquakin.plant.state_layout.StateLayout.caveats`, in plant order)."""
     notes = {q: [] for q in comps}
     for unit in plant.units.values():
-        if isinstance(unit, ApproximateInventoryUnit):
-            for q, note in unit.inventory_caveats().items():
-                if q in notes:
-                    notes[q].append(note)
+        for q, note in unit.state_layout().caveats().items():
+            if q in notes:
+                notes[q].append(note)
     return notes
 
 

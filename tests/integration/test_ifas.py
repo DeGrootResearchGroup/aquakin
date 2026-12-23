@@ -18,6 +18,7 @@ import pytest
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, IFASUnit, MBBRUnit, Plant
 from aquakin.plant.ifas import _default_biofilm_fixed_mask
+from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.streams import Stream
 from tests.conftest import FIXTURES
 
@@ -459,22 +460,29 @@ def test_a_starved_biofilm_thins_instead_of_holding_its_thickness(bm1_model):
     assert end > 0.0
 
 
+def _inventory(unit, state, cod, params):
+    """The COD the unit holds at ``state``, as the mass balance reads it: its
+    declared layout at its compartment volumes."""
+    volumes = unit.compartment_volumes(state, params)
+    held = layout_inventory(unit.state_layout(), unit.model.species, state, volumes, {"COD": cod})
+    return held["COD"]
+
+
 def test_the_tank_declares_its_inventory_to_the_mass_balance(asm1):
     """The plant mass balance must see the tank's liquid *and* its biofilm.
 
     An IFAS state is a depth profile, not a single concentration vector, so
     without an inventory contract the balance skips the unit entirely -- the
     bulk liquid as well as the attached biomass -- and the shortfall appears as
-    an imbalance the size of the whole tank.
+    an imbalance the size of the whole tank. The balance reads it from the
+    unit's declared layout and compartment volumes.
     """
-    from aquakin.plant.units import ComponentInventoryUnit
-
     u = _ifas(asm1, n_layers=4, biofilm_initial=asm1.concentrations({"XB_H": 3000.0}))
-    assert isinstance(u, ComponentInventoryUnit)
+    assert u.state_layout().compartments == ("liquid", "film1", "film2", "film3", "film4")
 
     table = aquakin.composition_table(asm1)
     cod = np.asarray([table[s].get("COD", 0.0) for s in asm1.species])
-    got = u.component_inventory(u.initial_state(), {"COD": cod}, asm1.default_parameters())["COD"]
+    got = float(_inventory(u, u.initial_state(), cod, asm1.default_parameters()))
 
     rows = np.asarray(u.initial_state()).reshape(5, asm1.n_species)
     film_volume = u._area_per_volume * u.biofilm_thickness / u.n_layers
@@ -493,8 +501,8 @@ def test_a_growing_biofilm_reports_the_inventory_of_its_current_thickness(bm1_mo
     thin = u.initial_state()
     thick = thin.at[-1].set(float(thin[-1]) * 3.0)
     params = model.default_parameters()
-    inv_thin = u.component_inventory(thin, {"COD": cod}, params)["COD"]
-    inv_thick = u.component_inventory(thick, {"COD": cod}, params)["COD"]
+    inv_thin = float(_inventory(u, thin, cod, params))
+    inv_thick = float(_inventory(u, thick, cod, params))
 
     # Only the biofilm term scales; the bulk contribution is unchanged.
     bulk_only = u.volume * float(np.asarray(thin).reshape(-1)[: model.n_species] @ cod)
