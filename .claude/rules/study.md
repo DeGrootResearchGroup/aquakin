@@ -133,6 +133,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   _index_inputs(folder, study))`; new series groups extend `_index_inputs`.
   The run and `read_results(stats=True)` compute statistics through one
   `table_statistics` (°C by `in_celsius`), so the file is what a reader gets.
+  A `states/<unit>` table's `units` and `phases` come from the unit's layout (`state_units`), never its stream's model.
 - **One writer and one reader for every folder of saved results**: a study's run
   in time and `PlantSolution.save` write through `write_solution`; `read_results`
   and `SavedResults.read` read through `read_slice` (owner's decision: a script's

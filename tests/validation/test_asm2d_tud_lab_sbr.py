@@ -485,14 +485,19 @@ def kuba_cycle(model, srt, T, params=None):
     return np.asarray(t), {name: np.asarray(sol.C_named("sbr", name)) for name in model.species}
 
 
+def modelled_cycles(model):
+    """Each case's modelled cycles with the shipped defaults: one for Smolders
+    (20 degC), one at each end of Kuba's 20-25 degC."""
+    runs = {f"smolders-{srt}d": [smolders_cycle(model, srt)] for srt in SMOLDERS_X_PAO}
+    for srt in KUBA_X_PAO:
+        runs[f"kuba-{srt}d"] = [kuba_cycle(model, srt, T) for T in KUBA_T]
+    return runs
+
+
 @pytest.fixture(scope="module")
 def cycles(asm2d_tud):
-    """Each case's modelled cycles: one for Smolders (20 degC), one at each end
-    of Kuba's 20-25 degC."""
-    runs = {f"smolders-{srt}d": [smolders_cycle(asm2d_tud, srt)] for srt in SMOLDERS_X_PAO}
-    for srt in KUBA_X_PAO:
-        runs[f"kuba-{srt}d"] = [kuba_cycle(asm2d_tud, srt, T) for T in KUBA_T]
-    return runs
+    """Each case's modelled cycles with the shipped defaults."""
+    return modelled_cycles(asm2d_tud)
 
 
 def _at(cycle, species, times):
@@ -570,18 +575,23 @@ def test_acetate_uptake_profile_matches(cycles, case):
 LAB_SET_CASES = ("kuba-8d", "kuba-14d", "smolders-8d")
 
 
+def lab_set_cycles(model, cases=LAB_SET_CASES):
+    """The modelled cycles of ``cases`` run with Meijer's lab-scale set."""
+    runs = {}
+    for case in cases:
+        data, srt = CASES[case]
+        if data is SMOLDERS:
+            runs[case] = [smolders_cycle(model, srt, lab_parameters(model, "A/O"))]
+        else:
+            params = lab_parameters(model, "A2")
+            runs[case] = [kuba_cycle(model, srt, T, params) for T in KUBA_T]
+    return runs
+
+
 @pytest.fixture(scope="module")
 def lab_cycles(asm2d_tud):
     """The cases of ``LAB_SET_CASES`` run with Meijer's lab-scale set."""
-    runs = {}
-    for case in LAB_SET_CASES:
-        data, srt = CASES[case]
-        if data is SMOLDERS:
-            runs[case] = [smolders_cycle(asm2d_tud, srt, lab_parameters(asm2d_tud, "A/O"))]
-        else:
-            params = lab_parameters(asm2d_tud, "A2")
-            runs[case] = [kuba_cycle(asm2d_tud, srt, T, params) for T in KUBA_T]
-    return runs
+    return lab_set_cycles(asm2d_tud)
 
 
 @pytest.mark.parametrize("case", LAB_SET_CASES)

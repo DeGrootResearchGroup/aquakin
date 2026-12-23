@@ -20,8 +20,10 @@ from aquakin.plant import (
     SavedResults,
     load_results,
 )
+from aquakin.plant.saved.index import IndexInputs, build_index, stream_units
 from aquakin.utils.result_files import read_trajectory
 from tests.helpers import single_cstr_plant, write_yaml
+from tests.one_unit_plants import one_unit_plant
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
 
@@ -168,3 +170,46 @@ def test_a_species_named_like_a_streams_flow_or_temperature_is_refused(tmp_path)
     np.testing.assert_allclose(columns["tank.out.Q"], 10.0, rtol=0)  # the flow
     np.testing.assert_allclose(columns["tank.out.Q_"], np.asarray(out.C)[:, 0], rtol=1e-15)
     np.testing.assert_allclose(columns["tank.out.T_"], np.asarray(out.C)[:, 1], rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("kind", "entry", "unit", "phase"),
+    [
+        ("delay", "SNH", "g_N/m³·m³/d", "soluble"),  # a load in transit
+        ("delay", "Q", "m³/d", "none"),
+        ("pi_controller", "integral", "", "none"),
+    ],
+)
+def test_a_units_state_table_takes_its_units_and_phases_from_its_layout(
+    tmp_path, kind, entry, unit, phase
+):
+    """A saved unit's states are labelled as its state layout declares them,
+    not as the stream it passes on: a delay holds loads (concentration times
+    flow) and its flow, a PI controller a dimensionless integral."""
+    built = one_unit_plant(kind)
+    sol = built.plant.solve((0.0, 0.05), t_eval=np.linspace(0.0, 0.05, 3))
+    saved = load_results(sol.save(tmp_path / "run"))
+    table = saved.index["tables"]["states/u"]
+    assert table["units"]["u"][entry] == unit
+    assert table["phases"]["u"][entry] == phase
+    layout = built.unit.state_layout()
+    assert table["phases"]["u"] == dict(zip(layout.names, layout.phases, strict=True))
+
+
+def test_a_state_table_of_a_unit_the_plant_no_longer_has_is_left_unlabelled(solved, tmp_path):
+    """An index built against a plant that has lost a saved unit (an edited
+    flowsheet) labels the states of the units it still has, and leaves the
+    lost unit's without units or phases rather than guessing them."""
+    _, sol, params = solved
+    folder = sol.save(tmp_path / "run", params=params)
+    m = aquakin.load_model("asm1")
+    edited = Plant("pair", time_unit="d")
+    edited.add_unit(CSTRUnit("first", m, 1000.0, ["in"], conditions={"T": 293.15}))
+    edited.add_influent("feed", InfluentSeries.constant(m, Q=2000.0, **FEED), to="first.in")
+    tables = build_index(folder, IndexInputs("simulate", ["first", "second"], plant=edited))[
+        "tables"
+    ]
+    assert tables["states/first"]["units"]["first"]["SNH"] == "g_N/m³"
+    assert tables["states/first"]["phases"]["first"]["SNH"] == "soluble"
+    assert "units" not in tables["states/second"] and "phases" not in tables["states/second"]
+    assert stream_units(None, ["first.out"]) == ({}, None)  # no flowsheet: no units

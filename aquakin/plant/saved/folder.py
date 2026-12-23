@@ -75,7 +75,7 @@ class SavedResults:
     index : dict
         Its ``index.yaml``: ``kind``, ``time_unit``, ``csv`` and ``tables``
         (each table's file, layout, columns, rows, time range and units by
-        stream), and ``files``.
+        stream; a unit's state table also its states' phases), and ``files``.
     """
 
     folder: Path

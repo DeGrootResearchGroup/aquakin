@@ -58,7 +58,7 @@ SPO4_PER_MOL_PER_L = 31000.0
 SI_TOLERANCE = 0.07
 
 
-def _on_the_line(model, ph):
+def coexistence_state(model, ph):
     """The state on the coexistence line at ``ph``: its dissolved phosphate
     from the closed form, its free ferric from the Fe(OH)3 solubility."""
     log_a_oh = ph - PK_W
@@ -73,13 +73,18 @@ def _on_the_line(model, ph):
     )
 
 
+def saturation_indices(model, ph):
+    """The strengite and Fe(OH)3 saturation indices of ``coexistence_state``
+    at ``ph`` and 25 degC."""
+    conditions = {"T": jnp.asarray([T_25C]), "pH": jnp.asarray([ph])}
+    derived = model.derived_condition_fn(coexistence_state(model, ph), model.default_parameters(), conditions, 0)
+    return float(derived["SI_FePO4"]), float(derived["SI_FeOH3"])
+
+
 @pytest.mark.parametrize("ph", (4.0, 5.0, 6.0, 7.0))
 def test_both_minerals_are_saturated_on_the_coexistence_line(asm2d_chemp, ph):
     """On the published line the strengite and Fe(OH)3 saturation indices are
     both within 0.07 of zero (pH 4-7, 25 degC)."""
-    conditions = {"T": jnp.asarray([T_25C]), "pH": jnp.asarray([ph])}
-    derived = asm2d_chemp.derived_condition_fn(
-        _on_the_line(asm2d_chemp, ph), asm2d_chemp.default_parameters(), conditions, 0
-    )
-    assert float(derived["SI_FePO4"]) == pytest.approx(0.0, abs=SI_TOLERANCE)
-    assert float(derived["SI_FeOH3"]) == pytest.approx(0.0, abs=SI_TOLERANCE)
+    si_fepo4, si_feoh3 = saturation_indices(asm2d_chemp, ph)
+    assert si_fepo4 == pytest.approx(0.0, abs=SI_TOLERANCE)
+    assert si_feoh3 == pytest.approx(0.0, abs=SI_TOLERANCE)

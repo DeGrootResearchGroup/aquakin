@@ -88,10 +88,10 @@ ERROR_H2O2 = np.array([0.127, 0.284, 0.077])
 DIGITIZING = 0.003 + 0.03
 
 
-@pytest.fixture(scope="module")
-def oh_removal(uv_h2o2):
-    """``-ln(C/C0)`` of the target at ``DOSES`` from the shipped model."""
-    model = uv_h2o2
+def target_removal(model, doses=DOSES):
+    """``-ln(C/C0)`` of the target at ``doses`` (mJ/cm2) in the Table 4 batch
+    with 10 mg/L H2O2, with ``k_photo`` built from Phi = 0.5 and the Table 2
+    atrazine + OH constant."""
     # cm2/mJ: ln(10) Phi eps, with eps in cm3 mol-1 cm-1 (x 1000) and the
     # fluence in einstein/cm2 per mJ/cm2 (1e-3 / PHOTON_ENERGY).
     k_photo = np.log(10.0) * PHI_H2O2 * EPS_H2O2 * 1e3 * 1e-3 / PHOTON_ENERGY
@@ -107,12 +107,18 @@ def oh_removal(uv_h2o2):
     C0[idx["H2O2"]] = H2O2_M
     C0[idx["target"]] = ATRAZINE_M
     conditions = aquakin.SpatialConditions.uniform(fluence_rate=FLUENCE_RATE, OH_scavenging=0.0, pH=MILLIQ_PH)
-    times = DOSES / FLUENCE_RATE
+    times = np.asarray(doses) / FLUENCE_RATE
     sol = aquakin.BatchReactor(model, conditions).solve(
         jnp.asarray(C0), params=params, t_span=(0.0, float(times[-1])), t_eval=jnp.asarray(times)
     )
-    C = np.asarray(sol.C).reshape(len(DOSES), -1)
+    C = np.asarray(sol.C).reshape(len(times), -1)
     return -np.log(C[:, idx["target"]] / ATRAZINE_M)
+
+
+@pytest.fixture(scope="module")
+def oh_removal(uv_h2o2):
+    """``-ln(C/C0)`` of the target at ``DOSES`` from the shipped model."""
+    return target_removal(uv_h2o2)
 
 
 def test_oh_removal_matches_the_papers_approach_c_simulation(oh_removal):

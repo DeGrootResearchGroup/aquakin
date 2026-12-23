@@ -124,14 +124,15 @@ def _add_batch_tank(plant, name, model, names, no2, hno2_start):
             conditions={"T": T_K, "pH": _ph_for(names["pKa"](model), no2, hno2_start)},
             # A laboratory reactor's kLa is far above a full-scale tank's, so
             # the controller's range and gains are widened to hold DO at 2
-            # through the oxygen demand of the spike.
+            # through the oxygen demand of the spike (within 0.013 mg/L for
+            # every model at these gains).
             aeration=Aeration(
                 species=so,
                 do_setpoint=DO,
                 stripped={"SNO": NO_STRIPPING},
                 kla_max=1e5,
                 kla_offset=3000.0,
-                Kp=2000.0,
+                Kp=5000.0,
                 Ti=1e-4,
                 Tt=5e-5,
             ),
@@ -153,7 +154,7 @@ def _add_batch_tank(plant, name, model, names, no2, hno2_start):
     )
 
 
-def _emission_factor(model, names, no2, hno2_start):
+def emission_factor(model, names, no2, hno2_start):
     """N2O formed per ammonium oxidized in one batch test."""
     so, snh = names["SO"], names["SNH"]
     plant = Plant("pocquet_batch", time_unit="d")
@@ -173,11 +174,15 @@ def _emission_factor(model, names, no2, hno2_start):
     return float(sol.C_named("tank", "SN2O")[-1]) / (NH4_SPIKE - snh_end)
 
 
+def table1_emission_factors(model, names):
+    """The model's N2O emission factor in each Table 1 batch."""
+    return np.array([emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
+
+
 @pytest.fixture(scope="module", params=sorted(MODELS))
 def emission_factors(request):
     model = request.getfixturevalue(request.param)
-    names = MODELS[request.param]
-    return np.array([_emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
+    return table1_emission_factors(model, MODELS[request.param])
 
 
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):
@@ -204,7 +209,8 @@ def test_n2o_emission_factor_at_high_nitrite_matches_the_measurement(emission_fa
 #
 # With Pocquet's own parameter set (Table 5, p. 952, which the shipped models
 # carry value for value) the models give NO emission factors near 0.024 %, a
-# third of the measured 0.069 %. Pocquet's model matched them (Fig. 3b), so a
+# third of the measured 0.069 % (asmn_n2o, whose ammonia oxidation follows
+# ASMN process R9, gives 0.015 %). Pocquet's model matched them (Fig. 3b), so a
 # constant may be the cause. The fit below asks whether the model can match
 # the NO and the N2O of Table 1 together. It fits the data it is judged on, so
 # it is a calibration, not a validation; it changes no shipped default.
@@ -217,12 +223,12 @@ def test_n2o_emission_factor_at_high_nitrite_matches_the_measurement(emission_fa
 # within the models' declared bounds, everything else at the shipped value.
 #
 # Result, the same for the three models: the fit reaches the NO data (mean NO
-# emission factor 0.067-0.068 % against 0.069 %), with K_NO_AOB_HAO 2.6-2.9
-# times Pocquet's 3e-4 +- 2e-5 g N/m3 and the ND factor 0.145-0.147 against
-# 0.250 +- 0.011. The N2O then misses: its slope against HNO2 is 0.61 of the
-# measured and the highest-nitrite factor 0.71 of the measured, outside the
-# 15 % and 20 % of the checks above. More NO feeds more NN N2O, which the fit
-# offsets by cutting the ND pathway. Freeing the NN factor and K_HNO2_AOB too
+# emission factor 0.067-0.069 % against 0.069 %), with K_NO_AOB_HAO 2.6-2.9
+# times Pocquet's 3e-4 +- 2e-5 g N/m3 (4.7 times for asmn_n2o) and the ND
+# factor 0.145-0.146 against 0.250 +- 0.011. The N2O then misses: its slope
+# against HNO2 is 0.61 of the measured and the highest-nitrite factor 0.71 of
+# the measured, outside the 15 % and 20 % of the checks above. More NO feeds
+# more NN N2O, which the fit offsets by cutting the ND pathway. Freeing the NN factor and K_HNO2_AOB too
 # drives the NN factor to its lower bound (1e-5) and the ND factor to its upper
 # bound (1.0). So the model cannot match the NO and the N2O of Table 1
 # together with in-range constants; Pocquet's match likely rests on an NO gas
@@ -245,7 +251,7 @@ ETA_ND = {"asmn_n2o": "eta_ND", "asm3_2step_n2o": "eta_AOB_ND", "asm3_2step_n2o_
 NO_CALIBRATION = {
     "asm3_2step_n2o": {"K_NO_AOB_HAO": (8.26e-4, 0.84e-4), "eta_AOB_ND": (0.1451, 0.0082)},
     "asm3_2step_n2o_nhx": {"K_NO_AOB_HAO": (7.73e-4, 0.78e-4), "eta_AOB_ND": (0.1450, 0.0082)},
-    "asmn_n2o": {"K_NO_AOB_HAO": (8.84e-4, 0.90e-4), "eta_ND": (0.1465, 0.0083)},
+    "asmn_n2o": {"K_NO_AOB_HAO": (1.40e-3, 0.14e-3), "eta_ND": (0.1456, 0.0082)},
 }
 
 
@@ -324,8 +330,8 @@ def test_calibration_check_calibrated_no_matches_table_1(calibrated_emissions):
     K_NO_AOB_HAO and ND factor, the mean NO emission factor of the six tests
     is within two standard errors of the measured mean (the runs are
     replicates, p. 952: 0.069 +- 2 x 0.0068 %). With the shipped defaults it
-    is about 0.024 %. The N2O at these values misses (module comment above)
-    and is not asserted."""
+    is about 0.024 % (0.015 % for asmn_n2o). The N2O at these values misses
+    (module comment above) and is not asserted."""
     no, _ = calibrated_emissions
     standard_error = np.std(NO_EF, ddof=1) / math.sqrt(len(NO_EF))
     assert abs(no.mean() - np.mean(NO_EF)) < 2.0 * standard_error
