@@ -1,5 +1,8 @@
-"""Validation: the shipped ``asm3_biop`` against bio-P data independent of
-its calibration (#1630).
+"""The shipped ``asm3_biop`` against bio-P data independent of its
+calibration (#1630): a partial match. Three features of Smolders' cycles
+match, most of the rest miss, and the Haarlem case checks one constant. The
+module's equations match Rieger et al.'s to round-off (#1746), so the misses
+are of constants or model form, not of the implementation.
 
 Rieger et al. (2001) calibrated the module's PAO constants on the Neugut and
 Tueffenwies sludges ("The module was calibrated on the basis of measurements
@@ -41,24 +44,24 @@ A. **Smolders' anaerobic/aerobic cycles** (Smolders et al. 1995a, replotted
      (25 g P/m3 left at the end, against none).
 
    **Calibration check** (not validation: it fits the data it is judged on).
+   **Constants within their published ranges cannot reach these data.**
    ``YPO4`` and ``qPHA``, the constants the anaerobic miss implicates, are
    fitted with ``aquakin.calibrate`` to the three cycles' anaerobic acetate
-   and phosphate, within the bounds of the Rieger calibration check (his
-   Table 4's ASM2d and Rieger values, halved and doubled). They come off
-   their bounds (asserted), at YPO4 0.443 +/- 0.007 and qPHA 9.4 +/- 0.2 /d,
-   both beyond the published values (0.35-0.40 and 3-6 /d), and the misfit
-   stays 1.2-3.4 times the plateau scatter (5 %) at 8 d (recorded,
-   ``CALIBRATED``). Adding ``KSS_PAO`` sends it to its bound. So this
-   enrichment's anaerobic phase is parametric only beyond the published
-   constants, which were set on activated sludge.
+   and phosphate, within the wider bounds of the Rieger calibration check
+   (his Table 4's ASM2d and Rieger values, halved and doubled), so the fit
+   can show where they would have to go. It takes values beyond the
+   published ranges, YPO4 0.443 +/- 0.007 and qPHA 9.4 +/- 0.2 /d against
+   0.35-0.40 and 3-6 /d (asserted: both exceed their published maximum), and
+   even then 1.2-3.4 times the plateau scatter (5 %) remains, the most at
+   8 d (recorded, ``CALIBRATED``). Adding ``KSS_PAO`` sends it to its bound.
 
 B. **Haarlem activated sludge** (Brdjanovic et al. 2000, p. 852 and Fig. 4,
    p. 854): batch tests on return sludge from a full-scale plant at 20 degC
    and pH 7. Over five anaerobic tests with acetate, the phosphate released
    per acetate was 0.29 +/- 0.04 g P/g COD (p. 852). The model releases
-   ``YPO4`` per acetate stored, whatever its PAO state; the case runs an
-   anaerobic batch and asserts the release per acetate lies within two
-   standard deviations of the measured (0.21-0.37). The enrichment of A
+   ``YPO4`` per acetate stored, whatever its PAO state, so this case is a
+   check that ``YPO4`` (0.35) lies within two standard deviations of the
+   measured value (0.21-0.37), made through an anaerobic batch run. The enrichment of A
    releases more (0.45-0.52), its PAOs not sharing the acetate with GAOs, as
    the authors say of Haarlem's left-over acetate.
 
@@ -203,8 +206,8 @@ def release_per_acetate(model, hours=1.0):
 
 def test_phosphate_released_per_acetate_lies_in_haarlem_s_range(asm3_biop):
     """Haarlem activated sludge: the model's anaerobic phosphate release per
-    acetate taken up lies within two standard deviations of the 0.29 g P/g
-    COD measured over five tests (0.21-0.37)."""
+    acetate taken up, which is ``YPO4`` (0.35), lies within two standard
+    deviations of the 0.29 g P/g COD measured over five tests (0.21-0.37)."""
     mean, std = HAARLEM_RELEASE_PER_ACETATE
     assert abs(release_per_acetate(asm3_biop) - mean) <= 2.0 * std
 
@@ -248,10 +251,17 @@ def calibrate_anaerobic(model, srts=(5, 8, 20), free=CALIBRATION_FREE):
     )
 
 
-def test_calibration_check_ypo4_and_qpha_fit_the_anaerobic_phase_off_their_bounds(asm3_biop):
+#: The published ranges (Rieger et al. 2001, Table 4: ASM2d's value to his).
+PUBLISHED_MAX = {"YPO4": 0.40, "qPHA": 6.0}
+
+
+def test_calibration_check_anaerobic_phase_needs_ypo4_and_qpha_beyond_their_published_ranges(asm3_biop):
     """A calibration check: ``YPO4`` and ``qPHA`` fitted to the three cycles'
-    anaerobic acetate and phosphate come off the bounds of the Rieger check
-    (a fit needing a value outside them would end on one). Their values,
-    beyond the published ones, and the misfit left are ``CALIBRATED``."""
+    anaerobic acetate and phosphate, within the Rieger check's wider bounds,
+    settle inside those bounds but above their published maxima: constants in
+    their published ranges cannot reach these data. The values and the misfit
+    that remains are ``CALIBRATED``."""
     result = calibrate_anaerobic(asm3_biop)
     assert not result.at_bound, result.at_bound
+    fitted = {name: float(result.params[asm3_biop.param_index[name]]) for name in CALIBRATION_FREE}
+    assert all(fitted[name] > PUBLISHED_MAX[name] for name in CALIBRATION_FREE), fitted

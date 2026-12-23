@@ -254,10 +254,10 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   At the PAO state Rieger et al. report for their batch test (their Fig. 3),
   a calibration check, the model releases phosphate 1.4–1.9 times as fast as
   measured; qPHA at 3 /d (ASM2d's) matches the acetate uptake. Against
-  independent data, it releases the phosphate per acetate of Haarlem's
-  activated sludge (0.35 against 0.29 ± 0.04 g P/g COD), but 20–30 % less
-  than an acetate-fed PAO enrichment, whose PHA it also underestimates by a
-  fifth to a third, having no glycogen (Smolders et al. 1995a).
+  independent data the match is partial: its `YPO4` (0.35) lies within
+  Haarlem's measured 0.29 ± 0.04 g P/g COD, but an acetate-fed PAO
+  enrichment (Smolders et al. 1995a) releases 20–30 % more phosphate and
+  stores more PHA (no glycogen state), beyond what published constants reach.
 
 ### Two-step nitrogen variants
 
