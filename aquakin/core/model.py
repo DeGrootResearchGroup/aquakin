@@ -14,6 +14,7 @@ from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.populations import Population
+from aquakin.core.positivity import limiter_factor
 from aquakin.core.provenance import Source
 from aquakin.core.rate_inputs import check_rate_inputs
 from aquakin.core.temperature import arrhenius_factor
@@ -162,6 +163,9 @@ class CompiledModel:
     positivity_threshold: float | None = None
     # State indices the limiter leaves alone (``positivity_limiter.exclude``).
     positivity_excluded: tuple[int, ...] = ()
+    # ``(state index, threshold)`` of each species with its own threshold
+    # (``positivity_limiter.thresholds``); the others take ``positivity_threshold``.
+    positivity_thresholds: tuple[tuple[int, float], ...] = ()
     # Optional clamp of the concentration vector to >= 0 when evaluating the
     # reaction rates (and any state-derived condition such as pH). This protects
     # the nonlinear kinetics (Monod / ratio terms) from evaluating at a
@@ -718,28 +722,8 @@ class CompiledModel:
     def _positivity_factor(
         self, r: jnp.ndarray, stoich: jnp.ndarray, C: jnp.ndarray
     ) -> jnp.ndarray:
-        """Per-process throttle as the most-depleted reactant approaches zero.
-
-            factor_i = min over reactants j of process i of  C_j / max(C_j, threshold)
-
-        A reactant is a species the process consumes in the direction it runs:
-        a negative stoichiometric coefficient for a forward rate (``r >= 0``), a
-        positive one for a backward rate. The factor is 1 while every reactant
-        is above ``threshold``, so a feasible state well away from zero is
-        unchanged, and it falls linearly to 0 as a reactant does, so
-        consumption cannot carry a state below zero. Scaling the whole process
-        moves every species in it by the same factor, so each reaction stays
-        balanced and every conserved quantity is conserved exactly. A process
-        with no reactant (a source) and the species in ``positivity_excluded``
-        are never throttled. Smooth enough for AD (``maximum``/``minimum``).
-        """
-        thr = self.positivity_threshold
-        assert thr is not None, "called only when it is set"
-        depletion = jnp.clip(C / jnp.maximum(C, thr), 0.0, 1.0)
-        if self.positivity_excluded:
-            depletion = depletion.at[jnp.asarray(self.positivity_excluded)].set(1.0)
-        consumed = jnp.where(r[:, None] >= 0.0, stoich < 0.0, stoich > 0.0)
-        return jnp.min(jnp.where(consumed, depletion[None, :], 1.0), axis=1)
+        """The limiter's factor on each rate (:func:`aquakin.core.positivity.limiter_factor`)."""
+        return limiter_factor(self, r, stoich, C)
 
     # ----- Species / model metadata accessors ---------------------------------
 

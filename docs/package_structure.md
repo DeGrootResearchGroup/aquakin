@@ -99,6 +99,7 @@ aquakin/
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
+│   │   ├── positivity.py            # the positivity limiter: each species' threshold, each process' factor
 │   │   ├── jacobian_pattern.py      # jacobian_pattern: a function's structural Jacobian
 │   │   │                            #   sparsity read from its jaxpr (after asdex, MIT;
 │   │   │                            #   LICENSES/asdex.txt); the coloured outlet pattern

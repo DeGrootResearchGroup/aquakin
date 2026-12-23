@@ -80,6 +80,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 #: Validation modules with no figure on the pages, and why.
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
+    "test_asm2d_tud_hardenberg": "page entry in the split PR",
     "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",
     "test_asm3_biop_makinia_batch": "its figure (the Fig. 4a/4b batch curves and the temperature slope) is not drawn yet",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
@@ -98,6 +99,7 @@ NO_FIGURE = {
     "test_plantwide_nitrite_bsm1": _PLANTWIDE,
     "test_primclar_vs_bsm2_reference": _BENCHMARK,
     "test_takacs_vs_bsm1_reference": _BENCHMARK,
+    "test_n2o_pocquet_sbr": "its figure is drawn with the nitrogen validation page (the follow-up to #1769)",
     "test_uv_h2o2_audenaert": "its figure is drawn with its page section (the follow-up to #1769)",
     "test_wats_sewer_carbon": "its figure (the respirometer OUR curves against Vollertsen and Nielsen) is not drawn yet",
 }
