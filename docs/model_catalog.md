@@ -487,19 +487,31 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
     Fig. 10.9): a calibration check, since the runs' own parameter sets
     (Table 10.2) were derived from them. With those sets the oxygen taken up
     per spike is within 15 % of the measured. The shipped yield (`y_hw` 0.55,
-    within the book's 0.50–0.60) gives 1.24 times the measured oxygen; this
-    wastewater's yields are 0.65–0.71.
+    within the book's 0.50–0.60) uses about 25 % more oxygen per gram of
+    substrate than this wastewater did (yields 0.65–0.71): set `y_hw` from
+    your own respirometry where oxygen demand matters.
   - **Biofilm oxygen uptake** (Bjerre et al. 1998b, the book's Table 5.2):
     the model's half-order dependence on DO lies within the measured orders.
-    With the shipped `k_12_o2` (4) the uptake is 1.3–2.4 times the measured
-    at 20 °C; the experiments' temperature is not given.
+    The magnitude is recorded, not asserted, because the experiments'
+    temperature is not given: with the shipped `k_12_o2` (4, Calabrò et al.
+    2009) the uptake is 1.3–2.4 times the measured at 20 °C. Published values
+    span 0.89 (Nielsen et al. 2005, substrate-poor water), about 1.7–2.6
+    (Bjerre, at 20 °C), 4 (Calabrò) and 6 (the book's Dronninglund
+    calibration): calibrate it to the sewer.
   - **Anaerobic periods** (Tanaka & Hvitved-Jacobsen 1998, the book's
-    Example 10.3): the heterotrophs resume at the rate they left.
+    Example 10.3): the heterotrophs resume at the rate they left. The model
+    carries no anaerobic decay of the heterotrophs (the book's Eq. 6.23, for
+    long anaerobic periods, has no published constant).
   - **Raw-wastewater OUR curves** (Nielsen & Vollertsen 2021; the book's
-    Fig. 3.11): with the initial state fitted, the curves imply the authors'
-    biomass, but their shape is not reproduced (the model's OUR peaks
-    sharper), even with the growth and hydrolysis rates calibrated within
-    their published ranges.
+    Fig. 3.11): the shipped set does not reproduce their shape. Its OUR rises
+    exponentially and stops abruptly where the measured rises almost linearly
+    for 5–8 h: with the initial composition fitted, the misfit is about a
+    fifth of each peak (ten times the curves' scatter) and the peaks come out
+    about a quarter high; with the composition the book prints, the peak of
+    its curve (a) is 18 % low and the late level 50 % high. Calibrating up to
+    four growth and hydrolysis constants within their published ranges does
+    not close it. The formulation is the book's term by term, and the
+    authors' fitted kinetics are not published.
 
   Anoxic heterotrophic growth has no test: no held data measure it with the
   COD known.

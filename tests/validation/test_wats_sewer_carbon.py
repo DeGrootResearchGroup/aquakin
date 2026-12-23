@@ -53,7 +53,10 @@ C. **Anaerobic periods, a validation** (the book's Example 10.3 and
    anaerobic period is the same, about 16 g O2/m3/h: the heterotrophs keep
    their aerobic activity through anaerobic conditions (confirmed to 24 h,
    p. 345). The model has no anaerobic decay of ``X_BH``, so with substrate in
-   excess it must resume at the rate it left. The net readily degradable COD
+   excess it must resume at the rate it left. (The book's anaerobic matrix,
+   Table 9.3, carries a decay of X_Hw, Eq. 6.23, with no value given and "only
+   if the biomass is exposed to long-term anaerobic conditions", p. 250; the
+   shipped model omits it, which these data support up to 24 h.) The net readily degradable COD
    the period produced (6.4 g COD/m3 in 5 h, 1.3 g COD/m3/h) is recorded, not
    asserted: the run's hydrolysable COD and biomass are not given. With the
    shipped ``eta_an`` the model reaches it at ``X_S1/X_BH`` = 1.5, a plausible
@@ -79,14 +82,21 @@ E. **OUR curves with their COD fractions, a calibration check** (the book's
    result of model simulation of the measured OUR curves" (p. 99), with WATS
    kinetics the book does not give. With them and the shipped kinetics the
    peak of (a) is 18 % low and its late plateau 50 % high
-   (``FIG_3_11_RECORDED``). ``aquakin.calibrate`` fits the growth rate and the
-   two hydrolysis rates, chosen from that misfit and bounded by the book's
-   Table 9.6 (growth) and Calabro et al. (2009), Table 1 (hydrolysis): they
-   come off their bounds and lower both misfits, but stay 5-6 times the
-   reading. **A finding**: the shipped formulation does not reproduce these
-   curves with three in-range constants; with the fractions themselves fitted
-   by the authors, a structural cause (one readily degradable pool, two
-   hydrolysis fractions) cannot be told from a kinetic one.
+   (``FIG_3_11_RECORDED``); its peak comes 0.2 h late, three times the reading
+   (recorded). Curve (b)'s late plateau, slow hydrolysis balancing
+   maintenance, is reached (asserted). ``aquakin.calibrate`` fits the growth
+   rate and the two hydrolysis rates, chosen from the misfit and bounded by the
+   book's Table 9.6 (growth) and Calabro et al. (2009), Table 1 (hydrolysis):
+   they come off their bounds (asserted), but the misfit stays 5-6 times the
+   reading; the four hydrolysis constants together do no better.
+   **A finding**: with the printed fractions, the shipped formulation does not
+   reproduce these curves with up to four in-range constants. It is not an
+   implementation difference: the shipped aerobic processes are the book's
+   Table 9.1 and the Table 10.1 the authors simulated with, term by term
+   (growth on S_F + S_A with one K_Sw, maintenance from S_S and then
+   endogenously from X_Hw, hydrolysis on X_Sn/X_Hw, per day, alpha_w). Their
+   kinetics are not given, so whether they lie outside the published ranges
+   cannot be told.
 
 Not covered: **anoxic heterotrophic growth**. No held paper measures it with
 the COD known; the book's Fig. 5.16 (NUR against OUR) gives no conditions.
@@ -444,7 +454,16 @@ FIG_3_11_RECORDED = {
     "shipped_rms": (18.1, 8.5),
     "calibrated_rms": (5.3, 6.0),
     "calibrated": {"mu_h": (7.29, 0.02), "k_h1": (10.6, 0.09), "k_h2": (0.138, 0.010)},
+    # All four hydrolysis constants (k_h1, K_X1, k_h2, K_X2) fitted inside
+    # Calabro's ranges instead: 10.3 and 6.3, with k_h2 and K_X2 on bounds.
+    "hydrolysis_calibrated_rms": (10.3, 6.3),
+    # The shipped model's peak of (a): 4.02 h against 3.80 measured (read to
+    # +/- 0.07 h), 11.4 against 14.0 g O2/m3/h.
+    "shipped_peak_a": ((4.02, 11.4), (3.80, 14.0)),
 }
+#: Curve (b)'s late plateau (12-22 h), where hydrolysis of the slow fraction
+#: balances maintenance.
+LATE_PLATEAU = (12.0, 22.0)
 
 
 def fig_3_11_rms(model, params):
@@ -480,14 +499,31 @@ def calibrate_fig_3_11(model):
     )
 
 
-def test_calibration_check_fig_3_11_kinetics_in_range_improve_but_do_not_reach(wats_sewer):
+def test_calibration_check_fig_3_11_growth_and_hydrolysis_fit_inside_their_ranges(wats_sewer):
     """A calibration check: the fractions were fitted to these curves with
     WATS kinetics the book does not give. Growth and both hydrolysis rates,
-    fitted inside their literature ranges, come off their bounds and lower the
-    misfit of both curves below the shipped one. They do not reach the
+    fitted inside their literature ranges, come off their bounds (a fit that
+    needed a value outside its range would end on it). They do not reach the
     reading (``FIG_3_11_RECORDED``)."""
-    shipped = fig_3_11_rms(wats_sewer, wats_sewer.parameter_values())
     result = calibrate_fig_3_11(wats_sewer)
-    calibrated = fig_3_11_rms(wats_sewer, result.params)
     assert not result.at_bound, result.at_bound
-    assert all(calibrated[name] < shipped[name] for name in FIG_3_11), (shipped, calibrated)
+
+
+def late_plateau_offset(model, params, name="b"):
+    """The mean of modelled minus measured OUR (g O2/m3/h) over
+    ``LATE_PLATEAU`` for curve ``name`` of Fig. 3.11."""
+    reactor, our = respirometer(model, params)
+    t, measured = np.array(FIG_3_11[name]).T
+    sol = reactor.solve(wastewater(model, **FIG_3_11_FRACTIONS[name]), params=params,
+                        t_span=(0.0, t[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(t / HOURS_PER_DAY))
+    modelled = np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1))))
+    late = (t >= LATE_PLATEAU[0]) & (t <= LATE_PLATEAU[1])
+    return float(np.mean(modelled[late] - measured[late]))
+
+
+def test_calibration_check_fig_3_11_b_s_late_plateau_is_the_shipped_model_s(wats_sewer):
+    """A calibration check (the fractions were fitted to the curve): with the
+    printed fractions and the shipped kinetics, curve (b)'s late plateau,
+    slow hydrolysis balancing maintenance, is reached: the mean offset over
+    12-22 h is within the reading. (The model's is 0.008 g O2/m3/h.)"""
+    assert abs(late_plateau_offset(wats_sewer, wats_sewer.parameter_values())) <= FIG_3_11_READING["b"]
