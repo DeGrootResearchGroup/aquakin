@@ -33,7 +33,7 @@ from aquakin.plant import (
     TankZone,
 )
 from aquakin.plant.catalog import load_model_file
-from aquakin.plant.clock_defaults import PER_DAY, on_clock, with_clock_defaults
+from aquakin.plant.clock_defaults import PER_DAY, fill_mapping, on_clock, with_clock_defaults
 from aquakin.plant.cstr import Aeration
 from aquakin.plant.spec import spec_fingerprint
 from aquakin.plant.units import unit_model
@@ -352,6 +352,9 @@ def test_a_filled_default_is_written_as_a_plain_number(asm1, tmp_path):
     aer = text["units"]["u"]["aeration"]
     assert (aer["kla_max"], type(aer["kla_max"])) == (15.0, float)
     assert type(p.to_spec()["units"]["u"]["aeration"]["kla_max"]) is float
+    settling = fill_mapping(InterfaceSettling, {"area": 10.0, "remix_rate": None}, "h")
+    assert settling == {"area": 10.0, "remix_rate": pytest.approx(1.0e3 / 24, rel=1e-15)}
+    assert type(settling["remix_rate"]) is float
 
 
 def test_a_benchmark_loop_takes_an_aeration_filled_on_another_clock(asm1):
