@@ -311,3 +311,27 @@ def test_a_declared_model_counts_as_used_from_a_fixture_or_a_load():
     asm1 = aquakin.load_model("asm1")
     assert unloaded_models(["asm1", "adm1", "asm3"], [asm1, 3.0], {"adm1"}) == ["asm3"]
     assert unloaded_models(["asm1"], [], set()) == ["asm1"]
+
+
+def test_a_test_written_extends_file_stands_for_its_nearest_shipped_model(tmp_path):
+    """A file a test writes with ``extends:`` stands for the shipped model it
+    extends (its own name too); a file extending a shipped variant stands for that
+    variant, not for the variant's base; a shipped variant loaded by name stands
+    only for itself."""
+    from tests.helpers import write_yaml
+    from tests.validation_coverage import credited_models
+
+    body = 'extends: {base}\nmodel: {{name: {name}, version: "1.0"}}\n'
+    direct = aquakin.load_model_from_file(
+        write_yaml(tmp_path, body.format(base="asm1", name="asm1_lab"))
+    )
+    (tmp_path / "v").mkdir()
+    via_variant = aquakin.load_model_from_file(
+        write_yaml(tmp_path / "v", body.format(base="asm1_ammonia_limitation", name="lab"))
+    )
+    assert credited_models(direct) == {"asm1_lab", "asm1"}
+    assert credited_models(via_variant) == {"lab", "asm1_ammonia_limitation"}
+    assert credited_models(aquakin.load_model("asm1_ammonia_limitation")) == {
+        "asm1_ammonia_limitation"
+    }
+    assert unloaded_models(["asm1"], [direct], set()) == []

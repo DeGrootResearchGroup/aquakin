@@ -215,6 +215,33 @@ def unvalidated_counts(declarations, shipped):
     return {f"aquakin/models/{m}.yaml": 1 for m in shipped if m not in validated}
 
 
+def credited_models(model):
+    """
+    The shipped models a loaded model stands for: its own name and, for a file
+    a test wrote with ``extends:``, the nearest shipped model in that chain.
+
+    A test that varies an experimental condition of a shipped model (the
+    titration's ionic strength) writes a small ``extends:`` file, and the model
+    it runs is that shipped model. A shipped variant loaded by name
+    (``asm1_ammonia_limitation``) stands only for itself, not for its base.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        What a loader returned.
+
+    Returns
+    -------
+    set of str
+    """
+    names = {model.name}
+    source = model._aquakin_source
+    if source is not None and source.kind == "file":
+        shipped = [location for kind, location in source.bases if kind == "shipped"]
+        names.update(shipped[:1])
+    return names
+
+
 class LoadRecorder:
     """
     Records which test module loaded each model, through the public loaders.
@@ -243,7 +270,8 @@ class LoadRecorder:
     def _wrap(self, loader):
         def recorded(*args, **kwargs):
             model = loader(*args, **kwargs)
-            self._record(model.name)
+            for name in credited_models(model):
+                self._record(name)
             return model
 
         recorded.__wrapped__ = loader
@@ -289,10 +317,13 @@ def unloaded_models(declared, fixture_values, loaded):
     Returns
     -------
     list of str
-        The declared names neither among the fixture values' model names nor in
-        ``loaded``, sorted.
+        The declared names neither credited to a fixture value
+        (:func:`credited_models`) nor in ``loaded``, sorted.
     """
     from aquakin.core.model import CompiledModel
 
-    used = set(loaded) | {v.name for v in fixture_values if isinstance(v, CompiledModel)}
+    used = set(loaded)
+    for value in fixture_values:
+        if isinstance(value, CompiledModel):
+            used |= credited_models(value)
     return sorted(set(declared) - used)
