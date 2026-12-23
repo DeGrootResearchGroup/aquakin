@@ -251,6 +251,9 @@ def _audit_speciation_molar_mass(
                 )
             if mineral.solid is not None:
                 messages.extend(_solid_findings(mineral, units_of))
+        if precipitation.ion_pairs is not None:
+            for key, comp in precipitation.ion_pairs.components.items():
+                _check(f"precipitation ion_pairs component '{key}'", comp.species, comp.molar_mass)
         for activity in precipitation.activities:
             _check(
                 f"precipitation activity '{activity.name}'",
@@ -279,6 +282,28 @@ def _solid_findings(mineral: MineralSpec, units_of: dict[str, str]) -> list[str]
     if finding is None:
         return []
     return [f"{label}: {finding.replace('molar_mass=', 'solid_molar_mass=', 1)}"]
+
+
+def _check_ion_pairs_without_speciation(
+    speciation: SpeciationSpec | None, precipitation: PrecipitationSpec | None
+) -> None:
+    """Refuse ``precipitation.ion_pairs`` beside a ``speciation:`` block.
+
+    The charge-balance pH does not pair, so with both the saturation indices
+    would pair the ions at a pH solved without the pairs.
+
+    Raises
+    ------
+    ValueError
+        If both blocks are present and precipitation declares ``ion_pairs``.
+    """
+    if speciation is None or precipitation is None or precipitation.ion_pairs is None:
+        return
+    raise ValueError(
+        "precipitation.ion_pairs is not supported in a model with a speciation: "
+        "block: the charge-balance pH is solved without the pairs. Fix the pH as "
+        "a condition, or leave ion_pairs out."
+    )
 
 
 def _audit_activity_models(

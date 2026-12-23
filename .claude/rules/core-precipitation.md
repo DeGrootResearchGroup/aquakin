@@ -3,6 +3,7 @@ paths:
   - "aquakin/core/precipitation.py"
   - "aquakin/core/precipitation_equilibrium.py"
   - "aquakin/core/precipitation_plan.py"
+  - "aquakin/core/ion_pairs.py"
 ---
 
 # Rules — mineral precipitation
@@ -43,8 +44,16 @@ coefficients) is **shared with the pH solver** (`core/ph_solver.py`). **Every
 free-ion activity comes from `activity_per_total`** (`core/precipitation.py`),
 which speciates with `_conditional_constants` and `[H+] = h/g1`; never write
 `gamma * total * fraction(h, K)` with the thermodynamic `K`, a concentration
-fraction only when every `gamma` is 1. Free Ca/Mg are the full total (ion
-pairing not subtracted). AD-clean, so `jax.grad` flows through it.
+fraction only when every `gamma` is 1. AD-clean, so `jax.grad` flows through it.
+
+**Ion pairs (`ion_pairs:`, `core/ion_pairs.py`).** Every ion is read through
+`_ion_activity`, which multiplies its total by the species' unpaired share
+(`Aqueous.unpaired`, 1 without pairing), so minerals and `activities:` see one
+pairing. Constants live only in `ION_PAIRS`, each with its source; add a pair
+there, never in a model file. `solve_unpaired` must stay NaN on non-convergence
+and take its gradient from the IFT step, as the equilibrium solver does; the
+self-contained ionic strength is an unknown of the same Newton solve. Not
+wired into `mode: equilibrium` or `speciation:` (refused at load).
 
 ### `precipitation:` block (`core/precipitation.py`, schema in `schema/model_spec.py`)
 
@@ -108,12 +117,10 @@ ions are de-duplicated on `(species, fraction)` across every mineral of the
 block (`PrecipitationPlan.ionic_strength_ions`), so an ion shared by several minerals counts once.
 Both modes build `I` the same way: kinetic minerals from the current state
 (`mineral_ionic_strength`), equilibrium minerals from the *equilibrium*
-dissolved ions inside the Newton residual (self-consistent; a pre-precipitation
-`I` can flip a near-threshold phase), and both read `ionic_strength_field` when
-set. `speciation:` exports the real `I` even with `activity_model: none` (it is
-evaluated at the root but does not feed back into the ideal pH). When the pH
-comes from `speciation:`, `CompiledModel.precipitation_equilibrium()` runs the
-speciation step first (`_project_after_speciation`).
+dissolved ions inside the Newton residual, and both read `ionic_strength_field`
+when set. When the pH comes from `speciation:`,
+`CompiledModel.precipitation_equilibrium()` runs the speciation step first
+(`_project_after_speciation`).
 
 An ion's `fraction` selects how its free
 activity is obtained: an acid/base system key — `carbonate`, `phosphate`,
@@ -127,14 +134,10 @@ what lets metal hydroxides (Fe(OH)₃, Al(OH)₃) and hydroxide-bearing minerals
 `species`-optional subset), imported by the Pydantic schema so an unknown
 `fraction` (or an undeclared `species`) is a load-time error.
 
-**Free-ion activity fields (`activities:`).** An entry exposes one ion's
-activity as the condition field `{<name>}`, for a hand-written rate (surface
-adsorption reads H2PO4⁻). It is planned as a `PlannedActivity` and computed by
-`build_activity_derived_fn` through the same `_ion_activity` as a mineral's ion,
-so the two cannot disagree. **It must stay read-only**: it is never added to the
-ionic strength, so declaring one changes no `SI_`/`R_`. `dihydrogen_phosphate`
-and `hydrogen_phosphate` are fractions like any other, valid for a mineral ion
-too; a pH special is refused, since an activity reads a species total.
+**Free-ion activity fields (`activities:`).** `build_activity_derived_fn`
+exposes an ion's activity as `{<name>}` through the same `_ion_activity` as a
+mineral's ion. **It must stay read-only**: never added to the ionic strength,
+so declaring one changes no `SI_`/`R_`. A pH special is refused (no total).
 
 **Composition with speciation.** `precipitation:` is wired in a `_compile_precipitation`
 stage in `core/compiler.py` *after* `_compile_speciation`, so when both blocks

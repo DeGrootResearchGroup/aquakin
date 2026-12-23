@@ -273,6 +273,20 @@ def struvite_calcite():
 
 
 @pytest.fixture(scope="session")
+def struvite_calcite_unpaired(tmp_path_factory):
+    """``precipitation_struvite_calcite`` without its ion pairs: the unpaired
+    speciation its pairing is built on, for the tests of that speciation."""
+    path = tmp_path_factory.mktemp("models") / "struvite_calcite_unpaired.yaml"
+    path.write_text(
+        "extends: precipitation_struvite_calcite\n"
+        "model: {name: precipitation_struvite_calcite_unpaired, version: '1.0', "
+        "description: The shipped model without ion pairs.}\n"
+        "precipitation:\n  ion_pairs: null\n"
+    )
+    return aquakin.load_model_from_file(path)
+
+
+@pytest.fixture(scope="session")
 def metal_phosphate():
     """The shipped kinetic ``precipitation_metal_phosphate``."""
     return aquakin.load_model("precipitation_metal_phosphate")

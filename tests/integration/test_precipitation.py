@@ -515,10 +515,11 @@ def test_ksp_temperature_correction():
     assert SI(283.15) > SI(298.15) > SI(313.15)      # cooler -> less soluble -> higher SI
 
 
-def test_ksp_temperature_correction_off_by_default():
+def test_ksp_temperature_correction_off_by_default(struvite_calcite_unpaired):
     # With dH_sp = 0 (default) Ksp is temperature-independent: SI moves with T only
     # through the dissociation-constant van't Hoff, identical to before this change.
-    net = aquakin.load_model("precipitation_struvite_calcite")
+    # On the model without its ion pairs, whose enthalpies would move SI too.
+    net = struvite_calcite_unpaired
     p = net.default_parameters()
     C0 = net.default_concentrations()
     d = net.derived_condition_fn(C0, p, {"T": jnp.array([308.15]),

@@ -8,7 +8,9 @@ thermodynamic ``K`` (that fraction is a concentration fraction only when every
 action law written in activities and the mass balance in concentrations, and
 compares the saturation index the engine reports:
 
-* the kinetic engine on the shipped struvite + calcite model; and
+* the kinetic engine on the shipped struvite + calcite model without its ion
+  pairs (the speciation the pairing is built on; ``test_ion_pairs.py`` checks
+  the pairs); and
 * the equilibrium engine, whose projected state must sit exactly on the
   calcite solubility.
 """
@@ -20,7 +22,6 @@ import numpy as np
 import pytest
 import yaml
 
-import aquakin
 from aquakin.core.ph_solver import debye_huckel_A, equilibrium_constants
 from aquakin.core.precipitation import _FRACTIONS, mineral_ionic_strength
 from aquakin.core.precipitation_equilibrium import build_precipitation_equilibrium_derived_fn
@@ -31,8 +32,8 @@ _MODEL = "precipitation_struvite_calcite"
 
 
 @pytest.fixture(scope="module")
-def net():
-    return aquakin.load_model(_MODEL)
+def net(struvite_calcite_unpaired):
+    return struvite_calcite_unpaired
 
 
 def _davies_gamma(z, I, A):
@@ -89,9 +90,12 @@ def test_kinetic_saturation_indices_use_activity_consistent_speciation(net):
 
 
 def _block():
-    return yaml.safe_load((files("aquakin.models") / f"{_MODEL}.yaml").read_text())[
+    """The shipped model's block without its ion pairs (see the module docstring)."""
+    block = yaml.safe_load((files("aquakin.models") / f"{_MODEL}.yaml").read_text())[
         "precipitation"
     ]
+    block.pop("ion_pairs")
+    return block
 
 
 def test_equilibrium_projection_sits_on_the_activity_consistent_solubility(net):
