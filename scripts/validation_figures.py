@@ -83,6 +83,7 @@ NO_FIGURE = {
     "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",
     "test_asm3_biop_makinia_batch": "its figure (the Fig. 4a/4b batch curves and the temperature slope) is not drawn yet",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
+    "test_asm1_zele_petersen": "drawn with the page's split by model family (#1670): the page is at its line budget",
     "test_biofilm_analytical": _ANALYTICAL,
     "test_bm1_biofilm_benchmark": _BENCHMARK,
     "test_bm3_biofilm_benchmark": _BENCHMARK,
