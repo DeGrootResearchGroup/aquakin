@@ -60,6 +60,10 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_asm1_ammonia_limitation_bsm1.py": (
         "compares the variant with asm1 on BSM1; no data isolates the switch (#1630, step 5)"
     ),
+    "tests/validation/test_asm3_biop_delft_haarlem.py": (
+        "partial checks: the anaerobic plateau, poly-P and aerobic PHA at 8 d, and the Haarlem "
+        "P/HAc range match; the full comparison doesn't (#1630)"
+    ),
     "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
     "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
     "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
