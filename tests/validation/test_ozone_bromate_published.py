@@ -121,6 +121,12 @@ def steady_state_k(model, pH, hobr_mM, br_mM, o3_mM, k_measured):
     return -slope / br_total
 
 
+@pytest.mark.validates(
+    "ozone_bromate",
+    source="Haag & Hoigne 1983, Table 1",
+    against="source_data",
+    parameters="published",
+)
 def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     """Every row within 0.6-1.15 of the measured ``k_ss`` and the median within
     0.8-1.05. (The model gives 0.69-1.00, median 0.86: a general under-prediction,
@@ -162,6 +168,12 @@ def figure_10_ratios(model, data, scavenging, overrides=None, carbonate=0.0):
     return np.interp(exposure, ct, bromate) / measured
 
 
+@pytest.mark.validates(
+    "ozone_bromate",
+    source="von Gunten & Hoigne 1994, Fig. 10",
+    against="source_data",
+    parameters="published",
+)
 def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
     """Each point within 0.8-1.4 of the measured bromate, the median within
     0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)
@@ -185,6 +197,12 @@ def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(mode
     assert 0.9 <= np.median(ratios) <= 1.3
 
 
+@pytest.mark.validates(
+    "ozone_bromate",
+    source="von Gunten & Hoigne 1994, Fig. 10 (squares)",
+    against="source_data",
+    parameters="published",
+)
 def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(model):
     """Without tert-butanol the OH radicals reach bromine, directly and through
     the carbonate radicals they make from the 2.5 mM carbonate (given as

@@ -53,7 +53,7 @@ Agreement is with the default constants unless the row says otherwise.
 |---|---|---|---|
 | `uv_h2o2` | OH-radical removal in UV/H₂O₂; not for direct photolysis of the target | **independent** (Wols) and **own source** (Liao & Gurol); 254 nm lab batch and CSTR, pH 6–8.2 | within the measured error at two doses, 6 % high at the third; carbonate case within 8 % on average |
 | `ozone_bromate` | bromate from ozonated bromide; not for waters far from pH 5–8.5 | **own source**; 20 °C lab batches, pH 5.2–8.5 | ozone decay 0.69–1.00 of measured; bromate 0.90–1.27 |
-| `wats_sewer` | sulfide formation and oxidation in sewers; not for the carbon processes (untested) | **own source**; 20 °C, pH 7.6–8, field and lab | formation within the published class spread; default class gives a third of this catchment's rate |
+| `wats_sewer` | sulfide formation and oxidation in sewers; of the carbon processes, only the biofilm's order in DO and the recovery after an anaerobic period are tested | **independent** (carbon, two checks only: Bjerre; Tanaka & Hvitved-Jacobsen) and **own source** (sulfide); 20 °C, pH 7.6–8, field and lab | formation within the published class spread; default class gives a third of this catchment's rate; biofilm order in DO within the measured range, its rate 1.3–2.4× high |
 
 **Activated sludge**
 
