@@ -91,7 +91,7 @@ EFFLUENT_TSS = {250.0: 15.364, 400.0: 12.831, 450.0: 12.352}
 EFFLUENT_TSS_ABS = 2.0 * 50.0 / 1253.0
 
 
-def _bsm1p(model, qws):
+def bsm1p_plant(model, qws):
     """The BSM1-P plant at waste-sludge flow ``qws`` (m3/d)."""
     plant = build_a2o(
         model,
@@ -111,7 +111,7 @@ def _bsm1p(model, qws):
     return Plant.from_spec(spec)
 
 
-def _table_3_parameters(plant, model):
+def table_3_parameters(plant, model):
     """The plant's parameters with Table 3's 15 degC rate constants: each set
     at 20 degC so that the model's own correction gives Table 3's value."""
     corrected = {index: (ln_theta, ref_T) for index, ln_theta, ref_T, _ in model.temperature_corrections}
@@ -124,18 +124,24 @@ def _table_3_parameters(plant, model):
     return params
 
 
-@pytest.fixture(scope="module")
-def steady_states(asm2d):
-    """The effluent of each steady state."""
+def steady_state_effluents(model, qws_values=QWS):
+    """The effluent stream of the BSM1-P steady state at each waste-sludge flow
+    in ``qws_values`` (m3/d), with Table 3's rate constants."""
     effluent = {}
-    for qws in QWS:
-        plant = _bsm1p(asm2d, qws)
-        params = _table_3_parameters(plant, asm2d)
+    for qws in qws_values:
+        plant = bsm1p_plant(model, qws)
+        params = table_3_parameters(plant, model)
         steady = plant.steady_state(params, tol=1e-8)
         assert bool(steady.converged)
         streams = plant.outputs_at(0.0, steady.state, params)
         effluent[qws] = streams[tuple(plant.effluent_endpoint.split("."))]
     return effluent
+
+
+@pytest.fixture(scope="module")
+def steady_states(asm2d):
+    """The effluent of each steady state."""
+    return steady_state_effluents(asm2d)
 
 
 @pytest.mark.parametrize("qws", QWS)

@@ -14,10 +14,14 @@ variant describes the same system, so:
 - with **one currency** rescaled (TSS), the model mixes units the way a user's
   model can (its particulates in g COD, its lumped TSS in mg TSS): the TSS
   states and the TSS parameters (g TSS per g COD) are a thousand times larger,
-  the rest unchanged, and every result is the same, species by species.
-  (COD cannot be rescaled alone: a parameter in g N per g COD is read both by
-  the stoichiometry, per the species' declared unit, and by the composition,
-  per gram, and no one value serves both.)
+  the rest unchanged, and every result is the same, species by species;
+- with **COD alone** rescaled, a content per gram of COD (``i_XB``, g N per
+  g COD) is declared per mg COD and read in that unit by the composition and
+  the stoichiometry alike (#1711), so every content and channel is unchanged
+  and the nitrogen and phosphorus balances find what the model's find. The
+  oxygen and nitrate demands are numbers relating COD to O2 or N, which do
+  not follow a unit, so the variant's COD balance is broken and the audit must
+  say so; its kinetics are not compared.
 
 A result that changes was decided by the unit a number is written in, which is
 what #1643 (the IFAS film seeded at a density read in the model's unit) and
@@ -66,6 +70,8 @@ STATIC_RTOL = 1e-12
 SOLVE_RTOL = 1e-5
 #: The rescaled currency of the mixed-unit variant.
 CURRENCY = "TSS"
+#: The currency whose variant only what reads a state is compared on.
+COD_ONLY = "COD"
 
 MODELS = shipped_model_names()
 RESCALABLE = [n for n in MODELS if amount_scaling_refusal(shipped_model_data(n)) is None]
@@ -149,14 +155,21 @@ def test_the_reaction_term_scales_with_the_amounts(name, currency):
     np.testing.assert_allclose(scaled, factor * np.asarray(term), rtol=STATIC_RTOL, atol=1e-300)
 
 
+#: The COD-only variants: every rescalable model with a COD species.
+COD_VARIANTS = [(name, COD_ONLY) for name in RESCALABLE if _carries(name, COD_ONLY)]
+
+
 def _static_cases():
     return [(name, currency) for name, currency in VARIANTS if declares_composition(shipped_model_data(name))]
 
 
-@pytest.mark.parametrize(("name", "currency"), _static_cases())
+@pytest.mark.parametrize(
+    ("name", "currency"),
+    _static_cases() + [c for c in COD_VARIANTS if declares_composition(shipped_model_data(c[0]))],
+)
 def test_contents_and_channels_do_not_depend_on_the_amount_units(name, currency):
     """The grams of each component (COD, N, P) a state holds, and each measured
-    channel's value, are the same in the variant (every amount, or the COD
+    channel's value, are the same in the variant (every amount, the TSS or the COD
     amounts only, rescaled), or refused the same way."""
     original, variant = _pair(name, currency)
     C = original.default_concentrations()
@@ -353,3 +366,22 @@ def test_every_catalogue_unit_scales_its_outlets_with_the_amounts(kind):
             err_msg=f"{kind}: {outlet} concentrations",
         )
         np.testing.assert_allclose(np.asarray(b.Q), np.asarray(a.Q), rtol=SOLVE_RTOL)
+
+
+def _findings(model, quantity) -> set:
+    """The reactions the conservation audit reports for ``quantity``."""
+    return {r for r, q, _ in model.check_conservation(quantities=[quantity])}
+
+
+@pytest.mark.parametrize(("name", "currency"), COD_VARIANTS)
+def test_rescaling_cod_alone_keeps_the_element_balances_and_breaks_the_cod_one(name, currency):
+    """With COD alone rescaled, the audit finds in each element balance (N, P)
+    what it finds in the model's, the contents per g COD being read in their
+    declared units; and it reports a COD imbalance the model does not have,
+    since a reaction's oxygen demand per g COD is a number, now a thousand
+    times too small. Before #1711 the composition read contents as written and
+    the audit reported nothing either way."""
+    original, variant = _pair(name, currency)
+    for quantity in ("N", "P"):
+        assert _findings(variant, quantity) == _findings(original, quantity), quantity
+    assert _findings(variant, "COD") - _findings(original, "COD")

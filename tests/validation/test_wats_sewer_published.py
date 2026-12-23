@@ -180,7 +180,7 @@ def test_sulfide_formation_rate_law_matches_nielsen_2008_field_rates(wats_sewer)
     assert outside == [], f"(substrate, measured/modelled) outside the published classes: {outside}"
 
 
-def _sterile_run(model, scale):
+def sterile_run(model, scale):
     """Fig. 2a with the chemical constants scaled by ``scale`` and the
     biological oxidation off (the wastewater is sterilized). Each DO pulse is
     solved from its own first measured sulfide and its dosed DO, so a run that
@@ -232,8 +232,8 @@ def test_chemical_oxidation_lies_between_the_nielsen_2004_rate_sets(wats_sewer):
     g S/m3 measured at 1.00 h and 1.49 against 1.95 at 6.00 h."""
     data = np.array(STERILE_SULFIDE)
     times, measured = data.T
-    low, low_oxygen = _sterile_run(model, LOW_RATE)
-    high, high_oxygen = _sterile_run(model, HIGH_RATE)
+    low, low_oxygen = sterile_run(model, LOW_RATE)
+    high, high_oxygen = sterile_run(model, HIGH_RATE)
     kinetic = high_oxygen > 0.05
     assert kinetic.sum() >= 4, "too few points with oxygen in the high-rate run"
     slower = kinetic & (measured > low + SULFIDE_READING)

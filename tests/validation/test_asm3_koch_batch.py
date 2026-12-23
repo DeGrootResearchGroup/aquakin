@@ -253,14 +253,23 @@ def fit_unpublished_start(model, reactor, params, case):
     return modelled_rates(model, reactor, params, case, fitted) - measured, fitted
 
 
+def table_3_fit(model, name):
+    """Case ``name`` run with Table 3 fixed at its temperature and the
+    unpublished start fitted: the batch reactor, the residuals at the
+    digitized points and the fitted start."""
+    case = CASES[name]
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=293.15))
+    residual, fitted = fit_unpublished_start(model, reactor, koch_parameters(model, case["T"]), case)
+    return reactor, residual, fitted
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_koch_table_3_reproduces_the_batch_within_the_authors_fit_scatter(asm3, name):
     """With Table 3 fixed and the unpublished start fitted, the RMS misfit over
     the points where the authors' curve was digitized is within 1.5 times the
     scatter of those points about the authors' own fit (module docstring)."""
     case = CASES[name]
-    reactor = aquakin.BatchReactor(asm3, aquakin.SpatialConditions.uniform(1, T=293.15))
-    residual, fitted = fit_unpublished_start(asm3, reactor, koch_parameters(asm3, case["T"]), case)
+    _, residual, fitted = table_3_fit(asm3, name)
     t = np.array([p[0] for p in case["data"]])
     lo, hi = case.get("steep", (2.0, 2.0))
     compared = (t >= case["window"][0]) & (t <= case["window"][1]) & ~((t > lo) & (t < hi))
