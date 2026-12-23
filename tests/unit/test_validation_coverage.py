@@ -1,0 +1,407 @@
+"""Every shipped model has a declared validation against published data.
+
+``CLAUDE.md`` asks each built-in model for a validation test against literature
+data. A validation test declares the shipped models it validates with
+``@pytest.mark.validates(*models, source=..., against=...)``
+(``tests/validation_coverage.py`` explains the declaration and the checks).
+This module holds the declarations to their rules, and ratchets the shipped
+models no accepted declaration names: the recorded debt may only shrink, so a
+new shipped model needs its validation (or the owner's approval of an entry).
+"""
+
+import textwrap
+
+import pytest
+
+import aquakin
+import aquakin.schema.loader
+from tests.ratchet import ratchet_problems
+from tests.validation_coverage import (
+    ACCEPTED,
+    KINDS,
+    LEVELS,
+    NOT_VALIDATED,
+    LoadRecorder,
+    evidence_levels,
+    models_in,
+    scan_source,
+    scan_validation_marks,
+    shipped_models,
+    undeclared_modules,
+    unloaded_models,
+    unvalidated_counts,
+)
+
+# Shipped models without a validation test, each with the reason. Delete an
+# entry when its model gains one. Never add one without the owner's approval.
+RECORDED_UNVALIDATED = {
+    # Its BSM1 file compares it with asm1 only and says it is not a validation
+    # against measured data: no published data set isolates the heterotroph
+    # ammonium switch (#1630, step 5).
+    "aquakin/models/asm1_ammonia_limitation.yaml": 1,
+    # Only the strengite / Fe(OH)3 coexistence line, a closed form from published
+    # solubility products, which the owner ruled is not a validation (#1630): it
+    # shows the model implements its constants, not that it matches measured data.
+    "aquakin/models/asm2d_chemp.yaml": 1,
+    # Only the Rieger 2001 calibration check: the shipped model misses its data.
+    "aquakin/models/asm3_biop.yaml": 1,
+    # Only the coexistence closed form, as for asm2d_chemp; its test also has an
+    # xfail case (#1660), which no declaration may carry.
+    "aquakin/models/precipitation_metal_phosphate.yaml": 1,
+    # As for precipitation_metal_phosphate.
+    "aquakin/models/precipitation_metal_phosphate_bounded.yaml": 1,
+    # Only the coexistence closed form (declared against="closed_form").
+    "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
+}
+
+# Validation modules that validate no shipped model, each with the reason. A
+# new module declares what it validates instead (tests/validation_coverage.py).
+NOT_A_MODEL_VALIDATION = {
+    "tests/validation/test_asm1_ammonia_limitation_bsm1.py": (
+        "compares the variant with asm1 on BSM1; no data isolates the switch (#1630, step 5)"
+    ),
+    "tests/validation/test_asm3_biop_delft_haarlem.py": (
+        "partial checks: the anaerobic plateau, poly-P and aerobic PHA at 8 d, and the Haarlem "
+        "P/HAc range match; the full comparison doesn't (#1630)"
+    ),
+    "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
+    "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
+    "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
+    "tests/validation/test_plantwide_bio_p_a2o.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_bio_p_competition.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_core_bsm1.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_core_digester.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_nitrite_bsm1.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_primclar_vs_bsm2_reference.py": "the primary clarifier unit against BSM2",
+    "tests/validation/test_takacs_vs_bsm1_reference.py": "the Takacs settler unit against BSM1",
+}
+
+SHIPPED = ("asm1", "adm1")
+
+
+def _scan(body):
+    """The declarations and problems of a test module with ``body``."""
+    return scan_source(textwrap.dedent(body), "tests/validation/test_x.py", SHIPPED)
+
+
+def test_every_validates_mark_follows_the_rules():
+    """No ``validates`` mark in ``tests/validation`` breaks a rule of the declaration."""
+    _, problems = scan_validation_marks()
+    assert problems == []
+
+
+def test_unvalidated_shipped_models_only_shrink():
+    """The shipped models no accepted declaration names are exactly the recorded ones."""
+    declarations, _ = scan_validation_marks()
+    counts = unvalidated_counts(declarations, shipped_models())
+
+    def too_many(path, now, allowed):
+        return (
+            f"{path} has no validation test: add one against published data and mark it "
+            f"@pytest.mark.validates (tests/validation_coverage.py)."
+        )
+
+    problems = ratchet_problems(
+        counts,
+        RECORDED_UNVALIDATED,
+        table="RECORDED_UNVALIDATED in test_validation_coverage.py",
+        too_many=too_many,
+    )
+    assert problems == []
+
+
+def test_every_validation_module_says_what_it_validates():
+    """Each validation module declares a model, holds only calibration checks, or
+    is listed as validating no shipped model; the list has no stale entry."""
+    undeclared = undeclared_modules()
+    new = sorted(set(undeclared) - set(NOT_A_MODEL_VALIDATION))
+    stale = sorted(set(NOT_A_MODEL_VALIDATION) - set(undeclared))
+    assert not new, (
+        f"{new} validate no declared model: mark each validation test with "
+        f"@pytest.mark.validates (tests/validation_coverage.py), or, if the module "
+        f"validates no shipped model, list it with the reason in NOT_A_MODEL_VALIDATION."
+    )
+    assert not stale, f"delete these NOT_A_MODEL_VALIDATION entries: {stale}"
+
+
+def test_a_module_of_calibration_checks_alone_needs_no_declaration(tmp_path):
+    """A module of calibration checks needs no mark; one with any other test does."""
+    (tmp_path / "test_calib.py").write_text("def test_calibration_check_a(): pass\n")
+    (tmp_path / "test_new.py").write_text(
+        "def test_calibration_check_a(): pass\n\ndef test_matches_the_data(): pass\n"
+    )
+    (tmp_path / "test_marked.py").write_text(
+        "import pytest\n\n@pytest.mark.validates('asm1', source='B', against='benchmark', "
+        "parameters='shipped')\ndef test_a(): pass\n"
+    )
+    found = undeclared_modules(directory=tmp_path, root=tmp_path)
+    assert found == ["test_new.py"]
+
+
+def test_a_well_formed_declaration_is_found_with_its_source():
+    """A function mark under a module ``validation`` mark is one declaration."""
+    found, problems = _scan(
+        """
+        import pytest
+        pytestmark = pytest.mark.validation
+
+        @pytest.mark.validates(
+            "asm1", "adm1", source="Alex 2008, Table 3", against="independent_data", parameters="published"
+        )
+        def test_effluent():
+            pass
+
+        def test_not_declared():
+            pass
+        """
+    )
+    assert problems == []
+    assert found == [
+        (
+            "tests/validation/test_x.py::test_effluent",
+            ["asm1", "adm1"],
+            "Alex 2008, Table 3",
+            "independent_data",
+            "published",
+        )
+    ]
+
+
+def test_a_class_validation_mark_counts_for_its_methods():
+    """A ``validation`` mark on the class applies to a declared method."""
+    found, problems = _scan(
+        """
+        import pytest
+
+        @pytest.mark.validation
+        class TestPlant:
+            @pytest.mark.validates("asm1", source="BSM1", against="benchmark", parameters="shipped")
+            def test_effluent(self):
+                pass
+        """
+    )
+    assert problems == []
+    assert [f[0] for f in found] == ["tests/validation/test_x.py::test_effluent"]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            """
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "test_a: a validates mark on a test without the validation mark",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
+            def test_calibration_check_a(): pass
+            """,
+            "a calibration check is not a validation",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.xfail(strict=True, reason="#1")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "a test that may fail (xfail) is not a validation",
+        ),
+        (
+            """
+            MAY_STALL = pytest.mark.xfail(strict=False, reason="#1")
+
+            @pytest.mark.validation
+            @pytest.mark.parametrize("x", [1, pytest.param(2, marks=MAY_STALL)])
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(x): pass
+            """,
+            "a test that may fail (xfail) is not a validation",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.parametrize("x", [pytest.param(2, marks=[pytest.mark.xfail])])
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(x): pass
+            """,
+            "a test that may fail (xfail) is not a validation",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm9", source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "validates ['asm9'], which are not shipped models",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source="  ", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "has an empty source=",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source="BSM1", against="our own output", parameters="shipped")
+            def test_a(): pass
+            """,
+            "has against='our own output', not one of",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="tuned")
+            def test_a(): pass
+            """,
+            "has parameters='tuned', not one of ['published', 'shipped']",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source="BSM1")
+            def test_a(): pass
+            """,
+            "takes exactly the keywords source=, against= and parameters=",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates(MODEL, source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "must name its models as string literals",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates(source="BSM1", against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "must name its models as string literals",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates("asm1", source=SOURCE, against="independent_data", parameters="shipped")
+            def test_a(): pass
+            """,
+            "must give source= as a string literal",
+        ),
+        (
+            """
+            @pytest.mark.validation
+            @pytest.mark.validates
+            def test_a(): pass
+            """,
+            "is not called with the models it validates",
+        ),
+        (
+            """
+            pytestmark = [
+                pytest.mark.validation,
+                pytest.mark.validates("asm1", source="B", against="independent_data", parameters="shipped"),
+            ]
+
+            def test_a(): pass
+            """,
+            "put the validates mark on each test, not on the module",
+        ),
+    ],
+)
+def test_a_declaration_breaking_a_rule_is_refused(body, message):
+    """Each rule of the declaration refuses the mark that breaks it, by message."""
+    found, problems = _scan("import pytest\n" + textwrap.dedent(body))
+    assert found == []
+    assert len(problems) == 1
+    assert message in problems[0]
+
+
+def test_a_models_level_is_its_best_counted_declaration():
+    """A model's evidence level is the best counted ``against=`` among its
+    declarations; ``closed_form`` counts for nothing, so a model with only that is
+    not validated, and only a not-validated model is counted as missing."""
+    assert LEVELS == ("independent_data", "source_data", "benchmark")
+    assert ACCEPTED == set(LEVELS) == set(KINDS) - {"closed_form"}
+    declarations = [
+        ("t::a", ["asm1"], "BSM1", "benchmark", "published"),
+        ("t::b", ["asm1", "asm3"], "Koch", "source_data", "published"),
+        ("t::c", ["asm3"], "BSM1", "benchmark", "shipped"),
+        ("t::d", ["adm1"], "Ksp", "closed_form", "shipped"),
+        ("t::e", ["asm2d"], "Wols", "independent_data", "shipped"),
+        ("t::f", ["asm2d"], "Wols", "source_data", "shipped"),
+    ]
+    shipped = ["adm1", "asm1", "asm2d", "asm3", "uv"]
+    assert evidence_levels(declarations, shipped) == {
+        "adm1": NOT_VALIDATED,
+        "asm1": "source_data",
+        "asm2d": "independent_data",
+        "asm3": "source_data",
+        "uv": NOT_VALIDATED,
+    }
+    assert unvalidated_counts(declarations, shipped) == {
+        "aquakin/models/adm1.yaml": 1,
+        "aquakin/models/uv.yaml": 1,
+    }
+
+
+def test_the_recorder_credits_a_load_to_the_file_on_the_stack(tmp_path):
+    """A load through ``aquakin`` or ``aquakin.schema.loader`` is credited to the
+    calling file in the recorder's directory, and uninstall restores the loaders."""
+    originals = (aquakin.load_model, aquakin.schema.loader.load_model)
+    recorder = LoadRecorder(directory=tmp_path).install()
+    try:
+        assert recorder.loaded_by(__file__) == set()
+        helper = tmp_path / "helper.py"
+        helper.write_text("import aquakin.schema.loader\n\ndef load():\n    return aquakin.schema.loader.load_model('adm1')\n")
+        namespace = {}
+        exec(compile(helper.read_text(), str(helper), "exec"), namespace)
+        model = namespace["load"]()
+        aquakin.load_model("asm1")
+    finally:
+        recorder.uninstall()
+    assert model.name == "adm1"
+    assert recorder.loaded_by(helper) == {"adm1"}
+    assert recorder.loaded_by(__file__) == set()
+    assert (aquakin.load_model, aquakin.schema.loader.load_model) == originals
+
+
+def test_a_declared_model_counts_as_used_from_a_fixture_or_a_load():
+    """A declared model is used when a fixture value is that model or a loader
+    returned it; the names neither covers are reported."""
+    asm1 = aquakin.load_model("asm1")
+    used = models_in([asm1, 3.0, "asm3"]) | {"adm1"}
+    assert used == {"asm1", "adm1"}
+    assert unloaded_models(["asm1", "adm1", "asm3"], used) == ["asm3"]
+    assert unloaded_models(["asm1"], set()) == ["asm1"]
+
+
+def test_a_test_written_extends_file_stands_for_its_nearest_shipped_model(tmp_path):
+    """A file a test writes with ``extends:`` stands for the shipped model it
+    extends (its own name too); a file extending a shipped variant stands for that
+    variant, not for the variant's base; a shipped variant loaded by name stands
+    only for itself."""
+    from tests.helpers import write_yaml
+    from tests.validation_coverage import credited_models
+
+    body = 'extends: {base}\nmodel: {{name: {name}, version: "1.0"}}\n'
+    direct = aquakin.load_model_from_file(
+        write_yaml(tmp_path, body.format(base="asm1", name="asm1_lab"))
+    )
+    (tmp_path / "v").mkdir()
+    via_variant = aquakin.load_model_from_file(
+        write_yaml(tmp_path / "v", body.format(base="asm1_ammonia_limitation", name="lab"))
+    )
+    assert credited_models(direct) == {"asm1_lab", "asm1"}
+    assert credited_models(via_variant) == {"lab", "asm1_ammonia_limitation"}
+    assert credited_models(aquakin.load_model("asm1_ammonia_limitation")) == {
+        "asm1_ammonia_limitation"
+    }
+    assert unloaded_models(["asm1"], models_in([direct])) == []
