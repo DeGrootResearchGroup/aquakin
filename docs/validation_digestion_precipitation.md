@@ -79,10 +79,12 @@ program's calculation).
 
 **Implemented as published?** Yes for calcite: at the paper's fitted rate
 constant, the calcium over the three titrations is within the 95 % bound of
-the paper's own fit. Struvite's solubility matches MINTEQA2's, below.
+the paper's own fit. Struvite's solubility matches MINTEQA2's, with and
+without the magnesium and calcium ion pairs the model carries, below.
 
 **Does it describe the data?** The calcium falls at the measured times; the
-model takes it to zero where the measurements level off at 0.8–2.4 g/m³.
+model takes it down to about 0.4 g/m³ where the measurements level off at
+0.8–2.4 g/m³.
 
 ```{figure} images/validation/precipitation_calcite_titrations.png
 :alt: dissolved calcium over three titrations, model against measured
@@ -93,12 +95,15 @@ model takes it to zero where the measurements level off at 0.8–2.4 g/m³.
 :alt: struvite conditional solubility product against pH, model against MINTEQA2
 :width: 85%
 
-The reference is MINTEQA2 at an ionic strength of 0.1 M without
-magnesium-phosphate complexes, the chemistry this model has. The model is
-within 0.11 pPs at every pH.
+The reference is MINTEQA2 at an ionic strength of 0.1 M. At trace totals the
+ion pairs hold too little to matter, and the model is within 0.07 pPs of the
+curve without complexes; at the totals that saturate struvite they do, and it
+is 0.06–0.08 pPs above the curve with them. Both are within the 0.11 that the
+digitizing, the published pKso and the phosphate pKa allow.
 ```
 
 **Sources.** Kazadi Mbamba, C., Batstone, D.J., Flores-Alsina, X. & Tait, S.
-(2015). *Water Res.* 68, 342–353. Ohlinger, K.N., Young, T.M. & Schroeder, E.D.
+(2015). *Water Res.* 68, 342–353. Hauduc, H. et al. (2015). *Water Res.* 73,
+157–170 (the calcium ion pairs). Ohlinger, K.N., Young, T.M. & Schroeder, E.D.
 (1998). Predicting struvite formation in digestion. *Water Res.* 32(12),
 3607–3614.

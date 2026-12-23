@@ -81,7 +81,7 @@ Agreement is with the default constants unless the row says otherwise.
 | Model | Use it for | Evidence; tested at | Agreement |
 |---|---|---|---|
 | `adm1` | anaerobic digestion | **benchmark only**; BSM2 digester, 35 °C | steady state within 0.3–0.5 % |
-| `precipitation_struvite_calcite` | calcite and struvite | **own source** (calcite), **benchmark only** (struvite); 25 °C, pH 6–11.9 | calcite within the paper's 95 % bound; struvite within 0.11 pPs |
+| `precipitation_struvite_calcite` | calcite and struvite | **own source** (calcite), **benchmark only** (struvite); 25 °C, pH 6–11.9 | calcite within the paper's 95 % bound; struvite within 0.08 pPs, with and without ion pairs |
 | `precipitation_metal_phosphate` (all three) | iron phosphate thermodynamics; not for residual phosphate at neutral pH | **not validated**; closed form at pH 4–7, 25 °C; Szabó's ferric jar tests, 20 °C | consistent with the closed form to 0.07 in log P; residual phosphate off by a factor of 4.3 (power-law form) to a median 28 (bounded form) |
 
 In the figures, measured data are black markers with their error bars, and a
