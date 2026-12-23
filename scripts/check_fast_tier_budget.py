@@ -84,8 +84,8 @@ ADVICE = (
 )
 
 
-def collected_ids(markers: str, root: Path = ROOT, paths: Sequence[str] = FAST_TIER) -> set[str]:
-    """The node ids pytest collects from ``paths`` (the fast tier's directories) under ``markers``."""
+def collected_ids(markers: str, root: Path = ROOT, paths: Sequence[str] = FAST_TIER) -> list[str]:
+    """The node ids pytest collects from ``paths`` under ``markers``, in collection order."""
     out = subprocess.run(
         [sys.executable, "-m", "pytest", *paths, "-m", markers]
         + ["--collect-only", "-q", "-p", "no:cacheprovider"],
@@ -94,18 +94,18 @@ def collected_ids(markers: str, root: Path = ROOT, paths: Sequence[str] = FAST_T
         text=True,
         check=True,
     ).stdout
-    return {line.strip() for line in out.splitlines() if "::" in line}
+    return [line.strip() for line in out.splitlines() if "::" in line]
 
 
 def fast_tier_ids(root: Path = ROOT, paths: Sequence[str] = FAST_TIER) -> set[str]:
     """The node ids pytest collects for the sharded fast tier (from ``paths``, a
     part of it, when given: collecting all of it takes about half a minute)."""
-    return collected_ids(FAST_MARKERS, root, paths)
+    return set(collected_ids(FAST_MARKERS, root, paths))
 
 
 def slow_tier_ids(root: Path = ROOT) -> set[str]:
     """The ``slow`` node ids in the fast tier's directories (validation excluded)."""
-    return collected_ids(SLOW_MARKERS, root)
+    return set(collected_ids(SLOW_MARKERS, root))
 
 
 def cheap_slow_tests(durations: dict[str, float], slow_ids: set[str]) -> list[str]:

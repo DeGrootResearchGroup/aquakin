@@ -490,16 +490,20 @@ nor concentrating it in a few files makes the whole suite fast.
   as changed (the job runs), and a run is skipped only when `skip-heavy` is
   positively present.
 - The **`smoke`** job (`pytest -m "slow and not validation and not heavy" --splits
-  18 --group <rotating>`, 3.12) runs on **every PR** as an early-warning slice of the
-  merge-only `slow` set: it *executes* a bounded ~1/18 shard (~8 tests) so
+  N --group <rotating>`, 3.12) runs on **every PR** as an early-warning slice of the
+  merge-only `slow` set: it *executes* one shard of it, so
   shared-fixture breaks, whole-plant call-site regressions and memory creep show
   up before merge, not after. It is deliberately probabilistic — a single PR
-  runs only ~8 of the ~141 slow tests — but the shard **rotates by run number**,
+  runs only a few percent of the slow tests — but the shard **rotates by run number**,
   so consecutive runs cover the whole set, and a fixture break (which hits most
-  slow tests) is caught by any shard. Scope is `slow and not validation`: with no
-  recorded durations those tests split evenly by count (no empty shard, unlike a
-  duration-skewed slow+validation split) and the heaviest ~4-min published-data
-  tests are excluded, keeping the slice time predictable. It complements the
+  slow tests) is caught by any shard. The number of shards is not written in the
+  workflow: `scripts/smoke_shard.py` works out, from the collected tests and
+  `.test_durations`, the smallest at which every shard is predicted to take at
+  most 8 min of the job's 20 min limit. (A shard on a slow runner, with a long
+  test too new to have a recorded time, has taken 1.9 times its predicted time;
+  37 shards in December 2026, for 380 tests.) As slow
+  tests are added each PR runs a smaller share of them, rather than a shard being
+  cancelled at the limit. It complements the
   fast-gate signature-contract test (`tests/unit/test_api_signatures.py`), which
   catches the *signature* sub-case deterministically; the smoke adds breadth.
 - **The `full-ci` label** runs the full merge suite (the `slow` **and**
