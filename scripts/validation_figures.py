@@ -113,9 +113,14 @@ def figure(name: str, modules: str | tuple[str, ...], source: str):
 
 
 def validation_module(module: str):
-    """Import ``tests/validation/<module>.py``."""
+    """Import ``tests/validation/<module>.py``, with that folder on the path
+    as pytest puts it, for the modules that import a sibling by its bare name."""
     import importlib
+    import sys
 
+    folder = str(ROOT / "tests" / "validation")
+    if folder not in sys.path:
+        sys.path.append(folder)
     return importlib.import_module(f"tests.validation.{module}")
 
 
@@ -915,12 +920,12 @@ def asm2d_tud_hardenberg():
         ax.add_patch(plt.Rectangle((i - 0.3, low / t.measured), 0.6, (high - low) / t.measured,
                                    color="#d9d9d9", zorder=0, label="measured average ± 1 s.d."))
     ax.axhline(1.0, color="black", linewidth=0.8, zorder=1)
-    for run, style, marker, name in (("B", SHIPPED, "o", "aquakin, shipped defaults"),
-                                     ("A", PAPER_SET, "s", "aquakin, the authors' Table 7 constants")):
+    for run, style, marker, dx, name in (("B", SHIPPED, "o", -0.12, "aquakin, shipped defaults"),
+                                         ("A", PAPER_SET, "s", 0.12, "aquakin, the authors' Table 7 constants")):
         values = v.run_values(run)
         ratios = [v.zone_value(model, steady[run].streams, values, t.zone, t.variable) / t.measured
                   for t, _ in targets]
-        ax.plot(x, ratios, linestyle="none", marker=marker, markersize=6, color=style["color"], label=name,
+        ax.plot(x + dx, ratios, linestyle="none", marker=marker, markersize=6, color=style["color"], label=name,
                 zorder=2)
     ax.set_xticks(x, labels, rotation=30, ha="right", fontsize=8)
     ax.set(ylabel="model / measured average", xlim=(-0.6, len(targets) - 0.4))
