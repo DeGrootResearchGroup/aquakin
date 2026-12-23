@@ -42,6 +42,12 @@ GAMMA = 4 + 2 * 1 - 2 * 0.5 - 3 * 0.15
 MODEL = "asm3_2step_anammox"
 
 
+@pytest.mark.verifies(
+    "asm3_2step_anammox",
+    source="Kaelin et al. 2009 (inherited processes) and Strous et al. 1998 (stoichiometry)",
+    against="published_equations",
+    scope="partial: the anammox rate expression, which has no published form; only its stoichiometry and constants",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

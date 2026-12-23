@@ -1,9 +1,10 @@
 # asm2d_chemp
 
-**Verified** rate by rate against ASM2d's and the precipitation framework's
-published equations, and against the closed form for strengite and Fe(OH)₃
-coexisting. **Compared with measurements, and missed:** its chemistry lacks
-the adsorption that sets residual phosphate at neutral pH.
+**Verified in part**: rate by rate against ASM2d's and the precipitation
+framework's published equations (the precipitation at 25 °C only), and against
+the closed form for strengite and Fe(OH)₃ coexisting. **Compared with
+measurements, and missed:** its chemistry lacks the adsorption that sets
+residual phosphate at neutral pH.
 
 ASM2d with chemical phosphorus removal by ferric dosing in the generalized
 precipitation framework (Kazadi Mbamba et al. 2015), in place of ASM2d's

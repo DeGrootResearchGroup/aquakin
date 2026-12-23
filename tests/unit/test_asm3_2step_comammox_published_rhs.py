@@ -36,6 +36,12 @@ def test_the_comammox_processes_are_named_as_listed():
     assert set(COMAMMOX) <= set(model.reaction_names)
 
 
+@pytest.mark.verifies(
+    "asm3_2step_comammox",
+    source="Kaelin et al. 2009 (inherited processes) and Kits et al. 2017 (affinity)",
+    against="published_equations",
+    scope="partial: the comammox growth rate, decay, oxygen affinity and yield, which have no published value",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

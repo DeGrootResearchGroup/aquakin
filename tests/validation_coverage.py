@@ -26,10 +26,12 @@ Two checks hold the declaration to the truth:
 
 import ast
 import inspect
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 VALIDATION_DIR = ROOT / "tests" / "validation"
+UNIT_DIR = ROOT / "tests" / "unit"
 MODELS_DIR = ROOT / "aquakin" / "models"
 
 # What a declaration compares the model against: the values ``against=`` takes,
@@ -65,6 +67,52 @@ PARAMETER_SETS = {
 }
 
 CALIBRATION_PREFIX = "test_calibration_check"
+
+# What a ``verifies`` mark compares the model against: its published equations
+# rate by rate (``tests/unit/test_*_published_rhs.py``), a benchmark's reference
+# simulation of the whole model, or another shipped model it must reproduce
+# where they coincide. Every kind states its scope, so a check of one part of a
+# model (a closed form, a benchmark of one output) does not make it verified
+# without saying what it leaves out (#1739, step 5).
+VERIFY_KINDS = {
+    "published_equations": "every rate, coefficient and dC/dt against the paper's equations",
+    "benchmark": "a published benchmark's reference simulation of the model",
+    "another_model": "another shipped model it must reproduce where they coincide",
+}
+#: ``scope=`` of a ``verifies`` mark: ``"full"``, or ``"partial: <what is not checked>"``.
+FULL = "full"
+PARTIAL_PREFIX = "partial: "
+#: The level of a model with no counted verification.
+NOT_VERIFIED = "no counted verification"
+
+
+@dataclass(frozen=True)
+class MarkRules:
+    """What one declaration mark takes and where it may sit.
+
+    Attributes
+    ----------
+    keywords : tuple of str
+        Its keyword arguments, all required, each a string literal.
+    choices : dict
+        ``{keyword: allowed values}`` for the keywords with a fixed set.
+    requires : str or None
+        A mark the test must also carry (``"validation"``), or ``None``.
+    noun : str
+        What a refused mark is not (a message's "is not a validation").
+    """
+
+    keywords: tuple
+    choices: dict
+    requires: str | None
+    noun: str
+
+
+MARKS = {
+    "validates": MarkRules(("source", "against", "parameters"), {"against": KINDS, "parameters": PARAMETER_SETS},
+                           "validation", "validation"),
+    "verifies": MarkRules(("source", "against", "scope"), {"against": VERIFY_KINDS}, None, "verification"),
+}
 
 
 def shipped_models():
@@ -126,17 +174,18 @@ def _case_marks(decorator, aliases):
     return names
 
 
-def _declaration(call):
-    """The models, ``source``, ``against`` and ``parameters`` of a ``validates``
-    mark, or an error."""
+def _declaration(call, mark):
+    """The models and keyword values of a ``mark`` declaration, or an error."""
+    rules = MARKS[mark]
     if not isinstance(call, ast.Call):
-        return None, "is not called with the models it validates"
+        return None, f"is not called with the models it {mark}"
     models = [a.value for a in call.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
     if len(models) != len(call.args) or not models:
         return None, "must name its models as string literals"
     keywords = {k.arg: k.value for k in call.keywords}
-    if set(keywords) != {"source", "against", "parameters"}:
-        return None, "takes exactly the keywords source=, against= and parameters="
+    if set(keywords) != set(rules.keywords):
+        *first, last = (f"{k}=" for k in rules.keywords)
+        return None, f"takes exactly the keywords {', '.join(first)} and {last}"
     values = {}
     for key, node in keywords.items():
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
@@ -144,12 +193,17 @@ def _declaration(call):
         values[key] = node.value.strip()
     if not values["source"]:
         return None, "has an empty source="
-    if values["against"] not in KINDS:
-        return None, f"has against={values['against']!r}, not one of {sorted(KINDS)}"
-    if values["parameters"] not in PARAMETER_SETS:
-        choices = sorted(PARAMETER_SETS)
-        return None, f"has parameters={values['parameters']!r}, not one of {choices}"
-    return (models, values["source"], values["against"], values["parameters"]), None
+    for key, allowed in rules.choices.items():
+        if values[key] not in allowed:
+            return None, f"has {key}={values[key]!r}, not one of {sorted(allowed)}"
+    if "scope" in values and not _valid_scope(values["scope"]):
+        return None, f"has scope={values['scope']!r}: give {FULL!r} or '{PARTIAL_PREFIX}<what is not checked>'"
+    return (models, *(values[k] for k in rules.keywords)), None
+
+
+def _valid_scope(scope):
+    """Whether ``scope`` is ``"full"`` or ``"partial: "`` followed by what is left out."""
+    return scope == FULL or (scope.startswith(PARTIAL_PREFIX) and bool(scope[len(PARTIAL_PREFIX):].strip()))
 
 
 def _tests(tree):
@@ -163,9 +217,9 @@ def _tests(tree):
                     yield item, node.decorator_list
 
 
-def scan_source(source, label, shipped):
+def scan_source(source, label, shipped, mark="validates"):
     """
-    The ``validates`` declarations of one test module, and the problems with them.
+    The ``mark`` declarations of one test module, and the problems with them.
 
     Parameters
     ----------
@@ -175,65 +229,77 @@ def scan_source(source, label, shipped):
         How a message names the module (its repository path).
     shipped : collection of str
         The shipped model names.
+    mark : str
+        ``"validates"`` or ``"verifies"`` (:data:`MARKS`).
 
     Returns
     -------
     tuple of (list, list of str)
-        ``(declarations, problems)``: each declaration is
-        ``(test, models, source, against, parameters)`` for a mark with no problem.
+        ``(declarations, problems)``: each declaration is ``(test, models,
+        source, against, parameters)`` for ``validates`` and ``(test, models,
+        source, against, scope)`` for ``verifies``, for a mark with no problem.
     """
+    rules = MARKS[mark]
     tree = ast.parse(source)
     module_marks, aliases = _module_marks(tree)
     declarations, problems = [], []
-    if "validates" in module_marks:
-        problems.append(f"{label}: put the validates mark on each test, not on the module")
+    if mark in module_marks:
+        problems.append(f"{label}: put the {mark} mark on each test, not on the module")
     for test, class_decorators in _tests(tree):
         decorators = class_decorators + test.decorator_list
         names = {_mark_name(d) for d in decorators} | module_marks
-        calls = [d for d in decorators if _mark_name(d) == "validates"]
+        calls = [d for d in decorators if _mark_name(d) == mark]
         if not calls:
             continue
         where = f"{label}::{test.name}"
         case_marks = set().union(*(_case_marks(d, aliases) for d in decorators))
         refused = []
-        if "validation" not in names:
-            refused.append(f"{where}: a validates mark on a test without the validation mark")
+        if rules.requires and rules.requires not in names:
+            refused.append(f"{where}: a {mark} mark on a test without the {rules.requires} mark")
         if test.name.startswith(CALIBRATION_PREFIX):
-            refused.append(f"{where}: a calibration check is not a validation")
+            refused.append(f"{where}: a calibration check is not a {rules.noun}")
         if "xfail" in names or "xfail" in case_marks:
-            refused.append(f"{where}: a test that may fail (xfail) is not a validation")
+            refused.append(f"{where}: a test that may fail (xfail) is not a {rules.noun}")
         if refused:
             problems += refused
             continue
         for call in calls:
-            declared, error = _declaration(call)
+            declared, error = _declaration(call, mark)
             if error:
-                problems.append(f"{where}: the validates mark {error}")
+                problems.append(f"{where}: the {mark} mark {error}")
                 continue
             models = declared[0]
             unknown = sorted(set(models) - set(shipped))
             if unknown:
-                problems.append(f"{where}: validates {unknown}, which are not shipped models")
+                problems.append(f"{where}: {mark} {unknown}, which are not shipped models")
                 continue
             declarations.append((where, *declared))
     return declarations, problems
 
 
-def scan_validation_marks(directory=VALIDATION_DIR, shipped=None):
-    """The declarations and problems of every ``test_*.py`` in ``directory``.
-
-    Returns
-    -------
-    tuple of (list, list of str)
-        As :func:`scan_source`, over the directory's test modules in name order.
-    """
+def scan_marks(directories, mark, shipped=None):
+    """The ``mark`` declarations and problems of every ``test_*.py`` in
+    ``directories``, in directory then name order (see :func:`scan_source`)."""
     shipped = shipped_models() if shipped is None else shipped
     declarations, problems = [], []
-    for path in sorted(Path(directory).glob("test_*.py")):
-        found, wrong = scan_source(path.read_text(), path.relative_to(ROOT).as_posix(), shipped)
-        declarations += found
-        problems += wrong
+    for directory in directories:
+        for path in sorted(Path(directory).glob("test_*.py")):
+            found, wrong = scan_source(path.read_text(), path.relative_to(ROOT).as_posix(), shipped, mark)
+            declarations += found
+            problems += wrong
     return declarations, problems
+
+
+def scan_validation_marks(directory=VALIDATION_DIR, shipped=None):
+    """The ``validates`` declarations and problems of every ``test_*.py`` in
+    ``directory`` (:func:`scan_marks`)."""
+    return scan_marks([directory], "validates", shipped)
+
+
+def scan_verification_marks(directories=(UNIT_DIR, VALIDATION_DIR), shipped=None):
+    """The ``verifies`` declarations and problems of every ``test_*.py`` in
+    ``directories`` (:func:`scan_marks`)."""
+    return scan_marks(directories, "verifies", shipped)
 
 
 def undeclared_modules(directory=VALIDATION_DIR, root=ROOT):
@@ -316,6 +382,67 @@ def uncompared_counts(declarations, shipped):
     ``ratchet_problems`` compares."""
     levels = evidence_levels(declarations, shipped)
     return {f"aquakin/models/{m}.yaml": 1 for m, level in levels.items() if level == NO_COMPARISON}
+
+
+def verification_levels(verifications, shipped):
+    """
+    Each shipped model's verification: :data:`FULL` if a ``verifies`` mark with
+    that scope names it, else its partial scopes joined by ``"; "``, else
+    :data:`NOT_VERIFIED`. Only ``verifies`` marks count, so each states its
+    scope.
+
+    Parameters
+    ----------
+    verifications : list of tuple
+        As :func:`scan_verification_marks` returns them.
+    shipped : iterable of str
+        The shipped model names.
+
+    Returns
+    -------
+    dict of str to str
+        Model name -> level, for every shipped model.
+    """
+    full, partial = set(), {}
+    for _, models, _, _, scope in verifications:
+        for model in models:
+            if scope == FULL:
+                full.add(model)
+            else:
+                partial.setdefault(model, []).append(scope)
+    levels = {}
+    for model in shipped:
+        if model in full:
+            levels[model] = FULL
+        elif model in partial:
+            levels[model] = "; ".join(sorted(set(partial[model])))
+        else:
+            levels[model] = NOT_VERIFIED
+    return levels
+
+
+def unverified_counts(verifications, shipped):
+    """``aquakin/models/<name>.yaml -> 1`` for each shipped model with no counted
+    verification: the counts ``ratchet_problems`` compares."""
+    levels = verification_levels(verifications, shipped)
+    return {f"aquakin/models/{m}.yaml": 1 for m, level in levels.items() if level == NOT_VERIFIED}
+
+
+def unmarked_rhs_modules(directory=UNIT_DIR, root=ROOT):
+    """The rate-by-rate modules (``test_*_published_rhs.py``) with no
+    ``verifies`` mark on any test, as paths relative to ``root``, sorted: so a
+    new one cannot be added without saying what it verifies."""
+    found = []
+    for path in sorted(Path(directory).glob("test_*_published_rhs.py")):
+        tree = ast.parse(path.read_text())
+        marked = any(
+            _mark_name(d) == "verifies"
+            for test, class_decorators in _tests(tree)
+            for d in class_decorators + test.decorator_list
+        )
+        if not marked:
+            found.append(path.relative_to(root).as_posix())
+    return found
 
 
 def credited_models(model):

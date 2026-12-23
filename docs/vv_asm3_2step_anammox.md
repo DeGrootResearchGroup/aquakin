@@ -1,8 +1,9 @@
 # asm3_2step_anammox
 
-**Verified**: its inherited processes rate by rate, and the anammox
-stoichiometry against Strous et al.'s. **Validated** on the enrichment data
-its stoichiometry and oxygen inhibition came from.
+**Verified in part**: its inherited processes rate by rate, and the anammox
+stoichiometry against Strous et al.'s; its rate has no published form.
+**Validated** on the enrichment data its stoichiometry and oxygen inhibition
+came from.
 
 [`asm3_2step`](vv_asm3_2step.md) with anammox bacteria, which oxidize ammonium
 with nitrite to nitrogen gas. Part of

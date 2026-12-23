@@ -85,6 +85,12 @@ def bsm1():
     }
 
 
+@pytest.mark.verifies(
+    "asm1_ammonia_limitation",
+    source="asm1 on BSM1, with ammonium ample",
+    against="another_model",
+    scope="partial: only where ammonium is ample; the switch itself has no published form",
+)
 def test_with_ample_ammonium_the_variant_reproduces_asm1_on_bsm1(bsm1):
     """With ``KNH_H`` at 1e-9 g N/m3 (ammonium in every tank more than 1e9
     times it, so the switch is 1 to round-off) every state in every tank equals
