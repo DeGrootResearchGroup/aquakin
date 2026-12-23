@@ -69,8 +69,9 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
     which consumes carbonate radicals and reduces HOBr; the model has neither
     reaction.
   - **The pilot plant of von Gunten & Hoigné (1994), Table 3:** the model gives
-    0.60–2.58 of the measured bromate, against 0.7–1.3 for the paper's own
-    model. The pilot water's organic matter is not known.
+    0.80–4.72 of the measured bromate (with 2.5 mM `C_T` and no other
+    scavenger), against 0.7–1.3 for the paper's own model; the lowest-bromide
+    run is the 4.72. The pilot water's organic matter is not known.
   - **The OH pathway without the carbonate radicals.** With its four
     constants at the top of their ranges it reaches Fig. 10's run without
     scavenger (0.92–1.32 of the measured bromate). A calibration check (a fit
