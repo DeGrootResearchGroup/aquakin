@@ -512,8 +512,9 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)* Calcium and magnesium pair with
-  carbonate, phosphate and hydroxide (`ion_pairs:`; the NIST constants of
+  framework. *(7 species, 2 reactions.)* Calcium pairs with
+  carbonate, phosphate and hydroxide, and magnesium with phosphate and
+  hydroxide (`ion_pairs:`; the NIST constants of
   Hauduc et al. 2015 for calcium, Ohlinger et al. 1998 for magnesium, the
   latter without a temperature correction; no sodium, potassium or chloride
   pairs, and no MgCO₃⁰ or MgHCO₃⁺). Validated against the calcite
