@@ -148,6 +148,13 @@ def respirometer(model, params, conditions=FLASK):
     return aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(**conditions)), our
 
 
+def our_series(reactor, our, start, params, hours):
+    """The OUR (g O2/m3/h) of a respirometer run from ``start`` at ``hours``."""
+    sol = reactor.solve(start, params=params, t_span=(0.0, hours[-1] / HOURS_PER_DAY),
+                        t_eval=jnp.asarray(hours / HOURS_PER_DAY))
+    return np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(hours), -1))))
+
+
 def wastewater(model, **amounts):
     """A sample with the given COD fractions (g COD/m3), no nitrate or sulfide,
     and the DO non-limiting."""
@@ -229,20 +236,15 @@ def measured_spike_oxygen(spike):
     return float(np.trapezoid(our - spike.base, t))
 
 
-def modelled_spike(model, params, dose, spike):
+def spike_run(model, params, dose, spike):
     """The model's run after the dose, from the biomass (one fitted value)
-    whose OUR best matches the measured rising branch: the peak time (h), and
-    the oxygen (g O2/m3) above the model's own pre-dose rate from the dose to
-    its peak."""
+    whose OUR best matches the measured rising branch: the hours, the OUR
+    there, the model's own pre-dose rate and the fitted biomass."""
     reactor, our = respirometer(model, params)
     hours = np.linspace(0.0, spike.peak[0] + 2.0, 401)
 
     def run(biomass):
-        sol = reactor.solve(
-            wastewater(model, S_VFA=dose, X_BH=biomass), params=params,
-            t_span=(0.0, hours[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(hours / HOURS_PER_DAY),
-        )
-        return np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(hours), -1))))
+        return our_series(reactor, our, wastewater(model, S_VFA=dose, X_BH=biomass), params, hours)
 
     t_rise = np.array([0.0] + [p[0] for p in spike.rise])
     rise = np.array([spike.jump] + [p[1] for p in spike.rise])
@@ -251,8 +253,15 @@ def modelled_spike(model, params, dose, spike):
         bounds=(np.log(2.0), np.log(80.0)), method="bounded", options={"xatol": 1e-3},
     )
     biomass = float(np.exp(fit.x))
-    rate = run(biomass)
     before = float(our(wastewater(model, X_BH=biomass)[None])[0])
+    return hours, run(biomass), before, biomass
+
+
+def modelled_spike(model, params, dose, spike):
+    """The model's run after the dose (:func:`spike_run`): the peak time (h),
+    and the oxygen (g O2/m3) above the model's own pre-dose rate from the dose
+    to its peak."""
+    hours, rate, before, _ = spike_run(model, params, dose, spike)
     k = int(np.argmax(rate))
     return float(hours[k]), float(np.trapezoid(rate[: k + 1] - before, hours[: k + 1]))
 
@@ -411,9 +420,7 @@ def fit_initial_pools(model, curve):
 
     def misfit(log_pools):
         start = wastewater(model, **dict(zip(POOL_BOUNDS, np.exp(log_pools), strict=True)))
-        sol = reactor.solve(start, params=params, t_span=(0.0, t[-1] / HOURS_PER_DAY),
-                            t_eval=jnp.asarray(t / HOURS_PER_DAY))
-        return np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1)))) - measured
+        return our_series(reactor, our, start, params, t) - measured
 
     low, high = (np.log([b[i] for b in POOL_BOUNDS.values()]) for i in (0, 1))
     starts = ([40.0, 100.0, 200.0, 17.33], [100.0, 200.0, 100.0, 30.0], [10.0, 50.0, 400.0, 8.0])
@@ -486,9 +493,7 @@ def fig_3_11_rms(model, params):
     out = {}
     for name, curve in FIG_3_11.items():
         t, measured = np.array(curve).T
-        sol = reactor.solve(wastewater(model, **FIG_3_11_FRACTIONS[name]), params=params,
-                            t_span=(0.0, t[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(t / HOURS_PER_DAY))
-        modelled = np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1))))
+        modelled = our_series(reactor, our, wastewater(model, **FIG_3_11_FRACTIONS[name]), params, t)
         out[name] = float(np.sqrt(np.mean((modelled - measured) ** 2)) / FIG_3_11_READING[name])
     return out
 
@@ -528,9 +533,7 @@ def late_plateau_offset(model, params, name="b"):
     ``LATE_PLATEAU`` for curve ``name`` of Fig. 3.11."""
     reactor, our = respirometer(model, params)
     t, measured = np.array(FIG_3_11[name]).T
-    sol = reactor.solve(wastewater(model, **FIG_3_11_FRACTIONS[name]), params=params,
-                        t_span=(0.0, t[-1] / HOURS_PER_DAY), t_eval=jnp.asarray(t / HOURS_PER_DAY))
-    modelled = np.asarray(our(jnp.asarray(np.asarray(sol.C).reshape(len(t), -1))))
+    modelled = our_series(reactor, our, wastewater(model, **FIG_3_11_FRACTIONS[name]), params, t)
     late = (t >= LATE_PLATEAU[0]) & (t <= LATE_PLATEAU[1])
     return float(np.mean(modelled[late] - measured[late]))
 
