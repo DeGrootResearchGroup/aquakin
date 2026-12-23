@@ -64,6 +64,10 @@ NOT_A_MODEL_VALIDATION = {
         "partial checks: the anaerobic plateau, poly-P and aerobic PHA at 8 d, and the Haarlem "
         "P/HAc range match; the full comparison doesn't (#1630)"
     ),
+    "tests/validation/test_asm3_biop_makinia_batch.py": (
+        "partial checks: the 10-20 degC slope of the specific nitrification rate matches, and "
+        "a weak 21 degC nitrate uptake check passes; the absolute rates are undetermined (#1630)"
+    ),
     "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
     "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
     "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
@@ -74,6 +78,10 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_plantwide_nitrite_bsm1.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_primclar_vs_bsm2_reference.py": "the primary clarifier unit against BSM2",
     "tests/validation/test_takacs_vs_bsm1_reference.py": "the Takacs settler unit against BSM1",
+    "tests/validation/test_uv_h2o2_audenaert.py": (
+        "every rule against the measurements misses, as the published model does; recorded, "
+        "not evidence (#1630, step 7)"
+    ),
 }
 
 SHIPPED = ("asm1", "adm1")
