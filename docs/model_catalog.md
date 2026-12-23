@@ -315,11 +315,13 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   ammonium spike of 10.5 g N/m³, nitrite 10–120 g N/m³ (free nitrous acid
   0.07–0.95 µg N/L) and DO 2 g O₂/m³. The three N₂O models reproduce those
   tests' N₂O emission factors, the data the paper calibrated on, so this is a
-  calibration check rather than an independent validation. They give about a
-  third of the tests' NO emissions, and a calibration check (fitted to the
-  same data, so not a validation) shows they cannot match the NO and N₂O
-  together: raising the NO affinity of hydroxylamine oxidoreductase about
-  2.7-fold matches the NO, but the N₂O then falls 30 % short at high nitrite,
+  calibration check rather than an independent validation. They give too
+  little of the tests' NO emissions (0.069 % of the ammonia oxidized,
+  measured): `asm3_2step_n2o` and `asm3_2step_n2o_nhx` about a third,
+  `asmn_n2o` about a fifth (0.015 %). A calibration check (fitted to the same data, so
+  not a validation) shows they cannot match the NO and N₂O together: raising
+  the NO affinity of hydroxylamine oxidoreductase about 2.7-fold (4.7-fold for
+  `asmn_n2o`) matches the NO, but the N₂O then falls 30 % short at high nitrite,
   and freeing more constants drives them to their bounds.
 
   **Independent data: the constants miss.** Run at each paper's measured
@@ -370,9 +372,10 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   1.5 g N/m³. The trade-off is at high free ammonia: in the Pocquet et al.
   (2016) batch tests (about 2 g N/m³ of free ammonia) the inhibition holds
   ammonia oxidation to 0.40–0.50 times the rate of the uninhibited Monod law
-  those authors fitted, who did not consider ammonia inhibition. The N₂O
-  emission factors of those tests are unchanged, as they are ratios to the
-  ammonia oxidized. `KI9FA` and `KI9FNA` are ordinary parameters, so a user
+  those authors fitted, who did not consider ammonia inhibition, and its NO
+  emissions there fall to about a fifth of the measured, against a third
+  for the other two N₂O models. The N₂O emission factors of those tests are
+  unchanged, as they are ratios to the ammonia oxidized. `KI9FA` and `KI9FNA` are ordinary parameters, so a user
   with high-ammonia data can recalibrate them.
   Heterotrophs denitrify in four steps (NO₃ → NO₂ → NO → N₂O → N₂), each with
   its own anoxic growth factor and nitric oxide inhibition, so anoxic zones can
