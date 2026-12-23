@@ -16,9 +16,10 @@ keeps two questions apart:
   PAO rates, and calcite in `precipitation_struvite_calcite`. The other models
   are checked in part, or only through how well they describe their data.
 - **Compared with plant or field data:** only `wats_sewer`, on sulfide formed
-  in a force main. Every other comparison is with laboratory batches, pilot or
-  enrichment reactors, or a benchmark simulation; none yet follows a
-  full-scale plant over time.
+  in a force main (its carbon processes are checked, at two points only,
+  against laboratory data). Every other comparison is with laboratory
+  batches, pilot or enrichment reactors, or a benchmark simulation; none yet
+  follows a full-scale plant over time.
 - **Not validated** (no comparison with measurements that the model passes):
   `asm1_ammonia_limitation`, `asm3_biop`, `asm2d_chemp` and the three
   `precipitation_metal_phosphate` models. `asm1`, `asm2d` and `adm1` are
