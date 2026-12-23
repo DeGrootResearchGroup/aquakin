@@ -40,6 +40,18 @@ A. **Smolders' anaerobic/aerobic cycles** (Smolders et al. 1995a, replotted
    - The aerobic phosphate uptake at 5 d (RMS 33 % of the plateau) and 20 d
      (25 g P/m3 left at the end, against none).
 
+   **Calibration check** (not validation: it fits the data it is judged on).
+   ``YPO4`` and ``qPHA``, the constants the anaerobic miss implicates, are
+   fitted with ``aquakin.calibrate`` to the three cycles' anaerobic acetate
+   and phosphate, within the bounds of the Rieger calibration check (his
+   Table 4's ASM2d and Rieger values, halved and doubled). They come off
+   their bounds (asserted), at YPO4 0.443 +/- 0.007 and qPHA 9.4 +/- 0.2 /d,
+   both beyond the published values (0.35-0.40 and 3-6 /d), and the misfit
+   stays 1.2-3.4 times the plateau scatter (5 %) at 8 d (recorded,
+   ``CALIBRATED``). Adding ``KSS_PAO`` sends it to its bound. So this
+   enrichment's anaerobic phase is parametric only beyond the published
+   constants, which were set on activated sludge.
+
 B. **Haarlem activated sludge** (Brdjanovic et al. 2000, p. 852 and Fig. 4,
    p. 854): batch tests on return sludge from a full-scale plant at 20 degC
    and pH 7. Over five anaerobic tests with acetate, the phosphate released
@@ -94,6 +106,7 @@ from tests.validation.test_asm2d_tud_lab_sbr import (
     SMOLDERS_X_PAO,
     smolders_cycle,
 )
+from tests.validation.test_asm3_biop_rieger_calibration import BOUNDS
 
 pytestmark = pytest.mark.validation
 
@@ -194,3 +207,51 @@ def test_phosphate_released_per_acetate_lies_in_haarlem_s_range(asm3_biop):
     COD measured over five tests (0.21-0.37)."""
     mean, std = HAARLEM_RELEASE_PER_ACETATE
     assert abs(release_per_acetate(asm3_biop) - mean) <= 2.0 * std
+
+
+#: The calibration check's constants and what it gives (recorded): value and
+#: Laplace standard deviation, and the RMS misfit of (acetate, phosphate) per
+#: sludge age in units of ``CALIBRATION_SIGMA``.
+CALIBRATION_FREE = ("YPO4", "qPHA")
+CALIBRATED = {
+    "YPO4": (0.443, 0.007), "qPHA": (9.37, 0.24),
+    "rms": {5: (1.8, 2.6), 8: (2.7, 3.4), 20: (1.2, 2.2)},
+}
+#: The anaerobic plateaus scatter by up to +-5 % (test_asm2d_tud_lab_sbr.py):
+#: 5 % of the acetate fed and of each phosphate plateau.
+CALIBRATION_SCATTER = 0.05
+
+
+def calibrate_anaerobic(model, srts=(5, 8, 20), free=CALIBRATION_FREE):
+    """``aquakin.calibrate`` of ``free`` to the anaerobic acetate (``SS``) and
+    phosphate of the Smolders cycles, within ``BOUNDS``."""
+    ix = model.species_index
+    reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
+    starts, observed, times, sigma = [], [], [], []
+    for srt in srts:
+        t = sorted({tt for name in ("Ac", "PO4") for tt, _ in SMOLDERS[srt][name] if 0.0 < tt <= SMOLDERS_ANAEROBIC})
+        obs = np.full((len(t), 2), np.nan)
+        for column, name in enumerate(("Ac", "PO4")):
+            for tt, value in SMOLDERS[srt][name]:
+                if tt in t:
+                    obs[t.index(tt), column] = value
+        plateau, _ = anaerobic_plateau(srt, "PO4")
+        starts.append(smolders_start(model, srt))
+        observed.append(jnp.asarray(obs))
+        times.append(jnp.asarray(t))
+        sigma.append(jnp.asarray([CALIBRATION_SCATTER * ACETATE_FED, CALIBRATION_SCATTER * plateau]))
+    return aquakin.calibrate(
+        reactor, starts, observed, times, list(free),
+        observation_fn=lambda C, p: jnp.stack([C[ix["SS"]], C[ix["SPO4"]]]),
+        loss="nll", sigma=sigma, priors=None, laplace=aquakin.LaplaceConfig(method="gauss_newton"),
+        optimizer=aquakin.OptimizerConfig(bounds={k: BOUNDS[k] for k in free}, n_starts=3),
+    )
+
+
+def test_calibration_check_ypo4_and_qpha_fit_the_anaerobic_phase_off_their_bounds(asm3_biop):
+    """A calibration check: ``YPO4`` and ``qPHA`` fitted to the three cycles'
+    anaerobic acetate and phosphate come off the bounds of the Rieger check
+    (a fit needing a value outside them would end on one). Their values,
+    beyond the published ones, and the misfit left are ``CALIBRATED``."""
+    result = calibrate_anaerobic(asm3_biop)
+    assert not result.at_bound, result.at_bound
