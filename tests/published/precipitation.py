@@ -11,8 +11,8 @@
   constant.
 
 The ferric and aluminium solubility products are Table 3.3 of Batstone &
-Flores-Alsina (2022), Generalised Physicochemical Model (PCM) for Wastewater
-Processes, IWA Publishing, which also gives the Davies equation (Table 2.3).
+Flores-Alsina (2022), the PCM report, IWA Publishing,
+doi:10.2166/9781780409832, which also gives the Davies equation (Table 2.3).
 
 The acid-base constants at 25 degC are the ones the held papers print: carbonate,
 the PCM's Table 2.1; water, its Eq. 2.6; phosphate, Table 1 of Ohlinger et al. (1998),
