@@ -365,23 +365,23 @@ k1_only = aquakin.calibrate(reactor, C0, observations, t_obs, ["O3_Br_direct.k1"
                             observed_species=observed, loss="nll", sigma=sigma)
 table = aquakin.compare_models({"k1 and k_dec": result, "k1 only": k1_only},
                                criterion="aicc")
-table.best       # 'k1 and k_dec', by a hair
-table.delta      # {'k1 and k_dec': 0.0, 'k1 only': 0.02}: how far each is behind the best
-table.weights    # {'k1 and k_dec': 0.50, 'k1 only': 0.50} (to two decimals)
+table.best       # 'k1 and k_dec', narrowly
+table.delta      # {'k1 and k_dec': 0.0, 'k1 only': 0.40}: how far each is behind the best
+table.weights    # {'k1 and k_dec': 0.55, 'k1 only': 0.45} (to two decimals)
 ```
 
 % invisible-code-block: python
 %     assert table.best == "k1 and k_dec"
-%     assert round(table.delta["k1 only"], 2) == 0.02
-%     assert round(table.weights["k1 only"], 2) == 0.50
-%     assert round(table.weights["k1 and k_dec"], 2) == 0.50
+%     assert round(table.delta["k1 only"], 2) == 0.40
+%     assert round(table.weights["k1 only"], 2) == 0.45
+%     assert round(table.weights["k1 and k_dec"], 2) == 0.55
 %     assert (result.n_estimated, k1_only.n_estimated, result.n_observations) == (2, 1, 24)
 
 Lower is better, and only differences between fits of the same observations
 mean anything, so `compare_models` refuses fits whose observations or
-observation times differ. Here the two are a tie: fitting `k_dec` as well
-raises the likelihood by almost exactly what the extra parameter costs, so the
-data neither call for it nor rule it out, and the default value will do as
+observation times differ. Here the two are close to a tie: fitting `k_dec` as
+well raises the likelihood by little more than the extra parameter costs, so
+the data neither call for it nor rule it out, and the default value will do as
 well as a fitted one. As a rule of thumb, a difference below 2 is weak
 evidence and one above 10 is decisive. AICc corrects AIC for small samples and
 is the safer default unless there are many more observations than estimated

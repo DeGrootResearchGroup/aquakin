@@ -129,7 +129,7 @@ def steady_state_k(model, pH, hobr_mM, br_mM, o3_mM, k_measured):
 )
 def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     """Every row within 0.6-1.15 of the measured ``k_ss`` and the median within
-    0.8-1.05. (The model gives 0.69-1.00, median 0.86: a general under-prediction,
+    0.8-1.05. (The model gives 0.69-1.01, median 0.86: a general under-prediction,
     deepest at pH 5.5-6.7 (0.69-0.76 there, 0.84 at pH 6.0), the range of the
     Figure 4 run below. Without the O3 + OBr- -> Br- reduction it gave
     0.15-0.48: ozone decayed five times too slowly.)"""
@@ -176,12 +176,12 @@ def figure_10_ratios(model, data, scavenging, overrides=None, carbonate=0.0):
 )
 def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
     """Each point within 0.8-1.4 of the measured bromate, the median within
-    0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)
+    0.9-1.3. (The model gives 1.10-1.34, median 1.20, at ``pKa_HOBr = 9``.)
 
     The carbonate is lumped into the OH scavenging here, with ``C_T`` at zero,
     so the carbonate radicals are off. Given as ``C_T`` instead, they raise the
-    bromate to 1.18-1.57 of measured (median 1.27), the lowest point (16 ug/L,
-    near the paper's detection limit) above the bound. The likely cause is the
+    bromate to 1.32-1.85 of measured (median 1.40), the lowest point (16 ug/L,
+    near the paper's detection limit) and the last two above the bound. The likely cause is the
     superoxide the tert-butanol's peroxyl radicals make, which consumes
     carbonate radicals and reduces HOBr; the model has neither reaction."""
     _, ct, bromate = figure_10_bromate(model, FIGURE_10_SCAVENGING)
@@ -208,8 +208,8 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
     the carbonate radicals they make from the 2.5 mM carbonate (given as
     ``C_T``, with no other OH scavenger). Each point within 0.8-1.4 of the
     measured bromate and the median within 0.9-1.3, the bounds of the circles.
-    (The model gives 0.90-1.02, median 0.95. With the carbonate radicals off,
-    the carbonate a pure OH sink, it gave 0.65-0.85.)"""
+    (The model gives 1.11-1.27, median 1.15. With the carbonate radicals off,
+    the carbonate a pure OH sink, it gives 0.73-0.94.)"""
     _, ct, bromate = figure_10_bromate(model, 0.0, carbonate=CARBONATE_TOTAL)
     assert ct[-1] > FIGURE_10_SQUARES[-1][0], "the solve must reach the last measured exposure"
     exposure, measured = np.array(FIGURE_10_SQUARES).T
@@ -232,13 +232,17 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
 # Ranges for the OH-pathway constants: twice either side of the values the
 # paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9) and of Buxton et
 # al.'s OH + Br- (1.1e9 for the net oxidation, 1.1e10 for the adduct), and for
-# k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 read with a 50 % (70)
-# or a 100 % (150) OH yield (p. 1239).
+# k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 (p. 1239) read as OH
+# formed, at a 50 % or 100 % OH yield: 0.75e-4 to 1.5e-4 s-1. The decay
+# initiates at k_dec [OH-] = k_dec 1e-6 s-1 and forms 2 OH per initiation
+# (#1756), so OH forms at 2 k_dec 1e-6 s-1 and k_dec is 37.5 to 75. Read as
+# ozone lost instead (3 per initiation), the 1.5e-4 gives k_dec = 50, inside
+# the range.
 OH_PATHWAY_BOUNDS = {
     "OH_Br_oxidation.k_OH_Br": (1.1e8, 1.1e10),
     "OH_HOBr_to_bromate.k_OH_HOBr": (1.0e9, 4.0e9),
     "OH_HOBr_to_bromate.k_OH_OBr": (2.25e9, 9.0e9),
-    "O3_decay_OH.k_dec": (70.0, 150.0),
+    "O3_decay_OH.k_dec": (37.5, 75.0),
 }
 # The circles' bounds, applied to the squares.
 FIGURE_10_RATIO_RANGE, FIGURE_10_MEDIAN_RANGE = (0.8, 1.4), (0.9, 1.3)
@@ -302,7 +306,7 @@ def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_boun
     four OH-pathway constants at the top of their ranges, the squares still
     miss the circles' bounds (0.72-1.01, median 0.89): the OH pathway cannot be
     made strong enough by its constants alone. (The shipped values give
-    0.65-0.85, median 0.76.) This is the evidence for the carbonate radicals,
+    0.73-0.94, median 0.84.) This is the evidence for the carbonate radicals,
     with which the squares pass (the validation test above)."""
     top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
     ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
