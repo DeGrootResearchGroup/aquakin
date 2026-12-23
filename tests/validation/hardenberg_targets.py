@@ -9,6 +9,8 @@ number and every tolerance here was fixed before the first run of the model.
 
 from dataclasses import dataclass
 
+from tests.validation.tud_published_constants import published_set
+
 
 @dataclass(frozen=True)
 class Target:
@@ -90,6 +92,13 @@ RUN_B: dict[str, float] = {}
 RUN_B_KP = {"KP_H": 0.001}
 
 RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
+#: Run A': the paper's whole published set (``tud_published_constants``) with
+#: Table 7's Hardenberg values on top, defined after Holten showed that run A
+#: kept the shipped values of constants the paper also gives. Recorded beside A.
+#: Table 7's eta_PNO3 (0.8) is written out: run A omitted it, the shipped value
+#: being 0.8 already, but the published set's 0.5 would otherwise replace it.
+RUN_A_PRIME = {**published_set(), **RUN_A, "etaNO_PAO": 0.8}
+RUNS["A_prime"] = RUN_A_PRIME
 #: The main case asserted: run A with S and R2 as two tanks at 17.6 degC.
 ASSERTED_RUN = "A"
 

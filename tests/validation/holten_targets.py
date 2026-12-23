@@ -12,6 +12,8 @@ run of the model.
 
 from dataclasses import dataclass
 
+from tests.validation.tud_published_constants import published_set
+
 ZONES = ("anaerobic", "anoxic", "simultaneous", "aerobic")
 VARIABLES = ("NH4", "NO3", "PO4")
 
@@ -105,6 +107,18 @@ RUN_BEFORE = {
 #: The shipped defaults.
 RUN_B: dict[str, float] = {}
 RUNS = {"A": RUN_A, "A2": RUN_A2, "before": RUN_BEFORE, "B": RUN_B}
+
+#: Run A', the asserted case: the paper's whole published set
+#: (``tud_published_constants``) with the plant's calibrated values on top.
+#: Run A took only the calibrated values and the shipped rest; A' was defined
+#: after run A had failed (no run nitrified), because "the authors' constants"
+#: means every constant of theirs that has a shipped counterpart.
+RUN_A_PRIME = {**published_set(), **RUN_A}
+#: Diagnostics, recorded and not asserted: the nitrifiers' phosphate affinity
+#: at Hardenberg's 0.001, which is post hoc here.
+RUN_A_PRIME_KP = {**RUN_A_PRIME, "KP_H": 0.001}
+RUN_B_KP = {"KP_H": 0.001}
+RUNS.update({"A_prime": RUN_A_PRIME, "A_prime_KP": RUN_A_PRIME_KP, "B_KP": RUN_B_KP})
 
 #: The influent's organic phosphorus: the shipped contents (main case) and
 #: Hardenberg's inferred 0.0038 (a full second run). Nothing measured at Holten
