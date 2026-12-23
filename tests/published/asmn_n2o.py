@@ -8,7 +8,8 @@ one step) is replaced by the second's five AOB processes:
   Table 4 (process matrix, with its A, B, C and D) and Eqs 2-5 (free ammonia
   and free nitrous acid). Processes R1-R8 and R10-R16, and R9's rate law.
 - Pocquet et al. (2016), Water Research 88, 948-959: Tables 2 (matrix), 3 (rate
-  expressions) and 5 (parameters). Processes 1-5.
+  expressions) and 5 (parameters). Processes 1-5, taken from
+  ``tests/published/pocquet_n2o.py``, the one transcription of those tables.
 
 The tables were read from page images and checked against the text layer,
 before the model file was opened. (The model's entry in the user docs had been
@@ -53,6 +54,9 @@ Table 4's D for ammonium oxidized to nitrite.
 
 import numpy as np
 
+from tests.published.pocquet_n2o import CONSTANTS as POCQUET
+from tests.published.pocquet_n2o import THETA_AOB, free_ammonia, free_nitrous_acid, process_rates
+from tests.published.pocquet_n2o import rows as pocquet_rows
 from tests.published_rhs import inhibition as _i
 from tests.published_rhs import monod as _m
 
@@ -86,14 +90,6 @@ HIATT_GRADY = {
 #: Table 2's AOB growth rate and yield, which Pocquet's processes replace.
 HIATT_GRADY_AOB = {"mu_A1": 0.78, "Y_A1": 0.18}
 
-#: Pocquet et al. (2016) Table 5, at 20 degC; mu_AOB is printed per hour.
-POCQUET = {
-    "mu_AOB": 0.0325 * 24.0, "Y_AOB": 0.15, "i_NBM": 0.07, "eta_ND": 0.250, "eta_NN": 0.0015,
-    "K_NH3_AOB": 0.20, "K_NH2OH": 0.90, "K_HNO2": 0.004, "K_NO_HAO": 3e-4, "K_NO_NN": 0.008,
-    "K_I_O2": 0.8, "K_O2_ND": 0.5, "K_O2_1": 1.0, "K_O2_2": 0.6,
-}
-#: Table 5's heading: "Arrhenius equation with theta_AOB = 0.094 for growth rate".
-THETA_AOB = 0.094
 
 
 def constants(scale=None, shared=None) -> dict:
@@ -105,17 +101,6 @@ def constants(scale=None, shared=None) -> dict:
     for name, other in (shared or {}).items():
         k[name] = k[other]
     return k
-
-
-def free_ammonia(S_NH, pH, T_celsius, zero_celsius=273.0):
-    """Eqs 2 and 3, mg N/L."""
-    return S_NH * 10**pH / (np.exp(6344.0 / (zero_celsius + T_celsius)) + 10**pH)
-
-
-def free_nitrous_acid(S_NO2, pH, T_celsius, zero_celsius=273.0, plus_one=False):
-    """Eqs 4 and 5 as the module docstring reads them, mg N/L; ``plus_one``
-    keeps the total of acid and nitrite, S_NO2 / (1 + K_A 10^pH)."""
-    return S_NO2 / (float(plus_one) + np.exp(-2300.0 / (zero_celsius + T_celsius)) * 10**pH)
 
 
 def andrews(s, k, ki):
@@ -139,7 +124,7 @@ def stoichiometry(scale=None, shared=None, exact_nitrogen=False, **_) -> np.ndar
     grow = {"X_BH": 1.0, "S_NH": -iB, "S_ALK": -iB / 14}
     anoxic = {**grow, "S_S": -1 / Yan}
     lysis = {"X_S": 1 - fD, "X_D": fD, "X_NS": iB - fD * iD}
-    Y, i = k["Y_AOB"], k["i_NBM"]
+    aob = pocquet_rows(k, oxygen="S_O", biomass="X_BA1")
     rows = {
         "R1": {**grow, "S_S": -1 / YH, "S_O": -(1 - YH) / YH},
         "R2": {**anoxic, "S_NO3": -A, "S_NO2": A},
@@ -149,12 +134,7 @@ def stoichiometry(scale=None, shared=None, exact_nitrogen=False, **_) -> np.ndar
         "R6": {"S_S": -o1b, "S_NO3": -1.0, "S_NO2": 1.0},
         "R7": {"S_S": -o3, "S_NO2": -1.0, "S_NH": 1.0, "S_ALK": 1 / 7},
         "R8": {**lysis, "X_BH": -1.0},
-        "AOB1": {"S_NH": -1.0, "S_NH2OH": 1.0, "S_O": -8 / 7, "S_ALK": -1 / 14},
-        "AOB2": {"S_NH": -i, "S_NH2OH": -1 / Y, "S_NO": 1 / Y, "S_O": -(12 / 7 - Y) / Y,
-                 "X_BA1": 1.0, "S_ALK": -i / 14},
-        "AOB3": {"S_NO": -1.0, "S_NO2": 1.0, "S_O": -4 / 7, "S_ALK": -1 / 14},
-        "AOB4": {"S_NH2OH": -1.0, "S_NO": -4.0, "S_NO2": 1.0, "S_N2O": 4.0, "S_ALK": -1 / 14},
-        "AOB5": {"S_NH2OH": -1.0, "S_NO2": -1.0, "S_N2O": 2.0, "S_ALK": 1 / 14},
+        **{f"AOB{n}": row for n, row in enumerate(aob, 1)},
         "R10": {"X_BA2": 1.0, "S_O": -(o1b - YA2) / YA2, "S_NO3": 1 / YA2, "S_NO2": -1 / YA2,
                 "S_NH": -iB, "S_ALK": -iB / 14},
         "R11": {"X_BA2": 1.0, "S_S": -1 / YH, "S_O": -(1 - YH) / YH, "S_NH": -iB,
@@ -197,18 +177,12 @@ def rates(c, T_celsius, scale=None, *, pH, shared=None, theta=THETA_AOB, zero_ce
     # Pocquet's five; the maximum rates follow from mu_AOB (Table 5's last rows).
     mu = k["mu_AOB"] * np.exp(theta * (T_celsius - 20.0))
     q = mu / k["Y_AOB"]
-    hao = _m(so, k["K_O2_2"])
     if asmn_ammonia_oxidation:
         amo = andrews(fa, k["K_FA"], k["K_I9FA"]) * _m(so, k["K_OA1"]) * _i(fna, k["K_I9FNA"])
     else:
         amo = _m(so, k["K_O2_1"]) * _m(fa, k["K_NH3_AOB"])
-    kd, ki = k["K_O2_ND"], k["K_I_O2"]
-    f_nd = so / (kd + (1 - 2 * np.sqrt(kd / ki)) * so + so**2 / ki)
-    a1 = q * amo * xa1
-    a2 = mu * hao * _m(noh, k["K_NH2OH"]) * nh / (nh + 1e-12) * xa1
-    a3 = q * hao * _m(no, k["K_NO_HAO"]) * xa1
-    a4 = q * k["eta_NN"] * _m(noh, k["K_NH2OH"]) * _m(no, k["K_NO_NN"]) * xa1
-    a5 = q * k["eta_ND"] * _m(noh, k["K_NH2OH"]) * _m(fna, k["K_HNO2"]) * f_nd * xa1
+    a1, a2, a3, a4, a5 = process_rates(k, so=so, nh=nh, noh=noh, no=no, fna=fna, x=xa1, mu=mu,
+                                       q_amo=q, q_hao=q, amo=amo)
     r10 = (k["mu_A2"] * xa2 * andrews(fna, k["K_FNA"], k["K_I10FNA"]) * _m(so, k["K_OA2"])
            * _i(fa, k["K_I10FA"]))
     r11 = k["beta_g"] * _m(ss, k["K_S11"]) * r10
