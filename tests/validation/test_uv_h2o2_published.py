@@ -121,6 +121,12 @@ def oh_removal(uv_h2o2):
     return target_removal(uv_h2o2)
 
 
+@pytest.mark.validates(
+    "uv_h2o2",
+    source="Wols & Hofman-Caris 2012, approach C simulation, Fig. 1",
+    against="benchmark",
+    parameters="published",
+)
 def test_oh_removal_matches_the_papers_approach_c_simulation(oh_removal):
     """The OH part of the removal within the reading error of the paper's own
     approach-C simulation (a well-mixed batch with the Table 2 constants) at
@@ -130,6 +136,12 @@ def test_oh_removal_matches_the_papers_approach_c_simulation(oh_removal):
     np.testing.assert_allclose(oh_removal, published, rtol=0, atol=DIGITIZING)
 
 
+@pytest.mark.validates(
+    "uv_h2o2",
+    source="Wols & Hofman-Caris 2012, Fig. 1 and Table 4",
+    against="independent_data",
+    parameters="published",
+)
 def test_oh_removal_matches_the_measurements_at_150_and_300(oh_removal):
     """The OH part of the removal within the measured error bars (combined in
     quadrature from the two panels) plus the reading error, at 150 and
@@ -200,6 +212,12 @@ def liao_figure_4(model, carbonate, bucl=LIAO_BUCL):
     return target, state[idx["H2O2"]] / LIAO_H2O2
 
 
+@pytest.mark.validates(
+    "uv_h2o2",
+    source="Liao & Gurol 1995, Fig. 4",
+    against="source_data",
+    parameters="shipped",
+)
 def test_carbonate_and_peroxide_radicals_match_liao_gurol_figure_4(uv_h2o2):
     """Over the five carbonate totals, the model meets the paper's own
     verification criterion: mean relative error below 12 % for BuCl and 5 %
@@ -217,6 +235,12 @@ def test_carbonate_and_peroxide_radicals_match_liao_gurol_figure_4(uv_h2o2):
     assert not outside.any(), f"H2O2 outside the method's bias at C_T = {carbonate[outside]} mM"
 
 
+@pytest.mark.validates(
+    "uv_h2o2",
+    source="Liao & Gurol 1995, Fig. 2",
+    against="source_data",
+    parameters="shipped",
+)
 def test_pure_water_peroxide_loss_matches_liao_gurol_figure_2(uv_h2o2):
     """In pure water (no carbonate, no target) at Fig. 4's photon dose, the
     steady-state H2O2 left lies within the method's 10 % bias of the Fig. 2

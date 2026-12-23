@@ -148,6 +148,12 @@ def steady_states(asm2d):
     return steady_state_effluents(asm2d)
 
 
+@pytest.mark.validates(
+    "asm2d",
+    source="Gernaey & Jorgensen 2004, BSM1-P, Fig. 5 and Table 3",
+    against="benchmark",
+    parameters="published",
+)
 @pytest.mark.parametrize("qws", QWS)
 def test_effluent_suspended_solids_match(steady_states, qws):
     """The effluent suspended solids are within 2 px of panel (e)'s star."""
