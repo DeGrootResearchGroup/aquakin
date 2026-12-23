@@ -22,7 +22,6 @@ from aquakin.plant import Plant
 from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
-from aquakin.plant.measures import measure_map
 from aquakin.plant.mixer import SetpointSplitter
 
 # --- Table 1 (p. 2713): volumes (m3) --------------------------------------------
@@ -205,9 +204,20 @@ def particulate_cod(model, C):
     return float(np.sum(np.asarray(C)[index]))
 
 
-def total_phosphorus(model, C):
-    """Total phosphorus (g P/m3) of a stream of ``model``."""
-    return float(np.asarray(C) @ measure_map(model, ("TP",)).W[:, 0])
+def model_parameters(model, values):
+    """``model``'s default parameters with the constants ``values``."""
+    params = model.default_parameters()
+    for name, value in values.items():
+        params = params.at[model.param_index[name]].set(value)
+    return params
+
+
+def total_phosphorus(model, C, values):
+    """Total phosphorus (g P/m3) of a stream of ``model`` whose constants are
+    the defaults with ``values``: each species' P content at those constants."""
+    contents = model.composition(params=model_parameters(model, values))
+    weights = np.array([float(contents[s].get("P", 0.0)) for s in model.species])
+    return float(np.asarray(C) @ weights)
 
 
 

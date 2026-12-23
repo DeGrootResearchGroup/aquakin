@@ -92,3 +92,24 @@ RUN_B_KP = {"KP_H": 0.001}
 RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
 #: The main case asserted: run A with S and R2 as two tanks at 17.6 degC.
 ASSERTED_RUN = "A"
+
+
+#: The influent's organic phosphorus content (g P/g COD), set so that Table 2's
+#: model influent carries its measured total phosphorus: (8.4 - 6.6) / (SF 109 +
+#: XI 174.8 + XS 188.7) = 0.0038. Neither the 2001 paper nor van Veldhuizen et al.
+#: (1999) states its iP values; with the shipped (ASM2d) 0.01 the same influent
+#: carries 11.3 g P/m3, a third more than measured, while the authors' simulated
+#: waste and effluent phosphorus balance the measured 8.4. The value is an
+#: inference from those two numbers, chosen after run B with the shipped iP had
+#: been seen and before run A was run. It sets the soluble and particulate
+#: organic contents of the whole plant (the model has one value of each); the
+#: biomass content iP_BM stays shipped.
+MEASURED_INFLUENT_TOTAL_P = 8.4
+INFLUENT_ORGANIC_COD = 109.0 + 174.8 + 188.7
+ORGANIC_P_CONTENT = (MEASURED_INFLUENT_TOTAL_P - 6.6) / INFLUENT_ORGANIC_COD
+#: The two phosphorus cases: (3), the main case, and (1), the shipped contents.
+P_CASES = {
+    "measured_total": {"iP_SF": ORGANIC_P_CONTENT, "iP_XI": ORGANIC_P_CONTENT, "iP_XS": ORGANIC_P_CONTENT},
+    "shipped": {},
+}
+ASSERTED_P_CASE = "measured_total"
