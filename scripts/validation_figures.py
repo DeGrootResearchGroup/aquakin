@@ -73,9 +73,9 @@ class Figure:
 #: Figure name (its file is ``<name>.png``) -> the figure.
 FIGURES: dict[str, Figure] = {}
 
-_BENCHMARK = "a benchmark reference implementation, not published measurements (the page's last section)"
+_BENCHMARK = "a benchmark reference implementation, not published measurements (stated in its model's section, without a figure)"
 _PLANTWIDE = "a plant-wide example model against another model or a reference implementation, not measurements"
-_ANALYTICAL = "an analytical solution, not published measurements (the page's last section)"
+_ANALYTICAL = "an analytical solution, not published measurements (the hub page's closing note)"
 
 #: Validation modules with no figure on the page, and why.
 NO_FIGURE = {
@@ -666,18 +666,31 @@ def precipitation_calcite_titrations():
 @figure(
     "precipitation_struvite_solubility",
     "test_precipitation_struvite_calcite_published",
-    "Ohlinger et al. (1998), Water Res. 32(12), Fig. 3, curve 3 (MINTEQA2, I = 0.1 M, no Mg-phosphate complexes)",
+    "Ohlinger et al. (1998), Water Res. 32(12), Fig. 3, curves 3 and 4 (MINTEQA2, I = 0.1 M)",
 )
 def precipitation_struvite_solubility():
+    import tempfile
+
     v = validation_module("test_precipitation_struvite_calcite_published")
     model = aquakin.load_model("precipitation_struvite_calcite")
+    with tempfile.TemporaryDirectory() as directory:
+        fixed = v.load_fixed_ionic_strength_model(Path(directory))
     ph = np.linspace(6.0, 9.5, 29)
-    fig, ax = plt.subplots(figsize=(5.2, 3.2))
-    ax.plot(ph, [v.struvite_pps(model, x) for x in ph], label="aquakin, shipped defaults", **SHIPPED)
-    pv, pps = np.array(v.OHLINGER_CURVE_3).T
-    ax.errorbar(pv, pps, yerr=0.04, label="MINTEQA2 (the paper's curve 3)", **{**PUBLISHED_MODEL, "capsize": 2.5})
-    ax.set(xlabel="pH", ylabel="pPs = -log₁₀(C_Mg C_NH₃ C_PO₄)")
-    legend_below(fig, ncol=2)
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.2), sharey=True)
+    panels = (
+        (axes[0], [v.struvite_pps(model, x) for x in ph], v.OHLINGER_CURVE_3,
+         "trace totals: the ion pairs negligible", "curve 3, without complexes"),
+        (axes[1], [v.saturating_pps(fixed, x) for x in ph], v.OHLINGER_CURVE_4,
+         "saturating totals: the ion pairs act", "curve 4, with complexes"),
+    )
+    for ax, simulated, curve, title, label in panels:
+        ax.plot(ph, simulated, label="aquakin, shipped defaults", **SHIPPED)
+        pv, pps = np.array(curve).T
+        ax.errorbar(pv, pps, yerr=0.04, label=f"MINTEQA2, {label}", **{**PUBLISHED_MODEL, "capsize": 2.5})
+        ax.set(xlabel="pH")
+        ax.set_title(title, fontsize=9)
+    axes[0].set_ylabel("pPs = -log₁₀(C_Mg C_NH₃ C_PO₄)")
+    legend_below(fig, ncol=3)
     return fig
 
 

@@ -298,11 +298,16 @@ _FIXED_IONIC_STRENGTH_VARIANT = textwrap.dedent(
 )
 
 
-@pytest.fixture(scope="module")
-def fixed_ionic_strength_model(tmp_path_factory):
-    path = tmp_path_factory.mktemp("models") / "fixed_ionic_strength.yaml"
+def load_fixed_ionic_strength_model(directory):
+    """The shipped model at Ohlinger's fixed ionic strength, written to ``directory``."""
+    path = directory / "fixed_ionic_strength.yaml"
     path.write_text(_FIXED_IONIC_STRENGTH_VARIANT)
     return aquakin.load_model_from_file(path)
+
+
+@pytest.fixture(scope="module")
+def fixed_ionic_strength_model(tmp_path_factory):
+    return load_fixed_ionic_strength_model(tmp_path_factory.mktemp("models"))
 
 
 def saturating_pps(model, ph):
