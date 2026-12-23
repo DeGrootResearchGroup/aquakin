@@ -20,8 +20,8 @@ Each test is run here as a 1.43 L aerated tank with no flow, its DO held at
 NO, so its loss changes the kinetics), and its N2O left in the liquid (no
 modelled process consumes N2O without heterotrophs, so the N2O left at the end
 is all the N2O formed). The pH of each test is the one that gives the paper's
-ratio of HNO2 to nitrite at the start, through each model's own HNO2 pKa
-(``asmn_n2o``'s Anthonisen equilibrium, the ASM3 models' fixed 3.4). Ammonia
+ratio of HNO2 to nitrite at the start, through the models' HNO2 pKa (Anthonisen
+et al. 1976's equilibrium, 2300 / (T ln 10), in each of them). Ammonia
 oxidation on total ammonium (``asm3_2step_n2o_nhx``) gives the same emission
 factors as on free ammonia here: at pH 8.3 and 28 degC the spike saturates both
 forms. The paper does not give the AOB
@@ -83,23 +83,18 @@ T_END = 20.0 / 1440.0  # 20 minutes, in days
 NO_STRIPPING = 1.0
 
 
-#: Per model: its oxygen, ammonium and AOB names, its alkalinity in the feed
-#: and at the start (in its own units: mol/m3 for ASMN, kmol/m3 for ASM3), and
-#: its HNO2 pKa at the test temperature.
+#: Per model: its oxygen, ammonium and AOB names, and its alkalinity in the
+#: feed and at the start (in its own units: mol/m3 for ASMN, kmol/m3 for ASM3).
 MODELS = {
-    "asmn_n2o": {
-        "SO": "SO", "SNH": "SNH", "XAOB": "XB_AOB", "SALK": (5.0, 10.0),
-        "pKa": lambda model: 2300.0 / (T_K * math.log(10.0)),
-    },
+    "asmn_n2o": {"SO": "SO", "SNH": "SNH", "XAOB": "XB_AOB", "SALK": (5.0, 10.0)},
     **{
-        name: {
-            "SO": "SO2", "SNH": "SNH4", "XAOB": "XAOB", "SALK": (0.005, 0.01),
-            "pKa": lambda model: float(
-                model.default_parameters()[model.param_index["pKa_HNO2"]]),
-        }
+        name: {"SO": "SO2", "SNH": "SNH4", "XAOB": "XAOB", "SALK": (0.005, 0.01)}
         for name in ("asm3_2step_n2o", "asm3_2step_n2o_nhx")
     },
 }
+
+#: Every model's HNO2 pKa at the test temperature: Anthonisen et al. (1976).
+PKA_HNO2 = 2300.0 / (T_K * math.log(10.0))
 
 
 def _ph_for(pka, no2, hno2_ug):
@@ -121,7 +116,7 @@ def _add_batch_tank(plant, name, model, names, no2, hno2_start):
             model=model,
             volume=VOLUME,
             input_port_names=["inlet"],
-            conditions={"T": T_K, "pH": _ph_for(names["pKa"](model), no2, hno2_start)},
+            conditions={"T": T_K, "pH": _ph_for(PKA_HNO2, no2, hno2_start)},
             # A laboratory reactor's kLa is far above a full-scale tank's, so
             # the controller's range and gains are widened to hold DO at 2
             # through the oxygen demand of the spike (within 0.013 mg/L for
@@ -185,6 +180,12 @@ def emission_factors(request):
     return table1_emission_factors(model, MODELS[request.param])
 
 
+@pytest.mark.validates(
+    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
+    source="Pocquet et al. 2016, Table 1",
+    against="source_data",
+    parameters="shipped",
+)
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):
     """The modelled emission factor increases with HNO2, and its least-squares
     slope against the end-of-test HNO2 is within 15 % of the measured slope
@@ -197,6 +198,12 @@ def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_fact
     assert slope_model == pytest.approx(slope_measured, rel=0.15)
 
 
+@pytest.mark.validates(
+    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
+    source="Pocquet et al. 2016, Table 1",
+    against="source_data",
+    parameters="shipped",
+)
 def test_n2o_emission_factor_at_high_nitrite_matches_the_measurement(emission_factors):
     """At 112.5 mg N/L nitrite (HNO2 0.87-0.95 ug N/L), where the ND pathway
     makes nearly all the N2O, the emission factor is within 20 % of the

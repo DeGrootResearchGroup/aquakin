@@ -172,6 +172,7 @@ def net_growth_rate(plant, model, population, t_celsius):
     return math.log(last / first) / (0.75 * t_end)
 
 
+@pytest.mark.validates("asm3_2step", source="Kaelin et al. 2009, Table 5 and Fig. 3", against="source_data", parameters="shipped")
 @pytest.mark.parametrize("population", sorted(POPULATIONS))
 @pytest.mark.parametrize("t_celsius", sorted(FIG_3["AOB"]))
 def test_net_growth_rate_matches_fig_3(growth_batch, asm3_2step, population, t_celsius):
@@ -335,6 +336,7 @@ def test_nitrate_fit_reproduces_the_nitrate_series(fitted_panel):
     assert 200.0 < x_h < 2000.0
 
 
+@pytest.mark.validates("asm3_2step", source="Kaelin et al. 2009, Fig. 4", against="source_data", parameters="published")
 def test_nitrite_peak_matches_fig_4(fitted_panel):
     """With the heterotrophs fitted to nitrate only, the modelled nitrite peak
     (at the sampling times) is within ``PEAK_TOLERANCE`` of the measured peak,

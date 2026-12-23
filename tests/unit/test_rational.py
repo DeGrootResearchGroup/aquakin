@@ -196,8 +196,8 @@ SHIPPED = {
     "asm3_2step": ((), {}),
     "asm3_2step_anammox": ((), {}),
     "asm3_2step_comammox": ((), {}),
-    "asm3_2step_n2o": (("pKa_HNO2",), _ND_ROOT),
-    "asm3_2step_n2o_nhx": (("pKa_HNO2",), _ND_ROOT),
+    "asm3_2step_n2o": ((), _ND_ROOT),
+    "asm3_2step_n2o_nhx": ((), _ND_ROOT),
     "asm3_biop": ((), {}),
     "asmn_n2o": ((), _ND_ROOT),
     "ozone_bromate": (("pKa_HOBr", "pKa_H2CO3", "pKa_HCO3"), {}),
@@ -303,19 +303,23 @@ def test_simple_model_text(simple_model):
 # ---------------------------------------------------------------------------
 
 
-def test_unknown_pka_is_refused_then_known_exports(asm3_2step_n2o):
-    """pH_switch of a calibratable pKa is not rational; known, it is a constant."""
+def test_unknown_pka_is_refused_then_known_exports(ozone_bromate, asm3_2step_n2o):
+    """pH_switch of a calibratable pKa is not rational; known, it is a constant.
+    The N2O ND pathway's sqrt(K_O2_AOB_ND / KI_O2_AOB) is not rational either;
+    with K = r**2 KI it is."""
     with pytest.raises(NotRationalError, match=r"pH_switch\(\.\.\.\) of a state or an unknown"):
-        rational_system(asm3_2step_n2o)
+        rational_system(ozone_bromate)
+    known = {"pKa_HOBr": 8.8, "pKa_H2CO3": 6.3, "pKa_HCO3": 10.3}
+    system = rational_system(ozone_bromate, known_parameters=known)
+    assert not set(known) & set(system.parameters)
+    assert system.known_parameters == {
+        "pKa_HOBr": Q(44, 5), "pKa_H2CO3": Q(63, 10), "pKa_HCO3": Q(103, 10)
+    }
     with pytest.raises(NotRationalError, match="substitutions="):
-        rational_system(asm3_2step_n2o, known_parameters={"pKa_HNO2": 3.4})
-    system = rational_system(
-        asm3_2step_n2o, known_parameters={"pKa_HNO2": 3.4}, substitutions=_ND_ROOT
-    )
-    assert "pKa_HNO2" not in system.parameters
+        rational_system(asm3_2step_n2o)
+    system = rational_system(asm3_2step_n2o, substitutions=_ND_ROOT)
     assert "K_O2_AOB_ND" not in system.parameters
     assert system.parameters[-1] == "r_ND"
-    assert system.known_parameters == {"pKa_HNO2": Q(17, 5)}
     assert "K_O2_AOB_ND = r_ND**2 * KI_O2_AOB" in system.to_text()
 
 

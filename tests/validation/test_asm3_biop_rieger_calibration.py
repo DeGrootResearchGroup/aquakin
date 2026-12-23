@@ -180,11 +180,6 @@ def calibration_check(model, free):
     return result, rms_ratios(model, result.params)
 
 
-@pytest.fixture(scope="module")
-def asm3_biop():
-    return aquakin.load_model("asm3_biop")
-
-
 def test_calibration_check_qpha_in_range_reaches_the_acetate_uptake(asm3_biop):
     """A calibration check, not a validation: qPHA alone, inside its published
     range and off its bounds, brings the filtered-COD misfit within 1.5 times
