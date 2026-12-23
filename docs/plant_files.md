@@ -196,7 +196,9 @@ name, trajectories as CSV columns such as `effluent.SNH`), so results stay
 readable after the flowsheet is reorganized. Each run also writes
 `results/index.yaml`, which lists every result table with its columns (grouped
 by stream), its number of rows, its time range and its units, so you can see
-what a run saved without opening the tables.
+what a run saved without opening the tables. A unit's state table has the units
+and phase of each state as the unit declares them (a hydraulic delay's states
+are loads, a controller's integral has no unit).
 
 A simulation in time keeps everything its solve computed unless told
 otherwise: every unit's state over time, one table per unit
