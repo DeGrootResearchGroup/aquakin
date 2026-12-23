@@ -74,6 +74,9 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
     "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",
     "tests/validation/test_bm3_biofilm_benchmark.py": "the biofilm solver against the IWA BM3 benchmark",
+    "tests/validation/test_n2o_pocquet_sbr.py": (
+        "no rule against the measurements passes; recorded, not evidence (#1630, step 7)"
+    ),
     "tests/validation/test_plantwide_bio_p_a2o.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_plantwide_bio_p_competition.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_plantwide_core_bsm1.py": "a generated plant-wide model, not a shipped one",
