@@ -116,7 +116,7 @@ speciation: {...}         # a pH computed from the state
 precipitation: {...}      # mineral precipitation
 gases: {...}              # which species are dissolved gases
 populations: [...]        # biomass, stores, substrates (see "Your first model")
-positivity_limiter: {threshold: <float>, exclude: [...]}  # see "Keeping states non-negative"
+positivity_limiter: {threshold: <float>, thresholds: {<species>: <float>}, exclude: [...]}  # see "Keeping states non-negative"
 clip_negative_states: <bool>              # default false; every shipped model sets it
 
 remove: {<block>: [<name>, ...]}  # with `extends:` only; species, conditions, reactions, populations, parameters, expressions
@@ -541,14 +541,14 @@ concentration is non-negative.
   with negative concentrations treated as zero. Transport and the reported
   states still use the unclipped values, so mass balances stay exact. Every
   shipped model sets it.
-- `positivity_limiter: {threshold: 1.0e-3}` slows each process once one of the
-  species it consumes falls below `threshold`, so that species approaches zero
-  without crossing it. The whole process slows, so every reaction stays
-  balanced. The shipped `asm2d` and WATS sewer models use it. `exclude: [...]`
-  exempts species that normally sit below `threshold`, such as a dissolved
-  metal at its solubility (`asm2d_chemp` excludes iron and phosphate). Left at
-  its default, `threshold` is checked against the consumed species'
-  `default_concentration`, with a warning when it lies above one.
+- `positivity_limiter: {threshold: 1.0e-3}` slows each process once a species it
+  consumes falls below `threshold`, so that species approaches zero without
+  crossing it. The whole process slows, so every reaction stays balanced.
+  `threshold` is read in each species' own unit; `thresholds: {SALK: 1.0e-6}`
+  gives a species its own where that number is a normal level (1 mol/m³ for an
+  alkalinity in kmol/m³). `exclude: [...]` exempts species that normally sit
+  below it, such as a dissolved metal (`asm2d_chemp` excludes iron). A default
+  `threshold` above a consumed species' `default_concentration` warns.
 
 The clip protects the rate laws from a negative input; the limiter keeps the
 state from going negative. A model can use both.

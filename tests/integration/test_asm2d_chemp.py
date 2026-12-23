@@ -7,6 +7,8 @@ bounded, differentiable supersaturation driver, replacing ASM2d's simple
 empirical metal-hydroxide precipitation.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -109,6 +111,40 @@ def test_batch_near_depletion_solves_and_conserves_iron(asm2d_chemp, dose):
     start = _iron(asm2d_chemp, C0)
     assert start == pytest.approx(dose + 2e-4, rel=1e-12)
     assert _iron(asm2d_chemp, sol.C[-1]) == pytest.approx(start, rel=1e-10)
+
+
+def _lowest_alkalinity(model, start):
+    """The lowest alkalinity (mol/m3) over an hour in which 0.5 mol/m3 of
+    ferric meets grown iron solids at ``start`` mol/m3 of alkalinity."""
+    C0 = model.concentrations(
+        {**_MIXED_LIQUOR, "S_Fe3": 0.5, "X_FePO4": 1.0, "X_FeOH3": 1.0, "SALK": start * 1e-3},
+        base="zero",
+    )
+    reactor = aquakin.BatchReactor(
+        model,
+        aquakin.OperatingConditions(T=293.15, pH=7.0),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(rtol=1e-7, atol=1e-9, max_steps=50_000),
+        ),
+    )
+    t = jnp.linspace(0.0, 1.0 / 24.0, 121)
+    return float(jnp.min(reactor.solve(C0, t_span=(0.0, float(t[-1])), t_eval=t).C_named("SALK"))) * 1e3
+
+
+@pytest.mark.parametrize("start", [0.5, 0.2])
+def test_dosed_iron_cannot_take_alkalinity_below_zero(asm2d_chemp, start):
+    """Ferric precipitation takes 1.5 to 3 mol of alkalinity per mol of iron and
+    has no alkalinity switch, so only the positivity limiter stops it. With
+    alkalinity's own threshold it runs down to zero and no further; with
+    alkalinity excluded from the limiter it goes below (#1761)."""
+    assert _lowest_alkalinity(asm2d_chemp, start) >= -1e-6
+    salk = asm2d_chemp.species_index["SALK"]
+    excluded = dataclasses.replace(
+        asm2d_chemp,
+        positivity_excluded=(*asm2d_chemp.positivity_excluded, salk),
+        positivity_thresholds=(),
+    )
+    assert _lowest_alkalinity(excluded, start) < -0.01
 
 
 def test_ferric_precipitates_phosphate_conserving_P(asm2d_chemp):

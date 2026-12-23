@@ -77,6 +77,7 @@ from aquakin.core.nodes import (
 )
 from aquakin.core.param_expressions import ParamExpression, validate_param_expression
 from aquakin.core.parser import ParseError, parse_rate_expression
+from aquakin.core.positivity import limiter_thresholds
 from aquakin.core.rational_expr import (
     Const,
     Expr,
@@ -618,12 +619,13 @@ def _check_state(model: CompiledModel, state) -> np.ndarray | None:
     state = np.asarray(state, dtype=np.float64)
     if state.shape != (model.n_species,):
         raise ValueError(f"state has shape {state.shape}; expected ({model.n_species},).")
-    floor = model.positivity_threshold or 0.0
-    low = [s for s, c in zip(model.species, state, strict=True) if not c > floor]
+    floor = 0.0 if model.positivity_threshold is None else limiter_thresholds(model)
+    floors = np.broadcast_to(floor, state.shape)
+    low = [s for s, c, f in zip(model.species, state, floors, strict=True) if not c > f]
     if low:
         raise ValueError(
-            f"The operating point must have every state above {floor} (zero, and the "
-            "positivity limiter's threshold), where the model's clip and limiter "
+            f"The operating point must have every state above {model.positivity_threshold or 0.0} "
+            "(zero, and the positivity limiter's threshold, or the species' own), where the model's clip and limiter "
             f"leave the reaction term unchanged; {', '.join(low)} are not."
         )
     return state

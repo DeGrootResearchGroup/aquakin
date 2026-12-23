@@ -71,13 +71,16 @@ clip_negative_states: true
 # the rate *inputs*, but in a tight-recycle plant a soluble that is fully consumed
 # in one zone (VFA, nitrate) can still integrate slightly negative and recirculate
 # as a conserved negative pool; this limiter keeps the *state* non-negative. It is
-# identity at feasible states (concentrations above the threshold), so a healthy
-# steady state is unchanged.
+# the identity while every reactant is above its threshold. The threshold is read
+# in each species' own unit: 1e-3 g/m3 for most. SALK is in kmol/m3, where 1e-3 is
+# 1 mol/m3 (50 mg/L as CaCO3), a level real waters reach, so it has its own
+# 1e-6 (0.001 mol/m3).
 # XTSS is the lumped suspended solids, a weighted sum of the particulates the
 # processes already track, so it never counts as depleted: hydrolysis and decay
 # lower it, but must not stop because it is low.
 positivity_limiter:
   threshold: 1.0e-3
+  thresholds: {SALK: 1.0e-6}
   exclude: [XTSS]
 
 parameters:
