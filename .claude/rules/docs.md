@@ -32,6 +32,24 @@ paths:
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
   - "docs/model_validation.md"
+  - "docs/vv_asm1.md"
+  - "docs/vv_asm1_ammonia_limitation.md"
+  - "docs/vv_asm2d.md"
+  - "docs/vv_asm2d_tud.md"
+  - "docs/vv_asm2d_chemp.md"
+  - "docs/vv_asm3.md"
+  - "docs/vv_asm3_biop.md"
+  - "docs/vv_asm3_2step.md"
+  - "docs/vv_asm3_2step_anammox.md"
+  - "docs/vv_asm3_2step_comammox.md"
+  - "docs/vv_asm3_2step_n2o.md"
+  - "docs/vv_asmn_n2o.md"
+  - "docs/vv_adm1.md"
+  - "docs/vv_precipitation_struvite_calcite.md"
+  - "docs/vv_precipitation_metal_phosphate.md"
+  - "docs/vv_uv_h2o2.md"
+  - "docs/vv_ozone_bromate.md"
+  - "docs/vv_wats_sewer.md"
   - "docs/public_api.md"
   - "conftest.py"
 ---
@@ -45,8 +63,9 @@ moving content.
 
 ## Where content goes
 
-- **Five sections, no more.** `index.md`'s hidden root toctree lists exactly the
-  section landing pages (`getting_started`, `models`, `simulation`, `analysis`,
+- **Six sections, no more.** `index.md`'s hidden root toctree lists exactly the
+  section landing pages (`getting_started`, `models`, `model_validation` (the
+  Verification and validation section), `simulation`, `analysis`,
   `reference`); they are the top bar and the phone menu. A new page goes in one
   section's toctree, never in `index.md`'s. When every page was a root entry
   the theme showed them as one flat list and the sidebar was empty.

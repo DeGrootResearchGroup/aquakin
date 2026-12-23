@@ -523,7 +523,8 @@ aquakin/
 │   ├── model_format.md
 │   ├── model_chemistry.md
 │   ├── adding_models.md
-│   ├── model_validation.md          # each shipped model against published data, with figures
+│   ├── model_validation.md          # the Verification and validation section: terms, summary, the table of models
+│   ├── vv_<model>.md                # one page per shipped model: verification, validation, calibration checks, limits
 │   ├── images/validation/           # its figures, drawn by scripts/validation_figures.py from tests/validation
 │   └── project_reference.md         # reference moved out of CLAUDE.md (not built)
 │

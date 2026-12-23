@@ -1,12 +1,12 @@
-"""Every figure of the model validation page can still be drawn.
+"""Every figure of the Verification and validation pages can still be drawn.
 
-``scripts/validation_figures.py`` draws the figures of
-``docs/model_validation.md`` from the validation cases; this runs each into a
+``scripts/validation_figures.py`` draws the figures of the
+``docs/vv_<model>.md`` pages from the validation cases; this runs each into a
 temporary directory, so a change to a case's set-up that breaks a figure is
 found on the merge to ``main``, not at the next redraw. One test per figure, so
 the slow shards share them. Whether the committed images still show the current
 numbers is the redraw's business (the script's docstring); the fast
-``tests/unit/test_validation_page.py`` checks the page against the figure list.
+``tests/unit/test_validation_page.py`` checks the pages against the figure list.
 """
 
 import pytest

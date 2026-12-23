@@ -1,4 +1,4 @@
-"""Draw the figures of the model validation page, ``docs/model_validation.md``.
+"""Draw the figures of the Verification and validation pages, ``docs/vv_<model>.md``.
 
 Each figure plots a shipped model against the published data its validation
 test checks, from the same digitized data and the same simulation set-up: the
@@ -18,7 +18,7 @@ after a change that moves a shipped model's numbers::
     python scripts/validation_figures.py --only uv_h2o2_oh_removal
     python scripts/validation_figures.py --out /tmp/figs --list
 
-``tests/unit/test_validation_page.py`` checks that every figure the page shows
+``tests/unit/test_validation_page.py`` checks that every figure the pages show
 is committed and every validation module has a figure here or a reason for
 none (``NO_FIGURE``); the ``slow`` ``tests/integration/test_validation_figures.py``
 draws each into a temporary directory.
@@ -62,7 +62,7 @@ ION = {"SNO2": "NO₂⁻", "SNO3": "NO₃⁻", "SNH4": "NH₄⁺", "SNH": "NH₄
 
 @dataclass(frozen=True)
 class Figure:
-    """One figure of the page: the validation modules whose cases it plots,
+    """One figure of the pages: the validation modules whose cases it plots,
     the function that draws it and the source line printed under it."""
 
     modules: tuple[str, ...]
@@ -73,11 +73,11 @@ class Figure:
 #: Figure name (its file is ``<name>.png``) -> the figure.
 FIGURES: dict[str, Figure] = {}
 
-_BENCHMARK = "a benchmark reference implementation, not published measurements (the page's last section)"
+_BENCHMARK = "a benchmark reference implementation, not published measurements (stated on its model's page, without a figure)"
 _PLANTWIDE = "a plant-wide example model against another model or a reference implementation, not measurements"
-_ANALYTICAL = "an analytical solution, not published measurements (the page's last section)"
+_ANALYTICAL = "an analytical solution, not published measurements (not a model's validation)"
 
-#: Validation modules with no figure on the page, and why.
+#: Validation modules with no figure on the pages, and why.
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_asm2d_tud_hardenberg": "page entry in the split PR",
@@ -672,18 +672,31 @@ def precipitation_calcite_titrations():
 @figure(
     "precipitation_struvite_solubility",
     "test_precipitation_struvite_calcite_published",
-    "Ohlinger et al. (1998), Water Res. 32(12), Fig. 3, curve 3 (MINTEQA2, I = 0.1 M, no Mg-phosphate complexes)",
+    "Ohlinger et al. (1998), Water Res. 32(12), Fig. 3, curves 3 and 4 (MINTEQA2, I = 0.1 M)",
 )
 def precipitation_struvite_solubility():
+    import tempfile
+
     v = validation_module("test_precipitation_struvite_calcite_published")
     model = aquakin.load_model("precipitation_struvite_calcite")
+    with tempfile.TemporaryDirectory() as directory:
+        fixed = v.load_fixed_ionic_strength_model(Path(directory))
     ph = np.linspace(6.0, 9.5, 29)
-    fig, ax = plt.subplots(figsize=(5.2, 3.2))
-    ax.plot(ph, [v.struvite_pps(model, x) for x in ph], label="aquakin, shipped defaults", **SHIPPED)
-    pv, pps = np.array(v.OHLINGER_CURVE_3).T
-    ax.errorbar(pv, pps, yerr=0.04, label="MINTEQA2 (the paper's curve 3)", **{**PUBLISHED_MODEL, "capsize": 2.5})
-    ax.set(xlabel="pH", ylabel="pPs = -log₁₀(C_Mg C_NH₃ C_PO₄)")
-    legend_below(fig, ncol=2)
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.2), sharey=True)
+    panels = (
+        (axes[0], [v.struvite_pps(model, x) for x in ph], v.OHLINGER_CURVE_3,
+         "trace totals: the ion pairs negligible", "curve 3, without complexes"),
+        (axes[1], [v.saturating_pps(fixed, x) for x in ph], v.OHLINGER_CURVE_4,
+         "saturating totals: the ion pairs act", "curve 4, with complexes"),
+    )
+    for ax, simulated, curve, title, label in panels:
+        ax.plot(ph, simulated, label="aquakin, shipped defaults", **SHIPPED)
+        pv, pps = np.array(curve).T
+        ax.errorbar(pv, pps, yerr=0.04, label=f"MINTEQA2, {label}", **{**PUBLISHED_MODEL, "capsize": 2.5})
+        ax.set(xlabel="pH")
+        ax.set_title(title, fontsize=9)
+    axes[0].set_ylabel("pPs = -log₁₀(C_Mg C_NH₃ C_PO₄)")
+    legend_below(fig, ncol=3)
     return fig
 
 

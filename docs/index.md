@@ -14,14 +14,17 @@ documentation follows the order you will need it in:
    chemistry, the ASM activated-sludge family, ADM1 anaerobic digestion, WATS
    sewer processes and mineral precipitation), and how to write your own in
    YAML.
-3. **[Simulation](simulation.md)** — batch, plug-flow, particle-track and
+3. **[Verification and validation](model_validation.md)** — for each shipped
+   model, whether it is implemented as published and how it compares with
+   measurements, in the literature and here.
+4. **[Simulation](simulation.md)** — batch, plug-flow, particle-track and
    biofilm reactors with pumps, dosing and phase switches; plant-wide
    flowsheets such as the BSM1 and BSM2 benchmarks, saved as files and analyzed
    in reproducible studies, with a browser flowsheet editor.
-4. **[Analysis](analysis.md)** — every solve is differentiable, so you can
+5. **[Analysis](analysis.md)** — every solve is differentiable, so you can
    compute sensitivities, fit parameters to data, check which parameters the
    data can determine, and choose the experiment that determines them best.
-5. **[Reference](reference.md)** — the API grouped by task, and every public
+6. **[Reference](reference.md)** — the API grouped by task, and every public
    function and class.
 
 ```{toctree}
@@ -30,6 +33,7 @@ documentation follows the order you will need it in:
 
 getting_started
 models
+model_validation
 simulation
 analysis
 reference

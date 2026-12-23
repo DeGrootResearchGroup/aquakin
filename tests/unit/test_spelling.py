@@ -18,7 +18,10 @@ ambiguous.
 
 Code is not prose: inline code spans and fenced blocks are skipped, so an
 identifier or a quoted command keeps its spelling. ``analyses`` is never
-flagged, being the plural of *analysis*.
+flagged, being the plural of *analysis*. Quoted text keeps its spelling too,
+but only the published titles listed in ``QUOTED_TITLES`` are skipped, each
+matched exactly (a line break may fall between its words), and each must still
+appear in the checked files.
 
 A second check covers what the first does not: the prose of the Python files
 (comments, docstrings and messages: every string with a space in it, so a bare
@@ -50,6 +53,18 @@ ISE = re.compile(
     r"\b(([A-Za-z]{3,}i)s(?:e|es|ed|ing|ation|ations|er|ers|able)"
     r"|([A-Za-z]{3,}y)s(?:e|ed|ing|er|ers))\b"
 )
+# Published titles cited with their own spelling, skipped exactly as written.
+QUOTED_TITLES = (
+    "Critical review of activated sludge modeling: state of process knowledge, "
+    "modeling concepts, and limitations",
+    "Modeling COD, N and P removal in a full-scale WWTP Haarlem Waarderpolder",
+    "Incorporation of the complete ammonia oxidation (comammox) process for "
+    "modeling nitrification in suspended growth wastewater treatment systems",
+    "A generalised chemical precipitation modelling approach in wastewater "
+    "treatment applied to calcite",
+    "Generalised Physicochemical Model (PCM) for Wastewater Processes",
+)
+TITLE = re.compile("|".join(r"\s+".join(map(re.escape, t.split())) for t in QUOTED_TITLES))
 FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$", re.DOTALL | re.MULTILINE)
 CODE_SPAN = re.compile(r"`[^`\n]*`")
 
@@ -63,12 +78,13 @@ def prose_files(root):
 
 
 def prose(text):
-    """``text`` with fenced blocks and inline code spans blanked out.
+    """``text`` with fenced blocks, inline code spans and quoted titles blanked out.
 
     Line structure is kept (a fenced block becomes as many empty lines), so a
     match can still be reported by line number.
     """
     text = FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = TITLE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
     return CODE_SPAN.sub("", text)
 
 
@@ -147,7 +163,7 @@ NOT_PROSE = re.compile(r"``[^`]*``|`[^`]*`|https?://\S+|[\w./-]+\.(?:py|md|ya?ml
 # spellings anywhere. Lower an entry when you fix some; delete it at 0.
 RECORDED = {
     ".claude/notes/plant-sensitivity-log.md": 5,
-    ".claude/notes/plantwide-model-design.md": 3,
+    ".claude/notes/plantwide-model-design.md": 2,
     ".claude/rules/integration-differentiation.md": 3,
     ".claude/rules/models.md": 1,
     ".claude/rules/plant-solve.md": 1,
@@ -452,3 +468,17 @@ def test_canadian_ratchet_problems():
     assert problems[0].startswith("a.md now has 1, below its recorded 2: set its entry to 1")
     assert problems[1].startswith("b.py now has 0, below its recorded 1: delete its entry")
     assert len(problems) == 2
+
+
+def test_prose_skips_only_the_listed_titles():
+    text = (
+        "Brdjanovic (2000). Modeling COD, N and P\nremoval in a full-scale WWTP "
+        "Haarlem Waarderpolder. Modeling it again.\n"
+    )
+    assert prose(text) == "Brdjanovic (2000). \n. Modeling it again.\n"
+
+
+def test_every_quoted_title_is_still_cited():
+    text = " ".join(" ".join(f.read_text().split()) for f in prose_files(ROOT))
+    missing = [t for t in QUOTED_TITLES if t not in text]
+    assert not missing, f"QUOTED_TITLES lists titles no longer cited: {missing}"

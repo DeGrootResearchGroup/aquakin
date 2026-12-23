@@ -19,8 +19,9 @@ the [YAML model format](model_format.md) if you want to write your own.
 
 Each entry below lists the model's size as *(species, reactions)*, as reported
 by the compiled model itself; `model.references` lists the full citations.
-How each model compares with published data, its misses included, is on the
-[Model validation](model_validation.md) page.
+Whether each model is implemented as published, and how it compares with
+measurements, misses included, is in the
+[Verification and validation](model_validation.md) section, one page per model.
 
 A model's rate constants set the unit its time axis is read in: the
 oxidation-chemistry models integrate in **seconds**, and the biological and
