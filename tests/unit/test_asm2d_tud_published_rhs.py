@@ -36,14 +36,13 @@ ASM2D_TUD = Correspondence(
         "exact nitrogen": "the model's nitrate and N2 coefficients use 40/14 and 64/14 "
         "where the thesis prints 2.86 and 4.57",
         "shared constants": "the model uses one K_Ac and one K_N for heterotrophs and PAO, "
-        "and the heterotrophs' K_P for the autotrophs, where Tables 6a and 6b list each "
-        "twice with one value",
+        "where Tables 6a and 6b list each twice with one value",
         "floored stores": "the model's poly-P and glycogen formation divide by X_PP and "
         "X_GLY floored at 0.001 X_PAO, a guard that is the identity at these states",
     },
     options={
         "theta_decimals": 6, "rounded_yields": True,
-        "shared": {"K_Ac_PAO": "K_Ac_H", "K_N_PAO": "K_N_H", "K_P_A": "K_P_H"},
+        "shared": {"K_Ac_PAO": "K_Ac_H", "K_N_PAO": "K_N_H"},
     },
     stoich_options={"rounded_yields": True, "exact_nitrogen": True},
     parameters={
@@ -53,7 +52,7 @@ ASM2D_TUD = Correspondence(
         "eta_fe": "etafe", "K_O_h": "KO_HYD", "K_NO_h": "KNO_HYD", "eta_NO_H": "etaNO_H",
         "K_O_H": "KO_H", "K_F": "KF", "K_fe": "Kfe", "K_Ac_H": "Kac", "K_NO_H": "KNO_H",
         "K_N_H": "KN_H", "K_P_H": "KP_H", "K_HCO_H": "KHCO_H", "K_A_O": "KO_A",
-        "K_NH_A": "KNH_A", "g_PP": "gPP", "eta_NO_PAO": "etaNO_PAO", "K_PO": "KPO",
+        "K_NH_A": "KNH_A", "K_P_A": "KP_A", "g_PP": "gPP", "eta_NO_PAO": "etaNO_PAO", "K_PO": "KPO",
         "K_NO_PAO": "KNO_PAO", "K_O_PAO": "KO_PAO", "K_fPHA": "KfPHA", "K_P_PAO": "KP_PAO",
         "f_PP_max": "fPP_max", "f_GLY_max": "fGLY_max", "K_PP": "KPP", "K_GLY": "KGLY",
         "K_PHA": "KPHA", "K_fGLY": "KfGLY", "K_fPP": "KfPP", "K_HCO_PAO": "KHCO_PAO",
@@ -112,6 +111,9 @@ PLANTED = {
         'Monod_SO_A: "monod([SO], KO_A)"', 'Monod_SO_A: "monod([SO], KO_H)"'
     ),
     "swapped biomass": ('rate: "bA * [XA]"', 'rate: "bA * [XH]"'),
+    "the heterotrophs' phosphate affinity in autotrophic growth": (
+        'Monod_SPO_A: "monod([SPO], KP_A)"', 'Monod_SPO_A: "monod([SPO], KP_H)"'
+    ),
     "g_PP dropped": ('Monod_SO_PP: "monod([SO], gPP * KO_PAO)"', 'Monod_SO_PP: "monod([SO], KO_PAO)"'),
 }
 

@@ -125,8 +125,8 @@ RUN_A_PRIME = at_published_temperature(
 RUN_A_PRIME_SHIPPED_THETA = {**published_set(), **RUN_A}
 #: Diagnostics, recorded and not asserted: the nitrifiers' phosphate affinity
 #: at Hardenberg's 0.001, which is post hoc here.
-RUN_A_PRIME_KP = {**RUN_A_PRIME, "KP_H": 0.001}
-RUN_B_KP = {"KP_H": 0.001}
+RUN_A_PRIME_KP = {**RUN_A_PRIME, "KP_A": 0.001}
+RUN_B_KP = {"KP_A": 0.001}
 RUNS.update(
     {
         "A_prime": RUN_A_PRIME,
