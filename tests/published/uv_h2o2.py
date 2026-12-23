@@ -19,10 +19,13 @@ How the printed equations are read:
   They multiply [H2O2] and [HCO3-] themselves, not the totals.
 - **Reactions 4 and 5** make half an H2O2 per radical: the radicals are lost at
   k_4,5 S^2 and H2O2 returns at k_4,5 S^2 / 2 (Eq. 21), with S = [HO2] + [O2-] and
-  k_4,5 = (k4 + 2 k5 10^(pH-4.8)) (1 + 10^(pH-4.8))^-2 (Eq. 23).
-- **Reaction 10** is of the ions CO3.- and O2.-. The paper writes no rate for
-  it; S here gives O2.- by pKa 4.8, and ``carbonate_radical_pKa`` its CO3.- by
-  the 7.9 of reaction 8.
+  k_4,5 = (k4 + 2 k5 10^(pH-4.8)) (1 + 10^(pH-4.8))^-2 (Eq. 23). Reaction 4 so
+  removes k4 [HO2]^2 of radicals. Audenaert et al. (2011, Table 2) write it as
+  two radicals at k [HO2]^2, twice as much for nearly the same constant:
+  ``two_radicals_at_k4``.
+- **Reaction 10** is of the ions CO3.- and O2.-, and the paper writes no rate
+  for it. O2.- is S's part by pKa 4.8; the carbonate radical is taken whole, as
+  reaction 8's pKa of 7.9 is not used in any printed rate.
 """
 
 import numpy as np
@@ -47,7 +50,7 @@ CONSTANTS = {
     "kM": 3.0e9,
 }
 #: Table 1's footnote and reactions 6 and 8.
-PKA = {"H2O2": 11.8, "H2CO3": 6.3, "HCO3": 10.3, "HO2": 4.8, "HCO3_rad": 7.9}
+PKA = {"H2O2": 11.8, "H2CO3": 6.3, "HCO3": 10.3, "HO2": 4.8}
 
 #: Buxton et al. (1988) Table 8, by entry.
 BUXTON = {"k2_H2O2": 2.7e7, "k2_HO2": 7.5e9, "k7_HCO3": 8.5e6, "k7_CO3": 3.9e8}
@@ -77,30 +80,33 @@ def bicarbonate(C_T, pH, pKa=None) -> float:
 
 
 def rates(c, pH, C_T, k1, constants=None, pKa=None, peroxide_total=False,
-          carbonate_radical_pKa=None) -> dict:
+          two_radicals_at_k4=False, independent_carbonate_splits=False) -> dict:
     """The process rates (M s^-1), ``k1`` (s^-1) being Eq. 22's photolysis
     constant 2.303 Phi_p eps b I_0.
 
     ``peroxide_total`` reads ``c["H2O2"]`` as [H2O2] + [HO2-] and takes the
-    undissociated part of it in reactions 2, 3 and 9.
+    undissociated part of it in reactions 2, 3 and 9. ``independent_carbonate_
+    splits`` takes [HCO3-] as C_T times the product of the two acid-base
+    splits, which leaves out H2CO3 and CO3-- meeting in one balance.
     """
     k, p = {**CONSTANTS, **(constants or {})}, pKa or PKA
     HO2_ratio = 10.0 ** (pH - p["H2O2"])  # [HO2-] / [H2O2]
     O2_ratio = 10.0 ** (pH - p["HO2"])  # [O2.-] / [HO2]
     peroxide = c["H2O2"] / (1.0 + HO2_ratio) if peroxide_total else c["H2O2"]
     S = c["HO2_T"]
-    k45 = (k["k4"] + 2.0 * k["k5"] * O2_ratio) / (1.0 + O2_ratio) ** 2
-    ion = 1.0 if carbonate_radical_pKa is None else (
-        1.0 / (1.0 + 10.0 ** (carbonate_radical_pKa - pH)))
+    k4 = k["k4"] * (2.0 if two_radicals_at_k4 else 1.0)
+    k45 = (k4 + 2.0 * k["k5"] * O2_ratio) / (1.0 + O2_ratio) ** 2
+    HCO3 = bicarbonate(C_T, pH, p)
+    if independent_carbonate_splits:
+        HCO3 = C_T / ((1.0 + 10.0 ** (p["H2CO3"] - pH)) * (1.0 + 10.0 ** (pH - p["HCO3"])))
     return {
         "photolysis": k1 * c["H2O2"],
         "OH_H2O2": (k["k2_H2O2"] + k["k2_HO2"] * HO2_ratio) * c["OH"] * peroxide,
         "HO2_H2O2": k["k3"] * S / (1.0 + O2_ratio) * peroxide,
         "disproportionation": k45 * S**2,
-        "OH_carbonate": (k["k7_HCO3"] + k["k7_CO3"] * 10.0 ** (pH - p["HCO3"])) * c["OH"]
-        * bicarbonate(C_T, pH, p),
+        "OH_carbonate": (k["k7_HCO3"] + k["k7_CO3"] * 10.0 ** (pH - p["HCO3"])) * c["OH"] * HCO3,
         "CO3_H2O2": (k["k9_H2O2"] + k["k9_HO2"] * HO2_ratio) * c["CO3_rad"] * peroxide,
-        "CO3_O2": k["k10"] * c["CO3_rad"] * ion * S * O2_ratio / (1.0 + O2_ratio),
+        "CO3_O2": k["k10"] * c["CO3_rad"] * S * O2_ratio / (1.0 + O2_ratio),
         "OH_M": k["kM"] * c["OH"] * c["M"],
     }
 
