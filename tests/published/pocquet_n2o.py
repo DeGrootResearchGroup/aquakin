@@ -13,9 +13,7 @@ read from the rendered page images before reading the model file.
   (``nh_floor``).
 - The free ammonia and free nitrous acid the rates use are Anthonisen et al.
   (1976)'s, which the paper cites without printing: NH3 = NH4 10^pH /
-  (e^(6344/T) + 10^pH) and HNO2 = NO2 / (1 + e^(-2300/T) 10^pH), T in K
-  (``pKa_HNO2`` replaces the second's temperature-dependent pKa by a fixed
-  one, as a model that fixes it does).
+  (e^(6344/T) + 10^pH) and HNO2 = NO2 / (1 + e^(-2300/T) 10^pH), T in K.
 - Units: g N/m3 (= mg N/L), g O2/m3, d (Table 5's per-hour values x 24).
 """
 
@@ -49,11 +47,14 @@ def stoichiometry(scale=None, **_) -> np.ndarray:
     return np.array([[r.get(s, 0.0) for s in SPECIES] for r in rows])
 
 
-def rates(c, T_celsius, pH=7.5, nh_floor=1e-12, pKa_HNO2=None, theta_decimals=None,
-          scale=None, own_q=False, **_) -> np.ndarray:
+def rates(c, T_celsius, pH=7.5, nh_floor=1e-12, theta_decimals=None,
+          scale=None, own_q=False, amo_on_total=None, **_) -> np.ndarray:
     """Table 3's five rates at ``T_celsius`` and ``pH``. ``own_q`` makes
     q_AMO and q_HAO constants of their own at their 20 degC value mu/Y (each
-    scaled by its own factor), as a model that sets them so does."""
+    scaled by its own factor), as a model that sets them so does.
+    ``amo_on_total`` writes the AMO rate as Monod in total ammonium with that
+    affinity (scaled as ``K_NHx``), as a model that departs from the paper's
+    free ammonia so does."""
     scale = scale or {}
     k = {n: v * scale.get(n, 1.0) for n, v in CONSTANTS.items()}
     f = float(np.exp(THETA_AOB))
@@ -66,13 +67,14 @@ def rates(c, T_celsius, pH=7.5, nh_floor=1e-12, pKa_HNO2=None, theta_decimals=No
     T = T_celsius + 273.15
     h = 10.0**pH
     nh3 = c["S_NH"] * h / (np.exp(6344.0 / T) + h)
-    ka = np.exp(-2300.0 / T) if pKa_HNO2 is None else 10.0**-pKa_HNO2
-    hno2 = c["S_NO2"] / (1.0 + ka * h)
+    hno2 = c["S_NO2"] / (1.0 + np.exp(-2300.0 / T) * h)
     so, nh2oh, no, x = c["S_O2"], c["S_NH2OH"], c["S_NO"], c["X_AOB"]
     f_do = so / (k["K_O2_ND"] + (1 - 2 * np.sqrt(k["K_O2_ND"] / k["K_I_O2"])) * so
                  + so * so / k["K_I_O2"])
+    amo_substrate = (_m(nh3, k["K_NH3"]) if amo_on_total is None
+                     else _m(c["S_NH"], amo_on_total * scale.get("K_NHx", 1.0)))
     return np.array([
-        q_amo * _m(so, k["K_O2_1"]) * _m(nh3, k["K_NH3"]) * x,
+        q_amo * _m(so, k["K_O2_1"]) * amo_substrate * x,
         mu * _m(so, k["K_O2_2"]) * _m(nh2oh, k["K_NH2OH"]) * _m(c["S_NH"], nh_floor) * x,
         q_hao * _m(so, k["K_O2_2"]) * _m(no, k["K_NO_HAO"]) * x,
         q_hao * k["eta_NN"] * _m(nh2oh, k["K_NH2OH"]) * _m(no, k["K_NO_NN"]) * x,

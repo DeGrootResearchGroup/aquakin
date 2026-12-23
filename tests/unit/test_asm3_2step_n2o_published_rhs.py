@@ -4,7 +4,15 @@ two-pathway model: every rate, stoichiometric coefficient and dC/dt of
 reading the model file (#1739). The processes it inherits are
 ``asm3_2step``'s, checked by that model's test (#1749); the alkalinity and
 TSS the model adds to Pocquet's matrix are not in the paper.
+
+``asm3_2step_n2o_nhx`` is the same but for its AMO step, Monod in total
+ammonium with SUMO's affinity (0.7 g N/m3) where the paper's is in free
+ammonia: a deliberate departure its model file gives the reason for, named
+below and reproduced in the comparison. Its other four processes are
+compared with Pocquet's as they stand.
 """
+
+import dataclasses
 
 import pytest
 
@@ -23,25 +31,20 @@ PROCESSES = {
 }
 
 
-def _correspondence():
-    model = aquakin.load_model(MODEL)
-    return Correspondence(
+def _correspondence(name=MODEL):
+    model = aquakin.load_model(name)
+    corr = Correspondence(
         species={"S_NH": "SNH4", "S_NH2OH": "SNH2OH", "S_NO": "SNO", "S_NO2": "SNO2",
                  "S_N2O": "SN2O", "S_O2": "SO2", "X_AOB": "XAOB"},
         processes=PROCESSES,
         differences={
-            "temperature factor to six decimals": "exp(0.094) written as 1.098566",
-            "nitrous acid pKa fixed": "the model takes HNO2's pKa as 3.4 at every "
-            "temperature (its parameters' comment: ~20 degC) where Anthonisen's is "
-            "2300/(T ln 10), 3.41 at 20 degC and 3.53 at 10 degC: a higher pKa holds more "
-            "HNO2, so the model's free nitrous acid, and the ND pathway's rate with it, is "
-            "0.74 times the paper's at 10 degC and 1.21 times at 28 degC (#1755)",
+            "temperature factor to six decimals": "exp(0.094) written as 1.098560",
             "growth's ammonium switch": "1e-9 g N/m3 for Table 3 footnote's 1e-12 (a "
             "near-step switch either way)",
             "q's are parameters": "q_AMO and q_HAO are parameters set to mu/Y (5.20 1/d) "
             "rather than computed from mu and Y",
         },
-        options={"theta_decimals": 6, "pKa_HNO2": 3.4, "nh_floor": 1e-9, "own_q": True,
+        options={"theta_decimals": 6, "nh_floor": 1e-9, "own_q": True,
                  "pH": 7.5},
         conditions={"pH": 7.5},
         parameters={
@@ -52,6 +55,17 @@ def _correspondence():
             "K_O2_2": "K_O2_AOB_2", "q_AMO": "q_AOB_AMO", "q_HAO": "q_AOB_HAO",
         },
         extra=tuple(r for r in model.reaction_names if r not in PROCESSES.values()),
+    )
+    if name == MODEL:
+        return corr
+    parameters = {k: v for k, v in corr.parameters.items() if k != "K_NH3"}
+    return dataclasses.replace(
+        corr,
+        differences={**corr.differences, "AMO on total ammonium": "Monod in SNH4 with "
+                     "K_NHx_AOB = 0.7 g N/m3 (SUMO2 / Sumo4N) for the paper's free ammonia "
+                     "with K_NH3 = 0.20 g N/m3, as the model's description explains"},
+        options={**corr.options, "amo_on_total": 0.7},
+        parameters={**parameters, "K_NHx": "K_NHx_AOB"},
     )
 
 
@@ -74,6 +88,16 @@ def test_the_n2o_processes_are_pocquets(T, state, scaled):
     compare(aquakin.load_model(MODEL), published, _correspondence(), STATES[state], T, scaled)
 
 
+NHX = "asm3_2step_n2o_nhx"
+
+
+@pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
+@pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
+@pytest.mark.parametrize("state", range(len(STATES)))
+def test_the_total_ammonium_variant_s_n2o_processes_are_pocquets(T, state, scaled):
+    compare(aquakin.load_model(NHX), published, _correspondence(NHX), STATES[state], T, scaled)
+
+
 #: Errors planted in the model file: each must fail the comparison.
 PLANTED = {
     "swapped NO affinity": (
@@ -83,6 +107,13 @@ PLANTED = {
         'S_HNO2: "[SNO2] * pH_switch(pKa_HNO2)"', 'S_HNO2: "[SNO2]"'
     ),
     "NN stoichiometry": ("      SNO: -4.0", "      SNO: -2.0"),
+    "the fixed nitrous acid pKa (#1755)": (
+        'pKa_HNO2: "2300.0 / ({T} * 2.302585092994046)"', 'pKa_HNO2: "3.4"'
+    ),
+    "the theta digit slip (#1755)": (
+        "transform: positive_log, temperature: {theta: 1.098560, ref_T: 293.15}}\n  # Maximum",
+        "transform: positive_log, temperature: {theta: 1.098566, ref_T: 293.15}}\n  # Maximum",
+    ),
 }
 
 
@@ -90,5 +121,19 @@ PLANTED = {
 def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
     old, new = PLANTED[plant]
     failures = planted_failures(MODEL, old, new, tmp_path, published, _correspondence(), STATES,
+                                (10.0, 20.0))
+    assert failures > 0, f"the planted {plant} passed the comparison"
+
+
+#: An error planted in the total-ammonium variant's own AMO step.
+NHX_PLANTED = {
+    "the AMO affinity": ("monod([SNH4], K_NHx_AOB)", "monod([SNH4], K_NH2OH_AOB)"),
+}
+
+
+@pytest.mark.parametrize("plant", sorted(NHX_PLANTED))
+def test_the_variant_s_comparison_fails_on_a_planted_error(tmp_path, plant):
+    old, new = NHX_PLANTED[plant]
+    failures = planted_failures(NHX, old, new, tmp_path, published, _correspondence(NHX), STATES,
                                 (10.0, 20.0))
     assert failures > 0, f"the planted {plant} passed the comparison"
