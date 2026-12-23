@@ -120,7 +120,11 @@ def _carrousel(plant, model, prefix, volume, conditions, do_setpoint, inputs):
     plant.connect(f"{prefix}_ring.circulation", f"{prefix}1.circulation")
 
 
-def hardenberg_plant(model, q_waste, layout=Layout()):
+#: The main case: S and R2 as two tanks, at 17.6 degC.
+MAIN = Layout()
+
+
+def hardenberg_plant(model, q_waste, layout=MAIN):
     """The plant at waste flow ``q_waste`` (m3/d)."""
     conditions = {**reactor_conditions(model), "T": 273.15 + layout.temperature_c}
     plant = Plant("Hardenberg", time_unit="d")
