@@ -221,6 +221,26 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   its Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
 
+  Against the chemical-P experiments of Szabó et al. (2008), run without
+  biomass (so the numbers are for the chemical part alone): in their 11 min
+  jar tests (Figs 1 and 8) it leaves 1.3 to 370 times the measured phosphate
+  (median 28 times); in a 2.5 min mixer and 18 min reactor at pH 6.8 (system
+  A, Tables 1–2) it removes all of it (under 0.001 mg P/L against 0.62
+  measured), because at that residence time strengite grows faster than it
+  washes out and Fe(OH)₃ does not; and with all the sludge recycled (sludge
+  age 5.5 d, pH 7.2, system B) it leaves 1.6 mg P/L against 0.50. The ferric
+  dose a plant needs cannot be read from it.
+
+  **Solving at a high metal dose.** When the dose drives dissolved iron or phosphate far below
+  the solve tolerance, the bounded driver is still very stiff near
+  equilibrium, and a solve can stop with `StepBudgetError` or
+  `StepCollapseError`. In our tests every solve that completed reached the
+  same equilibrium to round-off. Whether one stops depends on the exact step
+  sequence, so a change of `rtol`, `t_span`, saved times or machine can make
+  or break it. Retrying with `IntegratorConfig(persistent_newton=True)`
+  completed every failing case we tried but stopped one that had completed,
+  so it is a retry, not a guarantee.
+
 `asm3`
 : Activated Sludge Model No. 3: a revision of ASM1 in which stored internal
   products, rather than direct substrate uptake, mediate heterotrophic growth,
@@ -468,8 +488,9 @@ dissolution from the free-ion activities at the operating pH.
     **equilibrium** algebraically (`IAP = Ksp` with mass balance) via
     `model.precipitation_equilibrium(...)`, exact and `jax.grad`-clean.
   - `precipitation_metal_phosphate_bounded` — uses a bounded kinetic driver so
-    the rate Jacobian stays well-conditioned and a **dynamic** solve is
-    differentiable, relaxing to the same equilibrium.
+    a **dynamic** solve is differentiable, relaxing to the same equilibrium;
+    its rate Jacobian is very stiff where an ion is driven far below its
+    tolerance.
 
   **Limitation:** none of the three adsorbs phosphate onto hydrous ferric oxide
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
@@ -484,3 +505,42 @@ dissolution from the free-ion activities at the operating pH.
   to a tautology, since it shares the two solubility products with the models;
   their Fe(OH)₃ pKsp, 37.4, is that of Batstone & Flores-Alsina (2022,
   Table 3.3).
+
+  Against the chemical-P experiments of Szabó et al. (2008), at their
+  default 20 °C, the residual phosphate depends on the contact time and on
+  the models' kinetics rather than on the adsorption that sets it in
+  practice, so the error has no fixed sign:
+
+  - **Jar tests, 11–20 min** (Szabó's Figs 1 and 8, Fe/P 0.4–7.4, pH
+    4.9–8.0). The power-law model removes too much at the doses plants use:
+    at Fe/P 1.5 and pH 6.5–7.0 it leaves 0.05–0.10 mg P/L where Szabó
+    measured 0.65–0.75. Over the 17 jar points its error is a factor of 4.3
+    (root mean square of the log ratio), from 0.02 to 2.6 times the
+    measurement. The bounded variant is too slow at this time scale: it
+    leaves 1.3 to 370 times Szabó's measured phosphate (median 28 times).
+  - **Continuous flow, short contact** (a 2.5 min mixer and an 18 min
+    reactor at pH 6.8, Szabó's system A, Tables 1–2, measured 0.62 mg P/L):
+    0.07 (power law) and 0.08 (bounded) mg P/L, removing almost all of it.
+  - **Continuous flow with all the sludge recycled** (sludge age 5.5 d,
+    pH 7.2, system B, measured 0.50 mg P/L): 1.2 (power law) and 1.7
+    (bounded) mg P/L.
+  - **The equilibrium variant** (unlimited contact) leaves, at Fe/P 1.4 and
+    4 mg P/L, 0.05 mg P/L at pH 6.0, 0.43 at pH 6.8 and 1.7 at pH 7.2, and
+    removes none from pH 7.5, where ferric dosing still removes most of it.
+
+  In each case the removal is strengite formed before Fe(OH)₃ takes the
+  iron, and how much survives depends on how long the solids stay. Use these
+  models for the solubility chemistry, not to size a ferric dose.
+
+  **Solving at a high metal dose.** When the dose drives a dissolved metal or phosphate far below
+  the solve tolerance, the bounded driver is still very stiff near
+  equilibrium, and a solve can stop with `StepBudgetError` or
+  `StepCollapseError`. In our tests every solve that completed reached the
+  same equilibrium to round-off. Whether one stops depends on the exact step
+  sequence, so a change of `rtol`, `t_span`, saved times or machine can make
+  or break it. Retrying with `IntegratorConfig(persistent_newton=True)`
+  completed every failing case we tried but stopped one that had completed,
+  so it is a retry, not a guarantee.
+  For an equilibrium answer in a batch,
+  `precipitation_metal_phosphate_equilibrium` solves the same chemistry
+  algebraically.
