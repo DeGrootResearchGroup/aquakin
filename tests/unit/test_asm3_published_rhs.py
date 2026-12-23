@@ -14,7 +14,7 @@ import pytest
 
 import aquakin
 from tests.published import asm3 as published
-from tests.published_rhs import Correspondence, compare
+from tests.published_rhs import Correspondence, compare, idle_processes
 
 ASM3 = Correspondence(
     species={
@@ -153,3 +153,17 @@ def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
                 except AssertionError:
                     failures += 1
     assert failures > 0, f"the planted {plant} passed the comparison"
+
+
+def test_every_process_runs_in_some_state():
+    """A process with a zero rate in every state is compared only as 0 = 0."""
+    assert not idle_processes(published, ASM3, STATES)
+
+
+def test_a_process_that_never_runs_is_found():
+    """With no nitrate in any state, the anoxic processes never run, and the
+    check names them."""
+    no_nitrate = [{**c, "S_NOX": 0.0} for c in STATES]
+    idle = idle_processes(published, ASM3, no_nitrate)
+    assert "anoxic_growth_H" in idle
+    assert "aerobic_growth_H" not in idle
