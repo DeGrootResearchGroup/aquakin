@@ -10,6 +10,7 @@ ammonia. COD/N/charge closure is covered by test_asm_continuity.py.
 """
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 import aquakin
 from tests.helpers import default_param
@@ -57,7 +58,9 @@ def _f_do_nd(net, DO):
     # Recover the ND-pathway DO factor from the rate by dividing out the
     # hydroxylamine, free-nitrous-acid and biomass factors.
     conc = {"SO2": DO, "SNH4": 30.0, "SNO2": 20.0, "SNH2OH": 1.0, "XAOB": 100.0}
-    pH, pKa = 7.5, default_param(net, "pKa_HNO2")
+    # Free nitrous acid at 20 degC (``_rate``'s default) through Anthonisen et
+    # al. (1976)'s K_a = exp(-2300 / T).
+    pH, pKa = 7.5, 2300.0 / (293.15 * np.log(10.0))
     fna = 20.0 / (1.0 + 10.0 ** (pH - pKa))
     K_fna = default_param(net, "K_HNO2_AOB")
     K_oh = default_param(net, "K_NH2OH_AOB")
@@ -111,15 +114,23 @@ _NN = "AOB_N2O_production_NN_pathway"
 def test_n2o_rates_follow_the_hao_rate_with_temperature(asm3_2step_n2o):
     # Pocquet (2016) Table 5: each N2O rate is the HAO rate times a reduction
     # factor, so both scale with temperature as q_AOB_HAO does: by
-    # theta^(T - 293.15), theta = exp(0.094) = 1.098566.
+    # theta^(T - 293.15), theta = exp(0.094) = 1.098560. The ND pathway's free
+    # nitrous acid also moves with temperature (Anthonisen et al. 1976's
+    # K_a = exp(-2300 / T)), so its switch is divided out.
     conc = {"SO2": 0.6, "SNH4": 30.0, "SNO2": 20.0, "SNH2OH": 1.0, "SNO": 0.01,
             "XAOB": 100.0}
-    factor = 1.098566 ** (288.15 - 293.15)
-    for name in (_NN, _ND):
+    factor = 1.098560 ** (288.15 - 293.15)
+    K_fna = default_param(asm3_2step_n2o, "K_HNO2_AOB")
+
+    def fna_switch(T):
+        fna = 20.0 / (1.0 + np.exp(-2300.0 / T) * 10.0**7.5)
+        return fna / (fna + K_fna)
+
+    for name, extra in ((_NN, 1.0), (_ND, fna_switch(288.15) / fna_switch(293.15))):
         r20 = _rate(asm3_2step_n2o, name, conc, T=293.15)
         r15 = _rate(asm3_2step_n2o, name, conc, T=288.15)
         assert r20 > 0.0
-        np.testing.assert_allclose(r15 / r20, factor, rtol=1e-10)
+        np.testing.assert_allclose(r15 / r20, factor * extra, rtol=1e-10)
 
 
 def test_n2o_rates_are_the_hao_rate_times_the_reduction_factors(asm3_2step_n2o):
@@ -138,3 +149,36 @@ def test_free_nitrous_acid_depends_on_pH(asm3_2step_n2o):
     n2o_low_pH = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0, pH=6.5)[-1]
     n2o_high_pH = _final_n2o(asm3_2step_n2o, DO=200.0, no2=20.0, pH=8.0)[-1]
     assert n2o_low_pH > n2o_high_pH
+
+
+@pytest.mark.parametrize("name", ["asm3_2step_n2o", "asm3_2step_n2o_nhx"])
+@pytest.mark.parametrize("T_celsius", [10.0, 20.0, 28.0])
+def test_nd_pathway_uses_anthonisen_free_nitrous_acid(name, T_celsius):
+    """The ND N2O rate at pH 7.5 is Pocquet (2016)'s, with the free nitrous acid
+    of Anthonisen et al. (1976), HNO2 = NO2 / (1 + exp(-2300 / T) 10^pH), and
+    the growth-rate temperature factor exp(0.094 (T - 20)).
+
+    At the DO where the Haldane factor is 1, the rate is
+    q_HAO eta_ND NH2OH/(K + NH2OH) HNO2/(K + HNO2) X. The model writes the
+    factor's theta to six decimals (1.098560 for 1.0985597), within 3e-6 of the
+    published one at 10 degC. A fixed pKa of 3.4 gives 25 % less free nitrous
+    acid at 10 degC, 1.7 % less at 20 degC and 21 % more at 28 degC.
+    """
+    net = aquakin.load_model(name)
+    T = T_celsius + 273.15
+    do_star = np.sqrt(default_param(net, "K_O2_AOB_ND") * default_param(net, "KI_O2_AOB"))
+    conc = {"SO2": do_star, "SNH4": 30.0, "SNO2": 20.0, "SNH2OH": 1.0, "SNO": 0.01,
+            "XAOB": 100.0}
+    hno2 = 20.0 / (1.0 + np.exp(-2300.0 / T) * 10.0**7.5)
+    K_fna, K_oh = default_param(net, "K_HNO2_AOB"), default_param(net, "K_NH2OH_AOB")
+    expected = (default_param(net, "q_AOB_HAO") * np.exp(0.094 * (T_celsius - 20.0))
+                * default_param(net, "eta_AOB_ND") * 1.0 / (K_oh + 1.0)
+                * hno2 / (K_fna + hno2) * 100.0)
+    np.testing.assert_allclose(_rate(net, _ND, conc, T=T), expected, rtol=1e-5)
+
+
+def test_setting_the_old_fixed_pka_is_refused(asm3_2step_n2o):
+    """pKa_HNO2 is now computed from the temperature, so setting it (or fitting
+    it) gets the library's usual unknown-parameter error."""
+    with pytest.raises(KeyError, match="Unknown parameter 'pKa_HNO2'"):
+        asm3_2step_n2o.parameter_values({"pKa_HNO2": 3.4})

@@ -259,11 +259,13 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` with the
   coefficients Rieger et al. (2001) give.
   *(17 species, 23 reactions.)*
-  Not yet validated: at the PAO state Rieger et al. report for their batch
-  test (their Fig. 3), the model releases phosphate 1.4–1.9 times as fast as
-  measured, depending on the batch temperature, which is not reported. A calibration check matches the acetate uptake with qPHA at
-  3 /d (ASM2d's value) instead of 6, but not the level the release reaches
-  by the end of the anaerobic phase.
+  At the PAO state Rieger et al. report for their batch test (their Fig. 3),
+  a calibration check, the model releases phosphate 1.4–1.9 times as fast as
+  measured; qPHA at 3 /d (ASM2d's) matches the acetate uptake. Against
+  independent data the match is partial: its `YPO4` (0.35) lies within
+  Haarlem's measured 0.29 ± 0.04 g P/g COD, but an acetate-fed PAO
+  enrichment (Smolders et al. 1995a) releases 20–30 % more phosphate and
+  stores more PHA (no glycogen state), beyond what published constants reach.
 
 ### Two-step nitrogen variants
 
@@ -492,7 +494,13 @@ odour/corrosion in sewers. `aquakin` ships the reference model. It integrates in
     the oxygen first and the sulfide stalls at 2.1–2.6 g S/m³ against
     1.0–0.01 g S/m³ measured.
 
-  The heterotrophic carbon processes have not been validated against data.
+  The heterotrophic carbon processes compute the book's equations
+  (checked to round-off). Against oxygen-uptake data: the shipped `y_hw`
+  (0.55) uses about 25 % more oxygen per gram than Vollertsen's
+  wastewater; the shipped `k_12_o2` (4) gives 1.3–2.4 times Bjerre's
+  biofilm rates at 20 °C (published 0.89–6: calibrate it to the sewer); the
+  shipped set does not reproduce the shape of raw-wastewater OUR curves
+  (peaks a quarter high), even recalibrated. Anoxic growth is untested.
 
 ## Mineral precipitation
 
@@ -504,8 +512,9 @@ dissolution from the free-ion activities at the operating pH.
 `precipitation_struvite_calcite`
 : Precipitation and dissolution of struvite (MgNH₄PO₄) and calcite (CaCO₃) from
   an anaerobic-digester supernatant — the worked example of the precipitation
-  framework. *(7 species, 2 reactions.)* Calcium and magnesium pair with
-  carbonate, phosphate and hydroxide (`ion_pairs:`; the NIST constants of
+  framework. *(7 species, 2 reactions.)* Calcium pairs with
+  carbonate, phosphate and hydroxide, and magnesium with phosphate and
+  hydroxide (`ion_pairs:`; the NIST constants of
   Hauduc et al. 2015 for calcium, Ohlinger et al. 1998 for magnesium, the
   latter without a temperature correction; no sodium, potassium or chloride
   pairs, and no MgCO₃⁰ or MgHCO₃⁺). Validated against the calcite

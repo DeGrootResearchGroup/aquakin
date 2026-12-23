@@ -112,9 +112,9 @@ acid/base fractions below, `bicarbonate` (HCO3⁻), `dihydrogen_phosphate`
 (H2PO4⁻) and `hydrogen_phosphate` (HPO4²⁻) select the intermediate ions, for
 an activity or a mineral ion alike.
 
-Calcium and magnesium pair in solution with carbonate, phosphate and
-hydroxide (CaCO3⁰, MgHPO4⁰, CaOH⁺, ...), which leaves fewer free ions to
-precipitate. A block opts in to pairing with `ion_pairs:`, naming the species
+Calcium pairs in solution with carbonate, phosphate and hydroxide (CaCO3⁰,
+CaOH⁺, ...), and magnesium with phosphate and hydroxide (MgHPO4⁰, ...; its
+carbonate pairs are not included), which leaves fewer free ions to precipitate. A block opts in to pairing with `ion_pairs:`, naming the species
 that holds each paired total and the pairs to form:
 
 ```yaml
