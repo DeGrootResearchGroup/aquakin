@@ -33,8 +33,9 @@ def _correspondence():
             "temperature factor to six decimals": "exp(0.094) written as 1.098566",
             "nitrous acid pKa fixed": "the model takes HNO2's pKa as 3.4 at every "
             "temperature (its parameters' comment: ~20 degC) where Anthonisen's is "
-            "2300/(T ln 10), 3.41 at 20 degC and 3.53 at 10 degC: at 10 degC its free "
-            "nitrous acid, and so the ND pathway's rate, is up to 1.34 times the paper's",
+            "2300/(T ln 10), 3.41 at 20 degC and 3.53 at 10 degC: a higher pKa holds more "
+            "HNO2, so the model's free nitrous acid, and the ND pathway's rate with it, is "
+            "0.74 times the paper's at 10 degC and 1.21 times at 28 degC (#1755)",
             "growth's ammonium switch": "1e-9 g N/m3 for Table 3 footnote's 1e-12 (a "
             "near-step switch either way)",
             "q's are parameters": "q_AMO and q_HAO are parameters set to mu/Y (5.20 1/d) "
