@@ -1,5 +1,7 @@
 """``ozone_bromate``'s elementary reactions are von Gunten & Hoigne (1994)'s
-(#1739).
+(#1739). This verification is PARTIAL: the ozone decay (``O3_decay_OH``,
+Staehelin & Hoigne 1985) and ``k_OH_CO3`` (Buxton et al. 1988) are not
+verified, their sources not being held, nor are the lumped reactions (below).
 
 von Gunten & Hoigne (1994), Environ. Sci. Technol. 28(7), 1234-1242, Table 1
 (molecular ozone mechanism) and Table 2 (hydroxyl radical mechanism) give
