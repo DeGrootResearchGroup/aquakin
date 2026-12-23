@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aquakin.plant._constants import MINUTES_PER_DAY
-from aquakin.plant.clock_defaults import day_value
+from aquakin.plant.clock_defaults import day_value, with_clock_defaults
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration
 from aquakin.plant.noise import NoiseRecord
@@ -172,6 +172,8 @@ def add_do_loop(
     the PI controller ``tank5_aeration`` (the closed loop ``aeration`` gave) and
     the kLa₅ actuator, which publishes the kLa tank 5 reads."""
     assert aeration.do_setpoint is not None, "actuated_aeration has checked the loop"
+    # On this plant's clock, also when another plant filled its defaults before.
+    aeration = with_clock_defaults(aeration, plant.time_unit)
     plant.add_unit(
         benchmark_sensor(
             "do_sensor", model, aeration.species, BSM1_DO_SENSOR, DO_MEASUREMENT_SIGNAL, noise
