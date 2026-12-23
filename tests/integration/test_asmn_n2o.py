@@ -3,9 +3,10 @@ model of Pocquet et al. (2016).
 
 Checks the structure, COD/N/charge closure against the model's own declared
 composition, the four-step heterotrophic denitrification (N2O produced and then
-consumed to N2), and the published forms of the AOB kinetics: ammonia oxidation
-on free ammonia, and the ND-pathway oxygen term peaking at exactly 1 at
-SO = sqrt(K_O2_AOB_ND * KI_O2_AOB). Ends with the AD check that ``jax.grad``
+consumed to N2), and the published forms of the AOB kinetics: ammonia
+oxidation on free ammonia by ASMN process R9 (substrate and FNA inhibition,
+and the steady-state ammonia of a nitrifying chemostat), and the ND-pathway
+oxygen term peaking at exactly 1 at SO = sqrt(K_O2_AOB_ND * KI_O2_AOB). Ends with the AD check that ``jax.grad``
 through a solve matches a central finite difference.
 """
 
@@ -15,6 +16,8 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import Aeration, CSTRUnit, Plant
+from aquakin.plant.influent import InfluentSeries
 from tests.finite_difference import central_fd
 
 _ZERO_IC = dict(SI=0.0, SS=0.0, XI=0.0, XS=0.0, XB_H=0.0, XB_AOB=0.0, XB_NOB=0.0,
@@ -116,18 +119,105 @@ def test_anoxic_n2o_reduction_inhibited_by_no(asmn_n2o):
 
 
 def test_ammonia_oxidation_is_on_free_ammonia(asmn_n2o):
-    # Pocquet process 1 is Monod in free NH3 (K_NH3_AOB = 0.2 g N/m3). At pH 7
-    # and 20 degC only ~0.4% of total ammonia is NH3, so 2 g N/m3 total is far
+    # ASMN process R9 is in free NH3 with K_FA = 0.0075 g N/m3. At pH 7 and
+    # 20 degC only ~0.4% of total ammonia is NH3, so 0.1 g N/m3 total is far
     # from saturating and the rate rises steeply with pH.
-    C = _C(asmn_n2o, SNH=2.0, SO=8.0, XB_AOB=100.0)
+    C = _C(asmn_n2o, SNH=0.1, SO=8.0, XB_AOB=100.0)
     name = "AOB_1_NH3_oxidation_to_NH2OH"
     r7, r8 = _rate(asmn_n2o, name, C, pH=7.0), _rate(asmn_n2o, name, C, pH=8.0)
     assert r8 > 5.0 * r7
-    # Closed form at pH 7: free fraction 1 / (1 + 10^(pKa - pH)), pKa = 6344/(T ln 10).
+    # Closed form at pH 7: free fraction 1 / (1 + 10^(pKa - pH)), pKa = 6344/(T ln 10);
+    # Andrews term FA / (K_FA + FA + FA^2 / KI9FA); no nitrite, so no FNA inhibition.
     pka = 6344.0 / (293.15 * np.log(10.0))
-    fa = 2.0 / (1.0 + 10.0 ** (pka - 7.0))
-    expected = (0.78 / 0.15) * 8.0 / (8.0 + 1.0) * fa / (fa + 0.2) * 100.0
+    fa = 0.1 / (1.0 + 10.0 ** (pka - 7.0))
+    expected = (0.78 / 0.15) * 8.0 / (8.0 + 0.6) * fa / (0.0075 + fa + fa * fa / 1.0) * 100.0
     assert r7 == pytest.approx(expected, rel=1e-6)
+
+
+def _amo_rate_of_free_ammonia(asmn_n2o, no2=0.0, pH=8.5):
+    """The AMO rate as a function of total ammonia at ``pH`` (DO 2, 100 g COD/m3
+    of AOB, nitrite ``no2``), and the free-ammonia share it sees."""
+    name = asmn_n2o.reaction_names.index("AOB_1_NH3_oxidation_to_NH2OH")
+    i_snh = asmn_n2o.species.index("SNH")
+    cond = {"T": jnp.array([293.15]), "pH": jnp.array([pH])}
+    p0 = asmn_n2o.default_parameters()
+    base = _C(asmn_n2o, SO=2.0, XB_AOB=100.0, SNO2=no2)
+
+    def rate(snh, p=p0):
+        return asmn_n2o.rates(base.at[i_snh].set(snh), p, cond, 0)[name]
+
+    share = 1.0 / (1.0 + 10.0 ** (6344.0 / (293.15 * np.log(10.0)) - pH))
+    return jax.jit(rate), share
+
+
+def test_ammonia_oxidation_is_inhibited_by_free_ammonia_and_fna(asmn_n2o):
+    """R9's Andrews term peaks where free NH3 = sqrt(K_FA * KI9FA): the rate's
+    derivative in ammonia is zero there, and equals the closed form elsewhere.
+    FNA at KI9FNA halves the rate."""
+    rate, share = _amo_rate_of_free_ammonia(asmn_n2o)
+    q = (0.78 / 0.15) * 2.0 / (2.0 + 0.6) * 100.0
+    k, ki = 0.0075, 1.0
+
+    def closed_form_slope(snh):
+        fa = share * snh
+        return q * share * (k - fa * fa / ki) / (k + fa + fa * fa / ki) ** 2
+
+    peak = np.sqrt(k * ki) / share
+    assert float(jax.grad(rate)(peak)) == pytest.approx(0.0, abs=1e-9 * q / peak)
+    for snh in (0.2 * peak, 5.0 * peak):
+        assert float(jax.grad(rate)(snh)) == pytest.approx(closed_form_slope(snh), rel=1e-8)
+    # Past the peak more ammonia slows oxidation: at 20 x the peak's free NH3
+    # the rate is below half its maximum.
+    assert float(rate(20.0 * peak)) < 0.5 * float(rate(peak))
+
+    # FNA inhibition: nitrite giving S_FNA = KI9FNA = 0.1 g N/m3 halves the rate.
+    fna_share = 1.0 / (1.0 + 10.0 ** (7.0 - 2300.0 / (293.15 * np.log(10.0))))
+    plain, _ = _amo_rate_of_free_ammonia(asmn_n2o, pH=7.0)
+    inhibited, _ = _amo_rate_of_free_ammonia(asmn_n2o, no2=0.1 / fna_share, pH=7.0)
+    assert float(inhibited(5.0)) == pytest.approx(0.5 * float(plain(5.0)), rel=1e-9)
+
+
+def test_grad_of_ammonia_oxidation_in_its_inhibition_constant(asmn_n2o):
+    """d(AMO rate)/d(KI9FA) by AD equals the closed form q FA^3 / (KI^2 D^2),
+    D = K_FA + FA + FA^2 / KI."""
+    rate, share = _amo_rate_of_free_ammonia(asmn_n2o)
+    p0 = asmn_n2o.default_parameters()
+    i_ki = asmn_n2o.param_index["KI9FA"]
+    snh = 50.0
+    fa = share * snh
+    q = (0.78 / 0.15) * 2.0 / (2.0 + 0.6) * 100.0
+    d = 0.0075 + fa + fa * fa / 1.0
+    g = jax.grad(lambda p: rate(snh, p))(p0)[i_ki]
+    assert float(g) == pytest.approx(q * fa**3 / (1.0**2 * d**2), rel=1e-8)
+
+
+def test_mainstream_nitrification_matches_the_r9_steady_state(asmn_n2o):
+    """A chemostat at SRT = HRT = 10 d, DO 2, pH 7, 20 degC (the Hiatt & Grady
+    2008 single-CSTR case, Table 6) nitrifies, and its ammonia equals the R9
+    closed form: muAOB SO/(K_O + SO) FA/(K_FA + FA + FA^2/KI) = bAOB + 1/SRT,
+    which gives 0.916 g N/m3 (H&G report 0.9 flow-weighted under a dynamic
+    feed). The previous free-ammonia Monod (K 0.2) washed the AOB out here."""
+    plant = Plant("chemostat", time_unit="d")
+    plant.add_unit(CSTRUnit(name="tank", model=asmn_n2o, volume=10000.0, input_port_names=["feed"],
+                            conditions={"T": 293.15, "pH": 7.0}, aeration=Aeration(do_setpoint=2.0)))
+    # H&G print only the influent's biodegradable COD (265) and TKN (40); this
+    # split of them is an assumption, which the closed form does not depend on.
+    feed = _C(asmn_n2o, SI=30.0, SS=67.8, XI=50.0, XS=197.2, SNH=25.8, SND=5.7, XND=8.5, SALK=7.0)
+    plant.add_influent("inf", InfluentSeries(t=jnp.asarray([0.0, 200.0]), Q=jnp.full((2,), 1000.0),
+                                             C=jnp.tile(feed, (2, 1)), model=asmn_n2o), to="tank.feed")
+    seed = _C(asmn_n2o, XB_H=300.0, XB_AOB=20.0, XB_NOB=10.0, SO=2.0, SNH=2.0, XS=50.0, XI=300.0)
+    sol = plant.solve(t_span=(0.0, 150.0), t_eval=jnp.asarray([150.0]), y0=plant.initial_state({"tank": seed}),
+                      rtol=1e-6, atol=1e-8)
+
+    need = (0.096 + 0.1) / (0.78 * 2.0 / (2.0 + 0.6))  # the Andrews term's value at steady state
+    k, ki = 0.0075, 1.0
+    fa = ((1.0 - need) - np.sqrt((1.0 - need) ** 2 - 4.0 * need / ki * need * k)) / (2.0 * need / ki)
+    snh = fa * (1.0 + 10.0 ** (6344.0 / (293.15 * np.log(10.0)) - 7.0))
+    assert snh == pytest.approx(0.916, abs=5e-4)
+    # The two-step model also loses NH2OH to the outflow and the N2O branches,
+    # so its AMO term runs ~1.5% above the single-step value: ammonia 2.3% higher.
+    assert float(sol.C_named("tank", "SNH")[-1]) == pytest.approx(snh, rel=0.03)
+    assert float(sol.C_named("tank", "SNO3")[-1]) > 30.0  # the ammonia went to nitrate
 
 
 def test_nd_pathway_oxygen_term_peaks_at_one(asmn_n2o):
