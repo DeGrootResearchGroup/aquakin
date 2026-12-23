@@ -13,6 +13,11 @@ trajectory its ``t`` range; a table keyed by stream (or experiment) has its
 columns grouped as ``groups: {stream: [channels]}`` and their ``units`` where
 the plant still builds. The observations a calibration was fitted to are the
 table ``data``, read from the study's own data table.
+
+A unit's state table (``states/<unit>``) takes its ``units`` and its ``phases``
+from the unit's declared state layout (:func:`state_units`), not from the
+stream the unit passes on: a delay's states are loads, an IFAS tank's film
+layers and a headspace's gas are entries of their own.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ import yaml
 
 from aquakin.core.units import prettify_units
 from aquakin.plant.measures import KEYWORDS, channel_unit
-from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE
+from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE, STATES_DIR
 from aquakin.utils.result_files import (
     CSV_STYLES,
     detect_csv_style,
@@ -118,15 +123,17 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
                 "layout": "trajectory",
                 **_series(t, list(columns), inputs.groups),
             }
-    # The units of every group the tables hold: named streams, outlets,
-    # influents and (for the states) units.
+    # The units of every group the tables hold: named streams, outlets and
+    # influents by their model; a unit's states by its declared layout.
     names = sorted({g for entry in tables.values() for g in entry.get("groups", {})})
-    if inputs.plant is not None:
-        units, clock = plant_units(inputs.plant, names)
-    else:
-        units, clock = stream_units(inputs.flowsheet, names)
-    for entry in tables.values():
-        _attach_units(entry, units)
+    plant = inputs.plant if inputs.plant is not None else flowsheet_plant(inputs.flowsheet)
+    units, clock = plant_units(plant, names) if plant is not None else ({}, None)
+    held = state_units(plant) if plant is not None else {}
+    for name, entry in tables.items():
+        if name.startswith(f"{STATES_DIR}/"):
+            _attach_state_units(entry, held)
+        else:
+            _attach_units(entry, units)
     styles = {detect_csv_style(out / entry["file"]) for entry in tables.values() if "file" in entry}
     return {
         "kind": inputs.kind,
@@ -216,6 +223,20 @@ def _attach_units(entry: dict, units: dict) -> None:
         entry["units"] = {g: u for g, u in known.items() if u}
 
 
+def _attach_state_units(entry: dict, held: dict) -> None:
+    """Give a unit's state table the units and phases its layout declares
+    (:func:`state_units`), where the plant still has the unit."""
+    groups = entry.get("groups") or {}
+    for key in ("units", "phases"):
+        known = {
+            g: {c: held[g][key][c] for c in channels if c in held[g][key]}
+            for g, channels in groups.items()
+            if g in held
+        }
+        if any(known.values()):
+            entry[key] = {g: by for g, by in known.items() if by}
+
+
 def _count_rows(path: Path) -> int:
     with open(path, newline="", encoding="utf-8") as handle:
         return max(sum(1 for _ in handle) - 1, 0)
@@ -256,18 +277,26 @@ def model_of(plant, stream: str):
     return plant.units[unit].model
 
 
-def stream_units(flowsheet: Path | None, streams: list[str]) -> tuple[dict, str | None]:
-    """Each stream's units by channel, and the plant's clock; empty when there is
-    no flowsheet or it no longer builds (the results are shown without units then)."""
+def flowsheet_plant(flowsheet: Path | None):
+    """The plant ``flowsheet`` builds, or ``None`` when there is no flowsheet or
+    it no longer builds (the results are then shown without units)."""
     if flowsheet is None:
-        return {}, None
+        return None
     from aquakin.plant import Plant
 
     try:
-        plant = Plant.from_spec(flowsheet)
+        return Plant.from_spec(flowsheet)
     except (ValueError, KeyError, OSError, yaml.YAMLError):
         # Units are a courtesy: the results are shown without them when the
         # flowsheet no longer builds (an edited spec, a missing model or table).
+        return None
+
+
+def stream_units(flowsheet: Path | None, streams: list[str]) -> tuple[dict, str | None]:
+    """Each stream's units by channel, and the plant's clock; empty when there is
+    no flowsheet or it no longer builds (the results are shown without units then)."""
+    plant = flowsheet_plant(flowsheet)
+    if plant is None:
         return {}, None
     return plant_units(plant, streams)
 
@@ -289,6 +318,36 @@ def plant_units(plant, streams: list[str]) -> tuple[dict, str | None]:
             **species,
         }
     return units, clock
+
+
+def state_units(plant) -> dict:
+    """Each unit's state entries' units and phases, as its declared layout
+    gives them (:meth:`~aquakin.plant.units.Unit.state_layout`).
+
+    A unit whose temperature is a state has a ``T`` entry beside its layout's,
+    labelled ``°C`` (the readers show it in °C, the files keep kelvin) and in
+    no phase.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    dict
+        ``{unit: {"units": {name: unit}, "phases": {name: phase}}}`` for every
+        unit with a state.
+    """
+    out = {}
+    for unit, names in plant.state_names().items():
+        layout = plant.units[unit].state_layout()
+        units = dict(zip(layout.names, layout.units(plant.time_unit), strict=True))
+        phases = dict(zip(layout.names, layout.phases, strict=True))
+        out[unit] = {
+            "units": {n: "°C" if n not in units else prettify_units(units[n]) for n in names},
+            "phases": {n: phases.get(n, "none") for n in names},
+        }
+    return out
 
 
 def measure_units(model) -> dict:
