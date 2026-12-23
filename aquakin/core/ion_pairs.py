@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -87,7 +88,8 @@ ION_PAIRS: dict[str, IonPair] = {
     "MgOH": IonPair("Mg", None, "hydroxide", 1, 2.56, 0.0, _OHLINGER),
 }
 
-# The Newton iterations of the forward solve, and the largest step (in ln u)
+# The most Newton iterations of the forward solve (it stops on convergence,
+# typically after 2-5 from the unpaired start), and the largest step (in ln u)
 # one may take: a pair stronger than its partner's total can ask for a step of
 # many decades from the unpaired start, which the cap turns into a few.
 _NEWTON_ITERATIONS = 40
@@ -99,37 +101,76 @@ _TOLERANCE = 1e-10
 TOTAL_FLOOR = 1e-30
 
 
-def solve_unpaired(residual: Callable, z0) -> jnp.ndarray:
-    """The unpaired totals that close every balance, with their exact gradient.
+def solve_unpaired(residual: Callable, z0, theta, iteration_jacobian: Callable) -> jnp.ndarray:
+    """The unpaired totals that close every balance, with their exact derivative.
 
     Parameters
     ----------
     residual : callable
-        ``residual(z) -> array``: the balances at ``z``, where ``z[:n]`` is
-        ``ln u`` of the ``n`` components and any further entries are
+        ``residual(z, theta) -> array``: the balances at ``z``, where ``z[:n]``
+        is ``ln u`` of the ``n`` components and any further entries are
         auxiliary unknowns the caller solves with them (the log ionic
         strength). It is zero at the answer.
     z0 : jnp.ndarray
         The start: ``ln`` of the totals (every component unpaired), then the
-        auxiliary unknowns' first guesses.
+        auxiliary unknowns' first guesses. The answer does not depend on it,
+        so it carries no derivative.
+    theta : pytree
+        Everything ``residual`` depends on besides ``z`` (the state, the
+        constants, the conditions).
+    iteration_jacobian : callable
+        ``iteration_jacobian(z, theta) -> array``: the Jacobian the iterations
+        step with. It need only be close enough to converge (it may leave out
+        a weak coupling); the derivative uses the exact Jacobian of
+        ``residual``.
 
     Returns
     -------
     jnp.ndarray
         ``z`` at the answer, NaN where the iterations did not close the
         balances (never a plausible wrong answer). Its derivative is the
-        implicit function theorem's, from one undamped Newton step at the
-        detached answer, as the equilibrium solver does.
+        implicit function theorem's, ``dz = -(dr/dz)^-1 (dr/dtheta) dtheta``,
+        as the equilibrium solver's is; the forward value builds no Jacobian
+        of ``residual``, so a model that is only evaluated pays for none.
+    """
+    return _solve(residual, iteration_jacobian, z0, theta)
+
+
+@partial(jax.custom_jvp, nondiff_argnums=(0, 1))
+def _solve(residual, iteration_jacobian, z0, theta):
+    """The forward solve, with the derivative :func:`_solve_jvp` attaches."""
+    return _newton(residual, iteration_jacobian, z0, theta)
+
+
+@partial(jax.jit, static_argnums=(0, 1))
+def _newton(residual, iteration_jacobian, z0, theta):
+    """Damped Newton from ``z0``, stopping once every balance closes.
+
+    Compiled once per pair of functions (one per block), so an eager
+    evaluation does not retrace the loop on every call.
     """
 
-    def body(_, z):
-        J = jax.jacobian(residual)(z)
-        step = jnp.linalg.solve(J, residual(z))
-        scale = jnp.minimum(1.0, _MAX_STEP / jnp.maximum(jnp.max(jnp.abs(step)), 1e-300))
-        return z - scale * step
+    def unconverged(carry):
+        i, _, r = carry
+        return (i < _NEWTON_ITERATIONS) & (jnp.max(jnp.abs(r)) >= _TOLERANCE)
 
-    z = jax.lax.stop_gradient(jax.lax.fori_loop(0, _NEWTON_ITERATIONS, body, z0))
-    ok = jnp.all(jnp.abs(residual(z)) < _TOLERANCE)
-    step = jnp.linalg.solve(jax.jacobian(residual)(z), residual(z))
-    z = z - (step - jax.lax.stop_gradient(step))
-    return jnp.where(ok, z, jnp.nan)
+    def body(carry):
+        i, z, r = carry
+        step = jnp.linalg.solve(iteration_jacobian(z, theta), r)
+        scale = jnp.minimum(1.0, _MAX_STEP / jnp.maximum(jnp.max(jnp.abs(step)), 1e-300))
+        z = z - scale * step
+        return i + 1, z, residual(z, theta)
+
+    _, z, r = jax.lax.while_loop(unconverged, body, (0, z0, residual(z0, theta)))
+    return jnp.where(jnp.all(jnp.abs(r) < _TOLERANCE), z, jnp.nan)
+
+
+@_solve.defjvp
+def _solve_jvp(residual, iteration_jacobian, primals, tangents):
+    """The implicit function theorem: one linear solve with the exact Jacobian."""
+    z0, theta = primals
+    _, d_theta = tangents
+    z = _solve(residual, iteration_jacobian, z0, theta)
+    J = jax.jacobian(lambda z_: residual(z_, theta))(z)
+    _, d_r = jax.jvp(lambda th: residual(z, th), (theta,), (d_theta,))
+    return z, -jnp.linalg.solve(J, d_r)

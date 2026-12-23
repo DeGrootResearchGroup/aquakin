@@ -318,44 +318,63 @@ def _pairing_solver(pairing: PlannedPairing, ic_ions, I_offset, model: str, solv
     dH = np.array([p.dH for p in pairs])
     pair_z2 = np.array([p.z2 for p in pairs])
 
+    # The pairs as index arrays, so their concentrations are a few vector
+    # operations rather than an unrolled loop (it is traced several times).
+    cation = np.array([p.cation for p in pairs])
+    is_hydroxide = np.array([p.ligand < 0 for p in pairs])
+    ligand = np.array([max(p.ligand, 0) for p in pairs])
+    ligand_kinds = sorted({(p.ligand_z2, p.ligand_fraction) for p in pairs if p.ligand >= 0})
+    ligand_kind = np.array(
+        [0 if p.ligand < 0 else ligand_kinds.index((p.ligand_z2, p.ligand_fraction)) for p in pairs]
+    )
+
+    def concentrations(u, I_, h, K, A, K_pair):
+        """Each pair's concentration (mol/L) at the unpaired totals ``u``."""
+        per_total = activity_per_total(h, K, I_, A, model)
+        per_ligand = jnp.stack([jnp.asarray(per_total(z2, f), float) for z2, f in ligand_kinds])
+        a_ligand = jnp.where(is_hydroxide, K["w"] / h, u[ligand] * per_ligand[ligand_kind])
+        a_cation = u[cation] * per_total(4.0, None)
+        return K_pair * a_cation * a_ligand / per_total(pair_z2, None)
+
+    def shares(u, totals):
+        return {idx: u[k] / totals[k] for k, (_, idx, _) in enumerate(comps)}
+
+    def residual(z, theta):
+        C, h, K, I, A, totals, K_pair = theta
+        u = jnp.exp(z[:n])
+        I_ = jnp.exp(z[n]) if solve_I else I
+        conc = concentrations(u, I_, h, K, A, K_pair)
+        r = jnp.log(u + incidence @ conc) - jnp.log(totals)
+        if solve_I:
+            I_new = mineral_ionic_strength(C, h, K, ic_ions, I_offset, shares(u, totals))
+            r = jnp.append(r, z[n] - jnp.log(I_new + 0.5 * jnp.sum(pair_z2 * conc)))
+        return r
+
+    def iteration_jacobian(z, theta):
+        """The balances' Jacobian at a fixed ionic strength, in closed form: a
+        pair's concentration is proportional to its cation's and ligand's
+        unpaired totals, so ``d ln S_k / d ln u_j = (u_k delta_kj +
+        sum_p M_kp M_jp c_p) / S_k``. The ionic strength's own row is the
+        identity (its coupling is weak), which the iterations converge with."""
+        C, h, K, I, A, totals, K_pair = theta
+        u = jnp.exp(z[:n])
+        I_ = jnp.exp(z[n]) if solve_I else I
+        conc = concentrations(u, I_, h, K, A, K_pair)
+        S = u + incidence @ conc
+        J = (jnp.diag(u) + (incidence * conc) @ incidence.T) / S[:, None]
+        if solve_I:
+            J = jnp.pad(J, ((0, 1), (0, 1))).at[n, n].set(1.0)
+        return J
+
     def pair(C, h, K, T_kelvin, I, A):
         totals = jnp.stack([jnp.maximum(C[idx], 0.0) / mm for _, idx, mm in comps])
         totals = jnp.maximum(totals, TOTAL_FLOOR)
         K_pair = jnp.power(10.0, log_K) * jnp.exp(dH * van_t_hoff_factor(T_kelvin))
-
-        def unpack(z):
-            return jnp.exp(z[:n]), (jnp.exp(z[n]) if solve_I else I)
-
-        def concentrations(u, I_):
-            per_total = activity_per_total(h, K, I_, A, model)
-            out = []
-            for j, p in enumerate(pairs):
-                a_cation = u[p.cation] * per_total(4.0, None)
-                a_ligand = (
-                    K["w"] / h
-                    if p.ligand < 0
-                    else u[p.ligand] * per_total(p.ligand_z2, p.ligand_fraction)
-                )
-                out.append(K_pair[j] * a_cation * a_ligand / per_total(p.z2, None))
-            return jnp.stack(out)
-
-        def shares(u):
-            return {idx: u[k] / totals[k] for k, (_, idx, _) in enumerate(comps)}
-
-        def residual(z):
-            u, I_ = unpack(z)
-            conc = concentrations(u, I_)
-            r = jnp.log(u + incidence @ conc) - jnp.log(totals)
-            if solve_I:
-                I_new = mineral_ionic_strength(C, h, K, ic_ions, I_offset, shares(u))
-                r = jnp.append(r, z[n] - jnp.log(I_new + 0.5 * jnp.sum(pair_z2 * conc)))
-            return r
-
         z0 = jnp.log(totals)
         if solve_I:
             z0 = jnp.append(z0, jnp.log(jnp.maximum(I, 1e-12)))
-        u, I_ = unpack(solve_unpaired(residual, z0))
-        return shares(u), I_
+        z = solve_unpaired(residual, z0, (C, h, K, I, A, totals, K_pair), iteration_jacobian)
+        return shares(jnp.exp(z[:n]), totals), (jnp.exp(z[n]) if solve_I else I)
 
     return pair
 

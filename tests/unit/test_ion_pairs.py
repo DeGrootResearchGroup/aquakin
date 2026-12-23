@@ -135,6 +135,13 @@ def one_pair(tmp_path_factory):
 _COMPILED: dict = {}
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _release_evaluators():
+    """Drop this module's compiled evaluators with it."""
+    yield
+    _COMPILED.clear()
+
+
 def _evaluator(model):
     """``f(C, T, pH, I_aq) -> fields``, compiled once per model (the pairing's
     Newton loop is costly to trace on every eager call)."""
@@ -384,7 +391,7 @@ def test_refused_with_an_equilibrium_mineral(tmp_path):
         aquakin.load_model_from_file(path)
 
 
-def test_refused_beside_speciation(tmp_path):
+def test_refused_beside_speciation(tmp_path, paired):
     extra = textwrap.dedent(
         """
         speciation:
@@ -399,6 +406,11 @@ def test_refused_beside_speciation(tmp_path):
     path.write_text(_model_yaml("spec", extra=textwrap.indent(extra, " " * 8)))
     with pytest.raises(ValueError, match="not supported in a model with a speciation"):
         aquakin.load_model_from_file(path)
+    # The advice: fix the pH as a condition (drop the speciation block). The model
+    # then loads and pairs as the block without speciation does.
+    path.write_text(_model_yaml("spec_fixed_pH"))
+    fixed = aquakin.load_model_from_file(path)
+    assert _fields(fixed)["SI_calcite"] == pytest.approx(_fields(paired)["SI_calcite"], rel=1e-12)
 
 
 def test_audit_warns_on_a_component_molar_mass(tmp_path):
