@@ -17,11 +17,14 @@ its stoichiometry in the bromine species.
   Data 17(2), 513-886, Table 8 entry 19 (p. 677) selects 3.9e8 M-1 s-1. Entry
   18 there selects 8.5e6 for OH + HCO3-, von Gunten & Hoigne's reaction 20.
 - **Ozone decay** (``O3_decay_OH``): Staehelin & Hoigne (1985), Environ. Sci.
-  Technol. 19(12), 1206-1213, Schemes I and II: O3 + OH- (step 1) at k1 =
-  70 M-1 s-1 gives O2- and HO2, two radicals. Its rate and stoichiometry are
-  checked: with no promoter or initiator, eq 11a gives an ozone loss of
-  3 k1 [OH-][O3] (the initiation and the O3 each O2- then consumes) and eqs 2
-  and 9 an OH formation of 2 k1 [OH-][O3] (#1756).
+  Technol. 19(12), 1206-1213, Schemes I and II: O3 + OH- (step 1) gives O2-
+  and HO2, two radicals. With no promoter or initiator, eq 11a gives an ozone
+  loss of 3 k1 [OH-][O3] (the initiation and the O3 each O2- then consumes)
+  and eqs 2 and 9 an OH formation of 2 k1 [OH-][O3] (#1756). Staehelin &
+  Hoigne (1982), Environ. Sci. Technol. 16(10), 676-681, measured that loss
+  as 175 x 10^(pH - 14) per unit ozone on the pH scale (eq 3'), the scale the
+  model writes [OH-] on, so k1 there is 175 / 3; their 70 (eq 14) is on the
+  analytical [OH-]. Its rate, stoichiometry and ozone loss are checked.
 
 Not covered, and why:
 
@@ -59,7 +62,7 @@ PUBLISHED = {
     "HCO3- + OH": (8.5e6, "20"),
     "BrO2- + CO3-": (1.1e8, "25"),
     "OH + CO3^2-": (3.9e8, "19 (Buxton et al. 1988, Table 8 entry 19)"),
-    "O3 + OH-": (70.0, "Staehelin & Hoigne (1985), step 1"),
+    "O3 + OH-": (175.0 / 3, "Staehelin & Hoigne (1982), eq 3' per initiation"),
 }
 PKA_HOBR = 8.8  # Table 1 reaction 5: "9 (8.8)"
 PKA_HCO3 = 10.3  # Table 2 reaction 21
@@ -164,6 +167,19 @@ def test_the_carbonate_product_is_within_its_stated_bound(pH):
 
 #: The ozone decay's stoichiometry: Staehelin & Hoigne (1985) eqs 11a and 2/9.
 O3_DECAY = {"O3": -3.0, "OH": 2.0}
+#: Staehelin & Hoigne (1982), eq 3': the measured ozone loss, 175 x 10^(pH - 14)
+#: s-1 per unit ozone, on the pH scale (20 degC, I = 0.15 M).
+O3_LOSS_PH_SCALE = 175.0
+
+
+@pytest.mark.parametrize("pH", [6.5, 7.5, 8.5])
+def test_the_ozone_decay_loses_ozone_at_the_measured_rate(pH):
+    """3 k_dec 10^(pH - 14) [O3] = 175 x 10^(pH - 14) [O3]: the model's ozone
+    loss through the decay is Staehelin & Hoigne (1982)'s eq 3'."""
+    m, rates = _model_rates(pH)
+    S = np.asarray(m.compute_stoich(m.default_parameters()))[m.reaction_names.index("O3_decay_OH")]
+    loss = -S[m.species.index("O3")] * rates["O3_decay_OH"]
+    assert loss == pytest.approx(O3_LOSS_PH_SCALE * 10.0 ** (pH - 14.0) * STATE["O3"], rel=1e-9)
 
 
 def test_the_ozone_decay_has_the_published_stoichiometry():
@@ -177,7 +193,7 @@ def test_the_ozone_decay_has_the_published_stoichiometry():
 PLANTED = {
     "a rate constant": ("value: 160.0", "value: 170.0", "O3_Br_direct"),
     "the OH + CO3^2- constant": ("value: 3.9e8", "value: 4.2e8", "OH_CO3"),
-    "the ozone decay constant": ("value: 70.0", "value: 140.0", "O3_decay_OH"),
+    "the ozone decay constant": ("value: 58.333333333333336", "value: 70.0", "O3_decay_OH"),
     "the OBr- speciation dropped": (
         'rate: "k2 * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"', 'rate: "k2 * [O3] * [HOBr]"',
         "O3_OBr_oxidation",

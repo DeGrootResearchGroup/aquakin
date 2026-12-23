@@ -366,13 +366,13 @@ k1_only = aquakin.calibrate(reactor, C0, observations, t_obs, ["O3_Br_direct.k1"
 table = aquakin.compare_models({"k1 and k_dec": result, "k1 only": k1_only},
                                criterion="aicc")
 table.best       # 'k1 and k_dec', narrowly
-table.delta      # {'k1 and k_dec': 0.0, 'k1 only': 0.41}: how far each is behind the best
+table.delta      # {'k1 and k_dec': 0.0, 'k1 only': 0.40}: how far each is behind the best
 table.weights    # {'k1 and k_dec': 0.55, 'k1 only': 0.45} (to two decimals)
 ```
 
 % invisible-code-block: python
 %     assert table.best == "k1 and k_dec"
-%     assert round(table.delta["k1 only"], 2) == 0.41
+%     assert round(table.delta["k1 only"], 2) == 0.40
 %     assert round(table.weights["k1 only"], 2) == 0.45
 %     assert round(table.weights["k1 and k_dec"], 2) == 0.55
 %     assert (result.n_estimated, k1_only.n_estimated, result.n_observations) == (2, 1, 24)

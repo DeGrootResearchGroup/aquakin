@@ -129,7 +129,7 @@ def steady_state_k(model, pH, hobr_mM, br_mM, o3_mM, k_measured):
 )
 def test_steady_state_ozone_decay_matches_haag_hoigne_table_1(model):
     """Every row within 0.6-1.15 of the measured ``k_ss`` and the median within
-    0.8-1.05. (The model gives 0.69-1.00, median 0.86: a general under-prediction,
+    0.8-1.05. (The model gives 0.69-1.01, median 0.86: a general under-prediction,
     deepest at pH 5.5-6.7 (0.69-0.76 there, 0.84 at pH 6.0), the range of the
     Figure 4 run below. Without the O3 + OBr- -> Br- reduction it gave
     0.15-0.48: ozone decayed five times too slowly.)"""
@@ -176,12 +176,12 @@ def figure_10_ratios(model, data, scavenging, overrides=None, carbonate=0.0):
 )
 def test_bromate_against_ozone_exposure_matches_von_gunten_hoigne_figure_10(model):
     """Each point within 0.8-1.4 of the measured bromate, the median within
-    0.9-1.3. (The model gives 1.04-1.27, median 1.14, at ``pKa_HOBr = 9``.)
+    0.9-1.3. (The model gives 1.10-1.34, median 1.20, at ``pKa_HOBr = 9``.)
 
     The carbonate is lumped into the OH scavenging here, with ``C_T`` at zero,
     so the carbonate radicals are off. Given as ``C_T`` instead, they raise the
-    bromate to 1.18-1.57 of measured (median 1.27), the lowest point (16 ug/L,
-    near the paper's detection limit) above the bound. The likely cause is the
+    bromate to 1.32-1.85 of measured (median 1.40), the lowest point (16 ug/L,
+    near the paper's detection limit) and the last two above the bound. The likely cause is the
     superoxide the tert-butanol's peroxyl radicals make, which consumes
     carbonate radicals and reduces HOBr; the model has neither reaction."""
     _, ct, bromate = figure_10_bromate(model, FIGURE_10_SCAVENGING)
@@ -208,8 +208,8 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
     the carbonate radicals they make from the 2.5 mM carbonate (given as
     ``C_T``, with no other OH scavenger). Each point within 0.8-1.4 of the
     measured bromate and the median within 0.9-1.3, the bounds of the circles.
-    (The model gives 0.90-1.02, median 0.95. With the carbonate radicals off,
-    the carbonate a pure OH sink, it gave 0.65-0.85.)"""
+    (The model gives 1.11-1.27, median 1.15. With the carbonate radicals off,
+    the carbonate a pure OH sink, it gives 0.73-0.94.)"""
     _, ct, bromate = figure_10_bromate(model, 0.0, carbonate=CARBONATE_TOTAL)
     assert ct[-1] > FIGURE_10_SQUARES[-1][0], "the solve must reach the last measured exposure"
     exposure, measured = np.array(FIGURE_10_SQUARES).T
@@ -297,26 +297,29 @@ def calibrate_squares(model):
     return result, figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, overrides)
 
 
-def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_bound(model):
+def test_calibration_check_squares_are_within_reach_with_every_oh_constant_at_its_upper_bound(model):
     """With the carbonate radicals off (the carbonate a pure OH sink) and all
-    four OH-pathway constants at the top of their ranges, the squares still
-    miss the circles' bounds (0.72-1.01, median 0.89): the OH pathway cannot be
-    made strong enough by its constants alone. (The shipped values give
-    0.65-0.85, median 0.76.) This is the evidence for the carbonate radicals,
-    with which the squares pass (the validation test above)."""
+    four OH-pathway constants at the top of their ranges, the squares come
+    within the circles' bounds (0.92-1.32, median 1.16). (The shipped values
+    give 0.73-0.94, median 0.84.) Before the ozone decay formed its published
+    2 OH per 3 O3 (#1756) they did not (0.72-1.01, median 0.89), and that miss
+    was the evidence for the carbonate radicals; this check no longer gives
+    it on its own."""
     top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
     ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
-    low, _ = FIGURE_10_RATIO_RANGE
-    assert np.median(ratios) < FIGURE_10_MEDIAN_RANGE[0] or ratios.min() < low
+    low, high = FIGURE_10_RATIO_RANGE
+    assert low <= ratios.min() and ratios.max() <= high, f"model/measured {np.round(ratios, 2)}"
+    assert FIGURE_10_MEDIAN_RANGE[0] <= np.median(ratios) <= FIGURE_10_MEDIAN_RANGE[1]
 
 
 def test_calibration_check_squares_reach_the_data_only_with_k_oh_br_on_its_lower_bound(model):
     """With the carbonate radicals off, the bounded fit reaches the squares
-    (0.87-1.05) only by setting the OH + Br- oxidation to its lower bound, a
-    tenth of Buxton et al.'s value, and k_dec to its upper bound: without them
-    the miss is structural, not a wrong value (issue #1656). Should the
-    remaining OH pathway change, this fails and the verdict needs
-    revisiting."""
+    (0.82-1.03, median 0.93) by setting the OH + Br- oxidation to its lower
+    bound, a tenth of Buxton et al.'s value, with OH + HOBr and OH + OBr- on
+    their lower bounds too and k_dec inside its range (120). Before #1756 it
+    needed the same OH + Br- bound and k_dec on its upper bound (0.87-1.05);
+    issue #1656. Should the remaining OH pathway change, this fails and the
+    verdict needs revisiting."""
     result, ratios = calibrate_squares(model)
     low, high = FIGURE_10_RATIO_RANGE
     assert low <= ratios.min() and ratios.max() <= high, f"fitted model/measured {np.round(ratios, 2)}"

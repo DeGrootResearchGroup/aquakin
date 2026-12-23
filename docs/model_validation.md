@@ -52,7 +52,7 @@ Agreement is with the default constants unless the row says otherwise.
 | Model | Use it for | Evidence; tested at | Agreement |
 |---|---|---|---|
 | `uv_h2o2` | OH-radical removal in UV/H₂O₂; not for direct photolysis of the target | **independent** (Wols) and **own source** (Liao & Gurol); 254 nm lab batch and CSTR, pH 6–8.2 | within the measured error at two doses, 6 % high at the third; carbonate case within 8 % on average |
-| `ozone_bromate` | bromate from ozonated bromide; not for waters far from pH 5–8.5 | **own source**; 20 °C lab batches, pH 5.2–8.5 | ozone decay 0.69–1.00 of measured; bromate 0.90–1.27 |
+| `ozone_bromate` | bromate from ozonated bromide; not for waters far from pH 5–8.5 | **own source**; 20 °C lab batches, pH 5.2–8.5 | ozone decay 0.69–1.01 of measured; bromate 1.10–1.34, over-predicted |
 | `wats_sewer` | sulfide formation and oxidation in sewers; of the carbon processes, only the biofilm's order in DO and the recovery after an anaerobic period are tested | **independent** (carbon, two checks only: Bjerre; Tanaka & Hvitved-Jacobsen) and **own source** (sulfide); 20 °C, pH 7.6–8, field and lab | formation within the published class spread; default class gives a third of this catchment's rate; biofilm order in DO within the measured range, its rate 1.3–2.4× high |
 
 **Activated sludge**
@@ -138,15 +138,15 @@ photolytic decomposition of hydrogen peroxide. *Environ. Sci. Technol.* 29(12),
 
 **Implemented as published?** Checked only through the data below.
 
-**Does it describe the data?** Mostly within the papers' own uncertainty
-(±20 % on the rate constants). The ozone decay is under-predicted throughout,
-and outside that uncertainty at pH 5.5–6.7 (0.69–0.76 of measured).
+**Does it describe the data?** Bromate is over-predicted by about a fifth; the
+ozone decay is under-predicted, beyond ±20 % at pH 5.5–6.7. Not for low-bromide
+water: a 0.22 mg/L pilot run gets about four times its measured 5 µg/L.
 
 ```{figure} images/validation/ozone_bromate_ozone_decay.png
 :alt: steady-state ozone decay constant against pH, model against measured
 :width: 85%
 
-Every row is within 0.69–1.00 of the measured decay constant (median 0.86),
+Every row is within 0.69–1.01 of the measured decay constant (median 0.86),
 0.69–0.76 at pH 5.5–6.7.
 ```
 
@@ -154,11 +154,11 @@ Every row is within 0.69–1.00 of the measured decay constant (median 0.86),
 :alt: bromate against ozone exposure, two runs, model against measured
 :width: 100%
 
-Bromate is 1.04–1.27 of measured (median 1.14) with the OH radicals scavenged,
-and 0.90–1.02 (median 0.95) with them active and the carbonate radicals they
-make. Counted as a pure OH sink instead, the carbonate raises the scavenged
-run to 1.18–1.57: probably the superoxide that the scavenger's radicals make,
-which the model does not have.
+Bromate is 1.10–1.34 of measured (median 1.20) with the OH radicals scavenged,
+and 1.11–1.27 (median 1.15) with them active and the carbonate radicals they
+make. Given as `C_T` instead of a pure OH sink, the carbonate raises the
+scavenged run to 1.32–1.85: probably the superoxide that the scavenger's
+radicals make, which the model does not have.
 ```
 
 ```{figure} images/validation/ozone_bromate_haag_calibration.png
