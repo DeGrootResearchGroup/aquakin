@@ -26,7 +26,8 @@ here is not untested: it carries the published model's record.
   source** below, on the data their constants came from; `uv_h2o2` and part of
   `wats_sewer` also on independent data.
 - **Compared, and missed:** the N₂O models on independent data, part of
-  `asm3_biop`, and the iron-phosphate models on chemical-P experiments.
+  `asm3_biop`, comammox's rate at 37 °C, and the iron chemistry of
+  `asm2d_chemp` and the metal-phosphate models on chemical-P experiments.
 - **No measured comparison here yet:** `asm1`, `asm2d`, `adm1` and
   `asm1_ammonia_limitation`.
 
