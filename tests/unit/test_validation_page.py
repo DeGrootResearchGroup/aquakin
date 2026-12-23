@@ -112,3 +112,82 @@ def test_dissolved_log10_p_converts_mol_per_m3_to_mol_per_litre():
         species = ("S_Fe3", "S_PO4")
 
     assert figures.dissolved_log10_p(Model(), np.array([5.0, 2.0])) == pytest.approx(np.log10(2e-3), rel=1e-12)
+
+
+#: The page's evidence wording -> the ``against=`` level of the validates marks
+#: (``tests/validation_coverage.py``).
+PAGE_LEVELS = {
+    "independent": "independent_data",
+    "own source": "source_data",
+    "benchmark only": "benchmark",
+    "not validated": "not validated",
+}
+
+
+def _row_models(cell, shipped):
+    """The shipped models a table row's first cell names.
+
+    ``_n2o_nhx`` after ``asm3_2step_n2o`` abbreviates ``asm3_2step_n2o_nhx``, and
+    ``(all three)`` after a name means every shipped model that starts with it.
+    """
+    models = []
+    for name in re.findall(r"`([\w]+)`", cell):
+        if name.startswith("_") and models:
+            stem = models[-1]
+            name = stem[: stem.rfind(name.split("_")[1]) - 1] + name
+        models.append(name)
+    if "(all three)" in cell:
+        models = [m for m in shipped if m.startswith(models[0])]
+    return models
+
+
+def page_levels(text, shipped):
+    """Model -> evidence level, from the first bold term of each row's evidence
+    cell in the page's "At a glance" tables."""
+    glance = text.split("## At a glance", 1)[1].split("\n## ", 1)[0]
+    levels = {}
+    for line in glance.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or not cells[0].startswith("`"):
+            continue
+        bold = re.search(r"\*\*([^*]+)\*\*", cells[2])
+        for model in _row_models(cells[0], shipped):
+            levels[model] = PAGE_LEVELS[bold.group(1)]
+    return levels
+
+
+def test_the_page_states_each_models_level_as_the_validates_marks_do():
+    """The level the page gives each shipped model in its "At a glance" tables is
+    the one the ``validates`` marks of tests/validation give it, so the page and
+    the validation-coverage check cannot disagree."""
+    from tests.validation_coverage import evidence_levels, scan_validation_marks, shipped_models
+
+    shipped = shipped_models()
+    declarations, _ = scan_validation_marks()
+    assert page_levels(PAGE.read_text(), shipped) == evidence_levels(declarations, shipped)
+
+
+def test_page_levels_reads_abbreviations_groups_and_the_first_bold_term():
+    """An abbreviated name, a group row and a second bold term are read as the
+    page means them."""
+    text = (
+        "## At a glance\n\n| Model | Use | Evidence | Agreement |\n|---|---|---|---|\n"
+        "| `asm3_2step_n2o`, `_n2o_nhx` | x | **own source**; **independent** missed | y |\n"
+        "| `precipitation_metal_phosphate` (all three) | x | **not validated**; pH 4-7 | y |\n"
+        "| `asm1` | x | **benchmark only**; BSM1 | y |\n\n## Next\n| `adm1` | x | **independent** | y |\n"
+    )
+    shipped = [
+        "adm1",
+        "asm1",
+        "asm3_2step_n2o",
+        "asm3_2step_n2o_nhx",
+        "precipitation_metal_phosphate",
+        "precipitation_metal_phosphate_bounded",
+    ]
+    assert page_levels(text, shipped) == {
+        "asm3_2step_n2o": "source_data",
+        "asm3_2step_n2o_nhx": "source_data",
+        "precipitation_metal_phosphate": "not validated",
+        "precipitation_metal_phosphate_bounded": "not validated",
+        "asm1": "benchmark",
+    }
