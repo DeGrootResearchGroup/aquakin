@@ -110,6 +110,12 @@ group = "area"
 color = "c5def5"
 description = "The flowsheet editor (aquakin_ui, ui-widget)"
 
+[[label]]
+name = "area:ci"
+group = "area"
+color = "c5def5"
+description = "The workflows, the merge queue and the scripts they run (.github, scripts)"
+
 # --- theme -----------------------------------------------------------------
 
 [[label]]

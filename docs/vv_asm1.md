@@ -3,8 +3,9 @@
 **Verified** against the BSM1 and BSM2 benchmarks to their published precision.
 **Validated in the literature** by full-scale calibrations judged sufficiently
 accurate for their purpose (Gernaey et al. 2004). **Compared here** with one
-of them, the Zele plant: the sludge, solids and mean effluent match; the
-ammonium over time misses.
+of them, the Zele plant: the sludge production and mean effluent ammonium
+match with the defaults and the authors' constants, the solids and effluent
+COD with the authors' only; the ammonium over time misses.
 
 IWA Activated Sludge Model No. 1 (Henze et al. 1987, in the form of Henze et
 al. 2000), with the BSM temperature factors. Part of
@@ -62,15 +63,16 @@ with the authors' calibrated constants (**own source**: seven of them were
 fitted to these data). The plant's dissolved oxygen is not published; it is
 held at 2 g O₂/m³, bracketed by runs at 1 and 3.
 
-What matches, each against a bar fixed before the first run (defaults, then
-calibrated):
+What matches, each against a bar fixed before the first run (where two
+numbers are given, the defaults' then the calibrated run's):
 
 - the waste sludge, 12 % and 8 % above the plant's 19,535 kg COD;
-- the aeration-tank solids, 3.7 against 4.0 g/L;
+- the aeration-tank solids, with the calibrated constants, 3.7 against
+  4.0 g/L;
 - the residence time, against the authors' tracer test;
 - the mean effluent ammonium, 1.5 and 0.5 g N/m³ above the measured;
-- the effluent readily biodegradable COD over time, as closely as the
-  authors' own simulation;
+- the effluent readily biodegradable COD over time, with the calibrated
+  constants, as closely as the authors' own simulation;
 - the removal of total and soluble COD and of TKN.
 
 What misses:
@@ -78,13 +80,23 @@ What misses:
 - the effluent ammonium over time: an RMS error of 2.1 g N/m³ with the
   calibrated constants, against the authors' 1.3;
 - the ammonium removal, and the nitrifiers' share of the sludge (two thirds of
-  the authors').
+  the authors');
+- with the defaults, the effluent readily biodegradable COD: about 1–2
+  against 4–8 g COD/m³ measured (not one of the tested checks; the figure
+  shows it).
 
 The oxygen dominates the misses: at 1 g O₂/m³ the nitrifiers wash out, at 3
 the ammonium bias changes sign. Neither run, nor the authors' own simulation,
 follows the effluent ammonium or COD better than a constant at the measured
 mean, so these data cannot show that the model's dynamics add skill. The
 effluent nitrate cannot be tested without the plant's oxygen.
+
+```{figure} images/validation/asm1_zele.png
+:alt: effluent ammonium and readily biodegradable COD over six days at Zele, shipped defaults and the authors' constants against measured and the authors' simulation
+:width: 100%
+
+At an assumed 2 g O₂/m³ in the aerated tanks.
+```
 
 ## Calibration checks
 
