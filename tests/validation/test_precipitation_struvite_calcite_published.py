@@ -13,19 +13,25 @@
    g Ca/m3) must not exceed ``J_crit,95 = 2764.8`` (Eq. 9, p. 347; value on
    p. 348, Fig. 2). The measured pH is imposed along the run as a particle
    track (the model's pH is a fixed operating condition). With the paper's
-   ``k`` the RSS is 815 (8765 at 10 /d, outside the paper's 95% confidence
-   interval for ``k``, 0.0018-0.0038 /min, i.e. 2.6-5.5 /d, p. 348). The
-   interval's ends give 1432 (2.6 /d) and 2841 (5.5 /d), reproducing it.
+   ``k`` the RSS is 2268, with the model's ion pairs (815 without them: the
+   pairs leave less free calcium and carbonate, so the same ``k`` precipitates
+   more slowly). The ends of the paper's 95% interval for ``k``
+   (0.0018-0.0038 /min, i.e. 2.6-5.5 /d, p. 348) give 5695 (2.6 /d) and 1168
+   (5.5 /d): the paper fitted its ``k`` with Visual MINTEQ's fuller set of
+   pairs (CaCl+ among them), which these do not reproduce exactly.
 
 2. **Struvite conditional solubility** (Ohlinger, Young & Schroeder 1998,
-   Fig. 3, curve 3, p. 3612). Curve 3 is the solubility limit
-   ``pPs = -log10(C_Mg C_NH3 C_PO4)`` against pH, computed by MINTEQA2 at a
-   fixed ionic strength of 0.1 M and 25 degC with ``pKso = 13.26`` (the value
-   this model ships, p. 3610) and **without** magnesium-phosphate complexes
-   (p. 3612). That is the chemistry this model has, at the ionic strength it
-   ships with, so the case checks its ammonium and phosphate speciation and
-   Davies activities against an independent program. With the same ``pKso`` it
-   is close to a tautology for the solubility constant itself.
+   Fig. 3, p. 3612): the solubility limit ``pPs = -log10(C_Mg C_NH3 C_PO4)``
+   against pH, computed by MINTEQA2 at a fixed ionic strength of 0.1 M and
+   25 degC with ``pKso = 13.26`` (the value this model ships, p. 3610).
+   Curve 3 leaves out the magnesium-phosphate complexes: the model is read at
+   trace totals, where its pairs are negligible, so the case checks its
+   ammonium and phosphate speciation and Davies activities. Curve 4 includes
+   them, with the constants of Table 1 that the model's magnesium pairs use:
+   the model is read at the equimolar totals that saturate it, at the same
+   fixed ionic strength, so the case checks its pairing. Without the pairs it
+   misses curve 4 by 0.16-0.33 pPs. With the same ``pKso`` either case is
+   close to a tautology for the solubility constant itself.
 
 Data read from the published figures, with the digitizing uncertainty given at
 each set. Concentrations are in mol/m3 throughout, the model's units.
@@ -44,6 +50,7 @@ import textwrap
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 import aquakin
 
@@ -259,5 +266,60 @@ def test_struvite_solubility_matches_ohlinger_without_complexes(struvite_calcite
     """pPs from the shipped model at I = 0.1 M matches Ohlinger's Fig. 3 curve 3."""
     for ph, pps_published in OHLINGER_CURVE_3:
         assert struvite_pps(struvite_calcite, ph) == pytest.approx(
+            pps_published, abs=PPS_TOLERANCE
+        ), f"pH {ph}"
+
+
+# Curve 4 ("u=0.1 & pKso=13.26 & complexes effects"): (pH, pPs), read as curve 3 was.
+OHLINGER_CURVE_4 = [
+    (6.0, 4.77), (6.5, 5.62), (7.0, 6.389), (7.5, 7.074),
+    (8.0, 7.665), (8.5, 8.199), (9.0, 8.641), (9.5, 8.932),
+]
+
+_FIXED_IONIC_STRENGTH_VARIANT = textwrap.dedent(
+    """
+    extends: precipitation_struvite_calcite
+    model:
+      name: precipitation_struvite_calcite_fixed_ionic_strength
+      version: "1.0"
+      description: >
+        The shipped struvite/calcite model at the fixed ionic strength of
+        Ohlinger et al.'s MINTEQA2 calculation: only where the ionic strength
+        comes from differs.
+    conditions:
+      - {name: I_fixed, units: mol/L, default: 0.1, description: "Fixed ionic strength (mol/L)."}
+    precipitation:
+      ionic_strength_field: I_fixed
+    """
+)
+
+
+@pytest.fixture(scope="module")
+def fixed_ionic_strength_model(tmp_path_factory):
+    path = tmp_path_factory.mktemp("models") / "fixed_ionic_strength.yaml"
+    path.write_text(_FIXED_IONIC_STRENGTH_VARIANT)
+    return aquakin.load_model_from_file(path)
+
+
+def saturating_pps(model, ph):
+    """pPs at the equimolar Mg, NH3 and PO4 totals that saturate the model with
+    struvite at ``ph``, 25 degC and the model's fixed ionic strength."""
+    species = list(model.species)
+    params = model.default_parameters()
+    fields = {"pH": jnp.array([ph]), "T": jnp.array([T_25C]), "I_fixed": jnp.array([0.1])}
+
+    def si(log10_molar):
+        C = np.zeros(len(species))
+        for name in ("S_Mg", "S_NH", "S_PO4"):
+            C[species.index(name)] = 10.0**log10_molar * 1e3  # mol/m3
+        return float(model.derived_condition_fn(jnp.asarray(C), params, fields, 0)["SI_struvite"])
+
+    return -3.0 * brentq(si, -7.0, 0.0, xtol=1e-10)
+
+
+def test_struvite_solubility_matches_ohlinger_with_complexes(fixed_ionic_strength_model):
+    """pPs at saturation, with the model's ion pairs, matches Ohlinger's Fig. 3 curve 4."""
+    for ph, pps_published in OHLINGER_CURVE_4:
+        assert saturating_pps(fixed_ionic_strength_model, ph) == pytest.approx(
             pps_published, abs=PPS_TOLERANCE
         ), f"pH {ph}"
