@@ -206,7 +206,7 @@ def titration_residuals(model, k_per_day):
     return residuals
 
 
-@pytest.mark.validates("precipitation_struvite_calcite", source="Kazadi Mbamba et al. 2015a, Fig. 1", against="measured", parameters="shipped")
+@pytest.mark.validates("precipitation_struvite_calcite", source="Kazadi Mbamba et al. 2015a, Fig. 1", against="source_data", parameters="shipped")
 def test_calcite_titrations_within_the_published_fit_confidence(titration_model):
     """Calcium RSS over the three titrations is within J_crit,95 of the paper's fit.
 
@@ -256,7 +256,7 @@ def struvite_pps(model, ph):
     return -(3.0 * np.log10(trace * 1e-3) - si)
 
 
-@pytest.mark.validates("precipitation_struvite_calcite", source="Ohlinger et al. 1998, Fig. 3", against="measured", parameters="shipped")
+@pytest.mark.validates("precipitation_struvite_calcite", source="Ohlinger et al. 1998, Fig. 3", against="benchmark", parameters="shipped")
 def test_struvite_solubility_matches_ohlinger_without_complexes(struvite_calcite):
     """pPs from the shipped model at I = 0.1 M matches Ohlinger's Fig. 3 curve 3."""
     for ph, pps_published in OHLINGER_CURVE_3:

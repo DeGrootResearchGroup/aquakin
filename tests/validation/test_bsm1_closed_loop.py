@@ -181,7 +181,7 @@ def test_the_loops_hold_their_setpoints_at_the_published_recycle_flow(closed_loo
     )
 
 
-@pytest.mark.validates("asm1", source="Alex et al. 2008, BSM1 closed-loop steady state", against="reference_simulation", parameters="published")
+@pytest.mark.validates("asm1", source="Alex et al. 2008, BSM1 closed-loop steady state", against="benchmark", parameters="published")
 def test_the_effluent_is_the_published_one(closed_loop):
     plant, params, state = closed_loop
     index = plant.units["tank1"].model.species_index

@@ -19,7 +19,10 @@ from tests.ratchet import ratchet_problems
 from tests.validation_coverage import (
     ACCEPTED,
     KINDS,
+    LEVELS,
+    NOT_VALIDATED,
     LoadRecorder,
+    evidence_levels,
     scan_source,
     scan_validation_marks,
     shipped_models,
@@ -115,7 +118,7 @@ def test_a_well_formed_declaration_is_found_with_its_source():
         pytestmark = pytest.mark.validation
 
         @pytest.mark.validates(
-            "asm1", "adm1", source="Alex 2008, Table 3", against="measured", parameters="published"
+            "asm1", "adm1", source="Alex 2008, Table 3", against="independent_data", parameters="published"
         )
         def test_effluent():
             pass
@@ -130,7 +133,7 @@ def test_a_well_formed_declaration_is_found_with_its_source():
             "tests/validation/test_x.py::test_effluent",
             ["asm1", "adm1"],
             "Alex 2008, Table 3",
-            "measured",
+            "independent_data",
             "published",
         )
     ]
@@ -144,7 +147,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
 
         @pytest.mark.validation
         class TestPlant:
-            @pytest.mark.validates("asm1", source="BSM1", against="reference_simulation", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="benchmark", parameters="shipped")
             def test_effluent(self):
                 pass
         """
@@ -158,7 +161,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
     [
         (
             """
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "test_a: a validates mark on a test without the validation mark",
@@ -166,7 +169,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
             def test_calibration_check_a(): pass
             """,
             "a calibration check is not a validation",
@@ -175,7 +178,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
             """
             @pytest.mark.validation
             @pytest.mark.xfail(strict=True, reason="#1")
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "a test that may fail (xfail) is not a validation",
@@ -186,7 +189,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
 
             @pytest.mark.validation
             @pytest.mark.parametrize("x", [1, pytest.param(2, marks=MAY_STALL)])
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
             def test_a(x): pass
             """,
             "a test that may fail (xfail) is not a validation",
@@ -195,7 +198,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
             """
             @pytest.mark.validation
             @pytest.mark.parametrize("x", [pytest.param(2, marks=[pytest.mark.xfail])])
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="shipped")
             def test_a(x): pass
             """,
             "a test that may fail (xfail) is not a validation",
@@ -203,7 +206,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates("asm9", source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm9", source="BSM1", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "validates ['asm9'], which are not shipped models",
@@ -211,7 +214,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates("asm1", source="  ", against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source="  ", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "has an empty source=",
@@ -227,7 +230,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates("asm1", source="BSM1", against="measured", parameters="tuned")
+            @pytest.mark.validates("asm1", source="BSM1", against="independent_data", parameters="tuned")
             def test_a(): pass
             """,
             "has parameters='tuned', not one of ['published', 'shipped']",
@@ -243,7 +246,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates(MODEL, source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates(MODEL, source="BSM1", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "must name its models as string literals",
@@ -251,7 +254,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates(source="BSM1", against="measured", parameters="shipped")
+            @pytest.mark.validates(source="BSM1", against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "must name its models as string literals",
@@ -259,7 +262,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
         (
             """
             @pytest.mark.validation
-            @pytest.mark.validates("asm1", source=SOURCE, against="measured", parameters="shipped")
+            @pytest.mark.validates("asm1", source=SOURCE, against="independent_data", parameters="shipped")
             def test_a(): pass
             """,
             "must give source= as a string literal",
@@ -276,7 +279,7 @@ def test_a_class_validation_mark_counts_for_its_methods():
             """
             pytestmark = [
                 pytest.mark.validation,
-                pytest.mark.validates("asm1", source="B", against="measured", parameters="shipped"),
+                pytest.mark.validates("asm1", source="B", against="independent_data", parameters="shipped"),
             ]
 
             def test_a(): pass
@@ -293,15 +296,32 @@ def test_a_declaration_breaking_a_rule_is_refused(body, message):
     assert message in problems[0]
 
 
-def test_only_accepted_kinds_validate():
-    """A ``closed_form`` declaration is recorded but does not validate its model;
-    ``measured`` and ``reference_simulation`` do."""
-    assert ACCEPTED == {"measured", "reference_simulation"} < set(KINDS)
+def test_a_models_level_is_its_best_counted_declaration():
+    """A model's evidence level is the best counted ``against=`` among its
+    declarations; ``closed_form`` counts for nothing, so a model with only that is
+    not validated, and only a not-validated model is counted as missing."""
+    assert LEVELS == ("independent_data", "source_data", "benchmark")
+    assert ACCEPTED == set(LEVELS) == set(KINDS) - {"closed_form"}
     declarations = [
-        ("t::a", ["asm1"], "BSM1", "reference_simulation", "published"),
-        ("t::b", ["adm1"], "Ksp", "closed_form", "shipped"),
+        ("t::a", ["asm1"], "BSM1", "benchmark", "published"),
+        ("t::b", ["asm1", "asm3"], "Koch", "source_data", "published"),
+        ("t::c", ["asm3"], "BSM1", "benchmark", "shipped"),
+        ("t::d", ["adm1"], "Ksp", "closed_form", "shipped"),
+        ("t::e", ["asm2d"], "Wols", "independent_data", "shipped"),
+        ("t::f", ["asm2d"], "Wols", "source_data", "shipped"),
     ]
-    assert unvalidated_counts(declarations, ["adm1", "asm1"]) == {"aquakin/models/adm1.yaml": 1}
+    shipped = ["adm1", "asm1", "asm2d", "asm3", "uv"]
+    assert evidence_levels(declarations, shipped) == {
+        "adm1": NOT_VALIDATED,
+        "asm1": "source_data",
+        "asm2d": "independent_data",
+        "asm3": "source_data",
+        "uv": NOT_VALIDATED,
+    }
+    assert unvalidated_counts(declarations, shipped) == {
+        "aquakin/models/adm1.yaml": 1,
+        "aquakin/models/uv.yaml": 1,
+    }
 
 
 def test_the_recorder_credits_a_load_to_the_file_on_the_stack(tmp_path):

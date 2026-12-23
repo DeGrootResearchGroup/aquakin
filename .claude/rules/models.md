@@ -42,10 +42,11 @@ When adding or editing a shipped model:
 - **Every shipped model has a declared validation against published data**
   (`tests/unit/test_validation_coverage.py`): a test in `tests/validation/`
   marked `@pytest.mark.validates("<model>", source=..., against=...,
-  parameters=...)`, where `against` is `measured` or `reference_simulation` and
-  `parameters` says whether it runs the shipped defaults or the source's own
-  set (`published`), so the record does not overstate what was validated. A calibration check, an
-  `xfail` test or a closed form does not count, because none shows the model
-  matches data it was not fitted to. A model without one is listed in
-  `RECORDED_UNVALIDATED` with the reason; a new entry needs the owner's
-  `test-weakening-approved`.
+  parameters=...)`. `against` is the evidence level the model validation page
+  states (`independent_data`, `source_data`, `benchmark`) and `parameters`
+  whether it runs the shipped defaults or the source's own set (`published`),
+  so the record does not overstate what was validated. A calibration check, an
+  `xfail` test or a `closed_form` does not count: the first fits the data it is
+  judged on, the second may not run, the third tests no data. A model without
+  one is listed in `RECORDED_UNVALIDATED` with the reason; a new entry needs the
+  owner's `test-weakening-approved`.

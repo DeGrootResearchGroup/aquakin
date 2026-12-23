@@ -8,7 +8,7 @@ calibration check or an expected failure as a validation. So a validation test
 parameter values, with a marker on the test function::
 
     @pytest.mark.validates(
-        "asm3", source="Koch et al. 2000, Table 3", against="measured", parameters="published"
+        "asm3", source="Koch et al. 2000, Table 3", against="source_data", parameters="published"
     )
 
 Two checks hold the declaration to the truth:
@@ -32,15 +32,21 @@ ROOT = Path(__file__).parents[1]
 VALIDATION_DIR = ROOT / "tests" / "validation"
 MODELS_DIR = ROOT / "aquakin" / "models"
 
-# What a validation is compared against: the values ``against=`` takes.
+# What a validation is compared against: the values ``against=`` takes, best
+# first. They are the evidence levels of the model validation page
+# (``docs/model_validation.md``): a model's level is the best among its
+# declarations, and a model with no counted one is "not validated".
 KINDS = {
-    "measured": "published measured data",
-    "reference_simulation": "a published reference simulation",
-    "closed_form": "a closed form from published constants (thermodynamics)",
+    "independent_data": "measured data independent of the model's constants",
+    "source_data": "the data the model's constants were taken or fitted from",
+    "benchmark": "a published benchmark's reference simulation",
+    "closed_form": "a closed form from published constants (not counted)",
 }
 # The kinds that count as a validation of the model (#1630, "What counts as
-# validation").
-ACCEPTED = {"measured", "reference_simulation"}
+# validation"), ranked as the page ranks them.
+LEVELS = ("independent_data", "source_data", "benchmark")
+ACCEPTED = set(LEVELS)
+NOT_VALIDATED = "not validated"
 # Which parameter values the test runs, the values ``parameters=`` takes: a test
 # run on a paper's own set shows the model's structure, not its shipped
 # defaults, and the record says so (#1630, owner decision on parameter misses).
@@ -221,11 +227,39 @@ def scan_validation_marks(directory=VALIDATION_DIR, shipped=None):
     return declarations, problems
 
 
+def evidence_levels(declarations, shipped):
+    """
+    Each shipped model's evidence level: the best counted ``against=`` among its
+    declarations (:data:`LEVELS`), or :data:`NOT_VALIDATED`.
+
+    Parameters
+    ----------
+    declarations : list of tuple
+        As :func:`scan_validation_marks` returns them.
+    shipped : iterable of str
+        The shipped model names.
+
+    Returns
+    -------
+    dict of str to str
+        Model name -> level, for every shipped model.
+    """
+    rank = {level: i for i, level in enumerate(LEVELS)}
+    best = {}
+    for _, models, _, against, _ in declarations:
+        if against not in rank:
+            continue
+        for model in models:
+            if model not in best or rank[against] < rank[best[model]]:
+                best[model] = against
+    return {model: best.get(model, NOT_VALIDATED) for model in shipped}
+
+
 def unvalidated_counts(declarations, shipped):
     """``aquakin/models/<name>.yaml -> 1`` for each shipped model no accepted
     declaration names: the counts ``ratchet_problems`` compares."""
-    validated = {m for _, models, _, against, _ in declarations if against in ACCEPTED for m in models}
-    return {f"aquakin/models/{m}.yaml": 1 for m in shipped if m not in validated}
+    levels = evidence_levels(declarations, shipped)
+    return {f"aquakin/models/{m}.yaml": 1 for m, level in levels.items() if level == NOT_VALIDATED}
 
 
 def credited_models(model):
