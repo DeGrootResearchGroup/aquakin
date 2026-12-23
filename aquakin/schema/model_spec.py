@@ -565,9 +565,21 @@ class GasesSpec(BaseModel):
 
 
 def _check_limiter_species(limiter: PositivityLimiterSpec | None, species_set: set[str]) -> None:
-    """Refuse a ``positivity_limiter.exclude`` entry that names no species."""
+    """Refuse a ``positivity_limiter`` entry that names no species, and one both
+    given a threshold and excluded."""
     if limiter is None:
         return
+    for sp in limiter.thresholds:
+        if sp not in species_set:
+            raise ValueError(
+                f"positivity_limiter.thresholds names undeclared species '{sp}'."
+                f"{did_you_mean(sp, species_set)}"
+            )
+        if sp in limiter.exclude:
+            raise ValueError(
+                f"positivity_limiter gives '{sp}' a threshold and also excludes it; "
+                "an excluded species is never throttled, so give it one or the other."
+            )
     for sp in limiter.exclude:
         if sp not in species_set:
             raise ValueError(
@@ -583,7 +595,7 @@ def _warn_limiter_threshold(limiter: PositivityLimiterSpec | None, species, reac
     ``1e-3`` throttles a mol/L model's reactants across their whole normal
     range. A species some reaction consumes (a negative numeric coefficient)
     whose declared ``default_concentration`` is positive but below the
-    threshold, and that ``exclude`` does not list, is the sign of that. A
+    threshold, and that neither ``thresholds`` nor ``exclude`` lists, is the sign of that. A
     threshold the model sets itself is taken as chosen and not warned about.
     """
     if limiter is None or "threshold" in limiter.model_fields_set:
@@ -599,6 +611,7 @@ def _warn_limiter_threshold(limiter: PositivityLimiterSpec | None, species, reac
         for s in species
         if s.name in consumed
         and s.name not in limiter.exclude
+        and s.name not in limiter.thresholds
         and 0.0 < s.default_concentration < limiter.threshold
     )
     if low:
@@ -606,8 +619,9 @@ def _warn_limiter_threshold(limiter: PositivityLimiterSpec | None, species, reac
             f"positivity_limiter: the default threshold {limiter.threshold!r} is above the "
             f"default_concentration of the consumed species {low}, so the limiter "
             "throttles their reactions across their normal range. Set "
-            "positivity_limiter.threshold in the model's concentration units, or "
-            "list these species under positivity_limiter.exclude.",
+            "positivity_limiter.threshold in the model's concentration units, give "
+            "these species their own under positivity_limiter.thresholds, or list "
+            "them under positivity_limiter.exclude.",
             ModelFileWarning,
             stacklevel=2,
         )
@@ -674,7 +688,9 @@ class PositivityLimiterSpec(BaseModel):
 
     Throttles each process as a whole as its most-depleted reactant falls below
     ``threshold``, preventing negative states and the stiffness they cause while
-    keeping every reaction balanced. ``exclude`` lists species the limiter does
+    keeping every reaction balanced. ``threshold`` is read in each species' own
+    unit; ``thresholds`` gives a named species its own, for one whose unit makes
+    the shared number a level it normally reaches. ``exclude`` lists species the limiter does
     not count as depleted: one whose normal range lies below ``threshold`` in
     its own units (a dissolved metal held near its solubility, dissolved
     hydrogen), where throttling would hold its consumers back.
@@ -683,6 +699,7 @@ class PositivityLimiterSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     threshold: Real = Field(default=1.0e-3, gt=0.0)
+    thresholds: dict[str, Annotated[Real, Field(gt=0.0)]] = Field(default_factory=dict)
     exclude: list[str] = Field(default_factory=list)
 
 

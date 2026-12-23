@@ -754,13 +754,16 @@ def _written_fields(spec) -> dict[str, Any]:
 
 
 def _positivity_limiter(spec, species_index: dict[str, int]) -> dict[str, Any]:
-    """The optional positivity limiter's threshold (``None`` without one) and the
-    indices of the species it excludes."""
+    """The optional positivity limiter's threshold (``None`` without one), the
+    species with their own, and the indices of the species it excludes."""
     cfg = spec.positivity_limiter
     if cfg is None:
-        return {"positivity_threshold": None, "positivity_excluded": ()}
+        return {"positivity_threshold": None}
     return {
         "positivity_threshold": float(cfg.threshold),
+        "positivity_thresholds": tuple(
+            sorted((species_index[sp], float(own)) for sp, own in cfg.thresholds.items())
+        ),
         "positivity_excluded": tuple(sorted(species_index[sp] for sp in cfg.exclude)),
     }
 

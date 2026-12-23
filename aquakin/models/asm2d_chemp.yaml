@@ -61,7 +61,9 @@ conditions:
 # equilibrium. clip_negative_states still guards the rates against a
 # transiently negative state, and ASM2d's phosphate uptake vanishes with SPO4
 # through its own half-saturation terms. The list replaces ASM2d's, so it
-# repeats ASM2d's XTSS.
+# repeats ASM2d's XTSS. SALK keeps ASM2d's own threshold, inherited, and is not
+# excluded: ferric precipitation takes alkalinity and has no alkalinity switch, so
+# only the limiter stops it at zero.
 positivity_limiter:
   exclude: [XTSS, S_Fe3, X_FePO4, X_FeOH3, SPO4]
 

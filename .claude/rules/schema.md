@@ -232,12 +232,12 @@ shipped model is: `docs/model_catalog.md`.
   creates mass. A process depends on every reactant through the limiter, so
   the structural Jacobian pattern (`structural_sparsity_pattern`) must include
   them.
-- **List in `positivity_limiter.exclude` any species whose normal range lies
-  below the threshold in its own units** (a dissolved metal at its solubility,
-  a seed solid, dissolved hydrogen) and any lumped tracker such as `XTSS`
-  (`test_positivity_properties.py` checks that one): throttling there holds its consumers back
-  and moves the steady state, as `asm2d_chemp` shows for its iron and phosphate.
-  A model that `extends:` a limited one inherits the limiter for its new species.
+- **`threshold` is one number in each species' own unit.** Give a species whose
+  unit makes it a normal level its own under `thresholds` (`SALK` in kmol/m3).
+  List under `exclude` one whose normal range is far below any useful threshold (a
+  dissolved metal at its solubility, a seed solid) and any lumped tracker such
+  as `XTSS`; exclude nothing that a process without its own switch consumes, since
+  only the limiter stops it at zero. `extends:` inherits the limiter.
 - **Every shipped model sets `clip_negative_states: true`**, and a new one must
   too: `tests/unit/test_shipped_rate_singularities.py` requires every shipped
   model's rates at a `-1e-9` state to equal those at `0`, because a Monod or
