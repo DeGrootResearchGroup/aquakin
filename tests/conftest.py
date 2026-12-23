@@ -299,6 +299,12 @@ def asm3():
 
 
 @pytest.fixture(scope="session")
+def asm3_biop():
+    """The shipped ASM3 with the EAWAG Bio-P module."""
+    return aquakin.load_model("asm3_biop")
+
+
+@pytest.fixture(scope="session")
 def nitrogen_hydrolysis():
     """``nitrogen_hydrolysis.yaml`` as an exact rational system, measured
     through ``TKN = N + iX X + iI I``, which its hydrolysis conserves."""
