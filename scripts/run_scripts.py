@@ -119,6 +119,7 @@ RUN_ELSEWHERE = {
     "label_issue_type.py": ".github/workflows/issues.yml",
     "session_start.py": ".claude/settings.json",
     "stamp_installers.py": ".github/workflows/release.yml",
+    "validation_figures.py": "tests/integration/test_validation_figures.py",
     "weekly_issue.py": ".github/workflows/weekly.yml",
 }
 
