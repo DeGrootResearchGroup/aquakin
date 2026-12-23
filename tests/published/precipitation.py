@@ -14,6 +14,12 @@ The ferric and aluminium solubility products are Table 3.3 of Batstone &
 Flores-Alsina (2022), Generalised Physicochemical Model (PCM) for Wastewater
 Processes, IWA Publishing, which also gives the Davies equation (Table 2.3).
 
+The acid-base constants at 25 degC are the ones the held papers print: carbonate,
+the PCM's Table 2.1; water, its Eq. 2.6; phosphate, Table 1 of Ohlinger et al. (1998),
+Water Research 32(12), 3607-3614, whose struvite constant 2015b uses; ammonia,
+2015b section 2.5. The Kazadi Mbamba papers take theirs from Visual MINTEQ
+without printing them, nor the enthalpies of their van't Hoff corrections.
+
 Read from the PDFs' text layers and Table 1 of 2015b from the page image,
 before the model files were opened. (Their entries in the user docs had been
 read, which name a few of the constants.)
@@ -26,6 +32,8 @@ How the printed equations are read:
   and the sign follows sigma.
 - **CCM's K_sp** (2015b, Table 1) prints K_sp,DCPD in the rate; its own row
   gives 7.144.
+- **Water's constant** is 10^-14 (PCM Eqs 2.6 and 2.16); the PCM's Table 2.1
+  prints 14.18.
 - **k's unit** is per minute under 2015b's Table 1 and per hour in its Eq. 1,
   text and Table 3; 2015a's calcite constant is per minute.
 """
@@ -53,9 +61,39 @@ CHARGE = {"Ca": 2, "CO3": -2, "Mg": 2, "NH4": 1, "PO4": -3, "Fe": 3, "Al": 3, "O
 K_CALCITE_PER_MIN = 0.0025
 
 
+#: pKa at 25 degC, acid by acid: each system from its most protonated form.
+PKA_25 = {
+    "carbonate": (16.68 - 10.33, 10.33),  # PCM Table 2.1: log K 16.68 and 10.33 from CO3--
+    "phosphate": (2.15, 7.20, 12.35),
+    "ammonia": (9.244,),
+    "water": (14.0,),
+}
+#: The charge of each system's most protonated form.
+TOP_CHARGE = {"carbonate": 0, "phosphate": 0, "ammonia": 1}
+
+
+def debye_huckel_A(T_celsius=25.0, dielectric=78.3, coefficient=1.82e6):
+    """PCM Table 2.3, footnote: A = 1.82e6 (eps T)^(-3/2), eps = 78.3."""
+    return coefficient * (dielectric * (273.15 + T_celsius)) ** -1.5
+
+
+def free_ion_activity(system, charge, total, pH, I, A, pKa=None) -> float:
+    """The activity (mol/L) of a system's ion of ``charge`` for a ``total``
+    concentration: mass action in activities (2015a Eq. 2), the balance over
+    the system's forms in concentrations (Eqs 3 and 4)."""
+    pKs = PKA_25[system] if pKa is None else pKa[system]
+    activities = {TOP_CHARGE[system]: 1.0}  # relative to the most protonated form
+    a, z = 1.0, TOP_CHARGE[system]
+    for pK in pKs:
+        a, z = a * 10.0 ** (pH - pK), z - 1
+        activities[z] = a
+    per_total = sum(a / davies(z, I, A) for z, a in activities.items())
+    return total * activities[charge] / per_total
+
+
 def davies(z, I, A=0.5):
     """Davies activity coefficient (PCM Table 2.3): log10 g = -A z^2
-    (sqrt(I) / (1 + sqrt(I)) - 0.3 I), with "A about 0.5 for water"."""
+    (sqrt(I) / (1 + sqrt(I)) - 0.3 I)."""
     root = np.sqrt(I)
     return 10.0 ** (-A * z**2 * (root / (1 + root) - 0.3 * I))
 
