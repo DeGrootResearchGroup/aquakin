@@ -40,12 +40,10 @@ PANEL_A_HOURS = FIG_2["A_microaerobic"][-1][0]
 PANEL_B_HOURS = FIG_2["B_anaerobic"][-1][0]
 
 
-@pytest.fixture(scope="module")
-def assay():
-    """The assay batch of the shipped model, and the shipped parameters with
-    ``mu_AMX`` fitted to the anaerobic panel B alone (concentrated likelihood,
-    no priors), where no oxygen is present."""
-    reactor = build_reactor(aquakin.load_model("asm3_2step_anammox"))
+def panel_b_activity(reactor):
+    """The reactor's parameters with ``mu_AMX`` fitted to the anaerobic
+    panel B alone (concentrated likelihood, no priors), where no oxygen is
+    present."""
     C0, observations, times = panel_data(reactor.model, "B_anaerobic")
     fit = aquakin.calibrate(
         reactor,
@@ -59,7 +57,15 @@ def assay():
         priors=None,
         laplace=False,
     )
-    return reactor, fit.params
+    return fit.params
+
+
+@pytest.fixture(scope="module")
+def assay():
+    """The assay batch of the shipped model, and the shipped parameters with
+    ``mu_AMX`` fitted to the anaerobic panel B alone."""
+    reactor = build_reactor(aquakin.load_model("asm3_2step_anammox"))
+    return reactor, panel_b_activity(reactor)
 
 
 def test_no_measurable_nitrite_is_removed_at_half_a_percent_air_saturation(assay):
