@@ -7,7 +7,8 @@ name: Issues
 #  - `issue progress` ticks those steps when the pull request merges, on the
 #    push to main (scripts/issue_progress.py).
 #  - `issue audit` rewrites the `issue-hygiene` issue each week with the open
-#    issues whose state disagrees with the merged work (scripts/audit_issues.py).
+#    issues whose state disagrees with the merged work, and closes it when there
+#    are none (scripts/audit_issues.py).
 #  - `issue type` marks an issue `needs-type` while it lacks exactly one type
 #    label of .github/labels.toml (scripts/label_issue_type.py).
 # A workflow of its own, not jobs in ci.yml: `issue link` must re-run when the
