@@ -108,6 +108,12 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   - **H₂O₂ loss in pure water** (Liao & Gurol 1995, Fig. 2): an overall
     quantum yield of about 1.
 
+  **Compared at full scale, and missed:** the H₂O₂ consumed in the five
+  validation runs of a full-scale reactor (Audenaert et al. 2011) is 1.6 times
+  the measured, as the published model's is 1.5 times. That comparison cannot
+  see the radical chemistry, and the OH exposure and micropollutant removal are
+  untested at full scale.
+
   The target has no direct photolysis, so that part of a removal is the
   user's to add. A water's organic matter, which also consumes the
   carbonate radical, is not modelled.
@@ -203,6 +209,10 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   A calibration check (fitting a few of the model's own rate constants within
   literature ranges, so not a validation) shows that these misses are
   parametric: the model matches all five cycles with in-range values.
+  At the full-scale plant WWTP Hardenberg (Meijer et al. 2001, Table 3), the
+  shipped defaults meet 2 of 9 measured zone averages (too little
+  denitrification, phosphate taken up too early); the authors' Table 7
+  constants for that plant, calibrated on the same averages, meet 8 of 9.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`

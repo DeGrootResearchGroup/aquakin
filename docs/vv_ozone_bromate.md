@@ -36,9 +36,9 @@ against ozone exposure in their own batch experiments, the data used here.
 
 ### In aquakin
 
-On **own source** data (the rate constants come from these papers), bromate
-is over-predicted by about a sixth to a fifth, within the bounds the data
-allow; the ozone decay is under-predicted throughout, and beyond the papers'
+On **own source** data (the rate constants come from these papers), bromate is
+over-predicted by about a sixth to a fifth, within the bounds the data allow;
+the ozone decay is under-predicted almost throughout, and beyond the papers'
 ±20 % at pH 5.5–6.7.
 
 ```{figure} images/validation/ozone_bromate_ozone_decay.png

@@ -86,6 +86,13 @@ follows the effluent ammonium or COD better than a constant at the measured
 mean, so these data cannot show that the model's dynamics add skill. The
 effluent nitrate cannot be tested without the plant's oxygen.
 
+```{figure} images/validation/asm1_zele.png
+:alt: effluent ammonium and readily biodegradable COD over six days at Zele, shipped defaults and the authors' constants against measured and the authors' simulation
+:width: 100%
+
+At an assumed 2 g O₂/m³ in the aerated tanks.
+```
+
 ## Calibration checks
 
 None.

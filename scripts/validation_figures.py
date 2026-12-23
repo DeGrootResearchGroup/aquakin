@@ -80,11 +80,9 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 #: Validation modules with no figure on the pages, and why.
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
-    "test_asm2d_tud_hardenberg": "page entry in the split PR",
     "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",
     "test_asm3_biop_makinia_batch": "its figure (the Fig. 4a/4b batch curves and the temperature slope) is not drawn yet",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
-    "test_asm1_zele_petersen": "drawn with the page's split by model family (#1670): the page is at its line budget",
     "test_biofilm_analytical": _ANALYTICAL,
     "test_bm1_biofilm_benchmark": _BENCHMARK,
     "test_bm3_biofilm_benchmark": _BENCHMARK,
@@ -99,8 +97,6 @@ NO_FIGURE = {
     "test_plantwide_nitrite_bsm1": _PLANTWIDE,
     "test_primclar_vs_bsm2_reference": _BENCHMARK,
     "test_takacs_vs_bsm1_reference": _BENCHMARK,
-    "test_n2o_pocquet_sbr": "its figure is drawn with the nitrogen validation page (the follow-up to #1769)",
-    "test_uv_h2o2_audenaert": "its figure is drawn with its page section (the follow-up to #1769)",
     "test_wats_sewer_carbon": "its figure (the respirometer OUR curves against Vollertsen and Nielsen) is not drawn yet",
 }
 
@@ -859,6 +855,134 @@ def n2o_emission_factor():
     ax.errorbar(hno2_end, 100.0 * measured, yerr=10.0 * measured, label="measured (±10 %)", **MEASURED)
     ax.set(xlabel="HNO₂ at the end of the test (µg N/L)", ylabel="N₂O emission factor (%)")
     legend_below(fig, ncol=1)
+    return fig
+
+
+# --- full-scale plants and reactors -------------------------------------------
+
+
+@figure(
+    "asm1_zele",
+    "test_asm1_zele_petersen",
+    "Petersen et al. (2002), J. Hydroinformatics 4(1), Figs 16 and 17 (Zele WWTP)",
+)
+def asm1_zele():
+    import aquakin
+
+    v = validation_module("test_asm1_zele_petersen")
+    ref = v.ref
+    model = aquakin.load_model("asm1")
+    influent = v.characterize_influent()
+    runs = (
+        (v.run_campaign(model, influent, None, do=v.DO_CENTRAL), SHIPPED, "aquakin, shipped defaults"),
+        (v.run_campaign(model, influent, ref.TABLE5_CALIBRATED, do=v.DO_CENTRAL), PAPER_SET,
+         "aquakin, the authors' calibrated constants"),
+    )
+    fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.3), sharex=True)
+    for ax, species, label in zip(axes, ("SNH", "SS"), ("effluent NH₄⁺ (g N/m³)", "effluent S_S (g COD/m³)"),
+                                  strict=True):
+        for run, style, name in runs:
+            ax.plot(run.t, run.effluent[species], label=name, **style)
+        ax.plot(getattr(ref, f"AUTHORS_{species}_T"), getattr(ref, f"AUTHORS_{species}"),
+                color=PUBLISHED_MODEL["color"], linewidth=1.2, label="authors' simulation")
+        ax.plot(getattr(ref, f"EFFLUENT_{species}_T"), getattr(ref, f"EFFLUENT_{species}"),
+                **{k: val for k, val in MEASURED.items() if k != "capsize"}, label="measured")
+        ax.set(xlabel="time (d)", ylabel=label)
+        ax.set_ylim(bottom=0.0)
+    legend_below(fig, ncol=2)
+    return fig
+
+
+@figure(
+    "asm2d_tud_hardenberg",
+    "test_asm2d_tud_hardenberg",
+    "Meijer et al. (2001), Water Res. 35(11), Table 3 (WWTP Hardenberg)",
+)
+def asm2d_tud_hardenberg():
+    import aquakin
+
+    v = validation_module("test_asm2d_tud_hardenberg")
+    model = aquakin.load_model("asm2d_tud")
+    plant = v.hardenberg_plant(model, 207.0, v.MAIN)
+    a = v.solve(model, plant, "A")
+    steady = {"A": a, "B": v.solve(model, plant, "B", start=a)}
+    targets = [(t, band) for t, band in v.comparisons("B", "measured")]
+    units = {"PO4": "PO₄", "NH4": "NH₄", "NOx": "NOₓ", "Ptot": "P tot", "X": "solids"}
+    labels = [f"{t.zone} {units[t.variable]}" for t, _ in targets]
+    x = np.arange(len(targets))
+    fig, ax = plt.subplots(figsize=(8.2, 3.4))
+    for i, (t, (low, high)) in enumerate(targets):
+        ax.add_patch(plt.Rectangle((i - 0.3, low / t.measured), 0.6, (high - low) / t.measured,
+                                   color="#d9d9d9", zorder=0, label="measured average ± 1 s.d."))
+    ax.axhline(1.0, color="black", linewidth=0.8, zorder=1)
+    for run, style, marker, name in (("B", SHIPPED, "o", "aquakin, shipped defaults"),
+                                     ("A", PAPER_SET, "s", "aquakin, the authors' Table 7 constants")):
+        values = v.run_values(run)
+        ratios = [v.zone_value(model, steady[run].streams, values, t.zone, t.variable) / t.measured
+                  for t, _ in targets]
+        ax.plot(x, ratios, linestyle="none", marker=marker, markersize=6, color=style["color"], label=name,
+                zorder=2)
+    ax.set_xticks(x, labels, rotation=30, ha="right", fontsize=8)
+    ax.set(ylabel="model / measured average", xlim=(-0.6, len(targets) - 0.4))
+    legend_below(fig, ncol=3)
+    return fig
+
+
+@figure("n2o_sbr_cycles", "test_n2o_pocquet_sbr", "Pocquet et al. (2016), Water Res. 88, Fig. 4 and SI Fig. S6")
+def n2o_sbr_cycles():
+    import aquakin
+
+    v = validation_module("test_n2o_pocquet_sbr")
+    c = v.cycle_columns(v.CYCLES)
+    sub = v.CYCLES[:: v.SUBSET_STEP]
+    hno2_sub = v.cycle_columns(sub)["hno2"]
+    fig, axes = plt.subplots(1, 2, figsize=(8.2, 3.4))
+    styles = (SHIPPED, {**SHIPPED, "color": "#5b8fc7"}, {**SHIPPED, "color": "#0b3560"})
+    markers = ("^", "v", "D")
+    for (name, names), style, marker in zip(sorted(v.MODELS.items()), styles, markers, strict=True):
+        n2o, no, _, _ = v.cycle_emissions(aquakin.load_model(name), names, sub)
+        for ax, ef in zip(axes, (n2o, no), strict=True):
+            ax.plot(hno2_sub, 100.0 * ef, linestyle="none", marker=marker, markersize=3.5, fillstyle="none",
+                    color=style["color"], label=f"aquakin, {name}, shipped defaults (every 4th cycle)")
+    for ax, q, label in zip(axes, ("n2o", "no"), ("N₂O", "NO"), strict=True):
+        ax.plot(c["hno2"], 100.0 * c[f"{q}_sim"], **{**PUBLISHED_MODEL, "markersize": 3.5},
+                label="authors' simulation")
+        ax.plot(c["hno2"], 100.0 * c[q], linestyle="none", marker="o", markersize=2.5, color="black",
+                label="measured (one point per cycle)")
+        ax.set(xlabel="maximum HNO₂ in the cycle (µg N/L)", ylabel=f"{label} emission factor (%)")
+    legend_below(fig, ncol=2)
+    return fig
+
+
+@figure(
+    "uv_h2o2_audenaert",
+    "test_uv_h2o2_audenaert",
+    "Audenaert et al. (2011), Chem. Eng. J. 171, Table 4 and Fig. 9 (validation runs)",
+)
+def uv_h2o2_audenaert():
+    import aquakin
+
+    v = validation_module("test_uv_h2o2_audenaert")
+    fig9 = np.asarray(v.VALIDATION_FIGURE_9)
+    ours = v.consumed_h2o2(aquakin.load_model("uv_h2o2"),
+                           v.with_measured_influent(v.VALIDATION_RUNS, v.VALIDATION_FIGURE_9))
+    measured = fig9[:, 0] - fig9[:, 2]
+    # The rule's interval: the measured effluent's 95 % CI and the reading error.
+    ci = fig9[:, 3] + v.READING
+    authors = fig9[:, 0] - fig9[:, 4]
+    x = np.arange(1, len(measured) + 1)
+    w = 0.27
+    fig, ax = plt.subplots(figsize=(6.4, 3.3))
+    ax.bar(x - w, measured, w, color="#bdbdbd", edgecolor="black", linewidth=0.6, label="measured")
+    ax.errorbar(x - w, measured, yerr=ci, color="black", linestyle="none", capsize=2.5,
+                label="measured effluent's 95 % CI")
+    ax.bar(x, ours, w, color=SHIPPED["color"], label="aquakin, shipped defaults")
+    ax.bar(x + w, authors, w, color="white", edgecolor=PUBLISHED_MODEL["color"], hatch="///",
+           label="authors' prediction")
+    ax.axhline(0.0, color="black", linewidth=0.8)
+    ax.set_xticks(x, [f"run {i}" for i in x])
+    ax.set(ylabel="H₂O₂ consumed (mM)")
+    legend_below(fig, ncol=2)
     return fig
 
 
