@@ -73,9 +73,9 @@ class Figure:
 #: Figure name (its file is ``<name>.png``) -> the figure.
 FIGURES: dict[str, Figure] = {}
 
-_BENCHMARK = "a benchmark reference implementation, not published measurements (the page's last section)"
+_BENCHMARK = "a benchmark reference implementation, not published measurements (stated in its model's section, without a figure)"
 _PLANTWIDE = "a plant-wide example model against another model or a reference implementation, not measurements"
-_ANALYTICAL = "an analytical solution, not published measurements (the page's last section)"
+_ANALYTICAL = "an analytical solution, not published measurements (the hub page's closing note)"
 
 #: Validation modules with no figure on the page, and why.
 NO_FIGURE = {
