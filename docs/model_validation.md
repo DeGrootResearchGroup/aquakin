@@ -23,8 +23,8 @@ here is not untested: it carries the published model's record.
   the elementary reactions of `ozone_bromate`. **Verified against a
   benchmark** to its precision: `asm1` and `adm1` (BSM1, BSM2).
 - **Validated in the literature** (each page cites what was compared): `asm1`,
-  by full-scale calibrations tested on further plant data (Gernaey et al.
-  2004); the others are listed as their pages are written.
+  by full-scale calibrations judged sufficiently accurate for their purpose
+  (Gernaey et al. 2004); the others are listed as their pages are written.
 - **Compared with measurements in aquakin, and met** on the data each one's
   constants came from: `ozone_bromate`, `wats_sewer`, `asm3`, `asm2d_tud`,
   `asm3_2step`, the anammox, comammox and N₂O models and calcite; `uv_h2o2`
@@ -73,7 +73,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1 and BSM2 to their published precision | in the literature: full-scale calibrations tested on further data (three listed by Gernaey et al. 2004); here: no measured comparison |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1 and BSM2 to their published precision | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: no measured comparison |
 | [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | no rate-by-rate check yet | in the literature: the authors' own SBR (same reactor and culture); here: **own source** (Pocquet's batches); independent data missed |
 
 ## Sources

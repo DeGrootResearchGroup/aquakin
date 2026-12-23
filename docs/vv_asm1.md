@@ -1,8 +1,9 @@
 # asm1
 
 **Verified** against the BSM1 and BSM2 benchmarks to their published precision.
-**Validated in the literature** by full-scale calibrations tested on further
-plant data (Gernaey et al. 2004); not yet compared with measurements here.
+**Validated in the literature** by full-scale calibrations judged sufficiently
+accurate for their purpose (Gernaey et al. 2004); not yet compared with
+measurements here.
 
 IWA Activated Sludge Model No. 1 (Henze et al. 1987, in the form of Henze et
 al. 2000), with the BSM temperature factors. Part of
@@ -41,9 +42,10 @@ Gernaey et al. (2004) call ASM1 the reference activated sludge model, "in
 many cases still the state of the art". Their table of full-scale plant
 calibrations (their Table 3) lists three with ASM1 (Coen et al. 1996;
 Hulsbeek et al. 2002, ASM1 or a general model; Petersen et al. 2002), each
-calibrated to plant data and then tested on data the calibration did not use,
-which they call unfalsification. They note that only a few parameters usually
-need to change to calibrate such a model to plant data.
+calibrated to plant data and then "unfalsified": judged "sufficiently accurate
+for its intended purpose … with respect to the available data". They note
+that only a few parameters usually need to change to calibrate such a model to
+plant data.
 
 Of those three, Petersen et al. (2002) publish all their inputs: the Zele
 plant (Belgium, municipal and industrial wastewater), six days sampled every
