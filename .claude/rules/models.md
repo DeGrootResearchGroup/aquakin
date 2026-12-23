@@ -39,15 +39,17 @@ When adding or editing a shipped model:
   only while a declared substrate is consumed. Where the published model does
   not, list the case in `RECORDED_POPULATION_EXCEPTIONS` with the reason and a
   witness state.
-- **Every shipped model has a declared validation against published data**
+- **Every shipped model has a declared comparison, measured or benchmark**
   (`tests/unit/test_validation_coverage.py`): a test in `tests/validation/`
   marked `@pytest.mark.validates("<model>", source=..., against=...,
-  parameters=...)`. `against` is the evidence level the Verification and
-  validation pages state (`independent_data`, `source_data`, `benchmark`) and
-  `parameters` whether it runs the shipped defaults or the source's own set
-  (`published`), so the record does not overstate what was validated. A
-  calibration check, an `xfail` test or a `closed_form` does not count: the
-  first fits the data it is
-  judged on, the second may not run, the third tests no data. A model without
-  one is listed in `RECORDED_UNVALIDATED` with the reason; a new entry needs the
-  owner's `test-weakening-approved`.
+  parameters=...)`. `against` says what it is compared with, in the terms of the
+  Verification and validation pages: measurements (`independent_data`,
+  `source_data`), which validate, or a benchmark's reference simulation
+  (`benchmark`), which verifies; a model counted through a benchmark alone is
+  reported as having no counted measured comparison. `parameters` says whether
+  it runs the shipped defaults or the source's own set (`published`), so the
+  record does not overstate what was shown. A calibration check, an `xfail`
+  test or a `closed_form` does not count: the first fits the data it is judged
+  on, the second may not run, the third tests no data. A model with no counted
+  comparison is listed in `RECORDED_NO_COMPARISON` with the reason; a new entry
+  needs the owner's `test-weakening-approved`.
