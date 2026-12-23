@@ -392,11 +392,18 @@ def calibration_check(model, name):
         free_ic=aquakin.FreeICConfig(species=list(case["start"]), bounds=(1.0, 1000.0)),
         optimizer=aquakin.OptimizerConfig(bounds=calibration_bounds(case["T"]), n_starts=4),
     )
-    sol = reactor.solve(
-        result.C0_fitted[0], (0.0, float(t_obs[-1])), jnp.asarray(np.r_[0.0, t_obs]), params=result.params
-    )
-    modelled = np.asarray(jax.vmap(lambda c: uptake(c, result.params))(sol.C[1:]))
+    modelled = fitted_uptake(model, result, t_obs)
     return result, float(np.sqrt(np.mean((modelled - y_obs) ** 2)))
+
+
+def fitted_uptake(model, result, t):
+    """The oxygen uptake rate of a ``calibration_check`` fit at ``t``, d after
+    the dose."""
+    cond = aquakin.SpatialConditions.uniform(1, T=293.15)
+    reactor = aquakin.BatchReactor(model, cond)
+    i = model.species_index["SO2"]
+    sol = reactor.solve(result.C0_fitted[0], (0.0, float(t[-1])), jnp.asarray(np.r_[0.0, t]), params=result.params)
+    return np.asarray(jax.vmap(lambda c: -model.dCdt(c, result.params, cond.fields, 0)[i])(sol.C[1:]))
 
 
 @pytest.mark.parametrize("name", ["fig2_left", "fig2_right"])

@@ -164,8 +164,9 @@ def _seed_index(model, C0, params, ph_values):
     raise AssertionError("the titration never reaches calcite saturation")
 
 
-def simulate_titration(model, params, name):
-    """Dissolved calcium (g/m3) at the measured sample times of one titration."""
+def simulate_titration(model, params, name, t_out=None):
+    """Dissolved calcium (g/m3) of one titration at ``t_out`` (min; the
+    measured sample times when ``None``)."""
     run = TITRATIONS[name]
     ph_values = np.asarray(PH[name])
     species = list(model.species)
@@ -192,8 +193,9 @@ def simulate_titration(model, params, name):
         C = sol.C[-1]
     t = np.concatenate(times)
     ca = np.concatenate(calcium)
-    t_meas = np.array([max(tm, PH_TIMES_MIN[0]) for tm, _ in CALCIUM[name]])
-    return np.interp(t_meas, t, ca)
+    if t_out is None:
+        t_out = np.array([max(tm, PH_TIMES_MIN[0]) for tm, _ in CALCIUM[name]])
+    return np.interp(t_out, t, ca)
 
 
 def titration_residuals(model, k_per_day):
