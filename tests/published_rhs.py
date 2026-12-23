@@ -43,6 +43,10 @@ class Correspondence:
         Keyword arguments of the reference's ``rates`` that reproduce a listed
         difference exactly (a rounded temperature factor), so the comparison
         stays at round-off.
+    extra : tuple
+        Model reactions (and species) the reference does not hold, checked by
+        another test: a model that extends a published one adds them. Every
+        other model reaction must be mapped.
     parameters : dict
         ``{reference constant: model parameter}``: the constants
         :func:`compare` moves apart with ``scaled=True``, so that two constants
@@ -55,6 +59,7 @@ class Correspondence:
     differences: dict = field(default_factory=dict)
     options: dict = field(default_factory=dict)
     parameters: dict = field(default_factory=dict)
+    extra: tuple = ()
 
 
 def monod(s, k):
@@ -179,7 +184,8 @@ def compare(
     units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
     cols = [model.species.index(corr.species[s]) for s in reference.SPECIES]
     rows = [model.reaction_names.index(corr.processes[p]) for p in reference.PROCESSES]
-    assert sorted(rows) == list(range(len(model.reaction_names))), "unmapped processes"
+    unmapped = set(model.reaction_names) - set(corr.processes.values()) - set(corr.extra)
+    assert not unmapped, f"model reactions the correspondence does not map: {sorted(unmapped)}"
     for j, process in enumerate(reference.PROCESSES):
         got = rates[corr.processes[process]]
         np.testing.assert_allclose(got, ref_rates[j], rtol=RTOL, err_msg=f"rate of {process}")
@@ -190,6 +196,10 @@ def compare(
             atol=RTOL * np.abs(ref_stoich[j] * units).max(),
             err_msg=f"stoichiometry of {process}",
         )
+    # The extra reactions' share of dC/dt is the model's own, checked elsewhere.
+    for name in corr.extra:
+        if name in rates:
+            dcdt = dcdt - stoich[model.reaction_names.index(name)] * rates[name]
     expected = (ref_stoich.T @ ref_rates) * units
     np.testing.assert_allclose(
         dcdt[cols], expected, rtol=RTOL, atol=RTOL * np.abs(expected).max(), err_msg="dC/dt"
