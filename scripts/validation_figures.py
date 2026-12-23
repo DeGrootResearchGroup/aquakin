@@ -81,6 +81,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (the page's la
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",
+    "test_asm3_biop_makinia_batch": "its figure (the Fig. 4a/4b batch curves and the temperature slope) is not drawn yet",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
     "test_biofilm_analytical": _ANALYTICAL,
     "test_bm1_biofilm_benchmark": _BENCHMARK,
