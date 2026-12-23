@@ -2,8 +2,9 @@
 two-pathway model: every rate, stoichiometric coefficient and dC/dt of
 ``tests/published/pocquet_n2o.py``, transcribed from the paper before
 reading the model file (#1739). The processes it inherits are
-``asm3_2step``'s, checked by that model's test (#1749); the alkalinity and
-TSS the model adds to Pocquet's matrix are not in the paper.
+``asm3_2step``'s, checked by that model's test (#1749). The paper's matrix
+has no alkalinity; the model's is compared with each reaction's charge
+(``pocquet_n2o.rows``). The TSS the model adds is not in the paper.
 
 ``asm3_2step_n2o_nhx`` is the same but for its AMO step, Monod in total
 ammonium with SUMO's affinity (0.7 g N/m3) where the paper's is in free
@@ -35,19 +36,25 @@ def _correspondence(name=MODEL):
     model = aquakin.load_model(name)
     corr = Correspondence(
         species={"S_NH": "SNH4", "S_NH2OH": "SNH2OH", "S_NO": "SNO", "S_NO2": "SNO2",
-                 "S_N2O": "SN2O", "S_O2": "SO2", "X_AOB": "XAOB"},
+                 "S_N2O": "SN2O", "S_O2": "SO2", "X_AOB": "XAOB", "S_ALK": "SALK"},
         processes=PROCESSES,
+        scale={"S_ALK": 1e-3},
         differences={
             "temperature factor to six decimals": "exp(0.094) written as 1.098560",
             "growth's ammonium switch": "1e-9 g N/m3 for Table 3 footnote's 1e-12 (a "
             "near-step switch either way)",
             "q's are parameters": "q_AMO and q_HAO are parameters set to mu/Y (5.20 1/d) "
             "rather than computed from mu and Y",
+            "zero Celsius": "273.15 K in the two equilibria, where Hiatt & Grady's Eqs 3 "
+            "and 5 print 273",
+            "free nitrous acid as a fraction": "NO2 / (1 + K_A 10^pH), the acid's exact "
+            "share (pH_switch), where Hiatt & Grady's Eqs 4 and 5 print NO2 / (K_A 10^pH)",
         },
-        options={"theta_decimals": 6, "nh_floor": 1e-9, "own_q": True},
+        options={"theta_decimals": 6, "nh_floor": 1e-9, "own_q": True, "zero_celsius": 273.15,
+                 "plus_one": True},
         parameters={
-            "mu_AOB": "muAOB", "Y_AOB": "YAOB", "i_N_BM": "iN_BM", "eta_ND": "eta_AOB_ND",
-            "eta_NN": "eta_AOB_NN", "K_NH3": "K_NH3_AOB", "K_NH2OH": "K_NH2OH_AOB",
+            "mu_AOB": "muAOB", "Y_AOB": "YAOB", "i_NBM": "iN_BM", "eta_ND": "eta_AOB_ND",
+            "eta_NN": "eta_AOB_NN", "K_NH3_AOB": "K_NH3_AOB", "K_NH2OH": "K_NH2OH_AOB",
             "K_HNO2": "K_HNO2_AOB", "K_NO_HAO": "K_NO_AOB_HAO", "K_NO_NN": "K_NO_AOB_NN",
             "K_I_O2": "KI_O2_AOB", "K_O2_ND": "K_O2_AOB_ND", "K_O2_1": "K_O2_AOB_1",
             "K_O2_2": "K_O2_AOB_2", "q_AMO": "q_AOB_AMO", "q_HAO": "q_AOB_HAO",
@@ -56,7 +63,7 @@ def _correspondence(name=MODEL):
     )
     if name == MODEL:
         return corr
-    parameters = {k: v for k, v in corr.parameters.items() if k != "K_NH3"}
+    parameters = {k: v for k, v in corr.parameters.items() if k != "K_NH3_AOB"}
     return dataclasses.replace(
         corr,
         differences={**corr.differences, "AMO on total ammonium": "Monod in SNH4 with "
@@ -74,11 +81,11 @@ CONDITIONS = {"pH": 7.5}
 
 STATES = [
     {"S_NH": 8.0, "S_NH2OH": 0.5, "S_NO": 0.006, "S_NO2": 20.0, "S_N2O": 0.1, "S_O2": 0.8,
-     "X_AOB": 80.0},
+     "X_AOB": 80.0, "S_ALK": 5.0},
     {"S_NH": 2.0, "S_NH2OH": 1.5, "S_NO": 0.02, "S_NO2": 60.0, "S_N2O": 0.2, "S_O2": 0.3,
-     "X_AOB": 120.0},
+     "X_AOB": 120.0, "S_ALK": 5.0},
     {"S_NH": 25.0, "S_NH2OH": 0.2, "S_NO": 0.0005, "S_NO2": 5.0, "S_N2O": 0.05, "S_O2": 1.5,
-     "X_AOB": 60.0},
+     "X_AOB": 60.0, "S_ALK": 5.0},
 ]
 
 
@@ -110,6 +117,7 @@ PLANTED = {
         'S_HNO2: "[SNO2] * pH_switch(pKa_HNO2)"', 'S_HNO2: "[SNO2]"'
     ),
     "NN stoichiometry": ("      SNO: -4.0", "      SNO: -2.0"),
+    "the AMO alkalinity": ('SALK: "(-1) * iCharge_SNHx"', 'SALK: "(-2) * iCharge_SNHx"'),
     "the fixed nitrous acid pKa (#1755)": (
         'pKa_HNO2: "2300.0 / ({T} * 2.302585092994046)"', 'pKa_HNO2: "3.4"'
     ),
