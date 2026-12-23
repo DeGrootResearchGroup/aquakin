@@ -43,6 +43,9 @@ class Correspondence:
         Keyword arguments of the reference's ``rates`` that reproduce a listed
         difference exactly (a rounded temperature factor), so the comparison
         stays at round-off.
+    conditions : dict
+        Model conditions besides the temperature, ``{name: value}`` (a pH),
+        which the reference takes through ``options``.
     extra : tuple
         Model reactions (and species) the reference does not hold, checked by
         another test: a model that extends a published one adds them. Every
@@ -60,6 +63,7 @@ class Correspondence:
     options: dict = field(default_factory=dict)
     parameters: dict = field(default_factory=dict)
     extra: tuple = ()
+    conditions: dict = field(default_factory=dict)
 
 
 def monod(s, k):
@@ -146,11 +150,12 @@ def distinct_scale(corr: Correspondence) -> dict:
     return {name: 1.0 + 0.01 * (k + 1) for k, name in enumerate(sorted(corr.parameters))}
 
 
-def model_terms(model, C, T_celsius: float, params=None):
+def model_terms(model, C, T_celsius: float, params=None, conditions=None):
     """The model's process rates (by reaction name), stoichiometric matrix and
     dC/dt at ``C`` and ``T_celsius``."""
     params = model.default_parameters() if params is None else params
     cond = {"T": jnp.asarray([T_celsius + 273.15])}
+    cond.update({n: jnp.asarray([v]) for n, v in (conditions or {}).items()})
     rates = np.asarray(model.rates(C, params, cond, 0))
     stoich = np.asarray(model.compute_stoich(params))
     dcdt = np.asarray(model.dCdt(C, params, cond, 0))
@@ -178,7 +183,7 @@ def compare(
     for name, factor in scale.items():
         params[model.param_index[corr.parameters[name]]] *= factor
     C = model_state(model, reference, corr, c)
-    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params))
+    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params), corr.conditions)
     ref_rates = reference.rates(c, T_celsius, scale=scale, **corr.options)
     ref_stoich = reference.stoichiometry(scale=scale)
     units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
