@@ -76,6 +76,7 @@ def digester_cstr_solution():
     return net, np.asarray(sol.ys[-1])
 
 
+@pytest.mark.validates("adm1", source="Rosen & Jeppsson 2006, the BSM2 digester steady state", against="reference_simulation")
 @pytest.mark.validation
 def test_adm1_reproduces_bsm2_digester_steady_state(digester_cstr_solution):
     """The CSTR settles onto the published BSM2 steady state to within 0.5% on

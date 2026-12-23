@@ -242,7 +242,7 @@ test that only executes the line.
 | new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |
-| new shipped model | `check_conservation` clean, a validation test against the published data |
+| new shipped model | `check_conservation` clean, a validation test against the published data, declared with `@pytest.mark.validates` (`tests/validation_coverage.py`) |
 | refactor with no behaviour change | no new test, but the existing ones must pass **unchanged**; editing a test in a refactor needs a stated reason. How to show behaviour was preserved: `CLAUDE.md`, *Behaviour-preserving refactors* |
 
 Run what you changed before handing off (`pytest path/to/test_file.py`, then the

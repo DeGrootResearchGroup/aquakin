@@ -116,6 +116,7 @@ def shipped_conversions():
         ("biomass", 1.0),
     ],
 )
+@pytest.mark.validates("asm3_2step_anammox", source="Strous et al. 1998, Table 3", against="measured")
 def test_conversion_ratio_matches_table_3(shipped_conversions, compound, n_atoms):
     """Each modelled conversion per mole of ammonium is within two s.d. of the
     measured ratio (Table 3, before reconciliation): nitrite consumed

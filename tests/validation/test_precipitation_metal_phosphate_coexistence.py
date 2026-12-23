@@ -86,6 +86,7 @@ def _on_the_line(model, C, ph):
     return float(np.log10(C[species.index("S_PO4")] * 1e-3))
 
 
+@pytest.mark.validates("precipitation_metal_phosphate_equilibrium", source="the strengite and Fe(OH)3 solubility products the module cites", against="closed_form")
 @pytest.mark.parametrize("ph", PH_VALUES)
 def test_equilibrium_model_on_the_coexistence_line(equilibrium_model, ph):
     """``precipitation_equilibrium`` gives the closed-form dissolved P at pH 4-7."""

@@ -48,6 +48,7 @@ def _solve_unit():
     return net, np.asarray(sol.ys[-1])
 
 
+@pytest.mark.validates("adm1", source="Rosen & Jeppsson 2006, the BSM2 digester steady state", against="reference_simulation")
 def test_digester_unit_reproduces_bsm2_steady_state():
     net, C = _solve_unit()
     si = net.species_index
