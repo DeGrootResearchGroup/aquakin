@@ -8,11 +8,13 @@ covers the switches the others leave near saturation), and the temperatures
 are the two the paper tabulates its constants at, plus one between them.
 """
 
+from pathlib import Path
+
 import pytest
 
 import aquakin
 from tests.published import asm3 as published
-from tests.published_rhs import Correspondence, compare, planted_failures
+from tests.published_rhs import Correspondence, compare
 
 ASM3 = Correspondence(
     species={
@@ -134,9 +136,20 @@ PLANTED = {
 
 @pytest.mark.parametrize("plant", sorted(PLANTED))
 def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
-    """Each planted error fails the comparison somewhere."""
+    """Each planted error makes the comparison fail at some state and
+    temperature: proof that a passing comparison says something."""
     old, new = PLANTED[plant]
-    failures = planted_failures(
-        "asm3", old, new, tmp_path, published, ASM3, STATES, (10.0, 15.0, 20.0)
-    )
+    text = (Path(aquakin.__file__).parent / "models" / "asm3.yaml").read_text()
+    assert text.count(old) == 1
+    path = tmp_path / "asm3.yaml"
+    path.write_text(text.replace(old, new))
+    planted = aquakin.load_model_from_file(path)
+    failures = 0
+    for c in STATES:
+        for T in (10.0, 15.0, 20.0):
+            for scaled in (False, True):
+                try:
+                    compare(planted, published, ASM3, c, T, scaled)
+                except AssertionError:
+                    failures += 1
     assert failures > 0, f"the planted {plant} passed the comparison"
