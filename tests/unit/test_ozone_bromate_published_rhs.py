@@ -18,11 +18,10 @@ its stoichiometry in the bromine species.
   18 there selects 8.5e6 for OH + HCO3-, von Gunten & Hoigne's reaction 20.
 - **Ozone decay** (``O3_decay_OH``): Staehelin & Hoigne (1985), Environ. Sci.
   Technol. 19(12), 1206-1213, Schemes I and II: O3 + OH- (step 1) at k1 =
-  70 M-1 s-1 gives O2- and HO2, two radicals. Its rate is checked. Its
-  stoichiometry is a known difference, #1756, for the owner to decide: with no
-  promoter or initiator, eq 11a gives an ozone loss of 3 k1 [OH-][O3] (the
-  initiation and the O3 each O2- then consumes) and eqs 2 and 9 an OH
-  formation of 2 k1 [OH-][O3], where the model has 1 and 1.
+  70 M-1 s-1 gives O2- and HO2, two radicals. Its rate and stoichiometry are
+  checked: with no promoter or initiator, eq 11a gives an ozone loss of
+  3 k1 [OH-][O3] (the initiation and the O3 each O2- then consumes) and eqs 2
+  and 9 an OH formation of 2 k1 [OH-][O3] (#1756).
 
 Not covered, and why:
 
@@ -163,19 +162,15 @@ def test_the_carbonate_product_is_within_its_stated_bound(pH):
     assert _hco3_fraction(pH, exact=False) == pytest.approx(exact, rel=1.0001e-4)
 
 
-#: The ozone decay's stoichiometry: Staehelin & Hoigne (1985) eqs 11a and
-#: 2/9 against the model's, a known difference (#1756) the owner has not
-#: decided. When the model changes, this test fails: compare it with the
-#: published one then.
-O3_DECAY = {"published": {"O3": -3.0, "OH": 2.0}, "model (#1756)": {"O3": -1.0, "OH": 1.0}}
+#: The ozone decay's stoichiometry: Staehelin & Hoigne (1985) eqs 11a and 2/9.
+O3_DECAY = {"O3": -3.0, "OH": 2.0}
 
 
-def test_the_ozone_decay_stoichiometry_is_the_recorded_difference():
+def test_the_ozone_decay_has_the_published_stoichiometry():
     m, _ = _model_rates(7.5)
     S = np.asarray(m.compute_stoich(m.default_parameters()))[m.reaction_names.index("O3_decay_OH")]
     got = {s: S[m.species.index(s)] for s in ("O3", "OH")}
-    assert got == O3_DECAY["model (#1756)"]
-    assert got != O3_DECAY["published"]
+    assert got == O3_DECAY
 
 
 #: Errors planted in the model file: each must move a checked rate.

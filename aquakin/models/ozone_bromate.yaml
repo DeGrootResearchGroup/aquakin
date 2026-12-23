@@ -182,9 +182,14 @@ reactions:
   # ---------------- Indirect (OH-radical) pathway ----------------
   - name: O3_decay_OH
     description: >
-      Hydroxide-catalysed ozone decay producing OH radicals (lumped
-      representation of the Staehelin-Hoigne initiation chain). The effective
-      rate is k_dec * [O3] * [OH-]; [OH-] = 10**(pH - 14) at 25 deg C.
+      Hydroxide-catalysed ozone decay producing OH radicals, the Staehelin &
+      Hoigne (1985) initiation chain lumped into one reaction. O3 + OH- (step 1,
+      k_dec) gives two radicals, O2- and HO2; each O2- then reacts with a further
+      ozone molecule and becomes an OH radical (steps 2-4). With no promoter or
+      initiator, ozone is lost at 3 k_dec [OH-][O3] (their eq 11a) and OH formed
+      at 2 k_dec [OH-][O3] (eqs 2 and 9), hence 3 O3 consumed and 2 OH formed per
+      initiation; the model carries no O2- / HO2 or OH + O3 step to count either
+      twice. [OH-] = 10**(pH - 14) at 25 deg C.
     reference: "Staehelin & Hoigne (1985)"
     rate: "k_dec * [O3] * 10 ** ({pH} - 14)"
     units_acknowledged: "[OH-] is written 10 ** (pH - 14), its value in mol/L with the 1 mol/L reference left implicit, so the rate lacks the concentration unit k_dec (M-1 s-1) expects."
@@ -194,8 +199,8 @@ reactions:
         units: "M-1 s-1"
         bounds: [10.0, 200.0]
     stoichiometry:
-      O3: -1
-      OH: +1
+      O3: -3
+      OH: +2
 
   - name: OH_Br_oxidation
     description: "OH-radical oxidation of bromide to HOBr (indirect pathway)."
