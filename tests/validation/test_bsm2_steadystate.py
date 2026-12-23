@@ -66,7 +66,7 @@ def solved():
     return plant, sol
 
 
-@pytest.mark.validates("asm1", source="the BSM2 open-loop steady state (Gernaey et al. 2014)", against="reference_simulation")
+@pytest.mark.validates("asm1", source="the BSM2 open-loop steady state (Gernaey et al. 2014)", against="reference_simulation", parameters="published")
 @pytest.mark.validation
 def test_bsm2_activated_sludge_matches_reference(solved):
     plant, sol = solved
@@ -81,7 +81,7 @@ def test_bsm2_activated_sludge_matches_reference(solved):
     assert worst < 0.01, f"{worst_name} off by {worst:.1%} from BSM2 reference"
 
 
-@pytest.mark.validates("adm1", source="the BSM2 open-loop steady state (Gernaey et al. 2014)", against="reference_simulation")
+@pytest.mark.validates("adm1", source="the BSM2 open-loop steady state (Gernaey et al. 2014)", against="reference_simulation", parameters="published")
 @pytest.mark.validation
 def test_bsm2_digester_matches_reference(solved):
     plant, sol = solved

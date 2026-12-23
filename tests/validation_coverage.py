@@ -4,10 +4,12 @@
 data. A search of the validation tests for a model's name misses a model a test
 loads indirectly (``bsm2_asm1_model()``, a fixture chain) and counts a
 calibration check or an expected failure as a validation. So a validation test
-**declares** the shipped models it validates and against what, with a marker on
-the test function::
+**declares** the shipped models it validates, against what, and with which
+parameter values, with a marker on the test function::
 
-    @pytest.mark.validates("asm3", source="Koch et al. 2000, Table 3", against="measured")
+    @pytest.mark.validates(
+        "asm3", source="Koch et al. 2000, Table 3", against="measured", parameters="published"
+    )
 
 Two checks hold the declaration to the truth:
 
@@ -39,6 +41,13 @@ KINDS = {
 # The kinds that count as a validation of the model (#1630, "What counts as
 # validation").
 ACCEPTED = {"measured", "reference_simulation"}
+# Which parameter values the test runs, the values ``parameters=`` takes: a test
+# run on a paper's own set shows the model's structure, not its shipped
+# defaults, and the record says so (#1630, owner decision on parameter misses).
+PARAMETER_SETS = {
+    "shipped": "the model's shipped defaults",
+    "published": "the source's own published parameter set",
+}
 
 CALIBRATION_PREFIX = "test_calibration_check"
 
@@ -103,15 +112,16 @@ def _case_marks(decorator, aliases):
 
 
 def _declaration(call):
-    """The models, ``source`` and ``against`` of a ``validates`` mark, or an error."""
+    """The models, ``source``, ``against`` and ``parameters`` of a ``validates``
+    mark, or an error."""
     if not isinstance(call, ast.Call):
         return None, "is not called with the models it validates"
     models = [a.value for a in call.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
     if len(models) != len(call.args) or not models:
         return None, "must name its models as string literals"
     keywords = {k.arg: k.value for k in call.keywords}
-    if set(keywords) != {"source", "against"}:
-        return None, "takes exactly the keywords source= and against="
+    if set(keywords) != {"source", "against", "parameters"}:
+        return None, "takes exactly the keywords source=, against= and parameters="
     values = {}
     for key, node in keywords.items():
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
@@ -121,7 +131,10 @@ def _declaration(call):
         return None, "has an empty source="
     if values["against"] not in KINDS:
         return None, f"has against={values['against']!r}, not one of {sorted(KINDS)}"
-    return (models, values["source"], values["against"]), None
+    if values["parameters"] not in PARAMETER_SETS:
+        choices = sorted(PARAMETER_SETS)
+        return None, f"has parameters={values['parameters']!r}, not one of {choices}"
+    return (models, values["source"], values["against"], values["parameters"]), None
 
 
 def _tests(tree):
@@ -152,7 +165,7 @@ def scan_source(source, label, shipped):
     -------
     tuple of (list, list of str)
         ``(declarations, problems)``: each declaration is
-        ``(test, models, source, against)`` for a mark with no problem.
+        ``(test, models, source, against, parameters)`` for a mark with no problem.
     """
     tree = ast.parse(source)
     module_marks, aliases = _module_marks(tree)
@@ -182,12 +195,12 @@ def scan_source(source, label, shipped):
             if error:
                 problems.append(f"{where}: the validates mark {error}")
                 continue
-            models, cited, against = declared
+            models = declared[0]
             unknown = sorted(set(models) - set(shipped))
             if unknown:
                 problems.append(f"{where}: validates {unknown}, which are not shipped models")
                 continue
-            declarations.append((where, models, cited, against))
+            declarations.append((where, *declared))
     return declarations, problems
 
 
@@ -211,7 +224,7 @@ def scan_validation_marks(directory=VALIDATION_DIR, shipped=None):
 def unvalidated_counts(declarations, shipped):
     """``aquakin/models/<name>.yaml -> 1`` for each shipped model no accepted
     declaration names: the counts ``ratchet_problems`` compares."""
-    validated = {m for _, models, _, against in declarations if against in ACCEPTED for m in models}
+    validated = {m for _, models, _, against, _ in declarations if against in ACCEPTED for m in models}
     return {f"aquakin/models/{m}.yaml": 1 for m in shipped if m not in validated}
 
 

@@ -92,7 +92,7 @@ def scored_week():
     return plant, params, solution
 
 
-@pytest.mark.validates("asm1", source="Alex et al. 2008, BSM1 open-loop dry-weather results", against="reference_simulation")
+@pytest.mark.validates("asm1", source="Alex et al. 2008, BSM1 open-loop dry-weather results", against="reference_simulation", parameters="published")
 def test_the_average_effluent_is_the_published_one(scored_week):
     plant, _, solution = scored_week
     index = plant.units["tank1"].model.species_index
