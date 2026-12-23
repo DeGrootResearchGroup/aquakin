@@ -109,7 +109,7 @@ import aquakin
 from aquakin.plant import IdealClarifier, SetpointSplitter
 from aquakin.plant.influent import InfluentSeries
 
-pytestmark = [pytest.mark.validation, pytest.mark.slow]
+pytestmark = pytest.mark.validation
 
 T_PLANT = 273.15 + ref.T_CELSIUS
 #: The kLa (1/d) that holds each aerated tank near its oxygen setpoint: with
@@ -576,11 +576,6 @@ def removal_shares(model, run: Run) -> dict[str, float]:
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def influent():
     return characterize_influent()
 
@@ -608,6 +603,7 @@ def test_the_digitized_influent_carries_table_2s_loads():
     assert tkn == pytest.approx(342.0, rel=0.01)
 
 
+@pytest.mark.slow
 def test_the_tracer_test_is_reproduced_by_the_layout(asm1):
     # R1: the layout's residence-time distribution, with the tracer mass as
     # its only free scale, fits Fig. 4 within 1.25 times the authors' own fit,
@@ -622,6 +618,7 @@ def test_the_tracer_test_is_reproduced_by_the_layout(asm1):
     assert float(fine[np.argmax(np.interp(fine, t, response))]) == pytest.approx(0.10, abs=0.01)
 
 
+@pytest.mark.slow
 def test_the_sludge_balance_is_reproduced(run_c, run_p):
     # R2: the steady state on the averaged influent wastes the campaign's
     # sludge (19,535 kg COD) within 10 % with the calibrated values, 20 % with
@@ -631,6 +628,7 @@ def test_the_sludge_balance_is_reproduced(run_c, run_p):
     assert run_p.steady["waste_cod"] == pytest.approx(ref.WASTE_SLUDGE_COD_MEASURED, rel=0.20)
 
 
+@pytest.mark.slow
 def test_the_mean_effluent_ammonium_is_reproduced(run_c, run_p):
     # R3's bias part: the campaign-mean effluent SNH is within 1.0 g N/m3 of
     # the measured mean with the calibrated values, 2.5 with the shipped ones.
@@ -639,12 +637,14 @@ def test_the_mean_effluent_ammonium_is_reproduced(run_c, run_p):
     assert abs(errors(run_p, "SNH")["bias"]) <= 2.5
 
 
+@pytest.mark.slow
 def test_the_calibrated_run_follows_effluent_ss_as_well_as_the_authors(run_c):
     # R4: effluent S_S within 1.25 times the RMSE of the authors' own line.
     score = errors(run_c, "SS")
     assert score["rmse"] <= 1.25 * score["authors_rmse"]
 
 
+@pytest.mark.slow
 def test_the_cod_and_tkn_removals_are_described(asm1, run_c, run_p):
     # R6 for the removals it meets: CODtot, CODsol and TKN to >= 94 % of the
     # measured removal with the calibrated values (the authors' 99-100 %),
