@@ -29,8 +29,13 @@ that set comes from the same group.
 
 **Runs** (``hardenberg_targets.RUNS``):
 
-- A, asserted: Table 7's Hardenberg constants on the shipped equations (qPP
-  0.05, qGLY 1.09, gPP 0.25, KO_PAO and KO_H 0.7, KP_H 0.001).
+- A, asserted: the constants of the paper's Table 7, the rest shipped (qPP
+  0.05, qGLY 1.09, gPP 0.25, KO_PAO and KO_H 0.7, KP_H 0.001), on the shipped
+  equations.
+- A', recorded beside A: the paper's whole published set (van Veldhuizen et
+  al. 1999, Table 3, and ASM2, with the paper's temperature coefficients)
+  wherever it has a shipped counterpart, with Table 7 on top. Defined after
+  A had been run, so A stays the asserted case.
 - B, the shipped defaults, scored against the measurements under the same
   bands, misses included.
 - Recorded, not run in CI (``reproduce_recorded_cases``): A2 (A with the
@@ -57,6 +62,13 @@ their bands reaching zero: R3 PO4 (1.6 +/- 2.5), R3 NOx (1 +/- 1), R4 NH4
 (0.6 +/- 1.8), effluent PO4 (0.4 +/- 0.8). R1-R3 particulate COD and effluent
 NH4 have no standard deviation and are judged against the simulation only.
 
+**Scorecard, run A'** (the same bands and influent phosphorus; waste flow 209
+m3/d). Against the authors' simulation: 16 informative, 13 pass; the misses
+are R2 PO4 (9.4, band 5.7-8.5), R3 PO4 (1.54, band 0.96-1.44) and R3 NOx (2.64,
+band 1.52-2.28). Against the measurements: 9 informative, 8 pass; the miss is
+R2 NOx (0.37 against 0.2 +/- 0.1), and waste Ptot passes (281). A and A' each
+meet 8 of the 9 measured quantities, but not the same 8.
+
 **Scorecard, run B** (the shipped defaults) against the measurements: 9
 informative, 2 pass (R2 NH4 6.9 against 6.4 +/- 2.6; waste particulate COD
 8444 against 8574 +/- 1762). The misses, each with its distance outside the
@@ -71,7 +83,7 @@ the runs do not separate):
 - R2 PO4 2.8 against 7.4 +/- 3.9 (0.7 below): A2 5.4;
 - R4 Ptot 164 against 155 +/- 6 (2.6 above): not by A2 (162); by run A's
   storage rates (161);
-- waste Ptot 294 against 268 +/- 17 (9 above): by no run (A 289).
+- waste Ptot 294 against 268 +/- 17 (9 above): by run A' (281), not A (289).
 
 **The change of equations** at this plant's storage fractions (R3 / R4: f_PHA
 0.027 / 0.018, f_PP 0.19, f_GLY 0.15), the 2001 rate (van Veldhuizen et al.
