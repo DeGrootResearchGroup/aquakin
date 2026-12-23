@@ -235,8 +235,9 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
 # k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 (p. 1239) read as OH
 # formed, at a 50 % or 100 % OH yield: 0.75e-4 to 1.5e-4 s-1. The decay
 # initiates at k_dec [OH-] = k_dec 1e-6 s-1 and forms 2 OH per initiation
-# (#1756), so OH forms at 2 k_dec 1e-6 s-1 and k_dec is 37.5 to 75. Read as ozone lost instead (3 per initiation), the 1.5e-4 gives
-# k_dec = 50, inside the range.
+# (#1756), so OH forms at 2 k_dec 1e-6 s-1 and k_dec is 37.5 to 75. Read as
+# ozone lost instead (3 per initiation), the 1.5e-4 gives k_dec = 50, inside
+# the range.
 OH_PATHWAY_BOUNDS = {
     "OH_Br_oxidation.k_OH_Br": (1.1e8, 1.1e10),
     "OH_HOBr_to_bromate.k_OH_HOBr": (1.0e9, 4.0e9),

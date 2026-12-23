@@ -167,7 +167,7 @@ radicals make, which the model does not have.
 
 Calibration check (Haag & Hoigné Fig. 4). The default k_red of 330 gives
 0.89–1.28 of the measured bromate. Fitted within the paper's own spread
-(280–430), it goes to 429, and the run then holds 10–14 µM more HOBr than
+(280–430), it goes to 428, and the run then holds 10–14 µM more HOBr than
 measured. The measured run loses about 17 µM more HOBr than its bromate
 accounts for, so the miss is in the data's bromine balance.
 ```
