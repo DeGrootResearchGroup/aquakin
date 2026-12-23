@@ -9,6 +9,8 @@ convention. A model declares a composition on every species or on none, and
 ``auto`` refuses to balance on an expression content.
 """
 
+import re
+
 import numpy as np
 import pytest
 
@@ -406,19 +408,21 @@ reactions:
     [
         ("", "i_N", r"whose unit cannot be derived \(a parameter in it declares no readable unit\)"),
         ("kmol_N/kg_COD", "i_N", r"whose unit is N\.kmol/COD\.kg"),
+        ("1/d", "14 * i_N", r"whose unit is 1/d"),
     ],
-    ids=["unit cannot be derived", "not the expected ratio"],
+    ids=["unit cannot be derived", "not the expected ratio", "a number times neither"],
 )
 def test_a_content_read_as_written_warns_on_load(tmp_path, unit, content, found):
     """A content whose unit cannot be derived (its parameter declares none),
     or is not the ratio a content has (an amount of nitrogen per mass of COD,
-    with no molar mass), is read as written, and loading warns, naming the
-    species, the content, the unit found and the unit expected (issue #1725,
-    owner's decision). Both used to load silently."""
+    with no molar mass; nor a number times a content per mole), is read as
+    written, and loading warns, naming the species, the content, the unit
+    found and the unit expected (issue #1725, owner's decision). Each used to
+    load silently."""
     text = _CONTENT_UNITS_MODEL.format(value=0.086, unit=unit, content=content)
     with pytest.warns(
         aquakin.ModelFileWarning,
-        match=rf"species 'X' \(in 'kg_COD/m3'\) gives its N content as '{content}', {found}, "
+        match=rf"species 'X' \(in 'kg_COD/m3'\) gives its N content as '{re.escape(content)}', {found}, "
         r"where g/g is expected; it is read as written",
     ):
         aquakin.load_model_from_file(write_yaml(tmp_path, text))
