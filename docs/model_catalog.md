@@ -279,6 +279,22 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   AOB growth rate are Kaelin et al.'s pilot-plant set (Table 7); with them the
   nitrite peak is 1.5 against 4.5 g N/m³ measured with acetate, and 0.5
   against 2.5 without substrate.
+  **Nitrite build-up at about 20 °C.** With the shipped growth rates the NOB
+  have almost no margin at a sludge age of about 9 days and 20 °C, and on
+  BSM1 (20 °C, DO 2 g O₂/m³ in the aerated tanks, constant influent) they
+  wash out: over
+  150 days the NOB in the last tank fall from 60 to under 0.1 g COD/m³, and
+  effluent nitrite rises to 7.8 g N/m³ while nitrate falls to zero. This is
+  the source model's own behaviour, not an import error: the shipped
+  `muNOB` (0.65 d⁻¹) and NOB decay are Kaelin et al.'s (2009, Tables 2 and 7),
+  and in their pilot plant above 20 °C "the NOB get progressively washed out
+  … and nitrite started to accumulate", because the AOB's maximum net growth
+  rate is slightly above the NOB's. Kaelin et al. advise keeping the maximum
+  growth rates as calibration parameters: before using the model for a plant
+  at a short sludge age, calibrate `muNOB` (and `muAOB`) to its data.
+  `asm3_2step_n2o_nhx` behaves the same on BSM1 (effluent nitrite 7.1 g N/m³
+  after 150 days, NOB 60 → 1.4 g COD/m³); the anammox and comammox variants
+  were not run there.
   *(15 species, 19 reactions.)*
 
 `asm3_2step_n2o`
@@ -291,22 +307,44 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   pH 8.3 and 28 °C; at mainstream pH and temperature that affinity starves the
   AOB, so for a mainstream plant use `asm3_2step_n2o_nhx` (or `asmn_n2o`). The N₂O production
   rates are the HAO rate times the published reduction factors, so they follow
-  it with temperature. **Validation:** the three N₂O models reproduce the
-  N₂O emission factors of the Pocquet et al. (2016) nitritation batch tests
-  (Table 1), the data the paper calibrated on, so this is a calibration check
-  rather than an independent validation. Independent data show them failing at
-  low nitrite. In Peng et al. (2014), with nitrite under
-  2 mg N/L at pH 7.5, they give emission factors 2.5 to 6.5 times below the
-  measured 2.4–10.6 %, and an N₂O production rate that falls as dissolved oxygen
-  rises, where the measured one plateaus. They also underpredict the NO
-  emissions of Pocquet's batch tests about threefold. A calibration check
-  (fitted to the same data, so not a validation) shows the model cannot match
-  those tests' NO and N₂O together: raising the NO affinity of hydroxylamine
-  oxidoreductase about 2.7-fold matches the NO, but the N₂O then falls 30 %
-  short at high nitrite, and freeing more constants drives them to their
-  bounds. Their N₂O predictions
-  rest on high-nitrite (sidestream nitritation) data and do not carry over to
-  mainstream nitrite. *(18 species, 23 reactions.)*
+  it with temperature.
+
+  **Where the N₂O constants were fitted.** The N₂O constants (the NN and ND
+  reduction factors and the affinities of those pathways for hydroxylamine,
+  NO, free nitrous acid and oxygen) are Pocquet et al.'s (2016, Table 5),
+  calibrated on their batch tests (Table 1) of a nitritation culture with no
+  NOB: 27.9 °C, pH 8.3 ± 0.2 (8.4–8.6 by the tests' free nitrous acid), an
+  ammonium spike of 10.5 g N/m³, nitrite 10–120 g N/m³ (free nitrous acid
+  0.07–0.95 µg N/L) and DO 2 g O₂/m³. The three N₂O models reproduce those
+  tests' N₂O emission factors, the data the paper calibrated on, so this is a
+  calibration check rather than an independent validation. They give about a
+  third of the tests' NO emissions, and a calibration check (fitted to the
+  same data, so not a validation) shows they cannot match the NO and N₂O
+  together: raising the NO affinity of hydroxylamine oxidoreductase about
+  2.7-fold matches the NO, but the N₂O then falls 30 % short at high nitrite,
+  and freeing more constants drives them to their bounds.
+
+  **Independent data: the constants miss.** Run at each paper's measured
+  conditions with the AOB intermediates at pseudo-steady state, the three N₂O
+  models (`asm3_2step_n2o`, `asm3_2step_n2o_nhx`, `asmn_n2o`) give the same
+  emission factors, and all miss:
+  - Peng et al. (2014), 22.5 °C, pH 7.5, ammonium 18 and nitrite 0.5–1.5 g
+    N/m³, DO 0.2–3: 2.4 to 6.4 times below the measured 2.4–10.6 %, and the
+    modelled N₂O production falls as DO rises where the measured one
+    plateaus.
+  - Peng et al. (2015), the same laboratory, 22.5 °C, pH 7.5, ammonium 20 and
+    nitrite 3–50 g N/m³, DO 0.35–3.5: from a third to twice the measured
+    factors. Their dependence on DO has the measured shape, but from nitrite 3
+    to 50 the modelled factor rises 7 to 8 times against about twice measured.
+  - Law et al. (2013), an enriched AOB culture at 33 °C, pH 7.0, ammonium 500
+    and nitrite 50–1000 g N/m³, DO 0.55: 53–67 % against about 1 % measured.
+
+  So the N₂O predictions are supported only near Pocquet's conditions; away
+  from them, including mainstream nitrite, treat them as uncalibrated and fit
+  the N₂O constants to the plant's own data. Every AOB rate carries the same
+  temperature correction, so the emission factor does not change with
+  temperature in these models, and temperature does not explain the misses.
+  *(18 species, 23 reactions.)*
 
 `asm3_2step_n2o_nhx`
 : `asm3_2step_n2o` with ammonia oxidation written as Monod in **total
