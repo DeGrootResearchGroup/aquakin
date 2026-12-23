@@ -13,7 +13,7 @@ normally calibrated to the plant they describe, so a miss with the default
 constants is not, by itself, a sign of a wrong implementation. Nor does a miss
 that calibration closes prove the implementation right, which is why the first
 question is answered separately; independent checks of every model against its
-paper are being added (#1739). Where a model misses, a
+paper are being added (#1739), and `asm3`'s agrees to round-off. Where a model misses, a
 **calibration check** fits a few of its constants, within their published
 ranges, to the same data. If that closes the gap, the miss is one of constants,
 and calibrating to your own plant will deal with it. The misses that matter are
@@ -65,7 +65,7 @@ Agreement is with the default constants unless the row says otherwise.
 | `asm3_biop` | bio-P with ASM3; not for the anaerobic phase without calibration | **not validated**; one batch, anaerobic phase | default P release about twice measured; calibration closes it only in part |
 | `asm2d` | N and P removal plants | **benchmark only**; BSM1-P plant, 15 °C | effluent solids within 0.1 g/m³; ammonium 11–13 % high |
 | `asm2d_tud` | metabolic bio-P (PHA, glycogen) | **own source** (partly); lab SBRs, 20–25 °C, pH 7 | anaerobic plateaus within 10 %; 10–30 % misses elsewhere, all closed by calibration |
-| `asm2d_chemp` | ASM2d with iron dosing; not for residual phosphate at neutral pH | **not validated**; pH 4–7, 25 °C (chemistry only) | consistent with the closed form to 0.07 in saturation index |
+| `asm2d_chemp` | ASM2d with iron dosing; not for residual phosphate at neutral pH | **not validated**; closed form at pH 4–7, 25 °C; Szabó's ferric jar tests, 20 °C | consistent with the closed form to 0.07 in saturation index; residual phosphate a median 28 times measured |
 
 **[Nitrogen](validation_nitrogen.md)**
 
@@ -82,7 +82,7 @@ Agreement is with the default constants unless the row says otherwise.
 |---|---|---|---|
 | `adm1` | anaerobic digestion | **benchmark only**; BSM2 digester, 35 °C | steady state within 0.3–0.5 % |
 | `precipitation_struvite_calcite` | calcite and struvite | **own source** (calcite), **benchmark only** (struvite); 25 °C, pH 6–11.9 | calcite within the paper's 95 % bound; struvite within 0.11 pPs |
-| `precipitation_metal_phosphate` (all three) | iron phosphate thermodynamics; not for residual phosphate at neutral pH | **not validated**; pH 4–7, 25 °C | consistent with the closed form to 0.07 in log P |
+| `precipitation_metal_phosphate` (all three) | iron phosphate thermodynamics; not for residual phosphate at neutral pH | **not validated**; closed form at pH 4–7, 25 °C; Szabó's ferric jar tests, 20 °C | consistent with the closed form to 0.07 in log P; residual phosphate off by a factor of 4.3 (power-law form) to a median 28 (bounded form) |
 
 In the figures, measured data are black markers with their error bars, and a
 paper's own simulation a grey open marker. The default constants are a solid

@@ -4,22 +4,19 @@ How each shipped model of this family compares with published data. The
 evidence levels, the summary tables and how to read the figures are on
 [Model validation](model_validation.md).
 
-## asm1 and adm1
+## asm1
 
-**Evidence:** benchmark only. These are compared with the IWA benchmark
-plants' published reference results, not with measurements, so they have no
-figure here.
+**Evidence:** benchmark only. It is compared with the IWA benchmark plants'
+published reference results, not with measurements, so it has no figure here.
 
 **Implemented as published?** Yes, to the benchmarks' own precision:
 
-- BSM1 (`asm1`): the open-loop dry-weather week's flow-weighted effluent
-  within 0.05 % of every published average, the aeration and pumping energy
-  to every published digit, and the sludge production within 0.18 %; the
-  closed-loop steady state within 0.01 % in every tank.
-- BSM2 (`asm1` and `adm1` together): every key activated-sludge state within
-  1 %, the agreement the benchmark's own ring-test simulators reach; the
-  digester within 0.5 % and its methane within 0.2 %.
-- ADM1 alone, as the BSM2 digester: the steady state within 0.3 %.
+- BSM1: the open-loop dry-weather week's flow-weighted effluent within 0.05 %
+  of every published average, the aeration and pumping energy to every
+  published digit, and the sludge production within 0.18 %; the closed-loop
+  steady state within 0.01 % in every tank.
+- BSM2 (with `adm1` as the digester): every key activated-sludge state within
+  1 %, the agreement the benchmark's own ring-test simulators reach.
 - The benchmark units (the Takács settler and the primary clarifier) against
   independent transcriptions of their published equations, to rounding.
 
@@ -39,9 +36,12 @@ Fig. 4 is two of the respiration curves that confirmed it, and Fig. 5 the
 anoxic test its yields were identified from. The default constants are Gujer
 et al.'s (1999).
 
-**Implemented as published?** Partly checked: the nitrifier processes read
-the nitrifiers' own constants and have the published ASM3's signs (Henze et
-al. 2000), and Koch's set reproduces Koch's batch tests.
+**Implemented as published?** Yes. Every process rate, stoichiometric
+coefficient and species' dC/dt agrees to round-off with an independent
+transcription of ASM3 (Gujer et al. 1999, as corrected in Henze et al. 2000),
+at 10, 15 and 20 °C and at states where every switching function is away from
+0 and 1; six planted errors that conserve COD and nitrogen each fail that
+comparison. Koch's set also reproduces Koch's batch tests.
 
 **Does it describe the data?** With Koch's set, within the scatter of the
 points about the authors' own curve (0.7–1.2 times it). The default Gujer
@@ -66,9 +66,13 @@ coefficients. Fig. 3 is reached only with µH on its lower bound, so that miss
 is not one of constants.
 ```
 
-**Source.** Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000). Calibration
+**Sources.** Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000). Calibration
 and validation of activated sludge model no. 3 for Swiss municipal wastewater.
-*Water Res.* 34(14), 3580–3590.
+*Water Res.* 34(14), 3580–3590. Gujer, W., Henze, M., Mino, T. & van
+Loosdrecht, M. (1999). Activated Sludge Model No. 3. *Water Sci. Technol.*
+39(1), 183–193. Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000).
+*Activated Sludge Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and
+Technical Report No. 9.
 
 ## asm3_biop
 
@@ -96,6 +100,10 @@ temperature is not reported.
 The aerobic and anoxic uptake phases are not tested: across the unreported
 heterotroph biomass, slowly degradable COD and temperature, their misfit
 ranges from −7 to +25 g P/m³.
+
+A whole-plant check (Rieger's Tüffenwies pilot, Fig. 10) put 3 of 9 tank means
+inside bands set beforehand; it is not used as evidence: only the average
+influent is tabulated and the result flips with the wastage flow (#1630).
 
 **Source.** Rieger, L., Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2001).
 The EAWAG Bio-P module for activated sludge model No. 3. *Water Res.* 35(16),
