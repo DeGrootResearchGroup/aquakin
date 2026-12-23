@@ -1,5 +1,8 @@
 # asm3_2step_n2o and asm3_2step_n2o_nhx
 
+**Not yet verified rate by rate.** **Validated** on the batches its N₂O
+constants were fitted to; misses independent data, in both directions.
+
 ASM3 with two-step nitrification (Kaelin et al. 2009) and the two-pathway
 model of N₂O production by ammonium-oxidizing bacteria of Pocquet et al.
 (2016): nitrifier denitrification, which reduces free nitrous acid (HNO₂) to
@@ -74,6 +77,9 @@ bounds: calibration cannot match the NO and the N₂O together.
 ## Limits
 
 - The N₂O constants hold near Pocquet et al.'s conditions only.
+- The misses on independent data go both ways, too low at Peng et al.'s low
+  nitrite and far too high at Law et al.'s high nitrite, so no single scaling
+  of the N₂O production fixes them.
 - NO and N₂O cannot both be matched with one set of constants.
 
 ## Sources

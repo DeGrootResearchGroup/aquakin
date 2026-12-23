@@ -24,14 +24,16 @@ here is not untested: it carries the published model's record.
   benchmark** to its precision: `asm1` and `adm1` (BSM1, BSM2).
 - **Validated in the literature** (each page cites what was compared): `asm1`
   and the others, listed when their pages are written.
-- **Compared with measurements in aquakin:** `uv_h2o2` (independent data and
-  its source data), and `ozone_bromate`, `wats_sewer`, `asm3`, `asm2d_tud`,
-  `asm3_2step`, the anammox, comammox and N₂O models and calcite, each on the
-  data its constants came from. None yet follows a full-scale plant over time.
+- **Compared with measurements in aquakin, and met** on the data each one's
+  constants came from: `ozone_bromate`, `wats_sewer`, `asm3`, `asm2d_tud`,
+  `asm3_2step`, the anammox, comammox and N₂O models and calcite; `uv_h2o2`
+  on independent data too. None yet follows a full-scale plant over time.
+- **Compared with measurements in aquakin, and missed:** the N₂O models on
+  independent data, and the `precipitation_metal_phosphate` models and
+  `asm2d_chemp`'s chemistry on Szabó et al.'s chemical-P experiments (not yet
+  tests).
 - **No measured comparison here, and little published:**
-  `asm1_ammonia_limitation`, `asm2d_chemp` and the
-  `precipitation_metal_phosphate` models, whose comparison with Szabó's
-  measurements misses.
+  `asm1_ammonia_limitation`.
 
 ## Reading the results
 
@@ -40,8 +42,8 @@ are calibrated to the plant they describe. It is not, by itself, a sign of a
 wrong implementation, which is why verification is answered separately. Where
 a model misses, a **calibration check** fits a few of its constants, within
 their published ranges, to the same data. If that closes the gap, the miss is
-one of constants, and calibrating to your own plant will deal with it; the
-misses that matter are the ones calibration does not close.
+one of constants, and calibration to your own plant can close it; the misses
+that matter are the ones calibration does not close.
 
 The comparisons are the tests under `tests/validation/` (validation) and
 `tests/unit/test_*_published_rhs.py` (rate-by-rate verification). Each figure

@@ -1,5 +1,9 @@
 # asm1
 
+**Verified** against the BSM1 and BSM2 benchmarks to their published precision.
+**Validated in the literature** by calibration at full scale; not yet compared
+with measurements here.
+
 IWA Activated Sludge Model No. 1 (Henze et al. 1987, in the form of Henze et
 al. 2000), with the BSM temperature factors. Part of
 [Verification and validation](model_validation.md).
