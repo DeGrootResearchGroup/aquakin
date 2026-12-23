@@ -159,6 +159,9 @@ jobs:
     name: test integrity
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read             # the PR's labels, read live
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -171,19 +174,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Each approval label is read into the environment and becomes one
-      # argument: a flag interpolated on a line of its own is run as a command
-      # of its own, and the script never sees it
-      # (tests/unit/test_ci_approval_labels.py).
+      # The approval labels are read live (scripts/pr_labels.sh says why), and
+      # each becomes one argument (tests/unit/test_ci_approval_labels.py).
       - name: Refuse a weakened test
         env:
           BASE_REF: ${{ github.base_ref }}
-          WEAKENING_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved') }}
-          NUMBERS_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'numbers-changed-approved') }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          labels=$(scripts/pr_labels.sh)
           args=(--base "origin/$BASE_REF")
-          if [ "$WEAKENING_APPROVED" = true ]; then args+=(--report-only); fi
-          if [ "$NUMBERS_APPROVED" = true ]; then args+=(--numbers-approved); fi
+          if grep -qx 'test-weakening-approved' <<< "$labels"; then args+=(--report-only); fi
+          if grep -qx 'numbers-changed-approved' <<< "$labels"; then args+=(--numbers-approved); fi
           python scripts/check_test_integrity.py "${args[@]}"
 
       # Runs even when the step above failed, so one run reports both. A
@@ -207,6 +210,9 @@ jobs:
     name: bug fix test
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read             # the PR's labels, read live
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -242,10 +248,16 @@ jobs:
 
       - name: Run the fix's tests on the code before the fix
         if: steps.fix.outputs.is_fix == 'true'
-        run: >-
-          python scripts/check_fix_fails_on_base.py --base "origin/${{ github.base_ref }}"
-          ${{ contains(github.event.pull_request.labels.*.name, 'untested-fix-approved')
-              && '--report-only' || '' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(scripts/pr_labels.sh)
+          args=(--base "origin/$BASE_REF")
+          if grep -qx 'untested-fix-approved' <<< "$labels"; then args+=(--report-only); fi
+          python scripts/check_fix_fails_on_base.py "${args[@]}"
 
   # ---- Mutation testing of the expression languages (pull requests only) ------
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
@@ -986,7 +998,7 @@ jobs:
           set -o pipefail
           # Read whole before grep: `grep -q` stops at its first match, and
           # under pipefail the writer's SIGPIPE would read as "no label".
-          labels=$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')
+          labels=$(scripts/pr_labels.sh)
           args=()
           if grep -qx 'full-ci' <<< "$labels"; then args+=(--labelled); fi
           gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \

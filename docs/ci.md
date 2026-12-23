@@ -106,7 +106,9 @@ nor concentrating it in a few files makes the whole suite fast.
   a change that the checks exist to stop. Both jobs are required through
   `fast gate`, which needs them (a push to `main` skips them, which the gate
   accepts). Because they run on the `labeled` event, applying an approval
-  label re-runs `fast gate`, which then passes on the approved report.
+  label re-runs `fast gate`, which then passes on the approved report. They read
+  the labels live (`scripts/pr_labels.sh`, as `fast gate` does for `full-ci`),
+  so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
   (`pyproject.toml`): the expression languages, pure Python whose tests run in
