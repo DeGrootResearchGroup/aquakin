@@ -74,6 +74,10 @@ NOT_A_MODEL_VALIDATION = {
     "tests/validation/test_plantwide_nitrite_bsm1.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_primclar_vs_bsm2_reference.py": "the primary clarifier unit against BSM2",
     "tests/validation/test_takacs_vs_bsm1_reference.py": "the Takacs settler unit against BSM1",
+    "tests/validation/test_uv_h2o2_audenaert.py": (
+        "every rule against the measurements misses, as the published model does; recorded, "
+        "not evidence (#1630, step 7)"
+    ),
 }
 
 SHIPPED = ("asm1", "adm1")
