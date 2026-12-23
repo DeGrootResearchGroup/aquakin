@@ -266,14 +266,55 @@ def test_a_merge_ticks_its_steps_and_comments_what_remains(capsys):
     assert "Remaining: 3." in capsys.readouterr().out
 
 
-def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close():
-    body = STEPS.replace("- [ ] 3.", "- [x] 3.")
-    github = FakeGitHub([issue(5, body)])
-    _merge("Part of #5: steps 2, 7", github)
-    assert github.log[1] == ("label", 5, "ready-to-close")
+LAST_STEP = STEPS.replace("- [ ] 3.", "- [x] 3.")
+
+
+def test_the_merge_that_ticks_the_last_step_closes_the_issue():
+    github = FakeGitHub([issue(5, LAST_STEP)])
+    _merge("Part of #5: step 2", github)
+    assert github.log[1] == ("edit", 5, {"state": "closed", "state_reason": "completed"})
     comment = github.log[2][2]
-    assert "The issue has no step 7" in comment
-    assert "Remaining: none. Every step is ticked" in comment
+    assert "Remaining: none. Every step is ticked, so this issue is closed." in comment
+    assert len(github.log) == 3
+
+
+@pytest.mark.parametrize(
+    ("reference", "body", "said"),
+    [
+        ("steps 2, 7", LAST_STEP, "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 7", LAST_STEP.replace("[ ]", "[x]"), "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 2 (in part)", LAST_STEP.replace("[ ]", "[x]"), "left unticked. Remaining: none."),
+        ("step 2", LAST_STEP + "\nBefore release:\n- [ ] ask the users\n", "Remaining: 4."),
+    ],
+)
+def test_an_issue_stays_open_when_a_box_is_unticked_or_the_reference_disagrees_with_it(reference, body, said):
+    github = FakeGitHub([issue(5, body)])
+    _merge(f"Part of #5: {reference}", github)
+    assert github.issues[5]["state"] == "open"
+    assert github.log[-1][2].endswith(said)
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "state"),
+    [
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3."), "closed"),
+        (lambda body: STEPS.replace("- [ ] 3.", "- [x] 3."), "open"),
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3.") + "- [ ] 4. fourth\n", "open"),
+    ],
+    ids=["the last step is ticked", "the tick is lost", "a step is added"],
+)
+def test_the_issue_is_closed_on_its_description_as_it_is_after_the_tick(meanwhile, state):
+    """Someone else edits the issue between the tick and the decision."""
+
+    class Racing(FakeGitHub):
+        def edit_issue(self, number, **fields):
+            super().edit_issue(number, **fields)
+            if "body" in fields:
+                self.issues[number]["body"] = meanwhile(self.issues[number]["body"])
+
+    github = Racing([issue(5, STEPS)])
+    _merge("Part of #5: step 2", github)
+    assert github.issues[5]["state"] == state
 
 
 def test_work_in_part_ticks_nothing():
@@ -515,7 +556,7 @@ def test_github_writes_send_their_payload_on_stdin(gh):
     github = refs.GitHub("o/r")
     github.edit_issue(5, body="new")
     github.comment(5, "done")
-    github.add_label(5, "ready-to-close")
+    github.add_label(5, "needs-type")
     assert github.create_issue("T", "B", ["l"]) == 12
     assert calls() == [
         "api -X PATCH repos/o/r/issues/5 --input -",
@@ -524,7 +565,7 @@ def test_github_writes_send_their_payload_on_stdin(gh):
         "api -X POST repos/o/r/issues --input -",
     ]
     assert stdin() == (
-        '{"body": "new"}{"body": "done"}{"labels": ["ready-to-close"]}'
+        '{"body": "new"}{"body": "done"}{"labels": ["needs-type"]}'
         '{"title": "T", "body": "B", "labels": ["l"]}'
     )
 
@@ -593,6 +634,11 @@ def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
         "issues": "write",
         "pull-requests": "read",
     }
+
+
+def test_merges_are_recorded_one_at_a_time_and_none_is_dropped():
+    """Without ``queue: max`` a group cancels its pending run when a third arrives."""
+    assert WORKFLOW["jobs"]["issue-progress"]["concurrency"] == {"group": "issue-progress", "queue": "max"}
 
 
 def test_the_audit_runs_weekly_and_on_demand_only():

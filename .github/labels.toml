@@ -198,12 +198,6 @@ description = "The integration or slow tests fail on the oldest supported Python
 # --- status ----------------------------------------------------------------
 
 [[label]]
-name = "ready-to-close"
-group = "status"
-color = "2cbe4e"
-description = "Every step is ticked; closing is the owner's decision"
-
-[[label]]
 name = "needs-type"
 group = "status"
 color = "fbca04"

@@ -77,10 +77,13 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # No concurrency group: a group holds one pending run and cancels it when a
-    # third arrives, losing that merge's ticks. Two merges editing one issue in
-    # the same seconds can still lose a tick; the audit lists it under
-    # "Finished but unticked".
+    # One merge at a time: two editing one issue's description at once would
+    # lose a tick, and with it the closing of the issue. `queue: max` keeps every
+    # waiting run (up to 100); by default a group cancels its pending run when a
+    # third arrives, losing that merge's ticks.
+    concurrency:
+      group: issue-progress
+      queue: max
     permissions:
       contents: read
       issues: write
