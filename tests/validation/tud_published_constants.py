@@ -13,10 +13,16 @@ parameters used are the same as in ASM2"); for the heterotroph, nitrifier and
 hydrolysis constants, ASM2's typical values as the IWA report reproduces them
 (Henze et al. 2000, STR 9: Table 4.2 and the heterotroph, hydrolysis and
 nitrifier rows of Table 4.3, which ASM2d keeps from ASM2). All at 20 degC.
-Written down, and committed, before the run that uses it.
+Written down, and committed, before the run that uses it. The temperature
+coefficients (``PUBLISHED_THETA``) were added after the first run of A', when
+a re-reading of the paper's model section found them unmapped.
 """
 
+import functools
+import math
 from dataclasses import dataclass
+
+import aquakin
 
 
 @dataclass(frozen=True)
@@ -104,4 +110,66 @@ def published_set():
     for e in MAPPING:
         if e.mapped and e.paper_value is not None:
             out[e.shipped] = e.paper_value * _UNIT.get(e.shipped, 1.0)
+    return out
+
+
+#: The paper's temperature coefficients where they differ from the shipped ones,
+#: as theta in ``k(T) = k20 * theta**(T - 20 degC)``. van Veldhuizen et al.
+#: (1999, p. 3461) write ``r_T = r_293 exp(theta (T - 293))``: "temperature
+#: coefficients for the PAO kinetics are taken the same as for heterotrophic
+#: growth, i.e. theta = 0.069", and "the affinity constants are considered to be
+#: independent of temperature". The shipped model gives the PAO rates Meijer's
+#: (2004) coefficients and K_X a coefficient of -0.110, where ASM2 has K_X 0.10
+#: at both 20 and 10 degC (STR 9, Table 4.3). The other ASM2 rates (q_h, mu_H,
+#: q_fe, b_H, mu_AUT, b_AUT) carry ASM2's 20 and 10 degC values in the shipped
+#: model already. ``qAc_NO`` has no 1999 counterpart and keeps its coefficient.
+PUBLISHED_THETA = {
+    "qAc": math.exp(0.069),
+    "qPHA": math.exp(0.069),
+    "qGLY": math.exp(0.069),
+    "qPP": math.exp(0.069),
+    "mAN": math.exp(0.069),
+    "KX": 1.0,
+}
+
+
+@functools.cache
+def _shipped_theta():
+    """The shipped model's temperature coefficient of each corrected constant."""
+    model = aquakin.load_model("asm2d_tud")
+    names = {index: name for name, index in model.param_index.items()}
+    return {names[int(i)]: math.exp(float(ln_theta)) for i, ln_theta, _, _ in model.temperature_corrections}
+
+
+def at_published_temperature(values, temperature_c, *, given_at_temperature=()):
+    """
+    ``values`` with the paper's temperature dependence at ``temperature_c``.
+
+    The shipped model corrects each constant with its own coefficient. Each
+    constant of ``PUBLISHED_THETA`` is rescaled so that, corrected that way, it
+    takes at ``temperature_c`` the value the paper's coefficient gives its
+    20 degC value: ``k20 * (theta_paper / theta_shipped)**(T - 20)``.
+
+    Parameters
+    ----------
+    values : dict
+        Constants at 20 degC, holding every constant of ``PUBLISHED_THETA``
+        that is not in ``given_at_temperature``.
+    temperature_c : float
+        The plant's temperature (degC).
+    given_at_temperature : tuple of str
+        Constants the paper gives at the plant's temperature, already carried
+        to 20 degC with the shipped coefficient: their value at
+        ``temperature_c`` is the paper's whatever the coefficient, so they are
+        left as they are.
+
+    Returns
+    -------
+    dict
+    """
+    shipped = _shipped_theta()
+    out = dict(values)
+    for name, theta in PUBLISHED_THETA.items():
+        if name not in given_at_temperature:
+            out[name] = out[name] * (theta / shipped[name]) ** (temperature_c - 20.0)
     return out

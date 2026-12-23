@@ -12,7 +12,8 @@ run of the model.
 
 from dataclasses import dataclass
 
-from tests.validation.tud_published_constants import published_set
+from tests.validation.holten_plant import T_CELSIUS
+from tests.validation.tud_published_constants import at_published_temperature, published_set
 
 ZONES = ("anaerobic", "anoxic", "simultaneous", "aerobic")
 VARIABLES = ("NH4", "NO3", "PO4")
@@ -113,12 +114,27 @@ RUNS = {"A": RUN_A, "A2": RUN_A2, "before": RUN_BEFORE, "B": RUN_B}
 #: Run A took only the calibrated values and the shipped rest; A' was defined
 #: after run A had failed (no run nitrified), because "the authors' constants"
 #: means every constant of theirs that has a shipped counterpart.
-RUN_A_PRIME = {**published_set(), **RUN_A}
+#: The paper's temperature coefficients (``PUBLISHED_THETA``) are applied at the
+#: plant's 12 degC; k_PP (0.07) is the paper's 12 degC value already, and q_fe's
+#: coefficient is the shipped one.
+RUN_A_PRIME = at_published_temperature(
+    {**published_set(), **RUN_A}, T_CELSIUS, given_at_temperature=("qPP",)
+)
+#: The first run of A', on record: the published set with the shipped
+#: temperature coefficients, before they were found unmapped.
+RUN_A_PRIME_SHIPPED_THETA = {**published_set(), **RUN_A}
 #: Diagnostics, recorded and not asserted: the nitrifiers' phosphate affinity
 #: at Hardenberg's 0.001, which is post hoc here.
 RUN_A_PRIME_KP = {**RUN_A_PRIME, "KP_H": 0.001}
 RUN_B_KP = {"KP_H": 0.001}
-RUNS.update({"A_prime": RUN_A_PRIME, "A_prime_KP": RUN_A_PRIME_KP, "B_KP": RUN_B_KP})
+RUNS.update(
+    {
+        "A_prime": RUN_A_PRIME,
+        "A_prime_shipped_theta": RUN_A_PRIME_SHIPPED_THETA,
+        "A_prime_KP": RUN_A_PRIME_KP,
+        "B_KP": RUN_B_KP,
+    }
+)
 
 #: The influent's organic phosphorus: the shipped contents (main case) and
 #: Hardenberg's inferred 0.0038 (a full second run). Nothing measured at Holten

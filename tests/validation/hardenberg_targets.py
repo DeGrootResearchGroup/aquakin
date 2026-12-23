@@ -9,7 +9,8 @@ number and every tolerance here was fixed before the first run of the model.
 
 from dataclasses import dataclass
 
-from tests.validation.tud_published_constants import published_set
+from tests.validation.hardenberg_plant import T_CELSIUS
+from tests.validation.tud_published_constants import at_published_temperature, published_set
 
 
 @dataclass(frozen=True)
@@ -97,8 +98,12 @@ RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
 #: kept the shipped values of constants the paper also gives. Recorded beside A.
 #: Table 7's eta_PNO3 (0.8) is written out: run A omitted it, the shipped value
 #: being 0.8 already, but the published set's 0.5 would otherwise replace it.
-RUN_A_PRIME = {**published_set(), **RUN_A, "etaNO_PAO": 0.8}
-RUNS["A_prime"] = RUN_A_PRIME
+#: The paper's temperature coefficients (``PUBLISHED_THETA``) are applied at the
+#: plant's 17.6 degC, Table 7's k_PP and k_GLY being 20 degC values.
+RUN_A_PRIME = at_published_temperature({**published_set(), **RUN_A, "etaNO_PAO": 0.8}, T_CELSIUS)
+#: The first run of A', on record: the shipped temperature coefficients.
+RUN_A_PRIME_SHIPPED_THETA = {**published_set(), **RUN_A, "etaNO_PAO": 0.8}
+RUNS.update({"A_prime": RUN_A_PRIME, "A_prime_shipped_theta": RUN_A_PRIME_SHIPPED_THETA})
 #: The main case asserted: run A with S and R2 as two tanks at 17.6 degC.
 ASSERTED_RUN = "A"
 
