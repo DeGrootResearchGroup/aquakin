@@ -40,6 +40,10 @@ class Correspondence:
         Keyword arguments of the reference's ``rates`` that reproduce a listed
         difference exactly (a rounded temperature factor), so the comparison
         stays at round-off.
+    parameters : dict
+        ``{reference constant: model parameter}``: the constants
+        :func:`compare` moves apart with ``scaled=True``, so that two constants
+        the paper gives the same value cannot stand in for each other.
     """
 
     species: dict
@@ -47,6 +51,65 @@ class Correspondence:
     scale: dict = field(default_factory=dict)
     differences: dict = field(default_factory=dict)
     options: dict = field(default_factory=dict)
+    parameters: dict = field(default_factory=dict)
+
+
+def balanced_matrix(species, processes, given: dict, unknowns: dict, balances: dict,
+                    observable=None) -> np.ndarray:
+    """A published process matrix whose open coefficients the paper leaves to
+    its conservation rows (the x_j, y_j, z_j of a Gujer table), solved here.
+
+    Parameters
+    ----------
+    species, processes : sequence of str
+        The matrix's columns and rows, in the paper's order.
+    given : dict
+        ``{process: {species: value}}``: each row's printed coefficients.
+    unknowns : dict
+        ``{process: (unknown, ...)}``: each row's open coefficients, each an
+        entry of ``balances``'s ``"carries"``: a species name, or a name of
+        ``pairs`` (a coefficient ``x`` that is ``-x`` on one species and
+        ``+x`` on another, as N2 and nitrate).
+    balances : dict
+        ``{"rows": {balance: {species: content}}, "solves": {unknown: balance},
+        "pairs": {name: (minus species, plus species)}}``: the conserved
+        quantities, which balance each kind of unknown closes, and the pairs.
+    observable : dict, optional
+        ``{"species": name, "content": {species: weight}}``: an observable
+        column (suspended solids) set to the content of the rest of its row.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``(len(processes), len(species))``.
+    """
+    index = {s: n for n, s in enumerate(species)}
+    rows = {
+        name: np.array([content.get(s, 0.0) for s in species])
+        for name, content in balances["rows"].items()
+    }
+    pairs = balances.get("pairs", {})
+    out = np.zeros((len(processes), len(species)))
+    for j, process in enumerate(processes):
+        row = np.zeros(len(species))
+        for s, value in given[process].items():
+            row[index[s]] = value
+        open_ = unknowns.get(process, ())
+        if open_:
+            basis = np.zeros((len(species), len(open_)))
+            for k, u in enumerate(open_):
+                if u in pairs:
+                    minus, plus = pairs[u]
+                    basis[index[minus], k], basis[index[plus], k] = -1.0, 1.0
+                else:
+                    basis[index[u], k] = 1.0
+            comp = np.stack([rows[balances["solves"][u]] for u in open_])
+            row = row + basis @ np.linalg.solve(comp @ basis, -comp @ row)
+        if observable is not None:
+            weights = np.array([observable["content"].get(s, 0.0) for s in species])
+            row[index[observable["species"]]] = weights @ row
+        out[j] = row
+    return out
 
 
 def model_state(model, reference, corr: Correspondence, c: dict) -> jnp.ndarray:
@@ -57,6 +120,12 @@ def model_state(model, reference, corr: Correspondence, c: dict) -> jnp.ndarray:
         if name in c:
             values[corr.species[name]] = c[name] * corr.scale.get(name, 1.0)
     return model.concentrations(values)
+
+
+def distinct_scale(corr: Correspondence) -> dict:
+    """A factor for each of ``corr.parameters``, all different (1.01 to about
+    1.5), so that every scaled constant takes a value no other one has."""
+    return {name: 1.0 + 0.01 * (k + 1) for k, name in enumerate(sorted(corr.parameters))}
 
 
 def model_terms(model, C, T_celsius: float, params=None):
@@ -70,19 +139,31 @@ def model_terms(model, C, T_celsius: float, params=None):
     return dict(zip(model.reaction_names, rates, strict=True)), stoich, dcdt
 
 
-def compare(model, reference, corr: Correspondence, c: dict, T_celsius: float) -> None:
+def compare(
+    model, reference, corr: Correspondence, c: dict, T_celsius: float, scaled: bool = False
+) -> None:
     """Assert the model computes the reference's rates, stoichiometry and
     dC/dt at reference concentrations ``c`` and ``T_celsius``, to :data:`RTOL`.
+
+    With ``scaled``, both sides first multiply each of ``corr.parameters`` by
+    its :func:`distinct_scale` factor (a rate constant's value at every
+    temperature), so a constant used in place of another of equal default
+    value is caught.
 
     Raises
     ------
     AssertionError
         Naming the first process or species that differs.
     """
-    rates, stoich, dcdt = model_terms(model, model_state(model, reference, corr, c), T_celsius)
-    ref_rates = reference.rates(c, T_celsius, **corr.options)
-    ref_stoich = reference.stoichiometry()
-    scale = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
+    scale = distinct_scale(corr) if scaled else {}
+    params = np.asarray(model.default_parameters()).copy()
+    for name, factor in scale.items():
+        params[model.param_index[corr.parameters[name]]] *= factor
+    C = model_state(model, reference, corr, c)
+    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params))
+    ref_rates = reference.rates(c, T_celsius, scale=scale, **corr.options)
+    ref_stoich = reference.stoichiometry(scale=scale)
+    units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
     cols = [model.species.index(corr.species[s]) for s in reference.SPECIES]
     rows = [model.reaction_names.index(corr.processes[p]) for p in reference.PROCESSES]
     assert sorted(rows) == list(range(len(model.reaction_names))), "unmapped processes"
@@ -91,12 +172,12 @@ def compare(model, reference, corr: Correspondence, c: dict, T_celsius: float) -
         np.testing.assert_allclose(got, ref_rates[j], rtol=RTOL, err_msg=f"rate of {process}")
         np.testing.assert_allclose(
             stoich[rows[j], cols],
-            ref_stoich[j] * scale,
+            ref_stoich[j] * units,
             rtol=RTOL,
-            atol=RTOL * np.abs(ref_stoich[j] * scale).max(),
+            atol=RTOL * np.abs(ref_stoich[j] * units).max(),
             err_msg=f"stoichiometry of {process}",
         )
-    expected = (ref_stoich.T @ ref_rates) * scale
+    expected = (ref_stoich.T @ ref_rates) * units
     np.testing.assert_allclose(
         dcdt[cols], expected, rtol=RTOL, atol=RTOL * np.abs(expected).max(), err_msg="dC/dt"
     )

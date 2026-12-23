@@ -47,6 +47,17 @@ ASM3 = Correspondence(
         "1.5**0.1 = 1.0413797...)",
     },
     options={"theta_decimals": 6},
+    parameters={
+        "k_H": "kH", "K_X": "KX", "k_STO": "qSTO", "eta_NOX": "etaNOX", "K_O2": "KO2",
+        "K_NOX": "KNOX", "K_S": "KS", "K_STO": "KSTO", "mu_H": "muH", "K_NH4": "KNH4",
+        "K_ALK": "KALK", "b_H_O2": "bH_O2", "b_H_NOX": "bH_NOX", "b_STO_O2": "bSTO_O2",
+        "b_STO_NOX": "bSTO_NOX", "mu_A": "muA", "K_A_NH4": "KA_NH4", "K_A_O2": "KA_O2",
+        "K_A_ALK": "KA_ALK", "b_A_O2": "bA_O2", "b_A_NOX": "bA_NOX",
+        "f_SI": "fSI", "Y_STO_O2": "YSTO_O2", "Y_STO_NOX": "YSTO_NOX", "Y_H_O2": "YH_O2",
+        "Y_H_NOX": "YH_NOX", "Y_A": "YA", "f_XI": "fXI", "i_N_SI": "iN_SI", "i_N_SS": "iN_SS",
+        "i_N_XI": "iN_XI", "i_N_XS": "iN_XS", "i_N_BM": "iN_BM", "i_SS_XI": "iSS_XI",
+        "i_SS_XS": "iSS_XS", "i_SS_BM": "iSS_BM", "i_SS_STO": "iSS_STO",
+    },
 )
 
 #: States (the paper's names and units) where each switch is away from 0 and
@@ -97,10 +108,13 @@ def test_the_transcription_reproduces_the_papers_numeric_matrix():
             assert got == pytest.approx(printed, abs=0.016), (process, compound)
 
 
+@pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))
-def test_asm3_computes_the_published_rates_and_right_hand_side(T, state):
-    compare(aquakin.load_model("asm3"), published, ASM3, STATES[state], T)
+def test_asm3_computes_the_published_rates_and_right_hand_side(T, state, scaled):
+    """At the default constants, and with every constant moved by its own
+    factor (``scaled``), so two the paper gives one value cannot be swapped."""
+    compare(aquakin.load_model("asm3"), published, ASM3, STATES[state], T, scaled)
 
 
 #: Errors planted in the model file, each of a kind that conserves COD and N
@@ -114,6 +128,9 @@ PLANTED = {
         "rate: \"bA_NOX * Monod_KO2 * Monod_SNOX * [XA]\"",
     ),
     "temperature correction": ("theta: 1.110691", "theta: 1.12"),
+    "one constant for another of equal value": (
+        "rate: \"bSTO_O2 * Monod_SO2 * [XSTO]\"", "rate: \"bH_O2 * Monod_SO2 * [XSTO]\""
+    ),
 }
 
 
@@ -130,8 +147,9 @@ def test_the_comparison_fails_on_a_planted_error(tmp_path, plant):
     failures = 0
     for c in STATES:
         for T in (10.0, 15.0, 20.0):
-            try:
-                compare(planted, published, ASM3, c, T)
-            except AssertionError:
-                failures += 1
+            for scaled in (False, True):
+                try:
+                    compare(planted, published, ASM3, c, T, scaled)
+                except AssertionError:
+                    failures += 1
     assert failures > 0, f"the planted {plant} passed the comparison"

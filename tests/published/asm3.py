@@ -14,7 +14,7 @@ independent. Where the two printings differ, the 2000 one is taken:
 - **f_XI = 0.20**, the inert fraction of endogenous respiration, is in the
   2000 Table 8.2 and missing from the 1999 Table 4 (its Table 6 uses 0.20).
 - **K_A,NOX** in process 12 has no value in either table; the heterotrophs'
-  K_NOX = 0.5 g N/m3 is taken.
+  K_NOX is used in its place.
 
 The unknown coefficients x_j, y_j, z_j (oxygen or nitrate, ammonium,
 alkalinity) are what the tables say they are: the values that close COD,
@@ -24,6 +24,8 @@ table prints rounded as -4.57 and -1.71.
 """
 
 import numpy as np
+
+from tests.published_rhs import balanced_matrix
 
 #: The thirteen compounds of Table 5.1, in its order (X_SS, the suspended
 #: solids, is the observable row 4 and has no rate of its own here).
@@ -71,7 +73,6 @@ KINETIC = {
     "K_A_ALK": (0.5, 0.5),
     "b_A_O2": (0.05, 0.15),
     "b_A_NOX": (0.02, 0.05),
-    "K_A_NOX": (0.5, 0.5),  # no value in Table 8.1: K_NOX's
 }
 
 #: Table 8.2, the stoichiometric and composition constants (TSS basis).
@@ -98,56 +99,61 @@ COD_NO3 = -64.0 / 14.0
 COD_N2 = -24.0 / 14.0
 
 
-def kinetic_constants(T_celsius: float, theta_decimals: int | None = None) -> dict:
+def kinetic_constants(
+    T_celsius: float, theta_decimals: int | None = None, scale: dict | None = None
+) -> dict:
     """Table 8.1's constants at ``T_celsius``: at 10 or 20 degC the table's
     values, elsewhere Equation 6.1 through the two (exp(theta (T - 20)), with
     theta from Equation 6.2).
 
     ``theta_decimals`` rounds each factor exp(theta) to that many decimals, as
     a model that writes it as a number does (the paper's values are then
-    reproduced only to that rounding)."""
+    reproduced only to that rounding). ``scale`` multiplies a constant at
+    both temperatures."""
+    scale = scale or {}
     out = {}
     for name, (k10, k20) in KINETIC.items():
         factor = np.exp(np.log(k10 / k20) / (10.0 - 20.0))
         if theta_decimals is not None and k10 != k20:
             factor = round(float(factor), theta_decimals)
-        out[name] = k20 * factor ** (T_celsius - 20.0)
+        out[name] = scale.get(name, 1.0) * k20 * factor ** (T_celsius - 20.0)
     return out
 
 
-def _composition(p) -> np.ndarray:
-    """Table 5.1's conservative rows (ThOD, nitrogen, charge) over SPECIES."""
-    i = {s: n for n, s in enumerate(SPECIES)}
-    rows = np.zeros((3, len(SPECIES)))
-    for s, v in {"S_O2": -1.0, "S_I": 1.0, "S_S": 1.0, "S_N2": COD_N2, "S_NOX": COD_NO3,
-                 "X_I": 1.0, "X_S": 1.0, "X_H": 1.0, "X_STO": 1.0, "X_A": 1.0}.items():
-        rows[0, i[s]] = v
-    for s, v in {"S_I": p["i_N_SI"], "S_S": p["i_N_SS"], "S_NH4": 1.0, "S_N2": 1.0,
-                 "S_NOX": 1.0, "X_I": p["i_N_XI"], "X_S": p["i_N_XS"], "X_H": p["i_N_BM"],
-                 "X_A": p["i_N_BM"]}.items():
-        rows[1, i[s]] = v
-    for s, v in {"S_NH4": 1.0 / 14.0, "S_NOX": -1.0 / 14.0, "S_ALK": -1.0}.items():
-        rows[2, i[s]] = v
-    return rows
+def _balances(p) -> dict:
+    """Table 5.1's conservative rows (ThOD, nitrogen, charge), which balance
+    each kind of open coefficient closes, and the N2 / nitrate pair x_j."""
+    return {
+        "rows": {
+            "COD": {"S_O2": -1.0, "S_I": 1.0, "S_S": 1.0, "S_N2": COD_N2, "S_NOX": COD_NO3,
+                    "X_I": 1.0, "X_S": 1.0, "X_H": 1.0, "X_STO": 1.0, "X_A": 1.0},
+            "N": {"S_I": p["i_N_SI"], "S_S": p["i_N_SS"], "S_NH4": 1.0, "S_N2": 1.0,
+                  "S_NOX": 1.0, "X_I": p["i_N_XI"], "X_S": p["i_N_XS"], "X_H": p["i_N_BM"],
+                  "X_A": p["i_N_BM"]},
+            "charge": {"S_NH4": 1.0 / 14.0, "S_NOX": -1.0 / 14.0, "S_ALK": -1.0},
+        },
+        "solves": {"S_O2": "COD", "S_S": "COD", "NOX": "COD", "S_NH4": "N", "S_ALK": "charge"},
+        "pairs": {"NOX": ("S_N2", "S_NOX")},
+    }
 
 
-#: The given entries of each process's row in Table 5.1 (a constant's name or
-#: a number), and which compounds take the unknowns: ``"O2"`` for x_j on
-#: oxygen, ``"NOX"`` for x_j as -x_j on S_N2 and +x_j on S_NOX, ``"NH4"`` for
-#: y_j and ``"ALK"`` for z_j.
+#: Each process's printed entries in Table 5.1 (a constant's name, ``-1/`` or
+#: ``1/`` before one, or a number) and its open coefficients: x_j on oxygen,
+#: on S_S, or as the N2 / nitrate pair ``"NOX"``; y_j on ammonium; z_j on
+#: alkalinity.
 _ROWS = {
-    "hydrolysis": ({"S_I": "f_SI", "X_S": -1.0}, ("S_S", "NH4", "ALK")),
-    "aerobic_storage": ({"S_S": -1.0, "X_STO": "Y_STO_O2"}, ("O2", "NH4", "ALK")),
-    "anoxic_storage": ({"S_S": -1.0, "X_STO": "Y_STO_NOX"}, ("NOX", "NH4", "ALK")),
-    "aerobic_growth_H": ({"X_H": 1.0, "X_STO": "-1/Y_H_O2"}, ("O2", "NH4", "ALK")),
-    "anoxic_growth_H": ({"X_H": 1.0, "X_STO": "-1/Y_H_NOX"}, ("NOX", "NH4", "ALK")),
-    "aerobic_endogenous_H": ({"X_I": "f_XI", "X_H": -1.0}, ("O2", "NH4", "ALK")),
-    "anoxic_endogenous_H": ({"X_I": "f_XI", "X_H": -1.0}, ("NOX", "NH4", "ALK")),
-    "aerobic_respiration_STO": ({"X_STO": -1.0}, ("O2",)),
-    "anoxic_respiration_STO": ({"X_STO": -1.0}, ("NOX", "ALK")),
-    "aerobic_growth_A": ({"S_NOX": "1/Y_A", "X_A": 1.0}, ("O2", "NH4", "ALK")),
-    "aerobic_endogenous_A": ({"X_I": "f_XI", "X_A": -1.0}, ("O2", "NH4", "ALK")),
-    "anoxic_endogenous_A": ({"X_I": "f_XI", "X_A": -1.0}, ("NOX", "NH4", "ALK")),
+    "hydrolysis": ({"S_I": "f_SI", "X_S": -1.0}, ("S_S", "S_NH4", "S_ALK")),
+    "aerobic_storage": ({"S_S": -1.0, "X_STO": "Y_STO_O2"}, ("S_O2", "S_NH4", "S_ALK")),
+    "anoxic_storage": ({"S_S": -1.0, "X_STO": "Y_STO_NOX"}, ("NOX", "S_NH4", "S_ALK")),
+    "aerobic_growth_H": ({"X_H": 1.0, "X_STO": "-1/Y_H_O2"}, ("S_O2", "S_NH4", "S_ALK")),
+    "anoxic_growth_H": ({"X_H": 1.0, "X_STO": "-1/Y_H_NOX"}, ("NOX", "S_NH4", "S_ALK")),
+    "aerobic_endogenous_H": ({"X_I": "f_XI", "X_H": -1.0}, ("S_O2", "S_NH4", "S_ALK")),
+    "anoxic_endogenous_H": ({"X_I": "f_XI", "X_H": -1.0}, ("NOX", "S_NH4", "S_ALK")),
+    "aerobic_respiration_STO": ({"X_STO": -1.0}, ("S_O2",)),
+    "anoxic_respiration_STO": ({"X_STO": -1.0}, ("NOX", "S_ALK")),
+    "aerobic_growth_A": ({"S_NOX": "1/Y_A", "X_A": 1.0}, ("S_O2", "S_NH4", "S_ALK")),
+    "aerobic_endogenous_A": ({"X_I": "f_XI", "X_A": -1.0}, ("S_O2", "S_NH4", "S_ALK")),
+    "anoxic_endogenous_A": ({"X_I": "f_XI", "X_A": -1.0}, ("NOX", "S_NH4", "S_ALK")),
 }
 
 
@@ -161,41 +167,18 @@ def _value(entry, p) -> float:
     return p[entry]
 
 
-def _unknown(kind: str) -> np.ndarray:
-    i = {s: n for n, s in enumerate(SPECIES)}
-    v = np.zeros(len(SPECIES))
-    if kind == "NOX":
-        v[i["S_N2"]], v[i["S_NOX"]] = -1.0, 1.0
-    else:
-        v[i[{"O2": "S_O2", "NH4": "S_NH4", "ALK": "S_ALK"}.get(kind, kind)]] = 1.0
-    return v
-
-
-def stoichiometry(p=None) -> np.ndarray:
-    """Table 5.1 with Table 8.2's constants, shape ``(12, 13)``: each row's
-    unknowns solved from its COD, nitrogen and charge balances, and its
-    suspended solids (t_j) from row 4's composition."""
-    p = STOICHIOMETRIC if p is None else p
-    i = {s: n for n, s in enumerate(SPECIES)}
-    comp = _composition(p)
-    ss = np.zeros(len(SPECIES))
-    for s, k in {"X_I": "i_SS_XI", "X_S": "i_SS_XS", "X_H": "i_SS_BM",
-                 "X_STO": "i_SS_STO", "X_A": "i_SS_BM"}.items():
-        ss[i[s]] = p[k]
-    out = np.zeros((len(PROCESSES), len(SPECIES)))
-    for j, name in enumerate(PROCESSES):
-        given, unknowns = _ROWS[name]
-        row = np.zeros(len(SPECIES))
-        for s, entry in given.items():
-            row[i[s]] = _value(entry, p)
-        basis = np.stack([_unknown(u) for u in unknowns], axis=1)
-        # Only as many balances as unknowns: COD first, then N, then charge.
-        balances = comp[: len(unknowns)] if unknowns != ("NOX", "ALK") else comp[[0, 2]]
-        coef = np.linalg.solve(balances @ basis, -balances @ row)
-        row = row + basis @ coef
-        row[i["X_SS"]] = ss @ row
-        out[j] = row
-    return out
+def stoichiometry(scale: dict | None = None) -> np.ndarray:
+    """Table 5.1 with Table 8.2's constants (each multiplied by its ``scale``
+    factor), shape ``(12, 13)``: each row's open coefficients solved from its
+    COD, nitrogen and charge balances, and its suspended solids (t_j) from row
+    4's composition."""
+    p = {k: v * (scale or {}).get(k, 1.0) for k, v in STOICHIOMETRIC.items()}
+    given = {j: {s: _value(v, p) for s, v in row.items()} for j, (row, _) in _ROWS.items()}
+    unknowns = {j: open_ for j, (_, open_) in _ROWS.items()}
+    solids = {"X_I": p["i_SS_XI"], "X_S": p["i_SS_XS"], "X_H": p["i_SS_BM"],
+              "X_STO": p["i_SS_STO"], "X_A": p["i_SS_BM"]}
+    return balanced_matrix(SPECIES, PROCESSES, given, unknowns, _balances(p),
+                           {"species": "X_SS", "content": solids})
 
 
 def _m(s, k):
@@ -206,11 +189,13 @@ def _i(s, k):
     return k / (k + s)
 
 
-def rates(c: dict, T_celsius: float, theta_decimals: int | None = None) -> np.ndarray:
+def rates(
+    c: dict, T_celsius: float, theta_decimals: int | None = None, scale: dict | None = None
+) -> np.ndarray:
     """Table 6.1's twelve process rates at concentrations ``c`` (by
-    SPECIES name) and ``T_celsius`` (``theta_decimals``: see
+    SPECIES name) and ``T_celsius`` (``theta_decimals``, ``scale``: see
     :func:`kinetic_constants`)."""
-    k = kinetic_constants(T_celsius, theta_decimals)
+    k = kinetic_constants(T_celsius, theta_decimals, scale)
     so, snox, ss, snh, salk = c["S_O2"], c["S_NOX"], c["S_S"], c["S_NH4"], c["S_ALK"]
     xh, xs, xsto, xa = c["X_H"], c["X_S"], c["X_STO"], c["X_A"]
     sto = xsto / xh
@@ -228,5 +213,5 @@ def rates(c: dict, T_celsius: float, theta_decimals: int | None = None) -> np.nd
         k["b_STO_NOX"] * _i(so, k["K_O2"]) * _m(snox, k["K_NOX"]) * xsto,
         k["mu_A"] * _m(so, k["K_A_O2"]) * _m(snh, k["K_A_NH4"]) * _m(salk, k["K_A_ALK"]) * xa,
         k["b_A_O2"] * _m(so, k["K_A_O2"]) * xa,
-        k["b_A_NOX"] * _i(so, k["K_A_O2"]) * _m(snox, k["K_A_NOX"]) * xa,
+        k["b_A_NOX"] * _i(so, k["K_A_O2"]) * _m(snox, k["K_NOX"]) * xa,  # K_A,NOX: no value
     ])
