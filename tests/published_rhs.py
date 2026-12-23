@@ -12,9 +12,12 @@ with its reason, never a looser tolerance.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
+
+import aquakin
 
 #: The agreement expected of two evaluations of the same formula: round-off.
 RTOL = 1e-12
@@ -40,6 +43,13 @@ class Correspondence:
         Keyword arguments of the reference's ``rates`` that reproduce a listed
         difference exactly (a rounded temperature factor), so the comparison
         stays at round-off.
+    extra : tuple
+        Model reactions (and species) the reference does not hold, checked by
+        another test: a model that extends a published one adds them. Every
+        other model reaction must be mapped.
+    stoich_options : dict
+        Keyword arguments of the reference's ``stoichiometry`` that reproduce
+        a listed difference exactly (rounded yields, exact nitrogen).
     parameters : dict
         ``{reference constant: model parameter}``: the constants
         :func:`compare` moves apart with ``scaled=True``, so that two constants
@@ -52,6 +62,18 @@ class Correspondence:
     differences: dict = field(default_factory=dict)
     options: dict = field(default_factory=dict)
     parameters: dict = field(default_factory=dict)
+    extra: tuple = ()
+    stoich_options: dict = field(default_factory=dict)
+
+
+def monod(s, k):
+    """The saturation switch S / (K + S) of the published rate tables."""
+    return s / (k + s)
+
+
+def inhibition(s, k):
+    """The inhibition switch K / (K + S) of the published rate tables."""
+    return k / (k + s)
 
 
 def balanced_matrix(species, processes, given: dict, unknowns: dict, balances: dict,
@@ -162,11 +184,12 @@ def compare(
     C = model_state(model, reference, corr, c)
     rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params))
     ref_rates = reference.rates(c, T_celsius, scale=scale, **corr.options)
-    ref_stoich = reference.stoichiometry(scale=scale)
+    ref_stoich = reference.stoichiometry(scale=scale, **corr.stoich_options)
     units = np.array([corr.scale.get(s, 1.0) for s in reference.SPECIES])
     cols = [model.species.index(corr.species[s]) for s in reference.SPECIES]
     rows = [model.reaction_names.index(corr.processes[p]) for p in reference.PROCESSES]
-    assert sorted(rows) == list(range(len(model.reaction_names))), "unmapped processes"
+    unmapped = set(model.reaction_names) - set(corr.processes.values()) - set(corr.extra)
+    assert not unmapped, f"model reactions the correspondence does not map: {sorted(unmapped)}"
     for j, process in enumerate(reference.PROCESSES):
         got = rates[corr.processes[process]]
         np.testing.assert_allclose(got, ref_rates[j], rtol=RTOL, err_msg=f"rate of {process}")
@@ -177,7 +200,50 @@ def compare(
             atol=RTOL * np.abs(ref_stoich[j] * units).max(),
             err_msg=f"stoichiometry of {process}",
         )
+    # The extra reactions' share of dC/dt is the model's own, checked elsewhere.
+    for name in corr.extra:
+        if name in rates:
+            dcdt = dcdt - stoich[model.reaction_names.index(name)] * rates[name]
     expected = (ref_stoich.T @ ref_rates) * units
     np.testing.assert_allclose(
         dcdt[cols], expected, rtol=RTOL, atol=RTOL * np.abs(expected).max(), err_msg="dC/dt"
     )
+
+
+def idle_processes(reference, corr, states, temperatures=(10.0, 20.0)) -> list:
+    """The reference's processes whose rate is zero in every one of
+    ``states`` at every one of ``temperatures`` (at the defaults). A test
+    asserts there are none: a process that never runs is compared only as
+    0 = 0, so an error in it would pass."""
+    running = np.zeros(len(reference.PROCESSES), dtype=bool)
+    for c in states:
+        for T in temperatures:
+            running |= np.asarray(reference.rates(c, T, scale=None, **corr.options)) != 0.0
+    return [p for p, on in zip(reference.PROCESSES, running, strict=True) if not on]
+
+
+def planted_failures(name, old, new, tmp_path, reference, corr, states, temperatures) -> int:
+    """How many comparisons fail on shipped model ``name`` with ``old``
+    replaced by ``new`` in its file (each of ``states`` at each of
+    ``temperatures``, at the defaults and ``scaled``). A test asserts it is
+    positive: proof that a passing comparison says something.
+
+    Raises
+    ------
+    AssertionError
+        If ``old`` does not occur exactly once in the model file.
+    """
+    text = (Path(aquakin.__file__).parent / "models" / f"{name}.yaml").read_text()
+    assert text.count(old) == 1, f"{old!r} occurs {text.count(old)} times in {name}.yaml"
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(text.replace(old, new))
+    planted = aquakin.load_model_from_file(path)
+    failures = 0
+    for c in states:
+        for T in temperatures:
+            for scaled in (False, True):
+                try:
+                    compare(planted, reference, corr, c, T, scaled)
+                except AssertionError:
+                    failures += 1
+    return failures
