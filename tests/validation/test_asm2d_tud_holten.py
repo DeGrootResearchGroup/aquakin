@@ -16,8 +16,9 @@ aerated phosphate falls to about 0.003 g P/m3, below the 0.01 at which the
 nitrifiers' growth is limited, and they wash out.
 
 (b) Nor does the paper's own full constant set on the shipped equations (run
-A'), although the paper's simulation, with those constants, nitrified (Table 8:
-aerobic NO3 14.1). So the constants are not the reason; the cause of (b) is not
+A', the paper's temperature coefficients included): aerobic NH4 41.1 g N/m3,
+X_A 0.35 g COD/m3. The paper's simulation, with those constants, nitrified
+(Table 8: aerobic NO3 14.1). So the constants are not the reason; the cause of (b) is not
 established. It may be the change from the 1999 equations to Meijer's (2004)
 revision that the shipped model follows, or a detail of the set-up the paper
 does not give.
@@ -26,19 +27,27 @@ Both are asserted as strict recorded misses, so a change to the model that
 makes the plant nitrify is seen. Nothing here passes a band, and the module
 carries no ``validates`` mark: it is a finding, not a validation.
 
-**Not an artefact.** A dynamic run with run B's constants from a nitrifying state
-(B with KP_H = 0.001), at the same waste flow, loses its nitrifiers: aerobic X_A
-129, 48, 21, 4.5, 0.56 and 0.41 g COD/m3 at 0, 25, 50, 100, 200 and 300 d,
-while NH4 rises from 0.5 to 42.9 g N/m3 and the aerobic phosphate stays at
-0.001-0.003 g P/m3.
+**Not an artefact.** Run B's steady state is converged (scaled residual 7e-12)
+and stable: a 1000-day dynamic run from it, at its waste flow, moves nothing.
+It is not the only steady state. From a nitrifying state (B with KP_H = 0.001)
+at the same constants and waste flow, the plant loses its nitrifiers (aerobic
+X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0, 50, 100 and 200 d, NH4 from 0.5 to
+42.9 g N/m3) and ends at another steady state, with more PAOs and PHA and less
+glycogen (X_PAO 1200 against 860, X_GLY 660 against 1420 g COD/m3), MLSS 6.35
+g/L and X_A 0.43 (0.52 in a run from a slightly different start). Run A' from
+that nitrifying start ends at NH4 41.8 and X_A 0.49. No steady state found
+nitrifies; the recorded values are those of the steady state the solve reaches
+from the model's default initial state.
 
 **Scorecards** (bands: the larger of 20 % and 0.5 g/m3, plus the reading error
 for a value read from Fig. 3; a verdict counts only where the shipped and the
 low influent organic P agree):
 
-- Run A' (the published set, ``tud_published_constants``, with Table 7's
-  Holten values) against Table 8: 9 informative, 0 pass; against the
-  measurements: 7 informative, 0 pass.
+- Run A' (the published set, ``tud_published_constants``, its temperature
+  coefficients included, with Table 7's Holten values) against Table 8: 9
+  informative, 0 pass; against the measurements: 7 informative, 0 pass. Its
+  first run, with the shipped temperature coefficients, gave the same (aerobic
+  NH4 41.3, X_A 0.38), on record as ``A_prime_shipped_theta``.
 - Run B against the measurements: 7 informative, 0 pass.
 - The runs fixed before A' (A: Table 7's values with the rest shipped; A2; the
   constants before calibration; B), on record: none nitrifies; A against Table
@@ -53,19 +62,29 @@ low influent organic P agree):
 **Diagnostic, not asserted** (post hoc at this plant): with the nitrifiers'
 phosphate affinity KP_H at 0.001 (Meijer et al. 2001's step-2 value at
 Hardenberg), A' nitrifies and meets 3 of the measured quantities (anaerobic NH4
-22.3, anaerobic PO4 21.8, anoxic NH4 13.7), misses 3 (simultaneous NH4 9.2,
-simultaneous PO4 0.03, aerobic NO3 9.9) and leaves anoxic PO4 undetermined
-(7.4 or 9.2, band 5.5-9.1). B with KP_H = 0.001 nitrifies too.
+22.5, anaerobic PO4 22.6, anoxic NH4 14.1) and misses 4 (anoxic PO4 9.4,
+simultaneous NH4 8.9, simultaneous PO4 0.03, aerobic NO3 9.9). B with KP_H =
+0.001 nitrifies too.
 
-**Plant balances** (run A', shipped influent P): waste flow 96 m3/d holding the
+**Plant balances** (run A', shipped influent P): waste flow 95 m3/d holding the
 MLSS at 6.5 g/L (the 1988-1992 surplus was 70 m3/d, for orientation only);
-phosphorus in 34.7 kg P/d = stripper 13.5 + waste 20.2 + effluent 1.1.
+phosphorus in 34.7 kg P/d = stripper 13.6 + waste 20.1 + effluent 1.0.
+
+**Sludge age.** The solids held (22.1 t TSS) over the solids leaving (916 kg
+TSS/d) give 24 d; the paper gives "about 50 d" (p. 3462). Not tuned to: at 6.5
+g/L, 50 d looks unreachable. The influent's inert X_I alone (86 g COD/m3,
+409 kg COD/d) would hold 20.5 t COD, 15.3 t TSS, at 50 d: 70 % of what the
+plant holds, 81 % with the endogenous residue at its present rate (65 kg
+COD/d), leaving 4.2 t for the biomass, the storage pools and X_S, which hold
+13.5 t at 24 d and would not shrink with a longer sludge age. Even the yearly
+surplus (70 m3/d, at this run's underflow of 9.2 kg TSS/m3) gives about 32 d.
+The 50 d is read as a figure on another basis.
 
 **The change of equations** at Holten's states (simultaneous / aerobic zone;
-f_PHA 0.12 / 0.09, f_PP 0.018, f_GLY 0.28 / 0.29), the 1999 rate over the
-shipped rate with run A''s constants in both: PHA consumption 0.65 / 0.65, PP
-storage 1.03 / 1.03, glycogen formation 2.15 / 2.33. The PAOs' poly-P is low
-here (f_PP 0.018, against 0.19 at Hardenberg).
+f_PHA 0.067 / 0.047, f_PP 0.017, f_GLY 0.24 / 0.25), the 1999 rate over the
+shipped rate with run A''s constants in both: PHA consumption 0.66 / 0.69, PP
+storage 1.03 / 1.03, glycogen formation 2.56 / 2.89. The PAOs' poly-P is low
+here (f_PP 0.017, against 0.19 at Hardenberg).
 
 **Readings of the paper**, fixed before the first run: the 6.5 g/L held is the
 mixed liquor suspended solids ("sludge concentrations (MLSS)", Table 5), so the
@@ -106,8 +125,8 @@ NOT_NITRIFYING_XA = 5.0
 
 #: The recorded misses: (run, species) -> the value in the last aerobic tank.
 RECORDED_MISSES = {
-    ("A_prime", "SNH"): 41.31,
-    ("A_prime", "XA"): 0.38,
+    ("A_prime", "SNH"): 41.13,
+    ("A_prime", "XA"): 0.346,
     ("B", "SNH"): 42.12,
     ("B", "XA"): 3.24,
 }
