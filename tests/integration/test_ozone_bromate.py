@@ -56,7 +56,9 @@ def test_ozone_reduces_hypobromite_back_to_bromide(ozone_bromate):
     assert float(dCdt[i["BrO2-"]]) == pytest.approx(to_bromite, rel=1e-12)
     assert float(dCdt[i["HOBr"]]) == pytest.approx(-(reduction + to_bromite), rel=1e-12)
     # pH-driven ozone decay to OH also consumes ozone; it is the only other term.
-    o3_decay = named["O3_decay_OH.k_dec"] * 2.0e-5 * 10.0 ** (pH - 14)
+    # Staehelin & Hoigne (1985), eq 11a with no promoter: 3 O3 lost per O3 + OH-
+    # initiation (the initiation and one O3 for each of its two radicals).
+    o3_decay = 3 * named["O3_decay_OH.k_dec"] * 2.0e-5 * 10.0 ** (pH - 14)
     assert float(dCdt[i["O3"]]) == pytest.approx(-(reduction + to_bromite + o3_decay), rel=1e-12)
 
 

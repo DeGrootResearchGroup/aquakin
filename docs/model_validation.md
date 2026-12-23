@@ -27,8 +27,8 @@ here is not untested: it carries the published model's record.
   `wats_sewer` also on independent data.
 - **Compared, and missed:** `asm1`'s ammonium over time at Zele, the N₂O
   models on independent data, part of `asm3_biop`, comammox's rate at 37 °C,
-  and the iron chemistry of `asm2d_chemp` and the metal-phosphate models on
-  chemical-P experiments.
+  `ozone_bromate` in low-bromide water, and the iron chemistry of `asm2d_chemp`
+  and the metal-phosphate models on chemical-P experiments.
 - **No measured comparison here yet:** `asm2d`, `adm1` and
   `asm1_ammonia_limitation`.
 
@@ -95,7 +95,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 | [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
 | [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none found of this structure; here: compared, misses Szabó's jar tests |
 | [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol) |
-| [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5 | elementary reactions rate by rate | in the literature: the authors' batches; here: **own source**, the same batches |
+| [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5; not low-bromide water | elementary reactions and ozone decay rate by rate | in the literature: the authors' batches; here: **own source**, the same batches, bromate about a fifth high |
 | [`wats_sewer`](vv_wats_sewer.md) | sulfide in sewers; carbon processes in part | not yet rate by rate | in the literature: a field study (Nielsen et al. 2008); here: **independent** (carbon, two checks) and own source (sulfide) |
 
 ## Sources

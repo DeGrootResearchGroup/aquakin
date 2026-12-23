@@ -19,6 +19,7 @@ model:
     - "Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267."
     - "Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100."
     - "von Gunten, U. & Hoigne, J. (1994). Environ. Sci. Technol. 28(7), 1234-1242."
+    - "Staehelin, J. & Hoigne, J. (1982). Environ. Sci. Technol. 16(10), 676-681."
     - "Staehelin, J. & Hoigne, J. (1985). Environ. Sci. Technol. 19(12), 1206-1213."
     - "Buxton, G.V. et al. (1988). J. Phys. Chem. Ref. Data 17(2), 513-886."
     - "Pinkernell, U. & von Gunten, U. (2001). Environ. Sci. Technol. 35(12), 2525-2531."
@@ -182,20 +183,31 @@ reactions:
   # ---------------- Indirect (OH-radical) pathway ----------------
   - name: O3_decay_OH
     description: >
-      Hydroxide-catalysed ozone decay producing OH radicals (lumped
-      representation of the Staehelin-Hoigne initiation chain). The effective
-      rate is k_dec * [O3] * [OH-]; [OH-] = 10**(pH - 14) at 25 deg C.
-    reference: "Staehelin & Hoigne (1985)"
+      Hydroxide-catalyzed ozone decay producing OH radicals, the Staehelin &
+      Hoigne (1985) initiation chain lumped into one reaction. O3 + OH- (step 1,
+      k_dec) gives two radicals, O2- and HO2; each O2- then reacts with a further
+      ozone molecule and becomes an OH radical (steps 2-4). With no promoter or
+      initiator, ozone is lost at 3 k_dec [OH-][O3] (their eq 11a) and OH formed
+      at 2 k_dec [OH-][O3] (eqs 2 and 9), hence 3 O3 consumed and 2 OH formed per
+      initiation; the model carries no O2- / HO2 or OH + O3 step to count either
+      twice. Staehelin & Hoigne (1982) measured the ozone loss at 20 deg C and
+      ionic strength 0.15 M: 210 M-1 s-1 on the analytical [OH-] (their eq 3),
+      whose third is the often-quoted 70, and 175 M-1 s-1 times 10**(pH - 14) on
+      the pH scale (eq 3'). The rate below writes [OH-] as 10**(pH - 14), so
+      k_dec is the pH-scale value's third, 175 / 3. They measured an OH yield of
+      0.55 +/- 0.08 per ozone decomposed, against the 2/3 used here (the yield of
+      the mechanism above, which their 1985 paper also uses).
+    reference: "Staehelin & Hoigne (1982), eqs 3' and 14; Staehelin & Hoigne (1985), eqs 2, 9 and 11a"
     rate: "k_dec * [O3] * 10 ** ({pH} - 14)"
     units_acknowledged: "[OH-] is written 10 ** (pH - 14), its value in mol/L with the 1 mol/L reference left implicit, so the rate lacks the concentration unit k_dec (M-1 s-1) expects."
     parameters:
       k_dec:
-        value: 70.0
+        value: 58.333333333333336
         units: "M-1 s-1"
         bounds: [10.0, 200.0]
     stoichiometry:
-      O3: -1
-      OH: +1
+      O3: -3
+      OH: +2
 
   - name: OH_Br_oxidation
     description: "OH-radical oxidation of bromide to HOBr (indirect pathway)."
