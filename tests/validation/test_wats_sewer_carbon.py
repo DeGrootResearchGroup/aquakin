@@ -94,7 +94,9 @@ E. **OUR curves with their COD fractions, a calibration check** (the book's
    implementation difference: the shipped aerobic processes are the book's
    Table 9.1 and the Table 10.1 the authors simulated with, term by term
    (growth on S_F + S_A with one K_Sw, maintenance from S_S and then
-   endogenously from X_Hw, hydrolysis on X_Sn/X_Hw, per day, alpha_w). Their
+   endogenously from X_Hw, hydrolysis on X_Sn/X_Hw, per day, alpha_w), and
+   agree with the book's equations rate by rate to round-off (the script on
+   #1739). Their
    kinetics are not given, so whether they lie outside the published ranges
    cannot be told.
 
