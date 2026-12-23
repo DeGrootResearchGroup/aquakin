@@ -2,8 +2,9 @@
 
 **Verified** against the BSM1 and BSM2 benchmarks to their published precision.
 **Validated in the literature** by full-scale calibrations judged sufficiently
-accurate for their purpose (Gernaey et al. 2004); not yet compared with
-measurements here.
+accurate for their purpose (Gernaey et al. 2004). **Compared here** with one
+of them, the Zele plant: the sludge, solids and mean effluent match; the
+ammonium over time misses.
 
 IWA Activated Sludge Model No. 1 (Henze et al. 1987, in the form of Henze et
 al. 2000), with the BSM temperature factors. Part of
@@ -54,7 +55,36 @@ activated sludge model in the literature (Hauduc et al. 2013).
 
 ### In aquakin
 
-No comparison with measurements here.
+The Zele plant of Petersen et al. (2002), rebuilt from their published layout,
+flows and sample-by-sample influent, is run twice over the six days: with the
+shipped defaults (**independent** data: nothing was fitted to this plant) and
+with the authors' calibrated constants (**own source**: seven of them were
+fitted to these data). The plant's dissolved oxygen is not published; it is
+held at 2 g O₂/m³, bracketed by runs at 1 and 3.
+
+What matches, each against a bar fixed before the first run (defaults, then
+calibrated):
+
+- the waste sludge, 12 % and 8 % above the plant's 19,535 kg COD;
+- the aeration-tank solids, 3.7 against 4.0 g/L;
+- the residence time, against the authors' tracer test;
+- the mean effluent ammonium, 1.5 and 0.5 g N/m³ above the measured;
+- the effluent readily biodegradable COD over time, as closely as the
+  authors' own simulation;
+- the removal of total and soluble COD and of TKN.
+
+What misses:
+
+- the effluent ammonium over time: an RMS error of 2.1 g N/m³ with the
+  calibrated constants, against the authors' 1.3;
+- the ammonium removal, and the nitrifiers' share of the sludge (two thirds of
+  the authors').
+
+The oxygen dominates the misses: at 1 g O₂/m³ the nitrifiers wash out, at 3
+the ammonium bias changes sign. Neither run, nor the authors' own simulation,
+follows the effluent ammonium or COD better than a constant at the measured
+mean, so these data cannot show that the model's dynamics add skill. The
+effluent nitrate cannot be tested without the plant's oxygen.
 
 ## Calibration checks
 

@@ -25,10 +25,11 @@ here is not untested: it carries the published model's record.
 - **Compared with measurements here, and met:** the models marked **own
   source** below, on the data their constants came from; `uv_h2o2` and part of
   `wats_sewer` also on independent data.
-- **Compared, and missed:** the N₂O models on independent data, part of
-  `asm3_biop`, comammox's rate at 37 °C, and the iron chemistry of
+- **Compared, and missed:** `asm1`'s ammonium over time at Zele, the N₂O
+  models on independent data, part of `asm3_biop`, comammox's rate at 37 °C,
+  and the iron chemistry of
   `asm2d_chemp` and the metal-phosphate models on chemical-P experiments.
-- **No measured comparison here yet:** `asm1`, `asm2d`, `adm1` and
+- **No measured comparison here yet:** `asm2d`, `adm1` and
   `asm1_ammonia_limitation`.
 
 ## Reading the results
@@ -78,7 +79,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: no measured comparison |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: compared with one (Zele), partial: sludge, solids and mean effluent match, ammonium over time misses |
 | [`asm1_ammonia_limitation`](vv_asm1_ammonia_limitation.md) | ammonium-limited heterotrophs | against `asm1` on BSM1 | in the literature: none for its switch; here: no measured comparison |
 | [`asm2d`](vv_asm2d.md) | nitrogen and biological phosphorus removal | rate by rate; **benchmark**: BSM1-P, ammonium up to 13 % off | in the literature: none found of ASM2d's own structure; here: no measured comparison |
 | [`asm2d_tud`](vv_asm2d_tud.md) | metabolic bio-P (PHA, glycogen) | rate by rate | in the literature: full-scale, Hardenberg (Meijer et al. 2001); here: **own source**, laboratory SBR cycles |
