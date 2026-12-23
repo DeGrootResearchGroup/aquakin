@@ -50,6 +50,14 @@ class Correspondence:
     stoich_options : dict
         Keyword arguments of the reference's ``stoichiometry`` that reproduce
         a listed difference exactly (rounded yields, exact nitrogen).
+    background : dict
+        ``{model species: concentration}`` for species the reference does not
+        hold (the nutrients a model adds to a published carbon matrix), so
+        the model's positivity limiter does not throttle a process by one at
+        zero. Each is given, never compared.
+    temperature : str
+        The unit of the model's ``T`` condition: ``"K"`` (the default) or
+        ``"degC"``, as the model declares it.
     parameters : dict
         ``{reference constant: model parameter}``: the constants
         :func:`compare` moves apart with ``scaled=True``, so that two constants
@@ -64,6 +72,8 @@ class Correspondence:
     parameters: dict = field(default_factory=dict)
     extra: tuple = ()
     stoich_options: dict = field(default_factory=dict)
+    background: dict = field(default_factory=dict)
+    temperature: str = "K"
 
 
 def monod(s, k):
@@ -136,8 +146,10 @@ def balanced_matrix(species, processes, given: dict, unknowns: dict, balances: d
 
 def model_state(model, reference, corr: Correspondence, c: dict) -> jnp.ndarray:
     """The model's concentration vector for reference concentrations ``c``
-    (species the reference does not name are zero)."""
+    (species the reference does not name are at ``corr.background``, else
+    zero)."""
     values = dict.fromkeys(model.species, 0.0)
+    values.update(corr.background)
     for name in reference.SPECIES:
         if name in c:
             values[corr.species[name]] = c[name] * corr.scale.get(name, 1.0)
@@ -150,11 +162,13 @@ def distinct_scale(corr: Correspondence) -> dict:
     return {name: 1.0 + 0.01 * (k + 1) for k, name in enumerate(sorted(corr.parameters))}
 
 
-def model_terms(model, C, T_celsius: float, params=None, conditions=None):
+def model_terms(model, C, T_celsius: float, params=None, conditions=None, temperature="K"):
     """The model's process rates (by reaction name), stoichiometric matrix and
-    dC/dt at ``C``, ``T_celsius`` and any other ``conditions`` (``{"pH": 7.2}``)."""
+    dC/dt at ``C``, ``T_celsius`` and any other ``conditions`` (``{"pH": 7.2}``),
+    its ``T`` condition in ``temperature`` units (``"K"`` or ``"degC"``)."""
     params = model.default_parameters() if params is None else params
-    cond = {"T": T_celsius + 273.15, **(conditions or {})}
+    T = {"K": T_celsius + 273.15, "degC": T_celsius}[temperature]
+    cond = {"T": T, **(conditions or {})}
     cond = {name: jnp.asarray([value]) for name, value in cond.items()}
     rates = np.asarray(model.rates(C, params, cond, 0))
     stoich = np.asarray(model.compute_stoich(params))
@@ -186,7 +200,9 @@ def compare(
     for name, factor in scale.items():
         params[model.param_index[corr.parameters[name]]] *= factor
     C = model_state(model, reference, corr, c)
-    rates, stoich, dcdt = model_terms(model, C, T_celsius, jnp.asarray(params), conditions)
+    rates, stoich, dcdt = model_terms(
+        model, C, T_celsius, jnp.asarray(params), conditions, corr.temperature
+    )
     ref_rates = reference.rates(
         c, T_celsius, scale=scale, **corr.options, **(conditions or {})
     )
