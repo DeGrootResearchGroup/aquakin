@@ -40,7 +40,9 @@ on:
 #    the newer of the two (its order is not guaranteed). The newest `fast gate`
 #    was then the cancelled run's failure, and the PR stayed blocked beside a
 #    green run (#1717). Only the `full-ci` label's own event starts the slow
-#    suites, so several labels at once do not start them several times.
+#    suites, so several labels at once do not start them several times. Nor does
+#    `opened`: its label list already holds a label added a second later, and
+#    that label's own event starts them too (#1827).
 #  - other PR events   -> keyed on the ref, cancel-in-progress, so a new push to a
 #    PR branch cancels its own superseded fast-gate runs.
 # cancel-in-progress is true for every PR event and false only for push.
@@ -1053,6 +1055,7 @@ jobs:
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && github.event.action != 'opened'
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     # Each shard is ~1/8 of the serial run; the step's 43 min is a safety ceiling with
@@ -1134,6 +1137,7 @@ jobs:
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && github.event.action != 'opened'
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 65
@@ -1195,6 +1199,7 @@ jobs:
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && github.event.action != 'opened'
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     permissions:
@@ -1348,6 +1353,7 @@ jobs:
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && github.event.action != 'opened'
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     strategy:
