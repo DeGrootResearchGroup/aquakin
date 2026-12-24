@@ -103,6 +103,9 @@ optional hooks); these are the invariants around it.
   tie-break so the layouts are deterministic. `_insertion_order` (the raw add
   order) fixes the model-block order, the settled `_unit_order` the unit blocks
   (`solve_cache.settle_structure`, before any layout read); do not confuse the two.
+- **The layouts are frozen values built in `plant/layout.py`** (`Topology`, `StateMap`,
+  `ParameterLayout`) from the units and connections alone. `Plant` replaces each one whole; never
+  change one in place, and put a new structure-derived layout there, not in `Plant`.
 - `plant.check()` (`plant/plant_check.py`): an unfed port is an error (as `RecycleResolver._refuse_unfed_ports`), an
   unconsumed output information; a refusal `solve` makes up front goes through the same function (`volume_schedule_errors`, `inlet_flow_errors`).
   **A port takes one stream, an outlet one material inlet** (taps exempt; `plant/wiring.py`, owner's decision): `connect` refuses a second, `check` reports it.

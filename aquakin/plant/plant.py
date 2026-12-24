@@ -24,7 +24,7 @@ cycles by ordering downstream units before upstream consumers — see
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 import jax
@@ -68,7 +68,16 @@ from aquakin.plant.flow_setpoint import (
     parameter_owners,
 )
 from aquakin.plant.influent import InfluentSeries
-from aquakin.plant.layout import Connection, ParameterLayout
+from aquakin.plant.layout import (
+    Connection,
+    ParameterLayout,
+    StateMap,
+    Topology,
+    build_parameter_layout,
+    build_state_map,
+    build_topology,
+    connections_by_unit,
+)
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
     PlantCheck as PlantCheck,
@@ -291,28 +300,18 @@ class Plant:
         # finite-volume unit a dynamic temperature state. Swappable on the built
         # plant (clears the compiled-solve cache).
         self.temperature_model: TemperatureModel = AlgebraicTemperature()
-        # Filled in at solve() time:
-        self._state_layout: dict[str, tuple[int, int]] = {}
-        self._total_state_size: int = 0
-        # Appended temperature-state block: the tracked unit names (in state
-        # order) and the (start, size) slice of the flat state vector. Empty for
-        # the default AlgebraicTemperature.
-        self._temperature_units: list[str] = []
-        self._temperature_block: tuple[int, int] = (0, 0)
+        # The layouts, immutable values derived from the flowsheet
+        # (aquakin.plant.layout) and replaced whole by _finalize_topology,
+        # _build_state_layout and _build_parameter_layout.
+        self._topology = Topology()
+        self._state_map = StateMap()
         self._parameter_layout: ParameterLayout = ParameterLayout()
-        self._model_param_index: dict[str, int] = {}
         # Static connection adjacency, rebuilt by _build_state_layout():
-        self._inputs_by_unit: dict[str, list[Connection]] = {}
-        self._recycle_keys: list[tuple[str, str]] = []
+        self._inputs_by_unit: Mapping[str, tuple[Connection, ...]] = {}
         # Model / unit / influent set last put on the plant's clock by
         # _resolve_time_unit, and whether the missing-time_unit warning was given.
         self._time_unit_key: tuple | None = None
         self._time_unit_warned = False
-        # The recycle (back-edge) connections and, for any auto-detected one with
-        # no explicit ``initial_value``, a zero-flow seed stream. Set by
-        # _finalize_topology().
-        self._recycle_conns: list[Connection] = []
-        self._recycle_seeds: dict[tuple[str, str], Stream] = {}
         # One-time guards for the concrete recycle diagnostics (warnings, run
         # once per plant on the first non-traced solve): the flow-affinity check
         # and the concentration-sweep convergence check.
@@ -339,6 +338,43 @@ class Plant:
         # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
         # views onto it.
         self._solve_cache = SolveCache()
+
+    # ----- the layouts' entries, by the names the plant's modules read -------
+
+    @property
+    def _recycle_conns(self) -> tuple[Connection, ...]:
+        """The recycle (back-edge) connections (:attr:`Topology.recycle_conns`)."""
+        return self._topology.recycle_conns
+
+    @property
+    def _recycle_keys(self) -> list[tuple[str, str]]:
+        """``(unit, port)`` of each recycle connection's source, in their order."""
+        return list(self._topology.recycle_keys)
+
+    @property
+    def _recycle_seeds(self) -> Mapping[tuple[str, str], Stream]:
+        """The zero-flow seed of each recycle connection given no ``initial_value``."""
+        return self._topology.recycle_seeds
+
+    @property
+    def _state_layout(self) -> Mapping[str, tuple[int, int]]:
+        """``(start, size)`` of each unit's slice of the flat state vector."""
+        return self._state_map.slices
+
+    @property
+    def _temperature_units(self) -> list[str]:
+        """The units with a temperature state, in state order."""
+        return list(self._state_map.temperature_units)
+
+    @property
+    def _temperature_block(self) -> tuple[int, int]:
+        """``(start, size)`` of the appended temperature-state block."""
+        return self._state_map.temperature_block
+
+    @property
+    def _total_state_size(self) -> int:
+        """The length of the flat state vector."""
+        return self._state_map.total_size
 
     @property
     def _jit_cache(self) -> dict:
@@ -821,64 +857,11 @@ class Plant:
     def _finalize_topology(self) -> None:
         """Compute the RHS evaluation order and the recycle (back-edge) set.
 
-        Topologically sorts the feed-forward connection graph so units can be
-        added in any order. A connection carrying an explicit ``initial_value``
-        is treated as a declared recycle and cut first (so its seed sits on the
-        cut edge); any cycle remaining in the rest is broken deterministically --
-        Kahn's algorithm with an insertion-order tie-break, and when it stalls
-        the earliest-added remaining unit has its still-active incoming edges cut
-        (those become auto-detected recycles, zero-flow seeded). Sets
-        :attr:`_unit_order`, :attr:`_recycle_keys`, :attr:`_recycle_conns` and the
-        zero-flow :attr:`_recycle_seeds`. Deterministic, so the state/parameter
-        layouts are stable, and for a plant whose units were already added in a
-        valid evaluation order it reproduces that order and recycle set exactly.
+        :func:`~aquakin.plant.layout.build_topology` of the units and connections
+        as they stand; the units' evaluation order becomes :attr:`_unit_order`.
         """
-        units = self._insertion_order
-        pos = {u: i for i, u in enumerate(units)}
-        # Each edge between units, with its source unit's name.
-        unit_conns = [(c.from_unit, c) for c in self.connections if c.from_unit is not None]
-        forced_ids = {id(c) for _src, c in unit_conns if c.initial_value is not None}
-
-        incoming = {u: [] for u in units}
-        succ = {u: [] for u in units}
-        for src, c in unit_conns:
-            if id(c) not in forced_ids:
-                incoming[c.to_unit].append(c)
-                succ[src].append(c)
-        indeg = {u: len(incoming[u]) for u in units}
-
-        remaining = set(units)
-        cut_ids: set[int] = set()
-        order: list[str] = []
-        while remaining:
-            ready = sorted((u for u in remaining if indeg[u] == 0), key=pos.__getitem__)
-            if not ready:
-                # Cycle: break it at the earliest-added remaining unit by cutting
-                # its still-active incoming edges (sources not yet emitted).
-                node = min(remaining, key=pos.__getitem__)
-                for c in incoming[node]:
-                    if c.from_unit in remaining and id(c) not in cut_ids:
-                        cut_ids.add(id(c))
-                        indeg[node] -= 1
-                ready = [node]
-            node = ready[0]
-            order.append(node)
-            remaining.discard(node)
-            for c in succ[node]:
-                if id(c) not in cut_ids and c.to_unit in remaining:
-                    indeg[c.to_unit] -= 1
-
-        self._unit_order = order
-        forced = [(src, c) for src, c in unit_conns if id(c) in forced_ids]
-        auto_cut = [(src, c) for src, c in unit_conns if id(c) in cut_ids]
-        self._recycle_conns = [c for _src, c in forced + auto_cut]
-        self._recycle_keys = [(src, c.from_port) for src, c in forced + auto_cut]
-        self._recycle_seeds = {}
-        for src, c in auto_cut:
-            net = stream_model(self.units[src], src, "seed its recycle stream")
-            self._recycle_seeds[(src, c.from_port)] = Stream(
-                Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
-            )
+        self._topology = build_topology(self.units, self._insertion_order, self.connections)
+        self._unit_order = list(self._topology.unit_order)
 
     def _unit_model(self, unit_name: str) -> CompiledModel:
         return stream_model(self.units[unit_name], unit_name, "infer a translator default")
@@ -899,25 +882,18 @@ class Plant:
         self._finalize_topology()
         self._resolve_time_unit()
         check_settings(self)  # a unit or influent edited in place drops the programs
-        layout: dict[str, tuple[int, int]] = {}
-        cursor = 0
-        for name in self._unit_order:
-            size = self.units[name].state_size
-            layout[name] = (cursor, size)
-            cursor += size
-        self._state_layout = layout
-        # Append the temperature-state block at the tail (the FlowSetpoint
-        # parameter-block pattern, but for state): every per-unit slice above
-        # keeps its index, so warm-starts and states_by_unit are unaffected.
-        self._temperature_units = self.temperature_model.tracked_units(self)
+        # The units come first, so every per-unit slice keeps its index whatever
+        # the temperature model tracks, and warm starts are unaffected.
+        temperature_units = self.temperature_model.tracked_units(self)
         # The heat balance reads each tracked unit's volume per call (it can be a
         # parameter); refuse a unit without one here, at layout, by name.
-        for n in self._temperature_units:
+        for n in temperature_units:
             unit_as(self.units, n, FixedVolumeUnit)
-        temp_size = self.temperature_model.state_size(self)
-        self._temperature_block = (cursor, temp_size)
-        cursor += temp_size
-        self._total_state_size = cursor
+        self._state_map = build_state_map(
+            {name: self.units[name].state_size for name in self._unit_order},
+            temperature_units,
+            self.temperature_model.state_size(self),
+        )
         self._build_connection_index()
         validate_control_signals(self.units)
         check_sensed_inputs(self.units, self._inputs_by_unit)
@@ -981,33 +957,9 @@ class Plant:
         warn_unit_advisories(self)
 
     def _build_connection_index(self) -> None:
-        """Group connections by destination unit for the RHS hot paths.
-
-        ``_inputs_by_unit`` lets :meth:`_collect_inputs` and :meth:`_resolve_flows`
-        look up a unit's incoming edges in O(in-degree) instead of re-scanning all
-        connections (the scan ran ``recycle_passes x n_units`` times per stream
-        sweep plus once per unit in the derivative pass). The recycle set is
-        computed separately by :meth:`_finalize_topology`.
-        """
-        inputs_by_unit: dict[str, list[Connection]] = {name: [] for name in self._unit_order}
-        for conn in self.connections:
-            inputs_by_unit.setdefault(conn.to_unit, []).append(conn)
-            # A pH-feedback translator on the source side (needs_src_pH, e.g.
-            # ADM->ASM) reads the source unit's state-derived pH. An external
-            # influent has no source unit (from_unit is None) and no state, so the
-            # feedback would silently fall back to the fixed pH_adm. Not reachable
-            # in shipped plants (the digester is always a real source unit); warn
-            # if it is ever wired that way rather than failing silently.
-            if conn.from_unit is None and getattr(conn.translator, "needs_src_pH", False):
-                warnings.warn(
-                    f"Translator on the influent edge into '{conn.to_unit}."
-                    f"{conn.to_port}' declares needs_src_pH but has no source "
-                    f"unit (it is fed by an external influent), so its pH "
-                    f"feedback falls back to the fixed pH_adm. Feed it from the "
-                    f"pH-bearing unit (e.g. the digester) for state-derived pH.",
-                    stacklevel=2,
-                )
-        self._inputs_by_unit = inputs_by_unit
+        """Group the connections by destination unit for the RHS hot paths
+        (:func:`~aquakin.plant.layout.connections_by_unit`)."""
+        self._inputs_by_unit = connections_by_unit(self._unit_order, self.connections)
 
     def _ordered_models(self) -> list[CompiledModel]:
         """The distinct kinetic models, in first-appearance order.
@@ -1064,31 +1016,11 @@ class Plant:
         appear via the unit-list iteration.
         """
         self._settle_structure()
-        blocks: dict[str, tuple[int, int]] = {}
-        cursor = 0
-        net_index: dict[str, int] = {}
-        for i, net in enumerate(self._ordered_models()):
-            blocks[net.name] = (cursor, net.n_params)
-            net_index[net.name] = i
-            cursor += net.n_params
-
-        # Operating-parameter blocks: one per unit (then influent) with
-        # parameters, appended after the kinetic blocks (so kinetic indices are
-        # unchanged). Each owner's defaults seed these slots; a unit reads the
-        # live values from the tail of its ``params_unit`` slice.
-        flow_blocks: dict[str, tuple[int, int]] = {}
-        for name, owner in self._parameter_owners().items():
-            defaults = self._unit_flow_defaults(owner)
-            if defaults:
-                flow_blocks[name] = (cursor, len(defaults))
-                cursor += len(defaults)
-
-        self._model_param_index = net_index
-        self._parameter_layout = ParameterLayout(
-            model_param_blocks=blocks,
-            unit_flow_blocks=flow_blocks,
-            total_size=cursor,
-        )
+        flow_sizes = {
+            name: len(self._unit_flow_defaults(owner))
+            for name, owner in self._parameter_owners().items()
+        }
+        self._parameter_layout = build_parameter_layout(self._ordered_models(), flow_sizes)
         return self._parameter_layout
 
     _parameter_owners = parameter_owners
@@ -1097,11 +1029,6 @@ class Plant:
     def _unit_flow_defaults(unit) -> list[float]:
         """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
         return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
-
-    def _kinetic_param_size(self) -> int:
-        """Total length of the kinetic (model) parameter blocks."""
-        layout = self._parameter_layout
-        return sum(size for _, size in layout.model_param_blocks.values())
 
     def _coerce_params(self, params: jnp.ndarray) -> jnp.ndarray:
         """Accept a full parameter vector, or a kinetic-only one (padded).
@@ -1115,7 +1042,7 @@ class Plant:
         self._build_parameter_layout()
         params = jnp.asarray(params)
         total = self._parameter_layout.total_size
-        kinetic = self._kinetic_param_size()
+        kinetic = self._parameter_layout.kinetic_size
         if params.shape == (kinetic,) and total > kinetic:
             params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
         elif params.shape != (total,):
