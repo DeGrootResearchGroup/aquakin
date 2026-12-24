@@ -210,12 +210,10 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   parametric: the model matches all five cycles with in-range values.
   At full scale: at Hardenberg (Meijer et al. 2001) the defaults meet 2 of 9
   measured averages, the authors' calibrated constants 8; at Holten (van
-  Veldhuizen et al. 1999) it does not nitrify with either. A diagnosis after the
-  fact traces that mainly to its glycogen formation rate (Meijer 2004), which
-  differs from the 1999 paper's, together with how much phosphorus the influent
-  is taken to carry ([its page](vv_asm2d_tud.md)). Its nitrifiers have their own phosphate affinity, `KP_A`
-  (0.01 g P/m³, as `KP_H`); with aerated phosphate below it they wash out and
-  ammonium goes unnitrified. Meijer et al. (2001) set `KP_A` to 0.001.
+  Veldhuizen et al. 1999) it does not nitrify with either ([why](vv_asm2d_tud.md)).
+  The nitrifiers have their own phosphate affinity, `KP_A` (0.01 g P/m³, as
+  `KP_H`); with aerated phosphate below it they wash out and ammonium goes
+  unnitrified. Meijer et al. (2001) set `KP_A` to 0.001.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
