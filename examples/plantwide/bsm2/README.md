@@ -7,11 +7,16 @@ the digester, an interface each way), and **B**, the plant-wide core
 This is a **comparison between two models, not a validation**: a difference shows
 that they differ, not which one is right.
 
-Status: protocol fixed; **no comparison run yet**.
+Run it all with `python bsm2_comparison.py --jobs 2` (hours; `--report` prints the
+tables of what has been run, a group name runs that group alone). The constants of
+the plant-wide model may still change: these results are of 2026-12-24.
+
+Results so far are not written up here yet: the one-year run is in progress.
 
 ## Protocol
 
-Fixed before the first run. A change made after a result is seen is labelled so.
+Fixed before the first run (its own commit). A change made after a result was seen
+is labelled so.
 
 ### Known beforehand
 
@@ -25,7 +30,8 @@ al. (2007, Fig. 5) found *less* methane with their single model.
 - **Level:** the core. BSM2 carries COD and N, nitrifies in one step and has no
   anaerobic zone. The bio-P and nitrite levels are run at steady state only, for
   their run time and balances, with 10 g P/m3 of influent phosphate, which
-  BSM2 does not have.
+  BSM2 does not have. (Added after their first run: PAOs, GAOs and anammox are
+  seeded at the start, since a group that was never there cannot die out.)
 - **A** is `build_bsm2`, open loop, with BSM2's ASM1 constants and the default
   settler. **B** is made from A's own units and connections
   (`bsm2_plants.on_one_model`). It differs only in:
@@ -92,6 +98,9 @@ al. (2007, Fig. 5) found *less* methane with their single model.
     first-order and anaerobic hydrolysis switched off in the water line;
   - (d) *biomass inerts*: 32 % of the biomass decaying in the digester left inert,
     as A's interface has it, instead of 10 % (20 % for the anaerobic groups).
+  A run that overshoots A by more than a third of the gap does not explain it.
+  (This last sentence was settled after A's and B's results were seen, before any
+  explaining run's. It changes no class.)
 - **Explained in combination:** no single run removes two thirds, (a) to (d)
   together do. Reported separately from *explained*.
 - **Unexplained:** none of these.

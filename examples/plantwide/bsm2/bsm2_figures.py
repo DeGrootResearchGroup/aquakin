@@ -255,12 +255,14 @@ def digester_ph_history(w):
 
 def balances(plant, solution, params):
     """The whole plant's COD and N balance over the solution, and P where the model
-    has it, as fractions of the inflow."""
+    has it, as fractions of the inflow, and the inflow in kg/d."""
+    days = float(solution.t[-1] - solution.t[0])
     has_p = "SPO4" in plant.units["tank1"].model.species_index
     components = ("COD", "N", "P") if has_p else ("COD", "N")
     result = plant.mass_balance(solution, components=components, params=params)
     return {
         q: {
+            "inflow": result[q].inflow / days / 1000.0,
             "open": result[q].imbalance / result[q].inflow,
             "accumulated": result[q].accumulation / result[q].inflow,
             "gas": result[q].gas / result[q].inflow,
@@ -268,6 +270,45 @@ def balances(plant, solution, params):
         }
         for q in components
     }
+
+
+def periods(plant, solution, params, start, length=14.0):
+    """Effluent nitrogen, methane, sludge and digester pH over each ``length`` days
+    from ``start``, a list per quantity.
+
+    ``soluble N`` is ammonium, nitrate and soluble organic N without the soluble
+    inerts'; methane also as m3/d at 0 degC and 1 atm.
+    """
+    t = np.asarray(solution.t)
+    out = {}
+    for k in range(round(float(t[-1] - start) / length)):
+        w = Window(plant, solution, params, start + k * length)
+        w.keep &= t <= start + (k + 1) * length + 1e-9
+        w.t = t[w.keep]
+        e, gas = effluent(w), digester(w)
+        model, Q, C = w.stream("effluent")
+        if "SND" in model.species_index:
+            organic = _sum(model, C, ("SND",))
+        else:
+            held = np.zeros_like(C)
+            i = model.species_index["SF"]
+            held[..., i] = C[..., i]
+            organic = content(model, held, "N", w.constants(model))
+        row = {
+            "day": k * length + length / 2,
+            "T": 15.0 - 5.5 * np.sin(2 * np.pi * (k + 0.5) * length / 364.0),
+            "NH4": e["NH4"],
+            "NO3": e["NO3"],
+            "total N": e["total N"],
+            "soluble N": e["NH4"] + e["NO3"] + 1e3 * w.load(Q, organic) / e["flow"],
+            "methane": gas["methane"],
+            "methane, m3/d": gas["methane"] * 1000.0 / 16.0 * 22.414 / 1000.0,
+            "sludge": sludge(w)["sludge"],
+            "pH": gas["pH"][1],
+        }
+        for name, x in row.items():
+            out.setdefault(name, []).append(float(x))
+    return out
 
 
 def figures(plant, solution, params, start=None):

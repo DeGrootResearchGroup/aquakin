@@ -182,6 +182,14 @@ def _pairs(load, suffixes):
             va, vb = value(a, g, n), value(b, g, n)
             rows.append([f"{n or g}, {u}", va, vb, f"{100 * (vb / va - 1):+.0f} %"])
         table(["", "A", "B", "B against A"], rows)
+        if "periods" in a:
+            print("\n### Every 14 days (A / B)\n")
+            x, y = a["periods"], b["periods"]
+            names = [k for k in x if k not in ("day", "T")]
+            table(["day", "T, °C", *names], [
+                [x["day"][i], x["T"][i], *(f"{x[k][i]:.4g} / {y[k][i]:.4g}" for k in names)]
+                for i in range(len(x["day"]))
+            ])  # fmt: skip
         _tanks(a, b)
         _interfaces(a, "A")
 

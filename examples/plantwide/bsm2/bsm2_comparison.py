@@ -247,7 +247,7 @@ def run(case):
     """Run one case and write its figures."""
     import jax.numpy as jnp
     import numpy as np
-    from bsm2_figures import figures
+    from bsm2_figures import figures, periods
 
     import aquakin
     from aquakin.plant.influent import load_bsm2_influent
@@ -286,7 +286,11 @@ def run(case):
             weather = case.split("_")[1]
             work = (lambda m: load_bsm2_influent(weather, m), 14.0, SCORED_FROM, 1.0 / 96.0)
         plant, params, solution, solve, scored = dynamic(case, *work)
+        if case.endswith("_year"):
+            np.save(RESULTS / f"{case}.npy", np.asarray(solution.state))
         out = figures(plant, solution, params, scored)
+        if case.endswith("_year"):
+            out["periods"] = periods(plant, solution, params, scored)
     record = {"case": case, "solve": solve, **out}
     (RESULTS / f"{case}.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
 
