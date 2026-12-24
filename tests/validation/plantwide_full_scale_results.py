@@ -8,6 +8,7 @@ quantities in the order of ``BANDS`` (g/m3), then the final phosphate (g P/m3).
 failed to solve.
 """
 
+from tests.validation.holten_plant import AUTHORS_SIMULATION, MEASURED_TOTALS
 from tests.validation.plantwide_full_scale import BANDS, FINAL_P
 
 RECORDED = {
@@ -40,14 +41,39 @@ RECORDED = {
     },
 }
 
+#: Holten's main case on the two influents added on 2026-12-24, **after** a fault in
+#: the shared influent was found (issue #1840; ``holten_plant.INFLUENT_CASES``) and
+#: so after the runs above, from the first start, in the same order of values.
+#: They add to the pre-registered verdict and do not replace it.
+#: ``full_scale_diagnosis.solve_level`` reruns them.
+CORRECTED_HOLTEN = {
+    MEASURED_TOTALS: {
+        "own constants": (97.9, 47.818, 44.582, 46.569, 37.538, 44.787, 0.021359, 0.043094, 0.0037273),
+        "published constants": (96.8, 48.236, 40.031, 46.883, 31.977, 44.66, 0.041462, 0.0058236, 0.00063544),
+    },
+    AUTHORS_SIMULATION: {
+        "own constants": (97.9, 54.408, 57.941, 54.403, 38.9, 52.697, 0.028587, 0.51182, 0.0042242),
+        "published constants": (100.5, 55.482, 42.107, 56.32, 31.913, 54.534, 0.2337, 0.025002, 0.0013892),
+    },
+}
+
 #: The run at the papers' own constants: reported, never judged.
 PUBLISHED_RUN = "published constants"
 
 
 def recorded(plant_name, run):
     """A recorded run's ``{(zone, variable): value}``."""
+    return _named(plant_name, RECORDED[plant_name][run])
+
+
+def corrected(influent, run):
+    """A run of ``CORRECTED_HOLTEN``, as ``recorded``."""
+    return _named("Holten", CORRECTED_HOLTEN[influent][run])
+
+
+def _named(plant_name, values):
     keys = [*BANDS[plant_name], FINAL_P[plant_name]]
-    return dict(zip(keys, RECORDED[plant_name][run][1:], strict=True))
+    return dict(zip(keys, values[1:], strict=True))
 
 
 def judged(plant_name):

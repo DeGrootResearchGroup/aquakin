@@ -15,6 +15,7 @@ from tests.plantwide_states import conditions, state_vector
 from tests.validation import holten_plant
 from tests.validation import plantwide_full_scale as fs
 from tests.validation import plantwide_full_scale_results as results
+from tests.validation.full_scale_diagnosis import level_without_organic_n_and_p
 
 
 @pytest.fixture(scope="module")
@@ -151,6 +152,29 @@ def test_distinct_states_and_stability_are_judged_as_written():
     assert fs.distinct([base, {"a": 10.05, "b": 0.009}, {"a": 11.0, "b": 0.001}]) == [0, 2]
     assert fs.is_stable({"XGAOC": (-0.01, 3.0), "XGAOA": (1e-6, 1.001)})
     assert not fs.is_stable({"XGAOC": (-0.01, 1.0), "XGAOA": (1e-3, 1.2)})
+
+
+def test_the_corrected_holten_influents_change_no_class():
+    """On the influents added after the fault in it was found, no counted quantity
+    is in its band either, with the level's constants or the papers'."""
+    for influent, runs in results.CORRECTED_HOLTEN.items():
+        for run in runs:
+            described, classes = fs.verdict("Holten", [results.corrected(influent, run)])
+            assert not described
+            assert {classes[key] for key in fs.BANDS["Holten"]} == {"miss"}, (influent, run)
+
+
+def test_the_corrected_influents_carry_what_they_say(models, tmp_path):
+    """The measured totals (TKN 51, total P 7.3) with nothing in the organics, and
+    the same as ammonium and phosphate with the organics' N and P on top."""
+
+    def totals(model):
+        feed = {**fs.holten_feed(model, fs.HOLTEN_MAIN), "SNH4": holten_plant.INFLUENT_TKN, "SPO4": holten_plant.INFLUENT_TP}
+        contents = model.composition()
+        return [sum(float(contents[s].get(q, 0.0)) * v for s, v in feed.items()) for q in ("N", "P")]
+
+    assert totals(level_without_organic_n_and_p(tmp_path)) == pytest.approx([51.0, 7.3], abs=5e-3)
+    assert totals(models[fs.OWN_ORGANIC_P]) == pytest.approx([64.93, 11.51], abs=0.01)
 
 
 @pytest.mark.parametrize(
