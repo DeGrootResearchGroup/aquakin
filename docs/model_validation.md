@@ -101,7 +101,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 | [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
 | [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none found of this structure; here: compared, misses Szabó's jar tests |
 | [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol); at full scale (Audenaert) its H₂O₂ consumption misses, radical chemistry untested |
-| [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5; not low-bromide water | elementary reactions and ozone decay rate by rate | in the literature: the authors' batches; here: **own source**, the same batches, bromate about a fifth high |
+| [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5; not low-bromide water, nor natural water unchecked | elementary reactions and ozone decay rate by rate | in the literature: the authors' batches; here: **own source**, the same batches, bromate about a fifth high |
 | [`wats_sewer`](vv_wats_sewer.md) | sulfide in sewers; carbon processes in part | rate by rate, with named departures | in the literature: a field study (Nielsen et al. 2008); here: **independent** (carbon, two checks) and own source (sulfide) |
 
 ## Sources

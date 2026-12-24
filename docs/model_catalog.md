@@ -48,8 +48,10 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   only. At the default `C_T` of zero the carbonate radicals are off, and
   carbonate counted in `OH_scavenging` is a pure OH sink. As in von Gunten &
   Hoigné's mechanism, the carbonate radical has no sink but bromine, so a
-  water rich in organic matter, which also scavenges it, gets too much
-  bromate from it.
+  water rich in organic matter can get too much bromate from it. The model has
+  no radical chemistry of organic matter: check it before using it for a
+  natural water. Its `OH_Br_oxidation` makes HOBr with one OH radical where two
+  electrons are needed ([both gaps](vv_ozone_bromate.md)).
 
   **Compared with measurements here, and met:**
   - The steady-state ozone decay of Haag & Hoigné (1983), Table I: 0.69–1.01
@@ -68,15 +70,13 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
     the 1.85. The likely cause is the superoxide the scavenger's radicals make,
     which consumes carbonate radicals and reduces HOBr; the model has neither
     reaction.
-  - **The pilot plant of von Gunten & Hoigné (1994), Table 3:** the model gives
-    0.73–4.02 of the measured bromate (with 2.5 mM `C_T` and no other
-    scavenger), against 0.7–1.3 for the paper's own model. The pilot water's
-    organic matter is not known. **In low-bromide water the model's bromate is
-    not to be relied on:** for the 0.22 mg/L bromide run it gives 20 µg/L
-    against the 5 µg/L measured, about four times.
-  - **Without the carbonate radicals the OH pathway cannot match Fig. 10.**
-    A calibration check (a fit to the same data, so not a validation) reaches
-    it only with OH + Br⁻ at a tenth of its literature value.
+  - **The pilot plant of Krasner et al. (1993), Table 3:** 0.8–1.4 of the
+    measured bromate at 2.1–3.7 mg/L bromide. **In low-bromide water
+    (0.22 mg/L) the model's bromate is not to be relied on:** 20 µg/L against 5
+    measured, which is the reporting limit, and 38 against 27 at a higher ozone
+    dose, with uncertain exposures ([the runs](vv_ozone_bromate.md#limits)).
+  - **Without the carbonate radicals the shipped OH pathway cannot match
+    Fig. 10** ([a calibration check](vv_ozone_bromate.md#calibration-checks)).
   - **The bromite route** (Haag & Hoigné 1983, Fig. 4): the model gives
     0.89–1.28 of the measured bromate. Matching it needs `k_red` at the top of
     the paper's own range, and the run's measured bromine does not balance.
