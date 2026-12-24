@@ -284,7 +284,10 @@ nor concentrating it in a few files makes the whole suite fast.
   the worker dumps the stack of every thread to the log, which names the test
   and the line it is on. The dump does not fail the test; `--timeout=600`
   (pytest-timeout) still does. Both work under xdist: the worker's dump reaches
-  the job log.
+  the job log. Use the option only on Python 3.13 or newer: on 3.12 the dump reads
+  the running thread's frames while they change and can crash the worker, which
+  failed the smoke job now and then while it ran 3.12 (#1834).
+  `tests/unit/test_ci_faulthandler.py` checks it.
 
   **A process can hold only so many compiled programs.** XLA's CPU backend
   links each compiled kernel into its own pages (code, read-only data,
@@ -492,7 +495,7 @@ nor concentrating it in a few files makes the whole suite fast.
   as changed (the job runs), and a run is skipped only when `skip-heavy` is
   positively present.
 - The **`smoke`** job (`pytest -m "slow and not validation and not heavy" --splits
-  N --group <rotating>`, 3.12) runs on **every PR** as an early-warning slice of the
+  N --group <rotating>`, 3.14, as the slow suite) runs on **every PR** as an early-warning slice of the
   merge-only `slow` set: it *executes* one shard of it, so
   shared-fixture breaks, whole-plant call-site regressions and memory creep show
   up before merge, not after. It is deliberately probabilistic — a single PR
