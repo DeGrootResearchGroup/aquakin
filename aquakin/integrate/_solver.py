@@ -12,9 +12,10 @@ import dataclasses
 import functools
 import inspect
 import math
+import os
 import warnings
 from collections.abc import Callable, Mapping
-from typing import Protocol, TypeVar, runtime_checkable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 import diffrax
 import equinox as eqx
@@ -321,6 +322,9 @@ class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
         return keep, next_t0, next_t1, made_jump, (state, recorded), result
 
 
+STEP_LOG: list = []  # PROTOTYPE
+
+
 class SolveStatus(eqx.Module):
     """A solve's diffrax ``result`` with the last step its controller proposed.
 
@@ -335,6 +339,7 @@ class SolveStatus(eqx.Module):
     result: diffrax.RESULTS
     last_step: LastStep | None = None
     step_floor: float | None = eqx.field(static=True, default=None)
+    stats: Any = None  # PROTOTYPE: step counts, for STEP_LOG
 
 
 def solve_status(sol: diffrax.Solution) -> SolveStatus:
@@ -358,7 +363,7 @@ def solve_status(sol: diffrax.Solution) -> SolveStatus:
         for leaf in jax.tree.leaves(sol.controller_state, is_leaf=lambda x: isinstance(x, LastStep))
         if isinstance(leaf, LastStep)
     ]
-    return SolveStatus(sol.result, recorded[0] if recorded else None)
+    return SolveStatus(sol.result, recorded[0] if recorded else None, None, sol.stats)
 
 
 def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
@@ -516,6 +521,13 @@ def check_solve_result(
             outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
         )
         return result.error_if(outputs, failed)
+    if status.stats is not None:
+        STEP_LOG.append(
+            {
+                k: int(np.asarray(status.stats[k]).sum())
+                for k in ("num_accepted_steps", "num_rejected_steps")
+            }
+        )
     failed = np.asarray(failed)
     if not failed.any():
         return outputs
@@ -933,6 +945,83 @@ def _check_finite_entries(what: str, values, names) -> None:
 NEWTON_TOL_FACTOR = 10.0
 
 
+# PROTOTYPE (#1687): the stage-convergence rule every implicit solve uses.
+# "" = as shipped. See _proto_terminate.
+_RULE = os.environ.get("AQ_RULE", "")
+_LOG = bool(os.environ.get("AQ_LOG"))
+_KAPPA_R = float(os.environ.get("AQ_KR", "1e-2"))
+
+
+def _value_size(rf, y, args, diff):
+    """Size of the stage-slope correction ``diff`` as a stage-value increment."""
+    if len(args) == 8:  # f-mode: (stage, diagonal, vf, prod, t, y_partial, args, control)
+        _, diagonal, _, prod, _, base, _, control = args
+        inc, stage = diagonal * prod(diff, control), base + diagonal * prod(y, control)
+    else:  # k-mode: the unknown is the increment
+        _, diagonal, _, _, base, _, _ = args
+        inc, stage = diagonal * diff, base + diagonal * y
+    return rf.norm(inc / (rf.atol + rf.rtol * jnp.abs(stage)))
+
+
+ITER_LOG: list = []
+
+
+def _log_iteration(rf, y, args, state):
+    """Record each stage iteration on the host (AQ_LOG=1)."""
+    diag, control = args[1], args[-1]
+    base = args[-3]
+    h = diag * control if len(args) == 8 else diag
+    slope = jnp.abs(state.diff / (rf.atol + rf.rtol * jnp.abs(y)))
+    stage = base + h * y
+    value = jnp.abs(h * state.diff / (rf.atol + rf.rtol * jnp.abs(stage)))
+    ulps = jnp.max(jnp.abs(h * state.diff) / (jnp.abs(stage) * 2.2e-16 + 1e-300))
+    jax.debug.callback(
+        lambda *x: ITER_LOG.append([np.asarray(v).item() for v in x]),
+        args[0],
+        state.step,
+        h,
+        state.diffsize,
+        state.diffsize_prev,
+        jnp.argmax(slope),
+        jnp.max(value),
+        jnp.argmax(value),
+        ulps,
+        stage[jnp.argmax(slope)],
+        state.diff[jnp.argmax(slope)],
+    )
+
+
+def _proto_terminate(rf, y, args, state):
+    """A: value increment only, rate test, first correction accepted (the lean loop's
+    test at 10x its tolerance); AL: the same at the lean loop's own tolerance.
+    D: as shipped, plus a correction below kappa_R in slope units converges at any
+    rate. E: D, or below kappa_R as a value increment. EP: E on a persistent chord."""
+    d, step = state.diffsize, state.step
+    dv = _value_size(rf, y, args, state.diff)
+    rate = d / state.diffsize_prev
+    two = step >= 2
+    fin = jnp.isfinite(d)
+    if _RULE in ("A", "AL"):
+        kappa = rf.kappa if _RULE == "A" else 0.1 * rf.kappa
+        r = jnp.where(two, rate, 0.0)
+        eta = jnp.where(two, r / jnp.maximum(1.0 - r, 1e-3), 1.0)
+        conv = fin & (r < 1.0) & (eta * dv < kappa)
+        div = ~conv & ((two & (r >= 1.0)) | ~fin)
+    else:
+        factor = d * rate / (1 - rate)
+        shipped = _chord_small(d) | ((factor > 0) & (factor < rf.kappa))
+        below = d < _KAPPA_R
+        if _RULE[0] != "D":
+            below = below | (dv < _KAPPA_R)
+        conv = two & fin & (shipped | below)
+        div = two & ~conv
+        if _RULE in ("EP", "DP"):
+            div = div & ((rate >= 1.0) | ~jnp.isfinite(rate))
+    result = optx.RESULTS.where(div, optx.RESULTS.nonlinear_divergence, optx.RESULTS.successful)
+    fail = state.result != optx.RESULTS.successful
+    return conv | div | fail, optx.RESULTS.where(fail, state.result, result)
+
+
 class StageChord(diffrax.VeryChord):
     """:class:`diffrax.VeryChord` that can keep iterating while the iteration
     contracts (``persistent=True``, the opt-in
@@ -975,6 +1064,10 @@ class StageChord(diffrax.VeryChord):
             ``successful`` unless the linear solve failed or the iteration
             stopped contracting (``nonlinear_divergence``).
         """
+        if _LOG:
+            _log_iteration(self, y, args, state)
+        if _RULE:
+            return _proto_terminate(self, y, args, state)
         if not self.persistent:
             return super().terminate(fn, y, args, options, state, tags)
         at_least_two = state.step >= 2
@@ -1106,7 +1199,7 @@ def build_implicit_solver(
             rf = dataclasses.replace(rf, persistent=True)
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
-        rf_cls = StageChord if persistent else diffrax.VeryChord
+        rf_cls = StageChord if persistent or _RULE or _LOG else diffrax.VeryChord
         if persistent:
             rf_kw["persistent"] = True
         rf = rf_cls(
