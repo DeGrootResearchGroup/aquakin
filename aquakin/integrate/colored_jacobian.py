@@ -471,7 +471,7 @@ def structural_sparsity_pattern(model, params=None) -> np.ndarray:
             derived_deps[f] = set(np.nonzero(pattern_derived[k])[0].tolist())
 
     # The positivity limiter throttles each process by its most-depleted
-    # reactant (CompiledModel._positivity_factor), so a process depends on every
+    # reactant (core.positivity.limiter_factor), so a process depends on every
     # species it can consume, whether or not its rate expression reads it.
     limited = set()
     if model.positivity_threshold is not None:

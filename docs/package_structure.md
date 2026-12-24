@@ -153,6 +153,8 @@ aquakin/
 │   │   │                            #   stages, outside its Newton system and error test
 │   │   │                            #   (the state's solve stays bit-identical)
 │   │   ├── batch.py                 # BatchReactor, BatchSolution
+│   │   ├── collapse.py              # which rate made a step size collapse: process
+│   │   │                            #   elasticities and the StepCollapseError's diagnosis
 │   │   ├── biofilm.py               # BiofilmReactor (layered 1-D diffusion-reaction)
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
 │   │   │                            #   Grid1D, diffusive_flux, upwind_flux, divergence,
@@ -297,6 +299,8 @@ aquakin/
 │   │   │                            #   instant, from one unit_sweep; the integrand,
 │   │   │                            #   FluxLayout and BoundaryFlux of solve(balance=True)
 │   │   ├── recycle.py               # RecycleResolver: recycle flows / concentrations
+│   │   ├── collapse.py              # collapse_diagnoser: a plant solve's collapsed step,
+│   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches

@@ -38,6 +38,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.positivity import limited_rates
 from aquakin.plant.catalog import shipped_models
 from tests.helpers import random_states
 
@@ -166,7 +167,7 @@ def _limited_rates(model):
 
     def rates(c, params, fields, loc):
         r = model.rates(c, params, fields, loc)
-        return r * model._positivity_factor(r, model.compute_stoich(params), c)
+        return limited_rates(model, r, model.compute_stoich(params), c)
 
     return rates
 
