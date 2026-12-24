@@ -14,7 +14,11 @@ model:
     takes OH to the carbonate radical CO3-, which oxidizes hypobromite and
     bromite on towards bromate (von Gunten & Hoigne 1994), so it is not a
     pure sink. OH_scavenging then holds only the other scavengers. As in that
-    mechanism, the carbonate radical has no sink but bromine.
+    mechanism, the carbonate radical has no sink but bromine. Organic matter
+    is represented only as a constant OH sink inside OH_scavenging: the OH it
+    makes from ozone, and its reaction with the carbonate radical, are not in
+    the model, so check it against measurements before using it for a natural
+    water.
   references:
     - "Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267."
     - "Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100."
@@ -210,8 +214,16 @@ reactions:
       OH: +2
 
   - name: OH_Br_oxidation
-    description: "OH-radical oxidation of bromide to HOBr (indirect pathway)."
-    reference: "Buxton et al. (1988)"
+    description: >
+      OH-radical oxidation of bromide to HOBr (indirect pathway). A known
+      simplification that does not balance in electrons: HOBr is two electrons
+      above bromide, and one OH radical takes one. The rate is that of the
+      first step, which makes a bromine atom (Br- + OH -> Br + OH-); the atom
+      is then oxidized further by ozone or returns to bromide, and neither
+      step is in the model. It is the only reaction here with this fault.
+      (Buxton et al. 1988 give 1.1e10 for the adduct formation before it,
+      Br- + OH -> BrOH-, most of which falls back to Br- + OH.)
+    reference: "Pinkernell & von Gunten (2001), Table 1 reaction 5"
     rate: "k_OH_Br * [OH] * [Br-]"
     parameters:
       k_OH_Br:
