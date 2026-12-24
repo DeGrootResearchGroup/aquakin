@@ -1,0 +1,27 @@
+name: Probe step timeout
+on:
+  push:
+    branches: [probe-step-timeout]
+permissions: {}
+jobs:
+  step-limit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Outlives its step's limit
+        timeout-minutes: 1
+        run: python3 -c "import subprocess; print('last test', flush=True); subprocess.run(['sleep', '240'])"
+      - name: Runs after it unless cancelled
+        if: ${{ !cancelled() }}
+        run: echo "job status ${{ job.status }}"
+  job-limit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: sleep 240
+  after:
+    needs: [step-limit, job-limit]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "step-limit=${{ needs.step-limit.result }} job-limit=${{ needs.job-limit.result }}"
