@@ -90,6 +90,7 @@ NO_FIGURE = {
     "test_bsm2_digester_unit": _BENCHMARK,
     "test_bsm2_steadystate": _BENCHMARK,
     "test_plantwide_bio_p_a2o": _PLANTWIDE,
+    "test_plantwide_bio_p_full_scale": "a recorded finding (a plant-wide example model describes neither plant), its numbers in the design note",
     "test_plantwide_bio_p_competition": _PLANTWIDE,
     "test_plantwide_core_bsm1": _PLANTWIDE,
     "test_plantwide_core_digester": _PLANTWIDE,

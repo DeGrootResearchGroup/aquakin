@@ -1,10 +1,11 @@
 # A unified plant-wide model: design proposal (2026-11-23)
 
-Status: **in progress.** The owner's decisions so far are under *Decisions
-made*; the core level is drafted as
-`examples/plantwide/models/plantwide_core.yaml` (tested in
-`tests/integration/test_plantwide_core.py`). The other levels are proposals, and
-the questions under *Open decisions* are the owner's.
+Status: **in progress.** The core, bio-P and nitrite levels are built
+(`examples/plantwide/models/`, tested in `tests/integration/test_plantwide_*.py`
+and `tests/validation/test_plantwide_*.py`); the chemistry level is a proposal.
+The owner's decisions so far are under *Decisions made*, and a later decision
+replaces an earlier one where it says so; the questions under *Open decisions*
+are the owner's.
 
 ## Purpose
 
@@ -69,7 +70,7 @@ against.
    35 C, converted from kg to g), with the temperature dependence of Siegrist
    et al. (2002), so the BSM2 digester comparison stays clean.
 3. **A separate group of fermenting organisms** (acidogens, `XFE`), not the
-   heterotrophs with a reduced anaerobic decay.
+   heterotrophs with a reduced anaerobic decay. (Replaced by decision 16.)
 4. **The BNRM1 structure for fermentation and hydrolysis** (Seco et al., 2004;
    Barat et al., 2013): acidogens do all the fermentation, in every unit, and
    ASM2d's heterotrophic fermentation is removed; heterotrophs hydrolyze under
@@ -90,10 +91,12 @@ against.
 
 6. **Heterotroph anaerobic hydrolysis factor `etafe` = 0.15** (was ASM2d's 0.4),
    from the comparison below; within the full-scale fits (Insel et al., 2022;
-   Ozyildiz et al., 2023).
+   Ozyildiz et al., 2023). (Replaced by decision 22: `etafe` is 0.4 again,
+   beside a first-order hydrolysis.)
 7. **Acidogen kinetics deferred to `plantwide_bio_p`:** the digester cannot
    tell the candidates apart, so ADM1's sugar degraders stay until an
    anaerobic-zone VFA comparison against `asm2d` on an A2O flowsheet.
+   (Replaced by decision 16: there are no acidogens.)
 
 ## Decisions made (owner, 2026-11-26)
 
@@ -111,6 +114,9 @@ against.
    denitrifying-PAO group.
 
 ### The BSM2 digester comparison (2026-11-25)
+
+This is the model of decisions 4 and 6, with acidogens; the current model's
+digester is under *Digester states against ADM1*.
 
 The BSM2 open-loop steady state's digester feed (aquakin's BSM2, the ASM1
 `sludge_mix` output, 178.37 m3/d; through BSM2's interface it reproduces the
@@ -186,9 +192,10 @@ kept equal by putting the organic-N difference in ammonium.
     yields, except the anaerobic P release per acetate (see decision 13).
 11. **Anoxic processes and decay come from elsewhere**: the source has neither.
     PAO anoxic processes from the TU Delft model (`asm2d_tud`); the GAOs get
-    the same anoxic reduction factor, an assumption stated as such; PAOs and
+    the same anoxic reduction factor, an assumption stated as such (replaced
+    by decision 23: GAOs do not denitrify); PAOs and
     GAOs decay by the core's death-regeneration, releasing their storage
-    pools.
+    pools (replaced by decision 12).
 
 12. **PAO and GAO endogenous loss: the source's maintenance, plus decay only
     without oxygen and nitrate.** López-Vázquez et al. (2009) and the TU Delft
@@ -223,14 +230,14 @@ kept equal by putting the organic-N difference in ammonium.
     and 7): fermentation is heterotroph growth on `SF` without oxygen or
     nitrate, in every unit (Barker and Dold 1997; Hauduc et al. 2013), with
     the acetate / propionate / hydrogen split kept, uptake 3 1/d at 20 C
-    (theta 1.04), half-saturation 5 g/m3, yield 0.1 (provisional: the owner
-    keeps these values until a paper source is found, 2026-11-27); the acidogens `XFE` and their Contois
+    (theta 1.04), half-saturation 5 g/m3, yield 0.1 (provisional; replaced
+    by Barker & Dold's values, decision 24); the acidogens `XFE` and their Contois
     hydrolysis are removed, so hydrolysis is the heterotrophs' alone; and
     heterotroph decay without oxygen or nitrate is 0.25 of the aerobic rate
     (provisional likewise), which lets them persist in a digester on fermentation
     growth. Decision 4's reason (heterotroph fermentation starving the
     acidogens out of the digester) does not apply without acidogens. `etafe`
-    is refitted to the BSM2 digester: 0.144 (methane +0.1%, particulate COD
+    is refitted to the BSM2 digester (replaced by decision 22): 0.144 (methane +0.1%, particulate COD
     destroyed 53.9% against ADM1's 54.2%). The digester's hydrolysis is then
     saturated in `XS/XH` (2545 against 2038 g/m3, with `KX` 0.1), a capacity
     proportional to `etafe`, so methane is steep in it: 0.12 gives -15.5%,
@@ -263,7 +270,8 @@ kept equal by putting the organic-N difference in ammonium.
     the heterotrophs) and takes 0.28 / 0.8 and 0.48 / 0.8 of it. The
     four-step form is recorded in *The nitrite level* for the N2O level.
 19. **PAOs and both GAO groups denitrify in two steps too** (owner,
-    2026-11-27), with the same fractions of their own anoxic factors.
+    2026-11-27), with the same fractions of their own anoxic factors. (For the
+    GAOs replaced by decision 23: they have no anoxic processes.)
 20. **The level is generated** (owner, 2026-11-27):
     `_make_plantwide_nitrite.py` merges the core and the bio-P level and
     writes `plantwide_nitrite.yaml`; the closure declaration stays deferred.
@@ -313,6 +321,80 @@ kept equal by putting the organic-N difference in ammonium.
 26. **The SHARON reactor is an example, not a test** (owner, 2026-11-29): see
     *SHARON* under *The nitrite level*; a SHARON test belongs at the
     chemistry level, which computes pH from the alkalinity.
+27. **The bio-P level's nitrifiers are limited by phosphate** (owner,
+    2026-12-24), with their own constant `KP_AUT` 0.01 g P/m3 (ASM2d, Henze et
+    al. 2000, STR 9, Table 4.3; Rieger et al. 2001, Tables 7-8). The core has
+    no phosphate, and the level had added only the phosphate the growth takes
+    up, so nitrifiers grew without any and drove it below zero (a batch from
+    0.02 reached -0.41 g P/m3). On the A2O the last tank's ammonium goes from
+    0.182 to 0.202 g N/m3 and its phosphate from 0.108 to 0.107 g P/m3. The
+    nitrite level removes `KP_AUT` with the one-step nitrifiers; its AOB, NOB
+    and anammox have `KP_AOB`, `KP_NOB` and `KP_AMX`.
+28. **PAO and GAO growth is limited by ammonium** (owner, 2026-12-24), in both
+    levels: Monod with 0.05 g N/m3 on aerobic and anoxic PHA consumption, as
+    Meijer (2004, Table 6b row 18; Table 7b rows 13 and 17) and ASM2d (STR 9,
+    Table 4.3) have it for the PAOs (`KNH4_PAO`). Storage and maintenance have
+    no such limit; the storage cap (decision 21) follows the limited growth.
+    The GAOs' equal value (`KNH4_GAO`) is our own choice. Before, growth went
+    on without ammonium and drew it below zero. On the A2O the last tank's
+    phosphate goes from 0.108 to 0.117 g P/m3 (bio-P level) and from 0.127 to
+    0.142 (nitrite level), ammonium and nitrate by less than 0.01 g N/m3;
+    BSM1 holds no PAOs or GAOs and does not move.
+29. **PAO anoxic maintenance keeps its full rate at the nitrite level**
+    (owner, 2026-12-24; an exception to decision 19). It is a demand, not a
+    denitrification capacity: the bio-P level does not reduce it, nor does
+    Meijer (2004, Table 7b row 16). The two-step split had put it at 0.35 of
+    the bio-P level's rate on nitrate alone. Its two steps now share the full
+    rate in proportion to nitrate and nitrite. On the A2O, measured before
+    decision 28, the last tank's phosphate goes from 0.127 to 0.224 g P/m3 and
+    the PAOs from 1009 to 994 g COD/m3; BSM1 does not move.
+30. **Each group has its own oxygen and nitrate constants** (owner,
+    2026-12-24): hydrolysis (`KO2_HYD`, `KNO3_HYD`), heterotrophs (`_H`), PAOs
+    (`_PAO`) and both GAO groups (`_GAO`), as ASM2d (STR 9, Table 4.3) lists
+    them for the first three, all at the former shared values (0.2 g O2/m3,
+    0.5 g N/m3), so every rate is bit-identical. The nitrite level splits the
+    nitrite constant the same way (`KNO2_H`, `KNO2_PAO`), and the propionate
+    oxidizers and the two methanogen groups get phosphate constants of their
+    own (`KP_PRO`, `KP_AC`, `KP_H2M`). The nitrifiers' decay keeps the
+    heterotrophs' switches, as Rieger et al. (2001, Table 7, rows 11-12) write
+    it. López-Vázquez et al. (2009, Appendix 7) give 0.01 mmol O2/L (0.32
+    g/m3) for the PAOs and GAOs; the default stays 0.2.
+31. **Nitrifiers decay at 0.15 of the aerobic rate without oxygen or nitrate,
+    and at 0.5 with nitrate** (owner, 2026-12-24), in every level. The first is
+    their own factor `eta_b_AN_AUT`
+    (Siegrist et al. 1999, Table 1: 0.025 +- 0.02 against 0.21 1/d at 20 C and
+    0.035 +- 0.03 against 0.22 at 15-20 C, so 0.12 to 0.16, each uncertain by
+    about its own size). It replaces the full rate in the core and bio-P
+    levels and `eta_b_AN` 0.25 for AOB and NOB. The second, `eta_b_NOX_AUT`
+    (same table: 0.10 +- 0.05 against 0.21 at 20 C, against 0.19 at 12 C), was
+    the nitrite level's and now is every level's.
+    Anammox, not measured, keeps 0.25 by its own `eta_b_AN_AMX`, our choice.
+    Heterotrophs keep `eta_b_AN` 0.25, also our choice. Effect of the first alone:
+    digester methane 1167 to 1162 kg/d, BSM1 ammonium 1.54 to 1.42 (core)
+    and 2.41 to 2.39 g N/m3 (nitrite level), A2O 0.20 to 0.12 (bio-P level).
+    The second then takes BSM1's core ammonium to 0.71 and nitrate from 12.34
+    to 13.04 g N/m3, and the A2O's ammonium to 0.11 (bio-P level).
+32. **Competibacter's propionate uptake stays at its 20 C value above 20 C**
+    (owner, 2026-12-24), as López-Vázquez et al. (2009, Appendix 5, row 9)
+    have it; the generator had given it the acetate uptake's step (+9%, on a
+    rate of 0.01 C-mol/(C-mol h)).
+
+### Known limits recorded with these decisions (2026-12-24)
+
+- **Heterotrophs decay at the full rate with nitrate**, as ASM2d has it.
+  Siegrist et al. (1999, Fig. 6) measured 0.1 against 0.5 1/d aerobic, a
+  factor of 0.2. Applied alone to our 0.4 1/d it raises BSM1's nitrate by 2.7
+  (core) to 3.1 g N/m3 (nitrite level), since less decay leaves less substrate
+  to denitrify; the paper pairs it with 0.5 1/d aerobic, and its own such
+  comparison moved effluent nitrate by 0.1 (Table 3, models B and C). It notes
+  (pp. 133, 135) that a reduced anoxic decay has practically no effect on
+  denitrification while decay makes particulate substrate. Not adopted.
+- **The product fractions** of fermentation (`f_ac_fe`, `f_pro_fe`,
+  `f_h2_fe`) and of propionate oxidation (`f_ac_pro`, `f_h2_pro`) are
+  independent numbers that sum to 1 at their defaults. Changing one alone
+  breaks the COD balance (`f_ac_fe` +5%: 0.026 g COD/g).
+- `muAUT`'s theta is 1.1106677, where ASM2d's 20 and 10 C pair gives 1.110691
+  (0.02% at 10 C).
 
 ## Independent review (2026-11-28) and what came of it
 
@@ -327,7 +409,8 @@ levels against the papers. Their confirmed findings and the outcomes:
 - **Bio-P values against López-Vázquez et al. (2009) Tables 2 and 4.** The
   supplement (Appendices 1-7) settles these: the generator follows
   Appendix 5, the parameter set the published model ran with, and the main
-  text disagrees with it. PAO uptake theta 1.095 (Table 2: 1.054); GAO PHA
+  text disagrees with it. PAO uptake theta 1.095 (Table 2: 1.054); GAO uptake
+  theta 1.211 (Table 2: 1.054); GAO PHA
   degradation, glycogen production and aerobic maintenance thetas 1.109,
   1.071, 1.046 (Table 2: 1.141, 1.090, 1.054); GAO k_PHA at 0.80 of Table
   4's (0.88 and 0.40); Alphaproteobacteria-GAO with one k_PHA 0.50 and
@@ -350,23 +433,33 @@ Open from the review: the core's `eta_b_AN` 0.25 has no source (Barker &
 Dold's 0.08 is the endogenous-residue fraction, not a decay factor;
 Siegrist et al. 1999 is the candidate); temperature coefficients are applied
 outside their sources' ranges (ASM2d's in the digester, Siegrist's in cold
-activated sludge). PAO and GAO
-maintenance stops at exactly zero PHA, where both pool shares are 0/0; the
-reference implementation keeps it running (it takes the PHA as all PHB then).
-Writing the acetate share as `1 - share_PR` fixes that, but on the A2O the
-steady state then stalls (PTC falls back to a forward solve at a scaled
-residual of 2.2e-4). Diagnosed 2026-11-29: the residual is the washed-out
-Competibacter's PHA, about 1e-8 g COD/m3, still declining at 0.02 1/d. The
-solver scales each state by its warm-start magnitude with a floor of 1e-6
-(`_steady_scale_floor`), and GAO PHA starts at zero, so to meet `tol` 1e-8 a
-population declining at 0.02 1/d has to reach about 5e-13 g/m3, which a
-forward solve takes hundreds of days to do. Without the fix the PTC iteration
-happens to land Competibacter near 1e-16 at once (converged at 5.6e-10), so
-the test passing there is luck of the path, not a property of the model. The
-model change is right; what is open is the convergence test for a population
-that vanishes (a floor sized to the plant's biomass, or the solver treating
-an extinct population as converged), which is the steady solver's, not the
-model's.
+activated sludge).
+
+**`eta_b_AN` rechecked (2026-12-24).** No paper held gives 0.25. ASM2d (STR 9,
+Table 4.3) and BNRM2 (Barat et al. 2013, supplement) do not reduce decay
+without oxygen and nitrate (a factor of 1); Gernaey & Jorgensen (2004, Table 2)
+have no decay there (0), and Rieger et al. (2001) neglect it as minimal.
+Siegrist et al. (1999, *Water Sci. Technol.* 39(1), 129-137) measured
+nitrifiers at 20 C (Table 1): 0.21 aerobic, 0.10 anoxic and 0.025 +- 0.02
+1/d anaerobic, so 0.12 of aerobic without oxygen and nitrate and about 0.5
+with nitrate. For heterotrophs (Fig. 6) they give 0.5 aerobic and 0.1 anoxic
+and measured nothing without nitrate. The nitrifiers have their own factor
+since (decision 31); the heterotrophs' stays 0.25, our choice. Effect of the
+one factor, when every group shared it:
+
+| `eta_b_AN` | digester methane (kg/d; ADM1 1065) | particulate COD destroyed | nitrite level on BSM1, tank 5 ammonium (g N/m3) |
+|---|---|---|---|
+| 0 | 786 | 39.8% | 2.31 |
+| 0.1 | 1090 | 55.1% | - |
+| 0.25 | 1167 | 59.0% | 2.41 |
+| 0.5 | 1198 | 60.5% | - |
+| 1 | 1163 | 58.8% | 2.75 |
+
+Closed since: PAO and GAO maintenance stopped at exactly zero PHA, where both
+pool shares were 0/0. The acetate share is now `1 - share_PR`, as the reference
+implementation has it, and the A2O steady state converges with it
+(`test_maintenance_does_not_stop_when_pha_runs_out`,
+`test_steady_state_converges_and_gaos_cannot_invade_it`).
 
 **Free ammonia (2026-11-29).** The core's ammonia equilibrium was ADM1's
 pKa fixed at its 35 C value (8.955), while the nitrite level computed free
@@ -459,6 +552,18 @@ labelled as regression pins in their tests.
     for a substrate of 4 e-/C-mol (glycogen); for PHA (4.5 to 5) it is short
     by `redox_PHA / 4 - 1` O2 per C-mmol, 0.5 to 0.9 e-/C-mmol of
     maintenance. Use the balanced `Y_SX / Y_OX - redox_PHA / 4`.
+- **Two more, found when the supplement was reread (2026-12-24)**, neither
+  carried into our code: Appendix 1's poly-P row has the same double negative
+  on its phosphate entry (read literally, storing poly-P releases phosphate);
+  and Appendix 2's PH2MV term for Alphaproteobacteria on propionate repeats
+  the acetate one (0.025 against Table 1's 0.82, which closes the electrons).
+- **Differences from the paper found then, not deliberate**: Competibacter's
+  propionate uptake above 20 C (corrected, decision 32); and, left as they are,
+  Appendix 7's oxygen half-saturation is 0.01 mmol/L (0.32 g/m3), where the
+  level uses 0.2 (`KO2_PAO` and `KO2_GAO`, decision 30); Appendix 2 gives Competibacter's PHA
+  from propionate as 0.05 / 0.70 / 0.75 PHB / PHV / PH2MV, where Table 1's
+  0.10 / 0.58 / 0.82 is used (same total and electrons); `K_VFA_BIOP` takes
+  acetate's COD factor for propionate too.
 - **Two parameter details**: the PAO anaerobic maintenance's temperature
   factor 1.096^(T-20) is not capped above 20 C (the uptake and aerobic rates
   are; capping it gave a PAO excess at 30 C); the PAO glycogen rate on
@@ -623,12 +728,12 @@ days 75 to 150) and nothing else moves, so these are stable steady states
 | acidogens, ADM1 kinetics (current) | 14.5 | 571 | 0 (washed out) | 6.86 |
 | heterotrophs ferment (3 1/d substrate, `K` 5, yield 0.1) | 0.47 | 1061 | - | 4.52 |
 | BNRM1-type (off by O2 only, Ruel kinetics, 10 g/m3 acidogens in the influent) | 5.35 | 846 | 139 | 5.65 |
-| as adopted (decision 16: also slower anaerobic decay, `etafe` 0.144) | 0.36 | 1057 | - | 4.41 |
+| as adopted then (decision 16: also slower anaerobic decay, `etafe` 0.144; before decisions 21-24) | 0.36 | 1057 | - | 4.41 |
 
 ## The core on BSM1 (2026-11-26)
 
 `examples/plantwide/bsm1` runs the core and `asm2d` on `build_bsm1` (open loop,
-Takács settler, 20 C) with BSM1's constant influent carried into each model's
+ideal clarifier, 20 C) with BSM1's constant influent carried into each model's
 species (`tests/validation/test_plantwide_core_bsm1.py`).
 
 - *Aligned* (the core's fermentation off and anaerobic decay as aerobic;
@@ -649,10 +754,118 @@ species (`tests/validation/test_plantwide_core_bsm1.py`).
 - *As shipped*, the core leaves 11.0 g N/m3 of nitrate against ASM2d's 10.4,
   ammonium 1.11 against 1.12: its fermentation in the anoxic tanks turns some
   substrate into hydrogen, which is stripped rather than used for
-  denitrification; the lower `etafe` and the slower anaerobic decay add to it.
+  denitrification; the lower `etafe` (0.15 then; 0.4 since decision 22) and
+  the slower anaerobic decay add to it.
 - `build_a2o`'s aeration strips nothing, so on the A2O the core's hydrogen
   leaves in the effluent (a small COD loss); giving `build_a2o` the
   `aeration` argument `build_bsm1` has would fix that.
+
+## The bio-P level at two full-scale plants (#1824, step 2, 2026-12-24)
+
+**Finding: the level describes neither plant.** `plantwide_bio_p` ran at its own
+constants on WWTP Hardenberg (Meijer et al. 2001) and WWTP Holten (van
+Veldhuizen et al. 1999), on the layouts, targets and bands that judge
+`asm2d_tud` there. The inputs the papers leave open, their ranges, the mapping
+of the papers' constants and the acceptance rules were committed before the
+first run (`tests/validation/plantwide_full_scale.py`, commit 3eaf63a) and did
+not change. Every run is in `plantwide_full_scale_results.py`.
+
+A quantity passes only if it is in its band in the main case and at every range
+end. A plant is described if two thirds of its counted quantities pass, the
+nitrate one among them, and both its anaerobic phosphate (in its band) and its
+final phosphate (not above a limit) hold. The nitrite level was not run (owner).
+
+**Hardenberg: 3 of 9 pass (6 needed)** (g/m3; X is particulate COD):
+
+| Quantity | Band | Main case | Every start and range end | Class | Papers' constants |
+|---|---|---|---|---|---|
+| R1 PO4 | 19 to 29 | 27.5 | 26.2 to 30.8 | depends on the input | 24.2 |
+| R2 PO4 | 3.5 to 11.3 | 5.71 | 5.28 to 7.24 | pass | 9.13 |
+| R2 NH4 | 3.8 to 9 | 6.29 | 6.26 to 6.31 | pass | 6.53 |
+| R2 NOx | 0.1 to 0.3 | 1.75 | 1.36 to 1.83 | miss | 1.59 |
+| R4 NOx | 1.2 to 4.4 | 7.15 | 6.79 to 7.23 | miss | 5.06 |
+| R4 Ptot | 149 to 161 | 162 | 153 to 187 | depends on the input | 151 |
+| effluent NOx | 2.7 to 3.7 | 7.15 | 6.79 to 7.23 | miss | 5.06 |
+| waste Ptot | 251 to 285 | 292 | 276 to 335 | depends on the input | 271 |
+| waste X | 6812 to 10336 | 8454 | 8453 to 8460 | pass | 8447 |
+| effluent PO4 | at most 1.2 | 0.522 | 0.35 to 2.21 | depends on the input | 0.852 |
+
+**Holten: 0 of 7 pass (5 needed)** (g/m3):
+
+| Quantity | Band | Main case | Every start and range end | Class | Papers' constants |
+|---|---|---|---|---|---|
+| anaerobic NH4 | 20 to 32 | 42.3 | 42.2 to 42.3 | miss | 41.9 |
+| anaerobic PO4 | 17.3 to 26.7 | 37.3 | 36.7 to 41.8 | miss | 37 |
+| anoxic NH4 | 12.2 to 20.4 | 43.2 | 43.1 to 43.3 | miss | 43.4 |
+| anoxic PO4 | 5.54 to 9.06 | 36.6 | 35.8 to 37.5 | miss | 31.1 |
+| simultaneous NH4 | 9.6 to 16.4 | 42.2 | 42.1 to 42.3 | miss | 42 |
+| simultaneous PO4 | 2.9 to 5.1 | 0.0203 | 0.0172 to 0.0246 | miss | 0.0298 |
+| aerobic NO3 | 11.1 to 17.5 | 0.0501 | 0.0405 to 0.0619 | miss | 0.00374 |
+| aerobic PO4 | at most 0.8 | 0.00373 | 0.00319 to 0.00443 | pass | 0.000478 |
+
+The last row of each table, the final phosphate, is a condition and not counted.
+The papers' constants are reported only, since the authors fitted some of them
+to these data: 6 of 9 quantities are in their bands at Hardenberg (all three
+nitrate ones miss) and none at Holten, which does not nitrify with them either.
+
+*What the runs show.*
+
+- The verdicts do not rest on the ranges: in the main case alone Hardenberg
+  has 4 of 9 and Holten 0 of 7.
+- Hardenberg nitrifies fully (effluent NH4 0.14) and denitrifies too little.
+  `asm2d_tud`'s defaults miss the same way (effluent NOx 5.9). The poly-P of
+  the PAOs sits at its maximum (0.30 P-mol/C-mol) in the aerated tanks.
+- Holten's nitrifiers wash out. The aerated phosphate falls to 0.004 g P/m3,
+  below `KP_AUT` (0.01).
+- Holten's PAOs hold about 2 C-mol of PHA per C-mol of biomass and almost no
+  poly-P. The level limits glycogen and poly-P but not PHA.
+- GAOs seeded at 1 g COD/m3 of each group die back over 150 days at both
+  plants, Competibacter slowly at Hardenberg (-0.002 1/d). All four starts,
+  one of them GAO-rich, end in the same state. COD, N and P balances close to
+  1e-12 of the inflow.
+
+*Post hoc runs* (chosen after the results; they move no verdict). Holten's main
+case with other nitrifier constants:
+
+| Run | Aerobic NO3 | Anaerobic NH4 | Anaerobic PO4 | Anoxic PO4 | In their bands |
+|---|---|---|---|---|---|
+| The level before step 1 (nitrifiers without a phosphate limit) | 10.7 | 22.0 | 39.1 | 17.7 | 2 of 7 |
+| `KP_AUT` 0.001 (Meijer et al. 2001's value at Hardenberg) | 10.3 | 22.0 | 39.0 | 18.3 | 2 of 7 |
+| The papers' constants with `KP_AUT` 0.001 | 0.85 | 40.1 | 36.5 | 30.1 | 0 of 7 |
+
+The next rows start from the main steady state with 1 g COD/m3 of
+hydrogenotrophic methanogens (`XH2M`) in every tank. The committed starts and
+influents hold none, but a trace grows at both plants (0.06 1/d at Hardenberg,
+0.12 at Holten), on the hydrogen of fermentation, which reaches 7 and 14 g
+COD/m3 in the unaerated tanks. They change no quantity's class in the main case:
+
+| Plant | `XH2M` at its highest, g COD/m3 | Nitrate | Anaerobic PO4 | Final PO4 |
+|---|---|---|---|---|
+| Hardenberg | 43 | 7.11 (without: 7.15) | 27.6 (27.5) | 0.45 (0.52) |
+| Holten | 72 | 0.05 (0.05) | 36.8 (37.3) | 0.004 (0.004) |
+
+So a full-scale case of this level should say whether it holds methanogens. The
+other two anaerobic groups (`XPRO`, `XAC`) do not grow from a trace.
+
+The first table shows that decision 27's phosphate limit is what stops
+nitrification at Holten with the level's own constants. Without it the plant nitrifies and the phosphorus is
+still wrong: too much released, and the simultaneous zone stripped to 0.01
+against 4 g P/m3 measured. The earlier level nitrified only because its nitrifiers
+grew without phosphate, so this is not a reason to undo decision 27.
+
+*How the runs are solved* (chosen after the first solves failed and before any
+result was read). From these starts the steady-state solver alone does not
+converge: on Holten it stops at a point its checks refuse, on Hardenberg it
+stalls. Each plant is therefore first run forward by a small implicit Euler
+integrator (`plant_steady.ImplicitEuler`), for every case and start alike. It
+only supplies the starting point: the steady state is then solved and accepted by
+`plant.steady_state` at the usual tolerance and checks. It holds a population
+absent from the start at zero. That was added after the results, when a rerun of
+Hardenberg grew methanogens from rounding error; every recorded run was checked
+and holds none. `plant.solve` in its
+place reaches the same Holten state to 13 digits; on Hardenberg it stalls near
+rest (#1687). Run two such solves at once only with one linear-algebra thread
+each (#1838).
 
 ## The nitrite level (`plantwide_nitrite`, design 2026-11-27)
 
@@ -673,8 +886,8 @@ reduce nitrogen (hydrolysis, decay, fermentation, anaerobic storage) use
 core's. The methanogens' `anaerobic_only` takes NO3 + NO2.
 
 **Two-step reduction.** Every inherited process that consumes nitrate under
-`anoxic` (heterotroph growth on SF, acetate, propionate; every PAO and GAO
-anoxic process) becomes two: `f_NO3_NO2 * anoxic_NO3` with its electrons going
+`anoxic` (heterotroph growth on SF, acetate, propionate; every PAO
+anoxic process, the GAOs having none) becomes two: `f_NO3_NO2 * anoxic_NO3` with its electrons going
 NO3 to NO2 (2 e per N: the nitrate coefficient times 5/2), and `f_NO2_N2 *
 anoxic_NO2` going NO2 to N2 (3 e per N: the nitrate coefficient times 5/3, as
 nitrite). Yields and the other coefficients are unchanged. `f_NO3_NO2` 0.35
@@ -698,8 +911,11 @@ free nitrous acid:
 | yield (g COD/g N) | 0.18 | 0.06 | Hiatt & Grady 2008 |
 
 `FA = SNH4 10^pH / (exp(6344/T) + 10^pH)`, `FNA = SNO2 / (exp(-2300/T)
-10^pH)`, as N. The NOB keep the core's ammonium nutrient term, and both the
-phosphate one. ASMN's NOB mixotrophy is left out.
+10^pH)`, as N. The NOB keep the core's ammonium nutrient term. Each group's
+growth has its own phosphate affinity (`KP_AOB`, `KP_NOB`, `KP_AMX`), all
+0.01 g P/m3, equal to the heterotrophs' `KP_H`: ASM2d (Henze et al. 2000, STR
+9, Table 4.3) and Rieger et al. (2001, Table 8) list the nitrifiers' apart,
+with that value; no source gives anammox one. ASMN's NOB mixotrophy is left out.
 
 **Why these values (NOB literature, read 2026-11-27).** ASMN's NOB oxygen
 half-saturation (1.2) and Hao et al.'s (2.2) wash the NOB out of BSM1 at 15 C,
@@ -795,7 +1011,8 @@ growth 0.072 1/d, decay 0.003 1/d, both with theta 1.0994 (70 kJ/mol between
 nitrite 0.05 g N/m3, oxygen inhibition 0.01 g/m3. Stoichiometry: Strous et
 al.'s 1.32 NO2 and 0.26 NO3 per NH4, the ammonium and N2 from the COD and N
 balances. Autotroph decay is x0.5 with nitrite or nitrate (Hao et al., after
-Koch et al. 2000), x`eta_b_AN` without either.
+Koch et al. 2000); without either, AOB and NOB x`eta_b_AN_AUT` 0.15 and
+anammox x`eta_b_AN_AMX` 0.25 (decision 31).
 
 **ASMN's four-step denitrification**, for the N2O level. Each step is
 heterotroph growth `muH etag_i S/(KS_i + S) KOH/(KOH + SO) ...` (KOH 0.1,
@@ -813,9 +1030,9 @@ here); NO inhibits its own and the neighbouring reductions. Alkalinity is
 made in the nitrite-to-NO step. ASMN also has assimilative nitrate reduction
 (R6, R7), not needed while ammonium is present.
 
-**Built (2026-11-27).** `_make_plantwide_nitrite.py` writes 35 species, 111
-reactions: 23 inherited nitrate-reducing processes (3 heterotroph, 20 PAO /
-GAO) each become a pair; COD, N, C and P close in every reaction and the units
+**Built (2026-11-27).** `_make_plantwide_nitrite.py` writes 35 species, 88
+reactions (since decision 23): 11 inherited nitrate-reducing processes (3
+heterotroph, 8 PAO) each become a pair; COD, N, C and P close in every reaction and the units
 check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
 `tests/validation/test_plantwide_nitrite_bsm1.py`):
 
@@ -926,7 +1143,7 @@ phosphate, iron phosphate / hydroxide), plus `G_NH3`.
 |---|---|
 | Hydrolysis of `XS` by heterotrophs (aerobic, anoxic, and without O₂ and NO₃ at `etafe` 0.4), heterotroph growth on `SF` and `SA` (O₂, NO₃), nitrification | ASM2d (Henze et al., 1999) |
 | First-order hydrolysis of `XS` without O₂ and NO₃, independent of the heterotrophs (decision 22) | Siegrist et al. (2002), Table 3 |
-| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); heterotrophs at `eta_b_AN` = 0.25 of the rate without O₂ and NO₃ | ASM2d; the 0.25 has no source yet (see *Independent review*) |
+| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); without O₂ and NO₃ heterotrophs at `eta_b_AN` = 0.25 and nitrifiers at `eta_b_AN_AUT` = 0.15 of the rate | ASM2d; the 0.15 from Siegrist et al. (1999), the 0.25 our choice (decision 31) |
 | Fermentation as heterotroph growth without O₂ and NO₃, in every unit (decision 16) | Barker & Dold (1997), structure and kinetics (decision 24); Hauduc et al. (2013) |
 | Fermentation products: acetate, propionate, hydrogen | split of Siegrist et al. (2002), Table 2 |
 | Propionate oxidation, acetoclastic and hydrogenotrophic methanogenesis, their H₂ and NH₃ inhibition | ADM1 (Batstone et al., 2002; BSM2 values), temperature dependence of Siegrist et al. (2002) |
@@ -940,8 +1157,9 @@ phosphate, iron phosphate / hydroxide), plus `G_NH3`.
 - Anaerobic growth stops under oxygen and nitrate through inhibition terms with
   ASM2d's anaerobic-switch constants. No source gives these for this kind of
   model, so the parameters carry wide priors and say so.
-- Without ASM2d's heterotrophic fermentation, anaerobic zones differ from
-  `asm2d`; the equivalence with `asm2d` holds under aerobic and anoxic
+- Fermentation is heterotroph growth here (decision 16) and a transformation
+  without growth in ASM2d, so anaerobic zones differ from `asm2d`; the
+  equivalence with `asm2d` holds under aerobic and anoxic
   conditions (and against `asm2d` with its fermentation switched off).
 - Particulate organics the activated-sludge models treat as unbiodegradable
   stay largely unbiodegradable in a digester (Ikumi et al., 2014), so `XI` is
@@ -1031,9 +1249,12 @@ gas phase has its own balance in the unit).
     models do not share switched off and ASM2d's positivity limiter off; see
     *The core on BSM1*);
   - core digestion against `adm1` on the BSM2 digester feed: methane
-    production, VS destruction, effluent ammonium;
+    production, VS destruction, effluent ammonium (done; see *Digester
+    states against ADM1*);
   - bio-P against `asm2d` / `asm2d_tud` on an A2O flowsheet (`asm2d` done,
-    `examples/plantwide/a2o`; `asm2d_tud` not yet);
+    `examples/plantwide/a2o`; `asm2d_tud` not yet), and against measurements at
+    WWTP Hardenberg and WWTP Holten (done, 2026-12-24: it describes neither; see
+    *The bio-P level at two full-scale plants*);
   - nitrite and anammox against `asm3_2step` / `asm3_2step_anammox` batch
     cases;
   - pH and precipitation against the existing speciation and precipitation
@@ -1049,14 +1270,16 @@ gas phase has its own balance in the unit).
 1. **Bio-P populations.** Settled: metabolic PAOs and separate GAOs
    (decision 8).
 2. **Who ferments.** Settled: the heterotrophs (decision 16).
-3. **Heterotroph anaerobic hydrolysis factor.** Settled: 0.144 (decision 16,
-   refitting decision 6's 0.15).
+3. **Heterotroph anaerobic hydrolysis factor.** Settled: ASM2d's 0.4, beside
+   a first-order hydrolysis at 0.25 1/d (decision 22, replacing the fitted
+   0.15 and 0.144 of decisions 6 and 16).
 4. **Iron chemistry.** Saturation-index precipitation (already in the
    repository) or surface complexation. Recommendation: start with the
    existing approach; add surface complexation as its own level if aged-iron
    and P-desorption behaviour is needed.
 5. **Gas-phase species in the model format.** Settled: the `gases:` block.
-6. **The closure declaration**, after `plantwide_bio_p` is written.
+6. **The closure declaration.** Deferred (decision 20): the levels are
+   generated.
 7. **Shipped or example.** Recommendation: keep the levels out of the shipped
    catalogue until the plant-wide study is done, then ship them with a catalogue
    entry.

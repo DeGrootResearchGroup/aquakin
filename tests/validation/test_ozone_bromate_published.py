@@ -230,8 +230,9 @@ def test_bromate_with_oh_radicals_matches_von_gunten_hoigne_figure_10_squares(mo
 # ---------------------------------------------------------------------------
 
 # Ranges for the OH-pathway constants: twice either side of the values the
-# paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9) and of Buxton et
-# al.'s OH + Br- (1.1e9 for the net oxidation, 1.1e10 for the adduct), and for
+# paper tabulates (Table 2: OH + HOBr 2e9, OH + OBr- 4.5e9), OH + Br- from a
+# tenth of the 1.1e9 of its net oxidation to Br (Pinkernell & von Gunten 2001,
+# Table 1, reaction 5) to the 1.1e10 of its adduct (Buxton et al. 1988), and for
 # k_dec the paper's 1.5e-4 s-1 O3 conversion at pH 8 (p. 1239) read as OH
 # formed, at a 50 % or 100 % OH yield: 0.75e-4 to 1.5e-4 s-1. The decay
 # initiates at k_dec [OH-] = k_dec 1e-6 s-1 and forms 2 OH per initiation
@@ -306,8 +307,11 @@ def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_boun
     four OH-pathway constants at the top of their ranges, the squares still
     miss the circles' bounds (0.72-1.01, median 0.89): the OH pathway cannot be
     made strong enough by its constants alone. (The shipped values give
-    0.73-0.94, median 0.84.) This is the evidence for the carbonate radicals,
-    with which the squares pass (the validation test above)."""
+    0.73-0.94, median 0.84.) With the carbonate radicals the squares pass (the
+    validation test above). This holds for the shipped OH + Br- -> HOBr step,
+    which does not balance in electrons, so it is not by itself evidence for
+    the radicals (issue #1801). That is the paper's Figure 11 (p. 1239), where
+    carbonate restores the bromate an OH scavenger removed at pH 10.2."""
     top = {name: high for name, (_, high) in OH_PATHWAY_BOUNDS.items()}
     ratios = figure_10_ratios(model, FIGURE_10_SQUARES, SQUARES_SCAVENGING, top)
     low, _ = FIGURE_10_RATIO_RANGE
@@ -317,10 +321,11 @@ def test_calibration_check_squares_miss_with_every_oh_constant_at_its_upper_boun
 def test_calibration_check_squares_reach_the_data_only_with_k_oh_br_on_its_lower_bound(model):
     """With the carbonate radicals off, the bounded fit reaches the squares
     (0.87-1.05) only by setting the OH + Br- oxidation to its lower bound, a
-    tenth of Buxton et al.'s value, and k_dec to its upper bound: without them
-    the miss is structural, not a wrong value (issue #1656). Should the
-    remaining OH pathway change, this fails and the verdict needs
-    revisiting."""
+    tenth of its literature value, and k_dec to its upper bound: without them
+    the miss is structural, not a wrong value (issue #1656). The missing part
+    can be the carbonate radicals or the bromide step's own fault (issue
+    #1801). Should the remaining OH pathway change, this fails and the verdict
+    needs revisiting."""
     result, ratios = calibrate_squares(model)
     low, high = FIGURE_10_RATIO_RANGE
     assert low <= ratios.min() and ratios.max() <= high, f"fitted model/measured {np.round(ratios, 2)}"

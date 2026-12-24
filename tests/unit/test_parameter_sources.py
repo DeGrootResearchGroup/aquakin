@@ -48,7 +48,7 @@ RECORDED_UNSOURCED = {
     "examples/ozone_demand.yaml": 2,
     "examples/plantwide/models/plantwide_bio_p.yaml": 55,
     "examples/plantwide/models/plantwide_core.yaml": 54,
-    "examples/plantwide/models/plantwide_nitrite.yaml": 25,
+    "examples/plantwide/models/plantwide_nitrite.yaml": 24,
     "aquakin/projects/bsm2/models/asm1_bsm2.yaml": 19,
 }
 

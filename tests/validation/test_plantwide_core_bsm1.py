@@ -1,11 +1,12 @@
 """The plant-wide core (``plantwide_core``) on BSM1, against ASM2d.
 
-Both models run on ``build_bsm1`` (open loop, Takács settler) with BSM1's
+Both models run on ``build_bsm1`` (open loop, ideal clarifier) with BSM1's
 constant dry-weather influent carried into their species
 (``examples/plantwide/bsm1``). Checked:
 
 - with the processes the two models do not share switched off (the core's
-  fermentation, slower anaerobic decay and first-order anaerobic hydrolysis;
+  fermentation, slower anaerobic decay, slower nitrifier decay outside aerobic
+  conditions and first-order anaerobic hydrolysis;
   ASM2d's fermentation) and without ASM2d's
   positivity limiter, the two plants' steady states are the same: the core is
   ASM2d at plant scale wherever their processes coincide. ASM2d's limiter
@@ -14,7 +15,8 @@ constant dry-weather influent carried into their species
 - the core as shipped nitrifies and denitrifies on BSM1, and its heterotrophs
   oxidize the propionate and hydrogen its fermentation makes in the anoxic
   tanks (the hydrogen is stripped by the air, as the core declares it a gas);
-  its effluent nitrate stays within 1 g N/m3 of ASM2d's.
+  it leaves less ammonium than ASM2d, and its effluent ammonium and nitrate
+  together stay within 1 g N/m3 of ASM2d's.
 
 About 2 minutes (four steady states).
 """
@@ -67,14 +69,18 @@ def test_core_equals_asm2d_on_bsm1_where_their_processes_coincide(comparison):
 def test_core_as_shipped_treats_bsm1_and_oxidizes_its_fermentation_products(comparison):
     """Effluent ammonium below 2 g N/m3 (nitrification); propionate and
     hydrogen below 0.05 g COD/m3 (without heterotroph growth on propionate,
-    1.3 g/m3 of it left the plant). The core's effluent nitrate is higher than
-    ASM2d's (12.2 against 11.5 g N/m3), mostly because its fermentation in the
-    anoxic tanks turns some substrate into hydrogen, which is stripped rather
-    than used for denitrification; it is compared to 1 g N/m3."""
+    1.3 g/m3 of it left the plant). The core leaves less ammonium than ASM2d
+    (0.71 against 1.62 g N/m3), because its nitrifiers decay more slowly
+    outside aerobic conditions (Siegrist et al. 1999), and that nitrogen is
+    nitrate instead. Ammonium and nitrate together are higher than ASM2d's
+    (13.75 against 13.10), mostly because the core's fermentation in the anoxic
+    tanks turns some substrate into hydrogen, which is stripped rather than
+    used for denitrification; they are compared to 1 g N/m3."""
     b = comparison["module"]
     assert bool(comparison["core"]["steady"].converged)
     core, asm2d = b.summary(comparison["core"]), b.summary(comparison["asm2d"])
     assert core["SNH4"] < 2.0
     assert core["SPRO"] < 0.05
     assert core["SH2"] < 0.05
-    assert core["SNO3"] == pytest.approx(asm2d["SNO3"], abs=1.0)
+    assert core["SNH4"] < asm2d["SNH4"]
+    assert core["SNH4"] + core["SNO3"] == pytest.approx(asm2d["SNH4"] + asm2d["SNO3"], abs=1.0)

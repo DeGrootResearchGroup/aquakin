@@ -106,6 +106,7 @@ parameters:
   KO2_AUT: {value: 0.5, transform: positive_log, bounds: [0.005, 50.0], units: "g_O2/m3"}
   KNH4_AUT: {value: 1.0, transform: positive_log, bounds: [0.01, 100.0], units: "g_N/m3"}
   KALK_AUT: {value: 0.0005, transform: positive_log, bounds: [5e-06, 0.05], units: "kmol/m3"}
+  KP_AUT: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "g_P/m3", reference: "Henze et al. (2000), Activated Sludge Models ASM1, ASM2, ASM2d and ASM3, IWA STR No. 9, Table 4.3 (nitrifying organisms), p. 93"}
   KPS: {value: 0.2, transform: positive_log, bounds: [0.002, 20.0], units: "g_P/m3"}
   KALK_PRE: {value: 0.0005, transform: positive_log, bounds: [5e-06, 0.05], units: "kmol/m3"}
   KPHA: {value: 0.01, transform: positive_log, bounds: [0.0001, 1.0], units: "-"}
@@ -215,6 +216,7 @@ expressions:
   Monod_SO2_AUT: "monod([SO2], KO2_AUT)"
   Monod_SNH4_AUT: "monod([SNH4], KNH4_AUT)"
   Monod_SALK_AUT: "monod([SALK], KALK_AUT)"
+  Monod_SPO4_AUT: "monod([SPO4], KP_AUT)"
   Monod_SPO4_PP: "monod([SPO4], KPS)"
   Monod_SALK_PRE: "monod([SALK], KALK_PRE)"
 
@@ -418,7 +420,7 @@ reactions:
 
   - name: Aerobic_growth_of_XAUT
     description: "Aerobic growth of XAUT"
-    rate: "muAUT * Monod_SO2_AUT * Monod_SNH4_AUT * Monod_SPO4 * Monod_SALK_AUT * [XAUT]"
+    rate: "muAUT * Monod_SO2_AUT * Monod_SNH4_AUT * Monod_SPO4_AUT * Monod_SALK_AUT * [XAUT]"
     stoichiometry:
       SO2: "(-1) * ((-1) * iCOD_NO3 - YAUT) / YAUT"
       SNH4: "(-1) * iN_BM - 1 / YAUT"

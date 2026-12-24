@@ -14,8 +14,8 @@ Checked against independent references:
   to g COD, the pH-dependent part included;
 - an anaerobic batch: the phosphate released per acetate is ``(1/4 + alpha)``
   P-mol per C-mol, and its gradient in alpha's intercept is the closed form;
-- each PAO and GAO population, alone, never produces oxygen, nitrate or nitrite
-  nor consumes N2, at any storage state, here and in the nitrite level built on
+- each PAO and GAO population, alone, never produces oxygen or nitrate, nor
+  nitrate and nitrite together, nor consumes N2, at any storage state, here and in the nitrite level built on
   it: storing glycogen or poly-P takes its electrons from PHA (Zeng et al.
   2003a, Eq. 24-25), so it cannot outrun PHA oxidation.
 """
@@ -70,6 +70,18 @@ def test_pao_yields_equal_the_tu_delft_model(biop):
     assert anox["SN2"] == pytest.approx(-anox["SNO3"], rel=1e-9)
 
 
+@pytest.mark.parametrize("t_c", [10.0, 20.0, 25.0, 30.0])
+def test_competibacter_propionate_uptake_stays_at_its_20_c_value_when_warmer(biop, t_c):
+    """López-Vázquez et al. (2009), Appendix 5, row 9: 0.01 C-mol/(C-mol h) times
+    1.211^(T - 20) up to 20 C and constant above (its acetate uptake, row 8,
+    steps up to 0.24), times 10^-pH / (1.2e-8 + 10^-pH)."""
+    c = state_vector(biop, dict(SPRO=1e9, XGAOC=100.0, XGLY_GAOC=1e9))
+    r = biop.rates(c, biop.default_parameters(), conditions(273.15 + t_c, PH), 0)
+    x_c = 100.0 * biop.species_composition["XGAOC"]["C"] / 12.0  # C-mol biomass per m3
+    expected = 0.01 * 1.211 ** min(t_c - 20.0, 0.0) * 1e-7 / (1.2e-8 + 1e-7) * 24.0 * (112.0 / 3.0) * x_c
+    assert float(r[biop.reaction_names.index("GAOC_uptake_of_propionate")]) == pytest.approx(expected, rel=1e-6)
+
+
 def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     """Zeng et al. (2003a) Eq. I, C-mol per C-mol acetate at pH 7:
     -1.12 glycogen + 1.358 PHB + 0.456 PHV + 0.0367 PH2MV; in g COD (acetate
@@ -81,6 +93,94 @@ def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     pha = base["XPHA_GAOC_AC"] + alpha * extra["XPHA_GAOC_AC"]
     assert glycogen == pytest.approx(1.12, rel=2e-3)
     assert pha == pytest.approx((1.358 * 36 + 0.456 * 38.4 + 0.0367 * 40) / 32, rel=2e-3)
+
+
+def _nitrifier_rate_and_phosphate(biop, spo4, **changed):
+    """Nitrifier growth and dSPO4/dt of an aerated nitrifier culture (no PAOs)
+    at ``spo4`` g P/m3, with the parameters ``changed``."""
+    p = biop.default_parameters()
+    for name, value in changed.items():
+        p = p.at[biop.param_index[name]].set(value)
+    c = state_vector(biop, dict(SO2=8.0, SNH4=20.0, SIC=60.0, SPO4=spo4, XH=500.0, SF=10.0, XAUT=100.0))
+    cond = conditions(T20, PH)
+    rates = dict(zip(biop.reaction_names, np.asarray(biop.rates(c, p, cond, 0)), strict=True))
+    return rates, float(biop.dCdt(c, p, cond, 0)[biop.species_index["SPO4"]])
+
+
+def test_nitrifiers_stop_growing_without_phosphate(biop):
+    """Growth is Monod in phosphate with the nitrifiers' own 0.01 g P/m3
+    (ASM2d, Henze et al. 2000, Table 4.3): none at zero, so phosphate is not
+    drawn below it, and half the saturated rate at 0.01."""
+    none, dspo4 = _nitrifier_rate_and_phosphate(biop, 0.0)
+    assert none["growth_of_nitrifiers"] == 0.0
+    assert dspo4 >= 0.0
+    half, _ = _nitrifier_rate_and_phosphate(biop, 0.01)
+    full, _ = _nitrifier_rate_and_phosphate(biop, 1e9)
+    assert half["growth_of_nitrifiers"] == pytest.approx(0.5 * full["growth_of_nitrifiers"], rel=1e-10)
+
+
+def test_a_nitrifier_batch_does_not_draw_phosphate_below_zero(biop):
+    """100 g COD/m3 of nitrifiers with 0.02 g P/m3 and ample ammonium and
+    oxygen for a day: without the phosphate limit it reached -0.41. The
+    allowance is the solve's own error (atol 1e-8)."""
+    c = state_vector(biop, dict(SO2=500.0, SNH4=100.0, SIC=500.0, SPO4=0.02, XAUT=100.0))
+    reactor = aquakin.BatchReactor(
+        biop,
+        aquakin.SpatialConditions.uniform(T=T20, pH=PH),
+        settings=aquakin.SolverSettings(rtol=1e-8, atol=1e-8),
+    )
+    sol = reactor.solve(c, t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 21))
+    assert float(jnp.min(sol.C_named("SPO4"))) > -1e-6
+
+
+def test_the_nitrifier_phosphate_affinity_acts_on_the_nitrifiers_alone(biop):
+    """``KP_AUT`` moves nitrifier growth and no other rate; ``KP_H`` moves the
+    heterotrophs' growth and not the nitrifiers'."""
+    base, _ = _nitrifier_rate_and_phosphate(biop, 0.01)
+    own, _ = _nitrifier_rate_and_phosphate(biop, 0.01, KP_AUT=0.001)
+    assert own.pop("growth_of_nitrifiers") == pytest.approx(
+        base["growth_of_nitrifiers"] * 0.02 / 0.011, rel=1e-12
+    )
+    assert own == {k: v for k, v in base.items() if k != "growth_of_nitrifiers"}
+    other, _ = _nitrifier_rate_and_phosphate(biop, 0.01, KP_H=0.001)
+    assert other["growth_of_nitrifiers"] == base["growth_of_nitrifiers"]
+    assert other["aerobic_growth_on_SF"] > 1.5 * base["aerobic_growth_on_SF"]
+
+
+# A culture of each population with PHA and room in every store.
+_STORED = {
+    "PAO": dict(XPAO=500.0, XPP=50.0, XGLY_PAO=40.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0),
+    "GAOC": dict(XGAOC=500.0, XGLY_GAOC=60.0, XPHA_GAOC_AC=60.0, XPHA_GAOC_PR=20.0),
+    "GAOA": dict(XGAOA=500.0, XGLY_GAOA=60.0, XPHA_GAOA_AC=60.0, XPHA_GAOA_PR=20.0),
+}
+
+
+@pytest.mark.parametrize(
+    ("pop", "name", "zone"),
+    [("PAO", "KNH4_PAO", "aerobic"), ("PAO", "KNH4_PAO", "anoxic"),
+     ("GAOC", "KNH4_GAO", "aerobic"), ("GAOA", "KNH4_GAO", "aerobic")],
+)  # fmt: skip
+def test_growth_on_pha_is_limited_by_ammonium(biop, pop, name, zone):
+    """Growth on stored PHA is Monod in ammonium with 0.05 g N/m3 (ASM2d,
+    Henze et al. 2000, Table 4.3; Meijer 2004, Table 6b and rows 13 and 17 of
+    Table 7b; the GAOs' is our choice): none without ammonium, half the
+    saturated rate at 0.05. Maintenance has no limit."""
+    acceptor = dict(SO2=4.0) if zone == "aerobic" else dict(SNO3=10.0)
+
+    def rates(snh4):
+        c = state_vector(biop, {**_STORED[pop], **acceptor, "SPO4": 5.0, "SIC": 60.0, "SNH4": snh4})
+        r = biop.rates(c, biop.default_parameters(), conditions(T20, PH), 0)
+        return dict(zip(biop.reaction_names, np.asarray(r), strict=True))
+
+    none, half, full = rates(0.0), rates(0.05), rates(1e9)
+    assert float(biop.default_parameters()[biop.param_index[name]]) == 0.05
+    for origin in ("AC", "PR"):
+        growth = f"{pop}_{zone}_growth_on_PHA_{origin}"
+        assert full[growth] > 0.0
+        assert none[growth] == 0.0
+        assert half[growth] == pytest.approx(0.5 * full[growth], rel=1e-9)
+        maintenance = f"{pop}_{zone}_maintenance_{origin}"
+        assert none[maintenance] == full[maintenance] > 0.0
 
 
 def _anaerobic_batch(biop, acetate, diff=None):
@@ -270,8 +370,11 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
     """One population (1000 g COD/m3) with nutrients in excess, over a grid of
     stored PHA, glycogen and poly-P (C-mol per C-mol of biomass, from no store
     to above the maximum): the net rate of every reaction together releases no
-    oxygen, nitrate or nitrite and takes up no N2. The tolerance is 1e-9 of the
-    population's maximum PHA oxidation, i.e. none."""
+    oxygen or nitrate, raises nitrate plus nitrite nowhere, and takes up no N2.
+    Nitrite alone may rise: it is the product of the nitrate step, and
+    maintenance on nitrate makes it. With nitrate not rising either, the
+    electrons the two can accept (5 per nitrate-N, 3 per nitrite-N) never rise.
+    The tolerance is 1e-9 of the population's maximum PHA oxidation, i.e. none."""
     X, gly, pha = STORES[population]
     c_per_cod = level.species_composition[X]["C"] / 12.0  # C-mol per g COD of biomass
     S = np.asarray(level.compute_stoich(level.default_parameters()))
@@ -287,8 +390,10 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
                     state["XPP"] = f_pp * x_c * 31.0
                 dc = S.T @ np.asarray(level.rates(state_vector(level, state), level.default_parameters(), conditions(), 0))
                 where = (f_pha, f_gly, f_pp)
-                for s in acceptors:
+                for s in ("SO2", "SNO3"):
                     assert dc[level.species_index[s]] <= 1e-9, (s, where, float(dc[level.species_index[s]]))
+                oxidized_n = sum(float(dc[level.species_index[s]]) for s in acceptors if s != "SO2")
+                assert oxidized_n <= 1e-9, ("SNO3 + SNO2", where, oxidized_n)
                 if "SN2" in level.species_index:
                     assert dc[level.species_index["SN2"]] >= -1e-9, ("SN2", where)
 

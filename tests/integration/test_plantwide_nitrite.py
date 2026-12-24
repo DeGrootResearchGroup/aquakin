@@ -20,6 +20,8 @@ Checked against independent references:
 
 from __future__ import annotations
 
+import re
+import shutil
 from pathlib import Path
 
 import jax
@@ -63,8 +65,9 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     nitrate and a little oxygen, no nitrite and no nitrifiers: each process the
     two levels share runs at the same rate, each nitrate-reducing process of the
     bio-P level runs here as its first step at 0.28 / 0.8 of the rate (Hiatt &
-    Grady's nitrate step against ASM2d's anoxic factor), and its second step
-    does not run. The tolerance is the switches' nitrite term at zero."""
+    Grady's nitrate step against ASM2d's anoxic factor), except the PAOs'
+    maintenance, which keeps the full rate (a demand, not a denitrification
+    capacity), and its second step does not run. The tolerance is the switches' nitrite term at zero."""
     state = dict(
         SO2=0.05, SF=20.0, SA=10.0, SPRO=5.0, SNH4=15.0, SNO3=5.0, SPO4=10.0, SIC=60.0,
         SI=30.0, XI=500.0, XS=200.0, XH=1500.0,
@@ -80,7 +83,8 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
         if name in split:
-            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(0.28 / 0.8 * rate, rel=1e-10, abs=1e-12), name
+            share = 1.0 if "maintenance" in name else 0.28 / 0.8
+            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(share * rate, rel=1e-10, abs=1e-12), name
             assert r_n[f"{name}_NO2_N2"] == 0.0, name
         elif name in r_n:
             assert r_n[name] == pytest.approx(rate, rel=1e-10, abs=1e-12), name
@@ -127,17 +131,118 @@ def test_nitrifier_growth_is_monod_on_ammonium_and_nitrite_inhibited_by_fa_and_f
     fna = 8.0 / (np.exp(-2300.0 / T) * 10**pH)
     mu_aob = 0.9 * 1.103899434 ** (T - 293.15)
     mu_nob = 0.78 * 1.075318211 ** (T - 293.15)
-    p_limit = 5.0 / (p["KP_H"] + 5.0)
+    p_aob, p_nob = 5.0 / (p["KP_AOB"] + 5.0), 5.0 / (p["KP_NOB"] + 5.0)
     aob = (
         mu_aob * 30.0 / (0.6 + 30.0) * 1.5 / (0.65 + 1.5) * 0.2 / (0.2 + fna)
-        * p_limit * 100.0
+        * p_aob * 100.0
     )  # fmt: skip
     nob = (
         mu_nob * 8.0 / (0.1 + 8.0) * 1.5 / (0.23 + 1.5) * 0.04 / (0.04 + fna) * 0.2 / (0.2 + fa)
-        * 30.0 / (p["KNH4_H"] + 30.0) * p_limit * 50.0
+        * 30.0 / (p["KNH4_H"] + 30.0) * p_nob * 50.0
     )  # fmt: skip
     assert rates["growth_of_AOB"] == pytest.approx(aob, rel=1e-10)
     assert rates["growth_of_NOB"] == pytest.approx(nob, rel=1e-10)
+
+
+def _anoxic_maintenance(model, no3, no2):
+    """PAO anoxic maintenance by acceptor: (on nitrate, on nitrite), g COD/m3/d,
+    without oxygen; the bio-P level's single process counts as on nitrate."""
+    state = dict(SNO3=no3, SNO2=no2, SNH4=10.0, SPO4=5.0, SIC=60.0,
+                 XPAO=500.0, XPP=100.0, XGLY_PAO=60.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0)  # fmt: skip
+    rates = {n: r for n, r in _rates_at(model, state, T20, PH).items() if "anoxic_maintenance" in n}
+    on_no2 = sum(r for n, r in rates.items() if n.endswith("_NO2_N2"))
+    return sum(rates.values()) - on_no2, on_no2
+
+
+@pytest.mark.parametrize(("no3", "no2"), [(10.0, 0.0), (0.0, 10.0), (8.0, 2.0), (0.1, 0.3)])
+def test_anoxic_maintenance_runs_at_its_full_rate_shared_by_acceptor(nitrite, bio_p, no3, no2):
+    """Maintenance is a demand, not a denitrification capacity: with nitrate and
+    nitrite together at N it is the bio-P level's rate at N of nitrate (Meijer
+    2004, Table 7b row 16, has no reduction factor), shared between the two in
+    proportion to their concentrations."""
+    full, _ = _anoxic_maintenance(bio_p, no3 + no2, 0.0)
+    on_no3, on_no2 = _anoxic_maintenance(nitrite, no3, no2)
+    assert full > 0.0
+    assert on_no3 == pytest.approx(full * no3 / (no3 + no2), rel=1e-12)
+    assert on_no2 == pytest.approx(full * no2 / (no3 + no2), rel=1e-12)
+
+
+def test_anoxic_maintenance_is_safe_without_nitrate_or_nitrite(nitrite):
+    """With neither acceptor it is zero and its gradient finite; just above zero
+    its derivative in each is the closed form ``full / KNO3_PAO`` (``full`` the
+    rate at saturating nitrate). At exactly zero the clip on negative states
+    halves it, as for every rate."""
+    assert _anoxic_maintenance(nitrite, 0.0, 0.0) == (0.0, 0.0)
+    saturated, _ = _anoxic_maintenance(nitrite, 1e12, 0.0)
+    k = float(nitrite.default_parameters()[nitrite.param_index["KNO3_PAO"]])
+    state = dict(SNH4=10.0, SPO4=5.0, SIC=60.0, XPAO=500.0, XPP=100.0,
+                 XGLY_PAO=60.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0)  # fmt: skip
+    jacobian = jax.jacfwd(lambda y: nitrite.rates(y, nitrite.default_parameters(), _conditions(), 0))
+    assert bool(jnp.all(jnp.isfinite(jacobian(_vector(nitrite, state)))))
+    J = jacobian(_vector(nitrite, {**state, "SNO3": 1e-12, "SNO2": 1e-12}))
+    for step, species in (("_NO3_NO2", "SNO3"), ("_NO2_N2", "SNO2")):
+        rows = [i for i, n in enumerate(nitrite.reaction_names) if "anoxic_maintenance" in n and n.endswith(step)]
+        slope = float(sum(J[i, nitrite.species_index[species]] for i in rows))
+        assert slope == pytest.approx(saturated / k, rel=1e-9)
+
+
+AUTOTROPH_GROWTH = {"KP_AOB": "growth_of_AOB", "KP_NOB": "growth_of_NOB", "KP_AMX": "growth_of_anammox"}
+
+# Every growing group present, phosphate at the affinities' own scale, and a
+# little oxygen so aerobic, anoxic and anaerobic processes all run.
+_LOW_P = dict(
+    SO2=0.05, SF=20.0, SA=10.0, SPRO=5.0, SH2=0.01, SNH4=15.0, SNO3=2.0, SNO2=1.0, SIC=60.0,
+    XS=200.0, XH=1500.0, XAOB=100.0, XNOB=50.0, XAMX=20.0, XPRO=10.0, XAC=10.0, XH2M=10.0,
+    XPAO=600.0, XPP=150.0, XGLY_PAO=60.0, XPHA_PAO_AC=40.0, XPHA_PAO_PR=10.0,
+)  # fmt: skip
+
+
+def _low_p_rates(model, spo4=0.01, T=T20, **changed):
+    """Every rate at ``_LOW_P`` with phosphate ``spo4`` and the parameters ``changed``."""
+    p = model.default_parameters()
+    for name, value in changed.items():
+        p = p.at[model.param_index[name]].set(value)
+    rates = model.rates(_vector(model, {**_LOW_P, "SPO4": spo4}), p, conditions(T, PH), 0)
+    return dict(zip(model.reaction_names, np.asarray(rates), strict=True))
+
+
+@pytest.mark.parametrize("name", AUTOTROPH_GROWTH)
+def test_an_autotroph_phosphate_affinity_acts_on_its_own_group_alone(nitrite, name):
+    """At 0.01 g P/m3, a group's affinity lowered from 0.01 to 0.001 (Meijer et
+    al. 2001's change for the nitrifiers) raises its growth by the ratio of the
+    two Monod terms, (0.01 / 0.011) / (0.01 / 0.02), and moves no other rate."""
+    base, lowered = _low_p_rates(nitrite), _low_p_rates(nitrite, **{name: 0.001})
+    reaction = AUTOTROPH_GROWTH[name]
+    assert base[reaction] > 0.0
+    assert lowered.pop(reaction) / base.pop(reaction) == pytest.approx(0.02 / 0.011, rel=1e-12)
+    assert lowered == base
+
+
+def test_the_heterotroph_phosphate_affinity_leaves_the_autotrophs_alone(nitrite):
+    """``KP_H`` moves heterotroph growth and no AOB, NOB or anammox rate."""
+    base, lowered = _low_p_rates(nitrite), _low_p_rates(nitrite, KP_H=0.001)
+    for reaction in AUTOTROPH_GROWTH.values():
+        assert lowered[reaction] == base[reaction]
+    assert lowered["aerobic_growth_on_SF"] > 1.5 * base["aerobic_growth_on_SF"]
+
+
+def test_default_autotroph_affinities_reproduce_the_shared_one_exactly(nitrite, tmp_path):
+    """At the defaults every rate is bit-identical to the model whose autotrophs
+    take the heterotrophs' ``KP_H``, below, at and above the affinity, at 10
+    and 20 C."""
+    text = (MODELS / "plantwide_nitrite.yaml").read_text()
+    head, reactions = text.split("\nreactions:\n")
+    for name in AUTOTROPH_GROWTH:
+        assert len(re.findall(rf"\b{name}\b", reactions)) == 1
+        reactions = re.sub(rf"\b{name}\b", "KP_H", reactions)
+    for level in ("plantwide_core.yaml", "plantwide_bio_p.yaml"):
+        shutil.copy(MODELS / level, tmp_path)
+    path = tmp_path / "plantwide_nitrite.yaml"
+    path.write_text(f"{head}\nreactions:\n{reactions}")
+    shared = aquakin.load_model_from_file(path)
+    for spo4 in (0.0, 0.001, 0.01, 0.5):
+        for T in (283.15, 293.15):
+            assert _low_p_rates(nitrite, spo4, T) == _low_p_rates(shared, spo4, T), (spo4, T)
 
 
 def test_heterotroph_nitrite_reduction_half_saturates_at_latimer_value(nitrite):
@@ -157,12 +262,13 @@ def test_nitrifier_decay_is_the_werf_measurement(nitrite, T):
     """Aerobic decay: AOB 0.17 1/d with theta 1.029 (WERF, Jones et al. 2005;
     Friedrich et al. 2017), NOB 0.089 1/d with theta 1.036 (Friedrich et al.).
     At 10 C, 0.128 and 0.062, Friedrich et al.'s tabulated values (to their
-    three figures)."""
+    three figures). Without oxygen, nitrate or nitrite it runs at 0.15 of the
+    aerobic rate (Siegrist et al. 1999, Table 1: 0.12 to 0.16)."""
     state = dict(SO2=8.0, SNH4=10.0, SPO4=5.0, XAOB=100.0, XNOB=50.0)
     rates = _rates_at(nitrite, state, T, 7.0)
     p = {k: float(nitrite.default_parameters()[i]) for k, i in nitrite.param_index.items()}
     aerobic = 8.0 / (p["KO2_H"] + 8.0)
-    switch = aerobic + p["eta_b_NOX_AUT"] * 0.0 + p["eta_b_AN"] * (1.0 - aerobic)
+    switch = aerobic + p["eta_b_NOX_AUT"] * 0.0 + 0.15 * (1.0 - aerobic)
     assert rates["decay_of_XAOB"] == pytest.approx(0.17 * 1.029 ** (T - 293.15) * switch * 100.0, rel=1e-10)
     assert rates["decay_of_XNOB"] == pytest.approx(0.089 * 1.036 ** (T - 293.15) * switch * 50.0, rel=1e-10)
     if T == 283.15:
@@ -178,13 +284,29 @@ def test_anammox_growth_is_hao_at_30_and_20_c(nitrite):
     quote 0.03). theta is rounded to 10 figures, hence rel=1e-8."""
     state = dict(SO2=0.02, SNH4=0.1, SNO2=0.2, SPO4=5.0, XAMX=100.0)
     p = {k: float(nitrite.default_parameters()[i]) for k, i in nitrite.param_index.items()}
-    terms = 0.1 / (0.07 + 0.1) * 0.2 / (0.05 + 0.2) * 0.01 / (0.01 + 0.02) * 5.0 / (p["KP_H"] + 5.0) * 100.0
+    terms = 0.1 / (0.07 + 0.1) * 0.2 / (0.05 + 0.2) * 0.01 / (0.01 + 0.02) * 5.0 / (p["KP_AMX"] + 5.0) * 100.0
     arrhenius = np.exp(-70000.0 / 8.314 * (1.0 / 293.15 - 1.0 / 303.15))
     assert 0.072 * arrhenius == pytest.approx(0.028, abs=5e-4)
     assert _rates_at(nitrite, state, 303.15, 7.0)["growth_of_anammox"] == pytest.approx(0.072 * terms, rel=1e-8)
     assert _rates_at(nitrite, state, 293.15, 7.0)["growth_of_anammox"] == pytest.approx(
         0.072 * arrhenius * terms, rel=1e-8
     )
+
+
+def test_anammox_decay_without_acceptors_has_its_own_factor(nitrite):
+    """0.25 of the aerobic rate, our choice (no source measured it), which the
+    nitrifiers' and heterotrophs' factors do not move."""
+    state = dict(SNH4=10.0, SPO4=5.0, XAMX=100.0)
+    p = nitrite.default_parameters()
+    i = nitrite.reaction_names.index("decay_of_XAMX")
+
+    def rate(q):
+        return float(nitrite.rates(_vector(nitrite, state), q, conditions(303.15, PH), 0)[i])
+
+    assert rate(p) == pytest.approx(0.25 * 0.003 * 100.0, rel=1e-12)
+    for other in ("eta_b_AN", "eta_b_AN_AUT"):
+        assert rate(p.at[nitrite.param_index[other]].set(1.0)) == rate(p)
+    assert rate(p.at[nitrite.param_index["eta_b_AN_AMX"]].set(1.0)) == pytest.approx(4.0 * rate(p), rel=1e-12)
 
 
 def _net_max_growth(nitrite, T):

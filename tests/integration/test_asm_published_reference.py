@@ -53,14 +53,17 @@ ASM_REFERENCE = {
     "asm2d": {
         "value_constants": {
             "KNH4_AUT": 1.0,   # nitrifier NH4 affinity, gN/m3
+            "KP_AUT": 0.01,    # nitrifier phosphate affinity, gP/m3
             "KMAX": 0.34,      # PAO max poly-P ratio, gP/gCOD
         },
         "group_kinetics": [
             # Autotroph growth uses the nitrifier half-saturations, not the
             # heterotroph ones (the collapse bug pointed it at KNH4_H / KO2_H).
+            # Its phosphate affinity is the nitrifiers' own too (Henze et al.
+            # 2000, Table 4.3; #1819).
             ("Aerobic_growth_of_XAUT",
-             ["KO2_AUT", "KNH4_AUT", "KALK_AUT"],
-             ["KNH4_H", "KO2_H", "KALK_H"]),
+             ["KO2_AUT", "KNH4_AUT", "KP_AUT", "KALK_AUT"],
+             ["KNH4_H", "KO2_H", "KP_H", "KALK_H"]),
             # Poly-P storage carries the maximum-ratio inhibition (K_MAX); the
             # import had dropped it, capping stored poly-P far too low.
             ("Aerobic_storage_of_XPP", ["KMAX"], []),
