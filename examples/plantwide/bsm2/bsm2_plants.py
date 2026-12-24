@@ -65,6 +65,15 @@ DIGESTER_START = {
     "SA": 143.0, "SPRO": 17.6, "SCH4": 57.0, "SNH4": 2070.0, "SIC": 1100.0, "SI": 28.0,
     "XI": 14850.0, "XS": 110.0, "XH": 1000.0, "XPRO": 203.0, "XAC": 724.0, "XH2M": 334.0,
 }  # fmt: skip
+#: Groups the other levels add and BSM2's composition does not have, with their
+#: stores (g COD/m3; polyphosphate g P/m3): seeded in the tanks, so that one absent
+#: from a steady state has died out rather than never been there.
+SEEDS = {
+    "XPAO": 100.0, "XPP": 20.0, "XGLY_PAO": 20.0, "XPHA_PAO_AC": 5.0, "XPHA_PAO_PR": 5.0,
+    "XGAOC": 20.0, "XGLY_GAOC": 5.0, "XPHA_GAOC_AC": 1.0, "XPHA_GAOC_PR": 1.0,
+    "XGAOA": 20.0, "XGLY_GAOA": 5.0, "XPHA_GAOA_AC": 1.0, "XPHA_GAOA_PR": 1.0,
+    "XAMX": 5.0,
+}  # fmt: skip
 #: The core's acetate, which has no nitrogen, as ASM1's ``SS`` has none.
 CARBON_SPECIES = "SA"
 
@@ -305,14 +314,26 @@ def influent_on(model, series):
     return InfluentSeries(t=series.t, Q=series.Q, C=C, model=model, T=series.T)
 
 
-def constant_influent():
-    """BSM2's constant influent at its temperature, on the BSM2 ``asm1``."""
-    return bsm2_constant_influent(bsm2_asm1_model(), T=BSM2_CONSTANT_INFLUENT_T)
+def constant_influent(asm1=None):
+    """BSM2's constant influent at its temperature.
+
+    Parameters
+    ----------
+    asm1 : CompiledModel, optional
+        The ``asm1`` of the plant it feeds; a new BSM2 one if not given.
+
+    Returns
+    -------
+    InfluentSeries
+        The influent.
+    """
+    asm1 = bsm2_asm1_model() if asm1 is None else asm1
+    return bsm2_constant_influent(asm1, T=BSM2_CONSTANT_INFLUENT_T)
 
 
 def warm_start(plant):
     """An initial state for a plant from ``on_one_model``: BSM2's warm reactor
-    composition in the tanks and ``DIGESTER_START`` in the digester.
+    composition in the tanks, with ``SEEDS``, and ``DIGESTER_START`` in the digester.
 
     Parameters
     ----------
@@ -326,7 +347,9 @@ def warm_start(plant):
     """
     tanks = plant.activated_sludge_reactors()
     model = plant.units[tanks[0]].model
-    warm = model.concentrations(carry_over(model, BSM2_WARM_REACTOR_COMPOSITION), base="zero")
+    seeds = {k: v for k, v in SEEDS.items() if k in model.species_index}
+    composition = carry_over(model, BSM2_WARM_REACTOR_COMPOSITION) | seeds
+    warm = model.concentrations(composition, base="zero")
     digester = plant.units["digester"].model
     liquid = digester.concentrations(DIGESTER_START, base="zero")
     if "SPO4" in digester.species_index:
@@ -427,7 +450,7 @@ def content(model, C, component, params=None):
     C : array-like, shape (..., n_species)
         Concentrations in the model's units.
     component : str
-        ``"COD"`` or ``"N"``.
+        ``"COD"``, ``"N"`` or ``"P"``.
     params : jnp.ndarray, optional
         The model's constants, which its contents may use.
 

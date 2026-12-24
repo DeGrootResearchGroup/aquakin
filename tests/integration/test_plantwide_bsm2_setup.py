@@ -31,7 +31,10 @@ from aquakin.plant.streams import FEED_T_SCALAR
 from tests.validation.bsm2_digester_reference import REFERENCE_SS, state_vector
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "examples" / "plantwide" / "bsm2"))
+import bsm2_comparison
+import bsm2_figures
 import bsm2_plants as study
+import bsm2_report
 
 # The unit settings the one-model plant may give otherwise than BSM2: the model
 # and the names of its species, and what the core reads or strips besides.
@@ -278,3 +281,50 @@ def test_the_variant_models_conserve(plants):
         weights = np.array([comp.get(s, {}).get(q, 0.0) for s in core.species])
         np.testing.assert_allclose(S @ weights, 0.0, atol=1e-10)
     assert aquakin.load_model_from_file(study.CORE).composition()["XI"]["N"] == 0.02
+
+
+def test_a_gap_is_explained_only_by_a_run_that_removes_two_thirds_of_it():
+    """A 10, B 16 (gap 6): a run explains it from 8 to 12, two thirds removed or
+    overshot by a third."""
+
+    def verdict(b, singles, combined=None, name="methane", a=10.0):
+        return bsm2_report.classify(name, a, b, singles, combined)[0]
+
+    assert verdict(11.0, {}) == "agreement"
+    assert verdict(11.01, {}) == "unexplained"
+    assert verdict(16.0, {"x": 12.0}) == "explained"
+    assert verdict(16.0, {"x": 12.1}, 10.0) == "explained in combination"
+    assert verdict(16.0, {"x": 7.9}, 12.1) == "unexplained"
+    assert verdict(11.0, {}, name="NH4") == "agreement"
+    assert verdict(11.01, {}, name="NH4") == "unexplained"
+    shares = bsm2_report.classify("methane", 10.0, 16.0, {"x": 13.0, "y": 19.0}, None)[1]
+    assert shares == {"x": 0.5, "y": -0.5}
+
+
+def test_the_cores_biodegradable_cod_is_what_its_decay_does_not_leave_inert():
+    core = study.load_core()
+    C = core.concentrations(
+        {"SF": 1.0, "SA": 2.0, "SPRO": 3.0, "XS": 10.0, "XH": 100.0, "XAUT": 20.0,
+         "XPRO": 5.0, "XAC": 5.0, "XH2M": 10.0, "SI": 30.0, "XI": 40.0, "SCH4": 50.0,
+         "SH2": 60.0},
+        base="zero",
+    )  # fmt: skip
+    found = bsm2_figures.biodegradable_cod(core, C, core.default_parameters())
+    # Decay leaves 10 % of heterotrophs and nitrifiers inert, 20 % of the others.
+    assert float(found) == pytest.approx(16.0 + 0.9 * 120.0 + 0.8 * 20.0, rel=1e-12)
+
+
+def test_the_year_repeats_the_dry_file_under_a_yearly_temperature():
+    asm1 = bsm2_asm1_model()
+    dry = load_bsm2_influent("dry", asm1)
+    year = bsm2_comparison.year_influent(asm1)
+    n = dry.t.size - 1
+    assert float(year.t[-1]) >= bsm2_comparison.RUN_IN + bsm2_comparison.YEAR - 14.0 / n
+    np.testing.assert_array_equal(year.Q[3 * n : 4 * n], dry.Q[:-1])
+    np.testing.assert_array_equal(year.C[3 * n : 4 * n], dry.C[:-1])
+    # The file gives its times to four decimals.
+    np.testing.assert_allclose(jnp.diff(year.t), 14.0 / n, rtol=0, atol=1.1e-4)
+    scored = np.asarray(year.t) >= bsm2_comparison.RUN_IN
+    T = np.asarray(year.T)[scored] - 273.15
+    assert (T.min(), T.max()) == pytest.approx((9.5, 20.5), abs=1e-3)
+    assert T.mean() == pytest.approx(15.0, abs=1e-2)
