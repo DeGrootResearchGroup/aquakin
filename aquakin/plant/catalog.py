@@ -485,7 +485,8 @@ def _plain(value) -> Any:
             # Not a value a spec can hold: NaN is no setting (and reading it back
             # as "unset" would silently swap in a default).
             raise ValueError("a setting holds NaN")
-        return value if math.isfinite(value) else ("inf" if value > 0 else "-inf")
+        # float(): a default the plant filled in is a marked float, no plain data.
+        return float(value) if math.isfinite(value) else ("inf" if value > 0 else "-inf")
     if isinstance(value, (list, tuple)) and all(isinstance(v, (str, int, float)) for v in value):
         return [_plain(v) for v in value]
     if isinstance(value, dict) and all(isinstance(k, str) for k in value):
