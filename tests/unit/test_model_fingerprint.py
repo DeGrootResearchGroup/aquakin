@@ -14,7 +14,7 @@ SHIPPED = {
     "asm1_ammonia_limitation": "1e76fb7d73c08b60024dbcf3b5fc3fa0af9bf4cc272dd38c543a3e2716246075",
     "asm2d": "f4a14a1e6528cf081014ad6ff2655e80261b9ea8c37a5666e9480864b7c0bfef",
     "asm2d_chemp": "a8ddfa6784d4639acadfe4057e0d5cbce2e8fbf1e34c5e0c5027f64f8411d3c6",
-    "asm2d_tud": "63a3343cd5b2fdf2873d131639b8fcd2a6e1afea4696c4d920f8118bbceaeb96",
+    "asm2d_tud": "76de334c87026dbe4a819fd9d53a4f9cd097c5e6001ebd68c8b12afb0c465c6c",
     "asm3": "b0774605d1e8ad1ebbe20ef655ea5896b8b92e027b90ae6bcf5c04c81346227d",
     "asm3_2step": "2f5eb7da7cba48672831375cd3e9e9fb707926c9e4b1c71ffafd5caaae4b6d06",
     "asm3_2step_anammox": "628fa6d03cae6f2d056fc2c2002d6fb8032ed96feff463c0bb9e5b94d0d1ac93",
