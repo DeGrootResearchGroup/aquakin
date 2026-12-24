@@ -52,6 +52,15 @@ def test_a_single_test_over_the_target_is_named(smoke):
         smoke.choose_shards(["t::a", "t::long"], {"t::a": 1.0, "t::long": 900.0})
 
 
+def test_a_test_over_the_target_is_found_without_trying_every_split(smoke, monkeypatch):
+    """With the thousands of recorded tests, trying each split took over ten minutes."""
+    tried = []
+    monkeypatch.setattr(smoke, "predicted_shards", lambda *a: tried.append(a) or [(1, 900.0)])
+    with pytest.raises(ValueError, match="t::long"):
+        smoke.choose_shards(["t::a", "t::long"], {"t::long": 900.0})
+    assert tried == []
+
+
 def test_no_collected_test_is_an_error(smoke):
     with pytest.raises(ValueError, match="collected no test"):
         smoke.choose_shards([], {})
@@ -59,8 +68,10 @@ def test_no_collected_test_is_an_error(smoke):
 
 def test_the_output_is_what_the_workflow_reads(smoke, monkeypatch, capsys):
     """``splits`` and ``group`` lines on standard output, from the repository's own
-    durations; the collection is replaced by the recorded node ids."""
-    ids = list(json.loads((ROOT / ".test_durations").read_text()))
+    durations; the collection is replaced by the recorded node ids, without the
+    validation tests, which the job does not run and which can be longer."""
+    recorded = json.loads((ROOT / ".test_durations").read_text())
+    ids = [i for i in recorded if not i.startswith("tests/validation/")]
     asked = []
     monkeypatch.setattr(smoke, "collected_ids", lambda *a: asked.append(a) or ids)
     assert smoke.main(["--markers", "slow", "--run-number", "7"]) == 0

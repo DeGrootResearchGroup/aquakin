@@ -118,9 +118,9 @@ optional hooks); these are the invariants around it.
   `balance._reaction_terms_at` must apply the same factor the unit does.
 - **A new unit with a built-in time constant implements `set_time_unit`** (converting its constant, as UV, the primary
   clarifier and Takács do), not `assumed_units`; **a published per-day default a user may leave unset is a
-  `clock_defaults.day_default` field** (`None`; `fill_plant` gives it on the clock before a solve or `to_spec` reads it).
-- A missing `time_unit` is deprecated (inferred with a `FutureWarning`). The
-  builders (`build_bsm1`, `build_bsm2`, `build_a2o`) pass `"d"`.
+  `clock_defaults.day_default` field** (`None`; `fill_plant` gives it, marked `FilledDefault`, before a solve or `to_spec` reads it).
+- **The plant holds the unit given, never a copy** (a later edit must reach it): one on two plants gets its clock back at each read (`fill_plant`, `tell_clock`).
+- A missing `time_unit` is deprecated (inferred with a `FutureWarning`). The builders (`build_*`) pass `"d"`.
 
 ### Tracing, temperature and warm starts
 

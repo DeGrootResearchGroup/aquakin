@@ -104,7 +104,7 @@ def _model_edit():
 def _save_model_edits(req: dict) -> dict:
     """Save a model's edits, the studies of the flowsheet's project read for
     the species they remove (:mod:`aquakin.study.species_references`)."""
-    from aquakin.study.species_references import study_references
+    from aquakin.study.species_references import reactor_model_files, study_references
 
     path = Path(req["path"])
     base = Path(req.get("base_dir") or path.parent)
@@ -120,8 +120,12 @@ def _save_model_edits(req: dict) -> dict:
         name=req.get("name"),
         sha256=req.get("sha256"),
         base_dir=req.get("base_dir"),
+        model_files=reactor_model_files(path.parent),
     )
-    plan.references += study_references(path.parent, path, removed, model_file=model_file)
+    derived = {model.file: model.removed for model in plan.derived}
+    plan.references += study_references(
+        path.parent, path, removed, model_file=model_file, derived=derived
+    )
     return model_edit.write_model_save(plan, dry_run=bool(req.get("dry_run")))
 
 

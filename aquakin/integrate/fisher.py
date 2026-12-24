@@ -48,7 +48,11 @@ from aquakin.integrate._transforms import (
     to_unconstrained,
 )
 from aquakin.integrate.calibration.config import FreeICConfig, PriorConfig
-from aquakin.integrate.calibration.coords import _ic_coordinate_names, _simplex_pools
+from aquakin.integrate.calibration.coords import (
+    _check_frees_something,
+    _ic_coordinate_names,
+    _simplex_pools,
+)
 from aquakin.integrate.calibration.loss import (
     _broadcast_sigma,
     _check_sigma_values,
@@ -621,8 +625,7 @@ class _FisherSetup:
             if s not in model.species_index:
                 raise KeyError(f"Unknown free_ic species '{s}'. Available: {model.species}")
         self.ic_idx = jnp.asarray([model.species_index[s] for s in self.ic_species], dtype=int)
-        if not self.free_params and not self.ic_species:
-            raise ValueError("Nothing to estimate: give free_params and/or free_ic.")
+        _check_frees_something(self.free_params, free_ic)
 
         # Resolve each experiment once: its forward-capable reactor, sampling
         # times, observed columns and per-observation noise. The sampling times

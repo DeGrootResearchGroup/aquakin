@@ -30,9 +30,8 @@ the model file was read. Deliberate differences, each named in the test:
   pH 7.0);
 - the nitrate and N₂ coefficients use 40/14 and 64/14 where the thesis prints
   2.86 and 4.57;
-- one acetate and one ammonium affinity shared by heterotrophs and PAO, and
-  the heterotrophs' phosphate affinity for the autotrophs, where the thesis
-  lists each twice with one value;
+- one acetate and one ammonium affinity shared by heterotrophs and PAO, where
+  the thesis lists each twice with one value;
 - the poly-P and glycogen formation divide by stores floored at
   0.001 X_PAO, a guard that is the identity at the compared states.
 
@@ -129,10 +128,10 @@ up too early. Each miss, and what closes it among the recorded runs:
 - waste sludge total phosphorus 294 against 268 ± 17: closed by the whole
   published set (281), not by Table 7's constants alone (289).
 
-The default model gives heterotrophs and nitrifiers one phosphate affinity
-(0.01 g P/m³); with the aerated phosphate near 0.01–0.04 g P/m³ the nitrifiers
-are phosphate-limited: the authors' 0.001 alone lowers the effluent ammonium
-from 0.60 to 0.31 g N/m³.
+The nitrifiers' phosphate affinity `KP_A` equals the heterotrophs' `KP_H`
+(0.01 g P/m³) by default; with the aerated phosphate near 0.01–0.04 g P/m³ the
+nitrifiers are phosphate-limited: the authors' 0.001 for `KP_A` alone lowers
+the effluent ammonium from 0.60 to 0.31 g N/m³.
 
 ```{figure} images/validation/asm2d_tud_hardenberg.png
 :alt: model over measured average for nine Hardenberg quantities, shipped defaults and the authors' constants, with the measured band
@@ -163,7 +162,7 @@ a recorded finding rather than a validation.
   simulated sludge age is 24 d; the paper's "about 50 d" looks unreachable at
   the 6.5 g/L held, so nothing was tuned to it. Nothing passes a band: 0 of 7
   measured quantities with either set, 0 of 9 of the paper's simulated values.
-- Not asserted: with the nitrifiers' phosphate affinity at 0.001 g P/m³
+- Not asserted: with the nitrifiers' phosphate affinity `KP_A` at 0.001 g P/m³
   (Meijer et al.'s 2001 value at Hardenberg), the paper's set nitrifies and
   meets 3 of the 7 measured quantities.
 
@@ -182,9 +181,15 @@ values.
 - The aerobic and anoxic phases need calibration to a given sludge.
 - At full scale (Hardenberg), the defaults under-denitrify and take up
   phosphate too early; the authors' constants for that plant close it.
-- At Holten it does not nitrify, with the defaults or the paper's own set, for
-  a reason not established: check nitrification before relying on it at a
-  plant with low aerated phosphate.
+- Where biological phosphorus removal takes the aerated phosphate below about
+  0.01 g P/m³, the nitrifiers' growth is phosphate-limited and they can wash
+  out: ammonium leaves the aerated zone unnitrified while the aerated
+  phosphate sits near zero, and the nitrifier biomass `XA` falls towards
+  zero. Meijer et al. (2001) lowered the nitrifiers' affinity alone to 0.001
+  for this; set `KP_A` to do the same without changing the heterotrophs'
+  `KP_H`. At Holten it does not nitrify with the default `KP_A`, with the
+  defaults or the paper's own set: check nitrification before relying on it
+  at a plant with low aerated phosphate.
 
 ## Sources
 

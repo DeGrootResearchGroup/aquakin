@@ -78,11 +78,11 @@ def informative(band):
 #: Table 7's Hardenberg column (p. 2720) and step 2's nitrifier phosphate
 #: affinity (p. 2717), on the shipped model's parameters. K_O2 replaces the PAO
 #: and heterotroph oxygen affinities for denitrification and aerobic growth
-#: (p. 2717), not hydrolysis's. The shipped model has one phosphate affinity for
-#: heterotrophs and nitrifiers, so the nitrifiers' 0.001 reaches both. q_fe (3)
+#: (p. 2717), not hydrolysis's. The nitrifiers' 0.001 is their own KP_A; the
+#: heterotrophs keep KP_H at 0.01. q_fe (3)
 #: and eta_PNO3 (0.8) are the shipped values already; f_XS,in = 0.493 is in
 #: Table 2's influent.
-RUN_A = {"qPP": 0.05, "qGLY": 1.09, "gPP": 0.25, "KO_PAO": 0.7, "KO_H": 0.7, "KP_H": 0.001}
+RUN_A = {"qPP": 0.05, "qGLY": 1.09, "gPP": 0.25, "KO_PAO": 0.7, "KO_H": 0.7, "KP_A": 0.001}
 #: Run A with the 2004 storage rates: k_PP and k_GLY were fitted to Murnleitner's
 #: rate laws, which Meijer (2004) revised, so they do not carry over one for one.
 RUN_A2 = {name: value for name, value in RUN_A.items() if name not in ("qPP", "qGLY")}
@@ -90,7 +90,7 @@ RUN_A2 = {name: value for name, value in RUN_A.items() if name not in ("qPP", "q
 RUN_B: dict[str, float] = {}
 #: Run B with the nitrifiers' phosphate affinity alone changed, to show how much
 #: of the effluent nitrogen it moves.
-RUN_B_KP = {"KP_H": 0.001}
+RUN_B_KP = {"KP_A": 0.001}
 
 RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
 #: Run A': the paper's whole published set (``tud_published_constants``) with

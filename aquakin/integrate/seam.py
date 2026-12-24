@@ -29,6 +29,7 @@ from aquakin.integrate._solver import (
 from aquakin.integrate.biofilm import _default_soluble_mask
 from aquakin.integrate.calibration.config import _SweepPoint
 from aquakin.integrate.calibration.coords import (
+    _check_frees_something,
     _free_ic_fields,
     _ic_coordinate_names,
     _resolve_ic_coords,
@@ -105,6 +106,7 @@ __all__ = [
     "_check_dataset",
     "_check_finite_entries",
     "_check_fitted_on",
+    "_check_frees_something",
     "_check_profile_args",
     "_check_sampling_result",
     "_check_sigma_arg",

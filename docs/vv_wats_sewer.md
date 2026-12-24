@@ -1,7 +1,8 @@
 # wats_sewer
 
-**Verified** rate by rate against the WATS book's process matrices, with named
-departures. **Validated** on the sulfur processes' source data, and on two
+**Verified in part**: rate by rate against the WATS book's process matrices,
+with named departures; its pH, from the model's own charge balance, is not
+checked. **Validated** on the sulfur processes' source data, and on two
 independent checks of its heterotrophic carbon processes; other carbon checks
 are calibration checks or misses.
 
@@ -90,6 +91,29 @@ the defaults the sulfide stalls at 2.1–2.6 g S/m³.
   authors' own determination, but the shape is not reached: the measured
   uptake rises almost linearly for 5–8 h where the model grows exponentially,
   overshooting the peaks by about a quarter.
+- The book's own example curves (Hvitved-Jacobsen et al. 2013, Fig. 3.11),
+  with the COD fractions printed on them: with the shipped kinetics the slow
+  tail of (b) is reached (within the reading), but the peaks are missed, by 18
+  and 8.5 times the reading error. Growth and both hydrolysis rates fitted
+  inside their literature ranges stay off their bounds and bring that to 5.3
+  and 6.0 times, still short of the reading.
+
+```{figure} images/validation/wats_sewer_carbon_spikes.png
+:alt: oxygen uptake rate after six acetate doses, each run's published constants and the shipped defaults against measured
+:width: 100%
+
+The six acetate spikes, each model run starting from the biomass that best
+fits the measured rise; grey is the measured rate before the dose.
+```
+
+```{figure} images/validation/wats_sewer_carbon_respirometry.png
+:alt: oxygen uptake of three raw wastewaters and the book's two example curves, shipped kinetics and a fit against measured
+:width: 100%
+
+Top: the shipped kinetics with each curve's initial COD pools fitted; the
+model grows exponentially and stops abruptly where the measured rate rises
+almost linearly. Bottom: the book's curves with their printed COD fractions.
+```
 
 ## Limits
 

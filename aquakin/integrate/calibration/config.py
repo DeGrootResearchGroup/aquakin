@@ -138,7 +138,9 @@ class LaplaceConfig:
         marginal over the pools. This accounts for rate-pool correlation (e.g.
         ``k`` against ``[X]0`` when only their product is seen in the data),
         which the default ``False`` -- pools held fixed at their MAP -- ignores,
-        understating the rate uncertainty. Ignored when no pools are fitted.
+        understating the rate uncertainty. Ignored when no pools are fitted; a
+        fit of the pools alone (no ``free_params``) always takes the posterior
+        over the pools.
     """
 
     method: str = "fd"
@@ -155,7 +157,8 @@ class FreeICConfig:
     Parameters
     ----------
     species : list of str
-        Species whose initial concentration is fitted alongside the parameters.
+        Species whose initial concentration is fitted, alongside the free
+        parameters or, with an empty ``free_params``, on their own.
         For a plant, ``"unit.species"`` names.
     bounds : tuple of float, or dict
         Box bounds on the fitted initial pools, in physical units (the fit runs

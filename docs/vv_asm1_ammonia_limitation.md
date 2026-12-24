@@ -1,8 +1,8 @@
 # asm1_ammonia_limitation
 
-**Verified** against `asm1` on BSM1: the two agree wherever ammonium is ample.
-**No comparison with measurements here**, and none is published for its
-switch.
+**Verified in part**: against `asm1` on BSM1, where the two agree wherever
+ammonium is ample. **No comparison with measurements here**, and none is
+published for its switch.
 
 `asm1` with heterotroph growth limited by ammonium, the nitrogen source for
 cell synthesis: the nutrient-limitation term of commercial simulators, not

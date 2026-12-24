@@ -9,21 +9,35 @@ saturated at 360/d on a day clock. A value the user gives stays as given, and a
 day clock reads the per-day defaults bit for bit.
 """
 
+import dataclasses
+import importlib
+import pkgutil
+
 import numpy as np
 import pytest
+import yaml
 
+import aquakin.plant
 from aquakin.plant import (
+    ActivatedSludgeTank,
     CSTRUnit,
     DosingUnit,
     HeadspaceDigesterUnit,
     InfluentSeries,
     InterfaceSettling,
+    LayeredSettling,
     Plant,
     Reagent,
+    SBRPhase,
+    SBRUnit,
+    TankZone,
 )
-from aquakin.plant.clock_defaults import on_clock
+from aquakin.plant.catalog import load_model_file
+from aquakin.plant.clock_defaults import PER_DAY, fill_mapping, on_clock, with_clock_defaults
 from aquakin.plant.cstr import Aeration
 from aquakin.plant.spec import spec_fingerprint
+from aquakin.plant.units import unit_model
+from tests.catalog_cases import MODEL_FILES
 
 PER_CLOCK = {"d": 1.0, "h": 24.0}  # plant time units in a day
 FEED = {"SS": 3000.0, "XS": 3000.0, "SNH": 100.0, "XB_H": 3000.0, "SALK": 7.0}
@@ -172,3 +186,189 @@ def test_a_day_plants_saved_spec_is_unchanged(asm1):
     saved = _aerated(asm1, "d", Aeration(do_setpoint=2.0)).to_spec()
     aer = saved["units"]["tank"]["aeration"]
     assert (aer["Kp"], aer["Ti"], aer["Tt"], aer["kla_offset"], aer["kla_max"]) == DAY_LOOP
+
+
+
+# --- One unit on two plants (#1796) ------------------------------------------
+
+#: Each per-day field's setting left unset, in a unit that holds it. Between them
+#: they reach every class with a per-day field (checked below).
+def _tank(asm1, **loop):
+    return CSTRUnit("u", asm1, 1000.0, ["in"], conditions={"T": 293.15},
+                    aeration=Aeration(do_setpoint=2.0, **loop))
+
+
+def _zoned_tank(asm1):
+    return ActivatedSludgeTank("u", asm1, [TankZone("a", 500.0), TankZone("b", 500.0)],
+                               conditions={"T": 293.15}, aeration=Aeration(do_setpoint=2.0))
+
+
+def _sbr(asm1, settling):
+    phases = [SBRPhase("fill", 0.1, feed=True, mixed=True), SBRPhase("settle", 0.05, settle=True),
+              SBRPhase("decant", 0.05, decant=True)]
+    return SBRUnit("u", asm1, phases, full_volume=1000.0, feed_flow=5000.0, decant_flow=10000.0,
+                   feed="batch", settling=settling, conditions={"T": 293.15})
+
+
+def _dose(asm1):
+    return DosingUnit("u", Reagent.from_species(asm1, SS=4e5), setpoint=1.0,
+                      measured_species="SNO", sensor="sensed")
+
+
+def _headspace(asm1):
+    model = load_model_file(MODEL_FILES["plantwide_core"])
+    return HeadspaceDigesterUnit(name="u", model=model, volume=10.0, conditions={"T": 308.15})
+
+
+REUSED = {
+    "tank": _tank,
+    "zoned_tank": _zoned_tank,
+    "sbr_interface": lambda asm1: _sbr(asm1, InterfaceSettling(v_settle=2.0, area=10.0)),
+    "sbr_layered": lambda asm1: _sbr(asm1, LayeredSettling(area=10.0)),
+    "dose": _dose,
+    "headspace": _headspace,
+}
+
+
+def _plant_of(unit, clock, asm1):
+    """``unit`` on a plant of its own; a dose drains into the tank it senses."""
+    p = Plant("one", time_unit=clock)
+    p.add_unit(unit)
+    model = unit_model(unit) if not isinstance(unit, ActivatedSludgeTank) else asm1
+    for port in unit.input_ports if not isinstance(unit, ActivatedSludgeTank) else ["in"]:
+        p.add_influent("feed", InfluentSeries.constant(model, Q=1000.0), to=f"u.{port}")
+    if isinstance(unit, DosingUnit):
+        p.add_unit(CSTRUnit("sensed", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
+        p.connect("u", "sensed")
+    return p
+
+
+def _clocked(plant):
+    """Every setting of ``plant``'s units, derived controllers and groups that is
+    a number, those of a nested setting too, with the clock factor of each unit."""
+    plant._build_state_layout()
+    out = {}
+    groups = {f"group {n}": r.group for n, r in plant._unit_groups.items()}
+    for name, unit in {**plant.units, **groups}.items():
+        out[f"{name} rate factor"] = getattr(unit, "_rate_factor", None)
+        for f in dataclasses.fields(unit):
+            value = getattr(unit, f.name)
+            nested = dataclasses.fields(value) if dataclasses.is_dataclass(value) else ()
+            held = {f.name: value} | {f"{f.name}.{g.name}": getattr(value, g.name) for g in nested}
+            out |= {f"{name}.{k}": v for k, v in held.items() if isinstance(v, float)}
+    return out
+
+
+def test_the_reused_units_reach_every_per_day_field(asm1):
+    """Each class of ``aquakin.plant`` with a per-day field is the class of a unit
+    above or of a setting it holds."""
+    held = set()
+    for build in REUSED.values():
+        unit = build(asm1)
+        held |= {type(unit)} | {type(getattr(unit, f.name)) for f in dataclasses.fields(unit)}
+    declared = {
+        cls
+        for module in pkgutil.iter_modules(aquakin.plant.__path__, "aquakin.plant.")
+        for cls in vars(importlib.import_module(module.name)).values()
+        if isinstance(cls, type) and dataclasses.is_dataclass(cls)
+        and any(PER_DAY in f.metadata for f in dataclasses.fields(cls))
+    }
+    assert len(declared) == 5 and declared <= held
+
+
+@pytest.mark.parametrize("kind", sorted(REUSED))
+def test_a_unit_on_a_second_plant_has_that_plants_defaults(asm1, kind):
+    """#1796: a unit first on an hour clock kept the hour's defaults on a day-clock
+    plant, a kLa bound of 15/d for 360/d. It reads as a new unit does on each
+    plant, and on the first one again after the second has used it."""
+    build = REUSED[kind]
+    new = {clock: _clocked(_plant_of(build(asm1), clock, asm1)) for clock in ("h", "d")}
+    assert new["h"] != new["d"]
+    unit = build(asm1)
+    hours = _plant_of(unit, "h", asm1)
+    assert _clocked(hours) == new["h"]
+    days = _plant_of(unit, "d", asm1)
+    assert _clocked(days) == new["d"]
+    assert _clocked(hours) == new["h"]
+
+
+def test_a_value_the_user_gave_is_kept_on_a_second_plant(asm1):
+    """A given setting stays, one equal to a filled default included; and one
+    edited on the first plant, in place or in a copy of the filled aeration,
+    is given."""
+    unit = _tank(asm1, kla_max=15.0)  # the 360/d of an hour clock, given
+    hours = _plant_of(unit, "h", asm1)
+    hours._build_state_layout()
+    unit.aeration = dataclasses.replace(unit.aeration, Kp=3.0)  # keeps the filled Ti, Tt
+    hours._build_state_layout()
+    assert (hours.units["u_aeration"].Kp, hours.units["u_aeration"].Ti) == (3.0, 0.002 * 24)
+    days = _plant_of(unit, "d", asm1)
+    days._build_state_layout()
+    assert _loop(days.units["u_aeration"]) == (3.0, 0.002, 0.001, 120.0, 15.0)
+
+
+def test_an_edit_after_adding_reaches_every_plant_the_unit_is_on(asm1):
+    """The plant holds the unit given, not a copy: an edit made after both plants
+    were built reaches both, its unset settings on each one's clock."""
+    unit = _tank(asm1)
+    plants = {clock: _plant_of(unit, clock, asm1) for clock in ("h", "d")}
+    for plant in plants.values():
+        plant._build_state_layout()
+        assert plant.units["u"] is unit
+    unit.aeration = Aeration(do_setpoint=1.0)
+    for clock, plant in plants.items():
+        plant._build_state_layout()
+        controller, n = plant.units["u_aeration"], PER_CLOCK[clock]
+        assert controller.setpoint == 1.0
+        np.testing.assert_allclose(controller.out_max, 360.0 / n, rtol=1e-15)
+
+
+def test_plants_sharing_a_tank_solve_as_plants_of_their_own(asm1):
+    """The hour plant solved, then the day plant, then the hour plant again, from
+    its compiled solve and from a new one: each gives the dissolved oxygen of a
+    plant with its own tank, bit for bit."""
+    def end(plant, **kw):
+        span = PER_CLOCK[plant.time_unit]
+        return float(plant.solve((0.0, span), **kw).C_named("tank", "SO")[-1])
+
+    own = {c: end(_aerated(asm1, c, Aeration(do_setpoint=2.0))) for c in PER_CLOCK}
+    hours = _aerated(asm1, "h", Aeration(do_setpoint=2.0))
+    assert end(hours) == own["h"]
+    days = Plant("t", time_unit="d")
+    days.add_unit(hours.units["tank"])
+    days.add_influent("feed", InfluentSeries.constant(asm1, FEED, Q=20000.0), to="tank.inlet")
+    assert end(days) == own["d"]
+    assert end(hours) == own["h"]
+    hours._solve_cache.invalidate()  # compiled anew, reading the tank as it is now
+    assert end(hours) == own["h"]
+
+
+def test_a_filled_default_is_written_as_a_plain_number(asm1, tmp_path):
+    """The spec of a plant that filled its defaults is plain data: it loads back
+    with the numbers it ran with."""
+    p = _plant_of(_tank(asm1), "h", asm1)
+    p.to_spec(tmp_path / "plant.yaml")
+    text = yaml.safe_load((tmp_path / "plant.yaml").read_text())
+    aer = text["units"]["u"]["aeration"]
+    assert (aer["kla_max"], type(aer["kla_max"])) == (15.0, float)
+    assert type(p.to_spec()["units"]["u"]["aeration"]["kla_max"]) is float
+    settling = fill_mapping(InterfaceSettling, {"area": 10.0, "remix_rate": None}, "h")
+    assert settling == {"area": 10.0, "remix_rate": pytest.approx(1.0e3 / 24, rel=1e-15)}
+    assert type(settling["remix_rate"]) is float
+
+
+def test_a_benchmark_loop_takes_an_aeration_filled_on_another_clock(asm1):
+    """BSM1's instruments build tank 5's controller and actuator from the aeration
+    given: one an hour plant filled reads as a new one."""
+    from aquakin.plant.bsm import bsm1_do_aeration, build_bsm1_closed_loop
+
+    def bounds(aeration):
+        p = build_bsm1_closed_loop(
+            asm1, use_takacs=False, sensors="benchmark", aeration={"tank5": aeration}
+        )
+        return _loop(p.units["tank5_aeration"]), p.units["kla5_actuator"].out_max
+
+    aeration = bsm1_do_aeration(Kp=None, Ti=None, Tt=None, kla_offset=None, kla_max=None)
+    filled = with_clock_defaults(aeration, "h")
+    assert filled.kla_max == 15.0
+    assert bounds(filled) == bounds(aeration) == (DAY_LOOP, 360.0)

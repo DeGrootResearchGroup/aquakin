@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import least_squares, minimize
 
 from aquakin.integrate._solver import StepBudgetError
-from aquakin.integrate._transforms import to_unconstrained
+from aquakin.integrate._transforms import stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.loss import _objective_scale
 
 if TYPE_CHECKING:
@@ -204,7 +204,7 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
                     f"of its transform {t!r}."
                 )
         out.append(
-            jnp.stack(
+            stack_scalars(
                 [
                     to_unconstrained(p[model.param_index[name]], t)
                     for name, t in zip(problem.free_params, problem.transforms, strict=True)

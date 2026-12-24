@@ -53,3 +53,13 @@ When adding or editing a shipped model:
   on, the second may not run, the third tests no data. A model with no counted
   comparison is listed in `RECORDED_NO_COMPARISON` with the reason; a new entry
   needs the owner's `test-weakening-approved`.
+- **Every shipped model has a declared verification** (the same scanner, the
+  `verifies` mark): `@pytest.mark.verifies("<model>", source=..., against=...,
+  scope=...)` on the test that checks it, `against` being
+  `published_equations` (a `tests/unit/test_*_published_rhs.py`, each of which
+  must carry one), `benchmark` or `another_model`, and `scope` either `full` or
+  `partial: <what is not checked>`. A closed form alone does not count. The
+  scope must agree with the model's page: a model with only partial marks has a
+  page that opens with **Verified in part** (`tests/unit/test_validation_page.py`).
+  A model with none is listed in `RECORDED_UNVERIFIED`, empty today; a new entry
+  needs the owner's `test-weakening-approved`.

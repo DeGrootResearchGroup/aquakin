@@ -126,6 +126,12 @@ def test_every_process_runs_at_some_state():
     assert idle_processes(published, ASM2D, STATES) == []
 
 
+@pytest.mark.verifies(
+    "asm2d",
+    source="Henze et al. 2000, IWA STR No. 9, ASM2d tables",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

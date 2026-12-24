@@ -284,7 +284,10 @@ nor concentrating it in a few files makes the whole suite fast.
   the worker dumps the stack of every thread to the log, which names the test
   and the line it is on. The dump does not fail the test; `--timeout=600`
   (pytest-timeout) still does. Both work under xdist: the worker's dump reaches
-  the job log.
+  the job log. Use the option only on Python 3.13 or newer: on 3.12 the dump reads
+  the running thread's frames while they change and can crash the worker, which
+  failed the smoke job now and then while it ran 3.12 (#1834).
+  `tests/unit/test_ci_faulthandler.py` checks it.
 
   **A process can hold only so many compiled programs.** XLA's CPU backend
   links each compiled kernel into its own pages (code, read-only data,
@@ -439,7 +442,7 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.14; validation: 4 shards, 3.12). The
+  ~1/N (slow: 8 shards, 3.14; validation: 8 shards, 3.12). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
   tests — else evenly by count; duration-balancing evens the wall time.) **But
@@ -492,7 +495,7 @@ nor concentrating it in a few files makes the whole suite fast.
   as changed (the job runs), and a run is skipped only when `skip-heavy` is
   positively present.
 - The **`smoke`** job (`pytest -m "slow and not validation and not heavy" --splits
-  N --group <rotating>`, 3.12) runs on **every PR** as an early-warning slice of the
+  N --group <rotating>`, 3.14, as the slow suite) runs on **every PR** as an early-warning slice of the
   merge-only `slow` set: it *executes* one shard of it, so
   shared-fixture breaks, whole-plant call-site regressions and memory creep show
   up before merge, not after. It is deliberately probabilistic — a single PR
@@ -554,6 +557,20 @@ nor concentrating it in a few files makes the whole suite fast.
     the PR, `python scripts/check_full_ci.py --base origin/main` gives the same
     answer for the branch, uncommitted and untracked files included; with no
     path to read it exits 2 rather than reporting the label unneeded.
+
+**Time limits.** GitHub ends a job that passes its own `timeout-minutes` as
+`cancelled`, as it does a superseded run, so a run of `main` cut off that way
+does not read as a failure and nobody is told: the validation suite's last shard
+went unfinished on a day of merges before anyone noticed (#1817). A **step** that
+passes its limit fails, and fails its job. So the test step of every job
+that `fast gate` does not cover has its own `timeout-minutes`, at least five
+minutes inside the job's: the slow, heavy, validation, slow-page, browser and
+durations-refresh jobs, the nightly and the weekly ones (the nightly and weekly
+reports ignore a cancelled result, so they were silent too). `fast gate` already
+fails on a cancelled job. Those that ran `-q` now run `-v`, so the log of a shard
+that was cut off names the last test it finished.
+`tests/unit/test_ci_time_limits.py` checks each such step. Raise the step's
+limit and the job's together.
 
 **Memory watchdog (all sharded jobs).** Sharding bounds each process to ~1/N but
 does **not prevent** the OOM it mitigates — as heavy whole-plant / adjoint tests
@@ -648,9 +665,11 @@ order).
   - steps a merged PR said it finished that are unticked;
   - unticked steps merged PRs worked on `(in part)` that no open PR names;
   - an epic's unticked items (`- [ ] #N`) whose issue is closed;
-  - a report issue (its title ends in the date it covers, such as
-    `CI health: week of 2026-12-15`) with a newer open one of the same kind, or
-    whose issues are all closed;
+  - a report issue with a newer open one of the same kind; its title ends in the
+    day or month it covers, such as `CI health: week of 2026-12-15` or
+    `Rule audit: November 2026`. A weekly report is also listed when every issue
+    it names is closed; a monthly audit is not, since it names finished work as
+    evidence;
   - issues quiet for 30 days, open issues without exactly one `type` label, and
     labels on GitHub that differ from `.github/labels.toml`.
 

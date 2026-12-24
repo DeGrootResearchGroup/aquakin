@@ -18,7 +18,15 @@ import numpy as np
 import pytest
 
 from tests.script_repo import load_script
-from tests.validation_coverage import BENCHMARK_ONLY, NO_COMPARISON
+from tests.validation_coverage import (
+    BENCHMARK_ONLY,
+    FULL,
+    NO_COMPARISON,
+    PARTIAL_PREFIX,
+    scan_verification_marks,
+    shipped_models,
+    verification_levels,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "model_validation.md"
@@ -217,3 +225,51 @@ def test_page_levels_refuses_a_model_listed_twice():
     text = "## The models\n\n| `asm1` | x | y | here: **own source** |\n| `asm1` | x | y | z |\n"
     with pytest.raises(ValueError, match="asm1 is listed twice"):
         page_levels(text, ["asm1"])
+
+
+def page_verdicts(text, shipped, docs=ROOT / "docs"):
+    """Model -> ``"full"``, ``"partial"`` or ``"none"``: the verdict its own page
+    opens with (``**Verified**``, ``**Verified in part**`` or anything else),
+    each model's page read from its link in the landing page's table of models."""
+    table = text.split("## The models", 1)[1].split("\n## ", 1)[0]
+    verdicts = {}
+    for line in table.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        link = re.search(r"\]\(([\w.]+\.md)\)", cells[0]) if cells else None
+        if not link:
+            continue
+        body = (docs / link.group(1)).read_text().split("\n\n", 1)[1]
+        verdict = re.match(r"\*\*([^*]+)\*\*", body.lstrip())
+        word = verdict.group(1).rstrip(":") if verdict else ""
+        state = {"Verified": "full", "Verified in part": "partial"}.get(word, "none")
+        for model in _row_models(cells[0], shipped):
+            verdicts[model] = state
+    return verdicts
+
+
+def test_each_pages_verdict_says_what_its_verifies_marks_do():
+    """A model whose verification marks are all partial has a page that opens
+    with "Verified in part", and a model with a full mark one that opens with
+    "Verified": the page cannot claim more, or less, than the marks."""
+    shipped = shipped_models()
+    verifications, _ = scan_verification_marks()
+    expected = {
+        model: "full" if level == FULL else "partial" if level.startswith(PARTIAL_PREFIX) else "none"
+        for model, level in verification_levels(verifications, shipped).items()
+    }
+    assert page_verdicts(PAGE.read_text(), shipped) == expected
+
+
+def test_page_verdicts_reads_each_rows_page(tmp_path):
+    """The verdict is the first bold term after the title of the linked page."""
+    (tmp_path / "a.md").write_text("# a\n\n**Verified in part**: x. **Validated** y.\n")
+    (tmp_path / "b.md").write_text("# b\n\n**Verified** rate by rate.\n")
+    (tmp_path / "c.md").write_text("# c\n\n**Not yet verified rate by rate.**\n")
+    text = (
+        "## The models\n\n| Model | Use | Verification | Validation |\n|---|---|---|---|\n"
+        "| [`asm1`](a.md) | x | y | z |\n| [`asm3`](b.md) | x | y | z |\n| [`uv`](c.md) | x | y | z |\n"
+    )
+    assert page_verdicts(text, ["asm1", "asm3", "uv"], tmp_path) == {
+        "asm1": "partial", "asm3": "full", "uv": "none",
+    }
+
