@@ -23,7 +23,7 @@ from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
-from tests.validation.plant_steady import steady_holding
+from tests.validation.plant_steady import oxygen_species, steady_holding
 
 # --- Table 1 (p. 2713): volumes (m3) --------------------------------------------
 V_R1 = 1480.0
@@ -96,7 +96,7 @@ def _tank(name, model, volume, inputs, conditions, aeration=None):
     )
 
 
-def _carrousel(plant, model, prefix, volume, conditions, do_setpoint, inputs):
+def _carrousel(plant, model, prefix, volume, conditions, do_setpoint, inputs, stripped=None):
     """Six tanks in a ring; the last one's outlet splits into the circulation
     and the onward flow. Every tank is aerated by one controller that measures
     the third tank (Meijer 2004, section 4.2.4, for this plant's carrousels)."""
@@ -104,7 +104,10 @@ def _carrousel(plant, model, prefix, volume, conditions, do_setpoint, inputs):
     sensor = f"{prefix}3"
     for i in range(1, CARROUSEL_TANKS + 1):
         ports = ["circulation", *inputs] if i == 1 else ["in"]
-        aeration = Aeration(do_setpoint=do_setpoint, controller=f"{prefix}_do", sensor=sensor)
+        aeration = Aeration(
+            species=oxygen_species(model), do_setpoint=do_setpoint, controller=f"{prefix}_do", sensor=sensor,
+            stripped=stripped,
+        )  # fmt: skip
         plant.add_unit(_tank(f"{prefix}{i}", model, v, ports, conditions, aeration))
         if i > 1:
             plant.connect(f"{prefix}{i - 1}", f"{prefix}{i}.in")
@@ -124,9 +127,21 @@ def _carrousel(plant, model, prefix, volume, conditions, do_setpoint, inputs):
 MAIN = Layout()
 
 
-def hardenberg_plant(model, q_waste, layout=MAIN):
-    """The plant at waste flow ``q_waste`` (m3/d)."""
+def hardenberg_plant(
+    model, q_waste, layout=MAIN, *, influent=None, thickener=None, stripped=None, ph=None
+):
+    """The plant at waste flow ``q_waste`` (m3/d).
+
+    ``influent`` and ``thickener`` are the two feeds in ``model``'s species
+    (``INFLUENT`` and ``THICKENER``, asm2d_tud's, when None); ``stripped`` is the
+    carrousels' ``Aeration(stripped=)``, for a model that declares dissolved gases;
+    ``ph`` is every tank's pH, for a model that reads one (its default when None).
+    """
+    influent = INFLUENT if influent is None else influent
+    thickener = THICKENER if thickener is None else thickener
     conditions = {**reactor_conditions(model), "T": 273.15 + layout.temperature_c}
+    if ph is not None:
+        conditions["pH"] = ph
     plant = Plant("Hardenberg", time_unit="d")
     particulates = [s for s in model.species if model.species_phases[s] == "particulate"]
     # R1: three anaerobic tanks; the first receives the influent and recycle A.
@@ -157,9 +172,9 @@ def hardenberg_plant(model, q_waste, layout=MAIN):
     )
     plant.connect("R2", "R2_A")
     plant.connect("R2_A.underflow", "R1_1.A")
-    _carrousel(plant, model, "R3", V_R3, conditions, DO_R3, ["in", "C"])
+    _carrousel(plant, model, "R3", V_R3, conditions, DO_R3, ["in", "C"], stripped)
     plant.connect("R2_A.overflow", "R31.in")
-    _carrousel(plant, model, "R4", V_R4, conditions, DO_R4, ["in"])
+    _carrousel(plant, model, "R4", V_R4, conditions, DO_R4, ["in"], stripped)
     plant.connect("R3_ring.onward", "R41.in")
     plant.add_unit(
         SetpointSplitter(
@@ -194,8 +209,8 @@ def hardenberg_plant(model, q_waste, layout=MAIN):
     plant.add_unit(_tank("blanket", model, V_BLANKET, ["in"], conditions))
     plant.connect("underflow.ras", "blanket.in")
     plant.connect("blanket", "S.ras" if layout.s_r2_separate else "R2.ras")
-    plant.add_influent("feed", model.influent(INFLUENT, Q=Q_IN), to="R1_1.feed")
-    plant.add_influent("thickener", model.influent(THICKENER, Q=Q_THICKENER), to="R2.thickener")
+    plant.add_influent("feed", model.influent(influent, Q=Q_IN), to="R1_1.feed")
+    plant.add_influent("thickener", model.influent(thickener, Q=Q_THICKENER), to="R2.thickener")
     return plant
 
 
@@ -210,7 +225,7 @@ def particulate_cod(model, C):
 X_R4_TOLERANCE = 0.5
 
 
-def _waste_parameters(plant, params, q_waste):
+def waste_parameters(plant, params, q_waste):
     """``params`` with the waste flow ``q_waste`` and the settler set to match."""
     q_settler = Q_IN + Q_THICKENER + Q_RAS
     q_effluent = Q_IN + Q_THICKENER - q_waste
@@ -225,13 +240,14 @@ def _waste_parameters(plant, params, q_waste):
 
 
 
-def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None):
-    """The steady state whose waste flow holds R4's particulate COD at ``X_R4``."""
+def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None, solids=particulate_cod):
+    """The steady state whose waste flow holds R4's particulate COD at ``X_R4``;
+    ``solids(model, C)`` measures it (asm2d_tud's by default)."""
     return steady_holding(
         plant,
         params,
-        set_waste=lambda p, q: _waste_parameters(plant, p, q),
-        measured=lambda streams: particulate_cod(model, streams[("R46", "out")].C),
+        set_waste=lambda p, q: waste_parameters(plant, p, q),
+        measured=lambda streams: solids(model, streams[("R46", "out")].C),
         target=X_R4,
         tolerance=X_R4_TOLERANCE,
         q_waste=q_waste,

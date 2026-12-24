@@ -29,6 +29,11 @@ def model_parameters(model, values):
     return params
 
 
+def oxygen_species(model):
+    """``model``'s dissolved oxygen: ``SO2`` in the plant-wide levels, else ``SO``."""
+    return "SO2" if "SO2" in model.species else "SO"
+
+
 def total_phosphorus(model, C, values):
     """Total phosphorus (g P/m3) of a stream of ``model`` whose constants are
     the defaults with ``values``: each species' P content at those constants."""
