@@ -3,8 +3,8 @@
 Shared by the three issue-tracking scripts: ``check_issue_link.py`` (the
 ``issue link`` check on a pull request), ``issue_progress.py`` (ticks an issue's
 steps when a pull request merges) and ``audit_issues.py`` (the weekly report);
-:class:`GitHub` also serves ``sync_labels.py``, ``label_issue_type.py`` and
-``run_scripts.py``.
+:class:`GitHub` also serves ``sync_labels.py``, ``label_issue_type.py``,
+``check_push_run.py`` and ``run_scripts.py``.
 
 **A pull request's references** are the lines at the top of its description, up
 to the first blank line or heading, after HTML comments are removed. Each is one
@@ -314,6 +314,15 @@ class GitHub:
     def commit_pulls(self, sha):
         """The pull requests associated with commit ``sha``."""
         return self._call(f"repos/{self.repo}/commits/{sha}/pulls")
+
+    def workflow_runs(self, workflow, sha, event):
+        """The runs of ``workflow`` (its file name) that ``event`` started on commit ``sha``."""
+        query = f"head_sha={sha}&event={event}&per_page=100"
+        return self._call(f"repos/{self.repo}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]
+
+    def run_jobs(self, run_id):
+        """The jobs of run ``run_id``'s latest attempt (at most 100)."""
+        return self._call(f"repos/{self.repo}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
 
     def pages(self, path, limit=None):
         """Every item of a listing ``path`` (with its query), 100 a page.
