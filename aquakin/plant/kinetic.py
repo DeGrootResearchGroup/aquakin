@@ -308,8 +308,32 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
             ``dC/dt`` from the reactions, shape ``(n_species,)``, per the
             plant's time unit.
         """
+        return self._reaction(*self.reaction_point(state, inputs, params, signals))
+
+    def reaction_point(
+        self,
+        state: jnp.ndarray,
+        inputs: dict[str, Stream],
+        params: jnp.ndarray,
+        signals: dict | None,
+    ) -> tuple[jnp.ndarray, jnp.ndarray, dict]:
+        """Where the unit's ``rhs`` evaluates its model's rates
+        (:class:`~aquakin.plant.units.ProcessRateUnit`).
+
+        Parameters
+        ----------
+        state, inputs, params, signals
+            As :meth:`reaction_term`.
+
+        Returns
+        -------
+        tuple
+            ``(C, params, conditions)``: the concentrations the reaction sees,
+            the parameter vector and the condition arrays, as
+            :meth:`reaction_term` passes them to ``model.dCdt``.
+        """
         C = state[: self.model.n_species]
-        return self._reaction(C, params, self._reaction_conditions(inputs, signals, params))
+        return C, params, self._reaction_conditions(inputs, signals, params)
 
     def reaction_temperature_K(self, inputs: dict[str, Stream], signals: dict | None, params):
         """The temperature the unit's ``rhs`` evaluates its kinetics at
