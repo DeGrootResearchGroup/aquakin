@@ -97,11 +97,13 @@ def choose_shards(
     """
     if not ids:
         raise ValueError("pytest collected no test under these markers")
-    for splits in range(1, len(ids) + 1):
-        shards = predicted_shards(ids, durations, splits)
-        if max(seconds for _, seconds in shards) <= target:
-            return shards
     longest = max(ids, key=lambda i: durations.get(i, 0.0))
+    # Checked first: trying every split before saying so takes many minutes.
+    if durations.get(longest, 0.0) <= target:
+        for splits in range(1, len(ids) + 1):
+            shards = predicted_shards(ids, durations, splits)
+            if max(seconds for _, seconds in shards) <= target:
+                return shards
     raise ValueError(
         f"no number of shards keeps each within {target / 60:.0f} min: the longest test, "
         f"{longest}, is recorded at {durations.get(longest, 0.0) / 60:.1f} min"
