@@ -46,6 +46,7 @@ _logging.getLogger("aquakin").addHandler(_logging.NullHandler())
 from aquakin.core.conditions import OperatingConditions, SpatialConditions
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
+from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
 from aquakin.core.registry import register_rate_function, registered_rate_functions
@@ -242,8 +243,10 @@ from aquakin.schema.loader import (
     clear_model_cache,
     load_model,
     load_model_from_file,
+    parameter_sets,
 )
 from aquakin.schema.model_spec import ModelFileWarning, SpeciationUnitsWarning
+from aquakin.schema.parameter_sets import ParameterSetWarning
 
 # The utility helpers are aggregated by aquakin.utils (the single utility
 # surface); the top-level namespace re-exports the curated model-analysis subset
@@ -331,6 +334,8 @@ __all__ = [
     "OptimizeResult",
     "OptimizerConfig",
     "PFRSolution",
+    "ParameterSet",
+    "ParameterSetWarning",
     "ParticleTrackReactor",
     "Plant",
     "PlantAdjointTrajectory",
@@ -445,6 +450,7 @@ __all__ = [
     "optimize_design",
     "optimize_discrimination",
     "optimize_experiment",
+    "parameter_sets",
     "parse_rate_expression",
     "parse_units",
     "profile_likelihood",

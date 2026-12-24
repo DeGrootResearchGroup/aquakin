@@ -16,7 +16,8 @@ The ``utils.*`` imports are kept **lazy** (inside each function) exactly as they
 were on the dataclass: ``utils`` modules import from ``core``, so importing them
 at module top would form a cycle, and the whole point of the boundary is to keep
 ``utils`` out of the core import graph until an advisory function actually runs.
-``CompiledModel`` imports this module (it imports nothing of aquakin at load)
+``CompiledModel`` imports this module (which loads only ``core.parameter_set`` and
+``core.temperature``)
 and binds ``check_conservation`` and ``check_nitrogen`` as methods; the rest it
 calls from thin delegators.
 """
@@ -25,6 +26,9 @@ from __future__ import annotations
 
 import math
 from typing import TYPE_CHECKING
+
+from aquakin.core.parameter_set import at_temperature
+from aquakin.core.temperature import ZERO_CELSIUS, scale_of_value
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -52,12 +56,12 @@ def format_model_summary(model: CompiledModel) -> str:
         time_line = f"  Time unit: {tu} (t_span / t_eval are in {_TIME_UNIT_NAMES.get(tu, tu)})"
     else:
         time_line = "  Time unit: (could not infer from rate-constant units)"
-    lines = [
-        f"Model: {model.name}",
-        f"  Description: {model.description}",
-        time_line,
-        f"  Species ({model.n_species}):",
-    ]
+    lines = [f"Model: {model.name}", f"  Description: {model.description}", time_line]
+    pset = model.parameter_set
+    if pset is not None:
+        lines.append(f"  Parameter set: {pset.name} ({pset.covers}), {pset.source}")
+        lines += [f"    Caution: {c}" for c in pset.cautions]
+    lines.append(f"  Species ({model.n_species}):")
     name_w = max((len(s) for s in model.species), default=0)
     unit_w = max((len(model.species_units.get(s, "")) for s in model.species), default=0)
     for s in model.species:
@@ -101,12 +105,33 @@ def format_model_summary(model: CompiledModel) -> str:
             theta = model.parameters[t_idx] if t_idx is not None else f"{math.exp(ln_theta):g}"
             temp_s = f" theta={theta} ref_T={ref_T:g}"
         val = float(model._default_parameters[idx])
-        lines.append(f"    {p} = {val:g}{bounds_s}{temp_s}")
+        origin = _value_origin(model, p, temp[idx][1] if idx in temp else None)
+        lines.append(f"    {p} = {val:g}{origin}{bounds_s}{temp_s}")
     if model.references:
         lines.append("  References:")
         for ref in model.references:
             lines.append(f"    - {ref}")
     return "\n".join(lines)
+
+
+def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
+    """Where a parameter's value is from and the temperature it holds at, for a
+    model loaded with a published parameter set; blank for any other model.
+
+    A value a user sets on top is read at that temperature, which for a set
+    published at 15 degC is not the one the shipped constants hold at.
+    """
+    pset = model.parameter_set
+    if pset is None:
+        return ""
+    published = pset.values.get(name)
+    if published is not None and published.temperature is not None:
+        return f" [{pset.name}, {at_temperature(published.temperature)}]"
+    held = ""
+    if ref_T is not None:
+        kelvin = scale_of_value(ref_T) == "kelvin"
+        held = f", {at_temperature(round(ref_T - ZERO_CELSIUS, 6) if kelvin else ref_T)}"
+    return f" [{pset.name if published is not None else 'model default'}{held}]"
 
 
 def model_to_latex(model: CompiledModel) -> dict[str, str]:

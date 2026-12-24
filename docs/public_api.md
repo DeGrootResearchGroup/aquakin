@@ -41,6 +41,7 @@ sub-expression (see
 |---|---|
 | Load a shipped model by name | `load_model` |
 | Load a model from a YAML file | `load_model_from_file` |
+| Load a model with a published parameter set in place of its defaults | `load_model(name, parameter_set="...")`; `parameter_sets(name)` lists them (`ParameterSet`: source, wastewater, values and the temperature each holds at); `model.parameter_set` is the one loaded; `ParameterSetWarning` names constants fitted with another rate law |
 | Reset the model cache | `clear_model_cache` |
 | Work with a loaded model | `CompiledModel` (its attributes and methods: `summary`, `species`, `time_unit`, `default_concentrations`, `default_parameters`, `default_conditions`, `concentrations`, `influent`, `parameter_values`, `units_of`, `check_units`, `check_conservation`, `petersen_matrix`, …) |
 | Add a rate function aquakin does not ship | subclass `RateFunction` (its arguments are `ASTNode`s), then `register_rate_function` (before loading the model); `registered_rate_functions`; the guarded `aquakin.core.kernels.safe_pow`, `safe_sqrt` and `safe_log` for its arithmetic |

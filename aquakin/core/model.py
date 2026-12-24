@@ -13,6 +13,7 @@ from aquakin.core.declared_composition import DeclaredComposition
 from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
+from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.populations import Population
 from aquakin.core.positivity import limited_rates
 from aquakin.core.provenance import Source
@@ -222,6 +223,10 @@ class CompiledModel:
 
     # Where the model was loaded from, set by the loaders (see Source).
     _aquakin_source: Source | None = field(default=None, init=False, repr=False, compare=False)
+
+    # The published parameter set the model was loaded with, set by the loaders;
+    # not carried by a modified copy, whose values may no longer be the set's.
+    _parameter_set: ParameterSet | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         grouped: dict[str, tuple[list, list, list, list, list]] = {}
@@ -809,6 +814,12 @@ class CompiledModel:
     # ``core.introspect`` free functions so this dataclass stays focused on the
     # differentiable hot path. These thin methods are the public API; the module
     # keeps the lazy ``utils.*`` import boundary.
+
+    @property
+    def parameter_set(self) -> ParameterSet | None:
+        """The published parameter set the model was loaded with, or ``None``
+        for the model's own defaults (see :func:`aquakin.load_model`)."""
+        return self._parameter_set
 
     def summary(self) -> str:
         """Return a human-readable table summarising the model."""
