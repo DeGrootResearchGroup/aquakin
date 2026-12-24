@@ -88,3 +88,32 @@ def test_makinia_s_set_lowers_the_pao_growth_temperature_factor():
     assert (pset.values["muPAO"].value, pset.values["muPAO"].theta) == (1.0, 1.04)
     at_10 = _loaded("asm3_biop", "makinia_2005", 283.15)["muPAO"]
     assert at_10 == pytest.approx(1.04**-10, rel=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore::aquakin.ParameterSetWarning")  # tested above
+def test_a_listing_says_where_a_kept_temperature_factor_is_from():
+    """Holten's Table 7 changes the poly-P rate and gives no factor: the paper's
+    default set does. Nobody gives one for fermentation, so the model's is used."""
+    summary = aquakin.load_model(
+        "asm2d_tud", parameter_set="van_veldhuizen_1999_holten"
+    ).summary().splitlines()  # fmt: skip
+    lines = {x.split(" = ")[0].strip(): x for x in summary if " = " in x}
+    name = "van_veldhuizen_1999_holten"
+    assert f"qPP = 0.07 [{name}, at 12 degC, theta from van_veldhuizen_1999]" in lines["qPP"]
+    assert f"qfe = 1 [{name}, at 12 degC, theta from the model's]" in lines["qfe"]
+
+
+def test_a_set_s_nitrogen_contents_reach_the_composition_table(asm3, asm3_koch):
+    """The table is found by the shipped model's name, and read at the loaded
+    model's own parameters."""
+    for model, contents in ((asm3, (0.02, 0.04)), (asm3_koch, (0.04, 0.03))):
+        for table in (model.composition(), aquakin.composition_table(model)):
+            assert (table["XI"]["N"], table["XS"]["N"]) == contents
+        assert model.check_nitrogen() == []
+
+
+def test_the_wichern_sets_say_they_are_not_run_here():
+    sets = [s for m in ("asm3", "asm3_biop") for s in aquakin.parameter_sets(m)]
+    wichern = [s for s in sets if s.name.startswith("wichern")]
+    assert len(wichern) == 4
+    assert all("No test of aquakin runs this set." in s.notes for s in wichern)

@@ -167,7 +167,7 @@ def test_an_override_on_a_15_degC_set_is_read_at_15_degC(bsm):
     at_15 = _rates(bsm, params, 288.15)[i] / _rates(bsm, bsm.default_parameters(), 288.15)[i]
     assert at_15 == pytest.approx(2.0, rel=1e-12)
     line = next(x for x in bsm.summary().splitlines() if x.startswith("    muA = "))
-    assert line.startswith("    muA = 0.5 [bsm, at 15 degC]")
+    assert line.startswith("    muA = 0.5 [bsm, at 15 degC, theta from the model's]")
 
 
 def test_the_summary_tells_the_set_s_values_from_the_model_s():
@@ -181,8 +181,8 @@ def test_the_summary_tells_the_set_s_values_from_the_model_s():
         values={"muA": 0.7, "KS": 5.0}, temperature={"value": 288.15, "units": "K"}
     )
     lines = _summary_lines(model)
-    assert "[mine, at 15 degC]" in lines["muA"]
-    assert "[mine, at 15 degC]" in lines["KS"]
+    assert "[mine, at 15 degC, theta from the model's]" in lines["muA"]
+    assert "[mine, at 15 degC, not temperature-corrected]" in lines["KS"]
     assert "[model default, at 20 degC]" in lines["muH"]
     assert "[model default]" in lines["KNOX"]
 
@@ -195,8 +195,8 @@ def test_the_summary_says_when_the_paper_states_no_temperature():
     model = loader.compile_model(loader.ModelSpec.model_validate(data))
     model._parameter_set = pset
     lines = _summary_lines(model)
-    assert "muA = 0.7 [mine, at an unstated temperature, read at 20 degC]" in lines["muA"]
-    assert "KS = 5 [mine, at an unstated temperature] bounds" in lines["KS"]
+    assert "muA = 0.7 [mine, at an unstated temperature, read at 20 degC, theta from the model's]" in lines["muA"]
+    assert "KS = 5 [mine, at an unstated temperature, not temperature-corrected]" in lines["KS"]
 
 
 def test_printing_a_set_gives_its_source_its_values_and_what_it_is_not(asm3_koch):
@@ -386,6 +386,9 @@ def test_a_changed_constant_keeps_the_base_set_s_temperature_factor():
     )
     assert (pset.values["qSTO"].theta, pset.values["qSTO"].exp) == (math.exp(0.07), 0.07)
     assert pset.values["qSTO"].temperature == 12.0
+    # A listing says whose factor each is.
+    assert "qSTO = 6 at 12 degC, theta=1.07251 from koch_2000" in str(pset)
+    assert "muH = 2 at 12 degC, theta=1.1\n" in str(pset)
     assert (pset.values["muH"].theta, pset.values["muH"].exp) == (1.1, None)
 
 
@@ -420,6 +423,10 @@ def test_a_set_that_says_it_is_complete_must_be():
         ({"values": {"KS": {"value": 1.0, "theta": 1.1, "exp": 0.1}}}, "as 'exp', not both"),
         ({"values": {"KS": {"value": 1.0, "theta": 0.0}}}, "theta must be > 0; got 0.0"),
         ({"values": 3}, "valid dictionary"),
+        (
+            {"values": {"KS": {"value": 1.0, "temperature": {"value": 12, "units": "degC"}}}},
+            "a value with a temperature of its own needs its temperature factor",
+        ),
         ({"temperature": {"value": 20, "units": "g"}}, "'g' is not a temperature"),
         ({"temperature": {"value": 20, "units": "K"}}, "20 does not read as a temperature in K"),
         (

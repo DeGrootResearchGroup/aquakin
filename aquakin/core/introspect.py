@@ -132,9 +132,13 @@ def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
     if published is None:
         return f" [model default{', ' if reference else ''}{reference}]"
     held = at_temperature(published.temperature)
-    if published.temperature is None and reference:
+    if ref_T is None:
+        # The model uses it at every temperature, whatever one it was given for.
+        return f" [{pset.name}, {held}, not temperature-corrected]"
+    if published.temperature is None:
         held += f", read {reference}"
-    return f" [{pset.name}, {held}]"
+    factor = "the model's" if published.theta is None else published.theta_from
+    return f" [{pset.name}, {held}, theta from {factor}]"
 
 
 def model_to_latex(model: CompiledModel) -> dict[str, str]:

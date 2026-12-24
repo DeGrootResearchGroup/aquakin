@@ -15,7 +15,7 @@ not change the fingerprint of a model that does not use it::
       bH_NOX: {value: 0.1, exp: 0.07, note: "0.15 at full scale"}
 
 A value the paper gives at another temperature than the rest has a
-``temperature`` of its own. ``based_on`` names another set of the same model
+``temperature`` of its own, with its factor. ``based_on`` names another set of the same model
 whose values it starts from: a constant it changes keeps that set's temperature
 factor unless it gives one.
 ``other_rate_law`` maps a constant fitted with a rate law other than the model's
@@ -103,6 +103,11 @@ class _Value(BaseModel):
             raise ValueError("give the temperature factor as 'theta' or as 'exp', not both")
         if self.theta is not None and self.theta <= 0.0:
             raise ValueError(f"theta must be > 0; got {self.theta}")
+        if self.temperature is not None and self.factor is None:
+            raise ValueError(
+                "a value with a temperature of its own needs its temperature factor "
+                "('theta' or 'exp'): the model may use it at every temperature otherwise"
+            )
         return self
 
     @property
@@ -199,6 +204,7 @@ def _parse_set(text: str, model: str, name: str) -> ParameterSet:
             spec.source,
             v.note,
             v.exp,
+            None if v.factor is None else name,
         )
         for k, v in spec.values.items()
     }
@@ -207,7 +213,8 @@ def _parse_set(text: str, model: str, name: str) -> ParameterSet:
         base = read_parameter_set(model, spec.based_on)
         for k, v in values.items():
             if v.theta is None and k in base.values:
-                values[k] = replace(v, theta=base.values[k].theta, exp=base.values[k].exp)
+                kept = base.values[k]
+                values[k] = replace(v, theta=kept.theta, exp=kept.exp, theta_from=kept.theta_from)
         values = {**base.values, **values}
         other_rate_law = {**(base.other_rate_law or {}), **other_rate_law}
     unknown = sorted(set(other_rate_law) - set(values))
