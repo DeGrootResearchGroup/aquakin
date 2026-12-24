@@ -30,10 +30,11 @@ carries no ``validates`` mark: it is a finding, not a validation.
 
 **Not an artefact.** Run B's steady state is converged (scaled residual 7e-12)
 and stable: a 1000-day dynamic run from it, at its waste flow, moves nothing.
-It is not the only steady state. From a nitrifying state (B with KP_A = 0.001)
-at the same constants and waste flow, the plant loses its nitrifiers (aerobic
-X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0, 50, 100 and 200 d, NH4 from 0.5 to
-42.9 g N/m3) and ends at another steady state, with more PAOs and PHA and less
+It is not the only steady state. From a nitrifying state (B with the
+nitrifiers' phosphate affinity at 0.001; these runs predate KP_A, so KP_H, the
+heterotrophs' too, was at 0.001) at the same constants and waste flow, the
+plant loses its nitrifiers (aerobic X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0,
+50, 100 and 200 d, NH4 from 0.5 to 42.9 g N/m3) and ends at another steady state, with more PAOs and PHA and less
 glycogen (X_PAO 1200 against 860, X_GLY 660 against 1420 g COD/m3), MLSS 6.35
 g/L and X_A 0.43 (0.52 in a run from a slightly different start). Run A' from
 that nitrifying start ends at NH4 41.8 and X_A 0.49. No steady state found
