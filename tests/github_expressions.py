@@ -137,7 +137,7 @@ def run_step(step, context, stubs):
         Expression context for its ``${{ }}`` expressions (see :func:`evaluate`).
     stubs : str
         Shell function definitions put before the script, standing in for the
-        commands it calls (``python``, ``gh``).
+        commands it calls (``python``, ``gh``), in the scripts it runs too.
 
     Returns
     -------
@@ -154,7 +154,7 @@ def run_step(step, context, stubs):
     env.update({k: substitute(v) for k, v in step.get("env", {}).items()})
     pipefail = ["-o", "pipefail"] if step.get("shell") == "bash" else []
     return subprocess.run(
-        ["bash", "-e", *pipefail, "-c", stubs + "\n" + substitute(step["run"])],
+        ["bash", "-e", *pipefail, "-c", stubs + "\nexport -f $(compgen -A function)\n" + substitute(step["run"])],
         capture_output=True,
         text=True,
         env=env,

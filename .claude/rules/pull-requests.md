@@ -27,6 +27,15 @@ a changelog fragment, or change a dependency.
   and `issue progress` ticks the steps on merge, so do not tick them by hand.
 - **Work that will take more than one PR gets a numbered checklist in its
   issue before the first PR** (`.github/ISSUE_TEMPLATE/tracking.md`).
+- **The last `(in part)` PR of a step drops the `(in part)`.** Before writing
+  it, check the step's other PRs: if they are merged and this one finishes the
+  step, name the step without it (or write `Closes #N` for the last step). Why:
+  `(in part)` never ticks a step, so #1630's step 7 stayed open after a dozen
+  PRs had done it.
+- **An issue that takes over a step of another says so on both**: name the old
+  issue and step in the new issue, and tick the old step by hand with the new
+  issue's number (`- [x] 3. ... (moved to #1778)`). This is the one step ticked
+  by hand, since no PR will finish it.
 - **When the merge queue is on** (`docs/ci.md`), a PR merges through it: the
   required checks rerun on `main` plus the PRs ahead of it. A PR the queue
   removes failed on that combination; fix it like any CI failure.
