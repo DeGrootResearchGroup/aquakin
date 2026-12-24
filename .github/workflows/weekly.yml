@@ -57,7 +57,7 @@ jobs:
   latest-deps:
     name: fast tiers at the newest dependency releases
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 155
     permissions:
       contents: read
       issues: write
@@ -79,6 +79,7 @@ jobs:
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
+        timeout-minutes: 145
         run: |
           set -o pipefail
           python -m pytest tests/unit tests/integration tests/ui -m "$FAST_MARKERS" \
@@ -95,7 +96,7 @@ jobs:
   lowest-deps:
     name: fast tiers at the oldest dependency releases allowed
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 155
     permissions:
       contents: read
       issues: write
@@ -126,6 +127,7 @@ jobs:
           } 2>&1 | tee check.log
 
       - name: Run the fast tiers
+        timeout-minutes: 145
         run: |
           set -o pipefail
           python -m pytest tests/unit tests/integration -m "$FAST_MARKERS" \

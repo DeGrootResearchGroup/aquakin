@@ -52,6 +52,13 @@ concurrency:
       || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
+# Time limits: GitHub ends a job that passes its own `timeout-minutes` as
+# `cancelled`, like a superseded run, so nobody is told and its last tests go
+# unrun (#1817). A step that passes its limit fails, and so does its job. So the
+# test step of every job outside `fast gate` (which fails on a cancelled job)
+# has the limit that matters, and the job's is a few minutes longer, for the
+# install and as a backstop (tests/unit/test_ci_time_limits.py).
+
 # Pin XLA/BLAS to a single thread per process so pytest-xdist workers do not
 # oversubscribe the runner's CPUs (each JAX process otherwise grabs every core,
 # and N workers x M cores thrashes).
@@ -833,7 +840,7 @@ jobs:
       github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
       && github.event_name != 'merge_group' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
       pull-requests: read
@@ -880,6 +887,7 @@ jobs:
       - name: Run browser tests
         if: steps.changes.outputs.browser == 'true'
         # One process: each test serves its own editor and drives one page.
+        timeout-minutes: 17
         run: pytest tests/browser -q -rs --durations=10 --timeout=600 --timeout-method=thread
 
   # ---- Fast-tier coverage: ONE Codecov upload after every fast shard -----------
@@ -1030,12 +1038,12 @@ jobs:
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
-    # Each shard is ~1/8 of the serial run; 45 min is a safety ceiling with
+    # Each shard is ~1/8 of the serial run; the step's 43 min is a safety ceiling with
     # headroom. Merge-only, so off the PR critical path. (Raised from 6 to 8
     # shards when the differentiable-plant sensitivity tests landed: more
     # whole-plant solves pushed the heaviest shard's accumulated XLA cache +
     # JAX buffers past the 16 GB runner, so a smaller 1/N slice is needed.)
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -1080,8 +1088,9 @@ jobs:
         # returns the freed memory to the OS, OOM-killing the runner -- the same
         # wall that excludes the heavy validation tests. They run locally
         # (`pytest -m heavy`), matching the validation suite's `not heavy`.
+        timeout-minutes: 43
         run: >-
-          pytest -m "slow and not validation and not heavy" -q -n 1
+          pytest -m "slow and not validation and not heavy" -v -n 1
           --splits 8 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread
@@ -1110,7 +1119,7 @@ jobs:
           && contains(github.event.pull_request.labels.*.name, 'full-ci')
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
 
@@ -1129,6 +1138,7 @@ jobs:
           pip install -e ".[test]" -c constraints.txt
 
       - name: Run the slow user-guide examples
+        timeout-minutes: 57
         run: >-
           pytest docs -m "slow" -q -rs -n 2 --dist loadfile
           --durations=10 --timeout=1800 --timeout-method=thread
@@ -1232,7 +1242,7 @@ jobs:
           || (github.event_name == 'pull_request'
               && contains(github.event.pull_request.labels.*.name, 'full-ci')))
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     # ONE `heavy` test per fresh process (`--splits 12`, `-n 1`) -- the 12
     # whole-plant checks, each of which fits a stock 16 GB `ubuntu-latest` runner
     # alone. Each compiles a multi-GB plant-adjoint program that fits 16 GB ALONE
@@ -1278,9 +1288,10 @@ jobs:
         # One heavy plant-gradient test in a fresh process. The per-test timeout
         # covers the multi-GB plant-adjoint compile; the slowest test (the BSM2
         # dense-vs-coloured stable adjoint) takes 640-1140 s depending on the
-        # runner, so 1800 s leaves headroom (#892) and fits the 45 min job.
+        # runner, so 1800 s leaves headroom (#892) and fits the step's limit.
+        timeout-minutes: 43
         run: >-
-          pytest -m heavy -q -n 1
+          pytest -m heavy -v -n 1
           --splits 12 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=1800 --timeout-method=thread
@@ -1327,11 +1338,11 @@ jobs:
       matrix:
         group: [1, 2, 3, 4, 5, 6, 7, 8]
     # The whole set is about 2 h of tests (December 2026), so about 15 min a
-    # shard when `.test_durations` holds every test. The rest of the 45 min is for
+    # shard when `.test_durations` holds every test. The rest of the limit is for
     # a slow runner (up to 1.5 times) and for tests added since the last refresh,
     # which the split takes as average: at 4 shards the longest took 36 min on a
     # good runner and was cut off on others (#1817).
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
 
@@ -1368,8 +1379,9 @@ jobs:
         # The stable-adjoint gradient path is still smoke-tested in the fast gate
         # by the small single-CSTR `test_stable_adjoint_plant_gradient_matches_
         # jax_adjoint_and_fd`.
+        timeout-minutes: 43
         run: >-
-          pytest -m "validation and not heavy" -q -n 1
+          pytest -m "validation and not heavy" -v -n 1
           --splits 8 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
@@ -1469,7 +1481,7 @@ jobs:
     # durations, so a shard can be heavier than the steady-state shards. The two
     # suites together are over 5 h of tests, and one shard cut off loses the whole
     # refresh, so 16 shards of about 20 min.
-    timeout-minutes: 60
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -1495,6 +1507,7 @@ jobs:
         # Exclude `heavy`: those whole-plant stable-adjoint tests do not run in
         # CI (they OOM the 16 GB runner), so they need no recorded durations, and
         # timing them here would OOM this job too.
+        timeout-minutes: 57
         run: >-
           pytest -m "(slow or validation) and not heavy" -q -n 1
           --splits 16 --group ${{ matrix.group }}
@@ -1531,7 +1544,7 @@ jobs:
       || (github.event_name == 'pull_request' && github.event.action == 'labeled'
           && github.event.label.name == 'refresh-durations')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1578,6 +1591,7 @@ jobs:
         # Same selection as the fast gate (`$FAST_MARKERS`); the slow/validation
         # tests are recorded by `refresh-durations` under their own shards'
         # configuration.
+        timeout-minutes: 37
         run: >-
           pytest ${{ matrix.select }} -m "$FAST_MARKERS" -q -n ${{ matrix.workers }}
           --store-durations --durations-path durations-${{ matrix.name }}.json
