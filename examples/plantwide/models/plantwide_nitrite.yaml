@@ -303,6 +303,33 @@ parameters:
     - 0.05
     - 1.0
     transform: logit
+  KP_AOB:
+    value: 0.01
+    units: g_P/m3
+    bounds:
+    - 0.0001
+    - 1.0
+    transform: positive_log
+    reference: Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms'
+      K_P), taken for the AOB
+  KP_NOB:
+    value: 0.01
+    units: g_P/m3
+    bounds:
+    - 0.0001
+    - 1.0
+    transform: positive_log
+    reference: Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms'
+      K_P), taken for the NOB
+  KP_AMX:
+    value: 0.01
+    units: g_P/m3
+    bounds:
+    - 0.0001
+    - 1.0
+    transform: positive_log
+    reference: 'Our choice: the nitrifiers'' value (Henze et al. 2000, Table 4.3); no source gives one
+      for anammox'
 expressions:
   anoxic_NO3: monod_inh([SO2], KO2_H) * monod([SNO3], KNO3_H)
   anoxic_NO2: monod_inh([SO2], KO2_H) * monod([SNO2], KNO2_H)
@@ -315,7 +342,7 @@ reactions:
 - name: growth_of_AOB
   description: 'Nitritation: ammonium to nitrite.'
   rate: muAOB * monod([SNH4], KNH4_AOB) * monod([SO2], KO2_AOB) * monod_inh(free_nitrous_acid, KI_FNA_AOB)
-    * monod([SPO4], KP_H) * [XAOB]
+    * monod([SPO4], KP_AOB) * [XAOB]
   stoichiometry:
     XAOB: 1.0
     SNO2: 1 / YAOB
@@ -326,7 +353,7 @@ reactions:
 - name: growth_of_NOB
   description: 'Nitratation: nitrite to nitrate.'
   rate: muNOB * monod([SNO2], KNO2_NOB) * monod([SO2], KO2_NOB) * monod_inh(free_nitrous_acid, KI_FNA_NOB)
-    * monod_inh(free_ammonia, KI_FA_NOB) * monod([SNH4], KNH4_H) * monod([SPO4], KP_H) * [XNOB]
+    * monod_inh(free_ammonia, KI_FA_NOB) * monod([SNH4], KNH4_H) * monod([SPO4], KP_NOB) * [XNOB]
   stoichiometry:
     XNOB: 1.0
     SNO2: -1 / YNOB
@@ -338,7 +365,7 @@ reactions:
 - name: growth_of_anammox
   description: Anaerobic ammonium oxidation with nitrite, part of the nitrite to nitrate.
   rate: muAMX * monod([SNH4], KNH4_AMX) * monod([SNO2], KNO2_AMX) * monod_inh([SO2], KI_O2_AMX) * monod([SPO4],
-    KP_H) * [XAMX]
+    KP_AMX) * [XAMX]
   stoichiometry:
     XAMX: 1.0
     SNO2: -Y_AMX_NO2 * (3 * 0.07 * 16 + 2 * 14) / 16 / (5 * Y_AMX_NO3 + 3 - 3 * Y_AMX_NO2)

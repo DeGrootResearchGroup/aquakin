@@ -133,8 +133,8 @@ parameters:
   q_FE:       {value: 4.0,   units: "1/d", bounds: [0.5, 20.0], transform: positive_log, prior: {mean: 4.0, std: 2.0}, temperature: {theta: 1.029, ref_T: 293.15}}
   K_FE:       {value: 2.0,   units: "g_COD/m3", bounds: [0.2, 500.0], transform: positive_log, prior: {mean: 2.0, std: 1.0}}
   Y_FE:       {value: 0.10,  units: "g_COD/g_COD", bounds: [0.02, 0.2], transform: logit, prior: {mean: 0.1, std: 0.02}}
-  # Heterotroph decay without oxygen or nitrate, relative to aerobic
-  # (provisional, as above): what lets the heterotrophs persist in a digester on
+  # Heterotroph decay without oxygen or nitrate, relative to aerobic (our
+  # choice, no source gives the value): what lets the heterotrophs persist in a digester on
   # fermentation growth.
   eta_b_AN:   {value: 0.25,  units: "-", bounds: [0.05, 1.0], transform: logit}
 

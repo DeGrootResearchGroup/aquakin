@@ -278,17 +278,20 @@ def parameters() -> dict:
     -------
     dict of str to dict
         Each parameter's YAML entry: ``value`` and ``units``, and where given
-        its ``bounds`` and ``transform`` and its ``temperature`` correction.
+        its ``bounds`` and ``transform``, its ``temperature`` correction and its
+        ``reference``.
     """
     p = {}
 
-    def add(name, value, units, bounds=None, theta=None, transform="positive_log", ref_T=293.15):
+    def add(name, value, units, bounds=None, theta=None, transform="positive_log", ref_T=293.15, reference=None):
         """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=value, units=units)
         if bounds is not None:
             entry.update(bounds=list(bounds), transform=transform)
         if theta is not None:
             entry["temperature"] = dict(theta=theta, ref_T=ref_T)
+        if reference is not None:
+            entry["reference"] = reference
         p[name] = entry
 
     # Two-step denitrification (decision 18). Hiatt & Grady (2008) give each
@@ -364,6 +367,22 @@ def parameters() -> dict:
     # 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either
     # they use the core's eta_b_AN.
     add("eta_b_NOX_AUT", 0.5, "-", bounds=(0.05, 1.0), transform="logit")
+    # Phosphate affinity of each autotroph's growth, apart from the
+    # heterotrophs' KP_H (equal by default). Where bio-P takes phosphate to
+    # about 0.01 g P/m3 the nitrifiers are phosphate-limited and can wash out;
+    # Meijer et al. (2001, calibration step 2) lowered the nitrifiers' constant
+    # alone to 0.001. The sources give one value for the nitrifiers as a whole;
+    # none gives anammox one.
+    nitrifier = (
+        "Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 "
+        "(nitrifying organisms' K_P), taken for the {}"
+    )
+    for group, source in (
+        ("AOB", nitrifier.format("AOB")),
+        ("NOB", nitrifier.format("NOB")),
+        ("AMX", "Our choice: the nitrifiers' value (Henze et al. 2000, Table 4.3); no source gives one for anammox"),
+    ):
+        add(f"KP_{group}", 0.01, "g_P/m3", bounds=(0.0001, 1.0), reference=source)
     return p
 
 
@@ -411,7 +430,6 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
     list of dict
         The reactions, as YAML mappings.
     """
-    p_limit = "monod([SPO4], KP_H)"
     closures = {"SO2": "auto", "SNH4": "auto", "SIC": "auto", "SPO4": "auto"}
     # Anammox per unit biomass COD (the Strous stoichiometry with the biomass's
     # N content): nitrite consumed and nitrate made; ammonium and N2 close the
@@ -434,7 +452,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
             rate=(
                 "muAOB * monod([SNH4], KNH4_AOB) * monod([SO2], KO2_AOB) "
                 "* monod_inh(free_nitrous_acid, KI_FNA_AOB) "
-                f"* {p_limit} * [XAOB]"
+                "* monod([SPO4], KP_AOB) * [XAOB]"
             ),
             stoichiometry={"XAOB": 1.0, "SNO2": "1 / YAOB", **closures},
         ),
@@ -445,7 +463,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
                 "muNOB * monod([SNO2], KNO2_NOB) * monod([SO2], KO2_NOB) "
                 "* monod_inh(free_nitrous_acid, KI_FNA_NOB) * monod_inh(free_ammonia, KI_FA_NOB) "
                 "* monod([SNH4], KNH4_H) "
-                f"* {p_limit} * [XNOB]"
+                "* monod([SPO4], KP_NOB) * [XNOB]"
             ),
             stoichiometry={"XNOB": 1.0, "SNO2": "-1 / YNOB", "SNO3": "1 / YNOB", **closures},
         ),
@@ -454,7 +472,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
             description="Anaerobic ammonium oxidation with nitrite, part of the nitrite to nitrate.",
             rate=(
                 "muAMX * monod([SNH4], KNH4_AMX) * monod([SNO2], KNO2_AMX) * monod_inh([SO2], KI_O2_AMX) "
-                f"* {p_limit} * [XAMX]"
+                "* monod([SPO4], KP_AMX) * [XAMX]"
             ),
             stoichiometry={
                 "XAMX": 1.0,
