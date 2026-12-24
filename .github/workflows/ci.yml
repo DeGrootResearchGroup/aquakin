@@ -33,24 +33,21 @@ on:
 #  - push to main      -> keyed on the immutable commit SHA, never cancelled, so a
 #    rapid second merge cannot cancel the first merge's slow/validation run and let
 #    a regression land unverified.
-#  - PR `labeled`      -> its OWN group (`fullci-<ref>`), SEPARATE from the fast
-#    gate. Applying the `full-ci` label spins up the slow+validation run
-#    immediately and independently: being a different group it can neither cancel
-#    the fast gate (a required check) nor be queued behind / starved by it.
-#    (The previous design shared the fast gate's group with `cancel-in-progress:
-#    false`, so the label run queued behind the in-progress fast gate and any
-#    later PR event then superseded the single pending slot -- full-ci silently
-#    never ran. Issue: PR #405.)
+#  - PR `labeled`      -> a group of its OWN per run, so a label never cancels
+#    another run and is never cancelled or queued behind one. Not one group per PR:
+#    GitHub reads a required check from the commit's newest check suite, two labels
+#    applied together start two runs in the same second, and the group may cancel
+#    the newer of the two (its order is not guaranteed). The newest `fast gate`
+#    was then the cancelled run's failure, and the PR stayed blocked beside a
+#    green run (#1717). Only the `full-ci` label's own event starts the slow
+#    suites, so several labels at once do not start them several times.
 #  - other PR events   -> keyed on the ref, cancel-in-progress, so a new push to a
 #    PR branch cancels its own superseded fast-gate runs.
-# cancel-in-progress is true for every PR event: in the fast-gate group a new push
-# supersedes the old run; in the `fullci-<ref>` group a re-applied label supersedes
-# the prior full-ci run (a fresh run, never queued). It is false only for push.
+# cancel-in-progress is true for every PR event and false only for push.
 concurrency:
   group: >-
     ${{ github.workflow }}-${{
-      (github.event_name == 'pull_request' && github.event.action == 'labeled')
-      && format('fullci-{0}', github.ref)
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.run_id)
       || (github.event_name == 'push' && github.sha)
       || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
@@ -162,6 +159,9 @@ jobs:
     name: test integrity
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read             # the PR's labels, read live
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -174,19 +174,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Each approval label is read into the environment and becomes one
-      # argument: a flag interpolated on a line of its own is run as a command
-      # of its own, and the script never sees it
-      # (tests/unit/test_ci_approval_labels.py).
+      # The approval labels are read live (scripts/pr_labels.sh says why), and
+      # each becomes one argument (tests/unit/test_ci_approval_labels.py).
       - name: Refuse a weakened test
         env:
           BASE_REF: ${{ github.base_ref }}
-          WEAKENING_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'test-weakening-approved') }}
-          NUMBERS_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'numbers-changed-approved') }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          labels=$(scripts/pr_labels.sh)
           args=(--base "origin/$BASE_REF")
-          if [ "$WEAKENING_APPROVED" = true ]; then args+=(--report-only); fi
-          if [ "$NUMBERS_APPROVED" = true ]; then args+=(--numbers-approved); fi
+          if grep -qx 'test-weakening-approved' <<< "$labels"; then args+=(--report-only); fi
+          if grep -qx 'numbers-changed-approved' <<< "$labels"; then args+=(--numbers-approved); fi
           python scripts/check_test_integrity.py "${args[@]}"
 
       # Runs even when the step above failed, so one run reports both. A
@@ -210,6 +210,9 @@ jobs:
     name: bug fix test
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read             # the PR's labels, read live
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -245,10 +248,16 @@ jobs:
 
       - name: Run the fix's tests on the code before the fix
         if: steps.fix.outputs.is_fix == 'true'
-        run: >-
-          python scripts/check_fix_fails_on_base.py --base "origin/${{ github.base_ref }}"
-          ${{ contains(github.event.pull_request.labels.*.name, 'untested-fix-approved')
-              && '--report-only' || '' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(scripts/pr_labels.sh)
+          args=(--base "origin/$BASE_REF")
+          if grep -qx 'untested-fix-approved' <<< "$labels"; then args+=(--report-only); fi
+          python scripts/check_fix_fails_on_base.py "${args[@]}"
 
   # ---- Mutation testing of the expression languages (pull requests only) ------
   # mutmut mutates the modules in [tool.mutmut] (pyproject.toml) and runs their
@@ -931,7 +940,9 @@ jobs:
   # block, and a push to main skips the two pull-request-only checks). `needs.<job>.result` is the aggregate of a matrix:
   # success only if all its shards pass, failure/cancelled if any did. Always runs
   # on push/PR (never schedule/dispatch) so it always reports a concrete status
-  # for branch protection.
+  # for branch protection. It must stay `always()`: a job skipped by its `if:`
+  # satisfies a required check, so `!cancelled()` would let a pull request through
+  # on a cancelled run. A cancelled job it needs fails it instead.
   fast-gate:
     name: fast gate
     needs: [unit, integration, ui, docs-examples, lint, typecheck, test-integrity, bug-fix-test, mutation]
@@ -987,7 +998,7 @@ jobs:
           set -o pipefail
           # Read whole before grep: `grep -q` stops at its first match, and
           # under pipefail the writer's SIGPIPE would read as "no label".
-          labels=$(gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name')
+          labels=$(scripts/pr_labels.sh)
           args=()
           if grep -qx 'full-ci' <<< "$labels"; then args+=(--labelled); fi
           gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
@@ -1016,7 +1027,8 @@ jobs:
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     # Each shard is ~1/8 of the serial run; 45 min is a safety ceiling with
     # headroom. Merge-only, so off the PR critical path. (Raised from 6 to 8
@@ -1095,7 +1107,8 @@ jobs:
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1154,7 +1167,8 @@ jobs:
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1305,7 +1319,8 @@ jobs:
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

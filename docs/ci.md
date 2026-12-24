@@ -106,7 +106,9 @@ nor concentrating it in a few files makes the whole suite fast.
   a change that the checks exist to stop. Both jobs are required through
   `fast gate`, which needs them (a push to `main` skips them, which the gate
   accepts). Because they run on the `labeled` event, applying an approval
-  label re-runs `fast gate`, which then passes on the approved report.
+  label re-runs `fast gate`, which then passes on the approved report. They read
+  the labels live (`scripts/pr_labels.sh`, as `fast gate` does for `full-ci`),
+  so of two labels applied together each run sees both.
 - The **`mutation`** job (job name **`mutation testing`**, 3.12, pull requests
   and pushes to `main`) runs mutmut over the modules in `[tool.mutmut]`
   (`pyproject.toml`): the expression languages, pure Python whose tests run in
@@ -516,6 +518,17 @@ nor concentrating it in a few files makes the whole suite fast.
   deliberately does **not** re-run the fast shards / smoke (they already ran on
   the latest commit) and does not cancel an in-progress run; the `fast gate`
   job itself re-runs, re-reading the labels and accepting the skipped shards.
+  The slow suites start only for the `full-ci` label's own event (and for each
+  push while the PR carries it), not when another label is added later.
+  - **Label runs never cancel each other.** GitHub reads a required check from
+    the commit's **newest** check suite, whatever order the runs finish in (its
+    documentation does not say so; this repository's merged PRs show it). When
+    label runs shared a concurrency group, two labels applied together could
+    leave the newer run cancelled and its `fast gate` failed beside the green one,
+    blocking the PR (#1717). Each now has a group of its own. `fast gate` stays
+    `always()`, and fails on a cancelled job: a **skipped** required check
+    passes on GitHub, so a gate that skipped when cancelled would let a PR
+    through.
   - **A PR that touches convergence-sensitive code must carry `full-ci`, and
     `fast gate` checks it.** Its last step runs `scripts/check_full_ci.py` on
     the PR's changed files; `CONVERGENCE_SENSITIVE` there lists the code: the
@@ -610,20 +623,32 @@ order).
 - **`issue progress`** (each push to `main`) runs `scripts/issue_progress.py`:
   it finds the PR the pushed commit merged and ticks the steps each of its
   `Part of` lines names, notes the PR on them, and comments what remains. When
-  none remains it labels the issue `ready-to-close`; closing is the owner's.
+  that leaves none, it closes the issue as completed: the owner accepted the
+  work by merging it, and can reopen the issue. Any unticked checkbox keeps the
+  issue open, and so does a PR that names a step the checklist does not have.
   It runs on the push, not on the PR's `closed` event, because the only form of
   that event with a write token, `pull_request_target`, is blocked on a public
-  repository unless an Actions policy allows it. It has no concurrency group, since a group
-  cancels a pending run when a third arrives; two merges editing one issue in
-  the same seconds can lose a tick, which the audit then lists.
+  repository unless an Actions policy allows it. Merges are recorded
+  one at a time (`concurrency` with `queue: max`, which cancels no waiting run),
+  so two that finish an issue's last steps together both tick, and the later one
+  closes it. An edit by hand in the same seconds can still lose a tick, which
+  the audit then lists.
 - **`issue audit`** (weekly, Monday 05:37 UTC, and on demand) runs
   `scripts/audit_issues.py --write`, which rewrites the description of the
-  open issue labelled `issue-hygiene` (opening one if there is none) with the
-  open issues whose steps are all ticked, those that merged PRs are part of
-  but that have no checklist, steps a merged PR said it finished that are
-  unticked, issues quiet for 30 days, open issues without exactly one `type`
-  label, and labels on GitHub that differ from `.github/labels.toml`. Run it
-  without `--write` to print the report.
+  issue labelled `issue-hygiene` with:
+  - open issues whose steps are all ticked, and those that merged PRs are part
+    of but that have no checklist;
+  - steps a merged PR said it finished that are unticked;
+  - unticked steps merged PRs worked on `(in part)` that no open PR names;
+  - an epic's unticked items (`- [ ] #N`) whose issue is closed;
+  - a report issue (its title ends in the date it covers, such as
+    `CI health: week of 2026-12-15`) with a newer open one of the same kind, or
+    whose issues are all closed;
+  - issues quiet for 30 days, open issues without exactly one `type` label, and
+    labels on GitHub that differ from `.github/labels.toml`.
+
+  The issue is closed when there is nothing to report, and reopened (or opened,
+  if there is none) when there is. Run it without `--write` to print the report.
 
 - **`issue type`** (an issue opened, reopened, labelled or unlabelled) runs
   `scripts/label_issue_type.py`, which adds `needs-type` to an open issue
@@ -637,9 +662,9 @@ only when code is pushed, and a description edit pushes nothing.
 **Labels (`.github/labels.toml`).** The file declares every label and its
 group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
 `documentation`, `testing`, `question`); optional `area:*` labels named after the
-packages; the `parity` theme; GitHub's triage labels; the labels the issue
-scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
-`needs-type`); and the
+packages, and `area:ci` for the workflows and their scripts; the `parity` theme;
+GitHub's triage labels; the labels the issue scripts apply (`issue-hygiene`, the
+`weekly-*` labels, `needs-type`); and the
 `pull-request` labels `ci.yml` reads by name. A pull request carries only the
 last kind, since its issue carries the type. No label is named after the review
 that found its issues. `python scripts/sync_labels.py --repo owner/name` prints

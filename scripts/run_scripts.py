@@ -113,6 +113,7 @@ RUN_ELSEWHERE = {
     "check_issue_link.py": ".github/workflows/issues.yml",
     "check_mutants.py": ".github/workflows/ci.yml",
     "check_session_links.sh": ".github/workflows/ci.yml",
+    "pr_labels.sh": ".github/workflows/ci.yml",
     "check_test_integrity.py": ".github/workflows/ci.yml",
     "check_ui_package.py": ".github/workflows/ci.yml",
     "issue_progress.py": ".github/workflows/issues.yml",

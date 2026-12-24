@@ -110,6 +110,12 @@ group = "area"
 color = "c5def5"
 description = "The flowsheet editor (aquakin_ui, ui-widget)"
 
+[[label]]
+name = "area:ci"
+group = "area"
+color = "c5def5"
+description = "The workflows, the merge queue and the scripts they run (.github, scripts)"
+
 # --- theme -----------------------------------------------------------------
 
 [[label]]
@@ -196,12 +202,6 @@ color = "bfdadc"
 description = "The integration or slow tests fail on the oldest supported Python (.github/workflows/nightly.yml)"
 
 # --- status ----------------------------------------------------------------
-
-[[label]]
-name = "ready-to-close"
-group = "status"
-color = "2cbe4e"
-description = "Every step is ticked; closing is the owner's decision"
 
 [[label]]
 name = "needs-type"

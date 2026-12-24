@@ -49,12 +49,17 @@ class FakeGitHub:
         if path == "labels":
             return list(self.labels)
         items = list(self.issues.values()) if path.startswith("issues") else list(self.pulls.values())
+        if "state=open" in path:
+            items = [i for i in items if i["state"] == "open"]
         out = []
         for item in items:
             if limit is not None and limit(item):
                 break
             out.append(item)
         return out
+
+    def labelled(self, name):
+        return [i for i in self.issues.values() if name in {lb["name"] for lb in i.get("labels", ())}]
 
     def edit_issue(self, number, **fields):
         self.issues[number].update(fields)
@@ -266,14 +271,55 @@ def test_a_merge_ticks_its_steps_and_comments_what_remains(capsys):
     assert "Remaining: 3." in capsys.readouterr().out
 
 
-def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close():
-    body = STEPS.replace("- [ ] 3.", "- [x] 3.")
-    github = FakeGitHub([issue(5, body)])
-    _merge("Part of #5: steps 2, 7", github)
-    assert github.log[1] == ("label", 5, "ready-to-close")
+LAST_STEP = STEPS.replace("- [ ] 3.", "- [x] 3.")
+
+
+def test_the_merge_that_ticks_the_last_step_closes_the_issue():
+    github = FakeGitHub([issue(5, LAST_STEP)])
+    _merge("Part of #5: step 2", github)
+    assert github.log[1] == ("edit", 5, {"state": "closed", "state_reason": "completed"})
     comment = github.log[2][2]
-    assert "The issue has no step 7" in comment
-    assert "Remaining: none. Every step is ticked" in comment
+    assert "Remaining: none. Every step is ticked, so this issue is closed." in comment
+    assert len(github.log) == 3
+
+
+@pytest.mark.parametrize(
+    ("reference", "body", "said"),
+    [
+        ("steps 2, 7", LAST_STEP, "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 7", LAST_STEP.replace("[ ]", "[x]"), "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 2 (in part)", LAST_STEP.replace("[ ]", "[x]"), "left unticked. Remaining: none."),
+        ("step 2", LAST_STEP + "\nBefore release:\n- [ ] ask the users\n", "Remaining: 4."),
+    ],
+)
+def test_an_issue_stays_open_when_a_box_is_unticked_or_the_reference_disagrees_with_it(reference, body, said):
+    github = FakeGitHub([issue(5, body)])
+    _merge(f"Part of #5: {reference}", github)
+    assert github.issues[5]["state"] == "open"
+    assert github.log[-1][2].endswith(said)
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "state"),
+    [
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3."), "closed"),
+        (lambda body: STEPS.replace("- [ ] 3.", "- [x] 3."), "open"),
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3.") + "- [ ] 4. fourth\n", "open"),
+    ],
+    ids=["the last step is ticked", "the tick is lost", "a step is added"],
+)
+def test_the_issue_is_closed_on_its_description_as_it_is_after_the_tick(meanwhile, state):
+    """Someone else edits the issue between the tick and the decision."""
+
+    class Racing(FakeGitHub):
+        def edit_issue(self, number, **fields):
+            super().edit_issue(number, **fields)
+            if "body" in fields:
+                self.issues[number]["body"] = meanwhile(self.issues[number]["body"])
+
+    github = Racing([issue(5, STEPS)])
+    _merge("Part of #5: step 2", github)
+    assert github.issues[5]["state"] == state
 
 
 def test_work_in_part_ticks_nothing():
@@ -404,6 +450,162 @@ def test_the_audit_lists_issues_without_one_type_label_and_labels_that_differ_fr
     assert text.endswith("\n- delete `june-review`\n\n")
 
 
+def _finished(issues, pulls=(), closed=()):
+    """The non-empty sections of :func:`audit.finished_findings`, ``closed`` being issues no longer open."""
+    github = FakeGitHub([*issues, *closed])
+    listed = github.pages("issues?state=open")
+    reported = [i for i in listed if "pull_request" not in i]
+    return {k: v for k, v in audit.finished_findings(listed, reported, list(pulls), github).items() if v}
+
+
+IN_PART = "Worked on in part, no open pull request"
+EPIC = "Epic items whose issue is closed"
+REPORTS = "Reports that are finished or replaced"
+
+#: #1630's checklist and #268's items as they stood on 23 December 2026, before the owner closed them.
+VALIDATE_MODELS = """## Steps
+- [x] 6. The four precipitation models (#1661)
+- [ ] 7. Strengthen the single-test models: wats_sewer, ozone_bromate, uv_h2o2 and the N2O models
+- [x] 8. A check that refuses a shipped model with no validation test (#1748)
+"""
+PARITY_EPIC = """**P1 — important; adopt anyway but feel the pain**
+- [x] #281 — GHG / N₂O / cost reporting + scenario comparison & standardized reports
+- [ ] #282 — Influent toolchain depth (P/S/metals fractionation, data reconciliation)
+- [ ] #283 — Interoperability & integrated-urban: FMI/FMU export, Petersen-matrix editor
+"""
+CI_HEALTH = "- **#1702** (new): `pre-merge smoke` came within 20% of its limit.\n- `mutation testing`, #1534: fixed."
+
+
+def test_the_audit_finds_the_validation_issue_whose_last_step_was_only_ever_worked_on_in_part():
+    """#1630: every pull request of its last step said ``(in part)``."""
+    pulls = [_pull(n, "Part of #1630: step 2 (in part)") for n in (1770, 1772, 1775)]
+    assert _finished([_open(1630, VALIDATE_MODELS)], pulls) == {
+        IN_PART: [
+            "- #1630 step 2: #1770, #1772, #1775 worked on it in part, "
+            "and no open pull request names it; tick it, or say what is left"
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "listed"),
+    [
+        ("Part of #3: step 2 (in part)", False),
+        ("Part of #3: step 2", False),
+        ("Closes #3", False),
+        ("Part of #3: step 3 (in part)", True),
+        ("Part of #4: step 2", True),
+    ],
+)
+def test_a_step_worked_on_in_part_is_not_listed_while_an_open_pull_request_names_it(body, listed):
+    issues = [_open(3, STEPS), {**_open(20, body), "pull_request": {}}]
+    found = _finished(issues, [_pull(12, "Part of #3: steps 1-2 (in part)")])
+    assert bool(found) == listed
+    if listed:
+        assert [line.split(":")[0] for line in found[IN_PART]] == ["- #3 step 2"]
+
+
+def test_a_step_is_not_listed_twice_or_for_a_pull_request_that_never_merged():
+    in_part, finishing = _pull(12, "Part of #3: step 2 (in part)"), _pull(13, "Part of #3: step 2")
+    assert _finished([_open(3, STEPS)], [in_part, finishing]) == {}
+    assert _finished([_open(3, STEPS)], [_pull(12, in_part["body"], merged=False)]) == {}
+
+
+def test_the_audit_finds_the_epic_item_whose_issue_was_closed_as_not_planned():
+    """#268: #283 was closed as not planned; #282 is still open."""
+    closed = [issue(283, state="closed", state_reason="not_planned")]
+    assert _finished([_open(268, PARITY_EPIC), _open(282)], closed=closed) == {
+        EPIC: ["- #268 item 3: #283 is closed as not planned; tick the item, or take it off the list"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("item", "listed"),
+    [
+        ("- [ ] #7", True),
+        ("- [ ] 1. **#7** the parser", True),
+        ("- [x] #7 the parser", False),
+        ("- [ ] 1. Add the entries as #7's pull requests merge", False),
+        ("- [ ] #70 does not exist", False),
+    ],
+)
+def test_only_an_unticked_item_that_starts_with_a_closed_issue_is_listed(item, listed):
+    found = _finished([_open(1, item)], closed=[issue(7, state="closed", state_reason="completed")])
+    assert found == (
+        {EPIC: ["- #1 item 1: #7 is closed; tick the item, or take it off the list"]} if listed else {}
+    )
+
+
+def test_the_audit_finds_the_report_whose_problems_are_all_fixed():
+    """#1703: the newest CI health report, open after #1702, the last issue it names, was closed."""
+    report = {**_open(1703, CI_HEALTH), "title": "CI health: week of 2026-12-15"}
+    fixed = [issue(n, state="closed") for n in (1534, 1702)]
+    assert _finished([report], closed=fixed) == {
+        REPORTS: ["- #1703 CI health: week of 2026-12-15: every issue it names is closed; close it"]
+    }
+    assert _finished([report, _open(1702)], closed=fixed[:1]) == {}
+    assert _finished([{**report, "body": "Nothing needs attention (see #1703)."}]) == {}
+    assert _finished([{**report, "title": "Benchmarks drift after 2026-12-15 on Linux"}], closed=fixed) == {}
+
+
+def test_a_report_is_listed_once_a_newer_one_of_its_kind_is_open():
+    def dated(number, title):
+        return {**_open(number, "#1 is open"), "title": title}
+
+    issues = [
+        _open(1),
+        dated(1703, "CI health: week of 2026-12-15"),
+        dated(1800, "CI health: week of 2026-12-22"),
+        dated(1810, "Benchmark drift (2026-12-23)"),
+    ]
+    assert _finished(issues) == {
+        REPORTS: [
+            "- #1703 CI health: week of 2026-12-15: #1800 is a newer report of the same kind; close it"
+        ]
+    }
+
+
+def _hygiene(state, *issues):
+    """A GitHub whose labels match the file, with ``issues`` and a hygiene issue in ``state`` (or none)."""
+    declared = audit._labels.load()
+    existing = [{"name": lb.name, "color": lb.color, "description": lb.description} for lb in declared]
+    reports = [_open(8, "old", labels=["issue-hygiene"], state=state)] if state else []
+    return FakeGitHub([*reports, *issues], labels=existing)
+
+
+CLEAN = _open(1, "- [ ] a", labels=["bug"])
+FINISHED = _open(1, "- [x] a", labels=["bug"])
+
+
+@pytest.mark.parametrize(
+    ("state", "found", "fields", "message"),
+    [
+        ("open", FINISHED, {}, "Updated #8."),
+        ("closed", FINISHED, {"state": "open"}, "Reopened #8."),
+        ("open", CLEAN, {"state": "closed"}, "Closed #8: nothing to report."),
+        ("closed", CLEAN, None, "Nothing to report; #8 stays closed."),
+        (None, CLEAN, None, "Nothing to report."),
+    ],
+)
+def test_the_hygiene_issue_is_open_only_while_there_is_something_to_report(capsys, state, found, fields, message):
+    github = _hygiene(state, found)
+    assert audit.main(["--repo", "o/r", "--write"], github, now=NOW) == 0
+    assert capsys.readouterr().out == message + "\n"
+    if fields is None:
+        assert github.log == []
+        return
+    [(kind, number, written)] = github.log
+    assert (kind, number) == ("edit", 8)
+    assert written.pop("body").startswith("Rewritten by the weekly issue audit")
+    assert written == fields
+
+
+def test_the_open_hygiene_issue_is_rewritten_before_a_closed_one_is_reopened():
+    github = _hygiene("open", FINISHED, _open(12, labels=["issue-hygiene"], state="closed"))
+    audit.main(["--repo", "o/r", "--write"], github, now=NOW)
+    assert [entry[1] for entry in github.log] == [8]
+
+
 # --- the needs-type mark ----------------------------------------------------------------
 
 
@@ -515,7 +717,7 @@ def test_github_writes_send_their_payload_on_stdin(gh):
     github = refs.GitHub("o/r")
     github.edit_issue(5, body="new")
     github.comment(5, "done")
-    github.add_label(5, "ready-to-close")
+    github.add_label(5, "needs-type")
     assert github.create_issue("T", "B", ["l"]) == 12
     assert calls() == [
         "api -X PATCH repos/o/r/issues/5 --input -",
@@ -524,7 +726,7 @@ def test_github_writes_send_their_payload_on_stdin(gh):
         "api -X POST repos/o/r/issues --input -",
     ]
     assert stdin() == (
-        '{"body": "new"}{"body": "done"}{"labels": ["ready-to-close"]}'
+        '{"body": "new"}{"body": "done"}{"labels": ["needs-type"]}'
         '{"title": "T", "body": "B", "labels": ["l"]}'
     )
 
@@ -593,6 +795,11 @@ def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
         "issues": "write",
         "pull-requests": "read",
     }
+
+
+def test_merges_are_recorded_one_at_a_time_and_none_is_dropped():
+    """Without ``queue: max`` a group cancels its pending run when a third arrives."""
+    assert WORKFLOW["jobs"]["issue-progress"]["concurrency"] == {"group": "issue-progress", "queue": "max"}
 
 
 def test_the_audit_runs_weekly_and_on_demand_only():

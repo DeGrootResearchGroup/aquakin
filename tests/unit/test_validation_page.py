@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from tests.script_repo import load_script
+from tests.validation_coverage import BENCHMARK_ONLY, NO_COMPARISON
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "model_validation.md"
@@ -121,7 +122,7 @@ def test_dissolved_log10_p_converts_mol_per_m3_to_mol_per_litre():
 PAGE_LEVELS = {
     "independent": "independent_data",
     "own source": "source_data",
-    "benchmark": "benchmark",
+    "benchmark": BENCHMARK_ONLY,
 }
 
 
@@ -144,14 +145,14 @@ def _row_models(cell, shipped):
 
 def _row_level(verification, validation):
     """A row's level: the first bold term after "here:" in its Validation cell,
-    else a **benchmark** in its Verification cell, else not validated."""
+    else a **benchmark** in its Verification cell, else no comparison."""
     here = validation.split("here:", 1)[1] if "here:" in validation else ""
     bold = re.search(r"\*\*([^*]+)\*\*", here)
     if bold:
         return PAGE_LEVELS[bold.group(1)]
     if "**benchmark**" in verification:
         return PAGE_LEVELS["benchmark"]
-    return "not validated"
+    return NO_COMPARISON
 
 
 def page_levels(text, shipped):
@@ -204,12 +205,12 @@ def test_page_levels_reads_abbreviations_groups_and_the_first_bold_term():
     assert page_levels(text, shipped) == {
         "asm3_2step_n2o": "source_data",
         "asm3_2step_n2o_nhx": "source_data",
-        "precipitation_metal_phosphate": "benchmark",
-        "precipitation_metal_phosphate_bounded": "benchmark",
-        "asm1": "benchmark",
+        "precipitation_metal_phosphate": BENCHMARK_ONLY,
+        "precipitation_metal_phosphate_bounded": BENCHMARK_ONLY,
+        "asm1": BENCHMARK_ONLY,
     }
     unverified = "## The models\n\n| `asm1` | x | y | here: none |\n"
-    assert page_levels(unverified, shipped) == {"asm1": "not validated"}
+    assert page_levels(unverified, shipped) == {"asm1": NO_COMPARISON}
 
 
 def test_page_levels_refuses_a_model_listed_twice():
