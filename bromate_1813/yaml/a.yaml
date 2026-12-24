@@ -1,0 +1,335 @@
+model:
+  name: ozone_bromate
+  version: "2.1"
+  description: >
+    Bromate (BrO3-) formation during ozonation of bromide-containing waters.
+    Combines the direct molecular pathway (O3 oxidation of Br-/OBr-/BrO2-,
+    and the O3 reduction of OBr- back to Br- that closes the catalytic
+    Br-/OBr- ozone-decomposition cycle) with the indirect OH-radical pathway. Hypobromous acid (HOBr) and
+    hypobromite (OBr-) are treated as a single total pool; the OBr- fraction
+    available for ozonation is computed via a pH switch around pKa(HOBr) =
+    8.8. Background matrix OH-scavenging is lumped into a single
+    pseudo-first-order condition field, OH_scavenging (s^-1). Carbonate is
+    the exception: given as its total concentration (the species C_T), it
+    takes OH to the carbonate radical CO3-, which oxidizes hypobromite and
+    bromite on towards bromate (von Gunten & Hoigne 1994), so it is not a
+    pure sink. OH_scavenging then holds only the other scavengers. As in that
+    mechanism, the carbonate radical has no sink but bromine.
+  references:
+    - "Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267."
+    - "Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100."
+    - "von Gunten, U. & Hoigne, J. (1994). Environ. Sci. Technol. 28(7), 1234-1242."
+    - "Staehelin, J. & Hoigne, J. (1982). Environ. Sci. Technol. 16(10), 676-681."
+    - "Staehelin, J. & Hoigne, J. (1985). Environ. Sci. Technol. 19(12), 1206-1213."
+    - "Buxton, G.V. et al. (1988). J. Phys. Chem. Ref. Data 17(2), 513-886."
+    - "Pinkernell, U. & von Gunten, U. (2001). Environ. Sci. Technol. 35(12), 2525-2531."
+    - "Liao, C.-H. & Gurol, M.D. (1995). Environ. Sci. Technol. 29(12), 3007-3014."
+
+species:
+  - name: O3
+    phase: soluble
+    description: "Ozone"
+    units: mol/L
+    default_concentration: 1.0e-4
+  - name: Br-
+    phase: soluble
+    description: "Bromide ion"
+    units: mol/L
+    default_concentration: 1.0e-6
+  - name: HOBr
+    phase: soluble
+    description: "Total HOBr + OBr- pool"
+    units: mol/L
+    default_concentration: 0.0
+  - name: BrO2-
+    phase: soluble
+    description: "Bromite ion"
+    units: mol/L
+    default_concentration: 0.0
+  - name: BrO3-
+    phase: soluble
+    description: "Bromate ion"
+    units: mol/L
+    default_concentration: 0.0
+  - name: OH
+    phase: soluble
+    description: "Hydroxyl radical (transient, ~1e-12 M)"
+    units: mol/L
+    default_concentration: 0.0
+  - name: C_T
+    phase: soluble
+    description: >
+      Total dissolved inorganic carbon (H2CO3 + HCO3- + CO3^2-). Its HCO3-
+      and CO3^2- take OH to the carbonate radical; no reaction changes it.
+      Zero (the default) turns the carbonate-radical reactions off.
+    units: mol/L
+    default_concentration: 0.0
+  - name: CO3rad
+    phase: soluble
+    description: "Carbonate radical anion CO3- (transient)"
+    units: mol/L
+    default_concentration: 0.0
+
+conditions:
+  - name: pH
+    description: "Solution pH (-log10[H+])"
+    units: "-"
+    default: 7.5
+  - name: OH_scavenging
+    units: "1/s"
+    description: >
+      Lumped pseudo-first-order OH consumption by background matrix
+      (DOC + ...), units s^-1. 5e4 s^-1 is typical of a moderately
+      scavenging natural water. It holds carbonate too when C_T is left at
+      zero; when C_T is given, leave carbonate out of it, or its OH is
+      counted twice.
+    default: 5.0e4
+
+# Evaluate the rates with negative concentrations treated as zero. A stiff solve
+# can step a nearly depleted species slightly below zero, where a Monod or ratio
+# term would run its reaction backwards. The raw state still drives transport
+# and the outputs, so this is identity wherever every concentration is
+# non-negative.
+clip_negative_states: true
+
+parameters:
+  # The acidity constant of HOBr. Only the OBr- fraction reacts with ozone, so
+  # every OBr- reaction below shares this one value.
+  pKa_HOBr:
+    value: 8.8
+    units: "-"
+    bounds: [8.0, 9.5]
+    reference: "Haag & Hoigne (1983)"
+  # The acidity constants of the carbonate system, which split
+  # C_T into the HCO3- and CO3^2- that react with OH.
+  pKa_H2CO3:
+    value: 6.3
+    units: "-"
+    bounds: [6.0, 6.6]
+    reference: "Liao & Gurol (1995), Table 1 footnote c"
+  pKa_HCO3:
+    value: 10.3
+    units: "-"
+    bounds: [10.0, 10.6]
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 21"
+
+reactions:
+  # ---------------- Direct (molecular) pathway ----------------
+  - name: O3_Br_direct
+    description: "Direct ozone oxidation of bromide to HOBr."
+    reference: "Acero & von Gunten (2001)"
+    rate: "k1 * [O3] * [Br-]"
+    parameters:
+      k1:
+        value: 160.0
+        units: "M-1 s-1"
+        bounds: [10.0, 1000.0]
+        reference: "Haag & Hoigne (1983)"
+    stoichiometry:
+      O3: -1
+      Br-: -1
+      HOBr: +1
+
+  - name: O3_OBr_oxidation
+    description: >
+      Ozonation of hypobromite to bromite. Only the deprotonated OBr-
+      fraction reacts appreciably; the HOBr/OBr- ratio is set by pH.
+    reference: "von Gunten & Hoigne (1994)"
+    rate: "k2 * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
+    parameters:
+      k2:
+        value: 100.0
+        units: "M-1 s-1"
+        bounds: [10.0, 1000.0]
+        reference: "Haag & Hoigne (1983)"
+    stoichiometry:
+      O3: -1
+      HOBr: -1
+      BrO2-: +1
+  - name: O3_OBr_reduction
+    description: >
+      Ozone reduces hypobromite back to bromide (O3 + OBr- -> Br- + 2 O2).
+      With O3_Br_direct it forms a cycle that destroys ozone without net
+      bromine conversion; at its rate about three quarters of the OBr- that
+      reacts with ozone returns to Br- rather than going on to bromite.
+    reference: "Haag & Hoigne (1983)"
+    rate: "k_red * [O3] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
+    parameters:
+      k_red:
+        value: 330.0
+        units: "M-1 s-1"
+        bounds: [30.0, 3000.0]
+        reference: "Haag & Hoigne (1983)"
+    stoichiometry:
+      O3: -1
+      HOBr: -1
+      Br-: +1
+
+  - name: O3_BrO2_oxidation
+    description: "Fast ozonation of bromite to bromate."
+    reference: "von Gunten & Hoigne (1994)"
+    rate: "k3 * [O3] * [BrO2-]"
+    parameters:
+      k3:
+        value: 1.0e5
+        units: "M-1 s-1"
+        bounds: [1.0e4, 1.0e6]
+        reference: "von Gunten & Hoigne (1994)"
+    stoichiometry:
+      O3: -1
+      BrO2-: -1
+      BrO3-: +1
+
+  # ---------------- Indirect (OH-radical) pathway ----------------
+  - name: O3_decay_OH
+    description: >
+      Hydroxide-catalyzed ozone decay producing OH radicals, the Staehelin &
+      Hoigne (1985) initiation chain lumped into one reaction. O3 + OH- (step 1,
+      k_dec) gives two radicals, O2- and HO2; each O2- then reacts with a further
+      ozone molecule and becomes an OH radical (steps 2-4). With no promoter or
+      initiator, ozone is lost at 3 k_dec [OH-][O3] (their eq 11a) and OH formed
+      at 2 k_dec [OH-][O3] (eqs 2 and 9), hence 3 O3 consumed and 2 OH formed per
+      initiation; the model carries no O2- / HO2 or OH + O3 step to count either
+      twice. Staehelin & Hoigne (1982) measured the ozone loss at 20 deg C and
+      ionic strength 0.15 M: 210 M-1 s-1 on the analytical [OH-] (their eq 3),
+      whose third is the often-quoted 70, and 175 M-1 s-1 times 10**(pH - 14) on
+      the pH scale (eq 3'). The rate below writes [OH-] as 10**(pH - 14), so
+      k_dec is the pH-scale value's third, 175 / 3. They measured an OH yield of
+      0.55 +/- 0.08 per ozone decomposed, against the 2/3 used here (the yield of
+      the mechanism above, which their 1985 paper also uses).
+    reference: "Staehelin & Hoigne (1982), eqs 3' and 14; Staehelin & Hoigne (1985), eqs 2, 9 and 11a"
+    rate: "k_dec * [O3] * 10 ** ({pH} - 14)"
+    units_acknowledged: "[OH-] is written 10 ** (pH - 14), its value in mol/L with the 1 mol/L reference left implicit, so the rate lacks the concentration unit k_dec (M-1 s-1) expects."
+    parameters:
+      k_dec:
+        value: 58.333333333333336
+        units: "M-1 s-1"
+        bounds: [10.0, 200.0]
+    stoichiometry:
+      O3: -3
+      OH: +2
+
+  - name: OH_Br_oxidation
+    description: "OH-radical oxidation of bromide to HOBr (indirect pathway)."
+    reference: "Buxton et al. (1988)"
+    rate: "k_OH_Br * [OH] * [Br-]"
+    parameters:
+      k_OH_Br:
+        value: 1.1e9
+        units: "M-1 s-1"
+        bounds: [1.0e8, 1.0e10]
+    stoichiometry:
+      OH: -1
+      Br-: -1
+      HOBr: +1
+
+  - name: OH_HOBr_to_bromate
+    description: >
+      OH-radical oxidation of the HOBr/OBr- pool, lumped through the BrO.
+      radical: HOBr + OH -> BrO. and OBr- + OH -> BrO. (each at its own
+      rate, weighted by the pool's pH split), then 2 BrO. -> BrO2- + OBr-.
+      Half the bromine the radical oxidizes goes on to bromite (and to
+      bromate through O3_BrO2_oxidation) and half returns to the pool, so
+      each reaction consumes a net half HOBr. The reaction is named for
+      its end product; renaming it would rename its parameters
+      (OH_HOBr_to_bromate.k_OH_HOBr), which saved calibrations refer to.
+    reference: "Pinkernell & von Gunten (2001), Table 1 reactions 9, 10 and 14; p. 2528"
+    rate: "(k_OH_HOBr * pH_switch(pKa_HOBr) + k_OH_OBr * (1 - pH_switch(pKa_HOBr))) * [OH] * [HOBr]"
+    parameters:
+      k_OH_HOBr:
+        value: 2.0e9
+        units: "M-1 s-1"
+        bounds: [1.0e8, 1.0e10]
+        reference: "Pinkernell & von Gunten (2001), Table 1 reaction 9"
+      k_OH_OBr:
+        value: 4.5e9
+        units: "M-1 s-1"
+        bounds: [1.0e8, 1.0e10]
+        reference: "Pinkernell & von Gunten (2001), Table 1 reaction 10"
+    stoichiometry:
+      OH: -1
+      HOBr: -0.5
+      BrO2-: +0.5
+
+  - name: OH_scavenging
+    description: >
+      Lumped pseudo-first-order OH consumption by background matrix (DOC,
+      carbonate, etc.). Sink only; products not tracked.
+    reference: "von Gunten (2003)"
+    rate: "{OH_scavenging} * [OH]"
+    parameters: {}
+    stoichiometry:
+      OH: -1
+
+  # Carbonate radical (CO3-) pathway, von Gunten & Hoigne (1994), Table 2.
+  # HCO3- and CO3^2- are the fractions of C_T at the pH, written as products
+  # of the two acid-base switches: (1 - pH_switch(pKa_H2CO3)) times
+  # pH_switch(pKa_HCO3) for HCO3-, and times 1 - pH_switch(pKa_HCO3) for
+  # CO3^2-. The product differs from the exact three-species fraction only
+  # by the term 10^(pKa_H2CO3 - pKa_HCO3) = 1e-4 in its denominator. The HCO3
+  # radical the bicarbonate step forms is CO3- at drinking-water pH (pKa 9.6,
+  # Table 2 reaction 22).
+  - name: OH_HCO3
+    description: "OH + HCO3- -> CO3- + H2O (reaction 20)."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    rate: "k_OH_HCO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * pH_switch(pKa_HCO3)"
+    parameters:
+      k_OH_HCO3:
+        value: 8.5e6
+        units: "M-1 s-1"
+        bounds: [1.0e6, 5.0e7]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 20"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: OH_CO3
+    description: "OH + CO3^2- -> CO3- + OH- (reaction 19)."
+    reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    rate: "k_OH_CO3 * [OH] * [C_T] * (1 - pH_switch(pKa_H2CO3)) * (1 - pH_switch(pKa_HCO3))"
+    parameters:
+      k_OH_CO3:
+        value: 3.9e8
+        units: "M-1 s-1"
+        bounds: [5.0e7, 2.0e9]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 19"
+    stoichiometry:
+      OH: -1
+      CO3rad: +1
+
+  - name: CO3_OBr_oxidation
+    description: >
+      CO3- + OBr- -> BrO. + CO3^2- (reaction 18), then 2 BrO. -> BrO2- + OBr-
+      (reaction 23), lumped as in OH_HOBr_to_bromate: half the bromine the
+      radical oxidizes goes on to bromite and half returns to the pool. Only
+      the OBr- fraction reacts.
+    reference: "von Gunten & Hoigne (1994), Table 2 reactions 18 and 23"
+    rate: "k_CO3_OBr * [CO3rad] * [HOBr] * (1 - pH_switch(pKa_HOBr))"
+    parameters:
+      k_CO3_OBr:
+        value: 4.3e7
+        units: "M-1 s-1"
+        bounds: [1.0e7, 2.0e8]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 18"
+    stoichiometry:
+      CO3rad: -1
+      HOBr: -0.5
+      BrO2-: +0.5
+
+  - name: CO3_BrO2_oxidation
+    description: >
+      CO3- + BrO2- -> BrO2 + CO3^2- (reaction 25), then 2 BrO2 <-> Br2O4 and
+      Br2O4 + OH- -> BrO3- + BrO2- (reactions 26-27): half the bromite the
+      radical oxidizes goes on to bromate and half returns as bromite.
+    reference: "von Gunten & Hoigne (1994), Table 2 reactions 25-27"
+    rate: "k_CO3_BrO2 * [CO3rad] * [BrO2-]"
+    parameters:
+      k_CO3_BrO2:
+        value: 1.1e8
+        units: "M-1 s-1"
+        bounds: [1.0e7, 1.0e9]
+        reference: "von Gunten & Hoigne (1994), Table 2 reaction 25"
+    stoichiometry:
+      CO3rad: -1
+      BrO2-: -0.5
+      BrO3-: +0.5

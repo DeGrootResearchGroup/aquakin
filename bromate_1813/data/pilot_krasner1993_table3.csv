@@ -1,0 +1,6 @@
+run,bromide_influent_mg_L,ozone_dose_mg_L,residual_1.5min_mg_L,residual_3.1min_mg_L,exposure_high_mg_min_L,exposure_low_mg_min_L,bromate_ug_L
+0.22/2,0.22,2,0.45,0.14,2.31,0.90,5
+blind,0.22,3.5,0.79,0.25 (estimated),4.05,1.58,27
+2.09/2,2.09,2,0.72,0.46,2.98,1.82,56
+2.09/3.5,2.09,3.5,1.49,1.15,5.85,4.08,141
+3.72/3.5,3.72,3.5,1.41,0.95,5.57,3.64,120
