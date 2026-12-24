@@ -273,17 +273,20 @@ def parameters() -> dict:
     dict of str to dict
         Each parameter's YAML entry: ``value`` and ``units``, and where
         estimated its ``bounds``, ``transform`` and ``prior``, and its
-        ``reference`` where it has one.
+        ``description`` and ``reference`` where it has them.
     """
     p = {}
 
-    def add(name, value, units, bounds=None, transform="positive_log", prior=None, reference=None):
+    def add(name, value, units, bounds=None, transform="positive_log", prior=None, reference=None,
+            description=None):
         """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=num(value), units=units)
         if bounds:
             entry.update(bounds=[num(b) for b in bounds], transform=transform)
         if prior:
             entry["prior"] = dict(mean=num(prior[0]), std=num(prior[1]))
+        if description is not None:
+            entry["description"] = description
         if reference is not None:
             entry["reference"] = reference
         p[name] = entry
@@ -348,6 +351,14 @@ def parameters() -> dict:
     # calibration step 2) lowered it alone to 0.001.
     add("KP_AUT", 0.01, "g_P/m3", bounds=(0.0001, 1.0),
         reference="Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms' K_P)")
+    # Ammonium limitation of growth on stored PHA (decision 28); storage and
+    # maintenance have none, as Meijer (2004, Table 7b, rows 13-20).
+    add("KNH4_PAO", 0.05, "g_N/m3", bounds=(0.005, 0.5),
+        description="Ammonium half-saturation of PAO growth on PHA",
+        reference="Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3; Meijer (2004), PhD thesis, TU Delft, Table 6b row 18")
+    add("KNH4_GAO", 0.05, "g_N/m3", bounds=(0.005, 0.5),
+        description="Ammonium half-saturation of the growth on PHA of both GAO groups; our own choice",
+        reference="Our choice: the PAOs' value (Henze et al. 2000, Table 4.3); no source gives one for GAOs")
     # Anoxic reduction of the PAO and GAO aerobic rates (TU Delft etaNO_PAO; the
     # GAOs' is assumed equal).
     add("etaNO3_BIOP", 0.8, "-", bounds=(0.1, 1.0), transform="logit")
@@ -620,6 +631,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
     rx, e = [], {}
     is_pao = pop == "PAO"
     th = (lambda k: f"theta_PAO_{k} ** dT_capped") if is_pao else (lambda k: f"theta_GAO_{k} ** dT")
+    k_nh4 = "KNH4_PAO" if is_pao else "KNH4_GAO"
     zones = ZONES[pop]
     supply = {zone: [] for zone in zones}
     demand = {zone: [] for zone in zones}
@@ -631,7 +643,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
         k_gly = f"k_GLY_PAO_{origin}" if is_pao else f"k_GLY_{pop}"
         r_pha, r_gly, r_pp = f"r_PHA_{pop}_{origin}", f"r_GLY_{pop}_{origin}", f"r_PP_{origin}"
         # Base rates: g COD PHA, g COD glycogen, g P per m3 per d.
-        e[r_pha] = f"{k_pha} * 24 * {num(c_pool)} * {th('PHA')} * pha_drive_{pop} * {share}"
+        e[r_pha] = f"{k_pha} * 24 * {num(c_pool)} * {th('PHA')} * pha_drive_{pop} * {share} * monod([SNH4], {k_nh4})"
         e[r_gly] = f"{k_gly} * 24 * 32.0 * {th('GLY')} * gly_drive_{pop} * {share}"
         if is_pao:
             e[r_pp] = f"k_PP_PAO_{origin} * 24 * 31.0 * {th('PP')} * pp_drive * {share}"

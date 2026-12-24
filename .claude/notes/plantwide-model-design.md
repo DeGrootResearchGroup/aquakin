@@ -330,6 +330,16 @@ kept equal by putting the organic-N difference in ammonium.
     0.182 to 0.202 g N/m3 and its phosphate from 0.108 to 0.107 g P/m3. The
     nitrite level removes `KP_AUT` with the one-step nitrifiers; its AOB, NOB
     and anammox have `KP_AOB`, `KP_NOB` and `KP_AMX`.
+28. **PAO and GAO growth is limited by ammonium** (owner, 2026-12-24), in both
+    levels: Monod with 0.05 g N/m3 on aerobic and anoxic PHA consumption, as
+    Meijer (2004, Table 6b row 18; Table 7b rows 13 and 17) and ASM2d (STR 9,
+    Table 4.3) have it for the PAOs (`KNH4_PAO`). Storage and maintenance have
+    no such limit; the storage cap (decision 21) follows the limited growth.
+    The GAOs' equal value (`KNH4_GAO`) is our own choice. Before, growth went
+    on without ammonium and drew it below zero. On the A2O the last tank's
+    phosphate goes from 0.108 to 0.117 g P/m3 (bio-P level) and from 0.127 to
+    0.142 (nitrite level), ammonium and nitrate by less than 0.01 g N/m3;
+    BSM1 holds no PAOs or GAOs and does not move.
 
 ## Independent review (2026-11-28) and what came of it
 

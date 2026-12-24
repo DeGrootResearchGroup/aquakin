@@ -135,6 +135,42 @@ def test_the_nitrifier_phosphate_affinity_acts_on_the_nitrifiers_alone(biop):
     assert other["aerobic_growth_on_SF"] > 1.5 * base["aerobic_growth_on_SF"]
 
 
+# A culture of each population with PHA and room in every store.
+_STORED = {
+    "PAO": dict(XPAO=500.0, XPP=50.0, XGLY_PAO=40.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0),
+    "GAOC": dict(XGAOC=500.0, XGLY_GAOC=60.0, XPHA_GAOC_AC=60.0, XPHA_GAOC_PR=20.0),
+    "GAOA": dict(XGAOA=500.0, XGLY_GAOA=60.0, XPHA_GAOA_AC=60.0, XPHA_GAOA_PR=20.0),
+}
+
+
+@pytest.mark.parametrize(
+    ("pop", "name", "zone"),
+    [("PAO", "KNH4_PAO", "aerobic"), ("PAO", "KNH4_PAO", "anoxic"),
+     ("GAOC", "KNH4_GAO", "aerobic"), ("GAOA", "KNH4_GAO", "aerobic")],
+)  # fmt: skip
+def test_growth_on_pha_is_limited_by_ammonium(biop, pop, name, zone):
+    """Growth on stored PHA is Monod in ammonium with 0.05 g N/m3 (ASM2d,
+    Henze et al. 2000, Table 4.3; Meijer 2004, Table 6b and rows 13 and 17 of
+    Table 7b; the GAOs' is our choice): none without ammonium, half the
+    saturated rate at 0.05. Maintenance has no limit."""
+    acceptor = dict(SO2=4.0) if zone == "aerobic" else dict(SNO3=10.0)
+
+    def rates(snh4):
+        c = state_vector(biop, {**_STORED[pop], **acceptor, "SPO4": 5.0, "SIC": 60.0, "SNH4": snh4})
+        r = biop.rates(c, biop.default_parameters(), conditions(T20, PH), 0)
+        return dict(zip(biop.reaction_names, np.asarray(r), strict=True))
+
+    none, half, full = rates(0.0), rates(0.05), rates(1e9)
+    assert float(biop.default_parameters()[biop.param_index[name]]) == 0.05
+    for origin in ("AC", "PR"):
+        growth = f"{pop}_{zone}_growth_on_PHA_{origin}"
+        assert full[growth] > 0.0
+        assert none[growth] == 0.0
+        assert half[growth] == pytest.approx(0.5 * full[growth], rel=1e-9)
+        maintenance = f"{pop}_{zone}_maintenance_{origin}"
+        assert none[maintenance] == full[maintenance] > 0.0
+
+
 def _anaerobic_batch(biop, acetate, diff=None):
     """A PAO culture (no GAOs) with full poly-P and glycogen, no O2 or NO3,
     fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up.

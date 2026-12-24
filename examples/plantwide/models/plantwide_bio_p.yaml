@@ -373,6 +373,25 @@ parameters:
     transform: positive_log
     reference: Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms'
       K_P)
+  KNH4_PAO:
+    value: 0.05
+    units: g_N/m3
+    bounds:
+    - 0.005
+    - 0.5
+    transform: positive_log
+    description: Ammonium half-saturation of PAO growth on PHA
+    reference: Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3; Meijer (2004),
+      PhD thesis, TU Delft, Table 6b row 18
+  KNH4_GAO:
+    value: 0.05
+    units: g_N/m3
+    bounds:
+    - 0.005
+    - 0.5
+    transform: positive_log
+    description: Ammonium half-saturation of the growth on PHA of both GAO groups; our own choice
+    reference: 'Our choice: the PAOs'' value (Henze et al. 2000, Table 4.3); no source gives one for GAOs'
   etaNO3_BIOP:
     value: 0.8
     units: '-'
@@ -482,10 +501,12 @@ expressions:
   room_PP: max(fPP_max - f_PP, 0)
   pp_drive: 1 / max(f_PP, 0.001) * room_PP / (room_PP + K_store) * x_C_PAO * monod(f_PHA_PAO, K_fPHA_store)
     * monod([SPO4], K_PO4_BIOP)
-  r_PHA_PAO_AC: k_PHA_PAO_AC * 24 * 36.0 * theta_PAO_PHA ** dT_capped * pha_drive_PAO * share_AC_PAO
+  r_PHA_PAO_AC: k_PHA_PAO_AC * 24 * 36.0 * theta_PAO_PHA ** dT_capped * pha_drive_PAO * share_AC_PAO *
+    monod([SNH4], KNH4_PAO)
   r_GLY_PAO_AC: k_GLY_PAO_AC * 24 * 32.0 * theta_PAO_GLY ** dT_capped * gly_drive_PAO * share_AC_PAO
   r_PP_AC: k_PP_PAO_AC * 24 * 31.0 * theta_PAO_PP ** dT_capped * pp_drive * share_AC_PAO
   r_PHA_PAO_PR: k_PHA_PAO_PR * 24 * 39.27154472 * theta_PAO_PHA ** dT_capped * pha_drive_PAO * share_PR_PAO
+    * monod([SNH4], KNH4_PAO)
   r_GLY_PAO_PR: k_GLY_PAO_PR * 24 * 32.0 * theta_PAO_GLY ** dT_capped * gly_drive_PAO * share_PR_PAO
   r_PP_PR: k_PP_PAO_PR * 24 * 31.0 * theta_PAO_PP ** dT_capped * pp_drive * share_PR_PAO
   store_cap_PAO_aerobic: min(1, safe_div(0.7164271408 * r_PHA_PAO_AC + 0.7542708518 * r_PHA_PAO_PR, 0.8700844364
@@ -493,14 +514,18 @@ expressions:
   store_cap_PAO_anoxic: min(1, safe_div(0.5790000727 * r_PHA_PAO_AC + 0.6280555819 * r_PHA_PAO_PR, 0.8027249849
     * r_GLY_PAO_AC + 0.294252902 * r_PP_AC + 0.7680310473 * r_GLY_PAO_PR + 0.3092294816 * r_PP_PR))
   r_PHA_GAOC_AC: k_PHA_GAOC * 24 * 36.66871055 * theta_GAO_PHA ** dT * pha_drive_GAOC * share_AC_GAOC
+    * monod([SNH4], KNH4_GAO)
   r_GLY_GAOC_AC: k_GLY_GAOC * 24 * 32.0 * theta_GAO_GLY ** dT * gly_drive_GAOC * share_AC_GAOC
   r_PHA_GAOC_PR: k_PHA_GAOC * 24 * 39.11466667 * theta_GAO_PHA ** dT * pha_drive_GAOC * share_PR_GAOC
+    * monod([SNH4], KNH4_GAO)
   r_GLY_GAOC_PR: k_GLY_GAOC * 24 * 32.0 * theta_GAO_GLY ** dT * gly_drive_GAOC * share_PR_GAOC
   store_cap_GAOC_aerobic: min(1, safe_div(0.7247616821 * r_PHA_GAOC_AC + 0.7526127663 * r_PHA_GAOC_PR,
     0.8645175388 * r_GLY_GAOC_AC + 0.8496256138 * r_GLY_GAOC_PR))
   r_PHA_GAOA_AC: k_PHA_GAOA * 24 * 36.66871055 * theta_GAO_PHA ** dT * pha_drive_GAOA * share_AC_GAOA
+    * monod([SNH4], KNH4_GAO)
   r_GLY_GAOA_AC: k_GLY_GAOA * 24 * 32.0 * theta_GAO_GLY ** dT * gly_drive_GAOA * share_AC_GAOA
   r_PHA_GAOA_PR: k_PHA_GAOA * 24 * 39.11466667 * theta_GAO_PHA ** dT * pha_drive_GAOA * share_PR_GAOA
+    * monod([SNH4], KNH4_GAO)
   r_GLY_GAOA_PR: k_GLY_GAOA * 24 * 32.0 * theta_GAO_GLY ** dT * gly_drive_GAOA * share_PR_GAOA
   store_cap_GAOA_aerobic: min(1, safe_div(0.7247616821 * r_PHA_GAOA_AC + 0.7526127663 * r_PHA_GAOA_PR,
     0.8645175388 * r_GLY_GAOA_AC + 0.8496256138 * r_GLY_GAOA_PR))
