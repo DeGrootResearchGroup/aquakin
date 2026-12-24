@@ -169,12 +169,12 @@ def test_anoxic_maintenance_runs_at_its_full_rate_shared_by_acceptor(nitrite, bi
 
 def test_anoxic_maintenance_is_safe_without_nitrate_or_nitrite(nitrite):
     """With neither acceptor it is zero and its gradient finite; just above zero
-    its derivative in each is the closed form ``full / KNO3_H`` (``full`` the
+    its derivative in each is the closed form ``full / KNO3_PAO`` (``full`` the
     rate at saturating nitrate). At exactly zero the clip on negative states
     halves it, as for every rate."""
     assert _anoxic_maintenance(nitrite, 0.0, 0.0) == (0.0, 0.0)
     saturated, _ = _anoxic_maintenance(nitrite, 1e12, 0.0)
-    k = float(nitrite.default_parameters()[nitrite.param_index["KNO3_H"]])
+    k = float(nitrite.default_parameters()[nitrite.param_index["KNO3_PAO"]])
     state = dict(SNH4=10.0, SPO4=5.0, SIC=60.0, XPAO=500.0, XPP=100.0,
                  XGLY_PAO=60.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0)  # fmt: skip
     jacobian = jax.jacfwd(lambda y: nitrite.rates(y, nitrite.default_parameters(), _conditions(), 0))

@@ -733,7 +733,7 @@ days 75 to 150) and nothing else moves, so these are stable steady states
 ## The core on BSM1 (2026-11-26)
 
 `examples/plantwide/bsm1` runs the core and `asm2d` on `build_bsm1` (open loop,
-Takács settler, 20 C) with BSM1's constant influent carried into each model's
+ideal clarifier, 20 C) with BSM1's constant influent carried into each model's
 species (`tests/validation/test_plantwide_core_bsm1.py`).
 
 - *Aligned* (the core's fermentation off and anaerobic decay as aerobic;
