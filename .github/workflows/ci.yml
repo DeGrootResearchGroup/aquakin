@@ -958,7 +958,10 @@ jobs:
       always() && github.event_name != 'schedule'
       && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # Seconds of work, except on a label run, whose last step waits up to 150 min.
+    timeout-minutes: 170
     permissions:
+      actions: read                   # the push run's jobs
       contents: read
       pull-requests: read             # the PR's labels and changed files
     steps:
@@ -1011,6 +1014,20 @@ jobs:
           if grep -qx 'full-ci' <<< "$labels"; then args+=(--labelled); fi
           gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
             | python scripts/check_full_ci.py "${args[@]}"
+
+      # A label run skips the lint, type and test jobs, which the push run of the
+      # same commit covers, and the first step accepts that. GitHub then reads
+      # this gate, the newest, so it waits for those jobs and takes their result
+      # (scripts/check_push_run.py): otherwise any label would turn a red or
+      # unfinished pull request green (#1792).
+      - name: Require the push run's checks on a label run
+        if: github.event_name == 'pull_request' && github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN: ${{ github.run_id }}
+        run: python scripts/check_push_run.py --repo "$REPO" --sha "$SHA" --run-id "$RUN"
 
   # ---- Full slow integration suite: merge-to-main + opt-in on a PR ------------
   # The multi-minute stiff/plant solves. Runs on every push to main so a

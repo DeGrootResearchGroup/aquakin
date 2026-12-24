@@ -81,8 +81,6 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_asm2d_tud_holten": "a recorded finding (the plant does not nitrify), its numbers stated on the page",
-    "test_asm3_biop_delft_haarlem": "its figure (the Smolders cycle profiles and the Haarlem release ratio) is not drawn yet",
-    "test_asm3_biop_makinia_batch": "its figure (the Fig. 4a/4b batch curves and the temperature slope) is not drawn yet",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
     "test_biofilm_analytical": _ANALYTICAL,
     "test_bm1_biofilm_benchmark": _BENCHMARK,
@@ -98,7 +96,6 @@ NO_FIGURE = {
     "test_plantwide_nitrite_bsm1": _PLANTWIDE,
     "test_primclar_vs_bsm2_reference": _BENCHMARK,
     "test_takacs_vs_bsm1_reference": _BENCHMARK,
-    "test_wats_sewer_carbon": "its figure (the respirometer OUR curves against Vollertsen and Nielsen) is not drawn yet",
 }
 
 
@@ -988,6 +985,165 @@ def uv_h2o2_audenaert():
     ax.axhline(0.0, color="black", linewidth=0.8)
     ax.set_xticks(x, [f"run {i}" for i in x])
     ax.set(ylabel="H₂O₂ consumed (mM)")
+    legend_below(fig, ncol=2)
+    return fig
+
+
+# --- asm3_biop (Smolders, Makinia) and wats_sewer carbon ---------------------
+
+
+@figure(
+    "asm3_biop_smolders",
+    "test_asm3_biop_delft_haarlem",
+    "Smolders et al. (1995a) A/O SBR cycles as replotted in Meijer (2004), PhD thesis, TU Delft, Fig. 6.3",
+)
+def asm3_biop_smolders():
+    v = validation_module("test_asm3_biop_delft_haarlem")
+    model = aquakin.load_model("asm3_biop")
+    fitted = {name: v.CALIBRATED[name][0] for name in v.CALIBRATION_FREE}
+    sets = (
+        (None, SHIPPED, "aquakin, shipped defaults"),
+        (model.parameter_values(fitted), CALIBRATED,
+         "calibration check: YPO4 and qPHA fitted, both beyond their published ranges"),
+    )
+    srts = (5, 8, 20)
+    series = (("Ac", "acetate (g COD/m³)"), ("PO4", "PO₄³⁻ (g P/m³)"), ("PHB", "PHA (g COD/m³)"),
+              ("PP", "poly-P (g P/m³)"))
+    fig, axes = plt.subplots(len(srts), len(series), figsize=(9.6, 6.6), sharex=True)
+    for row, srt in zip(axes, srts, strict=True):
+        for params, style, label in sets:
+            t, states = v.smolders_cycle(model, srt, params, start=v.smolders_start)
+            for ax, (name, _) in zip(row, series, strict=True):
+                ax.plot(24.0 * t, states[v.MEASURED_AS[name]], label=label, **style)
+        for ax, (name, ylabel) in zip(row, series, strict=True):
+            pts = np.array(v.SMOLDERS[srt][name])
+            ax.plot(24.0 * pts[:, 0], pts[:, 1], label="measured",
+                    **{k: val for k, val in MEASURED.items() if k != "capsize"})
+            ax.axvline(24.0 * v.SMOLDERS_ANAEROBIC, color="#999999", linewidth=0.6)
+            ax.set_ylabel(ylabel, fontsize=7.5)
+            ax.tick_params(labelsize=7)
+        row[0].set_title(f"{srt} d sludge age", loc="left", fontsize=8)
+    for ax in axes[-1]:
+        ax.set_xlabel("time (h)")
+    legend_below(fig, ncol=2)
+    return fig
+
+
+@figure(
+    "asm3_biop_makinia",
+    "test_asm3_biop_makinia_batch",
+    "Makinia et al. (2005), Water Res. 39(8), Figs 4a and 4b (Hanover-Gümmerwald pilot sludge)",
+)
+def asm3_biop_makinia():
+    v = validation_module("test_asm3_biop_makinia_batch")
+    model = aquakin.load_model("asm3_biop")
+    fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.2))
+    ax = axes[0]
+    measured = {name: np.array([p[1] for p in points]) for name, (_, _, points) in v.FIG_4A.items()}
+
+    def specific_rates(series):
+        temps, logs = [], []
+        for name, (T, mlss, points) in v.FIG_4A.items():
+            times = np.array([p[0] for p in points])
+            temps.append(T)
+            logs.append(np.log(v.nitrification_rate(times, np.asarray(series[name])) / mlss))
+        return np.array(temps), np.array(logs)
+
+    runs = [(measured, None, "measured")]
+    for do, color in zip(v.DOS, (SHIPPED["color"], "#5b8fc7"), strict=True):
+        runs.append((v.nitrification_runs(model, {}, do), color, f"aquakin, shipped defaults, DO {do:g}"))
+    for series, color, label in runs:
+        temps, logs = specific_rates(series)
+        slope, intercept = np.polyfit(temps, logs, 1)
+        if color is None:
+            ax.plot(temps, logs, label=label, **{k: val for k, val in MEASURED.items() if k != "capsize"})
+            ax.plot(temps, slope * temps + intercept, color="black", linewidth=0.8)
+        else:
+            ax.plot(temps, logs, linestyle="none", marker="^", fillstyle="none", color=color,
+                    label=f"{label} (slope {slope:.3f}/K)")
+    ax.set(xlabel="temperature (°C)", ylabel="ln(nitrification rate / MLSS)")
+    for ax, test in zip(axes[1:], sorted(v.FIG_4B), strict=True):
+        T, mlss, points = v.FIG_4B[test]
+        pts = np.array(points)
+        for label, overrides, style in (("shipped defaults", {}, SHIPPED),
+                                        ("Makinia et al.'s Table 4 set", v.MAKINIA_TABLE_4, PAPER_SET)):
+            curves = np.array([v.denitrification_run(model, overrides, test, dose, vss)
+                               for dose in v.NUR_DOSES for vss in (v.VSS_PER_COD, v.VSS_PER_COD_ALT)])
+            ax.fill_between(pts[:, 0], curves.min(axis=0), curves.max(axis=0), color=style["color"], alpha=0.25,
+                            linewidth=0)
+            ax.plot(pts[:, 0], curves.mean(axis=0), label=f"aquakin, {label} (band: dose and VSS/COD)", **style)
+        ax.plot(pts[:, 0], pts[:, 2], color=PUBLISHED_MODEL["color"], linewidth=1.2, label="authors' simulation")
+        ax.plot(pts[:, 0], pts[:, 1], label="measured", **{k: val for k, val in MEASURED.items() if k != "capsize"})
+        ax.set(xlabel="time (h)", ylabel="NO₃⁻ (g N/m³)")
+        ax.set_title(f"{test.replace('_', ' ')}, {T:g} °C", loc="left", fontsize=8)
+    legend_below(fig, ncol=2)
+    return fig
+
+
+@figure(
+    "wats_sewer_carbon_spikes",
+    "test_wats_sewer_carbon",
+    "Vollertsen & Hvitved-Jacobsen (1999), in Hvitved-Jacobsen et al. (2013), Fig. 10.9 and Table 10.2",
+)
+def wats_sewer_carbon_spikes():
+    v = validation_module("test_wats_sewer_carbon")
+    model = aquakin.load_model("wats_sewer")
+    fig, axes = plt.subplots(2, 3, figsize=(9.0, 5.0), sharex=True)
+    for ax, (dose, spike) in zip(axes.ravel(), v.SPIKES.items(), strict=True):
+        for params, style, label in ((model.parameter_values(v.TABLE_10_2[dose]), CALIBRATED,
+                                      "calibration check: the run's own Table 10.2 constants"),
+                                     (model.parameter_values(), SHIPPED, "aquakin, shipped defaults")):
+            hours, rate, _, _ = v.spike_run(model, params, dose, spike)
+            ax.plot(hours, rate, label=f"{label} (biomass fitted to the rise)", **style)
+        t = [0.0] + [p[0] for p in spike.rise] + [spike.peak[0]]
+        our = [spike.jump] + [p[1] for p in spike.rise] + [spike.peak[1]]
+        ax.plot(t, our, label="measured (to the peak)", **{k: val for k, val in MEASURED.items() if k != "capsize"})
+        ax.axhline(spike.base, color="#999999", linewidth=0.6)
+        ax.set_title(f"{dose} g COD/m³ acetate", loc="left", fontsize=8)
+        ax.set_ylim(bottom=0.0)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("OUR (g O₂/m³/h)")
+    for ax in axes[-1]:
+        ax.set_xlabel("hours after the dose")
+    legend_below(fig, ncol=2)
+    return fig
+
+
+@figure(
+    "wats_sewer_carbon_respirometry",
+    "test_wats_sewer_carbon",
+    "Nielsen & Vollertsen (2021), Water 13(7), 981 (top); Hvitved-Jacobsen et al. (2013), Fig. 3.11 (bottom)",
+)
+def wats_sewer_carbon_respirometry():
+    v = validation_module("test_wats_sewer_carbon")
+    model = aquakin.load_model("wats_sewer")
+    shipped = model.parameter_values()
+    fig, axes = plt.subplots(2, 3, figsize=(9.0, 5.2))
+    reactor, our = v.respirometer(model, shipped)
+    for i, (ax, curve) in enumerate(zip(axes[0], v.NIELSEN_2021, strict=True)):
+        t, measured = np.array(curve).T
+        pools, _ = v.fit_initial_pools(model, curve)
+        hours = np.linspace(0.0, t[-1], 200)
+        ax.plot(hours, v.our_series(reactor, our, v.wastewater(model, **pools), shipped, hours),
+                label="aquakin, shipped kinetics, initial COD pools fitted per curve", **SHIPPED)
+        ax.plot(t, measured, label="measured", **{k: val for k, val in MEASURED.items() if k != "capsize"})
+        ax.set_title(f"raw wastewater {i + 1}", loc="left", fontsize=8)
+    fitted = {name: value for name, (value, _) in v.FIG_3_11_RECORDED["calibrated"].items()}
+    sets = ((shipped, SHIPPED, "aquakin, shipped kinetics, the printed COD fractions"),
+            (model.parameter_values(fitted), CALIBRATED, "calibration check: mu_h, k_h1, k_h2 fitted in range"))
+    for ax, name in zip(axes[1][:2], v.FIG_3_11, strict=True):
+        t, measured = np.array(v.FIG_3_11[name]).T
+        hours = np.linspace(0.0, t[-1], 200)
+        for params, style, label in sets:
+            r, o = v.respirometer(model, params)
+            ax.plot(hours, v.our_series(r, o, v.wastewater(model, **v.FIG_3_11_FRACTIONS[name]), params, hours),
+                    label=label, **style)
+        ax.plot(t, measured, label="measured", **{k: val for k, val in MEASURED.items() if k != "capsize"})
+        ax.set_title(f"book Fig. 3.11 ({name})", loc="left", fontsize=8)
+    axes[1, 2].axis("off")
+    for ax in axes.ravel()[:5]:
+        ax.set(xlabel="time (h)", ylabel="OUR (g O₂/m³/h)")
+        ax.set_ylim(bottom=0.0)
     legend_below(fig, ncol=2)
     return fig
 

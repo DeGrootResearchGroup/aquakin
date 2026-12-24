@@ -53,6 +53,25 @@ Compared here, with partial agreement:
   batch DO is not stated. Of two nitrate-uptake tests, one is within 20 % but
   cannot detect too fast a rate, and the other is undetermined.
 
+```{figure} images/validation/asm3_biop_smolders.png
+:alt: acetate, phosphate, PHA and poly-P over Smolders' cycles at three sludge ages, shipped defaults and a calibration check against measured
+:width: 100%
+
+Smolders' cycles, outside the model's intended use (the enrichment ran on
+glycogen, which the model leaves out). The grey line ends the anaerobic phase.
+The dotted calibration check fits YPO4 and qPHA beyond their published ranges.
+```
+
+```{figure} images/validation/asm3_biop_makinia.png
+:alt: specific nitrification rate against temperature and nitrate over two anoxic tests, shipped defaults and Makinia's set against measured
+:width: 100%
+
+Left: the nitrification rate per MLSS against temperature; the shipped model
+sits 9–27 % below the measured rate at DO 2 g O₂/m³ but rises with temperature
+as it does. Middle and right: nitrate in the two anoxic tests, the bands
+spanning the two wastewater doses and two VSS/COD conversions.
+```
+
 A whole-plant check (the Tüffenwies pilot, Rieger's Fig. 10) put 3 of 9 tank
 means inside bands set beforehand; it is not used as evidence: only the
 average influent is tabulated and the result flips with the wastage flow.
