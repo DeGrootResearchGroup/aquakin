@@ -17,7 +17,7 @@ change that moves a result, for better or worse, is seen and the record updated.
 They carry no ``validates`` mark: this is a finding, not a validation. The
 discussion is in ``.claude/notes/plantwide-model-design.md``.
 
-About 10 minutes per plant.
+About 10 minutes per plant, most of it compilation and the steady state.
 """
 
 import pytest
@@ -28,17 +28,36 @@ from tests.validation.plantwide_full_scale_results import recorded
 pytestmark = [pytest.mark.validation, pytest.mark.slow]
 
 
-@pytest.mark.parametrize("plant_name", ["Hardenberg", "Holten"])
-def test_the_main_case_is_stable_balanced_and_at_its_recorded_values(plant_name, tmp_path):
-    """The steady state converges, GAOs seeded into it die back, its COD, N and P
-    balances close (rule 3), and every counted quantity and the final phosphate
-    are at their recorded values (1 % or 0.002 g/m3), on the same side of their
-    bands."""
-    runs = dict(fs.run_main(plant_name, tmp_path, starts=("nitrifying",), published=False))
-    assert set(runs) == {"main, nitrifying", "GAO invasion, main state 0", "balances, main state 0"}
-    assert fs.is_stable(runs["GAO invasion, main state 0"])
-    assert max(runs["balances, main state 0"].values()) < fs.BALANCE_TOLERANCE
-    record = recorded(plant_name, "main, nitrifying")
-    found = {key: runs["main, nitrifying"]["quantities"][key] for key in record}
-    assert found == pytest.approx(record, rel=0.01, abs=2e-3)
-    assert fs.verdict(plant_name, [found])[1] == fs.verdict(plant_name, [record])[1]
+@pytest.fixture(scope="module", params=["Hardenberg", "Holten"])
+def main_case(request, tmp_path_factory):
+    """``(plant name, model, plant, parameters at the held solids, steady state)``
+    of the main case from the first start (raises if it does not converge)."""
+    name = request.param
+    case = fs.CASES[name]["main"]
+    model = fs.model_with_organic_p(case.organic_p, tmp_path_factory.mktemp(name))
+    plant, params = fs.build(name, model, case)
+    found = fs.steady(name, plant, model, params, fs.start_state(plant, model, "nitrifying"))
+    return name, model, plant, fs.at_waste(name, plant, params, found.q_waste), found
+
+
+def test_the_main_case_is_at_its_recorded_values(main_case):
+    """Every counted quantity and the final phosphate, to 1 % or 0.002 g/m3, on
+    the same side of their bands as the record."""
+    name, model, _, _, found = main_case
+    record = recorded(name, "main, nitrifying")
+    values = fs.quantities(name, model, found.streams)
+    values = {key: values[key] for key in record}
+    assert values == pytest.approx(record, rel=0.01, abs=2e-3)
+    assert fs.verdict(name, [values])[1] == fs.verdict(name, [record])[1]
+
+
+def test_seeded_gaos_die_back(main_case):
+    """Rule 3: the steady state is stable against both GAO groups."""
+    _, model, plant, params, found = main_case
+    assert fs.is_stable(fs.gao_invasion(plant, model, params, found.state))
+
+
+def test_cod_nitrogen_and_phosphorus_balance(main_case):
+    """Rule 3: what enters over a day leaves, to 1e-4 of the inflow."""
+    _, _, plant, params, found = main_case
+    assert max(fs.imbalances(plant, params, found.state).values()) < fs.BALANCE_TOLERANCE

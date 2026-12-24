@@ -824,8 +824,8 @@ nitrate ones miss) and none at Holten, which does not nitrify with them either.
   one of them GAO-rich, end in the same state. COD, N and P balances close to
   1e-12 of the inflow.
 
-*Post hoc runs* (chosen after the results; they move no verdict), Holten's main
-case:
+*Post hoc runs* (chosen after the results; they move no verdict). Holten's main
+case with other nitrifier constants:
 
 | Run | Aerobic NO3 | Anaerobic NH4 | Anaerobic PO4 | Anoxic PO4 | In their bands |
 |---|---|---|---|---|---|
@@ -833,8 +833,22 @@ case:
 | `KP_AUT` 0.001 (Meijer et al. 2001's value at Hardenberg) | 10.3 | 22.0 | 39.0 | 18.3 | 2 of 7 |
 | The papers' constants with `KP_AUT` 0.001 | 0.85 | 40.1 | 36.5 | 30.1 | 0 of 7 |
 
-So decision 27's phosphate limit is what stops nitrification at Holten with the
-level's own constants. Without it the plant nitrifies and the phosphorus is
+The next rows start from the main steady state with 1 g COD/m3 of
+hydrogenotrophic methanogens (`XH2M`) in every tank. The committed starts and
+influents hold none, but a trace grows at both plants (0.06 1/d at Hardenberg,
+0.12 at Holten), on the hydrogen of fermentation, which reaches 7 and 14 g
+COD/m3 in the unaerated tanks. They change no quantity's class in the main case:
+
+| Plant | `XH2M` at its highest, g COD/m3 | Nitrate | Anaerobic PO4 | Final PO4 |
+|---|---|---|---|---|
+| Hardenberg | 43 | 7.11 (without: 7.15) | 27.6 (27.5) | 0.45 (0.52) |
+| Holten | 72 | 0.05 (0.05) | 36.8 (37.3) | 0.004 (0.004) |
+
+So a full-scale case of this level should say whether it holds methanogens. The
+other two anaerobic groups (`XPRO`, `XAC`) do not grow from a trace.
+
+The first table shows that decision 27's phosphate limit is what stops
+nitrification at Holten with the level's own constants. Without it the plant nitrifies and the phosphorus is
 still wrong: too much released, and the simultaneous zone stripped to 0.01
 against 4 g P/m3 measured. The earlier level nitrified only because its nitrifiers
 grew without phosphate, so this is not a reason to undo decision 27.
@@ -844,8 +858,11 @@ result was read). From these starts the steady-state solver alone does not
 converge: on Holten it stops at a point its checks refuse, on Hardenberg it
 stalls. Each plant is therefore first run forward by a small implicit Euler
 integrator (`plant_steady.ImplicitEuler`), for every case and start alike. It
-only supplies the starting point: the steady state is then solved and accepted
-by `plant.steady_state` at the usual tolerance and checks. `plant.solve` in its
+only supplies the starting point: the steady state is then solved and accepted by
+`plant.steady_state` at the usual tolerance and checks. It holds a population
+absent from the start at zero. That was added after the results, when a rerun of
+Hardenberg grew methanogens from rounding error; every recorded run was checked
+and holds none. `plant.solve` in its
 place reaches the same Holten state to 13 digits; on Hardenberg it stalls near
 rest (#1687). Run two such solves at once only with one linear-algebra thread
 each (#1838).

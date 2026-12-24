@@ -57,6 +57,10 @@ def with_values(plant, model, values, temperature_c):
     return params
 
 
+#: A biomass this small everywhere (g COD/m3) is absent, not a trace.
+ABSENT = 1e-20
+
+
 @dataclass
 class ImplicitEuler:
     """The plant run forward by implicit Euler with step doubling.
@@ -66,6 +70,9 @@ class ImplicitEuler:
     settles from zero in minutes, and here it does not limit the step (every
     state that is not a concentration is solved for but left out of the error).
     It is a first-order method: use it to reach a state, not for a trajectory.
+    A biomass that is ``ABSENT`` from every tank at the start stays absent:
+    rounding in the linear solves otherwise seeds it, and over a long run it can
+    grow into a different steady state.
     One instance compiles once for its plant.
     """
 
@@ -107,6 +114,8 @@ class ImplicitEuler:
             If ``max_steps`` do not reach ``days``.
         """
         y, t = np.array(y0, dtype=float), 0.0
+        absent = self._absent(y)
+        y[absent] = 0.0
         reactors = {i for r in self.plant.activated_sludge_reactors() for i in self._index(r, y.size)}
         counted = np.array([i in reactors for i in range(y.size)])
         for _ in range(self.max_steps):
@@ -122,10 +131,21 @@ class ImplicitEuler:
             error = np.max(np.abs(whole - halves)[counted] / scale[counted])
             if error <= 1.0:
                 y, t = halves, t + h
+                y[absent] = 0.0
                 if t >= days * (1.0 - 1e-12):
                     return y
             h *= np.clip(0.8 * max(error, 1e-6) ** -0.5, 0.2, 4.0)
         raise RuntimeError(f"{self.max_steps} steps reached {t:.4g} of {days:g} days")
+
+    def _absent(self, y):
+        """The states of every biomass that is ``ABSENT`` in all the reactors."""
+        states = {}
+        for reactor in self.plant.activated_sludge_reactors():
+            index, model = self._index(reactor, y.size), self.plant.units[reactor].model
+            for population in model.populations:
+                states.setdefault(population.biomass, []).append(index[model.species_index[population.biomass]])
+        absent = [i for indices in states.values() if np.all(np.abs(y[indices]) <= ABSENT) for i in indices]
+        return np.array(absent, dtype=int)
 
     def _index(self, unit, size):
         return np.asarray(self.plant.states_by_unit(np.arange(size))[unit], dtype=int)

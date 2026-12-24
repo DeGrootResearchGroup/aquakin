@@ -17,8 +17,7 @@ from tests.validation.plant_steady import ImplicitEuler
 FEED = {"SS": 200.0, "XS": 100.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 20.0, "XB_A": 1.0}
 
 
-@pytest.fixture(scope="module")
-def tank(asm1):
+def tank_plant(asm1, feed):
     """One aerated tank under oxygen control (a state that is no concentration)
     fed at a five-day residence time, long enough to nitrify."""
     plant = Plant("tank", time_unit="d")
@@ -28,7 +27,14 @@ def tank(asm1):
             conditions={"T": 293.15}, aeration=Aeration(do_setpoint=2.0),
         )
     )  # fmt: skip
-    plant.add_influent("feed", asm1.influent(FEED, Q=200.0), to="tank.in")
+    plant.add_influent("feed", asm1.influent(feed, Q=200.0), to="tank.in")
+    return plant
+
+
+@pytest.fixture(scope="module")
+def tank(asm1):
+    """``tank_plant`` on ``FEED`` and its start."""
+    plant = tank_plant(asm1, FEED)
     warm = asm1.concentrations({**FEED, "SO": 2.0, "XB_H": 500.0, "XB_A": 50.0}, base="zero")
     return plant, plant.initial_state(overrides={"tank": warm})
 
@@ -48,6 +54,23 @@ def test_it_agrees_with_plant_solve(tank):
         np.testing.assert_allclose(
             reached[concentrations], expected[concentrations], rtol=1e-2, atol=2e-2
         )
+
+
+def test_an_absent_population_stays_absent_and_a_trace_grows(asm1, tank):
+    """Nitrifiers at 1e-25 g/m3, the size of a rounding error, stay out of a tank
+    fed none; at 1e-10 they take over within 400 days."""
+    _, y0 = tank
+    plant = tank_plant(asm1, {**FEED, "XB_A": 0.0})
+    params = plant.default_parameters()
+    run = ImplicitEuler(plant)
+    nitrifiers = plant.states_by_unit(np.arange(y0.size))["tank"][asm1.species_index["XB_A"]]
+    reached = {}
+    for seed in (1e-25, 1e-10):
+        start = np.array(y0)
+        start[int(nitrifiers)] = seed
+        reached[seed] = run(params, start, 400.0)[int(nitrifiers)]
+    assert reached[1e-25] == 0.0
+    assert reached[1e-10] > 1.0
 
 
 def test_it_reports_a_run_that_does_not_finish(tank):
