@@ -68,6 +68,7 @@ from aquakin.integrate.events import (
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
+from aquakin.plant.collapse import collapse_diagnoser
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -1159,7 +1160,11 @@ def _solve_forward_fast(
         with friendly_solve_errors(what="plant forward_fast solve"):
             ts, ys, result = jitted(y0, params, jnp.asarray(t0), jnp.asarray(t1), te)
             ts, ys = check_solve_result(
-                result, (ts, ys), max_steps=max_steps, what="plant forward_fast solve"
+                result,
+                (ts, ys),
+                max_steps=max_steps,
+                what="plant forward_fast solve",
+                diagnose=collapse_diagnoser(self, params, rtol),
             )
         return self._finalize_solution(
             ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
@@ -1290,7 +1295,13 @@ def _solve_jax_adjoint(
 
     with friendly_solve_errors(what="plant solve"):
         ts, ys, result = jitted(y0, params, None, jnp.asarray(t0), jnp.asarray(t1), t_eval)
-        ts, ys = check_solve_result(result, (ts, ys), max_steps=max_steps, what="plant solve")
+        ts, ys = check_solve_result(
+            result,
+            (ts, ys),
+            max_steps=max_steps,
+            what="plant solve",
+            diagnose=collapse_diagnoser(self, params, rtol),
+        )
     return self._finalize_solution(
         ts,
         ys,

@@ -14,7 +14,7 @@ import inspect
 import math
 import warnings
 from collections.abc import Callable, Mapping
-from typing import Protocol, TypeVar, runtime_checkable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 import diffrax
 import equinox as eqx
@@ -38,6 +38,7 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
+from aquakin.integrate.collapse import CollapseDiagnosis
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -214,7 +215,29 @@ class StepCollapseError(StepBudgetError):
     stopped on it. A subclass, so ``except StepBudgetError`` still catches it.
     Raising the budget does not help such a solve: the step controller kept
     shrinking the step without satisfying the error test.
+
+    Parameters
+    ----------
+    message : str
+        The error message.
+    t : float, optional
+        The time the solve stopped at.
+    state : pytree, optional
+        The state the collapsed step started from, as the solve carries it.
+
+    Attributes
+    ----------
+    t : float or None
+        The time the solve stopped at; ``None`` where it was not recorded.
+    state : pytree or None
+        The state there, for inspecting which rate turns too sharply;
+        ``None`` where it was not recorded.
     """
+
+    def __init__(self, message: str, t: float | None = None, state=None):
+        super().__init__(message)
+        self.t = t
+        self.state = state
 
 
 #: A failed solve whose last proposed step is at most this many floating-point
@@ -228,18 +251,20 @@ COLLAPSED_STEP_SPACINGS = 100.0
 
 class LastStep(eqx.Module):
     """The next step a controller proposed: its start ``t``, its length
-    ``dt``, and whether the step before it ended at a ``finite`` state."""
+    ``dt``, whether the step before it ended at a ``finite`` state, and the
+    state ``y`` the proposed step starts from."""
 
     t: jax.Array
     dt: jax.Array
     finite: jax.Array
+    y: Any
 
 
 def _all_finite(y) -> jax.Array:
     return jnp.all(jnp.asarray([jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(y)]))
 
 
-def recorded_step(t, dt, y) -> LastStep:
+def recorded_step(t, dt, y, start=None) -> LastStep:
     """The :class:`LastStep` of a proposed step of length ``dt`` from ``t``,
     after a step that ended at ``y`` (any pytree of arrays).
 
@@ -255,18 +280,26 @@ def recorded_step(t, dt, y) -> LastStep:
         Its length.
     y : pytree
         The state the step before it ended at (a candidate, accepted or not).
+    start : pytree, optional
+        The state the proposed step starts from: the accepted state at ``t``.
+        Defaults to ``y``, for a step whose candidate was accepted.
 
     Returns
     -------
     LastStep
     """
     t = jnp.asarray(t)
-    return LastStep(t=t, dt=jnp.asarray(dt, dtype=t.dtype), finite=_all_finite(y))
+    return LastStep(
+        t=t,
+        dt=jnp.asarray(dt, dtype=t.dtype),
+        finite=_all_finite(y),
+        y=y if start is None else start,
+    )
 
 
-def _last_step(t0, t1, y) -> LastStep:
+def _last_step(t0, t1, y, start=None) -> LastStep:
     t0 = jnp.asarray(t0)
-    return recorded_step(t0, jnp.asarray(t1, dtype=t0.dtype) - t0, y)
+    return recorded_step(t0, jnp.asarray(t1, dtype=t0.dtype) - t0, y, start)
 
 
 class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
@@ -317,7 +350,9 @@ class StepRecorder(diffrax.AbstractAdaptiveStepSizeController):
         keep, next_t0, next_t1, made_jump, state, result = self.controller.adapt_step_size(
             t0, t1, y0, y1_candidate, args, y_error, error_order, state
         )
-        recorded = _last_step(next_t0, next_t1, y1_candidate)
+        # The next step starts from the candidate if it was kept, else from y0.
+        start = jax.tree.map(lambda new, old: jnp.where(keep, new, old), y1_candidate, y0)
+        recorded = _last_step(next_t0, next_t1, y1_candidate, start)
         return keep, next_t0, next_t1, made_jump, (state, recorded), result
 
 
@@ -384,14 +419,24 @@ def step_budget_message(max_steps, what: str) -> str:
     )
 
 
-def step_collapse_message(max_steps, what: str, where: str = "", floor: float | None = None) -> str:
+def step_collapse_message(
+    max_steps,
+    what: str,
+    where: str = "",
+    floor: float | None = None,
+    diagnosis: CollapseDiagnosis | None = None,
+) -> str:
     """The error raised when a solve stopped advancing because its step size
     collapsed (:class:`StepCollapseError`), naming what to try.
 
     ``where`` describes the time and step size the solve stopped at; it is
     empty under tracing, where they cannot be read. ``floor`` is the solve's
     fixed step floor when it stopped on that (:attr:`SolveStatus.step_floor`);
-    ``None`` when it used up its budget on a step of a few spacings of t."""
+    ``None`` when it used up its budget on a step of a few spacings of t.
+    ``diagnosis`` (:func:`aquakin.integrate.collapse.diagnose_collapse`) names
+    the process whose rate turns most sharply there; when that rate changes by
+    more than itself within the solve's tolerance, the advice to let the stage
+    solve keep iterating is left out, since it cannot help."""
     if floor is None:
         stopped = (
             f"its step size fell to the floating-point spacing of t{where}, and it "
@@ -410,11 +455,18 @@ def step_collapse_message(max_steps, what: str, where: str = "", floor: float | 
             "sharply (an ion driven onto its solubility, say), or where the solution "
             "grows without bound in finite time."
         )
+    named = "" if diagnosis is None else f" {diagnosis.text}"
+    iterate = (
+        ""
+        if diagnosis is not None and diagnosis.unresolvable
+        else (
+            " If the stage root finder is giving up there, "
+            f"build a reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
+            f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve."
+        )
+    )
     return (
-        f"The {what} stopped advancing: {stopped} If the stage root finder is "
-        "giving up there, "
-        f"build a reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
-        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve. If the solve is "
+        f"The {what} stopped advancing: {stopped}{named}{iterate} If the solve is "
         "a sensitivity or a gradient and the plain solve completes, the "
         "derivative itself jumps faster than the solve can follow: take a "
         "central finite difference of solve instead. See 'Derivatives across a "
@@ -447,7 +499,12 @@ def _stopped_on_floor(status: SolveStatus):
 
 
 def check_solve_result(
-    result: diffrax.RESULTS | SolveStatus, outputs: _T, *, max_steps, what: str
+    result: diffrax.RESULTS | SolveStatus,
+    outputs: _T,
+    *,
+    max_steps,
+    what: str,
+    diagnose: Callable[[float, Any], CollapseDiagnosis | None] | None = None,
 ) -> _T:
     """Raise if a solve run with ``throw=False`` did not finish; else return ``outputs``.
 
@@ -479,6 +536,11 @@ def check_solve_result(
         The step budget, quoted in the message.
     what : str
         A short label for the solve (e.g. ``"batch reactor solve"``).
+    diagnose : callable, optional
+        ``diagnose(t, state)``: what made the step collapse at ``t``, from the
+        state the collapsed step started from
+        (:func:`aquakin.integrate.collapse.diagnose_collapse`), or ``None``. Read
+        on the host only, when the step size collapsed.
 
     Returns
     -------
@@ -528,7 +590,11 @@ def check_solve_result(
         where = (
             f" at t ~ {t:.6g} (a step of {dt:.2g}, against a spacing of {np.spacing(abs(t)):.2g})"
         )
-        raise StepCollapseError(step_collapse_message(max_steps, what, where))
+        state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
+        diagnosis = None if diagnose is None else diagnose(t, state)
+        raise StepCollapseError(
+            step_collapse_message(max_steps, what, where, diagnosis=diagnosis), t=t, state=state
+        )
     floored = np.asarray(floored)
     if floored.any():
         assert status.last_step is not None and status.step_floor is not None, (
@@ -538,7 +604,13 @@ def check_solve_result(
         t = float(np.asarray(status.last_step.t)[i])
         dt = float(np.asarray(status.last_step.dt)[i])
         where = f" at t ~ {t:.6g} (a proposed step of {dt:.2g})"
-        raise StepCollapseError(step_collapse_message(max_steps, what, where, status.step_floor))
+        state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
+        diagnosis = None if diagnose is None else diagnose(t, state)
+        raise StepCollapseError(
+            step_collapse_message(max_steps, what, where, status.step_floor, diagnosis),
+            t=t,
+            state=state,
+        )
     if np.asarray(out_of_steps).any():
         raise StepBudgetError(step_budget_message(max_steps, what))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"

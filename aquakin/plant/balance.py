@@ -708,7 +708,7 @@ def _reaction_terms_at(plant, t, state_full, params_full, reactive, maps=(None, 
     dict[str, jnp.ndarray]
         ``{unit: dC/dt}`` over the unit's species, per the plant's time unit.
     """
-    return _unit_terms_at(plant, t, state_full, params_full, reactive, _reaction_term, maps)
+    return unit_terms_at(plant, t, state_full, params_full, reactive, _reaction_term, maps)
 
 
 def _reaction_term(unit, t, state, inputs, signals, params):
@@ -722,7 +722,7 @@ def _oxygen_transfer_term(unit, t, state, inputs, signals, params):
     return unit.oxygen_transfer(t, state, inputs, params, signals)
 
 
-def _unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None)):
+def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None)):
     """``term(unit, t, state, inputs, signals, params)`` of each named unit at one
     saved instant, ``{unit: term}``, fed the inputs and signals the plant's RHS
     assembly hands the unit at ``(t, state_full)``."""
@@ -749,7 +749,7 @@ def _unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, N
 
 
 def unit_terms(plant, solution, params, names, term):
-    """:func:`_unit_terms_at` over every saved time, batched by ``jax.vmap`` as
+    """:func:`unit_terms_at` over every saved time, batched by ``jax.vmap`` as
     the stream reconstruction is.
 
     Shared by the mass balance's reaction and aeration integrals and the SBR's
@@ -785,7 +785,7 @@ def unit_terms(plant, solution, params, names, term):
     states_flat = jnp.asarray(solution.state)
     maps = plant._recycle.cached_maps(ts[0], plant._split_state(states_flat[0]), params_full)
     return jax.vmap(
-        lambda t_i, row: _unit_terms_at(plant, t_i, row, params_full, names, term, maps)
+        lambda t_i, row: unit_terms_at(plant, t_i, row, params_full, names, term, maps)
     )(ts, states_flat)
 
 
