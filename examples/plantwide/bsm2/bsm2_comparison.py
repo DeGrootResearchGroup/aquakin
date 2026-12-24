@@ -12,7 +12,8 @@ figures to ``results/<case>.json``; a case already there is not run again unless
 
 Groups: ``steady`` (both plants, B's settings and the explaining runs, and the
 other two levels), ``forward`` (both plants run 400 days from a warm start),
-``dynamic`` (14 days of dry, rain and storm weather), ``timing`` (always one at a
+``dynamic`` (14 days of dry, rain and storm weather), ``settler`` (the storm with each settler layer's own
+composition, whose nitrogen balance is exact), ``timing`` (always one at a
 time: run it on an idle machine) and ``year``.
 """
 
@@ -47,6 +48,7 @@ GROUPS = {
     "steady": ["A", "B", *VARIANT_CASES, *SETTING_CASES, *LEVEL_CASES],
     "forward": ["A_forward", "B_forward"],
     "dynamic": [f"{p}_{w}" for w in WEATHER for p in "AB"],
+    "settler": ["A_storm_settler", "B_storm_settler"],
     "timing": ["A_timing", "B_timing", "level_bio_p_timing", "level_nitrite_timing"],
     "year": ["A_year", "B_year"],
 }
@@ -62,7 +64,8 @@ def build(case):
 
     import aquakin
 
-    shipped, params = study.two_model_plant()
+    exact = {"settler_composition_mode": "per_species"} if case.endswith("_settler") else {}
+    shipped, params = study.two_model_plant(**exact)
     if case.split("_")[0] == "A":
         return shipped, lambda: params
     if case in VARIANT_CASES:
@@ -165,7 +168,10 @@ def dynamic(case, influent, days, start_from, save_every):
     plant, parameters = build(case)
     feed(plant, influent)
     params = parameters()
-    y0 = jnp.asarray(np.load(RESULTS / f"{case.split('_')[0]}.npy"))
+    if case.endswith("_settler"):  # a different state, so its own steady state
+        y0 = steady(case)[2]
+    else:
+        y0 = jnp.asarray(np.load(RESULTS / f"{case.split('_')[0]}.npy"))
     t_eval = jnp.arange(0.0, days + save_every / 2, save_every)
     began = time.perf_counter()
     solution = plant.solve(
