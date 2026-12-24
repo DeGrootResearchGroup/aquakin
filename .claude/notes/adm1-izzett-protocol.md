@@ -44,7 +44,7 @@ This is a published choice, not a bug in aquakin. Rosen & Jeppsson (2006, sectio
 | Constant | Range | Source of range | Shipped | Identified by |
 |---|---|---|---|---|
 | Hydrolysis rate, one value (`k_hyd_ch`, `_pr`, `_li`) | 0.05–10 1/d | Ikumi 2011 (0.05–0.61); Rosen & Jeppsson 2006 (10) | 10 | How COD removal changes from 20 to 12 d |
-| Biodegradable share of feed COD | 0.53–0.72 | Inert 47 % for primary and 28 % for secondary sludge (Nopens, cited in Ozkan-Yucel 2010); Baquerizo 2021 measured 0.63–0.64 for primary. Batstone et al. 2009 is not used: its sludge was thermally hydrolysed activated sludge | none; 0.64 used | The level of COD removal |
+| Biodegradable share of feed COD | 0.53–0.72 | Inert 47 % for primary and 28 % for secondary sludge (Nopens, cited in Ozkan-Yucel 2010); Baquerizo 2021 measured 0.63–0.64 for primary. Batstone et al. 2009 is not used: its sludge was thermally hydrolyzed activated sludge | none; 0.64 used | The level of COD removal |
 | `K_S_ac` | 0.04–0.15 kg COD/m3 | Siegrist 2002 (0.04); Rosen & Jeppsson 2006 (0.15) | 0.15 | Effluent VFA |
 | `N_I` | 0.028–0.060 g N/g COD | Original ADM1 (0.028) and BSM2 (0.060), both from Rosen & Jeppsson 2006; Baquerizo 2021 found 0.038 | 0.060 | Ammonium released |
 
