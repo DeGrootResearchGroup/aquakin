@@ -14,7 +14,7 @@ from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.populations import Population
-from aquakin.core.positivity import limited_rates, limiter_factor
+from aquakin.core.positivity import limited_rates
 from aquakin.core.provenance import Source
 from aquakin.core.rate_inputs import check_rate_inputs
 from aquakin.core.temperature import arrhenius_factor
@@ -716,12 +716,6 @@ class CompiledModel:
         if stoich is None:
             stoich = self.compute_stoich(params)
         return stoich.T @ limited_rates(self, r, stoich, C)
-
-    def _positivity_factor(
-        self, r: jnp.ndarray, stoich: jnp.ndarray, C: jnp.ndarray
-    ) -> jnp.ndarray:
-        """The limiter's factor on each rate (:func:`aquakin.core.positivity.limiter_factor`)."""
-        return limiter_factor(self, r, stoich, C)
 
     # ----- Species / model metadata accessors ---------------------------------
 
