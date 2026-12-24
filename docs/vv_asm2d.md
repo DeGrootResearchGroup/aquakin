@@ -24,9 +24,8 @@ read. Deliberate differences, each named in the test:
 
 - the alkalinity in kmol/m³ (the report's mol/m³), and the temperature
   factors written to five or six decimals;
-- one phosphate affinity for heterotrophs and nitrifiers, and one inert
-  fraction for the three biomasses, where the report lists each per group
-  with one value;
+- one inert fraction for the three biomasses, where the report lists it per
+  group with one value;
 - the ferric hydroxide and phosphate per g P are 106.8/31 and 150.8/31, where
   the report prints 3.45 and 4.87 (0.15 % apart);
 - below 1 mol/m³ of alkalinity the positivity limiter slows the processes

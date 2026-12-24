@@ -41,15 +41,15 @@ ASM2D = Correspondence(
     differences={
         "S_ALK in kmol/m3": "the report's alkalinity is in mol/m3; the model's in kmol/m3",
         "rounded temperature factors": "the model writes each theta to five or six decimals",
-        "shared constants": "the model has one K_P for heterotrophs and nitrifiers and one f_XI "
-        "for the three biomasses, where the report lists each per group with one value",
+        "shared constants": "the model has one f_XI for the three biomasses, where the report "
+        "lists it per group with one value",
         "positivity limiter": "dC/dt runs each process at S/threshold of its rate when a "
         "species it consumes is below 1e-3 g/m3, or 1e-3 mol/m3 for alkalinity: the identity "
         "at these states",
         "metal molar masses": "the ferric hydroxide and phosphate per g P are 106.8/31 and "
         "150.8/31, where Table 3.6 prints 3.45 and 4.87 (0.15 % apart)",
     },
-    options={"theta": THETA, "shared": {"K_P_A": "K_P_H"}},
+    options={"theta": THETA},
     stoich_options={"shared": {"f_XI_P": "f_XI_H", "f_XI_A": "f_XI_H"}, "exact_metal": True},
     parameters={
         "K_h": "Kh", "mu_H": "muH", "q_fe": "qfe", "b_H": "bH", "q_PHA": "qPHA", "q_PP": "qPP",
@@ -62,7 +62,7 @@ ASM2D = Correspondence(
         "K_NO3_P": "KNO3_PAO", "K_A_P": "KA_PAO", "K_NH4_P": "KNH4_PAO", "K_PS": "KPS",
         "K_P_P": "KP_PAO", "K_ALK_P": "KALK_PAO", "K_PP": "KPP", "K_MAX": "KMAX",
         "K_IPP": "KiPP", "K_PHA": "KPHA", "K_O2_A": "KO2_AUT", "K_NH4_A": "KNH4_AUT",
-        "K_ALK_A": "KALK_AUT", "K_ALK_pre": "KALK_PRE",
+        "K_P_A": "KP_AUT", "K_ALK_A": "KALK_AUT", "K_ALK_pre": "KALK_PRE",
         "Y_H": "YH", "f_XI_H": "fXI", "Y_PAO": "YPAO", "Y_PO4": "YPO4", "Y_PHA": "YPHA",
         "Y_A": "YAUT", "i_TSS_PP": "iTSS_XPP", "i_TSS_PHA": "iTSS_XPHA",
         **{f"i_{k}": f"i{k}" for k in ("N_SF", "N_XI", "N_XS", "N_BM", "P_SF", "P_XI", "P_XS",
@@ -188,6 +188,9 @@ PLANTED = {
         'Monod_SO2_AUT: "monod([SO2], KO2_AUT)"', 'Monod_SO2_AUT: "monod([SO2], KO2_H)"'
     ),
     "swapped biomass": ('rate: "bAUT * [XAUT]"', 'rate: "bAUT * [XH]"'),
+    "the heterotrophs' phosphate affinity in nitrifier growth": (
+        'Monod_SPO4_AUT: "monod([SPO4], KP_AUT)"', 'Monod_SPO4_AUT: "monod([SPO4], KP_H)"'
+    ),
 }
 
 
