@@ -48,6 +48,7 @@ from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.populations import StoreLimitWarning
 from aquakin.core.registry import register_rate_function, registered_rate_functions
 from aquakin.integrate.batch import BatchReactor, BatchSolution
 from aquakin.integrate.biofilm import BiofilmReactor, BiofilmSolution
@@ -360,6 +361,7 @@ __all__ = [
     "SpatialConditions",
     "SpeciationUnitsWarning",
     "StateTranslator",
+    "StoreLimitWarning",
     "Stream",
     "SweepConfig",
     "TanksInSeries",

@@ -188,8 +188,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   (f_max − f)/(K_f + f_max − f) as published: past f_max they run backwards,
   at f_max + K_f (0.36 for poly-P, 0.51 for glycogen) the term has a pole, and
   above it they run forward with no cap. A plant mixing streams from both
-  sides of a pole can stop with a `StepCollapseError`, and a steady state can
-  lie past one: check the stored fractions. Alkalinity does not limit
+  sides of a pole can stop with a `StepCollapseError`; a steady state past a
+  maximum warns (`StoreLimitWarning`). Alkalinity does not limit
   nitrification, as published, so `SHCO` can go negative while nitrification
   continues: watch it with a low-alkalinity influent.
   Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)

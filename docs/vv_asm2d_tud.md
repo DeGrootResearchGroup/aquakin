@@ -185,8 +185,8 @@ values.
   backwards; at f_max + K_f (0.36 and 0.51) the term has a pole; above it the
   process runs forward with no cap. A state past the maximum is not one the
   model is meant to reach. A plant that mixes streams from both sides of a
-  pole can stop with a `StepCollapseError`, and a steady
-  state can be returned past one: check the stored fractions of a result.
+  pole can stop with a `StepCollapseError`, and a steady solver that returns a
+  state past a maximum warns with a `StoreLimitWarning`.
 - At full scale (Hardenberg), the defaults under-denitrify and take up
   phosphate too early; the authors' constants for that plant close it.
 - Where biological phosphorus removal takes the aerated phosphate below about

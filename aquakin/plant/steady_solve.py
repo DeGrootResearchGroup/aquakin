@@ -22,6 +22,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
@@ -32,6 +33,7 @@ from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
+from aquakin.plant.units import unit_model
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -199,7 +201,7 @@ def run_to_steady_state(
     )
     t_final = float(sol.t[-1])
     state = sol.state[-1]
-    return self._steady_forward_result(
+    result = self._steady_forward_result(
         state,
         self.derivative(state, params, t=t_final),
         t_final,
@@ -210,6 +212,25 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
+    _warn_past_store_limits(self, state, sol.params, stacklevel=2)
+    return result
+
+
+def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
+    """:func:`~aquakin.core.populations.warn_past_store_limits` over the
+    concentration units of a returned plant ``state``, each read at its own
+    slice of ``params``."""
+    if is_traced(state) or is_traced(params):
+        return
+    states = self._split_state(jnp.asarray(state))
+    places = []
+    for name in self._unit_order:
+        unit = self.units[name]
+        model = unit_model(unit)
+        if model is not None and self._is_concentration_unit(unit):
+            C = states[name][: model.n_species]
+            places.append((f"unit '{name}'", model, C, self._params_for_unit(name, params)))
+    warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
 
 
 def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> None:
@@ -1090,7 +1111,9 @@ def steady_state(
                 **ptc,
             )
             if fb is not None:
+                _warn_past_store_limits(self, fb.state, params, stacklevel=3)
                 return fb
+        _warn_past_store_limits(self, state, params, stacklevel=3)
         return SteadyStateResult(
             state=state,
             converged=converged,
