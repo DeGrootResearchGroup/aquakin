@@ -16,6 +16,7 @@ reducing nitrate to nitrite and one nitrite to N2, with the same rate law on
 its own switch and the same electrons per unit of substrate. The pair's
 capacity is Hiatt & Grady's two steps, not the one process's: in balance it
 runs at 0.875 of the one-step rate (the design note, *Two-step reduction*).
+The PAOs' anoxic maintenance is the exception: its pair keeps the full rate.
 The inherited
 processes are read from the core and bio-P files, merged as ``extends:``
 merges them.
@@ -50,7 +51,15 @@ FROM_NO2 = (40.0 / 14.0) / (24.0 / 14.0)
 # oxygen its 6 electrons (ammonium to nitrite) took, negative.
 NO2_COD = -48.0 / 14.0
 
-ANOXIC = re.compile(r"\banoxic\b")
+# The anoxic switch in a rate, with its group's suffix (none: heterotrophs).
+ANOXIC = re.compile(r"\banoxic(_[A-Z]+)?\b")
+# The PAOs' anoxic maintenance, one process per PHA pool: the full rate, not
+# the denitrification steps' capacities.
+ANOXIC_MAINTENANCE = {"PAO_anoxic_maintenance_AC", "PAO_anoxic_maintenance_PR"}
+# Suffix of each group's switches to the suffix of its constants: every group,
+# and those that reduce nitrate.
+SWITCHES = {"": "H", "_HYD": "HYD", "_PAO": "PAO", "_GAO": "GAO"}
+DENITRIFIERS = {"": "H", "_PAO": "PAO"}
 # The balances the bio-P level closes in every reaction (its model-level list).
 CONSERVED = ["COD", "N", "C", "P"]
 
@@ -117,7 +126,11 @@ def two_step(reaction: dict) -> list[dict]:
     """The pair replacing a nitrate-consuming process: NO3 -> NO2, then NO2 -> N2.
 
     Both keep the process's rate law, each on its own switch, and accept the
-    same electrons per unit of rate.
+    same electrons per unit of rate. A denitrifying process runs each step at
+    its share of the step capacities (``f_NO3_NO2``, ``f_NO2_N2``).
+    Maintenance is a demand rather than a capacity, so its pair together runs
+    at the full anoxic rate, shared by the acceptors' concentrations (decision
+    29).
 
     Parameters
     ----------
@@ -134,9 +147,13 @@ def two_step(reaction: dict) -> list[dict]:
     stoich.pop("SN2", None)
     rate = str(reaction["rate"])
     conserved = reaction.get("conserved_for", CONSERVED)
+    if reaction["name"] in ANOXIC_MAINTENANCE:
+        on_no3, on_no2 = r"anoxic_on_NO3\1", r"anoxic_on_NO2\1"
+    else:
+        on_no3, on_no2 = r"f_NO3_NO2 * anoxic_NO3\1", r"f_NO2_N2 * anoxic_NO2\1"
     first = dict(
         name=f"{reaction['name']}_NO3_NO2",
-        rate=ANOXIC.sub("f_NO3_NO2 * anoxic_NO3", rate),
+        rate=ANOXIC.sub(on_no3, rate),
         stoichiometry={**stoich, "SNO3": _scaled(c, TO_NO2), "SNO2": _scaled(c, -TO_NO2)},
         # The nitrate and nitrite coefficients carry the electrons, so COD
         # closes by construction; the rest close on their auto species.
@@ -144,7 +161,7 @@ def two_step(reaction: dict) -> list[dict]:
     )
     second = dict(
         name=f"{reaction['name']}_NO2_N2",
-        rate=ANOXIC.sub("f_NO2_N2 * anoxic_NO2", rate),
+        rate=ANOXIC.sub(on_no2, rate),
         stoichiometry={**stoich, "SNO2": _scaled(c, FROM_NO2), "SN2": "auto"},
         conserved_for=list(conserved),
     )
@@ -278,17 +295,20 @@ def parameters() -> dict:
     -------
     dict of str to dict
         Each parameter's YAML entry: ``value`` and ``units``, and where given
-        its ``bounds`` and ``transform`` and its ``temperature`` correction.
+        its ``bounds`` and ``transform``, its ``temperature`` correction and its
+        ``reference``.
     """
     p = {}
 
-    def add(name, value, units, bounds=None, theta=None, transform="positive_log", ref_T=293.15):
+    def add(name, value, units, bounds=None, theta=None, transform="positive_log", ref_T=293.15, reference=None):
         """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=value, units=units)
         if bounds is not None:
             entry.update(bounds=list(bounds), transform=transform)
         if theta is not None:
             entry["temperature"] = dict(theta=theta, ref_T=ref_T)
+        if reference is not None:
+            entry["reference"] = reference
         p[name] = entry
 
     # Two-step denitrification (decision 18). Hiatt & Grady (2008) give each
@@ -307,6 +327,8 @@ def parameters() -> dict:
     # revised 0.05 (with NOB 0.1) matched it more closely, though total N was
     # still over-predicted. A calibration, not a measurement.
     add("KNO2_H", 0.05, "g_N/m3", bounds=(0.005, 2.0))
+    add("KNO2_PAO", 0.05, "g_N/m3", bounds=(0.005, 2.0),
+        reference="Our choice: the heterotrophs' value (Latimer et al. 2009)")
     # Nitrifiers (decision 17), at 20 C, on total ammonium and total nitrite.
     # AOB are inhibited by free nitrous acid only, 0.2 g HNO2-N/m3: Hellinga et
     # al. (1998) found no ammonia inhibition of AOB up to 6000 g NH4-N/m3 at
@@ -359,11 +381,30 @@ def parameters() -> dict:
     # Strous et al. (1998): mol NO2 consumed and NO3 made per mol NH4 oxidized.
     add("Y_AMX_NO2", 1.32, "-", bounds=(1.1, 1.6))
     add("Y_AMX_NO3", 0.26, "-", bounds=(0.1, 0.4))
-    # Decay of the autotrophs with nitrite or nitrate, relative to aerobic:
-    # Hao et al. (2002), after Koch et al. (2000); Munz et al. (2011) measured
-    # 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either
-    # they use the core's eta_b_AN.
-    add("eta_b_NOX_AUT", 0.5, "-", bounds=(0.05, 1.0), transform="logit")
+    # Decay of the autotrophs with nitrite or nitrate, relative to aerobic, is
+    # the core's eta_b_NOX_AUT, 0.5 (Siegrist et al. 1999), which Hao et al.
+    # (2002), after Koch et al. (2000), take for anammox too; Munz et al. (2011)
+    # measured 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either,
+    # AOB and NOB use the core's eta_b_AN_AUT (Siegrist et al. 1999), and
+    # anammox, which they did not measure, its own factor.
+    add("eta_b_AN_AMX", 0.25, "-", bounds=(0.05, 1.0), transform="logit",
+        reference="Our choice: the heterotrophs' value; no source measured anammox decay without oxygen or nitrate")
+    # Phosphate affinity of each autotroph's growth, apart from the
+    # heterotrophs' KP_H (equal by default). Where bio-P takes phosphate to
+    # about 0.01 g P/m3 the nitrifiers are phosphate-limited and can wash out;
+    # Meijer et al. (2001, calibration step 2) lowered the nitrifiers' constant
+    # alone to 0.001. The sources give one value for the nitrifiers as a whole;
+    # none gives anammox one.
+    nitrifier = (
+        "Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 "
+        "(nitrifying organisms' K_P), taken for the {}"
+    )
+    for group, source in (
+        ("AOB", nitrifier.format("AOB")),
+        ("NOB", nitrifier.format("NOB")),
+        ("AMX", "Our choice: the nitrifiers' value (Henze et al. 2000, Table 4.3); no source gives one for anammox"),
+    ):
+        add(f"KP_{group}", 0.01, "g_P/m3", bounds=(0.0001, 1.0), reference=source)
     return p
 
 
@@ -382,16 +423,25 @@ def expressions() -> dict:
     return {
         # Each reduction step on its own acceptor, as Hiatt & Grady (2008):
         # the steps run side by side, neither inhibits the other.
-        "anoxic_NO3": "monod_inh([SO2], KO2_H) * monod([SNO3], KNO3_H)",
-        "anoxic_NO2": "monod_inh([SO2], KO2_H) * monod([SNO2], KNO2_H)",
+        # The heterotrophs' and the PAOs', on their own constants.
+        **{f"anoxic_NO3{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO3], KNO3_{g})" for s, g in DENITRIFIERS.items()},
+        **{f"anoxic_NO2{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO2], KNO2_{g})" for s, g in DENITRIFIERS.items()},
         # The switches of the processes that do not reduce nitrogen (hydrolysis,
         # decay, fermentation, anaerobic storage) see nitrate and nitrite
         # together; aerobic + anoxic + anaerobic stays 1, and without nitrite
-        # every switch is the core's.
-        "anoxic": "monod_inh([SO2], KO2_H) * monod([SNO3] + [SNO2], KNO3_H)",
-        "anaerobic": "monod_inh([SO2], KO2_H) * monod_inh([SNO3] + [SNO2], KNO3_H)",
+        # every switch is the core's and the bio-P level's.
+        **{f"anoxic{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO3] + [SNO2], KNO3_{g})"
+           for s, g in SWITCHES.items() if g != "GAO"},
+        **{f"anaerobic{s}": f"monod_inh([SO2], KO2_{g}) * monod_inh([SNO3] + [SNO2], KNO3_{g})"
+           for s, g in SWITCHES.items()},
+        # The PAOs' anoxic switch split between nitrate and nitrite in
+        # proportion to their concentrations: the two sum to anoxic_PAO.
+        # Written without the ratio, so it is smooth where both are zero.
+        **{f"anoxic_on_{x}_PAO": f"monod_inh([SO2], KO2_PAO) * [S{x}] / (KNO3_PAO + [SNO3] + [SNO2])"
+           for x in ("NO3", "NO2")},
         "anaerobic_only": "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)",
-        "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic",
+        "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN_AUT * anaerobic",
+        "decay_switch_AMX": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN_AMX * anaerobic",
         # Free nitrous acid, as N (Anthonisen et al. 1976, in the form of
         # Hiatt & Grady 2008); free ammonia is the core's.
         "free_nitrous_acid": "[SNO2] / (exp(-T_FNA / {T}) * 10 ** {pH})",
@@ -411,18 +461,17 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
     list of dict
         The reactions, as YAML mappings.
     """
-    p_limit = "monod([SPO4], KP_H)"
     closures = {"SO2": "auto", "SNH4": "auto", "SIC": "auto", "SPO4": "auto"}
     # Anammox per unit biomass COD (the Strous stoichiometry with the biomass's
     # N content): nitrite consumed and nitrate made; ammonium and N2 close the
     # N and COD balances.
     amx = f"(3 * {num(n_biomass)} * 16 + 2 * 14) / 16 / (5 * Y_AMX_NO3 + 3 - 3 * Y_AMX_NO2)"
 
-    def decay(group, b):
-        """Return the decay reaction of ``group`` with rate constant ``b``."""
+    def decay(group, b, switch="decay_switch_AUT"):
+        """Return the decay reaction of ``group`` with rate constant ``b`` and its switch."""
         return dict(
             name=f"decay_of_{group}",
-            rate=f"{b} * decay_switch_AUT * [{group}]",
+            rate=f"{b} * {switch} * [{group}]",
             stoichiometry={group: -1.0, "XS": "1 - fXI", "XI": "fXI", "SNH4": "auto", "SIC": "auto", "SPO4": "auto"},
             conserved_for=["N", "C", "P"],
         )
@@ -434,7 +483,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
             rate=(
                 "muAOB * monod([SNH4], KNH4_AOB) * monod([SO2], KO2_AOB) "
                 "* monod_inh(free_nitrous_acid, KI_FNA_AOB) "
-                f"* {p_limit} * [XAOB]"
+                "* monod([SPO4], KP_AOB) * [XAOB]"
             ),
             stoichiometry={"XAOB": 1.0, "SNO2": "1 / YAOB", **closures},
         ),
@@ -445,7 +494,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
                 "muNOB * monod([SNO2], KNO2_NOB) * monod([SO2], KO2_NOB) "
                 "* monod_inh(free_nitrous_acid, KI_FNA_NOB) * monod_inh(free_ammonia, KI_FA_NOB) "
                 "* monod([SNH4], KNH4_H) "
-                f"* {p_limit} * [XNOB]"
+                "* monod([SPO4], KP_NOB) * [XNOB]"
             ),
             stoichiometry={"XNOB": 1.0, "SNO2": "-1 / YNOB", "SNO3": "1 / YNOB", **closures},
         ),
@@ -454,7 +503,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
             description="Anaerobic ammonium oxidation with nitrite, part of the nitrite to nitrate.",
             rate=(
                 "muAMX * monod([SNH4], KNH4_AMX) * monod([SNO2], KNO2_AMX) * monod_inh([SO2], KI_O2_AMX) "
-                f"* {p_limit} * [XAMX]"
+                "* monod([SPO4], KP_AMX) * [XAMX]"
             ),
             stoichiometry={
                 "XAMX": 1.0,
@@ -468,7 +517,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
         ),
         decay("XAOB", "bAOB"),
         decay("XNOB", "bNOB"),
-        decay("XAMX", "bAMX"),
+        decay("XAMX", "bAMX", "decay_switch_AMX"),
     ]
 
 
@@ -533,7 +582,7 @@ def build() -> dict:
             species=["XAUT"],
             populations=["AUT"],
             reactions=one_step + [r["name"] for r in consumers],
-            parameters=["muAUT", "bAUT", "KO2_AUT", "KNH4_AUT", "YAUT"],
+            parameters=["muAUT", "bAUT", "KO2_AUT", "KNH4_AUT", "KP_AUT", "YAUT"],
         ),
     )
 

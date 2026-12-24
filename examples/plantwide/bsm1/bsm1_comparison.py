@@ -4,8 +4,11 @@ The core's aerobic and anoxic processes are ASM2d's; its own choices are
 fermentation as heterotroph growth, slower heterotroph decay without oxygen or
 nitrate, and, without either, hydrolysis first-order in the slowly
 biodegradable organics (``kH_AN``) alongside ASM2d's heterotroph hydrolysis. Both models run
-on ``build_bsm1`` (open loop, BSM1's kLa, Takács settler) with BSM1's
-constant dry-weather influent, carried into each model's species:
+on ``build_bsm1`` (open loop, BSM1's kLa) with BSM1's constant dry-weather
+influent. The comparison with BSM1's published results uses the benchmark's
+settler (ten-layer Takács); the comparisons of the two models with each other use
+the ideal clarifier, which solves faster and is the same for both. The influent is
+carried into each model's species:
 
 - readily biodegradable substrate ``SS`` as fermentable ``SF``, inert products
   ``XP`` with the particulate inerts ``XI``;
@@ -18,7 +21,7 @@ constant dry-weather influent, carried into each model's species:
 Two comparisons:
 
 - *aligned*: the core's own anaerobic processes switched off (``q_FE`` 0,
-  ``eta_b_AN`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
+  ``eta_b_AN``, ``eta_b_AN_AUT`` and ``eta_b_NOX_AUT`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
   then hydrolyze at ASM2d's ``etafe``. The two then share every process, and their
   steady states should agree;
 - *as shipped*: each model with its defaults, to measure what the core's
@@ -27,7 +30,7 @@ Two comparisons:
 Run as a script to print every table of the README: the two comparisons at
 20 C (with ASM2d's positivity limiter on and off), the plant-wide core and
 nitrite levels at 15 and 20 C, and the nitrite level with Hiatt & Grady's
-NOB oxygen half-saturation (about 10 minutes).
+NOB oxygen half-saturation (about 15 minutes).
 """
 
 from __future__ import annotations
@@ -151,7 +154,8 @@ def aligned_parameters(plant, model):
     """
     p = plant.default_parameters()
     if model.name == "plantwide_core":
-        settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "kH_AN": 0.0}
+        settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "eta_b_AN_AUT": 1.0,
+                    "eta_b_NOX_AUT": 1.0, "kH_AN": 0.0}
     else:
         settings = {"qfe": 0.0}
     for name, value in settings.items():
@@ -159,7 +163,7 @@ def aligned_parameters(plant, model):
     return p
 
 
-def bsm1_plant(model, T=None):
+def bsm1_plant(model, T=None, benchmark_settler=False):
     """BSM1 on ``model``, aerated in tanks 3 to 5 at BSM1's kLa, its influent added.
 
     Parameters
@@ -167,8 +171,11 @@ def bsm1_plant(model, T=None):
     model : CompiledModel
         The activated-sludge model.
     T : float, optional
-        Temperature, K, at pH 7; ``build_bsm1``'s default conditions if not
+        Temperature, K, at pH 7 where the model reads one; ``build_bsm1``'s default conditions if not
         given.
+    benchmark_settler : bool, optional
+        Settle in BSM1's ten-layer Takács settler with its own minimum-flux
+        rule; in the ideal clarifier (default) otherwise.
 
     Returns
     -------
@@ -187,8 +194,15 @@ def bsm1_plant(model, T=None):
         for i, kla in enumerate(BSM1_KLA)
         if kla > 0
     }
-    conditions = None if T is None else {"T": T, "pH": 7.0}
-    plant = build_bsm1(model, aeration=aeration, use_takacs=False, conditions=conditions)
+    conditions = None
+    if T is not None:  # asm2d reads no pH
+        conditions = {n: v for n, v in {"T": T, "pH": 7.0}.items() if n in model.conditions_required}
+    settler = (
+        {"use_takacs": True, "settler_interface_flux": "takacs"}
+        if benchmark_settler
+        else {"use_takacs": False}
+    )
+    plant = build_bsm1(model, aeration=aeration, conditions=conditions, **settler)
     plant.add_influent(
         "feed",
         model.influent(carry_over(model, BSM1_INFLUENT), Q=BSM1_Q_AVG),
@@ -199,7 +213,7 @@ def bsm1_plant(model, T=None):
     return plant, y0
 
 
-def run(model, params=None, T=None):
+def run(model, params=None, T=None, benchmark_settler=False):
     """BSM1's steady state on ``model``.
 
     Parameters
@@ -210,6 +224,9 @@ def run(model, params=None, T=None):
         The plant's parameter vector; its defaults if not given.
     T : float, optional
         Temperature, K (see ``bsm1_plant``).
+    benchmark_settler : bool, optional
+        BSM1's Takács settler instead of the ideal clarifier (see
+        ``bsm1_plant``).
 
     Returns
     -------
@@ -217,7 +234,7 @@ def run(model, params=None, T=None):
         ``plant``, ``model``, ``steady`` (the steady-state result) and
         ``params``.
     """
-    plant, y0 = bsm1_plant(model, T)
+    plant, y0 = bsm1_plant(model, T, benchmark_settler)
     params = plant.default_parameters() if params is None else params
     steady = plant.steady_state(params=params, y0=y0, tol=1e-9, max_iter=2000)
     return dict(plant=plant, model=model, steady=steady, params=params)
@@ -302,15 +319,16 @@ def against_asm2d(core, asm2d):
     return rows
 
 
-def by_temperature(core, nitrite):
-    """The core and the nitrite level as shipped at 15 and 20 C (the README's
-    benchmark table), and the nitrite level with Hiatt & Grady's (2008) NOB
-    oxygen half-saturation, 1.2 g O2/m3.
+def by_temperature(core, nitrite, asm2d):
+    """The core and the nitrite level as shipped at 15 and 20 C with BSM1's own
+    settler (the README's benchmark table), and the nitrite level with Hiatt &
+    Grady's (2008) NOB oxygen half-saturation, 1.2 g O2/m3, and ASM2d
+    at 15 C, both in the ideal clarifier.
 
     Parameters
     ----------
-    core, nitrite : CompiledModel
-        The plant-wide core and nitrite levels.
+    core, nitrite, asm2d : CompiledModel
+        The plant-wide core and nitrite levels, and the shipped ``asm2d``.
 
     Returns
     -------
@@ -320,11 +338,12 @@ def by_temperature(core, nitrite):
     rows = {}
     for T in (288.15, 293.15):
         for label, model in (("core", core), ("nitrite level", nitrite)):
-            rows[f"{label}, {T - 273.15:.0f} C"] = summary(run(model, T=T))
+            rows[f"{label}, {T - 273.15:.0f} C"] = summary(run(model, T=T, benchmark_settler=True))
         plant, _ = bsm1_plant(nitrite, T)
         params = plant.default_parameters()
         params = params.at[plant.parameter_index(f"{nitrite.name}.KO2_NOB")].set(1.2)
         rows[f"nitrite level, NOB oxygen K 1.2, {T - 273.15:.0f} C"] = summary(run(nitrite, params, T))
+    rows["ASM2d, 15 C"] = summary(run(asm2d, T=288.15))
     return rows
 
 
@@ -334,5 +353,5 @@ if __name__ == "__main__":
     nitrite = aquakin.load_model_from_file(NITRITE)
     print_table("Against ASM2d (20 C, tank 5, g/m3)", against_asm2d(core, asm2d),
                 ("SNH4", "SNO3", "XH", "XS", "SPRO", "SH2"))  # fmt: skip
-    print_table("By temperature (tank 5, g/m3)", by_temperature(core, nitrite),
+    print_table("By temperature (tank 5, g/m3)", by_temperature(core, nitrite, asm2d),
                 ("SNH4", "SNO2", "SNO3", "SO2", "XAUT", "XAOB", "XNOB"))  # fmt: skip

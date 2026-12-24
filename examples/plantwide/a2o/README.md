@@ -37,9 +37,9 @@ a stable PAO state.
 
 | | SF end of anaerobic zone (g COD/m3) | PAO (g COD/m3) | Effluent PO4 (g P/m3) |
 |---|---|---|---|
-| ASM2d | 1.05 | 581 | 3.00 |
-| plant-wide, VFA 75/25 | 0.35 | 1014 | 0.11 |
-| plant-wide, all acetate | 0.35 | 996 | 0.20 |
+| ASM2d | 1.05 | 583 | 2.98 |
+| plant-wide, VFA 75/25 | 0.35 | 1012 | 0.13 |
+| plant-wide, all acetate | 0.35 | 994 | 0.22 |
 
 Seeded GAOs die out in both plant-wide cases (Competibacter -0.020 and -0.004
 1/d, Alphaproteobacteria -0.023 and -0.031 1/d). The plant-wide level removes
