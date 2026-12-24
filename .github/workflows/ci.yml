@@ -1436,7 +1436,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          # The slow suite's version, which this previews. Not 3.12 (nightly.yml
+          # runs the slow tests there): printing a running test's stack, as the
+          # test step does, can crash the worker on 3.12 (#1834).
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: |
             pyproject.toml
