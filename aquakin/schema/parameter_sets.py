@@ -14,7 +14,10 @@ not change the fingerprint of a model that does not use it::
       qSTO: {value: 12.0, exp: 0.07}          # k(T) = k exp(0.07 (T - 20))
       bH_NOX: {value: 0.1, exp: 0.07, note: "0.15 at full scale"}
 
-``based_on`` names another set of the same model whose values it starts from,
+A value the paper gives at another temperature than the rest has a
+``temperature`` of its own. ``based_on`` names another set of the same model
+whose values it starts from: a constant it changes keeps that set's temperature
+factor unless it gives one.
 ``other_rate_law`` maps a constant fitted with a rate law other than the model's
 to how that law differs, and ``notes`` lists remarks.
 
@@ -29,6 +32,7 @@ temperature are part of the model.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from importlib.resources import files
 from typing import Literal
 
@@ -90,6 +94,7 @@ class _Value(BaseModel):
     value: Real
     theta: Real | None = None
     exp: Real | None = None
+    temperature: _Temperature | None = None
     note: str = ""
 
     @model_validator(mode="after")
@@ -126,7 +131,7 @@ class _SetFile(BaseModel):
 
     @model_validator(mode="after")
     def _factors_have_a_reference(self) -> _SetFile:
-        bare = [k for k, v in self.values.items() if v.factor is not None]
+        bare = [k for k, v in self.values.items() if v.factor is not None and v.temperature is None]
         if bare and self.temperature == "not stated":
             raise ValueError(
                 f"{', '.join(bare)}: a temperature factor needs the temperature the value "
@@ -187,12 +192,22 @@ def _parse_set(text: str, model: str, name: str) -> ParameterSet:
         raise ValueError(f"Invalid {where}: it is written for model '{spec.model}'")
     temperature = None if spec.temperature == "not stated" else spec.temperature.celsius
     values = {
-        k: PublishedValue(v.value, temperature, v.factor, spec.source, v.note)
+        k: PublishedValue(
+            v.value,
+            temperature if v.temperature is None else v.temperature.celsius,
+            v.factor,
+            spec.source,
+            v.note,
+            v.exp,
+        )
         for k, v in spec.values.items()
     }
     other_rate_law = spec.other_rate_law
     if spec.based_on is not None:
         base = read_parameter_set(model, spec.based_on)
+        for k, v in values.items():
+            if v.theta is None and k in base.values:
+                values[k] = replace(v, theta=base.values[k].theta, exp=base.values[k].exp)
         values = {**base.values, **values}
         other_rate_law = {**(base.other_rate_law or {}), **other_rate_law}
     unknown = sorted(set(other_rate_law) - set(values))

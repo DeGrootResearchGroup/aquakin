@@ -1,0 +1,11 @@
+model: asm2d_tud
+source: "Meijer (2004), PhD thesis, Delft University of Technology, Table 6c"
+wastewater: "Laboratory SBR, anaerobic/aerobic, acetate-fed PAO enrichment (Smolders et al. 1995)"
+temperature: {value: 20, units: degC}
+covers: partial
+notes:
+  - "For the anaerobic phase only: the table's glycogen rate (5.83) and poly-P affinity (3.1) go with rate laws this model does not have."
+values:
+  qAc: {value: 9.67, exp: 0.090}
+  Kac: 32.0
+  KNO_PAO: 1.4

@@ -27,6 +27,7 @@ from aquakin.schema.parameter_sets import (
     apply_parameter_set,
     parameter_set_cautions,
 )
+from tests.helpers import published_set
 
 SETS = [(s.model, s.name) for m in shipped_model_names() for s in aquakin.parameter_sets(m)
         if s.model == m]
@@ -86,7 +87,7 @@ def test_a_shipped_set_s_values_are_the_loaded_model_s_defaults(model, name):
 
 def test_the_benchmark_set_is_the_report_s_tables():
     """Alex et al. (2008), Tables 2 and 3, transcribed here apart from the file."""
-    (bsm_set,) = aquakin.parameter_sets("asm1")
+    bsm_set = published_set("asm1", "bsm")
     assert {k: v.value for k, v in bsm_set.values.items()} == {
         "Y_A": 0.24, "Y_H": 0.67, "f_P": 0.08, "i_XB": 0.08, "i_XP": 0.06,
         "muH": 4.0, "KS": 10.0, "KOH": 0.2, "KNO": 0.5, "bH": 0.3, "etag": 0.8, "etah": 0.8,
@@ -240,7 +241,7 @@ def test_a_flowsheet_file_does_not_drop_the_set(asm3_koch):
 
 
 def test_a_variant_takes_its_base_s_sets_and_warns_of_a_changed_rate():
-    assert [s.name for s in aquakin.parameter_sets("asm1_ammonia_limitation")] == ["bsm"]
+    assert aquakin.parameter_sets("asm1_ammonia_limitation") == aquakin.parameter_sets("asm1")
     # Heterotroph growth has an ammonia term there; decay, hydrolysis and the
     # nitrifiers are asm1's.
     message = r"'asm1_ammonia_limitation' changes a rate that uses muH, KS, KOH, KNO, etag\.$"
@@ -309,19 +310,19 @@ def test_an_activity_model_and_a_set_are_both_applied(monkeypatch, restored_mode
 
 
 def test_an_unknown_set_lists_those_there_are():
-    with pytest.raises(ValueError, match=r"Did you mean: koch_2000\? Available: \['koch_2000'\]"):
+    with pytest.raises(ValueError, match=r"Did you mean: koch_2000\? Available: \['koch_2000', "):
         aquakin.load_model("asm3", parameter_set="koch")
 
 
 def test_a_set_of_another_model_is_refused_by_name():
     with pytest.raises(ValueError, match=r"published for 'asm3'\. Available: none"):
-        aquakin.load_model("asm2d", parameter_set="koch_2000")
+        aquakin.load_model("adm1", parameter_set="koch_2000")
 
 
 def test_the_sets_of_an_unknown_model():
     with pytest.raises(FileNotFoundError, match=r"'asm9' not found\. Available: "):
         aquakin.parameter_sets("asm9")
-    assert aquakin.parameter_sets("asm2d") == []
+    assert aquakin.parameter_sets("adm1") == []
 
 
 # --- the file format -----------------------------------------------------------
@@ -374,6 +375,30 @@ def test_a_set_starts_from_the_one_it_is_based_on():
     assert (pset.values["KS"].value, pset.values["KS"].temperature) == (5.0, 12.0)
     assert (pset.values["kH"].value, pset.values["kH"].temperature) == (9.0, 20.0)
     assert pset.values["kH"].source.startswith("Koch et al.")
+
+
+def test_a_changed_constant_keeps_the_base_set_s_temperature_factor():
+    """The paper changed the number, not how it depends on temperature."""
+    pset = _set(
+        based_on="koch_2000",
+        temperature={"value": 12, "units": "degC"},
+        values={"qSTO": 6.0, "muH": {"value": 2.0, "theta": 1.1}},
+    )
+    assert (pset.values["qSTO"].theta, pset.values["qSTO"].exp) == (math.exp(0.07), 0.07)
+    assert pset.values["qSTO"].temperature == 12.0
+    assert (pset.values["muH"].theta, pset.values["muH"].exp) == (1.1, None)
+
+
+def test_a_value_may_hold_at_another_temperature_than_the_set():
+    """It is then referenced there, and it alone; a factor on it needs no
+    temperature of the set's."""
+    at_12 = {"value": 1.5, "exp": 0.07, "temperature": {"value": 12, "units": "degC"}}
+    pset = _set(values={"muH": at_12, "qSTO": 9.0})
+    assert (pset.values["muH"].temperature, pset.values["qSTO"].temperature) == (12.0, 20.0)
+    after = apply_parameter_set(shipped_model_data("asm3"), pset)["parameters"]
+    assert after["muH"]["temperature"]["ref_T"] == 285.15
+    assert after["qSTO"]["temperature"]["ref_T"] == 293.15
+    assert _set(values={"muH": at_12}, temperature="not stated").values["muH"].exp == 0.07
 
 
 def test_a_constant_fitted_with_another_rate_law_is_a_caution():

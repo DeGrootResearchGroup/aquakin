@@ -36,6 +36,9 @@ class PublishedValue:
     note : str
         A remark on this number (another value printed elsewhere, a value the
         paper only implies).
+    exp : float or None
+        The temperature factor as printed, where the paper writes
+        ``exp(exp * (T - T0))``; ``theta`` is then its exponential.
     """
 
     value: float
@@ -43,6 +46,7 @@ class PublishedValue:
     theta: float | None
     source: str
     note: str = ""
+    exp: float | None = None
 
 
 @dataclass(frozen=True, repr=False)
