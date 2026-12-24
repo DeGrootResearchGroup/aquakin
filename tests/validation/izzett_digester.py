@@ -198,7 +198,7 @@ def steady(days, k_hyd, fd, K_S_ac, N_I, lipid=LIPID_SHARE, uptake=1.0):
 
 
 def measured(days):
-    d = dict(ref.MEASURED[days])
+    d = dict({**ref.MEASURED, **ref.TEST_MEASURED}[days])
     d["CH4"] = ref.methane_cod(d)
     return d
 
@@ -278,3 +278,35 @@ def discriminating(prediction, unchanged):
         group: tuple(q for q in quantities if not within_bar(q, prediction[q], unchanged[q]))
         for group, quantities in GROUPS.items()
     }
+
+
+def score(predictions, unchanged):
+    """The protocol's scoring of ``predictions`` (retention time -> quantities)
+    beside the trivial rule's ``unchanged``.
+
+    Returns the groups' outcomes (``True`` pass, ``False`` miss, ``None`` not a
+    test), the quantities' outcomes and the verdict.
+    """
+    last = min(ref.TEST_DAYS)
+    tells = discriminating(predictions[last], unchanged[last])
+    quantities, groups = {}, {}
+    for group, members in GROUPS.items():
+        for q in members:
+            inside = {d: within_bar(q, predictions[d][q], measured(d)[q]) for d in ref.TEST_DAYS}
+            target = measured(last)[q]
+            nearer = abs(predictions[last][q] - target) < abs(unchanged[last][q] - target)
+            quantities[q] = {
+                "inside": inside, "nearer": nearer,
+                "pass": all(inside.values()) and (nearer or q not in tells[group]),
+            }
+        groups[group] = all(quantities[q]["pass"] for q in members) if tells[group] else None
+    counted = [passed for passed in groups.values() if passed is not None]
+    if len(counted) < 2:
+        verdict = "no test"
+    elif all(counted):
+        verdict = "predicts shorter retention times"
+    elif sum(counted) >= 2:
+        verdict = "partial"
+    else:
+        verdict = "misses"
+    return groups, quantities, verdict
