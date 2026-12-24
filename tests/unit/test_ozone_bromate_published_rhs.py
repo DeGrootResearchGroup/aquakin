@@ -127,6 +127,12 @@ def _model_rates(pH):
     return m, dict(zip(m.reaction_names, r, strict=True))
 
 
+@pytest.mark.verifies(
+    "ozone_bromate",
+    source="von Gunten & Hoigne 1994, Tables 1 and 2; Staehelin & Hoigne 1982, 1985; Buxton et al. 1988",
+    against="published_equations",
+    scope="partial: the lumped reactions only in their first step's rate, and the OH + bromide step, which differs from the source mechanism (#1801)",
+)
 @pytest.mark.parametrize("pH", [6.5, 7.5, 8.5])
 @pytest.mark.parametrize("reaction", sorted(MODEL))
 def test_an_elementary_reaction_runs_at_the_published_rate(reaction, pH):

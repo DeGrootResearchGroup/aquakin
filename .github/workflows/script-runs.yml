@@ -29,7 +29,7 @@ jobs:
   run:
     name: ${{ inputs.check }} still run
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 125
     steps:
       - uses: actions/checkout@v7
 
@@ -54,6 +54,7 @@ jobs:
           # Only a reporting run is handed the token run_scripts.py writes with.
           GH_TOKEN: ${{ inputs.report && github.token || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        timeout-minutes: 117
         run: |
           case "$CHECK" in
             scripts) args=() ;;

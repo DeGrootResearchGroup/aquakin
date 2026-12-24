@@ -76,6 +76,12 @@ def digester_cstr_solution():
     return net, np.asarray(sol.ys[-1])
 
 
+@pytest.mark.verifies(
+    "adm1",
+    source="Rosen & Jeppsson 2006, the BSM2 digester steady state",
+    against="benchmark",
+    scope="partial: only the benchmark's steady state at 35 degC; no rate-by-rate check of the matrix",
+)
 @pytest.mark.validates("adm1", source="Rosen & Jeppsson 2006, the BSM2 digester steady state", against="benchmark", parameters="shipped")
 @pytest.mark.validation
 def test_adm1_reproduces_bsm2_digester_steady_state(digester_cstr_solution):

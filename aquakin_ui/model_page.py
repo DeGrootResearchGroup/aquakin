@@ -720,7 +720,7 @@ _BLOCKED = "model_dialog_references.some(r => r.action === 'block')"
 
 #: The report's sections: what each action means, its alert type and its class.
 _REPORT = (
-    ("block", "Edit these first: they name a species the edits remove or add", "error"),
+    ("block", "Edit these first: the edits would break them", "error"),
     ("drop", "Saving drops these, which are there only for a removed species", "info"),
     ("warn", "Check these", "warning"),
 )

@@ -24,7 +24,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from aquakin.plant.model_edit import _compiled, _error, _load_errors, _model_text
+from aquakin.plant.model_edit import _compiled, _model_text
+from aquakin.plant.model_errors import _error, _load_errors
 from aquakin.utils.balance import conservation_findings
 
 if TYPE_CHECKING:

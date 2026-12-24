@@ -61,6 +61,7 @@ from aquakin.integrate.seam import (
     _build_residual,
     _CalibrationProblem,
     _check_dataset,
+    _check_frees_something,
     _check_sigma_arg,
     _check_start_args,
     _check_start_in_domain,
@@ -385,6 +386,8 @@ class _Measurement:
     #: naming a unit reads from that unit's state rather than its outlet: one
     #: the unit holds only in its headspace (:func:`_held_in_headspace`).
     held: tuple[tuple[int, int], ...] = ()
+    #: The ``"unit.port"`` the stream leaves, which reads the outlet alone.
+    outlet: str = ""
 
     @property
     def width(self) -> int:
@@ -430,11 +433,21 @@ def _resolve_observable_columns(plant: Plant, observables) -> tuple[tuple, int]:
             theta0=jnp.asarray(mm.theta0),
             dW=jnp.asarray(mm.dW),
             uses_temperature=mm.uses_temperature,
-            held=_held_in_headspace(plant, observable.stream, endpoint, stream_model),
+            held=_read_from_state(
+                mm, _held_in_headspace(plant, observable.stream, endpoint, stream_model)
+            ),
+            outlet=".".join(plant._parse_endpoint(endpoint, role="source")),
         )
         n_observed += measurement.width
         resolved.append((endpoint, measurement))
     return tuple(resolved), n_observed
+
+
+def _read_from_state(measure, held: tuple) -> tuple:
+    """Those of the species ``held`` that ``measure``'s channels weigh, so a
+    channel of the liquid (``S_IN``) needs no state."""
+    W, dW = np.asarray(measure.W), np.asarray(measure.dW)
+    return tuple((c, i) for c, i in held if W[c].any() or dW[:, c].any())
 
 
 def _held_in_headspace(plant: Plant, target: str, endpoint: str, model) -> tuple:
@@ -503,7 +516,8 @@ def measured(C, Q, T, measurement: _Measurement, p, state=None):
         if state is None:
             raise ValueError(
                 f"stream '{measurement.stream}' reads species from its unit's state, "
-                f"which was not given"
+                f"which was not given: only the streams were. Name '{measurement.outlet}' "
+                f"to read the outlet alone, or save every unit's state"
             )
         columns = np.asarray([c for c, _ in measurement.held])
         rows = np.asarray([i for _, i in measurement.held])
@@ -537,7 +551,7 @@ def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
     # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
     # free setpoint indexes past its end, where a write would be dropped.
     p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
+    free_indices = jnp.asarray([ns.param_index[n] for n in free_params], dtype=int)
 
     _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)
     return resolved_transforms, p0_full, free_indices
@@ -990,7 +1004,9 @@ def calibrate_plant(
         ``time_unit`` if given). The solve integrates over ``t_span`` and reports
         at ``t_obs``. A list in multi-batch mode (the batches may differ in ``n_t``).
     free_params : list of str
-        Plant parameter names to calibrate (``"<model>.<param>"``). Others fixed.
+        Plant parameter names to calibrate (``"<model>.<param>"``). Others
+        fixed. May be empty with ``free_ic``, which then fits the initial pools
+        alone.
     target : str, optional
         The single output stream to compare against -- a registered stream name
         (``"effluent"``, ``"ras"``, ...; see :meth:`Plant.list_streams`) or a
@@ -1106,8 +1122,7 @@ def calibrate_plant(
         integrator = IntegratorConfig()
 
     ad_mode, gradient = _fit_ad_selectors(diff)
-    if not free_params:
-        raise ValueError("free_params must be non-empty.")
+    _check_frees_something(free_params, free_ic)
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
 

@@ -92,6 +92,12 @@ def scored_week():
     return plant, params, solution
 
 
+@pytest.mark.verifies(
+    "asm1",
+    source="Alex et al. 2008, BSM1 open-loop dry-weather results",
+    against="benchmark",
+    scope="full",
+)
 @pytest.mark.validates("asm1", source="Alex et al. 2008, BSM1 open-loop dry-weather results", against="benchmark", parameters="published")
 def test_the_average_effluent_is_the_published_one(scored_week):
     plant, _, solution = scored_week

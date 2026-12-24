@@ -284,6 +284,9 @@ aquakin/
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)
+│   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
+│   │   ├── derived_models.py        # the project's models that extend an edited one, and
+│   │   │                            #   what the edit breaks in them
 │   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and

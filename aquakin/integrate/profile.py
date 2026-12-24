@@ -368,13 +368,12 @@ def profile_likelihood(
         inner_free_ic = [s for s in inner_free_ic if s != profile_ic]
         s_idx = model.species_index[profile_ic]
         profiled = profile_ic
-    if not inner_free:
+    if not inner_free and not inner_free_ic:
         raise ValueError(
-            "After removing the profiled quantity, free_params is empty. Each "
-            "grid point is a calibrate() fit, which needs at least one free rate "
-            "parameter to re-optimise: free at least one other parameter (when "
-            "profiling a parameter), or keep the rate(s) in free_params (when "
-            "profiling an initial condition)."
+            "After removing the profiled quantity, free_params is empty and no "
+            "free_ic pool is left. Each grid point is a calibrate() fit, which "
+            "needs something to re-optimise: free another rate parameter, or "
+            "another initial pool with free_ic."
         )
 
     # One compiled-objective cache shared across every grid point: the inner

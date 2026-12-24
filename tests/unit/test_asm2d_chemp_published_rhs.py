@@ -114,6 +114,12 @@ def _check(model, state, scaled):
                                atol=RTOL * np.abs(expected).max())
 
 
+@pytest.mark.verifies(
+    "asm2d_chemp",
+    source="Henze et al. 2000 (ASM2d) and Kazadi Mbamba et al. 2015a (precipitation)",
+    against="published_equations",
+    scope="partial: the precipitation at 25 degC only; its enthalpies, solubility products and metal rate constants",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("n", range(len(STATES)))
 def test_asm2d_chemp_computes_asm2d_and_the_published_supersaturation(n, scaled):

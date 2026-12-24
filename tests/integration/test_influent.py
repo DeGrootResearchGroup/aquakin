@@ -739,12 +739,65 @@ def test_a_header_of_species_without_t_or_q_is_refused(asm1, tmp_path, missing):
 
 
 def test_a_species_named_twice_in_place_of_another_is_refused(asm1, tmp_path):
-    """``SS`` twice and no ``SNH``: the header is read by name, so the missing
-    species is reported rather than a column read under another's name."""
+    """``SS`` twice and no ``SNH``: the repeated name is the fault, and is what
+    the error names."""
     feed, path = _mixed_header_table(asm1, tmp_path)
     path.write_text(path.read_text().replace("NH4", "SS"))
-    with pytest.raises(ValueError, match="missing species column 'SNH'"):
+    with pytest.raises(ValueError, match=r"more than one column 'SS' \(columns 4 and 12\)"):
         read_influent_csv(path, asm1)
+
+
+def _repeated_ss_table(asm1, tmp_path):
+    """A table of :func:`_distinct_feed` with a second, different ``SS`` last."""
+    import dataclasses
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = dataclasses.replace(_distinct_feed(asm1), T=None)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join([lines[0] + ",SS", *(line + ",99" for line in lines[1:])]) + "\n")
+    return feed, path
+
+
+def test_a_repeated_column_is_refused_however_the_influent_is_read(asm1, tmp_path):
+    """``SS`` twice beside every other species (issue #1806): by header and
+    ``column_order`` the first was read, through a ``column_map`` and
+    ``read_influent_table`` the last. All four name the column and both its
+    positions; renaming the one not meant reads the feed as written."""
+    from aquakin.plant.influent import read_influent_table
+
+    feed, path = _repeated_ss_table(asm1, tmp_path)
+    order = ["t", "Q", *asm1.species]
+    message = r"inf\.csv has more than one column 'SS' \(columns 4 and 16\)"
+    reads = {
+        "header": lambda: read_influent_csv(path, asm1),
+        "table": lambda: read_influent_table(path, asm1),
+        "map": lambda: read_influent_csv(path, asm1, column_map={n: n for n in order}),
+        "order": lambda: read_influent_csv(path, asm1, column_order=[*order, "SS"]),
+    }
+    for read in reads.values():
+        with pytest.raises(ValueError, match=message):
+            read()
+    # A column_order that tells the two apart says which one is meant.
+    _same_feed(read_influent_csv(path, asm1, column_order=[*order, "old_SS"]), feed)
+    path.write_text(path.read_text().replace(",SS\n", ",old_SS\n"))
+    _same_feed(read_influent_csv(path, asm1, column_map={n: n for n in order}), feed)
+
+
+def test_a_repeated_column_that_is_not_read_is_passed_over(asm1, tmp_path):
+    """Two ``comment`` columns a ``column_map`` does not use, and a repeated
+    placeholder in ``column_order``, leave no doubt about what is read."""
+    path = tmp_path / "lab.csv"
+    path.write_text("time,comment,flow,comment,NH4\n0,a,100,b,25\n1,a,101,b,26\n")
+    series = read_influent_csv(path, asm1, column_map={"t": "time", "Q": "flow", "SNH": "NH4"})
+    assert series.C[:, asm1.species_index["SNH"]].tolist() == [25.0, 26.0]
+
+    feed, table = _repeated_ss_table(asm1, tmp_path)
+    lines = table.read_text().splitlines()[1:]
+    table.write_text("\n".join(line + ",7" for line in lines) + "\n")
+    order = ["t", "Q", *asm1.species, "skip", "skip"]
+    _same_feed(read_influent_csv(table, asm1, column_order=order), feed)
 
 
 def test_an_extra_column_beside_the_species_is_refused_until_removed(asm1, tmp_path):

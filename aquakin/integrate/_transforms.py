@@ -31,6 +31,12 @@ def _check(transform: str) -> None:
         raise ValueError(f"Unknown transform {transform!r}; choose from {VALID_TRANSFORMS}.")
 
 
+def stack_scalars(values) -> jnp.ndarray:
+    """Scalars as a vector, shape ``(len(values),)``; empty for no scalars (a
+    fit that frees initial pools and no rate), which ``jnp.stack`` refuses."""
+    return jnp.stack(values) if values else jnp.zeros(0)
+
+
 def to_unconstrained(value, transform: str, xp=jnp):
     """Physical parameter -> unconstrained space (where its prior is Gaussian)."""
     _check(transform)

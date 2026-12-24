@@ -27,6 +27,12 @@ def corr():
     )
 
 
+@pytest.mark.verifies(
+    "asm3_2step",
+    source="Kaelin et al. 2009, Tables 2-5",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

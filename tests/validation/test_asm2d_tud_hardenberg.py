@@ -30,7 +30,7 @@ that set comes from the same group.
 **Runs** (``hardenberg_targets.RUNS``):
 
 - A, asserted: the constants of the paper's Table 7, the rest shipped (qPP
-  0.05, qGLY 1.09, gPP 0.25, KO_PAO and KO_H 0.7, KP_H 0.001), on the shipped
+  0.05, qGLY 1.09, gPP 0.25, KO_PAO and KO_H 0.7, the nitrifiers' KP_A 0.001), on the shipped
   equations.
 - A', recorded beside A: the paper's whole published set (van Veldhuizen et
   al. 1999, Table 3, and ASM2, with the paper's temperature coefficients)
@@ -40,7 +40,7 @@ that set comes from the same group.
   bands, misses included.
 - Recorded, not run in CI (``reproduce_recorded_cases``): A2 (A with the
   shipped qPP and qGLY, since k_PP and k_GLY were fitted to other rate laws), B
-  with KP_H alone, A at 17 and 20 degC, A with S and R2 as one tank, and every
+  with KP_A alone, A at 17 and 20 degC, A with S and R2 as one tank, and every
   run with the shipped organic phosphorus contents.
 
 **Influent phosphorus.** Table 2's model influent read with the shipped
@@ -73,7 +73,7 @@ meet 8 of the 9 measured quantities, but not the same 8.
 informative, 2 pass (R2 NH4 6.9 against 6.4 +/- 2.6; waste particulate COD
 8444 against 8574 +/- 1762). The misses, each with its distance outside the
 band and the change that closes it in the recorded runs (A2 changes K_O2,
-g_PP and KP_H; KP_H alone moves none of these, so it is K_O2 and g_PP, which
+g_PP and KP_A; KP_A alone moves none of these, so it is K_O2 and g_PP, which
 the runs do not separate):
 
 - effluent NOx 5.9 against 3.2 +/- 0.5 (2.2 above): A2 2.8;
@@ -93,11 +93,10 @@ phosphate affinity 3.1 against 1.0), glycogen formation 3.4 / 3.9 (f_PHA^(2/3)
 against f_PHA). A2 shows what the shipped storage rates give: R2 PO4 5.4, R3
 PO4 0.15, effluent PO4 0.01.
 
-**Nitrifiers and phosphate.** The shipped model has one phosphate affinity
-(KP_H) for heterotrophs and nitrifiers. With the shipped 0.01 g P/m3 and the
-aerobic phosphate near 0.01-0.04, the nitrifiers are phosphate-limited: in run
-B, KP_H = 0.001 alone lowers effluent NH4 from 0.60 to 0.31 g N/m3 (NOx 5.9 to
-6.0).
+**Nitrifiers and phosphate.** The nitrifiers' phosphate affinity KP_A equals
+the heterotrophs' KP_H (0.01 g P/m3) by default. With the aerobic phosphate
+near 0.01-0.04, the nitrifiers are phosphate-limited: in run B, KP_A = 0.001
+alone lowers effluent NH4 from 0.60 to 0.31 g N/m3 (NOx 5.9 to 6.0).
 
 **Assumptions the paper leaves open**, each fixed before the first run: the
 temperature (17.6 degC, the authors' simulated value for 22 June in Meijer 2004,
@@ -275,7 +274,7 @@ def test_recorded_misses_still_miss_at_their_recorded_value(asm2d_tud, steady, k
 def reproduce_recorded_cases(model):
     """Every case the module docstring records but CI does not run, as
     ``{case: {(zone, variable): value}}``: A2, A' (the published set, ``tud_published_constants``, with Table 7 on top) and its first run with the shipped
-    temperature coefficients, B with KP_H alone, A at the
+    temperature coefficients, B with KP_A alone, A at the
     temperature band's ends, A with S and R2 as one tank, and each run with the
     shipped organic phosphorus contents. About ten minutes."""
     plant = hardenberg_plant(model, 207.0, MAIN)
