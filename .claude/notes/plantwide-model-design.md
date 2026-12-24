@@ -340,6 +340,14 @@ kept equal by putting the organic-N difference in ammonium.
     phosphate goes from 0.108 to 0.117 g P/m3 (bio-P level) and from 0.127 to
     0.142 (nitrite level), ammonium and nitrate by less than 0.01 g N/m3;
     BSM1 holds no PAOs or GAOs and does not move.
+29. **PAO anoxic maintenance keeps its full rate at the nitrite level**
+    (owner, 2026-12-24; an exception to decision 19). It is a demand, not a
+    denitrification capacity: the bio-P level does not reduce it, nor does
+    Meijer (2004, Table 7b row 16). The two-step split had put it at 0.35 of
+    the bio-P level's rate on nitrate alone. Its two steps now share the full
+    rate in proportion to nitrate and nitrite. On the A2O, measured before
+    decision 28, the last tank's phosphate goes from 0.127 to 0.224 g P/m3 and
+    the PAOs from 1009 to 994 g COD/m3; BSM1 does not move.
 
 ## Independent review (2026-11-28) and what came of it
 

@@ -142,6 +142,48 @@ def test_nitrifier_growth_is_monod_on_ammonium_and_nitrite_inhibited_by_fa_and_f
     assert rates["growth_of_NOB"] == pytest.approx(nob, rel=1e-10)
 
 
+def _anoxic_maintenance(model, no3, no2):
+    """PAO anoxic maintenance by acceptor: (on nitrate, on nitrite), g COD/m3/d,
+    without oxygen; the bio-P level's single process counts as on nitrate."""
+    state = dict(SNO3=no3, SNO2=no2, SNH4=10.0, SPO4=5.0, SIC=60.0,
+                 XPAO=500.0, XPP=100.0, XGLY_PAO=60.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0)  # fmt: skip
+    rates = {n: r for n, r in _rates_at(model, state, T20, PH).items() if "anoxic_maintenance" in n}
+    on_no2 = sum(r for n, r in rates.items() if n.endswith("_NO2_N2"))
+    return sum(rates.values()) - on_no2, on_no2
+
+
+@pytest.mark.parametrize(("no3", "no2"), [(10.0, 0.0), (0.0, 10.0), (8.0, 2.0), (0.1, 0.3)])
+def test_anoxic_maintenance_runs_at_its_full_rate_shared_by_acceptor(nitrite, bio_p, no3, no2):
+    """Maintenance is a demand, not a denitrification capacity: with nitrate and
+    nitrite together at N it is the bio-P level's rate at N of nitrate (Meijer
+    2004, Table 7b row 16, has no reduction factor), shared between the two in
+    proportion to their concentrations."""
+    full, _ = _anoxic_maintenance(bio_p, no3 + no2, 0.0)
+    on_no3, on_no2 = _anoxic_maintenance(nitrite, no3, no2)
+    assert full > 0.0
+    assert on_no3 == pytest.approx(full * no3 / (no3 + no2), rel=1e-12)
+    assert on_no2 == pytest.approx(full * no2 / (no3 + no2), rel=1e-12)
+
+
+def test_anoxic_maintenance_is_safe_without_nitrate_or_nitrite(nitrite):
+    """With neither acceptor it is zero and its gradient finite; just above zero
+    its derivative in each is the closed form ``full / KNO3_H`` (``full`` the
+    rate at saturating nitrate). At exactly zero the clip on negative states
+    halves it, as for every rate."""
+    assert _anoxic_maintenance(nitrite, 0.0, 0.0) == (0.0, 0.0)
+    saturated, _ = _anoxic_maintenance(nitrite, 1e12, 0.0)
+    k = float(nitrite.default_parameters()[nitrite.param_index["KNO3_H"]])
+    state = dict(SNH4=10.0, SPO4=5.0, SIC=60.0, XPAO=500.0, XPP=100.0,
+                 XGLY_PAO=60.0, XPHA_PAO_AC=60.0, XPHA_PAO_PR=20.0)  # fmt: skip
+    jacobian = jax.jacfwd(lambda y: nitrite.rates(y, nitrite.default_parameters(), _conditions(), 0))
+    assert bool(jnp.all(jnp.isfinite(jacobian(_vector(nitrite, state)))))
+    J = jacobian(_vector(nitrite, {**state, "SNO3": 1e-12, "SNO2": 1e-12}))
+    for step, species in (("_NO3_NO2", "SNO3"), ("_NO2_N2", "SNO2")):
+        rows = [i for i, n in enumerate(nitrite.reaction_names) if "anoxic_maintenance" in n and n.endswith(step)]
+        slope = float(sum(J[i, nitrite.species_index[species]] for i in rows))
+        assert slope == pytest.approx(saturated / k, rel=1e-9)
+
+
 AUTOTROPH_GROWTH = {"KP_AOB": "growth_of_AOB", "KP_NOB": "growth_of_NOB", "KP_AMX": "growth_of_anammox"}
 
 # Every growing group present, phosphate at the affinities' own scale, and a

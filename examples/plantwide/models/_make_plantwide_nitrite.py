@@ -16,6 +16,7 @@ reducing nitrate to nitrite and one nitrite to N2, with the same rate law on
 its own switch and the same electrons per unit of substrate. The pair's
 capacity is Hiatt & Grady's two steps, not the one process's: in balance it
 runs at 0.875 of the one-step rate (the design note, *Two-step reduction*).
+The PAOs' anoxic maintenance is the exception: its pair keeps the full rate.
 The inherited
 processes are read from the core and bio-P files, merged as ``extends:``
 merges them.
@@ -51,6 +52,9 @@ FROM_NO2 = (40.0 / 14.0) / (24.0 / 14.0)
 NO2_COD = -48.0 / 14.0
 
 ANOXIC = re.compile(r"\banoxic\b")
+# The PAOs' anoxic maintenance, one process per PHA pool: the full rate, not
+# the denitrification steps' capacities.
+ANOXIC_MAINTENANCE = {"PAO_anoxic_maintenance_AC", "PAO_anoxic_maintenance_PR"}
 # The balances the bio-P level closes in every reaction (its model-level list).
 CONSERVED = ["COD", "N", "C", "P"]
 
@@ -117,7 +121,11 @@ def two_step(reaction: dict) -> list[dict]:
     """The pair replacing a nitrate-consuming process: NO3 -> NO2, then NO2 -> N2.
 
     Both keep the process's rate law, each on its own switch, and accept the
-    same electrons per unit of rate.
+    same electrons per unit of rate. A denitrifying process runs each step at
+    its share of the step capacities (``f_NO3_NO2``, ``f_NO2_N2``).
+    Maintenance is a demand rather than a capacity, so its pair together runs
+    at the full anoxic rate, shared by the acceptors' concentrations (decision
+    29).
 
     Parameters
     ----------
@@ -134,9 +142,13 @@ def two_step(reaction: dict) -> list[dict]:
     stoich.pop("SN2", None)
     rate = str(reaction["rate"])
     conserved = reaction.get("conserved_for", CONSERVED)
+    if reaction["name"] in ANOXIC_MAINTENANCE:
+        on_no3, on_no2 = "anoxic_on_NO3", "anoxic_on_NO2"
+    else:
+        on_no3, on_no2 = "f_NO3_NO2 * anoxic_NO3", "f_NO2_N2 * anoxic_NO2"
     first = dict(
         name=f"{reaction['name']}_NO3_NO2",
-        rate=ANOXIC.sub("f_NO3_NO2 * anoxic_NO3", rate),
+        rate=ANOXIC.sub(on_no3, rate),
         stoichiometry={**stoich, "SNO3": _scaled(c, TO_NO2), "SNO2": _scaled(c, -TO_NO2)},
         # The nitrate and nitrite coefficients carry the electrons, so COD
         # closes by construction; the rest close on their auto species.
@@ -144,7 +156,7 @@ def two_step(reaction: dict) -> list[dict]:
     )
     second = dict(
         name=f"{reaction['name']}_NO2_N2",
-        rate=ANOXIC.sub("f_NO2_N2 * anoxic_NO2", rate),
+        rate=ANOXIC.sub(on_no2, rate),
         stoichiometry={**stoich, "SNO2": _scaled(c, FROM_NO2), "SN2": "auto"},
         conserved_for=list(conserved),
     )
@@ -409,6 +421,11 @@ def expressions() -> dict:
         # every switch is the core's.
         "anoxic": "monod_inh([SO2], KO2_H) * monod([SNO3] + [SNO2], KNO3_H)",
         "anaerobic": "monod_inh([SO2], KO2_H) * monod_inh([SNO3] + [SNO2], KNO3_H)",
+        # The anoxic switch split between nitrate and nitrite in proportion to
+        # their concentrations: anoxic_on_NO3 + anoxic_on_NO2 = anoxic. Written
+        # without the ratio, so it is smooth where both are zero.
+        "anoxic_on_NO3": "monod_inh([SO2], KO2_H) * [SNO3] / (KNO3_H + [SNO3] + [SNO2])",
+        "anoxic_on_NO2": "monod_inh([SO2], KO2_H) * [SNO2] / (KNO3_H + [SNO3] + [SNO2])",
         "anaerobic_only": "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)",
         "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic",
         # Free nitrous acid, as N (Anthonisen et al. 1976, in the form of
