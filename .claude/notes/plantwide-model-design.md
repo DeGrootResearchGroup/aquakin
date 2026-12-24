@@ -867,6 +867,129 @@ place reaches the same Holten state to 13 digits; on Hardenberg it stalls near
 rest (#1687). Run two such solves at once only with one linear-algebra thread
 each (#1838).
 
+## Why neither plant is described (#1824, step 5, 2026-12-24)
+
+**Everything in this section is post hoc**: chosen after the results above were
+known. It changes no constant, band, rule or recorded result. The variants are
+test-only (`tests/validation/full_scale_diagnosis.py`, with functions to rerun
+them; nothing runs in CI but a fast check of the variants). "In bands" below
+counts the **main case only**, so Hardenberg as recorded is 4 of 9 here against
+the verdict's 3 of 9, which also asks for every range end.
+
+**Short answer.** Holten: phosphate runs out in the aerated tanks, so the
+nitrifiers wash out; the set-up feeds less phosphorus than the paper's simulation
+did, and the PAOs take up what is left too hard. Hardenberg: too little nitrate
+is removed in the aerated tanks, which the oxygen constant sets.
+
+### Holten's shared set-up
+
+Volumes, layout, flows, recycles, COD, oxygen, temperature and held solids match
+van Veldhuizen et al. (1999). The influent does not (#1840). The recorded plants
+take the organics' N and P out of Table 5's totals, leaving ammonium 37.1 and
+phosphate 3.1 g/m3. The paper's Fig. 3 plots the influent at 51 and 7.3, which
+are those totals, and its next point is the mix with the return flow at 51 and
+7.3 (ammonium 28.1 calculated, 28.0 read; ours would give 23.4).
+
+The influent alone does not bring nitrification back in either model, with the
+organics' N and P left out ("totals", which keeps the measured TKN and total P)
+or added ("on top", about 11.5 g P/m3).
+
+*Phosphorus balance*, kg P/d, recorded influent (34.7 in): the stripper takes
+16.9 on the level and 13.6 on `asm2d_tud` (the paper's constants). At the
+measured anaerobic phosphate it takes 9.9, so the plant's sludge held more
+phosphorus than either model's.
+
+*Open:* the paper gives a sludge age of about 50 d; the models give 23 to 28 at
+the held solids, and 32 to 33 at the plant's yearly waste flow, which does not
+bring nitrification back at the recorded influent or with the totals kept.
+
+### `asm2d_tud` at Holten: the influent and the glycogen rate
+
+Aerobic NO3 (measured 14.3, the paper's simulation 14.1 g N/m3) with the paper's
+constants, the influent "on top", and the 1999 paper's rate forms (its Table 2)
+in place of Meijer's (2004), which the shipped model follows:
+
+| 1999 change | Alone | All five but this one |
+|---|---|---|
+| Glycogen formation with `f_PHA^(2/3)` | 13.6 | 0.14 |
+| PHA use with `f_PHA^(2/3)` | 0.15 | 13.7 |
+| No glycogen maximum | 0.10 | 13.8 |
+| No poly-P maximum | 0.09 | 13.9 |
+| No anoxic acetate uptake | 0.11 | 13.8 |
+
+- The glycogen rate form is what matters, and only with the influent "on top":
+  at the recorded influent or with the totals kept, all five together do not
+  nitrify.
+- With all five and the paper's inhibition constant (0.01 for oxygen and nitrate,
+  the caption of its Table 2; the shipped model has 0.2 and 0.5), `asm2d_tud`
+  meets 6 of 9 of the paper's simulation (Table 8) and 5 of 7 measurements.
+- The higher influent phosphorus is **inferred** from Fig. 3 and these runs. The
+  paper measured 7.3 g P/m3 in total and does not say it used more.
+- It depends on a disputed constant. At `k_GLY` 1.09, which the paper and Meijer
+  et al. (2001) print, the plant nitrifies; at 0.45, which Brdjanovic et al.
+  (2000, Table 4) say van Veldhuizen used, it does not.
+
+### The PAOs' phosphate constants
+
+The level has one, `K_PO4_BIOP` 0.31 g P/m3, for growth and poly-P storage. The
+1999 paper has 0.01 and 3.1.
+
+| Constants | Holten, recorded influent: NO3, in bands | Holten, "on top" | Hardenberg: effluent NOx, in bands |
+|---|---|---|---|
+| As built | 0.05, 0 of 7 | 0.51, 0 of 7 | 7.15, 4 of 9 |
+| Growth 0.01 | 0.00, 0 of 7 | not run | 7.20, 4 of 9 |
+| Storage 3.1 | 9.1, 3 of 7 | 13.0, 4 of 7 | 7.30, 5 of 9 |
+| Both | 0.00, 0 of 7 | 0.04, 0 of 7 | 7.33, 5 of 9 |
+| Both and the paper's other constants | 0.01, 0 of 7 | 14.5, 4 of 7 | 5.09, 4 of 9 |
+| The same with inhibition 0.01 | 0.00, 0 of 7 | 17.0, 4 of 7 | 9.84, 3 of 9 |
+
+- A weaker storage affinity leaves phosphate for the nitrifiers (`KP_AUT` 0.01).
+  A stronger growth affinity takes it: the PAOs then compete at the nitrifiers'
+  own level.
+- In Holten's last tank as built, poly-P storage takes 8.9 g P/m3/d, PAO growth
+  1.5 and heterotrophs 0.8.
+- The unused PHA falls from 1.9 to 0.65 C-mol/C-mol with storage at 3.1 and to
+  0.35 with growth at 0.01.
+- Anaerobic phosphate stays above its band at Holten in every variant (28 to 58).
+- An inhibition constant of 0.01 alone washes the PAOs out of Hardenberg.
+- **Evidence against 3.1:** Rieger et al. (2001) use 0.2 for this step and
+  Wichern et al. (2001) 0.11 to 0.2. The 3.1 is Murnleitner et al.'s.
+
+### Hardenberg's denitrification
+
+Nitrate removed, kg N/d, one change at a time from the recorded main case (about
+430 nitrified in each; 3.2 g N/m3 in the effluent needs roughly 27 more removed):
+
+| Change | Effluent NOx (band 2.7 to 3.7) | Heterotrophs / PAOs | In aerated R3 and R4 | In bands |
+|---|---|---|---|---|
+| None | 7.15 | 101 / 279 | 73 | 4 |
+| Oxygen constant 0.7, heterotrophs | 5.22 | 100 / 290 | 113 | 3 |
+| Oxygen constant 0.7, PAOs | 4.39 | 61 / 344 | 166 | 4 |
+| Oxygen constant 0.7, both | 3.22 | 77 / 334 | 218 | 6 |
+| Heterotrophs' anoxic factor 1.0 (a bound) | 6.86 | 108 / 273 | 78 | 4 |
+| PAO nitrate affinity 1.4 | 8.09 | 136 / 233 | 68 | 6 |
+| The paper's PHA, glycogen and poly-P rates | 9.41 | 178 / 188 | 69 | 4 |
+| The paper's acetate uptake | 6.14 | 68 / 315 | 66 | 3 |
+| The paper's PAO temperature coefficients | 7.02 | 96 / 285 | 72 | 4 |
+| Nitrifier phosphate affinity 0.001, full decay | 7.23 | 105 / 275 | 72 | 4 |
+| All the paper's constants | 5.06 | 159 / 239 | 181 | 6 |
+
+- The oxygen constant closes the gap, in the aerated tanks. No anoxic factor
+  can: the PAOs' is already the paper's (0.8), and the heterotrophs' largest
+  possible one gives 6.86.
+- **The 0.7 is not independent evidence:** Meijer et al. (2001) fitted it to this
+  plant. It stands for oxygen gradients in flocs and tanks, so it may be
+  particular to the plant.
+- With it, anaerobic phosphate leaves its band (33.7, band 19 to 29), so
+  Hardenberg would still not count as described.
+
+### What follows
+
+No constant is changed. Both plants have now been seen, so a change needs a
+source in the literature and a test on other data. For the storage affinity,
+the data held that could judge it are the phosphate uptake batches of WWTP
+Haarlem (Brdjanovic et al. 2000, Fig. 4b, c).
+
 ## The nitrite level (`plantwide_nitrite`, design 2026-11-27)
 
 Extends `plantwide_bio_p`; decisions 17 to 20. Sources: Hiatt & Grady (2008)
