@@ -97,6 +97,7 @@ NOT_A_MODEL_VALIDATION = {
         "no rule against the measurements passes; recorded, not evidence (#1630, step 7)"
     ),
     "tests/validation/test_plantwide_bio_p_a2o.py": "a generated plant-wide model, not a shipped one",
+    "tests/validation/test_plantwide_bio_p_full_scale.py": "a recorded finding about a plant-wide model, not a shipped one",
     "tests/validation/test_plantwide_bio_p_competition.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_plantwide_core_bsm1.py": "a generated plant-wide model, not a shipped one",
     "tests/validation/test_plantwide_core_digester.py": "a generated plant-wide model, not a shipped one",
