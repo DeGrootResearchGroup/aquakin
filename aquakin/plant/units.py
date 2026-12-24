@@ -321,6 +321,8 @@ class Unit(Protocol):
     - :class:`ReactionBalanceUnit` (``reaction_term`` / ``reaction_volumes`` /
       ``reaction_gas_components``) -- has a reaction term the mass balance
       integrates for the gas its reactions export.
+    - :class:`ProcessRateUnit` (``model`` / ``reaction_point``) -- its model's
+      process rates rank in a collapsed solve's error.
     - :class:`OxygenTransferUnit` (``oxygen_transfer`` / ``required_signals``)
       -- has an aeration term the mass balance integrates for the oxygen it
       transfers and the gases it co-strips.
@@ -834,6 +836,29 @@ class ReactionBalanceUnit(Protocol):
     ) -> jnp.ndarray: ...
 
     def reaction_volumes(self, state: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class ProcessRateUnit(Protocol):
+    """A unit whose model's process rates a collapsed solve's error can rank
+    (:func:`aquakin.integrate.collapse.diagnose_collapse`).
+
+    - ``model``: the kinetic model the unit runs.
+    - ``reaction_point(state, inputs, params, signals)``: ``(C, model_params,
+      conditions)``, the concentrations, model parameter vector and condition
+      arrays the unit's ``rhs`` evaluates ``model.dCdt`` at, given what ``rhs``
+      is given.
+    """
+
+    model: CompiledModel
+
+    def reaction_point(
+        self,
+        state: jnp.ndarray,
+        inputs: dict[str, Stream],
+        params: jnp.ndarray,
+        signals: dict | None,
+    ) -> tuple[jnp.ndarray, jnp.ndarray, dict]: ...
 
 
 @runtime_checkable

@@ -80,3 +80,29 @@ def limiter_factor(model: CompiledModel, r, stoich, C) -> jnp.ndarray:
         depletion = depletion.at[jnp.asarray(model.positivity_excluded)].set(1.0)
     consumed = jnp.where(r[:, None] >= 0.0, stoich < 0.0, stoich > 0.0)
     return jnp.min(jnp.where(consumed, depletion[None, :], 1.0), axis=1)
+
+
+def limited_rates(model: CompiledModel, r, stoich, C) -> jnp.ndarray:
+    """The process rates as the reaction term runs them, after the limiter.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the rates come from; one without a positivity limiter
+        returns ``r`` unchanged.
+    r : jnp.ndarray
+        The process rates (:meth:`~aquakin.core.model.CompiledModel.rates`),
+        shape ``(n_reactions,)``.
+    stoich : jnp.ndarray
+        The stoichiometry, shape ``(n_reactions, n_species)``.
+    C : jnp.ndarray
+        The state, shape ``(n_species,)``.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``r`` times :func:`limiter_factor`, shape ``(n_reactions,)``.
+    """
+    if model.positivity_threshold is None:
+        return r
+    return r * limiter_factor(model, r, stoich, C)

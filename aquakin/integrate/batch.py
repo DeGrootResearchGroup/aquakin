@@ -36,6 +36,7 @@ from aquakin.integrate._solver import (
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.collapse import diagnose_collapse, process_sensitivity
 from aquakin.integrate.events import (
     Event,
     SegmentSettings,
@@ -287,7 +288,13 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         with friendly_solve_errors(what="batch reactor solve"):
             ts, ys, result = jitted(C0, params, condition_arrays, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(
-                result, (ts, ys), max_steps=self.max_steps, what="batch reactor solve"
+                result,
+                (ts, ys),
+                max_steps=self.max_steps,
+                what="batch reactor solve",
+                diagnose=lambda t, y: diagnose_collapse(
+                    [process_sensitivity("", self.model, y, params, condition_arrays)], self.rtol
+                ),
             )
         if _time_factor != 1.0:
             ts = ts / _time_factor  # native -> requested unit
