@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 
 from tests.validation import haarlem_uptake as rules
+from tests.validation import haarlem_uptake_data as haarlem
 from tests.validation import plantwide_full_scale as fs
+from tests.validation import rieger_uptake as rieger
 from tests.validation.full_scale_diagnosis import level_variant
 
 CENTRAL = (rules.POLY_P[1], rules.PHA[1], rules.PAO_SHARE[1])
@@ -85,3 +87,28 @@ def test_an_unreplicated_batch_rejects_only_with_the_error_doubled():
 )
 def test_a_conclusion_must_hold_in_every_batch_and_start(low, own, high, outcome):
     assert rules.conclusion({0.2: low, 0.31: own, 3.1: high}) == outcome
+
+
+@pytest.mark.parametrize("measured", [haarlem.ANOXIC, rieger.AEROBIC, rieger.ANOXIC])
+def test_three_of_the_four_measured_batches_have_too_few_low_points_to_judge(measured):
+    """None has a point below 5 g P/m3, so no prediction could let it judge."""
+    assert np.sum(measured.phosphate >= rules.FIT_ABOVE) >= 3
+    assert np.sum(rules.low_points(measured)) == 0
+    assert not rules.can_judge(measured, {})
+
+
+@pytest.mark.slow
+def test_haarlem_s_aerobic_batch_does_not_tell_the_candidates_apart(simulate):
+    """It has the points, but at this start (one is enough) the predictions for 0.31
+    and 3.1, each at its fitted factor, differ by more than twice the error at one low
+    point, not two. No start of the 27 had two."""
+    measured, start = haarlem.AEROBIC, (0.09, 0.15, 0.30)
+    assert rules.can_judge(measured, {})  # enough points
+    predictions = {
+        (0.31, start): simulate(measured, 0.31, 0.0075, start),
+        (3.1, start): simulate(measured, 3.1, 0.0091, start),
+    }
+    low = rules.low_points(measured)
+    apart = np.abs(predictions[0.31, start] - predictions[3.1, start])[low]
+    np.testing.assert_allclose(apart, [0.82, 1.44, 1.50, 0.88], atol=0.1)
+    assert not rules.can_judge(measured, predictions)

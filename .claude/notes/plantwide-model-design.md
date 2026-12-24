@@ -1014,9 +1014,52 @@ Nitrate removed, kg N/d, one change at a time from the recorded main case (about
 ### What follows
 
 No constant is changed. Both plants have now been seen, so a change needs a
-source in the literature and a test on other data. For the storage affinity,
-the data held that could judge it are the phosphate uptake batches of WWTP
-Haarlem (Brdjanovic et al. 2000, Fig. 4b, c).
+source in the literature and a test on other data. For the storage affinity that
+test is the next section.
+
+## The storage affinity on uptake batches: undetermined (#1824, 2026-12-24)
+
+Whether 0.2, 0.31 or 3.1 g P/m3 fits how measured phosphate uptake slows, in the
+level's own rate law. The rules (`tests/validation/haarlem_uptake.py`; how they
+apply to the second source, `rieger_uptake.py`) were committed before each figure
+was opened. **No batch held can tell them apart, so the test is undetermined and no
+constant changes.**
+
+| Batch | Points at or above 10 / below 5 g P/m3 | Can it judge? |
+|---|---|---|
+| Haarlem, aerobic (Brdjanovic et al. 2000, Fig. 4b) | 5 / 4 | No: 0.31 and 3.1 differ by more than twice the error at one low point at most, at every start; two are needed |
+| Haarlem, anoxic (Fig. 4c) | 7 / 0 | No: no low points |
+| Neugut, aerobic (Rieger et al. 2001, Fig. 3) | 3 / 0 | No: no low points |
+| Neugut, anoxic (Fig. 3) | 6 / 0 | No: no low points |
+
+The anoxic and Neugut batches end at 5.1, 5.9 and 10.5 g P/m3. Neugut was not run,
+since the count alone decides it.
+
+How many of the 27 starts gave each class at Haarlem (consistent / unclear /
+rejected), for the record; without a batch that can judge they carry no verdict:
+
+| Batch | Solids | 0.2 | 0.31 | 3.1 |
+|---|---|---|---|---|
+| Aerobic | by the rule, 9.1 g VSS/L | 0 / 21 / 6 | 0 / 21 / 6 | 0 / 21 / 6 |
+| Aerobic | printed, 1.9 (outside the rules) | 0 / 26 / 1 | 0 / 27 / 0 | 0 / 27 / 0 |
+| Anoxic | by the rule, 3.5 | 22 / 5 / 0 | 22 / 5 / 0 | 20 / 7 / 0 |
+| Anoxic | printed, 1.9 (outside the rules) | 25 / 2 / 0 | 24 / 3 / 0 | 24 / 3 / 0 |
+
+- **The rule's solids contradict the figure.** It takes them from the steepest
+  decline over the paper's maximum rate, which gives 9.1 g VSS/L for the aerobic
+  batch where the figure prints 1.9: the first quarter hour falls far faster than
+  the rate the paper reports. The rule was kept and the printed value run beside it;
+  both are undetermined.
+- **The level does not describe the aerobic batch at any of the three.** No start is
+  consistent. With the rule's solids the fitted storage factor sits at its lower
+  bound (0.001) in 11 of 27 starts, for each candidate, and the points above 10
+  g P/m3 are missed (root mean square above 2 errors) in 19; with the printed solids
+  they are missed in all 27. That says the starts, or the rate law's shape, are
+  wrong for this sludge rather than the affinity.
+- 3.1 was fitted to data in another rate law (above), so even a rejection here would
+  have been of 3.1 in the level's law only.
+- What would settle it: an uptake batch followed below 1 g P/m3 with several points
+  under 5, on a sludge whose solids, poly-P and PHA are reported.
 
 ## The nitrite level (`plantwide_nitrite`, design 2026-11-27)
 

@@ -21,11 +21,33 @@ not settle for this sludge:
   fitted factor on the storage rate takes it up.
 
 It is tried once. No constant changes whatever the outcome.
+
+The readings below were added afterwards. Neither curve has a point below ``LOW``,
+so neither can judge and nothing was run.
 """
 
-from tests.validation.haarlem_uptake import COD_PER_VSS
+import numpy as np
+
+from tests.validation.haarlem_uptake import COD_PER_VSS, Batch
 
 #: The batch's initial total COD (caption of Fig. 3), g COD/m3.
 PRINTED_COD = 4056.0
 #: The same as volatile solids, g VSS/m3.
 PRINTED_SOLIDS = PRINTED_COD / COD_PER_VSS
+
+#: Fig. 3, read once at 300 dpi: squares by erasing everything thinner than them,
+#: crosses by eye. Hours from the start of the batch; the error is half a marker's
+#: height. One run, no error bars. A second reading could not matter: the lowest
+#: point is 0.9 g P/m3 above ``LOW``.
+AEROBIC = Batch(
+    "aerobic",
+    hours=24.0 * np.array([0.254, 0.292, 0.332, 0.375, 0.418, 0.458]),
+    phosphate=np.array([31.0, 20.2, 14.1, 9.0, 7.3, 5.9]),
+    error=np.full(6, 0.6),
+)
+ANOXIC = Batch(
+    "anoxic",
+    hours=24.0 * np.array([0.253, 0.291, 0.334, 0.375, 0.459, 0.500]),
+    phosphate=np.array([32.5, 25.0, 21.9, 17.1, 12.8, 10.5]),
+    error=np.full(6, 0.9),
+)
