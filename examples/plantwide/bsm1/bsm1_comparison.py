@@ -18,7 +18,7 @@ constant dry-weather influent, carried into each model's species:
 Two comparisons:
 
 - *aligned*: the core's own anaerobic processes switched off (``q_FE`` 0,
-  ``eta_b_AN`` and ``eta_b_AN_AUT`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
+  ``eta_b_AN``, ``eta_b_AN_AUT`` and ``eta_b_NOX_AUT`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
   then hydrolyze at ASM2d's ``etafe``. The two then share every process, and their
   steady states should agree;
 - *as shipped*: each model with its defaults, to measure what the core's
@@ -151,7 +151,8 @@ def aligned_parameters(plant, model):
     """
     p = plant.default_parameters()
     if model.name == "plantwide_core":
-        settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "eta_b_AN_AUT": 1.0, "kH_AN": 0.0}
+        settings = {"q_FE": 0.0, "eta_b_AN": 1.0, "eta_b_AN_AUT": 1.0,
+                    "eta_b_NOX_AUT": 1.0, "kH_AN": 0.0}
     else:
         settings = {"qfe": 0.0}
     for name, value in settings.items():

@@ -10,7 +10,8 @@ model:
     nitrification, death-regeneration decay), except that fermentation is a
     growth process of the heterotrophs without oxygen or nitrate (Barker and
     Dold), in every unit, producing acetate, propionate and hydrogen, and the
-    heterotrophs and the nitrifiers decay more slowly without oxygen or nitrate. Propionate-
+    heterotrophs and the nitrifiers decay more slowly without oxygen or nitrate,
+    the nitrifiers also with nitrate. Propionate-
     oxidizing organisms and acetoclastic and hydrogenotrophic methanogens
     complete the digestion, with ADM1 kinetics and temperature dependence after
     Siegrist et al. Slowly biodegradable organics are hydrolyzed by the
@@ -142,8 +143,10 @@ parameters:
   # choice, no source gives the value): what lets the heterotrophs persist in a digester on
   # fermentation growth.
   eta_b_AN:   {value: 0.25,  units: "-", bounds: [0.05, 1.0], transform: logit}
-  # Nitrifier decay without oxygen or nitrate, relative to aerobic: 0.12 to
-  # 0.16 measured, each to about its own size.
+  # Nitrifier decay relative to aerobic: with nitrate about half (0.10 against
+  # 0.21 1/d at 20 C, against 0.19 at 12 C), and without oxygen or nitrate 0.12
+  # to 0.16, each uncertain by about its own size.
+  eta_b_NOX_AUT: {value: 0.5, units: "-", bounds: [0.05, 1.0], transform: logit, reference: "Siegrist et al. (1999), Water Sci. Technol. 39(1), 129-137, Table 1 (0.10 against 0.21 1/d at 20 C); Koch et al. (2000), Water Res. 34(14), 3580-3590, Table 3 (0.10 against 0.20)"}
   eta_b_AN_AUT: {value: 0.15, units: "-", bounds: [0.01, 1.0], transform: logit, reference: "Siegrist et al. (1999), Water Sci. Technol. 39(1), 129-137, Table 1: 0.025 (+- 0.02) against 0.21 1/d at 20 C, 0.035 (+- 0.03) against 0.22 (+- 0.12) at 15-20 C"}
 
   # --- Anaerobic groups (ADM1, BSM2 values at 35 C converted from kg to g).
@@ -278,8 +281,8 @@ reactions:
     rate: "muAUT * monod([SO2], KO2_AUT) * monod([SNH4], KNH4_AUT) * [XAUT]"
     stoichiometry: {XAUT: 1.0, SNO3: "1 / YAUT", SO2: auto, SNH4: auto, SIC: auto}
   - name: decay_of_nitrifiers
-    description: "Death-regeneration decay, slower without oxygen or nitrate."
-    rate: "bAUT * (aerobic + anoxic + eta_b_AN_AUT * anaerobic) * [XAUT]"
+    description: "Death-regeneration decay, slower with nitrate and slower still without oxygen or nitrate."
+    rate: "bAUT * (aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN_AUT * anaerobic) * [XAUT]"
     stoichiometry: {XAUT: -1.0, XS: "1 - fXI", XI: "fXI", SNH4: auto, SIC: auto}
     conserved_for: [N, C]
 

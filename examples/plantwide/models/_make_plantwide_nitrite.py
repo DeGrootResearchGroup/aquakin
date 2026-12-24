@@ -381,13 +381,12 @@ def parameters() -> dict:
     # Strous et al. (1998): mol NO2 consumed and NO3 made per mol NH4 oxidized.
     add("Y_AMX_NO2", 1.32, "-", bounds=(1.1, 1.6))
     add("Y_AMX_NO3", 0.26, "-", bounds=(0.1, 0.4))
-    # Decay of the autotrophs with nitrite or nitrate, relative to aerobic:
-    # Hao et al. (2002), after Koch et al. (2000); Munz et al. (2011) measured
-    # 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either,
+    # Decay of the autotrophs with nitrite or nitrate, relative to aerobic, is
+    # the core's eta_b_NOX_AUT, 0.5 (Siegrist et al. 1999), which Hao et al.
+    # (2002), after Koch et al. (2000), take for anammox too; Munz et al. (2011)
+    # measured 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either,
     # AOB and NOB use the core's eta_b_AN_AUT (Siegrist et al. 1999), and
     # anammox, which they did not measure, its own factor.
-    add("eta_b_NOX_AUT", 0.5, "-", bounds=(0.05, 1.0), transform="logit",
-        reference="Siegrist et al. (1999), Table 1 (nitrifiers at 20 C: 0.10 against 0.21 1/d); Koch et al. (2000), Table 3 (0.10 against 0.20); Hao et al. (2002)")
     add("eta_b_AN_AMX", 0.25, "-", bounds=(0.05, 1.0), transform="logit",
         reference="Our choice: the heterotrophs' value; no source measured anammox decay without oxygen or nitrate")
     # Phosphate affinity of each autotroph's growth, apart from the

@@ -304,15 +304,6 @@ parameters:
     - 0.1
     - 0.4
     transform: positive_log
-  eta_b_NOX_AUT:
-    value: 0.5
-    units: '-'
-    bounds:
-    - 0.05
-    - 1.0
-    transform: logit
-    reference: 'Siegrist et al. (1999), Table 1 (nitrifiers at 20 C: 0.10 against 0.21 1/d); Koch et al.
-      (2000), Table 3 (0.10 against 0.20); Hao et al. (2002)'
   eta_b_AN_AMX:
     value: 0.25
     units: '-'

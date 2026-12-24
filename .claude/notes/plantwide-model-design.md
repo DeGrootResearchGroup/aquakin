@@ -359,17 +359,21 @@ kept equal by putting the organic-N difference in ammonium.
     heterotrophs' switches, as Rieger et al. (2001, Table 7, rows 11-12) write
     it. López-Vázquez et al. (2009, Appendix 7) give 0.01 mmol O2/L (0.32
     g/m3) for the PAOs and GAOs; the default stays 0.2.
-31. **Nitrifiers decay at 0.15 of the aerobic rate without oxygen or nitrate**
-    (owner, 2026-12-24), in every level, by their own factor `eta_b_AN_AUT`
+31. **Nitrifiers decay at 0.15 of the aerobic rate without oxygen or nitrate,
+    and at 0.5 with nitrate** (owner, 2026-12-24), in every level. The first is
+    their own factor `eta_b_AN_AUT`
     (Siegrist et al. 1999, Table 1: 0.025 +- 0.02 against 0.21 1/d at 20 C and
     0.035 +- 0.03 against 0.22 at 15-20 C, so 0.12 to 0.16, each uncertain by
     about its own size). It replaces the full rate in the core and bio-P
-    levels and `eta_b_AN` 0.25 for AOB and NOB. Decay with nitrate is
-    unchanged: full in the core and bio-P levels, 0.5 at the nitrite level.
+    levels and `eta_b_AN` 0.25 for AOB and NOB. The second, `eta_b_NOX_AUT`
+    (same table: 0.10 +- 0.05 against 0.21 at 20 C, against 0.19 at 12 C), was
+    the nitrite level's and now is every level's.
     Anammox, not measured, keeps 0.25 by its own `eta_b_AN_AMX`, our choice.
-    Heterotrophs keep `eta_b_AN` 0.25, also our choice. Effect alone:
+    Heterotrophs keep `eta_b_AN` 0.25, also our choice. Effect of the first alone:
     digester methane 1167 to 1162 kg/d, BSM1 ammonium 1.54 to 1.42 (core)
     and 2.41 to 2.39 g N/m3 (nitrite level), A2O 0.20 to 0.12 (bio-P level).
+    The second then takes BSM1's core ammonium to 0.71 and nitrate from 12.34
+    to 13.04 g N/m3, and the A2O's ammonium to 0.11 (bio-P level).
 32. **Competibacter's propionate uptake stays at its 20 C value above 20 C**
     (owner, 2026-12-24), as López-Vázquez et al. (2009, Appendix 5, row 9)
     have it; the generator had given it the acetate uptake's step (+9%, on a

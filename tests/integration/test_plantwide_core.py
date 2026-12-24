@@ -74,7 +74,8 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
     without oxygen or nitrate) are switched off on both sides: ASM2d's
     fermentation (`qfe` 0) and the core's (`q_FE` 0, `eta_b_AN` 1), since the
     anaerobic switch is small but not zero here. The nitrifiers' slower decay
-    there, which ASM2d does not have, is set to ASM2d's (`eta_b_AN_AUT` 1).
+    there and with nitrate, which ASM2d does not have, is set to ASM2d's
+    (`eta_b_AN_AUT` and `eta_b_NOX_AUT` 1).
 
     ASM2d also limits growth by phosphate and alkalinity; with both at 1e6 those
     Monod terms are 1 - O(1e-8), which sets the tolerance.
@@ -93,6 +94,8 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
         .at[core.param_index["eta_b_AN"]]
         .set(1.0)
         .at[core.param_index["eta_b_AN_AUT"]]
+        .set(1.0)
+        .at[core.param_index["eta_b_NOX_AUT"]]
         .set(1.0)
         .at[core.param_index["kH_AN"]]
         .set(0.0)
@@ -201,11 +204,11 @@ def test_gradient_of_batch_methane_matches_a_central_difference(core):
     assert float(grad) > 0.0
 
 
-def test_nitrifiers_decay_slowly_without_oxygen_or_nitrate(core):
+def test_nitrifiers_decay_slower_without_oxygen(core):
     """Siegrist et al. (1999), Table 1: nitrifier decay without oxygen or
     nitrate is 0.025 against 0.21 1/d aerobic at 20 C and 0.035 against 0.22 at
-    15-20 C, 0.12 to 0.16 of it: 0.15 here. With nitrate it keeps ASM2d's full
-    rate at this level."""
+    15-20 C, 0.12 to 0.16 of it: 0.15 here. With nitrate it is 0.10 against
+    0.21 at 20 C and 0.19 at 12 C, about half: 0.5 here."""
 
     def decay(**acceptor):
         c = state_vector(core, dict(acceptor, XAUT=100.0))
@@ -214,7 +217,7 @@ def test_nitrifiers_decay_slowly_without_oxygen_or_nitrate(core):
 
     aerobic = decay(SO2=1e9)
     assert aerobic == pytest.approx(0.15 * 100.0, rel=1e-8)
-    assert decay(SNO3=1e9) == pytest.approx(aerobic, rel=1e-8)
+    assert decay(SNO3=1e9) == pytest.approx(0.5 * aerobic, rel=1e-8)
     assert decay() == pytest.approx(0.15 * aerobic, rel=1e-8)
     assert 0.025 / 0.21 < decay() / aerobic < 0.035 / 0.22
 
@@ -238,6 +241,8 @@ def test_heterotrophs_take_up_propionate_as_asm2d_takes_up_its_vfa(core, SO2):
         .at[core.param_index["eta_b_AN"]]
         .set(1.0)
         .at[core.param_index["eta_b_AN_AUT"]]
+        .set(1.0)
+        .at[core.param_index["eta_b_NOX_AUT"]]
         .set(1.0)
         .at[core.param_index["kH_AN"]]
         .set(0.0)
