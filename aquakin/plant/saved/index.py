@@ -121,7 +121,7 @@ def build_index(out: Path, inputs: IndexInputs) -> dict:
             t, columns = observed
             tables[DATA_TABLE] = {
                 "layout": "trajectory",
-                **_series(t, list(columns), inputs.groups),
+                **_series(t, list(columns), _stream_groups(list(columns), inputs.groups)),
             }
     # The units of every group the tables hold: named streams, outlets and
     # influents by their model; a unit's states by its declared layout.
@@ -169,7 +169,14 @@ def _describe(out: Path, name: str, groups: list[str]) -> dict:
         header = next(csv.reader(handle, delimiter=separator), [])
     if header and header[0] == "t":
         t, _ = read_trajectory(path, [])
-        entry = {"layout": "trajectory", **_series(t, trajectory_header(path)[1:], groups)}
+        columns = trajectory_header(path)[1:]
+        # A state table (states/<unit>.csv) holds one unit's entries, whose names
+        # may hold a dot ("film1.SS") that by itself would look like a group's end.
+        whole = [path.stem] if Path(name).parent.name == STATES_DIR else None
+        entry = {
+            "layout": "trajectory",
+            **_series(t, columns, whole or _stream_groups(columns, groups)),
+        }
     elif header and header[0] == "":
         entry = {"layout": "matrix", "columns": header[1:], "rows": _count_rows(path)}
     else:
@@ -181,9 +188,9 @@ def _describe(out: Path, name: str, groups: list[str]) -> dict:
 
 def _series(t, columns: list[str], groups: list[str]) -> dict:
     """A trajectory's columns, rows and time range, its columns grouped by the
-    stream (or experiment, or unit) each is named after."""
+    one of ``groups`` (a stream, an experiment or a unit) each is named after."""
     t = np.asarray(t, dtype=float)
-    grouped = by_group(dict.fromkeys(columns), [*groups, *_written_streams(columns)])
+    grouped = by_group(dict.fromkeys(columns), groups)
     entry: dict = {
         "columns": columns,
         "rows": int(t.size),
@@ -193,8 +200,9 @@ def _series(t, columns: list[str], groups: list[str]) -> dict:
     return entry
 
 
-def _written_streams(columns: list[str]) -> list[str]:
-    """The streams a table holds whole: each writes its flow, ``<stream>.Q``.
+def _stream_groups(columns: list[str], groups: list[str]) -> list[str]:
+    """``groups`` and the streams a table holds whole: each of those writes its
+    flow, ``<stream>.Q``.
 
     A simulation saves the plant's outlets and influents beside the streams a
     study names, so a table's own columns name them: an outlet ``tank.out``
@@ -205,12 +213,14 @@ def _written_streams(columns: list[str]) -> list[str]:
     ----------
     columns : list of str
         The table's ``<group>.<channel>`` columns.
+    groups : list of str
+        The streams (or experiments) the study names.
 
     Returns
     -------
     list of str
     """
-    return [c.removesuffix(".Q") for c in columns if c.endswith(".Q")]
+    return [*groups, *(c.removesuffix(".Q") for c in columns if c.endswith(".Q"))]
 
 
 def _attach_units(entry: dict, units: dict) -> None:
