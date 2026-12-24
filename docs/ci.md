@@ -648,9 +648,11 @@ order).
   - steps a merged PR said it finished that are unticked;
   - unticked steps merged PRs worked on `(in part)` that no open PR names;
   - an epic's unticked items (`- [ ] #N`) whose issue is closed;
-  - a report issue (its title ends in the date it covers, such as
-    `CI health: week of 2026-12-15`) with a newer open one of the same kind, or
-    whose issues are all closed;
+  - a report issue with a newer open one of the same kind; its title ends in the
+    day or month it covers, such as `CI health: week of 2026-12-15` or
+    `Rule audit: November 2026`. A weekly report is also listed when every issue
+    it names is closed; a monthly audit is not, since it names finished work as
+    evidence;
   - issues quiet for 30 days, open issues without exactly one `type` label, and
     labels on GitHub that differ from `.github/labels.toml`.
 
