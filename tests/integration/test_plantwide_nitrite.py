@@ -65,8 +65,9 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     nitrate and a little oxygen, no nitrite and no nitrifiers: each process the
     two levels share runs at the same rate, each nitrate-reducing process of the
     bio-P level runs here as its first step at 0.28 / 0.8 of the rate (Hiatt &
-    Grady's nitrate step against ASM2d's anoxic factor), and its second step
-    does not run. The tolerance is the switches' nitrite term at zero."""
+    Grady's nitrate step against ASM2d's anoxic factor), except the PAOs'
+    maintenance, which keeps the full rate (a demand, not a denitrification
+    capacity), and its second step does not run. The tolerance is the switches' nitrite term at zero."""
     state = dict(
         SO2=0.05, SF=20.0, SA=10.0, SPRO=5.0, SNH4=15.0, SNO3=5.0, SPO4=10.0, SIC=60.0,
         SI=30.0, XI=500.0, XS=200.0, XH=1500.0,
@@ -82,7 +83,8 @@ def test_without_nitrite_every_process_runs_as_in_the_bio_p_level(nitrite, bio_p
     assert len(split) == 11  # 3 heterotroph and 8 PAO anoxic processes (GAOs have none)
     for name, rate in r_b.items():
         if name in split:
-            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(0.28 / 0.8 * rate, rel=1e-10, abs=1e-12), name
+            share = 1.0 if "maintenance" in name else 0.28 / 0.8
+            assert r_n[f"{name}_NO3_NO2"] == pytest.approx(share * rate, rel=1e-10, abs=1e-12), name
             assert r_n[f"{name}_NO2_N2"] == 0.0, name
         elif name in r_n:
             assert r_n[name] == pytest.approx(rate, rel=1e-10, abs=1e-12), name

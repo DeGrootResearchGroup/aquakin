@@ -14,8 +14,8 @@ Checked against independent references:
   to g COD, the pH-dependent part included;
 - an anaerobic batch: the phosphate released per acetate is ``(1/4 + alpha)``
   P-mol per C-mol, and its gradient in alpha's intercept is the closed form;
-- each PAO and GAO population, alone, never produces oxygen, nitrate or nitrite
-  nor consumes N2, at any storage state, here and in the nitrite level built on
+- each PAO and GAO population, alone, never produces oxygen or nitrate, nor
+  nitrate and nitrite together, nor consumes N2, at any storage state, here and in the nitrite level built on
   it: storing glycogen or poly-P takes its electrons from PHA (Zeng et al.
   2003a, Eq. 24-25), so it cannot outrun PHA oxidation.
 """
@@ -358,8 +358,11 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
     """One population (1000 g COD/m3) with nutrients in excess, over a grid of
     stored PHA, glycogen and poly-P (C-mol per C-mol of biomass, from no store
     to above the maximum): the net rate of every reaction together releases no
-    oxygen, nitrate or nitrite and takes up no N2. The tolerance is 1e-9 of the
-    population's maximum PHA oxidation, i.e. none."""
+    oxygen or nitrate, raises nitrate plus nitrite nowhere, and takes up no N2.
+    Nitrite alone may rise: it is the product of the nitrate step, and
+    maintenance on nitrate makes it. With nitrate not rising either, the
+    electrons the two can accept (5 per nitrate-N, 3 per nitrite-N) never rise.
+    The tolerance is 1e-9 of the population's maximum PHA oxidation, i.e. none."""
     X, gly, pha = STORES[population]
     c_per_cod = level.species_composition[X]["C"] / 12.0  # C-mol per g COD of biomass
     S = np.asarray(level.compute_stoich(level.default_parameters()))
@@ -375,8 +378,10 @@ def test_a_storing_population_never_makes_an_electron_acceptor(level, population
                     state["XPP"] = f_pp * x_c * 31.0
                 dc = S.T @ np.asarray(level.rates(state_vector(level, state), level.default_parameters(), conditions(), 0))
                 where = (f_pha, f_gly, f_pp)
-                for s in acceptors:
+                for s in ("SO2", "SNO3"):
                     assert dc[level.species_index[s]] <= 1e-9, (s, where, float(dc[level.species_index[s]]))
+                oxidized_n = sum(float(dc[level.species_index[s]]) for s in acceptors if s != "SO2")
+                assert oxidized_n <= 1e-9, ("SNO3 + SNO2", where, oxidized_n)
                 if "SN2" in level.species_index:
                     assert dc[level.species_index["SN2"]] >= -1e-9, ("SN2", where)
 
