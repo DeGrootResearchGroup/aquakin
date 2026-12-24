@@ -37,7 +37,7 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.result_files import split_unit, standard_row
+from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
 from aquakin.utils.units import (
     check_time_unit,
@@ -559,7 +559,10 @@ def read_influent_csv(
         ``column_order`` disagrees with a header naming the columns, the header
         mixes the model's species with unknown names or lacks ``t`` or ``Q``
         beside them and neither ``column_order`` nor ``column_map`` is given, or ``units`` gives a
-        column another unit than the header states.
+        column another unit than the header states. If a column that is read
+        (``t``, ``Q``, ``T``, a species, or one ``column_map`` points at) is
+        named twice, in the header or in ``column_order``: which of the two is
+        meant cannot be known.
     """
     p = Path(path)
     if not p.is_file():
@@ -654,7 +657,8 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     Raises
     ------
     ValueError
-        If ``t`` or ``Q`` is missing, or a column is neither ``T`` nor a species.
+        If ``t`` or ``Q`` is missing, a column is neither ``T`` nor a species,
+        or a column is there twice.
     """
     p = Path(path)
     if not p.is_file():
@@ -663,6 +667,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     for required in ("t", "Q"):
         if required not in header:
             raise ValueError(f"influent table {p} has no '{required}' column")
+    refuse_repeated(f"influent table {p}", header)
     pos = {name: i for i, name in enumerate(header)}
     unknown = [h for h in header if h not in ("t", "Q", "T") and h not in model.species_index]
     if unknown:
@@ -710,6 +715,9 @@ def _influent_from_text(
         return _influent_from_column_map(
             text, model, column_map, fractions, delimiter, source, units
         )
+    if column_order is not None:
+        read = {"t", "Q", "T", *model.species}
+        refuse_repeated(f"column_order for influent source {source}", column_order, read)
     rows = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
@@ -839,9 +847,9 @@ def _order_from_header(
     ------
     ValueError
         If ``column_order`` is given and disagrees with a header that names
-        the columns, or is not given and the header names some of the model's
-        species but mixes them with names it does not know or lacks ``t`` or
-        ``Q``.
+        the columns, or is not given and the header repeats a column, or names
+        some of the model's species but mixes them with names it does not know
+        or lacks ``t`` or ``Q``.
     """
     names, stated = zip(*(split_unit(h) for h in header), strict=True)
     names = list(names)
@@ -866,6 +874,11 @@ def _order_from_header(
             f"species to read."
         )
     if unknown or missing:
+        return column_order, {}
+    if column_order is None:
+        refuse_repeated(f"Influent source {source}", names)
+    elif len(set(names)) < len(names):
+        # The header cannot say which of its repeated columns is meant.
         return column_order, {}
     if column_order is not None and list(column_order) != names:
         raise ValueError(
@@ -986,6 +999,7 @@ def _influent_from_column_map(
     )
 
     header, data = _parse_named_table(text, delimiter, columns=set(column_map.values()))
+    refuse_repeated(f"Influent source {source}", header, set(column_map.values()))
     pos = {name: i for i, name in enumerate(header)}
 
     def col(role: str):
