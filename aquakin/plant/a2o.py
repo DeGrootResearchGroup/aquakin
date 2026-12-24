@@ -108,6 +108,14 @@ class FerricDose:
       millionth of it (:data:`FERRIC_TRACE`) as each iron mineral, since they
       grow only onto solid already there.
 
+    The same iron is not the same reagent: dissolved iron is acidic, as a ferric
+    salt is, and metal hydroxide is not. Per mole of iron, ``asm2d_chemp`` loses
+    3 equivalents of alkalinity forming Fe(OH)₃ and 1.5 forming FePO₄, where
+    ``asm2d`` loses none and gains 1.5. So the ``asm2d_chemp`` plant has 3
+    equivalents per mole less, at ``flow=5`` about 14 keq/d (0.76 mol/m³ of
+    :data:`A2O_Q_AVG`, of the 7 mol/m³ in :data:`A2O_INFLUENT`), which can slow
+    its nitrification.
+
     Parameters
     ----------
     flow : float
