@@ -141,12 +141,7 @@ controller's steps; keep it so, and keep `build_step_controller` returning the
 bare `PIDController`, which the stable-adjoint tests inspect. The lean
 `forward_solve` loop carries the same `LastStep` (shared `recorded_step`) and
 returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
-a finite state is also a `StepCollapseError`, through the same check and message.
-`LastStep` also carries the state the proposed step starts from, so the error
-carries `t` and `state`, and a caller that passes `check_solve_result` a
-`diagnose(t, state)` (`integrate/collapse.py`: the batch reactor; the plant's
-`plant/collapse.py` over its `ProcessRateUnit`s) gets the process whose rate turns
-most sharply named in it. A new reactor that runs a model's rates should pass one.
+a finite state is also a `StepCollapseError`, through the same check and message; a reactor running a model's rates passes it a `diagnose` (`integrate/collapse.py`).
 
 **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
 `sampled_rhs`: influent records and `SampledInputUnit`s), and so is a right-hand side fed by an expression of time with `step()` switches (the plant's `sampled_rhs`, the axial reactors' `_Inlet.landing_on_switches`, both from `TimeExpression.switch_times`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
