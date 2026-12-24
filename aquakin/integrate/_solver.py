@@ -948,6 +948,7 @@ NEWTON_TOL_FACTOR = 10.0
 # PROTOTYPE (#1687): the stage-convergence rule every implicit solve uses.
 # "" = as shipped. See _proto_terminate.
 _RULE = os.environ.get("AQ_RULE", "")
+_ACC = bool(os.environ.get("AQ_ACC"))
 _LOG = bool(os.environ.get("AQ_LOG"))
 _KAPPA_R = float(os.environ.get("AQ_KR", "1e-2"))
 
@@ -991,6 +992,40 @@ def _log_iteration(rf, y, args, state):
     )
 
 
+ACCEPT_LOG: list = []
+
+
+def _log_accept(rf, fn, y, args, state):
+    """Record each stage D accepts and the shipped test refuses, with its true
+    error against a stage solved by full Newton (AQ_ACC=1, Kvaerno f-mode)."""
+    d, prev = state.diffsize, state.diffsize_prev
+    rate = d / prev
+    factor = d * rate / (1 - rate)
+    shipped = _chord_small(d) | ((factor > 0) & (factor < rf.kappa))
+    extra = (state.step >= 2) & (d < rf.kappa) & ~shipped
+
+    def tight(_):
+        res = lambda k: fn(k, args)[0]
+
+        def newton(_, k):
+            return k - jnp.linalg.solve(jax.jacfwd(res)(k), res(k))
+
+        k = jax.lax.fori_loop(0, 4, newton, y)
+        h = args[1] * args[-1]
+        err = y - k
+        stage = args[-3] + h * k
+        # both in units of the STEP tolerance (the root finder's is 10x looser)
+        slope = 10 * rf.norm(err / (rf.atol + rf.rtol * jnp.abs(k)))
+        value = 10 * rf.norm(h * err / (rf.atol + rf.rtol * jnp.abs(stage)))
+        left = rf.norm(res(k) / (rf.atol + rf.rtol * jnp.abs(k)))
+        jax.debug.callback(
+            lambda *x: ACCEPT_LOG.append([float(v) for v in x]), d, rate, h, slope, value, left
+        )
+        return 0
+
+    jax.lax.cond(extra, tight, lambda _: 0, None)
+
+
 def _proto_terminate(rf, y, args, state):
     """A: value increment only, rate test, first correction accepted (the lean loop's
     test at 10x its tolerance); AL: the same at the lean loop's own tolerance.
@@ -1012,11 +1047,13 @@ def _proto_terminate(rf, y, args, state):
         factor = d * rate / (1 - rate)
         shipped = _chord_small(d) | ((factor > 0) & (factor < rf.kappa))
         below = (d < _KAPPA_R) & (_RULE != "P")
+        if _RULE[0] == "G":  # the estimated remaining error, for growth as for decay
+            below = d * rate / jnp.maximum(jnp.abs(1 - rate), 1e-300) < rf.kappa
         if _RULE[0] == "E":
             below = below | (dv < _KAPPA_R)
         conv = two & fin & (shipped | below)
         div = two & ~conv
-        if _RULE in ("EP", "DP", "P") or rf.persistent:
+        if _RULE in ("EP", "DP", "GP", "P") or rf.persistent:
             div = div & ((rate >= 1.0) | ~jnp.isfinite(rate))
     result = optx.RESULTS.where(div, optx.RESULTS.nonlinear_divergence, optx.RESULTS.successful)
     fail = state.result != optx.RESULTS.successful
@@ -1065,6 +1102,8 @@ class StageChord(diffrax.VeryChord):
             ``successful`` unless the linear solve failed or the iteration
             stopped contracting (``nonlinear_divergence``).
         """
+        if _ACC:
+            _log_accept(self, fn, y, args, state)
         if _LOG:
             _log_iteration(self, y, args, state)
         if _RULE:
