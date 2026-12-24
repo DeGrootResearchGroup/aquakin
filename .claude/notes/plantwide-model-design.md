@@ -990,6 +990,40 @@ source in the literature and a test on other data. For the storage affinity,
 the data held that could judge it are the phosphate uptake batches of WWTP
 Haarlem (Brdjanovic et al. 2000, Fig. 4b, c).
 
+## BSM2 on the core against BSM2 as shipped (#1824, step 3, 2026-12-24)
+
+A comparison of models, not a validation. Protocol, every table and the source of
+each choice: `examples/plantwide/bsm2/README.md`; rerun with its
+`bsm2_comparison.py`. A is `build_bsm2` (`asm1`, `adm1`, interfaces), B the core in
+every unit of the same plant.
+
+**Finding: no defect on the plant-wide side; the plants differ mainly in nitrogen.**
+
+| | A | B | Class |
+|---|---|---|---|
+| NO3, g N/m3 | 9.20 | 12.27 | explained in combination |
+| total N, g N/m3 | 11.25 | 13.64 | explained (N contents) |
+| BOD5, g/m3 | 2.34 | 2.07 | explained in combination |
+| sludge, kg TSS/d | 2683 | 2405 | explained (biomass left inert) |
+| NH4, COD, TSS, quality index, methane (+7 %), oxygen | | | agreement |
+
+- With A's N contents, constants, water-line processes and biomass inerts together,
+  B gives A's nitrate (9.21). The 0.53 g N/m3 of total N left is ASM1's soluble
+  organic N, which it ammonifies in a separate slow process.
+- The largest difference is one no effluent figure shows: the sludge takes 105 kg
+  N/d to disposal against 219, since the core's `XI` holds 0.02 g N/g COD against
+  ASM1's 0.06.
+- The interfaces lose little (0.27 % of the COD, as dissolved gas; 0.06 % of the N)
+  but relabel 726 kg COD/d as inert. They carry no P, so they have no P error.
+- Run time: the same as A's per simulated day, with 252 states against 188, and half
+  the compile time (14 days: 79 against 77 s).
+- Over a year the gaps keep their size; in the cold the ammonium gap reaches 1.15
+  g N/m3.
+- The bio-P level is the core here (its PAOs and GAOs die out); the nitrite level
+  leaves 3.3 g N/m3 of ammonium.
+
+Whether to ship is open (*Open decisions*, 7).
+
 ## The nitrite level (`plantwide_nitrite`, design 2026-11-27)
 
 Extends `plantwide_bio_p`; decisions 17 to 20. Sources: Hiatt & Grady (2008)
@@ -1384,7 +1418,8 @@ gas phase has its own balance in the unit).
     models' validation cases.
 - **Plant-wide study:** BSM2 simulated twice — ASM1 / ADM1 with interfaces, and
   the unified model — comparing effluent quality, sludge production, biogas,
-  the COD / N / P error the interfaces introduce, and the computational cost.
+  the COD / N / P error the interfaces introduce, and the computational cost
+  (done, 2026-12-24; see *BSM2 on the core against BSM2 as shipped*).
   The Fisher and profile tools then show which of the unified model's
   parameters plant data can identify.
 
@@ -1405,7 +1440,8 @@ gas phase has its own balance in the unit).
    generated.
 7. **Shipped or example.** Recommendation: keep the levels out of the shipped
    catalogue until the plant-wide study is done, then ship them with a catalogue
-   entry.
+   entry. The study is done (2026-12-24) and found no defect; it reports and does
+   not recommend, so the decision is open.
 
 ## References
 
