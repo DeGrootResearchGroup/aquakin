@@ -128,18 +128,26 @@ def table1_emission_factors(model, names):
     return np.array([emission_factor(model, names, no2, h0) for no2, h0, _, _ in TABLE_1])
 
 
-@pytest.fixture(scope="module", params=sorted(MODELS))
+@pytest.fixture(scope="module")
 def emission_factors(request):
+    """The emission factors of the model named by the case (``CASES``)."""
     model = request.getfixturevalue(request.param)
     return table1_emission_factors(model, MODELS[request.param])
 
 
-@pytest.mark.validates(
-    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
-    source="Pocquet et al. 2016, Table 1",
-    against="source_data",
-    parameters="shipped",
-)
+#: One case per model, each declaring the model it loads, so each case's
+#: declaration is checked on its own wherever the cases run (#1808).
+CASES = [
+    pytest.param("asm3_2step_n2o", marks=pytest.mark.validates(
+        "asm3_2step_n2o", source="Pocquet et al. 2016, Table 1", against="source_data", parameters="shipped")),
+    pytest.param("asm3_2step_n2o_nhx", marks=pytest.mark.validates(
+        "asm3_2step_n2o_nhx", source="Pocquet et al. 2016, Table 1", against="source_data", parameters="shipped")),
+    pytest.param("asmn_n2o", marks=pytest.mark.validates(
+        "asmn_n2o", source="Pocquet et al. 2016, Table 1", against="source_data", parameters="shipped")),
+]
+
+
+@pytest.mark.parametrize("emission_factors", CASES, indirect=True)
 def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_factors):
     """The modelled emission factor increases with HNO2, and its least-squares
     slope against the end-of-test HNO2 is within 15 % of the measured slope
@@ -152,12 +160,7 @@ def test_n2o_emission_factor_rises_with_hno2_at_the_measured_slope(emission_fact
     assert slope_model == pytest.approx(slope_measured, rel=0.15)
 
 
-@pytest.mark.validates(
-    "asm3_2step_n2o", "asm3_2step_n2o_nhx", "asmn_n2o",
-    source="Pocquet et al. 2016, Table 1",
-    against="source_data",
-    parameters="shipped",
-)
+@pytest.mark.parametrize("emission_factors", CASES, indirect=True)
 def test_n2o_emission_factor_at_high_nitrite_matches_the_measurement(emission_factors):
     """At 112.5 mg N/L nitrite (HNO2 0.87-0.95 ug N/L), where the ND pathway
     makes nearly all the N2O, the emission factor is within 20 % of the

@@ -12,8 +12,23 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import InfluentSeries, Plant, PlantObservable, plant_fisher_information
+from aquakin.plant import (
+    InfluentSeries,
+    MixerUnit,
+    Plant,
+    PlantObservable,
+    plant_fisher_information,
+)
+from aquakin.plant.charts import solution_table
 from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.performance import (
+    EvaluationSettings,
+    Limit,
+    evaluate_plant,
+    evaluate_streams,
+    limit_inputs,
+    streams_limit_inputs,
+)
 from aquakin.plant.saved.writer import measured_columns
 
 T_OBS = jnp.asarray([0.5, 1.0, 2.0])
@@ -28,7 +43,10 @@ def digester(adm1):
     plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=3400.0,
                                     conditions={"T": 308.15}, input_port_names=["feed"]))
     feed = dict(zip(adm1.species, map(float, adm1.default_concentrations()), strict=True))
-    plant.add_influent("sludge", InfluentSeries.constant(adm1, Q=170.0, **feed), to="digester.feed")
+    # Through a mixer, since an evaluation reads the unit that feeds a digester.
+    plant.add_unit(MixerUnit(name="mix", input_port_names=["in"], model=adm1))
+    plant.connect("mix.out", "digester.feed")
+    plant.add_influent("sludge", InfluentSeries.constant(adm1, Q=170.0, **feed), to="mix.in")
     return plant, plant.solve((0.0, 2.0), t_eval=T_OBS)
 
 
@@ -117,6 +135,60 @@ def test_a_headspace_read_without_the_state_is_refused(digester):
     with pytest.raises(ValueError, match="'digester' reads species from its unit's state"):
         series_columns(plant, lambda name: plant.stream(sol, name, params),
                        [PlantObservable("digester", ["S_gas_ch4"])], params)
+
+
+def test_tables_limits_and_evaluations_read_a_unit_name_as_an_observable_does(digester):
+    """#1797: a table, a limit (its inputs and its check) and the effluent
+    figures of the digester by its unit name raised for every channel. Each
+    gives the observable's values, over a window too, where the state is cut
+    to the stream's times."""
+    plant, sol = digester
+    params = plant.default_parameters()
+    channels = ["S_gas_ch4", "S_IN", "COD"]
+    want = measured_columns(plant, sol, [PlantObservable("digester", channels)], params)
+    table = solution_table(sol, ["digester"], channels)["columns"]
+    for channel in channels:
+        np.testing.assert_array_equal(
+            table[f"digester.{channel}"], want[f"digester.{channel}"], err_msg=channel
+        )
+
+    methane = want["digester.S_gas_ch4"]
+    assert np.ptp(methane) > 0.0  # a window of other times would read otherwise
+    limit, window = Limit("digester", "S_gas_ch4", 10.0, basis="max"), (1.0, 2.0)
+    t, _, values, *_ = limit_inputs(plant, sol, params, limit, window)
+    np.testing.assert_array_equal(t, [1.0, 2.0])
+    np.testing.assert_array_equal(values, methane[1:])
+    settings = EvaluationSettings(
+        channels=("S_gas_ch4",), roles={"effluent": "digester"}, limits=(limit,), window=window
+    )
+    ev = evaluate_plant(plant, sol, settings=settings)
+    assert ev.compliance[0].value == methane[1:].max()
+    # The feed is constant, so the flow-weighted mean over two times is theirs.
+    assert ev.effluent["S_gas_ch4"]["mean"] == pytest.approx(methane[1:].mean(), rel=1e-9)
+
+
+def test_streams_without_the_state_give_the_liquid_and_refuse_the_headspace(digester):
+    """Results that hold the streams but not the state (a study with ``states:
+    none``) give ``S_IN`` of ``"digester"`` as the outlet's, and refuse its
+    ``S_gas_ch4`` naming ``digester.effluent``, which then reads the outlet's 0."""
+    plant, sol = digester
+    params = plant.default_parameters()
+    streams = {"digester": sol.stream("digester")}
+
+    def inputs(stream, channel):
+        limit = Limit(stream, channel, 10.0)
+        return streams_limit_inputs(plant, sol.t, streams, params, limit)[2]
+
+    np.testing.assert_array_equal(inputs("digester", "S_IN"), _state(plant, sol, "S_IN"))
+    with pytest.raises(ValueError, match=r"Name 'digester\.effluent' to read the outlet alone"):
+        inputs("digester", "S_gas_ch4")
+    np.testing.assert_array_equal(inputs("digester.effluent", "S_gas_ch4"), 0.0)
+
+    settings = EvaluationSettings(
+        channels=("S_IN",), limits=(Limit("digester", "S_gas_ch4", 10.0),)
+    )
+    with pytest.raises(ValueError, match=r"or save every unit's state"):
+        evaluate_streams(plant, sol.t, streams, settings=settings)
 
 
 def test_a_stateless_unit_s_name_reads_its_outlet(asm1):

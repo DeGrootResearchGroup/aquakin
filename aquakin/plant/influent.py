@@ -37,7 +37,7 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.result_files import split_unit, standard_row
+from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
 from aquakin.utils.units import (
     check_time_unit,
@@ -508,7 +508,7 @@ def read_influent_csv(
     column_order : list[str], optional
         Positional column layout, used when ``column_map`` is not given. The
         first column is time ``t``, the column named ``"Q"`` is the flow, and
-        every other name must be a species the model declares. Defaults to the
+        the others are the species the model declares. Defaults to the
         standard BSM1 ordering. A header row that names ``t``, ``Q`` and
         otherwise only ``T`` and the model's species (as
         :func:`write_influent_table` writes it, or with units, as
@@ -516,8 +516,10 @@ def read_influent_csv(
         gives the layout itself: its columns are read by name, in the units
         it states (a flow stating none beside a time that does is in m3 per
         that time unit), and a ``column_order`` that disagrees with it is
-        refused. A header of other names is skipped and the columns are read
-        by position.
+        refused. A header with none of the model's species is skipped and the
+        columns are read by position. One that mixes them with other
+        names, or names them but no ``t`` or no ``Q``, is refused unless ``column_order`` (or ``column_map``) says what the
+        columns are; a ``column_order`` name that is no species is not read.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
         SCADA export) -- no renaming the file. Roles are ``"t"``, ``"Q"``,
@@ -554,8 +556,13 @@ def read_influent_csv(
     ValueError
         If a row has more or fewer fields than there are columns (a blank cell
         counts as a field), a column read holds a blank or non-numeric field,
-        ``column_order`` disagrees with a header naming the columns, or
-        ``units`` gives a column another unit than the header states.
+        ``column_order`` disagrees with a header naming the columns, the header
+        mixes the model's species with unknown names or lacks ``t`` or ``Q``
+        beside them and neither ``column_order`` nor ``column_map`` is given, or ``units`` gives a
+        column another unit than the header states. If a column that is read
+        (``t``, ``Q``, ``T``, a species, or one ``column_map`` points at) is
+        named twice, in the header or in ``column_order``: which of the two is
+        meant cannot be known.
     """
     p = Path(path)
     if not p.is_file():
@@ -650,7 +657,8 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     Raises
     ------
     ValueError
-        If ``t`` or ``Q`` is missing, or a column is neither ``T`` nor a species.
+        If ``t`` or ``Q`` is missing, a column is neither ``T`` nor a species,
+        or a column is there twice.
     """
     p = Path(path)
     if not p.is_file():
@@ -659,6 +667,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     for required in ("t", "Q"):
         if required not in header:
             raise ValueError(f"influent table {p} has no '{required}' column")
+    refuse_repeated(f"influent table {p}", header)
     pos = {name: i for i, name in enumerate(header)}
     unknown = [h for h in header if h not in ("t", "Q", "T") and h not in model.species_index]
     if unknown:
@@ -706,6 +715,9 @@ def _influent_from_text(
         return _influent_from_column_map(
             text, model, column_map, fractions, delimiter, source, units
         )
+    if column_order is not None:
+        read = {"t", "Q", "T", *model.species}
+        refuse_repeated(f"column_order for influent source {source}", column_order, read)
     rows = []
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
@@ -813,8 +825,12 @@ def _order_from_header(
     species is the layout: its columns are read by name. A name may state its
     unit as :func:`~aquakin.utils.result_files.unit_header` writes it
     (``SI [g_COD/m3]``, as ``StreamSeries.to_csv`` heads its columns), and
-    :func:`write_influent_table` writes bare names. A header of other names is
-    only skipped, and the columns are read by position, in ``column_order``.
+    :func:`write_influent_table` writes bare names. A header with none of the
+    model's species is only skipped, and the columns are read by position, in
+    ``column_order``. One that mixes species with unknown names is most likely
+    a mistake (a renamed column, another model's species), and one that names
+    species but no ``t`` or ``Q`` cannot be read by name, so either is refused
+    unless ``column_order`` says what each column is.
 
     The units are those a column states other than the model's own (the data
     are converted from them). A flow stating none, beside a time that states
@@ -831,12 +847,38 @@ def _order_from_header(
     ------
     ValueError
         If ``column_order`` is given and disagrees with a header that names
-        the columns.
+        the columns, or is not given and the header repeats a column, or names
+        some of the model's species but mixes them with names it does not know
+        or lacks ``t`` or ``Q``.
     """
     names, stated = zip(*(split_unit(h) for h in header), strict=True)
     names = list(names)
     known = {"t", "Q", "T", *model.species}
-    if not {"t", "Q"} <= set(names) or not set(names) <= known:
+    unknown = [n for n in names if n not in known]
+    missing = [n for n in ("t", "Q") if n not in names]
+    names_species = not set(model.species).isdisjoint(names)
+    if missing and not unknown and column_order is None and names_species:
+        raise ValueError(
+            f"Influent source {source} has a header that names species of model "
+            f"'{model.name}' but no {' or '.join(map(repr, missing))} column. Add what is "
+            f"missing, or pass column_order= with a name for every column in the file's "
+            f"order if the header is wrong."
+        )
+    if unknown and column_order is None and names_species:
+        raise ValueError(
+            f"Influent source {source} has a header that mixes species of model "
+            f"'{model.name}' with names it does not know: {unknown}. Rename those "
+            f"columns to 't', 'Q', 'T' or a species, or remove them, to read the file "
+            f"by its names; or pass column_order= with a name for every column in the "
+            f"file's order, or column_map= with the header name of 't', 'Q' and each "
+            f"species to read."
+        )
+    if unknown or missing:
+        return column_order, {}
+    if column_order is None:
+        refuse_repeated(f"Influent source {source}", names)
+    elif len(set(names)) < len(names):
+        # The header cannot say which of its repeated columns is meant.
         return column_order, {}
     if column_order is not None and list(column_order) != names:
         raise ValueError(
@@ -957,6 +999,7 @@ def _influent_from_column_map(
     )
 
     header, data = _parse_named_table(text, delimiter, columns=set(column_map.values()))
+    refuse_repeated(f"Influent source {source}", header, set(column_map.values()))
     pos = {name: i for i, name in enumerate(header)}
 
     def col(role: str):
@@ -1041,9 +1084,11 @@ def load_bsm1_influent(profile: str, model: CompiledModel) -> InfluentSeries:
             f"BSM1 influent file 'BSM1_{profile}.csv' not found in package data."
         )
     # Parse the package data directly from text -- no temporary-file round-trip.
+    # The layout is given, so a model with only some of the ASM1 species reads it.
     return _influent_from_text(
         resource.read_text(encoding="utf-8"),
         model,
+        column_order=_BSM1_COLUMN_ORDER,
         source=f"BSM1_{profile}.csv",
         units=_declared_for(model, _BSM1_INFLUENT_UNITS),
     )

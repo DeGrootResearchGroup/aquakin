@@ -668,6 +668,194 @@ def test_read_influent_csv_refuses_a_column_order_the_header_contradicts(asm1, t
         read_influent_csv(path, asm1, column_order=[*_BSM1_COLUMN_ORDER, "T"])
 
 
+def _mixed_header_table(asm1, tmp_path):
+    """A table of :func:`_distinct_feed` in the BSM1 column count, with the
+    header's ``SNH`` misspelled ``NH4`` (``t,Q,SI,...`` order, not BSM1's)."""
+    import dataclasses
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = dataclasses.replace(_distinct_feed(asm1), T=None)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    header, rest = path.read_text().split("\n", 1)
+    path.write_text(header.replace("SNH", "NH4") + "\n" + rest)
+    return feed, path
+
+
+def _same_feed(series, feed):
+    import numpy as np
+
+    for field in ("t", "Q", "C"):
+        np.testing.assert_array_equal(getattr(series, field), getattr(feed, field))
+
+
+def test_a_header_mixing_species_with_unknown_names_is_refused(asm1, tmp_path):
+    """One misspelled species in an otherwise named header is refused, naming
+    it (issue #1688): the file used to be read in the BSM1 order, so the flow
+    came from the ``SALK`` column. Each remedy the message gives (rename the
+    column, ``column_order``, ``column_map``) reads the feed as written."""
+    feed, path = _mixed_header_table(asm1, tmp_path)
+    with pytest.raises(ValueError, match=r"names it does not know: \['NH4'\]\. Rename") as err:
+        read_influent_csv(path, asm1)
+    assert "column_order=" in str(err.value) and "column_map=" in str(err.value)
+
+    order = ["t", "Q", *asm1.species]
+    _same_feed(read_influent_csv(path, asm1, column_order=order), feed)
+    mapping = {name: name for name in order} | {"SNH": "NH4"}
+    _same_feed(read_influent_csv(path, asm1, column_map=mapping), feed)
+    path.write_text(path.read_text().replace("NH4", "SNH"))
+    _same_feed(read_influent_csv(path, asm1), feed)
+
+
+@pytest.mark.parametrize("missing", ["t", "Q"])
+def test_a_header_of_species_without_t_or_q_is_refused(asm1, tmp_path, missing):
+    """``t, <species>, T`` has as many columns as the BSM1 order, so without
+    ``Q`` the temperature used to be read as the flow (and without ``t`` the
+    flow as the time). The missing column is named; adding it, or giving a
+    ``column_order`` for a header that is wrong, reads the feed as written."""
+    import numpy as np
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = _distinct_feed(asm1)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    whole = path.read_text()
+    rows = [line.split(",") for line in whole.splitlines()]
+    drop = rows[0].index(missing)
+    path.write_text("\n".join(",".join(r[:drop] + r[drop + 1 :]) for r in rows) + "\n")
+    with pytest.raises(ValueError, match=f"no '{missing}' column. Add what is missing"):
+        read_influent_csv(path, asm1)
+    path.write_text(whole)
+    _same_feed(read_influent_csv(path, asm1), feed)
+
+    # The column is there but headed "T", beside the temperature's own "T".
+    path.write_text(whole.replace(f"{missing},", "T,", 1))
+    order = ["t", "Q", "T", *asm1.species]
+    with pytest.raises(ValueError, match=f"no '{missing}' column"):
+        read_influent_csv(path, asm1)
+    back = read_influent_csv(path, asm1, column_order=order)
+    _same_feed(back, feed)
+    np.testing.assert_array_equal(back.T, feed.T)
+
+
+def test_a_species_named_twice_in_place_of_another_is_refused(asm1, tmp_path):
+    """``SS`` twice and no ``SNH``: the repeated name is the fault, and is what
+    the error names."""
+    feed, path = _mixed_header_table(asm1, tmp_path)
+    path.write_text(path.read_text().replace("NH4", "SS"))
+    with pytest.raises(ValueError, match=r"more than one column 'SS' \(columns 4 and 12\)"):
+        read_influent_csv(path, asm1)
+
+
+def _repeated_ss_table(asm1, tmp_path):
+    """A table of :func:`_distinct_feed` with a second, different ``SS`` last."""
+    import dataclasses
+
+    from aquakin.plant.influent import write_influent_table
+
+    feed = dataclasses.replace(_distinct_feed(asm1), T=None)
+    path = write_influent_table(feed, tmp_path / "inf.csv")
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join([lines[0] + ",SS", *(line + ",99" for line in lines[1:])]) + "\n")
+    return feed, path
+
+
+def test_a_repeated_column_is_refused_however_the_influent_is_read(asm1, tmp_path):
+    """``SS`` twice beside every other species (issue #1806): by header and
+    ``column_order`` the first was read, through a ``column_map`` and
+    ``read_influent_table`` the last. All four name the column and both its
+    positions; renaming the one not meant reads the feed as written."""
+    from aquakin.plant.influent import read_influent_table
+
+    feed, path = _repeated_ss_table(asm1, tmp_path)
+    order = ["t", "Q", *asm1.species]
+    message = r"inf\.csv has more than one column 'SS' \(columns 4 and 16\)"
+    reads = {
+        "header": lambda: read_influent_csv(path, asm1),
+        "table": lambda: read_influent_table(path, asm1),
+        "map": lambda: read_influent_csv(path, asm1, column_map={n: n for n in order}),
+        "order": lambda: read_influent_csv(path, asm1, column_order=[*order, "SS"]),
+    }
+    for read in reads.values():
+        with pytest.raises(ValueError, match=message):
+            read()
+    # A column_order that tells the two apart says which one is meant.
+    _same_feed(read_influent_csv(path, asm1, column_order=[*order, "old_SS"]), feed)
+    path.write_text(path.read_text().replace(",SS\n", ",old_SS\n"))
+    _same_feed(read_influent_csv(path, asm1, column_map={n: n for n in order}), feed)
+
+
+def test_a_repeated_column_that_is_not_read_is_passed_over(asm1, tmp_path):
+    """Two ``comment`` columns a ``column_map`` does not use, and a repeated
+    placeholder in ``column_order``, leave no doubt about what is read."""
+    path = tmp_path / "lab.csv"
+    path.write_text("time,comment,flow,comment,NH4\n0,a,100,b,25\n1,a,101,b,26\n")
+    series = read_influent_csv(path, asm1, column_map={"t": "time", "Q": "flow", "SNH": "NH4"})
+    assert series.C[:, asm1.species_index["SNH"]].tolist() == [25.0, 26.0]
+
+    feed, table = _repeated_ss_table(asm1, tmp_path)
+    lines = table.read_text().splitlines()[1:]
+    table.write_text("\n".join(line + ",7" for line in lines) + "\n")
+    order = ["t", "Q", *asm1.species, "skip", "skip"]
+    _same_feed(read_influent_csv(table, asm1, column_order=order), feed)
+
+
+def test_an_extra_column_beside_the_species_is_refused_until_removed(asm1, tmp_path):
+    """A header naming every species and one more column (``TSS [g/m3]``) is
+    refused by that name; with the column removed, or named in
+    ``column_order``, the feed reads as written."""
+    feed, path = _mixed_header_table(asm1, tmp_path)
+    named = path.read_text().replace("NH4", "SNH").splitlines()
+    extra = [line + tail for line, tail in zip(named, (",TSS [g/m3]", ",7", ",8"), strict=True)]
+    path.write_text("\n".join(extra) + "\n")
+    with pytest.raises(ValueError, match=r"names it does not know: \['TSS'\]"):
+        read_influent_csv(path, asm1)
+    order = ["t", "Q", *asm1.species, "TSS"]
+    _same_feed(read_influent_csv(path, asm1, column_order=order), feed)
+    path.write_text("\n".join(named) + "\n")
+    _same_feed(read_influent_csv(path, asm1), feed)
+
+
+def test_a_header_of_only_t_q_and_unknown_names_is_read_by_position(asm1, tmp_path):
+    """``t`` and ``Q`` are not species, so a header naming them beside only
+    unknown names holds no species and is still read in the BSM1 order."""
+    from aquakin.plant.influent import _BSM1_COLUMN_ORDER
+
+    feed = _distinct_feed(asm1)
+    n = asm1.n_species
+    rows = [
+        ",".join(str(float(v)) for v in (feed.t[i], *feed.C[i], feed.Q[i])) for i in range(2)
+    ]
+    assert ["t", *asm1.species, "Q"] == _BSM1_COLUMN_ORDER
+    path = tmp_path / "foreign.csv"
+    path.write_text("\n".join([",".join(["t", *(f"x{i}" for i in range(n)), "Q"]), *rows]) + "\n")
+    _same_feed(read_influent_csv(path, asm1), feed)
+
+
+def test_the_bsm_files_load_for_a_model_with_some_of_their_species(asm1):
+    """The BSM files' columns are known, so a model declaring only some of
+    their species still loads them: each of its species has the full model's
+    values."""
+    import types
+
+    import numpy as np
+
+    kept = ["SS", "SNH"]
+    small = types.SimpleNamespace(
+        name="small",
+        species=kept,
+        n_species=len(kept),
+        species_index={sp: i for i, sp in enumerate(kept)},
+        species_units={sp: asm1.species_units[sp] for sp in kept},
+        time_unit=asm1.time_unit,
+    )
+    columns = [asm1.species_index[sp] for sp in kept]
+    for load in (load_bsm1_influent, load_bsm2_influent):
+        full, part = load("dry", asm1), load("dry", small)
+        np.testing.assert_array_equal(part.C, full.C[:, columns])
+        np.testing.assert_array_equal(part.Q, full.Q)
+
+
 def _distinct_stream(model, time_unit=None):
     """:func:`_distinct_feed`'s samples as a ``StreamSeries`` (no temperature),
     on ``time_unit``'s clock when given."""

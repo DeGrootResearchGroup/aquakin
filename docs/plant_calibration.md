@@ -76,9 +76,9 @@ result.params_named
 
 Fit against several streams at once with
 `observables=[PlantObservable(...), ...]`, fit initial states of the assembled
-plant with `free_ic=FreeICConfig([...])`, and run a joint multi-batch fit by
-passing list-valued `observations`, `t_obs` and `y0`. How well the fitted
-values are determined, and how to report them, works as for a reactor
+plant with `free_ic=FreeICConfig([...])` (alone, when `free_params` is empty),
+and run a joint multi-batch fit by passing list-valued `observations`, `t_obs`
+and `y0`. How well the fitted values are determined, and how to report them, works as for a reactor
 ([Uncertainty and model comparison](fit_uncertainty.md)); the plant tools for
 it are below.
 

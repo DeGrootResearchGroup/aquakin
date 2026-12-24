@@ -89,6 +89,12 @@ STATES = [
 ]
 
 
+@pytest.mark.verifies(
+    "asm3_2step_n2o",
+    source="Pocquet et al. 2016, the two-pathway AOB model",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))
@@ -100,6 +106,12 @@ def test_the_n2o_processes_are_pocquets(T, state, scaled):
 NHX = "asm3_2step_n2o_nhx"
 
 
+@pytest.mark.verifies(
+    "asm3_2step_n2o_nhx",
+    source="Pocquet et al. 2016, the two-pathway AOB model, with the AMO step on total ammonium",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

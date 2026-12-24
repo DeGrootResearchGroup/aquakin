@@ -28,6 +28,28 @@ def _free_ic_fields(free_ic) -> tuple[list | None, tuple | dict, float | None]:
     raise TypeError(f"free_ic must be a FreeICConfig or None; got {type(free_ic).__name__}.")
 
 
+def _check_frees_something(free_params, free_ic) -> None:
+    """Refuse a fit or design that estimates nothing.
+
+    Either free rate parameters or free initial pools will do. The one pool of
+    a ``fixed_total`` "split" is its own total, so it is held, not estimated.
+    Shared by the reactor and plant fits and Fisher informations.
+
+    Raises
+    ------
+    ValueError
+        If there is neither a free parameter nor a free initial pool.
+    """
+    pools = len(_free_ic_fields(free_ic)[0] or [])
+    if free_ic is not None and free_ic.fixed_total:
+        pools -= 1
+    if not free_params and pools <= 0:
+        raise ValueError(
+            "Nothing to estimate: free_params must be non-empty, unless "
+            "free_ic=FreeICConfig([...]) names the initial pools to estimate."
+        )
+
+
 def _per_species_ic_bounds(species, bounds) -> tuple[np.ndarray, np.ndarray]:
     """``(lo, hi)`` arrays, one entry per fitted pool, from a shared ``(lo, hi)``
     pair or a ``{species: (lo, hi)}`` dict (missing species get the default).

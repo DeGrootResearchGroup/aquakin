@@ -19,10 +19,10 @@ here is not untested: it carries the published model's record.
 
 - **Verified** rate by rate against the published equations, except `asm1`
   and `adm1` (against the BSM benchmarks) and `asm1_ammonia_limitation`
-  (against `asm1`). In part only: `uv_h2o2`'s radical chemistry,
-  `ozone_bromate`'s lumped reactions, the precipitation rate law (25 °C) and
-  the anammox and comammox additions; `wats_sewer` and the N₂O models with
-  named departures.
+  (against `asm1`). In part only: `adm1` (the benchmark's steady state),
+  `uv_h2o2`'s radical chemistry, `ozone_bromate`'s lumped reactions,
+  `wats_sewer` without its pH, the precipitation rate law (25 °C) and the
+  anammox and comammox additions; the N₂O models with named departures.
 - **Validated in the literature** at pilot or full scale: `asm1`, `asm3`,
   `asm2d_tud`, `asm3_biop`, `asm3_2step` and `adm1`; in laboratory reactors,
   the two-pathway N₂O model and comammox's structure.
@@ -97,12 +97,12 @@ Each model links to its page. "Here" is aquakin's own comparison.
 | [`asm3_2step_comammox`](vv_asm3_2step_comammox.md) | comammox ammonium affinity; not rates at 37 °C | inherited processes rate by rate; affinity | in the literature: its structure in a laboratory reactor (Mehrani et al. 2021); here: **own source**, Kits's culture, rate 5.6 times high |
 | [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | rate by rate (the AOB processes) | in the literature: the authors' own SBR; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
 | [`asmn_n2o`](vv_asmn_n2o.md) | N₂O with ASMN | rate by rate | in the literature: its parts, not the combination; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
-| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here: no measured comparison |
+| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester steady state | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here: no measured comparison |
 | [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
 | [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none found of this structure; here: compared, misses Szabó's jar tests |
 | [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol); at full scale (Audenaert) its H₂O₂ consumption misses, radical chemistry untested |
 | [`ozone_bromate`](vv_ozone_bromate.md) | bromate from ozonated bromide, pH 5–8.5; not low-bromide water, nor natural water unchecked | elementary reactions and ozone decay rate by rate | in the literature: the authors' batches; here: **own source**, the same batches, bromate about a fifth high |
-| [`wats_sewer`](vv_wats_sewer.md) | sulfide in sewers; carbon processes in part | rate by rate, with named departures | in the literature: a field study (Nielsen et al. 2008); here: **independent** (carbon, two checks) and own source (sulfide) |
+| [`wats_sewer`](vv_wats_sewer.md) | sulfide in sewers; carbon processes in part | rate by rate, except the pH | in the literature: a field study (Nielsen et al. 2008); here: **independent** (carbon, two checks) and own source (sulfide) |
 
 ## Sources
 

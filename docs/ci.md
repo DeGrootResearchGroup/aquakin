@@ -439,7 +439,7 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.14; validation: 4 shards, 3.12). The
+  ~1/N (slow: 8 shards, 3.14; validation: 8 shards, 3.12). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
   tests — else evenly by count; duration-balancing evens the wall time.) **But
@@ -518,6 +518,13 @@ nor concentrating it in a few files makes the whole suite fast.
   deliberately does **not** re-run the fast shards / smoke (they already ran on
   the latest commit) and does not cancel an in-progress run; the `fast gate`
   job itself re-runs, re-reading the labels and accepting the skipped shards.
+  Its last step then waits for the push run of the same commit
+  (`scripts/check_push_run.py`) and passes only if the lint, type and test jobs
+  passed there: GitHub reads the newest gate, so without this any label would
+  turn a red or unfinished PR green (#1792). It waits rather than fails while
+  they run, because a failure would outlast the push run's green. If a failed push
+  run is re-run and passes, the label run's gate is still red: re-run that too,
+  or add a label again.
   The slow suites start only for the `full-ci` label's own event (and for each
   push while the PR carries it), not when another label is added later.
   - **Label runs never cancel each other.** GitHub reads a required check from
@@ -623,12 +630,16 @@ order).
 - **`issue progress`** (each push to `main`) runs `scripts/issue_progress.py`:
   it finds the PR the pushed commit merged and ticks the steps each of its
   `Part of` lines names, notes the PR on them, and comments what remains. When
-  none remains it labels the issue `ready-to-close`; closing is the owner's.
+  that leaves none, it closes the issue as completed: the owner accepted the
+  work by merging it, and can reopen the issue. Any unticked checkbox keeps the
+  issue open, and so does a PR that names a step the checklist does not have.
   It runs on the push, not on the PR's `closed` event, because the only form of
   that event with a write token, `pull_request_target`, is blocked on a public
-  repository unless an Actions policy allows it. It has no concurrency group, since a group
-  cancels a pending run when a third arrives; two merges editing one issue in
-  the same seconds can lose a tick, which the audit then lists.
+  repository unless an Actions policy allows it. Merges are recorded
+  one at a time (`concurrency` with `queue: max`, which cancels no waiting run),
+  so two that finish an issue's last steps together both tick, and the later one
+  closes it. An edit by hand in the same seconds can still lose a tick, which
+  the audit then lists.
 - **`issue audit`** (weekly, Monday 05:37 UTC, and on demand) runs
   `scripts/audit_issues.py --write`, which rewrites the description of the
   issue labelled `issue-hygiene` with:
@@ -637,9 +648,11 @@ order).
   - steps a merged PR said it finished that are unticked;
   - unticked steps merged PRs worked on `(in part)` that no open PR names;
   - an epic's unticked items (`- [ ] #N`) whose issue is closed;
-  - a report issue (its title ends in the date it covers, such as
-    `CI health: week of 2026-12-15`) with a newer open one of the same kind, or
-    whose issues are all closed;
+  - a report issue with a newer open one of the same kind; its title ends in the
+    day or month it covers, such as `CI health: week of 2026-12-15` or
+    `Rule audit: November 2026`. A weekly report is also listed when every issue
+    it names is closed; a monthly audit is not, since it names finished work as
+    evidence;
   - issues quiet for 30 days, open issues without exactly one `type` label, and
     labels on GitHub that differ from `.github/labels.toml`.
 
@@ -659,8 +672,8 @@ only when code is pushed, and a description edit pushes nothing.
 group: one `type` on every issue (`bug`, `enhancement`, `refactor`,
 `documentation`, `testing`, `question`); optional `area:*` labels named after the
 packages, and `area:ci` for the workflows and their scripts; the `parity` theme;
-GitHub's triage labels; the labels the issue scripts apply (`issue-hygiene`, the `weekly-*` labels, `ready-to-close`,
-`needs-type`); and the
+GitHub's triage labels; the labels the issue scripts apply (`issue-hygiene`, the
+`weekly-*` labels, `needs-type`); and the
 `pull-request` labels `ci.yml` reads by name. A pull request carries only the
 last kind, since its issue carries the type. No label is named after the review
 that found its issues. `python scripts/sync_labels.py --repo owner/name` prints

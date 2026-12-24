@@ -51,7 +51,6 @@ def test_the_labels_the_issue_scripts_apply_are_declared_in_their_group():
     assert groups[load_script("audit_issues").LABEL] == "report"
     weekly = load_script("weekly_issue")
     assert {groups.get(weekly.label(c)) for c in weekly.CHECKS} == {"report"}
-    assert groups[load_script("issue_progress").READY_LABEL] == "status"
 
 
 def test_dependabot_applies_no_undeclared_label():

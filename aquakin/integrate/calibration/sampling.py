@@ -47,7 +47,11 @@ import numpy as np
 from scipy.special import ndtri
 from scipy.stats import rankdata
 
-from aquakin.integrate._transforms import dphysical_dunconstrained, from_unconstrained
+from aquakin.integrate._transforms import (
+    dphysical_dunconstrained,
+    from_unconstrained,
+    stack_scalars,
+)
 from aquakin.integrate.calibration.config import SamplerConfig
 from aquakin.integrate.calibration.coords import _joint_names
 from aquakin.integrate.calibration.multistart import _is_solve_failure, _optimizer_bounds
@@ -109,7 +113,7 @@ def _log_jacobian(problem: _CalibrationProblem, rate_thetas):
         )
         for i, t in enumerate(problem.transforms)
     ]
-    return jnp.sum(jnp.stack(terms))
+    return jnp.sum(stack_scalars(terms))
 
 
 def _check_prior_space(prior_space: str) -> None:

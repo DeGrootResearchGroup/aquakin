@@ -205,7 +205,8 @@ class CalibrationResult:
         When ``free_ic`` is used, the fitted free initial pools per dataset, by
         species name. ``None`` if no initial conditions were fit.
     joint_cov : jnp.ndarray, optional
-        With ``LaplaceConfig(include_ic=True)`` and fitted pools, the joint
+        With ``LaplaceConfig(include_ic=True)`` and fitted pools, or a Laplace
+        posterior of a fit of the pools alone (no free rate), the joint
         covariance of the rate parameters and the fitted pools in unconstrained
         space (pools in log space), ordered as ``joint_names``. ``None``
         otherwise.
@@ -217,15 +218,15 @@ class CalibrationResult:
     ic_named_std : list[dict[str, float]], optional
         Marginal std devs of the fitted pools in physical units, per dataset
         and by species (same layout as ``ic_named``). Only with
-        ``include_ic=True``.
+        ``include_ic=True`` or a fit of the pools alone.
     ic_fractions : list[dict[str, float]], optional
         With ``FreeICConfig(fixed_total=True)``, the fitted split of each
         dataset's total, as fractions summing to 1, by species. ``None``
         otherwise.
     ic_fractions_std : list[dict[str, float]], optional
         Std devs of ``ic_fractions`` (delta method from the joint covariance of
-        the log-ratio coordinates). Only with ``fixed_total`` and
-        ``include_ic=True``.
+        the log-ratio coordinates). Only with ``fixed_total``, and
+        ``include_ic=True`` or a fit of the pools alone.
     at_bound : dict[str, str]
         The fitted quantities that ended on an optimiser bound, mapped to
         ``"lower"`` or ``"upper"``: free rate parameters by name and fitted
@@ -369,12 +370,18 @@ class CalibrationResult:
         Raises
         ------
         ValueError
-            If there is no Laplace posterior, or it has no positive-variance
-            direction.
+            If there is no Laplace posterior, it has no positive-variance
+            direction, or the fit freed no rate parameter.
         """
         if self.posterior_cov is None:
             raise ValueError(
                 "posterior_draws requires a Laplace posterior; call calibrate(..., laplace=True)."
+            )
+        if not self.parameter_names:
+            raise ValueError(
+                "This fit freed only initial pools, and Laplace draws are of the rate "
+                "parameters. For draws of the pools use aquakin.sample_posterior "
+                "(a loss='nll' fit), which returns them as ic_draws."
             )
         warn_unscaled_posterior(self, "posterior_draws")
         names = self.parameter_names

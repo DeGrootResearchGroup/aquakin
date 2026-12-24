@@ -105,6 +105,12 @@ def corr():
     )
 
 
+@pytest.mark.verifies(
+    "asm3_biop",
+    source="Rieger et al. 2001, Tables 3, 4, 7 and 8",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

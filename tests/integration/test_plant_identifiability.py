@@ -628,6 +628,57 @@ def test_free_ic_matches_closed_form(plant, mode):
     assert fim.values == pytest.approx({K1: 0.2, "ic[0].tank.A": a0})
 
 
+@pytest.mark.parametrize("mode", ["forward", "reverse"])
+def test_pools_alone_match_closed_form(plant, mode):
+    """With no free parameter the information is the log-pool entry alone,
+    ``sum (A0 dA/dA0 / sigma)^2``, and a sensor set is ranked by it."""
+    kw = dict(t_span=(0.0, 20.0), y0=_with_pools(plant, a0=1.5), mode=mode,
+              free_ic=aquakin.FreeICConfig(["tank.A"]))
+    fim = plant_fisher_information(plant, [("tank", ["A"])], T_OBS, [], sigma=SIGMA, **kw)
+    expected = np.sum((1.5 * _dpools(T_OBS)[:, 0, 0] / SIGMA) ** 2)
+    np.testing.assert_allclose(fim.matrix, [[expected]], rtol=1e-4)
+    assert fim.names == ["ic[0].tank.A"]
+    (score,) = plant_rank_sensor_sets(
+        plant, [SensorSet([("tank", ["A"])], sigma=SIGMA)], T_OBS, [], criterion="A", **kw
+    )
+    assert score.value == pytest.approx(1.0 / expected, rel=1e-4)
+
+
+def test_plant_fit_and_profile_of_a_pool_alone(plant):
+    """``Plant.calibrate`` with no free parameter fits the tank's initial A: the
+    effluent is linear in it (:func:`_effluent_A`), so the pool and its standard
+    deviation are the linear least-squares ones of the noisy data. The profile
+    of ``k1`` over the pool alone re-fits it at each grid point the same way."""
+    t = np.asarray(T_OBS)
+    noise = SIGMA * np.random.default_rng(0).standard_normal(t.shape)
+    obs = np.asarray(_effluent_A(0.2, T_OBS, a0=1.5)) + noise
+
+    def linear(k1):
+        e = np.exp(-(DIL + k1) * t)
+        base = np.asarray(_effluent_A(k1, T_OBS, a0=0.0))
+        a0 = float(e @ (obs - base) / (e @ e))
+        return a0, SIGMA / np.sqrt(e @ e), np.sum((base + a0 * e - obs) ** 2) / (2 * SIGMA**2)
+
+    kw = dict(
+        target="tank", observed_channels=["A"], y0=plant.initial_state(), t_span=(0.0, 20.0),
+        loss="nll", sigma=SIGMA, free_ic=aquakin.FreeICConfig(["tank.A"]),
+        optimizer=aquakin.OptimizerConfig(method="gauss_newton", tol=1e-10),
+    )
+    fit = plant.calibrate(obs, T_OBS, [], laplace=True, **kw)
+    a0, sd, _ = linear(0.2)
+    assert fit.ic_named[0]["tank.A"] == pytest.approx(a0, rel=1e-4)
+    assert fit.ic_named_std[0]["tank.A"] == pytest.approx(sd, rel=1e-3)
+    assert fit.params_named == {}
+
+    grid = np.array([0.19, 0.2, 0.21])
+    prof = plant_profile_likelihood(plant, obs, T_OBS, [K1], grid=grid, profile_param=K1, **kw)
+    want = [linear(k) for k in grid]
+    np.testing.assert_allclose([f.ic_named[0]["tank.A"] for f in prof.fits],
+                               [w[0] for w in want], rtol=1e-4)
+    sse = np.array([w[2] for w in want])
+    np.testing.assert_allclose(prof.delta_loss, sse - sse.min(), atol=1e-2)
+
+
 def test_free_ic_forward_and_reverse_agree_over_two_runs(net, plant):
     """Over two runs each run has its own pools: their columns are blocks no
     other run's rows reach, the rates' information adds, each run's pool block

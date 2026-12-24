@@ -4,10 +4,14 @@ Run on each push to ``main``. It finds the pull request the pushed commit
 merged (none for a direct push) and, for each ``Part of #N: step k`` reference in
 its description (``scripts/_issue_refs.py``) it ticks step k in issue N, notes
 the pull request on the step, and comments which steps it finished and which
-remain. A reference marked ``(in part)`` ticks nothing and says so. When no step
-is left unticked, it labels the issue ``ready-to-close`` rather than closing it:
-closing an issue is the owner's decision. ``Closes #N`` needs nothing here
-(GitHub closes the issue), nor does ``No issue:``.
+remain. A reference marked ``(in part)`` ticks nothing and says so. ``Closes #N``
+needs nothing here (GitHub closes the issue), nor does ``No issue:``.
+
+A merge that ticks an issue's last step closes it: the owner accepted the work
+by merging it, and can reopen the issue. Every checkbox of the description
+counts as a step, so an unticked one keeps the issue open whatever it says. The
+issue also stays open when the pull request names a step the checklist does not
+have, since the two disagree about what the work was.
 
 Usage::
 
@@ -25,8 +29,6 @@ import argparse
 import sys
 
 from _issue_refs import GitHub, checklist, parse_references, remaining, tick
-
-READY_LABEL = "ready-to-close"
 
 
 def record(ref, pr, github):
@@ -53,22 +55,24 @@ def record(ref, pr, github):
     known = {s.number for s in checklist(body)}
     named = [n for n in ref.steps if n in known]
     steps = ", ".join(map(str, ref.steps))
+    missing = sorted(set(ref.steps) - known)
     if ref.in_part:
         message = f"#{pr} merged: worked on step(s) {steps}, left unticked."
     else:
         new_body = tick(body, named, pr)
         if new_body != body:
             github.edit_issue(ref.issue, body=new_body)
-            body = new_body
+            # Read back, not assumed: someone may have added a step, or written
+            # over these ticks, since the first read.
+            body = github.issue(ref.issue).get("body") or ""
         message = f"#{pr} merged: step(s) {steps} ticked."
-    missing = sorted(set(ref.steps) - known)
     if missing:
         message += f" The issue has no step {', '.join(map(str, missing))}: check its checklist."
     left = remaining(checklist(body))
     message += f" Remaining: {left}."
-    if left == "none":
-        github.add_label(ref.issue, READY_LABEL)
-        message += f" Every step is ticked, so this issue is labelled `{READY_LABEL}` for the owner to close."
+    if left == "none" and not missing and not ref.in_part:
+        github.edit_issue(ref.issue, state="closed", state_reason="completed")
+        message += " Every step is ticked, so this issue is closed. Reopen it if something is left, and add the step."
     github.comment(ref.issue, message)
     return message
 

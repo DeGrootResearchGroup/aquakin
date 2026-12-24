@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
 
@@ -49,12 +50,13 @@ def parse_model_yaml(text: str):
     return load_yaml(text)
 
 
-def _read_base(extends: str, base_dir, source: str):
+def _read_base(extends: str, base_dir, source: str, texts: Mapping[Path, str]):
     """Read a base model's YAML text for an ``extends:`` directive.
 
     ``extends`` is a shipped model *name* (resolved via the package
     resources), unless it contains a path separator or ends in ``.yaml``, in
     which case it is a path relative to the extending file's directory.
+    A file in ``texts`` is given that text in place of what it holds on disk.
     Returns ``(text, base_dir_for_that_file, base)``, ``base`` naming the base
     as :attr:`Source.bases <aquakin.core.provenance.Source.bases>` does.
     """
@@ -64,7 +66,9 @@ def _read_base(extends: str, base_dir, source: str):
             p = Path(base_dir) / p
         if not p.is_file():
             raise FileNotFoundError(f"{source}: extends: base file not found: {p}")
-        return p.read_text(encoding="utf-8"), p.parent, ("file", str(p.resolve()))
+        text = texts.get(p.resolve())
+        text = p.read_text(encoding="utf-8") if text is None else text
+        return text, p.parent, ("file", str(p.resolve()))
     resource = files("aquakin.models") / f"{extends}.yaml"
     if not resource.is_file():
         available = sorted(
@@ -78,7 +82,9 @@ def _read_base(extends: str, base_dir, source: str):
     return resource.read_text(encoding="utf-8"), None, ("shipped", extends)
 
 
-def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tuple[dict, tuple]:
+def _resolve_inheritance(
+    data: dict, source: str, base_dir, seen: tuple, texts: Mapping[Path, str]
+) -> tuple[dict, tuple]:
     """Resolve ``model.extends`` by merging onto the (recursively resolved)
     base mapping; apply ``remove:``. Returns a plain model mapping ready for
     schema validation, and the chain of bases it read, nearest first (see
@@ -96,7 +102,7 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
         return data, ()
     if extends in seen:
         raise ValueError(f"{source}: cyclic 'extends' chain: {' -> '.join(seen + (extends,))}.")
-    base_text, base_base_dir, base = _read_base(extends, base_dir, source)
+    base_text, base_base_dir, base = _read_base(extends, base_dir, source, texts)
     try:
         base_data = parse_model_yaml(base_text)
     except yaml.YAMLError as exc:
@@ -104,7 +110,7 @@ def _resolve_inheritance(data: dict, source: str, base_dir, seen: tuple) -> tupl
     if not isinstance(base_data, dict):
         raise ValueError(f"{source}: base model '{extends}' top-level YAML must be a mapping.")
     base_data, further = _resolve_inheritance(
-        base_data, f"base model '{extends}'", base_base_dir, seen + (extends,)
+        base_data, f"base model '{extends}'", base_base_dir, seen + (extends,), texts
     )
     if remove is not None:
         base_data = apply_remove(base_data, remove, source)
@@ -142,10 +148,12 @@ def resolve_extends(data: dict, source: str, base_dir=None) -> dict:
         If the chain is cyclic, a base is not a YAML mapping, or ``remove:`` is
         given without ``extends:``.
     """
-    return _resolve_inheritance(data, source, base_dir, seen=())[0]
+    return _resolve_inheritance(data, source, base_dir, (), {})[0]
 
 
-def resolve_model_data(text: str, source: str, base_dir=None) -> dict:
+def resolve_model_data(
+    text: str, source: str, base_dir=None, *, texts: Mapping[Path, str] | None = None
+) -> dict:
     """A model YAML's mapping with its ``extends`` chain merged in, not yet validated.
 
     Parameters
@@ -156,6 +164,9 @@ def resolve_model_data(text: str, source: str, base_dir=None) -> dict:
         A name for messages.
     base_dir : str or Path, optional
         The directory a relative ``extends:`` path is read from.
+    texts : mapping of pathlib.Path to str, optional
+        The text to read for a base file, by its resolved path, in place of what
+        it holds on disk: a base edited but not yet written.
 
     Returns
     -------
@@ -168,10 +179,12 @@ def resolve_model_data(text: str, source: str, base_dir=None) -> dict:
         If the text is not a YAML mapping, or its ``extends`` chain cannot be
         resolved.
     """
-    return _resolve_text(text, source, base_dir)[0]
+    return _resolve_text(text, source, base_dir, texts)[0]
 
 
-def _resolve_text(text: str, source: str, base_dir) -> tuple[dict, tuple]:
+def _resolve_text(
+    text: str, source: str, base_dir, texts: Mapping[Path, str] | None = None
+) -> tuple[dict, tuple]:
     """:func:`resolve_model_data`'s mapping and the ``extends`` chain it read."""
     try:
         data = parse_model_yaml(text)
@@ -179,7 +192,7 @@ def _resolve_text(text: str, source: str, base_dir) -> tuple[dict, tuple]:
         raise ValueError(f"Failed to parse YAML from {source}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"Top-level YAML in {source} must be a mapping, got {type(data).__name__}")
-    return _resolve_inheritance(data, source, base_dir, seen=())
+    return _resolve_inheritance(data, source, base_dir, (), texts or {})
 
 
 def model_fingerprint(text: str, source: str, base_dir=None) -> str:

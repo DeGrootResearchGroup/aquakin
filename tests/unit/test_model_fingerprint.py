@@ -14,7 +14,7 @@ SHIPPED = {
     "asm1_ammonia_limitation": "1e76fb7d73c08b60024dbcf3b5fc3fa0af9bf4cc272dd38c543a3e2716246075",
     "asm2d": "a7eb8c2568f3696a755ec61f5227864899c185cf3b4fb9c0af49f2191502c25c",
     "asm2d_chemp": "08de34dd6c8617925c00752f4457d4167aa502e023390d9f21291f9ee1fd4f85",
-    "asm2d_tud": "7998314d26fd1640c2fa43f0490e5c59f2552ed8120cbe63eff4a93e45eb34fa",
+    "asm2d_tud": "63a3343cd5b2fdf2873d131639b8fcd2a6e1afea4696c4d920f8118bbceaeb96",
     "asm3": "b0774605d1e8ad1ebbe20ef655ea5896b8b92e027b90ae6bcf5c04c81346227d",
     "asm3_2step": "2f5eb7da7cba48672831375cd3e9e9fb707926c9e4b1c71ffafd5caaae4b6d06",
     "asm3_2step_anammox": "628fa6d03cae6f2d056fc2c2002d6fb8032ed96feff463c0bb9e5b94d0d1ac93",
@@ -29,7 +29,7 @@ SHIPPED = {
     "precipitation_metal_phosphate_equilibrium": "86544def2c41d13b593f1fcae343def4e2e204169fe3a9cfe6205fa5e8e8003a",
     "precipitation_struvite_calcite": "130740007f884b49726dd10bc5532011cde7ca0bb4d33638f965b4e9ed274b6a",
     "uv_h2o2": "89aaf30f1c8f90fad3e90e84b66e3658e5ddc6059dc86a1ab381343aebd30a0f",
-    "wats_sewer": "0acadbec64c061ba32252db086657fcd695776e8bb5faacb2ac4e22186b3b686",}
+    "wats_sewer": "a7e6173e562ef454329a74ff04bbe5dec8667b959fbde6cc326e49acb0d6f55a",}
 
 
 def test_every_shipped_model_is_recorded():

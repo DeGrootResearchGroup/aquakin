@@ -20,10 +20,11 @@ from aquakin.plant import (
     SavedResults,
     load_results,
 )
+from aquakin.plant.results import PlantSolution
 from aquakin.plant.saved.index import IndexInputs, build_index, stream_units
-from aquakin.utils.result_files import read_trajectory
+from aquakin.utils.result_files import read_trajectory, write_trajectory
 from tests.helpers import single_cstr_plant, write_yaml
-from tests.one_unit_plants import one_unit_plant
+from tests.one_unit_plants import CASES, catalogue_kinds, one_unit_plant
 
 FEED = dict(SI=30.0, SS=69.5, XI=51.2, XS=202.32, XB_H=28.17, SNH=31.56, SND=6.95, XND=10.59)
 
@@ -213,3 +214,57 @@ def test_a_state_table_of_a_unit_the_plant_no_longer_has_is_left_unlabelled(solv
     assert tables["states/first"]["phases"]["first"]["SNH"] == "soluble"
     assert "units" not in tables["states/second"] and "phases" not in tables["states/second"]
     assert stream_units(None, ["first.out"]) == ({}, None)  # no flowsheet: no units
+
+
+def _labels(tables) -> dict:
+    """``{unit: {entry: (unit, phase)}}`` of the state tables of an index."""
+    out = {}
+    for name, table in tables.items():
+        if name.startswith("states/"):
+            (unit,) = table["groups"]  # the unit's entries are one group
+            out[unit] = {
+                entry: (table["units"][unit][entry], table["phases"][unit][entry])
+                for entry in table["groups"][unit]
+            }
+    return out
+
+
+@pytest.mark.parametrize("kind", catalogue_kinds())
+def test_every_state_entry_of_every_catalogue_unit_is_labelled(kind, tmp_path):
+    """#1798: an entry whose name holds a dot (a settler layer's, a film's, a
+    headspace's) had no unit or phase. Every entry of each unit kind's plant is
+    labelled as the unit's layout declares it, in a solution saved from a script
+    and in the index a simulate study builds from its flowsheet."""
+    from aquakin.core.units import prettify_units
+
+    assert kind in CASES, f"give {kind} a case in tests/one_unit_plants.py"
+    plant = one_unit_plant(kind).plant
+    y0 = np.asarray(plant.initial_state())
+    times = np.asarray([0.0, 0.5])
+    sol = PlantSolution(times, np.stack([y0, y0]), plant, params=plant.default_parameters())
+    want = {}
+    for unit in plant.state_names():
+        layout = plant.units[unit].state_layout()
+        if layout.names:
+            units = map(prettify_units, layout.units(plant.time_unit))
+            want[unit] = dict(
+                zip(layout.names, zip(units, layout.phases, strict=True), strict=True)
+            )
+    folder = sol.save(tmp_path / "run", boundaries=False)
+    assert _labels(load_results(folder).index["tables"]) == want
+
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    study = IndexInputs("simulate", ["u"], tmp_path / "flowsheet.yaml", "d")
+    assert _labels(build_index(folder, study)["tables"]) == want
+
+
+def test_a_stream_named_like_a_states_prefix_does_not_split_the_units_states(tmp_path):
+    """A study that names the outlet ``tank.film`` leaves the state table of a
+    unit ``tank`` whole; its stream table still groups by the outlet."""
+    folder = tmp_path / "run"
+    write_trajectory(folder / "states" / "tank.csv", [0.0, 1.0], {"tank.film.SS": [1.0, 2.0],
+                                                                  "tank.film.Q": [3.0, 4.0]})
+    write_trajectory(folder / "streams.csv", [0.0, 1.0], {"tank.film.SS": [1.0, 2.0]})
+    tables = build_index(folder, IndexInputs("simulate", ["tank.film"]))["tables"]
+    assert tables["states/tank"]["groups"] == {"tank": ["film.SS", "film.Q"]}
+    assert tables["streams"]["groups"] == {"tank.film": ["SS"]}

@@ -1,9 +1,9 @@
 # uv_h2o2
 
-**Verified** rate by rate against Liao & Gurol's radical chemistry, and
-against Wols & Hofman-Caris's own simulation. **Validated** on independent
-laboratory data (Wols & Hofman-Caris) and on its source data (Liao & Gurol).
-At full scale (Audenaert et al. 2011) its H₂O₂ consumption misses, as the
+**Verified in part**: rate by rate against Liao & Gurol's radical chemistry,
+and against Wols & Hofman-Caris's own simulation. **Validated** on independent
+laboratory data (Wols & Hofman-Caris) and on its source data (Liao & Gurol). At
+full scale (Audenaert et al. 2011) its H₂O₂ consumption misses, as the
 published model's does; its radical chemistry is untested there.
 
 Hydroxyl-radical oxidation in UV/H₂O₂ treatment: H₂O₂ photolysis, the radical

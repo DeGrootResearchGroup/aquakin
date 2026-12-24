@@ -508,7 +508,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     ev = PlantEvaluation(
         plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
     )
-    run = _SolvedRun(plant, params, ev, t, _solution_streams(plant, solution, params), solution)
+    lookup = _solution_streams(plant, solution, params)
+    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
     _effluent_and_limits(run, settings)
     if plant.time_unit in (None, "d"):
         ev.energy = _energy(run, settings)
@@ -565,7 +566,7 @@ def evaluate_streams(
     time_unit = plant.time_unit if time_unit is None else time_unit
     t, lookup = _windowed_streams(plant, t, streams, settings.window, time_unit)
     ev = PlantEvaluation(plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), time_unit)
-    run = _Run(plant, params, ev, t, lookup)
+    run = _Run(plant, params, ev, t, lookup, None)
     _effluent_and_limits(run, settings)
     ev.notes.append("energy and sludge: they need every unit's state, not only the streams")
     return _indices_and_money(run, settings)
@@ -673,13 +674,15 @@ def _cut(series, keep):
 class _Run:
     """What every part of an evaluation reads: the plant, the full parameter
     vector, the evaluation being filled, the (windowed) times and the stream
-    lookup."""
+    lookup, with the plant's flat states at the times (``None`` where only the
+    streams are known)."""
 
     plant: Plant
     params: jnp.ndarray
     ev: PlantEvaluation
     t: np.ndarray
     stream: Callable[[str], StreamSeries]
+    states: jnp.ndarray | None
 
 
 @dataclass(frozen=True)
@@ -753,7 +756,7 @@ def channel_series(plant, solution, params, stream: str, channels) -> tuple:
         If ``"BOD"`` is asked of a model whose BOD is not determined.
     """
     return stream_channels(
-        plant, _solution_streams(plant, solution, params), params, stream, channels
+        plant, _solution_streams(plant, solution, params), params, stream, channels, solution.state
     )
 
 
@@ -762,7 +765,7 @@ def _solution_streams(plant, solution, params) -> Callable[[str], StreamSeries]:
     return lambda name: plant.stream(solution, name, params)
 
 
-def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
+def stream_channels(plant, stream_of, params, stream: str, channels, states=None) -> tuple:
     """A stream's flow and channels, with their units, from a stream lookup.
 
     :func:`channel_series` over a solution; also over streams a run saved
@@ -778,6 +781,9 @@ def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
         The full parameter vector.
     stream : str
     channels : sequence
+    states : array-like, optional
+        The plant's flat state at the stream's times, as
+        :func:`~aquakin.plant.saved.writer.series_columns` takes it.
 
     Returns
     -------
@@ -790,7 +796,8 @@ def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
         If a channel cannot be measured on the stream's model, or
         ``stream_of`` has no such stream.
     ValueError
-        If ``"BOD"`` is asked of a model whose BOD is not determined.
+        If ``"BOD"`` is asked of a model whose BOD is not determined, or a
+        channel reads a unit's state and ``states`` is ``None``.
     """
     s = stream_of(stream)
     known, clock = plant_units(plant, [stream])
@@ -798,7 +805,8 @@ def stream_channels(plant, stream_of, params, stream: str, channels) -> tuple:
     others = [c for c in channels if c != _BOD]
     values = {}
     if others:
-        columns = series_columns(plant, stream_of, [PlantObservable(stream, tuple(others))], params)
+        observable = PlantObservable(stream, tuple(others))
+        columns = series_columns(plant, stream_of, [observable], params, states)
         names = [channel_name(c) for c in others]  # T in °C, as plant_units labels it
         columns = in_celsius("simulate", "measured", {"groups": {stream: names}}, columns)
         values = {
@@ -858,7 +866,9 @@ def _effluent(run: _Run, channels) -> dict:
     model = run.stream(stream).model
     if tuple(channels) == DEFAULT_CHANNELS:
         channels = _available(model, channels, run.ev.notes)
-    Q, values, units = stream_channels(run.plant, run.stream, run.params, stream, channels)
+    Q, values, units = stream_channels(
+        run.plant, run.stream, run.params, stream, channels, run.states
+    )
     clock = run.plant.time_unit
     out = {}
     for name, v in values.items():
@@ -1091,7 +1101,9 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
     """One limit on the solution."""
-    t, Q, values, unit, scale = _limit_series(run.plant, run.stream, run.t, run.params, limit)
+    t, Q, values, unit, scale = _limit_series(
+        run.plant, run.stream, run.t, run.params, limit, run.states
+    )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -1128,12 +1140,16 @@ def limit_inputs(plant, solution, params, limit: Limit, window=None) -> tuple:
     """
     solution = _windowed(solution, window)
     t = np.asarray(solution.t, dtype=float)
-    return _limit_series(plant, _solution_streams(plant, solution, params), t, params, limit)
+    lookup = _solution_streams(plant, solution, params)
+    return _limit_series(plant, lookup, t, params, limit, solution.state)
 
 
-def _limit_series(plant, stream_of, t, params, limit: Limit) -> tuple:
-    """:func:`limit_inputs` over a stream lookup at the times ``t``."""
-    Q, values, units = stream_channels(plant, stream_of, params, limit.stream, [limit.channel])
+def _limit_series(plant, stream_of, t, params, limit: Limit, states=None) -> tuple:
+    """:func:`limit_inputs` over a stream lookup at the times ``t``, with the
+    plant's flat ``states`` there when they are known."""
+    Q, values, units = stream_channels(
+        plant, stream_of, params, limit.stream, [limit.channel], states
+    )
     name = channel_name(limit.channel)
     unit, scale = units[name], 1.0
     if limit.basis == "load":

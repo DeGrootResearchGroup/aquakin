@@ -271,14 +271,55 @@ def test_a_merge_ticks_its_steps_and_comments_what_remains(capsys):
     assert "Remaining: 3." in capsys.readouterr().out
 
 
-def test_the_merge_that_leaves_nothing_unticked_labels_the_issue_ready_to_close():
-    body = STEPS.replace("- [ ] 3.", "- [x] 3.")
-    github = FakeGitHub([issue(5, body)])
-    _merge("Part of #5: steps 2, 7", github)
-    assert github.log[1] == ("label", 5, "ready-to-close")
+LAST_STEP = STEPS.replace("- [ ] 3.", "- [x] 3.")
+
+
+def test_the_merge_that_ticks_the_last_step_closes_the_issue():
+    github = FakeGitHub([issue(5, LAST_STEP)])
+    _merge("Part of #5: step 2", github)
+    assert github.log[1] == ("edit", 5, {"state": "closed", "state_reason": "completed"})
     comment = github.log[2][2]
-    assert "The issue has no step 7" in comment
-    assert "Remaining: none. Every step is ticked" in comment
+    assert "Remaining: none. Every step is ticked, so this issue is closed." in comment
+    assert len(github.log) == 3
+
+
+@pytest.mark.parametrize(
+    ("reference", "body", "said"),
+    [
+        ("steps 2, 7", LAST_STEP, "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 7", LAST_STEP.replace("[ ]", "[x]"), "The issue has no step 7: check its checklist. Remaining: none."),
+        ("step 2 (in part)", LAST_STEP.replace("[ ]", "[x]"), "left unticked. Remaining: none."),
+        ("step 2", LAST_STEP + "\nBefore release:\n- [ ] ask the users\n", "Remaining: 4."),
+    ],
+)
+def test_an_issue_stays_open_when_a_box_is_unticked_or_the_reference_disagrees_with_it(reference, body, said):
+    github = FakeGitHub([issue(5, body)])
+    _merge(f"Part of #5: {reference}", github)
+    assert github.issues[5]["state"] == "open"
+    assert github.log[-1][2].endswith(said)
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "state"),
+    [
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3."), "closed"),
+        (lambda body: STEPS.replace("- [ ] 3.", "- [x] 3."), "open"),
+        (lambda body: body.replace("- [ ] 3.", "- [x] 3.") + "- [ ] 4. fourth\n", "open"),
+    ],
+    ids=["the last step is ticked", "the tick is lost", "a step is added"],
+)
+def test_the_issue_is_closed_on_its_description_as_it_is_after_the_tick(meanwhile, state):
+    """Someone else edits the issue between the tick and the decision."""
+
+    class Racing(FakeGitHub):
+        def edit_issue(self, number, **fields):
+            super().edit_issue(number, **fields)
+            if "body" in fields:
+                self.issues[number]["body"] = meanwhile(self.issues[number]["body"])
+
+    github = Racing([issue(5, STEPS)])
+    _merge("Part of #5: step 2", github)
+    assert github.issues[5]["state"] == state
 
 
 def test_work_in_part_ticks_nothing():
@@ -524,6 +565,37 @@ def test_a_report_is_listed_once_a_newer_one_of_its_kind_is_open():
     }
 
 
+@pytest.mark.parametrize("kind", ["Rule audit", "Parallel-path drift"])
+def test_a_monthly_audit_is_replaced_by_the_next_month_in_time_order(kind):
+    """``January 2027`` sorts before ``December 2026`` as text; a lower issue
+    number shows the date decides."""
+    issues = [
+        {**_open(1900), "title": f"{kind}: December 2026"},
+        {**_open(1850), "title": f"{kind}: January 2027"},
+        {**_open(1424), "title": "Epic: process-engineer usability (June 2026 review)"},
+    ]
+    assert _finished(issues) == {
+        REPORTS: [
+            f"- #1900 {kind}: December 2026: #1850 is a newer report of the same kind; "
+            "close it, or say what is left of it"
+        ]
+    }
+
+
+def test_a_monthly_audit_is_not_finished_because_the_work_it_cites_is():
+    """As #1017 did, it names merged pull requests and closed issues as evidence."""
+    audit_ = {**_open(1017, "- *Evidence:* #798, fixed by #816."), "title": "Rule audit: November 2026"}
+    assert _finished([audit_], closed=[issue(n, state="closed") for n in (798, 816)]) == {}
+
+
+def test_a_report_with_steps_left_is_not_replaced():
+    """#1423 became the checklist of its own fixes."""
+    newer = {**_open(1900), "title": "Parallel-path drift: December 2026"}
+    older = {**_open(1423, "- [x] 1. a\n- [ ] 2. b"), "title": "Parallel-path drift: November 2026"}
+    assert _finished([newer, older]) == {}
+    assert list(_finished([newer, {**older, "body": "- [x] 1. a"}])) == [REPORTS]
+
+
 def _hygiene(state, *issues):
     """A GitHub whose labels match the file, with ``issues`` and a hygiene issue in ``state`` (or none)."""
     declared = audit._labels.load()
@@ -670,13 +742,23 @@ def test_github_pages_a_listing_until_a_short_page_or_the_limit(gh):
     assert calls()[-1] == "api -X GET repos/o/r/pulls?per_page=100&page=1"
 
 
+def test_github_lists_a_commits_runs_and_a_runs_jobs(gh):
+    answer, _, _ = gh
+    runs = "repos/o/r/actions/workflows/ci.yml/runs?head_sha=c0&event=pull_request&per_page=100"
+    answer(runs, '{"total_count": 1, "workflow_runs": [{"id": 4}]}')
+    answer("repos/o/r/actions/runs/4/jobs?per_page=100", '{"total_count": 1, "jobs": [{"name": "docs"}]}')
+    github = refs.GitHub("o/r")
+    assert github.workflow_runs("ci.yml", "c0", "pull_request") == [{"id": 4}]
+    assert github.run_jobs(4) == [{"name": "docs"}]
+
+
 def test_github_writes_send_their_payload_on_stdin(gh):
     answer, calls, stdin = gh
     answer("repos/o/r/issues", '{"number": 12}')
     github = refs.GitHub("o/r")
     github.edit_issue(5, body="new")
     github.comment(5, "done")
-    github.add_label(5, "ready-to-close")
+    github.add_label(5, "needs-type")
     assert github.create_issue("T", "B", ["l"]) == 12
     assert calls() == [
         "api -X PATCH repos/o/r/issues/5 --input -",
@@ -685,7 +767,7 @@ def test_github_writes_send_their_payload_on_stdin(gh):
         "api -X POST repos/o/r/issues --input -",
     ]
     assert stdin() == (
-        '{"body": "new"}{"body": "done"}{"labels": ["ready-to-close"]}'
+        '{"body": "new"}{"body": "done"}{"labels": ["needs-type"]}'
         '{"title": "T", "body": "B", "labels": ["l"]}'
     )
 
@@ -754,6 +836,11 @@ def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
         "issues": "write",
         "pull-requests": "read",
     }
+
+
+def test_merges_are_recorded_one_at_a_time_and_none_is_dropped():
+    """Without ``queue: max`` a group cancels its pending run when a third arrives."""
+    assert WORKFLOW["jobs"]["issue-progress"]["concurrency"] == {"group": "issue-progress", "queue": "max"}
 
 
 def test_the_audit_runs_weekly_and_on_demand_only():

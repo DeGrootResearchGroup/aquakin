@@ -1,8 +1,8 @@
 # asm3_2step_comammox
 
-**Verified**: its inherited processes rate by rate, and its ammonium affinity
-against Kits et al.'s measured range. **Validated** on the pure-culture data
-that affinity came from; the rate misses at 37 °C.
+**Verified in part**: its inherited processes rate by rate, and its ammonium
+affinity against Kits et al.'s measured range. **Validated** on the
+pure-culture data that affinity came from; the rate misses at 37 °C.
 
 [`asm3_2step`](vv_asm3_2step.md) with a complete nitrifier (comammox), which
 oxidizes ammonium all the way to nitrate. Part of

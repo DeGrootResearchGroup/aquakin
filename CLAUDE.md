@@ -363,7 +363,9 @@ Stop and ask, with the options and a recommendation, before:
 - deleting or overwriting a user's saved files or results;
 - an exception to a convention in this file;
 - adding a runtime dependency;
-- closing an issue as completed or not planned; merging a PR;
+- merging a PR; closing an issue as completed or not planned, except through the
+  merge that finishes it (`Closes #N`, or `issue progress` when its last step is
+  ticked);
 - choosing between workable options when the choice is costly to undo later:
   a file format or stored layout users will save data in, a public interface,
   or a structure other code will be built on.

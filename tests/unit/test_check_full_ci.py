@@ -158,7 +158,9 @@ def test_the_check_runs_only_on_a_pull_request(event):
     """A queue or main run has no pull request and no labels: skipped, it
     leaves ``fast gate`` to the shards."""
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["fast-gate"]["steps"]
-    guarded = [s for s in steps if s.get("name") != "Require all fast shards to pass"]
+    # The label run's step has its own events (test_check_push_run.py).
+    others = {"Require all fast shards to pass", "Require the push run's checks on a label run"}
+    guarded = [s for s in steps if s.get("name") not in others]
     assert len(guarded) == 3
     for s in guarded:
         assert evaluate(s["if"], {"github.event_name": event}) is False

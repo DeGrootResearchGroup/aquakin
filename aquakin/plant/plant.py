@@ -50,6 +50,7 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
+from aquakin.plant.clock_defaults import tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.dynamic_solve import _auto_colored, _concrete_teval_key
@@ -111,7 +112,6 @@ from aquakin.plant.unit_sweep import unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
     PHOperating,
-    PlantTimeUnitAware,
     SignalProducer,
     TemperatureSettable,
     Unit,
@@ -982,6 +982,7 @@ class Plant:
             tuple((n, id(s)) for n, s in self._influents_added.items()),
         )
         if self._time_unit_key == key:
+            tell_clock(self)  # a unit on another plant too has that one's
             return
         if self._declared_time_unit is None:
             errors = time_unit_errors(self)
@@ -1007,11 +1008,8 @@ class Plant:
                     stacklevel=4,
                 )
                 self._time_unit_warned = True
+        tell_clock(self)
         time_unit = self.time_unit
-        for name in self._insertion_order:
-            unit = self.units[name]
-            if isinstance(unit, PlantTimeUnitAware):
-                unit.set_time_unit(time_unit)
         for name, series in self._influents_added.items():
             self.influents[name] = series.in_time_unit(time_unit)
             self._influents_put[name] = self.influents[name]

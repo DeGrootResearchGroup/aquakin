@@ -108,6 +108,12 @@ def test_the_transcription_reproduces_the_papers_numeric_matrix():
             assert got == pytest.approx(printed, abs=0.016), (process, compound)
 
 
+@pytest.mark.verifies(
+    "asm3",
+    source="Gujer et al. 1999 and Henze et al. 2000, ASM3 tables",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

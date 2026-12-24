@@ -42,7 +42,7 @@ from aquakin.schema.temperature_units import (
     omitted_block_scale_advisories,
     temperature_unit_findings,
 )
-from aquakin.utils.unit_convert import states_currency
+from aquakin.utils.unit_convert import cod_per_unit, names_element_mass, states_currency
 
 
 def _refuse_bool(value):
@@ -1050,10 +1050,10 @@ def _warn_composition_units(
 def _check_lumped_tss(species: list[SpeciesSpec]) -> None:
     """At most one species is the lumped TSS state, and it is particulate.
 
-    A model with a particulate declared in a TSS unit and no lumped TSS state
-    is warned: its clarifiers and TSS channel then fall back to the ASM1
-    estimate (0.75 g TSS per g COD of every particulate). The unit is only a
-    hint for the warning; it decides nothing.
+    A model with no lumped TSS state and a particulate the TSS estimate does
+    not read (:func:`_solids_not_in_cod`) is warned: its clarifiers and TSS
+    channel fall back to the ASM1 estimate (0.75 g TSS per g COD of every
+    particulate). The units are only a hint for the warning; they decide nothing.
     """
     phases = {s.name: s.phase or phase_from_name(s.name) for s in species}
     flagged = [s.name for s in species if s.lumped_tss]
@@ -1065,20 +1065,43 @@ def _check_lumped_tss(species: list[SpeciesSpec]) -> None:
                 f"species '{name}' sets lumped_tss but is in the {phases[name]} phase; the "
                 f"lumped TSS state is particulate"
             )
-    in_tss = [
-        s.name
-        for s in species
-        if phases[s.name] == "particulate" and states_currency(s.units, "TSS")
-    ]
-    if in_tss and not flagged:
+    if flagged:
+        return
+    left_out = _solids_not_in_cod([s for s in species if phases[s.name] == "particulate"])
+    if left_out:
+        in_tss = all(states_currency(s.units, "TSS") for s in left_out)
+        what = "in a TSS unit" if in_tss else "not measured as COD"
         warnings.warn(
-            f"species {in_tss} are particulates in a TSS unit, but no species sets "
-            f"lumped_tss: the model's TSS is then estimated as 0.75 g TSS per g COD of "
-            f"its particulates. Set `lumped_tss: true` on the state that holds the "
-            f"model's suspended solids, if it has one.",
+            f"species {[s.name for s in left_out]} are particulates {what}, but no species "
+            f"sets lumped_tss: the model's TSS is then estimated as 0.75 g TSS per g COD of "
+            f"its particulates, not read from a state. Set `lumped_tss: true` on the state that holds "
+            f"the model's suspended solids, if it has one.",
             ModelFileWarning,
             stacklevel=2,
         )
+
+
+def _solids_not_in_cod(particulates: list[SpeciesSpec]) -> list[SpeciesSpec]:
+    """The particulates that may be suspended solids the TSS estimate does not read.
+
+    Any not measured as COD, by its declared composition or else its unit,
+    except a content of other solids: one in g of N, P, S or C (ASM1's ``XND``).
+    Empty when no particulate is measured as COD, since TSS is then refused
+    where it is read rather than estimated; one in a TSS unit is named even so.
+    """
+    declared = any(s.composition for s in particulates)
+    in_cod = [
+        # A COD content written as an expression counts, whatever it comes to.
+        bool((s.composition or {}).get("COD")) if declared else cod_per_unit(s.units) == 1.0
+        for s in particulates
+    ]
+    return [
+        s
+        for s, counted in zip(particulates, in_cod, strict=True)
+        if not counted
+        and not names_element_mass(s.units)
+        and (any(in_cod) or states_currency(s.units, "TSS"))
+    ]
 
 
 def _check_no_namespace_dots(spec: ModelSpec) -> None:

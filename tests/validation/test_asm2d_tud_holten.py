@@ -30,10 +30,11 @@ carries no ``validates`` mark: it is a finding, not a validation.
 
 **Not an artefact.** Run B's steady state is converged (scaled residual 7e-12)
 and stable: a 1000-day dynamic run from it, at its waste flow, moves nothing.
-It is not the only steady state. From a nitrifying state (B with KP_H = 0.001)
-at the same constants and waste flow, the plant loses its nitrifiers (aerobic
-X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0, 50, 100 and 200 d, NH4 from 0.5 to
-42.9 g N/m3) and ends at another steady state, with more PAOs and PHA and less
+It is not the only steady state. From a nitrifying state (B with the
+nitrifiers' phosphate affinity at 0.001; these runs predate KP_A, so KP_H, the
+heterotrophs' too, was at 0.001) at the same constants and waste flow, the
+plant loses its nitrifiers (aerobic X_A 129, 20, 5.4 and 0.85 g COD/m3 at 0,
+50, 100 and 200 d, NH4 from 0.5 to 42.9 g N/m3) and ends at another steady state, with more PAOs and PHA and less
 glycogen (X_PAO 1200 against 860, X_GLY 660 against 1420 g COD/m3), MLSS 6.35
 g/L and X_A 0.43 (0.52 in a run from a slightly different start). Run A' from
 that nitrifying start ends at NH4 41.8 and X_A 0.49. No steady state found
@@ -64,10 +65,10 @@ low influent organic P agree):
   simultaneous NO3.
 
 **Diagnostic, not asserted** (post hoc at this plant): with the nitrifiers'
-phosphate affinity KP_H at 0.001 (Meijer et al. 2001's step-2 value at
+phosphate affinity KP_A at 0.001 (Meijer et al. 2001's step-2 value at
 Hardenberg), A' nitrifies and meets 3 of the measured quantities (anaerobic NH4
-22.5, anaerobic PO4 22.6, anoxic NH4 14.1) and misses 4 (anoxic PO4 9.4,
-simultaneous NH4 8.9, simultaneous PO4 0.03, aerobic NO3 9.9). B with KP_H =
+22.2, anaerobic PO4 22.5, anoxic NH4 13.7) and misses 4 (anoxic PO4 9.4,
+simultaneous NH4 8.5, simultaneous PO4 0.03, aerobic NO3 10.0). B with KP_A =
 0.001 nitrifies too.
 
 **Plant balances** (run A', shipped influent P): waste flow 95 m3/d holding the
@@ -124,7 +125,7 @@ from tests.validation.plant_steady import with_values
 pytestmark = pytest.mark.validation
 
 #: A plant that nitrifies has its aerobic ammonium near zero and its
-#: nitrifiers at a hundred g COD/m3 or more (B with KP_H = 0.001: 0.3 and 128).
+#: nitrifiers at a hundred g COD/m3 or more (B with KP_A = 0.001: 0.3 and 130).
 NOT_NITRIFYING_NH4 = 30.0
 NOT_NITRIFYING_XA = 5.0
 
