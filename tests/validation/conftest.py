@@ -7,10 +7,15 @@ checked: every model it names must be among its fixture values or have been
 returned by ``load_model`` / ``load_model_from_file`` with its module on the
 call stack.
 
-The check runs when the module finishes, over all the instances of a marked
-test together: a test parametrized over several models (the N2O batch, one
-model per instance) loads each in a different instance.
+The check runs when the module finishes, for each test case on its own: a
+case declares the models it validates, on the test or on its own
+``pytest.param`` (a test parametrized over several models declares each on its
+case, as the N2O batch does), and must have loaded each of them. So the check
+does not depend on which cases run together: a shard or a ``-k`` selection that
+holds some of a test's cases checks exactly those (#1808).
 """
+
+from pathlib import Path
 
 import pytest
 
@@ -24,7 +29,7 @@ def _model_loads():
     Session-scoped, so it is in place before any module fixture loads a model;
     the loaders are restored when the session ends.
     """
-    recorder = LoadRecorder().install()
+    recorder = LoadRecorder(Path(__file__).parent).install()
     yield recorder
     recorder.uninstall()
 
@@ -33,9 +38,9 @@ def _model_loads():
 def _declared_models(request, _model_loads):
     """Fail when a module ends with a marked test that never loaded a model it names.
 
-    Yields the module's ``test name -> (declared models, model names among its
+    Yields the module's ``test case -> (declared models, model names among its
     fixture values)``, which ``_validated_models_were_loaded`` fills in after each
-    test (names, not the values, so no solve outlives its test).
+    case (names, not the values, so no solve outlives its test).
     """
     seen = {}
     yield seen
@@ -55,11 +60,10 @@ def _declared_models(request, _model_loads):
 
 @pytest.fixture(autouse=True)
 def _validated_models_were_loaded(request, _declared_models):
-    """Collect the models among a ``validates``-marked test's fixture values."""
+    """Collect what a ``validates``-marked case declares and the models among its
+    fixture values."""
     yield
-    mark = request.node.get_closest_marker("validates")
-    if mark is None:
+    declared = tuple(model for mark in request.node.iter_markers("validates") for model in mark.args)
+    if not declared:
         return
-    name = request.node.originalname
-    _, used = _declared_models.setdefault(name, (tuple(mark.args), set()))
-    used |= models_in(request.node.funcargs.values())
+    _declared_models[request.node.name] = (declared, models_in(request.node.funcargs.values()))

@@ -10,6 +10,7 @@ new shipped model needs its validation (or the owner's approval of an entry).
 """
 
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -38,6 +39,8 @@ from tests.validation_coverage import (
     unverified_counts,
     verification_levels,
 )
+
+VALIDATION_CONFTEST = Path(__file__).parents[1] / "validation" / "conftest.py"
 
 # Shipped models with no counted comparison, measured or benchmark, each with
 # the reason. Delete an entry when its model gains one. Never add one without the
@@ -535,4 +538,121 @@ def test_a_models_verification_is_full_if_any_mark_is():
         "asm1": FULL, "asm3": "partial: a; partial: z", "uv": NOT_VERIFIED,
     }
     assert unverified_counts(verifications, shipped) == {"aquakin/models/uv.yaml": 1}
+
+
+_CASE_MARKED = """
+import pytest
+
+import aquakin
+
+pytestmark = pytest.mark.validation
+
+CASES = [
+    pytest.param("asm1", marks=pytest.mark.validates(
+        "asm1", source="S", against="benchmark", parameters="shipped")),
+    pytest.param("asm3", marks=pytest.mark.validates(
+        "asm3", source="S", against="benchmark", parameters="shipped")),
+]
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_loads_its_model(name):
+    aquakin.load_model(name)
+"""
+
+_WRONG_CASE = """
+import pytest
+
+import aquakin
+
+pytestmark = pytest.mark.validation
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param("asm1", marks=pytest.mark.validates(
+        "asm1", source="S", against="benchmark", parameters="shipped")),
+    pytest.param("asm3", marks=pytest.mark.validates(
+        "asm2d", source="S", against="benchmark", parameters="shipped")),
+])
+def test_loads_a_model(name):
+    aquakin.load_model(name)
+"""
+
+
+def _run_validation_conftest(tmp_path, *args):
+    import subprocess
+    import sys
+
+    (tmp_path / "conftest.py").write_text(VALIDATION_CONFTEST.read_text())
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rE", *args],
+        cwd=VALIDATION_CONFTEST.parents[2], capture_output=True, text=True,
+    ).stdout
+
+
+def test_one_case_run_alone_passes_its_check(tmp_path):
+    """The validation conftest checks each case's declaration on its own (#1808):
+    one case of a test run alone, as a shard or ``-k`` runs it, passes."""
+    (tmp_path / "test_case_marked.py").write_text(_CASE_MARKED)
+    out = _run_validation_conftest(tmp_path, str(tmp_path), "-k", "asm1")
+    assert "1 passed" in out and "error" not in out, out
+
+
+def test_a_case_declaring_a_model_it_never_loads_is_refused(tmp_path):
+    """Each case's declaration is checked, not only the first case's: a second
+    case that declares a model nobody loads is refused."""
+    (tmp_path / "test_wrong_case.py").write_text(_WRONG_CASE)
+    out = _run_validation_conftest(tmp_path, str(tmp_path))
+    assert "2 passed" in out and "1 error" in out, out
+    assert "{'test_loads_a_model[asm3]': ['asm2d']}" in out, out
+
+
+def test_a_validates_mark_on_a_case_is_read_directly_or_through_a_module_list():
+    """A ``validates`` mark on a ``pytest.param`` counts as the test's declaration,
+    whether the cases are written in the decorator or in a module-level list."""
+    module = textwrap.dedent(
+        """
+        import pytest
+        pytestmark = pytest.mark.validation
+        CASES = [pytest.param("asm1", marks=pytest.mark.validates(
+            "asm1", source="A", against="benchmark", parameters="shipped"))]
+
+        @pytest.mark.parametrize("m", CASES)
+        def test_listed(m): pass
+
+        @pytest.mark.parametrize("m", [pytest.param("asm3", marks=[pytest.mark.validates(
+            "asm3", source="B", against="source_data", parameters="published")])])
+        def test_inline(m): pass
+        """
+    )
+    declarations, problems = scan_source(module, "t.py", ["asm1", "asm3"])
+    assert problems == []
+    assert declarations == [
+        ("t.py::test_listed", ["asm1"], "A", "benchmark", "shipped"),
+        ("t.py::test_inline", ["asm3"], "B", "source_data", "published"),
+    ]
+
+
+def test_a_module_declaring_only_on_its_cases_is_declared(tmp_path):
+    (tmp_path / "test_cases.py").write_text(
+        "import pytest\n\n@pytest.mark.parametrize('m', [pytest.param('asm1', marks=pytest.mark.validates("
+        "'asm1', source='A', against='benchmark', parameters='shipped'))])\ndef test_a(m): pass\n"
+    )
+    assert undeclared_modules(tmp_path, tmp_path) == []
+
+
+def test_a_verifies_mark_on_a_case_is_read():
+    """A ``verifies`` mark on a ``pytest.param`` counts, as a ``validates`` one does."""
+    module = textwrap.dedent(
+        """
+        import pytest
+
+        @pytest.mark.parametrize("m", [pytest.param("asm1", marks=pytest.mark.verifies(
+            "asm1", source="A", against="benchmark", scope="full"))])
+        def test_case(m): pass
+        """
+    )
+    declarations, problems = scan_source(module, "t.py", ["asm1"], "verifies")
+    assert problems == []
+    assert declarations == [("t.py::test_case", ["asm1"], "A", "benchmark", "full")]
 

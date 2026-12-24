@@ -159,19 +159,49 @@ def _module_marks(tree):
     return applied, aliases
 
 
-def _case_marks(decorator, aliases):
+def _module_values(tree):
+    """``name -> value node`` of the module's top-level ``NAME = ...`` assignments,
+    so a ``parametrize`` that takes a module-level list of cases can be read."""
+    values = {}
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    values[target.id] = node.value
+    return values
+
+
+def _case_mark_nodes(decorator, values):
+    """The mark expressions given to the cases of a ``parametrize`` decorator
+    (``pytest.param(..., marks=...)``), its cases read through a module-level
+    name where it takes one."""
+    roots = [decorator]
+    roots += [values[n.id] for n in ast.walk(decorator) if isinstance(n, ast.Name) and n.id in values]
+    nodes = []
+    for root in roots:
+        for node in ast.walk(root):
+            if isinstance(node, ast.keyword) and node.arg == "marks":
+                nodes += node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
+    return nodes
+
+
+def _case_marks(decorator, aliases, values):
     """The mark names given to the cases of a ``parametrize`` decorator."""
     names = set()
-    for node in ast.walk(decorator):
-        if not (isinstance(node, ast.keyword) and node.arg == "marks"):
-            continue
-        values = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
-        for value in values:
-            if isinstance(value, ast.Name) and value.id in aliases:
-                names.add(aliases[value.id])
-            elif name := _mark_name(value):
-                names.add(name)
+    for value in _case_mark_nodes(decorator, values):
+        if isinstance(value, ast.Name) and value.id in aliases:
+            names.add(aliases[value.id])
+        elif name := _mark_name(value):
+            names.add(name)
     return names
+
+
+def _mark_calls(decorators, values, mark):
+    """The ``mark`` marks of a test: on the test (or its class) and on its
+    parametrized cases, where a case declares the model it loads (#1808)."""
+    case_marks = [m for d in decorators for m in _case_mark_nodes(d, values)]
+    return [d for d in [*decorators, *case_marks] if _mark_name(d) == mark]
 
 
 def _declaration(call, mark):
@@ -242,17 +272,18 @@ def scan_source(source, label, shipped, mark="validates"):
     rules = MARKS[mark]
     tree = ast.parse(source)
     module_marks, aliases = _module_marks(tree)
+    values = _module_values(tree)
     declarations, problems = [], []
     if mark in module_marks:
         problems.append(f"{label}: put the {mark} mark on each test, not on the module")
     for test, class_decorators in _tests(tree):
         decorators = class_decorators + test.decorator_list
         names = {_mark_name(d) for d in decorators} | module_marks
-        calls = [d for d in decorators if _mark_name(d) == mark]
+        calls = _mark_calls(decorators, values, mark)
         if not calls:
             continue
         where = f"{label}::{test.name}"
-        case_marks = set().union(*(_case_marks(d, aliases) for d in decorators))
+        case_marks = set().union(*(_case_marks(d, aliases, values) for d in decorators))
         refused = []
         if rules.requires and rules.requires not in names:
             refused.append(f"{where}: a {mark} mark on a test without the {rules.requires} mark")
@@ -330,10 +361,10 @@ def undeclared_modules(directory=VALIDATION_DIR, root=ROOT):
     for path in sorted(Path(directory).glob("test_*.py")):
         tree = ast.parse(path.read_text())
         tests = [test for test, _ in _tests(tree)]
+        values = _module_values(tree)
         declares = any(
-            _mark_name(d) == "validates"
+            _mark_calls(class_decorators + test.decorator_list, values, "validates")
             for test, class_decorators in _tests(tree)
-            for d in class_decorators + test.decorator_list
         )
         calibration_only = bool(tests) and all(
             t.name.startswith(CALIBRATION_PREFIX) for t in tests
@@ -435,10 +466,10 @@ def unmarked_rhs_modules(directory=UNIT_DIR, root=ROOT):
     found = []
     for path in sorted(Path(directory).glob("test_*_published_rhs.py")):
         tree = ast.parse(path.read_text())
+        values = _module_values(tree)
         marked = any(
-            _mark_name(d) == "verifies"
+            _mark_calls(class_decorators + test.decorator_list, values, "verifies")
             for test, class_decorators in _tests(tree)
-            for d in class_decorators + test.decorator_list
         )
         if not marked:
             found.append(path.relative_to(root).as_posix())
