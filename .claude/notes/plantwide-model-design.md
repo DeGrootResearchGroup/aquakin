@@ -760,6 +760,96 @@ species (`tests/validation/test_plantwide_core_bsm1.py`).
   leaves in the effluent (a small COD loss); giving `build_a2o` the
   `aeration` argument `build_bsm1` has would fix that.
 
+## The bio-P level at two full-scale plants (#1824, step 2, 2026-12-24)
+
+**Finding: the level describes neither plant.** `plantwide_bio_p` ran at its own
+constants on WWTP Hardenberg (Meijer et al. 2001) and WWTP Holten (van
+Veldhuizen et al. 1999), on the layouts, targets and bands that judge
+`asm2d_tud` there. The inputs the papers leave open, their ranges, the mapping
+of the papers' constants and the acceptance rules were committed before the
+first run (`tests/validation/plantwide_full_scale.py`, commit 3eaf63a) and did
+not change. Every run is in `plantwide_full_scale_results.py`.
+
+A quantity passes only if it is in its band in the main case and at every range
+end. A plant is described if two thirds of its counted quantities pass, the
+nitrate one among them, and both its anaerobic phosphate (in its band) and its
+final phosphate (not above a limit) hold. The nitrite level was not run (owner).
+
+**Hardenberg: 3 of 9 pass (6 needed)** (g/m3; X is particulate COD):
+
+| Quantity | Band | Main case | Every start and range end | Class | Papers' constants |
+|---|---|---|---|---|---|
+| R1 PO4 | 19 to 29 | 27.5 | 26.2 to 30.8 | depends on the input | 24.2 |
+| R2 PO4 | 3.5 to 11.3 | 5.71 | 5.28 to 7.24 | pass | 9.13 |
+| R2 NH4 | 3.8 to 9 | 6.29 | 6.26 to 6.31 | pass | 6.53 |
+| R2 NOx | 0.1 to 0.3 | 1.75 | 1.36 to 1.83 | miss | 1.59 |
+| R4 NOx | 1.2 to 4.4 | 7.15 | 6.79 to 7.23 | miss | 5.06 |
+| R4 Ptot | 149 to 161 | 162 | 153 to 187 | depends on the input | 151 |
+| effluent NOx | 2.7 to 3.7 | 7.15 | 6.79 to 7.23 | miss | 5.06 |
+| waste Ptot | 251 to 285 | 292 | 276 to 335 | depends on the input | 271 |
+| waste X | 6812 to 10336 | 8454 | 8453 to 8460 | pass | 8447 |
+| effluent PO4 | at most 1.2 | 0.522 | 0.35 to 2.21 | depends on the input | 0.852 |
+
+**Holten: 0 of 7 pass (5 needed)** (g/m3):
+
+| Quantity | Band | Main case | Every start and range end | Class | Papers' constants |
+|---|---|---|---|---|---|
+| anaerobic NH4 | 20 to 32 | 42.3 | 42.2 to 42.3 | miss | 41.9 |
+| anaerobic PO4 | 17.3 to 26.7 | 37.3 | 36.7 to 41.8 | miss | 37 |
+| anoxic NH4 | 12.2 to 20.4 | 43.2 | 43.1 to 43.3 | miss | 43.4 |
+| anoxic PO4 | 5.54 to 9.06 | 36.6 | 35.8 to 37.5 | miss | 31.1 |
+| simultaneous NH4 | 9.6 to 16.4 | 42.2 | 42.1 to 42.3 | miss | 42 |
+| simultaneous PO4 | 2.9 to 5.1 | 0.0203 | 0.0172 to 0.0246 | miss | 0.0298 |
+| aerobic NO3 | 11.1 to 17.5 | 0.0501 | 0.0405 to 0.0619 | miss | 0.00374 |
+| aerobic PO4 | at most 0.8 | 0.00373 | 0.00319 to 0.00443 | pass | 0.000478 |
+
+The last row of each table, the final phosphate, is a condition and not counted.
+The papers' constants are reported only, since the authors fitted some of them
+to these data: 6 of 9 quantities are in their bands at Hardenberg (all three
+nitrate ones miss) and none at Holten, which does not nitrify with them either.
+
+*What the runs show.*
+
+- The verdicts do not rest on the ranges: in the main case alone Hardenberg
+  has 4 of 9 and Holten 0 of 7.
+- Hardenberg nitrifies fully (effluent NH4 0.14) and denitrifies too little.
+  `asm2d_tud`'s defaults miss the same way (effluent NOx 5.9). The poly-P of
+  the PAOs sits at its maximum (0.30 P-mol/C-mol) in the aerated tanks.
+- Holten's nitrifiers wash out. The aerated phosphate falls to 0.004 g P/m3,
+  below `KP_AUT` (0.01).
+- Holten's PAOs hold about 2 C-mol of PHA per C-mol of biomass and almost no
+  poly-P. The level limits glycogen and poly-P but not PHA.
+- GAOs seeded at 1 g COD/m3 of each group die back over 150 days at both
+  plants, Competibacter slowly at Hardenberg (-0.002 1/d). All four starts,
+  one of them GAO-rich, end in the same state. COD, N and P balances close to
+  1e-12 of the inflow.
+
+*Post hoc runs* (chosen after the results; they move no verdict), Holten's main
+case:
+
+| Run | Aerobic NO3 | Anaerobic NH4 | Anaerobic PO4 | Anoxic PO4 | In their bands |
+|---|---|---|---|---|---|
+| The level before step 1 (nitrifiers without a phosphate limit) | 10.7 | 22.0 | 39.1 | 17.7 | 2 of 7 |
+| `KP_AUT` 0.001 (Meijer et al. 2001's value at Hardenberg) | 10.3 | 22.0 | 39.0 | 18.3 | 2 of 7 |
+| The papers' constants with `KP_AUT` 0.001 | 0.85 | 40.1 | 36.5 | 30.1 | 0 of 7 |
+
+So decision 27's phosphate limit is what stops nitrification at Holten with the
+level's own constants. Without it the plant nitrifies and the phosphorus is
+still wrong: too much released, and the simultaneous zone stripped to 0.01
+against 4 g P/m3 measured. The earlier level nitrified only because its nitrifiers
+grew without phosphate, so this is not a reason to undo decision 27.
+
+*How the runs are solved* (chosen after the first solves failed and before any
+result was read). From these starts the steady-state solver alone does not
+converge: on Holten it stops at a point its checks refuse, on Hardenberg it
+stalls. Each plant is therefore first run forward by a small implicit Euler
+integrator (`plant_steady.ImplicitEuler`), for every case and start alike. It
+only supplies the starting point: the steady state is then solved and accepted
+by `plant.steady_state` at the usual tolerance and checks. `plant.solve` in its
+place reaches the same Holten state to 13 digits; on Hardenberg it stalls near
+rest (#1687). Run two such solves at once only with one linear-algebra thread
+each (#1838).
+
 ## The nitrite level (`plantwide_nitrite`, design 2026-11-27)
 
 Extends `plantwide_bio_p`; decisions 17 to 20. Sources: Hiatt & Grady (2008)
@@ -1145,7 +1235,9 @@ gas phase has its own balance in the unit).
     production, VS destruction, effluent ammonium (done; see *Digester
     states against ADM1*);
   - bio-P against `asm2d` / `asm2d_tud` on an A2O flowsheet (`asm2d` done,
-    `examples/plantwide/a2o`; `asm2d_tud` not yet);
+    `examples/plantwide/a2o`; `asm2d_tud` not yet), and against measurements at
+    WWTP Hardenberg and WWTP Holten (done, 2026-12-24: it describes neither; see
+    *The bio-P level at two full-scale plants*);
   - nitrite and anammox against `asm3_2step` / `asm3_2step_anammox` batch
     cases;
   - pH and precipitation against the existing speciation and precipitation

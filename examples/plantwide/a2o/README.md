@@ -7,6 +7,12 @@ steady state, the end of the anaerobic zone (fermentable substrate, VFA,
 phosphate), the PAOs and the effluent phosphate. Run it as a script (about 10
 minutes). `tests/validation/test_plantwide_bio_p_a2o.py` checks the results.
 
+This compares two models, not a model with a plant. Against measurements at two
+full-scale plants (WWTP Hardenberg and WWTP Holten) the level fails the
+acceptance rules set beforehand: it leaves too much nitrate at the first and
+does not nitrify at the second
+(`tests/validation/test_plantwide_bio_p_full_scale.py`).
+
 ## The plant-wide influent
 
 ASM2d's influent, species by species, with:

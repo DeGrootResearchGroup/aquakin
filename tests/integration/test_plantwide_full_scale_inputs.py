@@ -14,6 +14,7 @@ import pytest
 from tests.plantwide_states import conditions, state_vector
 from tests.validation import holten_plant
 from tests.validation import plantwide_full_scale as fs
+from tests.validation import plantwide_full_scale_results as results
 
 
 @pytest.fixture(scope="module")
@@ -150,3 +151,21 @@ def test_distinct_states_and_stability_are_judged_as_written():
     assert fs.distinct([base, {"a": 10.05, "b": 0.009}, {"a": 11.0, "b": 0.001}]) == [0, 2]
     assert fs.is_stable({"XGAOC": (-0.01, 3.0), "XGAOA": (1e-6, 1.001)})
     assert not fs.is_stable({"XGAOC": (-0.01, 1.0), "XGAOA": (1e-3, 1.2)})
+
+
+@pytest.mark.parametrize(
+    ("plant_name", "passes", "misses", "final_p"),
+    [("Hardenberg", 3, 3, "depends on the input"), ("Holten", 0, 7, "pass")],
+)
+def test_the_recorded_runs_describe_neither_plant(plant_name, passes, misses, final_p):
+    """The verdict of the recorded runs: every start of the main case and every
+    range end is recorded, and neither plant is described."""
+    runs = set(results.RECORDED[plant_name]) - {results.PUBLISHED_RUN}
+    ends = set(fs.CASES[plant_name]) - {"main"}
+    assert runs == ends | {f"main, {start}" for start in fs.STARTS}
+    described, classes = fs.verdict(plant_name, results.judged(plant_name))
+    assert not described
+    counted = [classes[key] for key in fs.BANDS[plant_name]]
+    assert (counted.count("pass"), counted.count("miss")) == (passes, misses)
+    assert classes[fs.FINAL_P[plant_name]] == final_p
+    assert classes[fs.NITRATE[plant_name]] == "miss"
