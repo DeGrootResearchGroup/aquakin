@@ -348,6 +348,17 @@ kept equal by putting the organic-N difference in ammonium.
     rate in proportion to nitrate and nitrite. On the A2O, measured before
     decision 28, the last tank's phosphate goes from 0.127 to 0.224 g P/m3 and
     the PAOs from 1009 to 994 g COD/m3; BSM1 does not move.
+30. **Each group has its own oxygen and nitrate constants** (owner,
+    2026-12-24): hydrolysis (`KO2_HYD`, `KNO3_HYD`), heterotrophs (`_H`), PAOs
+    (`_PAO`) and both GAO groups (`_GAO`), as ASM2d (STR 9, Table 4.3) lists
+    them for the first three, all at the former shared values (0.2 g O2/m3,
+    0.5 g N/m3), so every rate is bit-identical. The nitrite level splits the
+    nitrite constant the same way (`KNO2_H`, `KNO2_PAO`), and the propionate
+    oxidizers and the two methanogen groups get phosphate constants of their
+    own (`KP_PRO`, `KP_AC`, `KP_H2M`). The nitrifiers' decay keeps the
+    heterotrophs' switches, as Rieger et al. (2001, Table 7, rows 11-12) write
+    it. López-Vázquez et al. (2009, Appendix 7) give 0.01 mmol O2/L (0.32
+    g/m3) for the PAOs and GAOs; the default stays 0.2.
 
 ## Independent review (2026-11-28) and what came of it
 

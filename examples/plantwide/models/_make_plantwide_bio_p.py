@@ -64,6 +64,27 @@ POPS = dict(
 )
 
 
+# The core's anaerobic groups with a phosphate affinity of their own: the
+# propionate oxidizers, the acetoclastic and the hydrogenotrophic methanogens.
+ANAEROBES = ("PRO", "AC", "H2M")
+
+
+def switch_group(pop: str) -> str:
+    """The group whose oxygen and nitrate constants a population's switches use.
+
+    Parameters
+    ----------
+    pop : {"PAO", "GAOC", "GAOA"}
+        The population.
+
+    Returns
+    -------
+    str
+        ``"PAO"``, or ``"GAO"`` for both GAO groups.
+    """
+    return "PAO" if pop == "PAO" else "GAO"
+
+
 def num(x: float) -> float:
     """Round a number to 10 significant digits, so the YAML holds short, stable values.
 
@@ -351,6 +372,20 @@ def parameters() -> dict:
     # calibration step 2) lowered it alone to 0.001.
     add("KP_AUT", 0.01, "g_P/m3", bounds=(0.0001, 1.0),
         reference="Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms' K_P)")
+    # Oxygen and nitrate constants of the PAOs and of the GAOs (decision 30),
+    # equal to the heterotrophs' by default. López-Vázquez et al. (2009,
+    # Appendix 7) switch every population at 0.01 mmol O2/L, 0.32 g/m3.
+    for group, source in (
+        ("PAO", "Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (phosphorus-accumulating organisms)"),
+        ("GAO", "Our choice: the PAOs' value (Henze et al. 2000, Table 4.3); Lopez-Vazquez et al. (2009), Appendix 7, give 0.32 g O2/m3 and no nitrate constant"),
+    ):
+        add(f"KO2_{group}", 0.2, "g_O2/m3", bounds=(0.01, 2.0), reference=source)
+        add(f"KNO3_{group}", 0.5, "g_N/m3", bounds=(0.05, 5.0), reference=source)
+    # Phosphate affinities of the propionate oxidizers and both methanogen
+    # groups, apart from the heterotrophs' KP_H.
+    for group in ANAEROBES:
+        add(f"KP_{group}", 0.01, "g_P/m3", bounds=(0.0001, 1.0),
+            reference="Our choice: the heterotrophs' value (Henze et al. 2000, Table 4.3); no source held gives one")
     # Ammonium limitation of growth on stored PHA (decision 28); storage and
     # maintenance have none, as Meijer (2004, Table 7b, rows 13-20).
     add("KNH4_PAO", 0.05, "g_N/m3", bounds=(0.005, 0.5),
@@ -414,6 +449,14 @@ def expressions() -> dict:
     e = {
         "nutrient_limit": "monod([SNH4], KNH4_H) * monod([SPO4], KP_H)",
         "nutrient_limit_AN": "monod([SNH4], K_S_IN) * monod([SPO4], KP_H)",
+        **{f"nutrient_limit_{g}": f"monod([SNH4], K_S_IN) * monod([SPO4], KP_{g})" for g in ANAEROBES},
+        # Electron-acceptor switches of the PAOs and GAOs, on their own
+        # constants; the GAOs have no anoxic process.
+        "aerobic_PAO": "monod([SO2], KO2_PAO)",
+        "anoxic_PAO": "monod_inh([SO2], KO2_PAO) * monod([SNO3], KNO3_PAO)",
+        "anaerobic_PAO": "monod_inh([SO2], KO2_PAO) * monod_inh([SNO3], KNO3_PAO)",
+        "aerobic_GAO": "monod([SO2], KO2_GAO)",
+        "anaerobic_GAO": "monod_inh([SO2], KO2_GAO) * monod_inh([SNO3], KNO3_GAO)",
         # Temperature factors; the PAO's uptake and aerobic rates are capped at 20 C.
         "dT": "{T} - 293.15",
         "dT_capped": "min({T}, 293.15) - 293.15",
@@ -422,7 +465,6 @@ def expressions() -> dict:
         "alpha_PAO_HAc": "max(alpha_PAO_HAc_slope * {pH} + alpha_PAO_HAc_int, 0)",
         "alpha_PAO_HPr_pH": "alpha_PAO_HPr + dalpha_PAO_HPr * max({pH} - 7.5, 0)",
         "alpha_GAO_HAc": "max(alpha_GAO_HAc_slope * {pH} + alpha_GAO_HAc_int, 0)",
-        "decay_switch": "anaerobic",
     }
     for pop, s in POPS.items():
         c_ac = num(pool_cod(pool_composition(pop, "AC")))
@@ -536,11 +578,11 @@ def anaerobic_reactions(pop: str) -> list[dict]:
     upt_T = "theta_PAO_upt ** dT_capped" if pop == "PAO" else None
     for acid, S, pool in (("HAc", "SA", AC), ("HPr", "SPRO", PR)):
         if pop == "PAO":
-            rate = f"q_PAO_{acid} * {upt_T} * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_PAO * anaerobic"
+            rate = f"q_PAO_{acid} * {upt_T} * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_PAO * anaerobic_PAO"
         else:
             ratio = "qmax_ratio_GAOC" if pop == "GAOC" else f"qmax_ratio_GAOA_{acid}"
             rate = (f"q_{pop}_{acid} * min(theta_GAO_upt ** dT, {ratio}) * ph_gao"
-                    f" * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_{pop} * anaerobic")
+                    f" * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_{pop} * anaerobic_GAO")
         name = f"{pop}_uptake_of_{'acetate' if acid == 'HAc' else 'propionate'}"
         # Base stoichiometry at alpha = 0, per g COD acid, COD-balanced.
         if pop == "PAO" and acid == "HAc":
@@ -579,12 +621,12 @@ def anaerobic_reactions(pop: str) -> list[dict]:
                 stoichiometry={GLY: -2.0, AC: 2.0, "SIC": "auto"},
                 conserved_for=["COD", "C"]))
     if pop == "PAO":
-        rx.append(dict(name="PAO_anaerobic_maintenance", rate="m_ANA_PAO * theta_PAO_ana ** dT * [XPAO] * monod(f_PP, K_fPP) * anaerobic",
+        rx.append(dict(name="PAO_anaerobic_maintenance", rate="m_ANA_PAO * theta_PAO_ana ** dT * [XPAO] * monod(f_PP, K_fPP) * anaerobic_PAO",
                        stoichiometry={"XPP": -1.0, "SPO4": "auto"}, conserved_for=["P"]))
     else:
         rx.append(dict(name=f"{pop}_anaerobic_maintenance",
                        description="Glycogen to propionyl-rich PHA (Zeng et al. 2003a, Eq. 21).",
-                       rate=f"m_ANA_GAO * theta_GAO_ana ** dT * [{X}] * monod(f_GLY_{pop}, K_fGLY) * anaerobic",
+                       rate=f"m_ANA_GAO * theta_GAO_ana ** dT * [{X}] * monod(f_GLY_{pop}, K_fGLY) * anaerobic_GAO",
                        stoichiometry={GLY: -1.0, PR: 1.0, "SIC": "auto"}, conserved_for=["COD", "C"]))
     return rx
 
@@ -649,7 +691,8 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
             e[r_pp] = f"k_PP_PAO_{origin} * 24 * 31.0 * {th('PP')} * pp_drive * {share}"
         for zone, delta in ((z, DELTA_AEROBIC if z == "aerobic" else DELTA_ANOXIC) for z in zones):
             y = pool_yields(pop, origin, delta)
-            zf = "aerobic" if zone == "aerobic" else "etaNO3_BIOP * anoxic"
+            switch = f"{zone}_{switch_group(pop)}"
+            zf = switch if zone == "aerobic" else f"etaNO3_BIOP * {switch}"
             cap = f"store_cap_{pop}_{zone}"
             cod = {pool: 1.0, X: 1.0, GLY: 1.0}
 
@@ -694,7 +737,7 @@ def oxidative_reactions(pop: str) -> tuple[list[dict], dict]:
             th_m = f"theta_{'PAO' if is_pao else 'GAO'}_maint ** dT"
             rx.append(dict(
                 name=f"{pop}_{zone}_maintenance_{origin}",
-                rate=f"m_ATP_AER * {m} * {th_m} * {share} * [{X}] * {zone}",
+                rate=f"m_ATP_AER * {m} * {th_m} * {share} * [{X}] * {switch}",
                 stoichiometry={**known, **acceptor(known), "SNH4": "auto", "SPO4": "auto", "SIC": "auto"}))
     for zone in zones:
         e[f"store_cap_{pop}_{zone}"] = (
@@ -721,7 +764,7 @@ def decay_reactions(pop: str) -> list[dict]:
         The reactions, as YAML mappings.
     """
     s = POPS[pop]
-    rate = "b_BIOP * theta_decay ** dT * decay_switch"
+    rate = f"b_BIOP * theta_decay ** dT * anaerobic_{switch_group(pop)}"
     rx = [dict(name=f"decay_of_{pop}", rate=f"{rate} * [{s['X']}]",
                stoichiometry={s["X"]: -1.0, "XS": "1 - fXI", "XI": "fXI", "SNH4": "auto", "SPO4": "auto", "SIC": "auto"},
                conserved_for=["N", "C", "P"])]

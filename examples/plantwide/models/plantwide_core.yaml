@@ -106,6 +106,10 @@ parameters:
   bAUT:       {value: 0.15,  units: "1/d", bounds: [0.01, 0.5], transform: positive_log, temperature: {theta: 1.1161232, ref_T: 293.15}}
   KO2_H:      {value: 0.2,   units: "g_O2/m3",  bounds: [0.01, 2.0],  transform: positive_log}
   KNO3_H:     {value: 0.5,   units: "g_N/m3",   bounds: [0.05, 5.0],  transform: positive_log}
+  # Hydrolysis has its own oxygen and nitrate constants, as ASM2d lists them,
+  # equal to the heterotrophs' by default.
+  KO2_HYD:    {value: 0.2,   units: "g_O2/m3",  bounds: [0.01, 2.0],  transform: positive_log, reference: "Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (hydrolysis)"}
+  KNO3_HYD:   {value: 0.5,   units: "g_N/m3",   bounds: [0.05, 5.0],  transform: positive_log, reference: "Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (hydrolysis)"}
   KF:         {value: 4.0,   units: "g_COD/m3", bounds: [0.4, 40.0],  transform: positive_log}
   KA_H:       {value: 4.0,   units: "g_COD/m3", bounds: [0.4, 40.0],  transform: positive_log}
   KNH4_H:     {value: 0.05,  units: "g_N/m3",   bounds: [0.005, 0.5], transform: positive_log}
@@ -188,14 +192,23 @@ parameters:
   KI_NO3_AN:  {value: 0.5,   units: "g_N/m3",  bounds: [0.05, 5.0], transform: positive_log, prior: {mean: 0.5, std: 0.5}}
 
 expressions:
-  # Electron-acceptor switches shared by the heterotrophic processes. Later
-  # levels widen these (nitrite) instead of editing every rate.
+  # Electron-acceptor switches of the heterotrophs (and of the nitrifiers'
+  # decay at the nitrite level, as Rieger et al. 2001 write it) and of
+  # hydrolysis, each on its own constants. Later levels widen these (nitrite)
+  # instead of editing every rate.
   aerobic:   "monod([SO2], KO2_H)"
   anoxic:    "monod_inh([SO2], KO2_H) * monod([SNO3], KNO3_H)"
   anaerobic: "monod_inh([SO2], KO2_H) * monod_inh([SNO3], KNO3_H)"
-  # Nutrient limitation. Later levels multiply in phosphate.
+  aerobic_HYD:   "monod([SO2], KO2_HYD)"
+  anoxic_HYD:    "monod_inh([SO2], KO2_HYD) * monod([SNO3], KNO3_HYD)"
+  anaerobic_HYD: "monod_inh([SO2], KO2_HYD) * monod_inh([SNO3], KNO3_HYD)"
+  # Nutrient limitation. Later levels multiply in phosphate, each group's on
+  # its own constant (fermentation is the heterotrophs').
   nutrient_limit:    "monod([SNH4], KNH4_H)"
   nutrient_limit_AN: "monod([SNH4], K_S_IN)"
+  nutrient_limit_PRO: "monod([SNH4], K_S_IN)"
+  nutrient_limit_AC: "monod([SNH4], K_S_IN)"
+  nutrient_limit_H2M: "monod([SNH4], K_S_IN)"
   # Anaerobic organisms grow only without oxygen and nitrate.
   anaerobic_only: "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3], KI_NO3_AN)"
   # pH and free-ammonia inhibition (ADM1). pH is a condition at this level.
@@ -220,7 +233,7 @@ reactions:
     description: >
       Hydrolysis of slowly biodegradable organics by the heterotrophs (ASM2d:
       full rate with oxygen, reduced with nitrate and further without either).
-    rate: "Kh * monod_ratio([XS], [XH], KX) * [XH] * (aerobic + etaNO3_HYD * anoxic + etafe * anaerobic)"
+    rate: "Kh * monod_ratio([XS], [XH], KX) * [XH] * (aerobic_HYD + etaNO3_HYD * anoxic_HYD + etafe * anaerobic_HYD)"
     stoichiometry: {XS: -1.0, SF: 1.0, SNH4: auto, SIC: auto}
   - name: anaerobic_hydrolysis
     description: >
@@ -228,7 +241,7 @@ reactions:
       biodegradable organics (Siegrist et al. 2002), alongside the
       heterotrophs' own, so a digester hydrolyses whatever biomass its feed
       carries.
-    rate: "kH_AN * [XS] * anaerobic"
+    rate: "kH_AN * [XS] * anaerobic_HYD"
     stoichiometry: {XS: -1.0, SF: 1.0, SNH4: auto, SIC: auto}
 
   # --- Heterotrophs (ASM2d) -----------------------------------------------
@@ -279,7 +292,7 @@ reactions:
       SIC: auto
     conserved_for: [N, C]
   - name: propionate_oxidation
-    rate: "k_m_pro * monod([SPRO], K_S_pro) * [XPRO] * anaerobic_only * nutrient_limit_AN * ph_inhibition_su * h2_inhibition_pro"
+    rate: "k_m_pro * monod([SPRO], K_S_pro) * [XPRO] * anaerobic_only * nutrient_limit_PRO * ph_inhibition_su * h2_inhibition_pro"
     stoichiometry:
       SPRO: -1.0
       XPRO: "Y_pro"
@@ -289,11 +302,11 @@ reactions:
       SIC: auto
     conserved_for: [N, C]
   - name: acetoclastic_methanogenesis
-    rate: "k_m_ac * monod([SA], K_S_ac) * [XAC] * anaerobic_only * nutrient_limit_AN * ph_inhibition_ac * nh3_inhibition_ac"
+    rate: "k_m_ac * monod([SA], K_S_ac) * [XAC] * anaerobic_only * nutrient_limit_AC * ph_inhibition_ac * nh3_inhibition_ac"
     stoichiometry: {SA: -1.0, XAC: "Y_ac", SCH4: "1 - Y_ac", SNH4: auto, SIC: auto}
     conserved_for: [N, C]
   - name: hydrogenotrophic_methanogenesis
-    rate: "k_m_h2 * monod([SH2], K_S_h2) * [XH2M] * anaerobic_only * nutrient_limit_AN * ph_inhibition_h2"
+    rate: "k_m_h2 * monod([SH2], K_S_h2) * [XH2M] * anaerobic_only * nutrient_limit_H2M * ph_inhibition_h2"
     stoichiometry: {SH2: -1.0, XH2M: "Y_h2", SCH4: "1 - Y_h2", SNH4: auto, SIC: auto}
     conserved_for: [N, C]
   - name: decay_of_propionate_oxidizers

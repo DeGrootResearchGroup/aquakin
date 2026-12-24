@@ -135,6 +135,14 @@ parameters:
     - 0.005
     - 2.0
     transform: positive_log
+  KNO2_PAO:
+    value: 0.05
+    units: g_N/m3
+    bounds:
+    - 0.005
+    - 2.0
+    transform: positive_log
+    reference: 'Our choice: the heterotrophs'' value (Latimer et al. 2009)'
   muAOB:
     value: 0.9
     units: 1/d
@@ -332,11 +340,18 @@ parameters:
       for anammox'
 expressions:
   anoxic_NO3: monod_inh([SO2], KO2_H) * monod([SNO3], KNO3_H)
+  anoxic_NO3_PAO: monod_inh([SO2], KO2_PAO) * monod([SNO3], KNO3_PAO)
   anoxic_NO2: monod_inh([SO2], KO2_H) * monod([SNO2], KNO2_H)
+  anoxic_NO2_PAO: monod_inh([SO2], KO2_PAO) * monod([SNO2], KNO2_PAO)
   anoxic: monod_inh([SO2], KO2_H) * monod([SNO3] + [SNO2], KNO3_H)
+  anoxic_HYD: monod_inh([SO2], KO2_HYD) * monod([SNO3] + [SNO2], KNO3_HYD)
+  anoxic_PAO: monod_inh([SO2], KO2_PAO) * monod([SNO3] + [SNO2], KNO3_PAO)
   anaerobic: monod_inh([SO2], KO2_H) * monod_inh([SNO3] + [SNO2], KNO3_H)
-  anoxic_on_NO3: monod_inh([SO2], KO2_H) * [SNO3] / (KNO3_H + [SNO3] + [SNO2])
-  anoxic_on_NO2: monod_inh([SO2], KO2_H) * [SNO2] / (KNO3_H + [SNO3] + [SNO2])
+  anaerobic_HYD: monod_inh([SO2], KO2_HYD) * monod_inh([SNO3] + [SNO2], KNO3_HYD)
+  anaerobic_PAO: monod_inh([SO2], KO2_PAO) * monod_inh([SNO3] + [SNO2], KNO3_PAO)
+  anaerobic_GAO: monod_inh([SO2], KO2_GAO) * monod_inh([SNO3] + [SNO2], KNO3_GAO)
+  anoxic_on_NO3_PAO: monod_inh([SO2], KO2_PAO) * [SNO3] / (KNO3_PAO + [SNO3] + [SNO2])
+  anoxic_on_NO2_PAO: monod_inh([SO2], KO2_PAO) * [SNO2] / (KNO3_PAO + [SNO3] + [SNO2])
   anaerobic_only: monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)
   decay_switch_AUT: aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic
   free_nitrous_acid: '[SNO2] / (exp(-T_FNA / {T}) * 10 ** {pH})'
@@ -503,7 +518,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_AC_NO3_NO2
-  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
+  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO
   stoichiometry:
     XPHA_PAO_AC: -1.0
     XPAO: 0.5790000727
@@ -517,7 +532,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_AC_NO2_N2
-  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
+  rate: r_PHA_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO
   stoichiometry:
     XPHA_PAO_AC: -1.0
     XPAO: 0.5790000727
@@ -532,7 +547,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_AC_NO3_NO2
-  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
+  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.8027249849
@@ -546,7 +561,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_AC_NO2_N2
-  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
+  rate: r_GLY_PAO_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.8027249849
@@ -561,7 +576,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_AC_NO3_NO2
-  rate: r_PP_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
+  rate: r_PP_AC * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.294252902
@@ -575,7 +590,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_AC_NO2_N2
-  rate: r_PP_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
+  rate: r_PP_AC * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.294252902
@@ -590,7 +605,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_AC_NO3_NO2
-  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic_on_NO3
+  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic_on_NO3_PAO
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -603,7 +618,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_AC_NO2_N2
-  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic_on_NO2
+  rate: m_ATP_AER * 0.2317058929 * theta_PAO_maint ** dT * share_AC_PAO * [XPAO] * anoxic_on_NO2_PAO
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -617,7 +632,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_PR_NO3_NO2
-  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3
+  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO
   stoichiometry:
     XPHA_PAO_PR: -1.0
     XPAO: 0.6280555819
@@ -631,7 +646,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_growth_on_PHA_PR_NO2_N2
-  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2
+  rate: r_PHA_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO
   stoichiometry:
     XPHA_PAO_PR: -1.0
     XPAO: 0.6280555819
@@ -646,7 +661,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_PR_NO3_NO2
-  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
+  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.7680310473
@@ -660,7 +675,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_glycogen_storage_PR_NO2_N2
-  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
+  rate: r_GLY_PAO_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XGLY_PAO: 1.0
     XPAO: -0.7680310473
@@ -675,7 +690,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_PR_NO3_NO2
-  rate: r_PP_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3 * store_cap_PAO_anoxic
+  rate: r_PP_PR * etaNO3_BIOP * f_NO3_NO2 * anoxic_NO3_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.3092294816
@@ -689,7 +704,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_polyP_storage_PR_NO2_N2
-  rate: r_PP_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2 * store_cap_PAO_anoxic
+  rate: r_PP_PR * etaNO3_BIOP * f_NO2_N2 * anoxic_NO2_PAO * store_cap_PAO_anoxic
   stoichiometry:
     XPP: 1.0
     XPAO: -0.3092294816
@@ -704,7 +719,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_PR_NO3_NO2
-  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic_on_NO3
+  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic_on_NO3_PAO
   stoichiometry:
     XPAO: -1.0
     SNH4: auto
@@ -717,7 +732,7 @@ reactions:
   - C
   - P
 - name: PAO_anoxic_maintenance_PR_NO2_N2
-  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic_on_NO2
+  rate: m_ATP_AER * 0.2434990196 * theta_PAO_maint ** dT * share_PR_PAO * [XPAO] * anoxic_on_NO2_PAO
   stoichiometry:
     XPAO: -1.0
     SNH4: auto

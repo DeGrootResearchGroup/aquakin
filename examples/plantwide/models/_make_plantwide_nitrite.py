@@ -51,10 +51,15 @@ FROM_NO2 = (40.0 / 14.0) / (24.0 / 14.0)
 # oxygen its 6 electrons (ammonium to nitrite) took, negative.
 NO2_COD = -48.0 / 14.0
 
-ANOXIC = re.compile(r"\banoxic\b")
+# The anoxic switch in a rate, with its group's suffix (none: heterotrophs).
+ANOXIC = re.compile(r"\banoxic(_[A-Z]+)?\b")
 # The PAOs' anoxic maintenance, one process per PHA pool: the full rate, not
 # the denitrification steps' capacities.
 ANOXIC_MAINTENANCE = {"PAO_anoxic_maintenance_AC", "PAO_anoxic_maintenance_PR"}
+# Suffix of each group's switches to the suffix of its constants: every group,
+# and those that reduce nitrate.
+SWITCHES = {"": "H", "_HYD": "HYD", "_PAO": "PAO", "_GAO": "GAO"}
+DENITRIFIERS = {"": "H", "_PAO": "PAO"}
 # The balances the bio-P level closes in every reaction (its model-level list).
 CONSERVED = ["COD", "N", "C", "P"]
 
@@ -143,9 +148,9 @@ def two_step(reaction: dict) -> list[dict]:
     rate = str(reaction["rate"])
     conserved = reaction.get("conserved_for", CONSERVED)
     if reaction["name"] in ANOXIC_MAINTENANCE:
-        on_no3, on_no2 = "anoxic_on_NO3", "anoxic_on_NO2"
+        on_no3, on_no2 = r"anoxic_on_NO3\1", r"anoxic_on_NO2\1"
     else:
-        on_no3, on_no2 = "f_NO3_NO2 * anoxic_NO3", "f_NO2_N2 * anoxic_NO2"
+        on_no3, on_no2 = r"f_NO3_NO2 * anoxic_NO3\1", r"f_NO2_N2 * anoxic_NO2\1"
     first = dict(
         name=f"{reaction['name']}_NO3_NO2",
         rate=ANOXIC.sub(on_no3, rate),
@@ -322,6 +327,8 @@ def parameters() -> dict:
     # revised 0.05 (with NOB 0.1) matched it more closely, though total N was
     # still over-predicted. A calibration, not a measurement.
     add("KNO2_H", 0.05, "g_N/m3", bounds=(0.005, 2.0))
+    add("KNO2_PAO", 0.05, "g_N/m3", bounds=(0.005, 2.0),
+        reference="Our choice: the heterotrophs' value (Latimer et al. 2009)")
     # Nitrifiers (decision 17), at 20 C, on total ammonium and total nitrite.
     # AOB are inhibited by free nitrous acid only, 0.2 g HNO2-N/m3: Hellinga et
     # al. (1998) found no ammonia inhibition of AOB up to 6000 g NH4-N/m3 at
@@ -413,19 +420,22 @@ def expressions() -> dict:
     return {
         # Each reduction step on its own acceptor, as Hiatt & Grady (2008):
         # the steps run side by side, neither inhibits the other.
-        "anoxic_NO3": "monod_inh([SO2], KO2_H) * monod([SNO3], KNO3_H)",
-        "anoxic_NO2": "monod_inh([SO2], KO2_H) * monod([SNO2], KNO2_H)",
+        # The heterotrophs' and the PAOs', on their own constants.
+        **{f"anoxic_NO3{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO3], KNO3_{g})" for s, g in DENITRIFIERS.items()},
+        **{f"anoxic_NO2{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO2], KNO2_{g})" for s, g in DENITRIFIERS.items()},
         # The switches of the processes that do not reduce nitrogen (hydrolysis,
         # decay, fermentation, anaerobic storage) see nitrate and nitrite
         # together; aerobic + anoxic + anaerobic stays 1, and without nitrite
-        # every switch is the core's.
-        "anoxic": "monod_inh([SO2], KO2_H) * monod([SNO3] + [SNO2], KNO3_H)",
-        "anaerobic": "monod_inh([SO2], KO2_H) * monod_inh([SNO3] + [SNO2], KNO3_H)",
-        # The anoxic switch split between nitrate and nitrite in proportion to
-        # their concentrations: anoxic_on_NO3 + anoxic_on_NO2 = anoxic. Written
-        # without the ratio, so it is smooth where both are zero.
-        "anoxic_on_NO3": "monod_inh([SO2], KO2_H) * [SNO3] / (KNO3_H + [SNO3] + [SNO2])",
-        "anoxic_on_NO2": "monod_inh([SO2], KO2_H) * [SNO2] / (KNO3_H + [SNO3] + [SNO2])",
+        # every switch is the core's and the bio-P level's.
+        **{f"anoxic{s}": f"monod_inh([SO2], KO2_{g}) * monod([SNO3] + [SNO2], KNO3_{g})"
+           for s, g in SWITCHES.items() if g != "GAO"},
+        **{f"anaerobic{s}": f"monod_inh([SO2], KO2_{g}) * monod_inh([SNO3] + [SNO2], KNO3_{g})"
+           for s, g in SWITCHES.items()},
+        # The PAOs' anoxic switch split between nitrate and nitrite in
+        # proportion to their concentrations: the two sum to anoxic_PAO.
+        # Written without the ratio, so it is smooth where both are zero.
+        **{f"anoxic_on_{x}_PAO": f"monod_inh([SO2], KO2_PAO) * [S{x}] / (KNO3_PAO + [SNO3] + [SNO2])"
+           for x in ("NO3", "NO2")},
         "anaerobic_only": "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)",
         "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic",
         # Free nitrous acid, as N (Anthonisen et al. 1976, in the form of
