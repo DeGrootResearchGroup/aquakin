@@ -504,6 +504,68 @@ def imbalances(plant, params, state):
     return {q: abs(balance[q].imbalance) / balance[q].inflow for q in ("COD", "N", "P")}
 
 
+def run_all(plant_name, folder, record):
+    """Every run of ``plant_name``: the main case from every start, its GAO
+    invasion and balances, every range end from each distinct main state, and the
+    papers' constants from the first start. About an hour and a half on 2 cores.
+
+    Parameters
+    ----------
+    plant_name : {"Hardenberg", "Holten"}
+        The plant.
+    folder : path-like
+        Where the organic P variant's model files go.
+    record : callable
+        ``record(run, result)``, called after each run with its name and a dict:
+        ``quantities``, ``q_waste`` and ``state``, or ``error`` for a run whose
+        solver failed or did not converge.
+    """
+    cases = HARDENBERG_CASES if plant_name == "Hardenberg" else HOLTEN_CASES
+    main = cases["main"]
+    model = model_with_organic_p(main.organic_p, folder)
+    plant, params = build(plant_name, model, main)
+    run = ImplicitEuler(plant)
+
+    def solve(name, model, plant, params, y0, run):
+        try:
+            found = steady(plant_name, plant, model, params, y0, run)
+        except RuntimeError as error:
+            record(name, {"error": f"{type(error).__name__}: {error}"})
+            return None
+        result = {
+            "quantities": quantities(plant_name, model, found.streams),
+            "q_waste": found.q_waste,
+            "state": np.asarray(found.state),
+        }
+        record(name, result)
+        return result
+
+    mains = [
+        solve(f"main, {start}", model, plant, params, start_state(plant, model, start), run)
+        for start in STARTS
+    ]
+    mains = [m for m in mains if m is not None]
+    mains = [mains[i] for i in distinct([m["quantities"] for m in mains])]
+    precise = ImplicitEuler(plant, rtol=1e-3, atol=1e-2)
+    for i, result in enumerate(mains):
+        at = at_waste(plant_name, plant, params, result["q_waste"])
+        record(f"GAO invasion, main state {i}", gao_invasion(plant, model, at, result["state"], precise))
+        record(f"balances, main state {i}", imbalances(plant, at, result["state"]))
+    published = with_values(plant, model, published_values(plant_name, main.ph), main.temperature_c)
+    solve("published constants", model, plant, published, start_state(plant, model, "nitrifying"), run)
+    for name, case in cases.items():
+        if name == "main":
+            continue
+        if replace(case, temperature_c=main.temperature_c) == main:  # only a parameter differs
+            here = (model, plant, with_values(plant, model, {}, case.temperature_c), run)
+        else:
+            own = model if case.organic_p == main.organic_p else model_with_organic_p(case.organic_p, folder)
+            built, at = build(plant_name, own, case)
+            here = (own, built, at, ImplicitEuler(built))
+        for i, result in enumerate(mains):
+            solve(f"{name}, from main state {i}", *here[:3], result["state"], here[3])
+
+
 # --- The rules -------------------------------------------------------------------------
 
 #: Counted quantities: {(zone, variable): (low, high)}.
