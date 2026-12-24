@@ -476,6 +476,9 @@ def test_the_authors_simulation_misses_their_n2o():
     assert not (0.8 <= AUTHORS["n2o.P1"] <= 1.25) and not (0.8 <= AUTHORS["n2o.P2"] <= 1.25)
 
 
+# Five solves of 156 cycles: 175 to 675 s in CI depending on the runner, too close to
+# the job's 900 s limit per test (#1817).
+@pytest.mark.timeout(1800)
 @pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_every_cycle_and_the_sensitivity_values_give_the_recorded_verdicts(name):
