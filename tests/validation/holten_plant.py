@@ -186,9 +186,10 @@ def _tss_state(model, C):
     return float(C[model.species.index("XTSS")])
 
 
-def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None, solids=_tss_state):
+def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None, solids=_tss_state, settle=None):
     """The steady state whose waste flow holds the last aerobic tank's MLSS at
-    ``MLSS``; ``solids(model, C)`` measures it (g TSS/m3)."""
+    ``MLSS``; ``solids(model, C)`` measures it (g TSS/m3); ``settle`` as
+    for ``steady_holding``."""
     return steady_holding(
         plant,
         params,
@@ -198,4 +199,5 @@ def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None, solids=_tss
         tolerance=MLSS_TOLERANCE,
         q_waste=q_waste,
         y0=y0,
+        settle=settle,
     )

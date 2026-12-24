@@ -7,9 +7,12 @@ found by the secant method, each steady state warm-started from the last: only
 plant parameters change, so nothing recompiles.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
+import jax
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,83 @@ def with_values(plant, model, values, temperature_c):
     return params
 
 
-def steady_holding(plant, params, *, set_waste, measured, target, tolerance, q_waste, y0=None, max_steps=12):
+@dataclass
+class ImplicitEuler:
+    """The plant run forward by implicit Euler with step doubling.
+
+    For the slow approach to a steady state from a start far from it, where
+    ``plant.solve`` takes too many steps: an oxygen controller's integral state
+    settles from zero in minutes, and here it does not limit the step (every
+    state that is not a concentration is solved for but left out of the error).
+    It is a first-order method: use it to reach a state, not for a trajectory.
+    One instance compiles once for its plant.
+    """
+
+    plant: object
+    rtol: float = 1e-2
+    atol: float = 1e-1
+    max_steps: int = 5000
+    _rhs: Callable = field(init=False, repr=False)
+    _jacobian: Callable = field(init=False, repr=False)
+
+    def __post_init__(self):
+        def rhs(y, params):
+            return self.plant.derivative(y, params)
+
+        self._rhs = jax.jit(rhs)
+        self._jacobian = jax.jit(jax.jacfwd(rhs))
+
+    def _step(self, y, h, jacobian, params):
+        """One step of ``h`` from ``y``, or None if Newton does not converge."""
+        factors = lu_factor(np.eye(y.size) - h * jacobian)
+        new, last = y.copy(), np.inf
+        for iteration in range(12):
+            change = lu_solve(factors, y + h * np.asarray(self._rhs(new, params)) - new)
+            new = new + change
+            size = np.max(np.abs(change) / (self.atol + self.rtol * np.abs(new)))
+            if size < 0.05:
+                return new
+            if not np.isfinite(size) or (iteration > 2 and size > 2.0 * last):
+                return None
+            last = size
+        return None
+
+    def __call__(self, params, y0, days, h=1e-5):
+        """The state after ``days`` from ``y0``, starting with a step of ``h`` days.
+
+        Raises
+        ------
+        RuntimeError
+            If ``max_steps`` do not reach ``days``.
+        """
+        y, t = np.array(y0, dtype=float), 0.0
+        reactors = {i for r in self.plant.activated_sludge_reactors() for i in self._index(r, y.size)}
+        counted = np.array([i in reactors for i in range(y.size)])
+        for _ in range(self.max_steps):
+            h = min(h, days - t)
+            jacobian = np.asarray(self._jacobian(y, params))
+            whole = self._step(y, h, jacobian, params)
+            half = None if whole is None else self._step(y, h / 2, jacobian, params)
+            halves = None if half is None else self._step(half, h / 2, jacobian, params)
+            if halves is None:
+                h *= 0.25
+                continue
+            scale = self.atol + self.rtol * np.maximum(np.abs(y), np.abs(halves))
+            error = np.max(np.abs(whole - halves)[counted] / scale[counted])
+            if error <= 1.0:
+                y, t = halves, t + h
+                if t >= days * (1.0 - 1e-12):
+                    return y
+            h *= np.clip(0.8 * max(error, 1e-6) ** -0.5, 0.2, 4.0)
+        raise RuntimeError(f"{self.max_steps} steps reached {t:.4g} of {days:g} days")
+
+    def _index(self, unit, size):
+        return np.asarray(self.plant.states_by_unit(np.arange(size))[unit], dtype=int)
+
+
+def steady_holding(
+    plant, params, *, set_waste, measured, target, tolerance, q_waste, y0=None, max_steps=12, settle=None
+):
     """
     The steady state whose waste flow holds ``measured`` at ``target``.
 
@@ -75,6 +154,9 @@ def steady_holding(plant, params, *, set_waste, measured, target, tolerance, q_w
         A state to start the first steady-state solve from.
     max_steps : int
         Secant steps before giving up.
+    settle : callable, optional
+        ``settle(params, state)`` -> the state each steady-state solve starts
+        from (an ``ImplicitEuler`` run), for a start too far from the root.
 
     Returns
     -------
@@ -90,6 +172,8 @@ def steady_holding(plant, params, *, set_waste, measured, target, tolerance, q_w
     def offset(q):
         nonlocal y0
         p = set_waste(params, q)
+        if settle is not None:
+            y0 = settle(p, y0)
         steady = plant.steady_state(p, y0, tol=1e-8)
         if not bool(steady.converged):
             raise RuntimeError(f"the steady state at a waste flow of {q:g} m3/d did not converge")

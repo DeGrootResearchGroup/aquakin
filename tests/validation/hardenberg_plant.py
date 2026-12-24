@@ -240,9 +240,9 @@ def waste_parameters(plant, params, q_waste):
 
 
 
-def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None, solids=particulate_cod):
+def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None, solids=particulate_cod, settle=None):
     """The steady state whose waste flow holds R4's particulate COD at ``X_R4``;
-    ``solids(model, C)`` measures it (asm2d_tud's by default)."""
+    ``solids(model, C)`` measures it (asm2d_tud's by default); ``settle`` as for ``steady_holding``."""
     return steady_holding(
         plant,
         params,
@@ -252,4 +252,5 @@ def steady_at_controlled_solids(plant, model, params, q_waste=219.0, y0=None, so
         tolerance=X_R4_TOLERANCE,
         q_waste=q_waste,
         y0=y0,
+        settle=settle,
     )

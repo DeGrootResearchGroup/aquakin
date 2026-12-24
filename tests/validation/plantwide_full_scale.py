@@ -5,9 +5,11 @@ Hardenberg (Meijer, van Loosdrecht & Heijnen 2001) and Holten (van Veldhuizen,
 van Loosdrecht & Heijnen 1999), on the plant layouts, targets and bands that
 judge ``asm2d_tud`` there (``hardenberg_plant``, ``hardenberg_targets``,
 ``holten_plant``, ``holten_targets``). Everything in this module was committed
-before the level was first run on either plant (issue #1824, step 2), and
-nothing in it changes after: a later idea is recorded as post hoc and does not
-move a verdict.
+before the level was first run on either plant (issue #1824, step 2). The inputs,
+ranges, constants and rules do not change after: a later idea is recorded as post
+hoc and does not move a verdict. How the runs are solved did change, before any
+result was read: the steady-state solver alone does not converge from these
+starts, so each plant is first run forward (``steady``).
 
 **Inputs.** Each input a paper does not give has a main value and a range,
 varied one at a time (``HARDENBERG_CASES``, ``HOLTEN_CASES``):
@@ -80,7 +82,7 @@ from tests.validation.hardenberg_targets import (
     measured_band,
 )
 from tests.validation.holten_targets import VARIABLES, ZONES, band
-from tests.validation.plant_steady import with_values
+from tests.validation.plant_steady import ImplicitEuler, with_values
 
 MODELS = Path(__file__).parents[2] / "examples" / "plantwide" / "models"
 OWN_ORGANIC_P = 0.01  # g P/g COD of SF, XI and XS in plantwide_bio_p (ASM2d's)
@@ -327,6 +329,9 @@ def published_values(plant, ph):
 
 SEED_GAO = 1.0  # g COD/m3 of each GAO group, with 0.3 of it again as glycogen
 STABILITY_DAYS = 150.0
+#: How long each plant is run forward before its steady state is solved for
+#: (days): long enough that a population washing out is gone.
+SETTLE_DAYS = 1e5
 GAOS = {"XGAOC": "XGLY_GAOC", "XGAOA": "XGLY_GAOA"}
 
 
@@ -385,13 +390,26 @@ def at_waste(plant_name, plant, params, q_waste):
     return module.waste_parameters(plant, params, q_waste)
 
 
-def steady(plant_name, plant, model, params, y0):
-    """The steady state at the plant's held solids (``plant_steady.Steady``)."""
+def steady(plant_name, plant, model, params, y0, run=None):
+    """The steady state at the plant's held solids (``plant_steady.Steady``).
+
+    At each waste flow the plant is run forward ``SETTLE_DAYS`` by ``run`` (an
+    ``ImplicitEuler``; pass one to reuse its compiled plant), and
+    ``plant.steady_state`` then solves and checks the root: its residual, that it
+    is isolated, and that it is stable.
+    """
+    run = ImplicitEuler(plant) if run is None else run
+
+    def settle(p, y):
+        return run(p, y, SETTLE_DAYS)
+
     if plant_name == "Hardenberg":
         return hardenberg.steady_at_controlled_solids(
-            plant, model, params, WASTE["Hardenberg"], y0, solids=particulate_cod
+            plant, model, params, WASTE["Hardenberg"], y0, solids=particulate_cod, settle=settle
         )
-    return holten.steady_at_held_mlss(plant, model, params, WASTE["Holten"], y0, solids=suspended_solids)
+    return holten.steady_at_held_mlss(
+        plant, model, params, WASTE["Holten"], y0, solids=suspended_solids, settle=settle
+    )
 
 
 def quantities(plant_name, model, streams):
@@ -429,15 +447,17 @@ def distinct(results):
 
 
 def run_from(plant, params, y0, days, t_eval):
-    """The plant run ``days`` from ``y0``, as the A2O stability check solves it."""
+    """The plant run ``days`` from ``y0`` by ``plant.solve``, at the A2O stability
+    check's tolerances."""
     return plant.solve(
         t_span=(0.0, days), t_eval=np.asarray(t_eval), y0=y0, params=params, rtol=1e-6, atol=1e-4,
         integrator=aquakin.IntegratorConfig(max_steps=4_000_000),
     )  # fmt: skip
 
 
-def gao_invasion(plant, model, params, state):
-    """Seed both GAO groups in every tank and run ``STABILITY_DAYS``.
+def gao_invasion(plant, model, params, state, run=None):
+    """Seed both GAO groups in every tank and run ``STABILITY_DAYS`` (by ``run``,
+    an ``ImplicitEuler``, at a relative tolerance of 1e-3 when None).
 
     Returns
     -------
@@ -455,18 +475,18 @@ def gao_invasion(plant, model, params, state):
             seeded[where[model.species_index[x]]] += SEED_GAO
             seeded[where[model.species_index[glycogen]]] += 0.3 * SEED_GAO
             columns[x].append((where[model.species_index[x]], float(plant.units[tank].volume)))
-    solution = run_from(
-        plant, params, seeded, STABILITY_DAYS, np.linspace(STABILITY_DAYS / 2, STABILITY_DAYS, 16)
-    )
+    run = ImplicitEuler(plant, rtol=1e-3, atol=1e-2) if run is None else run
+    half = STABILITY_DAYS / 2
+    middle = run(params, seeded, half)
+    end = run(params, middle, half)
 
     def mass(values, x):
         return sum(float(values[i]) * volume for i, volume in columns[x])
 
-    half = STABILITY_DAYS / 2
     return {
         x: (
-            math.log(mass(solution.state[-1], x) / mass(solution.state[0], x)) / half,
-            mass(solution.state[-1], x) / max(mass(state, x), 1e-12),
+            math.log(mass(end, x) / mass(middle, x)) / half,
+            mass(end, x) / max(mass(state, x), 1e-12),
         )
         for x in GAOS
     }
