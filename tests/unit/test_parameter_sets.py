@@ -49,14 +49,15 @@ def _defaults(model):
     return {name: float(values[model.param_index[name]]) for name in model.parameters}
 
 
+def _summary_lines(model):
+    """The summary's line for each parameter."""
+    lines = model.summary().splitlines()
+    return {x.split(" = ")[0].strip(): x for x in lines if " = " in x}
+
+
 def _rates(model, params, kelvin):
     arrays = {"T": jnp.asarray([kelvin])}
     return np.asarray(model.rates(model.default_concentrations(), params, arrays, 0))
-
-
-@pytest.fixture(scope="module")
-def koch():
-    return aquakin.load_model("asm3", parameter_set="koch_2000")
 
 
 @pytest.fixture(scope="module")
@@ -93,13 +94,13 @@ def test_the_benchmark_set_is_the_report_s_tables():
 
 
 @pytest.mark.parametrize("celsius", [10.0, 15.0, 20.0])
-def test_koch_s_rates_follow_the_paper_s_temperature_dependence(koch, celsius):
+def test_koch_s_rates_follow_the_paper_s_temperature_dependence(asm3_koch, celsius):
     """Hydrolysis, storage and nitrifier growth: the ratio to the shipped model
     at 20 degC is the ratio of the constants at the paper's exp(b (T - 20)),
     with the terms of each rate that Koch's affinities change worked by hand."""
     asm3 = aquakin.load_model("asm3")
     shipped = _rates(asm3, asm3.default_parameters(), 293.15)
-    rates = _rates(koch, koch.default_parameters(), 273.15 + celsius)
+    rates = _rates(asm3_koch, asm3_koch.default_parameters(), 273.15 + celsius)
     C = dict(zip(asm3.species, np.asarray(asm3.default_concentrations()), strict=True))
 
     def monod(s, k):
@@ -173,20 +174,34 @@ def test_the_summary_tells_the_set_s_values_from_the_model_s():
     )
     model = loader.compile_model(loader.ModelSpec.model_validate(data))
     assert "[" not in next(x for x in model.summary().splitlines() if x.startswith("    muA"))
-    model._parameter_set = _set(values={"muA": 0.7, "KS": 5.0}, temperature="not stated")
-    lines = {x.split(" = ")[0].strip(): x for x in model.summary().splitlines() if " = " in x}
-    assert "[mine, at 15 degC]" in lines["muA"]  # referenced to the 288.15 K applied above
-    assert "[mine]" in lines["KS"]
+    model._parameter_set = _set(
+        values={"muA": 0.7, "KS": 5.0}, temperature={"value": 288.15, "units": "K"}
+    )
+    lines = _summary_lines(model)
+    assert "[mine, at 15 degC]" in lines["muA"]
+    assert "[mine, at 15 degC]" in lines["KS"]
     assert "[model default, at 20 degC]" in lines["muH"]
     assert "[model default]" in lines["KNOX"]
 
 
-def test_printing_a_set_gives_its_source_its_values_and_what_it_is_not(koch):
-    text = str(koch.parameter_set)
+def test_the_summary_says_when_the_paper_states_no_temperature():
+    """A corrected constant is then read at the model's own reference, which is
+    not the paper's statement; one the model does not correct is read at none."""
+    pset = _set(values={"muA": 0.7, "KS": 5.0}, temperature="not stated")
+    data = apply_parameter_set(shipped_model_data("asm3"), pset)
+    model = loader.compile_model(loader.ModelSpec.model_validate(data))
+    model._parameter_set = pset
+    lines = _summary_lines(model)
+    assert "muA = 0.7 [mine, at an unstated temperature, read at 20 degC]" in lines["muA"]
+    assert "KS = 5 [mine, at an unstated temperature] bounds" in lines["KS"]
+
+
+def test_printing_a_set_gives_its_source_its_values_and_what_it_is_not(asm3_koch):
+    text = str(asm3_koch.parameter_set)
     assert "Koch et al. (2000)" in text
     assert "bH_NOX = 0.1 at 20 degC, theta=1.07251  (from batch tests; 0.15" in text
     assert "It does not mean the model has been validated for that wastewater" in text
-    assert repr(koch.parameter_set).startswith("ParameterSet('koch_2000', model='asm3', partial")
+    assert repr(asm3_koch.parameter_set).startswith("ParameterSet('koch_2000', model='asm3', partial")
 
 
 def test_printing_a_set_shows_what_it_builds_on_and_the_other_rate_law():
@@ -200,10 +215,10 @@ def test_printing_a_set_shows_what_it_builds_on_and_the_other_rate_law():
 # --- loading: caches, fingerprints, variants ---------------------------------
 
 
-def test_a_model_with_a_set_is_cached_and_the_plain_one_untouched(koch):
+def test_a_model_with_a_set_is_cached_and_the_plain_one_untouched(asm3_koch):
     asm3 = aquakin.load_model("asm3")
-    assert aquakin.load_model("asm3", parameter_set="koch_2000") is koch
-    assert asm3 is not koch
+    assert aquakin.load_model("asm3", parameter_set="koch_2000") is asm3_koch
+    assert asm3 is not asm3_koch
     assert asm3.parameter_set is None
     assert asm3._aquakin_source.fingerprint == loader.model_fingerprint(
         loader.shipped_model_text("asm3"), "asm3"

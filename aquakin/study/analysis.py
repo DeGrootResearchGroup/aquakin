@@ -53,7 +53,7 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
         return dump_yaml(shipped_model_data(name, pset))
     path = Path(ref["source"])
     path = path if path.is_absolute() else base_dir / path
-    return dump_yaml(model_file_data(path, pset))
+    return dump_yaml(model_file_data(path, pset, where=name))
 
 
 def _fit_options(study: _Study, start=None) -> dict:

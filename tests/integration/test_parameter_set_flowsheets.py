@@ -37,16 +37,11 @@ def _tank(model):
     return plant
 
 
-@pytest.fixture(scope="module")
-def koch():
-    return aquakin.load_model("asm3", parameter_set="koch_2000")
-
-
 @pytest.fixture
-def flowsheet(koch, tmp_path):
+def flowsheet(asm3_koch, tmp_path):
     """A project whose flowsheet runs shipped ``asm3`` with Koch's set at 15 degC."""
     path = tmp_path / "project" / "flowsheet.yaml"
-    _tank(koch).to_spec(path)
+    _tank(asm3_koch).to_spec(path)
     return path
 
 
@@ -62,18 +57,18 @@ def _without_the_set(spec):
 # --- the flowsheet file ------------------------------------------------------
 
 
-def test_a_flowsheet_names_the_set_and_rebuilds_the_same_plant(koch, flowsheet):
+def test_a_flowsheet_names_the_set_and_rebuilds_the_same_plant(asm3_koch, flowsheet):
     """The temperature factors come back too: the tank runs at 15 degC, where
     Koch's and the shipped ones differ."""
     written = yaml.safe_load(flowsheet.read_text())
     assert written["models"]["asm3"] == {
         "source": "shipped",
-        "sha256": koch._aquakin_source.fingerprint,
+        "sha256": asm3_koch._aquakin_source.fingerprint,
         "parameter_set": "koch_2000",
     }
     rebuilt = Plant.from_spec(flowsheet)
-    np.testing.assert_array_equal(_derivative(rebuilt), _derivative(_tank(koch)))
-    assert rebuilt.to_spec()["models"] == _tank(koch).to_spec()["models"]
+    np.testing.assert_array_equal(_derivative(rebuilt), _derivative(_tank(asm3_koch)))
+    assert rebuilt.to_spec()["models"] == _tank(asm3_koch).to_spec()["models"]
 
 
 def test_two_flowsheets_that_differ_only_in_the_set_solve_differently(flowsheet):
@@ -248,3 +243,22 @@ def test_a_reactor_study_naming_no_such_set_says_so(tmp_path):
     study = write_study(tmp_path, "s", {**FISHER, "reactor": reactor})
     with pytest.raises(StudyError, match=r"reactor.parameter_set: Model 'asm3' has no parameter set 'koch'"):
         run_study(study)
+
+
+def test_a_saved_fit_names_the_set_its_model_was_loaded_with(asm3_koch, tmp_path):
+    """And keeps the name when it is loaded and saved again; a fit of the plain
+    model says nothing of sets."""
+    for model, name in ((asm3_koch, "koch"), (aquakin.load_model("asm3"), "plain")):
+        reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=288.15))
+        C0, t = model.concentrations({"SO2": 1000.0}), np.array([0.0, 0.01, 0.02])
+        observed = reactor.solve(C0, (0.0, 0.02), t).C[:, [model.species_index["SS"]]]
+        fit = aquakin.calibrate(
+            reactor, C0, observed, t, ["qSTO"], observed_species=["SS"], priors=None
+        )
+        fit.save(tmp_path / name)
+        aquakin.load_calibration(tmp_path / name).save(tmp_path / f"{name}_again")
+    for folder in ("koch", "koch_again"):
+        summary = yaml.safe_load((tmp_path / folder / "fit.yaml").read_text())
+        assert summary["parameter_sets"] == {"asm3": "koch_2000"}
+        assert summary["models"] == {"asm3": asm3_koch._aquakin_source.fingerprint}
+    assert "parameter_sets" not in yaml.safe_load((tmp_path / "plain" / "fit.yaml").read_text())

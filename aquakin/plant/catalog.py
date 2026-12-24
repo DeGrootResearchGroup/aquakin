@@ -1946,7 +1946,8 @@ def _model_name(model) -> str:
     rather than written under a shipped name it does not match.
     """
     source = model._aquakin_source
-    if source is None or source[:2] != ("shipped", model.name) or source.parameter_set:
+    shipped = source is not None and source[:2] == ("shipped", model.name)
+    if not shipped or model.parameter_set is not None:
         raise ValueError(
             f"model '{model.name}' is not a shipped model as aquakin.load_model('{model.name}') "
             f"returns it (a model from a file, with a parameter set, or modified), so it "

@@ -840,7 +840,7 @@ class _ModelRefs:
             return name
         source = model._aquakin_source
         from_file = source is not None and source.kind == "file"
-        pset = source.parameter_set if source is not None else None
+        pset = model.parameter_set.name if model.parameter_set is not None else None
         if from_file or name in self._files:
             if name in _shipped_names():
                 raise SpecError(

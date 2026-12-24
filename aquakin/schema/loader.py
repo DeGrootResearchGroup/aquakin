@@ -282,8 +282,10 @@ def _build(
         # Where the model came from, for writing it into a flowsheet spec. Set
         # after construction, so a modified copy (dataclasses.replace) does not
         # carry it and is not mistaken for the loaded model. A model loaded with
-        # an activity model has none, since a spec could not name that option.
-        net._aquakin_source = Source(origin[0], origin[1], fingerprint, bases, parameter_set)
+        # an activity model has none, since a spec could not name that option;
+        # a parameter set the model carries itself (``parameter_set``), and what
+        # names the model by its source must name the set too.
+        net._aquakin_source = Source(origin[0], origin[1], fingerprint, bases)
     return net
 
 
@@ -417,7 +419,9 @@ def shipped_model_data(name: str, parameter_set: str | None = None) -> dict:
     return _with_parameter_set(data, where, (("shipped", name), *bases), parameter_set)[0]
 
 
-def model_file_data(path: str | Path, parameter_set: str | None = None) -> dict:
+def model_file_data(
+    path: str | Path, parameter_set: str | None = None, *, where: str | None = None
+) -> dict:
     """A model file as a mapping, its ``extends`` chain merged in, without compiling it.
 
     Parameters
@@ -427,6 +431,8 @@ def model_file_data(path: str | Path, parameter_set: str | None = None) -> dict:
     parameter_set : str, optional
         A published parameter set whose values to put in it, as
         :func:`load_model_from_file` does.
+    where : str, optional
+        A name for messages (default: the path).
 
     Returns
     -------
@@ -440,8 +446,9 @@ def model_file_data(path: str | Path, parameter_set: str | None = None) -> dict:
         If it is not a readable model, or the set does not fit it.
     """
     p = Path(path)
-    data, bases = _resolve_text(p.read_text(encoding="utf-8"), str(p), p.parent)
-    return _with_parameter_set(data, str(p), bases, parameter_set)[0]
+    where = str(p) if where is None else where
+    data, bases = _resolve_text(p.read_text(encoding="utf-8"), where, p.parent)
+    return _with_parameter_set(data, where, bases, parameter_set)[0]
 
 
 def _shipped_file(name: str):
