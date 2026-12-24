@@ -82,6 +82,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_is_concentration_unit",
             "_named_positions",
             "_ordered_models",
+            "_parse_endpoint",
             "_state_layout",
             "_unit_or_raise",
         }
