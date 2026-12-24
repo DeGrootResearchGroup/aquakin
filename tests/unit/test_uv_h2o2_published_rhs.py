@@ -93,6 +93,12 @@ def _check(model, pH, scaled):
     assert dcdt["products"] == pytest.approx(want["OH_M"])
 
 
+@pytest.mark.verifies(
+    "uv_h2o2",
+    source="Liao & Gurol 1995 and Buxton et al. 1988",
+    against="published_equations",
+    scope="partial: the photolysis and target reactions, compared in form only, and the lumped background scavenging",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("pH", [4.0, 5.5, 7.6, 8.2, 10.5, 11.8])
 def test_uv_h2o2_computes_liao_and_gurols_reactions(pH, scaled):

@@ -95,6 +95,12 @@ def test_the_yield_formulas_give_the_printed_yields():
         assert k[name] == pytest.approx(printed, abs=0.01), name
 
 
+@pytest.mark.verifies(
+    "asm2d_tud",
+    source="Meijer 2004, PhD thesis, Tables 6a, 6b, 7a and 7b",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

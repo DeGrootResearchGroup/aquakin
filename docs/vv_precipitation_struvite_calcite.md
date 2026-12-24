@@ -1,7 +1,7 @@
 # precipitation_struvite_calcite
 
-**Verified** rate by rate against the published rate law (at 25 °C), and for
-struvite's solubility against MINTEQA2, with and without ion pairs.
+**Verified in part**: rate by rate against the published rate law (at 25 °C),
+and for struvite's solubility against MINTEQA2, with and without ion pairs.
 **Validated** for calcite on the titrations its rate constant was fitted to.
 
 Struvite and calcite precipitation in the generalized precipitation framework

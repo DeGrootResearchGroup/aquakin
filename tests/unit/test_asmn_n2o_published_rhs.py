@@ -131,6 +131,12 @@ def test_every_process_runs_at_some_state():
     assert idle_processes(published, ASMN_N2O, STATES, conditions=CONDITIONS) == []
 
 
+@pytest.mark.verifies(
+    "asmn_n2o",
+    source="Hiatt & Grady 2008 and Pocquet et al. 2016",
+    against="published_equations",
+    scope="full",
+)
 @pytest.mark.parametrize("scaled", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize("T", [10.0, 15.0, 20.0])
 @pytest.mark.parametrize("state", range(len(STATES)))

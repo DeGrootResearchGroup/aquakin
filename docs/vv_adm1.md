@@ -1,8 +1,9 @@
 # adm1
 
-**Verified** against the BSM2 digester benchmark to its published precision.
-**Validated in the literature** at full scale with its default constants
-(Shang et al. 2005); no comparison with measurements here yet.
+**Verified in part**: against the BSM2 digester benchmark's steady state, to
+its published precision; not yet rate by rate. **Validated in the literature**
+at full scale with its default constants (Shang et al. 2005); no comparison
+with measurements here yet.
 
 IWA Anaerobic Digestion Model No. 1 (Batstone et al. 2002), in the BSM2
 implementation of Rosen & Jeppsson (2006). Part of

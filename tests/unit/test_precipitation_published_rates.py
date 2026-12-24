@@ -196,6 +196,20 @@ def _states(name):
 CASES = [(name, n) for name in KINETIC for n in range(3)]
 
 
+@pytest.mark.verifies(
+    "precipitation_struvite_calcite",
+    source="Kazadi Mbamba et al. 2015a, 2015b",
+    against="published_equations",
+    scope="partial: at 25 degC only; the acid-base enthalpies",
+)
+@pytest.mark.verifies(
+    "precipitation_metal_phosphate",
+    "precipitation_metal_phosphate_bounded",
+    "precipitation_metal_phosphate_equilibrium",
+    source="Kazadi Mbamba et al. 2015a, 2015b",
+    against="published_equations",
+    scope="partial: at 25 degC only; the acid-base enthalpies, the solubility products and the metals' rate constants",
+)
 @pytest.mark.parametrize("factors", [False, True], ids=["defaults", "scaled"])
 @pytest.mark.parametrize(("name", "n"), CASES)
 def test_the_models_compute_the_published_rate_law(name, n, factors):

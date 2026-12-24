@@ -20,18 +20,24 @@ from tests.ratchet import ratchet_problems
 from tests.validation_coverage import (
     ACCEPTED,
     BENCHMARK_ONLY,
+    FULL,
     KINDS,
     LEVELS,
     NO_COMPARISON,
+    NOT_VERIFIED,
     LoadRecorder,
     evidence_levels,
     models_in,
     scan_source,
     scan_validation_marks,
+    scan_verification_marks,
     shipped_models,
     uncompared_counts,
     undeclared_modules,
     unloaded_models,
+    unmarked_rhs_modules,
+    unverified_counts,
+    verification_levels,
 )
 
 VALIDATION_CONFTEST = Path(__file__).parents[1] / "validation" / "conftest.py"
@@ -60,6 +66,11 @@ RECORDED_NO_COMPARISON = {
     # Only the coexistence closed form (declared against="closed_form").
     "aquakin/models/precipitation_metal_phosphate_equilibrium.yaml": 1,
 }
+
+# Shipped models with no counted verification (a ``verifies`` mark), each with
+# the reason. Delete an entry when its model gains one. Never add one without the
+# owner's approval.
+RECORDED_UNVERIFIED: dict[str, int] = {}
 
 # Validation modules that validate no shipped model, each with the reason. A
 # new module declares what it validates instead (tests/validation_coverage.py).
@@ -433,6 +444,102 @@ def test_a_test_written_extends_file_stands_for_its_nearest_shipped_model(tmp_pa
     assert unloaded_models(["asm1"], models_in([direct])) == []
 
 
+# --- verification (#1739, step 5) ----------------------------------------------
+
+
+def test_every_verifies_mark_follows_the_rules():
+    """No ``verifies`` mark in ``tests/unit`` or ``tests/validation`` breaks a rule."""
+    _, problems = scan_verification_marks()
+    assert problems == []
+
+
+def test_unverified_shipped_models_only_shrink():
+    """The shipped models no ``verifies`` mark names are exactly the recorded ones."""
+    verifications, _ = scan_verification_marks()
+    counts = unverified_counts(verifications, shipped_models())
+
+    def too_many(path, now, allowed):
+        return (
+            f"{path} has no verification: check it rate by rate against its published "
+            f"equations, or against a benchmark, and mark the test @pytest.mark.verifies "
+            f"(tests/validation_coverage.py)."
+        )
+
+    problems = ratchet_problems(
+        counts, RECORDED_UNVERIFIED, table="RECORDED_UNVERIFIED in test_validation_coverage.py",
+        too_many=too_many,
+    )
+    assert problems == []
+
+
+def test_every_published_rhs_module_says_what_it_verifies():
+    """Each ``tests/unit/test_*_published_rhs.py`` carries a ``verifies`` mark."""
+    assert unmarked_rhs_modules() == []
+
+
+def test_a_published_rhs_module_without_a_mark_is_found(tmp_path):
+    (tmp_path / "test_x_published_rhs.py").write_text("def test_a(): pass\n")
+    (tmp_path / "test_y_published_rhs.py").write_text(
+        "import pytest\n\n@pytest.mark.verifies('asm1', source='S', against='benchmark', "
+        "scope='full')\ndef test_a(): pass\n"
+    )
+    assert unmarked_rhs_modules(tmp_path, tmp_path) == ["test_x_published_rhs.py"]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("@pytest.mark.verifies('asm1', source='S', against='benchmark', scope='full')\n"
+         "def test_calibration_check_a(): pass\n", "a calibration check is not a verification"),
+        ("@pytest.mark.xfail\n@pytest.mark.verifies('asm1', source='S', against='benchmark', "
+         "scope='full')\ndef test_a(): pass\n", "a test that may fail (xfail) is not a verification"),
+        ("@pytest.mark.verifies('asm1', source='S', against='closed_form', scope='full')\n"
+         "def test_a(): pass\n", "has against='closed_form'"),
+        ("@pytest.mark.verifies('asm1', source='S', against='benchmark', scope='partial: ')\n"
+         "def test_a(): pass\n", "has scope='partial:'"),
+        ("@pytest.mark.verifies('asm1', source='S', against='benchmark', scope='most')\n"
+         "def test_a(): pass\n", "has scope='most'"),
+        ("@pytest.mark.verifies('asm1', source='S', against='benchmark')\n"
+         "def test_a(): pass\n", "takes exactly the keywords source=, against= and scope="),
+        ("@pytest.mark.verifies('nope', source='S', against='benchmark', scope='full')\n"
+         "def test_a(): pass\n", "which are not shipped models"),
+        ("pytestmark = pytest.mark.verifies('asm1', source='S', against='benchmark', scope='full')\n"
+         "def test_a(): pass\n", "put the verifies mark on each test, not on the module"),
+    ],
+)
+def test_a_verifies_mark_breaking_a_rule_is_refused(body, message):
+    declarations, problems = scan_source("import pytest\n" + body, "t.py", ["asm1"], "verifies")
+    assert declarations == []
+    assert len(problems) == 1 and message in problems[0], problems
+
+
+def test_a_verifies_mark_needs_no_validation_mark_and_keeps_its_scope():
+    body = (
+        "import pytest\n\n@pytest.mark.verifies('asm1', 'adm1', source='BSM2', against='benchmark', "
+        "scope='partial: the digester only')\ndef test_a(): pass\n"
+    )
+    declarations, problems = scan_source(body, "t.py", ["asm1", "adm1"], "verifies")
+    assert problems == []
+    assert declarations == [("t.py::test_a", ["asm1", "adm1"], "BSM2", "benchmark", "partial: the digester only")]
+
+
+def test_a_models_verification_is_full_if_any_mark_is():
+    """A full mark wins; otherwise the partial scopes are joined; a model with
+    no mark is not verified and is the only one counted as missing."""
+    verifications = [
+        ("t::a", ["asm1"], "S", "benchmark", "partial: b"),
+        ("t::b", ["asm1"], "S", "published_equations", FULL),
+        ("t::c", ["asm3"], "S", "published_equations", "partial: z"),
+        ("t::d", ["asm3"], "S", "another_model", "partial: a"),
+        ("t::e", ["asm3"], "S", "another_model", "partial: a"),
+    ]
+    shipped = ["asm1", "asm3", "uv"]
+    assert verification_levels(verifications, shipped) == {
+        "asm1": FULL, "asm3": "partial: a; partial: z", "uv": NOT_VERIFIED,
+    }
+    assert unverified_counts(verifications, shipped) == {"aquakin/models/uv.yaml": 1}
+
+
 _CASE_MARKED = """
 import pytest
 
@@ -532,4 +639,20 @@ def test_a_module_declaring_only_on_its_cases_is_declared(tmp_path):
         "'asm1', source='A', against='benchmark', parameters='shipped'))])\ndef test_a(m): pass\n"
     )
     assert undeclared_modules(tmp_path, tmp_path) == []
+
+
+def test_a_verifies_mark_on_a_case_is_read():
+    """A ``verifies`` mark on a ``pytest.param`` counts, as a ``validates`` one does."""
+    module = textwrap.dedent(
+        """
+        import pytest
+
+        @pytest.mark.parametrize("m", [pytest.param("asm1", marks=pytest.mark.verifies(
+            "asm1", source="A", against="benchmark", scope="full"))])
+        def test_case(m): pass
+        """
+    )
+    declarations, problems = scan_source(module, "t.py", ["asm1"], "verifies")
+    assert problems == []
+    assert declarations == [("t.py::test_case", ["asm1"], "A", "benchmark", "full")]
 
