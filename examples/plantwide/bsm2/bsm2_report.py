@@ -141,7 +141,7 @@ def _checks(load):
     rows = []
     for case in (c for group in GROUPS.values() for c in group):
         r = load(case)
-        if r is None:
+        if r is None or "timing" in r:
             continue
         s, bal = r["solve"], r["balances"]
         rows.append([
@@ -151,6 +151,24 @@ def _checks(load):
         ])  # fmt: skip
     table(["case", "converged", "iterations", "s (shared machine)", "COD open", "N open",
            "lowest state", "digester pH min/mean/max"], rows)  # fmt: skip
+
+
+def _timing(load):
+    records = [r for c in GROUPS["timing"] if (r := load(c)) is not None]
+    if not records:
+        return
+    print("\n## Run times, s\n")
+    rows = []
+    for r in records:
+        x = r["timing"]
+        row = [r["case"].removesuffix("_timing"), str(x["states"]), x["right-hand side, ms"]]
+        for k in ("steady state", "14 days", "14 days, tighter"):
+            row += [x[k]["compile"], x[k]["run"]]
+        steps = [f"{x[k]['accepted']} + {x[k]['rejected']}" for k in ("14 days", "14 days, tighter")]
+        rows.append([*row, *steps, x["largest difference between the two"]])
+    table(["", "states", "right-hand side, ms", "steady: compile", "steady: run",
+           "14 d: compile", "14 d: run", "tighter: compile", "tighter: run",
+           "steps (+ rejected)", "steps, tighter", "difference"], rows)  # fmt: skip
 
 
 def _pairs(load, suffixes):
@@ -188,4 +206,5 @@ def report(load):
             print(f"\n## {level}: effluent {r['effluent']}\n")
             _tanks(b, r)
     _pairs(load, ["dry", "rain", "storm", "year"])
+    _timing(load)
     _checks(load)

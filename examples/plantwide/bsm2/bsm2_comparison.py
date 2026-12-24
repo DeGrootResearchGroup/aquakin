@@ -12,7 +12,8 @@ figures to ``results/<case>.json``; a case already there is not run again unless
 
 Groups: ``steady`` (both plants, B's settings and the explaining runs, and the
 other two levels), ``forward`` (both plants run 400 days from a warm start),
-``dynamic`` (14 days of dry, rain and storm weather) and ``year``.
+``dynamic`` (14 days of dry, rain and storm weather), ``timing`` (always one at a
+time: run it on an idle machine) and ``year``.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ GROUPS = {
     "steady": ["A", "B", *VARIANT_CASES, *SETTING_CASES, *LEVEL_CASES],
     "forward": ["A_forward", "B_forward"],
     "dynamic": [f"{p}_{w}" for w in WEATHER for p in "AB"],
+    "timing": ["A_timing", "B_timing", "level_bio_p_timing", "level_nitrite_timing"],
     "year": ["A_year", "B_year"],
 }
 SCORED_FROM = 7.0  # d, of the 14-day influents
@@ -168,10 +170,77 @@ def dynamic(case, influent, days, start_from, save_every):
     began = time.perf_counter()
     solution = plant.solve(
         t_span=(0.0, days), t_eval=t_eval, params=params, y0=y0, rtol=1e-5, atol=1e-3,
+        balance=True,
         integrator=aquakin.IntegratorConfig(max_steps=5_000_000),
     )  # fmt: skip
     solution.state.block_until_ready()
     return plant, params, solution, {"seconds": time.perf_counter() - began}, start_from
+
+
+def _count_steps(steps):
+    """Have every diffrax solve append its step counts to ``steps``."""
+    import diffrax
+    import jax
+
+    solve = diffrax.diffeqsolve
+
+    def counted(*args, **kwargs):
+        solution = solve(*args, **kwargs)
+        keys = ("num_accepted_steps", "num_rejected_steps")
+        jax.debug.callback(lambda *n: steps.append([int(x) for x in n]),
+                           *(solution.stats[k] for k in keys))  # fmt: skip
+        return solution
+
+    diffrax.diffeqsolve = counted
+
+
+def clock(case):
+    """A case's run times: the steady state, a right-hand side, and the 14-day dry
+    influent at the comparison's tolerances and at ones ten times tighter. Each is
+    compiled once and then run three times, the median reported."""
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
+    import aquakin
+    from aquakin.plant.influent import load_bsm2_influent
+
+    steps = []
+    _count_steps(steps)
+    base = case.removesuffix("_timing")
+    plant, params, y0, solve = steady(base)
+
+    def timed(call):
+        seconds = []
+        for _ in range(4):
+            began = time.perf_counter()
+            result = jax.block_until_ready(call())
+            seconds.append(time.perf_counter() - began)
+        median = float(np.median(seconds[1:]))
+        return {"compile": seconds[0] - median, "run": median}, result
+
+    out = {"states": solve["states"], "steady state": timed(
+        lambda: plant.steady_state(params, y0=start(plant), tol=1e-6).state)[0]}  # fmt: skip
+    plant, parameters = build(base)
+    feed(plant, lambda m: load_bsm2_influent("dry", m))
+    params = parameters()
+    rate = jax.jit(lambda y: plant.derivative(y, params))
+    many = jax.jit(lambda y: jax.lax.scan(lambda c, _: (c + 1e-12 * rate(c), None), y, None, 1000)[0])
+    out["right-hand side, ms"] = timed(lambda: many(y0))[0]["run"]
+    solutions = []
+    for label, rtol, atol in (("14 days", 1e-5, 1e-3), ("14 days, tighter", 1e-6, 1e-4)):
+        steps.clear()
+        seconds, solution = timed(lambda rtol=rtol, atol=atol: plant.solve(
+            t_span=(0.0, 14.0), t_eval=jnp.linspace(0.0, 14.0, 57), params=params, y0=y0,
+            rtol=rtol, atol=atol, integrator=aquakin.IntegratorConfig(max_steps=5_000_000),
+        ).state)  # fmt: skip
+        jax.effects_barrier()
+        out[label] = {**seconds, "accepted": steps[-1][0], "rejected": steps[-1][1]}
+        solutions.append(np.asarray(solution))
+    loose, tight = solutions
+    scale = np.maximum(np.abs(tight).max(axis=0), 1e-2)
+    out["largest difference between the two"] = float((np.abs(loose - tight) / scale).max())
+    return out
 
 
 def run(case):
@@ -184,6 +253,10 @@ def run(case):
     from aquakin.plant.influent import load_bsm2_influent
 
     RESULTS.mkdir(exist_ok=True)
+    if case.endswith("_timing"):
+        record = {"case": case, "timing": clock(case)}
+        (RESULTS / f"{case}.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        return
     if case in GROUPS["steady"]:
         plant, params, y, solve = steady(case)
         np.save(RESULTS / f"{case}.npy", np.asarray(y))
@@ -265,7 +338,9 @@ def main():
         cases.sort(key=lambda c: c not in ("A", "B"))
         cases = [c for c in cases if args.fresh or load(c) is None]
         first = [c for c in cases if c in ("A", "B")]
-        failed = launch(first, args.jobs) + launch(cases[len(first):], args.jobs)
+        rest = [c for c in cases[len(first):] if not c.endswith("_timing")]
+        clocked = [c for c in cases if c.endswith("_timing")]
+        failed = launch(first, args.jobs) + launch(rest, args.jobs) + launch(clocked, 1)
         if failed:
             print(f"failed: {failed}")
             return 1
