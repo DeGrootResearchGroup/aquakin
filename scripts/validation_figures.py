@@ -1140,7 +1140,7 @@ def wats_sewer_carbon_respirometry():
                     label=label, **style)
         ax.plot(t, measured, label="measured", **{k: val for k, val in MEASURED.items() if k != "capsize"})
         ax.set_title(f"book Fig. 3.11 ({name})", loc="left", fontsize=8)
-    axes[1, 2].axis("off")
+    axes[1, 2].remove()  # five curves in a 2 x 3 grid
     for ax in axes.ravel()[:5]:
         ax.set(xlabel="time (h)", ylabel="OUR (g O₂/m³/h)")
         ax.set_ylim(bottom=0.0)
