@@ -216,6 +216,22 @@ def run_to_steady_state(
     return result
 
 
+def _store_checked(self, params):
+    """Decorate a function returning a concrete steady state of the plant so
+    that it warns when the state is past a declared store limit
+    (:func:`_warn_past_store_limits`), at ``params``."""
+
+    def decorate(finish):
+        def checked(*args):
+            result = finish(*args)
+            _warn_past_store_limits(self, result.state, params, stacklevel=3)
+            return result
+
+        return checked
+
+    return decorate
+
+
 def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
     """:func:`~aquakin.core.populations.warn_past_store_limits` over the
     concentration units of a returned plant ``state``, each read at its own
@@ -1090,6 +1106,7 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
+    @_store_checked(self, params)
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
@@ -1111,9 +1128,7 @@ def steady_state(
                 **ptc,
             )
             if fb is not None:
-                _warn_past_store_limits(self, fb.state, params, stacklevel=3)
                 return fb
-        _warn_past_store_limits(self, state, params, stacklevel=3)
         return SteadyStateResult(
             state=state,
             converged=converged,

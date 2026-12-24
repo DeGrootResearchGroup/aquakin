@@ -379,8 +379,11 @@ The plant's `steady_state` and `run_to_steady_state` and a reactor's
 a store more than 0.1 % past its maximum, read at the run's parameters. A store
 that fills stops at its maximum, so a state on it does not warn, and neither
 does a population below a thousandth of the largest biomass in the same place,
-which has washed out. The rates never read the limits. asm2d, asm2d_tud and
-asm3_biop declare theirs:
+which has washed out. A dynamic solve's end state is not checked, nor are the
+biofilm layers of a plant's IFAS unit (its bulk liquid is), nor a unit whose
+state does not start with the model's concentrations (the layered settler).
+The rates never read the limits. asm2d, asm2d_tud and asm3_biop declare
+theirs:
 
 ```python
 pao = aquakin.load_model("asm2d_tud").populations[1]
