@@ -75,6 +75,7 @@ def test_a_shipped_set_s_values_are_the_loaded_model_s_defaults(model, name):
     shipped model keeps its own."""
     before = _defaults(aquakin.load_model(model))
     with warnings.catch_warnings():
+        # What a set warns about is tested by itself; here only its values are.
         warnings.simplefilter("ignore", aquakin.ParameterSetWarning)
         loaded = aquakin.load_model(model, parameter_set=name)
     published = {k: v.value for k, v in loaded.parameter_set.values.items()}
