@@ -45,6 +45,7 @@ __all__ = [
     "read_named_values",
     "read_table",
     "read_trajectory",
+    "refuse_repeated",
     "standard_row",
     "trajectory_header",
     "write_matrix",
@@ -368,7 +369,7 @@ def read_trajectory(
     """
     raw = _raw_header(path)
     header = [split_unit(h)[0] for h in raw]
-    _refuse_repeated(path, header)
+    refuse_repeated(path, header)
     names = header[1:] if columns is None else list(columns)
     missing = [n for n in names if n not in header[1:]]
     if missing:
@@ -460,10 +461,36 @@ def _raw_header(path) -> list[str]:
     return header
 
 
-def _refuse_repeated(path, header: list[str]) -> None:
-    repeated = sorted({n for n in header if header.count(n) > 1})
+def refuse_repeated(path, header: Sequence[str], read=None) -> None:
+    """Refuse a table that has a column it is read by more than once: which of
+    them is meant cannot be known.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The table, as the error names it.
+    header : sequence of str
+        Its column names in order, without units.
+    read : collection of str, optional
+        The columns read; a repeated name outside it is passed over. Default:
+        every column.
+
+    Raises
+    ------
+    ValueError
+        Naming each repeated column and its positions, counted from 1.
+    """
+    where = {}
+    for i, name in enumerate(header, start=1):
+        if read is None or name in read:
+            where.setdefault(name, []).append(str(i))
+    repeated = [
+        f"{name!r} (columns {', '.join(at[:-1])} and {at[-1]})"
+        for name, at in where.items()
+        if len(at) > 1
+    ]
     if repeated:
-        raise ValueError(f"{path} has more than one column {', '.join(map(repr, repeated))}")
+        raise ValueError(f"{path} has more than one column {', '.join(repeated)}")
 
 
 def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray:
