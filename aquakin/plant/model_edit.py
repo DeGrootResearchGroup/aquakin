@@ -49,9 +49,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import yaml
-from pydantic import ValidationError
 
-from aquakin.core.compiler import compile_model
 from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import tokenize
 from aquakin.core.param_expressions import validate_param_expression
@@ -59,6 +57,8 @@ from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.core.phases import PHASES, phase_from_name
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
+from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
+from aquakin.plant.model_errors import _error, _load_errors
 from aquakin.plant.spec import (
     SpecError,
     _check_identifier_or_error,
@@ -79,7 +79,6 @@ from aquakin.schema.loader import (
     resolve_extends,
     resolve_model_data,
 )
-from aquakin.schema.model_spec import ModelSpec
 from aquakin.utils.yaml_text import dump_yaml
 
 #: The fields of a parameter an edit may set.
@@ -117,7 +116,8 @@ class ModelEditError(SpecError):
 
 class SpeciesReferenceError(SpecError):
     """A model edit whose removed species the flowsheet, or a study of its
-    project, still names where it cannot be dropped; nothing was written.
+    project, still names where it cannot be dropped, or that breaks a project
+    model extending the edited one; nothing was written.
 
     Attributes
     ----------
@@ -127,8 +127,18 @@ class SpeciesReferenceError(SpecError):
     """
 
     def __init__(self, references: list[dict]):
-        blocking = [r["message"] for r in references if r["action"] == "block"]
-        super().__init__("the edits remove species still named: " + "; ".join(blocking))
+        blocking = []
+        for named, what in (
+            (True, "the edits remove species still named: "),
+            (False, "the edits break a model that extends this one: "),
+        ):
+            found = [
+                r["message"]
+                for r in references
+                if r["action"] == "block" and bool(r["species"]) == named
+            ]
+            blocking += [what + "; ".join(found)] if found else []
+        super().__init__("; ".join(blocking))
         self.references = references
 
 
@@ -495,10 +505,6 @@ def _position_of(text: str, what: str, name: str) -> int:
 # ---------------------------------------------------------------------------
 # A set of edits
 # ---------------------------------------------------------------------------
-
-
-def _error(field: str, message: str, position=None) -> dict:
-    return {"field": field, "error": message, "position": position}
 
 
 def _parameter_value(fields: dict, where: str, errors: list) -> dict:
@@ -1039,34 +1045,6 @@ def _expression_errors(
     return errors
 
 
-def _field_of(loc: tuple, data: dict) -> str:
-    """A Pydantic error location with each reaction's index replaced by its name."""
-    parts = []
-    for i, part in enumerate(loc):
-        if isinstance(part, int) and i > 0 and loc[i - 1] == "reactions":
-            part = data["reactions"][part].get("name", part)
-        parts.append(str(part))
-    return ".".join(parts) or "model"
-
-
-def _load_errors(text: str, source: str, base_dir) -> list[dict]:
-    """Load a model's text as the loader would, and compile it; the problems by field."""
-    data = resolve_model_data(text, source, base_dir)
-    try:
-        spec = ModelSpec.model_validate(data)
-    except ValidationError as exc:
-        return [
-            _error(_field_of(tuple(e["loc"]), data), e["msg"].removeprefix("Value error, "))
-            for e in exc.errors()
-        ]
-    try:
-        compile_model(spec)
-    except (ValueError, KeyError) as exc:  # what the model says about itself, not a field
-        # A KeyError (a name the model does not define) quotes its message.
-        return [_error("model", str(exc.args[0]) if exc.args else str(exc))]
-    return []
-
-
 def _edited_text(
     model: str, path, edits: dict, name: str, errors: list, expressions: list[str]
 ) -> str:
@@ -1194,7 +1172,9 @@ def save_model_edits(
     Every place the flowsheet names a species the edits remove, or is affected
     by one they add, is reported (:mod:`aquakin.plant.species_references`): a
     value only for that species is left out of the flowsheet written, and a
-    reference whose meaning would break refuses the save. To report and be
+    reference whose meaning would break refuses the save. So does a model of
+    the project that extends the edited one and would no longer load
+    (:mod:`aquakin.plant.derived_models`). To report and be
     refused by references found elsewhere too (a project's studies), plan the
     save with :func:`plan_model_save`, add them to its ``references`` and write
     it with :func:`write_model_save`.
@@ -1273,9 +1253,14 @@ class ModelSave:
         What rewriting a project model's file loses (its comments).
     references : list of dict
         Where the flowsheet names a species the edits add or remove
-        (:func:`~aquakin.plant.species_references.species_references`); a
+        (:func:`~aquakin.plant.species_references.species_references`), and
+        where the edits break a model that extends the edited one
+        (:func:`~aquakin.plant.derived_models.derived_references`); a
         caller adds those it finds elsewhere (the project's studies) before
         writing, and a ``"block"`` among them refuses the write.
+    derived : list of DerivedModel
+        The project's models that extend the edited one, with the species each
+        loses.
     """
 
     spec: dict
@@ -1288,6 +1273,7 @@ class ModelSave:
     parameters: dict | None
     warning: str | None
     references: list[dict]
+    derived: list[DerivedModel]
 
 
 def plan_model_save(
@@ -1299,11 +1285,16 @@ def plan_model_save(
     name: str | None = None,
     sha256: str | None = None,
     base_dir=None,
+    model_files=(),
 ) -> ModelSave:
     """Check a save of a model's edits with the flowsheet that names it, and
     plan it, writing nothing (see :func:`save_model_edits` for the arguments
     and the refusals; each refusal is raised here, but a blocking reference,
     which :func:`write_model_save` refuses).
+
+    ``model_files`` are more files to look for models that extend the edited one
+    in, beside the flowsheet's own and those in ``models/``: those the project's
+    reactor studies read.
 
     Returns
     -------
@@ -1356,12 +1347,26 @@ def plan_model_save(
         compiled=_compiled(model, model_path) if remove.get("species") else None,
         base_dir=base,
     )
+    derived = (
+        [] if original is None else derived_models(spec, original, text, folder, base, model_files)
+    )
+    references += derived_references(spec, derived, folder, base)
     warning = None
     if original is not None and has_comments(original.read_text(encoding="utf-8")):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
     return ModelSave(
-        spec, path, base, model, name, dest, writes, ref.get("parameters"), warning, references
+        spec,
+        path,
+        base,
+        model,
+        name,
+        dest,
+        writes,
+        ref.get("parameters"),
+        warning,
+        references,
+        derived,
     )
 
 
