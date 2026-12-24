@@ -711,6 +711,16 @@ def test_github_pages_a_listing_until_a_short_page_or_the_limit(gh):
     assert calls()[-1] == "api -X GET repos/o/r/pulls?per_page=100&page=1"
 
 
+def test_github_lists_a_commits_runs_and_a_runs_jobs(gh):
+    answer, _, _ = gh
+    runs = "repos/o/r/actions/workflows/ci.yml/runs?head_sha=c0&event=pull_request&per_page=100"
+    answer(runs, '{"total_count": 1, "workflow_runs": [{"id": 4}]}')
+    answer("repos/o/r/actions/runs/4/jobs?per_page=100", '{"total_count": 1, "jobs": [{"name": "docs"}]}')
+    github = refs.GitHub("o/r")
+    assert github.workflow_runs("ci.yml", "c0", "pull_request") == [{"id": 4}]
+    assert github.run_jobs(4) == [{"name": "docs"}]
+
+
 def test_github_writes_send_their_payload_on_stdin(gh):
     answer, calls, stdin = gh
     answer("repos/o/r/issues", '{"number": 12}')
