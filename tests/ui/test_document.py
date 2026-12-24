@@ -36,6 +36,14 @@ def test_ports_follow_settings_and_dropped_connections_are_reported(bsm1_flowshe
     assert unfed["inlet_mix"] == [] and "internal_recycle" in dangling["tank5_split"]
 
 
+def test_a_sensor_reads_an_outlet_without_taking_it(bsm1_flowsheet):
+    before = bsm1_flowsheet.port_status()[1]["clarifier"]
+    assert "overflow" in before
+    uid = bsm1_flowsheet.add("sensor", {"x": 0, "y": 400}, {"model": "asm1", "measured": "SNH"})
+    assert bsm1_flowsheet.connect("clarifier", "overflow", uid, "measured") is None
+    assert bsm1_flowsheet.port_status()[1]["clarifier"] == before
+
+
 def test_wiring_rules(bsm1_flowsheet):
     uid = bsm1_flowsheet.add("cstr", {"x": 0, "y": 400}, {"model": "asm1"})
     assert uid == "cstr1"

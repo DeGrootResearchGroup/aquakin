@@ -17,8 +17,8 @@ from aquakin.plant.saved.common import ResultsError
 
 
 def plant_outlets(plant) -> list[str]:
-    """The streams that leave the plant: each output port no connection takes
-    (every output port carries material: a unit that only publishes a signal
+    """The streams that leave the plant: each output port whose stream no unit
+    takes (every output port carries material: a unit that only publishes a signal
     has none), by its stream name when it has one, in plant order.
 
     Parameters

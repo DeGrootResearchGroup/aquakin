@@ -339,9 +339,10 @@ class Flowsheet:
     # -- checks and drawing -------------------------------------------------
 
     def port_status(self) -> tuple[dict, dict]:
-        """Per unit, its unfed inputs (errors) and unconnected outputs (products)."""
+        """Per unit, its unfed inputs (errors) and the outputs no unit takes
+        (products; a unit with no outputs, such as a sensor, only reads a stream)."""
         fed = {(c[2], c[3]) for c in self.connections}
-        used = {(c[0], c[1]) for c in self.connections}
+        used = {(c[0], c[1]) for c in self.connections if self.ports(c[2])[1]}
         unfed, dangling = {}, {}
         for uid in self.units:
             ins, outs = self.ports(uid)
