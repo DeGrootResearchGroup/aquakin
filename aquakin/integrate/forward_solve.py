@@ -709,7 +709,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
                 stats_new,
                 # The step the next attempt takes, as diffrax's controller
                 # proposes it (clipped to t1), after this attempt's candidate.
-                recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z),
+                recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z, z_new),
             )
 
         already = (next_save - t) <= _tol(next_save)
