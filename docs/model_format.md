@@ -374,7 +374,7 @@ species' composition](adding_models.md#declaring-each-species-composition). The 
 | `excluded_from_lab_cod` (`false`) | leave its COD out of the lab-COD convention (a measured `COD` channel, a plant's mass balance); the conservation check keeps it | a `COD` content |
 | `nitrogen_form` | `oxidized` (in `NOx`), `gas` (in no nitrogen channel) or `kjeldahl` (in `TKN`, as when omitted) | an `N` content |
 | `dissolved_gas` (`false`) | a gas dissolved in the liquid (ADM1's hydrogen and methane), lost from a sample before it is analyzed: a measured `COD` leaves it out, the conservation check and the mass balance keep it | a `composition:` and the `soluble` phase |
-| `lumped_tss` (`false`) | the model's suspended-solids state (ASM2d's `XTSS`, ASM3's `XSS`), which its reactions keep at the TSS of its particulates: the measured `TSS` and the clarifiers read it; without one, TSS is 0.75 g per g COD of the particulates | the `particulate` phase; one per model |
+| `lumped_tss` (`false`) | the model's suspended-solids state (ASM2d's `XTSS`, ASM3's `XSS`), which its reactions keep at the TSS of its particulates: the measured `TSS` and the clarifiers read it; without one, TSS is 0.75 g per g COD of the particulates, and loading warns of a particulate that estimate leaves out (one in `g/m3`, a mineral in moles; not a content such as `g_N/m3`) | the `particulate` phase; one per model |
 
 `model.composition(params=...)` gives the table, `model.check_conservation()` what does not balance.
 

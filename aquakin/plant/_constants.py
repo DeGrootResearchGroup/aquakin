@@ -24,6 +24,7 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
+from aquakin.utils.unit_convert import cod_per_unit
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -425,35 +426,14 @@ def _counts_as_cod_solid(species: str, units: str | None) -> bool:
     """Whether a particulate without composition data counts towards TSS.
 
     The TSS factor converts COD to suspended solids, so only a particulate
-    whose declared unit carries COD (:func:`_unit_cod`) counts. A particulate
+    whose declared unit carries COD (:func:`~aquakin.utils.unit_convert.cod_per_unit`) counts. A particulate
     whose unit cannot be read falls back to the naming convention: every one
     but ``XND`` (the nitrogen carried on ``XS``).
     """
-    cod = _unit_cod(units)
+    cod = cod_per_unit(units)
     if cod is None:
         return species != "XND"
     return cod > 0.0
-
-
-def _unit_cod(units: str | None) -> float | None:
-    """COD per unit of a species, read from its declared unit alone.
-
-    A COD mass per volume (``g_COD/m3``, ``kgCOD/m3``) carries 1 per unit of
-    its own measure; any other readable unit -- moles of a precipitate, g P of
-    stored polyphosphate, g N, g TSS of a lumped solids state -- carries none.
-    ``None`` when the unit cannot be read, so the caller decides.
-    """
-    from aquakin.utils.units import parse_units, to_base_units
-
-    dim = parse_units(units or "")
-    if dim is None:
-        return None
-    if dim.as_dict().get("COD") != 1:
-        return 0.0
-    base, _ = to_base_units(dim)
-    reference = parse_units("g_COD/m3")
-    assert reference is not None, "g_COD/m3 is a unit parse_units reads"
-    return 1.0 if base == to_base_units(reference)[0] else 0.0
 
 
 def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
@@ -490,7 +470,7 @@ def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
     if comp:
         cod = {s: float(comp.get(s, {}).get("COD", 0.0)) for s in model.species}
     else:
-        cod = {s: _unit_cod(model.species_units.get(s)) for s in model.species}
+        cod = {s: cod_per_unit(model.species_units.get(s)) for s in model.species}
         unknown = [s for s, c in cod.items() if c is None]
         if unknown:
             raise ValueError(

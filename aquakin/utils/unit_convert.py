@@ -118,6 +118,11 @@ def _has_currency(dim: Dimension) -> bool:
     return any(k in _CURRENCY_TOKENS for k, _ in dim.tokens)
 
 
+#: ``g/m3`` in base symbols, the measure of a mass concentration.
+_MASS_PER_VOLUME = Dimension({"g": Fraction(1), "m": Fraction(-3)})
+_COD_PER_VOLUME = Dimension({**_MASS_PER_VOLUME.as_dict(), "COD": Fraction(1)})
+
+
 def states_currency(units: str, currency: str) -> bool:
     """Whether a unit string names the chemical currency ``currency``.
 
@@ -141,6 +146,64 @@ def states_currency(units: str, currency: str) -> bool:
     """
     dim = parse_units(units)
     return dim is not None and any(k == currency for k, _ in dim.tokens)
+
+
+def cod_per_unit(units: str | None) -> float | None:
+    """COD per unit of a species, read from its declared unit alone.
+
+    Parameters
+    ----------
+    units : str or None
+        The species' unit string.
+
+    Returns
+    -------
+    float or None
+        ``1.0`` for a COD mass per volume (``g_COD/m3``, ``kgCOD/m3``), which
+        carries 1 per unit of its own measure; ``0.0`` for any other readable
+        unit (moles of a precipitate, g P of stored polyphosphate, g N, g TSS of
+        a lumped solids state); ``None`` when the unit cannot be read, so the
+        caller decides.
+
+    Examples
+    --------
+    >>> cod_per_unit("kg_COD/m3"), cod_per_unit("g_TSS/m3"), cod_per_unit("?")
+    (1.0, 0.0, None)
+    """
+    dim = parse_units(units or "")
+    if dim is None:
+        return None
+    if dim.as_dict().get("COD") != 1:
+        return 0.0
+    return 1.0 if to_base_units(dim)[0] == _COD_PER_VOLUME else 0.0
+
+
+def names_element_mass(units: str) -> bool:
+    """Whether a unit is a mass of one element per volume (``g_N/m3``, ``g_P/m3``).
+
+    Such a species is a content of the solids (``XND``, the nitrogen carried on
+    ``XS``) rather than a solid of its own.
+
+    Parameters
+    ----------
+    units : str
+        A unit string.
+
+    Returns
+    -------
+    bool
+
+    Examples
+    --------
+    >>> names_element_mass("g_N/m3"), names_element_mass("g/m3"), names_element_mass("g_SS/m3")
+    (True, False, False)
+    """
+    dim = parse_units(units)
+    if dim is None or to_base_units(_drop_currency(dim))[0] != _MASS_PER_VOLUME:
+        return False
+    # ``SS`` (suspended solids) reads as sulfur squared, which is not a sulfur mass.
+    currencies = [(k, power) for k, power in dim.tokens if k in _CURRENCY_TOKENS]
+    return len(currencies) == 1 and currencies[0] in {(e, 1) for e in ("C", "N", "P", "S")}
 
 
 def _comparable(a: str, b: str):
