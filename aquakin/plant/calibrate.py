@@ -61,6 +61,7 @@ from aquakin.integrate.seam import (
     _build_residual,
     _CalibrationProblem,
     _check_dataset,
+    _check_frees_something,
     _check_sigma_arg,
     _check_start_args,
     _check_start_in_domain,
@@ -550,7 +551,7 @@ def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
     # A kinetic-only ``params`` is padded with the flow setpoints' defaults: a
     # free setpoint indexes past its end, where a write would be dropped.
     p0_full = plant.default_parameters() if params is None else plant._coerce_params(params)
-    free_indices = jnp.asarray([ns.param_index[n] for n in free_params])
+    free_indices = jnp.asarray([ns.param_index[n] for n in free_params], dtype=int)
 
     _check_start_in_domain(free_params, resolved_transforms, p0_full, ns.param_index)
     return resolved_transforms, p0_full, free_indices
@@ -1003,7 +1004,9 @@ def calibrate_plant(
         ``time_unit`` if given). The solve integrates over ``t_span`` and reports
         at ``t_obs``. A list in multi-batch mode (the batches may differ in ``n_t``).
     free_params : list of str
-        Plant parameter names to calibrate (``"<model>.<param>"``). Others fixed.
+        Plant parameter names to calibrate (``"<model>.<param>"``). Others
+        fixed. May be empty with ``free_ic``, which then fits the initial pools
+        alone.
     target : str, optional
         The single output stream to compare against -- a registered stream name
         (``"effluent"``, ``"ras"``, ...; see :meth:`Plant.list_streams`) or a
@@ -1119,8 +1122,7 @@ def calibrate_plant(
         integrator = IntegratorConfig()
 
     ad_mode, gradient = _fit_ad_selectors(diff)
-    if not free_params:
-        raise ValueError("free_params must be non-empty.")
+    _check_frees_something(free_params, free_ic)
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
 

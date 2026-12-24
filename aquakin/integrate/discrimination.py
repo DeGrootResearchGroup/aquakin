@@ -127,7 +127,8 @@ def _rival(model, label: str, criterion: str) -> _Rival:
     ValueError
         If ``model`` is not a pair, the fit did not come from
         :func:`aquakin.calibrate` on a reactor, the reactor is on another model
-        than the fit, or Buzzi-Ferraris has no Laplace posterior to use.
+        than the fit, the fit freed no rate parameter, or Buzzi-Ferraris has no
+        Laplace posterior to use.
     """
     if not (isinstance(model, tuple) and len(model) == 2):
         raise ValueError(f"{label} must be a (reactor, CalibrationResult) pair.")
@@ -141,6 +142,12 @@ def _rival(model, label: str, criterion: str) -> _Rival:
     problem = record.problem
     if parameter_model(reactor) is not problem.model:
         raise ValueError(f"{label}: the reactor is on a different model from its fit's.")
+    if not fit.parameter_names:
+        raise ValueError(
+            f"{label}: discrimination design weighs the uncertainty of a fit's rate "
+            "parameters, and this fit freed only initial pools; calibrate with at "
+            "least one rate in free_params."
+        )
     if criterion == "buzzi_ferraris" and fit.posterior_cov is None:
         raise ValueError(
             f"{label}: criterion='buzzi_ferraris' needs the fit's Laplace posterior; "

@@ -13,7 +13,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._linalg import _null_inverse
-from aquakin.integrate._transforms import dphysical_dunconstrained, from_unconstrained
+from aquakin.integrate._transforms import (
+    dphysical_dunconstrained,
+    from_unconstrained,
+    stack_scalars,
+)
 from aquakin.integrate.calibration.coords import (
     _joint_names,
     _simplex_fraction_cov,
@@ -109,7 +113,8 @@ class _LaplaceOut(
 ):
     """What :func:`_laplace_posterior` returns. The ``joint_*`` / ``ic_named_std``
     fields are ``None`` unless the joint rate + initial-pool posterior was
-    requested (``LaplaceConfig(include_ic=True)`` with fitted pools)."""
+    requested (``LaplaceConfig(include_ic=True)`` with fitted pools) or only
+    pools were fitted."""
 
 
 # A fitted coordinate within a tolerance of a finite optimiser bound (in
@@ -309,7 +314,7 @@ def _laplace_posterior(
 
     By default the Hessian is over the rate parameters only, with the fitted
     initial pools held at their MAP. With ``cfg.laplace_include_ic`` (and fitted
-    pools) it is over the rates *and* the log-space pools jointly; the rate
+    pools), and always when only pools were fitted, it is over the rates *and* the log-space pools jointly; the rate
     covariance is then the rate block of the joint covariance, i.e. the marginal
     over the pools. ``hessian_unconstrained`` is always the rate-rate block of
     the Hessian, so it means the same thing in both modes. The Hessian is more
@@ -326,7 +331,8 @@ def _laplace_posterior(
     reuses its gradient program when the Hessian's forward model is the fit's
     (no tighter ``laplace_dtmax``), so the posterior compiles nothing more."""
     d = problem.n_rate
-    joint = bool(cfg.laplace_include_ic and problem.m_ic)
+    # A fit of the pools alone has no other coordinates to take a posterior over.
+    joint = bool(problem.m_ic and (cfg.laplace_include_ic or not d))
     fm_lap = fm.with_dtmax(cfg.laplace_dtmax)
     theta_at = jnp.concatenate([rate_theta_opt, ic_opt]) if joint else rate_theta_opt
 
@@ -407,7 +413,7 @@ def _laplace_posterior(
     std_unconstrained = jnp.asarray(std_np)
 
     # Delta-method projection to physical space.
-    jac = jnp.stack(
+    jac = stack_scalars(
         [
             dphysical_dunconstrained(
                 from_unconstrained(rate_theta_opt[i], problem.transforms[i]), problem.transforms[i]

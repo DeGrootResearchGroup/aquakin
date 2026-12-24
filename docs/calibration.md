@@ -329,7 +329,11 @@ dataset, in log space. Its `bounds` are in the model's units and default to
 `(1e-3, 1e4)`, which suits mg/L-scale models; give bounds that bracket the
 pool for anything else, a single pair or a `{species: (lo, hi)}` dict.
 
-By default the Laplace covariance covers the rate parameters only, with the
+To hold the kinetics at their given values and fit the initial pools alone,
+pass an empty `free_params` with `free_ic`. The Laplace posterior is then over
+the pools, whatever `include_ic` says: read `ic_named_std` and `joint_cov`.
+
+When rates are fitted too, by default the Laplace covariance covers the rate parameters only, with the
 fitted pools held at their best values. When a rate constant and a pool trade
 off against each other (for example `k` and `[X]0` when only their product
 shapes the data), that understates the rate uncertainty. Ask for the joint

@@ -66,6 +66,7 @@ from aquakin.integrate.profile import ProfileResult, SweepConfig
 from aquakin.integrate.seam import (
     _LARGER_IS_BETTER,
     _check_criterion,
+    _check_frees_something,
     _check_profile_args,
     _cold_starts,
     _criterion,
@@ -536,8 +537,7 @@ class _PlantDesign:
     ):
         if route.mode not in _MODES:
             raise ValueError(f"mode must be one of {_MODES}; got {route.mode!r}.")
-        if not free_params:
-            raise ValueError("free_params must be non-empty.")
+        _check_frees_something(free_params, free_ic)
         self.mode = route.mode
         self.integrator = IntegratorConfig() if route.integrator is None else route.integrator
         self.diff = route.diff
@@ -1130,7 +1130,8 @@ def plant_profile_likelihood(
     ----------
     plant, observations, t_obs, free_params
         As for :meth:`Plant.calibrate`. ``profile_param`` is removed from
-        ``free_params`` if present; at least one other parameter must remain.
+        ``free_params`` if present; at least one other parameter, or a
+        ``free_ic`` pool, must remain.
     grid : array-like
         Values at which to fix the profiled parameter.
     profile_param : str
@@ -1188,7 +1189,7 @@ def plant_profile_likelihood(
     KeyError
         If ``profile_param`` is not a plant parameter.
     ValueError
-        If no free parameter remains, or ``grid`` / ``delta`` / ``optimizer``
+        If nothing is left to re-fit, or ``grid`` / ``delta`` / ``optimizer``
         is invalid.
     TypeError
         If ``calibrate_kwargs`` holds a keyword :meth:`Plant.calibrate` does
@@ -1200,11 +1201,11 @@ def plant_profile_likelihood(
         suffix = did_you_mean(profile_param, list(ns.param_index))
         raise KeyError(f"Unknown profile_param '{profile_param}'.{suffix}")
     inner_free = [n for n in free_params if n != profile_param]
-    if not inner_free:
+    if not inner_free and not (free_ic is not None and free_ic.species):
         raise ValueError(
-            "After removing the profiled parameter, free_params is empty. Each grid "
-            "point is a Plant.calibrate fit, which needs at least one free parameter "
-            "to re-optimise."
+            "After removing the profiled parameter, free_params is empty and there is "
+            "no free_ic pool. Each grid point is a Plant.calibrate fit, which needs "
+            "something to re-optimise: another free parameter, or a free_ic pool."
         )
     p_idx = ns.param_index[profile_param]
     base_params = plant.default_parameters() if params is None else plant._coerce_params(params)

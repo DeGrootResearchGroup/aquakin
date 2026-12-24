@@ -15,7 +15,7 @@ import numpy as np
 from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import stable_adjoint_step_budget
 from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
-from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
+from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -263,13 +263,13 @@ class _CalibrationProblem:
     def physical_from_theta(self, rate_thetas: jnp.ndarray) -> jnp.ndarray:
         """Free rate parameters in physical space from their unconstrained
         ``theta`` block (applying each parameter's transform)."""
-        return jnp.stack(
+        return stack_scalars(
             [from_unconstrained(rate_thetas[i], self.transforms[i]) for i in range(self.n_rate)]
         )
 
     def rate_theta0(self) -> jnp.ndarray:
         """The unconstrained start vector for the rate block (from ``p0_full``)."""
-        return jnp.stack(
+        return stack_scalars(
             [
                 to_unconstrained(self.p0_full[self.model.param_index[name]], t)
                 for name, t in zip(self.free_params, self.transforms, strict=True)
@@ -437,7 +437,7 @@ def _resolve_rate_params(model, free_params, transforms, initial_params):
     p0_full = (
         jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
     )
-    free_indices = jnp.asarray([model.param_index[n] for n in free_params])
+    free_indices = jnp.asarray([model.param_index[n] for n in free_params], dtype=int)
     _check_start_in_domain(free_params, resolved_transforms, p0_full, model.param_index)
     return resolved_transforms, p0_full, free_indices
 
