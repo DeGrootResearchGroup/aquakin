@@ -218,15 +218,14 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 
 `asm2d_chemp`
 : ASM2d with **saturation-index-driven** chemical phosphorus precipitation
-  replacing the simple empirical metal model. Dosed ferric precipitates
-  orthophosphate as strengite (FePO₄) and competes to form ferrihydrite
-  (Fe(OH)₃), with the rate driven by the mineral saturation index — so the
-  achievable effluent phosphate carries a pH-dependent floor. The bounded rate
-  form keeps a dynamic solve differentiable. Each precipitate adds its formula
-  mass to the suspended solids (XTSS), so the chemical sludge settles in the
-  clarifier and counts in the sludge production. The worked example of the
-  precipitation engine composed with a full biological model. *(20 species, 21
-  reactions.)* Precipitation framework after Kazadi Mbamba et al. (2015).
+  (Kazadi Mbamba et al. 2015) replacing the simple empirical metal model. Dosed
+  ferric forms strengite (FePO₄) and ferrihydrite (Fe(OH)₃) at rates driven by
+  their saturation indices, so the effluent phosphate has a pH-dependent floor;
+  the bounded rate form keeps a dynamic solve differentiable. Each precipitate
+  adds its formula mass to the suspended solids (XTSS). **Both minerals grow only
+  onto solid already there:** start each tank with a trace (the default is 1e-6
+  mol/m³) or dosed iron stays dissolved, and give a late dose its own, as
+  `FerricDose` does, since the trace can dissolve. *(20 species, 21 reactions.)*
 
   **Limitation:** it does not adsorb phosphate onto hydrous ferric oxide
   (HFO), which governs chemical phosphorus removal at neutral pH: above pH 5
