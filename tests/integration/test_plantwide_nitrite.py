@@ -262,12 +262,13 @@ def test_nitrifier_decay_is_the_werf_measurement(nitrite, T):
     """Aerobic decay: AOB 0.17 1/d with theta 1.029 (WERF, Jones et al. 2005;
     Friedrich et al. 2017), NOB 0.089 1/d with theta 1.036 (Friedrich et al.).
     At 10 C, 0.128 and 0.062, Friedrich et al.'s tabulated values (to their
-    three figures)."""
+    three figures). Without oxygen, nitrate or nitrite it runs at 0.15 of the
+    aerobic rate (Siegrist et al. 1999, Table 1: 0.12 to 0.16)."""
     state = dict(SO2=8.0, SNH4=10.0, SPO4=5.0, XAOB=100.0, XNOB=50.0)
     rates = _rates_at(nitrite, state, T, 7.0)
     p = {k: float(nitrite.default_parameters()[i]) for k, i in nitrite.param_index.items()}
     aerobic = 8.0 / (p["KO2_H"] + 8.0)
-    switch = aerobic + p["eta_b_NOX_AUT"] * 0.0 + p["eta_b_AN"] * (1.0 - aerobic)
+    switch = aerobic + p["eta_b_NOX_AUT"] * 0.0 + 0.15 * (1.0 - aerobic)
     assert rates["decay_of_XAOB"] == pytest.approx(0.17 * 1.029 ** (T - 293.15) * switch * 100.0, rel=1e-10)
     assert rates["decay_of_XNOB"] == pytest.approx(0.089 * 1.036 ** (T - 293.15) * switch * 50.0, rel=1e-10)
     if T == 283.15:
@@ -290,6 +291,22 @@ def test_anammox_growth_is_hao_at_30_and_20_c(nitrite):
     assert _rates_at(nitrite, state, 293.15, 7.0)["growth_of_anammox"] == pytest.approx(
         0.072 * arrhenius * terms, rel=1e-8
     )
+
+
+def test_anammox_decay_without_acceptors_has_its_own_factor(nitrite):
+    """0.25 of the aerobic rate, our choice (no source measured it), which the
+    nitrifiers' and heterotrophs' factors do not move."""
+    state = dict(SNH4=10.0, SPO4=5.0, XAMX=100.0)
+    p = nitrite.default_parameters()
+    i = nitrite.reaction_names.index("decay_of_XAMX")
+
+    def rate(q):
+        return float(nitrite.rates(_vector(nitrite, state), q, conditions(303.15, PH), 0)[i])
+
+    assert rate(p) == pytest.approx(0.25 * 0.003 * 100.0, rel=1e-12)
+    for other in ("eta_b_AN", "eta_b_AN_AUT"):
+        assert rate(p.at[nitrite.param_index[other]].set(1.0)) == rate(p)
+    assert rate(p.at[nitrite.param_index["eta_b_AN_AMX"]].set(1.0)) == pytest.approx(4.0 * rate(p), rel=1e-12)
 
 
 def _net_max_growth(nitrite, T):

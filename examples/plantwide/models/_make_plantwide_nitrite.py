@@ -383,9 +383,13 @@ def parameters() -> dict:
     add("Y_AMX_NO3", 0.26, "-", bounds=(0.1, 0.4))
     # Decay of the autotrophs with nitrite or nitrate, relative to aerobic:
     # Hao et al. (2002), after Koch et al. (2000); Munz et al. (2011) measured
-    # 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either
-    # they use the core's eta_b_AN.
-    add("eta_b_NOX_AUT", 0.5, "-", bounds=(0.05, 1.0), transform="logit")
+    # 0.57 (AOB) and 0.45 (NOB) on aerobically grown sludge. Without either,
+    # AOB and NOB use the core's eta_b_AN_AUT (Siegrist et al. 1999), and
+    # anammox, which they did not measure, its own factor.
+    add("eta_b_NOX_AUT", 0.5, "-", bounds=(0.05, 1.0), transform="logit",
+        reference="Siegrist et al. (1999), Table 1 (nitrifiers at 20 C: 0.10 against 0.21 1/d); Koch et al. (2000), Table 3 (0.10 against 0.20); Hao et al. (2002)")
+    add("eta_b_AN_AMX", 0.25, "-", bounds=(0.05, 1.0), transform="logit",
+        reference="Our choice: the heterotrophs' value; no source measured anammox decay without oxygen or nitrate")
     # Phosphate affinity of each autotroph's growth, apart from the
     # heterotrophs' KP_H (equal by default). Where bio-P takes phosphate to
     # about 0.01 g P/m3 the nitrifiers are phosphate-limited and can wash out;
@@ -437,7 +441,8 @@ def expressions() -> dict:
         **{f"anoxic_on_{x}_PAO": f"monod_inh([SO2], KO2_PAO) * [S{x}] / (KNO3_PAO + [SNO3] + [SNO2])"
            for x in ("NO3", "NO2")},
         "anaerobic_only": "monod_inh([SO2], KI_O2_AN) * monod_inh([SNO3] + [SNO2], KI_NO3_AN)",
-        "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN * anaerobic",
+        "decay_switch_AUT": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN_AUT * anaerobic",
+        "decay_switch_AMX": "aerobic + eta_b_NOX_AUT * anoxic + eta_b_AN_AMX * anaerobic",
         # Free nitrous acid, as N (Anthonisen et al. 1976, in the form of
         # Hiatt & Grady 2008); free ammonia is the core's.
         "free_nitrous_acid": "[SNO2] / (exp(-T_FNA / {T}) * 10 ** {pH})",
@@ -463,11 +468,11 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
     # N and COD balances.
     amx = f"(3 * {num(n_biomass)} * 16 + 2 * 14) / 16 / (5 * Y_AMX_NO3 + 3 - 3 * Y_AMX_NO2)"
 
-    def decay(group, b):
-        """Return the decay reaction of ``group`` with rate constant ``b``."""
+    def decay(group, b, switch="decay_switch_AUT"):
+        """Return the decay reaction of ``group`` with rate constant ``b`` and its switch."""
         return dict(
             name=f"decay_of_{group}",
-            rate=f"{b} * decay_switch_AUT * [{group}]",
+            rate=f"{b} * {switch} * [{group}]",
             stoichiometry={group: -1.0, "XS": "1 - fXI", "XI": "fXI", "SNH4": "auto", "SIC": "auto", "SPO4": "auto"},
             conserved_for=["N", "C", "P"],
         )
@@ -513,7 +518,7 @@ def autotroph_reactions(n_biomass: float) -> list[dict]:
         ),
         decay("XAOB", "bAOB"),
         decay("XNOB", "bNOB"),
-        decay("XAMX", "bAMX"),
+        decay("XAMX", "bAMX", "decay_switch_AMX"),
     ]
 
 

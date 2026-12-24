@@ -319,7 +319,8 @@ def parameters() -> dict:
     add("q_GAOC_HPr", per_day(0.01, COD["HPr"]), "1/d", bounds=(0.01, 5))
     add("q_GAOA_HAc", per_day(0.11, COD["HAc"]), "1/d", bounds=(0.5, 10))
     add("q_GAOA_HPr", per_day(0.22, COD["HPr"]), "1/d", bounds=(1, 20))
-    # Above 20 C the GAO uptake rates stop rising (0.24 or 0.13 C-mmol/(C-mmol h)).
+    # Above 20 C the GAO uptake rates stop rising (0.24 or 0.13
+    # C-mmol/(C-mmol h); Competibacter's on propionate stays at 0.01).
     add("qmax_ratio_GAOC", 0.24 / 0.22, "-")
     add("qmax_ratio_GAOA_HAc", 0.13 / 0.11, "-")
     add("qmax_ratio_GAOA_HPr", 0.24 / 0.22, "-")
@@ -407,7 +408,7 @@ def parameters() -> dict:
     # uptake 1.054, GAO PHA degradation 1.141, glycogen production 1.090,
     # aerobic maintenance 1.054). PAO uptake and aerobic rates are constant
     # above 20 C (dT_capped); the GAO uptake rate is capped at its 20-30 C
-    # value (qmax_ratio_*).
+    # value (qmax_ratio_*; Competibacter's propionate uptake at its 20 C one).
     for name, value in THETA.items():
         add(f"theta_{name}", value, "-")
     # GAO uptake falls with pH: 10^-pH / (K + 10^-pH) (Filipe et al. 2001a, as
@@ -580,7 +581,9 @@ def anaerobic_reactions(pop: str) -> list[dict]:
         if pop == "PAO":
             rate = f"q_PAO_{acid} * {upt_T} * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_PAO * anaerobic_PAO"
         else:
-            ratio = "qmax_ratio_GAOC" if pop == "GAOC" else f"qmax_ratio_GAOA_{acid}"
+            # Competibacter's propionate uptake keeps its 20 C value above 20 C;
+            # the others step up to their 20-30 C values.
+            ratio = f"qmax_ratio_{pop}_{acid}" if pop == "GAOA" else ("qmax_ratio_GAOC" if acid == "HAc" else "1")
             rate = (f"q_{pop}_{acid} * min(theta_GAO_upt ** dT, {ratio}) * ph_gao"
                     f" * monod([{S}], K_VFA_BIOP) * [{X}] * ana_store_{pop} * anaerobic_GAO")
         name = f"{pop}_uptake_of_{'acetate' if acid == 'HAc' else 'propionate'}"

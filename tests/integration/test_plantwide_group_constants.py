@@ -30,8 +30,8 @@ PAO = r"PAO_.*|decay_of_PAO|lysis_of_(XPP|XPHA_PAO_.*|XGLY_PAO)"
 GAO = r"GAO[CA]_.*|decay_of_GAO[CA]|lysis_of_(XPHA|XGLY)_GAO[CA].*"
 # The heterotrophs' own processes, and the nitrifiers' decay, whose switches are
 # the heterotrophs' too (Rieger et al. 2001, Table 7, rows 11 and 12).
-HETEROTROPHS = r"(aerobic|anoxic)_growth_on_.*|decay_of_(heterotrophs|XAOB|XNOB|XAMX)|fermentation"
-HETEROTROPHS_NO_OXYGEN = r"anoxic_growth_on_.*|decay_of_(heterotrophs|XAOB|XNOB|XAMX)|fermentation"
+HETEROTROPHS = r"(aerobic|anoxic)_growth_on_.*|decay_of_(heterotrophs|nitrifiers|XAOB|XNOB|XAMX)|fermentation"
+HETEROTROPHS_NO_OXYGEN = r"anoxic_growth_on_.*|decay_of_(heterotrophs|nitrifiers|XAOB|XNOB|XAMX)|fermentation"
 
 #: (level, constant): the processes it may change, all of which it must change
 #: at one of the states below.
@@ -80,7 +80,7 @@ def levels():
     return {n: (m, evaluator(m)) for n, m in models.items()}
 
 
-@pytest.mark.parametrize(("level", "name"), list(OWN), ids="-".join)
+@pytest.mark.parametrize(("level", "name"), list(OWN), ids=str)
 def test_a_group_constant_acts_on_its_own_group_alone(levels, level, name):
     """The processes whose rate moves when the constant rises by half are
     exactly the group's. The PAOs' and GAOs' storage may move only through its

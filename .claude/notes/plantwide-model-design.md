@@ -359,6 +359,38 @@ kept equal by putting the organic-N difference in ammonium.
     heterotrophs' switches, as Rieger et al. (2001, Table 7, rows 11-12) write
     it. López-Vázquez et al. (2009, Appendix 7) give 0.01 mmol O2/L (0.32
     g/m3) for the PAOs and GAOs; the default stays 0.2.
+31. **Nitrifiers decay at 0.15 of the aerobic rate without oxygen or nitrate**
+    (owner, 2026-12-24), in every level, by their own factor `eta_b_AN_AUT`
+    (Siegrist et al. 1999, Table 1: 0.025 +- 0.02 against 0.21 1/d at 20 C and
+    0.035 +- 0.03 against 0.22 at 15-20 C, so 0.12 to 0.16, each uncertain by
+    about its own size). It replaces the full rate in the core and bio-P
+    levels and `eta_b_AN` 0.25 for AOB and NOB. Decay with nitrate is
+    unchanged: full in the core and bio-P levels, 0.5 at the nitrite level.
+    Anammox, not measured, keeps 0.25 by its own `eta_b_AN_AMX`, our choice.
+    Heterotrophs keep `eta_b_AN` 0.25, also our choice. Effect alone:
+    digester methane 1167 to 1162 kg/d, BSM1 ammonium 1.54 to 1.42 (core)
+    and 2.41 to 2.39 g N/m3 (nitrite level), A2O 0.20 to 0.12 (bio-P level).
+32. **Competibacter's propionate uptake stays at its 20 C value above 20 C**
+    (owner, 2026-12-24), as López-Vázquez et al. (2009, Appendix 5, row 9)
+    have it; the generator had given it the acetate uptake's step (+9%, on a
+    rate of 0.01 C-mol/(C-mol h)).
+
+### Known limits recorded with these decisions (2026-12-24)
+
+- **Heterotrophs decay at the full rate with nitrate**, as ASM2d has it.
+  Siegrist et al. (1999, Fig. 6) measured 0.1 against 0.5 1/d aerobic, a
+  factor of 0.2. Applied alone to our 0.4 1/d it raises BSM1's nitrate by 2.7
+  (core) to 3.1 g N/m3 (nitrite level), since less decay leaves less substrate
+  to denitrify; the paper pairs it with 0.5 1/d aerobic, and its own such
+  comparison moved effluent nitrate by 0.1 (Table 3, models B and C). It notes
+  (pp. 133, 135) that a reduced anoxic decay has practically no effect on
+  denitrification while decay makes particulate substrate. Not adopted.
+- **The product fractions** of fermentation (`f_ac_fe`, `f_pro_fe`,
+  `f_h2_fe`) and of propionate oxidation (`f_ac_pro`, `f_h2_pro`) are
+  independent numbers that sum to 1 at their defaults. Changing one alone
+  breaks the COD balance (`f_ac_fe` +5%: 0.026 g COD/g).
+- `muAUT`'s theta is 1.1106677, where ASM2d's 20 and 10 C pair gives 1.110691
+  (0.02% at 10 C).
 
 ## Independent review (2026-11-28) and what came of it
 
@@ -407,8 +439,9 @@ Siegrist et al. (1999, *Water Sci. Technol.* 39(1), 129-137) measured
 nitrifiers at 20 C (Table 1): 0.21 aerobic, 0.10 anoxic and 0.025 +- 0.02
 1/d anaerobic, so 0.12 of aerobic without oxygen and nitrate and about 0.5
 with nitrate. For heterotrophs (Fig. 6) they give 0.5 aerobic and 0.1 anoxic
-and measured nothing without nitrate. Whether to change the factors is an
-open question for the owner. Effect of the one factor:
+and measured nothing without nitrate. The nitrifiers have their own factor
+since (decision 31); the heterotrophs' stays 0.25, our choice. Effect of the
+one factor, when every group shared it:
 
 | `eta_b_AN` | digester methane (kg/d; ADM1 1065) | particulate COD destroyed | nitrite level on BSM1, tank 5 ammonium (g N/m3) |
 |---|---|---|---|
@@ -520,11 +553,10 @@ labelled as regression pins in their tests.
   on its phosphate entry (read literally, storing poly-P releases phosphate);
   and Appendix 2's PH2MV term for Alphaproteobacteria on propionate repeats
   the acetate one (0.025 against Table 1's 0.82, which closes the electrons).
-- **Differences from the paper found then, not deliberate** (open): Appendix 5
-  keeps Competibacter's propionate uptake at its 20 C value above 20 C, where
-  the generator gives it the acetate cap (9% higher, on a rate of 0.01);
+- **Differences from the paper found then, not deliberate**: Competibacter's
+  propionate uptake above 20 C (corrected, decision 32); and, left as they are,
   Appendix 7's oxygen half-saturation is 0.01 mmol/L (0.32 g/m3), where the
-  level uses the shared `KO2_H` (0.2); Appendix 2 gives Competibacter's PHA
+  level uses 0.2 (`KO2_PAO` and `KO2_GAO`, decision 30); Appendix 2 gives Competibacter's PHA
   from propionate as 0.05 / 0.70 / 0.75 PHB / PHV / PH2MV, where Table 1's
   0.10 / 0.58 / 0.82 is used (same total and electrons); `K_VFA_BIOP` takes
   acetate's COD factor for propionate too.
@@ -868,7 +900,8 @@ growth 0.072 1/d, decay 0.003 1/d, both with theta 1.0994 (70 kJ/mol between
 nitrite 0.05 g N/m3, oxygen inhibition 0.01 g/m3. Stoichiometry: Strous et
 al.'s 1.32 NO2 and 0.26 NO3 per NH4, the ammonium and N2 from the COD and N
 balances. Autotroph decay is x0.5 with nitrite or nitrate (Hao et al., after
-Koch et al. 2000), x`eta_b_AN` without either.
+Koch et al. 2000); without either, AOB and NOB x`eta_b_AN_AUT` 0.15 and
+anammox x`eta_b_AN_AMX` 0.25 (decision 31).
 
 **ASMN's four-step denitrification**, for the N2O level. Each step is
 heterotroph growth `muH etag_i S/(KS_i + S) KOH/(KOH + SO) ...` (KOH 0.1,
@@ -999,7 +1032,7 @@ phosphate, iron phosphate / hydroxide), plus `G_NH3`.
 |---|---|
 | Hydrolysis of `XS` by heterotrophs (aerobic, anoxic, and without O₂ and NO₃ at `etafe` 0.4), heterotroph growth on `SF` and `SA` (O₂, NO₃), nitrification | ASM2d (Henze et al., 1999) |
 | First-order hydrolysis of `XS` without O₂ and NO₃, independent of the heterotrophs (decision 22) | Siegrist et al. (2002), Table 3 |
-| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); heterotrophs at `eta_b_AN` = 0.25 of the rate without O₂ and NO₃ | ASM2d; the 0.25 has no source yet (see *Independent review*) |
+| Decay of every group by death-regeneration (heterotrophs and nitrifiers with ASM2d's `fXI` = 0.1); without O₂ and NO₃ heterotrophs at `eta_b_AN` = 0.25 and nitrifiers at `eta_b_AN_AUT` = 0.15 of the rate | ASM2d; the 0.15 from Siegrist et al. (1999), the 0.25 our choice (decision 31) |
 | Fermentation as heterotroph growth without O₂ and NO₃, in every unit (decision 16) | Barker & Dold (1997), structure and kinetics (decision 24); Hauduc et al. (2013) |
 | Fermentation products: acetate, propionate, hydrogen | split of Siegrist et al. (2002), Table 2 |
 | Propionate oxidation, acetoclastic and hydrogenotrophic methanogenesis, their H₂ and NH₃ inhibition | ADM1 (Batstone et al., 2002; BSM2 values), temperature dependence of Siegrist et al. (2002) |

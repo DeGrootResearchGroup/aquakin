@@ -979,8 +979,8 @@ reactions:
   - COD
   - C
 - name: GAOC_uptake_of_propionate
-  rate: q_GAOC_HPr * min(theta_GAO_upt ** dT, qmax_ratio_GAOC) * ph_gao * monod([SPRO], K_VFA_BIOP) *
-    [XGAOC] * ana_store_GAOC * anaerobic_GAO
+  rate: q_GAOC_HPr * min(theta_GAO_upt ** dT, 1) * ph_gao * monod([SPRO], K_VFA_BIOP) * [XGAOC] * ana_store_GAOC
+    * anaerobic_GAO
   stoichiometry:
     SPRO: -1.0
     XGLY_GAOC: -0.5714285714

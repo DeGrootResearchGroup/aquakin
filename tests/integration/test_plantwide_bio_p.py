@@ -70,6 +70,18 @@ def test_pao_yields_equal_the_tu_delft_model(biop):
     assert anox["SN2"] == pytest.approx(-anox["SNO3"], rel=1e-9)
 
 
+@pytest.mark.parametrize("t_c", [10.0, 20.0, 25.0, 30.0])
+def test_competibacter_propionate_uptake_stays_at_its_20_c_value_when_warmer(biop, t_c):
+    """López-Vázquez et al. (2009), Appendix 5, row 9: 0.01 C-mol/(C-mol h) times
+    1.211^(T - 20) up to 20 C and constant above (its acetate uptake, row 8,
+    steps up to 0.24), times 10^-pH / (1.2e-8 + 10^-pH)."""
+    c = state_vector(biop, dict(SPRO=1e9, XGAOC=100.0, XGLY_GAOC=1e9))
+    r = biop.rates(c, biop.default_parameters(), conditions(273.15 + t_c, PH), 0)
+    x_c = 100.0 * biop.species_composition["XGAOC"]["C"] / 12.0  # C-mol biomass per m3
+    expected = 0.01 * 1.211 ** min(t_c - 20.0, 0.0) * 1e-7 / (1.2e-8 + 1e-7) * 24.0 * (112.0 / 3.0) * x_c
+    assert float(r[biop.reaction_names.index("GAOC_uptake_of_propionate")]) == pytest.approx(expected, rel=1e-6)
+
+
 def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     """Zeng et al. (2003a) Eq. I, C-mol per C-mol acetate at pH 7:
     -1.12 glycogen + 1.358 PHB + 0.456 PHV + 0.0367 PH2MV; in g COD (acetate
