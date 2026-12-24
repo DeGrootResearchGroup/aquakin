@@ -529,7 +529,11 @@ nor concentrating it in a few files makes the whole suite fast.
   run is re-run and passes, the label run's gate is still red: re-run that too,
   or add a label again.
   The slow suites start only for the `full-ci` label's own event (and for each
-  push while the PR carries it), not when another label is added later.
+  push while the PR carries it), not when another label is added later, and not
+  for the `opened` event. That event already lists a label added a second after
+  the PR was opened, so both runs did the whole suites, about 100 runner-hours in
+  two days (#1827). Every label sends its own `labeled` event, one on a PR
+  created with it included, so no PR misses them.
   - **Label runs never cancel each other.** GitHub reads a required check from
     the commit's **newest** check suite, whatever order the runs finish in (its
     documentation does not say so; this repository's merged PRs show it). When

@@ -64,6 +64,25 @@ def test_the_slow_suites_start_for_the_full_ci_label_and_not_again_for_each_othe
     assert evaluate(condition, _event("push"))
 
 
+@pytest.mark.parametrize("job", FULL_CI_JOBS)
+def test_a_pull_request_opened_and_labelled_at_once_starts_the_slow_suites_once(job):
+    """``opened`` can already list a label added a second later (#1827), and the
+    label's own event follows it. A later push or a reopening has no such event."""
+    condition = CI["jobs"][job]["if"]
+    starts = {
+        action: bool(evaluate(condition, _event("pull_request", action, label, ["full-ci"])))
+        for action, label in (("opened", None), ("labeled", "full-ci"), ("synchronize", None), ("reopened", None))
+    }
+    assert starts == {"opened": False, "labeled": True, "synchronize": True, "reopened": True}
+
+
+def test_the_slow_suites_are_not_behind_the_gate():
+    """The gate accepts a skipped job, so one it needs could not be left out of ``opened``."""
+    follow = {name for name, job in CI["jobs"].items() if job.get("needs") in FULL_CI_JOBS}
+    assert follow  # the job heavy-gate starts
+    assert not {*FULL_CI_JOBS, *follow} & set(GATE["needs"])
+
+
 def _gate(**results):
     context = {f"needs.{job}.result": "success" for job in GATE["needs"]}
     context |= {f"needs.{job}.result": result for job, result in results.items()}
