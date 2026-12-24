@@ -1315,7 +1315,7 @@ jobs:
   # parallel. Every test runs in exactly one shard (a complete, disjoint
   # partition), so coverage is unchanged.
   validation:
-    name: validation suite (shard ${{ matrix.group }}/4)
+    name: validation suite (shard ${{ matrix.group }}/8)
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
@@ -1325,9 +1325,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4]
-    # Each shard is ~1/4 of the serial run (~15-25 min); 45 min is a safety
-    # ceiling with headroom.
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
+    # The whole set is about 2 h of tests (December 2026), so about 15 min a
+    # shard when `.test_durations` holds every test. The rest of the 45 min is for
+    # a slow runner (up to 1.5 times) and for tests added since the last refresh,
+    # which the split takes as average: at 4 shards the longest took 36 min on a
+    # good runner and was cut off on others (#1817).
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -1355,7 +1358,7 @@ jobs:
       - name: Run validation suite shard
         # `-n 1` (serial within the shard): the validation tests are the most
         # memory-heavy in the repo (~4-5.5 GB each); even two concurrent OOM-kill
-        # the runner. pytest-split partitions the marked set across the 4 shards
+        # the runner. pytest-split partitions the marked set across the 8 shards
         # by recorded duration (`.test_durations`), so this shard runs only its
         # slice in a fresh process -- bounding the accumulated memory. The
         # `heavy` validation tests (the whole-plant stable-adjoint gradients) are
@@ -1367,7 +1370,7 @@ jobs:
         # jax_adjoint_and_fd`.
         run: >-
           pytest -m "validation and not heavy" -q -n 1
-          --splits 4 --group ${{ matrix.group }}
+          --splits 8 --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
@@ -1447,7 +1450,7 @@ jobs:
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
   # ---- Weekly refresh of .test_durations (schedule only) ----------------------
-  # The slow (8) and validation (4) jobs pytest-split-shard by `.test_durations`;
+  # The slow (8) and validation (8) jobs pytest-split-shard by `.test_durations`;
   # as tests are added the file drifts (a test with no recorded duration gets the
   # fallback average), so the shards lose their duration balance. This weekly job
   # re-records every slow/validation test's duration and commits the result back.
@@ -1459,16 +1462,18 @@ jobs:
   # `.test_durations`. A complete, disjoint partition, so every test is recorded
   # exactly once and stale entries (tests no longer slow/validation) are pruned.
   refresh-durations:
-    name: refresh test-durations (shard ${{ matrix.group }}/8)
+    name: refresh test-durations (shard ${{ matrix.group }}/16)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Generous ceiling: the refresh split is balanced by the (drifted) current
-    # durations, so a shard can be heavier than the steady-state shards.
+    # durations, so a shard can be heavier than the steady-state shards. The two
+    # suites together are over 5 h of tests, and one shard cut off loses the whole
+    # refresh, so 16 shards of about 20 min.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v7
 
@@ -1492,7 +1497,7 @@ jobs:
         # timing them here would OOM this job too.
         run: >-
           pytest -m "(slow or validation) and not heavy" -q -n 1
-          --splits 8 --group ${{ matrix.group }}
+          --splits 16 --group ${{ matrix.group }}
           --store-durations --durations-path durations-${{ matrix.group }}.json
           --timeout=900 --timeout-method=thread --max-worker-restart=0
 

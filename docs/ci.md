@@ -439,7 +439,7 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.14; validation: 4 shards, 3.12). The
+  ~1/N (slow: 8 shards, 3.14; validation: 8 shards, 3.12). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
   tests — else evenly by count; duration-balancing evens the wall time.) **But
