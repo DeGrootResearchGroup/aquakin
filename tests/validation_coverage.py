@@ -32,21 +32,30 @@ ROOT = Path(__file__).parents[1]
 VALIDATION_DIR = ROOT / "tests" / "validation"
 MODELS_DIR = ROOT / "aquakin" / "models"
 
-# What a validation is compared against: the values ``against=`` takes, best
-# first. They are the evidence levels of the model validation page
-# (``docs/model_validation.md``): a model's level is the best among its
-# declarations, and a model with no counted one is "not validated".
+# What a declaration compares the model against: the values ``against=`` takes,
+# best first, in the terms of the Verification and validation pages
+# (``docs/model_validation.md``). The first two are measurements, so a
+# validation; a benchmark's reference simulation and a closed form are
+# verification.
 KINDS = {
     "independent_data": "measured data independent of the model's constants",
     "source_data": "the data the model's constants were taken or fitted from",
-    "benchmark": "a published benchmark's reference simulation",
-    "closed_form": "a closed form from published constants (not counted)",
+    "benchmark": "a published benchmark's reference simulation (verification)",
+    "closed_form": "a closed form from published constants (verification, not counted)",
 }
-# The kinds that count as a validation of the model (#1630, "What counts as
-# validation"), ranked as the page ranks them.
-LEVELS = ("independent_data", "source_data", "benchmark")
+#: The kinds that are a validation: a comparison with measurements.
+MEASURED = ("independent_data", "source_data")
+# The kinds counted for a model's reported level and for the ratchet of models
+# with no counted comparison, ranked as the pages rank them. A benchmark counts
+# there as it always has, but it is verification: a model counted through a
+# benchmark alone is reported as :data:`BENCHMARK_ONLY`, so its level says it has
+# no counted measured comparison.
+LEVELS = (*MEASURED, "benchmark")
 ACCEPTED = set(LEVELS)
-NOT_VALIDATED = "not validated"
+#: The level of a model whose only counted declaration is a benchmark.
+BENCHMARK_ONLY = "benchmark only: verified, no counted measured comparison"
+#: The level of a model with no counted declaration at all.
+NO_COMPARISON = "no counted comparison, measured or benchmark"
 # Which parameter values the test runs, the values ``parameters=`` takes: a test
 # run on a paper's own set shows the model's structure, not its shipped
 # defaults, and the record says so (#1630, owner decision on parameter misses).
@@ -301,8 +310,9 @@ def undeclared_modules(directory=VALIDATION_DIR, root=ROOT):
 
 def evidence_levels(declarations, shipped):
     """
-    Each shipped model's evidence level: the best counted ``against=`` among its
-    declarations (:data:`LEVELS`), or :data:`NOT_VALIDATED`.
+    Each shipped model's evidence level: the best measured ``against=`` among
+    its declarations (:data:`MEASURED`), else :data:`BENCHMARK_ONLY` for a model
+    counted through a benchmark alone, else :data:`NO_COMPARISON`.
 
     Parameters
     ----------
@@ -324,14 +334,19 @@ def evidence_levels(declarations, shipped):
         for model in models:
             if model not in best or rank[against] < rank[best[model]]:
                 best[model] = against
-    return {model: best.get(model, NOT_VALIDATED) for model in shipped}
+    levels = {}
+    for model in shipped:
+        level = best.get(model, NO_COMPARISON)
+        levels[model] = BENCHMARK_ONLY if level == "benchmark" else level
+    return levels
 
 
-def unvalidated_counts(declarations, shipped):
+def uncompared_counts(declarations, shipped):
     """``aquakin/models/<name>.yaml -> 1`` for each shipped model no accepted
-    declaration names: the counts ``ratchet_problems`` compares."""
+    declaration names (neither measured nor benchmark): the counts
+    ``ratchet_problems`` compares."""
     levels = evidence_levels(declarations, shipped)
-    return {f"aquakin/models/{m}.yaml": 1 for m, level in levels.items() if level == NOT_VALIDATED}
+    return {f"aquakin/models/{m}.yaml": 1 for m, level in levels.items() if level == NO_COMPARISON}
 
 
 def credited_models(model):

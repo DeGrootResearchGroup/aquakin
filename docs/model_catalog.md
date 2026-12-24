@@ -51,7 +51,7 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   water rich in organic matter, which also scavenges it, gets too much
   bromate from it.
 
-  **Validated:**
+  **Compared with measurements here, and met:**
   - The steady-state ozone decay of Haag & Hoigné (1983), Table I: 0.69–1.01
     of the measured rate constant, median 0.86. The model is low throughout,
     and lowest (0.69–0.76) at pH 5.5–6.7, the pH of the bromite-route run
@@ -62,7 +62,7 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
     (1.11–1.27, median 1.15, with 2.5 mM `C_T`). The model over-predicts
     bromate in both, by about a sixth to a fifth.
 
-  **Not validated:**
+  **Compared, and missed:**
   - **Fig. 10 with the OH radicals scavenged and `C_T` given:** 1.32–1.85 of
     the measured bromate, the lowest point, near the paper's detection limit,
     the 1.85. The likely cause is the superoxide the scavenger's radicals make,
@@ -95,7 +95,7 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
   water's carbonate as its total, the species `C_T` (mol/L), and leave it out
   of `OH_scavenging`.
 
-  **Validated:**
+  **Compared with measurements here, and met:**
   - **The OH removal of atrazine** in MilliQ water in a collimated beam (Wols &
     Hofman-Caris 2012, Fig. 1), with `k_photo` built from the primary quantum
     yield 0.5 (two ·OH per H₂O₂ photolysed). The model matches the paper's
@@ -142,11 +142,12 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   ammonia is exhausted. A recognized vendor-style extension (not part of the
   reference matrix); it is inert in ammonia-rich influent — matching `asm1`
   there — and only acts where ammonia is driven low. *(13 species, 8 reactions.)*
-  It is **not validated against data**: no published data set isolates the
-  switch. On BSM1 it reproduces `asm1` when ammonium is ample against `KNH_H`;
-  at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g N/m³) leave up to 3 %
-  more substrate, with nitrogen within 0.1 %. On a nitrogen-poor influent it
-  stops heterotroph growth where `asm1` drives ammonium negative.
+  It is **not compared with measurements here**: no published data set
+  isolates the switch. On BSM1 it reproduces `asm1` when ammonium is ample
+  against `KNH_H`; at the default `KNH_H`, BSM1's aerobic tanks (1.7–8.3 g
+  N/m³) leave up to 3 % more substrate, with nitrogen within 0.1 %. On a
+  nitrogen-poor influent it stops heterotroph growth where `asm1` drives
+  ammonium negative.
 
 `asm2d`
 : Activated Sludge Model No. 2d: ASM1 extended with biological phosphorus
@@ -232,7 +233,7 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   chemical-P removal at neutral pH: its residual phosphate comes from the
   solubility products alone. At 2 mM ferric and phosphate and its default
   20 °C it leaves about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
-  (0.13 and 2.3 at 25 °C). Only its thermodynamics are validated: on the
+  (0.13 and 2.3 at 25 °C). Only its thermodynamics are verified: on the
   strengite–Fe(OH)₃ coexistence line at pH 4–7, computed from the published
   constants, both minerals are saturated in the model. That check is close to
   a tautology, since it shares the two solubility products with the model;
@@ -458,11 +459,11 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   about five times their measured V_max at that temperature. A calibration
   check against their rate data matches them only with `mu_CMX` = 0.08 d⁻¹,
   below the 0.15–0.69 d⁻¹ literature range. The growth rate's `theta`
-  temperature correction has no optimum and is meant for about 10–30 °C;
-  Kits et al. assayed at the organism's 37 °C optimum, outside that range, so
-  the model's rates are not validated against their data. We found no
-  published comammox kinetics at several mainstream temperatures to support a
-  form with an optimum.
+  temperature correction has no optimum and is meant for about 10–30 °C; Kits
+  et al. assayed at the organism's 37 °C optimum, outside that range, so
+  the model misses their rate there. We found no published comammox
+  kinetics at several mainstream temperatures to support a form with an
+  optimum.
   *(16 species, 22 reactions.)*
 
 ## Anaerobic digestion
@@ -477,7 +478,7 @@ comammox. Each closes COD, nitrogen, and charge balances to machine precision.
   carbon dioxide), the Henry constants, the gas law and the water vapour
   pressure follow the temperature `T`, so the rates agree with the solved pH
   at any temperature; the kinetic constants are the 35 °C values whatever `T`
-  is. Validated against the published BSM2 open-loop steady-state digester.
+  is. Verified against the published BSM2 open-loop steady-state digester.
   *(29 states — 26 liquid + 3 gas — 25 reactions.)*
 
 ## Sewer processes (WATS)
@@ -575,7 +576,7 @@ dissolution from the free-ion activities at the operating pH.
   chemical-P removal at neutral pH: their residual phosphate comes from the
   solubility products alone. At 2 mM ferric and phosphate and their default
   20 °C they leave about 0.05 mg P/L dissolved at pH 6 and 0.8 mg P/L at pH 7
-  (0.13 and 2.3 at 25 °C). Only their thermodynamics are validated: the
+  (0.13 and 2.3 at 25 °C). Only their thermodynamics are verified: the
   dissolved phosphate on the strengite–Fe(OH)₃ coexistence line at pH 4–7
   matches the closed form from the published constants. That check is close
   to a tautology, since it shares the two solubility products with the models;

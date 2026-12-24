@@ -19,25 +19,29 @@ import aquakin.schema.loader
 from tests.ratchet import ratchet_problems
 from tests.validation_coverage import (
     ACCEPTED,
+    BENCHMARK_ONLY,
     KINDS,
     LEVELS,
-    NOT_VALIDATED,
+    NO_COMPARISON,
     LoadRecorder,
     evidence_levels,
     models_in,
     scan_source,
     scan_validation_marks,
     shipped_models,
+    uncompared_counts,
     undeclared_modules,
     unloaded_models,
-    unvalidated_counts,
 )
 
 VALIDATION_CONFTEST = Path(__file__).parents[1] / "validation" / "conftest.py"
 
-# Shipped models without a validation test, each with the reason. Delete an
-# entry when its model gains one. Never add one without the owner's approval.
-RECORDED_UNVALIDATED = {
+# Shipped models with no counted comparison, measured or benchmark, each with
+# the reason. Delete an entry when its model gains one. Never add one without the
+# owner's approval. A benchmark is verification, not validation: asm1, asm2d and
+# adm1 stay off this list only through their benchmarks (BSM1, BSM2, BSM1-P) and
+# have no counted measured comparison; their level says so (BENCHMARK_ONLY).
+RECORDED_NO_COMPARISON = {
     # Its BSM1 file compares it with asm1 only and says it is not a validation
     # against measured data: no published data set isolates the heterotroph
     # ammonium switch (#1630, step 5).
@@ -109,9 +113,10 @@ def test_every_validates_mark_follows_the_rules():
 
 
 def test_unvalidated_shipped_models_only_shrink():
-    """The shipped models no accepted declaration names are exactly the recorded ones."""
+    """The shipped models no accepted declaration names (neither measured nor
+    benchmark) are exactly the recorded ones."""
     declarations, _ = scan_validation_marks()
-    counts = unvalidated_counts(declarations, shipped_models())
+    counts = uncompared_counts(declarations, shipped_models())
 
     def too_many(path, now, allowed):
         return (
@@ -121,8 +126,8 @@ def test_unvalidated_shipped_models_only_shrink():
 
     problems = ratchet_problems(
         counts,
-        RECORDED_UNVALIDATED,
-        table="RECORDED_UNVALIDATED in test_validation_coverage.py",
+        RECORDED_NO_COMPARISON,
+        table="RECORDED_NO_COMPARISON in test_validation_coverage.py",
         too_many=too_many,
     )
     assert problems == []
@@ -344,8 +349,9 @@ def test_a_declaration_breaking_a_rule_is_refused(body, message):
 
 def test_a_models_level_is_its_best_counted_declaration():
     """A model's evidence level is the best counted ``against=`` among its
-    declarations; ``closed_form`` counts for nothing, so a model with only that is
-    not validated, and only a not-validated model is counted as missing."""
+    declarations; a benchmark alone is reported as verification with no counted
+    measured comparison; ``closed_form`` counts for nothing, so a model with only
+    that has no comparison, and only such a model is counted as missing."""
     assert LEVELS == ("independent_data", "source_data", "benchmark")
     assert ACCEPTED == set(LEVELS) == set(KINDS) - {"closed_form"}
     declarations = [
@@ -355,16 +361,18 @@ def test_a_models_level_is_its_best_counted_declaration():
         ("t::d", ["adm1"], "Ksp", "closed_form", "shipped"),
         ("t::e", ["asm2d"], "Wols", "independent_data", "shipped"),
         ("t::f", ["asm2d"], "Wols", "source_data", "shipped"),
+        ("t::g", ["bsm"], "BSM2", "benchmark", "shipped"),
     ]
-    shipped = ["adm1", "asm1", "asm2d", "asm3", "uv"]
+    shipped = ["adm1", "asm1", "asm2d", "asm3", "bsm", "uv"]
     assert evidence_levels(declarations, shipped) == {
-        "adm1": NOT_VALIDATED,
+        "adm1": NO_COMPARISON,
         "asm1": "source_data",
         "asm2d": "independent_data",
         "asm3": "source_data",
-        "uv": NOT_VALIDATED,
+        "bsm": BENCHMARK_ONLY,
+        "uv": NO_COMPARISON,
     }
-    assert unvalidated_counts(declarations, shipped) == {
+    assert uncompared_counts(declarations, shipped) == {
         "aquakin/models/adm1.yaml": 1,
         "aquakin/models/uv.yaml": 1,
     }
