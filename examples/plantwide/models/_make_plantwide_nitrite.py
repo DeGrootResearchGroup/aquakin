@@ -551,7 +551,7 @@ def build() -> dict:
             species=["XAUT"],
             populations=["AUT"],
             reactions=one_step + [r["name"] for r in consumers],
-            parameters=["muAUT", "bAUT", "KO2_AUT", "KNH4_AUT", "YAUT"],
+            parameters=["muAUT", "bAUT", "KO2_AUT", "KNH4_AUT", "KP_AUT", "YAUT"],
         ),
     )
 

@@ -83,6 +83,58 @@ def test_gao_acetate_uptake_at_ph_7_equals_zeng_eq_i(biop):
     assert pha == pytest.approx((1.358 * 36 + 0.456 * 38.4 + 0.0367 * 40) / 32, rel=2e-3)
 
 
+def _nitrifier_rate_and_phosphate(biop, spo4, **changed):
+    """Nitrifier growth and dSPO4/dt of an aerated nitrifier culture (no PAOs)
+    at ``spo4`` g P/m3, with the parameters ``changed``."""
+    p = biop.default_parameters()
+    for name, value in changed.items():
+        p = p.at[biop.param_index[name]].set(value)
+    c = state_vector(biop, dict(SO2=8.0, SNH4=20.0, SIC=60.0, SPO4=spo4, XH=500.0, SF=10.0, XAUT=100.0))
+    cond = conditions(T20, PH)
+    rates = dict(zip(biop.reaction_names, np.asarray(biop.rates(c, p, cond, 0)), strict=True))
+    return rates, float(biop.dCdt(c, p, cond, 0)[biop.species_index["SPO4"]])
+
+
+def test_nitrifiers_stop_growing_without_phosphate(biop):
+    """Growth is Monod in phosphate with the nitrifiers' own 0.01 g P/m3
+    (ASM2d, Henze et al. 2000, Table 4.3): none at zero, so phosphate is not
+    drawn below it, and half the saturated rate at 0.01."""
+    none, dspo4 = _nitrifier_rate_and_phosphate(biop, 0.0)
+    assert none["growth_of_nitrifiers"] == 0.0
+    assert dspo4 >= 0.0
+    half, _ = _nitrifier_rate_and_phosphate(biop, 0.01)
+    full, _ = _nitrifier_rate_and_phosphate(biop, 1e9)
+    assert half["growth_of_nitrifiers"] == pytest.approx(0.5 * full["growth_of_nitrifiers"], rel=1e-10)
+
+
+def test_a_nitrifier_batch_does_not_draw_phosphate_below_zero(biop):
+    """100 g COD/m3 of nitrifiers with 0.02 g P/m3 and ample ammonium and
+    oxygen for a day: without the phosphate limit it reached -0.41. The
+    allowance is the solve's own error (atol 1e-8)."""
+    c = state_vector(biop, dict(SO2=500.0, SNH4=100.0, SIC=500.0, SPO4=0.02, XAUT=100.0))
+    reactor = aquakin.BatchReactor(
+        biop,
+        aquakin.SpatialConditions.uniform(T=T20, pH=PH),
+        settings=aquakin.SolverSettings(rtol=1e-8, atol=1e-8),
+    )
+    sol = reactor.solve(c, t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 21))
+    assert float(jnp.min(sol.C_named("SPO4"))) > -1e-6
+
+
+def test_the_nitrifier_phosphate_affinity_acts_on_the_nitrifiers_alone(biop):
+    """``KP_AUT`` moves nitrifier growth and no other rate; ``KP_H`` moves the
+    heterotrophs' growth and not the nitrifiers'."""
+    base, _ = _nitrifier_rate_and_phosphate(biop, 0.01)
+    own, _ = _nitrifier_rate_and_phosphate(biop, 0.01, KP_AUT=0.001)
+    assert own.pop("growth_of_nitrifiers") == pytest.approx(
+        base["growth_of_nitrifiers"] * 0.02 / 0.011, rel=1e-12
+    )
+    assert own == {k: v for k, v in base.items() if k != "growth_of_nitrifiers"}
+    other, _ = _nitrifier_rate_and_phosphate(biop, 0.01, KP_H=0.001)
+    assert other["growth_of_nitrifiers"] == base["growth_of_nitrifiers"]
+    assert other["aerobic_growth_on_SF"] > 1.5 * base["aerobic_growth_on_SF"]
+
+
 def _anaerobic_batch(biop, acetate, diff=None):
     """A PAO culture (no GAOs) with full poly-P and glycogen, no O2 or NO3,
     fed `acetate` g COD/m3 at 20 C and pH 7; 0.1 d, long enough to take it all up.

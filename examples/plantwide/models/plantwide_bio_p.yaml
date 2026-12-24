@@ -364,6 +364,15 @@ parameters:
   KP_H:
     value: 0.01
     units: g_P/m3
+  KP_AUT:
+    value: 0.01
+    units: g_P/m3
+    bounds:
+    - 0.0001
+    - 1.0
+    transform: positive_log
+    reference: Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms'
+      K_P)
   etaNO3_BIOP:
     value: 0.8
     units: '-'
@@ -530,6 +539,7 @@ reactions:
 - name: growth_of_nitrifiers
   stoichiometry:
     SPO4: auto
+  rate: muAUT * monod([SO2], KO2_AUT) * monod([SNH4], KNH4_AUT) * [XAUT] * monod([SPO4], KP_AUT)
 - name: decay_of_nitrifiers
   stoichiometry:
     SPO4: auto

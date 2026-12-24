@@ -272,17 +272,20 @@ def parameters() -> dict:
     -------
     dict of str to dict
         Each parameter's YAML entry: ``value`` and ``units``, and where
-        estimated its ``bounds``, ``transform`` and ``prior``.
+        estimated its ``bounds``, ``transform`` and ``prior``, and its
+        ``reference`` where it has one.
     """
     p = {}
 
-    def add(name, value, units, bounds=None, transform="positive_log", prior=None):
+    def add(name, value, units, bounds=None, transform="positive_log", prior=None, reference=None):
         """Record parameter ``name`` in ``p``; returns nothing."""
         entry = dict(value=num(value), units=units)
         if bounds:
             entry.update(bounds=[num(b) for b in bounds], transform=transform)
         if prior:
             entry["prior"] = dict(mean=num(prior[0]), std=num(prior[1]))
+        if reference is not None:
+            entry["reference"] = reference
         p[name] = entry
 
     # Anaerobic uptake (Appendix 5), per g COD biomass per day at 20 C.
@@ -339,6 +342,12 @@ def parameters() -> dict:
     add("K_PO4_BIOP", 0.01 * P_G, "g_P/m3")
     # Phosphate limitation of the core's growth (ASM2d K_P).
     add("KP_H", 0.01, "g_P/m3")
+    # The nitrifiers' own phosphate affinity (decision 27), as ASM2d and Rieger
+    # et al. (2001, Table 8, 0.01) list it. Where bio-P takes phosphate to
+    # about 0.01 g P/m3 it limits nitrification; Meijer et al. (2001,
+    # calibration step 2) lowered it alone to 0.001.
+    add("KP_AUT", 0.01, "g_P/m3", bounds=(0.0001, 1.0),
+        reference="Henze et al. (2000), IWA Scientific and Technical Report No. 9, Table 4.3 (nitrifying organisms' K_P)")
     # Anoxic reduction of the PAO and GAO aerobic rates (TU Delft etaNO_PAO; the
     # GAOs' is assumed equal).
     add("etaNO3_BIOP", 0.8, "-", bounds=(0.1, 1.0), transform="logit")
@@ -449,12 +458,15 @@ def expressions() -> dict:
 def core_overrides() -> list[dict]:
     """Every core reaction also closes phosphorus on SPO4.
 
+    Nitrifier growth, which has no nutrient limit in the core, is also limited
+    by phosphate (``KP_AUT``).
+
     Returns
     -------
     list of dict
         One override per reaction of ``plantwide_core.yaml``: its name,
         ``SPO4: auto``, and ``P`` added to its ``conserved_for`` where it has
-        one.
+        one; and nitrifier growth's rate.
     """
     core = yaml.safe_load(CORE.read_text())
     out = []
@@ -462,6 +474,8 @@ def core_overrides() -> list[dict]:
         entry = dict(name=r["name"], stoichiometry=dict(SPO4="auto"))
         if "conserved_for" in r:
             entry["conserved_for"] = list(r["conserved_for"]) + ["P"]
+        if r["name"] == "growth_of_nitrifiers":
+            entry["rate"] = f"{r['rate']} * monod([SPO4], KP_AUT)"
         out.append(entry)
     return out
 

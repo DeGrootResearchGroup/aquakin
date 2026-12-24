@@ -321,6 +321,15 @@ kept equal by putting the organic-N difference in ammonium.
 26. **The SHARON reactor is an example, not a test** (owner, 2026-11-29): see
     *SHARON* under *The nitrite level*; a SHARON test belongs at the
     chemistry level, which computes pH from the alkalinity.
+27. **The bio-P level's nitrifiers are limited by phosphate** (owner,
+    2026-12-24), with their own constant `KP_AUT` 0.01 g P/m3 (ASM2d, Henze et
+    al. 2000, STR 9, Table 4.3; Rieger et al. 2001, Tables 7-8). The core has
+    no phosphate, and the level had added only the phosphate the growth takes
+    up, so nitrifiers grew without any and drove it below zero (a batch from
+    0.02 reached -0.41 g P/m3). On the A2O the last tank's ammonium goes from
+    0.182 to 0.202 g N/m3 and its phosphate from 0.108 to 0.107 g P/m3. The
+    nitrite level removes `KP_AUT` with the one-step nitrifiers; its AOB, NOB
+    and anammox have `KP_AOB`, `KP_NOB` and `KP_AMX`.
 
 ## Independent review (2026-11-28) and what came of it
 
@@ -364,7 +373,12 @@ activated sludge).
 Table 4.3) and BNRM2 (Barat et al. 2013, supplement) do not reduce decay
 without oxygen and nitrate (a factor of 1); Gernaey & Jorgensen (2004, Table 2)
 have no decay there (0), and Rieger et al. (2001) neglect it as minimal.
-Siegrist et al. (1999) measured it but is not held. Effect:
+Siegrist et al. (1999, *Water Sci. Technol.* 39(1), 129-137) measured
+nitrifiers at 20 C (Table 1): 0.21 aerobic, 0.10 anoxic and 0.025 +- 0.02
+1/d anaerobic, so 0.12 of aerobic without oxygen and nitrate and about 0.5
+with nitrate. For heterotrophs (Fig. 6) they give 0.5 aerobic and 0.1 anoxic
+and measured nothing without nitrate. Whether to change the factors is an
+open question for the owner. Effect of the one factor:
 
 | `eta_b_AN` | digester methane (kg/d; ADM1 1065) | particulate COD destroyed | nitrite level on BSM1, tank 5 ammonium (g N/m3) |
 |---|---|---|---|
