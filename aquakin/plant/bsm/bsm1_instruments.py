@@ -171,9 +171,9 @@ def add_do_loop(
     """Add tank 5's DO loop with the benchmark's instruments: the class A sensor,
     the PI controller ``tank5_aeration`` (the closed loop ``aeration`` gave) and
     the kLa₅ actuator, which publishes the kLa tank 5 reads."""
-    assert aeration.do_setpoint is not None, "actuated_aeration has checked the loop"
     # On this plant's clock, also when another plant filled its defaults before.
     aeration = with_clock_defaults(aeration, plant.time_unit)
+    assert aeration.do_setpoint is not None, "actuated_aeration has checked the loop"
     plant.add_unit(
         benchmark_sensor(
             "do_sensor", model, aeration.species, BSM1_DO_SENSOR, DO_MEASUREMENT_SIGNAL, noise
