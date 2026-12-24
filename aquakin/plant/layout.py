@@ -15,7 +15,6 @@ alone, as values that are replaced whole and never changed:
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -248,30 +247,10 @@ def connections_by_unit(
     -------
     dict
         ``{unit: (Connection, ...)}``, each in connection order.
-
-    Warns
-    -----
-    UserWarning
-        If an influent feeds a translator that reads its source unit's pH.
     """
     inputs_by_unit: dict[str, list[Connection]] = {name: [] for name in unit_order}
     for conn in connections:
         inputs_by_unit.setdefault(conn.to_unit, []).append(conn)
-        # A pH-feedback translator on the source side (needs_src_pH, e.g.
-        # ADM->ASM) reads the source unit's state-derived pH. An external
-        # influent has no source unit (from_unit is None) and no state, so the
-        # feedback would silently fall back to the fixed pH_adm. Not reachable
-        # in shipped plants (the digester is always a real source unit); warn
-        # if it is ever wired that way rather than failing silently.
-        if conn.from_unit is None and getattr(conn.translator, "needs_src_pH", False):
-            warnings.warn(
-                f"Translator on the influent edge into '{conn.to_unit}."
-                f"{conn.to_port}' declares needs_src_pH but has no source "
-                f"unit (it is fed by an external influent), so its pH "
-                f"feedback falls back to the fixed pH_adm. Feed it from the "
-                f"pH-bearing unit (e.g. the digester) for state-derived pH.",
-                stacklevel=3,
-            )
     return {name: tuple(conns) for name, conns in inputs_by_unit.items()}
 
 

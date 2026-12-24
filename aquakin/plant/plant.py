@@ -959,6 +959,22 @@ class Plant:
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths
         (:func:`~aquakin.plant.layout.connections_by_unit`)."""
+        for conn in self.connections:
+            # A pH-feedback translator on the source side (needs_src_pH, e.g.
+            # ADM->ASM) reads the source unit's state-derived pH. An external
+            # influent has no source unit (from_unit is None) and no state, so the
+            # feedback would silently fall back to the fixed pH_adm. Not reachable
+            # in shipped plants (the digester is always a real source unit); warn
+            # if it is ever wired that way rather than failing silently.
+            if conn.from_unit is None and getattr(conn.translator, "needs_src_pH", False):
+                warnings.warn(
+                    f"Translator on the influent edge into '{conn.to_unit}."
+                    f"{conn.to_port}' declares needs_src_pH but has no source "
+                    f"unit (it is fed by an external influent), so its pH "
+                    f"feedback falls back to the fixed pH_adm. Feed it from the "
+                    f"pH-bearing unit (e.g. the digester) for state-derived pH.",
+                    stacklevel=2,
+                )
         self._inputs_by_unit = connections_by_unit(self._unit_order, self.connections)
 
     def _ordered_models(self) -> list[CompiledModel]:
