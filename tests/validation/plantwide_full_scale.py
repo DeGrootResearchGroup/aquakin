@@ -150,10 +150,8 @@ TSS_FACTORS = {"XI": 0.75, "XS": 0.75, "XPP": 3.23, "biomass": 0.90, "PHA": 0.60
 
 
 def model_with_organic_p(content, folder):
-    """``plantwide_bio_p`` whose SF, XI and XS hold ``content`` g P/g COD: the
-    level itself at its own 0.01, otherwise a variant file in ``folder``."""
-    if content == OWN_ORGANIC_P:
-        return aquakin.load_model_from_file(MODELS / "plantwide_bio_p.yaml")
+    """``plantwide_bio_p`` whose SF, XI and XS hold ``content`` g P/g COD (its own
+    is ``OWN_ORGANIC_P``), as a variant file in ``folder``."""
     folder = Path(folder)
     for name in ("plantwide_core.yaml", "plantwide_bio_p.yaml"):
         shutil.copy(MODELS / name, folder)

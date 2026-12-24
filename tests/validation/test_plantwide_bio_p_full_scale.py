@@ -25,7 +25,7 @@ import pytest
 from tests.validation import plantwide_full_scale as fs
 from tests.validation.plantwide_full_scale_results import recorded
 
-pytestmark = [pytest.mark.validation, pytest.mark.slow]
+pytestmark = pytest.mark.validation
 
 
 @pytest.fixture(scope="module", params=["Hardenberg", "Holten"])
@@ -40,6 +40,7 @@ def main_case(request, tmp_path_factory):
     return name, model, plant, fs.at_waste(name, plant, params, found.q_waste), found
 
 
+@pytest.mark.slow
 def test_the_main_case_is_at_its_recorded_values(main_case):
     """Every counted quantity and the final phosphate, to 1 % or 0.002 g/m3, on
     the same side of their bands as the record."""
@@ -51,12 +52,14 @@ def test_the_main_case_is_at_its_recorded_values(main_case):
     assert fs.verdict(name, [values])[1] == fs.verdict(name, [record])[1]
 
 
+@pytest.mark.slow
 def test_seeded_gaos_die_back(main_case):
     """Rule 3: the steady state is stable against both GAO groups."""
     _, model, plant, params, found = main_case
     assert fs.is_stable(fs.gao_invasion(plant, model, params, found.state))
 
 
+@pytest.mark.slow
 def test_cod_nitrogen_and_phosphorus_balance(main_case):
     """Rule 3: what enters over a day leaves, to 1e-4 of the inflow."""
     _, _, plant, params, found = main_case
