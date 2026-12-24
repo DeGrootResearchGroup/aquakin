@@ -17,7 +17,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate._solver import StepCollapseError
-from aquakin.integrate.collapse import ProcessSensitivity, diagnose_collapse
+from aquakin.integrate.collapse import ProcessSensitivity, diagnose_collapse, process_sensitivity
 from aquakin.plant import InfluentSeries, Plant
 from aquakin.plant.cstr import CSTRUnit
 
@@ -129,3 +129,82 @@ def test_the_diagnosis_ranks_by_elasticity_and_ignores_negligible_rates():
     assert not resolvable.unresolvable
     assert diagnose_collapse(places, rtol=1e-3).unresolvable
     assert diagnose_collapse([_place("", ["none"], [0.0], [0.0])], rtol=1e-6) is None
+
+
+#: Two processes, one with a negative power of S and one that consumes X, under
+#: a positivity limiter that throttles a process as a reactant falls below 1e-3.
+EDGE_MODEL = """
+model:
+  name: edges
+  version: "1.0"
+  description: "A negative power of a species, and a limited consumer."
+  references: []
+species:
+  - {name: A, units: g/m3, default_concentration: 1.0}
+  - {name: S, units: g/m3, default_concentration: 1.0}
+  - {name: X, units: g/m3, default_concentration: 1.0}
+conditions:
+  - {name: T, units: K, default: 293.15}
+positivity_limiter:
+  threshold: 1.0e-3
+reactions:
+  - name: inverse_root
+    rate: "k1 * [A] * (1 + [S] ** (-0.5))"
+    parameters:
+      k1: {value: 1.0, units: "1/d"}
+    stoichiometry: {A: -1}
+  - name: consumer
+    rate: "k2 * [A]"
+    parameters:
+      k2: {value: 100.0, units: "1/d"}
+    stoichiometry: {X: -1}
+"""
+
+
+@pytest.fixture
+def edge_model(tmp_path: Path):
+    path = tmp_path / "edges.yaml"
+    path.write_text(EDGE_MODEL)
+    return aquakin.load_model_from_file(path)
+
+
+def _sensitivity(model, **state):
+    C = model.concentrations(state)
+    fields = aquakin.SpatialConditions.uniform(T=293.15).fields
+    return process_sensitivity("", model, C, model.default_parameters(), fields)
+
+
+def test_a_rate_infinite_at_a_zero_species_is_named_and_not_an_assertion(edge_model):
+    """At S = 0 the rate ``[S] ** (-0.5)`` is infinite and its elasticity
+    ``0 * inf``. The diagnosis names that process as unresolvable, rather than
+    failing on its own bookkeeping (which would replace the
+    ``StepCollapseError`` the user should see)."""
+    place = _sensitivity(edge_model, A=1.0, S=0.0, X=1.0)
+    assert np.isinf(place.rates[0])
+    diagnosis = diagnose_collapse([place], rtol=1e-6)
+    assert "process 'inverse_root' has a rate of inf" in diagnosis.text
+    assert diagnosis.unresolvable
+
+
+def test_the_ranking_sees_the_rates_after_the_positivity_limiter(edge_model):
+    """With X far below the limiter's threshold the consumer runs at ~1e-9 of
+    its unlimited 100/d, so it is neither the largest rate nor ranked: the
+    diagnosis sees the rates the solve integrates."""
+    place = _sensitivity(edge_model, A=1.0, S=1.0, X=1e-12)
+    assert place.rates[1] == pytest.approx(100.0 * 1e-9)
+    text = diagnose_collapse([place], rtol=1e-6).text
+    assert "process 'inverse_root'" in text
+    assert "consumer" not in text
+
+
+def test_non_finite_rates_and_nan_elasticities_never_win_or_raise():
+    """An infinite or NaN rate is named as the culprit; a NaN elasticity
+    ranks below a finite one, so the sharp finite rate is named and judged
+    unresolvable."""
+    for bad in (np.inf, np.nan):
+        diagnosis = diagnose_collapse([_place("u", ["bad", "ok"], [bad, 1.0], [1.0, 1.0])], rtol=1e-6)
+        assert "process 'bad' in unit 'u' has a rate of" in diagnosis.text
+        assert diagnosis.unresolvable
+    diagnosis = diagnose_collapse([_place("u", ["nan", "sharp"], [1.0, 1.0], [np.nan, 1e9])], rtol=1e-6)
+    assert "the most sharply turning rate is process 'sharp'" in diagnosis.text
+    assert diagnosis.unresolvable

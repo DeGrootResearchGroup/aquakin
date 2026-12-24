@@ -14,7 +14,7 @@ from aquakin.core.gases import ModelGases
 from aquakin.core.hints import did_you_mean
 from aquakin.core.nodes import ASTNode, RateCallable
 from aquakin.core.populations import Population
-from aquakin.core.positivity import limiter_factor
+from aquakin.core.positivity import limited_rates, limiter_factor
 from aquakin.core.provenance import Source
 from aquakin.core.rate_inputs import check_rate_inputs
 from aquakin.core.temperature import arrhenius_factor
@@ -715,9 +715,7 @@ class CompiledModel:
             r = r * rate_scale
         if stoich is None:
             stoich = self.compute_stoich(params)
-        if self.positivity_threshold is not None:
-            r = r * self._positivity_factor(r, stoich, C)
-        return stoich.T @ r
+        return stoich.T @ limited_rates(self, r, stoich, C)
 
     def _positivity_factor(
         self, r: jnp.ndarray, stoich: jnp.ndarray, C: jnp.ndarray

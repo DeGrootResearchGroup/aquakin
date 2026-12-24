@@ -16,6 +16,9 @@ moves each state by about ``rtol`` of itself, so a rate whose elasticity exceeds
 the pole of a max-ratio limiter (asm2d_tud's glycogen term at
 ``f = fGLY_max + KfGLY``) it is ~1e8. The reactor and the plant evaluate their
 rates and hand them to :func:`diagnose_collapse`.
+
+A rate that is itself infinite or NaN there is named first: it is what stopped
+the step, whatever the others do.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from typing import NamedTuple
 
 import jax
 import numpy as np
+
+from aquakin.core.positivity import limited_rates
 
 
 class ProcessSensitivity(NamedTuple):
@@ -78,8 +83,19 @@ def _process(place: ProcessSensitivity, i: int) -> str:
     return f"process '{place.names[i]}'{at}"
 
 
+def _largest(place: ProcessSensitivity) -> float:
+    """The largest rate magnitude of ``place``, 0 when it has no processes."""
+    return float(np.max(np.abs(place.rates))) if place.rates.size else 0.0
+
+
 def process_sensitivity(where: str, model, C, params, conditions) -> ProcessSensitivity:
     """The rates of ``model``'s processes at ``C`` and their elasticities.
+
+    The rates are those the reaction term runs, after the model's positivity
+    limiter, so a process the limiter throttles is ranked as it is integrated.
+    A species at exactly zero adds nothing to an elasticity: a relative change
+    of it is undefined, and ``0 * inf`` from a rate whose derivative is
+    infinite there would otherwise make the elasticity NaN.
 
     Parameters
     ----------
@@ -98,12 +114,16 @@ def process_sensitivity(where: str, model, C, params, conditions) -> ProcessSens
     ProcessSensitivity
     """
 
+    stoich = model.compute_stoich(params)
+
     def rates(c):
-        return model.rates(c, params, conditions, 0)
+        return limited_rates(model, model.rates(c, params, conditions, 0), stoich, c)
 
     r = np.asarray(rates(C))
     jac = np.asarray(jax.jacfwd(rates)(C))
-    scale = np.max(np.abs(jac * np.asarray(C)[None, :]), axis=1)
+    y = np.asarray(C)[None, :]
+    with np.errstate(invalid="ignore"):
+        scale = np.max(np.abs(np.where(y == 0.0, 0.0, jac * y)), axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         elasticity = np.where(r != 0.0, scale / np.abs(r), 0.0)
     return ProcessSensitivity(where, tuple(model.reaction_names), r, elasticity)
@@ -122,12 +142,21 @@ def diagnose_collapse(places, rtol: float) -> CollapseDiagnosis | None:
     Returns
     -------
     CollapseDiagnosis or None
-        ``None`` when no place has a non-zero rate.
+        ``None`` when no place has a non-zero rate. A non-finite rate is named
+        as unresolvable; a NaN elasticity ranks below every number.
     """
     places = list(places)
-    largest = max(
-        (float(np.max(np.abs(p.rates)) if p.rates.size else 0.0) for p in places), default=0.0
-    )
+    for place in places:
+        bad = np.flatnonzero(~np.isfinite(place.rates))
+        if bad.size:
+            i = int(bad[0])
+            return CollapseDiagnosis(
+                f"At the state the collapsed step started from, {_process(place, i)} has a "
+                f"rate of {place.rates[i]}, so no step from there has a finite derivative. "
+                "Check that the state there is one the model is meant to reach.",
+                unresolvable=True,
+            )
+    largest = max((_largest(p) for p in places), default=0.0)
     if largest == 0.0:
         return None
     best = None
@@ -135,13 +164,15 @@ def diagnose_collapse(places, rtol: float) -> CollapseDiagnosis | None:
         live = np.abs(place.rates) > NEGLIGIBLE_RATE * largest
         if not live.any():
             continue
-        i = int(np.argmax(np.where(live, place.elasticity, -1.0)))
-        if best is None or place.elasticity[i] > best[0]:
-            best = (float(place.elasticity[i]), place, i)
+        rank = np.where(live & ~np.isnan(place.elasticity), place.elasticity, -1.0)
+        i = int(np.argmax(rank))
+        if best is None or rank[i] > best[0]:
+            best = (float(rank[i]), place, i)
     assert best is not None, "the place with the largest rate has a live process"
-    elasticity, place, i = best
+    _, place, i = best
+    elasticity = float(place.elasticity[i])
     unresolvable = elasticity * rtol > 1.0
-    top = max(places, key=lambda p: float(np.max(np.abs(p.rates))) if p.rates.size else 0.0)
+    top = max(places, key=_largest)
     k = int(np.argmax(np.abs(top.rates)))
     text = (
         f"At the state the collapsed step started from, the most sharply turning rate is "
