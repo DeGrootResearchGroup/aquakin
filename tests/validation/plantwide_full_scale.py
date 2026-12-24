@@ -70,9 +70,11 @@ import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import jax.numpy as jnp
 import numpy as np
 
 import aquakin
+from aquakin.plant.results import PlantSolution
 from tests.validation import hardenberg_plant as hardenberg
 from tests.validation import holten_plant as holten
 from tests.validation.hardenberg_targets import (
@@ -446,18 +448,13 @@ def distinct(results):
     return kept
 
 
-def run_from(plant, params, y0, days, t_eval):
-    """The plant run ``days`` from ``y0`` by ``plant.solve``, at the A2O stability
-    check's tolerances."""
-    return plant.solve(
-        t_span=(0.0, days), t_eval=np.asarray(t_eval), y0=y0, params=params, rtol=1e-6, atol=1e-4,
-        integrator=aquakin.IntegratorConfig(max_steps=4_000_000),
-    )  # fmt: skip
+#: The tolerances of the runs that judge a steady state (rule 3).
+PRECISE = {"rtol": 1e-3, "atol": 1e-2}
 
 
-def gao_invasion(plant, model, params, state, run=None):
-    """Seed both GAO groups in every tank and run ``STABILITY_DAYS`` (by ``run``,
-    an ``ImplicitEuler``, at a relative tolerance of 1e-3 when None).
+def gao_invasion(plant, model, params, state, run):
+    """Seed both GAO groups in every tank and run ``STABILITY_DAYS`` by ``run``,
+    an ``ImplicitEuler`` at ``PRECISE``.
 
     Returns
     -------
@@ -475,7 +472,6 @@ def gao_invasion(plant, model, params, state, run=None):
             seeded[where[model.species_index[x]]] += SEED_GAO
             seeded[where[model.species_index[glycogen]]] += 0.3 * SEED_GAO
             columns[x].append((where[model.species_index[x]], float(plant.units[tank].volume)))
-    run = ImplicitEuler(plant, rtol=1e-3, atol=1e-2) if run is None else run
     half = STABILITY_DAYS / 2
     middle = run(params, seeded, half)
     end = run(params, middle, half)
@@ -497,9 +493,18 @@ def is_stable(invasion):
     return all(growth < 0.0 or abs(ratio - 1.0) < 0.01 for growth, ratio in invasion.values())
 
 
-def imbalances(plant, params, state):
-    """|imbalance| over the inflow of COD, N and P over a day from ``state``."""
-    solution = run_from(plant, params, state, 1.0, np.linspace(0.0, 1.0, 5))
+def imbalances(plant, params, state, run):
+    """|imbalance| over the inflow of COD, N and P over a day from ``state``, run
+    by ``run`` (as ``gao_invasion``'s) and saved every quarter.
+
+    ``plant.solve`` gives the same day, but compiling it for one of these plants
+    takes minutes, and ``run`` is compiled already.
+    """
+    states = [np.asarray(state, dtype=float)]
+    for _ in range(4):
+        states.append(run(params, states[-1], 0.25))
+    t = jnp.linspace(0.0, 1.0, len(states))
+    solution = PlantSolution(t=t, state=jnp.asarray(np.stack(states)), plant=plant, params=params)
     balance = plant.mass_balance(solution, params=params)
     return {q: abs(balance[q].imbalance) / balance[q].inflow for q in ("COD", "N", "P")}
 
@@ -534,12 +539,12 @@ def run_main(plant_name, folder, starts=tuple(STARTS), published=True):
         yield f"main, {start}", record
         if "error" not in record:
             solved.append(record)
-    precise = ImplicitEuler(plant, rtol=1e-3, atol=1e-2)
+    precise = run.at_tolerances(**PRECISE)
     for i in distinct([record["quantities"] for record in solved]):
         state = solved[i]["state"]
         at = at_waste(plant_name, plant, params, solved[i]["q_waste"])
         yield f"GAO invasion, main state {i}", gao_invasion(plant, model, at, state, precise)
-        yield f"balances, main state {i}", imbalances(plant, at, state)
+        yield f"balances, main state {i}", imbalances(plant, at, state, precise)
     if published:
         constants = with_values(plant, model, published_values(plant_name, case.ph), case.temperature_c)
         y0 = start_state(plant, model, "nitrifying")
