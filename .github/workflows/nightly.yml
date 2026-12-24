@@ -32,7 +32,7 @@ jobs:
   tests:
     name: ${{ matrix.tier }} on Python 3.12 (shard ${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -71,9 +71,10 @@ jobs:
 
       - name: Run the integration shard
         if: matrix.tier == 'integration'
+        timeout-minutes: 57
         run: |
           set -o pipefail
-          pytest tests/integration -m "not validation and not slow" -q -rfE -n 2 \
+          pytest tests/integration -m "not validation and not slow" -v -rfE -n 2 \
             --splits 6 --group ${{ matrix.group }} \
             --durations-path "$RUNNER_TEMP/count-split-not-durations.json" \
             --timeout=600 --timeout-method=thread --max-worker-restart=0 \
@@ -81,9 +82,10 @@ jobs:
 
       - name: Run the slow shard
         if: matrix.tier == 'slow'
+        timeout-minutes: 57
         run: |
           set -o pipefail
-          pytest -m "slow and not validation and not heavy" -q -rfE -n 1 \
+          pytest -m "slow and not validation and not heavy" -v -rfE -n 1 \
             --splits 8 --group ${{ matrix.group }} \
             --timeout=900 --timeout-method=thread --max-worker-restart=0 \
             2>&1 | tee pytest.log

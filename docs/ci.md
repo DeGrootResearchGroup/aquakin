@@ -555,6 +555,20 @@ nor concentrating it in a few files makes the whole suite fast.
     answer for the branch, uncommitted and untracked files included; with no
     path to read it exits 2 rather than reporting the label unneeded.
 
+**Time limits.** GitHub ends a job that passes its own `timeout-minutes` as
+`cancelled`, as it does a superseded run, so a run of `main` cut off that way
+does not read as a failure and nobody is told: the validation suite's last shard
+went unfinished on a day of merges before anyone noticed (#1817). A **step** that
+passes its limit fails, and fails its job. So the test step of every job
+that `fast gate` does not cover has its own `timeout-minutes`, at least five
+minutes inside the job's: the slow, heavy, validation, slow-page, browser and
+durations-refresh jobs, the nightly and the weekly ones (the nightly and weekly
+reports ignore a cancelled result, so they were silent too). `fast gate` already
+fails on a cancelled job. Those that ran `-q` now run `-v`, so the log of a shard
+that was cut off names the last test it finished.
+`tests/unit/test_ci_time_limits.py` checks each such step. Raise the step's
+limit and the job's together.
+
 **Memory watchdog (all sharded jobs).** Sharding bounds each process to ~1/N but
 does **not prevent** the OOM it mitigates — as heavy whole-plant / adjoint tests
 are added, a shard's accumulated XLA compilation cache + live JAX buffers can
