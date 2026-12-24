@@ -59,7 +59,7 @@ optional hooks); these are the invariants around it.
   `FlowContext` every `flow_outputs`; a unit ignores what it does not use.
 - **A new optional capability is a named `runtime_checkable` Protocol in
   `plant/units.py`, detected with `isinstance`** (as `SignalProducer`,
-  `TemperatureSettable`, `ReactionBalanceUnit`,
+  `TemperatureSettable`, `ReactionBalanceUnit`, `ProcessRateUnit`,
   `OxygenTransferUnit`, ...), and is listed in the `Unit` docstring; a unit
   with operating parameters is a `FlowParameterized`. Only hooks read as values
   with a default (`signal_names`, `required_signals`, a translator's
