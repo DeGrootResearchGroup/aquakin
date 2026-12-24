@@ -13,6 +13,7 @@ declaration, so it changes no number.
 import warnings
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -23,9 +24,10 @@ from aquakin.core.populations import (
     WASHED_OUT_FRACTION,
     StoreLimitWarning,
     store_limit_excesses,
+    warn_past_store_limits,
 )
 from aquakin.integrate.dispersed_flow import TanksInSeries
-from aquakin.plant import InfluentSeries, Plant
+from aquakin.plant import InfluentSeries, Plant, RatioSplitter
 from aquakin.plant.cstr import CSTRUnit
 
 #: A store S filled towards ``level``; P's limit on S/X is ``fmax``. The rates
@@ -73,6 +75,9 @@ def _tank(model, **start):
     C0 = model.concentrations(start)
     feed = InfluentSeries(t=jnp.asarray([0.0, 1.0]), Q=jnp.zeros(2), C=jnp.tile(C0, (2, 1)), model=model)
     plant.add_influent("feed", feed, to="tank.inlet")
+    # A stateless unit downstream, which the check passes over.
+    plant.add_unit(RatioSplitter(name="split", output_port_ratios={"a": 0.5, "b": 0.5}, model=model))
+    plant.connect("tank", "split")
     return plant, plant.initial_state({"tank": C0})
 
 
@@ -204,3 +209,24 @@ def test_a_biofilm_steady_state_past_a_store_limit_warns(model):
     C0 = jnp.broadcast_to(feed, (3, model.n_species))
     with pytest.warns(StoreLimitWarning, match=r"in (the bulk liquid|biofilm layer \d), population P's S/X"):
         reactor.steady_state(C0, model.default_parameters(), warmup=1.0)
+
+
+def test_one_line_per_store_names_the_furthest_place(model):
+    """Two places past the limit give one line, naming the furthest whichever
+    comes first; a model without limits, and a traced state, give none."""
+    p = model.default_parameters()
+    far, near = (model.concentrations({"S": s}) for s in (80.0, 60.0))
+    with pytest.warns(StoreLimitWarning) as record:
+        warn_past_store_limits("test state", [("cell 0", model, far, p), ("cell 1", model, near, p)])
+    (message,) = [str(w.message) for w in record]
+    assert "in cell 0, population P's S/X is 0.8" in message
+    assert "(and past it in 1 more place)" in message
+    asm1 = aquakin.load_model("asm1")
+    assert store_limit_excesses(asm1, asm1.concentrations({}), asm1.default_parameters()) == []
+
+    def traced(C):
+        warn_past_store_limits("traced state", [("", model, C, p)])
+        return C
+
+    _, found = _store_warnings(lambda: jax.jit(traced)(far))
+    assert found == []

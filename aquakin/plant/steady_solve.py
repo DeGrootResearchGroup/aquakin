@@ -235,9 +235,7 @@ def _store_checked(self, params):
 def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
     """:func:`~aquakin.core.populations.warn_past_store_limits` over the
     concentration units of a returned plant ``state``, each read at its own
-    slice of ``params``."""
-    if is_traced(state) or is_traced(params):
-        return
+    slice of ``params``. Called on concrete results only."""
     states = self._split_state(jnp.asarray(state))
     places = []
     for name in self._unit_order:
