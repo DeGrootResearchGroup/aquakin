@@ -18,7 +18,7 @@ from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
-from tests.validation.plant_steady import model_parameters, steady_holding
+from tests.validation.plant_steady import model_parameters, oxygen_species, steady_holding
 
 # --- Table 4: the SIMBA tanks (m3) ------------------------------------------------
 ANAEROBIC = (("An1", 87.5), ("An2", 87.5), ("An3", 80.5))
@@ -81,30 +81,40 @@ def influent_composition(model, values):
     }
 
 
-def _tank(name, model, volume, inputs, conditions, do_setpoint=None):
-    aeration = None if do_setpoint is None else Aeration(do_setpoint=do_setpoint)
+def _tank(name, model, volume, inputs, conditions, do_setpoint=None, stripped=None):
+    aeration = None
+    if do_setpoint is not None:
+        aeration = Aeration(species=oxygen_species(model), do_setpoint=do_setpoint, stripped=stripped)
     return CSTRUnit(
         name=name, model=model, volume=volume, input_port_names=list(inputs),
         conditions=dict(conditions), aeration=aeration,
     )
 
 
-def _chain(plant, model, tanks, conditions, first_inputs, do_setpoint=None):
+def _chain(plant, model, tanks, conditions, first_inputs, do_setpoint=None, stripped=None):
     """Tanks in series; the first takes ``first_inputs``. Returns the last name."""
     previous = None
     for i, (name, volume) in enumerate(tanks):
         inputs = first_inputs if i == 0 else ["in"]
-        plant.add_unit(_tank(name, model, volume, inputs, conditions, do_setpoint))
+        plant.add_unit(_tank(name, model, volume, inputs, conditions, do_setpoint, stripped))
         if previous is not None:
             plant.connect(previous, f"{name}.in")
         previous = name
     return previous
 
 
-def holten_plant(model, values, q_waste=70.0, temperature_c=T_CELSIUS):
+def holten_plant(
+    model, values, q_waste=70.0, temperature_c=T_CELSIUS, *, influent=None, stripped=None, ph=None
+):
     """The plant at waste flow ``q_waste`` (m3/d), its influent at the constants
-    ``values`` (the influent's ammonium and phosphate depend on them)."""
+    ``values`` (the influent's ammonium and phosphate depend on them), or
+    ``influent`` in ``model``'s species when given; ``stripped`` is the aerated
+    tanks' ``Aeration(stripped=)``; ``ph`` is every tank's pH, for a model that
+    reads one (its default when None)."""
+    influent = influent_composition(model, values) if influent is None else influent
     conditions = {**reactor_conditions(model), "T": 273.15 + temperature_c}
+    if ph is not None:
+        conditions["pH"] = ph
     particulates = [s for s in model.species if model.species_phases[s] == "particulate"]
     plant = Plant("Holten", time_unit="d")
     last = _chain(plant, model, ANAEROBIC, conditions, ["feed", "return"])
@@ -131,9 +141,9 @@ def holten_plant(model, values, q_waste=70.0, temperature_c=T_CELSIUS):
     )
     plant.connect(last, "anoxic_out")
     plant.connect("anoxic_out.return", "An1.return")
-    last = _chain(plant, model, SIMULTANEOUS, conditions, ["in"], DO_SIMULTANEOUS)
+    last = _chain(plant, model, SIMULTANEOUS, conditions, ["in"], DO_SIMULTANEOUS, stripped)
     plant.connect("anoxic_out.onward", "Si1.in")
-    aerobic_last = _chain(plant, model, AEROBIC, conditions, ["in"], DO_AEROBIC)
+    aerobic_last = _chain(plant, model, AEROBIC, conditions, ["in"], DO_AEROBIC, stripped)
     plant.connect(last, "Ae1.in")
     q_settler = Q_IN - Q_STRIPPER + Q_RAS
     q_effluent = Q_IN - Q_STRIPPER - q_waste
@@ -153,11 +163,11 @@ def holten_plant(model, values, q_waste=70.0, temperature_c=T_CELSIUS):
     )
     plant.connect("settler.underflow", "underflow")
     plant.connect("underflow.ras", "selector.ras")
-    plant.add_influent("feed", model.influent(influent_composition(model, values), Q=Q_IN), to="An1.feed")
+    plant.add_influent("feed", model.influent(influent, Q=Q_IN), to="An1.feed")
     return plant
 
 
-def _waste_parameters(plant, params, q_waste):
+def waste_parameters(plant, params, q_waste):
     q_settler = Q_IN - Q_STRIPPER + Q_RAS
     q_effluent = Q_IN - Q_STRIPPER - q_waste
     values = {
@@ -171,16 +181,23 @@ def _waste_parameters(plant, params, q_waste):
 
 
 
-def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None):
+def _tss_state(model, C):
+    """asm2d_tud's suspended-solids state (g TSS/m3)."""
+    return float(C[model.species.index("XTSS")])
+
+
+def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None, solids=_tss_state, settle=None):
     """The steady state whose waste flow holds the last aerobic tank's MLSS at
-    ``MLSS``."""
+    ``MLSS``; ``solids(model, C)`` measures it (g TSS/m3); ``settle`` as
+    for ``steady_holding``."""
     return steady_holding(
         plant,
         params,
-        set_waste=lambda p, q: _waste_parameters(plant, p, q),
-        measured=lambda streams: float(streams[("Ae4", "out")].C[model.species.index("XTSS")]),
+        set_waste=lambda p, q: waste_parameters(plant, p, q),
+        measured=lambda streams: solids(model, streams[("Ae4", "out")].C),
         target=MLSS,
         tolerance=MLSS_TOLERANCE,
         q_waste=q_waste,
         y0=y0,
+        settle=settle,
     )

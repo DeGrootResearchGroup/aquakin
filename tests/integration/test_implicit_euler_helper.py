@@ -1,0 +1,79 @@
+"""The validation tests' forward integrator (``plant_steady.ImplicitEuler``)
+against ``plant.solve`` and a closed form.
+
+It only supplies the state a full-scale steady-state solve starts from, so it has
+to arrive where the plant goes; its accuracy on the way is first order.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from aquakin.plant import Plant
+from aquakin.plant.cstr import Aeration, CSTRUnit
+from tests.validation.plant_steady import ImplicitEuler
+
+FEED = {"SS": 200.0, "XS": 100.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 20.0, "XB_A": 1.0}
+
+
+def tank_plant(asm1, feed):
+    """One aerated tank under oxygen control (a state that is no concentration)
+    fed at a five-day residence time, long enough to nitrify."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank", model=asm1, volume=1000.0, input_port_names=["in"],
+            conditions={"T": 293.15}, aeration=Aeration(do_setpoint=2.0),
+        )
+    )  # fmt: skip
+    plant.add_influent("feed", asm1.influent(feed, Q=200.0), to="tank.in")
+    return plant
+
+
+@pytest.fixture(scope="module")
+def tank(asm1):
+    """``tank_plant`` on ``FEED`` and its start."""
+    plant = tank_plant(asm1, FEED)
+    warm = asm1.concentrations({**FEED, "SO": 2.0, "XB_H": 500.0, "XB_A": 50.0}, base="zero")
+    return plant, plant.initial_state(overrides={"tank": warm})
+
+
+def test_it_agrees_with_plant_solve(tank):
+    """The tank after 2 days, mid-transient, and after 200, at rest: within
+    the first-order method's 1 % (and 0.02 g/m3) of ``plant.solve`` at 1e-8."""
+    plant, y0 = tank
+    params = plant.default_parameters()
+    run = ImplicitEuler(plant, rtol=1e-4, atol=1e-4)
+    exact = plant.solve(t_span=(0.0, 200.0), t_eval=np.array([0.0, 2.0, 200.0]), y0=y0, rtol=1e-8, atol=1e-8)
+    concentrations = np.asarray(plant.states_by_unit(np.arange(y0.size))["tank"], dtype=int)
+    assert concentrations.size < y0.size  # the controller's state is there, and left out
+    for days, expected in zip((2.0, 200.0), np.asarray(exact.state)[1:], strict=True):
+        assert not np.allclose(expected, np.asarray(y0), rtol=0.05)  # it moved
+        reached = run(params, y0, days)
+        np.testing.assert_allclose(
+            reached[concentrations], expected[concentrations], rtol=1e-2, atol=2e-2
+        )
+
+
+def test_an_absent_population_stays_absent_and_a_trace_grows(asm1, tank):
+    """Nitrifiers at 1e-25 g/m3, the size of a rounding error, stay out of a tank
+    fed none; at 1e-10 they take over within 400 days."""
+    _, y0 = tank
+    plant = tank_plant(asm1, {**FEED, "XB_A": 0.0})
+    params = plant.default_parameters()
+    run = ImplicitEuler(plant)
+    nitrifiers = plant.states_by_unit(np.arange(y0.size))["tank"][asm1.species_index["XB_A"]]
+    reached = {}
+    for seed in (1e-25, 1e-10):
+        start = np.array(y0)
+        start[int(nitrifiers)] = seed
+        reached[seed] = run(params, start, 400.0)[int(nitrifiers)]
+    assert reached[1e-25] == 0.0
+    assert reached[1e-10] > 1.0
+
+
+def test_it_reports_a_run_that_does_not_finish(tank):
+    plant, y0 = tank
+    with pytest.raises(RuntimeError, match=r"3 steps reached .* of 200 days"):
+        ImplicitEuler(plant, max_steps=3)(plant.default_parameters(), y0, 200.0)
