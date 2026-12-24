@@ -80,7 +80,7 @@ MAPPING = (
     Entry("K_F", 4.0, "KF", True, "equal already"),
     Entry("K_fe", 4.0, "Kfe", True, "fermentation affinity"),
     Entry("K_NO3 (heterotrophs)", 0.50, "KNO_H", True, "equal already"),
-    Entry("K_P (heterotrophs and nitrifiers)", 0.01, "KP_H", True, "equal already (shared)"),
+    Entry("K_P (heterotrophs)", 0.01, "KP_H", True, "equal already"),
     Entry("K_ALK (heterotrophs)", 0.10, "KHCO_H", True, "0.1 mol/m3, equal already"),
     Entry("Y_H", 0.625, "YH", True, "the shipped 0.63 is the rounded value"),
     Entry("f_XI", 0.10, "fXI_H", True, "equal already"),
@@ -90,6 +90,7 @@ MAPPING = (
     Entry("K_O2 (nitrifiers)", 0.50, "KO_A", True, "equal already"),
     Entry("K_NH4 (nitrifiers)", 1.0, "KNH_A", True, "equal already"),
     Entry("Y_A", 0.24, "YA", True, "equal already"),
+    Entry("K_P (nitrifiers)", 0.01, "KP_A", True, "equal already"),
     Entry("K_ALK (nitrifiers)", 0.50, None, False, "the shipped nitrifier rate has no alkalinity term"),
     # --- Composition (ASM2, Table 4.2) ---------------------------------------------
     Entry("i_N,XI", 0.02, "iN_XI", True, "nitrogen content of inert particulates"),

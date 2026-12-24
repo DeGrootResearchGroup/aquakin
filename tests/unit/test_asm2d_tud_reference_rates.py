@@ -9,11 +9,13 @@ it matters, and compares it with the model's rate (poly-P storage, rows 14 and
 """
 
 import math
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import aquakin
 from tests.helpers import default_param
 
 #: A state where every PAO switch is away from saturation, so a wrong
@@ -123,7 +125,8 @@ def test_hydrolysis_half_saturation_follows_temperature(asm2d_tud):
 @pytest.mark.parametrize("shco", [0.0, 2.0e-5, 5.0e-3])
 def test_autotroph_growth_has_no_alkalinity_switch(asm2d_tud, shco):
     """Table 7b row 21 with Hauduc et al. (2010) Table 6: autotrophic growth
-    is mu_A S_O/(K_A,O + S_O) S_NH/(K_NH + S_NH) S_PO/(K_P + S_PO) X_A, with
+    is mu_A S_O/(K_A,O + S_O) S_NH/(K_NH + S_NH) S_PO/(K_P + S_PO) X_A (K_P the
+    nitrifiers' own, Table 6a X_A row 5), with
     no alkalinity switch (alkalinity not limiting, Hauduc Table 1), so the
     rate is the same at no, little and ample alkalinity."""
     m, s = asm2d_tud, {**STATE, "SHCO": shco}
@@ -131,6 +134,60 @@ def test_autotroph_growth_has_no_alkalinity_switch(asm2d_tud, shco):
         default_param(m, "muA") * s["XA"]
         * _monod(s["SO"], default_param(m, "KO_A"))
         * _monod(s["SNH"], default_param(m, "KNH_A"))
-        * _monod(s["SPO"], default_param(m, "KP_H"))
+        * _monod(s["SPO"], default_param(m, "KP_A"))
     )
     assert _rates(m, state=s)["Aerobic_growth_of_XA"] == pytest.approx(expected, rel=1e-12)
+
+
+def _rates_with(model, name, value, state=None):
+    """The rates at ``STATE`` with parameter ``name`` set to ``value``."""
+    c = model.concentrations({**dict.fromkeys(model.species, 0.0), **(state or STATE)})
+    params = model.default_parameters().at[model.param_index[name]].set(value)
+    rates = np.asarray(model.rates(c, params, {"T": jnp.asarray([293.15])}, 0))
+    return {n: float(rates[i]) for i, n in enumerate(model.reaction_names)}
+
+
+def test_the_nitrifier_phosphate_affinity_acts_on_nitrifier_growth_alone(asm2d_tud):
+    """KP_A (Table 6a, X_A row 5) is the nitrifiers' own phosphate affinity,
+    equal to the heterotrophs' KP_H by default: Meijer et al. (2001)'s 0.001
+    changes autotrophic growth, to the closed form, and no other rate; KP_H at
+    0.001 changes heterotroph growth and leaves autotrophic growth alone."""
+    m, s = asm2d_tud, STATE
+    assert default_param(m, "KP_A") == default_param(m, "KP_H") == 0.01
+    base = _rates(m)
+    lowered = _rates_with(m, "KP_A", 0.001)
+    expected = (
+        default_param(m, "muA") * s["XA"]
+        * _monod(s["SO"], default_param(m, "KO_A"))
+        * _monod(s["SNH"], default_param(m, "KNH_A"))
+        * _monod(s["SPO"], 0.001)
+    )
+    assert lowered["Aerobic_growth_of_XA"] == pytest.approx(expected, rel=1e-12)
+    assert lowered["Aerobic_growth_of_XA"] > 1.2 * base["Aerobic_growth_of_XA"]
+    assert {n: v for n, v in lowered.items() if n != "Aerobic_growth_of_XA"} == {
+        n: v for n, v in base.items() if n != "Aerobic_growth_of_XA"
+    }
+    fed = {**s, "SF": 5.0}
+    base, heterotrophs = _rates(m, state=fed), _rates_with(m, "KP_H", 0.001, state=fed)
+    assert heterotrophs["Aerobic_growth_of_XA"] == base["Aerobic_growth_of_XA"]
+    assert heterotrophs["Aerobic_growth_of_XH_on_SF"] > 1.2 * base["Aerobic_growth_of_XH_on_SF"]
+
+
+def test_the_default_nitrifier_affinity_reproduces_the_shared_one_exactly(asm2d_tud, tmp_path):
+    """With KP_A at its default, every rate and dC/dt is bit-identical to the
+    model whose nitrifiers take the heterotrophs' KP_H, as asm2d_tud did before
+    KP_A existed, at states on both sides of the affinity and at 10 and 20 degC."""
+    old, new = 'Monod_SPO_A: "monod([SPO], KP_A)"', 'Monod_SPO_A: "monod([SPO], KP_H)"'
+    text = (Path(aquakin.__file__).parent / "models" / "asm2d_tud.yaml").read_text()
+    assert text.count(old) == 1
+    path = tmp_path / "asm2d_tud.yaml"
+    path.write_text(text.replace(old, new))
+    shared = aquakin.load_model_from_file(path)
+    for spo in (0.001, 0.01, 0.5):
+        for T in (283.15, 293.15):
+            cond = {"T": jnp.asarray([T])}
+            c = asm2d_tud.concentrations({**dict.fromkeys(asm2d_tud.species, 0.0), **STATE, "SPO": spo})
+            for evaluate in ("rates", "dCdt"):
+                got = getattr(asm2d_tud, evaluate)(c, asm2d_tud.default_parameters(), cond, 0)
+                before = getattr(shared, evaluate)(c, shared.default_parameters(), cond, 0)
+                assert np.array_equal(np.asarray(got), np.asarray(before)), (evaluate, spo, T)

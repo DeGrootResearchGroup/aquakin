@@ -211,7 +211,9 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   At full scale: at Hardenberg (Meijer et al. 2001) the defaults meet 2 of 9
   measured averages, the authors' calibrated constants 8; at Holten (van
   Veldhuizen et al. 1999) it does not nitrify with either, for a reason not
-  established.
+  established. Its nitrifiers have their own phosphate affinity, `KP_A`
+  (0.01 g P/m³, as `KP_H`); with aerated phosphate below it they wash out and
+  ammonium goes unnitrified. Meijer et al. (2001) set `KP_A` to 0.001.
   *(18 species, 22 reactions.)*
 
 `asm2d_chemp`
