@@ -12,8 +12,8 @@ the check that the variants are what they say
   (1999, Table 2) in place of Meijer's (2004), one or several at a time.
 - ``level_variant``: ``plantwide_bio_p`` with separate phosphate constants for the
   PAOs' growth and poly-P storage, and separate inhibition constants.
-- ``HOLTEN_INFLUENTS``: the influent as recorded and as the paper's Fig. 3 plots it.
-- ``solve_asm2d_tud``, ``solve_level`` and ``nitrogen_budget`` run them; a case
+- ``holten_plant.settled_steady`` runs the first at Holten, ``solve_level`` the
+  second, and ``nitrogen_budget`` counts the nitrate; a case
   takes 3 to 6 minutes. Give each process one linear-algebra thread.
 """
 
@@ -27,8 +27,7 @@ import aquakin
 from tests.plantwide_states import conditions
 from tests.validation import holten_plant as holten
 from tests.validation import plantwide_full_scale as fs
-from tests.validation.holten_targets import RUNS
-from tests.validation.plant_steady import ImplicitEuler, with_values
+from tests.validation.plant_steady import with_values
 
 #: The PAOs' inhibition constant for oxygen and nitrate in the 1999 model (g/m3;
 #: the caption of its Table 2).
@@ -97,60 +96,23 @@ parameters:
     return aquakin.load_model_from_file(path)
 
 
-#: Influent ammonium and phosphate, and whether the organics' N and P come on top
-#: ("on top") or are left out so that Table 5's totals hold ("totals"). None: the
-#: recorded influent, which takes the organics' N and P out of the totals.
-HOLTEN_INFLUENTS = {
-    "recorded": None,
-    "totals": (holten.INFLUENT_TKN, holten.INFLUENT_TP),
-    "on top": (holten.INFLUENT_TKN, holten.INFLUENT_TP),
-}
-#: ``asm2d_tud``'s N and P contents of the influent's organics.
-_ORGANIC_CONTENTS = ("iN_SF", "iN_SI", "iN_XI", "iN_XS", "iP_SF", "iP_XI", "iP_XS")
-#: The mixed liquor ``asm2d_tud`` starts from (g COD/m3; kmol/m3 for SHCO): nitrifying.
-_MIXED_LIQUOR = {
-    "XI": 1800.0, "XS": 100.0, "XH": 1500.0, "XA": 120.0, "XPAO": 700.0, "XPP": 100.0, "XGLY": 200.0, "XPHA": 20.0,
-    "SI": 24.0, "SNH": 5.0, "SNO": 5.0, "SPO": 5.0, "SHCO": 0.004, "XTSS": 4500.0,
-}  # fmt: skip
+def level_without_organic_n_and_p(folder):
+    """``plantwide_bio_p`` whose organics (SF, SI, XI, XS) hold no N or P, for
+    ``holten_plant.MEASURED_TOTALS``."""
+    fs.model_with_organic_p(fs.OWN_ORGANIC_P, folder)
+    species = "\n".join(f"  - {{name: {s}, composition: {{N: 0.0, P: 0.0}}}}" for s in ("SF", "SI", "XI", "XS"))
+    path = Path(folder) / "plantwide_bio_p_no_organic_n_p.yaml"
+    path.write_text(f"model: {{name: plantwide_bio_p, extends: plantwide_bio_p.yaml}}\nspecies:\n{species}\n")
+    return aquakin.load_model_from_file(path)
 
 
-def solve_asm2d_tud(model, influent, run="A_prime", values=None):
-    """Holten's steady state at the held solids on an ``asm2d_tud_variant``.
+def solve_level(plant_name, model, values, influent=holten.GUIDELINE):
+    """A main case on the level or a ``level_variant`` at the constants
+    ``values``, from the nitrifying start.
 
-    Parameters
-    ----------
-    model : CompiledModel
-    influent : {"recorded", "totals", "on top"}
-        A key of ``HOLTEN_INFLUENTS``.
-    run : str
-        The constants (``holten_targets.RUNS``).
-    values : dict, optional
-        Constants on top of ``run``'s.
-
-    Returns
-    -------
-    plant_steady.Steady
-    """
-    constants = {**RUNS[run], **(values or {})}
-    if influent == "totals":
-        constants |= dict.fromkeys(_ORGANIC_CONTENTS, 0.0)
-    feed = holten.influent_composition(model, constants)
-    if HOLTEN_INFLUENTS[influent] is not None:
-        feed["SNH"], feed["SPO"] = HOLTEN_INFLUENTS[influent]
-    plant = holten.holten_plant(model, constants, influent=feed)
-    start = plant.initial_state(
-        overrides=dict.fromkeys(plant.activated_sludge_reactors(), model.concentrations(_MIXED_LIQUOR, base="zero"))
-    )
-    forward = ImplicitEuler(plant)
-    return holten.steady_at_held_mlss(
-        plant, model, with_values(plant, model, constants, holten.T_CELSIUS), 95.0, start,
-        settle=lambda params, state: forward(params, state, 3000.0),
-    )  # fmt: skip
-
-
-def solve_level(plant_name, model, values, influent="recorded"):
-    """A main case on a ``level_variant`` at the constants ``values``, from the
-    nitrifying start. ``influent`` ("recorded" or "on top") is Holten's.
+    ``influent`` is Holten's, one of ``holten_plant.INFLUENT_CASES``
+    (``MEASURED_TOTALS`` needs ``level_without_organic_n_and_p``); ``GUIDELINE`` is
+    the recorded one.
 
     Returns
     -------
@@ -159,9 +121,9 @@ def solve_level(plant_name, model, values, influent="recorded"):
     """
     case = fs.CASES[plant_name]["main"]
     plant, params = fs.build(plant_name, model, case, values)
-    if influent == "on top":
+    if influent != holten.GUIDELINE:
         feed = fs.holten_feed(model, case)
-        feed["SNH4"], feed["SPO4"] = HOLTEN_INFLUENTS[influent]
+        feed["SNH4"], feed["SPO4"] = holten.INFLUENT_TKN, holten.INFLUENT_TP
         plant = holten.holten_plant(
             model, None, fs.WASTE[plant_name], case.temperature_c, influent=feed, stripped="model", ph=case.ph
         )
