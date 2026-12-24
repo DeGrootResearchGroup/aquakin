@@ -998,7 +998,7 @@ def _proto_terminate(rf, y, args, state):
     rate. E: D, or below kappa_R as a value increment. EP, DP: E, D on a
     persistent chord. P: the shipped persistent chord, for every solve."""
     d, step = state.diffsize, state.step
-    dv = _value_size(rf, y, args, state.diff)
+    dv = _value_size(rf, y, args, state.diff) if _RULE[0] in "AE" else d
     rate = d / state.diffsize_prev
     two = step >= 2
     fin = jnp.isfinite(d)
@@ -1016,7 +1016,7 @@ def _proto_terminate(rf, y, args, state):
             below = below | (dv < _KAPPA_R)
         conv = two & fin & (shipped | below)
         div = two & ~conv
-        if _RULE in ("EP", "DP", "P"):
+        if _RULE in ("EP", "DP", "P") or rf.persistent:
             div = div & ((rate >= 1.0) | ~jnp.isfinite(rate))
     result = optx.RESULTS.where(div, optx.RESULTS.nonlinear_divergence, optx.RESULTS.successful)
     fail = state.result != optx.RESULTS.successful
