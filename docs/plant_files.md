@@ -56,6 +56,19 @@ benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
 {muH: 4.0, KS: 10.0, ...}}`. A name that is not a parameter of the model is
 refused when the flowsheet is read.
 
+An entry may name a published parameter set to load the model with, as
+`aquakin.load_model("asm3", parameter_set="koch_2000")` does. `parameters:` then
+go on top of the set, and are read at the temperature the set's values hold at:
+
+```yaml
+models:
+  asm3: {source: shipped, sha256: ..., parameter_set: koch_2000, parameters: {KS: 8.0}}
+```
+
+The fingerprint covers the set's values, so correcting a set marks only the
+flowsheets and studies that use it as changed. A frozen study's snapshot has the
+values written into its copy of the model.
+
 A time-varying influent is kept as a table file beside the flowsheet (columns
 `t`, `Q`, optionally `T`, and species; see `aquakin.plant.read_influent_table`).
 `to_spec(path)` writes it to `data/<influent>.csv` unless it was already read

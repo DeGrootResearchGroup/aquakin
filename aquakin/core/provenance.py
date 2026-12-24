@@ -25,9 +25,14 @@ class Source(NamedTuple):
         A model's ``extends:`` chain as the loader resolved it, nearest base
         first, each named as ``kind`` and ``location`` are above; empty for a
         model that extends nothing and for an influent table.
+    parameter_set : str or None
+        The published parameter set a model was loaded with, whose values
+        ``fingerprint`` covers. A spec must name it beside the model: the model
+        alone would build another plant.
     """
 
     kind: Literal["shipped", "file"]
     location: str
     fingerprint: str
     bases: tuple[tuple[Literal["shipped", "file"], str], ...] = ()
+    parameter_set: str | None = None

@@ -235,12 +235,12 @@ def model_fingerprint(text: str, source: str, base_dir=None) -> str:
     FileNotFoundError
         If a base model in the ``extends`` chain cannot be found.
     """
-    return _data_fingerprint(resolve_model_data(text, source, base_dir))
+    return data_fingerprint(resolve_model_data(text, source, base_dir))
 
 
-def _data_fingerprint(data: dict) -> str:
-    """:func:`model_fingerprint` of a mapping already resolved, so a loader that
-    has resolved the YAML to build the model does not parse it a second time."""
+def data_fingerprint(data: dict) -> str:
+    """:func:`model_fingerprint` of a mapping already resolved, such as
+    :func:`shipped_model_data` and :func:`model_file_data` return."""
     import hashlib
     import json
 
@@ -267,29 +267,39 @@ def _build(
     :class:`~aquakin.core.provenance.Source` records them.
     """
     data, bases = _resolve_text(text, where, base_dir)
+    data, pset = _with_parameter_set(data, where, (origin, *bases), parameter_set)
     # Hashed before validation, so the fingerprint is of the content as written
     # whatever validation does with the mapping.
-    fingerprint = _data_fingerprint(data)
+    fingerprint = data_fingerprint(data)
     spec = _validated(data, where)
-    pset = None
-    if parameter_set is not None:
-        shipped = [location for kind, location in (origin, *bases) if kind == "shipped"]
-        pset = find_parameter_set(parameter_set, spec.model.name, shipped)
-        data = apply_parameter_set(data, pset)
-        spec = _validated(data, f"{where} with parameter set '{parameter_set}'")
     if activity_model is not None:
         spec = _apply_activity_override(spec, activity_model)
     net = compile_model(spec)
     if pset is not None:
         cautions = parameter_set_cautions(pset, data, shipped_model_data(pset.model))
         net._parameter_set = replace(pset, cautions=cautions)
-    elif activity_model is None:
+    if activity_model is None:
         # Where the model came from, for writing it into a flowsheet spec. Set
         # after construction, so a modified copy (dataclasses.replace) does not
         # carry it and is not mistaken for the loaded model. A model loaded with
-        # an option has none, since naming its source alone would drop the option.
-        net._aquakin_source = Source(origin[0], origin[1], fingerprint, bases)
+        # an activity model has none, since a spec could not name that option.
+        net._aquakin_source = Source(origin[0], origin[1], fingerprint, bases, parameter_set)
     return net
+
+
+def _with_parameter_set(
+    data: dict, where: str, lineage: tuple, parameter_set: str | None
+) -> tuple[dict, ParameterSet | None]:
+    """A resolved model's mapping with a published parameter set's values in it,
+    and the set; the mapping as it is, and ``None``, without one.
+
+    ``lineage`` is the model's own ``(kind, location)``, then its bases'."""
+    if parameter_set is None:
+        return data, None
+    model = _validated(data, where).model.name
+    shipped = [location for kind, location in lineage if kind == "shipped"]
+    pset = find_parameter_set(parameter_set, model, shipped)
+    return apply_parameter_set(data, pset), pset
 
 
 def _warn_parameter_set(net: CompiledModel) -> CompiledModel:
@@ -387,19 +397,51 @@ def shipped_model_text(name: str) -> str:
     return (files("aquakin.models") / f"{name}.yaml").read_text(encoding="utf-8")
 
 
-def shipped_model_data(name: str) -> dict:
+def shipped_model_data(name: str, parameter_set: str | None = None) -> dict:
     """A shipped model's file as a mapping, its ``extends`` chain merged in, without compiling it.
 
     Parameters
     ----------
     name : str
         A name from :func:`shipped_model_names`.
+    parameter_set : str, optional
+        A published parameter set whose values to put in it, as
+        :func:`load_model` does.
 
     Returns
     -------
     dict
     """
-    return resolve_model_data(shipped_model_text(name), f"built-in model '{name}'")
+    where = f"built-in model '{name}'"
+    data, bases = _resolve_text(shipped_model_text(name), where, None)
+    return _with_parameter_set(data, where, (("shipped", name), *bases), parameter_set)[0]
+
+
+def model_file_data(path: str | Path, parameter_set: str | None = None) -> dict:
+    """A model file as a mapping, its ``extends`` chain merged in, without compiling it.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The model file.
+    parameter_set : str, optional
+        A published parameter set whose values to put in it, as
+        :func:`load_model_from_file` does.
+
+    Returns
+    -------
+    dict
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no such file.
+    ValueError
+        If it is not a readable model, or the set does not fit it.
+    """
+    p = Path(path)
+    data, bases = _resolve_text(p.read_text(encoding="utf-8"), str(p), p.parent)
+    return _with_parameter_set(data, str(p), bases, parameter_set)[0]
 
 
 def _shipped_file(name: str):

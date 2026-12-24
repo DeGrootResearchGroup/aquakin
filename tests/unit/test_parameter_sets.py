@@ -15,11 +15,9 @@ import pytest
 import yaml
 
 import aquakin
-from aquakin.plant import Plant
 from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS, bsm2_asm1_parameter_vector
-from aquakin.plant.spec import SpecError
 from aquakin.schema import loader, parameter_sets
 from aquakin.schema.loader import shipped_model_data, shipped_model_names
 from aquakin.schema.parameter_sets import (
@@ -210,15 +208,6 @@ def test_a_model_with_a_set_is_cached_and_the_plain_one_untouched(koch):
     assert asm3._aquakin_source.fingerprint == loader.model_fingerprint(
         loader.shipped_model_text("asm3"), "asm3"
     )
-
-
-def test_a_flowsheet_file_does_not_drop_the_set(koch):
-    """A flowsheet cannot name a set, so writing one is refused rather than
-    written as the plain shipped model."""
-    plant = Plant("p", time_unit="d")
-    plant.add_influent("feed", koch.influent({"SS": 60.0}, Q=100.0))
-    with pytest.raises(SpecError, match="'asm3' is neither a shipped model"):
-        plant.to_spec()
 
 
 def test_a_variant_takes_its_base_s_sets_and_warns_of_a_changed_rate():
