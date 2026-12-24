@@ -995,7 +995,8 @@ def _proto_terminate(rf, y, args, state):
     """A: value increment only, rate test, first correction accepted (the lean loop's
     test at 10x its tolerance); AL: the same at the lean loop's own tolerance.
     D: as shipped, plus a correction below kappa_R in slope units converges at any
-    rate. E: D, or below kappa_R as a value increment. EP: E on a persistent chord."""
+    rate. E: D, or below kappa_R as a value increment. EP, DP: E, D on a
+    persistent chord. P: the shipped persistent chord, for every solve."""
     d, step = state.diffsize, state.step
     dv = _value_size(rf, y, args, state.diff)
     rate = d / state.diffsize_prev
@@ -1010,12 +1011,12 @@ def _proto_terminate(rf, y, args, state):
     else:
         factor = d * rate / (1 - rate)
         shipped = _chord_small(d) | ((factor > 0) & (factor < rf.kappa))
-        below = d < _KAPPA_R
-        if _RULE[0] != "D":
+        below = (d < _KAPPA_R) & (_RULE != "P")
+        if _RULE[0] == "E":
             below = below | (dv < _KAPPA_R)
         conv = two & fin & (shipped | below)
         div = two & ~conv
-        if _RULE in ("EP", "DP"):
+        if _RULE in ("EP", "DP", "P"):
             div = div & ((rate >= 1.0) | ~jnp.isfinite(rate))
     result = optx.RESULTS.where(div, optx.RESULTS.nonlinear_divergence, optx.RESULTS.successful)
     fail = state.result != optx.RESULTS.successful
