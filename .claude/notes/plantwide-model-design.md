@@ -344,7 +344,8 @@ levels against the papers. Their confirmed findings and the outcomes:
 - **Bio-P values against López-Vázquez et al. (2009) Tables 2 and 4.** The
   supplement (Appendices 1-7) settles these: the generator follows
   Appendix 5, the parameter set the published model ran with, and the main
-  text disagrees with it. PAO uptake theta 1.095 (Table 2: 1.054); GAO PHA
+  text disagrees with it. PAO uptake theta 1.095 (Table 2: 1.054); GAO uptake
+  theta 1.211 (Table 2: 1.054); GAO PHA
   degradation, glycogen production and aerobic maintenance thetas 1.109,
   1.071, 1.046 (Table 2: 1.141, 1.090, 1.054); GAO k_PHA at 0.80 of Table
   4's (0.88 and 0.40); Alphaproteobacteria-GAO with one k_PHA 0.50 and
@@ -485,6 +486,19 @@ labelled as regression pins in their tests.
     for a substrate of 4 e-/C-mol (glycogen); for PHA (4.5 to 5) it is short
     by `redox_PHA / 4 - 1` O2 per C-mmol, 0.5 to 0.9 e-/C-mmol of
     maintenance. Use the balanced `Y_SX / Y_OX - redox_PHA / 4`.
+- **Two more, found when the supplement was reread (2026-12-24)**, neither
+  carried into our code: Appendix 1's poly-P row has the same double negative
+  on its phosphate entry (read literally, storing poly-P releases phosphate);
+  and Appendix 2's PH2MV term for Alphaproteobacteria on propionate repeats
+  the acetate one (0.025 against Table 1's 0.82, which closes the electrons).
+- **Differences from the paper found then, not deliberate** (open): Appendix 5
+  keeps Competibacter's propionate uptake at its 20 C value above 20 C, where
+  the generator gives it the acetate cap (9% higher, on a rate of 0.01);
+  Appendix 7's oxygen half-saturation is 0.01 mmol/L (0.32 g/m3), where the
+  level uses the shared `KO2_H` (0.2); Appendix 2 gives Competibacter's PHA
+  from propionate as 0.05 / 0.70 / 0.75 PHB / PHV / PH2MV, where Table 1's
+  0.10 / 0.58 / 0.82 is used (same total and electrons); `K_VFA_BIOP` takes
+  acetate's COD factor for propionate too.
 - **Two parameter details**: the PAO anaerobic maintenance's temperature
   factor 1.096^(T-20) is not capped above 20 C (the uptake and aerobic rates
   are; capping it gave a PAO excess at 30 C); the PAO glycogen rate on
