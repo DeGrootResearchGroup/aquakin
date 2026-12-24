@@ -18,8 +18,6 @@ sys.path.insert(0, str(Path(__file__).parents[2] / "examples" / "plantwide" / "b
 import bsm2_comparison
 import bsm2_figures
 
-pytestmark = pytest.mark.slow
-
 # g O2 of electrons one g of nitrate N accepts from ammonium up.
 NITRATE_COD = 64.0 / 14.0
 
@@ -40,6 +38,7 @@ def two_models():
     return _solved("A")
 
 
+@pytest.mark.slow
 def test_bsm2_on_the_core_settles_and_closes_its_balances(one_model):
     """A stable steady state, no population or substrate below zero, and COD and N
     in equal to out, to 1e-6 of the inflow, with nothing changed on the way to or
@@ -55,6 +54,7 @@ def test_bsm2_on_the_core_settles_and_closes_its_balances(one_model):
         assert set(crossing["relabelled"].values()) == {0.0}
 
 
+@pytest.mark.slow
 def test_bsm2_on_the_core_nitrifies_denitrifies_and_digests(one_model):
     """Every group the core needs for BSM2 persists where it works, and ammonium
     falls and nitrate rises along the aerated tanks."""
@@ -69,6 +69,7 @@ def test_bsm2_on_the_core_nitrifies_denitrifies_and_digests(one_model):
     assert 0.5 * destroyed < 4.0 * digester["methane"] < destroyed + 100.0
 
 
+@pytest.mark.slow
 def test_what_the_shipped_bsm2_does_not_close_is_what_its_interfaces_drop(two_models):
     """The plant with ASM1 and ADM1 is open by 8e-4 of its COD and 3e-4 of its N.
     That is its interfaces' losses, to 1e-6 of the inflow: nitrogen made from

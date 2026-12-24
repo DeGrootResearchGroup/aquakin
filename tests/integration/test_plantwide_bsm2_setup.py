@@ -16,7 +16,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.core.model import CompiledModel
 from aquakin.plant.bsm.bsm2 import (
     BSM2_ASM1_PARAMETERS,
@@ -273,14 +272,15 @@ def test_the_constants_run_has_asm1s_values_at_every_temperature(plants, T):
 
 
 def test_the_variant_models_conserve(plants):
-    """The core with ASM1's N contents still closes COD, N and C."""
+    """The core with ASM1's N contents still closes COD, N and C, and only it has them."""
     core = study.load_core(n_contents=True)
     comp = core.composition()
     S = np.asarray(core.compute_stoich(core.default_parameters()))
     for q in ("COD", "N", "C"):
         weights = np.array([comp.get(s, {}).get(q, 0.0) for s in core.species])
         np.testing.assert_allclose(S @ weights, 0.0, atol=1e-10)
-    assert aquakin.load_model_from_file(study.CORE).composition()["XI"]["N"] == 0.02
+    assert comp["XI"]["N"] == 0.06
+    assert plants[3].composition()["XI"]["N"] == 0.02
 
 
 def test_a_gap_is_explained_only_by_a_run_that_removes_two_thirds_of_it():
