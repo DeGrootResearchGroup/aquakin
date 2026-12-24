@@ -216,20 +216,14 @@ def run_to_steady_state(
     return result
 
 
-def _store_checked(self, params):
-    """Decorate a function returning a concrete steady state of the plant so
-    that it warns when the state is past a declared store limit
-    (:func:`_warn_past_store_limits`), at ``params``."""
-
-    def decorate(finish):
-        def checked(*args):
-            result = finish(*args)
-            _warn_past_store_limits(self, result.state, params, stacklevel=3)
-            return result
-
-        return checked
-
-    return decorate
+def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
+    """``(converged, iterations, residual)`` of a PTC result as Python values,
+    or ``None`` under an outer ``jit`` / ``grad`` trace, where they are traced
+    and ``bool(...)`` raises."""
+    try:
+        return bool(res.converged), int(res.iterations), float(res.residual)
+    except jax.errors.ConcretizationTypeError:
+        return None
 
 
 def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
@@ -1104,13 +1098,14 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
-    @_store_checked(self, params)
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
-        # the non-converged PTC result is returned as it is.
+        # the non-converged PTC result is returned as it is. Either is checked
+        # against the models' declared store limits.
+        result = None
         if not converged:
-            fb = self._steady_fallback_ladder(
+            result = self._steady_fallback_ladder(
                 rhs,
                 params,
                 y0,
@@ -1125,15 +1120,16 @@ def steady_state(
                 design=design,
                 **ptc,
             )
-            if fb is not None:
-                return fb
-        return SteadyStateResult(
-            state=state,
-            converged=converged,
-            method="ptc",
-            iterations=iterations,
-            residual=residual,
-        )
+        if result is None:
+            result = SteadyStateResult(
+                state=state,
+                converged=converged,
+                method="ptc",
+                iterations=iterations,
+                residual=residual,
+            )
+        _warn_past_store_limits(self, result.state, params, stacklevel=3)
+        return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
     # (see ``_cached_steady_forward``); the others keep ``solve_steady_state``.
@@ -1157,15 +1153,10 @@ def steady_state(
     )
 
     # Eager use gets concrete diagnostics and the forward fallback; under an
-    # outer trace ``bool(...)`` raises, so we keep the traced values and skip
-    # the (un-jittable) fallback branch.
-    try:
-        converged = bool(res.converged)
-        iterations = int(res.iterations)
-        residual = float(res.residual)
-    except jax.errors.ConcretizationTypeError:
-        # Under an outer jit/grad trace the diagnostics are traced values;
-        # return them as-is and skip the (un-jittable) fallback branch.
+    # outer trace the traced values are returned as they are, skipping the
+    # (un-jittable) fallback.
+    diagnostics = _concrete_diagnostics(res)
+    if diagnostics is None:
         return SteadyStateResult(
             state=res.state,
             converged=res.converged,
@@ -1173,5 +1164,4 @@ def steady_state(
             iterations=res.iterations,
             residual=res.residual,
         )
-
-    return finish(res.state, converged, iterations, residual)
+    return finish(res.state, *diagnostics)
