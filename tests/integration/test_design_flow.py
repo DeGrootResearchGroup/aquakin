@@ -192,6 +192,22 @@ def test_a_flow_being_differentiated_is_not_judged(asm1):
     assert found == [None]
 
 
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_known_flow_is_judged_inside_a_trace(asm1, recorded):
+    """A solve under ``jax.jit`` whose feed is concrete warns as one outside."""
+    if recorded:
+        plant = _bsm1(asm1, BSM1_Q / 24.0)
+    else:
+        plant = _bsm1(asm1)
+        plant.add_influent("feed", InfluentExpression(asm1, BSM1_Q / 24.0, FEED))
+    params, y0 = plant.default_parameters(), plant.initial_state()
+
+    def end(scale):
+        return plant.solve(t_span=(0.0, 0.01), params=params * scale, y0=y0).state
+
+    assert len(_caught(lambda: jax.eval_shape(end, 1.0))) == 1
+
+
 def test_a_record_at_one_instant_is_read_at_its_last_sample(asm1):
     """A repeated time writes a step, so a record may hold nothing else; its
     average over no time would be nan, and the feed is its last sample."""

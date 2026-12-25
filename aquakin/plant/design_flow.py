@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import warnings
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
@@ -35,17 +36,19 @@ class DesignFlowWarning(UserWarning):
 def _mean_flow(influent, t0: float, t1: float) -> float | None:
     """The time-weighted mean flow of an influent on the plant's clock: over its
     whole record, or over ``(t0, t1)`` for one written as expressions. ``None``
-    when it is traced."""
-    if isinstance(influent, InfluentSeries):
-        t, Q = influent.t, influent.Q
-    else:
-        t = jnp.linspace(t0, t1, _SAMPLES)
-        Q = influent.flow_at(t)
-    if is_traced(t) or is_traced(Q):
-        return None
-    if t[-1] == t[0]:  # a record at one instant is held at its last sample
-        return float(Q[-1])
-    return float(time_average(Q, t))
+    when it is traced. A concrete feed is averaged outside any trace the solve
+    runs in (a ``jax.jit`` around it), where even a constant would be traced."""
+    with jax.ensure_compile_time_eval():
+        if isinstance(influent, InfluentSeries):
+            t, Q = influent.t, influent.Q
+        else:
+            t = jnp.linspace(t0, t1, _SAMPLES)
+            Q = influent.flow_at(t)
+        if is_traced(t) or is_traced(Q):
+            return None
+        if t[-1] == t[0]:  # a record at one instant is held at its last sample
+            return float(Q[-1])
+        return float(time_average(Q, t))
 
 
 def design_flow_finding(plant, t0: float = 0.0, t1: float | None = None) -> str | None:
