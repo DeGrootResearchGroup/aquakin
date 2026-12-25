@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,7 @@ class ImplausibleConcentrationWarning(UserWarning):
     declares, as when mol/m3 is typed where the model has kmol/m3."""
 
 
+@lru_cache(maxsize=None)
 def _mol_per_L(unit: str) -> float | None:
     """The factor from ``unit`` to mol/L; ``None`` when it is not an amount per
     volume or cannot be read."""
