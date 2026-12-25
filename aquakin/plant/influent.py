@@ -304,6 +304,9 @@ class InfluentSeries:
     # The time_unit a flowsheet spec's entry declared, even the plant's own
     # clock, so a save writes it back as the file had it.
     _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
+    # What the source above gave it (_influent_values), so an influent edited since
+    # is not taken for its source (made_as_recorded).
+    _aquakin_made: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.t.ndim != 1:
@@ -530,7 +533,8 @@ def read_influent_csv(
         fractionated into ASM1 states (see
         :func:`aquakin.plant.characterize.fractionate`); a directly-mapped
         species overrides its fractionated value, and any species neither mapped
-        nor produced is zero. Requires a header row in the file.
+        nor produced is zero. Requires a header row in the file. A unit a mapped
+        header states (``"TCOD [kg COD/m3]"``) is converted from, aggregates included.
     fractions : InfluentFractions, optional
         Fractionation parameters for the aggregate columns (defaults to the SUMO
         Sumo1 raw-influent values); a nitrogen content left at its default is
@@ -543,7 +547,11 @@ def read_influent_csv(
         The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"`` or a
         species name. The data are converted to the model's units on
         construction (see :class:`InfluentSeries`). A unit the file's header
-        states needs no entry here; one that contradicts it is refused.
+        states (``SNH [kg_N/m3]``) needs no entry here, whether the columns are
+        read by name, by ``column_order`` or by ``column_map``; an entry that
+        contradicts it is refused. A unit that cannot be read, on a column that
+        ``column_order`` or ``column_map`` names, is passed over: the column is
+        taken to be in the model's unit, or the one given here.
 
     Returns
     -------
@@ -690,7 +698,65 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
 
     digest = hashlib.sha256(p.read_bytes()).hexdigest()
     series._aquakin_source = Source("file", str(p.resolve()), digest)
+    series._aquakin_made = _influent_values(series)
     return series
+
+
+def _influent_values(series: InfluentSeries) -> dict:
+    """A record's own values by name. The arrays are immutable, so they are kept
+    as they are, not copied."""
+    return {"t": series.t, "Q": series.Q, "C": series.C, "T": series.T}
+
+
+def record_lab(feed: InfluentSeries | InfluentExpression, record: LabRecord):
+    """Record on ``feed`` the measurements its composition was characterized from.
+
+    Parameters
+    ----------
+    feed : InfluentSeries or InfluentExpression
+        The influent, as just built from them.
+    record : LabRecord
+
+    Returns
+    -------
+    InfluentSeries or InfluentExpression
+        ``feed``.
+    """
+    feed._aquakin_lab = record
+    if isinstance(feed, InfluentSeries):
+        feed._aquakin_made = _influent_values(feed)
+    return feed
+
+
+def made_as_recorded(series: InfluentSeries, *names: str) -> bool:
+    """Whether ``series`` still holds what its recorded source gave it.
+
+    A record is an ordinary object, so one read from a table or characterized
+    from measurements can be edited (``feed.Q = 2 * feed.Q``) and is then no
+    longer what its source describes. A pattern is evaluated as it was built,
+    so it has no such question.
+
+    Parameters
+    ----------
+    series : InfluentSeries
+        A record with a recorded source.
+    *names : str
+        The values to compare (``"t"``, ``"Q"``, ``"C"``, ``"T"``). Default: all.
+
+    Returns
+    -------
+    bool
+    """
+    made, now = series._aquakin_made, _influent_values(series)
+    return made is not None and all(_same_array(made[k], now[k]) for k in names or made)
+
+
+def _same_array(a, b) -> bool:
+    if a is b:
+        return True
+    if a is None or b is None:
+        return False
+    return np.array_equal(np.asarray(a), np.asarray(b))
 
 
 def _influent_from_text(
@@ -727,7 +793,7 @@ def _influent_from_text(
         # which column is which when it names them all.
         if not rows and _looks_like_header(stripped):
             header = _header_fields(stripped, delimiter)
-            column_order, stated = _order_from_header(header, column_order, model, source)
+            column_order, stated = _order_from_header(header, column_order, model, source, units)
             units = _with_header_units(units, stated, source)
             continue
         if column_order is None:
@@ -816,7 +882,11 @@ def _header_fields(line: str, delimiter: str | None) -> list[str]:
 
 
 def _order_from_header(
-    header: list[str], column_order: list[str] | None, model: CompiledModel, source: str
+    header: list[str],
+    column_order: list[str] | None,
+    model: CompiledModel,
+    source: str,
+    given: dict[str, str] | None = None,
 ) -> tuple[list[str] | None, dict[str, str]]:
     """The column layout a headed positional influent file is read with, and
     the units its header states.
@@ -832,16 +902,15 @@ def _order_from_header(
     species but no ``t`` or ``Q`` cannot be read by name, so either is refused
     unless ``column_order`` says what each column is.
 
-    The units are those a column states other than the model's own (the data
-    are converted from them). A flow stating none, beside a time that states
-    one, is in m3 per that time unit, as ``StreamSeries.to_dataframe`` writes
-    it.
+    The units are those the header states (:func:`_stated_units`, given the
+    caller's ``units``): by name, or by position where ``column_order`` says
+    what the columns are.
 
     Returns
     -------
     (list of str or None, dict of str to str)
         The column names, or ``column_order`` when the header does not name
-        the columns; the units the header states, empty in that case.
+        the columns; the units the header states.
 
     Raises
     ------
@@ -873,28 +942,69 @@ def _order_from_header(
             f"file's order, or column_map= with the header name of 't', 'Q' and each "
             f"species to read."
         )
+    by_position = _positional_units(column_order or _BSM1_COLUMN_ORDER, stated)
     if unknown or missing:
-        return column_order, {}
+        return column_order, _stated_units(by_position, model, given, readable=True)
     if column_order is None:
         refuse_repeated(f"Influent source {source}", names)
     elif len(set(names)) < len(names):
         # The header cannot say which of its repeated columns is meant.
-        return column_order, {}
+        return column_order, _stated_units(by_position, model, given, readable=True)
     if column_order is not None and list(column_order) != names:
         raise ValueError(
             f"Influent source {source} has the header {header}, which disagrees "
             f"with column_order {list(column_order)}; leave column_order out to "
             f"read the columns by their names."
         )
+    return names, _stated_units(dict(zip(names, stated, strict=True)), model, given)
+
+
+def _positional_units(column_order: list[str], stated) -> dict[str, str | None]:
+    """``{column: unit its header states}`` for a header read by position, empty
+    when it has another number of columns than ``column_order`` names (the rows
+    are then refused, or it is a title line)."""
+    if len(stated) != len(column_order):
+        return {}
+    return dict(zip(column_order, stated, strict=True))
+
+
+def _stated_units(
+    stated: dict[str, str | None],
+    model: CompiledModel,
+    given: dict[str, str] | None = None,
+    *,
+    readable: bool = False,
+) -> dict[str, str]:
+    """The units a header states for the columns read: those other than the
+    model's own, which the data are converted from.
+
+    A flow stating none, beside a time that states one, is in m3 per that time
+    unit, as ``StreamSeries.to_dataframe`` writes it, unless ``given`` (the
+    caller's ``units``) says what it is in. With ``readable`` a unit no parser
+    knows is passed over, the column taken to be in the model's unit: a file
+    whose columns the caller had to name may head them with anything.
+    """
     own = {"t": model.time_unit, **model.species_units}
     units = {
         n: u
-        for n, u in zip(names, stated, strict=True)
-        if u and u != own.get(n) and not units_match(u, own.get(n) or "")
+        for n, u in stated.items()
+        if u
+        and (n in own or n in ("Q", "T"))
+        and u != own.get(n)
+        and not units_match(u, own.get(n) or "")
+        and not (readable and parse_units(u) is None and temperature_scale(u) is None)
     }
-    if "t" in units and "Q" not in units:
+    if "t" in units and not stated.get("Q") and "Q" not in (given or {}):
         units["Q"] = f"m3/{units['t']}"
-    return names, units
+    return units
+
+
+def _same_unit(a: str, b: str) -> bool:
+    """Whether two units are one unit, however each is written."""
+    if a == b or units_match(a, b):
+        return True
+    scale = temperature_scale(a)
+    return scale is not None and scale == temperature_scale(b)
 
 
 def _with_header_units(
@@ -911,7 +1021,7 @@ def _with_header_units(
     if not stated:
         return units
     given = dict(units or {})
-    clash = sorted(k for k in stated if k in given and given[k] != stated[k])
+    clash = sorted(k for k in stated if k in given and not _same_unit(given[k], stated[k]))
     if clash:
         raise ValueError(
             f"Influent source {source} states "
@@ -1019,7 +1129,11 @@ def _influent_from_column_map(
     T = col("T") if "T" in column_map else None
 
     # Aggregate measurement columns -> per-row fractionation into ASM1 states.
-    aggregates = {r: col(r) for r in _AGGREGATE_ROLES if r in column_map}
+    aggregates = {
+        r: _in_lab_unit(r, col(r), split_unit(column_map[r])[1], source)
+        for r in _AGGREGATE_ROLES
+        if r in column_map
+    }
     produced: dict = {}
     if aggregates:
         for need in ("total_cod", "tkn"):
@@ -1032,6 +1146,9 @@ def _influent_from_column_map(
         overrides = None if fractions is None else fraction_overrides(fractions)
         kw["fractions"] = model_fractions(model, overrides)
         produced = in_model_units(model, fractionate(**kw))
+
+    stated = {role: split_unit(name)[1] for role, name in column_map.items()}
+    units = _with_header_units(units, _stated_units(stated, model, units, readable=True), source)
 
     n_t = data.shape[0]
     C = np.zeros((n_t, model.n_species))
@@ -1049,6 +1166,36 @@ def _influent_from_column_map(
         model=model,
         T=None if T is None else jnp.asarray(T),
         units=units,
+    )
+
+
+def _in_lab_unit(role: str, values, unit: str | None, source: str):
+    """A measurement column in the unit :func:`~aquakin.plant.characterize.fractionate`
+    takes it in, from the unit its header states (if any, and if it can be read).
+
+    Raises
+    ------
+    ValueError
+        If the header states a unit of another quantity (an alkalinity in
+        moles, where it is read as mg CaCO3/L).
+    """
+    from aquakin.plant.characterize import LAB_MEASUREMENTS
+
+    if unit is None or parse_units(unit) is None:
+        return values
+    working = LAB_MEASUREMENTS[role]
+    # mg CaCO3/L is a mass per volume whose currency no unit string states, and
+    # laboratories write a COD as the oxygen it demands.
+    targets = ("g/m3",) if role == "alkalinity" else (working, working.replace("COD", "O2"))
+    for target in targets:
+        try:
+            factor = conversion_factor(unit, target)
+        except ValueError:
+            continue
+        return values if factor in (None, 1.0) else values * factor
+    raise ValueError(
+        f"Influent source {source} states {role} in {unit!r}, which is not a quantity it can be "
+        f"read as ({working}); convert the column."
     )
 
 
