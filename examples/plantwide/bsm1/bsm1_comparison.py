@@ -36,6 +36,7 @@ NOB oxygen half-saturation (about 15 minutes).
 from __future__ import annotations
 
 import dataclasses
+import warnings
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -58,6 +59,8 @@ BSM1_INFLUENT = {
     "SALK": 7.0,
 }  # fmt: skip
 EXCESS = 1.0e6  # ASM2d's phosphate and alkalinity, far above their half-saturations
+# EXCESS is meant, though no real water holds that much alkalinity.
+warnings.filterwarnings("ignore", category=aquakin.ImplausibleConcentrationWarning)
 # Phosphate for the plant-wide levels that carry it: BSM1's influent has none,
 # and 10 g P/m3 keeps growth unlimited by it (half-saturation 0.01 g P/m3).
 PLANTWIDE_PO4 = 10.0

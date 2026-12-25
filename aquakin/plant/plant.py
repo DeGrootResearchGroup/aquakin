@@ -33,6 +33,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
+from aquakin.core.plausibility import warn_implausible
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
@@ -67,7 +68,7 @@ from aquakin.plant.flow_setpoint import (
     influent_stream,
     parameter_owners,
 )
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentSeries, influent_peaks
 from aquakin.plant.layout import (
     Connection,
     ParameterLayout,
@@ -493,6 +494,7 @@ class Plant:
         to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
+        warn_implausible(series.model, influent_peaks(series), f"influent '{name}'")
         self._influents_put[name] = self.influents[name]
         if to is not None:
             translator = self._default_translator(

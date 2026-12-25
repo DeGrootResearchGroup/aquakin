@@ -91,7 +91,7 @@ class Reagent:
             A reagent whose composition contains only the named species (every
             other species is 0).
         """
-        comp = model.concentrations(overrides, base="zero", **species)
+        comp = model._concentrations(overrides, "zero", species)
         return cls(model=model, composition=comp, label=label)
 
 

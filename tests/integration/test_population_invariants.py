@@ -85,16 +85,16 @@ RECORDED_POPULATION_EXCEPTIONS = {
 #: The same anoxic corners as test_electron_acceptor_signs.py's witnesses.
 WITNESS_STATES = {
     "aquakin/models/asm2d.yaml/PAO/" + OXIDIZES_N: dict(
-        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
+        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=0.005, XPAO=1000.0, XPP=350.0, XPHA=50.0
     ),
     "aquakin/models/asm2d_chemp.yaml/PAO/" + OXIDIZES_N: dict(
-        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
+        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=0.005, XPAO=1000.0, XPP=350.0, XPHA=50.0
     ),
     "aquakin/models/asm3_biop.yaml/PAO/" + OXIDIZES_N: dict(
-        SNO=5.0, SN2=10.0, SPO4=10.0, SHCO=5.0, XPAO=1000.0, XPP=225.0, XPHA=200.0
+        SNO=5.0, SN2=10.0, SPO4=10.0, SHCO=0.005, XPAO=1000.0, XPP=225.0, XPHA=200.0
     ),
     "aquakin/models/asm2d_tud.yaml/PAO/" + OXIDIZES_N: dict(
-        SNO=5.0, SN2=10.0, SNH=10.0, SPO=10.0, SHCO=5.0, XPAO=1000.0, XPP=100.0, XPHA=200.0
+        SNO=5.0, SN2=10.0, SNH=10.0, SPO=10.0, SHCO=0.005, XPAO=1000.0, XPP=100.0, XPHA=200.0
     ),
 }
 
