@@ -86,7 +86,9 @@ def is_digester(unit) -> bool:
 def digester_unit_name(plant) -> str:
     """The name of the anaerobic digester.
 
-    It is the first unit that :func:`is_digester`.
+    It is the first unit whose headspace vents biogas
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an ADM1
+    model with its gas headspace states.
 
     Parameters
     ----------
@@ -104,7 +106,14 @@ def digester_unit_name(plant) -> str:
         If the plant has no such unit.
     """
     for name in plant.list_units():
-        if is_digester(plant.units[name]):
+        unit = plant.units[name]
+        if isinstance(unit, BiogasHeadspaceUnit):
+            return name
+        # :func:`digester_gas` reads an ADM1 headspace by these species' names,
+        # so a digester it can read is one that has them; a unit without a model
+        # (a sensor, a controller) is none.
+        model = unit_model(unit)
+        if model is not None and "S_gas_ch4" in model.species_index:
             return name
     raise NoDigesterError(
         "This plant has no anaerobic digester (no unit with a gas headspace), so "
