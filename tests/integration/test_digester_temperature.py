@@ -9,6 +9,7 @@ at the model's default does not follow the temperature. No number changes.
 import dataclasses
 import warnings
 
+import jax
 import numpy as np
 import pytest
 
@@ -16,9 +17,10 @@ import aquakin
 from aquakin.core.methanogens import (
     DIGESTER_TEMPERATURE_MARGIN,
     DigesterTemperatureWarning,
+    temperature_blind_digesters,
     temperature_blind_producers,
 )
-from aquakin.plant import Plant
+from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.spec import check_spec
 
@@ -141,3 +143,34 @@ def test_the_check_reads_a_model_in_celsius_on_its_own_scale(adm1):
     assert _digester_plant(celsius, 35.0).check().warnings == []
     (message,) = _digester_plant(celsius, 25.0).check().warnings
     assert "runs at T = 25," in message
+
+
+@pytest.mark.parametrize("T, expected", [(298.15, 1), (T_35C, 0)])
+@pytest.mark.parametrize("run", ["steady_state", "run_to_steady_state"])
+def test_a_digester_that_follows_its_feed_is_checked_in_the_steady_state(adm1, run, T, expected):
+    """A plain tank running adm1 takes the feed's temperature, which its
+    parameters do not say, so the returned state is where it is checked."""
+    plant = Plant("works", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", adm1, volume=3400.0, input_port_names=["in"],
+                            conditions={"T": T_35C}))
+    plant.add_influent("feed", adm1.influent(FEED, Q=180.0, T=T), to="tank.in")
+    assert plant.check().warnings == []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        RUNS[run](plant)
+    found = [w for w in caught if w.category is DigesterTemperatureWarning]
+    assert len(found) == expected
+
+
+def test_a_place_without_a_readable_temperature_is_skipped(adm1):
+    """No ``T`` among the conditions, or one that is traced under a gradient."""
+    assert temperature_blind_digesters([("unit 'd'", adm1, {}, 0)]) is None
+    said = []
+
+    def f(T):
+        said.append(temperature_blind_digesters([("unit 'd'", adm1, {"T": T}, 0)]))
+        return T
+
+    jax.grad(f)(298.15)
+    assert said == [None]
+    assert temperature_blind_digesters([("unit 'd'", adm1, {"T": 298.15}, 0)]) is not None
