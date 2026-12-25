@@ -50,7 +50,6 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
-from aquakin.plant._builder_support import warn_benchmark_temperature
 from aquakin.plant.clock_defaults import tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.cstr import AerationUnit
@@ -287,6 +286,8 @@ class Plant:
         self.effluent_endpoint: str | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
+        # The temperature (K) those defaults hold at, where the builder knows it.
+        self._defaults_hold_at: float | None = None
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
@@ -516,7 +517,6 @@ class Plant:
                     initial_value=None,
                 )
             )
-        warn_benchmark_temperature(self, name, series)
         self._structure_changed()
 
     def set_temperature(self, celsius: float, *, units: Iterable[str] | None = None) -> Plant:

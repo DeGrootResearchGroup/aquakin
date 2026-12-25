@@ -57,7 +57,7 @@ from aquakin.plant.bsm.bsm1_instruments import (
     benchmark_sensor,
     check_sensor_options,
 )
-from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
+from aquakin.plant.bsm.bsm2 import BSM2_AS_TEMPERATURE_K, BSM2_ASM1_PARAMETERS
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
@@ -743,4 +743,6 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
 
     _wire_bsm1(plant, model, Qr)
     plant._parameter_defaults = _benchmark_defaults(model)
+    if plant._parameter_defaults:
+        plant._defaults_hold_at = BSM2_AS_TEMPERATURE_K  # 15 °C, as for BSM2
     return plant

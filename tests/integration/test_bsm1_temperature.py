@@ -10,12 +10,14 @@ at 15 degC gives the right rates, and plain ``asm1`` warns.
 import math
 import warnings
 
+import jax
 import numpy as np
 import pytest
 
 import aquakin
 from aquakin.plant import InfluentExpression, Plant
 from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1, build_bsm1_closed_loop
+from aquakin.plant.misread_constants import misread_constants, warn_misread_constants
 
 FEED = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
         "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}  # fmt: skip
@@ -96,47 +98,93 @@ def plain_ammonia():
 def test_the_steady_state_is_the_published_one_with_and_without_a_feed_at_15_degrees(
     route, plain_ammonia
 ):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", aquakin.ParameterSetWarning)
-        plant = _plant(route, T=288.15)
-    assert _ammonia(plant) == pytest.approx(plain_ammonia, rel=1e-8)
+    assert _ammonia(_plant(route, T=288.15)) == pytest.approx(plain_ammonia, rel=1e-8)
     assert _ammonia(_plant(route)) == pytest.approx(plain_ammonia, rel=1e-8)
 
 
 # --- plain asm1 with an influent temperature ----------------------------------
 
 
-@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])
-def test_plain_asm1_warns_when_the_influent_carries_a_temperature(build):
-    with pytest.warns(aquakin.ParameterSetWarning, match='parameter_set="bsm"') as caught:
-        plant = _plant("asm1", build, T=288.15)
-    (warning,) = [w for w in caught if w.category is aquakin.ParameterSetWarning]
-    message = str(warning.message)
-    assert "influent 'feed' carries a temperature" in message
-    assert "hold at 15 °C" in message and "values at 20 °C" in message
-    assert warning.filename == __file__  # names the caller's line, not aquakin's
-    # Warned about, not corrected: the plant runs as it was asked to.
+def _temperature_warnings(run):
+    """The messages ``run()`` gives about the temperature the constants hold at."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run()
+    return [w for w in caught if w.category is aquakin.ParameterSetWarning]
+
+
+def _short(plant, **kwargs):
+    return plant.solve(t_span=(0.0, 1e-3), t_eval=np.asarray([1e-3]), **kwargs)
+
+
+SOLVES = {
+    "solve": _short,
+    "steady_state": lambda plant, **kw: plant.steady_state(**kw),
+    "run_to_steady_state": lambda plant, **kw: plant.run_to_steady_state(tol=1.0, **kw),
+}
+
+
+@pytest.mark.parametrize("how", list(SOLVES))
+def test_plain_asm1_warns_once_when_the_influent_carries_a_temperature(how):
+    """Each way of solving gives the warning, from the caller's own line."""
+    plant = _plant("asm1", T=288.15)
+    (warning,) = _temperature_warnings(lambda: SOLVES[how](plant))
+    assert "influent 'feed' carries a temperature" in str(warning.message)
+    assert warning.filename == __file__
+    # Warned about, not corrected: the plant is as it was asked for.
     assert plant.units["tank5"].conditions == {"T": 293.15}
 
 
-def test_an_influent_of_expressions_warns_too():
+@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])
+def test_the_warning_names_the_constants_their_temperature_and_the_set(build):
+    plant = _plant("asm1", build, T=288.15)
+    message = misread_constants(plant, plant.default_parameters())
+    assert "muA" in message and "hold at 15 °C" in message and "values at 20 °C" in message
+    assert 'aquakin.load_model("asm1", parameter_set="bsm")' in message
+
+
+def test_an_influent_of_expressions_counts_too():
     model = aquakin.load_model("asm1")
-    plant = build_bsm1(model)
-    with pytest.warns(aquakin.ParameterSetWarning, match="influent 'feed'"):
-        plant.add_influent("feed", InfluentExpression(model, Q=Q, T="288.15 + 2*sin(2*pi*t)", composition=FEED))
+    plant = build_bsm1(model, use_takacs=False)
+    plant.add_influent(
+        "feed", InfluentExpression(model, Q=Q, T="288.15 + 2*sin(2*pi*t)", composition=FEED)
+    )
+    assert misread_constants(plant, plant.default_parameters()) is not None
 
 
-def test_nothing_warns_where_the_temperature_is_right_or_absent():
-    """A feed without a temperature, and a plant that runs the model's own
-    constants."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", aquakin.ParameterSetWarning)
-        _plant("asm1")
-        asm1 = aquakin.load_model("asm1")
-        tank = Plant("works", time_unit="d")
-        tank.add_unit(aquakin.CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["in"],
-                                       conditions={"T": 293.15}))  # fmt: skip
-        tank.add_influent("feed", asm1.influent(FEED, Q=Q, T=288.15), to="tank.in")
+def test_a_run_given_constants_of_its_own_is_judged_by_those():
+    """The textbook 20 degC values are read where they hold, so nothing is said
+    of them; a run that replaces one benchmark value still has the others."""
+    plant = _plant("asm1", T=288.15)
+    assert misread_constants(plant, plant.units["tank5"].model.default_parameters()) is None
+    message = misread_constants(plant, plant.parameter_values({"asm1.muA": 0.42}))
+    assert "muH" in message and "muA" not in message
+
+
+@pytest.mark.parametrize("route, T", [("asm1", None), *((r, 288.15) for r in AT_15)])
+def test_nothing_is_said_where_the_constants_are_read_right(route, T):
+    plant = _plant(route, T=T)
+    assert misread_constants(plant, plant.default_parameters()) is None
+
+
+def test_a_plant_on_the_models_own_constants_is_left_alone():
+    asm1 = aquakin.load_model("asm1")
+    tank = Plant("works", time_unit="d")
+    tank.add_unit(aquakin.CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["in"],
+                                   conditions={"T": 293.15}))  # fmt: skip
+    tank.add_influent("feed", asm1.influent(FEED, Q=Q, T=288.15), to="tank.in")
+    assert misread_constants(tank, tank.default_parameters()) is None
+
+
+def test_traced_parameters_cannot_be_read_and_are_left_alone():
+    plant = _plant("asm1", T=288.15)
+
+    @jax.jit
+    def run(params):
+        warn_misread_constants(plant, params)
+        return params.sum()
+
+    assert _temperature_warnings(lambda: run(plant.default_parameters())) == []
 
 
 def test_the_set_is_not_written_twice_in_a_flowsheet():

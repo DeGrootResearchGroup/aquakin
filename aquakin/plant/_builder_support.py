@@ -11,15 +11,10 @@ each builder reads as flowsheet topology rather than copy-paste.
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING
 
-from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.plant._constants import USER_CALL_SKIP
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.takacs import TakacsClarifier
-from aquakin.plant.units import unit_model
-from aquakin.schema.parameter_sets import ParameterSetWarning, read_parameter_set
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -50,44 +45,6 @@ def reactor_conditions(
         if len(references) == 1:
             conditions["T"] = float(references.pop())
     return conditions
-
-
-def warn_benchmark_temperature(plant: Plant, name: str, series) -> None:
-    """Warn when influent ``name`` carries a temperature into a plant that runs
-    the benchmark's ASM1 constants on a model that reads them at another
-    temperature than the 15 °C they hold at.
-
-    The tanks follow the influent's temperature, so the model corrects the
-    constants from the wrong one: at 15 °C, constants read as 20 °C values are
-    slowed although they are 15 °C values already.
-    """
-    if series.T is None or not plant._parameter_defaults:
-        return
-    benchmark = read_parameter_set("asm1", "bsm")
-    assert benchmark.temperature is not None, "the file gives it"
-    holds_at = benchmark.temperature + ZERO_CELSIUS
-    for model in {
-        id(m): m for m in map(unit_model, plant.units.values()) if m is not None
-    }.values():
-        read_at = {ref_T for _, _, ref_T, of in model.temperature_corrections if of == "T"}
-        runs_benchmark = all(
-            plant._parameter_defaults.get(f"{model.name}.{constant}") == published.value
-            for constant, published in benchmark.values.items()
-        )
-        if not runs_benchmark or all(abs(ref_T - holds_at) < 0.01 for ref_T in read_at):
-            continue
-        shown = " and ".join(f"{ref_T - ZERO_CELSIUS:g}" for ref_T in sorted(read_at))
-        warnings.warn(
-            f"influent '{name}' carries a temperature, and the tanks run at it. This plant runs "
-            f"the benchmark's rate constants, which hold at {benchmark.temperature:g} °C, on a "
-            f"model '{model.name}' that reads them as values at {shown} °C, so its rates are "
-            "wrong. Load the model with the set that records their temperature, as in "
-            'aquakin.load_model("asm1", parameter_set="bsm"), and make the plant and the '
-            f"influent from it. A run given constants that do hold at {shown} °C, such as "
-            f"params=model.default_parameters(), is not affected.",
-            ParameterSetWarning,
-            skip_file_prefixes=USER_CALL_SKIP,
-        )
 
 
 def recycle_pump_flows(*, internal_ratio, ras_ratio, Q_design, wastage):

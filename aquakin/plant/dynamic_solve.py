@@ -80,6 +80,7 @@ from aquakin.plant.results import (
     PlantSolution,
 )
 from aquakin.plant.solved_plant import solved_copy
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
@@ -939,6 +940,7 @@ def _run_one_time_guards(self, t0, params, y0):
     (Re-probing at sampled times would close this; deferred as a known
     limitation -- see issue #255.)
     """
+    check_solve_start(self, params)
     if not any(is_traced(v) for v in (params, y0)):
         self._recycle._refuse_closed_loops(jnp.asarray(t0), params, self._split_state(y0))
         if not self._flow_affinity_checked:
