@@ -33,6 +33,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import ConditionedReactor
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibrate import (
     FreeICConfig,
     OptimizerConfig,
@@ -236,6 +237,7 @@ def _interp_ci(grid, delta_loss, delta):
     return (lo, hi)
 
 
+@names_moved_use_priors("profile_likelihood")
 def profile_likelihood(
     reactor: ConditionedReactor,
     C0: jnp.ndarray,

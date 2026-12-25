@@ -144,6 +144,7 @@ aquakin/
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
 │   │   ├── _cache.py                # the cross-instance compiled-solver cache
 │   │   │                            #   (cached_jitted_solver) and its settings keys
+│   │   ├── _moved.py                # errors naming where a moved keyword went (settings=, priors=)
 │   │   ├── _solver.py               # build_implicit_solver / build_step_controller (the one
 │   │   │                            #   place a diffrax solver is built), _run_diffeqsolve,
 │   │   │                            #   solve_chemistry (the one stoich-hoist + RHS + solve

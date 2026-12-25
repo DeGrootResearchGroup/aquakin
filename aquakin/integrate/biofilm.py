@@ -72,12 +72,12 @@ from aquakin.integrate._common import (
     validate_t_eval,
 )
 from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
-    names_moved_settings,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.finite_volume import (

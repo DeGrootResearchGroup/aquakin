@@ -46,6 +46,7 @@ aquakin needs Python 3.12 and JAX 0.12.1 or later.
 | `BatchReactor(..., rtol=, atol=, integrator=, diff=)`, and every other reactor | `settings=aquakin.SolverSettings(rtol=, atol=, integrator=, diff=)` |
 | `priors={"k": (1.0, 0.2)}` | `priors=aquakin.PriorConfig(extra={"k": (1.0, 0.2)})` |
 | `use_priors=False` in a fit | `priors=None` |
+| `use_priors=True` | `priors=aquakin.PriorConfig()` |
 | `profile_likelihood(..., warm_start=, polish=, anchor=)` | `sweep=aquakin.SweepConfig(warm_start=, polish=, anchor=)` |
 | `reactor.solve_sensitivity(..., sens_rtol=, sens_atol=)` | `options=aquakin.SensitivityConfig(rtol=, atol=)` |
 | `plant.solve_sensitivity(..., rtol=, corrector=)` | `settings=aquakin.plant.PlantSensitivitySettings(rtol=, corrector=)` |

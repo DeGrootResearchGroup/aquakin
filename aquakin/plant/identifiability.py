@@ -56,6 +56,7 @@ from aquakin.integrate._common import (
     check_finite_gradient,
     to_native_time,
 )
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.calibration.config import PriorConfig
@@ -209,6 +210,7 @@ def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrat
     return y_obs, jnp.concatenate([d_rates, d_pools], axis=-1)
 
 
+@names_moved_use_priors("plant_fisher_information")
 def plant_fisher_information(
     plant,
     observables,
@@ -920,6 +922,7 @@ def _set_channels(y_all, dy_all, set_map, p, free_idx):
     return y, dy
 
 
+@names_moved_use_priors("plant_rank_sensor_sets")
 def plant_rank_sensor_sets(
     plant,
     candidates: list[SensorSet],

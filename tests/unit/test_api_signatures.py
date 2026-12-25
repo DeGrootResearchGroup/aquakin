@@ -345,3 +345,29 @@ def test_every_catalogue_unit_class_is_exported_from_plant():
         if class_name not in exported:
             missing[kind_name] = class_name
     assert not missing, f"catalogue unit classes not exported from aquakin.plant: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("function", "name"),
+    [
+        (aquakin.calibrate, "calibrate"),
+        (aquakin.profile_likelihood, "profile_likelihood"),
+        (aquakin.fisher_information, "fisher_information"),
+        (aquakin.rank_experiments, "rank_experiments"),
+        (aquakin.optimize_experiment, "optimize_experiment"),
+        (aquakin.plant.Plant.calibrate, "Plant.calibrate"),
+        (aquakin.plant.plant_fisher_information, "plant_fisher_information"),
+        (aquakin.plant.plant_rank_sensor_sets, "plant_rank_sensor_sets"),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "",
+)
+def test_the_former_use_priors_names_its_replacement(function, name):
+    """Every function that took ``use_priors=`` says how ``priors=`` spells it."""
+    assert "priors" in inspect.signature(function).parameters
+    with pytest.raises(TypeError) as error:
+        function(None, use_priors=False)
+    assert str(error.value) == (
+        f"{name}() takes use_priors in priors=: pass priors=None for no priors, or "
+        "priors=aquakin.PriorConfig() for the model's own "
+        "(PriorConfig(extra={name: (mean, std)}, use_model=False) for only yours)."
+    )

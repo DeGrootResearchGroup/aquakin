@@ -45,6 +45,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibrate import (
     CalibrationResult,
     FreeICConfig,
@@ -953,6 +954,7 @@ def _resolve_plant_problem(
 # --- Public entry point ------------------------------------------------
 
 
+@names_moved_use_priors("Plant.calibrate")
 def calibrate_plant(
     plant: Plant,
     observations,

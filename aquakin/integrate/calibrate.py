@@ -50,6 +50,7 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
     refuse_stable_dtmax,
 )
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -94,6 +95,7 @@ __all__ = [
 # --- Main entry point --------------------------------------------------
 
 
+@names_moved_use_priors("calibrate")
 def calibrate(
     reactor: ConditionedReactor,
     C0: ArrayLike | Sequence[ArrayLike],
