@@ -65,12 +65,12 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import least_squares
 
-import aquakin
 from aquakin.core.ph_solver import equilibrium_constants
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.streams import Stream
 from tests.validation import siegrist_step_reference as ref
 from tests.validation.bsm2_digester_reference import V_LIQ
+from tests.validation.izzett_digester import HYDROLYSIS, model
 
 PROTOCOL_SHA256 = "dafcbf5b72706f279c7f485048b72844401cbc3a8fc4fa897ec160412d1e148d"
 PREDICTIONS = Path(__file__).with_name("siegrist_step_predictions.json")
@@ -83,7 +83,6 @@ S_IC_FEED = 0.001  # kmol/m3
 COD_OF_ACID = {"acetate": 1.07, "propionate": 1.51}  # g COD/g
 N_I_RANGE = (0.028, 0.060)  # g N/g COD, outside which there is no test
 
-HYDROLYSIS = ("k_hyd_ch", "k_hyd_pr", "k_hyd_li")
 K_HYD = 0.25  # 1/d
 #: name -> (lower, upper); ``share`` is the degradable share of the feed COD.
 RANGES = {"share": (0.50, 0.70), "K_S_ac": (0.04, 0.15), "K_S_pro": (0.02, 0.10)}
@@ -98,11 +97,6 @@ PKA_IN = 8.955
 QUANTITIES = ("gas", "acetate", "propionate")
 #: The stored grid; it holds both change times and every whole day.
 GRID = np.round(np.arange(0.0, ref.END + 0.05, 0.1), 1)
-
-
-@lru_cache(maxsize=1)
-def model():
-    return aquakin.load_model("adm1")
 
 
 @lru_cache(maxsize=1)
