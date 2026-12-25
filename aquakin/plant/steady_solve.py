@@ -211,7 +211,7 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
-    check_returned_state(self, state, sol.params, t_final, stacklevel=2)
+    check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
     return result
 
 
@@ -1113,7 +1113,7 @@ def steady_state(
                 iterations=iterations,
                 residual=residual,
             )
-        check_returned_state(self, result.state, params, influent_time, stacklevel=3)
+        check_returned_state(self, result.state, params, influent_time, 3, design=design)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver

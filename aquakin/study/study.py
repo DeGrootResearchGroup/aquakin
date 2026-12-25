@@ -730,8 +730,16 @@ def _folder(path) -> Path:
 
 
 def _study_fingerprint(folder: Path, study: _Study) -> str:
-    """What the study's own inputs are: its settings, and any file they read."""
+    """What the study's own inputs are: its settings, and any file they read.
+
+    A setting the study's kind does not take cannot affect its results, so its
+    default must not either: when a default changes, such a setting is hashed at
+    the value it had before, which keeps the fingerprint of every study already
+    run.
+    """
     settings = study.model_dump(mode="json")
+    if not takes_use_priors(settings):
+        settings["use_priors"] = LEGACY_USE_PRIORS
     if settings["integrator"] is None:
         # Left out unset, so a study written before studies took integrator
         # settings keeps its fingerprint (and its results stay current).

@@ -21,9 +21,9 @@ import numpy as np
 
 from aquakin.core.temperature import ZERO_CELSIUS, scale_of_value
 from aquakin.core.tracing import is_traced
-from aquakin.plant._constants import USER_CALL_SKIP
 from aquakin.plant.kinetic import KineticUnit
 from aquakin.schema.parameter_sets import ParameterSetWarning, read_parameter_set
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel

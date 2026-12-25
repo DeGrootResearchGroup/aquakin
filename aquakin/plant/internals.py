@@ -48,6 +48,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/clock_defaults.py": frozenset({"_unit_groups"}),
     # A collapsed solve's diagnosis ranks the kinetic units in plant order.
     "plant/collapse.py": frozenset({"_unit_order"}),
+    # The absent-mineral check perturbs every entry of a solid in the plant's RHS.
+    "plant/mineral_check.py": frozenset({"_rhs", "_solve_cache", "_state_layout", "_unit_order"}),
     # Audits: the mass balance and the units check walk units in order and
     # read their layouts and parameter slices; the balance's reaction integral
     # rebuilds each unit's RHS inputs and signals at the saved states.

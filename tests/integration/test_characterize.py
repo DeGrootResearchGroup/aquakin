@@ -7,7 +7,9 @@ ASM1; ``read_influent_csv(column_map=...)`` does it per row for an
 arbitrary-header CSV. Checks the SUMO worked example, COD/TKN conservation, the
 fractions-only and array paths, and the column_map loader.
 """
+import ast
 import dataclasses
+import re
 
 import jax.numpy as jnp
 import numpy as np
@@ -228,15 +230,40 @@ def test_column_map_converts_aggregates_from_the_unit_their_header_states(asm1):
     cm = {"t": "day", "Q": "flow", "tkn": "TKN [kg N/m3]", "ammonia": "NH4 [mg/L]",
           "alkalinity": "Alk [mg CaCO3/L]"}
     expected = fractionate(total_cod=420.0, tkn=34.4, ammonia=24.0, alkalinity=330.0)
-    for unit, value in (("kg COD/m3", 0.42), ("mg O2/L", 420.0), ("mg/L as COD", 420.0)):
+    for unit, value, given in (("kg COD/m3", 0.42, None), ("mg O2/L", 420.0, None),
+                               ("mg/L as COD", 420.0, {"total_cod": "g COD/m3"}),
+                               ("kilograms", 0.42, {"total_cod": "kg COD/m3"})):
         inf = _influent_from_column_map(csv.format(unit, value, value), asm1,
-                                        cm | {"total_cod": f"COD [{unit}]"}, None, None, "<t>")
+                                        cm | {"total_cod": f"COD [{unit}]"}, None, None, "<t>", given)
         for sp, v in expected.items():
             assert float(inf.C[0, asm1.species_index[sp]]) == pytest.approx(float(v), rel=1e-12), sp
     moles = csv.format("mg/L", 420, 420).replace("mg CaCO3/L", "mol/m3")
-    with pytest.raises(ValueError, match="states alkalinity in 'mol/m3', which is not a quantity"):
+    with pytest.raises(ValueError, match="has alkalinity in 'mol/m3', which is not a unit"):
         _influent_from_column_map(moles, asm1, cm | {"total_cod": "COD [mg/L]", "alkalinity": "Alk [mol/m3]"},
                                   None, None, "<t>")
+
+
+def test_a_measurement_in_a_unit_that_cannot_be_read_is_refused(asm1):
+    """The message gives the entry of ``units=`` that settles it, which works as
+    written; a ``units=`` entry that contradicts the header, or cannot be read
+    itself, is refused too."""
+    csv = "day,flow,COD [mg/L as COD],TKN\n0,100,420,34.4\n1,100,420,34.4\n"
+    cm = {"t": "day", "Q": "flow", "total_cod": "COD [mg/L as COD]", "tkn": "TKN"}
+
+    def read(units, text=csv, columns=cm):
+        return _influent_from_column_map(text, asm1, columns, None, None, "<t>", units)
+
+    with pytest.raises(ValueError, match=re.escape("'mg/L as COD' of the column 'COD [mg/L as COD]'")) as e:
+        read(None)
+    entry = ast.literal_eval(re.search(r"units=(\{.*?\})", str(e.value))[1])
+    assert entry == {"total_cod": "g COD/m3"}
+    assert float(read(entry).C[0, asm1.species_index["SS"]]) == pytest.approx(
+        float(fractionate(total_cod=420.0, tkn=34.4)["SS"]), rel=1e-12)
+    with pytest.raises(ValueError, match="has total_cod in 'ppm', which is not a unit"):
+        read({"total_cod": "ppm"})
+    kg = csv.replace("mg/L as COD", "kg COD/m3")
+    with pytest.raises(ValueError, match="states total_cod in 'kg COD/m3' in its header, but units"):
+        read({"total_cod": "mg/L"}, kg, cm | {"total_cod": "COD [kg COD/m3]"})
 
 
 # ----- the model's declared units ---------------------------------------------------
