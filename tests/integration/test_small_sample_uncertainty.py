@@ -184,6 +184,20 @@ def test_a_given_sigma_is_not_corrected(shared_decay_reactor):
     assert _fit(shared_decay_reactor, sigma=None, loss="mse").degrees_of_freedom is None
 
 
+def test_an_unseen_parameter_has_no_degrees_of_freedom(zero_order_pair_model):
+    """With a given sigma too: ``k2`` makes only D, and only B is observed."""
+    model = zero_order_pair_model
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    with pytest.warns(RuntimeWarning, match="do not identify"):
+        fit = aquakin.calibrate(
+            reactor, model.default_concentrations(), T_OBS[:, None], T_OBS, list(model.parameters),
+            observed_species=["B"], loss="nll", sigma=0.02, priors=None, laplace=GAUSS_NEWTON,
+        )  # fmt: skip
+    seen, unseen = model.parameters
+    assert np.isfinite(fit.params_named_std[seen]) and fit.degrees_of_freedom[seen] == float("inf")
+    assert np.isinf(fit.params_named_std[unseen]) and np.isnan(fit.degrees_of_freedom[unseen])
+
+
 @pytest.mark.parametrize("method", ["gauss_newton", "fd"])
 def test_identifiability_agrees_with_the_fit(shared_decay_reactor, method):
     """Two outputs and the initial pool: the report's standard deviations are the

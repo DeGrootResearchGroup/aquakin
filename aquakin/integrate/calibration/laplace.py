@@ -427,14 +427,18 @@ def _warn_pools_held(problem: _CalibrationProblem) -> None:
     )
 
 
-def _named_dof(problem: _CalibrationProblem, names, info, fixed) -> dict[str, float] | None:
+def _named_dof(problem: _CalibrationProblem, names, info, std) -> dict[str, float] | None:
     """``CalibrationResult.degrees_of_freedom``: infinite with a given sigma,
-    ``None`` for a loss that is not a likelihood."""
+    ``nan`` where there is no finite ``std``, ``None`` for a loss that is not a
+    likelihood."""
     if info is not None:
         return {n: float(v) for n, v in zip(names, info.degrees_of_freedom(), strict=True)}
     if not problem.is_likelihood:
         return None
-    return {n: float("nan") if fx else float("inf") for n, fx in zip(names, fixed, strict=True)}
+    return {
+        n: float("inf") if np.isfinite(sd) else float("nan")
+        for n, sd in zip(names, std, strict=True)
+    }
 
 
 def _fd_hessian(problem: _CalibrationProblem, cfg: _FitConfig, gradient, theta):
@@ -599,7 +603,7 @@ def _laplace_posterior(
         _warn_undetermined(problem, info, unidentified)
     if problem.m_ic and not joint:
         _warn_pools_held(problem)
-    dof = _named_dof(problem, names, info, fixed)
+    dof = _named_dof(problem, names, info, std_np)
     cov = jnp.asarray(cov_np)
     std_unconstrained = jnp.asarray(std_np)
 
