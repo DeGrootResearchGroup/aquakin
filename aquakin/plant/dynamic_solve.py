@@ -250,6 +250,24 @@ def _auto_colored(n_states, min_states):
     return "colored" if wants_colored_jacobian("auto", n_states, min_states) else "dense"
 
 
+def colored_jacobian_decision(self):
+    """Report the auto coloured-Jacobian decision (the forward solve and the
+    stable-adjoint backward):
+    ``("colored" | "dense", n_states)``, or ``None`` while the state layout
+    cannot be built (a wiring, name or units error, each a ``ValueError``
+    or ``KeyError``; any other error propagates).
+
+    Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
+    both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
+    this size gate does not apply.)
+    """
+    try:
+        n = int(self.initial_state().shape[0])
+    except (ValueError, KeyError):
+        return None
+    return (_auto_colored(n, self._COLORED_MIN_STATES), n)
+
+
 def _solve_initial_state(self, y0):
     """The solve's initial state: the per-unit defaults, or a caller-supplied
     warm start (e.g. a previously-computed steady state -- the standard way to

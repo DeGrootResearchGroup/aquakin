@@ -47,7 +47,6 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.dynamic_solve import _auto_colored
 from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.errors import (
     UnitsError,
@@ -1011,29 +1010,13 @@ class Plant:
     # .claude/notes/plant-solve-log.md.
     _COLORED_MIN_STATES = 50
 
-    def colored_jacobian_decision(self):
-        """Report the auto coloured-Jacobian decision (the forward solve and the
-        stable-adjoint backward):
-        ``("colored" | "dense", n_states)``, or ``None`` while the state layout
-        cannot be built (a wiring, name or units error, each a ``ValueError``
-        or ``KeyError``; any other error propagates).
-
-        Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
-        both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
-        this size gate does not apply.)
-        """
-        try:
-            n = int(self.initial_state().shape[0])
-        except (ValueError, KeyError):
-            return None
-        return (_auto_colored(n, self._COLORED_MIN_STATES), n)
-
     # ----- solve -----------------------------------------------------------
     #
     # The dynamic solve -- the public ``solve`` router, its four paths and the jit builders that
     # compile them -- is implemented as free functions taking the plant in
     # :mod:`aquakin.plant.dynamic_solve`, bound here as methods so ``plant.solve(...)`` is unchanged.
 
+    colored_jacobian_decision = _dynamic.colored_jacobian_decision
     solve = _dynamic.solve
     _resolve_diff_config = staticmethod(_dynamic._resolve_diff_config)
     _validate_solve_args = _dynamic._validate_solve_args
@@ -1079,44 +1062,6 @@ class Plant:
     # and their dgsm screens -- accepts an IDENTICAL operating-input description.
     # This is the unification point: a new operating kind is added here once and
     # both stacks gain it, and the parity guard test asserts they stay in step.
-    def _parse_operating(self, operating):
-        """Validate operating-condition sensitivity specs into ``op_meta``.
-
-        Each spec is one of
-
-        * ``{"kind": "influent_flow", "port": p}`` -- a differentiable
-          multiplicative scale (nominal ``1.0``) on that influent's flow, or
-        * ``{"kind": "influent_concentration", "port": p, "species": s}`` -- a
-          scale on one species' influent load.
-
-        Returns a list of ``(port, is_flow, species_idx, n_species)`` tuples, one
-        per operating parameter, in the order given.
-        """
-        op_meta = []
-        for spec in operating or []:
-            port = spec["port"]
-            if port not in self.influents:
-                raise KeyError(
-                    f"operating influent port {port!r} is not an influent of this "
-                    f"plant; have {sorted(self.influents)}."
-                )
-            net = self.influents[port].model
-            kind = spec.get("kind")
-            if kind == "influent_flow":
-                op_meta.append((port, True, -1, int(net.n_species)))
-            elif kind == "influent_concentration":
-                sp = spec["species"]
-                if sp not in net.species_index:
-                    raise KeyError(
-                        f"operating species {sp!r} is not in the influent model for port {port!r}."
-                    )
-                op_meta.append((port, False, int(net.species_index[sp]), int(net.n_species)))
-            else:
-                raise ValueError(
-                    f"operating spec 'kind' must be 'influent_flow' or "
-                    f"'influent_concentration'; got {kind!r}."
-                )
-        return op_meta
 
     # ------------------------------------------------------------------
     # Sensitivity / uncertainty-quantification surface.
@@ -1125,6 +1070,7 @@ class Plant:
     # bound here as methods (``plant.steady_state_dgsm(...)``). They use only the
     # public solve API plus the parameter/state-layout helpers.
     # ------------------------------------------------------------------
+    _parse_operating = _sensitivity._parse_operating
     steady_state_sensitivity = _sensitivity.steady_state_sensitivity
     steady_state_dgsm = _sensitivity.steady_state_dgsm
     solve_sensitivity = _sensitivity.solve_sensitivity
