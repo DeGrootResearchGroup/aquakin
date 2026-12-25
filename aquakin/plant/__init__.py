@@ -70,6 +70,7 @@ from aquakin.plant.design import (
     size_activated_sludge,
     sludge_metrics,
 )
+from aquakin.plant.design_flow import DesignFlowWarning
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.headspace import HeadspaceDigesterUnit
 from aquakin.plant.errors import (
@@ -226,6 +227,7 @@ __all__ = [
     "ComponentBalance",
     "Connection",
     "CostFactors",
+    "DesignFlowWarning",
     "DosingUnit",
     "EvaluationSettings",
     "ExpressionController",

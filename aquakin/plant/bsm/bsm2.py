@@ -832,6 +832,7 @@ def _wire_bsm2(plant, asm1, adm1, f: _BSM2Features, seed):
     # (External carbon is dosed by the `external_carbon` DosingUnit wired above.)
 
     _register_bsm2_streams(plant, influent_bypass=f.influent_bypass, use_delay=f.use_delay)
+    plant.design_flow = f.Q_ref
 
 
 def build_bsm2(

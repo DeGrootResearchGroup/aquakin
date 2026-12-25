@@ -1614,11 +1614,29 @@ class InfluentExpression:
             C = C.at[index].set(jnp.asarray(fn(t, values), dtype=float))
         T = None if self._T_fn is None else jnp.asarray(self._T_fn(t, values), dtype=float)
         return Stream(
-            Q=jnp.asarray(self._Q_fn(t, values), dtype=float),
+            Q=self.flow_at(t, values),
             C=C,
             model=self.model,
             scalars=make_scalars(T=T),
         )
+
+    def flow_at(self, t: ArrayLike, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The flow alone at ``t``, without the composition.
+
+        Parameters
+        ----------
+        t : array-like
+            The time or times, on the influent's clock.
+        values : mapping of str to array-like, optional
+            As for :meth:`at`.
+
+        Returns
+        -------
+        jnp.ndarray
+            The flow, of the shape of ``t``.
+        """
+        t = jnp.asarray(t, dtype=float)
+        return jnp.broadcast_to(jnp.asarray(self._Q_fn(t, values), dtype=float), t.shape)
 
 
 def written_clock(feed: InfluentSeries | InfluentExpression) -> str | None:

@@ -288,6 +288,7 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── design_flow.py           # DesignFlowWarning: a feed far from plant.design_flow
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM

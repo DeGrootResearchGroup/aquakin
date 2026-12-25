@@ -27,6 +27,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
@@ -1062,6 +1063,7 @@ def steady_state(
     check_start_finite(self, params, y0)
     check_solve_start(self, params)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
+    warn_far_from_design_flow(self, float(influent_time), None)
     t = jnp.asarray(float(influent_time))
     if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
         self._recycle._refuse_closed_loops(t, params, self._split_state(y0))

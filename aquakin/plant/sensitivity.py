@@ -54,6 +54,7 @@ from aquakin.integrate.seam import (
     _validate_dgsm_ranges,
 )
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
@@ -1095,6 +1096,7 @@ def solve_sensitivity(
     if t_eval is not None:
         validate_t_eval(t_eval, t0, t1)
     warn_if_outside_records(plant.influents, t0, t1, plant.time_unit)
+    warn_far_from_design_flow(plant, t0, t1)
     t0a = jnp.asarray(t0)
 
     # Cached recycle / flow maps (state-invariant for fixed-pump plants): run

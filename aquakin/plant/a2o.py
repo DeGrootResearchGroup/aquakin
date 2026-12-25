@@ -358,7 +358,9 @@ def _add_a2o_zones(plant: Plant, model: CompiledModel, conditions) -> None:
         )
 
 
-def _wire_a2o(plant: Plant, model: CompiledModel, Qr: float, ferric: FerricDose | None) -> None:
+def _wire_a2o(
+    plant: Plant, model: CompiledModel, Qr: float, Q_design: float, ferric: FerricDose | None
+) -> None:
     """Add the underflow splitter (RAS ``Qr`` + wastage) and the optional ferric
     dose, connect the A²O flowsheet and set its endpoints and named streams."""
     n_aer = len(A2O_AEROBIC_VOLUMES)
@@ -403,6 +405,7 @@ def _wire_a2o(plant: Plant, model: CompiledModel, Qr: float, ferric: FerricDose 
     # Canonical entry / exit endpoints.
     plant.influent_endpoint = "front_mix.fresh"
     plant.effluent_endpoint = "clarifier.overflow"
+    plant.design_flow = Q_design
 
     # Semantic stream shortcuts.
     register_recycle_streams(
@@ -516,5 +519,5 @@ def build_a2o(
     # ----- Secondary clarifier (Takács 1-D settler, or the fast IdealClarifier) -----
     _add_a2o_clarifier(plant, model, Q_underflow, use_takacs)
 
-    _wire_a2o(plant, model, Qr, ferric)
+    _wire_a2o(plant, model, Qr, Q_avg, ferric)
     return plant

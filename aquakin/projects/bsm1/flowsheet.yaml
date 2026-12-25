@@ -257,3 +257,4 @@ streams:
   wastage: underflow_split.waste
 influent_endpoint: inlet_mix.fresh
 effluent_endpoint: clarifier.overflow
+design_flow: 18446.0

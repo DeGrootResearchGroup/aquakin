@@ -25,6 +25,7 @@ from aquakin.core.temperature import from_kelvin
 from aquakin.core.tracing import is_traced
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
+from aquakin.plant.design_flow import design_flow_finding
 from aquakin.plant.influent import influent_peaks
 from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.mineral_check import check_plant_minerals
@@ -158,9 +159,10 @@ def _held_temperatures(plant, params) -> dict:
 def plant_warnings(plant) -> list[str]:
     """What a solve of ``plant`` at its default parameters would warn about that
     can be told without solving it, for ``Plant.check``: the temperature of a
-    digester held at its own ``T``, and each influent's concentrations."""
+    digester held at its own ``T``, a feed far from the design flow, and each
+    influent's concentrations."""
     held = _held_temperatures(plant, plant.default_parameters())
-    findings = [temperature_blind_digesters(held.values())]
+    findings = [temperature_blind_digesters(held.values()), design_flow_finding(plant)]
     for name, influent in plant.influents.items():
         peaks = influent_peaks(influent)
         findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
