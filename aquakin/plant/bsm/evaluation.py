@@ -62,6 +62,7 @@ from aquakin.plant.metrics import (
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -346,6 +347,7 @@ def evaluate_bsm2(
     BSM2Evaluation
         EQI, OCI and all component terms.
     """
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     if effluent_port is None:
         effluent_port = plant.effluent_endpoint or (
@@ -584,6 +586,7 @@ def evaluate_bsm1(
     BSM1Evaluation
         EQI, OCI and all component terms.
     """
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     roles = {
         "effluent": effluent_port,
@@ -675,6 +678,7 @@ def direct_n2o_emission(
         time unit; on a plant without one (``plant.time_unit`` is ``None``), kg N
         per unit of its clock.
     """
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     reactors = mixed_reactors(plant)
     # Reactors whose model resolves the dissolved N₂O state.

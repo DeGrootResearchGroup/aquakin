@@ -23,13 +23,14 @@ from aquakin.core.methanogens import (
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.spec import check_spec
+from aquakin.plant.state_checks import check_solve_start
 
 T_35C = 308.15
 FEED = {"X_ch": 10.0, "X_pr": 13.0, "X_li": 7.0, "X_I": 15.0, "S_IC": 0.04, "S_IN": 0.03, "S_cat": 0.04}
 
 
-def _names(model, T):
-    return [p.name for p in temperature_blind_producers(model, T)]
+def _names(model):
+    return [p.name for p in temperature_blind_producers(model)]
 
 
 RUNS = {
@@ -73,7 +74,7 @@ def corrected(tmp_path_factory):
 def test_adm1s_hydrogen_consumers_do_not_follow_the_temperature(adm1):
     """Only h2 is named: the acetate consumers change with T through the free
     ammonia that inhibits them, and grow faster in the cold, not slower."""
-    assert _names(adm1, T_35C - 10.0) == ["h2"]
+    assert _names(adm1) == ["h2"]
     fields = adm1.default_conditions()
     C, params = adm1.default_concentrations(), adm1.default_parameters()
     i = adm1.reaction_names.index("uptake_acetate")
@@ -85,7 +86,7 @@ def test_adm1s_hydrogen_consumers_do_not_follow_the_temperature(adm1):
 def test_a_factor_written_in_the_rates_counts_as_following(corrected):
     """No declared correction, but the rate changes, so nothing is named."""
     assert not corrected.temperature_corrections
-    assert _names(corrected, T_35C - 10.0) == []
+    assert _names(corrected) == []
 
 
 @pytest.mark.parametrize("run", RUNS)
@@ -174,3 +175,23 @@ def test_a_place_without_a_readable_temperature_is_skipped(adm1):
     jax.grad(f)(298.15)
     assert said == [None]
     assert temperature_blind_digesters([("unit 'd'", adm1, {"T": 298.15}, 0)]) is not None
+
+
+def test_a_model_is_probed_once_and_again_when_its_defaults_change(adm1, monkeypatch):
+    """The probe runs the rates uncompiled, far slower than the solve it goes
+    with, so only the first solve pays for it. An edited default is probed anew:
+    without the hydrogen consumers' growth there is nothing to compare."""
+    model = dataclasses.replace(adm1)
+    calls = []
+    rates = type(model).rates
+    monkeypatch.setattr(type(model), "rates",
+                        lambda self, *a: (calls.append(1), rates(self, *a))[1])
+    plant = _digester_plant(model, 298.15)
+    params = plant.default_parameters()
+    for _ in range(3):
+        with pytest.warns(DigesterTemperatureWarning):
+            check_solve_start(plant, params)
+    assert len(calls) == 2  # the default temperature and the cooler one, once
+    changed = model.default_parameters().at[model.param_index["k_m_h2"]].set(0.0)
+    monkeypatch.setattr(model, "_default_parameters", changed)
+    assert _names(model) == [] and len(calls) == 4

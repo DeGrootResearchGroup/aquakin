@@ -157,8 +157,9 @@ class PlantSolution:
         saved state. A normal numerical transient, not a solver/model error;
         clip with ``jnp.maximum(state, 0.0)`` for display if needed.
     plant : Plant
-        The plant that produced this solution; retained for accessor
-        methods.
+        The plant this solution is read with: a copy of the plant that was
+        solved, as it was then, so an edit of that plant changes nothing read
+        from here (:mod:`aquakin.plant.solved_plant`).
     events_log : list of (float, str), optional
         When the solve used ``events=``, the fired events in order as
         ``(time, name)``. ``None`` for a plain solve.
@@ -178,6 +179,11 @@ class PlantSolution:
         from the solve's start to each saved time, integrated on the solver's
         own steps (:class:`~aquakin.plant.boundary_flux.BoundaryFlux`);
         :meth:`Plant.mass_balance` reads it. ``None`` otherwise.
+    _design : dict, optional
+        The influent override the states were solved under
+        (:func:`~aquakin.plant.sensitivity.operating_design`), which the stream reconstruction applies
+        too. Set by the forward sensitivity to operating scales; ``None``, the
+        influents as recorded, on every other solution.
     """
 
     t: jnp.ndarray
@@ -187,6 +193,7 @@ class PlantSolution:
     _requested_time_unit: str | None = None
     params: jnp.ndarray | None = None
     boundary_flux: BoundaryFlux | None = None
+    _design: dict | None = None
 
     @property
     def time_unit(self) -> str | None:

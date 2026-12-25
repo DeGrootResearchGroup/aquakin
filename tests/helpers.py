@@ -325,6 +325,17 @@ def load_model_file(path):
 N2_COD_PER_N = -24.0 / 14.0
 
 
+def published_set(model, name):
+    """A shipped published parameter set, by its model and name."""
+    return next(s for s in aquakin.parameter_sets(model) if s.name == name)
+
+
+def published_values(model, name):
+    """The values of a published parameter set as the paper gives them, at the
+    temperature it gives them for: ``{parameter: value}``."""
+    return {k: v.value for k, v in published_set(model, name).values.items()}
+
+
 def write_study(project: Path, name: str, study: dict) -> Path:
     """Write ``studies/<name>/study.yaml`` of ``project`` holding ``study`` and
     return the study folder."""
