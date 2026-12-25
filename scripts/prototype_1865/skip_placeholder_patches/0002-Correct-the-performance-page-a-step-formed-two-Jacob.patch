@@ -1,7 +1,7 @@
 From fb41d82ca41b99ad138008e4c4890066118a3344 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 07:24:00 +0000
-Subject: [PATCH 2/2] Correct the performance page: a step formed two
+Subject: [PATCH 2/3] Correct the performance page: a step formed two
  Jacobians, and now forms one
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

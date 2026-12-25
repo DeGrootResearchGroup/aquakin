@@ -1,0 +1,53 @@
+From ace272b3062d40e4a9255d2917f582e91816ebb3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 15:17:46 +0000
+Subject: [PATCH 3/3] Trace the stage Jacobian once when choosing whether to
+ form it
+
+Tracing it for its shapes and again for the branch made a first solve
+0.2-0.4 s slower.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ aquakin/integrate/_solver.py | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/aquakin/integrate/_solver.py b/aquakin/integrate/_solver.py
+index f4e98df..7301e38 100644
+--- a/aquakin/integrate/_solver.py
++++ b/aquakin/integrate/_solver.py
+@@ -25,6 +25,7 @@ import lineax as lx
+ import numpy as np
+ import optimistix as optx
+ from diffrax._root_finder._verychord import _small as _chord_small
++from jax.extend import core as jex_core
+ from jax.typing import ArrayLike
+ 
+ from aquakin.core.model import CompiledModel
+@@ -1070,7 +1071,13 @@ class StageChord(diffrax.VeryChord):
+             static[:] = [rest]
+             return arrays
+ 
+-        shapes = jax.eval_shape(formed)
++        # Traced once: its shapes for the other branch, and its program for this
++        # one, since tracing the Jacobian is a visible share of a first solve.
++        traced, shapes = jax.make_jaxpr(formed, return_shape=True)()
++
++        def replayed():
++            leaves = jex_core.jaxpr_as_fun(traced)()
++            return jax.tree.unflatten(jax.tree.structure(shapes), leaves)
+ 
+         def identity():
+             # A function operator, not lineax's identity one, which is tagged
+@@ -1083,7 +1090,7 @@ class StageChord(diffrax.VeryChord):
+                 lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
+             )
+ 
+-        return eqx.combine(jax.lax.cond(args[1] == 0, identity, formed), static[0])
++        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+ 
+     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
+         """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
+-- 
+2.43.0
+
