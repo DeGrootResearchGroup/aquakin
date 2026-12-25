@@ -114,8 +114,9 @@ def test_saving_does_not_drop_a_changed_value(tmp_path):
     assert not path.exists()
 
 
-def test_a_unit_that_names_no_model_leaves_the_settings_for_the_reader():
+def test_a_unit_that_names_no_model_is_what_the_reader_reports():
+    """The former settings cannot be compared then, and are not the problem."""
     spec = _saved()
     del spec["units"]["digester"]["model"]
-    with pytest.raises(SpecError):
+    with pytest.raises(SpecError, match=r"units\.digester: 'model' is required"):
         _open(spec)
