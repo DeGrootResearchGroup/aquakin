@@ -2,8 +2,11 @@
 
 **Verified in part**: against the BSM2 digester benchmark's steady state, to
 its published precision; not yet rate by rate. **Validated in the literature**
-at full scale with its default constants (Shang et al. 2005); no comparison
-with measurements here yet.
+at full scale with its default constants (Shang et al. 2005). **Compared here
+with laboratory digesters, and missed**: fitted at retention times of 20 to
+12 days, it predicts the methane and alkalinity at 10 and 7 days, but not the
+volatile fatty acids, the pH or, at 7 days, the effluent COD. No full-scale
+comparison here.
 
 IWA Anaerobic Digestion Model No. 1 (Batstone et al. 2002), in the BSM2
 implementation of Rosen & Jeppsson (2006). Part of
@@ -39,29 +42,109 @@ per kg of volatile solids destroyed) are about a tenth of what a COD balance
 gives, so the gas comparison is of the paper's own figures. Batstone et al.
 (2015) review the research that followed ADM1's publication.
 
+Batstone & Keller (2003) ran ADM1 with its suggested constants at two
+industrial sites, a paper mill's upflow sludge-blanket reactor and a digester
+at a gelatine plant. At the paper mill they compare the gas flow over six
+months in a figure; the acetate prediction was "quite poor" until its
+half-saturation constant was raised from 0.15 to 2 kg COD/m³, which they put
+down to slow diffusion into the granules.
+
 ### In aquakin
 
-No comparison with measurements here.
+**A laboratory test at shorter retention times: missed.** Izzett et al. (1992)
+digested primary sludge in a stirred 14 L digester at 37 °C and five retention
+times (printed in Sötemann et al. 2005). Four constants were fitted to the
+results at 20, 15 and 12 days: one hydrolysis rate, the biodegradable share of
+the feed, the acetate half-saturation constant and the nitrogen content of the
+inerts. The model then predicted 10 and 7 days. The rules and the pass marks
+were written down before the first run, and the predictions before the results
+at 10 and 7 days were read. The trivial rule beside it assumes that nothing
+changes from the fitted retention times.
+
+| Quantity | Measured, 10 / 7 d | `adm1` | Trivial rule | Pass mark | Outcome |
+|---|---|---|---|---|---|
+| Effluent COD (g/L) | 20.5 / 23.6 | 18.5 / 20.5 | 18.9 / 20.1 | 10 % | **missed** at 7 d (−13 %) |
+| Methane (g COD/d) | 33.2 / 47.0 | 31.1 / 45.5 | 34.9 / 53.0 | 10 % | met |
+| Volatile fatty acids (mg COD/L) | 28 / 50 | 104 / 164 | 26 / 26 | factor of 2, or 50 | **missed** |
+| pH | 7.11 / 7.12 | 6.90 / 6.82 | 7.16 / 7.16 | 0.15 | **missed** |
+| Alkalinity (mg CaCO₃/L) | 1951 / 1882 | 2067 / 1837 | 2044 / 2044 | 15 % | met |
+| Ammonium (mg N/L) | 404 / 511 | 437 / 388 | 427 / 423 | 10 % | no test; −24 % at 7 d |
+
+Effluent COD with methane, volatile fatty acids, and pH with alkalinity were
+the three groups that counted, and none passes as a whole. Ammonium did not
+count, because the model and the trivial rule predict nearly the same. For the
+fatty acids and the pH the trivial rule is nearer than the model.
+
+What the fit does and does not say:
+
+- The fatty acids and pH are already missed at 20 to 12 days (53–85 against
+  23–28 mg COD/L, and about 0.2 pH units low), so these are not failures of
+  the prediction to shorter times alone.
+- The acetate half-saturation constant ended on the lowest value allowed,
+  0.04 kg COD/m³: the data ask for less fatty acid than the model
+  leaves anywhere in the published range. It is not an estimate of that constant.
+- The hydrolysis rate (1.6 1/d) is not identified. It trades off against the
+  biodegradable share (0.67), so neither should be reused.
+
+Explanations found after the scoring, which change no result:
+
+- The printed pH does not agree with the printed alkalinity and gas
+  composition, which at equilibrium give about 6.9 at every retention time,
+  close to the model. Sötemann et al. (2005) report the same inconsistency and
+  trust the pH least, because carbon dioxide escapes on sampling.
+- Most of the excess fatty acid is propionate, butyrate and valerate, whose
+  constants were not fitted.
+- The measured COD balance closes at 108 % at both 10 and 7 days. The model
+  conserves COD, so it cannot match the effluent COD and the methane exactly
+  at once.
+
+With the shipped constants the same feeds acidify the digester at all five
+retention times (see the first limit).
 
 ## Calibration checks
 
-None.
+None beyond the fit above.
 
 ## Limits
 
+- **Set the nitrogen content of the inerts from your sludge when you build a
+  feed by hand.** The shipped `N_I`, 0.06 g N/g COD, is the BSM2 benchmark's
+  value, raised from the original ADM1's 0.028 to match the benchmark's `asm1`
+  (Rosen & Jeppsson 2006). Inside a BSM2-type plant that is consistent. In a
+  feed built from measured primary sludge, with about a third of the COD
+  inert, it can assign nearly all the organic nitrogen to the inerts and leave
+  almost none for protein. The ammonium and alkalinity then come out too low
+  and the model digester acidifies, to about pH 4 with no methane, without a
+  warning. Baquerizo et al. (2021) use 0.038 for primary sludge. Check that
+  the feed's protein is positive and that the predicted ammonium is near the
+  measured one.
 - Verified on the benchmark's steady state only, at 35 °C.
 
 ## Sources
 
+- Baquerizo, G., Fiat, J., Buffiere, P., Girault, R. & Gillot, S. (2021).
+  Modelling the dynamic long-term performance of a full-scale digester treating
+  sludge from an urban WRRF using an extended version of ADM1. *Chem. Eng. J.*
+  423, 128870.
 - Batstone, D.J. et al. (2002). *Anaerobic Digestion Model No. 1 (ADM1).* IWA
   Scientific and Technical Report No. 13.
+- Batstone, D.J. & Keller, J. (2003). Industrial applications of the IWA
+  anaerobic digestion model No. 1 (ADM1). *Water Sci. Technol.* 47(12),
+  199–206.
 - Batstone, D.J., Puyol, D., Flores-Alsina, X. & Rodríguez, J. (2015).
   Mathematical modelling of anaerobic digestion processes: applications and
   future needs. *Rev. Environ. Sci. Biotechnol.* 14.
 - Gernaey, K.V. et al. (2014). *Benchmarking of Control Strategies for
   Wastewater Treatment Plants.* IWA Scientific and Technical Report No. 23.
+- Izzett, H.B., Wentzel, M.C. & Ekama, G.A. (1992). *The Effect of Thermophilic
+  Heat Treatment on the Anaerobic Digestibility of Primary Sludge.* Research
+  Report W76, Department of Civil Engineering, University of Cape Town.
 - Rosen, C. & Jeppsson, U. (2006). *Aspects on ADM1 Implementation within the
   BSM2 Framework.* Lund University.
 - Shang, Y., Johnson, B.R. & Sieger, R. (2005). Application of the IWA
   Anaerobic Digestion Model (ADM1) for simulating full-scale anaerobic sewage
   sludge digestion. *Water Sci. Technol.* 52(1–2), 487–492.
+- Sötemann, S.W., van Rensburg, P., Ristow, N.E., Wentzel, M.C., Loewenthal,
+  R.E. & Ekama, G.A. (2005). Integrated chemical/physical and biological
+  processes modelling. Part 2: anaerobic digestion of sewage sludges. *Water
+  SA* 31(4).
