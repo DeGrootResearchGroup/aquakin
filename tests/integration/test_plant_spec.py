@@ -828,7 +828,7 @@ def _with_translator(spec, **change):
         ({"bogus": 1}, "'bogus' is not a setting of translator asm1_to_adm1"),
         ({"strict": 1}, "translator setting 'strict' has the wrong type"),
         ({"frlixs": "x"}, "translator setting 'frlixs' has the wrong type"),
-        ({"fnaa": 0.098}, "'fnaa' is no longer a translator setting.*'fnaa' by N_aa of ADM1"),
+        ({"fnaa": 0.12}, "'fnaa' is 0.12 here and 0.098 in the models"),
         ({"pH_adm": [7.0]}, "translator setting 'pH_adm' has the wrong type"),
     ],
 )

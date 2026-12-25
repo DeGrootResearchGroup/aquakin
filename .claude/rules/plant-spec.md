@@ -164,7 +164,11 @@ attributes must mirror the constructor arguments for this to work) plus the
 aquakin version, so a later change of default cannot change a saved plant.
 Connections are `"unit.port -> unit.port"` or `{from, to, translator: {kind,
 ...}, seed: {Q, T, concentrations}}`; a seed is written in the **destination**
-unit's model (it stands for the stream arriving after any translator). A `kind:
+unit's model (it stands for the stream arriving after any translator). **A setting
+removed from a translator still arrives in saved files**: `former_settings.py`
+drops one whose value the models now give and refuses any other, for every reader
+of a spec (`from_spec`, `spec_inputs`, `write_spec`), so a save never loses a
+value silently. A `kind:
 influent` unit is an `InfluentSeries` wired with `add_influent`: constant
 (`Q`/`T`/`composition`) or a `series` table file (`read_influent_table`, which
 records the file on the series; `write_influent_table` round-trips bit for bit)
