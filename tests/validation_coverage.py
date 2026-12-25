@@ -70,14 +70,15 @@ CALIBRATION_PREFIX = "test_calibration_check"
 
 # What a ``verifies`` mark compares the model against: its published equations
 # rate by rate (``tests/unit/test_*_published_rhs.py``), a benchmark's reference
-# simulation of the whole model, or another shipped model it must reproduce
-# where they coincide. Every kind states its scope, so a check of one part of a
+# simulation of the whole model, another shipped model it must reproduce where
+# they coincide, or an independent program's implementation of the same model. Every kind states its scope, so a check of one part of a
 # model (a closed form, a benchmark of one output) does not make it verified
 # without saying what it leaves out (#1739, step 5).
 VERIFY_KINDS = {
     "published_equations": "every rate, coefficient and dC/dt against the paper's equations",
     "benchmark": "a published benchmark's reference simulation of the model",
     "another_model": "another shipped model it must reproduce where they coincide",
+    "another_simulator": "an independent program's recorded results for the same model",
 }
 #: ``scope=`` of a ``verifies`` mark: ``"full"``, or ``"partial: <what is not checked>"``.
 FULL = "full"
