@@ -84,6 +84,7 @@ aquakin/
 │   │   ├── speciation.py            # speciation block -> derived pH condition fn
 │   │   ├── ion_pairs.py             # aqueous ion pairs (CaCO3, MgHPO4, ...): the constant library
 │   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
+│   │   ├── mineral_seeds.py         # the solids that precipitate only onto themselves
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines
 │   │   ├── precipitation.py         # precipitation block -> derived SI_/R_ condition fn
@@ -269,9 +270,11 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, layouts, RHS assembly,
+│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
 │   │   │                            #   stream reconstruction; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
+│   │   ├── layout.py                # Connection; the evaluation order, state and parameter
+│   │   │                            #   layouts, as immutable values built from the flowsheet
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders

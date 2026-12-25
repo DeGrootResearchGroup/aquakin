@@ -21,3 +21,5 @@ the one a task needs. A new note gets a row here.
 | `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
 | `.claude/notes/test-memory-log.md` | the per-module release of compiled programs in the tests and the integration job's `-n 4`: memory and wall time per shard, with and without it |
 | `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
+| `.claude/notes/full-scale-data-survey.md` | full-scale data for `asm1` and `adm1` (#1742): each plant checked, what it lacks and what to ask its authors for; why gas from a stable digester cannot test `adm1` |
+| `.claude/notes/adm1-izzett-protocol.md` | the frozen protocol of the `adm1` retention-time test (Izzett et al. 1992): feed, fitted constants, bars and verdict rule, committed before the run |
