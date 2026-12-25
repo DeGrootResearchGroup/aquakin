@@ -120,6 +120,7 @@ def test_a_study_not_running_has_no_run(project):
         "has_results": False,
         "reasons": [],
         "notes": [],
+        "warnings": None,
         "running": None,
     }
 
