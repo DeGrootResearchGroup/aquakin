@@ -22,6 +22,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
@@ -32,6 +33,7 @@ from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
+from aquakin.plant.units import unit_model
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -199,7 +201,7 @@ def run_to_steady_state(
     )
     t_final = float(sol.t[-1])
     state = sol.state[-1]
-    return self._steady_forward_result(
+    result = self._steady_forward_result(
         state,
         self.derivative(state, params, t=t_final),
         t_final,
@@ -210,6 +212,33 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
+    _warn_past_store_limits(self, state, sol.params, stacklevel=2)
+    return result
+
+
+def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
+    """``(converged, iterations, residual)`` of a PTC result as Python values,
+    or ``None`` under an outer ``jit`` / ``grad`` trace, where they are traced
+    and ``bool(...)`` raises."""
+    try:
+        return bool(res.converged), int(res.iterations), float(res.residual)
+    except jax.errors.ConcretizationTypeError:
+        return None
+
+
+def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
+    """:func:`~aquakin.core.populations.warn_past_store_limits` over the
+    concentration units of a returned plant ``state``, each read at its own
+    slice of ``params``. Called on concrete results only."""
+    states = self._split_state(jnp.asarray(state))
+    places = []
+    for name in self._unit_order:
+        unit = self.units[name]
+        model = unit_model(unit)
+        if model is not None and self._is_concentration_unit(unit):
+            C = states[name][: model.n_species]
+            places.append((f"unit '{name}'", model, C, self._params_for_unit(name, params)))
+    warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
 
 
 def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> None:
@@ -1072,9 +1101,11 @@ def steady_state(
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
-        # the non-converged PTC result is returned as it is.
+        # the non-converged PTC result is returned as it is. Either is checked
+        # against the models' declared store limits.
+        result = None
         if not converged:
-            fb = self._steady_fallback_ladder(
+            result = self._steady_fallback_ladder(
                 rhs,
                 params,
                 y0,
@@ -1089,15 +1120,16 @@ def steady_state(
                 design=design,
                 **ptc,
             )
-            if fb is not None:
-                return fb
-        return SteadyStateResult(
-            state=state,
-            converged=converged,
-            method="ptc",
-            iterations=iterations,
-            residual=residual,
-        )
+        if result is None:
+            result = SteadyStateResult(
+                state=state,
+                converged=converged,
+                method="ptc",
+                iterations=iterations,
+                residual=residual,
+            )
+        _warn_past_store_limits(self, result.state, params, stacklevel=3)
+        return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
     # (see ``_cached_steady_forward``); the others keep ``solve_steady_state``.
@@ -1121,15 +1153,10 @@ def steady_state(
     )
 
     # Eager use gets concrete diagnostics and the forward fallback; under an
-    # outer trace ``bool(...)`` raises, so we keep the traced values and skip
-    # the (un-jittable) fallback branch.
-    try:
-        converged = bool(res.converged)
-        iterations = int(res.iterations)
-        residual = float(res.residual)
-    except jax.errors.ConcretizationTypeError:
-        # Under an outer jit/grad trace the diagnostics are traced values;
-        # return them as-is and skip the (un-jittable) fallback branch.
+    # outer trace the traced values are returned as they are, skipping the
+    # (un-jittable) fallback.
+    diagnostics = _concrete_diagnostics(res)
+    if diagnostics is None:
         return SteadyStateResult(
             state=res.state,
             converged=res.converged,
@@ -1137,5 +1164,4 @@ def steady_state(
             iterations=res.iterations,
             residual=res.residual,
         )
-
-    return finish(res.state, converged, iterations, residual)
+    return finish(res.state, *diagnostics)

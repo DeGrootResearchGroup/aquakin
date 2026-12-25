@@ -7,6 +7,7 @@ found by the secant method, each steady state warm-started from the last: only
 plant parameters change, so nothing recompiles.
 """
 
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -73,7 +74,7 @@ class ImplicitEuler:
     A biomass that is ``ABSENT`` from every tank at the start stays absent:
     rounding in the linear solves otherwise seeds it, and over a long run it can
     grow into a different steady state.
-    One instance compiles once for its plant.
+    One instance compiles once for its plant; ``at_tolerances`` shares it.
     """
 
     plant: object
@@ -89,6 +90,12 @@ class ImplicitEuler:
 
         self._rhs = jax.jit(rhs)
         self._jacobian = jax.jit(jax.jacfwd(rhs))
+
+    def at_tolerances(self, rtol, atol):
+        """The same run at other tolerances, sharing what this one compiled."""
+        other = copy.copy(self)
+        other.rtol, other.atol = rtol, atol
+        return other
 
     def _step(self, y, h, jacobian, params):
         """One step of ``h`` from ``y``, or None if Newton does not converge."""

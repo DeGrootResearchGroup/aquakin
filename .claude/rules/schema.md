@@ -185,10 +185,10 @@ shipped model is: `docs/model_catalog.md`.
   `tests/integration/test_population_invariants.py` finds a biomass from the
   rates and fails on one the block does not declare. The rates must never read
   the block: it is metadata.
-- `may_produce` lists only the oxidized nitrogen a nitrifier makes; a
-  heterotroph or a PAO lists none, so the test fails if it oxidizes nitrogen.
+- `may_produce` lists only the oxidized nitrogen a nitrifier makes (a heterotroph or PAO, none).
 - **Read biomass and stores from `model.populations`, never from a list of
-  species names.**
+  species names**; a store's maximum ratio too (`store_limits`, checked by every
+  steady solver through `core.populations.warn_past_store_limits`).
 
 ## `phase:`
 
