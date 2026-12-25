@@ -157,9 +157,12 @@ def test_only_digesters_are_checked(asm1, plantwide_core):
 
 
 def test_the_digester_is_found_as_before(adm1):
-    """``digester_unit_name`` now reads the shared predicate: an ADM1 digester
-    is still the plant's digester."""
-    assert digester_unit_name(_adm1_digester(adm1)) == "dig"
+    """An ADM1 digester is the plant's digester (``digester_unit_name``, which
+    finds the unit whose ADM1 headspace ``digester_gas`` can read), and the
+    digester the warning checks (``is_digester``)."""
+    plant = _adm1_digester(adm1)
+    assert digester_unit_name(plant) == "dig"
+    assert is_digester(plant.units["dig"])
 
 
 def test_tanks_in_series_without_producers_warn_per_cell(adm1):
