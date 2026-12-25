@@ -97,7 +97,7 @@ def test_other_tolerances_share_the_compiled_plant(tank):
 def test_the_full_scale_balance_closes_at_rest_and_sees_a_loss(asm2d):
     """``fs.imbalances`` over a day of a tank at rest, and of the same day by a run
     that loses 1 % of what the tank holds each quarter."""
-    feed = {"SF": 200.0, "XS": 100.0, "SNH4": 30.0, "SPO4": 6.0, "SALK": 7.0, "XH": 20.0, "XAUT": 1.0}
+    feed = {"SF": 200.0, "XS": 100.0, "SNH4": 30.0, "SPO4": 6.0, "SALK": 0.007, "XH": 20.0, "XAUT": 1.0}
     plant = tank_plant(asm2d, feed, Aeration(kla=120.0, do_sat=8.0, species="SO2"))
     params = plant.default_parameters()
     run = ImplicitEuler(plant).at_tolerances(**fs.PRECISE)
