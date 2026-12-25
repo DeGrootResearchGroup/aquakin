@@ -424,6 +424,11 @@ class InfluentSeries:
         T_arr = None if T is None else jnp.full((2,), float(T))
         return cls(t=t, Q=Q_arr, C=C_arr, model=model, T=T_arr, units=units)
 
+    def flow_varies(self) -> bool:
+        """Whether the flow differs between samples. A traced flow cannot be
+        read, so it counts as varying."""
+        return _differs(self.Q)
+
     def in_time_unit(self, time_unit: str | None) -> InfluentSeries:
         """This series with ``t`` and ``Q`` expressed in ``time_unit``.
 
@@ -1362,6 +1367,12 @@ class InfluentExpression:
                 (self.model.species_index[species], read(value, f"species '{species}'", scale))
             )
 
+    def flow_varies(self) -> bool:
+        """Whether the flow is an expression that reads ``t``: one over named
+        constants alone is constant in time, like a number."""
+        assert self.constants is not None, "__post_init__ makes it a dict"
+        return "t" in time_expression_reads(self.Q, tuple(self.constants), what="the flow")
+
     def in_time_unit(self, time_unit: str | None) -> InfluentExpression:
         """This influent read on the clock ``time_unit``.
 
@@ -1524,10 +1535,15 @@ def declare_clock(series: InfluentSeries, time_unit: str | None) -> InfluentSeri
 def _varies_in_time(series: InfluentSeries) -> bool:
     """Whether the record's flow, concentrations or temperature differ between
     samples. A traced record cannot be inspected, so it counts as varying."""
-    arrays = [a for a in (series.Q, series.C, series.T) if a is not None]
-    if any(is_traced(a) for a in arrays):
+    return any(_differs(a) for a in (series.Q, series.C, series.T) if a is not None)
+
+
+def _differs(samples) -> bool:
+    """Whether an array differs between samples (its rows); a traced one counts."""
+    if is_traced(samples):
         return True
-    return any(bool(np.any(np.asarray(a) != np.asarray(a)[:1])) for a in arrays)
+    values = np.asarray(samples)
+    return bool(np.any(values != values[:1]))
 
 
 def warn_if_outside_records(

@@ -33,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 
+from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import influent_stream
 from aquakin.plant.streams import Stream, make_scalars
@@ -668,6 +669,11 @@ class RecycleResolver:
         of whichever is constant; a varying map is re-probed every RHS. Concrete-
         only (the comparison is data-dependent); runs once per plant. No recycle
         edges -> trivially constant.
+
+        The comparison is at one time, so it cannot see a map that moves with
+        the influent. The influent's flow sets the mixing weights of a loop of
+        stateless units, so when it varies a map is reused only if it is zero
+        for every flow (:meth:`_passes_through`).
         """
         if not self.plant._recycle_conns:
             self._recycle_map_constant = True
@@ -676,6 +682,11 @@ class RecycleResolver:
         if self.has_scheduled_setpoints():
             self._recycle_map_constant = False
             self._recycle_T_map_constant = False
+            return
+        if any(influent.flow_varies() for influent in self.plant.influents.values()):
+            through_C, through_T = self._passes_through(t, y0, params_full)
+            self._recycle_map_constant = not through_C
+            self._recycle_T_map_constant = not through_T
             return
 
         keys = self.plant._recycle_keys
@@ -723,6 +734,34 @@ class RecycleResolver:
             self._recycle_T_map_constant = True  # no T carried
         else:
             self._recycle_T_map_constant = bool(_max_dev(1) <= rtol)
+
+    def _passes_through(self, t, y0, params_full) -> tuple[bool, bool]:
+        """Whether a recycle's concentrations, and its temperature, can reach a
+        recycle again within one sweep: whether ``M``, and ``MT``, can be nonzero.
+
+        A tank breaks the loop, since its outlet is its state; a loop of
+        stateless units (a mixer and a splitter, a thickener's return) does not.
+        Read from the structure of the sweep
+        (:func:`~aquakin.core.jacobian_pattern.jacobian_pattern`), with the
+        flows, states, parameters and time as unknowns, so ``False`` holds for
+        all of them. A probe could not say that: it sees one flow at a time.
+        """
+        keys = self.plant._recycle_keys
+        states = self.plant._split_state(y0)
+        signals = self.plant._compute_signals(t, states, params_full)
+        flows = self._resolve_flows(t, params_full, states, signals=signals)
+        _, _, _, zeroC, zeroT, _ = self._recycle_context(t, states, params_full, flows, signals)
+
+        def sweep(seeds, t, y, params, flows, signals):
+            states = self.plant._split_state(y)
+            _, _, forward, _, _, _ = self._recycle_context(t, states, params, flows, signals)
+            return forward(*seeds)
+
+        pattern = jacobian_pattern(
+            sweep, (zeroC, zeroT), t, y0, params_full, {k: flows[k] for k in keys}, signals
+        ).pattern
+        n = sum(c.shape[0] for c in zeroC.values())
+        return bool(pattern[:n, :n].any()), bool(pattern[n:, n:].any())
 
     def flow_reads_signals(self) -> bool:
         """Whether any unit's flow rule reads the control-signal bus
