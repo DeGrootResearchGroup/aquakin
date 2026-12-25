@@ -60,7 +60,7 @@ from aquakin.plant.bsm.bsm1_instruments import (
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
 from aquakin.plant.control import PIController
 from aquakin.plant.cstr import Aeration, CSTRUnit
-from aquakin.plant.misread_constants import benchmark_constants
+from aquakin.plant.misread_constants import misread_benchmark_constants
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.units import unit_model
@@ -745,5 +745,5 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
     _wire_bsm1(plant, model, Qr)
     plant._parameter_defaults = _benchmark_defaults(model)
     if plant._parameter_defaults:
-        plant._defaults_hold_at = benchmark_constants(model.name, BSM2_ASM1_PARAMETERS)
+        plant._misread_defaults = misread_benchmark_constants(model, BSM2_ASM1_PARAMETERS)
     return plant

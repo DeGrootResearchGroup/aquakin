@@ -78,6 +78,7 @@ from aquakin.plant.layout import (
     build_topology,
     connections_by_unit,
 )
+from aquakin.plant.misread_constants import Misread
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
     PlantCheck as PlantCheck,
@@ -286,8 +287,8 @@ class Plant:
         self.effluent_endpoint: str | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
-        # The temperature (K) each of those defaults holds at, where it is known.
-        self._defaults_hold_at: dict[str, float] = {}
+        # Those the model reads at another temperature than they hold at.
+        self._misread_defaults: tuple[Misread, ...] = ()
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder

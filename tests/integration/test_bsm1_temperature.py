@@ -220,7 +220,8 @@ def test_a_run_given_constants_of_its_own_is_judged_by_those():
     """The textbook 20 degC values are read where they hold, so nothing is said
     of them; a run that replaces one benchmark value still has the others."""
     plant = _plant("asm1", T=288.15)
-    assert misread_constants(plant, plant.units["tank5"].model.default_parameters()) is None
+    textbook = plant.units["tank5"].model.default_parameters()
+    assert _temperature_warnings(lambda: _short(plant, params=textbook)) == []
     message = misread_constants(plant, plant.parameter_values({"asm1.muA": 0.42}))
     assert "muH" in message and "muA" not in message
 
@@ -249,6 +250,19 @@ def test_traced_parameters_cannot_be_read_and_are_left_alone():
         return params.sum()
 
     assert _temperature_warnings(lambda: run(plant.default_parameters())) == []
+
+
+def test_the_check_of_a_solve_does_not_rebuild_the_parameter_layout(monkeypatch):
+    """Every solve runs it, and a lookup by name rebuilds the layout: 8 ms of a
+    50 ms repeated solve."""
+    plant = _plant("asm1", T=288.15)
+    params = plant.default_parameters()
+
+    def rebuilt(self):
+        raise AssertionError("the check looked a parameter up by name")
+
+    monkeypatch.setattr(Plant, "_build_parameter_layout", rebuilt)
+    assert misread_constants(plant, params) is not None
 
 
 def test_the_set_is_not_written_twice_in_a_flowsheet():
