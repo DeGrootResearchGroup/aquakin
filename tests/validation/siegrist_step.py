@@ -91,6 +91,10 @@ STARTS = ((0.1, 0.1, 0.1), (0.5, 0.5, 0.5), (0.9, 0.9, 0.9))  # as shares of the
 SHIPPED = {"share": 0.60, "K_S_ac": 0.15, "K_S_pro": 0.10}
 SHIPPED_K_HYD = 10.0
 
+#: The ammonia pKa adm1 shipped with when the predictions were committed. It is set
+#: explicitly so that they stay reproducible: 0.0004 less moves acetate by 0.13 %.
+PKA_IN = 8.955
+
 QUANTITIES = ("gas", "acetate", "propionate")
 #: The stored grid; it holds both change times and every whole day.
 GRID = np.round(np.arange(0.0, ref.END + 0.05, 0.1), 1)
@@ -165,13 +169,14 @@ def feed(share, soluble=True, acids_as_cod=False):
 
 
 def parameters(K_S_ac, K_S_pro, N_I, k_hyd=K_HYD):
-    """``adm1``'s shipped parameters with the fitted ones, the hydrolysis rate and
-    the digester's size and pressure set."""
+    """``adm1``'s shipped parameters with the fitted ones, the hydrolysis rate,
+    the ammonia pKa and the digester's size and pressure set."""
     m = model()
     p, index = np.array(m.default_parameters()), m.param_index
     for name in HYDROLYSIS:
         p[index[name]] = k_hyd
     p[index["K_S_ac"]], p[index["K_S_pro"]], p[index["N_I"]] = K_S_ac, K_S_pro, N_I / 14.0
+    p[index["pKa_IN"]] = PKA_IN
     p[index["P_atm"]], p[index["V_gas"]] = P_TOTAL, V_HEADSPACE / 1000.0
     p[index["k_P"]] *= ref.V_LIQUID / 1000.0 / V_LIQ
     return jnp.asarray(p)
