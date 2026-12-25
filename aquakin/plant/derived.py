@@ -134,6 +134,10 @@ def settings(unit) -> dict:
     """The value of each field ``unit``'s constructor takes, by name, or of each
     public attribute it holds when it is not a dataclass.
 
+    A name starting with an underscore is state the object's owner derives (the
+    mask an SBR gives its settling model at each use), not a setting: comparing
+    it would read every use as an edit.
+
     Parameters
     ----------
     unit : object
@@ -146,7 +150,11 @@ def settings(unit) -> dict:
     """
     if not dataclasses.is_dataclass(unit):
         return {k: v for k, v in vars(unit).items() if not k.startswith("_")}
-    return {f.name: getattr(unit, f.name) for f in dataclasses.fields(unit) if f.init}
+    return {
+        f.name: getattr(unit, f.name)
+        for f in dataclasses.fields(unit)
+        if f.init and not f.name.startswith("_")
+    }
 
 
 def fields_snapshot(unit) -> object:

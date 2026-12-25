@@ -208,6 +208,20 @@ def test_an_option_assigned_compiles_again(simple_model, xla_compiles):
     assert len(xla_compiles) > before
 
 
+def test_a_repeated_sbr_solve_compiles_nothing(make_small_sbr_plant, xla_compiles):
+    """An SBR gives its settling model a species mask at every use, which is not
+    an edit: a second solve reuses the first one's program."""
+    plant = make_small_sbr_plant()
+
+    def solve():
+        return np.asarray(plant.solve((0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 4)).state)
+
+    first = solve()
+    compiled = len(xla_compiles)
+    np.testing.assert_array_equal(solve(), first)
+    assert len(xla_compiles) == compiled
+
+
 def test_a_setting_objects_field_or_array_edited_in_place_is_seen():
     """The record compares a setting object's fields and an array's values, so
     each differs after an edit in place, and a copy compares equal."""
