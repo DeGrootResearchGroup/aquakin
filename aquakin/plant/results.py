@@ -49,7 +49,8 @@ class PlantCheck:
         ``"unit.port"`` input ports with no stream wired into them. These are
         **errors**: the RHS sweep has no source for them, so the solve fails.
     dangling_outputs : list[str]
-        ``"unit.port"`` output ports consumed by no connection. Usually benign
+        ``"unit.port"`` output ports whose stream no unit takes (a sensor or
+        controller only reads it). Usually benign
         -- a terminal stream that leaves the plant (final effluent, wasted
         sludge, disposal cake, biogas) -- so they are reported for information,
         not flagged as errors.
