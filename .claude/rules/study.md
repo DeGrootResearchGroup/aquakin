@@ -56,11 +56,6 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   inputs changed; live: `spec_inputs` differ, with the changed key named;
   frozen: the run's fingerprint differs from the snapshot's) / `fresh`. A
   different aquakin version is a **note**, never stale (owner's decision).
-- **A changed default must not make a finished study stale.** `_study_fingerprint`
-  hashes every field of `_Study`, defaults included, so when a default changes or
-  a field is added, hash a setting the kind does not take (or that is unset) as
-  it was hashed before. `tests/integration/test_study_saved_by_0_6_0.py` checks
-  this on files 0.6.0 wrote; never regenerate its fixture.
 - **A run replaces results only when it succeeds** (owner's decision after a
   cancelled run left a study unrunnable): it writes into `results.partial/`,
   and only a finished run removes the old `results/` and renames. Without
