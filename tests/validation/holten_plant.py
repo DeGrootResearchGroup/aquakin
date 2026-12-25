@@ -18,7 +18,13 @@ from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
-from tests.validation.plant_steady import model_parameters, oxygen_species, steady_holding
+from tests.validation.plant_steady import (
+    ImplicitEuler,
+    model_parameters,
+    oxygen_species,
+    steady_holding,
+    with_values,
+)
 
 # --- Table 4: the SIMBA tanks (m3) ------------------------------------------------
 ANAEROBIC = (("An1", 87.5), ("An2", 87.5), ("An3", 80.5))
@@ -55,6 +61,27 @@ T_RECORDED = (10.0, 14.0)
 INFLUENT_COD = {"SF": 143.0, "SA": 71.0, "SI": 24.0, "XI": 86.0, "XS": 192.0}
 INFLUENT_TKN = 51.0
 INFLUENT_TP = 7.3
+#: The influent's nitrogen and phosphorus, three ways (issue #1840). Table 5
+#: measured Kjeldahl N and total P and the paper does not say how the simulation
+#: split them. Until 2026-12-24 only the third was used.
+#:
+#: - ``MEASURED_TOTALS``, judged against the measurements: ammonium 51 and
+#:   phosphate 7.3, the organics (``ORGANIC_CONTENTS``) with no N or P, so that
+#:   Table 5's totals hold.
+#: - ``AUTHORS_SIMULATION``, compared with the authors' simulation (Table 8):
+#:   ammonium 51 and phosphate 7.3 with the organics' N and P on top (about 64 g
+#:   N/m3 and 11.5 g P/m3). **Inferred**: Fig. 3 plots the influent at 51 and 7.3,
+#:   and its next point is the mix with the return flow at those values; the
+#:   paper does not state it.
+#: - ``GUIDELINE``: the totals less the organics' N and P, as the Dutch
+#:   characterization guideline the paper cites does it (Brdjanovic et al. 2000,
+#:   Table 2): ammonium 37 and phosphate 3.1.
+MEASURED_TOTALS = "measured totals"
+AUTHORS_SIMULATION = "as the authors' simulation appears to have used"
+GUIDELINE = "by the characterization guideline"
+INFLUENT_CASES = (MEASURED_TOTALS, AUTHORS_SIMULATION, GUIDELINE)
+#: ``asm2d_tud``'s N and P contents of the organics fed (SF, SI, XI, XS).
+ORGANIC_CONTENTS = ("iN_SF", "iN_SI", "iN_XI", "iN_XS", "iP_SF", "iP_SI", "iP_XI", "iP_XS")
 #: Alkalinity is not given: 5 mol HCO3/m3, in the model's kmol/m3.
 INFLUENT_ALKALINITY = 0.005
 #: The influent suspended solids: not given; the particulate COD at the
@@ -62,13 +89,21 @@ INFLUENT_ALKALINITY = 0.005
 TSS_PER_COD = 0.75
 
 
-def influent_composition(model, values):
-    """The influent at the constants ``values``: Table 6's COD, the ammonium
-    and orthophosphate that make Table 5's TKN and total phosphorus with the
-    organic N and P those constants give the COD."""
-    contents = model.composition(params=model_parameters(model, values))
-    organic_n = sum(float(contents[s].get("N", 0.0)) * c for s, c in INFLUENT_COD.items())
-    organic_p = sum(float(contents[s].get("P", 0.0)) * c for s, c in INFLUENT_COD.items())
+def case_constants(values, case):
+    """``values`` with what ``case`` needs: ``MEASURED_TOTALS`` takes the N and P
+    contents of the organics to zero, in the influent and in the plant."""
+    return {**values, **(dict.fromkeys(ORGANIC_CONTENTS, 0.0) if case == MEASURED_TOTALS else {})}
+
+
+def influent_composition(model, values, case=GUIDELINE):
+    """The influent of ``case`` (one of ``INFLUENT_CASES``) at the constants
+    ``values`` (``case_constants``'s): Table 6's COD, with Table 5's TKN and total
+    P as ammonium and phosphate, less the organics' N and P for ``GUIDELINE``."""
+    organic_n = organic_p = 0.0
+    if case == GUIDELINE:
+        contents = model.composition(params=model_parameters(model, values))
+        organic_n = sum(float(contents[s].get("N", 0.0)) * c for s, c in INFLUENT_COD.items())
+        organic_p = sum(float(contents[s].get("P", 0.0)) * c for s, c in INFLUENT_COD.items())
     return {
         **INFLUENT_COD,
         "SNH": INFLUENT_TKN - organic_n,
@@ -201,3 +236,58 @@ def steady_at_held_mlss(plant, model, params, q_waste=70.0, y0=None, solids=_tss
         y0=y0,
         settle=settle,
     )
+
+
+#: The mixed liquor ``settled_steady`` starts every tank from, nitrifying, with the
+#: storage fractions well inside their maxima (g COD, N or P/m3; kmol/m3 for SHCO).
+MIXED_LIQUOR = {
+    "XI": 1800.0, "XS": 100.0, "XH": 1500.0, "XA": 120.0, "XPAO": 700.0, "XPP": 100.0, "XGLY": 200.0, "XPHA": 20.0,
+    "SI": 24.0, "SNH": 5.0, "SNO": 5.0, "SPO": 5.0, "SHCO": 0.004, "XTSS": 4500.0,
+}  # fmt: skip
+SETTLE_DAYS = 3000.0
+
+
+def settled_steady(model, values, case):
+    """``asm2d_tud``'s steady state at the held solids, from ``MIXED_LIQUOR``.
+
+    The plant is run forward ``SETTLE_DAYS`` at each waste flow before the
+    steady-state solve. From the model's default start the solver's Newton steps
+    can jump the pole of the glycogen limiter (XGLY/XPAO = 0.51), to a state no
+    trajectory reaches (issue #1821).
+
+    Parameters
+    ----------
+    model : CompiledModel
+        ``asm2d_tud`` or a variant of it.
+    values : dict
+        Its constants (``holten_targets.RUNS``).
+    case : str
+        One of ``INFLUENT_CASES``.
+
+    Returns
+    -------
+    plant_steady.Steady
+    """
+    values = case_constants(values, case)
+    plant = holten_plant(model, values, influent=influent_composition(model, values, case))
+    start = plant.initial_state(
+        overrides=dict.fromkeys(plant.activated_sludge_reactors(), model.concentrations(MIXED_LIQUOR, base="zero"))
+    )
+    forward = ImplicitEuler(plant)
+    return steady_at_held_mlss(
+        plant, model, with_values(plant, model, values, T_CELSIUS), 95.0, start,
+        settle=lambda params, state: forward(params, state, SETTLE_DAYS),
+    )  # fmt: skip
+
+
+ZONE_ENDS = {"anaerobic": "An4", "anoxic": "Ax4", "simultaneous": "Si2", "aerobic": "Ae4"}
+_SOLUBLES = {"NH4": "SNH", "NO3": "SNO", "PO4": "SPO"}
+
+
+def profile(model, streams):
+    """``{(zone, variable): value}`` at the zone ends of ``asm2d_tud`` (g/m3)."""
+    return {
+        (zone, variable): float(streams[(tank, "out")].C[model.species.index(species)])
+        for zone, tank in ZONE_ENDS.items()
+        for variable, species in _SOLUBLES.items()
+    }
