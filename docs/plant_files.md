@@ -270,6 +270,7 @@ study:
   data: data.csv          # columns t, effluent.SNH, effluent.TSS
   sigma: [0.2, 2.0]       # each channel's measurement error
   laplace: true
+  use_priors: false       # true adds the priors the model declares
 ```
 
 A `posterior` study draws from the posterior of a `calibrate` study's fit by
@@ -290,9 +291,8 @@ It writes every draw (`draws.csv`) and, per parameter, the optimum, mean,
 standard deviation, 5 / 50 / 95 % quantiles, R-hat and effective sample size
 (`posterior.yaml`). Check that every R-hat is below about 1.01 and the
 effective sample sizes are large enough before using the draws; the editor
-flags those that are not. The study goes stale when its calibrate study is run
-again or changed, and freezing it keeps a frozen copy of the calibrate study,
-results included.
+flags those that are not. The study goes stale when its calibrate study changes
+or is run again; freezing it keeps a copy of that study, results included.
 
 An `evaluate` study judges a simulation's plant the way `Plant.evaluate` does:
 the effluent's flow-weighted averages and loads, the energy, the sludge, the
