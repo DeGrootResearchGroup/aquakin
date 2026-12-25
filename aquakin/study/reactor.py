@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -63,6 +64,7 @@ from aquakin.study.common import (
     StudyError,
     _times,
 )
+from aquakin.study.older_snapshot import snapshot_models
 from aquakin.utils.result_files import write_trajectory, write_yaml
 
 if TYPE_CHECKING:
@@ -335,7 +337,10 @@ def _study_model(folder: Path, study: _Study, frozen: bool):
     from aquakin import load_model, load_model_from_file
 
     _, source = _model_source(folder, study, frozen)
-    return load_model_from_file(source) if isinstance(source, Path) else load_model(source)
+    if not isinstance(source, Path):
+        return load_model(source)
+    with snapshot_models(folder / SNAPSHOT) if frozen else nullcontext():
+        return load_model_from_file(source)
 
 
 def _data_units(model, study: _Study) -> dict[str, str]:

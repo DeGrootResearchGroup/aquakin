@@ -131,6 +131,7 @@ from aquakin.study.integrator import (
     fit_arguments,
     solve_arguments,
 )
+from aquakin.study.older_snapshot import snapshot_models
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import (
     _PLANNED,
@@ -773,7 +774,8 @@ def _inputs(folder: Path, study: _Study) -> tuple[dict[str, str], str]:
     if study.reactor is not None:
         return reactor_inputs(folder, study, frozen=(folder / FROZEN_FILE).is_file())
     spec = _flowsheet(folder, study)
-    return spec_inputs(spec), spec_fingerprint(spec)
+    with snapshot_models(spec.parent):
+        return spec_inputs(spec), spec_fingerprint(spec)
 
 
 # ---------------------------------------------------------------------------

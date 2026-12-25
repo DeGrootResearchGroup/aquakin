@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from aquakin.study.common import StudyError
+from aquakin.study.older_snapshot import snapshot_models
 
 __all__ = ["StudyPlant"]
 
@@ -80,4 +81,5 @@ class StudyPlant:
         """
         from aquakin.plant import Plant
 
-        return Plant.from_spec(self.spec(), base_dir=self.flowsheet.parent)
+        with snapshot_models(self.flowsheet.parent):
+            return Plant.from_spec(self.spec(), base_dir=self.flowsheet.parent)

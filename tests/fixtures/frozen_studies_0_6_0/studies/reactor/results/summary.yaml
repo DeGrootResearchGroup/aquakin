@@ -1,0 +1,10 @@
+values:
+  muH: 6.0
+transforms:
+  muH: positive_log
+std: null
+criteria:
+  D: -.inf
+  A: .inf
+  E: 0.0
+  modified_E: .inf

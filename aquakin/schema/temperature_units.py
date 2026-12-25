@@ -13,11 +13,15 @@ The scale of a condition is its declared ``units:``
 (:func:`aquakin.utils.unit_convert.temperature_scale`). A temperature condition
 must declare one: the condition named ``T``, and any other a ``temperature:``
 correction or a block reads. Its scale is then never guessed from a value, and
-every disagreement between scales is an error.
+every disagreement between scales is an error. The one exception is a file that
+an earlier aquakin wrote (:func:`kelvin_where_undeclared`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from aquakin.core.temperature import KELVIN_LIKE as KELVIN_LIKE
@@ -104,6 +108,49 @@ def _not_a_temperature(condition: ConditionSpec, reader: str) -> str:
         f"{reader} reads condition '{condition.name}' as a temperature, but it "
         f"declares units {condition.units!r}, which is not one; write 'K' or 'degC'"
     )
+
+
+#: The fingerprints of the model files :func:`kelvin_where_undeclared` covers.
+_KELVIN_WHERE_UNDECLARED: ContextVar[frozenset[str]] = ContextVar(
+    "kelvin_where_undeclared", default=frozenset()
+)
+
+
+@contextmanager
+def kelvin_where_undeclared(fingerprints: Iterable[str]):
+    """Read a missing temperature unit as kelvin in the model files named.
+
+    For files aquakin itself wrote before a temperature condition had to
+    declare its unit, when every plant handed its models kelvin. A model is
+    named by the fingerprint of its content, so an edited file is not covered.
+
+    Parameters
+    ----------
+    fingerprints : iterable of str
+        The :func:`~aquakin.schema.loader.model_fingerprint` of each file.
+    """
+    token = _KELVIN_WHERE_UNDECLARED.set(frozenset(fingerprints))
+    try:
+        yield
+    finally:
+        _KELVIN_WHERE_UNDECLARED.reset(token)
+
+
+def reads_undeclared_as_kelvin(fingerprint: str) -> bool:
+    """Whether :func:`kelvin_where_undeclared` covers the model file."""
+    return fingerprint in _KELVIN_WHERE_UNDECLARED.get()
+
+
+def declare_kelvin(spec: ModelSpec) -> list[str]:
+    """Declare kelvin on each temperature condition of ``spec`` that has no unit
+    and a default that reads as kelvin, and return their names. One whose
+    default reads as Celsius is left, to be refused."""
+    named = []
+    for c in temperature_conditions(spec):
+        if not c.units.strip() and scale_of_value(float(c.default)) == "kelvin":
+            c.units = "K"
+            named.append(c.name)
+    return named
 
 
 def _undeclared_errors(spec: ModelSpec) -> list[str]:

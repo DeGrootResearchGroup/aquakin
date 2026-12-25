@@ -1,0 +1,203 @@
+kind: simulate
+time_unit: d
+csv: standard
+tables:
+  states/tank:
+    file: states/tank.csv
+    layout: trajectory
+    columns:
+    - tank.SI
+    - tank.SS
+    - tank.XI
+    - tank.XS
+    - tank.XB_H
+    - tank.XB_A
+    - tank.XP
+    - tank.SO
+    - tank.SNO
+    - tank.SNH
+    - tank.SND
+    - tank.XND
+    - tank.SALK
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      tank:
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+    units:
+      tank:
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+  streams:
+    file: streams.csv
+    layout: trajectory
+    columns:
+    - tank.Q
+    - tank.SI
+    - tank.SS
+    - tank.XI
+    - tank.XS
+    - tank.XB_H
+    - tank.XB_A
+    - tank.XP
+    - tank.SO
+    - tank.SNO
+    - tank.SNH
+    - tank.SND
+    - tank.XND
+    - tank.SALK
+    - tank.out.Q
+    - tank.out.SI
+    - tank.out.SS
+    - tank.out.XI
+    - tank.out.XS
+    - tank.out.XB_H
+    - tank.out.XB_A
+    - tank.out.XP
+    - tank.out.SO
+    - tank.out.SNO
+    - tank.out.SNH
+    - tank.out.SND
+    - tank.out.XND
+    - tank.out.SALK
+    - feed.Q
+    - feed.SI
+    - feed.SS
+    - feed.XI
+    - feed.XS
+    - feed.XB_H
+    - feed.XB_A
+    - feed.XP
+    - feed.SO
+    - feed.SNO
+    - feed.SNH
+    - feed.SND
+    - feed.XND
+    - feed.SALK
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      tank:
+      - Q
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+      tank.out:
+      - Q
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+      feed:
+      - Q
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+    units:
+      tank:
+        Q: m³/d
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+      tank.out:
+        Q: m³/d
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+      feed:
+        Q: m³/d
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+files:
+- final_state.yaml
+- parameters.yaml
+- states/tank.csv
+- statistics.yaml
+- streams.csv

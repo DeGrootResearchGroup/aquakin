@@ -11,7 +11,7 @@ import math
 import warnings
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo, model_validator
 from pydantic.types import AllowInfNan
 
 # The valid keys, specials and fractions below are defined once, in core, by the
@@ -39,6 +39,7 @@ from aquakin.schema.precipitation import (
 from aquakin.schema.precipitation import _is_power_of_ten as _is_power_of_ten
 from aquakin.schema.precipitation import _units_measure as _units_measure
 from aquakin.schema.temperature_units import (
+    declare_kelvin,
     omitted_block_scale_advisories,
     temperature_unit_findings,
 )
@@ -1182,7 +1183,7 @@ class ModelSpec(BaseModel):
     reactions: list[ReactionSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _check_consistency(self) -> ModelSpec:
+    def _check_consistency(self, info: ValidationInfo) -> ModelSpec:
         species_names = [s.name for s in self.species]
         if len(set(species_names)) != len(species_names):
             raise ValueError(f"Duplicate species names: {species_names}")
@@ -1266,6 +1267,16 @@ class ModelSpec(BaseModel):
         # Every temperature condition declares its scale, and every temperature
         # the file reads is on it. Checked first: the advisories below read the
         # declared scale.
+        if (info.context or {}).get("undeclared_as_kelvin"):
+            assumed = declare_kelvin(self)
+            if assumed:
+                warnings.warn(
+                    f"model '{self.model.name}' was saved by an earlier aquakin without a unit "
+                    f"for its temperature ({', '.join(assumed)}); it is read in kelvin, as it "
+                    "was then",
+                    ModelFileWarning,
+                    stacklevel=2,
+                )
         errors = temperature_unit_findings(self)
         if errors:
             raise ValueError("; ".join(errors))

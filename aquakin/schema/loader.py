@@ -32,6 +32,7 @@ from aquakin.schema.parameter_sets import (
     parameter_set_cautions,
     parameter_sets_of,
 )
+from aquakin.schema.temperature_units import reads_undeclared_as_kelvin
 from aquakin.utils.yaml_text import load_yaml
 
 
@@ -270,7 +271,8 @@ def _build(
     # Hashed before validation, so the fingerprint is of the content as written
     # whatever validation does with the mapping.
     fingerprint = _data_fingerprint(data)
-    spec = _validated(data, where)
+    as_kelvin = reads_undeclared_as_kelvin(fingerprint)
+    spec = _validated(data, where, undeclared_as_kelvin=as_kelvin)
     pset = None
     if parameter_set is not None:
         shipped = [location for kind, location in (origin, *bases) if kind == "shipped"]
@@ -301,9 +303,11 @@ def _warn_parameter_set(net: CompiledModel) -> CompiledModel:
     return net
 
 
-def _validated(data: dict, source: str) -> ModelSpec:
+def _validated(data: dict, source: str, *, undeclared_as_kelvin: bool = False) -> ModelSpec:
     try:
-        return ModelSpec.model_validate(data)
+        return ModelSpec.model_validate(
+            data, context={"undeclared_as_kelvin": undeclared_as_kelvin}
+        )
     except ValidationError as exc:
         # Only schema-validation failures mean "bad model spec". Other
         # exceptions (e.g. RecursionError) are genuine bugs and must propagate

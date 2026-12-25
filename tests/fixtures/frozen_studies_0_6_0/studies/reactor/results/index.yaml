@@ -1,0 +1,14 @@
+kind: fisher
+time_unit: null
+csv: standard
+tables:
+  fisher:
+    file: fisher.csv
+    layout: matrix
+    columns:
+    - muH
+    rows: 1
+files:
+- fisher.csv
+- parameters.yaml
+- summary.yaml
