@@ -12,6 +12,7 @@ run of the model.
 
 from dataclasses import dataclass
 
+from tests.helpers import published_values
 from tests.validation.holten_plant import T_CELSIUS
 from tests.validation.tud_published_constants import at_published_temperature, published_set
 
@@ -88,12 +89,14 @@ THETA = {"qfe": 1.071436, "qPP": 1.031486}
 #: carried to 20 degC with the shipped coefficients. k_GLY 1.09 is the default
 #: of all three plants (Meijer 2001, Table 7), taken at 20 degC. eta_PNO3 and
 #: g_PP have no temperature dependence. K_O2 is the shipped 0.2 already.
+#: The values are the published set ``van_veldhuizen_1999_holten``'s.
+_HOLTEN = published_values("asm2d_tud", "van_veldhuizen_1999_holten")
 RUN_A = {
-    "qfe": _at_reference(THETA["qfe"], 1.0),
-    "qPP": _at_reference(THETA["qPP"], 0.07),
-    "qGLY": 1.09,
-    "etaNO_PAO": 0.7,
-    "gPP": 0.1,
+    "qfe": _at_reference(THETA["qfe"], _HOLTEN["qfe"]),
+    "qPP": _at_reference(THETA["qPP"], _HOLTEN["qPP"]),
+    "qGLY": _HOLTEN["qGLY"],
+    "etaNO_PAO": _HOLTEN["etaNO_PAO"],
+    "gPP": _HOLTEN["gPP"],
 }
 #: Run A with the shipped (Meijer 2004) storage rates.
 RUN_A2 = {k: v for k, v in RUN_A.items() if k not in ("qPP", "qGLY")}

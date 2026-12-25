@@ -144,7 +144,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_coerce_params",
             "_colored",
             "_default_atol",
-            "_operating_design",
             "_parse_operating",
             "_recycle",
             "_rhs",
@@ -169,6 +168,25 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_recycle_convergence_checked",
             "_solve_cache",
             "_structure_settled",
+            "_time_unit_key",
+        }
+    ),
+    # A solution's copy of its plant: every part a later edit could reach.
+    "plant/solved_plant.py": frozenset(
+        {
+            "_clock_inputs",
+            "_colored",
+            "_copied_from",
+            "_derived_units",
+            "_influents_added",
+            "_influents_put",
+            "_insertion_order",
+            "_parameter_defaults",
+            "_recycle",
+            "_solve_cache",
+            "_time_unit_key",
+            "_unit_groups",
+            "_unit_order",
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.
@@ -199,6 +217,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # adding them, and keeps the layout it added.
     "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
     "plant/wiring.py": frozenset({"_parse_endpoint"}),
+    "plant/state_checks.py": frozenset(
+        {"_is_concentration_unit", "_params_for_unit", "_split_state", "_unit_order"}
+    ),
     "plant/temperature.py": frozenset({"_temperature_units"}),
     # The wrong-scale check of the temperatures a parameter vector sets.
     "plant/temperature_check.py": frozenset({"_plant_param_index"}),

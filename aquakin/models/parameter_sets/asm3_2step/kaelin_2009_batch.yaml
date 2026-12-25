@@ -1,0 +1,12 @@
+model: asm3_2step
+source: "Kaelin et al. (2009), Water Res. 43(6), 1680-1692, Fig. 4"
+wastewater: "Eawag pilot-plant sludge, denitrification batch tests"
+temperature: not stated
+covers: partial
+notes:
+  - "The model's own factors are the paper's calibration of the pilot plant in operation (its Table 7)."
+values:
+  etaH_NO3: 0.16
+  etaH_NO2: 0.16
+  etaH_end_NO3: 0.48
+  etaH_end_NO2: 0.68

@@ -1,0 +1,15 @@
+model: asm3_biop
+source: "Wichern et al. (2001), Water Sci. Technol. 44(1), 49-56, Table 1"
+wastewater: "WWTP Duderstadt, Germany (October 1994): sludge age about 29 d, no primary settling, bio-P"
+temperature: not stated
+covers: partial
+notes:
+  - "No test of aquakin runs this set."
+  - "The paper raised Kmax_PAO to 1.0 as a calibration parameter; the poly-P content simulated stayed within the usual 0.2 to 0.34 g P/g COD."
+values:
+  KO_A: 0.18
+  KO_H: 0.5
+  etaNO_end_H: 0.5
+  Kmax_PAO: 1.0
+  qPP: 2.3
+  KPO4_PP: 0.2

@@ -1,0 +1,67 @@
+model: asm2d_tud
+source: "van Veldhuizen et al. (1999), Water Res. 33(16), 3459-3468, Table 3 (PAOs) and ASM2's typical values (Henze et al. 2000)"
+wastewater: "The authors' default set, before calibration to WWTP Holten"
+temperature: {value: 20, units: degC}
+covers: partial
+notes:
+  - "The PAO rates take the paper's temperature factor (p. 3461), and its affinity constants none."
+  - "Terms the 2004 model has and the 1999 one does not (anoxic acetate uptake, the storage maxima) keep the model's values, as do the ATP-based yields and maintenance rates, which Meijer (2004) recomputed where this paper has typesetting errors."
+  - "ASM2's alkalinity affinity of the nitrifiers (0.5 mol/m3) has no place here: the model's nitrifier growth has no alkalinity term."
+other_rate_law:
+  qPHA: "the 1999 rate has the stored fraction to the power 2/3 in place of a saturation term"
+  qGLY: "the 1999 rate has the stored PHA fraction to the power 2/3 and no glycogen maximum"
+  qPP: "the 1999 rate has no poly-P maximum"
+values:
+  # PAOs (Table 3)
+  qAc: {value: 9.67, exp: 0.069}
+  Kac: 4.0
+  KNO_PAO: 1.4
+  KO_PAO: 0.2
+  KHCO_PAO: {value: 1.0e-4, note: "0.1 mol/m3"}
+  KN_H: 0.05
+  KP_PAO: 0.01
+  KPO: 3.1
+  KPHA: 0.01
+  KGLY: 0.01
+  KPP: 0.01
+  gPP: 0.1
+  qPHA: {value: 7.55, exp: 0.069}
+  qGLY: {value: 1.09, exp: 0.069, note: "Table 3 here and Table 7 of Meijer et al. (2001); Brdjanovic et al. (2000, Table 4) say this study used 0.45"}
+  qPP:
+    value: 0.05
+    exp: 0.069
+    temperature: {value: 12, units: degC}
+    note: "Table 7, before calibration; Table 3 prints 0.45. The paper does not state the temperature of this value: 12 degC is inferred. It recalculated its kinetic constants to 12 degC (p. 3463), and Table 7's fermentation rate before calibration, 1.71, is ASM2's 3.0 at 20 degC carried to 12. The validation test of WWTP Hardenberg reads 0.05 at 20 degC."
+  etaNO_PAO: 0.5
+  mAN: {value: 0.05, exp: 0.069}
+  YPO_AN: 0.36
+  YSA_AN: 1.5
+  # Hydrolysis and heterotrophs (ASM2)
+  qh: 3.0
+  etaNO_HYD: 0.6
+  etafe: 0.4
+  KO_HYD: 0.2
+  KNO_HYD: 0.5
+  KX: {value: 0.1, theta: 1.0}
+  muH: 6.0
+  qfe: 3.0
+  etaNO_H: 0.8
+  bH: 0.4
+  KO_H: 0.2
+  KF: 4.0
+  Kfe: 4.0
+  KNO_H: 0.5
+  KP_H: 0.01
+  KHCO_H: {value: 1.0e-4, note: "0.1 mol/m3"}
+  YH: 0.625
+  fXI_H: 0.1
+  # Nitrifiers (ASM2)
+  muA: 1.0
+  bA: 0.15
+  KO_A: 0.5
+  KNH_A: 1.0
+  YA: 0.24
+  KP_A: 0.01
+  # Composition (ASM2)
+  iN_XI: 0.02
+  iN_XS: 0.04

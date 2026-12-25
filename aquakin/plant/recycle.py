@@ -72,6 +72,12 @@ class RecycleResolver:
         self._recycle_T_map_constant = None
         self._flow_map_constant = None
 
+    def take_verdicts(self, other: RecycleResolver) -> None:
+        """Take the map-constancy verdicts of ``other``, a resolver of the same flowsheet."""
+        self._recycle_map_constant = other._recycle_map_constant
+        self._recycle_T_map_constant = other._recycle_T_map_constant
+        self._flow_map_constant = other._flow_map_constant
+
     def _resolve_recycle_concentrations(
         self,
         t: jnp.ndarray,
