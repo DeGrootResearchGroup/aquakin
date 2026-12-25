@@ -87,6 +87,7 @@ from aquakin.integrate.profile import (
     _PointProgress,
     _profile_result,
     _profile_sweep,
+    _rate_prior,
     _threshold,
 )
 
@@ -138,6 +139,7 @@ __all__ = [
     "_point_optimizer",
     "_profile_result",
     "_profile_sweep",
+    "_rate_prior",
     "_resolve_ic_coords",
     "_resolve_priors",
     "_resolve_rate_bounds",

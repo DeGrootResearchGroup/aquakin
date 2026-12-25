@@ -44,7 +44,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/core-precipitation.md` | `core/precipitation*.py`, `core/ion_pairs.py`, `core/mineral_seeds.py` | mineral precipitation, ion pairs |
 | `.claude/rules/integration.md` | `aquakin/integrate/**` | solvers, splitting, events, solve caching |
 | `.claude/rules/integration-calibrate.md` | calibration, Fisher, profile and design modules | `calibrate()` and what `Plant.calibrate` shares |
-| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py` | corrected standard deviations, degrees of freedom |
+| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py`, `integrate/profile.py` | corrected standard deviations, degrees of freedom, profile thresholds |
 | `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` |
 | `.claude/rules/integration-differentiation.md` | adjoint, sensitivity and solver-config modules | differentiating stiff models |
 | `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `dispersed_flow.py`, `banded.py` | 1-D finite volumes, advection |
