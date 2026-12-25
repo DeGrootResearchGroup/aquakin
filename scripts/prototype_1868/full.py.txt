@@ -1,0 +1,16 @@
+"""36 solves through the prototype's own forward_solve. Prints completions, total attempts, worst disagreement."""
+exec(open('/tmp/claude-0/s/732535513113/scratchpad/abl.py').read().split("SW=")[0])
+import os
+REF={}
+ok=0; tot=0; bad=[]; vals=[]
+for name,m,C0,ph,sp in cs:
+    r=aquakin.BatchReactor(m,m.default_conditions().with_(pH=ph,T=298.15)); cond=r._active_conditions(None).fields
+    rhs=lambda t,y,p:m.dCdt(y,p,cond,0); jac=lambda t,y,p:jax.jacfwd(lambda q:rhs(t,q,p))(y); y0=jnp.asarray(C0); p=m.default_parameters()
+    g=jax.jit(lambda y,p,rt:F.forward_solve(rhs,jac,y,p,0.,5.,jnp.asarray([1.,5.]),rtol=rt,atol=state_scaled_atol(r.atol*(rt/r.rtol),y,r.atol_reference_scale),control=F.StepControl(max_steps=8000)))
+    v=[]
+    for rt in (1e-5,1e-6,1e-7):
+        ys,st=g(y0,p,rt); P=float(ys[-1,m.species_index[sp]]); jax.effects_barrier(); n=F.STATS_LOG[-1]
+        if np.isfinite(P): ok+=1; tot+=n[0]; v.append(P)
+        else: bad.append(f"{name}@{rt:g}:{n[0]}")
+    if v: vals.append(max(v)/min(v)-1)
+print(os.environ.get("AQ_FAST"),"C",F._C_SLOPE,"complete",ok,"/36 attempts",tot,"spread %.1e"%max(vals),"failed",bad,flush=True)

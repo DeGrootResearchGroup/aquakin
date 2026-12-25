@@ -1,0 +1,19 @@
+from common import *
+import aquakin.integrate.forward_solve as F
+from aquakin.plant import Plant,CSTRUnit,PlantSensitivitySettings as PS
+from aquakin.plant.influent import InfluentSeries
+def bounded(): m=aquakin.load_model("precipitation_metal_phosphate_bounded"); return m,np.array(m.concentrations({"S_Fe3":5.,"S_PO4":2.})),{"pH":6.,"T":298.15},"k_FePO4"
+def asm1(): m=aquakin.load_model("asm1"); return m,np.array(m.default_concentrations()),{"T":293.15},"muH"
+for nm,mk in (("bounded",bounded),("asm1",asm1)):
+    ref={}
+    for u,f in (("d",1.),("h",24.),("s",86400.)):
+        m,C,cond,k=mk(); plant=Plant("one",time_unit=u); plant.add_unit(CSTRUnit("tank",model=m,volume=1000.,input_port_names=["inlet"],conditions=cond))
+        plant.add_influent("feed",InfluentSeries.constant(m,{n:float(C[i]) for n,i in m.species_index.items()},Q=50.),to="tank.inlet")
+        p=plant.default_parameters(); te=jnp.asarray([.1,1.,5.])*f; kn=[n for n in plant._plant_param_index() if n.endswith("."+k)]
+        for w in ("fast","sens"):
+            try:
+                if w=="fast": y=np.asarray(plant.solve(t_span=(0.,5.*f),t_eval=te,params=p,y0=C,forward_fast=True,integrator=aquakin.IntegratorConfig(max_steps=20000)).state)
+                else: y=np.asarray(plant.solve_sensitivity(p,kn,t_span=(0.,5.*f),t_eval=te,y0=C,settings=PS(max_steps=20000))[1])
+                d=np.max(np.abs(y-ref.setdefault((nm,w),y))/(1e-6+np.abs(y)))
+            except Exception as e: y=None; d=str(e)[:90]
+            jax.effects_barrier(); print(os.environ.get("AQ_FAST") or "shipped",os.environ.get("AQ_C"),nm,u,w,F.STATS_LOG[-1],"diff from day clock",d,flush=True)

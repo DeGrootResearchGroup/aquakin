@@ -1528,6 +1528,7 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
     recycle map is precomputed once per solve from ``params`` (the cached-M
     path).
     """
+    from aquakin.integrate._common import _TIME_UNIT_SECONDS
     from aquakin.integrate.colored_jacobian import state_jacobian
     from aquakin.integrate.forward_solve import StepControl, forward_solve
 
@@ -1546,7 +1547,9 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
             t_eval,
             rtol=rtol,
             atol=atol,
-            control=StepControl(max_steps=max_steps),
+            control=StepControl(
+                max_steps=max_steps, day=86400.0 / _TIME_UNIT_SECONDS[self.time_unit]
+            ),
         )
         return t_eval, ys, result
 

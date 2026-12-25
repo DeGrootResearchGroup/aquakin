@@ -1,0 +1,24 @@
+"""forward_fast and solve_sensitivity on ordinary plants. usage: case mode(fast|sens) ; AQ_FAST, AQ_C"""
+s=open('/tmp/claude-0/s/732535513113/scratchpad/bench.py').read(); s=s[:s.index("te=np.linspace")]
+s=s.replace('else: plant,y0,p=g','elif c=="holten":\n    import tempfile; from tests.validation import plantwide_full_scale as fs\n    case=fs.CASES["Holten"]["main"]; mm=fs.model_with_organic_p(case.organic_p,tempfile.mkdtemp()); plant,p=fs.build("Holten",mm,case); y0=fs.start_state(plant,mm,"nitrifying"); T=5.\nelse: plant,y0,p=g')
+exec(s)
+import aquakin.integrate.forward_solve as F
+from aquakin.plant import PlantSensitivitySettings as PS
+assert "wt-f" in F.__file__
+mode=sys.argv[2]; A=(os.environ.get("AQ_FAST") or "shipped")+("" if not os.environ.get("AQ_FAST") else os.environ.get("AQ_C","10"))
+if p is None: p=plant.default_parameters()
+if mode=="sens" and c=="bsm1dyn": T=3.
+if mode=="sens" and c=="bsm2dyn": T=1.
+te=np.linspace(0,T,8); rt,at=1e-4,1e-3
+if mode=="fast":
+    run=lambda: np.asarray(plant.solve(t_span=(0.,T),t_eval=te,params=p,y0=y0,rtol=rt,atol=at,forward_fast=True,integrator=aquakin.IntegratorConfig(max_steps=100000)).state)
+else:
+    names=list(plant._plant_param_index()); wrt=[next(n for n in names if n.endswith("."+k)) for k in ("muH","muA","KS") if any(n.endswith("."+k) for n in names)] or names[:3]
+    run=lambda: np.asarray(plant.solve_sensitivity(p,wrt,t_span=(0.,T),t_eval=te,y0=y0,settings=PS(rtol=rt,atol=at,max_steps=100000))[2])
+w=[]
+for _ in range(int(os.environ.get("N","5"))): t=time.time(); y=run(); w.append(time.time()-t)
+f=f"fb2_{c}_{mode}_shipped.npy"; jax.effects_barrier()
+if A=="shipped": np.save(f,y); d="-"
+else:
+    z=np.load(f); d="max change from shipped %.2e"%((np.max(np.abs(z-y)/(at+rt*np.abs(z)))) if mode=="fast" else np.max(np.abs(z-y))/np.max(np.abs(z)))
+print(A,c,mode,"steps",F.STATS_LOG[-1],"s",[round(x,2) for x in w[1:]],d,"(tolerances)" if mode=="fast" else "(of the largest entry)",flush=True)

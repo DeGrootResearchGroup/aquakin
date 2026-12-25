@@ -1254,6 +1254,7 @@ def _build_sensitivity_solve(
     corrector. ``theta`` is laid out, and its sensitivity columns chosen, by
     ``columns`` (a :class:`_SensitivityColumns`).
     """
+    from aquakin.integrate._common import _TIME_UNIT_SECONDS
     from aquakin.integrate.colored_jacobian import state_jacobian
     from aquakin.integrate.forward_sensitivity import augmented_forward_sensitivity
     from aquakin.integrate.forward_solve import StepControl, staggered_sensitivity_solve
@@ -1280,6 +1281,7 @@ def _build_sensitivity_solve(
         control = StepControl(
             dtmax=dtmax,
             max_steps=max_steps,
+            day=86400.0 / _TIME_UNIT_SECONDS[plant.time_unit],
             **({} if factormax is None else {"maxfac": factormax}),
         )
 

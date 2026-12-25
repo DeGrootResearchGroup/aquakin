@@ -1,0 +1,18 @@
+import os; os.environ["AQ_FAST"]="srf"
+exec(open('/tmp/claude-0/s/732535513113/scratchpad/abl.py').read().split("SW=")[0])
+import jax
+F._ANDERSON_DEPTH=2
+def run(case,rt):
+    name,m,C0,ph,sp=case; r=aquakin.BatchReactor(m,m.default_conditions().with_(pH=ph,T=298.15)); cond=r._active_conditions(None).fields
+    rhs=lambda t,y,p:m.dCdt(y,p,cond,0); jac=lambda t,y,p:jax.jacfwd(lambda q:rhs(t,q,p))(y); y0=jnp.asarray(C0); p=m.default_parameters()
+    R=[]
+    base=F._state_attempt(rhs,jac,p,rt,state_scaled_atol(r.atol*(rt/r.rtol),y0,r.atol_reference_scale))
+    def at(t,z,h,k1=None):
+        a=base(t,z,h,k1); jax.debug.callback(lambda t,h,ok:R.append((float(t),float(h),bool(ok))),t,h,a.conv&(a.en<=1),ordered=True); return a
+    at.slope=base.slope
+    F._integrate(at,y0,0.,5.,jnp.asarray([5.]),F.StepControl(max_steps=20000)); jax.effects_barrier()
+    a=np.array(R); b=a[:,1]<1e-13; run=best=0
+    for x in b: run=run+1 if x else 0; best=max(best,run)
+    i=a[:,1].argmin(); print(name,rt,"n",len(a),"min h %.1e at t %.4g, %.1f spacings"%(a[i,1],a[i,0],a[i,1]/np.spacing(a[i,0])),"below 1e-13:",b.sum(),"longest run",best,flush=True)
+for c in cs:
+    for rt in (1e-5,1e-7): run(c,rt)

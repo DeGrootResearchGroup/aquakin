@@ -164,9 +164,11 @@ _SAVE_TIME_RTOL = 1e-12  # relative slack when testing whether a save time falls
 
 _P = os.environ.get("AQ_FAST", "")
 STATS_LOG = []
+_C_SLOPE = float(os.environ.get("AQ_C", "10"))  # slope test: dk*day against this times the scale
+_RUN = 100  # floor "n": stop after this many attempts in a row below the floor
 _H_STUCK = (
     0.0 if "f" in _P else 1e-13
-)  # step size below which the solve is declared stuck (no progress)
+)  # days; below it the solve is declared stuck  # step size below which the solve is declared stuck (no progress)
 _NONCONVERGED_SHRINK = 0.25  # step factor after a non-converged Newton iteration
 _ANDERSON_DEPTH = 2  # Anderson acceleration depth of the stage iteration (0 = off)
 _ANDERSON_REG = 1e-10  # relative Tikhonov term on the Anderson least squares
@@ -209,6 +211,7 @@ class StepControl:
     pi_beta: float = 0.08
     dtmax: float | None = None
     max_steps: int = 100_000_000
+    day: float = 1.0
 
     def factor(self, en, en_prev, rate, conv, after_failure):
         """Step-size factor after an attempt with error norm ``en``, previous
@@ -445,17 +448,13 @@ def _stage_solve(residual, guess, lu, scale):
     return x, rate, conv, it
 
 
-def _stage_weight(scale, h):
-    """The norm scale of a stage iteration on the slope ``k``.
-
-    ``scale`` is the error-test scale of the stage *value* (``atol + rtol*|y|``).
-    A slope increment ``dk`` moves the stage value by ``h*G*dk``, so the test
-    reads ``dk`` against ``scale / (h*G)``: the stage-value test of Hairer &
-    Wanner and CVODES, the same in any time unit. (Reading ``dk`` against
-    ``scale`` itself would be ``1 / (h*G)`` times stricter and would change with
-    the time unit.)
-    """
-    return 10.0 * scale if "s" in _P else scale / (h * _G)
+def _stage_weight(scale, h, day=1.0):
+    """PROTOTYPE: value test (shipped); "s" slope test per day; "b" the stricter of the two."""
+    value = scale / (h * _G)
+    slope = _C_SLOPE * scale / day
+    if "s" in _P:
+        return slope
+    return jnp.minimum(value, slope) if "b" in _P else value
 
 
 def _stages(k1, solve_stage):
@@ -490,7 +489,7 @@ def _advance(z, ks, h):
     return z + h * _weighted(_B, ks), h * _weighted(_BE, ks)
 
 
-def _state_stages(rhs, args, t, y, h, lu, scale, k1=None):
+def _state_stages(rhs, args, t, y, h, lu, scale, k1=None, day=1.0):
     """The state stage derivatives of one Kvaerno3 step from ``(t, y)``.
 
     Returns the four stage derivatives, the four stage values ``Y_i`` (``Y_0 =
@@ -503,7 +502,7 @@ def _state_stages(rhs, args, t, y, h, lu, scale, k1=None):
         t_i = t + _C[i] * h
         base = y + h * acc
         return _stage_solve(
-            lambda k: k - rhs(t_i, base + h * _G * k, args), guess, lu, _stage_weight(scale, h)
+            lambda k: k - rhs(t_i, base + h * _G * k, args), guess, lu, _stage_weight(scale, h, day)
         )
 
     ks, rate, conv = _stages(k1, solve_stage)
@@ -517,13 +516,13 @@ def _factor(jac, t, y, args, h):
     return jsla.lu_factor(jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J)
 
 
-def _state_attempt(rhs, jac, args, rtol, atol):
+def _state_attempt(rhs, jac, args, rtol, atol, day=1.0):
     """Step attempt for the state alone (:func:`forward_solve`)."""
 
     def attempt(t, y, h, k1=None):
         lu = _factor(jac, t, y, args, h)
         scale = atol + rtol * jnp.abs(y)
-        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, scale, k1)
+        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, scale, k1, day)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
@@ -535,7 +534,7 @@ def _state_attempt(rhs, jac, args, rtol, atol):
 
 
 def _staggered_attempt(
-    rhs, jac, theta, tangents, rtol, atol, sens_rtol, sens_atol, sens_error_control
+    rhs, jac, theta, tangents, rtol, atol, sens_rtol, sens_atol, sens_error_control, day=1.0
 ):
     """Step attempt for the state plus its sensitivity, staggered corrector.
 
@@ -557,7 +556,7 @@ def _staggered_attempt(
         ky, kS = (None, None) if k1 is None else k1
         lu = _factor(jac, t, y, theta, h)
         scale_y = atol + rtol * jnp.abs(y)
-        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, scale_y, ky)
+        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, scale_y, ky, day)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
         en_y = _wrms(err_y, scale_y)
@@ -573,7 +572,7 @@ def _staggered_attempt(
                 F = tangent_map(t + _C[i] * h, Ys[i])
                 base = S + h * acc
                 return _stage_solve(
-                    lambda K: K - F(base + h * _G * K), guess, lu, _stage_weight(scale_S, h)
+                    lambda K: K - F(base + h * _G * K), guess, lu, _stage_weight(scale_S, h, day)
                 )
 
             KS, rate_S, conv_S = _stages(tangent_map(t, y)(S) if kS is None else kS, solve_stage)
@@ -666,7 +665,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
     #        stats, last (the next step proposed, for check_solve_result)
     def cond(c):
         t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
-        return (sidx < n_save) & (~dead) & (stats.attempted < max_steps)
+        return (sidx < n_save) & (dead >= 0) & (stats.attempted < max_steps)
 
     def body(c):
         t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
@@ -717,7 +716,16 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
                 return record(zs_, si_, zsave), si_ + 1
 
             zs_new, sidx_new = jax.lax.while_loop(rec_cond, rec_body, (zs, sidx))
-            stuck = h_ctrl_new < _H_STUCK
+            below = h_ctrl_new < _H_STUCK * control.day
+            low = jnp.where(below, dead + 1, 0)
+            if "e" in _P:  # floor at the spacing of t
+                spacing = jnp.finfo(float).eps / 2 * jnp.abs(t_new)
+                # t is 0 at the start, where the spacing is too: a tiny absolute floor stops there.
+                stuck = h_ctrl_new < jnp.maximum(spacing, 1e-30 * control.day)
+            elif "n" in _P:  # the floor, after _RUN attempts in a row below it
+                stuck = low >= _RUN
+            else:
+                stuck = below
             stats_new = SolveStats(
                 stats.attempted + 1,
                 stats.accepted + accept.astype(int),
@@ -732,7 +740,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
                 zs_new,
                 en_prev_new,
                 ~accept,
-                dead | stuck,
+                jnp.where(stuck, -1, low),
                 stats_new,
                 # The step the next attempt takes, as diffrax's controller
                 # proposes it (clipped to t1), after this attempt's candidate.
@@ -743,7 +751,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         return jax.lax.cond(already, record_only, do_step)
 
     zero = jnp.array(0)
-    h0 = cap(jnp.asarray(float(control.h0)))
+    h0 = cap(jnp.asarray(float(control.h0) * control.day))
     init = (
         t0,
         z0,
@@ -752,7 +760,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         zs0,
         jnp.array(1.0),
         jnp.array(False),
-        jnp.array(False),
+        zero,
         SolveStats(zero, zero, zero, zero),
         recorded_step(t0, jnp.minimum(h0, t1 - t0), z0),
     )
@@ -779,7 +787,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
     jax.debug.callback(lambda *a: STATS_LOG.append([int(x) for x in a]), *stats)
-    return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK)
+    return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK * control.day)
 
 
 def forward_solve(
@@ -841,7 +849,7 @@ def forward_solve(
     """
     atol = jnp.asarray(atol)
     ys, _, result = _integrate(
-        _state_attempt(rhs, jac, args, rtol, atol),
+        _state_attempt(rhs, jac, args, rtol, atol, control.day),
         y0,
         t0,
         t1,
@@ -955,7 +963,7 @@ def staggered_sensitivity_solve(
     atol = jnp.broadcast_to(jnp.asarray(atol, dtype=float), (n,))
     if k == 0:
         ys, stats, result = _integrate(
-            _state_attempt(rhs, jac, theta, rtol, atol),
+            _state_attempt(rhs, jac, theta, rtol, atol, control.day),
             y0,
             t0,
             t1,
@@ -977,6 +985,7 @@ def staggered_sensitivity_solve(
         rtol if sens_rtol is None else sens_rtol,
         atol_S,
         sens_error_control,
+        control.day,
     )
     S0 = jnp.zeros((k, n), y0.dtype)  # row j = sensitivity column j
     (ys, Ss), stats, result = _integrate(
