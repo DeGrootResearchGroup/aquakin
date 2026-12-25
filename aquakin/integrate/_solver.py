@@ -25,6 +25,7 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from diffrax._root_finder._verychord import _VeryChordState
 from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
@@ -1102,6 +1103,25 @@ class StageChord(diffrax.VeryChord):
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
         return super().init(fn, y, args, options, f_struct, aux_struct, tags)
+
+    def jacobian(self, f, y):
+        """``df/dy`` at a flat ``y``, shape ``(n, n)``, formed as this root
+        finder forms the stage equation's: dense here."""
+        return jax.jacfwd(f)(y)
+
+    def started(self, operator, y):
+        """The iteration's start at ``y`` with ``operator``, a lineax operator,
+        as the stage equation's Jacobian: factorized, and no iteration taken."""
+        arrays, static = eqx.partition(self.linear_solver.init(operator, options={}), eqx.is_array)
+        factor = eqx.combine(jax.lax.stop_gradient(arrays), static)
+        return _VeryChordState(
+            linear_state=(operator, factor),
+            diff=jnp.full(y.shape, jnp.inf, y.dtype),
+            diffsize=jnp.array(jnp.inf, dtype=y.dtype),
+            diffsize_prev=jnp.array(1.0, dtype=y.dtype),
+            result=optx.RESULTS.successful,
+            step=jnp.array(0),
+        )
 
     def terminate(self, fn, y, args, options, state, tags):
         """Decide whether the chord iteration stops, and how.

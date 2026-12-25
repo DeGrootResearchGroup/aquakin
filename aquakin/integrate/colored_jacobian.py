@@ -39,16 +39,11 @@ from collections.abc import Callable
 
 import equinox as eqx
 import jax
-import jax.lax as lax
 import jax.numpy as jnp
-import jax.tree_util as jtu
 import lineax as lx
-import lineax.internal as lxi
 import numpy as np
-import optimistix as optx
-from diffrax._root_finder._verychord import _NoAux, _VeryChordState
+from diffrax._root_finder._verychord import _NoAux
 from jax.typing import ArrayLike
-from lineax.internal import complex_to_real_dtype
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
@@ -534,26 +529,11 @@ class ColoredVeryChord(StageChord):
         # tangent map, scattering each color's JVP back to its columns. Using
         # jax.jvp per color would redo the expensive nonlinear primal C times.
         J = materialize_colored_jacobian(self, lambda z: g(z, args), y)
-        jac = lx.MatrixLinearOperator(J, tags=tags)
-        init_later_state = self.linear_solver.init(jac, options={})
-        dynamic, static = eqx.partition(init_later_state, eqx.is_array)
-        dynamic = lax.stop_gradient(dynamic)
-        init_later_state = eqx.combine(dynamic, static)
-        linear_state = (jac, init_later_state)
-        y_leaves = jtu.tree_leaves(y)
-        if len(y_leaves) == 0:
-            y_dtype = lxi.default_floating_dtype()
-        else:
-            y_dtype = jnp.result_type(*y_leaves)
-        diff_dtype = complex_to_real_dtype(y_dtype)
-        return _VeryChordState(
-            linear_state=linear_state,
-            diff=jtu.tree_map(lambda x: jnp.full(x.shape, jnp.inf, x.dtype), y),
-            diffsize=jnp.array(jnp.inf, dtype=diff_dtype),
-            diffsize_prev=jnp.array(1.0, dtype=diff_dtype),
-            result=optx.RESULTS.successful,
-            step=jnp.array(0),
-        )
+        return self.started(lx.MatrixLinearOperator(J, tags=tags), y)
+
+    def jacobian(self, f, y):
+        """``df/dy`` at ``y`` by one Jacobian-vector product per colour."""
+        return materialize_colored_jacobian(self, f, y)
 
 
 def build_colored_root_finder(
