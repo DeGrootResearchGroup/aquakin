@@ -114,6 +114,22 @@ def format_model_summary(model: CompiledModel) -> str:
     return "\n".join(lines)
 
 
+def published_values(model: CompiledModel) -> dict[str, str]:
+    """Each value a model's published parameter set gives it, as text: the
+    number, the temperature it holds at, where its temperature factor is from
+    and any remark on it. Empty for a model loaded without a set."""
+    pset = model.parameter_set
+    if pset is None:
+        return {}
+    ref_T = {idx: ref for idx, _, ref, _ in model.temperature_corrections}
+    return {
+        name: f"{published.value:.12g}"
+        f"{_value_origin(model, name, ref_T.get(model.param_index[name]))}"
+        + (f" ({published.note})" if published.note else "")
+        for name, published in pset.values.items()
+    }
+
+
 def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
     """Where a parameter's value is from and the temperature it holds at, for a
     model loaded with a published parameter set; blank for any other model.

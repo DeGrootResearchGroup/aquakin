@@ -1,0 +1,16 @@
+study:
+  kind: rank
+  free:
+  - decay.decay.k
+  t_obs:
+  - 0.25
+  - 0.5
+  - 1.0
+  - 2.0
+  candidates:
+  - name: one
+    observables:
+    - stream: tank
+      channels:
+      - A
+    sigma: 0.1
