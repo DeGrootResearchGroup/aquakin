@@ -15,6 +15,7 @@ tracing does.
 
 import itertools
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -1122,3 +1123,25 @@ def _span(entry):
     """``(start, stop)`` of a ``(offset, size)`` state-layout entry."""
     offset, size = entry
     return offset, offset + size
+
+
+@pytest.mark.parametrize("setting", ["persistent_newton"])
+def test_a_persistent_iteration_keeps_the_coloured_jacobian(make_cstr_plant, setting, monkeypatch):
+    """The compiled solve builds its solver from the coloured one it is given; it
+    used to put a dense root finder in place of a persistent coloured one."""
+    used = []
+    solve = diffrax.diffeqsolve
+
+    def spy(terms, solver, *args, **kwargs):
+        used.append(solver.root_finder)
+        return solve(terms, solver, *args, **kwargs)
+
+    monkeypatch.setattr(diffrax, "diffeqsolve", spy)
+    make_cstr_plant().solve(
+        (0.0, 1.0),
+        y0=jnp.array([1.0, 0.0]),
+        integrator=aquakin.IntegratorConfig(colored_jacobian=True, **{setting: True}),
+    )
+    (root_finder,) = used
+    assert type(root_finder) is cj.ColoredVeryChord
+    assert root_finder.persistent

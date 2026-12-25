@@ -26,6 +26,7 @@ import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
 from diffrax._root_finder._verychord import _VeryChordState
+from diffrax._root_finder._with_tols import use_stepsize_tol
 from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
@@ -1160,6 +1161,13 @@ def _persistent(solver) -> bool:
     )
 
 
+def _without_tolerances(solver) -> bool:
+    """Whether ``solver`` is :func:`configured_solver`'s persistent one before its
+    root finder was given tolerances. Afterwards it is a solver like any other:
+    building from it again must not replace its (perhaps coloured) root finder."""
+    return _persistent(solver) and solver.root_finder.rtol is use_stepsize_tol
+
+
 def configured_solver(integrator: IntegratorConfig) -> diffrax.AbstractSolver | None:
     """The solver object an :class:`IntegratorConfig` asks for.
 
@@ -1271,7 +1279,7 @@ def build_implicit_solver(
         )
     if solver is None:
         return _canonical_solver(order)(root_finder=rf)
-    if force_root_finder or colored_root_finder is not None or persistent:
+    if force_root_finder or colored_root_finder is not None or _without_tolerances(solver):
         return eqx.tree_at(lambda s: s.root_finder, solver, rf)
     return solver  # forward path: a user-supplied solver is honoured verbatim
 
