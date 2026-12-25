@@ -253,6 +253,18 @@ def _check_samples(t, Q) -> None:
         )
 
 
+def _read_only(array):
+    """``array``, or a read-only copy of a numpy array that could be written to
+    (through it, or through the array it is a view of)."""
+    if not isinstance(array, np.ndarray):
+        return array
+    if not array.flags.writeable and array.base is None:
+        return array
+    held = array.copy()
+    held.flags.writeable = False
+    return held
+
+
 @dataclass
 class InfluentSeries:
     """A time-series of influent data.
@@ -306,6 +318,20 @@ class InfluentSeries:
     _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        self.recheck()
+        if self.units is not None:
+            _check_declared_units(self.units, self.model)
+            self._convert_to_model_units(self.units)
+            self._hold_read_only()
+
+    def recheck(self) -> None:
+        """Check the samples and hold them as read-only arrays of the series' own.
+
+        Done when the series is built, and again by a plant whose series had a
+        field assigned (``series.Q = ...``), which must be valid as a new one's
+        would be. An array edited in place would reach neither, so numpy arrays
+        are copied and made read-only: an edit in place raises.
+        """
         if self.t.ndim != 1:
             raise ValueError(f"t must be 1-D, got shape {self.t.shape}")
         if self.Q.shape != self.t.shape:
@@ -321,9 +347,11 @@ class InfluentSeries:
         _check_samples(self.t, self.Q)
         if self.T is not None:
             _refuse_T_on_other_scale(self.T, self.units, "the influent's")
-        if self.units is not None:
-            _check_declared_units(self.units, self.model)
-            self._convert_to_model_units(self.units)
+        self._hold_read_only()
+
+    def _hold_read_only(self) -> None:
+        for name in ("t", "Q", "C", "T"):
+            setattr(self, name, _read_only(getattr(self, name)))
 
     def _convert_to_model_units(self, declared: dict[str, str]) -> None:
         """Convert the declared data to the units the plant works in.
@@ -1239,6 +1267,14 @@ class InfluentExpression:
                 check_time_unit(getattr(self, what), what)
         if self.units:
             _check_declared_units(self.units, self.model)
+        self._read_expressions()
+
+    def recheck(self) -> None:
+        """Compile the expressions again, as a plant does after one was assigned
+        (``influent.Q = "10 + t"``), with every check a new influent gets."""
+        self.__post_init__()
+
+    def _read_expressions(self) -> None:
         # Read every expression now, so a typo is a load-time error naming the
         # field rather than a failure inside the first solve.
         self._compile()

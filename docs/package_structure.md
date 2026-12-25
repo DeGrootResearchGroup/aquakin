@@ -315,7 +315,9 @@ aquakin/
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
-│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
+│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
+│   │   │                            #   find an edit made since the last solve
+│   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use

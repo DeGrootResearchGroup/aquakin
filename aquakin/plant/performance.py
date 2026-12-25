@@ -67,6 +67,7 @@ from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import ReagentDosingUnit
 
 if TYPE_CHECKING:
@@ -502,6 +503,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     >>> ev.compliant, ev.energy["total"]  # doctest: +SKIP
     """
     settings = EvaluationSettings() if settings is None else settings
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     solution = _windowed(solution, settings.window)
     t = np.asarray(solution.t, dtype=float)

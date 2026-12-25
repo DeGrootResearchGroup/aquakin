@@ -33,6 +33,7 @@ measurements are on issue #1851.
 from __future__ import annotations
 
 import warnings
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,6 +70,10 @@ _PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 #: default temperature before kinetics that do not follow the temperature are
 #: worth a warning. Mesophilic digesters run at about 30 to 40 °C.
 DIGESTER_TEMPERATURE_MARGIN = 5.0
+
+#: How far below its default temperature (degrees) a model's growth rates are
+#: probed to tell whether they follow the temperature.
+TEMPERATURE_PROBE = 10.0
 
 #: A growth rate that changes by less than this fraction between the two
 #: temperatures does not follow the temperature.
@@ -266,14 +271,23 @@ def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
     )
 
 
-def temperature_blind_producers(model, T) -> tuple[Population, ...]:
-    """The methane producers of ``model`` that grow as fast at ``T`` as at the
-    model's default temperature.
+#: ``temperature_blind_producers`` of each model asked about, by ``id``: a weak
+#: reference to the model, what the answer was worked out from, and the answer.
+#: The rates run uncompiled, which takes most of a second, and a plant asks at
+#: every solve.
+_BLIND: dict[int, tuple] = {}
+
+
+def temperature_blind_producers(model) -> tuple[Population, ...]:
+    """The methane producers of ``model`` whose growth does not follow the
+    temperature.
 
     Read from the rates rather than from the declared temperature corrections,
     so a model that writes its temperature factor in the rate expressions counts
-    as following the temperature. The rates are compared at the model's default
-    state and parameters, with only ``T`` changed. The answer is per population
+    as following the temperature. The growth rates are compared at the model's
+    default state and parameters, between its default ``T`` and
+    :data:`TEMPERATURE_PROBE` below it, so the answer belongs to the model and is
+    worked out once, and again if its defaults are edited. It is per population
     because one can change for another reason: in ``adm1`` the acid constant of
     ammonium follows ``T``, so less free ammonia inhibits the acetate consumers
     of a cooler digester, though no kinetic constant changes.
@@ -282,8 +296,6 @@ def temperature_blind_producers(model, T) -> tuple[Population, ...]:
     ----------
     model : CompiledModel
         A model with a ``T`` condition.
-    T : float
-        The temperature, in the unit of the model's ``T``.
 
     Returns
     -------
@@ -293,9 +305,15 @@ def temperature_blind_producers(model, T) -> tuple[Population, ...]:
         is left out: it cannot be compared.
     """
     C, params = model.default_concentrations(), model.default_parameters()
-    stoich = np.asarray(model.compute_stoich(params))
     default = model.default_conditions()
-    here, reference = (
+    defaults = (C, params, *(default.fields[k] for k in sorted(default.fields)))
+    basis = tuple(np.asarray(v).tobytes() for v in defaults)
+    known = _BLIND.get(id(model))
+    if known is not None and known[0]() is model and known[1] == basis:
+        return known[2]
+    stoich = np.asarray(model.compute_stoich(params))
+    T = float(np.asarray(default.fields["T"]).ravel()[0]) - TEMPERATURE_PROBE
+    cooler, reference = (
         np.asarray(model.rates(C, params, conditions.fields, 0))
         for conditions in (default.with_(T=T), default)
     )
@@ -303,8 +321,10 @@ def temperature_blind_producers(model, T) -> tuple[Population, ...]:
     for pop in methane_producers(model):
         forms = np.maximum(stoich[:, model.species_index[pop.biomass]], 0.0)
         growth = float(forms @ reference)
-        if growth > 0.0 and abs(float(forms @ here) / growth - 1.0) < UNCHANGED_RATE_RTOL:
+        if growth > 0.0 and abs(float(forms @ cooler) / growth - 1.0) < UNCHANGED_RATE_RTOL:
             blind.append(pop)
+    key = id(model)
+    _BLIND[key] = (weakref.ref(model, lambda _: _BLIND.pop(key, None)), basis, tuple(blind))
     return tuple(blind)
 
 
@@ -335,7 +355,7 @@ def temperature_blind_digesters(places) -> str | None:
         T = float(running[loc if running.size > 1 else 0])
         if abs(T - reference) <= DIGESTER_TEMPERATURE_MARGIN:
             continue
-        blind = temperature_blind_producers(model, T)
+        blind = temperature_blind_producers(model)
         if blind:
             names = ", ".join(p.name for p in blind)
             parts.append(
