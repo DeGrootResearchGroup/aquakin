@@ -10,6 +10,7 @@ from __future__ import annotations
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
+from aquakin.plant.state_checks import plant_warnings
 from aquakin.plant.wiring import is_tap, wiring_errors
 
 
@@ -51,7 +52,7 @@ def check(
         ``unfed_ports`` (errors), ``dangling_outputs`` (info), ``recycles``
         (the detected back-edges), ``unit_issues`` (the unit audit),
         ``schedule_errors`` (the volume budget), ``inlet_flow_errors`` (the
-        scheduled inlets), with ``.ok`` (no error of any
+        scheduled inlets), ``warnings`` (advice), with ``.ok`` (no error of any
         kind) and ``.summary()``.
     """
     self._finalize_topology()
@@ -79,6 +80,7 @@ def check(
         wiring_errors=wiring_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
+        warnings=plant_warnings(self),
     )
     if raise_on_error and unfed:
         raise ValueError(

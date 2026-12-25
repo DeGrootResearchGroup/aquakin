@@ -19,6 +19,7 @@ from aquakin.core.plausibility import (
 )
 from aquakin.plant import CSTRUnit, InfluentExpression, InfluentSeries, Plant
 from aquakin.plant.dosing import Reagent
+from aquakin.plant.spec import check_spec
 from aquakin.schema.loader import shipped_model_names
 
 
@@ -98,3 +99,16 @@ def test_a_gradient_through_the_builder_is_not_disturbed():
     i = asm3.species_index["SALK"]
     grad = jax.grad(lambda x: asm3.concentrations({"SALK": x})[i] ** 2)(7.0)
     assert float(grad) == pytest.approx(14.0)
+
+
+def test_the_check_lists_a_feed_for_the_editor_and_an_assistant():
+    """A flowsheet opened from a file warns nobody in the editor; its check does."""
+    asm3 = aquakin.load_model("asm3")
+    plant = _tank(asm3)
+    with pytest.warns(ImplausibleConcentrationWarning):
+        plant.add_influent("feed", asm3.influent({"SALK": 7.0}, Q=1000.0), to="tank.in")
+    result = plant.check()
+    (message,) = result.warnings
+    assert result.ok and "influent 'feed'" in message
+    with pytest.warns(ImplausibleConcentrationWarning):  # reading the file adds the feed
+        assert message in check_spec(plant.to_spec())["warnings"]

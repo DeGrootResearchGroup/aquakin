@@ -118,6 +118,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Drive a plant from a logged control signal | `aquakin.plant.RecordedSignal`, `aquakin.plant.SignalRecord`, `aquakin.plant.read_signal_record`, `aquakin.plant.write_signal_record` |
 | Catch or silence the warning that a dissolved species is typed above 1 mol/L (mol/m³ where the model has kmol/m³) | `ImplausibleConcentrationWarning` |
 | Catch a solve that runs outside an influent record | `aquakin.plant.InfluentRangeWarning` |
+| Catch or silence the warnings about a digester: run far from the temperature its kinetics hold at, or failed | `DigesterTemperatureWarning`, `MethanogensNotGrowingWarning` |
 | Describe an influent by expressions of time (`Q="18446 + 4000*sin(2*pi*t)"`) | `aquakin.plant.InfluentExpression`, `aquakin.plant.compile_time_expression` (`aquakin.plant.TimeExpressionError`) |
 
 ## Sensitivity analysis

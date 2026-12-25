@@ -22,7 +22,6 @@ import diffrax
 import jax
 import jax.numpy as jnp
 
-from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly_solve_errors
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
@@ -33,7 +32,7 @@ from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
-from aquakin.plant.units import unit_model
+from aquakin.plant.state_checks import check_returned_state
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -212,7 +211,7 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
-    _warn_past_store_limits(self, state, sol.params, stacklevel=2)
+    check_returned_state(self, state, sol.params, t_final, stacklevel=2, solved=True)
     return result
 
 
@@ -224,21 +223,6 @@ def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
         return bool(res.converged), int(res.iterations), float(res.residual)
     except jax.errors.ConcretizationTypeError:
         return None
-
-
-def _warn_past_store_limits(self, state, params, stacklevel: int) -> None:
-    """:func:`~aquakin.core.populations.warn_past_store_limits` over the
-    concentration units of a returned plant ``state``, each read at its own
-    slice of ``params``. Called on concrete results only."""
-    states = self._split_state(jnp.asarray(state))
-    places = []
-    for name in self._unit_order:
-        unit = self.units[name]
-        model = unit_model(unit)
-        if model is not None and self._is_concentration_unit(unit):
-            C = states[name][: model.n_species]
-            places.append((f"unit '{name}'", model, C, self._params_for_unit(name, params)))
-    warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
 
 
 def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> None:
@@ -1128,7 +1112,7 @@ def steady_state(
                 iterations=iterations,
                 residual=residual,
             )
-        _warn_past_store_limits(self, result.state, params, stacklevel=3)
+        check_returned_state(self, result.state, params, influent_time, stacklevel=3)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
