@@ -61,6 +61,13 @@ def test_removing_a_unit_drops_its_connections_streams_and_endpoints(bsm1_flowsh
     assert "effluent" not in bsm1_flowsheet.meta["streams"] and bsm1_flowsheet.meta["effluent_endpoint"] is None
 
 
+def test_the_design_flow_survives_the_editor(bsm1_flowsheet):
+    """Saving an opened flowsheet keeps it, and one without it gains none."""
+    assert bsm1_flowsheet.to_spec()["design_flow"] == 18446.0
+    del bsm1_flowsheet.meta["design_flow"]
+    assert "design_flow" not in bsm1_flowsheet.to_spec()
+
+
 def test_recycles_are_aquakins_when_known(bsm1_flowsheet):
     recycles = Plant.from_spec(PROJECTS / "bsm1" / "flowsheet.yaml").check().recycles
     back = bsm1_flowsheet.back_edges(recycles)
