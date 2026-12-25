@@ -734,6 +734,16 @@ def test_a_reset_back_to_the_near_side_keeps_firing(reactor):
                                10 * np.log(2) * np.arange(1, 6), rtol=1e-3)
 
 
+def test_a_reset_onto_the_threshold_acts_once_and_does_not_hold_the_state(reactor):
+    """As documented, an event is no limiter: clamping B to 0.5 as it rises
+    through it is one crossing, and B goes on to its unclamped value."""
+    ev = Event(cond_fn=lambda t, y, a: y[1] - 0.5, direction=1,
+               apply=lambda t, y, a: y.at[1].min(0.5))
+    sol = reactor.solve(jnp.array([2.0, 0.0]), (0.0, 40.0), events=[ev])
+    assert len(sol.events_log) == 1
+    assert float(sol.C[-1, 1]) == pytest.approx(2.0 * (1 - np.exp(-4.0)), rel=1e-4)
+
+
 def test_a_boolean_condition_beside_a_threshold_is_not_shifted(reactor):
     """A boolean condition has no threshold to shift: one that stops the solve
     works beside an event that fired before it."""

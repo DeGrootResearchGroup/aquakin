@@ -108,6 +108,8 @@ class Event:
         With ``+1`` or ``-1`` each crossing fires the event once, whether or not
         ``apply`` moves the condition. With ``0``, ``apply`` must move it off
         the threshold, or the event can fire there again.
+        An event cannot hold the state at a limit: a reset that puts the state
+        back on the threshold acts once, and the state then goes on past it.
     apply : callable, optional
         State reset ``apply(t, y, args) -> y_new`` producing the post-event state
         (same shape as ``y``). ``None`` (default) leaves the state unchanged --
