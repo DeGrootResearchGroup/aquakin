@@ -6,6 +6,7 @@ covers: partial
 notes:
   - "The PAO rates take the paper's temperature factor (p. 3461), and its affinity constants none."
   - "Terms the 2004 model has and the 1999 one does not (anoxic acetate uptake, the storage maxima) keep the model's values, as do the ATP-based yields and maintenance rates, which Meijer (2004) recomputed where this paper has typesetting errors."
+  - "ASM2's alkalinity affinity of the nitrifiers (0.5 mol/m3) has no place here: the model's nitrifier growth has no alkalinity term."
 other_rate_law:
   qPHA: "the 1999 rate has the stored fraction to the power 2/3 in place of a saturation term"
   qGLY: "the 1999 rate has the stored PHA fraction to the power 2/3 and no glycogen maximum"
