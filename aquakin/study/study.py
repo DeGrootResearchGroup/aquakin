@@ -1011,7 +1011,12 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
 def _observations(folder: Path, study: _Study, plant):
     """``(t, observations (n_t, n_channels), channel names)`` from the study's data
     table, in the units the plant's channels are in (a column whose header
-    states another is converted)."""
+    states another is converted). A temperature column whose values read as
+    Celsius, though its header does not say so, is refused."""
+    import numpy as np
+
+    from aquakin.core.temperature import refuse_temperature_on_other_scale
+
     assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
@@ -1019,6 +1024,17 @@ def _observations(folder: Path, study: _Study, plant):
     t, observations = _read_observations(
         folder / study.data, names, "data", _data_units(study, plant)
     )
+    for j, name in enumerate(names):
+        if name.rpartition(".")[2] == "T":
+            column = observations[:, j]
+            try:
+                refuse_temperature_on_other_scale(
+                    column[np.isfinite(column)], "kelvin", what=f"column {name}"
+                )
+            except ValueError as exc:
+                raise StudyError(
+                    f"data: {exc} Or head the column '{name} [°C]', and it is converted."
+                ) from None
     return t, observations, names
 
 
