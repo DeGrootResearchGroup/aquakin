@@ -31,6 +31,12 @@ if not jax.config.jax_enable_x64:
         )
     jax.config.update("jax_enable_x64", True)
 
+# The second process-wide setting: one thread for the linear algebra of the
+# implicit solves, unless the user set a thread count (aquakin/utils/blas_threads.py).
+from aquakin.utils.blas_threads import limit_scipy_openblas as _limit_scipy_openblas
+
+_limit_scipy_openblas()
+
 import logging as _logging
 
 # Library logging hygiene: attach a NullHandler to the package's root logger so
