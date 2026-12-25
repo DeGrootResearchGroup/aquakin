@@ -15,11 +15,11 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.metrics import time_average
 
 #: How many times the design flow, up or down, the mean feed may be.
 DESIGN_FLOW_FACTOR = 5.0
@@ -47,10 +47,9 @@ def _mean_flow(influent, t0: float, t1: float) -> float | None:
         Q = jax.vmap(lambda s: influent.at(s).Q)(t)
     if is_traced(t) or is_traced(Q):
         return None
-    t, Q = np.asarray(t), np.asarray(Q)
-    if t.size == 1 or t[-1] == t[0]:
-        return float(Q[0])
-    return float(np.trapezoid(Q, t) / (t[-1] - t[0]))
+    if t[-1] == t[0]:  # a record at one instant is held at its last sample
+        return float(Q[-1])
+    return float(time_average(Q, t))
 
 
 def design_flow_finding(plant, t0: float = 0.0, t1: float | None = None) -> str | None:

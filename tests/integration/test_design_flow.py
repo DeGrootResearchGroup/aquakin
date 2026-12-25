@@ -190,3 +190,14 @@ def test_a_flow_being_differentiated_is_not_judged(asm1):
 
     assert float(jax.grad(fed)(BSM1_Q / 24.0)) == 1.0
     assert found == [None]
+
+
+def test_a_record_at_one_instant_is_read_at_its_last_sample(asm1):
+    """A repeated time writes a step, so a record may hold nothing else; its
+    average over no time would be nan, and the feed is its last sample."""
+    C = jnp.tile(asm1.concentrations(FEED, base="zero"), (2, 1))
+    for Q, warns in (([1.0, BSM1_Q], False), ([BSM1_Q, 1.0], True)):
+        plant = _bsm1(asm1)
+        plant.add_influent("feed", InfluentSeries(t=jnp.ones(2), Q=jnp.array(Q), C=C, model=asm1))
+        assert float(plant.influents["feed"].at(jnp.asarray(5.0)).Q) == Q[-1]
+        assert (design_flow_finding(plant) is not None) == warns
