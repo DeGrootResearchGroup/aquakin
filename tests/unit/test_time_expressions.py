@@ -521,6 +521,8 @@ def test_the_constants_a_step_reads_are_known(text, expected):
         ("sin(2*pi*mod(t, P)/P) + cos(2*pi*mod(t, R)/R)", set()),
         # No constant in the call, so nothing it sets moves.
         ("s*mod(t, 1) + floor(t)", set()),
+        ("mod(t, 1) + mod(t, P)", {"P"}),
+        ("mod(t, 1) + sin(2*pi*mod(t, P)/P)", set()),
         # Smooth, but refused: two calls that jump together and cancel.
         ("mod(t, P)*(P - mod(t, P))", {"P"}),
         ("floor(t/P)*P + mod(t, P)", {"P"}),
