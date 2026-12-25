@@ -32,5 +32,6 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
 - **The plant's behaviour is functions taking the plant** (`engine.py`, `addressing.py`,
   `stream_reading.py`, the solve modules), bound onto both `Plant` and `CompiledPlant`. A new method that
   does not edit the plant is bound onto both; a test compares the two lists.
-- **`CompiledPlant` never changes**: its layout builders only check that (`_refuse_edits`). Its programs,
-  patterns and verdicts are caches and may be dropped, never invalidated by an edit.
+- **`CompiledPlant` never changes**: its layout builders and `_settle_inputs` only check that
+  (`_refuse_edits`). Its programs, patterns and verdicts are caches and may be dropped, never
+  invalidated by an edit.

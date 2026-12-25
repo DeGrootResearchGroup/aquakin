@@ -39,6 +39,7 @@ from aquakin.plant import performance as _performance
 from aquakin.plant import plant_check as _plant_check
 from aquakin.plant import posterior as _posterior
 from aquakin.plant import sensitivity as _sensitivity
+from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant.colored import ColoredJacobianManager
@@ -103,7 +104,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
 class CompiledPlant:
     """A plant's structure, built once by ``Plant.compile`` and never changed.
 
-    It has the solving, reading and calibrating methods of
+    It has the solving, reading, calibrating and saving methods of
     :class:`~aquakin.plant.plant.Plant`, and none that edits: change the ``Plant``
     and compile it again. A setting changed on one of its units is refused at the
     next use. The stream names, the labels and the endpoints are the plant's own,
@@ -147,6 +148,7 @@ class CompiledPlant:
         self._insertion_order = tuple(work._insertion_order)
         self._unit_order = tuple(work._unit_order)
         self._unit_groups = MappingProxyType(work._unit_groups)
+        self._derived_units = frozenset(work._derived_units)
         self._influents_added = MappingProxyType(work._influents_added)
         self._influents_put = MappingProxyType(work._influents_put)
         self._topology = work._topology
@@ -196,6 +198,10 @@ class CompiledPlant:
         """Check that nothing was edited; the parameter layout is built already."""
         self._refuse_edits()
         return self._parameter_layout
+
+    def _settle_inputs(self) -> None:
+        """Check that nothing was edited; the influents and clock defaults are settled already."""
+        self._refuse_edits()
 
     def _solution_plant(self) -> CompiledPlant:
         """The plant its solutions hold: itself, since it never changes."""
@@ -293,6 +299,7 @@ class CompiledPlant:
     calibrate = _calibrate.calibrate_plant
     sample_posterior = _posterior.sample_posterior_plant
     evaluate = _performance.evaluate_plant
+    to_spec = _spec.plant_to_spec
 
 
 def _holds_tracer(record) -> bool:

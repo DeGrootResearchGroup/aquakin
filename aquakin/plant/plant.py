@@ -45,7 +45,7 @@ from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
-from aquakin.plant.clock_defaults import tell_clock
+from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.compiled import CompiledPlant, compile_plant
 from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
@@ -836,6 +836,12 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+
+    def _settle_inputs(self) -> None:
+        """Take in the influents edited since the last read, and fill the per-day
+        defaults, so a spec is written with what the plant runs with."""
+        adopt_replaced_influents(self)
+        fill_plant(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths

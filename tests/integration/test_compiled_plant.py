@@ -8,13 +8,16 @@ plant itself is refused.
 import copy
 import dataclasses
 import threading
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import aquakin
 from aquakin.plant import (
+    Aeration,
     CSTRUnit,
     HeatBalanceTemperature,
     HydraulicDelayUnit,
@@ -118,8 +121,9 @@ def test_a_compiled_plant_solves_and_reads_as_its_plant(sbr_model):
 
 def test_a_compiled_plant_has_the_plants_methods():
     """Each method of a compiled plant is ``Plant``'s own function, and the
-    public ones it lacks are those that edit, build or save a plant."""
-    own = {"_finalize_topology", "_build_state_layout", "_build_parameter_layout", "_solution_plant", "_refuse_edits"}
+    public ones it lacks are those that edit or build a plant."""
+    own = {"_finalize_topology", "_build_state_layout", "_build_parameter_layout", "_solution_plant", "_settle_inputs",
+           "_refuse_edits"}
     ours = {k: v for k, v in vars(CompiledPlant).items() if not k.startswith("__")}
     for name in set(ours) - own:
         theirs = vars(Plant)[name]
@@ -135,7 +139,6 @@ def test_a_compiled_plant_has_the_plants_methods():
         "remove_influent",
         "set_temperature",
         "set_temperature_model",
-        "to_spec",
     }
 
 
@@ -147,11 +150,53 @@ def test_a_compiled_plant_has_the_plants_attributes(simple_model):
     compiled = plant.compile()
     assert set(vars(plant)) - set(vars(compiled)) == {
         "_compiled",
-        "_derived_units",
         "_structure_settled",
         "_time_unit_key",
         "_time_unit_warned",
     }
+
+
+def _written(plant, folder):
+    """Every file ``to_spec`` writes, by its path in the folder."""
+    plant.to_spec(folder / "plant.yaml")
+    return {str(f.relative_to(folder)): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+
+
+@pytest.mark.parametrize("kind", sorted(CASES))
+def test_a_compiled_plant_writes_the_plants_spec(kind, tmp_path):
+    """The flowsheet written from a compiled plant is the plant's, file for
+    file; a tank of zones is one unit in both."""
+    plant = one_unit_plant(kind).plant
+    assert _written(plant.compile(), tmp_path / "compiled") == _written(plant, tmp_path / "plant")
+
+
+@pytest.mark.parametrize("project", ["bsm1", "bsm2"])
+def test_a_compiled_project_writes_its_flowsheet(project, tmp_path):
+    source = Path(aquakin.__file__).parent / "projects" / project / "flowsheet.yaml"
+    plant = Plant.from_spec(source)
+    assert _written(plant.compile(), tmp_path / "compiled") == _written(plant, tmp_path / "plant")
+
+
+def test_a_compiled_plant_leaves_its_derived_controllers_out_of_its_spec(asm1):
+    """A dissolved-oxygen setpoint adds a controller, which the tank's own
+    aeration implies: a spec that listed it would add it twice."""
+    plant = Plant("aerated", time_unit="d")
+    plant.add_unit(_tank(asm1, volume=1000.0, aeration=Aeration(do_setpoint=2.0)))
+    compiled = plant.compile()
+    assert len(compiled.units) == 2
+    assert list(compiled.to_spec()["units"]) == ["a"]
+
+
+def test_the_spec_of_a_compiled_plant_is_of_the_plant_as_compiled(tmp_path):
+    """Neither an edit of a unit nor one of a tank of zones reaches it."""
+    plant = one_unit_plant("activated_sludge_tank").plant
+    group = next(iter(plant._unit_groups.values())).group
+    compiled = plant.compile()
+    before = _written(compiled, tmp_path / "before")
+    group.internal_recycle = 1234.0
+    plant.recycle_tol = 1e-4
+    assert _written(compiled, tmp_path / "after") == before
+    assert _written(plant, tmp_path / "plant") != before
 
 
 # --- compiling again ---------------------------------------------------------
