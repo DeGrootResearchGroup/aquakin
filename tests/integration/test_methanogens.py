@@ -392,3 +392,21 @@ def test_a_collected_model_leaves_no_compiled_check_behind(adm1, conditions):
     del other
     gc.collect()
     assert key not in methanogens._PER_MODEL
+
+
+def test_a_place_without_methane_producers_is_passed_over(adm1, simple_model, conditions):
+    """A model that declares no populations (the first-order decay fixture)
+    has no methane producers and nothing to check: listed beside a digester
+    whose acetate consumers washed out, it is not named, and alone it is
+    quiet."""
+    decay = ("cell 0", simple_model, np.asarray(simple_model.default_concentrations()),
+             simple_model.default_parameters(), simple_model.default_conditions().fields, 0)  # fmt: skip
+    empty = ("unit 'dig'", adm1, _reference_state(adm1, X_ac=0.0), adm1.default_parameters(), conditions, 0)
+    with pytest.warns(MethanogensNotGrowingWarning) as record:
+        warn_not_growing_producers("plant steady state", [decay, empty])
+    (message,) = [str(w.message) for w in record]
+    assert "in unit 'dig' (pH 7.26), ac has washed out" in message
+    assert "cell 0" not in message
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", MethanogensNotGrowingWarning)
+        warn_not_growing_producers("plant steady state", [decay])
