@@ -77,12 +77,14 @@ The table is in the model's units; `units=` on `InfluentSeries` declares others
 columns of its own naming ([A feed from laboratory
 measurements](#a-feed-from-laboratory-measurements)). `read_influent_csv` also
 reads a stream saved with `StreamSeries.to_csv`, so a plant's effluent can feed
-another plant: its columns are read by name, in the units its header states
+another plant, its temperature included: its columns are read by name, in the units its header states
 (`t [h]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
 the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
 what the columns are with `column_order=` or `column_map=`. So is one that names
-species but lacks `t` or `Q`, or one that names a column twice.
+species but lacks `t` or `Q`, or one that names a column twice. The units a
+header states are applied however its columns are named; a unit aquakin cannot
+read is passed over on a column you name yourself, so state that one in `units=`.
 
 ## A feed that follows a pattern
 
