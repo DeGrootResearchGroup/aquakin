@@ -49,6 +49,7 @@ from aquakin.core.model import CompiledModel
 from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.absent_minerals import AbsentMineralWarning
 from aquakin.core.plausibility import ImplausibleConcentrationWarning
 from aquakin.core.methanogens import DigesterTemperatureWarning, MethanogensNotGrowingWarning
 from aquakin.core.populations import StoreLimitWarning
@@ -273,6 +274,7 @@ from aquakin.utils import (
 
 __all__ = [
     "ASTNode",
+    "AbsentMineralWarning",
     "ActivatedSludgeSizing",
     "AdjointTrajectory",
     "Aeration",

@@ -1,0 +1,15 @@
+started: '2026-12-25T05:04:09+00:00'
+aquakin: 0.6.0
+spec_fingerprint: c0dbff284d5566b00ed38fd2d253fc8b847fb02492178f0c716e3c0d4ef2b22b
+spec_inputs:
+  fit/flowsheet: c85a4ca278bc98ad44322012f2b6b6f9c471d563fa44800a023a3f10cbf30643
+  fit/model:decay: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+  fit/settings: 629473d8b315d782d5a018b4076f1cc693e085e00062885cd38e5f4a21af1db2
+  fit/results: cfcd7cc5dfa465acb3a0a95ca0e34acaeed428d81277d086ca9f87eed2fcb88d
+study: 3192eea787bb6985cbce309b0e07cfdaf75ed6ec7f21a871c5cd3fea49759887
+finished: '2026-12-25T05:04:18+00:00'
+outcome: finished
+results:
+  results/draws.csv: 4e7a963c7b38b4d155315c6b6c6fe53164fa3f9f444fc51117d03c453d076340
+  results/posterior.yaml: 885e7ce525e29e5e3593113962c3dde15eb65e592b153aa70882a951ec677a2c
+  results/index.yaml: 7652c035ec176901b76bc22bc41708dce9f21bdfbb15af9fd1578b4dada750b8

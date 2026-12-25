@@ -28,6 +28,7 @@ import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
+import optimistix as optx
 
 from aquakin import composition_table
 from aquakin.plant import Aeration, CSTRUnit
@@ -141,28 +142,46 @@ def ph_for_hno2(share, nitrite, hno2_ug):
 #: The aerated phase is followed on a 1-minute grid over 4 h; a cycle ends when
 #: 99 % of its ammonium is oxidized.
 GRID = jnp.linspace(0.0, 4.0 / 24.0, 241)[1:]
+AMMONIUM_LEFT = 0.01
+#: How long a phase is still followed once its ammonium is oxidized: just past the
+#: next point of :data:`GRID`, where the cycle is read. Two minutes would already
+#: reach the slow steps after the ammonium is gone.
+FOLLOWED_AFTER = 1.1 / 1440.0
 
 
 def aerated_phase(model, names):
     """A compiled solve of many aerated phases at once: ``f(C0, params, pH, T,
     DO)`` with one row of ``C0`` and one ``pH``, ``T`` and ``DO`` per phase,
-    returning each phase's state on :data:`GRID`."""
-    iso, ino = model.species.index(names["SO"]), model.species.index("SNO")
+    returning each phase's state on :data:`GRID`.
 
-    def rhs(t, C, args):
-        params, ph, temperature, do = args
+    Each phase stops :data:`FOLLOWED_AFTER` its ammonium falls below
+    :data:`AMMONIUM_LEFT` of the start, and its later points are ``inf``. What
+    follows is no part of a cycle, and there a few phases of the ASM3 models take
+    over ten times the steps of the rest, for which every phase of the batch waits.
+
+    The time since then is carried beside the state as a clock, which the error
+    control leaves out, so it does not decide any step."""
+    iso, ino = model.species.index(names["SO"]), model.species.index("SNO")
+    inh = model.species.index(names["SNH"])
+
+    def rhs(t, y, args):
+        C, _ = y
+        params, ph, temperature, do, nh4 = args
         cond = {"T": jnp.reshape(temperature, (1,)), "pH": jnp.reshape(ph, (1,))}
         dC = model.dCdt(C, params, cond, 0)
         kla = -dC[iso] / (DO_SAT - do)
-        return dC.at[iso].set(0.0).at[ino].add(-NO_STRIPPING * kla * C[ino])
+        dC = dC.at[iso].set(0.0).at[ino].add(-NO_STRIPPING * kla * C[ino])
+        return dC, jnp.where(C[inh] < AMMONIUM_LEFT * nh4, 1.0, 0.0)
 
     term = diffrax.ODETerm(rhs)
+    controller = diffrax.PIDController(rtol=1e-7, atol=1e-9, norm=lambda y: optx.rms_norm(y[0]))
+    finished = diffrax.Event(lambda t, y, args, **kwargs: y[1] > FOLLOWED_AFTER)
 
     def one(C0, params, ph, temperature, do):
         sol = diffrax.diffeqsolve(
-            term, diffrax.Kvaerno5(), 0.0, GRID[-1], 1e-6, C0, args=(params, ph, temperature, do),
-            stepsize_controller=diffrax.PIDController(rtol=1e-7, atol=1e-9), max_steps=400_000,
-            saveat=diffrax.SaveAt(ts=GRID),
+            term, diffrax.Kvaerno5(), 0.0, GRID[-1], 1e-6, (C0, jnp.zeros(())),
+            args=(params, ph, temperature, do, C0[inh]), stepsize_controller=controller, max_steps=400_000,
+            saveat=diffrax.SaveAt(ts=GRID, fn=lambda t, y, args: y[0]), event=finished,
         )
         return sol.ys
 

@@ -88,6 +88,7 @@ from aquakin.integrate.forward_sensitivity import (
     SensitivityConfig,
     sensitivity_request,
 )
+from aquakin.integrate.mineral_check import check_profile
 from aquakin.integrate.reactor_parameters import (
     ReactorParameter,
     ReactorParameters,
@@ -536,10 +537,36 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
         with friendly_solve_errors(what=what):
             ts, ys, result = jitted(y0, params, dispersion, constants, fields, t0, t1, t_eval_arr)
             ts, ys = check_solve_result(result, (ts, ys), max_steps=self.max_steps, what=what)
+        args = (params, dispersion, constants)
+        self._check_minerals(what, ts, ys, args, fields, inlet_fn, expressions, factor)
         sol = self._solution(ts / factor, ys)
         if time_unit is not None:
             sol._requested_time_unit = time_unit
         return sol
+
+    def _check_minerals(self, what, ts, profiles, args, fields, inlet_fn, *inlet_key) -> None:
+        """Warn of a mineral absent from the ``profiles`` that would grow.
+        ``inlet_key`` is what ``inlet_fn`` was compiled from."""
+
+        def cached(build):  # called with concrete states only, so its settings are concrete
+            settings, geometry = reactor_settings_key(self), self._geometry_key()
+            key = ("absent_minerals", self._kind, id(self.model), settings, geometry)
+            key += (self.conditions.n_locations, inlet_key)
+            return cached_jitted_solver(key, build, self.model)
+
+        def rhs(t, cells, args):
+            return self._make_rhs(args[1], inlet_fn)(t, cells, args[0])
+
+        check_profile(
+            what,
+            self.model,
+            ts,
+            profiles,
+            (args, fields),
+            rhs,
+            [f"cell {i}" for i in range(self.n_cells)],
+            cached,
+        )
 
     def _solution(self, t, profile, **convergence) -> AxialFlowSolution:
         return AxialFlowSolution(
@@ -821,6 +848,8 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
                     for i, c in enumerate(cells)
                 ],
             )
+        args = (params, dispersion, constants)
+        self._check_minerals(what, [jnp.inf], cells[None], args, fields, lambda t, c: c)
         return self._solution(
             jnp.asarray([jnp.inf]),
             state.reshape(y0.shape)[None],

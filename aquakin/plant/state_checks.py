@@ -3,9 +3,10 @@
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
 each check warns about a state the model is not meant to reach (a store past
-its declared maximum; a digester whose methane producers are not growing).
-:func:`check_solve_start` checks a dynamic solve's input, and
-:func:`plant_warnings` says the same without a solve. None changes a number.
+its declared maximum; a digester whose methane producers are not growing; a
+mineral that had no solid to grow on). :func:`check_solve_start` checks what a
+solve or a steady state is given, and :func:`plant_warnings` says the same
+without a solve. None changes a number.
 """
 
 from __future__ import annotations
@@ -25,10 +26,29 @@ from aquakin.plant.biogas import is_digester
 from aquakin.plant.design_flow import design_flow_finding
 from aquakin.plant.influent import influent_peaks
 from aquakin.plant.kinetic import model_temperature_scale
+from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
 
 
-def check_returned_state(plant, state, params, t, stacklevel: int, *, solved: bool = False) -> None:
+def check_solve_start(plant, params) -> None:
+    """Check what a dynamic solve or a steady state is given, before it runs
+    (concrete): the temperature of each digester held at its own ``T``. It reads
+    the parameters only and assembles no stream, so it costs a solve nothing to
+    speak of.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with its layouts built.
+    params : array_like
+        The full plant parameter vector.
+    """
+    warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
+
+
+def check_returned_state(
+    plant, state, params, t, stacklevel: int, *, design: dict | None = None, minerals: bool = True
+) -> None:
     """Check a steady state the plant returns (concrete: both steady solvers
     read its convergence as Python values first).
 
@@ -45,9 +65,12 @@ def check_returned_state(plant, state, params, t, stacklevel: int, *, solved: bo
         influent time, or where a forward run stopped).
     stacklevel : int
         As :func:`warnings.warn`, counted from the caller.
-    solved : bool, optional
-        Whether ``Plant.solve`` found the state: it has then checked the
-        temperature of the digesters held at their own ``T``.
+    design : dict, optional
+        The solve's ``design`` overrides, which the mineral check's right-hand
+        side reads.
+    minerals : bool, optional
+        Check for a mineral with no solid to grow on. ``False`` where ``state``
+        ends a forward solve, which has checked its own saved states.
     """
     states = plant._split_state(jnp.asarray(state))
     places = []
@@ -58,45 +81,32 @@ def check_returned_state(plant, state, params, t, stacklevel: int, *, solved: bo
             C = states[name][: model.n_species]
             places.append((f"unit '{name}'", model, C, plant._params_for_unit(name, params)))
     warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
-    places = _digester_places(plant, state, params, t)
-    warn_not_growing_producers("plant steady state", places.values(), stacklevel=stacklevel + 1)
-    held = _held_temperatures(plant, params) if solved else {}
-    warn_temperature_blind_digesters(
-        (where, model, conditions, loc)
-        for name, (where, model, _, _, conditions, loc) in places.items()
-        if name not in held
-    )
+    _check_digesters(plant, state, params, t, stacklevel + 1)
+    if minerals:
+        check_plant_minerals(
+            plant, "plant steady state", [t], jnp.asarray(state)[None], params, design
+        )
 
 
-def check_solve_start(plant, params) -> None:
-    """Check what a dynamic solve is given, before it runs (concrete): the
-    temperature of each digester held at its own ``T``. It reads the parameters
-    only and assembles no stream, so it costs a solve nothing to speak of; a
-    digester that follows its feed is checked in the steady state returned.
-
-    Parameters
-    ----------
-    plant : Plant
-        The plant, with its layouts built.
-    params : array_like
-        The full plant parameter vector.
-    """
-    warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
-
-
-def _digester_places(plant, state, params, t) -> dict:
-    """The plant's digesters (:func:`~aquakin.plant.biogas.is_digester`) by name, as the
-    checks of :mod:`aquakin.core.methanogens` take them, each at the point its
-    own rates run at."""
+def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
+    """:func:`~aquakin.core.methanogens.warn_not_growing_producers` over the
+    plant's digesters (:func:`~aquakin.plant.biogas.is_digester`), each at the
+    point its own rates run at, and the temperature of those that follow their
+    feed, which only the returned state shows."""
     names = [
         n
         for n in plant._unit_order
         if is_digester(plant.units[n]) and isinstance(plant.units[n], ProcessRateUnit)
     ]
     if not names:
-        return {}
+        return
     points = _reaction_points(plant, state, params, t, names)
-    return {n: (f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names}
+    places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
+    warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)
+    held = _held_temperatures(plant, params)  # checked before the solve
+    warn_temperature_blind_digesters(
+        (f"unit '{n}'", plant.units[n].model, points[n][2], 0) for n in names if n not in held
+    )
 
 
 def _reaction_points(plant, state, params, t, names) -> dict:
