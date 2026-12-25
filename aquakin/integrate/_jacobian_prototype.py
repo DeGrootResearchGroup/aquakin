@@ -19,7 +19,7 @@ step, as diffrax does, not at the step's end point), ``AQ_G`` (accept a stage by
 """
 
 import os
-from typing import Any
+from typing import Any, cast
 
 import diffrax
 import equinox as eqx
@@ -170,7 +170,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         return jnp.array(True), jnp.zeros_like(y0), jac, lu
 
     def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
-        first, f0, (J, age, current), lu = solver_state
+        first, f0, (J, age, current), lu = cast(Any, solver_state)
         h = t1 - t0
         vf = eqx.filter_closure_convert(terms.vf, t0, y0, args)
         f0 = lax.cond(first | made_jump, lambda: vf(t0, y0, args), lambda: f0)
@@ -178,7 +178,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
             lambda x: lax.stop_gradient(x) if eqx.is_inexact_array(x) else x,
             (vf, t0, y0, args, f0, J, lu, h),
         )
-        ks, rate, ok, jac, lu = self._primal(*frozen, age, current)
+        ks, rate, ok, jac, lu = self._primal(*frozen, age=age, current=current)
 
         # The stages again, now as functions of what they depend on.
         A, diag, c = _tableau(self.tableau)
@@ -199,7 +199,9 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         p_error, p_y1 = lax.stop_gradient((error, y1))
         jac = self._refreshed(frozen, jac, rate, p_error, p_y1, lax.stop_gradient(t1))
         result = diffrax.RESULTS.where(
-            ok, diffrax.RESULTS.successful, diffrax.RESULTS.nonlinear_divergence
+            ok,
+            cast(Any, diffrax.RESULTS.successful),
+            cast(Any, diffrax.RESULTS.nonlinear_divergence),
         )
         state = (jnp.array(False), stages[-1], jac, lax.stop_gradient(lu))
         return y1, error, dict(y0=y0, y1=y1, k=K), state, result
@@ -212,7 +214,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         """``J`` for the next step: rebuilt at ``(t1, y1)`` when due."""
         vf, _, y0, args, *_ = frozen
         J, age, _ = jac
-        rf = self.root_finder
+        rf: Any = self.root_finder
         scale = (rf.atol + rf.rtol * jnp.maximum(jnp.abs(y0), jnp.abs(y1))) / 10.0
         accepted = jnp.sqrt(jnp.mean((error / scale) ** 2)) < 1.0
         due = accepted & ((rate > THETA) | (age + 1 >= MAX_AGE))
@@ -221,9 +223,9 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         J = lax.cond(due, lambda: self._build(vf, t1, y1, args), lambda: J)
         return J, jnp.where(due, 0, age + 1), due
 
-    def _primal(self, vf, t0, y0, args, f0, J, lu, h, age, current):
+    def _primal(self, vf, t0, y0, args, f0, J, lu, h, *, age, current):
         """Run the stages, rebuilding a stale ``J`` once if they fail."""
-        gamma = self.tableau.a_diagonal[-1]
+        gamma = _tableau(self.tableau)[1][-1]
         n = y0.shape[0]
 
         def attempt(carry):
@@ -254,7 +256,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
             tries, _, _, current, *_, ok = carry
             return (tries == 0) | (~ok & ~current & (tries < 2))
 
-        s = len(self.tableau.a_diagonal)
+        s = self.tableau.num_stages
         init = (
             jnp.array(0), J, age, current, lu,
             jnp.zeros((s, n), y0.dtype), jnp.zeros((), y0.dtype), jnp.array(False),
@@ -265,7 +267,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
     def _stages(self, vf, t0, y0, args, f0, h, lu):
         """The implicit stages by chord Newton: diffrax's iteration and its test,
         on ``MAX_ITERATIONS`` iterations while it contracts."""
-        rf = self.root_finder
+        rf: Any = self.root_finder
         A, diag, c = map(jnp.asarray, _tableau(self.tableau))
         guess = jnp.asarray(_predictor(self.tableau))
         gamma = diag[-1]
@@ -312,7 +314,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
 
 def _tableau(tableau):
     """``(A, diagonal, c)`` with ``A`` strictly lower triangular, as numpy."""
-    s = len(tableau.a_diagonal)
+    s = tableau.num_stages
     A = np.zeros((s, s))
     for i, row in enumerate(tableau.a_lower):
         A[i + 1, : i + 1] = row
@@ -320,7 +322,7 @@ def _tableau(tableau):
 
 
 def _predictor(tableau):
-    s = len(tableau.a_diagonal)
+    s = tableau.num_stages
     P = np.zeros((s, s))
     for i, row in enumerate(tableau.a_predictor):
         P[i + 1, : i + 1] = row
