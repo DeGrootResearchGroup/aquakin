@@ -7,6 +7,7 @@ the mean of the main feed is compared with it. No number changes.
 
 import warnings
 
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -158,3 +159,34 @@ def test_a_design_flow_that_is_no_flow_is_refused(asm1, value):
     spec = {**_bsm1(asm1, BSM1_Q).to_spec(), "design_flow": value}
     with pytest.raises(SpecError, match="design_flow"):
         Plant.from_spec(spec)
+
+
+def test_a_record_of_one_sample_is_its_own_mean(asm1):
+    C = asm1.concentrations(FEED, base="zero")[None]
+    for Q, warns in ((BSM1_Q, False), (BSM1_Q / 24.0, True)):
+        plant = _bsm1(asm1)
+        plant.add_influent("feed", InfluentSeries(
+            t=jnp.zeros(1), Q=jnp.full(1, Q), C=C, model=asm1))
+        assert (design_flow_finding(plant) is not None) == warns
+
+
+def test_a_feed_of_nothing_warns_without_a_ratio(asm1):
+    """No division by the zero mean."""
+    message = design_flow_finding(_bsm1(asm1, 0.0))
+    assert "is 0 m³/d, far smaller than" in message
+
+
+def test_a_flow_being_differentiated_is_not_judged(asm1):
+    """The flow holds no number under a gradient: the check neither fails nor
+    warns, though the value is 24 times too small."""
+    found, C = [], jnp.tile(asm1.concentrations(FEED, base="zero"), (2, 1))
+
+    def fed(Q):
+        plant = _bsm1(asm1)
+        plant.add_influent("feed", InfluentSeries(
+            t=jnp.array([0.0, 1.0]), Q=jnp.stack([Q, Q]), C=C, model=asm1))
+        found.append(design_flow_finding(plant))
+        return Q
+
+    assert float(jax.grad(fed)(BSM1_Q / 24.0)) == 1.0
+    assert found == [None]
