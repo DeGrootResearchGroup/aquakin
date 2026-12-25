@@ -18,6 +18,7 @@ aquakin/
 │   │   │   └── text.py              #   summarize: what a chart shows, in words
 │   │   ├── nodes.py                 # ASTNode base class + all node types
 │   │   ├── parser.py                # recursive descent parser -> AST
+│   │   ├── jumps.py                 # whether an expression jumps where a floor() or mod() does
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
 │   │   │                            #   batch each primitive (bit-identical to the
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
