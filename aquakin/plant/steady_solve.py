@@ -32,7 +32,7 @@ from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
     SteadyStateResult,
 )
-from aquakin.plant.state_checks import check_returned_state
+from aquakin.plant.state_checks import check_returned_state, check_solve_start
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -211,7 +211,7 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
-    check_returned_state(self, state, sol.params, t_final, stacklevel=2, solved=True)
+    check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
     return result
 
 
@@ -1060,6 +1060,7 @@ def steady_state(
     params = self.default_parameters() if params is None else self._coerce_params(params)
     y0 = self.initial_state() if y0 is None else jnp.asarray(y0)
     check_start_finite(self, params, y0)
+    check_solve_start(self, params)
     warn_if_outside_records(self.influents, float(influent_time), None, self.time_unit)
     t = jnp.asarray(float(influent_time))
     if design is None and not any(is_traced(leaf) for leaf in (params, y0)):
@@ -1112,7 +1113,7 @@ def steady_state(
                 iterations=iterations,
                 residual=residual,
             )
-        check_returned_state(self, result.state, params, influent_time, stacklevel=3)
+        check_returned_state(self, result.state, params, influent_time, 3, design=design)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver

@@ -35,7 +35,6 @@ from __future__ import annotations
 import warnings
 import weakref
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -43,6 +42,7 @@ from aquakin.core.populations import WASHED_OUT_FRACTION, Population
 from aquakin.core.positivity import limited_rates
 from aquakin.core.tracing import is_traced
 from aquakin.utils.composition import composition_table
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: Methane's carbon per COD, g C / g COD: one mole carries 12 g C and 64 g COD.
 METHANE_C_PER_COD = 12.0 / 64.0
@@ -61,10 +61,6 @@ class MethanogensNotGrowingWarning(UserWarning):
     """A digester's returned steady state has a methane-producing population
     that is not growing: washed out, or formed far slower than it decays."""
 
-
-#: This package's folder: a warning that skips it names the user's own line,
-#: however many of the package's functions lie between.
-_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 #: How far (degrees, kelvin or Celsius alike) a digester may run from its model's
 #: default temperature before kinetics that do not follow the temperature are
@@ -383,5 +379,5 @@ def warn_temperature_blind_digesters(places) -> None:
             message,
             DigesterTemperatureWarning,
             stacklevel=2,
-            skip_file_prefixes=(_PACKAGE_DIR,),
+            skip_file_prefixes=USER_CALL_SKIP,
         )
