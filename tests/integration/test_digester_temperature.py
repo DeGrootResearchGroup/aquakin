@@ -195,3 +195,41 @@ def test_a_model_is_probed_once_and_again_when_its_defaults_change(adm1, monkeyp
     changed = model.default_parameters().at[model.param_index["k_m_h2"]].set(0.0)
     monkeypatch.setattr(model, "_default_parameters", changed)
     assert _names(model) == [] and len(calls) == 4
+
+
+def _aeration_plant():
+    """A plant whose model reads its own parameters for the methane content of
+    its species, so finding its digesters evaluates the model."""
+    model = aquakin.load_model("asm1")
+    plant = Plant("works", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", model, volume=1000.0, input_port_names=["in"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", model.influent({"SS": 60.0}, Q=500.0), to="tank.in")
+    return plant
+
+
+@pytest.mark.parametrize("traced", ["params", "y0", "neither"])
+@pytest.mark.parametrize("run", ["steady_state", "solve"])
+def test_a_run_inside_a_trace_is_not_stopped_by_the_check(run, traced):
+    """Under ``jax.grad`` or ``jax.jit`` even a constant is traced, and the
+    check reads the model with NumPy."""
+    plant = _aeration_plant()
+    params, y0 = plant.default_parameters(), plant.initial_state()
+    options = {"t_span": (0.0, 0.1)} if run == "solve" else {}
+
+    def end(scale):
+        p = params * scale if traced == "params" else params
+        y = y0 * scale if traced == "y0" else y0
+        return getattr(plant, run)(params=p, y0=y, **options).state * scale
+
+    assert jax.eval_shape(end, 1.0).shape[-1] == y0.shape[0]
+
+
+def test_a_cold_digester_warns_inside_a_trace_with_concrete_parameters(adm1, monkeypatch):
+    """The parameters are known there, so the warning is as outside. The model
+    is probed inside the trace: the probe's own cache is emptied first."""
+    monkeypatch.setattr("aquakin.core.methanogens._BLIND", {})
+    plant = _digester_plant(adm1, 298.15)
+    params = plant.default_parameters()
+    with pytest.warns(DigesterTemperatureWarning, match="T = 298.15"):
+        jax.eval_shape(lambda scale: plant.steady_state(params).state * scale, 1.0)

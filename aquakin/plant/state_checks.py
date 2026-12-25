@@ -11,6 +11,7 @@ without a solve. None changes a number.
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.methanogens import (
@@ -20,6 +21,7 @@ from aquakin.core.methanogens import (
 )
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.temperature import from_kelvin
+from aquakin.core.tracing import is_traced
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
 from aquakin.plant.kinetic import model_temperature_scale
@@ -28,10 +30,12 @@ from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, 
 
 
 def check_solve_start(plant, params) -> None:
-    """Check what a dynamic solve or a steady state is given, before it runs
-    (concrete): the temperature of each digester held at its own ``T``. It reads
-    the parameters only and assembles no stream, so it costs a solve nothing to
-    speak of.
+    """Check what a dynamic solve or a steady state is given, before it
+    runs: the temperature of each digester held at its own ``T``. It reads the
+    parameters only and assembles no stream, so it costs a solve nothing to
+    speak of. Traced parameters have no value to check and are skipped; concrete
+    ones are read outside any trace the solve runs in (a ``jax.jit`` around it),
+    where even a constant would be traced.
 
     Parameters
     ----------
@@ -40,7 +44,10 @@ def check_solve_start(plant, params) -> None:
     params : array_like
         The full plant parameter vector.
     """
-    warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
+    if is_traced(params):
+        return
+    with jax.ensure_compile_time_eval():
+        warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
 
 
 def check_returned_state(
