@@ -280,7 +280,8 @@ class EvaluationSettings:
     cost_factors : CostFactors, optional
         Prices; with them the operating cost is reported: the energy, the
         dosed carbon and the sludge at their prices, less the digester's
-        methane at its value.
+        methane at its value. With a ``ghg_price`` and a ``grid_factor`` it
+        includes the charge on the carbon footprint.
     grid_factor : float, optional
         Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
         the energy is reported.
@@ -1116,16 +1117,22 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
         ev.notes.append("cost and carbon: they need the energy")
         return
     sludge = ev.sludge.get("production", 0.0)
+    if settings.grid_factor is not None:
+        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
     if settings.cost_factors is not None:
+        if settings.cost_factors.ghg_price and ev.carbon is None:
+            ev.notes.append(
+                "cost: no carbon charge is counted; its price (ghg_price) needs the grid's "
+                "carbon intensity (grid_factor)"
+            )
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
             carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
             sludge_kg_tss_per_d=sludge,
             methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
+            co2e_per_d=None if ev.carbon is None else ev.carbon.total_co2e,
         )
-    if settings.grid_factor is not None:
-        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
 
 
 def _check(run: _Run, limit: Limit) -> LimitResult:

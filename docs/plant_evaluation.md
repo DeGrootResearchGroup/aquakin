@@ -201,7 +201,8 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
-keeps its `CostFactors` default; what each price and factor means is in
+keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
+charges the footprint, so it needs the `grid_factor` too; what each price and factor means is in
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
 figure under `units`, ready to write to a file or a table.

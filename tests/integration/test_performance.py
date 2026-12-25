@@ -109,6 +109,27 @@ def test_cost_and_carbon_price_the_energy_and_the_sludge(held_evaluation):
     assert ev.carbon.energy_co2e == pytest.approx(ev.energy["total"] * 0.4, rel=1e-12)
 
 
+def test_the_operating_cost_charges_the_carbon_footprint_at_its_price(held_bsm1):
+    """``ghg_price`` was accepted and charged nothing. The charge is the energy's
+    footprint times the price, on top of the cost without one; a price without
+    the grid's intensity charges nothing and says so."""
+    plant, sol, _ = held_bsm1
+
+    def cost(ghg_price, grid_factor):
+        ev = evaluate_plant(plant, sol, settings=EvaluationSettings(
+            cost_factors=CostFactors(ghg_price=ghg_price), grid_factor=grid_factor))
+        return ev, [n for n in ev.notes if n.startswith("cost:")]
+
+    free, no_note = cost(0.0, 0.4)
+    charged, _ = cost(0.05, 0.4)
+    expected = free.energy["total"] * 0.4 * 0.05
+    assert free.cost.ghg_cost == 0.0 and no_note == [] and expected > 0.0
+    assert charged.cost.ghg_cost == pytest.approx(expected, rel=1e-12)
+    assert charged.cost.opex_per_day - free.cost.opex_per_day == pytest.approx(expected, rel=1e-9)
+    unknown, note = cost(0.05, None)
+    assert unknown.cost.ghg_cost == 0.0 and len(note) == 1 and "grid_factor" in note[0]
+
+
 @pytest.mark.parametrize("Q, mean", [
     ("300 + 150*sin(2*pi*t)", 300.0),
     ("1000*(step(mod(t, 1) - 0.5) - step(mod(t, 1) - 0.6))", 100.0),
