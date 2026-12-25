@@ -1,5 +1,7 @@
 """Tests for influent CSV / text parsing."""
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -1008,5 +1010,41 @@ def test_units_given_beside_a_named_header_agree_with_it_or_are_refused(asm1, tm
     path.write_text(text.replace("m3/h", "cubic metres an hour"))
     given = read_influent_csv(path, asm1, column_order=order, units={"Q": "m3/h"})
     _assert_kg_feed(given, asm1)
-    unread = read_influent_csv(path, asm1, column_order=order)
-    np.testing.assert_array_equal(unread.Q, [750.0, 800.0])  # taken to be in m3/d, as documented
+    with pytest.raises(ValueError, match="'cubic metres an hour' of the column 'Q "):
+        read_influent_csv(path, asm1, column_order=order)
+
+
+@pytest.mark.parametrize("column, header, wrong, given, right", [
+    ("Q", "Q [MLD]", 18.0, {"Q": "ML/d"}, 18000.0),
+    ("SNH", "NH4 [mg NH4/L]", 30.0, None, None),
+])
+def test_a_named_column_in_a_unit_that_cannot_be_read_is_refused(
+    asm1, tmp_path, column, header, wrong, given, right
+):
+    """It was read as the model's unit: 18 ML/d as 18 m3/d, a thousand times too
+    small, and 30 mg NH4/L as 30 mg N/L, 29 % too high. ``units=`` names the unit;
+    another quantity has to be converted."""
+    order = ["t", "Q", *asm1.species]
+    heads = [header if r == column else "time" if r == "t" else r for r in order]
+    row = [wrong if r == column else 1.0 for r in order]
+    path = tmp_path / "feed.csv"
+    path.write_text("\n".join(",".join(map(str, x)) for x in (heads, row, [2.0, *row[1:]])) + "\n")
+    for named in ({"column_order": order}, {"column_map": dict(zip(order, heads, strict=True))}):
+        with pytest.raises(ValueError, match=re.escape(f"of the column {header!r}")):
+            read_influent_csv(path, asm1, **named)
+        if given:
+            assert float(read_influent_csv(path, asm1, units=given, **named).Q[0]) == right
+    # Also where the header names every column itself.
+    if column == "Q":
+        path.write_text(path.read_text().replace("time,", "t,", 1))
+        with pytest.raises(ValueError, match=re.escape(f"of the column {header!r}")):
+            read_influent_csv(path, asm1)
+        assert float(read_influent_csv(path, asm1, units=given).Q[0]) == right
+
+
+def test_a_title_line_over_columns_in_the_standard_order_is_still_skipped(asm1, tmp_path):
+    """Nobody named those columns, so what looks like a unit there is no promise."""
+    path = tmp_path / "feed.csv"
+    heads = ["time [days since start]", *(f"c{i} [?]" for i in range(13)), "flow [MLD]"]
+    path.write_text(",".join(heads) + "\n" + ",".join(["1"] * 14 + ["750"]) + "\n")
+    assert float(read_influent_csv(path, asm1).Q[0]) == 750.0

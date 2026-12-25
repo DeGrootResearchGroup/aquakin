@@ -83,8 +83,9 @@ the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
 what the columns are with `column_order=` or `column_map=`. So is one that names
 species but lacks `t` or `Q`, or one that names a column twice. The units a
-header states are applied however its columns are named; a unit aquakin cannot
-read is passed over on a column you name yourself, so state that one in `units=`.
+header states are applied however its columns are named. A unit aquakin cannot
+read (`Q [MLD]`, `COD [mg/L as COD]`) is refused, and the message gives the
+`units=` entry that says what the column is in.
 
 ## A feed that follows a pattern
 
