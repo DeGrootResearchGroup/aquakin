@@ -286,3 +286,41 @@ def build_parameter_layout(
     return ParameterLayout(
         model_param_blocks=blocks, unit_flow_blocks=flow_blocks, total_size=cursor
     )
+
+
+# ----- A plant's layouts, read by the names its modules use (bound as properties).
+
+
+def _recycle_conns(self) -> tuple[Connection, ...]:
+    """The recycle (back-edge) connections (:attr:`Topology.recycle_conns`)."""
+    return self._topology.recycle_conns
+
+
+def _recycle_keys(self) -> list[tuple[str, str]]:
+    """``(unit, port)`` of each recycle connection's source, in their order."""
+    return list(self._topology.recycle_keys)
+
+
+def _recycle_seeds(self) -> Mapping[tuple[str, str], Stream]:
+    """The zero-flow seed of each recycle connection given no ``initial_value``."""
+    return self._topology.recycle_seeds
+
+
+def _state_layout(self) -> Mapping[str, tuple[int, int]]:
+    """``(start, size)`` of each unit's slice of the flat state vector."""
+    return self._state_map.slices
+
+
+def _temperature_units(self) -> list[str]:
+    """The units with a temperature state, in state order."""
+    return list(self._state_map.temperature_units)
+
+
+def _temperature_block(self) -> tuple[int, int]:
+    """``(start, size)`` of the appended temperature-state block."""
+    return self._state_map.temperature_block
+
+
+def _total_state_size(self) -> int:
+    """The length of the flat state vector."""
+    return self._state_map.total_size

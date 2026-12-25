@@ -26,8 +26,6 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterable, Mapping
 
-import jax.numpy as jnp
-
 from aquakin.core.model import CompiledModel
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
 from aquakin.integrate._common import default_atol as default_atol
@@ -37,6 +35,7 @@ from aquakin.plant import calibrate as _calibrate
 from aquakin.plant import control_loops as _control_loops
 from aquakin.plant import dynamic_solve as _dynamic
 from aquakin.plant import engine as _engine
+from aquakin.plant import layout as _layout
 from aquakin.plant import performance as _performance
 from aquakin.plant import plant_check as _plant_check
 from aquakin.plant import posterior as _posterior
@@ -52,13 +51,11 @@ from aquakin.plant.dynamic_solve import _auto_colored
 from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.errors import (
     UnitsError,
-    UnknownPortError,
     UnknownUnitError,
     WiringError,
     check_name,
 )
 from aquakin.plant.flow_setpoint import (
-    FlowParameterized,
     parameter_owners,
 )
 from aquakin.plant.influent import InfluentSeries
@@ -101,7 +98,6 @@ from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
 )
-from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -327,40 +323,13 @@ class Plant:
 
     # ----- the layouts' entries, by the names the plant's modules read -------
 
-    @property
-    def _recycle_conns(self) -> tuple[Connection, ...]:
-        """The recycle (back-edge) connections (:attr:`Topology.recycle_conns`)."""
-        return self._topology.recycle_conns
-
-    @property
-    def _recycle_keys(self) -> list[tuple[str, str]]:
-        """``(unit, port)`` of each recycle connection's source, in their order."""
-        return list(self._topology.recycle_keys)
-
-    @property
-    def _recycle_seeds(self) -> Mapping[tuple[str, str], Stream]:
-        """The zero-flow seed of each recycle connection given no ``initial_value``."""
-        return self._topology.recycle_seeds
-
-    @property
-    def _state_layout(self) -> Mapping[str, tuple[int, int]]:
-        """``(start, size)`` of each unit's slice of the flat state vector."""
-        return self._state_map.slices
-
-    @property
-    def _temperature_units(self) -> list[str]:
-        """The units with a temperature state, in state order."""
-        return list(self._state_map.temperature_units)
-
-    @property
-    def _temperature_block(self) -> tuple[int, int]:
-        """``(start, size)`` of the appended temperature-state block."""
-        return self._state_map.temperature_block
-
-    @property
-    def _total_state_size(self) -> int:
-        """The length of the flat state vector."""
-        return self._state_map.total_size
+    _recycle_conns = property(_layout._recycle_conns)
+    _recycle_keys = property(_layout._recycle_keys)
+    _recycle_seeds = property(_layout._recycle_seeds)
+    _state_layout = property(_layout._state_layout)
+    _temperature_units = property(_layout._temperature_units)
+    _temperature_block = property(_layout._temperature_block)
+    _total_state_size = property(_layout._total_state_size)
 
     @property
     def _jit_cache(self) -> dict:
@@ -712,41 +681,6 @@ class Plant:
         """
         return check_plant_units(self, include_models=include_models)
 
-    def _parse_endpoint(self, spec: str, *, role: str) -> tuple[str, str]:
-        """Resolve a ``"unit.port"`` / ``"unit"`` endpoint string to ``(unit, port)``.
-
-        ``role`` is ``"source"`` (resolves against the unit's output ports) or
-        ``"destination"`` (input ports). A bare unit infers its sole port for
-        that role; an unknown unit, an unknown port, or an ambiguous bare unit
-        (more than one port for the role) raises a clear error.
-        """
-        unit_name, _, port = _unit_group.member_endpoint(self, spec, role).partition(".")
-        if unit_name not in self.units:
-            if unit_name in self.influents:
-                raise WiringError(
-                    f"'{unit_name}' is an influent, not a unit; wire it with "
-                    f"add_influent('{unit_name}', series, to=...), not connect()."
-                )
-            raise UnknownUnitError(f"Unknown unit '{unit_name}' in endpoint '{spec}'.")
-        ports = (
-            self.units[unit_name].output_ports
-            if role == "source"
-            else self.units[unit_name].input_ports
-        )
-        if port:
-            if port not in ports:
-                raise UnknownPortError(
-                    f"Unit '{unit_name}' has no {role} port '{port}'; available: {list(ports)}."
-                )
-            return unit_name, port
-        if len(ports) != 1:
-            raise WiringError(
-                f"Endpoint '{spec}' omits the port, but unit '{unit_name}' has "
-                f"{len(ports)} {role} ports {list(ports)}; name one explicitly "
-                f"as '{unit_name}.<port>'."
-            )
-        return unit_name, ports[0]
-
     def _default_translator(
         self, source_model, dest_unit, translator, src_label, dst_label
     ) -> StateTranslator:
@@ -974,54 +908,6 @@ class Plant:
                 )
         self._inputs_by_unit = connections_by_unit(self._unit_order, self.connections)
 
-    def _ordered_models(self) -> list[CompiledModel]:
-        """The distinct kinetic models, in first-appearance order.
-
-        Deduplicated by object **identity** (two units sharing the same
-        compiled model see one block). Parameter blocks are keyed by
-        ``model.name``, so two *distinct* models sharing a name would
-        collide; reject that here rather than silently mis-slice the
-        parameter vector. This is the single source of truth for both
-        :meth:`_build_parameter_layout` and :meth:`default_parameters`, so the
-        layout and the default vector can never disagree.
-        """
-        seen: list[CompiledModel] = []
-        for name in self._insertion_order:
-            net = unit_model(self.units[name])
-            if net is None:
-                continue
-            if any(s is net for s in seen):
-                continue
-            if any(s.name == net.name for s in seen):
-                raise ValueError(
-                    f"Two distinct models share the name '{net.name}'. "
-                    f"Parameter blocks are keyed by model name, so names "
-                    f"must be unique across the plant's models."
-                )
-            seen.append(net)
-        return seen
-
-    @property
-    def time_unit(self) -> str | None:
-        """The plant's clock, or ``None``.
-
-        ``t_span`` / ``t_eval`` passed to :meth:`solve` are in this unit (unless
-        a ``time_unit=`` override is given), and flows are in m3 per this unit.
-        It is the ``time_unit`` the plant was created with -- ``"d"`` for the
-        BSM-family builders. A plant created without one (deprecated) uses the
-        unit shared by every kinetic model's rate constants
-        (:attr:`CompiledModel.time_unit`), and is ``None`` when it has no
-        kinetic model or its models disagree on (or do not declare) one -- in
-        which case a ``time_unit=`` conversion in :meth:`solve` cannot be
-        applied.
-        """
-        if self._declared_time_unit is not None:
-            return self._declared_time_unit
-        units = {net.time_unit for net in self._ordered_models()}
-        if len(units) == 1:
-            return next(iter(units))
-        return None
-
     def _build_parameter_layout(self) -> ParameterLayout:
         """Concatenate kinetic-parameter vectors for every distinct model.
 
@@ -1038,35 +924,13 @@ class Plant:
 
     _parameter_owners = parameter_owners
 
-    @staticmethod
-    def _unit_flow_defaults(unit) -> list[float]:
-        """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
-
-    def _coerce_params(self, params: jnp.ndarray) -> jnp.ndarray:
-        """Accept a full parameter vector, or a kinetic-only one (padded).
-
-        The full vector is ``[kinetic models | flow setpoints]``. A vector of
-        only the kinetic length -- e.g. one built by concatenating the model
-        defaults, the convention before flow setpoints became parameters -- is
-        padded with the default flow setpoints, so existing parameter vectors
-        keep working unchanged; one on the wrong temperature scale is refused.
-        """
-        self._build_parameter_layout()
-        params = jnp.asarray(params)
-        total = self._parameter_layout.total_size
-        kinetic = self._parameter_layout.kinetic_size
-        if params.shape == (kinetic,) and total > kinetic:
-            params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
-        elif params.shape != (total,):
-            raise ValueError(
-                f"params has shape {params.shape}, expected ({total},) "
-                f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
-            )
-        return checked_temperatures(self, params)
-
     # ----- How a plant's parameters, states, units and ports are named and listed (plant/addressing.py)
 
+    _ordered_models = _addressing._ordered_models
+    time_unit = property(_addressing.time_unit)
+    _unit_flow_defaults = staticmethod(_addressing._unit_flow_defaults)
+    _coerce_params = _addressing._coerce_params
+    _parse_endpoint = _addressing._parse_endpoint
     default_parameters = _addressing.default_parameters
     _plant_param_index = _addressing._plant_param_index
     parameter_names = _addressing.parameter_names

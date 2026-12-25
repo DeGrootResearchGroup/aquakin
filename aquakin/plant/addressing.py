@@ -13,23 +13,141 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     default_atol,
 )
+from aquakin.plant import unit_group as _unit_group
 from aquakin.plant.cstr import AerationUnit
 from aquakin.plant.errors import (
+    UnknownPortError,
     UnknownUnitError,
     WiringError,
 )
 from aquakin.plant.flow_setpoint import (
+    FlowParameterized,
     check_setting_overrides,
 )
+from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.units import (
     FixedVolumeUnit,
     Unit,
     stream_model,
     unit_model,
 )
+
+
+def _ordered_models(self) -> list[CompiledModel]:
+    """The distinct kinetic models, in first-appearance order.
+
+    Deduplicated by object **identity** (two units sharing the same
+    compiled model see one block). Parameter blocks are keyed by
+    ``model.name``, so two *distinct* models sharing a name would
+    collide; reject that here rather than silently mis-slice the
+    parameter vector. This is the single source of truth for both
+    :meth:`_build_parameter_layout` and :meth:`default_parameters`, so the
+    layout and the default vector can never disagree.
+    """
+    seen: list[CompiledModel] = []
+    for name in self._insertion_order:
+        net = unit_model(self.units[name])
+        if net is None:
+            continue
+        if any(s is net for s in seen):
+            continue
+        if any(s.name == net.name for s in seen):
+            raise ValueError(
+                f"Two distinct models share the name '{net.name}'. "
+                f"Parameter blocks are keyed by model name, so names "
+                f"must be unique across the plant's models."
+            )
+        seen.append(net)
+    return seen
+
+
+def time_unit(self) -> str | None:
+    """The plant's clock, or ``None``.
+
+    ``t_span`` / ``t_eval`` passed to :meth:`solve` are in this unit (unless
+    a ``time_unit=`` override is given), and flows are in m3 per this unit.
+    It is the ``time_unit`` the plant was created with -- ``"d"`` for the
+    BSM-family builders. A plant created without one (deprecated) uses the
+    unit shared by every kinetic model's rate constants
+    (:attr:`CompiledModel.time_unit`), and is ``None`` when it has no
+    kinetic model or its models disagree on (or do not declare) one -- in
+    which case a ``time_unit=`` conversion in :meth:`solve` cannot be
+    applied.
+    """
+    if self._declared_time_unit is not None:
+        return self._declared_time_unit
+    units = {net.time_unit for net in self._ordered_models()}
+    if len(units) == 1:
+        return next(iter(units))
+    return None
+
+
+def _unit_flow_defaults(unit) -> list[float]:
+    """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
+    return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
+
+
+def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
+    """Accept a full parameter vector, or a kinetic-only one (padded).
+
+    The full vector is ``[kinetic models | flow setpoints]``. A vector of
+    only the kinetic length -- e.g. one built by concatenating the model
+    defaults, the convention before flow setpoints became parameters -- is
+    padded with the default flow setpoints, so existing parameter vectors
+    keep working unchanged; one on the wrong temperature scale is refused.
+    """
+    self._build_parameter_layout()
+    params = jnp.asarray(given)
+    total = self._parameter_layout.total_size
+    kinetic = self._parameter_layout.kinetic_size
+    if params.shape == (kinetic,) and total > kinetic:
+        params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
+    elif params.shape != (total,):
+        raise ValueError(
+            f"params has shape {params.shape}, expected ({total},) "
+            f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
+        )
+    return checked_temperatures(self, params)
+
+
+def _parse_endpoint(self, spec: str, *, role: str) -> tuple[str, str]:
+    """Resolve a ``"unit.port"`` / ``"unit"`` endpoint string to ``(unit, port)``.
+
+    ``role`` is ``"source"`` (resolves against the unit's output ports) or
+    ``"destination"`` (input ports). A bare unit infers its sole port for
+    that role; an unknown unit, an unknown port, or an ambiguous bare unit
+    (more than one port for the role) raises a clear error.
+    """
+    unit_name, _, port = _unit_group.member_endpoint(self, spec, role).partition(".")
+    if unit_name not in self.units:
+        if unit_name in self.influents:
+            raise WiringError(
+                f"'{unit_name}' is an influent, not a unit; wire it with "
+                f"add_influent('{unit_name}', series, to=...), not connect()."
+            )
+        raise UnknownUnitError(f"Unknown unit '{unit_name}' in endpoint '{spec}'.")
+    ports = (
+        self.units[unit_name].output_ports
+        if role == "source"
+        else self.units[unit_name].input_ports
+    )
+    if port:
+        if port not in ports:
+            raise UnknownPortError(
+                f"Unit '{unit_name}' has no {role} port '{port}'; available: {list(ports)}."
+            )
+        return unit_name, port
+    if len(ports) != 1:
+        raise WiringError(
+            f"Endpoint '{spec}' omits the port, but unit '{unit_name}' has "
+            f"{len(ports)} {role} ports {list(ports)}; name one explicitly "
+            f"as '{unit_name}.<port>'."
+        )
+    return unit_name, ports[0]
 
 
 def default_parameters(self) -> jnp.ndarray:
