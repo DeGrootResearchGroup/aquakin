@@ -270,11 +270,13 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
-│   │   │                            #   stream reconstruction; binds the modules below
+│   │   ├── plant.py                 # Plant: construction, wiring; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
 │   │   ├── layout.py                # Connection; the evaluation order, state and parameter
 │   │   │                            #   layouts, as immutable values built from the flowsheet
+│   │   ├── engine.py                # the plant evaluated at an instant: streams, signals, RHS
+│   │   ├── stream_reading.py        # a solution's streams, mass balance, sludge age, biogas
+│   │   ├── addressing.py            # parameters, states, units and ports by name
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders

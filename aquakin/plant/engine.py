@@ -31,8 +31,10 @@ from aquakin.plant.translators import (
 )
 from aquakin.plant.unit_sweep import unit_sweep
 from aquakin.plant.units import (
+    DestinationPHTranslator,
     PHOperating,
     SignalProducer,
+    SourcePHTranslator,
     unit_as,
     unit_model,
 )
@@ -51,7 +53,7 @@ def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndar
     concentration probe, the output sweep, the signal bus and the dstate
     loop each re-request every unit's slice), always with the *same*
     ``params_full`` object and producing the *same* slice. So the per-unit
-    concrete slices are built once per distinct ``params_full`` and memoised:
+    concrete slices are built once per distinct ``params_full`` and memoized:
     the map is built once and every later request is a dict lookup. Keyed by
     object identity (``is``), with a strong reference held, so an identity
     can never be reused for a different array while the map is live.
@@ -63,7 +65,7 @@ def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndar
     # trace (a stale tracer), and the cached ``(params_full, built)`` tuple
     # outlives the trace -- ``jax.checking_leaks`` flags it as a leaked
     # tracer, the canonical UnexpectedTracerError antipattern. So only a
-    # CONCRETE ``params_full`` and slices are memoised on ``self`` (the eager
+    # CONCRETE ``params_full`` and slices are memoized on ``self`` (the eager
     # forward solve, the results-level stream reconstruction); under a trace the
     # slices are static-index slices that XLA constant-folds and CSE-dedupes
     # anyway, so recomputing them costs nothing and nothing is cached.
@@ -145,7 +147,7 @@ def _temperatures_by_unit(self, states: dict[str, jnp.ndarray]) -> dict:
     temp_state = states.get(_TEMPERATURE_KEY)
     if temp_state is None or not self._temperature_units:
         return {}
-    carries_T = any(getattr(s, "T", None) is not None for s in self.influents.values())
+    carries_T = any(s.T is not None for s in self.influents.values())
     if not carries_T:
         return {}
     return {name: temp_state[i] for i, name in enumerate(self._temperature_units)}
@@ -532,10 +534,17 @@ def _collect_inputs(
                 )
         digester_pH = None
         if states is not None:
-            if getattr(conn.translator, "needs_dest_pH", False):
+            if (
+                isinstance(conn.translator, DestinationPHTranslator)
+                and conn.translator.needs_dest_pH
+            ):
                 # ASM->ADM: the digester is the destination.
                 digester_pH = self._unit_operating_pH(unit_name, states, params_full)
-            elif getattr(conn.translator, "needs_src_pH", False) and conn.from_unit is not None:
+            elif (
+                isinstance(conn.translator, SourcePHTranslator)
+                and conn.translator.needs_src_pH
+                and conn.from_unit is not None
+            ):
                 # ADM->ASM: the digester is the source.
                 digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
         C = apply_translator(

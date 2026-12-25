@@ -100,7 +100,7 @@ def parameter_index(self, name: str) -> int:
     The companion to :meth:`parameter_values` for code that needs the
     *position* rather than a new vector -- e.g. ``jax.grad`` with respect to
     one parameter, which can't go through :meth:`parameter_values` (that
-    materialises concrete values) -- without hand-computing the model
+    materializes concrete values) -- without hand-computing the model
     block offset. Raises ``KeyError`` with a close-match hint for an unknown
     name.
 

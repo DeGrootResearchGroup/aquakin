@@ -38,7 +38,7 @@ def _stream_sweep(self, solution: PlantSolution, params_full):
     and third holding only the streams that carry a temperature or an
     indicator-organism density. Under tracing
     (a differentiated/jitted solve) the parameter vector cannot be
-    materialised into a cache key, so the pass runs uncached.
+    materialized into a cache key, so the pass runs uncached.
     """
     key, concrete = _concrete_teval_key(params_full)
     cache = solution.__dict__.setdefault("_stream_cache", {})
@@ -66,7 +66,7 @@ def _stream_sweep(self, solution: PlantSolution, params_full):
     # Reconstruct every (unit, port) output stream at one saved time, keeping
     # only the (Q, C) arrays (the Stream's `model` is a static, non-JAX
     # field). vmap then batches this over all saved times in a single XLA
-    # program -- one vectorised sweep instead of a Python loop of per-step
+    # program -- one vectorized sweep instead of a Python loop of per-step
     # sweeps (each a recycle-flow + concentration solve), which dominated
     # the cost of evaluating a long dynamic run.
     def _scalar(stream, name):
@@ -208,7 +208,7 @@ def mass_balance(
     Accounts, per component (COD / N / P), the component that flowed **in**
     (influents), **out** (terminal material streams), left as **gas** (O₂
     transferred by aeration, digester biogas COD, denitrification N₂ + its
-    oxidised COD) and **accumulated** (inventory change across every unit) --
+    oxidized COD) and **accumulated** (inventory change across every unit) --
     and reports the closure ``imbalance = in − out − gas − accumulation``,
     which is ~0 for a trustworthy result. The gas terms are computed
     independently of the in/out/accumulation bookkeeping (from the aeration

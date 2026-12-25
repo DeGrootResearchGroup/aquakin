@@ -109,6 +109,7 @@ from aquakin.plant.translators import (
 )
 from aquakin.plant.units import (
     FixedVolumeUnit,
+    SourcePHTranslator,
     TemperatureSettable,
     Unit,
     UnitGroup,
@@ -958,7 +959,11 @@ class Plant:
             # feedback would silently fall back to the fixed pH_adm. Not reachable
             # in shipped plants (the digester is always a real source unit); warn
             # if it is ever wired that way rather than failing silently.
-            if conn.from_unit is None and getattr(conn.translator, "needs_src_pH", False):
+            if (
+                conn.from_unit is None
+                and isinstance(conn.translator, SourcePHTranslator)
+                and conn.translator.needs_src_pH
+            ):
                 warnings.warn(
                     f"Translator on the influent edge into '{conn.to_unit}."
                     f"{conn.to_port}' declares needs_src_pH but has no source "
