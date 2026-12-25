@@ -281,6 +281,9 @@ class Plant:
         # whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
+        # The feed the builder sized the pumps for (m3 per the plant's time unit);
+        # a feed far from it warns (plant/design_flow.py). ``None``: not known.
+        self.design_flow: float | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,

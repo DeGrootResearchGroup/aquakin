@@ -261,7 +261,7 @@ def _add_internal_recycle(plant: Plant, model, Qa: float, layout: _BSM1Layout) -
     )
 
 
-def _wire_bsm1(plant: Plant, model, Qr: float) -> None:
+def _wire_bsm1(plant: Plant, model, Qr: float, Q_design: float) -> None:
     """Add the underflow splitter (RAS ``Qr`` + wastage), connect the BSM1
     flowsheet and set its endpoints and named streams."""
     # ----- Underflow splitter (RAS + wastage) -----
@@ -310,6 +310,7 @@ def _wire_bsm1(plant: Plant, model, Qr: float) -> None:
     # ``plant.effluent_endpoint`` instead of hard-coding a port.
     plant.influent_endpoint = "inlet_mix.fresh"
     plant.effluent_endpoint = "clarifier.overflow"
+    plant.design_flow = Q_design
 
     # Semantic stream shortcuts (plant.stream(sol, "effluent"), plant.list_streams())
     # so the engineer reads by role rather than the internal "unit.port".
@@ -723,6 +724,6 @@ def _assemble_bsm1(layout: _BSM1Layout) -> Plant:
         ideal_kwargs=dict(particulate_species=list(settling)),
     )
 
-    _wire_bsm1(plant, model, Qr)
+    _wire_bsm1(plant, model, Qr, Q_avg)
     plant._parameter_defaults = _benchmark_defaults(model)
     return plant

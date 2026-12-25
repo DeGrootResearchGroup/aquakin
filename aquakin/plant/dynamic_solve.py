@@ -69,6 +69,7 @@ from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
+from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -391,6 +392,7 @@ def _window_events(self, events, t0, t1, time_factor, params):
         events = events_to_native_time(events, time_factor)
     _check_inlet_flows(self, t0, t1, params)
     warn_if_outside_records(self.influents, t0, t1, self.time_unit)
+    warn_far_from_design_flow(self, t0, t1)
     unit_events: list[Event] = []
     for unit in self.units.values():
         if isinstance(unit, CycleEventSource):

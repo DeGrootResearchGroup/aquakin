@@ -159,7 +159,7 @@ class Flowsheet:
             for c in self.connections
         ]
         out["streams"] = dict(self.meta.get("streams", {}))
-        for key in ("influent_endpoint", "effluent_endpoint"):
+        for key in ("influent_endpoint", "effluent_endpoint", "design_flow"):
             if self.meta.get(key):
                 out[key] = self.meta[key]
         if layout:
