@@ -3,10 +3,10 @@
 **Verified in part**: against the BSM2 digester benchmark's steady state, to
 its published precision, and rate by rate against an independent simulator, at
 35 °C. **Validated in the literature** at full scale with its default constants
-(Shang et al. 2005). **Compared here with laboratory digesters, and
-missed**: fitted at retention times of 20 to 12 days, it predicts the methane and alkalinity at 10 and 7 days, but not the
-volatile fatty acids, the pH or, at 7 days, the effluent COD. No full-scale
-comparison here.
+(Shang et al. 2005). **Compared here with laboratory digesters, and missed**:
+fitted at retention times of 20 to 12 days, it predicts the methane and
+alkalinity at 10 and 7 days, but not the volatile fatty acids, the pH or, at 7
+days, the effluent COD. No full-scale comparison here.
 
 IWA Anaerobic Digestion Model No. 1 (Batstone et al. 2002), in the BSM2
 implementation of Rosen & Jeppsson (2006). Part of
@@ -137,6 +137,14 @@ None beyond the fit above.
   warning. Baquerizo et al. (2021) use 0.038 for primary sludge. Check that
   the feed's protein is positive and that the predicted ammonium is near the
   measured one.
+- A steady state whose acetate or hydrogen consumers are not growing is a
+  digester that has failed, and the steady solvers warn with a
+  `MethanogensNotGrowingWarning` naming them and the pH. A feed built by hand
+  from measured sludge is the usual cause: at the default inert nitrogen content
+  `N_I` (0.06 g N/g COD, the benchmark's), a third of the COD inert can take all
+  the organic nitrogen, leaving too little protein, ammonium and alkalinity, and
+  the digester sours (#1851). Set `N_I` from the sludge, then check the starting
+  state.
 - Verified at 35 °C only.
 - **Carbonate in the pH balance is an addition.** The charge balance that sets
   the pH counts carbonate (CO₃²⁻) as well as bicarbonate; Batstone et al. (2002)

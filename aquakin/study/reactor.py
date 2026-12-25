@@ -234,6 +234,12 @@ def _model_source(folder: Path, study: _Study, frozen: bool) -> tuple[str, str |
     return "file", path
 
 
+def _parameter_set(study: _Study, frozen: bool) -> str | None:
+    """The published parameter set to load the study's model with; ``None`` for
+    a frozen study, whose snapshot's model file holds the set's values."""
+    return None if frozen else _reactor_of(study).parameter_set
+
+
 def _data_file(folder: Path, data: str, frozen: bool) -> Path:
     return folder / SNAPSHOT / _DATA / Path(data).name if frozen else folder / data
 
@@ -267,8 +273,16 @@ def reactor_inputs(folder: Path, study: _Study, *, frozen: bool) -> tuple[dict[s
     from aquakin.plant.spec import _model_fingerprint, _shipped_fingerprint
 
     kind, source = _model_source(folder, study, frozen)
+    pset = _parameter_set(study, frozen)
     # A shipped model is named by a str; a model file is a Path.
-    model = _model_fingerprint(source) if isinstance(source, Path) else _shipped_fingerprint(source)
+    model = _setting(
+        "reactor.model" if pset is None else "reactor.parameter_set",
+        lambda: (
+            _model_fingerprint(source, pset)
+            if isinstance(source, Path)
+            else _shipped_fingerprint(source, pset)
+        ),
+    )
     inputs = {f"model:{_reactor_of(study).model}": model}
     for i, experiment in enumerate(study.experiments):
         if experiment.data is None:
@@ -287,7 +301,10 @@ def freeze_reactor(folder: Path, study: _Study, snapshot: Path) -> None:
     kind, source = _model_source(folder, study, frozen=False)
     (snapshot / _MODELS).mkdir(parents=True)
     stem = Path(_reactor_of(study).model).stem
-    ref = {"source": "shipped"} if kind == "shipped" else {"source": str(Path(source).resolve())}
+    ref = {
+        "source": "shipped" if kind == "shipped" else str(Path(source).resolve()),
+        "parameter_set": _reactor_of(study).parameter_set,
+    }
     (snapshot / _MODELS / f"{stem}.yaml").write_text(
         _flattened(ref, stem, folder), encoding="utf-8"
     )
@@ -335,7 +352,10 @@ def _study_model(folder: Path, study: _Study, frozen: bool):
     from aquakin import load_model, load_model_from_file
 
     _, source = _model_source(folder, study, frozen)
-    return load_model_from_file(source) if isinstance(source, Path) else load_model(source)
+    pset = _parameter_set(study, frozen)
+    if isinstance(source, Path):
+        return load_model_from_file(source, parameter_set=pset)
+    return load_model(source, parameter_set=pset)
 
 
 def _data_units(model, study: _Study) -> dict[str, str]:
