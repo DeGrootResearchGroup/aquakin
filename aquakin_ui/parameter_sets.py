@@ -217,7 +217,7 @@ def value_in_force(self: Editor) -> None:
     key = "(p.reaction ? p.reaction + '.' : '') + p.name"
     with html.Div(
         v_if=f"!p.new && model_own_values[{key}]",
-        classes="text-caption d-flex align-center ga-1 ak-own-value",
+        classes="text-caption ak-own-value",
     ):
         html.Span(
             "The plant uses {{ model_own_values[" + key + "] }}, the flowsheet's own value. "
@@ -230,5 +230,5 @@ def value_in_force(self: Editor) -> None:
             title="Use the model's value, or its parameter set's",
             size="x-small",
             variant="tonal",
-            classes="text-none",
+            classes="text-none ml-1",
         )
