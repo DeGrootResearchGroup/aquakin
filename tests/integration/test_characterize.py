@@ -219,6 +219,26 @@ def test_column_map_direct_species_only(asm1):
     assert float(inf.C[0, si["XS"]]) == 0.0        # unmapped -> zero
 
 
+def test_column_map_converts_aggregates_from_the_unit_their_header_states(asm1):
+    """A COD in kg/m3, or as the oxygen it demands, and a TKN in kg/m3 give the
+    split of the same measurements in g/m3; they were read as 0.42 and 0.0344
+    g/m3. An alkalinity in moles is refused: it is read as mg CaCO3/L."""
+    csv = ("day,flow,COD [{}],TKN [kg N/m3],NH4 [mg/L],Alk [mg CaCO3/L]\n"
+           "0,100,{},0.0344,24,330\n1,100,{},0.0344,24,330\n")
+    cm = {"t": "day", "Q": "flow", "tkn": "TKN [kg N/m3]", "ammonia": "NH4 [mg/L]",
+          "alkalinity": "Alk [mg CaCO3/L]"}
+    expected = fractionate(total_cod=420.0, tkn=34.4, ammonia=24.0, alkalinity=330.0)
+    for unit, value in (("kg COD/m3", 0.42), ("mg O2/L", 420.0), ("mg/L as COD", 420.0)):
+        inf = _influent_from_column_map(csv.format(unit, value, value), asm1,
+                                        cm | {"total_cod": f"COD [{unit}]"}, None, None, "<t>")
+        for sp, v in expected.items():
+            assert float(inf.C[0, asm1.species_index[sp]]) == pytest.approx(float(v), rel=1e-12), sp
+    moles = csv.format("mg/L", 420, 420).replace("mg CaCO3/L", "mol/m3")
+    with pytest.raises(ValueError, match="states alkalinity in 'mol/m3', which is not a quantity"):
+        _influent_from_column_map(moles, asm1, cm | {"total_cod": "COD [mg/L]", "alkalinity": "Alk [mol/m3]"},
+                                  None, None, "<t>")
+
+
 # ----- the model's declared units ---------------------------------------------------
 
 _LAB = {"total_cod": 420.0, "tkn": 34.4, "ammonia": 24.0, "alkalinity": 330.0}

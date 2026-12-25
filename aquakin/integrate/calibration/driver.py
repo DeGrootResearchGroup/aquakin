@@ -263,6 +263,8 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
     # sum(log(sigma)) normaliser; evaluating the objective puts both on scale),
     # and in the loss's own units (the optimiser saw it divided by loss_scale).
     reported_loss = float(bundle.value_and_grad(theta_opt)[0]) * bundle.loss_scale
+    laplace_fields = laplace_out._asdict()
+    noise_information = laplace_fields.pop("noise_information")
     stats = _fit_statistics(problem, physical_opt, ic_opt, reported_loss)
 
     return CalibrationResult(
@@ -274,7 +276,8 @@ def _fit_result(problem: _CalibrationProblem, fm, cfg: _FitConfig, bundle, resul
         n_iter=int(result.nit),
         parameter_names=list(problem.free_params),
         transforms=list(problem.transforms),
-        **laplace_out._asdict(),
+        **laplace_fields,
+        _noise_information=noise_information,
         priors_applied=dict(problem.active_priors),
         C0_fitted=C0_fitted,
         ic_named=ic_named,
