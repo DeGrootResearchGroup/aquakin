@@ -143,7 +143,7 @@ optional hooks); these are the invariants around it.
 - **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
-  cached on the solution (`Plant._cached_streams`); do not add a per-stream or per-time loop.
+  cached on the solution (`Plant._stream_sweep`); do not add a per-stream or per-time loop.
 - **A solution is read at the parameters it was solved with**: every solve (and restore) stores its full vector as
   `PlantSolution.params`, and a reader of a solution resolves `params` through `solution_parameters.solution_parameters`,
   never `plant.default_parameters()`. A test reading states at other parameters builds a `PlantSolution` without `params`.

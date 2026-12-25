@@ -99,11 +99,6 @@ def _stream_sweep(self, solution: PlantSolution, params_full):
     return result, temperatures, organisms
 
 
-def _cached_streams(self, solution: PlantSolution, params_full):
-    """Every output stream's ``(Q, C)`` trajectory (see :meth:`_stream_sweep`)."""
-    return self._stream_sweep(solution, params_full)[0]
-
-
 def stream(
     self,
     solution: PlantSolution,
@@ -116,7 +111,7 @@ def stream(
     stream such as the secondary-clarifier effluent is *not stored* -- it is
     recomputed (flow + concentration over time) from the saved states on
     demand. The whole output sweep is reconstructed once and **cached on the
-    solution** (see :meth:`_cached_streams`), so a sequence of ``stream``
+    solution** (see :meth:`_stream_sweep`), so a sequence of ``stream``
     calls for different ports reuses one reconstruction.
 
     Parameters

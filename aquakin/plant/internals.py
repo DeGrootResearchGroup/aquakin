@@ -237,7 +237,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_build_jitted_solve",
             "_build_parameter_layout",
             "_build_state_layout",
-            "_cached_streams",
             "_coerce_params",
             "_collect_inputs",
             "_compute_signals",

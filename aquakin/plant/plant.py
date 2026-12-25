@@ -930,7 +930,6 @@ class Plant:
     # ----- What is read from a plant's solution: its streams, mass balance, sludge age and biogas (plant/stream_reading.py)
 
     _stream_sweep = _stream_reading._stream_sweep
-    _cached_streams = _stream_reading._cached_streams
     stream = _stream_reading.stream
     effluent_stream = _stream_reading.effluent_stream
     digester_gas = _stream_reading.digester_gas

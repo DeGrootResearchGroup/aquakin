@@ -251,7 +251,6 @@ class CompiledPlant:
     _collect_inputs = _engine._collect_inputs
     _unit_operating_pH = _engine._unit_operating_pH
     _stream_sweep = _stream_reading._stream_sweep
-    _cached_streams = _stream_reading._cached_streams
     stream = _stream_reading.stream
     effluent_stream = _stream_reading.effluent_stream
     digester_gas = _stream_reading.digester_gas
