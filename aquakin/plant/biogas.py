@@ -109,8 +109,8 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
-    plant = solved_plant(plant, solution)
     name = digester_unit_name(plant)
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)

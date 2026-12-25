@@ -1330,12 +1330,13 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
     ValueError
         If ``unit`` is not an SBR with ``feed="storage"``.
     """
-    plant = solved_plant(plant, solution)
     sbr = plant.units[unit]
     if not (isinstance(sbr, SBRUnit) and sbr.feed == "storage"):
         raise ValueError(
             f"'{unit}' is not an SBRUnit with feed='storage'; it has no holding volume."
         )
+    plant = solved_plant(plant, solution)
+    sbr = plant.units[unit]  # as it was solved
     params = solution_parameters(plant, solution, params)
 
     def term(u, t, state, inputs, signals, unit_params):

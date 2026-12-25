@@ -426,12 +426,11 @@ def adopt_replaced_influents(plant) -> None:
         )
     seen = plant._solve_cache.influents_seen
     edited = False
-    for name, series in plant.influents.items():
-        if name not in plant._influents_put:
-            continue
+    for name, put in list(plant._influents_put.items()):
+        series = plant.influents[name]
         given = plant._influents_added[name]
         as_given, as_put = seen[name]
-        if series is not plant._influents_put[name] or snapshot(series) != as_put:
+        if series is not put or snapshot(series) != as_put:
             series.recheck()
             plant._influents_added[name] = plant._influents_put[name] = series
         elif snapshot(given) != as_given:

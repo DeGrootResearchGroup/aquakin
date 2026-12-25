@@ -476,6 +476,15 @@ def tss_of(model):
     return lambda C: model_tss(C, model)
 
 
+def _solids_reactors(plant, reactor_units):
+    """The reactors whose solids make the inventory, and the model they are read with."""
+    reactors = _reactor_units(plant, reactor_units)
+    model = unit_model(plant.units[reactors[0]])
+    if model is None:
+        raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
+    return reactors, model
+
+
 def sludge_metrics(
     plant: Plant,
     solution: PlantSolution,
@@ -547,11 +556,9 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
+    _solids_reactors(plant, reactor_units)  # refuse a bad request before reading the solution
     plant = solved_plant(plant, solution)
-    reactors = _reactor_units(plant, reactor_units)
-    model = unit_model(plant.units[reactors[0]])
-    if model is None:
-        raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
+    reactors, model = _solids_reactors(plant, reactor_units)
     params_full = solution_parameters(plant, solution, params)
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
