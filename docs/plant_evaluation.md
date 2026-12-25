@@ -85,7 +85,8 @@ for note in ev.notes:
 The notes say what the plant could not give: ASM1 has no phosphorus, and this
 plant has no nitrate recycle to pump. The `window` leaves out the first week, in the plant's time unit, so the figures
 are those of a plant that has settled into its daily cycle. Over the window,
-`ev.effluent` holds each channel's **flow-weighted mean** and **load** (COD,
+`ev.effluent` holds each channel's **flow-weighted mean** and **load** (a flow's
+mean is its time average, and it has no load) (COD,
 BOD, TSS, TKN, NOx, TN and TP by default, where the model has them;
 `channels=` picks others, any channel a measured stream can give).
 `ev.energy` holds the aeration, pumping and mixing energy of the benchmark
