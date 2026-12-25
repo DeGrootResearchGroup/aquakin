@@ -131,6 +131,7 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
+from aquakin.integrate import _jacobian_prototype as prototype
 from aquakin.integrate._solver import SolveStatus, recorded_step, sample_times
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
@@ -435,6 +436,7 @@ def _stage_solve(residual, guess, lu, scale):
 
     init = (guess, guess, guess, history, history, 0, jnp.inf, 0.0, False, False)
     x, _, _, _, _, it, _, rate, conv, _ = jax.lax.while_loop(cond, body, init)
+    prototype.count("iterations", it)
     return x, rate, conv, it
 
 
@@ -504,24 +506,58 @@ def _state_stages(rhs, args, t, y, h, lu, scale):
     return ks, Ys, rate, conv
 
 
-def _factor(jac, t, y, args, h):
-    """``LU(I - h*G*J)`` with ``J = jac(t, y, args)``, the step's Newton operator."""
-    J = jac(t, y, args)
-    return jsla.lu_factor(jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J)
+class _Kept(NamedTuple):
+    """PROTOTYPE (#1865): the Jacobian the loop carries between attempts."""
+
+    J: jax.Array
+    age: jax.Array  # accepted steps since it was built
+    current: jax.Array  # built from the state the next attempt starts at
+    due: jax.Array  # the next attempt must rebuild it
+
+
+def _factor_kept(rhs, jac, t, y, args, h, kept):
+    """``LU(I - h*G*J)`` with the carried ``J``, rebuilt only when it is due.
+
+    Built at the second stage's extrapolated state when ``AT_PREDICTOR``.
+    """
+
+    def build():
+        prototype.count("builds")
+        weight = 2.0 * _G * h if prototype.AT_PREDICTOR else 0.0
+        at = y + weight * rhs(t, y, args) if prototype.AT_PREDICTOR else y
+        return jac(t + weight, at, args)
+
+    if prototype.REUSE:
+        J = jax.lax.cond(kept.due, build, lambda: kept.J)
+    else:
+        J = build()
+    prototype.count("factorizations")
+    lu = jsla.lu_factor(jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J)
+    built = kept.due if prototype.REUSE else jnp.asarray(True)
+    age = jnp.where(built, 0, kept.age)
+    return lu, _Kept(J, age, kept.current | built, jnp.asarray(False))
+
+
+def _keep_after(kept, a, accept):
+    """What the loop does with the Jacobian after attempt ``a``: rebuild a stale
+    one whose iteration failed, or one that contracted slowly or grew old."""
+    slow = (a.rate > prototype.THETA) | (kept.age + 1 >= prototype.MAX_AGE)
+    due = jnp.where(accept, slow, ~a.conv & ~kept.current)
+    return _Kept(kept.J, kept.age + accept, kept.current & ~accept, due)
 
 
 def _state_attempt(rhs, jac, args, rtol, atol):
     """Step attempt for the state alone (:func:`forward_solve`)."""
 
-    def attempt(t, y, h):
-        lu = _factor(jac, t, y, args, h)
+    def attempt(t, y, h, kept):
+        lu, kept = _factor_kept(rhs, jac, t, y, args, h, kept)
         scale = atol + rtol * jnp.abs(y)
         ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, scale)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
         # stage) feed the cubic-Hermite dense output.
-        return _Attempt(y1, _wrms(err, scale), rate, conv, ks[0], ks[3])
+        return _Attempt(y1, _wrms(err, scale), rate, conv, ks[0], ks[3]), kept
 
     return attempt
 
@@ -544,9 +580,9 @@ def _staggered_attempt(
         _, lin = jax.linearize(lambda yy, pp: rhs(t_i, yy, pp), Y, theta)
         return lambda V: jax.vmap(lin)(V, tangents)
 
-    def attempt(t, z, h):
+    def attempt(t, z, h, kept):
         y, S = z
-        lu = _factor(jac, t, y, theta, h)
+        lu, kept = _factor_kept(rhs, jac, t, y, theta, h, kept)
         scale_y = atol + rtol * jnp.abs(y)
         ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, scale_y)
         y1, err_y = _advance(y, ks, h)
@@ -586,7 +622,7 @@ def _staggered_attempt(
             conv_y & conv_S,
             (ks[0], KS1),
             (ks[3], KS4),
-        )
+        ), kept
 
     return attempt
 
@@ -638,17 +674,18 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
     #        accepted error, for the PI term), failed (the last attempt failed), dead,
     #        stats, last (the next step proposed, for check_solve_result)
     def cond(c):
-        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
+        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last, kept = c
         return (sidx < n_save) & (~dead) & (stats.attempted < max_steps)
 
     def body(c):
-        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last = c
+        t, z, h_ctrl, sidx, zs, en_prev, failed, dead, stats, last, kept = c
         next_save = t_eval[sidx]
 
         def record_only():
             # already at this save time (e.g. t_eval[0] == t0): record, advance,
             # do not take a (zero-width) step.
-            return (t, z, h_ctrl, sidx + 1, record(zs, sidx, z), en_prev, failed, dead, stats, last)
+            saved = record(zs, sidx, z)
+            return (t, z, h_ctrl, sidx + 1, saved, en_prev, failed, dead, stats, last, kept)
 
         def do_step():
             # Take the NATURAL adaptive step, clipped only to the final time t1
@@ -659,9 +696,12 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
             # cost at a dense save grid -- issue #386). It is clipped to the
             # inputs' samples, so no step spans a feature between two of them.
             h = jnp.minimum(h_ctrl, _to_boundary(t, t1, step_ts))
-            a = attempt(t, z, h)
+            a, tried = attempt(t, z, h, kept)
             accept = a.conv & (a.en <= 1.0)
             fac = control.factor(a.en, en_prev, a.rate, a.conv, failed)
+            if prototype.REUSE:  # a failure on a stale Jacobian retries the same step
+                fac = jnp.where(~a.conv & ~tried.current, 1.0, fac)
+            kept_new = _keep_after(tried, a, accept)
             h_ctrl_new = cap(h_ctrl * fac)
             t_new = jnp.where(accept, t + h, t)
             z_new = jax.tree.map(lambda new, old: jnp.where(accept, new, old), a.z, z)
@@ -710,12 +750,15 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
                 # The step the next attempt takes, as diffrax's controller
                 # proposes it (clipped to t1), after this attempt's candidate.
                 recorded_step(t_new, jnp.minimum(h_ctrl_new, t1 - t_new), a.z, z_new),
+                kept_new,
             )
 
         already = (next_save - t) <= _tol(next_save)
         return jax.lax.cond(already, record_only, do_step)
 
     zero = jnp.array(0)
+    y_first = z0[0] if isinstance(z0, tuple) else z0
+    n = y_first.shape[0]
     h0 = cap(jnp.asarray(float(control.h0)))
     init = (
         t0,
@@ -728,8 +771,9 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         jnp.array(False),
         SolveStats(zero, zero, zero, zero),
         recorded_step(t0, jnp.minimum(h0, t1 - t0), z0),
+        _Kept(jnp.zeros((n, n), y_first.dtype), zero, jnp.array(False), jnp.array(True)),
     )
-    *_, sidx, zs, _, _, _, stats, last = jax.lax.while_loop(cond, body, init)
+    *_, sidx, zs, _, _, _, stats, last, _ = jax.lax.while_loop(cond, body, init)
     # A loop that exits before filling every save row (step budget used up, or
     # the step size collapsed) must not hand back the zero-initialized rows as if
     # they were a solution: mark them NaN and raise.
@@ -751,7 +795,10 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
-    return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK)
+    counts = dict(
+        num_accepted_steps=stats.accepted, num_rejected_steps=stats.attempted - stats.accepted
+    )
+    return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK, stats=counts)
 
 
 def forward_solve(

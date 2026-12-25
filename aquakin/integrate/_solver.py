@@ -1210,7 +1210,10 @@ def build_implicit_solver(
             **rf_kw,
         )
     if solver is None:
-        return prototype.reusing(_canonical_solver(order)(root_finder=rf), _build_jacobian(rf))
+        canonical = _canonical_solver(order)(root_finder=rf)
+        if linear_solver is not None:  # the simultaneous corrector forms its own blocks
+            return canonical
+        return prototype.reusing(canonical, _build_jacobian(rf))
     if force_root_finder or colored_root_finder is not None or persistent:
         return eqx.tree_at(lambda s: s.root_finder, solver, rf)
     return solver  # forward path: a user-supplied solver is honoured verbatim

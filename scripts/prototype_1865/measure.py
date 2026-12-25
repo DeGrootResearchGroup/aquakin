@@ -26,7 +26,8 @@ t_eval = jnp.linspace(0.0, days, 13)
 
 def run():
     start = time.perf_counter()
-    sol = plant.solve((0.0, days), t_eval, params=params, y0=y0, rtol=rtol, atol=atol)
+    sol = plant.solve((0.0, days), t_eval, params=params, y0=y0, rtol=rtol, atol=atol,
+                      forward_fast=bool(os.environ.get("AQ_FAST")))
     jax.block_until_ready(sol.state)
     return time.perf_counter() - start, sol
 

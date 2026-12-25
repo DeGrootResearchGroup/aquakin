@@ -51,7 +51,7 @@ STEP_LOG: list = []
 WORK = {"builds": 0, "factorizations": 0, "iterations": 0, "stale_retries": 0}
 
 
-def _count(name, amount=1):
+def count(name, amount=1):
     if COUNT:
 
         def add(n):
@@ -207,7 +207,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         return y1, error, dict(y0=y0, y1=y1, k=K), state, result
 
     def _build(self, vf, t, y, args):
-        _count("builds")
+        count("builds")
         return self.jacobian(lambda z: vf(t, z, args), y)
 
     def _refreshed(self, frozen, jac, rate, error, y1, t1):
@@ -241,7 +241,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
             age = jnp.where(build, 0, age)
 
             def factor():
-                _count("factorizations")
+                count("factorizations")
                 return (*jsla.lu_factor(jnp.eye(n, dtype=J.dtype) - h * gamma * J), h)
 
             # A factorization is of the J it was formed from: a rebuilt one, here
@@ -249,7 +249,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
             keep = ~build & (age > 0) & (jnp.abs(h / lu[2] - 1.0) < MAX_DGAMMA)
             lu = lax.cond(keep, lambda: lu, factor)
             ks, rate, ok = self._stages(vf, t0, y0, args, f0, h, lu)
-            _count("stale_retries", tries)
+            count("stale_retries", tries)
             return tries + 1, J, age, current, lu, ks, rate, ok
 
         def again(carry):
@@ -303,7 +303,7 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
             k, _, _, rate, it, converged, _ = lax.while_loop(
                 going, iterate, (k0, k0, one, one, 0, jnp.array(False), ~ok)
             )
-            _count("iterations", it)
+            count("iterations", it)
             return (ks.at[i].set(k), jnp.maximum(worst, rate), ok & converged), None
 
         ks = jnp.zeros((A.shape[0], y0.shape[0]), y0.dtype).at[0].set(f0)
