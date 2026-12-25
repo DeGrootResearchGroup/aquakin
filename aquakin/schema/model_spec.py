@@ -634,7 +634,9 @@ class PopulationSpec(BaseModel):
     internal storage species it keeps, ``substrates`` the species it grows on
     (wherever its biomass grows, one of them is consumed) and ``may_produce``
     the oxidized nitrogen species it may produce (a nitrifier's nitrite or
-    nitrate). The block is metadata: the rates never read it.
+    nitrate). ``store_limits`` maps a store to the largest ratio of store to
+    biomass the model's rates are written for: a model-level parameter's name,
+    or a positive number. The block is metadata: the rates never read it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -644,13 +646,33 @@ class PopulationSpec(BaseModel):
     stores: list[str] = Field(default_factory=list)
     substrates: list[str] = Field(min_length=1)
     may_produce: list[str] = Field(default_factory=list)
+    store_limits: dict[str, str | Annotated[Real, Field(gt=0.0)]] = Field(default_factory=dict)
     description: str = ""
 
 
-def _check_populations(populations: list[PopulationSpec], species_set: set[str]) -> None:
+def _check_store_limits(pop: PopulationSpec, parameters: set[str]) -> None:
+    """Refuse a ``store_limits`` entry whose key is not one of the population's
+    stores, or whose value names no model-level parameter."""
+    for store, limit in pop.store_limits.items():
+        if store not in pop.stores:
+            raise ValueError(
+                f"Population '{pop.name}' store_limits names '{store}', which is not one of "
+                f"its stores {pop.stores}.{did_you_mean(store, set(pop.stores))}"
+            )
+        if isinstance(limit, str) and limit not in parameters:
+            raise ValueError(
+                f"Population '{pop.name}' store_limits gives '{store}' the limit '{limit}', "
+                f"which is not a model-level parameter.{did_you_mean(limit, parameters)}"
+            )
+
+
+def _check_populations(
+    populations: list[PopulationSpec], species_set: set[str], parameters: set[str]
+) -> None:
     """Refuse a ``populations:`` block that names an undeclared species, repeats
-    a name, gives two populations one biomass, or lists a population's biomass
-    among its own stores or substrates."""
+    a name, gives two populations one biomass, lists a population's biomass
+    among its own stores or substrates, or gives a store limit that is not one
+    of its stores or names no model-level parameter."""
     names = [p.name for p in populations]
     if len(set(names)) != len(names):
         raise ValueError(f"Duplicate population names: {names}")
@@ -681,6 +703,7 @@ def _check_populations(populations: list[PopulationSpec], species_set: set[str])
                 f"Population '{pop.name}' lists its biomass '{pop.biomass}' among its "
                 f"own stores or substrates."
             )
+        _check_store_limits(pop, parameters)
 
 
 class PositivityLimiterSpec(BaseModel):
@@ -1204,7 +1227,7 @@ class ModelSpec(BaseModel):
                     )
         _check_limiter_species(self.positivity_limiter, species_set)
         _warn_limiter_threshold(self.positivity_limiter, self.species, self.reactions)
-        _check_populations(self.populations, species_set)
+        _check_populations(self.populations, species_set, set(self.parameters))
         _check_composition_declared(self.species)
         _check_lumped_tss(self.species)
         _warn_composition_units(self.species, self.parameters)

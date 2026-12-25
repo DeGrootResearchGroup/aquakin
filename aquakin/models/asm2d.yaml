@@ -46,12 +46,13 @@ species:
   - {name: XMeP, default_concentration: 0.0, units: "g_TSS/m3", description: "Metal phosphate compounds", phase: particulate, composition: {P: "1 / fMeP_PO4_MW"}}
 
 # The microbial populations: each one's biomass, its internal stores, the
-# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# species it grows on, the oxidized nitrogen it may produce, and the largest
+# ratio of a store to the biomass the rates are written for. Metadata for
 # checks and tools (tests/integration/test_population_invariants.py); the rates
 # do not read it.
 populations:
   - {name: H, biomass: XH, substrates: [SF, SA, XS], description: "Ordinary heterotrophic organisms"}
-  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA], substrates: [XPHA, SA], description: "Phosphorus-accumulating organisms"}
+  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA], substrates: [XPHA, SA], store_limits: {XPP: KMAX}, description: "Phosphorus-accumulating organisms"}
   - {name: AUT, biomass: XAUT, substrates: [SNH4], may_produce: [SNO3], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
 
 conditions:

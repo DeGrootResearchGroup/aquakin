@@ -116,7 +116,7 @@ def test_a_batch_solve_does_not_depend_on_species_names(name):
 @pytest.mark.parametrize("name", MODELS)
 def test_phases_and_populations_do_not_depend_on_species_names(name):
     """Each species keeps its declared phase, and each population its biomass,
-    stores and substrates, by position."""
+    stores, substrates and store limits, by position."""
     original, renamed = _pair(name)
     to_old = dict(zip(renamed.species, original.species, strict=True))
     assert [renamed.species_phases[s] for s in renamed.species] == [
@@ -125,7 +125,12 @@ def test_phases_and_populations_do_not_depend_on_species_names(name):
 
     def roles(model, rename=lambda s: s):
         return [
-            (p.name, rename(p.biomass), *(tuple(map(rename, g)) for g in (p.stores, p.substrates, p.may_produce)))
+            (
+                p.name,
+                rename(p.biomass),
+                *(tuple(map(rename, g)) for g in (p.stores, p.substrates, p.may_produce)),
+                tuple((rename(store), limit) for store, limit in p.store_limits),
+            )
             for p in model.populations
         ]
 

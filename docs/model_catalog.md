@@ -170,12 +170,9 @@ phosphorus-accumulating organisms), a starting point for trying the model.
 : The Delft (TU Delft) variant of ASM2d, with a metabolic description of the
   PAO storage/growth cycle in place of ASM2d's black-box bio-P kinetics
   (Meijer et al. 2001; Murnleitner et al. 1997). As published, the poly-P
-  storage rate is inversely proportional to the stored fraction
-  f_PP = XPP/XPAO, which makes it infinite when XPP is exactly 0. As a
+  storage rate goes as 1/f_PP, f_PP = XPP/XPAO, infinite at XPP = 0; as a
   numerical guard that is not part of the published model, aquakin floors
-  that 1/f_PP factor at f_min = 0.001 g P/g COD, so the rate is capped and
-  finite down to XPP = 0. The floor is inactive whenever f_PP is above
-  f_min, where the rate is exactly the published one. As published,
+  f_PP at 0.001 g P/g COD, a floor inactive above it. As published,
   glycogen and poly-P are formed from the PAO biomass, which PHA
   consumption forms from PHA, so a glycogen-formation process on its own
   returns some oxygen (or nitrate); only together with PHA consumption is
@@ -185,13 +182,16 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   it, as van Veldhuizen et al. (1999) set them, and for each PAO rate its own
   coefficient from Meijer (2004).
   Its rate equations, switching functions and constants are those of the
-  reference TUD model (Meijer 2004, Tables 6a, 6b, 7a and 7b): poly-P storage
-  has its own phosphate affinity, glycogen formation stops at a maximum
-  glycogen fraction, and the PAOs have their own nutrient switches. The
-  errata of Hauduc et al. (2010) to those tables are applied. Alkalinity
-  does not limit nitrification, as published: a run with too little
-  alkalinity can drive `SHCO` negative while nitrification continues, so
-  watch `SHCO` with a low-alkalinity influent.
+  reference TUD model (Meijer 2004, Tables 6a, 6b, 7a and 7b), with the
+  errata of Hauduc et al. (2010). Poly-P storage and glycogen formation slow
+  to zero as their stored fraction f reaches its maximum, through
+  (f_max − f)/(K_f + f_max − f) as published: past f_max they run backwards,
+  at f_max + K_f (0.36 for poly-P, 0.51 for glycogen) the term has a pole, and
+  above it they run forward with no cap. A plant mixing streams from both
+  sides of a pole can stop with a `StepCollapseError`; a steady state past a
+  maximum warns (`StoreLimitWarning`). Alkalinity does not limit
+  nitrification, as published, so `SHCO` can go negative while nitrification
+  continues: watch it with a low-alkalinity influent.
   Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
   replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
   of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and

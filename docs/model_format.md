@@ -115,7 +115,7 @@ reactions:                # list of reactions
 speciation: {...}         # a pH computed from the state
 precipitation: {...}      # mineral precipitation
 gases: {...}              # which species are dissolved gases
-populations: [...]        # biomass, stores, substrates (see "Your first model")
+populations: [...]        # biomass, stores, substrates, store_limits (see "Your first model")
 positivity_limiter: {threshold: <float>, thresholds: {<species>: <float>}, exclude: [...]}  # see "Keeping states non-negative"
 clip_negative_states: <bool>              # default false; every shipped model sets it
 
