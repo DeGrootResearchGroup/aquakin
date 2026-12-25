@@ -128,6 +128,9 @@ needs 64-bit floats; it warns once when it overrides an explicit float32
 preference (details in `docs/project_reference.md`). Do not remove the x64
 enablement.
 
+`import aquakin` also limits SciPy's OpenBLAS to one thread
+(`docs/project_reference.md`); a new process-wide setting goes beside these two.
+
 ---
 
 ## Testing Architecture

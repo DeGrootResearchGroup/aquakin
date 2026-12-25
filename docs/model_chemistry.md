@@ -73,6 +73,24 @@ give the solid a small seed `default_concentration` or nothing precipitates.
 A state built from zero (`concentrations(..., base="zero")`) drops that seed, and
 an undersaturated tank dissolves it, so a metal dosed later needs a trace of the
 solid in the reagent too.
+
+A solve or steady state that ends up without a mineral warns with an
+`AbsentMineralWarning` when a trace of it would grow, naming the mineral, where
+and how fast. A plant is judged as a whole: a mineral supersaturated in one tank
+that dissolves on its way round the recycle does not warn, and neither does one
+whose reactants could form less than ten seeds of it. These are not checked:
+
+- a solve inside `jit`, `grad` or `vmap`, which has no values to read, so also a
+  calibration's own solves;
+- `solve_sensitivity` and the `CFDReactor` step;
+- what happens between the saved times (a dose that starts and ends between two
+  of them), and all but 50 evenly spread states of a longer record;
+- a solid whose `default_concentration` is 0, or that a biofilm holds fixed.
+
+The check adds nothing to a solve whose model has no kinetic mineral, or that has
+its minerals. The first solve of a plant that lacks one compiles the check
+(about 6 s for the A²O plant); later ones take a fraction of a second.
+
 One unit of the solid consumes `count * molar_mass / solid_molar_mass` units of
 each ion, where `solid_molar_mass` converts the solid's units to mol/L as
 `molar_mass` does an ion's. Left out, it is the factor of the solid's own unit

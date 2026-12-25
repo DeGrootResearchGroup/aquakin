@@ -236,7 +236,8 @@ de-duplicate. **`rhs` and `mass_balance` both call `aeration_term`**.
   `alpha` and `kla_theta`. Never fold `alpha` into `kla_shape` or a gain. Blower / air-flow / mixing read clean-water; BSM `AE`, delivered.
 - **An open-loop `kla` is the parameter `"<tank>.kla"`** (`_kla(params)`), and `alpha`, `beta`, `do_sat` are
   parameters in every mode: read the aeration through `_vectors(params)` and pass `params` to the kLa readers.
-- In a closed-loop plant whose only effluent is a sensed tank, the DO sensor tap consumes `tank.out`: pass it to `plant.mass_balance` as `effluent_ports`.
+- A connection into a unit with no output ports (a sensor, a controller) is a tap (`wiring.is_tap`): it reads the stream, and the
+  outlet still counts as leaving the plant (`check`'s `dangling_outputs`, the balance, a saved run). The editor keeps the same rule (`Flowsheet._takes`, `UnitNode.vue`).
 
 **Builders on other models.** `build_bsm1` and `build_a2o` take clarifier solids from
 `_constants.solids_species` (never a fixed list; it reads each species' `phase`, never its name), which

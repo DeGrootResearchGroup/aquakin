@@ -39,6 +39,22 @@ program expects float32. Import `aquakin` before `jax` (as the examples here
 do) and the warning does not appear.
 ```
 
+```{note}
+**`import aquakin` also limits SciPy's linear algebra to one thread.** JAX's
+matrix factorizations run on the OpenBLAS library SciPy ships, which by default
+starts one thread per core in every process. The solves gain little or nothing from
+those threads, and several runs at once compete for the cores until they almost stop.
+The limit holds for the whole Python process, so your own large `scipy.linalg`
+calls use one thread too. NumPy's wheels carry a separate copy, which is left
+alone; where NumPy and SciPy share one OpenBLAS (a conda environment, a Linux
+distribution's packages), NumPy is limited as well.
+
+To choose the count yourself, set `OPENBLAS_NUM_THREADS` or `OMP_NUM_THREADS`
+before Python starts and aquakin leaves it alone, or call
+`threadpoolctl.threadpool_limits(4)` after importing aquakin. A SciPy built on
+another library (Intel MKL, Apple's Accelerate) is not changed.
+```
+
 ## Your first solve
 
 Every simulation follows the same four steps: **load** a model, set the
