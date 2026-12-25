@@ -139,6 +139,21 @@ def test_a_compiled_plant_has_the_plants_methods():
     }
 
 
+def test_a_compiled_plant_has_the_plants_attributes(simple_model):
+    """The attributes a compiled plant lacks are those that track a plant's
+    edits. Any other new one must be handed over in ``CompiledPlant.__init__``:
+    a solve that read it would fail on the compiled plant."""
+    plant = _pair(simple_model)
+    compiled = plant.compile()
+    assert set(vars(plant)) - set(vars(compiled)) == {
+        "_compiled",
+        "_derived_units",
+        "_structure_settled",
+        "_time_unit_key",
+        "_time_unit_warned",
+    }
+
+
 # --- compiling again ---------------------------------------------------------
 
 
