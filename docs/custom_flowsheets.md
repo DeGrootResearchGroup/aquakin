@@ -216,8 +216,8 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 
 A plant can be edited at any time: assign a unit's setting, assign an
 influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then
-is. A solution keeps the plant it was solved on, so it reads the same after the
-edit:
+is. A solution keeps the plant it was solved on (`sol.plant`, a `CompiledPlant` no
+edit reaches), so it reads the same after the edit:
 
 ```python
 before = line.sludge_age(line_sol).SRT

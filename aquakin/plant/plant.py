@@ -93,7 +93,6 @@ from aquakin.plant.solve_cache import (
     settle_structure,
     structure_changed,
 )
-from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import (
@@ -121,6 +120,7 @@ from aquakin.plant.units_check import (
     warn_unit_advisories,
 )
 from aquakin.utils.units import check_time_unit, units_match
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -290,11 +290,10 @@ class Plant:
         # _resolve_time_unit, and whether the missing-time_unit warning was given.
         self._time_unit_key: tuple | None = None
         self._time_unit_warned = False
-        # One-time guards for the concrete recycle diagnostics (warnings, run
-        # once per plant on the first non-traced solve): the flow-affinity check
-        # and the concentration-sweep convergence check.
-        self._flow_affinity_checked: bool = False
-        self._recycle_convergence_checked: bool = False
+        # The concrete recycle diagnostics already run (warnings, once per
+        # structure on the first non-traced solve): the flow-affinity check and the
+        # concentration-sweep convergence check. The compiled plants share the set.
+        self._checked_once: set[str] = set()
         # Recycle-flow / recycle-concentration resolution, owning its own
         # tri-state map-constant caches (see aquakin.plant.recycle).
         self._recycle = RecycleResolver(self)
@@ -369,7 +368,7 @@ class Plant:
         self._structure_changed()
 
     compile = compile_plant
-    _solution_plant = solved_copy
+    _solution_plant = compile_plant
     _structure_changed = structure_changed
     _settle_structure = settle_structure
 
@@ -824,7 +823,7 @@ class Plant:
                     f"time_unit='{inferred or 'd'}'); time_unit will be required "
                     "in a future release.",
                     FutureWarning,
-                    stacklevel=4,
+                    skip_file_prefixes=USER_CALL_SKIP,
                 )
                 self._time_unit_warned = True
         tell_clock(self)

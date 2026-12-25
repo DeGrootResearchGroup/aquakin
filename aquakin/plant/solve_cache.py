@@ -55,11 +55,13 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, NamedTuple
 
+from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
+from aquakin.plant.recycle import RecycleResolver
 
 if TYPE_CHECKING:
-    from aquakin.plant.plant import Plant
+    pass
 
 #: The most compiled programs the process-wide store keeps; the least recently
 #: used is dropped first. A study run uses up to about three (an initial steady
@@ -141,9 +143,9 @@ class SolveCache:
         # ``{name: (snapshot as given, snapshot as put on the clock)}`` of each
         # influent (``adopt_replaced_influents``).
         self.influents_seen: dict = {}
-        # The copy of the plant its solutions are read with
-        # (:mod:`aquakin.plant.solved_plant`), good until the next edit.
-        self.solved_copy: Plant | None = None
+        # Whether a compiled plant holds it (``plant_edited`` then gives the plant
+        # a new one, so the two never keep programs under one key).
+        self.taken = False
 
     def share_as(self, identity) -> None:
         """Share this plant's compiled solves with every plant of ``identity``.
@@ -251,7 +253,6 @@ class SolveCache:
         self.steady_jit.clear()
         self.continuation_kernels.clear()
         self.arclength_kernels.clear()
-        self.solved_copy = None
         if keep_shared:
             return
         self.shared_as = None
@@ -259,6 +260,16 @@ class SolveCache:
             for full in self._published:
                 _SHARED.pop(full, None)
         self._published.clear()
+
+    def successor(self) -> SolveCache:
+        """An empty cache for the plant once it is edited, with the record of its
+        settings this one kept."""
+        new = SolveCache()
+        new.unit_settings = self.unit_settings
+        new.influent_settings = self.influent_settings
+        new.structure = self.structure
+        new.influents_seen = self.influents_seen
+        return new
 
 
 def plant_edited(plant) -> None:
@@ -275,12 +286,22 @@ def plant_edited(plant) -> None:
     :func:`structure_changed` calls it, and so does every edit that keeps the
     structure: a unit setting or an influent changed in place, a temperature.
 
+    A plant that was compiled shares these with its compiled plant, whose
+    solutions are still read with them. The plant then gets new ones, and the
+    compiled plant keeps its patterns and verdicts, which hold for it still.
+
     Parameters
     ----------
     plant : Plant
         The plant that was edited.
     """
-    plant._solve_cache.invalidate()
+    cache = plant._solve_cache
+    cache.invalidate()
+    if cache.taken:
+        plant._solve_cache = cache.successor()
+        plant._colored = ColoredJacobianManager(plant)
+        plant._recycle = RecycleResolver(plant)
+        return
     plant._colored.reset()
     plant._recycle.reset()
 
@@ -423,6 +444,7 @@ def check_settings(plant) -> None:
     )
     if edited:
         plant_edited(plant)
+    cache = plant._solve_cache  # a new one, when a compiled plant held the last
     cache.unit_settings = units
     cache.influent_settings = influents
 
@@ -509,8 +531,7 @@ def structure_changed(plant) -> None:
     plant_edited(plant)
     record_settings(plant)
     plant._params_unit_cache = None
-    plant._flow_affinity_checked = False
-    plant._recycle_convergence_checked = False
+    plant._checked_once = set()
     plant._structure_settled = False
 
 

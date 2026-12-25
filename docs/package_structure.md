@@ -325,8 +325,8 @@ aquakin/
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
 │   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
-│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
-│   │   ├── solved_plant.py          # the copy of its plant a solution is read with
+│   │   │                            #   changed (Plant.compile), which every solve runs on
+│   │   ├── solved_plant.py          # the plant a solution is read with; the copy one is built from
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use

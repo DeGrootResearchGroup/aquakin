@@ -1055,6 +1055,7 @@ def steady_state(
     """
     from aquakin.integrate.steady import solve_steady_state
 
+    self = self._solution_plant()  # the plant as it stands, compiled
     self._build_state_layout()
     self._build_parameter_layout()
     params = self.default_parameters() if params is None else self._coerce_params(params)

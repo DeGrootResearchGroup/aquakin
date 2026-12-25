@@ -17,7 +17,7 @@ They are re-exported from ``aquakin.plant.plant`` for backward compatibility, so
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import jax.numpy as jnp
 
@@ -37,6 +37,7 @@ from aquakin.plant.units import stream_model, unit_model
 if TYPE_CHECKING:
     from aquakin.integrate.events import SegmentEnds
     from aquakin.plant.boundary_flux import BoundaryFlux
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
@@ -128,6 +129,13 @@ class PlantCheck:
         return "\n".join(lines)
 
 
+@runtime_checkable
+class _Editable(Protocol):
+    """A plant that can still change, and is compiled for a solution to hold."""
+
+    def compile(self) -> Any: ...
+
+
 @dataclass
 class PlantSolution:
     """Result of :meth:`Plant.solve`.
@@ -150,10 +158,11 @@ class PlantSolution:
         is applied only when evaluating that unit's reaction rates, not to the
         saved state. A normal numerical transient, not a solver/model error;
         clip with ``jnp.maximum(state, 0.0)`` for display if needed.
-    plant : Plant
-        The plant this solution is read with: a copy of the plant that was
-        solved, as it was then, so an edit of that plant changes nothing read
-        from here (:mod:`aquakin.plant.solved_plant`).
+    plant : CompiledPlant
+        The plant this solution is read with: the compiled plant that was
+        solved, so an edit of the plant it came from changes nothing read from
+        here (:mod:`aquakin.plant.solved_plant`). A ``Plant`` given instead is
+        compiled as it stands.
     events_log : list of (float, str), optional
         When the solve used ``events=``, the fired events in order as
         ``(time, name)``. ``None`` for a plain solve.
@@ -188,13 +197,17 @@ class PlantSolution:
 
     t: jnp.ndarray
     state: jnp.ndarray
-    plant: Plant
+    plant: Plant | CompiledPlant
     events_log: list | None = None
     _requested_time_unit: str | None = None
     params: jnp.ndarray | None = None
     boundary_flux: BoundaryFlux | None = None
     switch_states: SegmentEnds | None = None
     _design: dict | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.plant, _Editable):
+            self.plant = self.plant.compile()
 
     @property
     def time_unit(self) -> str | None:

@@ -7,11 +7,15 @@ its own copy of the units and influents, on the plant's clock, with the controll
 they need, the evaluation order and the layouts worked out once. No edit of the
 plant reaches it, and an edit of the compiled plant itself is refused.
 
-``Plant.solve`` does not use it yet: it still solves the plant itself.
+``Plant.solve`` and the plant's other solves compile the plant and run on the
+result, which the solution then holds, so a solution is read with the plant that
+solved it.
 
 What it holds besides its structure are caches, which cost a recomputation when
 dropped and never change an answer: the compiled programs, the coloured-Jacobian
-patterns and the recycle maps' verdicts, reached by its first solve.
+patterns and the recycle maps' verdicts, reached by its first solve. The plant
+shares them until it is edited, when it gets new ones and the programs of the
+compiled plant are dropped.
 
 How a unit is copied
 --------------------
@@ -42,12 +46,10 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
-from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import Same, detach, settings, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import parameter_owners
-from aquakin.plant.recycle import RecycleResolver
-from aquakin.plant.solve_cache import SolveCache, adopt_replaced_influents, plant_inputs
+from aquakin.plant.solve_cache import adopt_replaced_influents, plant_edited, plant_inputs
 from aquakin.plant.solved_plant import copy_plant, deep_copy_unit
 
 if TYPE_CHECKING:
@@ -67,8 +69,8 @@ def compile_plant(self: Plant) -> CompiledPlant:
     stands, and no later edit of this plant changes it. Calling it again returns
     the same object until something it was built from is edited.
 
-    ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
-    own compiled programs.
+    ``Plant.solve`` and the other solves call it, so calling it yourself is only
+    needed to keep a plant as it stands and go on editing the ``Plant``.
 
     Returns
     -------
@@ -89,7 +91,9 @@ def compile_plant(self: Plant) -> CompiledPlant:
     self._build_state_layout()  # settles the controllers and the clock's defaults
     inputs = plant_inputs(self)
     held = self._compiled
-    if held is None or held[0] != inputs:
+    if held is None or held[0] != inputs or held[1]._solve_cache is not self._solve_cache:
+        if self._solve_cache.taken:
+            plant_edited(self)  # another compiled plant holds its caches
         held = (inputs, CompiledPlant(self))
         # A traced setting must not outlive its trace.
         self._compiled = None if _holds_tracer(inputs) else held
@@ -157,12 +161,15 @@ class CompiledPlant:
         self._inputs_by_unit = work._inputs_by_unit
         self._signal_order = work._signal_order
 
-        self._recycle = RecycleResolver(self)
-        self._colored = ColoredJacobianManager(self)
-        self._solve_cache = SolveCache()
+        # The plant's caches, which it shares until its next edit gives it new ones.
+        self._recycle = plant._recycle
+        self._recycle.plant = self
+        self._colored = plant._colored
+        self._colored.plant = self
+        self._solve_cache = plant._solve_cache
+        self._solve_cache.taken = True
+        self._checked_once = plant._checked_once
         self._params_unit_cache = None
-        self._flow_affinity_checked = False
-        self._recycle_convergence_checked = False
         self._built_from = plant_inputs(self)
 
     def _refuse_edits(self) -> None:
@@ -204,7 +211,7 @@ class CompiledPlant:
         self._refuse_edits()
 
     def _solution_plant(self) -> CompiledPlant:
-        """The plant its solutions hold: itself, since it never changes."""
+        """The plant its solves run on and its solutions hold: itself, since it never changes."""
         return self
 
     # ----- the plant's own functions, on this structure
