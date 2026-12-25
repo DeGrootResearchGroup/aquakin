@@ -3,7 +3,9 @@
 from 17.5 d to 8.7 d and then to 5.3 d at 35 degC.
 
 ``GAS``, ``ACETATE`` and ``PROPIONATE`` hold the measured points of the first two
-retention times only, read from an image with the 5.3 d period masked. The feed
+retention times, read from an image with the 5.3 d period masked and used to fit
+``adm1``. ``TEST_DATA`` holds those at 5.3 d, which it is scored on: read from the
+whole figure after its predictions had been committed. The feed
 values are the paper's printed averages as given in the protocol
 (``.claude/notes/adm1-siegrist-protocol.md``), which fixes how they are used.
 
@@ -28,6 +30,13 @@ Reading the figure. Every point was read twice: ``(first, second)``.
   centroid instead, every propionate value would be 0.4 g COD/m3 lower.
 - Before day 16 no acid was plotted, and before day 21 no propionate: at 17.5 d
   there is one acetate point and no propionate point.
+- At 5.3 d every quantity has a point on each day from 37 to 46, none hidden; the
+  first reading matched the marker's shape for twelve that touch a line or
+  another marker. On days 43 and 44 the gas diamond lies over the lower part of the acetate
+  square, and the simulated gas line crosses the square's top: those two squares
+  are good to about 0.5 g COD/m3, the diamonds are placed by their white centres.
+  The acetate squares of days 41 to 44 stand among the gas points at the top of
+  the plot; their filled shape is what tells them apart.
 """
 
 V_LIQUID = 28.0  # L
@@ -71,4 +80,23 @@ ACETATE = {
 PROPIONATE = {
     21: (15.27, 15.13), 23: (36.33, 36.27), 24: (13.70, 13.55), 25: (13.66, 13.51),
     27: (18.33, 18.20), 29: (18.25, 18.13), 31: (30.21, 30.06), 35: (25.69, 25.52),
+}
+
+#: The points at 5.3 d, read twice: quantity -> day -> (first, second).
+TEST_DATA = {
+    "gas": {
+        37: (32.59, 32.54), 38: (42.02, 42.04), 39: (45.81, 45.82), 40: (43.52, 43.53),
+        41: (46.70, 46.72), 42: (47.09, 47.11), 43: (46.26, 46.22), 44: (46.65, 46.63),
+        45: (46.61, 46.61), 46: (47.51, 47.54),
+    },
+    "acetate": {
+        37: (48.21, 48.10), 38: (161.13, 161.15), 39: (77.10, 77.01), 40: (133.97, 134.07),
+        41: (157.19, 157.20), 42: (165.23, 165.20), 43: (167.14, 166.98), 44: (169.17, 169.14),
+        45: (137.00, 137.02), 46: (99.07, 99.01),
+    },
+    "propionate": {
+        37: (30.35, 30.22), 38: (93.72, 93.67), 39: (40.85, 40.72), 40: (77.25, 77.17),
+        41: (98.34, 98.27), 42: (101.22, 101.16), 43: (92.08, 92.00), 44: (78.92, 78.85),
+        45: (63.58, 63.48), 46: (33.30, 33.15),
+    },
 }
