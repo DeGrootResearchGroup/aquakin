@@ -151,8 +151,9 @@ class PlantSolution:
         saved state. A normal numerical transient, not a solver/model error;
         clip with ``jnp.maximum(state, 0.0)`` for display if needed.
     plant : Plant
-        The plant that produced this solution; retained for accessor
-        methods.
+        The plant this solution is read with: a copy of the plant that was
+        solved, as it was then, so an edit of that plant changes nothing read
+        from here (:mod:`aquakin.plant.solved_plant`).
     events_log : list of (float, str), optional
         When the solve used ``events=``, the fired events in order as
         ``(time, name)``. ``None`` for a plain solve.

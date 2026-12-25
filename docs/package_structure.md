@@ -241,6 +241,8 @@ aquakin/
 │   │   │   ├── objective.py         #   _FitConfig, jit-cached objective / residual / Jacobian
 │   │   │   ├── multistart.py        #   starts, optimizer bounds, the multistart loop
 │   │   │   ├── laplace.py           #   Laplace posterior, at-bound checks
+│   │   │   ├── noise.py             #   small-sample correction of an estimated noise:
+│   │   │   │                        #   degrees of freedom per output and parameter
 │   │   │   ├── driver.py            #   _run_fit / _fit_result: shared with Plant.calibrate
 │   │   │   ├── sampling.py          #   sample_posterior(): random-walk Metropolis on the
 │   │   │   │                        #   fit's density, R-hat / ESS (+ Plant.sample_posterior)
@@ -313,7 +315,9 @@ aquakin/
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
-│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches
+│   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
+│   │   │                            #   find an edit made since the last solve
+│   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
 │   │   ├── internals.py             # the private Plant members other modules may use

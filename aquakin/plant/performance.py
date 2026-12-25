@@ -68,6 +68,7 @@ from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
 
 if TYPE_CHECKING:
@@ -511,6 +512,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     >>> ev.compliant, ev.energy["total"]  # doctest: +SKIP
     """
     settings = EvaluationSettings() if settings is None else settings
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     solution, resolved = split_if_resolved(plant, _windowed(solution, settings.window))
     t = np.asarray(solution.t, dtype=float)
@@ -1151,6 +1153,7 @@ def limit_inputs(plant, solution, params, limit: Limit, window=None) -> tuple:
     KeyError
         If the stream cannot give the channel.
     """
+    plant = solved_plant(plant, solution)
     solution, _ = split_if_resolved(plant, _windowed(solution, window))
     t = np.asarray(solution.t, dtype=float)
     lookup = _solution_streams(plant, solution, params)

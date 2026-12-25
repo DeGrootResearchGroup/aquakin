@@ -79,6 +79,7 @@ from aquakin.plant.influent import (
 from aquakin.plant.results import (
     PlantSolution,
 )
+from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
@@ -985,7 +986,7 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=self,
+        plant=solved_copy(self),
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,

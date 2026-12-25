@@ -23,6 +23,7 @@ from aquakin.plant.performance import (
     EvaluationSettings,
     Limit,
     evaluate_streams,
+    limit_inputs,
 )
 
 _KLA = 240.0
@@ -179,6 +180,21 @@ def test_a_solution_without_its_switch_states_is_split_only_if_its_saves_show_ea
         ev, coarse = _figures(plant, dataclasses.replace(recorded, switch_states=states))
         assert UNRESOLVED_PHASES in ev.notes
         assert coarse[3] < 2.0 * exact[3]
+
+
+def test_an_edit_of_the_phases_after_the_solve_moves_no_switch_of_its_solution(asm1):
+    """A solution is read with the plant as it was solved: its switches are those
+    the solve stopped at, in the evaluation and in a limit's series."""
+    plant = _plant(asm1, dict(SS=200.0, SNH=40.0, XS=150.0, XB_H=50.0, SALK=7.0),
+                   conditions={"T": 293.15})
+    sol = plant.solve(t_span=(0.0, 1.3), t_eval=jnp.linspace(0.0, 1.3, 14))
+    limit = _LIMITS[1]
+    before = _figures(plant, sol)[1], limit_inputs(plant, sol, sol.params, limit)[0]
+    fill, react, *rest = plant.units["sbr"].phases
+    plant.units["sbr"].phases = [fill, dataclasses.replace(react, duration=0.15), *rest]
+    after = _figures(plant, sol)[1], limit_inputs(plant, sol, sol.params, limit)[0]
+    np.testing.assert_array_equal(after[0], before[0])
+    np.testing.assert_array_equal(after[1], before[1])
 
 
 def test_streams_alone_of_an_sbr_say_their_averages_are_approximate(saved_every):
