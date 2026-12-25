@@ -25,6 +25,7 @@ import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
@@ -1077,7 +1078,13 @@ class StageChord(diffrax.VeryChord):
             static[:] = [rest]
             return arrays
 
-        shapes = jax.eval_shape(formed)
+        # Traced once: its shapes for the other branch, and its program for this
+        # one, since tracing the Jacobian is a visible share of a first solve.
+        traced, shapes = jax.make_jaxpr(formed, return_shape=True)()
+
+        def replayed():
+            leaves = jex_core.jaxpr_as_fun(traced)()
+            return jax.tree.unflatten(jax.tree.structure(shapes), leaves)
 
         def identity():
             # A function operator, not lineax's identity one, which is tagged
@@ -1090,7 +1097,7 @@ class StageChord(diffrax.VeryChord):
                 lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
             )
 
-        return eqx.combine(jax.lax.cond(args[1] == 0, identity, formed), static[0])
+        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
 
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
