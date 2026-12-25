@@ -1,0 +1,1 @@
+`evaluate_bsm1`, `plant.evaluate` and `plant.digester_gas` no longer fail with an `AttributeError` on a plant with sensors, such as `build_bsm1_closed_loop(sensors="benchmark")`. Looking for the plant's digester read the model of every unit, and a sensor has none.

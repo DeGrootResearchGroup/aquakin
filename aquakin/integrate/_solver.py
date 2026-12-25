@@ -1006,29 +1006,36 @@ NEWTON_TOL_FACTOR = 10.0
 
 
 class StageChord(diffrax.VeryChord):
-    """:class:`diffrax.VeryChord` that can keep iterating while the iteration
-    contracts (``persistent=True``, the opt-in
-    ``IntegratorConfig(persistent_newton=True)``).
+    """The stage iteration of every implicit solve: :class:`diffrax.VeryChord`
+    with a convergence test that round-off cannot fail.
 
-    diffrax's own test reports a failure from the second iteration on whenever
-    the convergence test is not yet met, however fast the iteration contracts,
-    and the root find stops at the first failure reported, so it takes at most
-    two iterations whatever ``root_find_max_steps`` says. A stage whose second
-    correction is still above ``kappa`` is rejected even when it contracts by
-    orders of magnitude per iteration. Near a state where a rate turns sharply
-    -- a dissolved ion driven onto its solubility, where the rate Jacobian
-    grows like the inverse of the ion's concentration -- that happens at every
-    representable step size: the controller shrinks the step until it rounds
-    to zero against ``t`` and the solve never advances.
+    From the second iteration on, the test estimates the error still to go from
+    the last correction ``d`` (in units of the stage tolerance) and its ratio
+    ``r`` to the one before: a geometric series of corrections leaves
+    ``d * r / (1 - r)``, and the stage has converged once that is below
+    ``kappa``.
 
-    With ``persistent=True`` the iteration stops when the estimated remaining
-    error ``diffsize * rate / (1 - rate)`` falls below ``kappa`` (converged),
-    fails when it stops contracting (``rate >= 1``, or a non-finite rate), and
-    otherwise takes another iteration, up to the solver's
-    ``root_find_max_steps``, after which the stage fails as not converged. A
-    stage that converged within two iterations ends exactly as before, but the
-    stages that now converge change which steps the solve takes. With
-    ``persistent=False`` (the default) it is diffrax's ``VeryChord``.
+    Near a steady state the starting guess is already converged, so both
+    corrections are round-off and their ratio is meaningless: often it is above
+    1, where the series has no sum. diffrax fails such a stage however small the
+    corrections are, the controller shrinks the step, and the solve can use up
+    its budget without advancing. Here the test is ``d * r / |1 - r| < kappa``,
+    the same estimate and the same limit applied to a growing correction too, so
+    a stage at round-off converges. A correction that is small but contracts
+    slowly, or that grows by a ratio near 1, still fails, because its estimate is
+    large: a small ``d`` alone is not enough.
+
+    A stage that has not converged by its second iteration fails, unless
+    ``persistent=True`` (the opt-in ``IntegratorConfig(persistent_newton=True)``):
+    then it iterates for as long as it contracts (``r < 1``), up to the solver's
+    ``root_find_max_steps``, after which the stage fails as not converged. Near a
+    state where a rate turns sharply -- a dissolved ion driven onto its
+    solubility, where the rate Jacobian grows like the inverse of the ion's
+    concentration -- the second correction can stay above ``kappa`` at every
+    representable step size while contracting by orders of magnitude per
+    iteration, and only the persistent iteration gets past it. A stage that
+    converges within two iterations ends the same way with either setting, but
+    the further stages that converge change which steps the solve takes.
 
     Only :meth:`terminate` differs from the parent.
     """
@@ -1041,28 +1048,25 @@ class StageChord(diffrax.VeryChord):
         Returns
         -------
         terminate : jax.Array
-            ``True`` once the iteration has converged, stopped contracting or
-            its linear solve failed.
+            ``True`` once the iteration has converged or failed.
         result : optimistix.RESULTS
-            ``successful`` unless the linear solve failed or the iteration
-            stopped contracting (``nonlinear_divergence``).
+            ``successful`` unless the linear solve failed or the iteration did
+            not converge (``nonlinear_divergence``).
         """
-        if not self.persistent:
-            return super().terminate(fn, y, args, options, state, tags)
         at_least_two = state.step >= 2
         rate = state.diffsize / state.diffsize_prev
-        factor = state.diffsize * rate / (1 - rate)
-        small = _chord_small(state.diffsize)
-        diverged = jnp.invert(jnp.isfinite(rate)) | (rate >= 1)
-        converged = (factor > 0) & (factor < self.kappa)
-        terminate = at_least_two & (small | diverged | converged)
-        terminate_result = optx.RESULTS.where(
-            at_least_two & jnp.invert(small) & diverged,
+        # NaN (hence not converged) for a non-finite rate or correction.
+        remaining = state.diffsize * rate / jnp.abs(1 - rate)
+        converged = _chord_small(state.diffsize) | (remaining < self.kappa)
+        iterate_on = self.persistent & (rate < 1) & jnp.invert(converged)
+        terminate = at_least_two & jnp.invert(iterate_on)
+        chord_result = optx.RESULTS.where(
+            terminate & jnp.invert(converged),
             optx.RESULTS.nonlinear_divergence,
             optx.RESULTS.successful,
         )
         linsolve_fail = state.result != optx.RESULTS.successful
-        result = optx.RESULTS.where(linsolve_fail, state.result, terminate_result)
+        result = optx.RESULTS.where(linsolve_fail, state.result, chord_result)
         return linsolve_fail | terminate, result
 
 
@@ -1178,10 +1182,8 @@ def build_implicit_solver(
             rf = dataclasses.replace(rf, persistent=True)
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
-        rf_cls = StageChord if persistent else diffrax.VeryChord
-        if persistent:
-            rf_kw["persistent"] = True
-        rf = rf_cls(
+        rf = StageChord(
+            persistent=persistent,
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
             **rf_kw,
