@@ -1,0 +1,43 @@
+"""Fast loop: shipped (first slope re-evaluated) vs first slope = last stage's slope (FSAL). Runs on wt-f."""
+import sys; sys.path.insert(0,"/home/user/wt-f")
+import os,time,numpy as np,jax,jax.numpy as jnp,aquakin,aquakin.integrate.forward_solve as F
+from aquakin.integrate._solver import state_scaled_atol
+assert "wt-f" in F.__file__
+G=F._G; ROW=[]
+def LOG(t,h,en,conv,k1h,i,yi): ROW.append((float(t),float(h),float(en),bool(conv),float(k1h),int(i),float(yi)))
+def attempt_for(rhs,jac,args,rtol,atol,fsal,log):
+    def attempt(t,z,h):
+        y,k=z; lu=F._factor(jac,t,y,args,h); sc=atol+rtol*jnp.abs(y); fresh=rhs(t,y,args); k1=k if fsal else fresh
+        def st(i,acc,guess):
+            base=y+h*acc
+            return F._stage_solve(lambda q:q-rhs(t+F._C[i]*h,base+h*G*q,args),guess,lu,F._stage_weight(sc,h))
+        ks,rate,conv=F._stages(k1,st); y1,err=F._advance(y,ks,h); conv=conv&jnp.all(jnp.isfinite(y1)); en=F._wrms(err,sc)
+        if log: j=jnp.argmax(jnp.abs(err)/sc); jax.debug.callback(LOG,t,h,en,conv,jnp.max(jnp.abs(h*fresh)/sc),j,y[j],ordered=True)
+        zz=jnp.zeros_like(y); return F._Attempt((y1,ks[3]),en,rate,conv,(k1,zz),(ks[3],zz))
+    return attempt
+b=aquakin.load_model("precipitation_metal_phosphate_bounded"); c=aquakin.load_model("asm2d_chemp")
+def chemp(fe,p):
+    C=np.zeros(c.n_species)
+    for k,v in {"S_Fe3":fe,"SPO4":p,"SALK":.1,"X_FePO4":1e-6,"X_FeOH3":1e-6}.items(): C[c.species_index[k]]=v
+    return C
+cs=[(f"b Fe{f:g}/P2 pH6",b,b.concentrations({"S_Fe3":f,"S_PO4":2.}),6.,"S_PO4") for f in (4.,5.,2.)]
+cs+=[(f"b Fe6/P4 pH{p:g}",b,b.concentrations({"S_Fe3":6.,"S_PO4":4.,"S_Al":0.}),p,"S_PO4") for p in (4.,5.,6.,7.)]
+cs+=[(f"chemp Fe6 pH{p:g}",c,chemp(6.,124.),p,"SPO4") for p in (4.,5.,6.,7.)]+[("chemp Fe2/P2 pH7",c,chemp(2.,61.94),7.,"SPO4")]
+def run(case,rts,fsals,log=False,ms=20000):
+    name,m,C0,ph,sp=case; r=aquakin.BatchReactor(m,m.default_conditions().with_(pH=ph,T=298.15)); cond=r._active_conditions(None).fields
+    rhs=lambda t,y,p:m.dCdt(y,p,cond,0); jac=lambda t,y,p:jax.jacfwd(lambda q:rhs(t,q,p))(y); p=m.default_parameters(); y0=jnp.asarray(C0)
+    for fs in fsals:
+        def go(y,p,rt):
+            at=state_scaled_atol(r.atol*(rt/r.rtol),y,r.atol_reference_scale)
+            return F._integrate(attempt_for(rhs,jac,p,rt,at,fs,log),(y,rhs(0.,y,p)),0.,5.,jnp.asarray([1.,5.]),F.StepControl(max_steps=ms))
+        g=jax.jit(go)
+        for rt in rts:
+            zs,s,st=g(y0,p,rt); P=float(zs[0][-1,m.species_index[sp]])
+            print("reused" if fs else "shipped",name,rt,"P %.8g"%P,"steps",*[int(x) for x in s],flush=True)
+if __name__=="__main__":
+    if sys.argv[1:]==["log"]:
+        run(cs[1],[1e-6],[False],True,3000); jax.effects_barrier(); R=ROW
+        for i in list(range(0,len(R),150))+list(range(len(R)-12,len(R))): print("t %.6g h %.2e en %.2e conv %d  h|f(y)|/tol %.1e  worst %s y %.3e"%(*R[i][:5],b.species[R[i][5]],R[i][6]))
+        a=np.array([[x[2],x[3],x[4]] for x in R]); rej=(a[:,1]>0)&(a[:,0]>1); print("error rejections",rej.sum(),"nonconv",(a[:,1]==0).sum(),"of",len(R))
+    else:
+        for x in cs: run(x,[1e-5,1e-6,1e-7],[False,True])

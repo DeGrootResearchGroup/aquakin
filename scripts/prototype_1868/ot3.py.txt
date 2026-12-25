@@ -1,0 +1,32 @@
+"""One tank of asm2d_chemp / the bounded metal-phosphate model as a Plant (feed = the dosed state), 5 d."""
+from common import *
+assert 0 or True
+import aquakin.integrate.forward_solve as F
+from aquakin.plant import Plant, CSTRUnit, PlantSensitivitySettings
+import inspect
+def REP(x):
+    jax.effects_barrier(); print(os.environ.get("AQ_FAST","-"),x,"steps",F.STATS_LOG[-1:],flush=True); F.STATS_LOG.clear()
+def chemp():
+    c=aquakin.load_model("asm2d_chemp"); C=np.zeros(c.n_species)
+    for k,v in {"S_Fe3":6.,"SPO4":124.,"SALK":.1,"X_FePO4":1e-6,"X_FeOH3":1e-6}.items(): C[c.species_index[k]]=v
+    return c,C,6.
+def bnd():
+    m=aquakin.load_model("precipitation_metal_phosphate_bounded"); return m,np.array(m.concentrations({"S_Fe3":5.,"S_PO4":2.})),6.
+R=os.environ.get("AQ_RULE") or "base"
+for nm,mk in (("bounded",bnd),("chemp",chemp)):
+    m,C,ph=mk(); C=jnp.asarray(C)
+    plant=Plant("one",time_unit="d"); plant.add_unit(CSTRUnit("tank",model=m,volume=1000.,input_port_names=["inlet"],conditions={"pH":ph,"T":298.15}))
+    from aquakin.plant.influent import InfluentSeries
+    plant.add_influent("feed",InfluentSeries.constant(m,{n:float(C[i]) for n,i in m.species_index.items()},Q=50.),to="tank.inlet")
+    p=plant.default_parameters(); te=jnp.asarray([.1,1.,5.]); j=m.species_index["X_FePO4"]
+    k=[n for n in plant._plant_param_index() if n.endswith("k_FePO4")]
+    def go(tag,f):
+        t=time.time()
+        try: r=f()
+        except Exception as e: r=type(e).__name__+" "+str(e)[:110]
+        REP(f"{R} {nm} {tag}: {r} {time.time()-t:.0f}s |")
+    ic=aquakin.IntegratorConfig(max_steps=8000)
+    go("default",lambda:np.asarray(plant.solve(t_span=(0.,5.),t_eval=te,params=p,y0=C,integrator=ic).state)[:,j])
+    go("fast",lambda:np.asarray(plant.solve(t_span=(0.,5.),t_eval=te,params=p,y0=C,integrator=ic,forward_fast=True).state)[:,j])
+    for cor in ("staggered","simultaneous"):
+        go(cor,lambda:np.asarray(plant.solve_sensitivity(p,k,t_span=(0.,5.),t_eval=te,y0=C,settings=PlantSensitivitySettings(max_steps=8000,corrector=cor))[2])[:,j,0])

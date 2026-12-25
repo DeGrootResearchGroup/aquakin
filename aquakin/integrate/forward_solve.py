@@ -122,6 +122,7 @@ References
 """
 
 import math
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -159,7 +160,13 @@ _ETA_RATE_FLOOR = 1e-3  # floor on (1 - rate) so the Hairer convergence-rate
 #                         estimate eta stays finite as the Newton rate -> 1
 _SAVE_TIME_RTOL = 1e-12  # relative slack when testing whether a save time falls
 #                          within the just-accepted step
-_H_STUCK = 1e-13  # step size below which the solve is declared stuck (no progress)
+# PROTOTYPE (#1868), env AQ_FAST: letters s = slope test, r = reuse the last stage's slope, f = no fixed floor.
+
+_P = os.environ.get("AQ_FAST", "")
+STATS_LOG = []
+_H_STUCK = (
+    0.0 if "f" in _P else 1e-13
+)  # step size below which the solve is declared stuck (no progress)
 _NONCONVERGED_SHRINK = 0.25  # step factor after a non-converged Newton iteration
 _ANDERSON_DEPTH = 2  # Anderson acceleration depth of the stage iteration (0 = off)
 _ANDERSON_REG = 1e-10  # relative Tikhonov term on the Anderson least squares
@@ -448,7 +455,7 @@ def _stage_weight(scale, h):
     ``scale`` itself would be ``1 / (h*G)`` times stricter and would change with
     the time unit.)
     """
-    return scale / (h * _G)
+    return 10.0 * scale if "s" in _P else scale / (h * _G)
 
 
 def _stages(k1, solve_stage):
@@ -483,14 +490,14 @@ def _advance(z, ks, h):
     return z + h * _weighted(_B, ks), h * _weighted(_BE, ks)
 
 
-def _state_stages(rhs, args, t, y, h, lu, scale):
+def _state_stages(rhs, args, t, y, h, lu, scale, k1=None):
     """The state stage derivatives of one Kvaerno3 step from ``(t, y)``.
 
     Returns the four stage derivatives, the four stage values ``Y_i`` (``Y_0 =
     y``; the stiffly-accurate ``Y_3`` is the step's solution), the largest
     contraction rate, and whether every stage converged.
     """
-    k1 = rhs(t, y, args)
+    k1 = rhs(t, y, args) if k1 is None else k1
 
     def solve_stage(i, acc, guess):
         t_i = t + _C[i] * h
@@ -513,16 +520,17 @@ def _factor(jac, t, y, args, h):
 def _state_attempt(rhs, jac, args, rtol, atol):
     """Step attempt for the state alone (:func:`forward_solve`)."""
 
-    def attempt(t, y, h):
+    def attempt(t, y, h, k1=None):
         lu = _factor(jac, t, y, args, h)
         scale = atol + rtol * jnp.abs(y)
-        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, scale)
+        ks, _, rate, conv = _state_stages(rhs, args, t, y, h, lu, scale, k1)
         y1, err = _advance(y, ks, h)
         conv = conv & jnp.all(jnp.isfinite(y1))
         # k1 (slope at t) and k4 (slope at t+h, the stiffly-accurate endpoint
         # stage) feed the cubic-Hermite dense output.
         return _Attempt(y1, _wrms(err, scale), rate, conv, ks[0], ks[3])
 
+    attempt.slope = lambda t, y: rhs(t, y, args)
     return attempt
 
 
@@ -544,11 +552,12 @@ def _staggered_attempt(
         _, lin = jax.linearize(lambda yy, pp: rhs(t_i, yy, pp), Y, theta)
         return lambda V: jax.vmap(lin)(V, tangents)
 
-    def attempt(t, z, h):
+    def attempt(t, z, h, k1=None):
         y, S = z
+        ky, kS = (None, None) if k1 is None else k1
         lu = _factor(jac, t, y, theta, h)
         scale_y = atol + rtol * jnp.abs(y)
-        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, scale_y)
+        ks, Ys, rate_y, conv_y = _state_stages(rhs, theta, t, y, h, lu, scale_y, ky)
         y1, err_y = _advance(y, ks, h)
         conv_y = conv_y & jnp.all(jnp.isfinite(y1))
         en_y = _wrms(err_y, scale_y)
@@ -567,7 +576,7 @@ def _staggered_attempt(
                     lambda K: K - F(base + h * _G * K), guess, lu, _stage_weight(scale_S, h)
                 )
 
-            KS, rate_S, conv_S = _stages(tangent_map(t, y)(S), solve_stage)
+            KS, rate_S, conv_S = _stages(tangent_map(t, y)(S) if kS is None else kS, solve_stage)
             S1, err_S = _advance(S, KS, h)
             conv_S = conv_S & jnp.all(jnp.isfinite(S1))
             return S1, _wrms_max_row(err_S, scale_S), rate_S, conv_S, KS[0], KS[3]
@@ -588,6 +597,7 @@ def _staggered_attempt(
             (ks[3], KS4),
         )
 
+    attempt.slope = lambda t, z: (rhs(t, z[0], theta), tangent_map(t, z[0])(z[1]))
     return attempt
 
 
@@ -621,6 +631,23 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
     t0 = jnp.asarray(t0, dtype=float)
     t1 = jnp.asarray(t1, dtype=float)
     t_eval = jnp.asarray(t_eval)
+    if "r" in _P and not hasattr(attempt, "wrapped"):
+        inner = attempt
+
+        def carrying(t, zk, h):
+            z, k = zk
+            a = inner(t, z, h, k)
+            # A step that lands on an input sample may meet a jump there: evaluate again.
+            landed = h >= _to_boundary(t, t1, step_ts)
+            k4 = jax.lax.cond(landed, lambda: inner.slope(t + h, a.z), lambda: a.f1)
+            none = jax.tree.map(jnp.zeros_like, k)
+            return _Attempt((a.z, k4), a.en, a.rate, a.conv, (a.f0, none), (a.f1, none))
+
+        carrying.wrapped = True
+        zs, stats, status = _integrate(
+            carrying, (z0, inner.slope(t0, z0)), t0, t1, t_eval, control, step_ts
+        )
+        return zs[0], stats, status
     n_save = t_eval.shape[0]
     zs0 = jax.tree.map(lambda a: jnp.zeros((n_save,) + a.shape, a.dtype), z0)
     max_steps = control.max_steps
@@ -751,6 +778,7 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
+    jax.debug.callback(lambda *a: STATS_LOG.append([int(x) for x in a]), *stats)
     return zs, stats, SolveStatus(result, last, step_floor=_H_STUCK)
 
 

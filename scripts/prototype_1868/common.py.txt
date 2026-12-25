@@ -1,0 +1,11 @@
+import sys, os, time, tempfile, json
+sys.path.insert(0,os.environ.get("AQ_SRC","/home/user/aquakin"))
+import numpy as np, jax, jax.numpy as jnp, diffrax, aquakin
+SC=os.path.dirname(__file__)
+def hardenberg():
+    from tests.validation import plantwide_full_scale as fs
+    case=fs.CASES["Hardenberg"]["main"]
+    model=fs.model_with_organic_p(case.organic_p, tempfile.mkdtemp())
+    plant,params=fs.build("Hardenberg",model,case)
+    y0=fs.start_state(plant,model,"nitrifying")
+    return fs,plant,model,params,y0

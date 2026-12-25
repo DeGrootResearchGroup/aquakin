@@ -1,0 +1,28 @@
+"""One change at a time in the fast loop. Counts completions over 12 states x 3 rtol, plus end-value agreement."""
+import fsal, sys, numpy as np, jax, jax.numpy as jnp, time
+from fsal import F, cs, state_scaled_atol, aquakin
+SW=F._stage_weight; K0=F._KAPPA; A0=F._ANDERSON_DEPTH
+V={ # name: (weight fn, kappa, anderson, fsal)
+ "shipped":(SW,K0,A0,False),
+ "slope test":(lambda s,h:10*s,K0,A0,False),
+ "slope test+reuse":(lambda s,h:10*s,K0,A0,True),
+ "both tests":(lambda s,h:jnp.minimum(10*s,SW(s,h)),K0,A0,False),
+ "kappa 1e-4":(SW,1e-4,A0,False),
+ "kappa 1e-6":(SW,1e-6,A0,False),
+ "kappa 1e-6+reuse":(SW,1e-6,A0,True),
+ "no Anderson":(SW,K0,0,False),
+ "slope test, no Anderson":(lambda s,h:10*s,K0,0,False),
+}
+pick=sys.argv[1:] or list(V); tot={}
+for name,m,C0,ph,sp in cs:
+    r=aquakin.BatchReactor(m,m.default_conditions().with_(pH=ph,T=298.15)); cond=r._active_conditions(None).fields
+    rhs=lambda t,y,p:m.dCdt(y,p,cond,0); jac=lambda t,y,p:jax.jacfwd(lambda q:rhs(t,q,p))(y); p=m.default_parameters(); y0=jnp.asarray(C0)
+    for v in pick:
+        F._stage_weight,F._KAPPA,F._ANDERSON_DEPTH,fs=V[v]
+        g=jax.jit(lambda y,p,rt:F._integrate(fsal.attempt_for(rhs,jac,p,rt,state_scaled_atol(r.atol*(rt/r.rtol),y,r.atol_reference_scale),fs,False),(y,rhs(0.,y,p)),0.,5.,jnp.asarray([1.,5.]),F.StepControl(max_steps=8000)))
+        o=[]
+        for rt in (1e-5,1e-6,1e-7):
+            zs,s,st=g(y0,p,rt); P=float(zs[0][-1,m.species_index[sp]]); ok=np.isfinite(P); tot[v]=tot.get(v,0)+ok
+            o.append(("%.7g/%d"%(P,int(s[0]))) if ok else "FAIL(%d nc %d er %d)"%(int(s[0]),int(s[2]),int(s[3])))
+        print(name,"|",v,"|",*o,flush=True)
+print(tot)

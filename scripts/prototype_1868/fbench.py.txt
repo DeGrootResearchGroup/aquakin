@@ -1,0 +1,25 @@
+"""Ordinary plants: steps, compiled wall time, final state. usage: bench.py case ; writes npz per rule"""
+from common import *
+from tests import golden_numbers as g
+import aquakin.integrate._solver as S
+c=sys.argv[1]; R=os.environ.get("AQ_RULE") or "base"; TOL=float(os.environ.get("TOL","1"))
+asm1=aquakin.load_model("asm1"); T=1000.; kw={}
+if c=="bsm1dyn":
+    from aquakin.plant.bsm import build_bsm1,bsm1_warm_start,load_bsm1_influent
+    plant=build_bsm1(model=asm1); plant.add_influent("feed",load_bsm1_influent("dry",asm1),to="inlet_mix.fresh"); y0=bsm1_warm_start(plant); p=None; T=14.
+elif c=="bsm2dyn":
+    sys.path.insert(0,"scripts"); from _bsm2_window import bsm2_window; from pathlib import Path
+    plant,p,y0,*_=bsm2_window(Path(SC)/"bsm2ss.npy"); T=3.
+else: plant,y0,p=g._BUILDERS[c.replace("rest","")]()
+import aquakin.integrate.forward_solve as F
+assert "wt-f" in F.__file__
+te=np.linspace(0,T,8); A=os.environ.get("AQ_FAST") or "shipped"
+def run(tol): return np.asarray(plant.solve(t_span=(0.,T),t_eval=te,params=p,y0=y0,rtol=1e-4*tol,atol=1e-3*tol,forward_fast=True,integrator=aquakin.IntegratorConfig(max_steps=400000)).state)
+rf=f"{SC}/fref_{c}.npy"
+if sys.argv[2:]==["ref"]:
+    s=plant.solve(t_span=(0.,T),t_eval=te,params=p,y0=y0,rtol=1e-8,atol=1e-7,integrator=aquakin.IntegratorConfig(max_steps=400000)); np.save(rf,np.asarray(s.state)); print("ref",S.STEP_LOG[-1:] if hasattr(S,"STEP_LOG") else ""); sys.exit()
+w=[]
+for _ in range(5):
+    t=time.time(); y=run(TOL); w.append(time.time()-t)
+z=np.load(rf); e=np.abs(y-z)/(1e-3+1e-4*np.abs(z)); jax.effects_barrier()
+print(A,c,"tol",TOL,"att/acc/nonconv/errrej",F.STATS_LOG[-1],"run s",[round(x,2) for x in w[1:]],"error rms %.3f max %.2f tolerances"%(np.sqrt(np.mean(e[1:]**2)),e.max()),flush=True)
