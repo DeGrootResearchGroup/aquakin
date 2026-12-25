@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -59,6 +60,10 @@ class MethanogensNotGrowingWarning(UserWarning):
     """A digester's returned steady state has a methane-producing population
     that is not growing: washed out, or formed far slower than it decays."""
 
+
+#: This package's folder: a warning that skips it names the user's own line,
+#: however many of the package's functions lie between.
+_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 #: How far (degrees, kelvin or Celsius alike) a digester may run from its model's
 #: default temperature before kinetics that do not follow the temperature are
@@ -303,7 +308,7 @@ def temperature_blind_producers(model, T) -> tuple[Population, ...]:
     return tuple(blind)
 
 
-def warn_temperature_blind_digesters(what: str, places, stacklevel: int = 2) -> None:
+def warn_temperature_blind_digesters(what: str, places) -> None:
     """Warn with :class:`DigesterTemperatureWarning` when a digester runs more
     than :data:`DIGESTER_TEMPERATURE_MARGIN` from its model's default ``T`` and
     a methane producer's growth does not follow the temperature.
@@ -315,9 +320,7 @@ def warn_temperature_blind_digesters(what: str, places, stacklevel: int = 2) -> 
     places : iterable of (str, CompiledModel, array_like, array_like, dict, int)
         As :func:`warn_not_growing_producers` takes them; only the running
         ``T`` of each place's conditions is read. Nothing is checked where it is
-        traced.
-    stacklevel : int
-        As :func:`warnings.warn`, counted from the caller.
+        traced. The warning is attributed to the first line outside this package.
     """
     parts = []
     for where, model, _, _, conditions, loc in places:
@@ -344,5 +347,6 @@ def warn_temperature_blind_digesters(what: str, places, stacklevel: int = 2) -> 
         "constants for the temperature yourself (and then silence this warning, which cannot see "
         "that), or do not read the result as one for that temperature.",
         DigesterTemperatureWarning,
-        stacklevel=stacklevel + 1,
+        stacklevel=2,
+        skip_file_prefixes=(_PACKAGE_DIR,),
     )

@@ -28,15 +28,23 @@ def _names(model, T):
     return [p.name for p in temperature_blind_producers(model, T)]
 
 
-def _steady_warnings(model, T):
-    """The temperature warnings of a digester's steady state at ``T``."""
+RUNS = {
+    "steady_state": lambda plant: plant.steady_state(),
+    "run_to_steady_state": lambda plant: plant.run_to_steady_state(),
+    "solve": lambda plant: plant.solve(t_span=(0.0, 0.1)),
+    "forward_fast": lambda plant: plant.solve(t_span=(0.0, 0.1), forward_fast=True),
+}
+
+
+def _run_warnings(model, T, run="steady_state"):
+    """The temperature warnings of running a digester at ``T``."""
     plant = Plant("works", time_unit="d")
     plant.add_unit(ADM1DigesterUnit("digester", model, volume=3400.0, input_port_names=["in"],
                                     conditions={"T": T}))
     plant.add_influent("feed", model.influent(FEED, Q=180.0), to="digester.in")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        assert plant.steady_state().converged
+        RUNS[run](plant)
     return [w for w in caught if w.category is DigesterTemperatureWarning]
 
 
@@ -71,8 +79,11 @@ def test_a_factor_written_in_the_rates_counts_as_following(corrected):
     assert _names(corrected, T_35C - 10.0) == []
 
 
-def test_a_cold_digester_warns_at_the_callers_line(adm1):
-    (found,) = _steady_warnings(adm1, 298.15)
+@pytest.mark.parametrize("run", RUNS)
+def test_a_cold_digester_warns_once_at_the_callers_line(adm1, run):
+    """Every way to run a plant warns, once: a steady state found by a solve
+    does not repeat the solve's warning."""
+    (found,) = _run_warnings(adm1, 298.15, run)
     message = str(found.message)
     for part in ("unit 'digester'", "T = 298.15", "T = 308.15", "(h2)", "adm1"):
         assert part in message
@@ -81,8 +92,8 @@ def test_a_cold_digester_warns_at_the_callers_line(adm1):
 
 @pytest.mark.parametrize("offset", [-DIGESTER_TEMPERATURE_MARGIN, 0.0, DIGESTER_TEMPERATURE_MARGIN])
 def test_the_mesophilic_range_is_silent(adm1, offset):
-    assert _steady_warnings(adm1, T_35C + offset) == []
+    assert _run_warnings(adm1, T_35C + offset) == []
 
 
 def test_a_model_that_follows_the_temperature_is_silent(corrected):
-    assert _steady_warnings(corrected, 298.15) == []
+    assert _run_warnings(corrected, 298.15) == []
