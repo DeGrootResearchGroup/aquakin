@@ -8,28 +8,13 @@ taken by ``compare.py`` from the saved ``.npy``).
 import os
 import sys
 import time
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import cases  # noqa: I001 -- puts this checkout first on sys.path
-
+import cases
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.integrate import _solver
-
-STEPS = []
-_status = _solver.solve_status
-
-
-def _counting(sol):
-    jax.debug.callback(lambda *n: STEPS.append(tuple(int(v) for v in n)),
-                       sol.stats["num_accepted_steps"], sol.stats["num_rejected_steps"])
-    return _status(sol)
-
-
-_solver.solve_status = _counting
+from aquakin.integrate._jacobian_prototype import STEP_LOG
 
 case = sys.argv[1]
 plant, params, y0, days = cases.CASES[case]()
@@ -48,9 +33,8 @@ def run():
 
 first, sol = run()
 times = [run()[0] for _ in range(repeats)]
-jax.effects_barrier()
 tag = os.environ.get("AQ_JAC", "") or "shipped"
 print(f"{case} n={y0.shape[0]} days={days} {tag} rule={os.environ.get('AQ_RULE', '')!r} first={first:.1f} "
-      f"run={min(times or [0]):.2f}..{max(times or [0]):.2f} steps={STEPS[-1] if STEPS else None}", flush=True)
+      f"run={min(times or [0]):.2f}..{max(times or [0]):.2f} {STEP_LOG[-1]}", flush=True)
 if "AQ_SAVE" in os.environ:
     np.save(os.environ["AQ_SAVE"], np.asarray(sol.state))

@@ -3,17 +3,14 @@
 Each case gives ``(plant, params, y0, t_end)``: the state is a settled one, and
 the window is the one #1841 measured (BSM2 3 d under the dry-weather influent,
 Holten 1 d), with 7 d of BSM1's tanks and an ideal settler as the small plant. The start states
-are cached as ``.npy`` under ``AQ_CASE_CACHE``.
+are cached as ``.npy`` under ``AQ_CASE_CACHE``. Run with the repository root and
+``scripts/`` on ``PYTHONPATH``.
 """
 
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import jax.numpy as jnp
 import numpy as np

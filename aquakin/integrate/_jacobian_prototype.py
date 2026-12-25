@@ -11,3 +11,6 @@ import os
 
 _ON = set(filter(None, os.environ.get("AQ_JAC", "").split(",")))
 SKIP_PLACEHOLDER = "skip" in _ON
+
+#: The step counts of each checked solve, for the measurement scripts.
+STEP_LOG: list = []

@@ -38,6 +38,7 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
+from aquakin.integrate._jacobian_prototype import STEP_LOG
 from aquakin.integrate.collapse import CollapseDiagnosis
 
 #: What :func:`check_solve_result` passes through unchanged.
@@ -370,6 +371,7 @@ class SolveStatus(eqx.Module):
     result: diffrax.RESULTS
     last_step: LastStep | None = None
     step_floor: float | None = eqx.field(static=True, default=None)
+    stats: Any = None  # PROTOTYPE (#1865): step counts, for STEP_LOG
 
 
 def solve_status(sol: diffrax.Solution) -> SolveStatus:
@@ -393,7 +395,7 @@ def solve_status(sol: diffrax.Solution) -> SolveStatus:
         for leaf in jax.tree.leaves(sol.controller_state, is_leaf=lambda x: isinstance(x, LastStep))
         if isinstance(leaf, LastStep)
     ]
-    return SolveStatus(sol.result, recorded[0] if recorded else None)
+    return SolveStatus(sol.result, recorded[0] if recorded else None, None, sol.stats)
 
 
 def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
@@ -578,6 +580,10 @@ def check_solve_result(
             outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
         )
         return result.error_if(outputs, failed)
+    if status.stats is not None:
+        STEP_LOG.append(
+            {k: int(np.asarray(v).sum()) for k, v in status.stats.items() if v is not None}
+        )
     failed = np.asarray(failed)
     if not failed.any():
         return outputs

@@ -534,6 +534,7 @@ class ColoredVeryChord(StageChord):
         except KeyError:
             pass
         g = _NoAux(fn)
+
         # Linearize ONCE (a single primal pass through the full RHS, incl. the
         # recycle and pH solves) and push the C color seeds through that one
         # tangent map, scattering each color's JVP back to its columns. Using
