@@ -22,8 +22,9 @@ one OpenBLAS thread, an idle machine, the range of three to five runs):
 | one build a step | 0.74–0.81 s | 3.53–3.84 s | 10.5–11.7 s |
 | accepted / rejected steps | 2214 / 532 | 1000 / 207 | 176 / 90 |
 
-A batch reactor gains about 15 % (`asm1`) to a third (`asm2d`, `adm1`). Compile times
-do not change measurably. One build, timed on its own, takes 0.82–0.83 ms on BSM2
+A batch reactor gains less, about 10 to 35 % over repeats with `asm1`, `asm2d` and
+`adm1`. A first solve, compiling included, takes as long as before (medians within
+5 % over eight fresh processes each): tracing is 10 to 20 % longer, compiling shorter. One build, timed on its own, takes 0.82–0.83 ms on BSM2
 and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 solve and
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
