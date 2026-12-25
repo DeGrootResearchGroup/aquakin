@@ -1,0 +1,103 @@
+"""Whether a typed concentration can be right in the unit its model declares.
+
+Models declare molar species in different units (``mol/m3`` for ASM1's
+alkalinity, ``kmol/m3`` for ASM2d's and ASM3's), and a value typed in the other
+one is wrong by a thousand without anything failing: an alkalinity of 7 in
+``kmol/m3`` is 7 mol/L, and the model can never run short of it. No dissolved
+species of a water or a sludge is near 1 mol/L (wastewater alkalinity is about
+0.001 to 0.01, a digester's ammonia and carbonate about 0.05 to 0.3), so a value
+above it warns. The rule reads the declared unit and phase, never a name.
+
+A reagent is exempt: a stock solution is often above 1 mol/L.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Mapping
+from pathlib import Path
+
+import numpy as np
+
+from aquakin.core.tracing import is_traced
+from aquakin.utils.unit_convert import conversion_factor
+
+#: The amount concentration (mol/L) above which a dissolved species is taken to
+#: be typed in the wrong unit.
+IMPLAUSIBLE_MOL_PER_L = 1.0
+
+#: This package's folder: the warning skips it, so it names the user's own line.
+_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
+
+
+class ImplausibleConcentrationWarning(UserWarning):
+    """A dissolved species is given above 1 mol/L in the unit its model
+    declares, as when mol/m3 is typed where the model has kmol/m3."""
+
+
+def _mol_per_L(unit: str) -> float | None:
+    """The factor from ``unit`` to mol/L; ``None`` when it is not an amount per
+    volume or cannot be read."""
+    try:
+        return conversion_factor(unit, "mol/L")
+    except ValueError:
+        return None
+
+
+def implausible_concentrations(model, values: Mapping[str, float]) -> list[str]:
+    """What is implausible among ``values``, one phrase per species.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model whose declared units and phases the values are in.
+    values : Mapping[str, float]
+        Concentrations by species name. A traced value is skipped, and an array
+        is read at its largest entry.
+
+    Returns
+    -------
+    list of str
+        Each names the species, the value with its declared unit and the same
+        value in mol/m3. Particulate and gas species are not judged.
+    """
+    found = []
+    for name, value in values.items():
+        if model.species_phases.get(name) in ("particulate", "gas") or is_traced(value):
+            continue
+        unit = model.species_units.get(name, "")
+        factor = _mol_per_L(unit)
+        if factor is None:
+            continue
+        largest = float(np.max(np.asarray(value, dtype=float)))
+        if largest * factor > IMPLAUSIBLE_MOL_PER_L:
+            found.append(f"{name} = {largest:g} {unit}, which is {largest * factor * 1e3:g} mol/m³")
+    return found
+
+
+def implausible_message(model, values: Mapping[str, float], what: str) -> str | None:
+    """The text of :class:`ImplausibleConcentrationWarning` for ``values`` given
+    in ``what`` (``"the concentrations"``, ``"influent 'feed'"``), or ``None``."""
+    found = implausible_concentrations(model, values)
+    if not found:
+        return None
+    return (
+        f"Model '{model.name}' is given more than {IMPLAUSIBLE_MOL_PER_L:g} mol/L of a dissolved "
+        f"species in {what}: {'; '.join(found)}. Check the "
+        "unit: a value in mol/m³ is 1000 times too large where the model has kmol/m³. If it is "
+        "meant, silence this with warnings.filterwarnings('ignore', "
+        "category=aquakin.ImplausibleConcentrationWarning)."
+    )
+
+
+def warn_implausible(model, values: Mapping[str, float], what: str) -> None:
+    """Warn with :class:`ImplausibleConcentrationWarning` what
+    :func:`implausible_message` finds, at the first line outside this package."""
+    message = implausible_message(model, values, what)
+    if message:
+        warnings.warn(
+            message,
+            ImplausibleConcentrationWarning,
+            stacklevel=2,
+            skip_file_prefixes=(_PACKAGE_DIR,),
+        )
