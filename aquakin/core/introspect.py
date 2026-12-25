@@ -124,14 +124,17 @@ def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
     pset = model.parameter_set
     if pset is None:
         return ""
-    published = pset.values.get(name)
-    if published is not None and published.temperature is not None:
-        return f" [{pset.name}, {at_temperature(published.temperature)}]"
-    held = ""
+    reference = ""
     if ref_T is not None:
         kelvin = scale_of_value(ref_T) == "kelvin"
-        held = f", {at_temperature(round(ref_T - ZERO_CELSIUS, 6) if kelvin else ref_T)}"
-    return f" [{pset.name if published is not None else 'model default'}{held}]"
+        reference = at_temperature(round(ref_T - ZERO_CELSIUS, 6) if kelvin else ref_T)
+    published = pset.values.get(name)
+    if published is None:
+        return f" [model default{', ' if reference else ''}{reference}]"
+    held = at_temperature(published.temperature)
+    if published.temperature is None and reference:
+        held += f", read {reference}"
+    return f" [{pset.name}, {held}]"
 
 
 def model_to_latex(model: CompiledModel) -> dict[str, str]:
