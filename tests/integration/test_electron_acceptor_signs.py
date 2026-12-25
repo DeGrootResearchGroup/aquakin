@@ -78,26 +78,26 @@ WITNESS_STATES = {
     # KMAX + KiPP = 0.36, where the inhibition is negative (above that its
     # numerator and denominator are both negative and it is positive again).
     "aquakin/models/asm2d.yaml/SO2": dict(
-        SO2=2.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
+        SO2=2.0, SPO4=1.0, SALK=0.005, XPAO=1000.0, XPP=350.0, XPHA=50.0
     ),
     "aquakin/models/asm2d.yaml/SN2": dict(
-        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=5.0, XPAO=1000.0, XPP=350.0, XPHA=50.0
+        SNO3=5.0, SN2=10.0, SPO4=1.0, SALK=0.005, XPAO=1000.0, XPP=350.0, XPHA=50.0
     ),
     # asm3_biop: between Kmax_PAO = 0.2 and Kmax_PAO + KiPP_PAO = 0.25, with
     # no ammonium, so PAO growth stops. Aerobic at 0.24, where the inhibition
     # (-4) outweighs the PAOs' endogenous respiration.
     "aquakin/models/asm3_biop.yaml/SO": dict(
-        SO=2.0, SPO4=1.0, SHCO=5.0, XPAO=1000.0, XPP=240.0, XPHA=50.0
+        SO=2.0, SPO4=1.0, SHCO=0.005, XPAO=1000.0, XPP=240.0, XPHA=50.0
     ),
     "aquakin/models/asm3_biop.yaml/SN2": dict(
-        SNO=5.0, SN2=10.0, SPO4=10.0, SHCO=5.0, XPAO=1000.0, XPP=225.0, XPHA=200.0
+        SNO=5.0, SN2=10.0, SPO4=10.0, SHCO=0.005, XPAO=1000.0, XPP=225.0, XPHA=200.0
     ),
     # No glycogen, stored PHA at a fifth of the biomass: aerobic, then anoxic.
     "aquakin/models/asm2d_tud.yaml/SO": dict(
-        SO=2.0, SNH=10.0, SPO=10.0, SHCO=5.0, XPAO=1000.0, XPP=100.0, XPHA=200.0
+        SO=2.0, SNH=10.0, SPO=10.0, SHCO=0.005, XPAO=1000.0, XPP=100.0, XPHA=200.0
     ),
     "aquakin/models/asm2d_tud.yaml/SN2": dict(
-        SNO=5.0, SN2=10.0, SNH=10.0, SPO=10.0, SHCO=5.0, XPAO=1000.0, XPP=100.0, XPHA=200.0
+        SNO=5.0, SN2=10.0, SNH=10.0, SPO=10.0, SHCO=0.005, XPAO=1000.0, XPP=100.0, XPHA=200.0
     ),
 }
 

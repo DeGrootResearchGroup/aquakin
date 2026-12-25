@@ -98,6 +98,7 @@ aquakin/
 │   │   │                            #   the units that own a gas phase
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
+│   │   ├── plausibility.py          # a dissolved species above 1 mol/L (a unit slip) warns
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
 │   │   │                            #   (biomass, stores, substrates; metadata only)
 │   │   ├── positivity.py            # the positivity limiter: each species' threshold, each process' factor
