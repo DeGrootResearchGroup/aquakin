@@ -1274,3 +1274,58 @@ def test_the_worker_describes_a_set_as_the_model_loaded_with_it(tmp_path):
 
 def test_a_model_loaded_without_a_set_has_no_published_values():
     assert published_values(aquakin.load_model("asm3")) == {}
+
+
+# ---------------------------------------------------------------------------
+# An edited value the flowsheet has its own value for
+# ---------------------------------------------------------------------------
+
+
+def _plant_value(path, name):
+    """The value the plant of ``path`` runs ``name`` with, by default."""
+    plant = Plant.from_spec(path)
+    return float(plant.default_parameters()[plant.parameter_index(name)])
+
+
+def test_an_edited_value_is_the_one_the_plant_runs(bsm1_project):
+    """BSM1's flowsheet has its own muA; an edit of the model's muA replaces it,
+    and the flowsheet's other values stay (#1904)."""
+    spec = load_spec_file(bsm1_project)
+    own = dict(spec["models"]["asm1"]["parameters"])
+    assert own["muA"] == 0.5
+    out = save_model_edits(
+        spec, bsm1_project, model="asm1", name="mine",
+        edits={"parameters": {"muA": {"value": " 0.40"}, "KNH_A": {"description": "half saturation"}}},
+    )
+    assert out["warning"] is None
+    assert spec["models"]["asm1"]["parameters"] == own  # the caller's spec is left alone
+    saved = yaml.safe_load(bsm1_project.read_text())["models"]["mine"]["parameters"]
+    assert saved == {**own, "muA": 0.4}
+    assert _plant_value(bsm1_project, "mine.muA") == 0.4
+    assert _plant_value(bsm1_project, "mine.KNH_A") == own["KNH_A"]
+
+
+def test_an_edited_value_of_a_reactions_own_parameter_is_the_one_the_plant_runs(decay_project):
+    spec = load_spec_file(decay_project)
+    spec["models"]["simple_decay"]["parameters"] = {"A_to_B.k": 0.3}
+    save_model_edits(
+        spec, decay_project, model="simple_decay",
+        edits={"reactions": {"A_to_B": {"parameters": {"k": {"value": "0.2"}}}}},
+    )
+    assert _plant_value(decay_project, "simple_decay.A_to_B.k") == 0.2
+
+
+def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_project):
+    """The flowsheet's own values go on top of a set's, so an edit of one takes
+    effect; an edit of a value only the set gives does not, and that is said."""
+    spec = load_spec_file(bsm1_project)
+    ref = spec["models"]["asm1"]
+    ref["parameter_set"], ref["sha256"] = "bsm", None
+    del ref["parameters"]["muH"]
+    out = save_model_edits(
+        spec, bsm1_project, model="asm1", name="mine",
+        edits={"parameters": {"muA": {"value": "0.4"}, "muH": {"value": "5"}}},
+    )
+    assert _plant_value(bsm1_project, "mine.muA") == 0.4
+    assert "gives muH its own value" in out["warning"]
+    assert _plant_value(bsm1_project, "mine.muH") == 4.0

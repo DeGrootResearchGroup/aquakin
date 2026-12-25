@@ -6,8 +6,9 @@ the model file's: it is made at once, as one edit Undo takes back, and leaves
 the panel's draft alone. What the page shows of a set (its source and
 wastewater, its cautions, each value with the temperature it holds at) is the
 worker's ``parameter_set`` answer as it comes. The flowsheet's own values
-(``parameters`` on that entry) go on top of a set's: the panel names them, and
-takes them off when asked. ``self`` is the editor.
+(``parameters`` on that entry) go on top of a set's and of the model's: the
+panel names them, shows each under its parameter, and takes them off when
+asked. ``self`` is the editor.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ def init_parameter_set_state(self: Editor) -> None:
     s.model_sets = []  # the choices
     s.model_set_error = ""
     s.model_set_replaced = []  # the set's values the flowsheet replaces with its own
+    s.model_own_values = {}  # the flowsheet's own values, as text, by parameter
     _show_set(self, None)
 
 
@@ -82,7 +84,7 @@ def refresh_parameter_set(self: Editor) -> None:
                 ),
                 lambda info: _answered(self, m, name, info),
             )
-    _show_replaced(self)
+    _show_own_values(self)
 
 
 def _answered(self: Editor, panel, name: str, info) -> None:
@@ -94,14 +96,16 @@ def _answered(self: Editor, panel, name: str, info) -> None:
         return
     _show_set(self, info)
     self.state.model_values = coefficients(info["matrix"])
-    _show_replaced(self)
+    _show_own_values(self)
 
 
-def _show_replaced(self: Editor) -> None:
-    """Name the set's values the flowsheet gives its own number for
-    (``parameters`` on its ``models:`` entry, which go on top of a set)."""
+def _show_own_values(self: Editor) -> None:
+    """Show the flowsheet's own values (``parameters`` on its ``models:`` entry,
+    which go on top of the model's and of a set's), and name those the chosen
+    set gives too."""
     assert self._model.document is not None, "called with a model open"
     own = self.doc.model_parameters(self._model.document["name"])
+    self.state.model_own_values = {n: str(v) for n, v in own.items()}
     self.state.model_set_replaced = [n for n in self.state.model_set_values if n in own]
 
 
@@ -113,6 +117,17 @@ def choose_parameter_set(self: Editor, name: str) -> None:
         return
     self._remember()
     self.doc.set_parameter_set(document["name"], name or None)
+    self.publish()
+
+
+def use_model_value(self: Editor, name: str) -> None:
+    """Take the flowsheet's own value off parameter ``name`` of the model on
+    show, so the model's (or its set's) is used, as one edit of the flowsheet."""
+    document = self._model.document
+    if document is None or name not in self.doc.model_parameters(document["name"]):
+        return
+    self._remember()
+    self.doc.drop_model_parameters(document["name"], [name])
     self.publish()
 
 
@@ -191,10 +206,29 @@ def parameter_set_choice(self: Editor) -> None:
             )
 
 
-def set_value() -> None:
-    """Under a parameter's fields: the value the chosen set gives it."""
+def value_in_force(self: Editor) -> None:
+    """Under a parameter's fields: the value the chosen set gives it, and the
+    flowsheet's own value, which the plant runs with in place of both."""
     html.Div(
         "The parameter set gives {{ model_set_values[p.name] }}",
         v_if="!p.new && !p.reaction && model_set_values[p.name]",
         classes="text-caption text-medium-emphasis ak-set-value",
     )
+    key = "(p.reaction ? p.reaction + '.' : '') + p.name"
+    with html.Div(
+        v_if=f"!p.new && model_own_values[{key}]",
+        classes="text-caption d-flex align-center ga-1 ak-own-value",
+    ):
+        html.Span(
+            "The plant uses {{ model_own_values[" + key + "] }}, the flowsheet's own value. "
+            "A value typed here replaces it."
+        )
+        v3.VBtn(
+            "Drop it",
+            click=(self.use_model_value, f"[{key}]"),
+            disabled=("busy",),
+            title="Use the model's value, or its parameter set's",
+            size="x-small",
+            variant="tonal",
+            classes="text-none",
+        )
