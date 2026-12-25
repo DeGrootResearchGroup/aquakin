@@ -48,6 +48,7 @@ from aquakin.plant.metrics import (
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import SettledSolidsUnit, unit_model
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -546,6 +547,7 @@ def sludge_metrics(
             f"substrate must be one of {sorted(_VALID_SUBSTRATES)}; got {substrate!r}."
         )
 
+    plant = solved_plant(plant, solution)
     reactors = _reactor_units(plant, reactor_units)
     model = unit_model(plant.units[reactors[0]])
     if model is None:

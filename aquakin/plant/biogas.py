@@ -21,6 +21,7 @@ from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import time_average
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import (
     BiogasHeadspaceUnit,
     ReactionTemperatureUnit,
@@ -108,6 +109,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
+    plant = solved_plant(plant, solution)
     name = digester_unit_name(plant)
     params_full = solution_parameters(plant, solution, params)
     plant._build_parameter_layout()

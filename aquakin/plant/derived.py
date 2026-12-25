@@ -16,11 +16,16 @@ compares to drop a plant's compiled programs after such an edit.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
+import hashlib
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import jax
+import numpy as np
+
+from aquakin.core.model import CompiledModel
 
 T = TypeVar("T")
 
@@ -28,7 +33,7 @@ T = TypeVar("T")
 _VALUE_TYPES = (bool, int, float, complex, str, bytes, type(None))
 
 
-class _Same:
+class Same:
     """A snapshot leaf equal only to a snapshot of the very same object.
 
     Holding the reference keeps the object alive, so it cannot be replaced by a
@@ -42,16 +47,20 @@ class _Same:
         self.obj = obj
 
     def __eq__(self, other):
-        return isinstance(other, _Same) and other.obj is self.obj
+        return isinstance(other, Same) and other.obj is self.obj
 
 
 def snapshot(value) -> object:
     """A comparable record of ``value``.
 
     A dict, list or tuple is recorded item by item, so an item set in place
-    (``unit.conditions["T"] = 300``) is seen; a number, string, ``None`` or
-    bool by its value (and type); any other value by identity (:class:`_Same`),
-    so one replaced by assignment is seen, whatever its type.
+    (``unit.conditions["T"] = 300``) is seen, and so is a setting object that is
+    a mutable dataclass (a settling model, a translator, an influent), field by
+    field; a number, string, ``None`` or bool by its value (and type); a numpy
+    array that can be written to by a digest of its contents. Any other value (a
+    model, a read-only or JAX array, a user's own object) is recorded by
+    identity (:class:`Same`), so one replaced by assignment is seen, whatever
+    its type, and a change inside it is not.
 
     Parameters
     ----------
@@ -70,24 +79,74 @@ def snapshot(value) -> object:
         return (type(value), tuple(snapshot(v) for v in value))
     if isinstance(value, _VALUE_TYPES):
         return (type(value), value)
-    return _Same(value)
+    if isinstance(value, np.ndarray) and value.flags.writeable and value.dtype != object:
+        digest = hashlib.blake2b(np.ascontiguousarray(value).data).digest()
+        return (np.ndarray, value.dtype.str, value.shape, digest)
+    if _is_mutable_setting(value):
+        return (type(value), fields_snapshot(value))
+    return Same(value)
+
+
+def _is_mutable_setting(value: Any) -> bool:
+    """Whether ``value`` is a dataclass instance whose fields can be assigned,
+    other than a model (compiled once, and shared by every unit that uses it)."""
+    return (
+        dataclasses.is_dataclass(value)
+        and not isinstance(value, (type, CompiledModel))
+        and not type(value).__dataclass_params__.frozen  # type: ignore[attr-defined]  # set by @dataclass
+    )
+
+
+def detach(value: Any) -> Any:
+    """A copy of a setting that no edit of ``value`` reaches.
+
+    The counterpart of :func:`snapshot`: what it sees changed in place is
+    copied (a dict, list, tuple, writable array or mutable dataclass, whatever
+    they hold), and what it records by value or by identity is shared.
+
+    Parameters
+    ----------
+    value : object
+        The setting.
+
+    Returns
+    -------
+    object
+        A copy with an equal snapshot, or ``value`` itself.
+    """
+    if isinstance(value, dict):
+        out = copy.copy(value)
+        out.update({k: detach(v) for k, v in value.items()})
+        return out
+    if type(value) in (list, tuple):
+        return type(value)(detach(v) for v in value)
+    if isinstance(value, np.ndarray) and value.flags.writeable:
+        return value.copy()
+    if _is_mutable_setting(value):
+        out = copy.copy(value)
+        names = type(value).__dataclass_fields__  # type: ignore[attr-defined]  # set by @dataclass
+        out.__dict__.update({k: detach(v) for k, v in vars(value).items() if k in names})
+        return out
+    return value
 
 
 def settings(unit) -> dict:
-    """The value of each field ``unit``'s constructor takes, by name.
+    """The value of each field ``unit``'s constructor takes, by name, or of each
+    public attribute it holds when it is not a dataclass.
 
     Parameters
     ----------
     unit : object
-        A unit; one that is not a dataclass has none.
+        A unit.
 
     Returns
     -------
     dict
-        ``{field name: value}``.
+        ``{name: value}``.
     """
-    fields = dataclasses.fields(unit) if dataclasses.is_dataclass(unit) else ()
-    return {f.name: getattr(unit, f.name) for f in fields if f.init}
+    if not dataclasses.is_dataclass(unit):
+        return {k: v for k, v in vars(unit).items() if not k.startswith("_")}
+    return {f.name: getattr(unit, f.name) for f in dataclasses.fields(unit) if f.init}
 
 
 def fields_snapshot(unit) -> object:
@@ -123,7 +182,7 @@ def unit_snapshot(unit) -> tuple:
     tuple
         Equal to the snapshot of the same unit with the same settings.
     """
-    return (_Same(unit), fields_snapshot(unit))
+    return (Same(unit), fields_snapshot(unit))
 
 
 def derived(owner, slot: str, source, build: Callable[[], T]) -> T:

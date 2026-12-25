@@ -70,6 +70,7 @@ from aquakin.plant.kinetic import (
 )
 from aquakin.plant.settling import SettlingModel
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
@@ -1329,6 +1330,7 @@ def storage_report(plant, solution, unit: str, params=None) -> StorageReport:
     ValueError
         If ``unit`` is not an SBR with ``feed="storage"``.
     """
+    plant = solved_plant(plant, solution)
     sbr = plant.units[unit]
     if not (isinstance(sbr, SBRUnit) and sbr.feed == "storage"):
         raise ValueError(

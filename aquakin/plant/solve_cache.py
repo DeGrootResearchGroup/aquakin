@@ -53,9 +53,13 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
+from typing import TYPE_CHECKING
 
-from aquakin.plant.derived import snapshot, unit_snapshot
+from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
+
+if TYPE_CHECKING:
+    from aquakin.plant.plant import Plant
 
 #: The most compiled programs the process-wide store keeps; the least recently
 #: used is dropped first. A study run uses up to about three (an initial steady
@@ -131,6 +135,15 @@ class SolveCache:
         # influents' snapshot taken at the last solve.
         self.unit_settings: dict = {}
         self.influent_settings = None
+        # The connections, temperature model and options, as of the last
+        # structure change (``check_structure``).
+        self.structure = None
+        # ``{name: (snapshot as given, snapshot as put on the clock)}`` of each
+        # influent (``adopt_replaced_influents``).
+        self.influents_seen: dict = {}
+        # The copy of the plant its solutions are read with
+        # (:mod:`aquakin.plant.solved_plant`), good until the next edit.
+        self.solved_copy: Plant | None = None
 
     def share_as(self, identity) -> None:
         """Share this plant's compiled solves with every plant of ``identity``.
@@ -238,6 +251,7 @@ class SolveCache:
         self.steady_jit.clear()
         self.continuation_kernels.clear()
         self.arclength_kernels.clear()
+        self.solved_copy = None
         if keep_shared:
             return
         self.shared_as = None
@@ -288,6 +302,46 @@ def record_settings(plant) -> None:
     cache = plant._solve_cache
     cache.unit_settings = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
     cache.influent_settings = None
+    cache.structure = _structure_snapshot(plant)
+
+
+def _structure_snapshot(plant) -> tuple:
+    """The record of what shapes a plant besides its units and influents: its
+    connections, its temperature model and the options its programs build in."""
+    return (
+        tuple((Same(c), snapshot(c.translator)) for c in plant.connections),
+        snapshot(plant.temperature_model),
+        (plant.recycle_passes, plant.recycle_tol, plant.recycle_max_passes),
+    )
+
+
+def check_structure(plant) -> None:
+    """Take an edit of the connections, the temperature model or an option made
+    on the attribute itself as the structure change it is.
+
+    ``connect``, ``set_temperature_model`` and the other methods call
+    :func:`structure_changed`; an edit of ``plant.connections`` or
+    ``plant.recycle_tol = ...`` calls nothing, and is found here by comparing
+    them with the record of the last structure change. Called before every
+    layout read, since the order of the parameters follows the connections.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant about to be laid out.
+    """
+    recorded = plant._solve_cache.structure
+    if recorded is not None and recorded != _structure_snapshot(plant):
+        structure_changed(plant)
+
+
+def record_influent(plant, name: str) -> None:
+    """Record an influent as given and as put on the plant's clock, so an edit of
+    either is found by :func:`adopt_replaced_influents`."""
+    plant._solve_cache.influents_seen[name] = (
+        snapshot(plant._influents_added[name]),
+        snapshot(plant._influents_put[name]),
+    )
 
 
 def check_settings(plant) -> None:
@@ -303,10 +357,11 @@ def check_settings(plant) -> None:
     The new settings become the record. A unit with no record yet (added since,
     by the plant itself) is recorded as it is.
 
-    Seen: a unit setting or an influent replaced by assignment (a number,
-    string or ``None`` by its value, anything else by identity), an item of a
-    dict or list setting set in place, a unit replaced in ``plant.units``. Not
-    seen: the contents of an array or of another object changed in place. What
+    Seen (:func:`~aquakin.plant.derived.snapshot`): a unit setting or an
+    influent replaced by assignment, an item of a dict or list setting, an entry
+    of an array or a field of a setting object (a settling model) changed in
+    place, a unit replaced in ``plant.units``. Not seen: a change inside a model
+    or an object of the user's own class. What
     a unit derives from its settings follows the same edits on its own
     (:func:`~aquakin.plant.derived.derived`).
 
@@ -339,7 +394,9 @@ def adopt_replaced_influents(plant) -> None:
     replaced by the caller: it becomes the given series, so the clock
     resolution re-expresses it and a spec writes it, and the plant's programs
     are dropped and it stops sharing them (:meth:`SolveCache.invalidate`), as
-    for any edit. Before the first solve nothing else would see the
+    for any edit. An entry with a field assigned (``plant.influents["feed"].Q =
+    ...``) is taken the same way, and one assigned on the series the caller gave
+    is put on the plant's clock again. Before the first solve nothing else would see the
     replacement (:func:`check_settings` compares the influents only from the
     first solve on), and the clock resolution would put the given series back.
 
@@ -367,14 +424,24 @@ def adopt_replaced_influents(plant) -> None:
             f"wired to the plant, so a solve or a saved spec would still feed it. "
             f"Remove a feed with plant.remove_influent({name!r}) instead."
         )
-    replaced = {
-        name: series
-        for name, series in plant.influents.items()
-        if name in plant._influents_put and series is not plant._influents_put[name]
-    }
-    if replaced:
-        plant._influents_added.update(replaced)
-        plant._influents_put.update(replaced)
+    seen = plant._solve_cache.influents_seen
+    edited = False
+    for name, series in plant.influents.items():
+        if name not in plant._influents_put:
+            continue
+        given = plant._influents_added[name]
+        as_given, as_put = seen[name]
+        if series is not plant._influents_put[name] or snapshot(series) != as_put:
+            series.recheck()
+            plant._influents_added[name] = plant._influents_put[name] = series
+        elif snapshot(given) != as_given:
+            given.recheck()
+        else:
+            continue
+        record_influent(plant, name)
+        plant._time_unit_key = None  # so it is put on the plant's clock again
+        edited = True
+    if edited:
         plant_edited(plant)
 
 
@@ -422,6 +489,7 @@ def settle_structure(plant) -> None:
     plant : Plant
         The plant whose structure to settle.
     """
+    check_structure(plant)
     plant._materialize_control_loops()
     if plant._structure_settled:
         return

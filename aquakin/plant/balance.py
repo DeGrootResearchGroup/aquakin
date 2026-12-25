@@ -58,6 +58,7 @@ import numpy as np
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.units import (
     CycleEventSource,
@@ -547,6 +548,7 @@ def mass_balance(
     """Results-level mass-balance closure for a solved plant. See
     :meth:`aquakin.plant.Plant.mass_balance`."""
 
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     plant._build_state_layout()
     plant._build_parameter_layout()

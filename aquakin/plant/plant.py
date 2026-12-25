@@ -99,10 +99,13 @@ from aquakin.plant.solve_cache import (
     SolveCache,
     adopt_replaced_influents,
     check_settings,
+    check_structure,
     plant_edited,
+    record_influent,
     settle_structure,
     structure_changed,
 )
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
@@ -338,6 +341,8 @@ class Plant:
         # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
         # views onto it.
         self._solve_cache = SolveCache()
+        # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
+        self._copied_from: Plant | None = None
 
     # ----- the layouts' entries, by the names the plant's modules read -------
 
@@ -491,6 +496,7 @@ class Plant:
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
         self._influents_put[name] = self.influents[name]
+        record_influent(self, name)
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -878,6 +884,7 @@ class Plant:
         topology-setup entry point that :meth:`solve` and every direct-RHS caller
         invoke first.
         """
+        check_structure(self)
         self._materialize_control_loops()
         self._finalize_topology()
         self._resolve_time_unit()
@@ -899,6 +906,15 @@ class Plant:
         check_sensed_inputs(self.units, self._inputs_by_unit)
         self._signal_order = order_signal_producers(self.units, self._unit_order)
 
+    def _clock_inputs(self) -> tuple:
+        """What putting the plant on its clock depends on (:meth:`_resolve_time_unit`)."""
+        return (
+            self._declared_time_unit,
+            tuple(id(net) for net in self._ordered_models()),
+            tuple(self._insertion_order),
+            tuple((n, id(s)) for n, s in self._influents_added.items()),
+        )
+
     def _resolve_time_unit(self) -> None:
         """Put every part of the plant on its clock (:attr:`time_unit`).
 
@@ -914,12 +930,7 @@ class Plant:
         change.
         """
         adopt_replaced_influents(self)
-        key = (
-            self._declared_time_unit,
-            tuple(id(net) for net in self._ordered_models()),
-            tuple(self._insertion_order),
-            tuple((n, id(s)) for n, s in self._influents_added.items()),
-        )
+        key = self._clock_inputs()
         if self._time_unit_key == key:
             tell_clock(self)  # a unit on another plant too has that one's
             return
@@ -952,6 +963,7 @@ class Plant:
         for name, series in self._influents_added.items():
             self.influents[name] = series.in_time_unit(time_unit)
             self._influents_put[name] = self.influents[name]
+            record_influent(self, name)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
@@ -1865,6 +1877,9 @@ class Plant:
                 f"a 'unit.port' (plant.list_ports()).{suffix}"
             )
         endpoint = resolved if resolved is not None else endpoint
+        solved = solved_plant(self, solution)
+        if solved is not self:
+            return solved.stream(solution, endpoint, params)
         unit, port = self._parse_endpoint(endpoint, role="source")
         params_full = solution_parameters(self, solution, params)
         streams, temperatures, organisms = self._stream_sweep(solution, params_full)
