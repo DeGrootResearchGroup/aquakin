@@ -140,9 +140,9 @@ The changelog says what was corrected in each, and against which source.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
 - **Frozen studies** from 0.6.0 or earlier open and show their saved results, but
-  most cannot be run again: the error says that `T` declares no units. (Those on
-  `adm1`, `ozone_bromate` or `uv_h2o2` alone still run.) To run one again, install
-  0.6.0 in an environment of its own:
+  most cannot be run again, because their models leave out declarations that are
+  needed. (Those on `adm1`, `ozone_bromate` or `uv_h2o2` alone still run.) To run
+  one again, install 0.6.0 in an environment of its own:
 
   ```bash
   python -m venv aquakin-0.6.0

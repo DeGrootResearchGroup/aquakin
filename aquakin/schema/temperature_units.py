@@ -29,6 +29,10 @@ if TYPE_CHECKING:  # pragma: no cover - imports for annotations only
     from aquakin.schema.model_spec import ConditionSpec, ModelSpec, ParameterSpec
 
 
+#: What the error for a temperature condition with no unit says of it.
+UNDECLARED = "is a temperature but declares no units"
+
+
 def condition_scale(condition: ConditionSpec) -> str | None:
     """The temperature scale a condition declares.
 
@@ -113,7 +117,7 @@ def _undeclared_errors(spec: ModelSpec) -> list[str]:
         if not c.units.strip():
             likely = "K" if scale_of_value(float(c.default)) == "kelvin" else "degC"
             errors.append(
-                f"condition '{c.name}' is a temperature but declares no units, so its "
+                f"condition '{c.name}' {UNDECLARED}, so its "
                 f"scale is unknown; write 'units: K' or 'units: degC' (its default "
                 f"{c.default} reads as 'units: {likely}')"
             )

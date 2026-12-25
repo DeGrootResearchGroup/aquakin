@@ -447,6 +447,7 @@ aquakin/
 │       │                            #   results in scenarios/<name>/, comparison.csv
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
+│       ├── older_snapshot.py        # why a study frozen by 0.6.0 cannot run again
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
 │       │                            #   restored (restore.py)
 │       ├── species_references.py    # study_references: the studies of a flowsheet (or of

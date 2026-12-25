@@ -1,0 +1,16 @@
+study:
+  kind: fisher
+  reactor:
+    model: asm1
+  observed:
+  - SI
+  free:
+  - muH
+  t_obs:
+  - 0.1
+  - 0.5
+  - 1.0
+  sigma: 0.1
+  experiments:
+  - initial:
+      SI: 4.0
