@@ -1409,6 +1409,11 @@ class InfluentExpression:
             return self
         return dataclasses.replace(self, clock=time_unit)
 
+    def switch_constants(self) -> frozenset[str]:
+        """The named constants a ``step`` call of the feed reads in its argument
+        (:attr:`~aquakin.core.time_expr.TimeExpression.step_constants`)."""
+        return frozenset().union(*(f.step_constants for f in self._expressions))
+
     def switch_times(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
         """The times at which the feed's ``step`` calls switch.
 

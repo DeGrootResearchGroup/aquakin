@@ -314,6 +314,7 @@ aquakin/
 │   │   ├── collapse.py              # collapse_diagnoser: a plant solve's collapsed step,
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
+│   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
