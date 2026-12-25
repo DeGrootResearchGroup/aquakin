@@ -590,7 +590,7 @@ def parameter_sets(model: str) -> list[ParameterSet]:
     --------
     >>> import aquakin
     >>> [s.name for s in aquakin.parameter_sets("asm3")]
-    ['koch_2000']
+    ['koch_2000', 'wichern_2001_koblenz']
     """
     text = _shipped_file(model).read_text(encoding="utf-8")
     _, bases = _resolve_text(text, f"built-in model '{model}'", None)

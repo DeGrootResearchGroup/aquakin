@@ -178,6 +178,11 @@ class PlantSolution:
         time), whatever ``t_eval`` holds. What averages the solution over time
         reads it there (:mod:`aquakin.plant.phase_switches`). ``None`` for a
         solve without either, and for a solution not made by a solve.
+    _design : dict, optional
+        The influent override the states were solved under
+        (:func:`~aquakin.plant.sensitivity.operating_design`), which the stream reconstruction applies
+        too. Set by the forward sensitivity to operating scales; ``None``, the
+        influents as recorded, on every other solution.
     """
 
     t: jnp.ndarray
@@ -188,6 +193,7 @@ class PlantSolution:
     params: jnp.ndarray | None = None
     boundary_flux: BoundaryFlux | None = None
     switch_states: SegmentEnds | None = None
+    _design: dict | None = None
 
     @property
     def time_unit(self) -> str | None:

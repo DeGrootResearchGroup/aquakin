@@ -144,7 +144,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_coerce_params",
             "_colored",
             "_default_atol",
-            "_operating_design",
             "_parse_operating",
             "_recycle",
             "_rhs",
@@ -199,6 +198,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # adding them, and keeps the layout it added.
     "plant/unit_group.py": frozenset({"_check_unit_name", "_unit_groups"}),
     "plant/wiring.py": frozenset({"_parse_endpoint"}),
+    "plant/state_checks.py": frozenset(
+        {"_is_concentration_unit", "_params_for_unit", "_split_state", "_unit_order"}
+    ),
     "plant/temperature.py": frozenset({"_temperature_units"}),
     # The wrong-scale check of the temperatures a parameter vector sets.
     "plant/temperature_check.py": frozenset({"_plant_param_index"}),

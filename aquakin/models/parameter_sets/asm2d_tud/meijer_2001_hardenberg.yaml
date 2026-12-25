@@ -1,0 +1,20 @@
+model: asm2d_tud
+source: "Meijer et al. (2001), Water Res. 35(11), 2711-2723, Table 7"
+wastewater: "WWTP Hardenberg, the Netherlands (June 1998): municipal, bio-P"
+temperature: not stated
+covers: partial
+notes:
+  - "Calibrated on the averaged measurements of one 60-hour campaign."
+  - "K_O2 replaces the oxygen affinities of the PAOs and the heterotrophs, not that of hydrolysis (p. 2717)."
+other_rate_law:
+  qGLY: "fitted with Murnleitner et al.'s (1997) glycogen rate, which Meijer (2004) revised"
+  qPP: "fitted with Murnleitner et al.'s (1997) poly-P rate, which Meijer (2004) revised"
+values:
+  qfe: 3.0
+  qPP: 0.05
+  qGLY: 1.09
+  etaNO_PAO: 0.8
+  gPP: 0.25
+  KO_PAO: 0.7
+  KO_H: 0.7
+  KP_A: {value: 0.001, note: "from the text (p. 2717)"}
