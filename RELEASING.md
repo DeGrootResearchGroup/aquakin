@@ -52,7 +52,8 @@ On a release-prep branch:
       in the Claude Code plugin: `version` in
       `plugins/aquakin/.claude-plugin/plugin.json` and the `aquakin[mcp]==X.Y.Z`
       pin in `plugins/aquakin/.mcp.json` (`tests/unit/test_claude_plugin.py`
-      fails until they match).
+      fails until they match). Also the fallback `release` in `docs/conf.py`, which
+      a docs build without an installed aquakin shows.
 - [ ] **CHANGELOG.md** — the unreleased changes are the fragments in
       `changelog.d/` (one file per entry; see `changelog.d/README.md`). Build
       them into the release's section with towncrier, from the `release` extra:
