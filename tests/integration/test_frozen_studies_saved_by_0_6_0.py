@@ -11,7 +11,14 @@ import shutil
 import pytest
 import yaml
 
-from aquakin.study import StudyError, read_results, run_study, study_results
+from aquakin.study import (
+    StudyError,
+    check_study,
+    read_results,
+    run_study,
+    study_results,
+    unfreeze_study,
+)
 from tests.conftest import FIXTURES
 
 STUDIES = ["steady", "reactor"]
@@ -64,3 +71,24 @@ def test_another_error_of_an_old_snapshot_is_not_replaced(project):
     (study / "snapshot" / "models" / "asm1.yaml").write_text("- not a model\n")
     with pytest.raises(ValueError, match="mapping"):
         run_study(study, replace=True)
+
+
+def test_a_live_study_keeps_the_loaders_error(project):
+    """Its model is the user's own file, which declaring the unit does mend."""
+    study = project / "studies" / "reactor"
+    shutil.copy(study / "snapshot" / "models" / "asm1.yaml", project / "mine.yaml")
+    shutil.rmtree(study / "snapshot")
+    (study / "frozen.yaml").unlink()
+    file = study / "study.yaml"
+    data = yaml.safe_load(file.read_text(encoding="utf-8"))
+    data["study"]["reactor"]["model"] = "../../mine.yaml"
+    file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"'T' is a temperature but declares no units.*'units: K'"):
+        run_study(study, replace=True)
+
+
+def test_unfreezing_lets_the_study_run_on_the_current_model(project):
+    study = project / "studies" / "reactor"
+    unfreeze_study(study, discard_results=True)
+    run_study(study)
+    assert check_study(study).state == "fresh"
