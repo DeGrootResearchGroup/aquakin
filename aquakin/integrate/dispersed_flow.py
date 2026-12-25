@@ -61,6 +61,7 @@ from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
+    names_moved_settings,
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
@@ -988,6 +989,7 @@ class DispersedFlowReactor(_AxialFlowReactor):
 
     _kind = "dispersed_flow"
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,
@@ -1142,6 +1144,7 @@ class TanksInSeries(_AxialFlowReactor):
     _kind = "tanks_in_series"
     _dispersion = 0.0
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,
