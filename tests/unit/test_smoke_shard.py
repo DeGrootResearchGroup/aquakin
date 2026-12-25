@@ -129,3 +129,30 @@ def test_the_recorded_tests_can_be_split_within_the_suite_target(smoke):
     """No recorded test is so long that the count fails, which would stop both suites."""
     recorded = json.loads((ROOT / ".test_durations").read_text())
     assert max(recorded.values()) <= smoke.SUITE_TARGET
+
+
+def test_tests_without_any_recorded_time_are_an_error(smoke):
+    """Not one shard of them all, which is what pytest-split's 1 s each would give."""
+    with pytest.raises(ValueError, match="none of the collected tests has a time"):
+        smoke.choose_shards(["t::a", "t::b"], {"t::other": 50.0})
+
+
+def test_a_missing_durations_file_fails_the_count(smoke, monkeypatch, tmp_path):
+    monkeypatch.setattr(smoke, "ROOT", tmp_path)
+    monkeypatch.setattr(smoke, "collected_ids", lambda *a: ["t::a"])
+    with pytest.raises(FileNotFoundError):
+        smoke.main(["--markers", "slow", "--all"])
+
+
+def test_a_failed_count_fails_its_step(smoke):
+    """The script's output is taken by ``out=$(...)``, whose failure ends the step;
+    in ``script | tee`` a failing script would pass."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    calls = [
+        step for job in workflow["jobs"].values() for step in job["steps"]
+        if "smoke_shard.py" in step.get("run", "")
+    ]  # fmt: skip
+    assert len(calls) == 3
+    for step in calls:
+        assert step["run"].startswith("out=$(python scripts/smoke_shard.py")
+        assert "continue-on-error" not in step

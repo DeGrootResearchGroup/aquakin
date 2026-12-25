@@ -99,10 +99,14 @@ def choose_shards(
     Raises
     ------
     ValueError
-        If there are no tests, or one test alone is recorded over ``target``.
+        If there are no tests, none has a recorded time, or one test alone is
+        recorded over ``target``.
     """
     if not ids:
         raise ValueError("pytest collected no test under these markers")
+    # pytest-split would count each as 1 s, which makes one shard of them all.
+    if not any(i in durations for i in ids):
+        raise ValueError("none of the collected tests has a time in .test_durations")
     longest = max(ids, key=lambda i: durations.get(i, 0.0))
     # Checked first: trying every split before saying so takes many minutes.
     if durations.get(longest, 0.0) <= target:
