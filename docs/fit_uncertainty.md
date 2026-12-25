@@ -103,7 +103,8 @@ other parameters' standard deviations are conditional on it staying there.
 such a parameter.
 
 Sample the posterior and propagate it through a solve to get per-time-point
-predictive envelopes (the `C0` may be a held-out validation batch):
+predictive envelopes (the `C0` may be a held-out validation batch). The times are
+in the unit the fit's were given in (`time_unit=`, else the model's):
 
 ```python
 band = result.predictive_band(reactor, C0, t_obs, n_draw=200,
