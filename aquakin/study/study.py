@@ -730,8 +730,16 @@ def _folder(path) -> Path:
 
 
 def _study_fingerprint(folder: Path, study: _Study) -> str:
-    """What the study's own inputs are: its settings, and any file they read."""
+    """What the study's own inputs are: its settings, and any file they read.
+
+    A setting the study's kind does not take cannot affect its results, so its
+    default must not either: when a default changes, such a setting is hashed at
+    the value it had before, which keeps the fingerprint of every study already
+    run.
+    """
     settings = study.model_dump(mode="json")
+    if not takes_use_priors(settings):
+        settings["use_priors"] = LEGACY_USE_PRIORS
     if settings["integrator"] is None:
         # Left out unset, so a study written before studies took integrator
         # settings keeps its fingerprint (and its results stay current).
@@ -1338,12 +1346,13 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
     """Sample a calibrate study's fit: re-enter its fit at the saved optimum
     (the same plant or reactor, data and settings, so the same objective) for
     the fit record the sampler needs, then sample that posterior."""
-    from aquakin import load_calibration
+    from aquakin.integrate.calibration.saved import read_calibration
     from aquakin.progress import report
 
     fit_folder, fit_study = _fresh_source(folder, study)
     if fit_study.reactor is not None:
-        start = load_calibration(fit_folder / RESULTS).params
+        # Only its optimum is used, not the standard deviations of an older fit.
+        start = read_calibration(fit_folder / RESULTS)["params"]
         result, samples = sample_reactor_fit(fit_folder, fit_study, start, study, progress)
     else:
         report(progress, "setup", 0, None, "building the plant")

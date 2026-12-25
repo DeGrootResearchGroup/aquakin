@@ -19,12 +19,12 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from functools import cache
-from pathlib import Path
 
 import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.utils.unit_convert import conversion_factor
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: The amount concentration (mol/L) above which a dissolved species is taken to
 #: be typed in the wrong unit.
@@ -33,9 +33,6 @@ IMPLAUSIBLE_MOL_PER_L = 1.0
 #: How many times the model's largest dissolved reference concentration a value
 #: may be, where that allows more than :data:`IMPLAUSIBLE_MOL_PER_L`.
 REFERENCE_FACTOR = 10.0
-
-#: This package's folder: the warning skips it, so it names the user's own line.
-_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 
 class ImplausibleConcentrationWarning(UserWarning):
@@ -131,5 +128,5 @@ def warn_implausible(model, values: Mapping[str, float], what: str) -> None:
             message,
             ImplausibleConcentrationWarning,
             stacklevel=2,
-            skip_file_prefixes=(_PACKAGE_DIR,),
+            skip_file_prefixes=USER_CALL_SKIP,
         )

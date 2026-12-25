@@ -61,6 +61,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 
@@ -685,6 +686,7 @@ def direct_n2o_emission(
     n2o_reactors = [n for n in reactors if n2o_species in plant.units[n].model.species_index]
     if not n2o_reactors:
         return 0.0
+    solution, _ = split_if_resolved(plant, solution)  # an SBR's kLa steps at each phase
     # The gas the solve stripped is read from the solve's own transfer term;
     # the rest is estimated from the oxygen kLa.
     in_solve = [

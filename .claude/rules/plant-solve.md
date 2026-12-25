@@ -190,14 +190,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ### Cached recycle and flow maps
 
-- **`M` (concentration), `MT` (temperature) and `A` (flow) are cached once per
-  solve only when verified state-invariant.** `_check_recycle_map_constant` and
-  `_check_flow_map_constant` compare each map at three materially different
-  states (concrete only, once per plant); a map that varies is re-probed every
-  RHS. `MT` is constant in heat-balance mode and when no temperature is carried,
-  but not in algebraic mode, where temperature passes through reactors on the
-  concentration-dependent flows. Do not cache a map without this check: there is
-  no mid-solve re-guard.
+- **`M` (concentration), `MT` (temperature) and `A` (flow) are cached once per solve only when verified
+  state-invariant.** `_check_recycle_map_constant` and `_check_flow_map_constant` compare each map at three
+  materially different states (concrete only, once per plant); a map that varies is re-probed every RHS. `MT` is
+  constant in heat-balance mode and when no temperature is carried, but not in algebraic mode, where temperature
+  passes through reactors. Do not cache a map without this check: there is no mid-solve re-guard.
 - **A plant with a flow setpoint written as an expression that reads `t` caches
   none of the maps** (`RecycleResolver.has_scheduled_setpoints`, read from the units'
   `ScheduledSetpointUnit.scheduled_setpoints`, checked before any probe). One over
@@ -212,6 +209,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   neither map. **A pump on a control signal (`SetpointSplitter.flow_signals`)
   is declared too**: the signal moves with the state, and the guards' three
   states can all leave a controller saturated, so they cannot be trusted to see it.
+- **Under an influent whose flow varies (`flow_varies()`), `M` and `MT` are cached only if zero for every flow**
+  (`RecycleResolver._passes_through`): the flow sets the mixing weights of a loop of stateless units. The zero is proved
+  from the sweep's structure (`jacobian_pattern`), not probed; a loop through a tank (every BSM recycle) keeps `M`.
 - **A flow rule that reads the signal bus is a `SignalFlowUnit`**; the flow
   solve then computes the bus from the states (`RecycleResolver.flow_reads_signals`)
   and passes it in `FlowContext.signals`, held fixed across the probe like the
