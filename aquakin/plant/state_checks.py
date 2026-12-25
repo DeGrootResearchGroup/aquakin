@@ -2,21 +2,25 @@
 
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
-each check warns about a state the model is not meant to reach, and none
-changes a number. It skips a traced state, which has no value to read.
+each check warns about a state the model is not meant to reach (a store past
+its declared maximum; a digester whose methane producers are not growing), and
+none changes a number.
 """
 
 from __future__ import annotations
 
 import jax.numpy as jnp
 
+from aquakin.core.methanogens import warn_not_growing_producers
 from aquakin.core.populations import warn_past_store_limits
-from aquakin.core.tracing import is_traced
-from aquakin.plant.units import unit_model
+from aquakin.plant.balance import reaction_point_term, unit_terms_at
+from aquakin.plant.biogas import is_digester
+from aquakin.plant.units import ProcessRateUnit, unit_model
 
 
-def check_returned_state(plant, state, params, stacklevel: int) -> None:
-    """Check a concrete steady state the plant returns.
+def check_returned_state(plant, state, params, t, stacklevel: int) -> None:
+    """Check a steady state the plant returns (concrete: both steady solvers
+    read its convergence as Python values first).
 
     Parameters
     ----------
@@ -26,11 +30,12 @@ def check_returned_state(plant, state, params, stacklevel: int) -> None:
         The flat plant state returned.
     params : array_like
         The full plant parameter vector it was found at.
+    t : float
+        The plant time whose inputs the state answers (the steady state's
+        influent time, or where a forward run stopped).
     stacklevel : int
         As :func:`warnings.warn`, counted from the caller.
     """
-    if is_traced(state) or is_traced(params):
-        return
     states = plant._split_state(jnp.asarray(state))
     places = []
     for name in plant._unit_order:
@@ -40,3 +45,20 @@ def check_returned_state(plant, state, params, stacklevel: int) -> None:
             C = states[name][: model.n_species]
             places.append((f"unit '{name}'", model, C, plant._params_for_unit(name, params)))
     warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
+    _check_digesters(plant, state, params, t, stacklevel + 1)
+
+
+def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
+    """:func:`~aquakin.core.methanogens.warn_not_growing_producers` over the
+    plant's digesters (:func:`~aquakin.plant.biogas.is_digester`), each at the
+    point its own rates run at."""
+    names = [
+        n
+        for n in plant._unit_order
+        if is_digester(plant.units[n]) and isinstance(plant.units[n], ProcessRateUnit)
+    ]
+    if not names:
+        return
+    points = unit_terms_at(plant, t, state, params, names, reaction_point_term)
+    places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
+    warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)

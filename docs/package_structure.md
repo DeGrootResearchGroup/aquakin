@@ -95,6 +95,8 @@ aquakin/
 │   │   ├── gases.py                 # gas library (Henry, diffusivity) + the
 │   │   │                            #   gases: block -> CompiledModel.gases, read by
 │   │   │                            #   the units that own a gas phase
+│   │   ├── methanogens.py           # a digester's methane producers (inferred from the
+│   │   │                            #   composition and stoichiometry) and whether they grow
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
@@ -274,6 +276,8 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── state_checks.py          # check_returned_state: the one check of a returned
+│   │   │                            #   steady state (store limits, digester producers)
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
