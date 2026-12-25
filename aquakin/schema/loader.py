@@ -594,4 +594,17 @@ def parameter_sets(model: str) -> list[ParameterSet]:
     """
     text = _shipped_file(model).read_text(encoding="utf-8")
     _, bases = _resolve_text(text, f"built-in model '{model}'", None)
-    return [s for owner in (model, *(b for _, b in bases)) for s in parameter_sets_of(owner)]
+    return _sets_along((("shipped", model), *bases))
+
+
+def file_parameter_sets(path: str | Path) -> list[ParameterSet]:
+    """The published parameter sets a model file can be loaded with: those of
+    the shipped models it extends, the nearest first (none for a file that
+    extends no shipped model)."""
+    p = Path(path)
+    _, bases = _resolve_text(p.read_text(encoding="utf-8"), str(p), p.parent)
+    return _sets_along(bases)
+
+
+def _sets_along(lineage: tuple) -> list[ParameterSet]:
+    return [s for kind, model in lineage if kind == "shipped" for s in parameter_sets_of(model)]

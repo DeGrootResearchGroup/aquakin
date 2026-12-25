@@ -187,6 +187,28 @@ class Flowsheet:
                 out[name] = str(path)
         return out
 
+    def parameter_set(self, model: str) -> str | None:
+        """The published parameter set the flowsheet loads ``model`` with."""
+        return self.meta.get("models", {}).get(model, {}).get("parameter_set")
+
+    def model_parameters(self, model: str) -> dict:
+        """The flowsheet's own values for parameters of ``model``."""
+        return self.meta.get("models", {}).get(model, {}).get("parameters") or {}
+
+    def drop_model_parameters(self, model: str, names) -> None:
+        """Take back the flowsheet's own values for parameters ``names`` of ``model``."""
+        own = self.model_parameters(model)
+        for name in names:
+            own.pop(name, None)
+
+    def set_parameter_set(self, model: str, name: str | None) -> None:
+        """Load ``model`` with the published set ``name`` (``None``: its own values)."""
+        ref = self.meta.setdefault("models", {}).setdefault(model, {"source": "shipped"})
+        ref.pop("parameter_set", None)
+        ref.pop("sha256", None)  # of the model with the values it had; Save writes it anew
+        if name is not None:
+            ref["parameter_set"] = name
+
     def model_names(self) -> list[str]:
         """Every model a unit may choose: the project's own, then the shipped ones."""
         own = list(self.model_files())

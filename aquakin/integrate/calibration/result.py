@@ -17,6 +17,7 @@ from aquakin.integrate.reactor_parameters import parameter_model
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import Reactor
+    from aquakin.integrate.calibration.noise import NoiseInformation
     from aquakin.integrate.calibration.problem import _CalibrationProblem, _ForwardModel
 
 
@@ -145,6 +146,28 @@ def warn_unscaled_posterior(result: CalibrationResult, use: str) -> None:
         )
 
 
+def warn_undetermined_posterior(result: CalibrationResult, use: str) -> None:
+    """Warn that ``use`` holds a parameter at its fitted value although its
+    standard deviation is infinite: the Laplace covariance has no variance for a
+    direction the data do not determine, so what is built on it is too narrow.
+
+    Parameters
+    ----------
+    result : CalibrationResult
+        The fit whose posterior is used.
+    use : str
+        What uses it, to start the message.
+    """
+    held = [n for n, sd in (result.params_named_std or {}).items() if np.isposinf(sd)]
+    if held:
+        warnings.warn(
+            f"{use} holds {held} at the fitted value, although the fit does not determine "
+            "it (its standard deviation is inf), so the spread it gives is too small.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 @dataclass
 class CalibrationResult:
     """Result of :func:`calibrate`.
@@ -243,7 +266,23 @@ class CalibrationResult:
         With ``loss="nll", sigma="estimate"``, the estimated noise standard
         deviation of each observed output, ``sqrt(SSE_j / N_j)`` at the MAP
         (pooled over the datasets), shape ``(n_observed,)``. ``None``
-        otherwise.
+        otherwise. This maximum-likelihood value is a little low for a small
+        data set; the standard deviations of the parameters are formed from it
+        corrected for the quantities fitted (see ``degrees_of_freedom``).
+    degrees_of_freedom : dict[str, float], optional
+        With a Laplace posterior and ``loss="nll"``, the degrees of freedom of
+        each standard deviation, by the names of ``joint_names`` or else
+        ``parameter_names``: a 95 % interval is ``theta +/- t * std`` with ``t``
+        the 97.5 % quantile of Student's t at that number. It is ``inf`` with a
+        given ``sigma`` (the normal quantile, 1.96). With ``sigma="estimate"``
+        and one output it is the observations less the fitted quantities,
+        initial pools included even when their values are held in the standard
+        deviations, since fitting them used up data all the same. With several
+        outputs it lies between that of the outputs that determine the
+        parameter; see
+        :mod:`aquakin.integrate.calibration.noise`. ``nan`` for a parameter on
+        a bound or one the data do not determine, ``None`` for ``"mse"`` and
+        ``"wmse"``, whose standard deviations have no scale.
     log_likelihood : float, optional
         With ``loss="nll"``, the Gaussian log-likelihood of the observations at
         the fitted parameters, complete with its ``-(N/2) log(2 pi)`` constant
@@ -285,6 +324,7 @@ class CalibrationResult:
     log_likelihood: float | None = None
     n_observations: int | None = None
     n_estimated: int | None = None
+    degrees_of_freedom: dict[str, float] | None = None
     # What :func:`aquakin.compare_models` checks: a fingerprint of the
     # observations and their times, and whether the objective carried a prior.
     _observations_key: str | None = field(default=None, repr=False)
@@ -292,6 +332,9 @@ class CalibrationResult:
     # The resolved problem and forward model the fit ran on, for
     # :func:`aquakin.sample_posterior` (``None`` on a result built by hand).
     _fit_record: _FitRecord | None = field(default=None, repr=False, compare=False)
+    # With an estimated noise, each output's information and degrees of freedom,
+    # for Student-t draws.
+    _noise_information: NoiseInformation | None = field(default=None, repr=False, compare=False)
     # On a result read by :func:`load_calibration`: the names and model
     # fingerprints it was saved with, so it can be saved again.
     _model_record: dict | None = field(default=None, repr=False, compare=False)
@@ -307,7 +350,8 @@ class CalibrationResult:
         ``sigma_estimate`` is in, and the aquakin version), ``parameters.yaml`` (the full
         parameter vector by name) and, when the fit has them, the matrices
         ``covariance.csv``, ``hessian.csv``, ``joint_covariance.csv``,
-        ``joint_hessian.csv`` and the fitted initial states
+        ``joint_hessian.csv``, ``noise_information.csv`` (what an estimated
+        noise level adds to the uncertainty) and the fitted initial states
         ``initial_states.csv``, every row and column named. Floats are written
         with ``repr``, so every number reads back exactly. The forward model
         and the objective the fit ran on are not saved.
@@ -342,7 +386,9 @@ class CalibrationResult:
         """Full parameter vectors drawn from the Laplace posterior.
 
         Draws the free rate parameters from ``N(MAP, posterior_cov)`` in
-        unconstrained space, maps each draw to physical values, and sets it into
+        unconstrained space, or with an estimated noise level
+        (``sigma="estimate"``) from the wider Student-t posterior that not
+        knowing the noise gives, maps each draw to physical values, and sets it into
         the fitted parameter vector ``params``; fixed parameters keep their
         values. An exactly null (non-identifiable) direction of the Hessian is
         not in ``posterior_cov`` and is not sampled; such parameters have an
@@ -406,12 +452,13 @@ class CalibrationResult:
                 "Posterior covariance has no positive-variance directions; the "
                 "Laplace posterior is degenerate."
             )
+        warn_undetermined_posterior(self, "posterior_draws")
         std_k = np.sqrt(s[pos])
         rng = np.random.default_rng(seed)
-        thetas = (
-            theta_map[None, :]
-            + (rng.standard_normal((n_draw, int(pos.sum()))) * std_k[None, :]) @ Q[:, pos].T
-        )
+        steps = (rng.standard_normal((n_draw, int(pos.sum()))) * std_k[None, :]) @ Q[:, pos].T
+        if self._noise_information is not None:
+            steps *= self._noise_information.spread_factors(n_draw, rng)[:, : len(names)]
+        thetas = theta_map[None, :] + steps
         out = np.tile(np.asarray(self.params, dtype=float), (n_draw, 1))
         for i, t in enumerate(self.transforms):
             out[:, free_idx[i]] = np.asarray(from_unconstrained(jnp.asarray(thetas[:, i]), t))
@@ -555,6 +602,10 @@ def load_calibration(folder) -> CalibrationResult:
     fit ran on is not saved, so :func:`aquakin.sample_posterior` needs the
     result a fit returns.
 
+    A fit an older aquakin saved with ``sigma="estimate"`` keeps the standard
+    deviations it was saved with, which are not corrected for the number of
+    fitted quantities; a ``UserWarning`` says so.
+
     Parameters
     ----------
     folder : str or pathlib.Path
@@ -572,4 +623,18 @@ def load_calibration(folder) -> CalibrationResult:
         If a file is damaged, or the fit was saved in another format (by a
         newer aquakin).
     """
-    return CalibrationResult(**read_calibration(folder))
+    result = CalibrationResult(**read_calibration(folder))
+    if (
+        result.sigma_estimate is not None
+        and result.params_named_std is not None
+        and result.degrees_of_freedom is None
+    ):
+        warnings.warn(
+            f"The fit in {folder} was saved by an aquakin that did not correct its standard "
+            "deviations for the number of fitted quantities. They are read as they were saved, "
+            "and are too small for a small data set, as are intervals and draws made from them: "
+            "refit to correct them.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return result
