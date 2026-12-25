@@ -682,7 +682,7 @@ def test_a_reset_that_leaves_the_condition_alone_fires_once(reactor, direction):
 def test_a_plant_event_that_leaves_the_condition_alone_fires_once(cstr_plant):
     """The same on a plant: the tank starts above its steady 0.5 in A and falls
     through 0.6 once."""
-    ev = Event(cond_fn=lambda t, y, _: y[0] - 0.6, direction=-1, apply=_dose_B)
+    ev = Event(cond_fn=lambda t, y, _: 0.6 - y[0], direction=1, apply=_dose_B)
     for A0 in np.linspace(0.8, 3.0, 20):
         sol = cstr_plant.solve((0.0, 30.0), y0=jnp.asarray([A0, 0.0]), events=[ev])
         # A(t) = 0.5 + (A0 - 0.5) exp(-0.2 t).
