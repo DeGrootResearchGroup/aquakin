@@ -53,8 +53,8 @@ model has changed since it was written warns. A model's entry may also list
 `parameters:`, the plant's defaults for some of the model's parameters in place
 of the model's own: a BSM1 plant (`build_bsm1`) runs the shipped `asm1` with the
 benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
-{muH: 4.0, KS: 10.0, ...}}`. A name that is not a parameter of the model is
-refused when the flowsheet is read.
+{muH: 4.0, KS: 10.0, ...}}`. A name the model does not have is refused.
+`parameter_set: koch_2000` loads the model with a published set, below `parameters:`.
 
 A time-varying influent is kept as a table file beside the flowsheet (columns
 `t`, `Q`, optionally `T`, and species; see `aquakin.plant.read_influent_table`).

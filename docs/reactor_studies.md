@@ -29,6 +29,10 @@ study:
   estimate_sigma: true
 ```
 
+To load the model with a published parameter set, name it beside the model
+(`reactor: {model: asm3, parameter_set: koch_2000, ...}`); the study's
+`parameters:` go on top of it.
+
 A model file's path is read from the study folder, like `flowsheet:`;
 `create_study` also takes one from the project folder (`models/ozone_demand.yaml`)
 and stores it that way. Each experiment starts from its `initial`

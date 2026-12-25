@@ -644,7 +644,8 @@ order).
   open; a `Part of` issue must have a checklist whose named steps exist and are
   unticked; and a PR that finishes the last unticked steps must say `Closes`.
   It reads the description through the API, so re-running it after an edit
-  sees the edit. A PR opened by `dependabot[bot]` passes unchecked: no issue
+  sees the edit. It has no concurrency group: cancelling one of two runs started
+  in the same second could cancel the newer, which is the one GitHub reads. A PR opened by `dependabot[bot]` passes unchecked: no issue
   tracks a version bump, and Dependabot cannot write the references. On `merge_group` it passes without checking: the queue changes
   neither the description nor the issues, and a required check that skipped
   there would hold the queue forever.
