@@ -285,3 +285,35 @@ def test_a_plant_with_sensors_has_no_digester_and_does_not_crash():
     assert not any(is_digester(plant.units[name]) for name in plant.list_units())
     with pytest.raises(NoDigesterError, match="This plant has no anaerobic digester"):
         digester_unit_name(plant)
+
+
+def test_a_digester_point_read_alone_is_the_one_the_plant_assembly_gives(adm1):
+    """A digester held at its static temperature is checked from its own state
+    and parameters, without assembling the plant's streams (seconds on BSM2):
+    the point is the one the assembly hands its rates, to the bit."""
+    from aquakin.plant.balance import reaction_point_term, unit_terms_at
+    from aquakin.plant.state_checks import _reaction_points
+
+    plant = _adm1_digester(adm1)
+    state = plant.initial_state(overrides={"dig": jnp.asarray(_reference_state(adm1))})
+    params = plant.default_parameters()
+    alone = _reaction_points(plant, state, params, 0.0, ["dig"])["dig"]
+    assembled = unit_terms_at(plant, 0.0, state, params, ["dig"], reaction_point_term)["dig"]
+    for a, b in zip(alone[:2], assembled[:2], strict=True):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+    assert alone[2].keys() == assembled[2].keys()
+    for key in alone[2]:
+        np.testing.assert_array_equal(np.asarray(alone[2][key]), np.asarray(assembled[2][key]))
+
+
+def test_a_plain_tank_running_adm1_is_checked_through_the_assembly(adm1):
+    """A CSTR running adm1 carries methane in a gas phase, so it is a digester;
+    its kinetics follow its inlets, so its point comes from the plant's
+    assembly, and with no acetate consumers it warns."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit(name="tank", model=adm1, volume=V_LIQ, input_port_names=["inlet"], conditions={"T": T_OP}))
+    plant.add_influent("feed", InfluentSeries.constant(adm1, Q=Q_FEED, **INFLUENT), to="tank.inlet")
+    assert _check(plant, plant.initial_state(overrides={"tank": jnp.asarray(_reference_state(adm1))})) == []
+    empty = plant.initial_state(overrides={"tank": jnp.asarray(_reference_state(adm1, X_ac=0.0))})
+    (message,) = _check(plant, empty)
+    assert "in unit 'tank' (pH 7.26), ac has washed out" in message

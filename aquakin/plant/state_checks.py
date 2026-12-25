@@ -15,7 +15,7 @@ from aquakin.core.methanogens import warn_not_growing_producers
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
-from aquakin.plant.units import ProcessRateUnit, unit_model
+from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
 
 
 def check_returned_state(plant, state, params, t, stacklevel: int) -> None:
@@ -59,6 +59,29 @@ def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     ]
     if not names:
         return
-    points = unit_terms_at(plant, t, state, params, names, reaction_point_term)
+    points = _reaction_points(plant, state, params, t, names)
     places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
     warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)
+
+
+def _reaction_points(plant, state, params, t, names) -> dict:
+    """``{unit: (C, params, conditions)}``, the point each named unit's rates run
+    at (:meth:`~aquakin.plant.units.ProcessRateUnit.reaction_point`).
+
+    A unit held at its static temperature
+    (:class:`~aquakin.plant.units.StaticReactionTemperatureUnit`, as both
+    digesters are) runs its kinetics whatever its inlets, so its point is read
+    from its own state and parameters alone. Any other is fed the inputs and
+    signals the plant's assembly hands it (:func:`~aquakin.plant.balance.unit_terms_at`),
+    which on a plant the size of BSM2 costs seconds when run eagerly.
+    """
+    states = plant._split_state(jnp.asarray(state))
+    points = {
+        n: plant.units[n].reaction_point(states[n], {}, plant._params_for_unit(n, params), None)
+        for n in names
+        if isinstance(plant.units[n], StaticReactionTemperatureUnit)
+    }
+    streamed = [n for n in names if n not in points]
+    if streamed:
+        points.update(unit_terms_at(plant, t, state, params, streamed, reaction_point_term))
+    return points
