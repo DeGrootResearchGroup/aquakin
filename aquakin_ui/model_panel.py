@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aquakin_ui import model_form
+from aquakin_ui import model_form, parameter_sets
 from aquakin_ui.document import Flowsheet
 from aquakin_ui.files import _digest
 from aquakin_ui.worker import WorkerError
@@ -54,6 +54,8 @@ class ModelPanel:
         ``(edits as JSON, check_model_edits answer)`` of the latest whole check.
     plan : dict or None
         The save the new-model dialog confirms.
+    shown_set : str or None
+        The published parameter set on show (``None``: the model's own values).
     """
 
     document: dict | None = None
@@ -61,6 +63,7 @@ class ModelPanel:
     expressions: dict = field(default_factory=dict)
     checked: tuple[str | None, dict | None] = (None, None)
     plan: dict | None = None
+    shown_set: str | None = None
 
 
 def init_model_state(self: Editor) -> None:
@@ -93,6 +96,7 @@ def init_model_state(self: Editor) -> None:
     s.model_matrix = None  # the model as saved, as a Petersen matrix
     s.model_values = {}  # each saved reaction's coefficients as numbers, by species name
     s.model_matrix_open = False
+    parameter_sets.init_parameter_set_state(self)
     s.model_matrix_view = "written"  # the draft, edited; or "values": the saved numbers
 
     @s.change("panel")
@@ -123,6 +127,7 @@ def refresh_model_choices(self: Editor) -> None:
         self.state.model_name = None
         self.state.model_draft = _EMPTY
         self.state.model_dirty = False
+    parameter_sets.refresh_parameter_set(self)
 
 
 def _path_of(self: Editor, name: str) -> str | None:
@@ -153,11 +158,10 @@ def open_model(self: Editor, name: str) -> None:
         self.state.model_phases = document["phases"]
         self.state.model_species_name = ""
         self.state.model_species_error = ""
-        columns = [c["name"] for c in document["matrix"]["species"]]
-        self.state.model_values = {
-            r["name"]: {s: c["value"] for s, c in zip(columns, r["cells"], strict=True)}
-            for r in document["matrix"]["reactions"]
-        }
+        self.state.model_values = parameter_sets.coefficients(document["matrix"])
+        self.state.model_sets = parameter_sets._choices(document["parameter_sets"])
+        self.state.model_set_error = ""
+        parameter_sets._show_set(self, None)
         self.state.model_names = {
             "species": document["species"],
             "parameters": sorted({p["name"] for p in document["parameters"]}),
@@ -165,6 +169,7 @@ def open_model(self: Editor, name: str) -> None:
             "expressions": document["expressions"],
         }
         _show_draft(self)
+        parameter_sets.refresh_parameter_set(self)
 
     self._off_page(lambda: self.worker.request("model_document", name=name, path=path), done)
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import diffrax
@@ -1382,7 +1382,7 @@ def _solve_with_events(
     log = res.log
     if report.time_factor != 1.0:  # native -> requested unit
         log = [(t / report.time_factor, name) for t, name in log]
-    return self._finalize_solution(
+    solution = self._finalize_solution(
         res.ts,
         res.ys,
         params=params,
@@ -1391,6 +1391,7 @@ def _solve_with_events(
         events_log=log,
         flux=report.flux,
     )
+    return replace(solution, switch_states=res.ends)
 
 
 def _event_segment_solver(self, settings, events, *, has_t_eval, flux=None):

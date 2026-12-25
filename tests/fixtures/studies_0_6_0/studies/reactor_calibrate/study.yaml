@@ -1,0 +1,13 @@
+study:
+  kind: calibrate
+  reactor:
+    model: ../../decay.yaml
+  observed:
+  - A
+  free:
+  - decay.k
+  sigma: 0.1
+  experiments:
+  - data: exp.csv
+    initial:
+      A: 4.0

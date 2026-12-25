@@ -298,6 +298,7 @@ aquakin/
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)
+│   │   ├── model_sets.py            # a model's published sets and Petersen matrix as plain data
 │   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
 │   │   ├── derived_models.py        # the project's models that extend an edited one, and
 │   │   │                            #   what the edit breaks in them
@@ -351,6 +352,8 @@ aquakin/
 │   │   ├── aeration_history.py      # each aerated tank's kLa and volume over a
 │   │   │                            #   solution, and the aeration energy on them
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
+│   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
+│   │   │                            #   of each SBR phase switch, for averages over time
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
@@ -480,6 +483,7 @@ aquakin/
 │   ├── unit_form.py                    # unit-form choices that redraw it; resending its rows
 │   ├── plant_form.py                   # the plant settings panel (the flowsheet's options)
 │   ├── model_panel.py / model_page.py  # the Model tab: edits checked and saved; its page
+│   ├── parameter_sets.py               # the Model tab's published parameter set
 │   ├── model_form.py                   # the model panel's draft and its edits (pure)
 │   ├── studies.py                      # list / run / freeze studies, Simulate, results
 │   ├── document.py                     # the flowsheet document (pure)

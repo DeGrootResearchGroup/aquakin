@@ -1,0 +1,19 @@
+criterion: D
+subset: []
+start: 6.294458445114036
+optimum: 6.764025814234554
+converged: false
+message: Iteration limit reached
+iterations: 5
+std:
+  decay.k:
+    start: 0.04297102533001037
+    optimum: 0.03397898930661884
+experiments:
+- initial:
+    A: 4.0
+  t_obs:
+  - 0.9958542860124715
+  - 0.9958572860124715
+  - 1.0003609706004026
+  - 1.0091596068169797

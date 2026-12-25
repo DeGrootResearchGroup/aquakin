@@ -1,0 +1,11 @@
+study:
+  kind: calibrate
+  free:
+  - decay.decay.k
+  observables:
+  - stream: tank
+    channels:
+    - A
+  data: obs.csv
+  sigma: 0.1
+  laplace: true
