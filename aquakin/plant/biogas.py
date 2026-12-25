@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.gases import R_GAS
+from aquakin.core.methanogens import has_methane_gas_phase
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
@@ -26,6 +27,7 @@ from aquakin.plant.units import (
     ReactionTemperatureUnit,
     StaticReactionTemperatureUnit,
     StaticTemperatureUnit,
+    unit_model,
 )
 
 
@@ -61,6 +63,26 @@ class DigesterGas:
         return float(time_average(self.ch4, self.t))
 
 
+def is_digester(unit) -> bool:
+    """Whether ``unit`` is an anaerobic digester: its headspace vents biogas
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`), or it runs a model
+    that carries methane in a gas phase of its own (ADM1 with its headspace
+    states; :func:`~aquakin.core.methanogens.has_methane_gas_phase`).
+
+    Parameters
+    ----------
+    unit : Unit
+
+    Returns
+    -------
+    bool
+    """
+    if isinstance(unit, BiogasHeadspaceUnit):
+        return True
+    model = unit_model(unit)
+    return model is not None and has_methane_gas_phase(model)
+
+
 def digester_unit_name(plant) -> str:
     """The name of the anaerobic digester.
 
@@ -87,7 +109,11 @@ def digester_unit_name(plant) -> str:
         unit = plant.units[name]
         if isinstance(unit, BiogasHeadspaceUnit):
             return name
-        if "S_gas_ch4" in unit.model.species_index:
+        # :func:`digester_gas` reads an ADM1 headspace by these species' names,
+        # so a digester it can read is one that has them; a unit without a model
+        # (a sensor, a controller) is none.
+        model = unit_model(unit)
+        if model is not None and "S_gas_ch4" in model.species_index:
             return name
     raise NoDigesterError(
         "This plant has no anaerobic digester (no unit with a gas headspace), so "
