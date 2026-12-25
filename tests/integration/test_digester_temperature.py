@@ -1,0 +1,88 @@
+"""A digester run far from the temperature its kinetics hold at warns (#1889).
+
+``adm1``'s kinetic constants are the 35 °C values whatever ``T`` is, so an
+unheated digester looks as healthy as a heated one. The rule reads the growth
+rates themselves: a methane producer that grows as fast at the running ``T`` as
+at the model's default does not follow the temperature. No number changes.
+"""
+
+import warnings
+
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.core.methanogens import (
+    DIGESTER_TEMPERATURE_MARGIN,
+    DigesterTemperatureWarning,
+    temperature_blind_producers,
+)
+from aquakin.plant import Plant
+from aquakin.plant.digester import ADM1DigesterUnit
+
+T_35C = 308.15
+FEED = {"X_ch": 10.0, "X_pr": 13.0, "X_li": 7.0, "X_I": 15.0, "S_IC": 0.04, "S_IN": 0.03, "S_cat": 0.04}
+
+
+def _names(model, T):
+    return [p.name for p in temperature_blind_producers(model, T)]
+
+
+def _steady_warnings(model, T):
+    """The temperature warnings of a digester's steady state at ``T``."""
+    plant = Plant("works", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit("digester", model, volume=3400.0, input_port_names=["in"],
+                                    conditions={"T": T}))
+    plant.add_influent("feed", model.influent(FEED, Q=180.0), to="digester.in")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert plant.steady_state().converged
+    return [w for w in caught if w.category is DigesterTemperatureWarning]
+
+
+@pytest.fixture(scope="module")
+def corrected(tmp_path_factory):
+    """adm1 with a temperature factor written in its hydrogen uptake rate, as a
+    user's model may have it: nothing is declared as a temperature correction."""
+    path = tmp_path_factory.mktemp("models") / "adm1_theta.yaml"
+    path.write_text(
+        "model:\n  name: adm1_theta\n  extends: adm1\n"
+        "expressions:\n"
+        '  rho_h2: "k_m_h2 * 1.05 ** ({T} - 308.15) * [S_h2] / (K_S_h2 + [S_h2]) * [X_h2] * inhib_h2"\n'
+    )
+    return aquakin.load_model_from_file(str(path))
+
+
+def test_adm1s_hydrogen_consumers_do_not_follow_the_temperature(adm1):
+    """Only h2 is named: the acetate consumers change with T through the free
+    ammonia that inhibits them, and grow faster in the cold, not slower."""
+    assert _names(adm1, T_35C - 10.0) == ["h2"]
+    fields = adm1.default_conditions()
+    C, params = adm1.default_concentrations(), adm1.default_parameters()
+    i = adm1.reaction_names.index("uptake_acetate")
+    cold, warm = (float(np.asarray(adm1.rates(C, params, fields.with_(T=T).fields, 0))[i])
+                  for T in (T_35C - 10.0, T_35C))
+    assert cold / warm == pytest.approx(1.247, abs=0.001)
+
+
+def test_a_factor_written_in_the_rates_counts_as_following(corrected):
+    """No declared correction, but the rate changes, so nothing is named."""
+    assert not corrected.temperature_corrections
+    assert _names(corrected, T_35C - 10.0) == []
+
+
+def test_a_cold_digester_warns_at_the_callers_line(adm1):
+    (found,) = _steady_warnings(adm1, 298.15)
+    message = str(found.message)
+    for part in ("unit 'digester'", "T = 298.15", "T = 308.15", "(h2)", "adm1"):
+        assert part in message
+    assert found.filename == __file__
+
+
+@pytest.mark.parametrize("offset", [-DIGESTER_TEMPERATURE_MARGIN, 0.0, DIGESTER_TEMPERATURE_MARGIN])
+def test_the_mesophilic_range_is_silent(adm1, offset):
+    assert _steady_warnings(adm1, T_35C + offset) == []
+
+
+def test_a_model_that_follows_the_temperature_is_silent(corrected):
+    assert _steady_warnings(corrected, 298.15) == []

@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from aquakin.core.methanogens import warn_not_growing_producers
+from aquakin.core.methanogens import (
+    warn_not_growing_producers,
+    warn_temperature_blind_digesters,
+)
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
@@ -62,3 +65,4 @@ def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     points = unit_terms_at(plant, t, state, params, names, reaction_point_term)
     places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
     warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)
+    warn_temperature_blind_digesters("plant steady state", places, stacklevel=stacklevel + 1)
