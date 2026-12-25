@@ -54,31 +54,33 @@ def _counts(before="", restore="", after="", **env):
     return json.loads(proc.stdout.splitlines()[-1])
 
 
-def _copy(counts, package):
-    """The count of the OpenBLAS inside ``package``'s wheel."""
-    found = [n for path, n in counts.items() if f"{package}.libs" in path or f"{package}{os.sep}.dylibs" in path]
-    if not found:
-        pytest.skip(f"this {package} was not installed from a wheel with its own OpenBLAS")
-    return found[0]
+def _chosen(paths):
+    """The loaded OpenBLAS libraries SciPy runs on."""
+    loaded = [(lib["internal_api"], lib["filepath"]) for lib in threadpoolctl.threadpool_info()]
+    return [path for path in scipy_openblas_paths(loaded, _SITE) if path in paths]
+
+
+def _limited(counts, to=1):
+    """What ``counts`` should be with SciPy's OpenBLAS at ``to`` and every other library at three."""
+    return {path: to if path in _chosen(counts) else 3 for path in counts}
 
 
 def test_import_limits_scipys_copy_and_leaves_numpys():
     """SciPy and NumPy are already loaded, so an environment variable set at import would be too late."""
     counts, _ = _counts()
-    assert _copy(counts, "scipy") == 1
-    assert _copy(counts, "numpy") == 3
+    assert counts == _limited(counts)
 
 
 @pytest.mark.parametrize("name", THREAD_VARIABLES)
 def test_a_count_the_user_set_is_left_alone(name):
     counts, _ = _counts(**{name: "2"})
-    assert _copy(counts, "scipy") == 3
+    assert set(counts.values()) <= {3}
 
 
 def test_the_user_can_raise_the_count_after_the_import():
     counts, raised = _counts(after="threadpoolctl.threadpool_limits(2)")
-    assert _copy(counts, "scipy") == 1
-    assert _copy(raised, "scipy") == 2
+    assert counts == _limited(counts)
+    assert set(raised.values()) <= {2}
 
 
 def test_import_works_when_no_library_is_found():
@@ -93,7 +95,7 @@ def test_import_works_when_the_libraries_cannot_be_listed():
                "def _refuse(self): raise OSError('EnumProcessModulesEx failed')\n"
                "threadpoolctl.ThreadpoolController._load_libraries = _refuse",
         restore="threadpoolctl.ThreadpoolController._load_libraries = _load")
-    assert _copy(counts, "scipy") == 3
+    assert set(counts.values()) <= {3}
 
 
 @pytest.mark.parametrize("value, chosen", [
@@ -120,42 +122,38 @@ def test_only_the_library_scipy_runs_on_is_chosen():
 
 
 def test_the_installed_scipys_library_is_found():
-    """The path rule against the libraries loaded here, not made-up paths."""
-    libraries = [(lib["internal_api"], lib["filepath"]) for lib in threadpoolctl.threadpool_info()]
-    if not any(api == "openblas" for api, _ in libraries):
-        pytest.skip("this SciPy does not run on OpenBLAS")
-    assert len(scipy_openblas_paths(libraries, _SITE)) == 1
+    """The path rule against the libraries loaded here, not made-up paths: with
+    an OpenBLAS loaded, exactly one is SciPy's. The tests above and below
+    compare with this choice, so an empty one must not pass unnoticed."""
+    loaded = {lib["filepath"]: lib["internal_api"] for lib in threadpoolctl.threadpool_info()}
+    assert len(_chosen(loaded)) == ("openblas" in loaded.values())
 
 
 @pytest.fixture
-def scipy_count(monkeypatch):
-    """SciPy's thread count now, starting from three and with no count chosen by the user."""
+def counts_now(monkeypatch):
+    """Each library's thread count now, starting from three and with no count chosen by the user."""
     for name in THREAD_VARIABLES:
         monkeypatch.delenv(name, raising=False)
-
-    def count():
-        return _copy({lib["filepath"]: lib["num_threads"] for lib in threadpoolctl.threadpool_info()}, "scipy")
-
     with threadpoolctl.threadpool_limits(3):
-        yield count
+        yield lambda: {lib["filepath"]: lib["num_threads"] for lib in threadpoolctl.threadpool_info()}
 
 
-def test_the_limit_applies_when_called_directly(scipy_count):
+def test_the_limit_applies_when_called_directly(counts_now):
     limit_scipy_openblas()
-    assert scipy_count() == 1
+    assert counts_now() == _limited(counts_now())
 
 
-def test_a_direct_call_leaves_the_users_count(scipy_count, monkeypatch):
+def test_a_direct_call_leaves_the_users_count(counts_now, monkeypatch):
     monkeypatch.setenv("OMP_NUM_THREADS", "3")
     limit_scipy_openblas()
-    assert scipy_count() == 3
+    assert set(counts_now().values()) <= {3}
 
 
-def test_a_direct_call_leaves_libraries_it_cannot_list(scipy_count, monkeypatch):
+def test_a_direct_call_leaves_libraries_it_cannot_list(counts_now, monkeypatch):
     def refuse(self):
         raise OSError("EnumProcessModulesEx failed")
 
     with monkeypatch.context() as patch:
         patch.setattr(threadpoolctl.ThreadpoolController, "_load_libraries", refuse)
         limit_scipy_openblas()
-    assert scipy_count() == 3
+    assert set(counts_now().values()) <= {3}
