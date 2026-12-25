@@ -908,7 +908,10 @@ class _TableRefs:
 def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     """An influent's unit entry (:func:`_feed_entry`); one characterized from
     laboratory measurements is written as them (``lab``, ``fractions``), which
-    ``catalog._influent`` characterizes again, rather than as its states."""
+    ``catalog._influent`` characterizes again, rather than as its states, unless
+    its states were edited since."""
+    from aquakin.plant.influent import InfluentSeries, made_as_recorded
+
     entry, files = _feed_entry(name, added, clock, refs)
     # Every influent's entry holds the setting, as a spec written to a file
     # fills it: a pattern's constants, none for a sampled feed. At its default
@@ -916,6 +919,11 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     entry.setdefault("constants", {})
     record = added._aquakin_lab
     if record is None:
+        return entry, files
+    if isinstance(added, InfluentSeries) and (
+        # The measurements stand for a composition; a record in time has none.
+        "_series_object" in entry or not made_as_recorded(added, "C")
+    ):
         return entry, files
     lab = {"lab": dict(record.lab), "composition": {}}
     return entry | lab | ({"fractions": dict(record.fractions)} if record.fractions else {}), files
@@ -934,7 +942,7 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
     """
     import numpy as np
 
-    from aquakin.plant.influent import InfluentExpression, written_clock
+    from aquakin.plant.influent import InfluentExpression, made_as_recorded, written_clock
 
     own = written_clock(added)
     # The feed's own clock is written when it is not the plant's, or when the
@@ -983,7 +991,8 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "units": None,
         }, {}
     source = added._aquakin_source
-    if source is not None and source.kind == "file":
+    # A record edited since it was read is written as it is now, not as its file.
+    if source is not None and source.kind == "file" and made_as_recorded(added):
         path = Path(source.location)
         if _file_digest(path) != source.fingerprint:
             raise SpecError(
