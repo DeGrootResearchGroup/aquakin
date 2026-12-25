@@ -9,6 +9,7 @@ The folder holds plain files a person can open, written with
                            the optimizer's status, the noise estimate, the
                            transforms, priors and information-criteria counts,
                            the fitted initial pools, the model fingerprints and
+                           the published parameter sets of those loaded with one,
                            each model's time unit, the unit of each observed
                            output, the format and the aquakin version
     parameters.yaml        the full parameter vector, by name
@@ -228,6 +229,11 @@ def _model_record(model, problem=None) -> dict:
         "parameters": _ordered(model.param_index, "parameter"),
         "states": _ordered(model.species_index, "state"),
         "models": fingerprints,
+        "parameter_sets": {
+            m.name: m.parameter_set.name
+            for m in compiled
+            if isinstance(m, CompiledModel) and m.parameter_set is not None
+        },
         "time_units": time_units,
         "outputs": outputs,
         "output_units": output_units,
@@ -378,6 +384,8 @@ def save_calibration(
         "initial_pools": _pools(result),
         "joint_names": result.joint_names,
         "models": record["models"],
+        # The published parameter set a model was loaded with, when one was.
+        **({"parameter_sets": sets} if (sets := record.get("parameter_sets")) else {}),
         # The unit each observed output was fitted in (sigma_estimate's), and
         # each model's time unit (its fitted rates are per it).
         "units": {"outputs": units, "time": record.get("time_units")},
@@ -564,6 +572,7 @@ def _fields(folder: Path, s: dict) -> dict:
         "parameters": list(parameters),
         "states": states,
         "models": dict(s["models"]),
+        "parameter_sets": dict(s.get("parameter_sets") or {}),
         "time_units": recorded.get("time"),
         # Its outputs are named by the noise estimate, or else by their units.
         "outputs": list(sigma) if sigma is not None else _keys(output_units),
