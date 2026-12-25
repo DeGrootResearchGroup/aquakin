@@ -99,8 +99,8 @@ def test_the_mean_is_weighted_by_time(asm1):
 
 
 def test_only_the_feed_at_the_inlet_is_judged(adm1):
-    """BSM2's external carbon is a feed of a few m3/d by design; it enters a
-    tank, not the inlet, so it is not compared with the plant's flow."""
+    """The influent wired to BSM2's inlet, wherever its options put that port;
+    a plant with no feed there has nothing to judge."""
     asm1 = bsm2_asm1_model()
     plant = build_bsm2(asm1, adm1)
     assert design_flow_finding(plant) is None       # no feed at the inlet yet
