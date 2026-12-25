@@ -13,7 +13,6 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
@@ -44,7 +43,7 @@ def _mean_flow(influent, t0: float, t1: float) -> float | None:
         t, Q = influent.t, influent.Q
     else:
         t = jnp.linspace(t0, t1, _SAMPLES)
-        Q = jax.vmap(lambda s: influent.at(s).Q)(t)
+        Q = influent.flow_at(t)
     if is_traced(t) or is_traced(Q):
         return None
     if t[-1] == t[0]:  # a record at one instant is held at its last sample
