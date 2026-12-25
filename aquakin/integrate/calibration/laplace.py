@@ -12,12 +12,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.model import CompiledModel
 from aquakin.integrate._linalg import _null_inverse
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
     stack_scalars,
 )
+from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.coords import (
     _joint_names,
     _simplex_fraction_cov,
@@ -107,8 +109,10 @@ class _LaplaceOut(
             "joint_names",
             "ic_named_std",
             "ic_fractions_std",
+            "degrees_of_freedom",
+            "noise_information",
         ],
-        defaults=(None,),
+        defaults=(None,) * 7,
     )
 ):
     """What :func:`_laplace_posterior` returns. The ``joint_*`` / ``ic_named_std``
@@ -294,6 +298,216 @@ def _fd_steps(problem: _CalibrationProblem, rate_theta_opt, n_theta: int, fd_ste
     return steps
 
 
+def _all_residuals(problem: _CalibrationProblem, fm, noise):
+    """The stacked residuals as a function of every fitted coordinate (rates,
+    then pools), the priors' included, at the noise levels ``noise``."""
+
+    def residuals(theta):
+        return _residual_parts(
+            problem,
+            fm,
+            theta[: problem.n_rate],
+            theta[problem.n_rate :],
+            problem.p0_full,
+            problem.C0_base,
+            problem.ic_center_full,
+            include_ic_prior=True,
+            sigma_hat=noise,
+        )
+
+    return residuals
+
+
+def _residual_jacobian(problem: _CalibrationProblem, fm, cfg: _FitConfig, theta) -> np.ndarray:
+    """The Jacobian of the residuals over every fitted coordinate, the data
+    residuals in the observations' own units.
+
+    By AD for the Gauss-Newton Hessian. For the finite-difference one by central
+    differences at the Hessian's own steps, so that a fit which avoided a
+    Jacobian through the solve needs none here: only forward solves.
+    """
+    residuals = _all_residuals(problem, fm, jnp.ones(problem.n_observed))
+    if cfg.laplace_method == "gauss_newton":
+        jac = jax.jacfwd if _forward_jac(cfg, fm) else jax.jacrev
+        return np.asarray(jac(residuals)(theta))
+    solve = jax.jit(residuals)
+    n = int(theta.shape[0])
+    steps = _fd_steps(problem, theta[: problem.n_rate], n, cfg.laplace_fd_step)
+    columns = []
+    for i, h in enumerate(steps):
+        e_i = jnp.zeros(n).at[i].set(float(h))
+        columns.append((np.asarray(solve(theta + e_i)) - np.asarray(solve(theta - e_i))) / (2 * h))
+    return np.stack(columns, axis=1)
+
+
+def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_all, n_reported):
+    """``(H, NoiseInformation)``: the Laplace Hessian at the noise levels
+    corrected for the fitted quantities, and what the estimated noise
+    contributes (:mod:`aquakin.integrate.calibration.noise`).
+
+    Parameters
+    ----------
+    problem, fm, cfg
+        The fit, the forward model the Hessian was formed on, its settings.
+    theta : jnp.ndarray
+        Every fitted coordinate at the optimum (rates, then pools).
+    H : np.ndarray or None
+        The Hessian over the reported coordinates; ``None`` to form the
+        Gauss-Newton one here, from the Jacobian the correction needs anyway.
+    sigma_hat : np.ndarray
+        The RMS residual of each output.
+    fixed_all : np.ndarray of bool
+        Which of ``theta``'s coordinates are on a bound.
+    n_reported : int
+        How many leading coordinates the Hessian covers.
+    """
+    n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
+    if H is not None and _one_output_alone(problem):
+        info = noise.one_output(float(n_observed[0]), H, fixed_all, n_reported)
+        return info.total(), info
+    J = _residual_jacobian(problem, fm, cfg, theta)
+    rows = noise.residual_outputs(problem, J.shape[0])
+    info, before = noise.several_outputs(n_observed, J, rows, sigma_hat, fixed_all, n_reported)
+    if cfg.laplace_method == "gauss_newton":
+        return info.total(), info
+    # The finite-difference Hessian has no part per output. Rescale each
+    # coordinate by the ratio its standard deviation has in the Gauss-Newton
+    # approximation (0 for one the corrected noise leaves undetermined).
+    with np.errstate(divide="ignore", invalid="ignore"):
+        shrink = np.sqrt(before.variances()[1] / info.variances()[1])
+    shrink = np.where(info.fixed | np.isnan(shrink), 1.0, shrink)
+    return H * np.outer(shrink, shrink), info
+
+
+def _one_output_alone(problem: _CalibrationProblem) -> bool:
+    """Whether the whole Hessian is one output's information (no prior), so that
+    counting the fitted quantities is all the correction needs."""
+    return problem.n_observed == 1 and not noise.has_any_prior(problem)
+
+
+def _warn_undetermined(problem: _CalibrationProblem, info, unidentified) -> None:
+    """Warn that ``unidentified`` have an infinite standard deviation, and why:
+    an output whose noise cannot be estimated, or data that do not see them."""
+    spent = [] if info is None else [int(j) for j in np.flatnonzero(info.output_dof == 0.0)]
+    if spent:
+        n = np.asarray(problem.n_obs_per_output, dtype=int)
+        named = ", ".join(f"{_output_name(problem, j)} ({n[j]} observations)" for j in spent)
+        why = (
+            f"The fit passes through every observation of {named}: as many quantities were "
+            "fitted as there are data, so the noise cannot be estimated (sigma='estimate') and "
+            f"the uncertainty of {unidentified} is unknown; their standard deviation is inf. "
+            "Give sigma, fit fewer quantities or add data."
+        )
+    else:
+        why = (
+            "The Laplace Hessian has an exactly null direction, so the data do "
+            f"not identify {unidentified}; their standard deviation is inf."
+        )
+    warnings.warn(why, RuntimeWarning, stacklevel=4)
+
+
+def _output_name(problem: _CalibrationProblem, j: int) -> str:
+    """Observed output ``j`` as a message names it."""
+    model = problem.model
+    if problem.observation_fn is None and isinstance(model, CompiledModel):
+        return f"'{model.species[int(np.asarray(problem.obs_species_indices)[j])]}'"
+    return f"output {j}"
+
+
+def _warn_pools_held(problem: _CalibrationProblem) -> None:
+    """Warn that fitted pools are held at their fitted values in the rates'
+    standard deviations."""
+    warnings.warn(
+        f"The initial pools {list(problem.free_ic)} were fitted, but the standard deviations of "
+        "the rate parameters hold them at their fitted values, so they are too small if the "
+        "two trade off. Use laplace=LaplaceConfig(include_ic=True) to include the pools' "
+        "uncertainty.",
+        UserWarning,
+        stacklevel=4,
+    )
+
+
+def _named_dof(problem: _CalibrationProblem, names, info, fixed) -> dict[str, float] | None:
+    """``CalibrationResult.degrees_of_freedom``: infinite with a given sigma,
+    ``None`` for a loss that is not a likelihood."""
+    if info is not None:
+        return {n: float(v) for n, v in zip(names, info.degrees_of_freedom(), strict=True)}
+    if not problem.is_likelihood:
+        return None
+    return {n: float("nan") if fx else float("inf") for n, fx in zip(names, fixed, strict=True)}
+
+
+def _fd_hessian(problem: _CalibrationProblem, cfg: _FitConfig, gradient, theta):
+    """The central-difference Hessian of ``gradient`` over the coordinates of
+    ``theta`` (:func:`_fd_steps`)."""
+    n = int(theta.shape[0])
+    steps = _fd_steps(problem, theta[: problem.n_rate], n, cfg.laplace_fd_step)
+    rows = []
+    for i in range(n):
+        step = float(steps[i])
+        e_i = jnp.zeros(n).at[i].set(step)
+        rows.append((gradient(theta + e_i)[:n] - gradient(theta - e_i)[:n]) / (2.0 * step))
+    return jnp.stack(rows)
+
+
+def _gauss_newton_hessian(problem: _CalibrationProblem, fm, cfg, split, theta, joint, sigma_hat):
+    """The Gauss-Newton / Fisher Hessian ``J^T J``, ``J`` the Jacobian of the
+    scaled residuals over the coordinates ``theta``, which ``split`` divides into
+    rates and pools.
+
+    Only first-order AD through the solve; for ``loss="nll"`` it is the exact
+    Fisher information (PSD by construction). The pools' prior residual depends
+    on the pools only, so it enters the ``joint`` Hessian and is omitted (zero
+    Jacobian) in the rate-only one.
+    """
+
+    def residuals(theta):
+        rate_thetas, ic_thetas = split(theta)
+        return _residual_parts(
+            problem,
+            fm,
+            rate_thetas,
+            ic_thetas,
+            problem.p0_full,
+            problem.C0_base,
+            problem.ic_center_full,
+            include_ic_prior=joint,
+            sigma_hat=sigma_hat,
+        )
+
+    J = (jax.jacfwd if _forward_jac(cfg, fm) else jax.jacrev)(residuals)(theta)
+    return J.T @ J
+
+
+def _free_covariance(H: np.ndarray, fixed: np.ndarray, ridge: float, info):
+    """``(cov, std)`` over every coordinate of ``H``: its inverse over the ones not
+    ``fixed`` on a bound, whose std is ``nan`` and whose variance is zero. All are
+    infinite when no output leaves an estimate of its noise (``info``)."""
+    n = H.shape[0]
+    cov, std = np.zeros((n, n)), np.full(n, np.nan)
+    keep = ~fixed
+    if not keep.any():
+        return cov, std
+    on = np.ix_(keep, keep)
+    if info is not None and not info.output_dof.any() and not H[on].any():
+        std[keep] = np.inf
+    else:
+        cov[on], std[keep] = _laplace_covariance(H[on], ridge)
+    return cov, std
+
+
+def _physical_std(problem: _CalibrationProblem, rate_theta_opt, std) -> dict[str, float]:
+    """The rates' standard deviations in physical space, by the delta method."""
+    jac = stack_scalars(
+        [
+            dphysical_dunconstrained(from_unconstrained(rate_theta_opt[i], tr), tr)
+            for i, tr in enumerate(problem.transforms)
+        ]
+    )
+    physical = jnp.abs(jac) * std[: problem.n_rate]
+    return {name: float(physical[i]) for i, name in enumerate(problem.free_params)}
+
+
 def _laplace_posterior(
     problem: _CalibrationProblem,
     fm: _ReactorForwardModel,
@@ -307,10 +521,12 @@ def _laplace_posterior(
     """Laplace covariance at the MAP.
 
     For the concentrated likelihood (``loss="nll", sigma="estimate"``) the
-    Gauss-Newton Hessian is the Fisher information with the noise estimate
-    ``sigma_hat_at_map`` plugged in, ``sum_j J_j^T J_j / sigma_j^2``; the FD
-    Hessian is that of the concentrated objective itself, which also carries
-    the (asymptotically small) curvature from estimating the noise.
+    Gauss-Newton Hessian is the Fisher information ``sum_j J_j^T J_j /
+    sigma_j^2``, and the FD Hessian that of the concentrated objective itself,
+    which also carries the (asymptotically small) curvature from estimating the
+    noise. Either is then taken at noise levels corrected for the fitted
+    quantities (:func:`_correct_for_estimated_noise`). Fitted pools count among
+    those even where they are held at the MAP: they followed the noise too.
 
     By default the Hessian is over the rate parameters only, with the fitted
     initial pools held at their MAP. With ``cfg.laplace_include_ic`` (and fitted
@@ -340,93 +556,63 @@ def _laplace_posterior(
         # Joint mode differentiates the pools too; otherwise they stay at the MAP.
         return (theta[:d], theta[d:]) if joint else (theta, ic_opt)
 
-    if cfg.laplace_method == "gauss_newton":
-        # Gauss-Newton / Fisher Hessian H = J^T J, with J the Jacobian of the
-        # scaled residuals. Only FIRST-order AD through the solve; for
-        # loss='nll' this is the exact Fisher information (PSD by construction).
-        # The ic-prior residual depends on the pools only, so it enters the
-        # joint Hessian and is omitted (zero Jacobian) in the rate-only one.
-        sigma_hat = sigma_hat_at_map
-        if problem.sigma_estimate and sigma_hat is None:
-            raise ValueError("The concentrated-likelihood Laplace needs the noise estimate.")
-
-        def _residual_vec(theta):
-            rate_thetas, ic_thetas = _split(theta)
-            return _residual_parts(
-                problem,
-                fm_lap,
-                rate_thetas,
-                ic_thetas,
-                problem.p0_full,
-                problem.C0_base,
-                problem.ic_center_full,
-                include_ic_prior=joint,
-                sigma_hat=sigma_hat,
-            )
-
-        use_fwd = _forward_jac(cfg, fm_lap)
-        J = (jax.jacfwd if use_fwd else jax.jacrev)(_residual_vec)(theta_at)
-        H = J.T @ J
-    elif cfg.laplace_method == "fd":
-        # FD Hessian of the loss (pools fixed at the MAP unless joint).
-        grad_fn = _objective_gradient(problem, fm, fm_lap, bundle)
-        n_theta = theta_at.shape[0]
-        steps = _fd_steps(problem, rate_theta_opt, n_theta, cfg.laplace_fd_step)
-        H_rows = []
-        for i in range(n_theta):
-            step = float(steps[i])
-            e_i = jnp.zeros(n_theta).at[i].set(step)
-            g_plus = grad_fn(jnp.concatenate(_split(theta_at + e_i)))[:n_theta]
-            g_minus = grad_fn(jnp.concatenate(_split(theta_at - e_i)))[:n_theta]
-            H_rows.append((g_plus - g_minus) / (2.0 * step))
-        H = jnp.stack(H_rows)
-    else:
+    n_h = int(theta_at.shape[0])
+    if cfg.laplace_method not in ("gauss_newton", "fd"):
         raise ValueError(
             f"laplace_method must be 'fd' or 'gauss_newton'; got {cfg.laplace_method!r}."
         )
+    if problem.sigma_estimate and sigma_hat_at_map is None:
+        raise ValueError("The concentrated-likelihood Laplace needs the noise estimate.")
+    H = None
+    if cfg.laplace_method == "fd":
+        # FD Hessian of the loss (pools fixed at the MAP unless joint).
+        grad_fn = _objective_gradient(problem, fm, fm_lap, bundle)
+        H = _fd_hessian(problem, cfg, lambda th: grad_fn(jnp.concatenate(_split(th))), theta_at)
+    elif not problem.sigma_estimate or _one_output_alone(problem):
+        H = _gauss_newton_hessian(problem, fm_lap, cfg, _split, theta_at, joint, sigma_hat_at_map)
+
+    n_all = d + int(np.size(ic_opt))
+    fixed_all = np.zeros(n_all, dtype=bool)
+    if at_bound_mask is not None:
+        fixed_all = np.asarray(at_bound_mask, dtype=bool)[:n_all]
+    info = None
+    if problem.sigma_estimate:
+        H, info = _correct_for_estimated_noise(
+            problem,
+            fm_lap,
+            cfg,
+            jnp.concatenate([rate_theta_opt, ic_opt]),
+            None if H is None else np.asarray(0.5 * (H + H.T)),
+            sigma_hat_at_map,
+            fixed_all,
+            n_h,
+        )
+        H = jnp.asarray(H)
+    assert H is not None, "formed above, or by the noise correction"
     H = 0.5 * (H + H.T)  # symmetrise away asymmetry / FD noise
 
-    n_h = int(H.shape[0])
-    fixed = np.zeros(n_h, dtype=bool)
-    if at_bound_mask is not None:
-        fixed = np.asarray(at_bound_mask, dtype=bool)[:n_h]
-    H_np = np.asarray(H)
-    cov_np = np.zeros((n_h, n_h))
-    std_np = np.full(n_h, np.nan)
-    if not fixed.all():
-        keep = ~fixed
-        cov_k, std_k = _laplace_covariance(H_np[np.ix_(keep, keep)], cfg.laplace_ridge)
-        cov_np[np.ix_(keep, keep)] = cov_k
-        std_np[keep] = std_k
+    fixed = fixed_all[:n_h]
+    cov_np, std_np = _free_covariance(np.asarray(H), fixed, cfg.laplace_ridge, info)
     names = _joint_names(problem) if joint else list(problem.free_params)
-    unidentified = [
-        n for n, sd, fx in zip(names, std_np, fixed, strict=True) if not fx and not np.isfinite(sd)
-    ]
+    unidentified = [n for n, sd in zip(names, std_np, strict=True) if np.isposinf(sd)]
     if unidentified:
-        warnings.warn(
-            "The Laplace Hessian has an exactly null direction, so the data do "
-            f"not identify {unidentified}; their standard deviation is inf.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
+        _warn_undetermined(problem, info, unidentified)
+    if problem.m_ic and not joint:
+        _warn_pools_held(problem)
+    dof = _named_dof(problem, names, info, fixed)
     cov = jnp.asarray(cov_np)
     std_unconstrained = jnp.asarray(std_np)
 
-    # Delta-method projection to physical space.
-    jac = stack_scalars(
-        [
-            dphysical_dunconstrained(
-                from_unconstrained(rate_theta_opt[i], problem.transforms[i]), problem.transforms[i]
-            )
-            for i in range(d)
-        ]
-    )
-    std_physical = jnp.abs(jac) * std_unconstrained[:d]
-    params_named_std = {name: float(std_physical[i]) for i, name in enumerate(problem.free_params)}
+    params_named_std = _physical_std(problem, rate_theta_opt, std_unconstrained)
 
     if not joint:
         return _LaplaceOut(
-            cov, std_unconstrained, params_named_std, H, None, None, None, None, None
+            cov,
+            std_unconstrained,
+            params_named_std,
+            H,
+            degrees_of_freedom=dof,
+            noise_information=info,
         )
 
     ic_named_std, ic_fractions_std = _ic_posterior_std(problem, ic_opt, cov, std_unconstrained)
@@ -440,4 +626,6 @@ def _laplace_posterior(
         joint_names=_joint_names(problem),
         ic_named_std=ic_named_std,
         ic_fractions_std=ic_fractions_std,
+        degrees_of_freedom=dof,
+        noise_information=info,
     )
