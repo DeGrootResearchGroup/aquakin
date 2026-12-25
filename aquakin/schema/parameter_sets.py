@@ -56,9 +56,9 @@ class ParameterSetWarning(UserWarning):
 
     Some of its constants were fitted with another rate law, or the model is a
     variant that changes a rate one of them is used in. The message names the
-    constants; check them first when calibrating. BSM1 also gives it, when an
-    influent carries a temperature and the model reads the benchmark's 15 °C
-    constants as values at another temperature. Filter it with
+    constants; check them first when calibrating. BSM1 also gives it, when
+    its tanks run at a temperature and the model reads the benchmark's 15 °C
+    constants as values at another one. Filter it with
     ``warnings.filterwarnings("ignore", category=aquakin.ParameterSetWarning)``.
     """
 

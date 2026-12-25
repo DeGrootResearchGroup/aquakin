@@ -286,8 +286,8 @@ class Plant:
         self.effluent_endpoint: str | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
-        # The temperature (K) those defaults hold at, where the builder knows it.
-        self._defaults_hold_at: float | None = None
+        # The temperature (K) each of those defaults holds at, where it is known.
+        self._defaults_hold_at: dict[str, float] = {}
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder

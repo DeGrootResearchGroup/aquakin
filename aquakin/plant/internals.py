@@ -215,6 +215,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/signal_bus.py": frozenset({"_collect_inputs", "_inputs_by_unit", "_params_for_unit"}),
     "plant/spec.py": frozenset(
         {
+            "_defaults_hold_at",
             "_influents_added",
             "_insertion_order",
             "_parameter_defaults",

@@ -152,6 +152,70 @@ def test_an_influent_of_expressions_counts_too():
     assert misread_constants(plant, plant.default_parameters()) is not None
 
 
+def _message(plant, **params):
+    values = plant.parameter_values(params) if params else plant.default_parameters()
+    return misread_constants(plant, values)
+
+
+@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])
+def test_a_tank_temperature_given_to_the_builder_counts(build):
+    message = _message(_plant("asm1", build, conditions={"T": 288.15}))
+    assert message.startswith("tank1, tank2, tank3, tank4, tank5 are set to run at 15 °C.")
+    assert "hold at 15 °C" in message and "values at 20 °C" in message
+    # Where the model reads the constants, they apply as given.
+    assert _message(_plant("asm1", build, conditions={"T": 293.15})) is None
+
+
+def test_a_temperature_set_on_the_plant_counts():
+    plant = _plant("asm1")
+    assert _message(plant.set_temperature(10.0)).startswith("tank1, ")
+    assert "set to run at 10 °C" in _message(plant)
+    assert _message(plant.set_temperature(20.0)) is None
+    assert _message(plant.set_temperature(12.0, units=["tank5"])).startswith(
+        "tank5 is set to run at 12 °C."
+    )
+
+
+def test_a_temperature_given_as_a_parameter_of_the_run_counts():
+    plant = _plant("asm1")
+    assert _message(plant) is None
+    assert _message(plant, **{"tank3.T": 283.15}).startswith("tank3 is set to run at 10 °C.")
+
+
+@pytest.mark.parametrize("route", AT_15)
+def test_a_model_that_reads_the_constants_at_15_degrees_runs_at_any_temperature(route):
+    assert _message(_plant(route).set_temperature(10.0)) is None
+
+
+@pytest.mark.parametrize(
+    "settings", [{"T": 288.15}, {"conditions": {"T": 288.15}}], ids=["influent", "tanks"]
+)
+def test_a_flowsheet_file_saved_from_plain_asm1_counts(settings, tmp_path):
+    _plant("asm1", **settings).to_spec(tmp_path / "flowsheet.yaml")
+    read = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    assert _message(read) == _message(_plant("asm1", **settings)) is not None
+
+
+def test_a_saved_flowsheet_is_read_by_the_values_it_lists():
+    """One without a temperature is right as it is; a constant changed in the
+    file is left out; a file that lists other values is not the benchmark's."""
+    assert _message(Plant.from_spec(_plant("asm1").to_spec())) is None
+    spec = _plant("asm1", T=288.15).to_spec()
+    own = spec["models"]["asm1"]["parameters"]
+    own["muA"] = 0.42
+    message = _message(Plant.from_spec(spec))
+    assert "muH" in message and "muA" not in message
+    spec["models"]["asm1"]["parameters"] = {"muH": 4.0, "KS": 10.0}
+    assert _message(Plant.from_spec(spec)) is None
+
+
+def test_a_set_tank_temperature_warns_where_a_solve_starts():
+    plant = _plant("asm1", conditions={"T": 288.15})
+    (warning,) = _temperature_warnings(lambda: _short(plant))
+    assert "tank5 are set to run at 15 °C" in str(warning.message)
+    assert warning.filename == __file__
+
+
 def test_a_run_given_constants_of_its_own_is_judged_by_those():
     """The textbook 20 degC values are read where they hold, so nothing is said
     of them; a run that replaces one benchmark value still has the others."""

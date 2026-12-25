@@ -94,6 +94,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.clock_defaults import fill_plant, on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
+from aquakin.plant.misread_constants import benchmark_constants
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.solve_cache import adopt_replaced_influents
 from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
@@ -692,6 +693,8 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     if temperature_model != "algebraic":
         plant.set_temperature_model(_temperature_model(temperature_model))
     plant._parameter_defaults = _parameter_defaults(doc, models)
+    for name, ref in doc.models.items():
+        plant._defaults_hold_at.update(benchmark_constants(name, ref.parameters))
     # Rebuilt plants of one spec compile the same programs, so they share them
     # (a study run, the editor's worker); a change to this plant ends that.
     plant._solve_cache.share_as((cls, _built_fingerprint(doc, models, influents, tables)))
