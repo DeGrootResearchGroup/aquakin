@@ -36,6 +36,7 @@ root-finder) is built once per plant and reused.
 import dataclasses
 import warnings
 from collections.abc import Callable
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -118,6 +119,9 @@ def materialize_colored_jacobian(root_finder, f, y):
     jnp.ndarray
         The ``(n, n)`` Jacobian on the pattern's support.
     """
+    recovery = getattr(root_finder, "recovery", None)
+    if recovery is not None:
+        return recovery(f, y)
     _, lin = jax.linearize(f, y)
     JS = jax.vmap(lin, in_axes=1, out_axes=1)(root_finder.seed_matrix)  # (n, C)
     return JS[:, root_finder.color_of] * root_finder.pattern  # (n, n)
@@ -527,6 +531,7 @@ class ColoredVeryChord(StageChord):
     color_of: jax.Array = dataclasses.field(kw_only=True)
     pattern: jax.Array = dataclasses.field(kw_only=True)
     linear_solver: lx.AbstractLinearSolver = lx.LU()
+    recovery: Any = None  # PROTOTYPE (#1865): prototype.RowRecovery
 
     def init(self, fn, y, args, options, f_struct, aux_struct, tags):
         try:
@@ -542,13 +547,13 @@ class ColoredVeryChord(StageChord):
         def build(z0):
             return materialize_colored_jacobian(self, lambda z: g(z, args), z0)
 
-        if prototype.SKIP_PLACEHOLDER:
-            # diffrax asks for an operator before its stage loop, at a zero
-            # diagonal (args[1]), where the stage equation's Jacobian is the
-            # identity: no build is needed for that one.
-            J = lax.cond(args[1] == 0, lambda z: jnp.eye(z.shape[0], dtype=z.dtype), build, y)
-        else:
-            J = build(y)
+        # args[1] is the implicit weight; diffrax also asks for an operator
+        # before its stage loop, at a zero weight, where it is the identity.
+        J = (
+            prototype.identity_when_unweighted(args[1], build, y)
+            if prototype.SKIP_PLACEHOLDER
+            else build(y)
+        )
         jac = lx.MatrixLinearOperator(J, tags=tags)
         init_later_state = self.linear_solver.init(jac, options={})
         dynamic, static = eqx.partition(init_later_state, eqx.is_array)
@@ -616,6 +621,7 @@ def build_colored_root_finder(
         seed_matrix=jnp.asarray(S),
         color_of=jnp.asarray(color),
         pattern=jnp.asarray(P, dtype=jnp.result_type(float)),
+        recovery=prototype.narrow_recovery(P, n_colors, y0, atol),
     )
     return rf, n_colors
 

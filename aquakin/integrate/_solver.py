@@ -29,6 +29,7 @@ from jax.typing import ArrayLike
 from aquakin.core.model import CompiledModel
 from aquakin.core.tolerance import default_atol
 from aquakin.core.tracing import is_traced
+from aquakin.integrate import _jacobian_prototype as prototype
 from aquakin.integrate._config import (
     FORWARD_DIFF,
     FORWARD_REACTOR_REMEDY,
@@ -38,7 +39,6 @@ from aquakin.integrate._config import (
     SolverAttributes,
     SolverSettings,
 )
-from aquakin.integrate._jacobian_prototype import STEP_LOG
 from aquakin.integrate.collapse import CollapseDiagnosis
 
 #: What :func:`check_solve_result` passes through unchanged.
@@ -581,7 +581,7 @@ def check_solve_result(
         )
         return result.error_if(outputs, failed)
     if status.stats is not None:
-        STEP_LOG.append(
+        prototype.STEP_LOG.append(
             {k: int(np.asarray(v).sum()) for k, v in status.stats.items() if v is not None}
         )
     failed = np.asarray(failed)
@@ -1011,6 +1011,15 @@ def _check_finite_entries(what: str, values, names) -> None:
 NEWTON_TOL_FACTOR = 10.0
 
 
+def _build_jacobian(root_finder):
+    """PROTOTYPE (#1865): ``build(f, y) -> df/dy`` as ``root_finder`` forms it."""
+    if not hasattr(root_finder, "seed_matrix"):
+        return lambda f, y: jax.jacfwd(f)(y)
+    from aquakin.integrate.colored_jacobian import materialize_colored_jacobian
+
+    return lambda f, y: materialize_colored_jacobian(root_finder, f, y)
+
+
 class StageChord(diffrax.VeryChord):
     """:class:`diffrax.VeryChord` that can keep iterating while the iteration
     contracts (``persistent=True``, the opt-in
@@ -1041,6 +1050,12 @@ class StageChord(diffrax.VeryChord):
 
     persistent: bool = eqx.field(static=True, default=False)
 
+    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
+        rest = (f_struct, aux_struct, tags)
+        if prototype.SKIP_PLACEHOLDER and "init_state" not in options:
+            return prototype.dense_placeholder(self, super().init, fn, y, args, options, rest)
+        return super().init(fn, y, args, options, *rest)
+
     def terminate(self, fn, y, args, options, state, tags):
         """Decide whether the chord iteration stops, and how.
 
@@ -1053,6 +1068,8 @@ class StageChord(diffrax.VeryChord):
             ``successful`` unless the linear solve failed or the iteration
             stopped contracting (``nonlinear_divergence``).
         """
+        if prototype.RULE_G and not self.persistent:
+            return prototype.terminate_by_g(self, state)
         if not self.persistent:
             return super().terminate(fn, y, args, options, state, tags)
         at_least_two = state.step >= 2
@@ -1184,7 +1201,7 @@ def build_implicit_solver(
             rf = dataclasses.replace(rf, persistent=True)
     else:
         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
-        rf_cls = StageChord if persistent else diffrax.VeryChord
+        rf_cls = StageChord if persistent or prototype.STAGE_CHORD else diffrax.VeryChord
         if persistent:
             rf_kw["persistent"] = True
         rf = rf_cls(
@@ -1193,7 +1210,7 @@ def build_implicit_solver(
             **rf_kw,
         )
     if solver is None:
-        return _canonical_solver(order)(root_finder=rf)
+        return prototype.reusing(_canonical_solver(order)(root_finder=rf), _build_jacobian(rf))
     if force_root_finder or colored_root_finder is not None or persistent:
         return eqx.tree_at(lambda s: s.root_finder, solver, rf)
     return solver  # forward path: a user-supplied solver is honoured verbatim
