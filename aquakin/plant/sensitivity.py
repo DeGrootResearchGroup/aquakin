@@ -554,7 +554,9 @@ def steady_state_sensitivity(
         without re-solving each time. Must satisfy ``F(state, params) = 0``.
     output_fn : callable, optional
         Maps the flat plant state ``(total_state_size,)`` to a length-``m``
-        vector of scalar outputs. Defaults to the identity (the full state, so
+        vector of scalar outputs. It is given the state alone, so what the
+        output reads of a parameter itself (a pumped flow) is not in the
+        derivative. Defaults to the identity (the full state, so
         the result is the ``(n_states, n_params)`` sensitivity ``dy*/dtheta``).
     wrt : sequence of int or str, optional
         The parameters to differentiate with respect to -- flat indices or
@@ -732,9 +734,7 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
             op0 = jnp.ones(n_op)
 
             def F_op(op_vals):
-                return plant._rhs(
-                    t0, y_star, params, design=plant._operating_design(op_meta, op_vals)
-                )
+                return plant._rhs(t0, y_star, params, design=operating_design(op_meta, op_vals))
 
             if chosen == "forward":
                 J_op = jax.jacfwd(F_op)(op0)  # (n, n_op)
@@ -1204,7 +1204,7 @@ class _SensitivityColumns:
         influent override, the path the steady-state IFT uses, so the cached
         recycle / flow maps, which do not depend on the influent, stay exact;
         the spec and design are the shared ``_parse_operating`` /
-        ``_operating_design``."""
+        :func:`operating_design`."""
         n_params = int(params_full.shape[0])
         op_meta = tuple(plant._parse_operating(operating))
         initial = tuple(_free_ic_slots(plant, _normalize_free_ic(wrt_initial))[1])
@@ -1270,7 +1270,7 @@ def _build_sensitivity_solve(
 
         def rhs(t, y, th):
             op = columns.operating_scales(th)
-            design = plant._operating_design(columns.op_meta, op) if columns.op_meta else None
+            design = operating_design(columns.op_meta, op) if columns.op_meta else None
             return cached(t, columns.shifted(y, th), th[:n_params], design=design)
 
         # Steps land on the influent records' samples, as in ``plant.solve``.
@@ -1392,6 +1392,59 @@ def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0,
     return jax.jit(lambda th: _dynamic_value_and_jacobian(f, th, "reverse"))
 
 
+def operating_design(op_meta, op_vals):
+    """The influent ``design`` dict that applies the operating scales ``op_vals``
+    (one per ``op_meta`` entry of ``plant._parse_operating``, nominal ``1.0``).
+
+    A flow spec sets ``Q_scale``; a concentration spec sets the species' entry
+    of a per-species ``C_scale`` (ones elsewhere). The right-hand side and the
+    stream reconstruction read the design through the same
+    ``_resolve_streams`` / ``_flow_one_pass`` override.
+    """
+    influent: dict = {}
+    for k, (port, is_flow, sp_idx, nsp) in enumerate(op_meta):
+        d = influent.setdefault(port, {})
+        if is_flow:
+            d["Q_scale"] = op_vals[k]
+        else:
+            cs = d.get("C_scale", jnp.ones(nsp))
+            d["C_scale"] = cs.at[sp_idx].set(op_vals[k])
+    return {"influent": influent}
+
+
+def output_sensitivity(g, states, S, theta):
+    """``g(states, theta)`` and its total derivative along the columns of ``S``.
+
+    The derivative of an output reconstructed from a solved trajectory is
+    ``dg/dy . S + dg/dtheta``: the output can read a parameter itself (a pumped
+    flow, a split, a content in a measure) as well as through the states. One
+    linearization of ``g`` (no solve) is pushed along every column.
+
+    Parameters
+    ----------
+    g : callable
+        ``g(states, theta) -> output``, of any shape.
+    states : jnp.ndarray
+        The saved trajectory, shape ``(n_t, n_state)``.
+    S : jnp.ndarray
+        Its sensitivity, shape ``(n_t, n_state, k + m)``: one column per entry
+        of ``theta``, then ``m`` columns that enter only through the states
+        (initial values).
+    theta : jnp.ndarray
+        The differentiated values, shape ``(k,)``.
+
+    Returns
+    -------
+    tuple[jnp.ndarray, jnp.ndarray]
+        The output, and its derivative with the ``k + m`` columns on a new last
+        axis.
+    """
+    value, jvp = jax.linearize(g, states, theta)
+    k = int(theta.shape[0])
+    direct = jnp.zeros((S.shape[2], k)).at[jnp.arange(k), jnp.arange(k)].set(1.0)
+    return value, jax.vmap(jvp, in_axes=(2, 0), out_axes=-1)(S, direct)
+
+
 def _dynamic_value_jac(
     plant,
     params,
@@ -1410,12 +1463,16 @@ def _dynamic_value_jac(
     STABLE method for ``mode``, shared by :meth:`dynamic_sensitivity` and
     :meth:`dynamic_dgsm`.
 
+    The Jacobian is the total derivative, through the states and
+    through what the output reads of the parameters itself (a stream's flow set
+    by a pump parameter).
+
     Reverse mode differentiates the solve through the cap-free stable discrete
     adjoint. Forward mode integrates the augmented ``[y; S]`` variational system
     (:meth:`solve_sensitivity`) -- finite over long horizons where forward-mode
     ``jacfwd`` through the stiff solve goes non-finite -- and chains the
     full-state sensitivity through ``output_fn`` with one ``jax.linearize`` of
-    the output map (no extra solve). ``theta`` is the value of the screened
+    the output map (no extra solve; :func:`output_sensitivity`). ``theta`` is the value of the screened
     parameters at the evaluation point (the nominal vector for a single
     sensitivity, or a Sobol sample for the DGSM screen).
     """
@@ -1435,15 +1492,25 @@ def _dynamic_value_jac(
             settings=settings,
         )
 
-        def g_of_ys(ys_traj):
-            sol = PlantSolution(t=ts, state=ys_traj, plant=plant, params=full)
+        # The columns of S_state: the ``wrt`` parameters, then the operating
+        # scales (nominal 1), which the streams read through the same design
+        # override as the right-hand side.
+        op_meta = tuple(plant._parse_operating(operating))
+        n_wrt = int(wrt_j.shape[0])
+        columns = jnp.concatenate([full[wrt_j], jnp.ones(len(op_meta))])
+
+        def g(states, values):
+            design = operating_design(op_meta, values[n_wrt:]) if op_meta else None
+            sol = PlantSolution(
+                t=ts,
+                state=states,
+                plant=plant,
+                params=full.at[wrt_j].set(values[:n_wrt]),
+                _design=design,
+            )
             return jnp.atleast_1d(output_fn(sol))
 
-        # One linearization of the output map at the saved trajectory (no
-        # solve), pushed across the k parameter columns of dy/dtheta -> (m, k).
-        g, jvp_g = jax.linearize(g_of_ys, ys)
-        S = jax.vmap(jvp_g, in_axes=2, out_axes=1)(S_state)
-        return g, S
+        return output_sensitivity(g, ys, S_state, columns)
     if mode == "reverse":
         return _reverse_value_jac(
             plant,

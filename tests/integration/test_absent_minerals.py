@@ -320,6 +320,19 @@ def test_a_plant_compiles_its_check_once(bounded_model, monkeypatch):
     assert len(built) == 1
 
 
+def test_a_plant_edited_after_a_solve_is_checked_as_edited(bounded_model):
+    """The compiled check goes with the plant's settings: in 5 m3 the feed's
+    2000 m3/d washes a trace out at 400 per day, twice as fast as it grows."""
+    plant = _tank(bounded_model, bounded_model.influent({"S_PO4": 2.0, "S_Fe3": 0.2}, Q=FLOW))
+    y0 = plant.state_from_named({"tank": BARE}, base=plant.initial_state())
+    span = dict(t_span=(0.0, 1.0), t_eval=jnp.array([1.0]), y0=y0)
+    with pytest.warns(AbsentMineralWarning, match="X_FePO4 is absent"):
+        plant.solve(**span)
+    plant.units["tank"].volume = 5.0
+    with quiet():
+        plant.solve(**span)
+
+
 def test_steady_state_design_overrides_reach_the_check(bounded_model):
     """The iron comes only with the ``design`` influent."""
     plant = _tank(bounded_model, bounded_model.influent({"S_PO4": 2.0}, Q=FLOW))
