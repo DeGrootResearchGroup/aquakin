@@ -1042,9 +1042,40 @@ def test_a_named_column_in_a_unit_that_cannot_be_read_is_refused(
         assert float(read_influent_csv(path, asm1, units=given).Q[0]) == right
 
 
-def test_a_title_line_over_columns_in_the_standard_order_is_still_skipped(asm1, tmp_path):
-    """Nobody named those columns, so what looks like a unit there is no promise."""
+def test_a_unit_that_cannot_be_read_is_refused_in_the_standard_order_too(asm1, tmp_path):
+    """A header naming none of the model's species is read in the BSM1 order; its
+    ``flow [MLD]`` was read as m3/d. ``units=`` settles it."""
     path = tmp_path / "feed.csv"
-    heads = ["time [days since start]", *(f"c{i} [?]" for i in range(13)), "flow [MLD]"]
-    path.write_text(",".join(heads) + "\n" + ",".join(["1"] * 14 + ["750"]) + "\n")
-    assert float(read_influent_csv(path, asm1).Q[0]) == 750.0
+    heads = ["time", *(f"c{i}" for i in range(13)), "flow [MLD]"]
+    row = ",".join(["1"] * 14 + ["18"])
+    path.write_text(",".join(heads) + f"\n{row}\n")
+    message = re.escape("'MLD' of the column 'flow [MLD]'") + ".*" + re.escape("units={'Q': 'm3/d'}")
+    with pytest.raises(ValueError, match=message):
+        read_influent_csv(path, asm1)
+    assert float(read_influent_csv(path, asm1, units={"Q": "ML/d"}).Q[0]) == 18000.0
+    assert float(read_influent_csv(path, asm1, units={"Q": "m3/d"}).Q[0]) == 18.0
+
+
+def test_a_title_line_states_no_unit(asm1, tmp_path):
+    """A first line with another number of columns than the data heads none of
+    them, so what looks like a unit in it is not one."""
+    path = tmp_path / "feed.csv"
+    row = ",".join(["1"] * 14 + ["750"])
+    for title in ("Dry weather [14 days]", "Plant A [MLD],dry weather [?]"):
+        path.write_text(f"{title}\n{row}\n")
+        assert float(read_influent_csv(path, asm1).Q[0]) == 750.0
+
+
+def test_a_title_padded_to_the_width_of_the_data_states_no_unit(asm1, tmp_path):
+    """A spreadsheet pads a title line with empty cells: text in one cell alone is
+    a title. Two named cells are a header, and one that reads as a unit is one."""
+    path = tmp_path / "feed.csv"
+    row = ",".join(["24"] * 14 + ["750"])
+    path.write_text("Dry weather [IWA]" + "," * 14 + f"\n{row}\n")
+    feed = read_influent_csv(path, asm1)
+    assert float(feed.t[0]) == 24.0 and float(feed.Q[0]) == 750.0
+    path.write_text("Dry weather [IWA]" + "," * 14 + f"flow\n{row}\n")
+    with pytest.raises(ValueError, match=re.escape("'IWA' of the column 'Dry weather [IWA]'")):
+        read_influent_csv(path, asm1)
+    path.write_text("time [h]" + "," * 14 + f"\n{row}\n")
+    assert float(read_influent_csv(path, asm1).t[0]) == pytest.approx(1.0)
