@@ -55,7 +55,7 @@ def check_port_names(unit) -> None:
             )
 
 
-def _is_tap(plant: Plant, unit: str) -> bool:
+def is_tap(plant: Plant, unit: str) -> bool:
     """Whether a connection into ``unit`` only reads the stream (no material outlet)."""
     return not plant.units[unit].output_ports
 
@@ -113,10 +113,10 @@ def _refuse_fan_out(plant: Plant, unit: str, port: str, dest: str) -> None:
     WiringError
         Naming the unit that already takes the outlet's stream.
     """
-    if _is_tap(plant, dest):
+    if is_tap(plant, dest):
         return
     for c in plant.connections:
-        if (c.from_unit, c.from_port) == (unit, port) and not _is_tap(plant, c.to_unit):
+        if (c.from_unit, c.from_port) == (unit, port) and not is_tap(plant, c.to_unit):
             raise WiringError(
                 f"output port '{unit}.{port}' already feeds '{c.to_unit}.{c.to_port}'; an "
                 f"outlet's stream goes to one unit, so divide it with a splitter first"
@@ -130,7 +130,7 @@ def wiring_errors(plant: Plant) -> list[str]:
     consumed = Counter(
         (c.from_unit, c.from_port)
         for c in plant.connections
-        if c.from_unit is not None and not _is_tap(plant, c.to_unit)
+        if c.from_unit is not None and not is_tap(plant, c.to_unit)
     )
     return [f"input port '{u}.{p}' is fed by {n} streams" for (u, p), n in fed.items() if n > 1] + [
         f"output port '{u}.{p}' feeds {n} units" for (u, p), n in consumed.items() if n > 1
