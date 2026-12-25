@@ -76,6 +76,7 @@ from aquakin.plant.influent import (
     _varies_in_time,
     warn_if_outside_records,
 )
+from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.results import (
     PlantSolution,
 )
@@ -981,6 +982,7 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     if flux is not None:  # the integrated boundary fluxes follow the states
         ys, values = split_quadrature(ys, flux.size)
         boundary_flux = BoundaryFlux(values, flux)
+    check_plant_minerals(self, "plant solve", ts, ys, params)
     if time_factor != 1.0:
         ts = ts / time_factor  # native -> requested unit
     return PlantSolution(
