@@ -160,8 +160,8 @@ _FIELDS = {
         "reactor",
         "Reactor",
         "A batch reactor to study in place of the flowsheet: its model (a model file, "
-        "or a shipped model's name), its conditions by name, and optionally its "
-        "integrator settings (rtol, atol, order, dtmax, max_steps).",
+        "or a shipped model's name), its conditions by name, and optionally a published "
+        "parameter set to load the model with (parameter_set) and its integrator settings (rtol, atol, order, dtmax, max_steps).",
         None,
     ),
     "experiments": (
