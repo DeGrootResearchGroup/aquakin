@@ -7,13 +7,53 @@ and rejected. Loaded on demand; the actionable plant guidance is in
 `.claude/rules/plant.md` and `.claude/rules/plant-solve.md`.
 
 
-Profiling the long dynamic BSM2 run (the JRN-056 609-day simulation) established
-that it is **stiffness-bound, not wasted-work-bound** — a finding worth not
-re-discovering. The signature: ~750–1000 accepted steps/day, **step count nearly
-invariant to `rtol`** (1e-4 vs 1e-3 → <2%), **~50% step rejection** with the
-default solver, and per-step cost dominated by the **implicit Jacobian
-factorization of the 167-state plant** across the solver's stages (the raw RHS is
-~4% of per-step cost). It extrapolates to ~38 min run-only for 609 days.
+## Where the time of a solve goes (December 2026)
+
+The Jacobian build is the largest part of a forward solve at both sizes measured
+(#1841). The table gives shares of the solve time with the default solver
+(`Kvaerno3` with the coloured Jacobian), one OpenBLAS thread and the process held
+to one core:
+
+| Part | BSM2 (188 states, 3 days, about 8 s) | WWTP Holten (518 states, 1 day, about 38.5 s) |
+|---|---|---|
+| Jacobian build | 45–65 % | 62–72 % |
+| right-hand side in the Newton iterations | 16–30 % | 6–9 % |
+| LU factorization | about 11 % | 8–11 % |
+| back-substitution | about 3 % | 1–2 % |
+| accepted / rejected steps | 1049 / 222 | 352 / 126 |
+| colours; nonzero share of the pattern | 66; 9.6 % | 65; 4.0 % |
+
+- Each step attempt does one build, one factorization and six Newton iterations
+  (three implicit stages of two), each with one right-hand side and one
+  back-substitution.
+- Within the build, the linearization with one tangent is about a third on BSM2
+  and a tenth on Holten; the other tangents are the rest.
+- Making a part free would speed a solve up by at most: the build 1.8–2.9× (BSM2)
+  and 2.6–3.6× (Holten); the right-hand side 1.2–1.4× and 1.1×; the
+  factorization 1.1×; the back-substitution under 1.05×.
+- With one OpenBLAS thread, XLA still runs independent operations on several
+  cores: on four, Holten takes about 26 s instead of 38.5 s and BSM2 gains nothing.
+
+**How the parts were separated.** They are compiled into one program, so extra
+copies of one part were added inside it, in a way that cannot change the result,
+and the added time per copy is that part's cost. The ranges are wide because the
+copies disturb the program. Copies in a `lax` loop read low: the compiler treats a
+small loop differently, and put BSM2's right-hand side at 6–8 %. Copies written
+out one after another read high: a second extra build cost more than the first.
+Time a part both ways, on one core, before trusting a figure. A profiler trace of
+BSM2 gives the same order (build 44 %, right-hand side 29 %, factorization 7 %).
+The split of the right-hand side into recycle, pH, kinetics and settler could not
+be timed reliably for the same reason.
+
+## The June 2026 investigation
+
+Profiling the long dynamic BSM2 run (the JRN-056 609-day simulation) found it
+**stiffness-bound, not wasted-work-bound**. The signature: ~750–1000 accepted
+steps/day, **step count nearly invariant to `rtol`** (1e-4 vs 1e-3 → <2%), and
+**~50% step rejection** with the solver that was then the default (`Kvaerno5`,
+dense Jacobian, 167 states). The cost of a step was then put down to the
+factorization, with the right-hand side at ~4%; the table above replaces that. It
+extrapolated to ~38 min run-only for 609 days.
 
 **Levers that do NOT help (measured — do not re-try):** `jump_ts` at the 15-min
 influent kinks (the kinks aren't the bottleneck; a state-triggered clamp kink is
