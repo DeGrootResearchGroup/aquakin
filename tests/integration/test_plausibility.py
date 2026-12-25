@@ -128,3 +128,19 @@ def test_the_check_lists_a_feed_for_the_editor_and_an_assistant():
     assert result.ok and "influent 'feed'" in message
     with pytest.warns(ImplausibleConcentrationWarning):  # reading the file adds the feed
         assert message in check_spec(plant.to_spec())["warnings"]
+
+
+def test_a_gradient_through_a_feed_is_not_disturbed():
+    """A feed whose concentration is differentiated holds no number to judge, so
+    adding it neither fails nor warns, and the derivative is the feed's own."""
+    asm3 = aquakin.load_model("asm3")
+    i = asm3.species_index["SALK"]
+
+    def fed(alkalinity):
+        plant = _tank(asm3)
+        plant.add_influent("feed", asm3.influent({"SALK": alkalinity}, Q=1000.0), to="tank.in")
+        return 3.0 * plant.influents["feed"].at(jnp.asarray(0.0)).C[i]
+
+    grad = []
+    said = _caught(lambda: grad.append(jax.grad(fed)(7.0)))
+    assert said == [] and float(grad[0]) == pytest.approx(3.0)
