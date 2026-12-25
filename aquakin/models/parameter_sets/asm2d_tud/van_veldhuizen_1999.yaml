@@ -31,7 +31,7 @@ values:
     value: 0.05
     exp: 0.069
     temperature: {value: 12, units: degC}
-    note: "Table 7, before calibration; Table 3 prints 0.45. The paper does not state the temperature of this value: 12 degC is inferred, since Table 7's other rate is at 12 degC. The validation test of WWTP Hardenberg reads 0.05 at 20 degC."
+    note: "Table 7, before calibration; Table 3 prints 0.45. The paper does not state the temperature of this value: 12 degC is inferred. It recalculated its kinetic constants to 12 degC (p. 3463), and Table 7's fermentation rate before calibration, 1.71, is ASM2's 3.0 at 20 degC carried to 12. The validation test of WWTP Hardenberg reads 0.05 at 20 degC."
   etaNO_PAO: 0.5
   mAN: {value: 0.05, exp: 0.069}
   YPO_AN: 0.36
