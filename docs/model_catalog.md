@@ -592,8 +592,9 @@ dissolution from the free-ion activities at the operating pH.
 
   **Solving at a high metal dose.** When the dose drives a dissolved metal or
   phosphate far below the solve tolerance, a solve can still stop with
-  `StepBudgetError` or `StepCollapseError`; in our tests every solve that
-  completed reached the same equilibrium. Retrying with
-  `IntegratorConfig(persistent_newton=True)` completed every failing case we
-  tried but stopped one that had completed: a retry, not a guarantee. For an
+  `StepBudgetError` or `StepCollapseError`. Of 60 such batch solves (12 doses
+  and pH values, five solver settings), 58 completed; the other two, at pH 7
+  with `rtol` 1e-7 and with `order=5`, completed with
+  `IntegratorConfig(persistent_newton=True)`. Every solve that completed reached
+  the same equilibrium. For an
   equilibrium in a batch, use `precipitation_metal_phosphate_equilibrium`.

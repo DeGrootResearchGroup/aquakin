@@ -41,8 +41,6 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from aquakin.integrate import StepBudgetError
-
 ROOT = _checkout.ROOT
 OUT = ROOT / "docs" / "images" / "validation"
 
@@ -628,15 +626,9 @@ def precipitation_coexistence():
         ("precipitation_metal_phosphate_bounded", 5.0, "^"),
     ):
         model = aquakin.load_model(name)
-        points, stalled = [], []
-        for x in (5.0, 7.0):
-            try:
-                points.append((x, dissolved_log10_p(model, v.relaxed_state(model, x, days))))
-            except StepBudgetError:  # the known stall of the bounded driver at pH 5 (#1660)
-                stalled.append(f"{x:g}")
-        note = f" (the solve at pH {', '.join(stalled)} stalls, #1660)" if stalled else ""
+        points = [(x, dissolved_log10_p(model, v.relaxed_state(model, x, days))) for x in (5.0, 7.0)]
         ax.plot(*np.array(points).T, linestyle="none", marker=marker, markersize=8, fillstyle="none",
-                color=PAPER_SET["color"], label=f"aquakin, {name} after a {days:g} d batch{note}")
+                color=PAPER_SET["color"], label=f"aquakin, {name} after a {days:g} d batch")
     ax.set(xlabel="pH", ylabel="log₁₀ dissolved P (mol/L)")
     legend_below(fig, ncol=1)
     return fig
