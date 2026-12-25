@@ -139,3 +139,17 @@ The changelog says what was corrected in each, and against which source.
   Rename or remove the column, or say what it is with `column_map=`.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
+- **Frozen studies** from 0.6.0 or earlier open and show their saved results, but
+  most cannot be run again: the error says that `T` declares no units. (Those on
+  `adm1`, `ozone_bromate` or `uv_h2o2` alone still run.) To run one again, install
+  0.6.0 in an environment of its own:
+
+  ```bash
+  python -m venv aquakin-0.6.0
+  aquakin-0.6.0/bin/pip install aquakin==0.6.0
+  aquakin-0.6.0/bin/aquakin study run --replace studies/my_study
+  ```
+
+  On Windows, write `Scripts` for `bin`. Do not add the unit to the study's
+  `snapshot/` yourself: the study would run, but its models lack other
+  declarations too, and its TSS and TKN could be wrong.
