@@ -111,10 +111,13 @@ def test_all_lists_every_shard_with_tests(smoke, monkeypatch, capsys):
     assert "the longest 20.0 min" in captured.err
 
 
-@pytest.mark.parametrize("argv", [[], ["--all", "--run-number", "3"]])
-def test_one_shard_or_all_of_them(smoke, argv):
-    with pytest.raises(SystemExit):
+@pytest.mark.parametrize(
+    ("argv", "message"), [([], "is required"), (["--all", "--run-number", "3"], "not allowed with")]
+)
+def test_one_shard_or_all_of_them(smoke, capsys, argv, message):
+    with pytest.raises(SystemExit, match="2"):
         smoke.main(["--markers", "slow", *argv])
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("suite", ["slow", "validation"])
@@ -140,7 +143,7 @@ def test_tests_without_any_recorded_time_are_an_error(smoke):
 def test_a_missing_durations_file_fails_the_count(smoke, monkeypatch, tmp_path):
     monkeypatch.setattr(smoke, "ROOT", tmp_path)
     monkeypatch.setattr(smoke, "collected_ids", lambda *a: ["t::a"])
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match="test_durations"):
         smoke.main(["--markers", "slow", "--all"])
 
 
