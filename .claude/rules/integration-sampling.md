@@ -59,6 +59,10 @@ it builds on are in `.claude/rules/integration-calibrate.md`.
   over chains**: a batched adaptive solve steps every chain as finely as the
   stiffest, which measured slower than the loop on CPU, and a per-point call
   lets one failed solve reject one proposal.
+- The proposal is the Laplace covariance, with a null direction raised to the
+  largest variance. "Null" and "largest" are read on the correlation matrix
+  (`_linalg._covariance_eigh`, which `posterior_draws` uses too): on the raw
+  covariance a rate of 0.1 beside one of 1e8 reads as null (#1910).
 - A failed solve is a rejection only through `_is_solve_failure`; any other
   exception propagates. A non-finite density is a rejection.
 - The sampler takes no gradient, so it works with every forward model and
