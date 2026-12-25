@@ -15,7 +15,7 @@ import jax.numpy as jnp
 
 from aquakin.integrate import _jacobian_prototype as proto
 
-DEFAULTS = dict(THETA=0.1, MAX_AGE=50, MAX_ITERATIONS=4, MAX_DGAMMA=0.0, RULE_G=False)
+DEFAULTS = dict(THETA=0.1, MAX_AGE=50, MAX_ITERATIONS=4, MAX_DGAMMA=0.0, RULE_G=False, AT_PREDICTOR=False)
 case, days, settings = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
 plant, params, y0, _ = cases.CASES[case]()
 proto.COUNT, proto.STAGE_CHORD, proto.SKIP_PLACEHOLDER = True, True, True
@@ -29,7 +29,7 @@ for setting in settings:
     start = time.perf_counter()
     try:
         plant.solve((0.0, days), jnp.array([0.0, days]), params=params, y0=y0, rtol=1e-4, atol=1e-3)
-    except Exception as error:  # noqa: BLE001 -- a setting that fails is a result to report
+    except Exception as error:  # a setting that fails is a result to report
         print(case, setting, type(error).__name__)
     jax.effects_barrier()
     steps = proto.STEP_LOG[-1]

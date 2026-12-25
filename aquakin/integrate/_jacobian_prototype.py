@@ -13,7 +13,8 @@ solver. Nothing here is a public option and no default changes.
 Jacobian after a step whose Newton iteration contracted more slowly than this),
 ``AQ_AGE`` (or after this many steps), ``AQ_NIT`` (iterations allowed per stage),
 ``AQ_DGAMMA`` (keep the factorization while the step size is within this
-fraction), ``AQ_G`` (accept a stage by the rule of #1687's candidate G too) and
+fraction), ``AQ_PRED`` (build at the second stage's extrapolated state, inside the
+step, as diffrax does, not at the step's end point), ``AQ_G`` (accept a stage by the rule of #1687's candidate G too) and
 ``AQ_COUNT`` (count builds, factorizations and iterations on the host).
 """
 
@@ -39,6 +40,7 @@ THETA = float(os.environ.get("AQ_THETA", "0.1"))
 MAX_AGE = int(os.environ.get("AQ_AGE", "50"))
 MAX_ITERATIONS = int(os.environ.get("AQ_NIT", "4"))
 MAX_DGAMMA = float(os.environ.get("AQ_DGAMMA", "0"))
+AT_PREDICTOR = bool(os.environ.get("AQ_PRED"))
 RULE_G = bool(os.environ.get("AQ_G"))
 STAGE_CHORD = SKIP_PLACEHOLDER or RULE_G
 COUNT = bool(os.environ.get("AQ_COUNT"))
@@ -214,6 +216,8 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         scale = (rf.atol + rf.rtol * jnp.maximum(jnp.abs(y0), jnp.abs(y1))) / 10.0
         accepted = jnp.sqrt(jnp.mean((error / scale) ** 2)) < 1.0
         due = accepted & ((rate > THETA) | (age + 1 >= MAX_AGE))
+        if AT_PREDICTOR:  # built by the next step, which knows its own size
+            return J, jnp.where(due, MAX_AGE + 1, age + 1), jnp.array(False)
         J = lax.cond(due, lambda: self._build(vf, t1, y1, args), lambda: J)
         return J, jnp.where(due, 0, age + 1), due
 
@@ -225,7 +229,12 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         def attempt(carry):
             tries, J, age, current, lu, *_ = carry
             build = (tries > 0) | (age > MAX_AGE)
-            J = lax.cond(build, lambda: self._build(vf, t0, y0, args), lambda: J)
+            weight = 2.0 * gamma * h if AT_PREDICTOR else 0.0
+            J = lax.cond(
+                build,
+                lambda: self._build(vf, t0 + weight, y0 + weight * f0, args),
+                lambda: J,
+            )
             current = current | build
             age = jnp.where(build, 0, age)
 
