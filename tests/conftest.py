@@ -299,6 +299,12 @@ def asm3():
 
 
 @pytest.fixture(scope="session")
+def asm3_koch():
+    """ASM3 loaded with Koch et al.'s (2000) published parameter set."""
+    return aquakin.load_model("asm3", parameter_set="koch_2000")
+
+
+@pytest.fixture(scope="session")
 def asm3_biop():
     """The shipped ASM3 with the EAWAG Bio-P module."""
     return aquakin.load_model("asm3_biop")
