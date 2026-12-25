@@ -285,6 +285,18 @@ def _conservation_notes(plant, comps, params):
     return notes
 
 
+def _outlet_notes(in_names, effluent_ports, comps) -> dict:
+    """``{component: [note]}`` for a plant that is fed but has no outlet: what
+    flows out of its last unit, if anything does, is missing from the balance."""
+    if effluent_ports or not in_names:
+        return {q: [] for q in comps}
+    note = (
+        "the plant is fed but the balance has no outlet, so any liquid that leaves is counted "
+        "as imbalance; name the outlets with effluent_ports=."
+    )
+    return {q: [note] for q in comps}
+
+
 def _negative_gas_notes(gas, inflow, outflow, comps) -> dict:
     """``{component: [note]}`` for a component whose gas term is negative beyond
     :data:`NEGATIVE_GAS_RTOL` of its throughput: material the reactions
@@ -593,6 +605,7 @@ def mass_balance(
 
     notes = _inventory_notes(plant, comps)
     for extra in (
+        _outlet_notes(in_names, effluent_ports, comps),
         _conservation_notes(plant, comps, params),
         _negative_gas_notes(gas, inflow, outflow, comps),
     ):

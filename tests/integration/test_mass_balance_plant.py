@@ -13,6 +13,7 @@ from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 from aquakin.utils.balance import check_conservation
 from aquakin.utils.composition import canonical_content, composition_table
+from tests.helpers import held_solution
 
 # --- shipped composition tables ---------------------------------------------
 
@@ -862,3 +863,33 @@ def test_an_integrated_balance_brings_in_none_of_a_feeds_gas_phase(adm1):
     C = np.asarray(feed.C)[0]
     gas = np.isin(adm1.species, ["S_gas_h2", "S_gas_ch4", "S_gas_co2"])
     assert inflow == pytest.approx(170.0 * float(C[~gas] @ cod[~gas]), rel=1e-12)
+
+
+def test_a_controlled_last_tank_still_has_its_outflow_in_the_balance():
+    """The oxygen controller's sensor reads ``tank.out`` through a connection, which
+    takes no water: the outlet is still where the plant's flow leaves, so N closes at
+    steady state and a run saves the stream."""
+    from aquakin.plant.saved.saving import plant_outlets
+
+    plant = _aerated_cstr_plant(aquakin.load_model("asm1"), aeration=Aeration(do_setpoint=2.0))
+    ss = plant.run_to_steady_state(max_time=200.0)
+    assert ss.converged
+    assert [(c.from_unit, c.to_unit) for c in plant.connections] == [
+        (None, "tank"), ("tank", "tank_aeration"),
+    ]  # fmt: skip
+    assert plant.check().dangling_outputs == plant_outlets(plant) == ["tank.out"]
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), y0=ss.state)
+    n = plant.mass_balance(sol, components=("N",))["N"]
+    assert n.outflow == pytest.approx(n.inflow, rel=1e-3)
+    assert abs(n.imbalance) < 1e-3 * n.inflow
+    assert not any("outlet" in note for note in n.notes)
+
+
+def test_a_balance_without_an_outlet_says_so():
+    plant = _aerated_cstr_plant(aquakin.load_model("asm1"))
+    sol = held_solution(plant, 3)
+    mb = plant.mass_balance(sol, components=("COD", "N"), effluent_ports=[])
+    for q in ("COD", "N"):
+        assert any("no outlet" in note for note in mb[q].notes)
+    closed_off = plant.mass_balance(sol, components=("N",), influent_ports=[], effluent_ports=[])
+    assert not any("no outlet" in note for note in closed_off["N"].notes)

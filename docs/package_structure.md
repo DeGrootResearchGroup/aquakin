@@ -109,6 +109,7 @@ aquakin/
 │   │   │                            #   (the tracer's walk; binding them compiles each)
 │   │   ├── tracing.py               # is_traced: whether a value is a JAX tracer (the one
 │   │   │                            #   check code that may run under jit / grad uses)
+│   │   ├── parameter_set.py         # ParameterSet: a published parameter set's values and source
 │   │   ├── provenance.py            # Source: where a loaded model or influent table came
 │   │   │                            #   from (shipped / file, fingerprint), for the spec writer
 │   │   ├── tolerance.py             # default_atol: the per-component solver noise floor
@@ -123,6 +124,8 @@ aquakin/
 │   │   ├── inheritance.py           # model.extends: merge a base + add/modify/remove
 │   │   ├── temperature_units.py     # load-time check that each temperature (ref_T, a block's
 │   │   │                            #   temperature_units) is on its condition's scale
+│   │   ├── parameter_sets.py        # published parameter sets: read the files, give a model
+│   │   │                            #   their values before it is validated
 │   │   └── loader.py                # YAML -> (resolve extends) -> Pydantic -> CompiledModel
 │   │
 │   ├── integrate/
@@ -268,9 +271,11 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, layouts, RHS assembly,
+│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
 │   │   │                            #   stream reconstruction; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
+│   │   ├── layout.py                # Connection; the evaluation order, state and parameter
+│   │   │                            #   layouts, as immutable values built from the flowsheet
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
@@ -366,6 +371,7 @@ aquakin/
 │   │                                #   dry-weather simulate study
 │   │
 │   ├── models/
+│   │   ├── parameter_sets/          # published parameter sets, <model>/<set>.yaml
 │   │   ├── ozone_bromate.yaml       # with explicit OH radical chemistry
 │   │   ├── uv_h2o2.yaml             # UV/H2O2 AOP
 │   │   ├── asm1.yaml                # Activated Sludge Model No. 1

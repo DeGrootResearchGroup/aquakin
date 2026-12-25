@@ -71,6 +71,7 @@ from aquakin.plant.separators import IdealThickener
 from aquakin.plant.streams import Stream
 from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.temperature import TemperatureModel
+from aquakin.schema.parameter_sets import read_parameter_set
 
 # Reference BSM2 design values (Gernaey et al. 2014; asm1init/adm1init).
 BSM2_Q_REF = 20648.0  # m³/d, reference dry-weather average (sizes the pumps)
@@ -158,30 +159,10 @@ BSM2_CONSTANT_INFLUENT = {
     "SALK": 7.0,
 }
 
-# BSM2 ASM1 kinetic/stoichiometric parameters (asm1init_bsm2, calibrated at
-# 15 °C). The shipped ``asm1`` is the textbook Gujer matrix with no heterotroph
-# ammonia-limitation term, so no neutralising override is needed here. Names are
-# aquakin's ASM1 parameter names.
+# The benchmarks' ASM1 parameters by aquakin's names, as published for 15 °C: the
+# values of ``load_model("asm1", parameter_set="bsm")``, so there is one copy.
 BSM2_ASM1_PARAMETERS = {
-    "muH": 4.0,
-    "KS": 10.0,
-    "KOH": 0.2,
-    "KNO": 0.5,
-    "etag": 0.8,
-    "muA": 0.5,
-    "KNH_A": 1.0,
-    "KOA": 0.4,
-    "bH": 0.3,
-    "bA": 0.05,
-    "ka": 0.05,
-    "kh": 3.0,
-    "KX": 0.1,
-    "etah": 0.8,
-    "Y_H": 0.67,
-    "Y_A": 0.24,
-    "i_XB": 0.08,
-    "i_XP": 0.06,
-    "f_P": 0.08,
+    name: published.value for name, published in read_parameter_set("asm1", "bsm").values.items()
 }
 
 

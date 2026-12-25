@@ -27,9 +27,19 @@ def reactor_conditions(model: CompiledModel) -> dict[str, float]:
     Each condition the model requires, set to the model's declared default via the
     public :meth:`~aquakin.core.model.CompiledModel.condition_defaults` accessor
     (so the builders do not reach into the private ``_condition_defaults``).
+
+    A model loaded with a published parameter set runs at the temperature its
+    rate constants are referenced to, when they share one: a benchmark set
+    published for 15 °C then gives the benchmark's rates, not those rates
+    carried to the model's default 20 °C.
     """
     defaults = model.condition_defaults()
-    return {name: defaults[name] for name in model.conditions_required}
+    conditions = {name: defaults[name] for name in model.conditions_required}
+    if model.parameter_set is not None and "T" in conditions:
+        references = {ref_T for _, _, ref_T, name in model.temperature_corrections if name == "T"}
+        if len(references) == 1:
+            conditions["T"] = float(references.pop())
+    return conditions
 
 
 def recycle_pump_flows(*, internal_ratio, ras_ratio, Q_design, wastage):
