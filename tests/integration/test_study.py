@@ -2601,3 +2601,32 @@ def test_a_plant_calibration_studys_saved_fit_records_its_units(fitted_plant):
     fit = yaml.safe_load((project / "studies" / "fit" / "results" / "fit.yaml").read_text())
     assert fit["units"]["outputs"] == {"effluent.SNH": "g_N/m³", "effluent.SS": "g_COD/m³"}
     assert fit["units"]["time"] == {"asm1_local": "d"}
+
+
+def test_a_profile_study_takes_and_records_the_fits_own_threshold(tmp_path):
+    """With an estimated noise and no ``delta`` the summary holds the 95 % threshold
+    of these data, above 1.92, which the chart draws. Such a study run before the
+    default changed is out of date; with a given noise, or of another kind, nothing
+    changed and its results stay current. A study that gives 1.92 keeps it."""
+    from aquakin.study.study import _study_fingerprint, load_study
+
+    project = _reactor_project(tmp_path / "project")
+    study = {
+        **REACTOR_FIT, "kind": "profile", "experiments": EXPERIMENTS[1:],
+        "profile": "A_to_B.k", "grid": [0.095, 0.1, 0.105], "estimate_sigma": True,
+    }  # fmt: skip
+    del study["laplace"], study["sigma"]
+    folder = _reactor_study(project, "profile", study)
+    run_study(folder)
+    summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
+    assert 1.92 < summary["delta"] < 2.5
+
+    def fingerprint(**changes):
+        settings = {k: v for k, v in {**study, **changes}.items() if v is not None}
+        (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}))
+        return _study_fingerprint(folder, load_study(folder))
+
+    assert fingerprint() != fingerprint(delta=1.92)
+    known = {"estimate_sigma": None, "sigma": NOISE}
+    assert fingerprint(**known) == fingerprint(**known, delta=1.92)
+    assert fingerprint(**known) != fingerprint(**known, delta=3.0)

@@ -138,6 +138,7 @@ def test_a_study_without_integrator_settings_keeps_its_fingerprint(project):
     study = _Study.model_validate(DYNAMIC)
     settings = study.model_dump(mode="json")
     del settings["integrator"]
+    settings["delta"] = 1.92  # what a study that gives no threshold recorded then
     text = json.dumps({"study": settings}, sort_keys=True, separators=(",", ":"))
     assert _study_fingerprint(folder, study) == hashlib.sha256(text.encode()).hexdigest()
     given = _Study.model_validate({**DYNAMIC, "integrator": {"max_steps": 5000}})

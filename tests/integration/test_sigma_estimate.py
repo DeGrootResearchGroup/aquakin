@@ -245,7 +245,8 @@ def test_sigma_estimate_with_masked_observations_counts_observed_entries(noisy, 
 def test_profile_likelihood_with_masked_observations_uses_observed_counts(noisy):
     """The profile of the concentrated nll on masked data rises by
     sum_j (N_j / 2) log(SSE_j / SSE_j,min), with N_j the observed entries of
-    output j, read against the usual 1.92 threshold."""
+    output j, read against the 95 % threshold of these data: 1.92 with many, and
+    1.94 with these, at the degrees of freedom the observed entries leave."""
     reactor, C0, _, obs_ab = noisy
     obs = _masked(obs_ab)
     prof = aquakin.profile_likelihood(
@@ -268,7 +269,7 @@ def test_profile_likelihood_with_masked_observations_uses_observed_counts(noisy)
     for f, dl in zip(prof.fits, prof.delta_loss, strict=True):
         sse = n * np.asarray(f.sigma_estimate) ** 2
         assert dl == pytest.approx(float(np.sum(0.5 * n * np.log(sse / sse_min))), abs=1e-6)
-    assert prof.delta == pytest.approx(1.92)
+    assert prof.delta == pytest.approx(1.939, abs=2e-3)
     lo, hi = prof.ci
     assert lo is not None and hi is not None
     assert lo < 1.0 < hi

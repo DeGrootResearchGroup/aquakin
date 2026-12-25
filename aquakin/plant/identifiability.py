@@ -41,7 +41,7 @@ interval interpolation as the reactor profile.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import jax
@@ -64,6 +64,7 @@ from aquakin.integrate.experiment_design import CandidateScore
 from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
 from aquakin.integrate.seam import (
+    _FULL_LAPLACE,
     _LARGER_IS_BETTER,
     _check_criterion,
     _check_frees_something,
@@ -86,6 +87,7 @@ from aquakin.integrate.seam import (
     _simplex_pools,
     _subset_indices,
     _SweepPoint,
+    _threshold,
 )
 from aquakin.plant.calibrate import (
     _check_free_params,
@@ -1106,7 +1108,7 @@ def plant_profile_likelihood(
     *,
     grid,
     profile_param: str,
-    delta: float = 1.92,
+    delta: float | None = None,
     sweep: SweepConfig = SweepConfig(),
     params: jnp.ndarray | None = None,
     loss: str = "nll",
@@ -1140,9 +1142,11 @@ def plant_profile_likelihood(
         :func:`aquakin.profile_likelihood`); ``free_ic`` fits initial
         conditions at every grid point instead.
     delta : float, optional
-        Likelihood-ratio threshold. Default ``1.92`` = ``0.5 * chi2_{1, 0.95}``;
-        meaningful with ``loss="nll"`` and a calibrated ``sigma``, or with
-        ``sigma="estimate"`` (the concentrated likelihood).
+        Likelihood-ratio threshold. Default the 95 % one of this fit, as
+        :func:`aquakin.profile_likelihood` takes it: 1.92 with a given
+        ``sigma``, larger with ``sigma="estimate"`` and few data. With several
+        channels or a prior, and ``sigma="estimate"``, finding it costs one more
+        fit.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
@@ -1236,8 +1240,26 @@ def plant_profile_likelihood(
             **calibrate_kwargs,
         )
 
+    def _fit_all(best, _value):
+        # Every quantity free, the profiled one included, from the best point.
+        return calibrate_plant(
+            plant,
+            observations,
+            t_obs,
+            [*inner_free, profile_param],
+            params=best.params,
+            loss=loss,
+            sigma=sigma,
+            free_ic=free_ic,
+            optimizer=replace(optimizer, n_starts=1, starts=None),
+            laplace=_FULL_LAPLACE,
+            _sweep_point=_SweepPoint({}, best.C0_fitted if free_ic else None),
+            **calibrate_kwargs,
+        )
+
     fits = _profile_sweep(grid, _guarded(_fit_point, profile_param), sweep)
-    return _profile_result(profile_param, grid, fits, delta)
+    threshold = _threshold(delta, sigma, grid, fits, _fit_all, profile_param)
+    return _profile_result(profile_param, grid, fits, threshold)
 
 
 _PLANT_FORWARDABLE = _Forwardable.of(plant_profile_likelihood, calibrate_plant, "Plant.calibrate")
