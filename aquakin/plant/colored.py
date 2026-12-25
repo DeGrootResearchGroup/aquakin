@@ -55,6 +55,7 @@ from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
@@ -222,7 +223,7 @@ class ColoredJacobianManager:
     forward / adjoint / steady builder caches) for one :class:`Plant`. See the
     module docstring."""
 
-    def __init__(self, plant: Plant):
+    def __init__(self, plant: Plant | CompiledPlant):
         self.plant = plant
         # Colored-Jacobian root finder (built once, concretely, on the first
         # colored_jacobian=True solve): (root_finder, n_colors, ok). ``ok`` False

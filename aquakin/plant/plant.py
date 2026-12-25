@@ -47,6 +47,7 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.compiled import CompiledPlant, compile_plant
 from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.errors import (
     UnitsError,
@@ -82,6 +83,7 @@ from aquakin.plant.signal_bus import (
     validate_control_signals,
 )
 from aquakin.plant.solve_cache import (
+    PlantInputs,
     SolveCache,
     adopt_replaced_influents,
     check_settings,
@@ -91,6 +93,7 @@ from aquakin.plant.solve_cache import (
     settle_structure,
     structure_changed,
 )
+from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import (
@@ -114,8 +117,6 @@ from aquakin.plant.units import (
     unit_model,
 )
 from aquakin.plant.units_check import (
-    PlantUnitsReport,
-    check_plant_units,
     time_unit_errors,
     warn_unit_advisories,
 )
@@ -315,10 +316,10 @@ class Plant:
         # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
         # views onto it.
         self._solve_cache = SolveCache()
-        # The last concrete parameter vector's slices by unit (plant/engine.py).
-        self._params_unit_cache: tuple | None = None
+        self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
         self._copied_from: Plant | None = None
+        self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
 
     # ----- the layouts' entries, by the names the plant's modules read -------
 
@@ -367,6 +368,8 @@ class Plant:
         self._unit_order.append(unit.name)
         self._structure_changed()
 
+    compile = compile_plant
+    _solution_plant = solved_copy
     _structure_changed = structure_changed
     _settle_structure = settle_structure
 
@@ -631,54 +634,6 @@ class Plant:
             )
         )
         self._structure_changed()
-
-    def check_units(self, *, include_models: bool = True) -> PlantUnitsReport:
-        """Audit the plant's declared units for consistency, before solving.
-
-        The plant integrates every unit against one clock (:attr:`time_unit`),
-        converting each model's rates, each influent's times and flows and the
-        unit operations' built-in time constants to it, but it passes stream
-        concentrations between units unconverted, so a concentration mismatch
-        is silent. This compares the units the plant's parts *declare*:
-
-        - on a plant created without ``time_unit`` (deprecated), every kinetic
-          model's time unit (:attr:`CompiledModel.time_unit`), which must
-          agree, and a warning for a model whose time unit cannot be inferred;
-        - species whose concentration basis a unit's constants fix (e.g. a
-          settler's ``g/m3`` settling parameters) against the model's units;
-        - each model's rate-expression check (:meth:`CompiledModel.check_units`)
-          and a ``T`` condition with no temperature unit, as warnings.
-
-        Comparisons are scale-aware (``mg/L`` matches ``g/m3``; ``kg/m3`` does
-        not). Blank or unparseable units are skipped. Models that disagree on a
-        plant without ``time_unit`` also make :meth:`solve` raise
-        :class:`UnitsError`; everything else here is reported, not raised.
-        :meth:`check` includes this report.
-
-        Parameters
-        ----------
-        include_models : bool, default True
-            Also report each model's rate-expression findings as warnings.
-            Each model gets the full check, at the defaults of
-            :meth:`CompiledModel.check_units` (root and stoichiometry checks
-            on, acknowledged findings left out): a plant audit runs every
-            check, and a model's ``units_acknowledged:`` entries are how to
-            silence a finding. For its other options, call
-            ``model.check_units(...)`` on the model itself.
-
-        Returns
-        -------
-        PlantUnitsReport
-            ``errors`` / ``warnings`` lists of :class:`PlantUnitIssue`, ``ok``,
-            the plant ``time_unit`` and a ``summary()``.
-
-        Examples
-        --------
-        >>> plant = build_bsm2()
-        >>> print(plant.check_units().summary())
-        Plant units: OK (time unit: d)
-        """
-        return check_plant_units(self, include_models=include_models)
 
     def _default_translator(
         self, source_model, dest_unit, translator, src_label, dst_label
@@ -1035,6 +990,7 @@ class Plant:
 
     # The pre-solve check, a free function in :mod:`aquakin.plant.plant_check`.
     check = _plant_check.check
+    check_units = _plant_check.check_units
 
     # ----- steady state ----------------------------------------------------
     #

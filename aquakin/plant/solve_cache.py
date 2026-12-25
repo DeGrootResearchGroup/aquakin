@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
@@ -283,6 +283,50 @@ def plant_edited(plant) -> None:
     plant._solve_cache.invalidate()
     plant._colored.reset()
     plant._recycle.reset()
+
+
+class PlantInputs(NamedTuple):
+    """The record of everything a plant's structure and programs are built from."""
+
+    units: tuple
+    influents: tuple
+    structure: tuple
+    clock: tuple
+
+
+def plant_inputs(plant) -> PlantInputs:
+    """Record everything ``plant`` is built from, to find whether any of it changed.
+
+    Every input a compiled program or a layout depends on besides ``params`` and
+    the solver's settings: the units (:func:`~aquakin.plant.derived.unit_snapshot`),
+    the influents, the connections, the temperature model, the options, the
+    builder's parameter defaults and the clock.
+
+    Parameters
+    ----------
+    plant : Plant or CompiledPlant
+        The plant, its layouts settled.
+
+    Returns
+    -------
+    PlantInputs
+        Equal for the same plant exactly when none of them was edited, as far as
+        :func:`~aquakin.plant.derived.snapshot` sees.
+    """
+    return PlantInputs(
+        units=tuple((name, unit_snapshot(unit)) for name, unit in plant.units.items()),
+        influents=(
+            tuple((n, snapshot(s)) for n, s in plant.influents.items()),
+            tuple((n, snapshot(s)) for n, s in plant._influents_added.items()),
+        ),
+        structure=_structure_snapshot(plant),
+        clock=(
+            plant._declared_time_unit,
+            tuple(plant._insertion_order),
+            tuple(plant._parameter_defaults.items()),
+            plant._COLORED_MIN_STATES,
+        ),
+    )
 
 
 def record_settings(plant) -> None:

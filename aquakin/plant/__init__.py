@@ -46,6 +46,7 @@ from aquakin.plant.identifiability import (
     plant_profile_likelihood,
     plant_rank_sensor_sets,
 )
+from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.control import ExpressionController, PIController
 from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
 from aquakin.plant.cstr import Aeration, CSTRUnit, oxygen_saturation
@@ -223,6 +224,7 @@ __all__ = [
     "CSTRUnit",
     "CarbonFootprint",
     "ChlorineContactUnit",
+    "CompiledPlant",
     "ComponentBalance",
     "Connection",
     "CostFactors",
