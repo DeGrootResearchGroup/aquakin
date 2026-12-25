@@ -298,7 +298,8 @@ def profile_likelihood(
         p))`` with one output, the rise ``(N / 2) log(SSE / SSE_min)`` at which
         the interval is the exact one of a linear model. With several outputs or
         a prior the degrees of freedom come from one more fit, at the best grid
-        point.
+        point (not for a pool beside a ``fixed_total`` split, which no fit can
+        free as well: there the fitted quantities are counted).
     sweep : SweepConfig, optional
         How the grid is swept: by default a cold fit at the grid midpoint, a
         warm-started continuation outward from it, and up to two polish passes
@@ -428,7 +429,10 @@ def profile_likelihood(
 
     fits = _profile_sweep(grid, _guarded(_fit_point, profiled), sweep)
     name = profiled if profile_param is not None else f"ic[0].{profiled}"
-    threshold = _threshold(delta, sigma, grid, fits, _fit_all, name)
+    # A pool beside a fixed-total split cannot be freed: free_ic is one or the other.
+    beside_split = profile_ic is not None and free_ic is not None and free_ic.fixed_total
+    fit_all = None if beside_split else _fit_all
+    threshold = _threshold(delta, sigma, grid, fits, fit_all, name)
     return _profile_result(profiled, grid, fits, threshold)
 
 
@@ -511,11 +515,12 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> fl
         The caller's noise level.
     grid, fits : sequence
         The grid points and their fits (``None`` for a gap).
-    fit_all : callable
+    fit_all : callable or None
         ``fit_all(best, value) -> CalibrationResult``: the fit with the profiled
         quantity free as well, started from the best grid point's fit and value,
         with a Laplace posterior.
-        Only called when counting the fitted quantities is not enough.
+        Only called when counting the fitted quantities is not enough; ``None``
+        where no such fit can be made, and then they are counted.
     name : str
         The profiled quantity as a fit names it.
 
@@ -535,7 +540,7 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> fl
     best, value = min(good, key=lambda pair: pair[0].loss)
     problem = best._fit_record.problem
     N = np.asarray(problem.n_obs_per_output, dtype=float)
-    if problem.n_observed > 1 or noise.has_any_prior(problem):
+    if fit_all is not None and (problem.n_observed > 1 or noise.has_any_prior(problem)):
         full = fit_all(best, float(value))
         if name not in full.at_bound:
             ratios = full._noise_information.variance_ratio(N)
