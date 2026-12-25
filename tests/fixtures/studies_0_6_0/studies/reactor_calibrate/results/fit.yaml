@@ -1,0 +1,25 @@
+format: 1
+aquakin: 0.6.0
+fitted:
+  decay.k: 0.9986088061774568
+std: null
+loss: -6.902635214880982
+converged: true
+message: 'CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH'
+iterations: 2
+at_bound: {}
+sigma_estimate: null
+transforms:
+  decay.k: none
+std_unconstrained: null
+priors: {}
+log_likelihood: 4.145819615266964
+n_observations: 3
+n_estimated: 1
+observations_key: 4b5358828834e62488fab7368b3d23ab175e3a08
+prior_in_loss: false
+initial_pools: null
+joint_names: null
+models:
+  decay: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+files: []

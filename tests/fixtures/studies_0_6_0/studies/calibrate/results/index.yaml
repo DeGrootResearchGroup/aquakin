@@ -1,0 +1,45 @@
+kind: calibrate
+time_unit: d
+csv: standard
+tables:
+  covariance:
+    file: covariance.csv
+    layout: matrix
+    columns:
+    - decay.decay.k
+    rows: 1
+  fitted:
+    file: fitted.csv
+    layout: trajectory
+    columns:
+    - tank.A
+    rows: 4
+    t:
+    - 0.25
+    - 2.0
+    groups:
+      tank:
+      - A
+    units:
+      tank:
+        A: g/m³
+  data:
+    layout: trajectory
+    columns:
+    - tank.A
+    rows: 4
+    t:
+    - 0.25
+    - 2.0
+    groups:
+      tank:
+      - A
+    units:
+      tank:
+        A: g/m³
+files:
+- covariance.csv
+- fit.yaml
+- fitted.csv
+- parameters.yaml
+- statistics.yaml
