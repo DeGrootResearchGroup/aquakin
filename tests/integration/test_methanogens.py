@@ -270,3 +270,15 @@ def test_a_traced_state_is_not_checked(adm1, conditions):
         jax.jit(traced)(C)
     with pytest.warns(MethanogensNotGrowingWarning, match="ac has washed out"):
         traced(C)
+
+
+def test_a_plant_with_sensors_has_no_digester_and_does_not_crash():
+    """A sensor has no model. Looking for the digester used to read
+    ``unit.model.species_index`` on it and raise ``AttributeError``; now a
+    plant without a digester says so (BSM1 with the benchmark's sensors)."""
+    from aquakin.plant.bsm.bsm1 import build_bsm1_closed_loop
+
+    plant = build_bsm1_closed_loop(sensors="benchmark")
+    assert not any(is_digester(plant.units[name]) for name in plant.list_units())
+    with pytest.raises(NoDigesterError, match="This plant has no anaerobic digester"):
+        digester_unit_name(plant)
