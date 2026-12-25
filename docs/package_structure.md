@@ -420,6 +420,8 @@ aquakin/
 │   │   └── api.py                   # the public API's names, signatures and docstrings
 │   │
 │   ├── utils/
+│   │   ├── blas_threads.py          # limit_scipy_openblas: one thread for SciPy's
+│   │   │                            #   OpenBLAS, set once by aquakin/__init__.py
 │   │   ├── latex.py                 # AST -> LaTeX rate expressions
 │   │   ├── balance.py               # mass / electron (COD) conservation checks
 │   │   ├── units.py                 # currency-aware dimensional check of rate
