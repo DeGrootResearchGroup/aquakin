@@ -273,7 +273,9 @@ class ReusingKvaerno3(diffrax.Kvaerno3):
         gamma = diag[-1]
         # The factorization's own step size differs from h when it is reused;
         # CVODE's scaling of the correction for a stiff problem.
-        rescale = 2.0 / (1.0 + h / lu[2])
+        # A failed step is differentiated as a zero-length one: no 0 / 0 there.
+        same = h == lu[2]
+        rescale = 2.0 / (1.0 + jnp.where(same, 1.0, h / jnp.where(same, 1.0, lu[2])))
 
         def stage(carry, i):
             ks, worst, ok = carry
