@@ -527,7 +527,7 @@ removes it with its coefficients and any named expression only it used; a name t
 **Add** adds one, with a phase and units to check. Other blocks are edited in its YAML
 file. **Matrix** shows the model as a Petersen matrix to edit cell by cell; hover an
 outlined cell for why aquakin cannot read it. **Values** shows each coefficient's
-number, as saved, at the default parameters or the chosen set's.
+number, as saved, at the parameter values the flowsheet runs it with.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing unless it
 is valid. A model of the project is edited in its own file (written again without its
