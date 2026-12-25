@@ -78,7 +78,7 @@ load-bearing and easy to get wrong.
   seed's total and the seeded-density check. A model with no COD-carrying
   carried particulate falls back to all of them and warns once per build of
   the derived state, only where the density is read (a growing film or the
-  default seed); its location skips `_constants.USER_CALL_SKIP`.
+  default seed); its location skips `utils/user_frames.py` `USER_CALL_SKIP`.
   The thickness row/column of the coupling pattern
   is declared **dense**, because those couplings run through saturated Monod
   terms an AD probe cannot see. Validated against `L_f = mu_net/lambda` for a

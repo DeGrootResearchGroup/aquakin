@@ -1,0 +1,3 @@
+scenario,outcome,decay.decay.k,energy.aeration,energy.pumping,energy.mixing,energy.total,energy.per_m3
+fast,finished,2.0,0.0,0.0,1.2000000000000002,1.2000000000000002,0.11999999999998802
+slow,finished,0.5,0.0,0.0,1.2000000000000002,1.2000000000000002,0.11999999999998802
