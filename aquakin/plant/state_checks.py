@@ -119,12 +119,6 @@ def _reaction_points(plant, state, params, t, names) -> dict:
     return points
 
 
-def _temperatures(places) -> list:
-    """``places`` without their states and parameters, which the temperature
-    check does not read."""
-    return [(where, model, conditions, loc) for where, model, _, _, conditions, loc in places]
-
-
 def _held_temperatures(plant, params) -> dict:
     """``{unit name: place}`` of the digesters held at their own ``T``, as the
     temperature check takes them, on the scale of each one's model."""
