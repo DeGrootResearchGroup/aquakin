@@ -1,0 +1,148 @@
+"""BSM1 at the temperature its rate constants hold at.
+
+The benchmark's ASM1 constants hold at 15 degC (Alex et al. 2008). A model may
+read them there (``parameter_set="bsm"``, ``bsm2_asm1_model()``) or, as plain
+``asm1`` does, as values at 20 degC. With no temperature given every route is
+the published BSM1. With an influent temperature only a model that reads them
+at 15 degC gives the right rates, and plain ``asm1`` warns.
+"""
+
+import math
+import warnings
+
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.plant import InfluentExpression, Plant
+from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1, build_bsm1_closed_loop
+
+FEED = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+        "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}  # fmt: skip
+Q = 18446.0
+
+ROUTES = {
+    "asm1": lambda: aquakin.load_model("asm1"),
+    "bsm2_asm1_model": bsm2_asm1_model,
+    "parameter_set": lambda: aquakin.load_model("asm1", parameter_set="bsm"),
+}
+AT_15 = ["bsm2_asm1_model", "parameter_set"]
+
+
+def _plant(route, build=build_bsm1, T=None, **options):
+    model = ROUTES[route]()
+    plant = build(model, use_takacs=False, **options)
+    plant.add_influent("feed", model.influent(FEED, Q=Q, T=T))
+    return plant
+
+
+def _derivative(plant):
+    """The right-hand side at a developed sludge, where every rate acts."""
+    sludge = {"XB_H": 2500.0, "XB_A": 150.0, "XS": 50.0, "SS": 1.0, "SNH": 2.0, "SNO": 8.0,
+              "SO": 1.0, "SND": 0.7, "XND": 3.5, "SALK": 4.0}  # fmt: skip
+    tanks = {f"tank{i}": sludge for i in range(1, 6)}
+    return np.asarray(plant.derivative(plant.state_from_named(tanks, base=plant.initial_state())))
+
+
+def _ammonia(plant):
+    result = plant.steady_state()
+    assert bool(result.converged)
+    return plant.named_state(result.state)["tank5"]["SNH"]
+
+
+@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])
+@pytest.mark.parametrize("route", AT_15)
+def test_bsm1_is_the_same_by_every_route_without_an_influent_temperature(route, build):
+    np.testing.assert_array_equal(_derivative(_plant(route, build)), _derivative(_plant("asm1", build)))
+
+
+@pytest.mark.parametrize("celsius", [10.0, 15.0, 20.0])
+def test_the_two_models_that_read_the_constants_at_15_degrees_agree_at_any_temperature(celsius):
+    first, second = (_derivative(_plant(route, T=273.15 + celsius)) for route in AT_15)
+    np.testing.assert_allclose(first, second, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("route", AT_15)
+def test_the_nitrifiers_grow_at_the_published_rate_at_15_degrees_and_slower_below(route):
+    """At the plant's own parameters and tank temperature, the maximum growth
+    rate the model uses is the published 0.5 1/d; at 10 degC it is that times
+    exp(-5 ln(theta))."""
+    plant = _plant(route)
+    model, tank = plant.units["tank5"].model, plant.units["tank5"]
+    muA = float(plant.default_parameters()[plant.parameter_index("asm1.muA")])
+    index = model.param_index["muA"]
+    ((ln_theta, ref_T),) = [(s, r) for i, s, r, _ in model.temperature_corrections if i == index]
+
+    def growth(kelvin):
+        return muA * math.exp(ln_theta * (kelvin - ref_T))
+
+    assert growth(tank.conditions["T"]) == pytest.approx(0.5, rel=1e-12)
+    reaction = model.reaction_names.index("aerobic_growth_autotrophs")
+    C, params = model.default_concentrations(), model.default_parameters()
+    cold, warm = (
+        float(model.rates(C, params, {"T": np.asarray([T])}, 0)[reaction]) for T in (283.15, 288.15)
+    )
+    assert cold / warm == pytest.approx(growth(283.15) / growth(288.15), rel=1e-12)
+
+
+@pytest.fixture(scope="module")
+def plain_ammonia():
+    """Plain ``asm1`` without a temperature: the published BSM1
+    (``test_bsm1_parameters.py`` checks it against the report)."""
+    return _ammonia(_plant("asm1"))
+
+
+@pytest.mark.parametrize("route", AT_15)
+def test_the_steady_state_is_the_published_one_with_and_without_a_feed_at_15_degrees(
+    route, plain_ammonia
+):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ParameterSetWarning)
+        plant = _plant(route, T=288.15)
+    assert _ammonia(plant) == pytest.approx(plain_ammonia, rel=1e-8)
+    assert _ammonia(_plant(route)) == pytest.approx(plain_ammonia, rel=1e-8)
+
+
+# --- plain asm1 with an influent temperature ----------------------------------
+
+
+@pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])
+def test_plain_asm1_warns_when_the_influent_carries_a_temperature(build):
+    with pytest.warns(aquakin.ParameterSetWarning, match='parameter_set="bsm"') as caught:
+        plant = _plant("asm1", build, T=288.15)
+    (warning,) = [w for w in caught if w.category is aquakin.ParameterSetWarning]
+    message = str(warning.message)
+    assert "influent 'feed' carries a temperature" in message
+    assert "hold at 15 °C" in message and "values at 20 °C" in message
+    assert warning.filename == __file__  # names the caller's line, not aquakin's
+    # Warned about, not corrected: the plant runs as it was asked to.
+    assert plant.units["tank5"].conditions == {"T": 293.15}
+
+
+def test_an_influent_of_expressions_warns_too():
+    model = aquakin.load_model("asm1")
+    plant = build_bsm1(model)
+    with pytest.warns(aquakin.ParameterSetWarning, match="influent 'feed'"):
+        plant.add_influent("feed", InfluentExpression(model, Q=Q, T="288.15 + 2*sin(2*pi*t)", composition=FEED))
+
+
+def test_nothing_warns_where_the_temperature_is_right_or_absent():
+    """A feed without a temperature, and a plant that runs the model's own
+    constants."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ParameterSetWarning)
+        _plant("asm1")
+        asm1 = aquakin.load_model("asm1")
+        tank = Plant("works", time_unit="d")
+        tank.add_unit(aquakin.CSTRUnit("tank", asm1, volume=1000.0, input_port_names=["in"],
+                                       conditions={"T": 293.15}))  # fmt: skip
+        tank.add_influent("feed", asm1.influent(FEED, Q=Q, T=288.15), to="tank.in")
+
+
+def test_the_set_is_not_written_twice_in_a_flowsheet():
+    """A model loaded with the set has the benchmark's values as its own, so the
+    flowsheet names the set and lists none of them."""
+    spec = _plant("parameter_set").to_spec()
+    assert spec["models"]["asm1"]["parameter_set"] == "bsm"
+    assert "parameters" not in spec["models"]["asm1"]
+    assert Plant.from_spec(spec).units["tank5"].conditions == {"T": 288.15}

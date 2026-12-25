@@ -59,6 +59,13 @@ print("converged:", ss.converged, "after", round(ss.time), "days")
 % invisible-code-block: python
 %     assert bool(ss.converged) and round(ss.time) == 145
 
+The benchmark's rate constants hold at 15 °C. Without a temperature they apply
+as published. **To run BSM1 at a temperature, load the model with the
+benchmark's set**, which records it:
+`model = aquakin.load_model("asm1", parameter_set="bsm")`, for the plant and its
+influent. Plain `asm1` reads the same constants as 20 °C values, so with an
+influent that carries a temperature `T` its rates are wrong, and it warns.
+
 Reconstruct the clarified effluent from that run and read its quality:
 
 ```python

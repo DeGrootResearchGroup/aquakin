@@ -51,9 +51,9 @@ parameters it changes ([Inheriting a model](model_format.md#inheriting-a-model-e
 Each model carries a fingerprint of its content, and reading a flowsheet whose
 model has changed since it was written warns. A model's entry may also list
 `parameters:`, the plant's defaults for some of the model's parameters in place
-of the model's own: a BSM1 plant (`build_bsm1`) runs the shipped `asm1` with the
-benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
-{muH: 4.0, KS: 10.0, ...}}`. A name the model does not have is refused.
+of the model's own: `build_bsm1(load_model("asm1"))` writes the benchmark's set
+as `asm1: {source: shipped, sha256: ..., parameters: {muH: 4.0, KS: 10.0,
+...}}`. A name the model does not have is refused.
 `parameter_set: koch_2000` loads the model with a published set, below `parameters:`.
 
 A time-varying influent is kept as a table file beside the flowsheet (columns
@@ -515,8 +515,8 @@ you edit and lists any errors.
 
 The **Model** tab shows a model the flowsheet uses. Its **Parameter set** is
 the published set the flowsheet loads it with, listed with the temperature its
-values hold at. The tab names any parameter the flowsheet has its own value for
-(BSM1's project does), and **Use the set's values** removes those.
+values hold at. The tab names any parameter the flowsheet has its own value for,
+and **Use the set's values** removes those.
 
 The model's species, reactions and parameters can be edited. An error appears
 under a field as you leave it, and an edited expression lists the names it

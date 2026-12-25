@@ -714,15 +714,26 @@ def test_a_model_without_comments_or_made_from_a_shipped_one_has_no_warning(bsm1
     ed, _, _ = bsm1
     ed.open_model("asm1")
     draft = _draft(ed)
-    draft["parameters"][0]["value"] = "5.0"
+    draft["parameters"][0]["description"] = "growth"
     ed.apply_model(draft)
     assert ed.state.model_dialog_new and ed.state.model_dialog_warning == ""
     ed.answer_model_dialog("save", "asm1_bsm1")
     draft = _draft(ed)  # now asm1_bsm1, a file written without comments
-    draft["parameters"][0]["value"] = "4.0"
+    draft["parameters"][0]["description"] = "growth rate"
     ed.apply_model(draft)
     assert not ed.state.model_dialog_open and ed.state.model_dialog_warning == ""
     assert ed.state.message.startswith("saved model asm1_bsm1")
+
+
+def test_editing_a_constant_the_flowsheets_set_gives_says_the_set_replaces_it(bsm1):
+    """A new BSM1 project loads ``asm1`` with the benchmark's set."""
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    muH = next(p for p in draft["parameters"] if p["name"] == "muH")
+    muH["value"] = "5.0"
+    ed.apply_model(draft)
+    assert "parameter set 'bsm', which gives muH its own value" in ed.state.model_dialog_warning
 
 
 # -- species -------------------------------------------------------------------

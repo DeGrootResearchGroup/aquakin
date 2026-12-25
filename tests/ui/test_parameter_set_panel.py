@@ -11,6 +11,7 @@ from trame.app import get_server
 
 import aquakin
 from aquakin_ui.app import Editor
+from tests.helpers import write_benchmark_values_as_own
 
 from .conftest import PROJECTS
 from .inprocess import InProcessWorker
@@ -20,9 +21,11 @@ _names = itertools.count()
 
 @pytest.fixture
 def bsm1(tmp_path):
-    """An editor on a copy of the BSM1 project, its model open in the panel."""
+    """An editor on a BSM1 flowsheet that lists its own values for ``asm1``
+    and names no set, its model open in the panel."""
     path = tmp_path / "flowsheet.yaml"
     path.write_bytes((PROJECTS / "bsm1" / "flowsheet.yaml").read_bytes())
+    write_benchmark_values_as_own(path)
     server = get_server(name=f"aquakin-ui-sets-{next(_names)}", client_type="vue3")
     worker = InProcessWorker()
     ed = Editor(server, worker=worker, path=path)
@@ -171,3 +174,12 @@ def test_without_a_model_open_a_choice_does_nothing(tmp_path):
     ed.choose_parameter_set("bsm")
     ed.use_set_values()
     assert ed._history == []
+
+
+def test_a_new_bsm1_project_shows_the_benchmarks_set_with_nothing_in_its_place():
+    server = get_server(name=f"aquakin-ui-sets-{next(_names)}", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=PROJECTS / "bsm1" / "flowsheet.yaml")
+    ed.open_model("asm1")
+    assert ed.state.model_set == "bsm"
+    assert ed.state.model_set_info["temperature"] == "at 15 degC"
+    assert ed.state.model_set_replaced == []
