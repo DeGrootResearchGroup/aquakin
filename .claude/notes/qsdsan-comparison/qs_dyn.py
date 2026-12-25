@@ -2,7 +2,7 @@ import json,sys,os,warnings; warnings.filterwarnings('ignore')
 import numpy as np, qsdsan as qs, exposan
 from qsdsan import process_models as pc, unit_operations as su, WasteStream, System
 from cases import *
-D=os.path.dirname(exposan.__file__); w=sys.argv[1]
+D=os.path.dirname(exposan.__file__); w=sys.argv[1] if len(sys.argv)>1 else ""
 def asm1(bsm):
     c=pc.create_asm1_cmps()
     if bsm: c.S_ALK.i_charge=-1/12; c.S_NO.i_charge=-1/14; c.S_NH.i_charge=1/14
