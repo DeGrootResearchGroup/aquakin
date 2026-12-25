@@ -1,22 +1,53 @@
-"""Checks of a state a plant solver returns as its answer.
+"""Checks of what a plant solver is given and of the state it returns.
 
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
 each check warns about a state the model is not meant to reach (a store past
 its declared maximum; a digester whose methane producers are not growing; a
-mineral that had no solid to grow on), and none changes a number.
+mineral that had no solid to grow on). :func:`check_solve_start` checks what a
+solve or a steady state is given, and :func:`plant_warnings` says the same
+without a solve. None changes a number.
 """
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 
-from aquakin.core.methanogens import warn_not_growing_producers
+from aquakin.core.methanogens import (
+    temperature_blind_digesters,
+    warn_not_growing_producers,
+    warn_temperature_blind_digesters,
+)
 from aquakin.core.populations import warn_past_store_limits
+from aquakin.core.temperature import from_kelvin
+from aquakin.core.tracing import is_traced
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
+from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
+
+
+def check_solve_start(plant, params) -> None:
+    """Check what a dynamic solve or a steady state is given, before it
+    runs: the temperature of each digester held at its own ``T``. It reads the
+    parameters only and assembles no stream, so it costs a solve nothing to
+    speak of. Traced parameters have no value to check and are skipped; concrete
+    ones are read outside any trace the solve runs in (a ``jax.jit`` around it),
+    where even a constant would be traced.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with its layouts built.
+    params : array_like
+        The full plant parameter vector.
+    """
+    if is_traced(params):
+        return
+    with jax.ensure_compile_time_eval():
+        warn_temperature_blind_digesters(_held_temperatures(plant, params).values())
 
 
 def check_returned_state(
@@ -64,7 +95,8 @@ def check_returned_state(
 def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     """:func:`~aquakin.core.methanogens.warn_not_growing_producers` over the
     plant's digesters (:func:`~aquakin.plant.biogas.is_digester`), each at the
-    point its own rates run at."""
+    point its own rates run at, and the temperature of those that follow their
+    feed, which only the returned state shows."""
     names = [
         n
         for n in plant._unit_order
@@ -75,6 +107,10 @@ def _check_digesters(plant, state, params, t, stacklevel: int) -> None:
     points = _reaction_points(plant, state, params, t, names)
     places = [(f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names]
     warn_not_growing_producers("plant steady state", places, stacklevel=stacklevel + 1)
+    held = _held_temperatures(plant, params)  # checked before the solve
+    warn_temperature_blind_digesters(
+        (f"unit '{n}'", plant.units[n].model, points[n][2], 0) for n in names if n not in held
+    )
 
 
 def _reaction_points(plant, state, params, t, names) -> dict:
@@ -98,3 +134,29 @@ def _reaction_points(plant, state, params, t, names) -> dict:
     if streamed:
         points.update(unit_terms_at(plant, t, state, params, streamed, reaction_point_term))
     return points
+
+
+def _held_temperatures(plant, params) -> dict:
+    """``{unit name: place}`` of the digesters held at their own ``T``, as the
+    temperature check takes them, on the scale of each one's model."""
+    places = {}
+    for name in plant._unit_order:
+        unit = plant.units[name]
+        model = unit_model(unit)
+        if model is None or not is_digester(unit):
+            continue
+        if isinstance(unit, StaticReactionTemperatureUnit):
+            T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params))
+            if T is not None:
+                T = from_kelvin(T, model_temperature_scale(model))
+                places[name] = (f"unit '{name}'", model, {"T": T}, 0)
+    return places
+
+
+def plant_warnings(plant) -> list[str]:
+    """What a solve of ``plant`` at its default parameters would warn about that
+    can be told without solving it, for ``Plant.check``: the temperature of a
+    digester held at its own ``T``."""
+    held = _held_temperatures(plant, plant.default_parameters())
+    message = temperature_blind_digesters(held.values())
+    return [message] if message else []

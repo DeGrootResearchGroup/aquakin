@@ -1815,7 +1815,7 @@ def check_spec(spec, *, base_dir=None) -> dict:
         an ``"error"`` being two declared units that disagree, which makes a
         solve wrong; ``warnings`` name the evaluation roles, ``effluent`` and
         ``wastage``, that a plant with an activated-sludge reactor does not
-        name in its ``streams:``), or
+        name in its ``streams:``, after :attr:`PlantCheck.warnings`), or
         ``{"ok": False, "error": message, "type": class name}`` when it does
         not (see :func:`~aquakin.plant.errors.error_reply`).
     """
@@ -1840,7 +1840,8 @@ def check_spec(spec, *, base_dir=None) -> dict:
             {"severity": i.severity, "where": i.where, "detail": i.detail}
             for i in result.unit_issues
         ],
-        "warnings": [
+        "warnings": list(result.warnings)
+        + [
             f"no stream is named '{role}': name it under streams: for an evaluation "
             f"to report the {_ROLE_FIGURES[role]}"
             for role in missing_roles(plant)

@@ -119,6 +119,13 @@ None beyond the fit above.
   the feed's protein is positive and that the predicted ammonium is near the
   measured one.
 - Verified on the benchmark's steady state only, at 35 °C.
+- **The kinetic constants are the 35 °C values whatever `T` is.** Only the
+  acid-base, Henry and gas constants follow it. A cooler digester then has less
+  free ammonia to inhibit its acetate consumers, so they even grow about 25 %
+  faster at 25 °C. A digester more than 5 °C from 35 °C therefore raises a
+  `DigesterTemperatureWarning`, in a solve, in a steady state and in the
+  `warnings` of `plant.check()`. For another temperature, set the rate constants
+  yourself.
 - A steady state whose acetate or hydrogen consumers are not growing is a
   digester that has failed, and the steady solvers warn with a
   `MethanogensNotGrowingWarning` naming them and the pH. A feed built by hand

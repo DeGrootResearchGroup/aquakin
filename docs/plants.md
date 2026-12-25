@@ -548,7 +548,7 @@ It checks that, on a plant created without `time_unit`, the kinetic models
 agree on their time unit; that a unit with a fixed concentration basis gets it
 from its model; and that each model passes its own `model.check_units()`.
 Comparisons account for scale (`mg/L` matches `g/m3`; `kg/m3` does not).
-`plant.check()` adds wiring problems (an unconnected port) to this report.
+`plant.check()` adds wiring problems (an unconnected port) and advice (`.warnings`).
 
 In brief, the conversions are:
 

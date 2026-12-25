@@ -76,6 +76,10 @@ class PlantCheck:
         batch-fed SBR given flow outside its fill phases, or the wrong flow in
         them), one message each. **Errors**: :meth:`Plant.solve` refuses the
         same inlets over the same span.
+    warnings : list[str]
+        What a solve would warn about that can be told without solving (a
+        digester far from the temperature its kinetics hold at). Not errors:
+        they leave :attr:`ok` as it is.
     """
 
     unfed_ports: list = field(default_factory=list)
@@ -85,6 +89,7 @@ class PlantCheck:
     wiring_errors: list = field(default_factory=list)
     schedule_errors: list = field(default_factory=list)
     inlet_flow_errors: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
 
     @property
     def unit_errors(self) -> list:
@@ -125,6 +130,8 @@ class PlantCheck:
         for issue in self.unit_issues:
             if issue.severity != "error":
                 lines.append(f"  units ({issue.severity}): [{issue.where}] {issue.detail}")
+        for message in self.warnings:
+            lines.append(f"  warning: {message}")
         return "\n".join(lines)
 
 

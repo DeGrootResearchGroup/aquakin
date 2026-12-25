@@ -33,6 +33,7 @@ measurements are on issue #1851.
 from __future__ import annotations
 
 import warnings
+import weakref
 from dataclasses import dataclass
 
 import numpy as np
@@ -41,6 +42,7 @@ from aquakin.core.populations import WASHED_OUT_FRACTION, Population
 from aquakin.core.positivity import limited_rates
 from aquakin.core.tracing import is_traced
 from aquakin.utils.composition import composition_table
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: Methane's carbon per COD, g C / g COD: one mole carries 12 g C and 64 g COD.
 METHANE_C_PER_COD = 12.0 / 64.0
@@ -58,6 +60,25 @@ GROWTH_TO_DECAY_FLOOR = 1.0 / 30.0
 class MethanogensNotGrowingWarning(UserWarning):
     """A digester's returned steady state has a methane-producing population
     that is not growing: washed out, or formed far slower than it decays."""
+
+
+#: How far (degrees, kelvin or Celsius alike) a digester may run from its model's
+#: default temperature before kinetics that do not follow the temperature are
+#: worth a warning. Mesophilic digesters run at about 30 to 40 °C.
+DIGESTER_TEMPERATURE_MARGIN = 5.0
+
+#: How far below its default temperature (degrees) a model's growth rates are
+#: probed to tell whether they follow the temperature.
+TEMPERATURE_PROBE = 10.0
+
+#: A growth rate that changes by less than this fraction between the two
+#: temperatures does not follow the temperature.
+UNCHANGED_RATE_RTOL = 0.01
+
+
+class DigesterTemperatureWarning(UserWarning):
+    """A digester runs well away from the temperature its model's kinetic
+    constants hold at, and the kinetics do not follow the temperature."""
 
 
 def methane_species(model) -> tuple[str, ...]:
@@ -244,3 +265,119 @@ def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
         MethanogensNotGrowingWarning,
         stacklevel=stacklevel + 1,
     )
+
+
+#: ``temperature_blind_producers`` of each model asked about, by ``id``: a weak
+#: reference to the model, what the answer was worked out from, and the answer.
+#: The rates run uncompiled, which takes most of a second, and a plant asks at
+#: every solve.
+_BLIND: dict[int, tuple] = {}
+
+
+def temperature_blind_producers(model) -> tuple[Population, ...]:
+    """The methane producers of ``model`` whose growth does not follow the
+    temperature.
+
+    Read from the rates rather than from the declared temperature corrections,
+    so a model that writes its temperature factor in the rate expressions counts
+    as following the temperature. The growth rates are compared at the model's
+    default state and parameters, between its default ``T`` and
+    :data:`TEMPERATURE_PROBE` below it, so the answer belongs to the model and is
+    worked out once, and again if its defaults are edited. It is per population
+    because one can change for another reason: in ``adm1`` the acid constant of
+    ammonium follows ``T``, so less free ammonia inhibits the acetate consumers
+    of a cooler digester, though no kinetic constant changes.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        A model with a ``T`` condition.
+
+    Returns
+    -------
+    tuple of Population
+        Each producer whose growth changes by less than
+        :data:`UNCHANGED_RATE_RTOL`. One that does not grow at the default state
+        is left out: it cannot be compared.
+    """
+    C, params = model.default_concentrations(), model.default_parameters()
+    default = model.default_conditions()
+    defaults = (C, params, *(default.fields[k] for k in sorted(default.fields)))
+    basis = tuple(np.asarray(v).tobytes() for v in defaults)
+    known = _BLIND.get(id(model))
+    if known is not None and known[0]() is model and known[1] == basis:
+        return known[2]
+    stoich = np.asarray(model.compute_stoich(params))
+    T = float(np.asarray(default.fields["T"]).ravel()[0]) - TEMPERATURE_PROBE
+    cooler, reference = (
+        np.asarray(model.rates(C, params, conditions.fields, 0))
+        for conditions in (default.with_(T=T), default)
+    )
+    blind = []
+    for pop in methane_producers(model):
+        forms = np.maximum(stoich[:, model.species_index[pop.biomass]], 0.0)
+        growth = float(forms @ reference)
+        if growth > 0.0 and abs(float(forms @ cooler) / growth - 1.0) < UNCHANGED_RATE_RTOL:
+            blind.append(pop)
+    key = id(model)
+    _BLIND[key] = (weakref.ref(model, lambda _: _BLIND.pop(key, None)), basis, tuple(blind))
+    return tuple(blind)
+
+
+def temperature_blind_digesters(places) -> str | None:
+    """What :class:`DigesterTemperatureWarning` says about the digesters that run
+    more than :data:`DIGESTER_TEMPERATURE_MARGIN` from their model's default
+    ``T`` while a methane producer's growth does not follow the temperature.
+
+    Parameters
+    ----------
+    places : iterable of (str, CompiledModel, dict, int)
+        ``(where, model, conditions, loc_idx)`` for each digester: where it is
+        as the message names it, its model, the condition arrays its rates run
+        at and the location in them. One whose ``T`` is traced is skipped.
+
+    Returns
+    -------
+    str or None
+        The message, ``None`` when there is nothing to say.
+    """
+    parts = []
+    for where, model, conditions, loc in places:
+        default = model.default_conditions().fields
+        if "T" not in default or "T" not in conditions or is_traced(conditions["T"]):
+            continue
+        reference = float(np.asarray(default["T"]).ravel()[0])
+        running = np.asarray(conditions["T"], dtype=float).ravel()
+        T = float(running[loc if running.size > 1 else 0])
+        if abs(T - reference) <= DIGESTER_TEMPERATURE_MARGIN:
+            continue
+        blind = temperature_blind_producers(model)
+        if blind:
+            names = ", ".join(p.name for p in blind)
+            parts.append(
+                f"{where} runs at T = {T:g}, but the growth of its methane producers ({names}) is "
+                f"that of T = {reference:g} in model '{model.name}'"
+            )
+    if not parts:
+        return None
+    return (
+        f"A digester's biology does not follow its temperature: {'; '.join(parts)}. A real "
+        "digester slows down when it cools and can fail. Set the rate constants for the "
+        "temperature yourself, or do not read the result as one for that temperature. This "
+        "check does not see rate constants you set; once you have, silence it with "
+        "warnings.filterwarnings('ignore', category=aquakin.DigesterTemperatureWarning)."
+    )
+
+
+def warn_temperature_blind_digesters(places) -> None:
+    """Warn with :class:`DigesterTemperatureWarning` what
+    :func:`temperature_blind_digesters` finds in ``places``, attributed to the
+    first line outside this package."""
+    message = temperature_blind_digesters(places)
+    if message:
+        warnings.warn(
+            message,
+            DigesterTemperatureWarning,
+            stacklevel=2,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
