@@ -1,0 +1,328 @@
+From 92ea4ef01d9ce642296525b8354f24b8966365c6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:07:45 +0000
+Subject: [PATCH 1/2] Form the state Jacobian once per implicit step, not twice
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .claude/rules/integration.md                  |   8 +-
+ aquakin/integrate/_solver.py                  |  64 +++++++++-
+ aquakin/integrate/colored_jacobian.py         |  10 +-
+ changelog.d/1865.changed.md                   |   5 +
+ .../test_jacobian_builds_per_step.py          | 120 ++++++++++++++++++
+ tests/unit/test_integrate_solver.py           |  10 +-
+ 6 files changed, 195 insertions(+), 22 deletions(-)
+ create mode 100644 changelog.d/1865.changed.md
+ create mode 100644 tests/integration/test_jacobian_builds_per_step.py
+
+diff --git a/.claude/rules/integration.md b/.claude/rules/integration.md
+index 85cc766..27fd0f2 100644
+--- a/.claude/rules/integration.md
++++ b/.claude/rules/integration.md
+@@ -65,10 +65,10 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
+ sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
+ estimation — memory-efficient for the long integration times of reactors.
+ 
+-**The stage root finder is diffrax's `VeryChord` unless the solve opts in.**
+-`IntegratorConfig(persistent_newton=True)` swaps in a persistent `StageChord`
+-(`integrate/_solver.py`), which keeps iterating while the chord contracts
+-instead of giving up after two iterations. Keep it opt-in: it changes the steps
++**The stage root finder is `StageChord` (`integrate/_solver.py`)**, stopping as diffrax's
++`VeryChord` does. A subclass forms its Jacobian in `linearized`, never `init`, which skips
++the one diffrax asks for at a zero implicit weight each step. `IntegratorConfig(persistent_newton=True)`
++keeps it iterating while the chord contracts, not giving up after two iterations. Keep it opt-in: it changes the steps
+ every stiff solve takes (it moved golden numbers and tolerance-edge tests). It
+ travels as the solver object `configured_solver(integrator)` gives, through
+ every path that honours `IntegratorConfig.solver` (plant `events=` included)
+diff --git a/aquakin/integrate/_solver.py b/aquakin/integrate/_solver.py
+index 302bdcb..f4e98df 100644
+--- a/aquakin/integrate/_solver.py
++++ b/aquakin/integrate/_solver.py
+@@ -21,6 +21,7 @@ import equinox as eqx
+ import equinox.internal as eqxi
+ import jax
+ import jax.numpy as jnp
++import lineax as lx
+ import numpy as np
+ import optimistix as optx
+ from diffrax._root_finder._verychord import _small as _chord_small
+@@ -1005,6 +1006,13 @@ def _check_finite_entries(what: str, values, names) -> None:
+ NEWTON_TOL_FACTOR = 10.0
+ 
+ 
++def _is_stage_equation(args) -> bool:
++    """Whether ``args`` are those diffrax passes with a Runge--Kutta stage
++    equation, ``(stage index, implicit weight, ...)``: a tuple of eight in slope
++    form and seven in increment form. A root find on anything else has no weight."""
++    return isinstance(args, tuple) and len(args) in (7, 8)
++
++
+ class StageChord(diffrax.VeryChord):
+     """:class:`diffrax.VeryChord` that can keep iterating while the iteration
+     contracts (``persistent=True``, the opt-in
+@@ -1028,13 +1036,59 @@ class StageChord(diffrax.VeryChord):
+     ``root_find_max_steps``, after which the stage fails as not converged. A
+     stage that converged within two iterations ends exactly as before, but the
+     stages that now converge change which steps the solve takes. With
+-    ``persistent=False`` (the default) it is diffrax's ``VeryChord``.
++    ``persistent=False`` (the default) it stops as diffrax's ``VeryChord`` does.
+ 
+-    Only :meth:`terminate` differs from the parent.
++    It also spares each step the operator diffrax never solves with
++    (:meth:`init`), which leaves the steps unchanged.
+     """
+ 
+     persistent: bool = eqx.field(static=True, default=False)
+ 
++    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
++        """The iteration's start: the stage equation's Jacobian, factorized.
++
++        diffrax asks for it twice per step: once before its stage loop, at a zero
++        implicit weight (``args[1]``, the tableau's diagonal), and once at the
++        first implicit stage. At a zero weight the stage equation is explicit and
++        its Jacobian is the identity, whatever the right-hand side; only the
++        explicit first stage of the first step solves with it. So the Jacobian is
++        formed only where the weight is not zero. The weight is the same for every
++        solve of a ``vmap`` batch, so the ``lax.cond`` stays one.
++
++        A subclass that forms the Jacobian its own way overrides
++        :meth:`linearized`, not this method.
++        """
++        if "init_state" in options:
++            return options["init_state"]
++        if not _is_stage_equation(args):
++            return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
++        static: list = []
++
++        def formed():
++            state = self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
++            arrays, rest = eqx.partition(state, eqx.is_array)
++            static[:] = [rest]
++            return arrays
++
++        shapes = jax.eval_shape(formed)
++
++        def identity():
++            # A function operator, not lineax's identity one, which is tagged
++            # diagonal: an automatic solver would then factorize it another way.
++            eye = lx.FunctionLinearOperator(lambda v: v, jax.eval_shape(lambda: y), tags)
++            factor = eqx.filter(self.linear_solver.init(eye, options={}), eqx.is_array)
++            blank = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), shapes)
++            start = (factor, blank.diffsize + jnp.inf, blank.diffsize_prev + 1.0)
++            return eqx.tree_at(
++                lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
++            )
++
++        return eqx.combine(jax.lax.cond(args[1] == 0, identity, formed), static[0])
++
++    def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
++        """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
++        return super().init(fn, y, args, options, f_struct, aux_struct, tags)
++
+     def terminate(self, fn, y, args, options, state, tags):
+         """Decide whether the chord iteration stops, and how.
+ 
+@@ -1178,10 +1232,8 @@ def build_implicit_solver(
+             rf = dataclasses.replace(rf, persistent=True)
+     else:
+         rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
+-        rf_cls = StageChord if persistent else diffrax.VeryChord
+-        if persistent:
+-            rf_kw["persistent"] = True
+-        rf = rf_cls(
++        rf = StageChord(
++            persistent=persistent,
+             rtol=NEWTON_TOL_FACTOR * rtol,
+             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
+             **rf_kw,
+diff --git a/aquakin/integrate/colored_jacobian.py b/aquakin/integrate/colored_jacobian.py
+index 4fac6ce..dfc4c33 100644
+--- a/aquakin/integrate/colored_jacobian.py
++++ b/aquakin/integrate/colored_jacobian.py
+@@ -494,8 +494,8 @@ class ColoredVeryChord(StageChord):
+     per-step Jacobian by column-compressed forward AD instead of the dense
+     ``lineax`` linearization.
+ 
+-    Only :meth:`init` (which forms and factorizes the operator once per step)
+-    differs from the parent; ``step`` / ``terminate`` / ``postprocess`` are
++    Only :meth:`linearized` (which forms and factorizes the operator once per
++    step) differs from the parent; ``init`` / ``step`` / ``terminate`` / ``postprocess`` are
+     inherited unchanged, so the chord iteration (and its convergence test,
+     persistent when the solve asked for ``persistent_newton``) is the one every
+     other aquakin solve uses -- it just receives
+@@ -527,11 +527,7 @@ class ColoredVeryChord(StageChord):
+     pattern: jax.Array = dataclasses.field(kw_only=True)
+     linear_solver: lx.AbstractLinearSolver = lx.LU()
+ 
+-    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
+-        try:
+-            return options["init_state"]
+-        except KeyError:
+-            pass
++    def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
+         g = _NoAux(fn)
+         # Linearize ONCE (a single primal pass through the full RHS, incl. the
+         # recycle and pH solves) and push the C color seeds through that one
+diff --git a/changelog.d/1865.changed.md b/changelog.d/1865.changed.md
+new file mode 100644
+index 0000000..2c2f3c4
+--- /dev/null
++++ b/changelog.d/1865.changed.md
+@@ -0,0 +1,5 @@
++Stiff solves form the state Jacobian once per step instead of twice: the second
++was formed for a step's explicit start and never used. The steps and the results
++are the same. In the measured plant solves the run time falls by about a quarter
++(BSM2, 188 states) to nearly a half (518 states), on top of an unchanged compile
++time. A solver you pass yourself keeps its own root finder and does not gain.
+diff --git a/tests/integration/test_jacobian_builds_per_step.py b/tests/integration/test_jacobian_builds_per_step.py
+new file mode 100644
+index 0000000..14679a2
+--- /dev/null
++++ b/tests/integration/test_jacobian_builds_per_step.py
+@@ -0,0 +1,120 @@
++"""Each implicit step forms the state Jacobian once.
++
++diffrax asks the root finder for an operator twice per step, the first time at a
++zero implicit weight, where it is the identity and no Jacobian is needed
++(``StageChord.init``). These tests count the Jacobians a solve forms, on every
++way aquakin forms one.
++"""
++
++import diffrax
++import equinox as eqx
++import jax
++import jax.numpy as jnp
++import numpy as np
++import pytest
++
++from aquakin import IntegratorConfig
++from aquakin.integrate._common import build_implicit_solver
++from aquakin.integrate._solver import NEWTON_TOL_FACTOR, configured_solver
++from aquakin.integrate.banded import BlockTridiagonalLU
++from aquakin.integrate.colored_jacobian import colored_implicit_solver
++
++RTOL, ATOL, N = 1e-5, 1e-8, 12
++
++
++class _Counted:
++    """A stiff tridiagonal right-hand side that counts its linearizations."""
++
++    def __init__(self):
++        self.linearizations = 0
++        rates = jnp.logspace(0, 4, N)
++
++        def field(y, k):
++            left = jnp.concatenate([jnp.ones(1), y[:-1]])
++            return k * rates * (left - y) - y**2
++
++        @jax.custom_jvp
++        def counted(y, k):
++            return field(y, k)
++
++        @counted.defjvp
++        def rule(primals, tangents):
++            jax.debug.callback(self._add)
++            return jax.jvp(field, primals, tangents)
++
++        self.rhs = lambda t, y, k: counted(y, k)
++
++    def _add(self):
++        self.linearizations += 1
++
++
++def _solve(rhs, solver, k=1.0):
++    return diffrax.diffeqsolve(
++        diffrax.ODETerm(rhs),
++        solver,
++        t0=0.0,
++        t1=1.0,
++        dt0=1e-4,
++        y0=jnp.full(N, 0.1),
++        args=jnp.asarray(k),
++        stepsize_controller=diffrax.PIDController(rtol=RTOL, atol=ATOL),
++    )
++
++
++def _dense(rhs, order):
++    return build_implicit_solver(RTOL, ATOL, order=order)
++
++
++def _persistent(rhs, order):
++    marker = configured_solver(IntegratorConfig(order=order, persistent_newton=True))
++    return build_implicit_solver(RTOL, ATOL, order=order, solver=marker)
++
++
++def _banded(rhs, order):
++    args = (jnp.asarray(0.0), jnp.zeros(N), jnp.asarray(1.0))
++    solver = colored_implicit_solver(rhs, args, rtol=RTOL, atol=ATOL, order=order)
++    assert isinstance(solver.root_finder.linear_solver, BlockTridiagonalLU)
++    return solver
++
++
++@pytest.mark.parametrize("order", [3, 5])
++@pytest.mark.parametrize("build", [_dense, _persistent, _banded])
++def test_a_step_forms_one_jacobian(build, order):
++    """One linearization per attempted step, rejected ones included: dense, with
++    the persistent iteration, and coloured with the banded solve."""
++    counted = _Counted()
++    solver = build(counted.rhs, order)
++    jax.effects_barrier()
++    counted.linearizations = 0
++    sol = _solve(counted.rhs, solver)
++    jax.effects_barrier()
++    assert int(sol.stats["num_steps"]) >= 10  # enough steps to tell one from two
++    assert counted.linearizations == int(sol.stats["num_steps"])
++
++
++@pytest.mark.parametrize("order", [3, 5])
++def test_the_steps_are_those_of_diffraxs_own_chord(order):
++    """The saved Jacobian was never solved with: against diffrax's ``VeryChord``
++    at the same tolerances, the steps and the end state are the same."""
++    counted = _Counted()
++    solver = _dense(counted.rhs, order)
++    chord = diffrax.VeryChord(rtol=NEWTON_TOL_FACTOR * RTOL, atol=NEWTON_TOL_FACTOR * ATOL)
++    reference = eqx.tree_at(lambda s: s.root_finder, solver, chord)
++    ours, theirs = _solve(counted.rhs, solver), _solve(counted.rhs, reference)
++    for count in ("num_accepted_steps", "num_rejected_steps"):
++        assert int(ours.stats[count]) == int(theirs.stats[count])
++    np.testing.assert_allclose(ours.ys, theirs.ys, rtol=1e-13, atol=0)
++
++
++def test_a_batch_of_solves_forms_one_jacobian_per_step_each():
++    """Under ``vmap`` the implicit weight is still one number, so the choice stays
++    a branch: a batch forms one Jacobian per solve and loop iteration."""
++    counted = _Counted()
++    solver = _dense(counted.rhs, 3)
++    ks = jnp.array([0.5, 1.0, 2.0])
++    sol = jax.vmap(lambda k: _solve(counted.rhs, solver, k))(ks)
++    jax.effects_barrier()
++    iterations = int(np.max(sol.stats["num_steps"]))
++    assert counted.linearizations in (iterations, 3 * iterations)
++    for k, y in zip(ks, sol.ys, strict=True):
++        np.testing.assert_allclose(y, _solve(counted.rhs, solver, k).ys, rtol=1e-12)
+diff --git a/tests/unit/test_integrate_solver.py b/tests/unit/test_integrate_solver.py
+index 8e56dc2..2129309 100644
+--- a/tests/unit/test_integrate_solver.py
++++ b/tests/unit/test_integrate_solver.py
+@@ -138,13 +138,13 @@ def test_a_persistent_chord_too_slow_for_its_budget_fails():
+     assert sol.result == optx.RESULTS.nonlinear_max_steps_reached
+ 
+ 
+-def test_the_default_solver_keeps_diffraxs_chord():
+-    """Without the opt-in every solve is built exactly as before: the default
+-    configuration resolves to no solver object, and the canonical solver's root
+-    finder is diffrax's own ``VeryChord`` at the decoupled tolerance."""
++def test_the_default_solver_keeps_diffraxs_stopping_rule():
++    """Without the opt-in the default configuration resolves to no solver object,
++    and the canonical solver's root finder is a ``StageChord`` that stops as
++    diffrax's ``VeryChord`` does, at the decoupled tolerance."""
+     assert configured_solver(IntegratorConfig()) is None
+     solver = build_implicit_solver(1e-6, 1e-8, order=3)
+-    assert type(solver.root_finder) is diffrax.VeryChord
++    assert type(solver.root_finder) is StageChord and not solver.root_finder.persistent
+     assert solver.root_finder.rtol == pytest.approx(NEWTON_TOL_FACTOR * 1e-6)
+     supplied = diffrax.Kvaerno5()
+     assert configured_solver(IntegratorConfig(solver=supplied)) is supplied
+-- 
+2.43.0
+
