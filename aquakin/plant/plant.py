@@ -1760,6 +1760,8 @@ class Plant:
         materialised into a cache key, so the pass runs uncached.
         """
         key, concrete = _concrete_teval_key(params_full)
+        # A design carries traced influent scales, which the key does not hold.
+        concrete = concrete and solution._design is None
         cache = solution.__dict__.setdefault("_stream_cache", {})
         if concrete and key in cache:
             return cache[key]
@@ -1778,9 +1780,12 @@ class Plant:
         # state-coupled (the resolver then probes per call). Built from
         # params_full so a differentiated reconstruction still flows the gradient
         # through M (the vmap below is traced when params_full is a tracer).
-        recycle_map, flow_map = self._recycle.cached_maps(
-            ts[0], self._split_state(states_flat[0]), params_full
-        )
+        # Under a design they are probed per call, at the overridden influent.
+        recycle_map, flow_map = None, None
+        if solution._design is None:
+            recycle_map, flow_map = self._recycle.cached_maps(
+                ts[0], self._split_state(states_flat[0]), params_full
+            )
 
         # Reconstruct every (unit, port) output stream at one saved time, keeping
         # only the (Q, C) arrays (the Stream's `model` is a static, non-JAX
@@ -1795,7 +1800,12 @@ class Plant:
         def _one(t_i, state_row):
             states = self._split_state(state_row)
             outs, _ = self._resolve_streams(
-                t_i, states, params_full, recycle_map=recycle_map, flow_map=flow_map
+                t_i,
+                states,
+                params_full,
+                design=solution._design,
+                recycle_map=recycle_map,
+                flow_map=flow_map,
             )
             return {k: (s.Q, s.C, _scalar(s, "T"), _scalar(s, "org")) for k, s in outs.items()}
 
@@ -2460,26 +2470,6 @@ class Plant:
                     f"'influent_concentration'; got {kind!r}."
                 )
         return op_meta
-
-    @staticmethod
-    def _operating_design(op_meta, op_vals):
-        """Build the influent ``design`` dict that applies the operating scales
-        ``op_vals`` (one per ``op_meta`` entry, nominal ``1.0``).
-
-        A flow spec sets ``Q_scale``; a concentration spec sets the species' entry
-        of a per-species ``C_scale`` (ones elsewhere). The design threads through
-        the same ``_resolve_streams`` / ``_flow_one_pass`` override the
-        steady-state IFT uses, so the cached recycle/flow maps stay exact.
-        """
-        influent: dict = {}
-        for k, (port, is_flow, sp_idx, nsp) in enumerate(op_meta):
-            d = influent.setdefault(port, {})
-            if is_flow:
-                d["Q_scale"] = op_vals[k]
-            else:
-                cs = d.get("C_scale", jnp.ones(nsp))
-                d["C_scale"] = cs.at[sp_idx].set(op_vals[k])
-        return {"influent": influent}
 
     # ------------------------------------------------------------------
     # Sensitivity / uncertainty-quantification surface.
