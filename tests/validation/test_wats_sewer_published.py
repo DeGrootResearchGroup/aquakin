@@ -58,6 +58,7 @@ import pytest
 from scipy.optimize import brentq
 
 import aquakin
+from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -85,8 +86,10 @@ STERILE_SULFIDE = [
 STERILE_DO = (4.15, 5.07)
 REDOSE_H = 1.97
 # Nielsen et al. (2004), Table 4: the low-rate and high-rate sets are the
-# average (which the model ships as k_h2sc and k_hsc) halved and doubled.
-LOW_RATE, HIGH_RATE = 0.5, 2.0
+# average (which the model ships as k_h2sc and k_hsc) halved and doubled: the
+# sets ``nielsen_2004_low`` and ``nielsen_2004_high``.
+LOW_RATE = published_values("wats_sewer", "nielsen_2004_low")
+HIGH_RATE = published_values("wats_sewer", "nielsen_2004_high")
 
 # Nielsen et al. (2005), Fig. 3. First aeration cycle, DO (time h, g O2/m3)
 # read off the continuous trace to +/- 0.05 g O2/m3; second cycle, sulfide
@@ -195,21 +198,14 @@ def test_sulfide_formation_rate_law_matches_nielsen_2008_field_rates(wats_sewer)
     assert outside == [], f"(substrate, measured/modelled) outside the published classes: {outside}"
 
 
-def sterile_run(model, scale):
-    """Fig. 2a with the chemical constants scaled by ``scale`` and the
-    biological oxidation off (the wastewater is sterilized). Each DO pulse is
-    solved from its own first measured sulfide and its dosed DO, so a run that
+def sterile_run(model, rates):
+    """Fig. 2a with the chemical constants ``rates`` (the shipped ones when
+    empty) and the biological oxidation off (the wastewater is sterilized).
+    Each DO pulse is solved from its own first measured sulfide and its dosed DO, so a run that
     ran out of oxygen in the first pulse does not carry the sulfide it could not
     oxidize into the second. Returns sulfide and DO at the sampling times."""
     conditions = {"T": 20.0, "A_V": 0.0, "X_BF": 0.0}
-    shipped = model.parameter_values()
-    params = model.parameter_values(
-        {
-            "k_h2sc": float(shipped[model.param_index["k_h2sc"]]) * scale,
-            "k_hsc": float(shipped[model.param_index["k_hsc"]]) * scale,
-            "k_sII_b_pHopt": 0.0,
-        }
-    )
+    params = model.parameter_values({**rates, "k_sII_b_pHopt": 0.0})
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(**conditions))
     data = np.array(STERILE_SULFIDE)
     sulfide, oxygen = [], []

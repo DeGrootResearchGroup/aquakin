@@ -11,14 +11,8 @@ that turns most sharply (:func:`aquakin.integrate.collapse.diagnose_collapse`).
 from __future__ import annotations
 
 from aquakin.integrate.collapse import diagnose_collapse, process_sensitivity
-from aquakin.plant.balance import unit_terms_at
+from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.units import ProcessRateUnit
-
-
-def _reaction_point(unit, t, state, inputs, signals, params):
-    """A unit's :meth:`~aquakin.plant.units.ProcessRateUnit.reaction_point`,
-    in :func:`~aquakin.plant.balance.unit_terms_at`'s term signature."""
-    return unit.reaction_point(state, inputs, params, signals)
 
 
 def collapse_diagnoser(plant, params, rtol: float):
@@ -42,7 +36,7 @@ def collapse_diagnoser(plant, params, rtol: float):
 
     def diagnose(t, state):
         names = [n for n in plant._unit_order if isinstance(plant.units[n], ProcessRateUnit)]
-        points = unit_terms_at(plant, t, state, params, names, _reaction_point)
+        points = unit_terms_at(plant, t, state, params, names, reaction_point_term)
         return diagnose_collapse(
             [process_sensitivity(name, plant.units[name].model, *points[name]) for name in names],
             rtol,

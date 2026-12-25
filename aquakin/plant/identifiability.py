@@ -103,6 +103,7 @@ from aquakin.plant.calibrate import (
     per_run_span,
     unit_factors,
 )
+from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.units import stream_model
 from aquakin.progress import report
@@ -171,11 +172,7 @@ def _forward_sensitivity(plant, run, resolved_observables, p, free_idx, wrt, wrt
             plant, resolved_observables, ts, states, p.at[free_idx].set(free_values)
         )
 
-    y_obs, jvp = jax.linearize(g, ys, p[free_idx])
-    k = int(free_idx.shape[0])
-    tangents = jnp.zeros((S.shape[2], k)).at[jnp.arange(k), jnp.arange(k)].set(1.0)
-    dy = jax.vmap(jvp, in_axes=(2, 0), out_axes=2)(S, tangents)
-    return y_obs, dy
+    return output_sensitivity(g, ys, S, p[free_idx])
 
 
 def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrator, diff):

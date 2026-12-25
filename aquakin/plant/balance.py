@@ -58,6 +58,7 @@ import numpy as np
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.units import (
     CycleEventSource,
@@ -559,6 +560,7 @@ def mass_balance(
     """Results-level mass-balance closure for a solved plant. See
     :meth:`aquakin.plant.Plant.mass_balance`."""
 
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     plant._build_state_layout()
     plant._build_parameter_layout()
@@ -733,6 +735,13 @@ def _oxygen_transfer_term(unit, t, state, inputs, signals, params):
     """An aerated unit's ``(oxygen, stripped)`` transfer
     (:class:`~aquakin.plant.units.OxygenTransferUnit`), as its ``rhs`` adds it."""
     return unit.oxygen_transfer(t, state, inputs, params, signals)
+
+
+def reaction_point_term(unit, t, state, inputs, signals, params):
+    """A unit's :meth:`~aquakin.plant.units.ProcessRateUnit.reaction_point`
+    (the state, parameters and conditions its rates run at), in
+    :func:`unit_terms_at`'s term signature."""
+    return unit.reaction_point(state, inputs, params, signals)
 
 
 def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None)):

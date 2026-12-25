@@ -102,8 +102,8 @@ def test_a_persistent_chord_keeps_going_while_it_contracts():
     """From ``x0 = 1.05`` the chord iteration (the Jacobian frozen at ``x0``)
     contracts by a factor of about 0.07 per iteration but needs more than two
     iterations to meet its tolerance: the persistent chord converges to the
-    root, where diffrax's test (``persistent=False``, the default) gives up
-    after two iterations and reports divergence."""
+    root, where the default chord (``persistent=False``), like diffrax's, gives
+    up after two iterations and reports divergence."""
     rf = StageChord(rtol=1e-6, atol=1e-6, persistent=True)
     sol = optx.root_find(_cubic, rf, jnp.asarray(1.05), throw=False, max_steps=10)
     assert sol.result == optx.RESULTS.successful
@@ -138,13 +138,54 @@ def test_a_persistent_chord_too_slow_for_its_budget_fails():
     assert sol.result == optx.RESULTS.nonlinear_max_steps_reached
 
 
-def test_the_default_solver_keeps_diffraxs_chord():
-    """Without the opt-in every solve is built exactly as before: the default
-    configuration resolves to no solver object, and the canonical solver's root
-    finder is diffrax's own ``VeryChord`` at the decoupled tolerance."""
+@jax.custom_jvp
+def _stale_line(x, ratio):
+    """``(1 - ratio) x``, whose reported slope is 1: a linear stage solved with a
+    stale Jacobian, where each iteration multiplies the error by ``ratio``."""
+    return (1.0 - ratio) * x
+
+
+@_stale_line.defjvp
+def _stale_line_jvp(primals, tangents):
+    return _stale_line(*primals), tangents[0]
+
+
+def _two_stale_iterations(ratio, correction, persistent=False):
+    """Solve :func:`_stale_line` from the start whose second correction is
+    ``correction`` times the tolerance; the root is 0, so the value is the error."""
+    x0 = correction / abs(ratio * (1.0 - ratio))
+    rf = StageChord(rtol=0.0, atol=1.0, persistent=persistent)
+    return optx.root_find(_stale_line, rf, jnp.asarray(x0), args=ratio, throw=False, max_steps=2)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("ratio", [0.95, 0.999, 1.001, 1.5, 3.0])
+def test_a_stage_is_accepted_on_its_remaining_error(ratio, persistent):
+    """A stage converges when the error left after its last correction is below
+    ``kappa`` (0.01), whatever the ratio of its two corrections.
+
+    With corrections at round-off size (1e-9) every ratio converges, the growing
+    ones included: refusing those stalls a solve near its steady state. With a
+    second correction just below ``kappa`` (0.009) the error left is 0.171, 8.99,
+    9.01, 0.027 and 0.0135 at these ratios, so every one is refused: accepting on
+    the size of the correction alone would pass them all."""
+    small = _two_stale_iterations(ratio, 1e-9, persistent)
+    assert small.result == optx.RESULTS.successful
+    assert abs(float(small.value)) == pytest.approx(1e-9 * ratio / abs(1.0 - ratio), rel=1e-6)
+
+    large = _two_stale_iterations(ratio, 0.009, persistent)
+    assert large.result != optx.RESULTS.successful
+    assert abs(float(large.value)) > 0.01
+
+
+def test_the_default_solver_uses_the_stage_chord():
+    """Without the opt-in the default configuration resolves to no solver object,
+    and the canonical solver's root finder is a non-persistent
+    :class:`StageChord` at the decoupled tolerance. A supplied solver is kept."""
     assert configured_solver(IntegratorConfig()) is None
     solver = build_implicit_solver(1e-6, 1e-8, order=3)
-    assert type(solver.root_finder) is diffrax.VeryChord
+    assert type(solver.root_finder) is StageChord
+    assert not solver.root_finder.persistent
     assert solver.root_finder.rtol == pytest.approx(NEWTON_TOL_FACTOR * 1e-6)
     supplied = diffrax.Kvaerno5()
     assert configured_solver(IntegratorConfig(solver=supplied)) is supplied

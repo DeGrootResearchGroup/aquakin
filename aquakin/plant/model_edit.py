@@ -75,6 +75,7 @@ from aquakin.plant.species_references import drop_references, species_references
 from aquakin.schema.inheritance import pop_inheritance_keys
 from aquakin.schema.loader import (
     load_model,
+    load_model_from_file,
     parse_model_yaml,
     resolve_extends,
     resolve_model_data,
@@ -1249,8 +1250,12 @@ class ModelSave:
         The planned writes (:func:`~aquakin.plant.spec._check_writes`'s form).
     parameters : dict or None
         The plant's defaults for the model, which follow it to its new name.
+    parameter_set : str or None
+        The published parameter set the flowsheet loads the model with, which
+        follows it likewise: the edited model extends the one it was for.
     warning : str or None
-        What rewriting a project model's file loses (its comments).
+        What the save loses: a project model's comments, or an edited value
+        that the flowsheet's parameter set replaces.
     references : list of dict
         Where the flowsheet names a species the edits add or remove
         (:func:`~aquakin.plant.species_references.species_references`), and
@@ -1271,6 +1276,7 @@ class ModelSave:
     dest: Path
     writes: list
     parameters: dict | None
+    parameter_set: str | None
     warning: str | None
     references: list[dict]
     derived: list[DerivedModel]
@@ -1355,6 +1361,14 @@ def plan_model_save(
     if original is not None and has_comments(original.read_text(encoding="utf-8")):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
+    pset = ref.get("parameter_set")
+    replaced = _values_a_set_replaces(model, model_path, edits, pset)
+    if replaced:
+        lost = (
+            f"The flowsheet loads the model with the parameter set '{pset}', which gives "
+            f"{', '.join(replaced)} its own value; the edited value will not be used there."
+        )
+        warning = lost if warning is None else f"{warning} {lost}"
     return ModelSave(
         spec,
         path,
@@ -1364,10 +1378,25 @@ def plan_model_save(
         dest,
         writes,
         ref.get("parameters"),
+        pset,
         warning,
         references,
         derived,
     )
+
+
+def _values_a_set_replaces(model: str, path, edits: dict, pset: str | None) -> list[str]:
+    """The parameters whose edited value the published set ``pset`` replaces."""
+    edited = [name for name, fields in (edits.get("parameters") or {}).items() if "value" in fields]
+    if pset is None or not edited:
+        return []
+    loaded = (
+        load_model(model, parameter_set=pset)
+        if path is None
+        else load_model_from_file(path, parameter_set=pset)
+    )
+    assert loaded.parameter_set is not None, "it was loaded with one"
+    return [name for name in edited if name in loaded.parameter_set.values]
 
 
 def write_model_save(plan: ModelSave, dry_run: bool = False) -> dict:
@@ -1385,6 +1414,8 @@ def write_model_save(plan: ModelSave, dry_run: bool = False) -> dict:
     new_spec.setdefault("models", {})[plan.name] = {"source": str(plan.dest)}
     if plan.parameters:  # the plant's defaults for the model follow it
         new_spec["models"][plan.name]["parameters"] = plan.parameters
+    if plan.parameter_set is not None:
+        new_spec["models"][plan.name]["parameter_set"] = plan.parameter_set
     out = {
         "model": plan.name,
         "model_file": str(plan.dest),

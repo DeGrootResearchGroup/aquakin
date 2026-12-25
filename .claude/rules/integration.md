@@ -65,18 +65,18 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
 estimation — memory-efficient for the long integration times of reactors.
 
-**The stage root finder is diffrax's `VeryChord` unless the solve opts in.**
-`IntegratorConfig(persistent_newton=True)` swaps in a persistent `StageChord`
-(`integrate/_solver.py`), which keeps iterating while the chord contracts
-instead of giving up after two iterations. Keep it opt-in: it changes the steps
-every stiff solve takes (it moved golden numbers and tolerance-edge tests). It
-travels as the solver object `configured_solver(integrator)` gives, through
-every path that honours `IntegratorConfig.solver` (plant `events=` included)
-and the reactor forward sensitivity (`augmented_forward_sensitivity`); `build_implicit_solver` gives it
-the decoupled Newton tolerance and carries it into the coloured and
-discrete-adjoint root finders, so do not thread a separate flag. The plant's
-lean loop, staggered and simultaneous sensitivity and PTC steady solve do not
-take it yet.
+**The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a
+stage on its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every
+stage with `r ≥ 1`, so near rest it reads round-off as divergence (#1687). Never
+accept on a small `d` alone: slow contraction or growth passes with a large error.
+The lean loop has its own test, which accepts a small first correction.
+`persistent_newton=True` makes the chord iterate on while it contracts, not only
+twice. Keep it opt-in: it moves golden numbers. It travels as the solver
+`configured_solver(integrator)` gives, through every path that honours
+`IntegratorConfig.solver` and the reactor forward sensitivity;
+`build_implicit_solver` carries it into the coloured and discrete-adjoint root
+finders, so do not thread a separate flag. The plant's lean loop, both sensitivity
+correctors and PTC steady solve do not take it yet.
 
 **A step whose stage solve failed has a zero derivative.** Differentiating
 through `diffeqsolve` differentiates every attempted step, and a failed root
