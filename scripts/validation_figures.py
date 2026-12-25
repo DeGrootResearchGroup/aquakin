@@ -80,6 +80,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 #: Validation modules with no figure on the pages, and why.
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
+    "test_adm1_izzett_retention": "a miss at two retention times, its numbers in a table on the page",
     "test_asm2d_tud_holten": "a recorded finding (the plant does not nitrify), its numbers stated on the page",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
     "test_biofilm_analytical": _ANALYTICAL,
@@ -815,12 +816,12 @@ def wats_sewer_oxidation():
     model = aquakin.load_model("wats_sewer")
     fig, axes = plt.subplots(1, 2, figsize=(8.4, 3.2))
     t, measured = np.array(v.STERILE_SULFIDE).T
-    for scale, style, label in (
+    for rates, style, label in (
         (v.LOW_RATE, {**PAPER_SET, "linestyle": "--"}, "aquakin, Nielsen 2004 low-rate set (½ x shipped)"),
-        (1.0, SHIPPED, "aquakin, shipped defaults (the average set)"),
+        ({}, SHIPPED, "aquakin, shipped defaults (the average set)"),
         (v.HIGH_RATE, {**PAPER_SET, "linestyle": "-."}, "aquakin, Nielsen 2004 high-rate set (2 x shipped)"),
     ):
-        sulfide, _ = v.sterile_run(model, scale)
+        sulfide, _ = v.sterile_run(model, rates)
         axes[0].plot(t, sulfide, label=label, **style)
     axes[0].errorbar(t, measured, yerr=v.SULFIDE_READING, label="measured", **MEASURED)
     axes[0].set(xlabel="time (h)", ylabel="sulfide (g S/m³)")

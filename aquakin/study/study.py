@@ -282,6 +282,9 @@ class _Reactor(BaseModel):
 
     model_config = _STRICT
     model: str
+    # A published parameter set to load the model with; the study's
+    # ``parameters`` go on top of it.
+    parameter_set: str | None = None
     conditions: dict[str, float] = {}
     integrator: _Integrator = _Integrator()
 
@@ -733,6 +736,8 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
         # Left out unset, so a study written before studies took integrator
         # settings keeps its fingerprint (and its results stay current).
         del settings["integrator"]
+    if settings["reactor"] is not None and settings["reactor"]["parameter_set"] is None:
+        del settings["reactor"]["parameter_set"]  # likewise
     inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):
@@ -1333,12 +1338,13 @@ def _run_posterior(folder: Path, study: _Study, out: Path, progress) -> list[Pat
     """Sample a calibrate study's fit: re-enter its fit at the saved optimum
     (the same plant or reactor, data and settings, so the same objective) for
     the fit record the sampler needs, then sample that posterior."""
-    from aquakin import load_calibration
+    from aquakin.integrate.calibration.saved import read_calibration
     from aquakin.progress import report
 
     fit_folder, fit_study = _fresh_source(folder, study)
     if fit_study.reactor is not None:
-        start = load_calibration(fit_folder / RESULTS).params
+        # Only its optimum is used, not the standard deviations of an older fit.
+        start = read_calibration(fit_folder / RESULTS)["params"]
         result, samples = sample_reactor_fit(fit_folder, fit_study, start, study, progress)
     else:
         report(progress, "setup", 0, None, "building the plant")
@@ -1524,7 +1530,9 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
 
 
 def _freeze_plant(folder: Path, study: _Study, snapshot: Path) -> None:
-    """Write the flowsheet into ``snapshot`` with every model flattened."""
+    """Write the flowsheet into ``snapshot`` with every model flattened: the
+    values of a published parameter set are in the model's file, so the snapshot
+    names none and keeps the numbers it ran with whatever becomes of the set."""
     from aquakin.plant.spec import _located, load_spec_file, write_spec
 
     source = (folder / study.flowsheet).resolve()

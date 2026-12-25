@@ -39,6 +39,7 @@ from jax.typing import ArrayLike
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.hints import did_you_mean
 from aquakin.core.jacobian_pattern import jacobian_pattern
+from aquakin.core.methanogens import has_methane_gas_phase, warn_not_growing_producers
 from aquakin.core.model import CompiledModel
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.time_expr import compile_time_expression, is_time_expression
@@ -806,10 +807,20 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
             "integrate forward with solve() from this iterate instead, and report the "
             "case as a defect of the scheme.",
         )
+        cells = state.reshape(y0.shape)
+        what = f"{type(self).__name__} steady state"
         warn_past_store_limits(
-            f"{type(self).__name__} steady state",
-            [(f"cell {i}", self.model, c, params) for i, c in enumerate(state.reshape(y0.shape))],
+            what, [(f"cell {i}", self.model, c, params) for i, c in enumerate(cells)]
         )
+        if has_methane_gas_phase(self.model):
+            per_cell = self.conditions.n_locations == self.n_cells > 1
+            warn_not_growing_producers(
+                what,
+                [
+                    (f"cell {i}", self.model, c, params, fields, i if per_cell else 0)
+                    for i, c in enumerate(cells)
+                ],
+            )
         return self._solution(
             jnp.asarray([jnp.inf]),
             state.reshape(y0.shape)[None],

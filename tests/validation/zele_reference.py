@@ -14,6 +14,8 @@ of an ASM1 model calibration procedure on a municipal-industrial wastewater
 treatment plant. Journal of Hydroinformatics 4(1), 15-38.
 """
 
+from tests.helpers import published_values
+
 # --- Plant and operation (Tables 1-2, pp. 21-22; Fig. 14 and text, pp. 28-29) ---
 T_CELSIUS = 10.5  # Table 2
 AERATION_TANKS = 24  # 6 lanes of 4 tanks in series, 100 m3 each
@@ -66,9 +68,9 @@ TABLE5_DEFAULT = {
     "KS": 20.0, "KNH_A": 1.0, "KNO": 0.5, "KOH": 0.2, "KOA": 0.4,
     "kh": 1.0, "KX": 0.01, "etag": 0.8,
 }
-#: Table 5's calibrated column: the values fitted to this campaign.
-TABLE5_CALIBRATED = {**TABLE5_DEFAULT, "muH": 2.8, "muA": 0.31, "bH": 0.5, "bA": 0.02,
-                     "KS": 15.0, "KOH": 0.5, "etag": 0.6}
+#: Table 5's calibrated column (the set ``petersen_2002_zele``): the values
+#: fitted to this campaign.
+TABLE5_CALIBRATED = published_values("asm1", "petersen_2002_zele")
 
 #: Table 6 (p. 32): the measured removal (%) of each, which the authors' model
 #: describes to 94-100 %.

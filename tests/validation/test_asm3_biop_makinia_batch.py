@@ -122,6 +122,7 @@ import pytest
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
+from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -142,11 +143,12 @@ TSS_PER_P_XPP = 3.23  # the model's iTSS_XPP
 WASTEWATER_COD = 507.0
 WASTEWATER = {"SI": 0.054, "SS": 0.274, "XS": 0.389, "XI": 0.283}
 
-#: Makinia et al. (2005) Table 4, "after calibration".
+#: Makinia et al. (2005) Table 4, "after calibration" (the set ``makinia_2005``).
+#: The set also lowers muPAO's temperature factor, which the runs here do not.
 MAKINIA_TABLE_4 = {
-    "iN_SI": 0.09, "iN_XI": 0.062, "iN_XS": 0.037, "iP_XI": 0.008, "iP_XS": 0.008,
-    "YPO4": 0.28, "kH": 13.0, "muH": 5.5, "KO_H": 0.5, "bH": 0.2, "bSto": 0.2,
-    "etaNO_end_H": 0.6, "muA": 1.2, "KNH_A": 0.2, "qPHA": 2.35, "qPP": 1.35, "Kmax_PAO": 0.34,
+    name: value
+    for name, value in published_values("asm3_biop", "makinia_2005").items()
+    if name != "muPAO"
 }
 
 #: Fig. 4a: (temperature degC, MLSS kg/m3, ((t h, NH4 g N/m3), ...)).

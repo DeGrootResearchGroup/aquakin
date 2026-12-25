@@ -210,7 +210,11 @@ spec, with a sha256 of its content (`extends` resolved; a mismatch on read is a
 `SpecWarning`), and the plant's defaults for its parameters (`parameters:`,
 `Plant._parameter_defaults`, set by `build_bsm1`) when it has any: written only
 when set and a `parameters:<model>` fingerprint input only when set, so older
-specs keep their fingerprints; a snapshot or a model rename carries them. A model is recognized by the provenance `load_model` /
+specs keep their fingerprints; a snapshot or a model rename carries them. An
+entry's `parameter_set:` is applied by the loader, so the model's own fingerprint
+covers it: digest a `models:` entry only through `_ref_fingerprint`, and pass the
+set wherever a model is loaded by its entry. A snapshot writes the set's values
+into its model file and names none. A model is recognized by the provenance `load_model` /
 `load_model_from_file` record on it (`_aquakin_source`, a `core.provenance.Source`
 in an `init=False` field the loader sets after construction, so a
 `dataclasses.replace` copy such as `bsm2_asm1_model()` does not carry it and is

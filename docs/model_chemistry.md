@@ -70,6 +70,9 @@ precipitation:
 The reaction written for you is `<name>_precipitation`, with rate
 `k * [solid] * {R_<name>}`: it is proportional to the solid already present, so
 give the solid a small seed `default_concentration` or nothing precipitates.
+A state built from zero (`concentrations(..., base="zero")`) drops that seed, and
+an undersaturated tank dissolves it, so a metal dosed later needs a trace of the
+solid in the reagent too.
 One unit of the solid consumes `count * molar_mass / solid_molar_mass` units of
 each ion, where `solid_molar_mass` converts the solid's units to mol/L as
 `molar_mass` does an ion's. Left out, it is the factor of the solid's own unit

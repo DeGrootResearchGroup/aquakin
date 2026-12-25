@@ -15,6 +15,7 @@ Checked against independent references:
 from __future__ import annotations
 
 import textwrap
+import warnings
 from pathlib import Path
 
 import jax
@@ -23,6 +24,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.methanogens import MethanogensNotGrowingWarning
 from aquakin.plant import Plant
 from aquakin.plant.clock_defaults import day_value
 from aquakin.plant.headspace import HeadspaceDigesterUnit
@@ -150,7 +152,10 @@ def steady_digester(plantwide_core):
     the negative-state clip's kink: whether it does depends on where its steps
     land (#921)."""
     plant, unit, y0 = _digester_plant(plantwide_core)
-    steady = plant.steady_state(y0=y0)
+    with warnings.catch_warnings():
+        # A healthy digester: its methanogens grow, so the check stays quiet (#1851).
+        warnings.simplefilter("error", MethanogensNotGrowingWarning)
+        steady = plant.steady_state(y0=y0)
     assert bool(steady.converged)
     sol = plant.solve(t_span=(0.0, 100.0), t_eval=jnp.linspace(0.0, 100.0, 11), y0=steady.state)
     return plant, unit, sol

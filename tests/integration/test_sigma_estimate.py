@@ -63,8 +63,9 @@ def reference_fits(noisy):
 def test_estimated_sigma_and_std_match_known_noise(noisy, reference_fits, method):
     """One output with known noise 0.02: the estimate is the residual RMS at
     the fit, close to 0.02; the optimum is the least-squares one; and the
-    Laplace std equals the fixed-sigma nll std at the estimated sigma, which is
-    close to the std at the true sigma."""
+    Laplace std equals the fixed-sigma nll std at the estimated sigma, corrected
+    for the one fitted parameter (``sqrt(N / (N - 1))``), which is close to the
+    std at the true sigma."""
     reactor, C0, obs_b, _ = noisy
     est = aquakin.calibrate(
         reactor,
@@ -91,7 +92,7 @@ def test_estimated_sigma_and_std_match_known_noise(noisy, reference_fits, method
     assert float(est.sigma_estimate[0]) == pytest.approx(rms, rel=1e-5)
     assert float(est.sigma_estimate[0]) == pytest.approx(SIGMA_A, rel=0.15)
 
-    # The std is the plug-in one, and close to the true-sigma std.
+    # The std is the plug-in one, corrected, and close to the true-sigma std.
     fixed = aquakin.calibrate(
         reactor,
         C0,
@@ -104,7 +105,9 @@ def test_estimated_sigma_and_std_match_known_noise(noisy, reference_fits, method
         **_KW,
     )
     sd = est.params_named_std["A_to_B.k"]
-    assert sd == pytest.approx(fixed.params_named_std["A_to_B.k"], rel=1e-4)
+    n = T_OBS.size
+    corrected = fixed.params_named_std["A_to_B.k"] * np.sqrt(n / (n - 1))
+    assert sd == pytest.approx(corrected, rel=1e-4)
     assert sd == pytest.approx(truth.params_named_std["A_to_B.k"], rel=0.15)
     # The reported loss is the nll at the estimated sigma.
     n = T_OBS.shape[0]

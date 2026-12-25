@@ -1856,6 +1856,7 @@ def _influent(args: dict, base_dir, clock: str | None):
             raise ValueError("an influent's fractions apply to its lab measurements; set lab")
         return _declared_clock(_influent_feed(args, base_dir, clock), args)
     from aquakin.plant.characterize import LabRecord, characterize_lab
+    from aquakin.plant.influent import record_lab
 
     if args.get("series") is not None or args.get("composition"):
         raise ValueError(
@@ -1871,8 +1872,7 @@ def _influent(args: dict, base_dir, clock: str | None):
     record = LabRecord(lab=dict(lab), fractions=dict(fractions or {}))
     composition = characterize_lab(args["model"], record.lab, record.fractions)
     feed = _influent_feed(args, base_dir, clock, composition)
-    feed._aquakin_lab = record
-    return _declared_clock(feed, args)
+    return _declared_clock(record_lab(feed, record), args)
 
 
 def _declared_clock(feed, args: dict):
@@ -1946,10 +1946,12 @@ def _model_name(model) -> str:
     rather than written under a shipped name it does not match.
     """
     source = model._aquakin_source
-    if source is None or source[:2] != ("shipped", model.name):
+    shipped = source is not None and source[:2] == ("shipped", model.name)
+    if not shipped or model.parameter_set is not None:
         raise ValueError(
             f"model '{model.name}' is not a shipped model as aquakin.load_model('{model.name}') "
-            f"returns it (a model from a file, or modified), so it cannot be named in a spec"
+            f"returns it (a model from a file, with a parameter set, or modified), so it "
+            f"cannot be named in a spec"
         )
     return model.name
 

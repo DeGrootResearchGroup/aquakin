@@ -53,8 +53,8 @@ model has changed since it was written warns. A model's entry may also list
 `parameters:`, the plant's defaults for some of the model's parameters in place
 of the model's own: a BSM1 plant (`build_bsm1`) runs the shipped `asm1` with the
 benchmark's set, written as `asm1: {source: shipped, sha256: ..., parameters:
-{muH: 4.0, KS: 10.0, ...}}`. A name that is not a parameter of the model is
-refused when the flowsheet is read.
+{muH: 4.0, KS: 10.0, ...}}`. A name the model does not have is refused.
+`parameter_set: koch_2000` loads the model with a published set, below `parameters:`.
 
 A time-varying influent is kept as a table file beside the flowsheet (columns
 `t`, `Q`, optionally `T`, and species; see `aquakin.plant.read_influent_table`).
@@ -513,22 +513,22 @@ you edit and lists any errors.
   move it up or down, or remove it. Its settling model is a choice of kind,
   after which that model's arguments appear.
 
-The **Model** tab shows a model the flowsheet uses: its species, each
-reaction's rate and coefficients, and each parameter's value, units and
-description, all editable with **Add a parameter**. As you leave a field
-aquakin reads the edit: an error appears under it, a caret at the character it
-is about, and an edited expression lists the names it uses. A rate naming a
-parameter the model lacks offers to add it. **Add a reaction** and a reaction's
-delete button add and remove reactions, **add a coefficient for** gives a
-reaction a coefficient for any species, and emptying a coefficient removes it.
-Closing a species' chip removes it with its coefficients and any named
-expression only it used; a name typed and **Add** adds one, with the phase its
-name gives and that phase's usual units, for you to check. Conditions and other
-blocks are edited in its YAML file. **Matrix** shows the model as a Petersen
-matrix, a row per reaction and a column per species, to edit cell by cell, with
-reactions added and removed and a species removed from its heading. A cell
-aquakin cannot read is outlined; hover it for why. **Values** shows the model
-as saved, each coefficient's number at the default parameters.
+The **Model** tab shows a model the flowsheet uses. Its **Parameter set** is
+the published set the flowsheet loads it with, listed with the temperature its
+values hold at. The tab names any parameter the flowsheet has its own value for
+(BSM1's project does), and **Use the set's values** removes those.
+
+The model's species, reactions and parameters can be edited. An error appears
+under a field as you leave it, and an edited expression lists the names it
+uses. A rate naming a parameter the model lacks offers to add it. **Add a
+reaction** and a reaction's delete button add and remove reactions, **add a
+coefficient for** gives a reaction a coefficient for any species, and emptying
+one removes it. Closing a species' chip removes it with its coefficients and
+any named expression only it used; a name typed and **Add** adds one, with a
+phase and units to check. Other blocks are edited in its YAML file. **Matrix**
+shows the model as a Petersen matrix to edit cell by cell; hover an outlined
+cell for why aquakin cannot read it. **Values** shows each coefficient's
+number, as saved, at the default parameters or the chosen set's.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing
 unless it is valid. A model of the project is edited in its own file (written

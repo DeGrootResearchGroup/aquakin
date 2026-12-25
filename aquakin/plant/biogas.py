@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 
 from aquakin.core.gases import R_GAS
+from aquakin.core.methanogens import has_methane_gas_phase
 from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
@@ -21,11 +22,13 @@ from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.metrics import time_average
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import (
     BiogasHeadspaceUnit,
     ReactionTemperatureUnit,
     StaticReactionTemperatureUnit,
     StaticTemperatureUnit,
+    unit_model,
 )
 
 
@@ -61,6 +64,26 @@ class DigesterGas:
         return float(time_average(self.ch4, self.t))
 
 
+def is_digester(unit) -> bool:
+    """Whether ``unit`` is an anaerobic digester: its headspace vents biogas
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`), or it runs a model
+    that carries methane in a gas phase of its own (ADM1 with its headspace
+    states; :func:`~aquakin.core.methanogens.has_methane_gas_phase`).
+
+    Parameters
+    ----------
+    unit : Unit
+
+    Returns
+    -------
+    bool
+    """
+    if isinstance(unit, BiogasHeadspaceUnit):
+        return True
+    model = unit_model(unit)
+    return model is not None and has_methane_gas_phase(model)
+
+
 def digester_unit_name(plant) -> str:
     """The name of the anaerobic digester.
 
@@ -87,7 +110,11 @@ def digester_unit_name(plant) -> str:
         unit = plant.units[name]
         if isinstance(unit, BiogasHeadspaceUnit):
             return name
-        if "S_gas_ch4" in unit.model.species_index:
+        # :func:`digester_gas` reads an ADM1 headspace by these species' names,
+        # so a digester it can read is one that has them; a unit without a model
+        # (a sensor, a controller) is none.
+        model = unit_model(unit)
+        if model is not None and "S_gas_ch4" in model.species_index:
             return name
     raise NoDigesterError(
         "This plant has no anaerobic digester (no unit with a gas headspace), so "
@@ -109,6 +136,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
     """
     name = digester_unit_name(plant)
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params_full)
