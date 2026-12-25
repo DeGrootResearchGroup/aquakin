@@ -126,7 +126,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
 
     For an ADM1 digester, from its headspace states and gas parameters: the
-    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
+    partial pressures give the biogas flow ``Q_gas = k_P·max(0, P_gas − P_atm)`` and
     the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
     evaluation formula). For a unit whose own headspace vents the biogas
     (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
@@ -165,7 +165,8 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     # normalization understates the biogas flow, and hence the methane production
     # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
     # point), while leaving the gas-phase concentrations unchanged.
-    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
+    # Below atmospheric pressure the model vents nothing (it never draws gas in).
+    Q_gas = k_P * jnp.maximum(P_gas - P_atm, 0.0) * P_gas / P_atm  # m3/d, normalized to P_atm
     ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
     return DigesterGas(
         t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
