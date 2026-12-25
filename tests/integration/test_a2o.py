@@ -15,7 +15,17 @@ import jax.numpy as jnp
 import pytest
 
 import aquakin
-from aquakin.plant import FerricDose, a2o_influent, a2o_warm_start, build_a2o
+from aquakin.plant import (
+    CSTRUnit,
+    DosingUnit,
+    FerricDose,
+    Plant,
+    Reagent,
+    a2o_influent,
+    a2o_warm_start,
+    build_a2o,
+)
+from aquakin.plant.a2o import ferric_reagent
 from tests.conftest import TSS_FACTOR_PARAMS
 
 # --------------------------------------------------------------------------
@@ -381,6 +391,92 @@ def test_ferric_dose_defaults_and_frozen():
 
 
 # --------------------------------------------------------------------------
+# Iron in ``asm2d_chemp``, whose minerals grow only onto solid already there.
+# --------------------------------------------------------------------------
+
+
+def test_a2o_warm_start_keeps_the_mineral_seeds(asm2d_chemp):
+    """Every tank starts with the model's own trace of each mineral, so iron
+    met there precipitates: with none, its precipitation rate is exactly 0."""
+    plant = build_a2o(asm2d_chemp, use_takacs=False)
+    plant.add_influent("feed", a2o_influent(asm2d_chemp))
+    y0 = a2o_warm_start(plant)
+    tanks = plant.activated_sludge_reactors()
+    start = plant.named_state(y0)
+    for tank in tanks:
+        assert start[tank]["X_FePO4"] == pytest.approx(1e-6, rel=1e-12, abs=0)
+        assert start[tank]["X_FeOH3"] == pytest.approx(1e-6, rel=1e-12, abs=0)
+
+    dosed = plant.state_from_named({tank: {"S_Fe3": 0.25} for tank in tanks}, base=y0)
+    rate = plant.named_state(plant.derivative(dosed))["aer3"]
+    # Both drivers are within 1% of 1 this far above saturation, so the solids
+    # grow at k X: 300e-6 and 50e-6 mol/m3/d.
+    assert rate["X_FePO4"] == pytest.approx(3e-4, rel=1e-2, abs=0)
+    assert rate["X_FeOH3"] == pytest.approx(5e-5, rel=1e-2, abs=0)
+
+
+def _dose(plant):
+    """The dosing unit's daily load by species, mol/d or g/d."""
+    unit = plant.units["ferric_dose"]
+    return {
+        s: float(unit.flow * c)
+        for s, c in zip(unit.model.species, unit.reagent.composition, strict=True)
+        if float(c) != 0.0
+    }
+
+
+def test_ferric_dose_gives_both_models_the_same_iron(asm2d, asm2d_chemp):
+    """The metal hydroxide dosed to ``asm2d`` is the same iron, mole for mole,
+    as the dissolved iron dosed to ``asm2d_chemp``, which comes with a
+    millionth of it as each iron mineral."""
+    ferric = FerricDose(flow=5.0, xmeoh_conc=2.0e4)
+    assert _dose(build_a2o(asm2d, ferric=ferric)) == {"XMeOH": pytest.approx(1.0e5)}
+    iron = 1.0e5 / (55.845 + 3 * (15.999 + 1.008))  # Fe(OH)3, g/mol
+    assert _dose(build_a2o(asm2d_chemp, ferric=ferric)) == {
+        "S_Fe3": pytest.approx(iron, rel=1e-4),
+        "X_FePO4": pytest.approx(1e-6 * iron, rel=1e-4, abs=0),
+        "X_FeOH3": pytest.approx(1e-6 * iron, rel=1e-4, abs=0),
+    }
+
+
+def test_ferric_dose_refuses_a_model_without_a_metal_it_knows():
+    model = aquakin.load_model("asm3")
+    with pytest.raises(ValueError, match=r"FerricDose doses .*'asm3' has neither.*DosingUnit"):
+        ferric_reagent(model, FerricDose(flow=5.0))
+
+
+def test_a_late_ferric_dose_precipitates_in_a_tank_without_solids(asm2d_chemp):
+    """The dose brings its own trace of solid, so it precipitates in a tank
+    that has none left. The tank takes 0.2 mol/m3 of iron against 8 g P/m3:
+    all of it leaves as FePO4 (SI there is about 12), 0.2 * 31 = 6.2 g P/m3."""
+    Q, iron = 1000.0, 0.2
+    ferric = FerricDose(flow=1.0, xmeoh_conc=iron * Q * 106.87)
+    feed = dict(SF=30.0, SA=20.0, SNH4=16.0, SPO4=8.0, SALK=0.01, SI=30.0)
+    ends = {}
+    for name, reagent in {
+        "traced": ferric_reagent(asm2d_chemp, ferric),
+        "bare": Reagent.from_species(asm2d_chemp, S_Fe3=iron * Q),
+    }.items():
+        plant = Plant(name, time_unit="d")
+        plant.add_unit(DosingUnit("dose", reagent, flow=ferric.flow))
+        plant.add_unit(CSTRUnit("tank", asm2d_chemp, volume=1000.0, input_port_names=["inlet"],
+                                conditions={"T": 293.15, "pH": 7.0}))
+        plant.connect("dose.out", "tank.inlet")
+        plant.add_influent("feed", asm2d_chemp.influent(feed, Q=Q), to="dose.in")
+        clean = {"X_FePO4": 0.0, "X_FeOH3": 0.0}
+        y0 = plant.state_from_named({"tank": clean}, base=plant.initial_state())
+        sol = plant.solve(t_span=(0.0, 15.0), t_eval=jnp.array([15.0]), y0=y0)
+        ends[name] = plant.named_state(sol.final_state)["tank"]
+    # Diluted by the dose flow (1 in 1001); the biology's own P use is the same
+    # in both tanks, so the difference is the precipitation.
+    assert ends["traced"]["X_FePO4"] == pytest.approx(iron, rel=5e-3)
+    removed = ends["bare"]["SPO4"] - ends["traced"]["SPO4"]
+    assert removed == pytest.approx(31.0 * iron, rel=5e-3)
+    # What the trace is for: the bare metal stays dissolved.
+    assert ends["bare"]["S_Fe3"] == pytest.approx(iron, rel=5e-3)
+
+
+# --------------------------------------------------------------------------
 # Slow plant-level check: the working nutrient-removal steady state.
 # --------------------------------------------------------------------------
 
@@ -467,6 +563,31 @@ def test_ferric_dosing_polishes_phosphorus(asm2d):
     assert xmep_bio == pytest.approx(0.0, abs=1e-3)  # no precipitation without metal
     assert xmep_chem > 1.0  # metal phosphate forms
     assert p_chem < p_bio  # ferric lowers effluent P
+
+
+@pytest.mark.slow
+def test_ferric_dose_on_asm2d_chemp_forms_both_minerals(asm2d_chemp):
+    """The default reagent at 5 m3/d is 0.25 mol/m3 of the influent, more iron
+    than its phosphate: both iron minerals form, the iron leaves solution, and
+    the phosphorus balance closes with the traces the reagent brings."""
+    plant = build_a2o(asm2d_chemp, use_takacs=False, ferric=FerricDose(flow=5.0))
+    plant.add_influent("feed", a2o_influent(asm2d_chemp))
+    sol = plant.solve(
+        t_span=(0.0, 20.0), t_eval=jnp.linspace(0.0, 20.0, 81), y0=a2o_warm_start(plant)
+    )
+    aer3 = plant.named_state(sol.final_state)["aer3"]
+    assert aer3["X_FePO4"] > 1.0
+    assert aer3["X_FeOH3"] > 0.1
+    assert aer3["S_Fe3"] < 1e-9
+    assert aer3["SPO4"] < 1.0  # 3.0 without iron
+    assert aer3["SNH4"] < 1.0 and aer3["XPAO"] > 500.0  # the biology is intact
+
+    P = plant.mass_balance(sol).components["P"]
+    # 5 m3/d for 20 d of the FePO4 trace, at 31 g P/mol: 7e-7 of the feed's P.
+    trace = 5.0 * 20.0 * 1e-6 * (1.0e5 / 106.87) * 31.0
+    assert P.inflow_by_source["ferric_dose"] == pytest.approx(trace, rel=1e-6)
+    # Fluxes integrated from 0.25-day samples, hence the tolerance.
+    assert abs(P.imbalance) < 1e-3 * P.inflow
 
 
 def test_asm2d_grad_flows(asm2d):

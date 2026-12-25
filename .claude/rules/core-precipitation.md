@@ -4,6 +4,7 @@ paths:
   - "aquakin/core/precipitation_equilibrium.py"
   - "aquakin/core/precipitation_plan.py"
   - "aquakin/core/ion_pairs.py"
+  - "aquakin/core/mineral_seeds.py"
 ---
 
 # Rules — mineral precipitation
@@ -31,13 +32,13 @@ driven by the relative supersaturation `σ = (IAP/Ksp)^(1/ν) − 1`
 (`SI = log10(IAP/Ksp)` is the saturation index), where
 `IAP = Π aᵢ^countᵢ` is the ion-activity product over the mineral's
 constituent ions, `Ksp` its solubility product, `ν = Σ countᵢ` the number of
-ions, and `aᵢ` the free-ion **activities** at the system pH. A small non-zero
-`X_cryst` seed lets precipitation self-nucleate; `sign(σ)` makes the same law
-describe dissolution when the phase is undersaturated (`σ < 0`). The kinetic
-`power` form requires **`order >= 1`** (validated at load): its rate gradient
-`order·|σ|^(order-1)` is infinite at `SI = 0` (saturation) for `order < 1`, so a
-sensitivity through the equilibrium would be non-finite; the `bounded` (tanh)
-form carries no such restriction.
+ions, and `aᵢ` the free-ion **activities** at the system pH. `sign(σ)` makes the
+same law dissolve an undersaturated phase (`σ < 0`). **With no `X_cryst` nothing
+forms**: a state built from zero adds back `seeded_solids(model)`
+(`core/mineral_seeds.py`), and a metal reagent carries a trace (`ferric_reagent`),
+since a seed can dissolve before the dose. The kinetic `power` form requires
+**`order >= 1`** (validated at load): below 1 its gradient `order·|σ|^(order-1)`
+is infinite at `SI = 0`, where a sensitivity is non-finite; `bounded` is exempt.
 
 The aqueous chemistry (dissociation constants, Davies / Debye-Hückel
 coefficients) is **shared with the pH solver** (`core/ph_solver.py`). **Every
