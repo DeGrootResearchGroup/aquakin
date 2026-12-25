@@ -132,6 +132,8 @@ The changelog says what was corrected in each, and against which source.
   you changed `fnaa`, `fnxc`, `fnbac`, `fxni` or `fsni_adm`, or your ASM1 has
   another biomass nitrogen content than BSM2's. The error then names the model
   parameter to set. Delete the setting afterwards.
+- **Flowsheets saved with this version** may not open in an earlier one. Keep a
+  copy of a file that someone still opens with 0.6.0.
 - **Influent tables**: a header with an unknown or repeated column is refused.
   Rename or remove the column, or say what it is with `column_map=`.
 - **Studies**: those on a shipped model read as out of date, because the model
