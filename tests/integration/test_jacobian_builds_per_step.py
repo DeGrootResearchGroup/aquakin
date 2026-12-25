@@ -15,7 +15,7 @@ import pytest
 
 from aquakin import IntegratorConfig
 from aquakin.integrate._common import build_implicit_solver
-from aquakin.integrate._solver import NEWTON_TOL_FACTOR, configured_solver
+from aquakin.integrate._solver import StageChord, configured_solver
 from aquakin.integrate.banded import BlockTridiagonalLU
 from aquakin.integrate.colored_jacobian import colored_implicit_solver
 
@@ -92,18 +92,32 @@ def test_a_step_forms_one_jacobian(build, order):
     assert counted.linearizations == int(sol.stats["num_steps"])
 
 
+class _FormsBoth(StageChord):
+    """The stage chord forming every operator diffrax asks for."""
+
+    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
+        if "init_state" in options:
+            return options["init_state"]
+        return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+
+
 @pytest.mark.parametrize("order", [3, 5])
-def test_the_steps_are_those_of_diffraxs_own_chord(order):
-    """The saved Jacobian was never solved with: against diffrax's ``VeryChord``
-    at the same tolerances, the steps and the end state are the same."""
+def test_the_saved_jacobian_changes_no_step(order):
+    """The Jacobian no longer formed was never solved with: a chord that forms
+    both takes the same steps to the same end state, for twice the Jacobians."""
     counted = _Counted()
     solver = _dense(counted.rhs, order)
-    chord = diffrax.VeryChord(rtol=NEWTON_TOL_FACTOR * RTOL, atol=NEWTON_TOL_FACTOR * ATOL)
-    reference = eqx.tree_at(lambda s: s.root_finder, solver, chord)
-    ours, theirs = _solve(counted.rhs, solver), _solve(counted.rhs, reference)
+    once = solver.root_finder
+    both = _FormsBoth(rtol=once.rtol, atol=once.atol, persistent=once.persistent)
+    ours = _solve(counted.rhs, solver)
+    jax.effects_barrier()
+    counted.linearizations = 0
+    theirs = _solve(counted.rhs, eqx.tree_at(lambda s: s.root_finder, solver, both))
+    jax.effects_barrier()
+    assert counted.linearizations == 2 * int(theirs.stats["num_steps"])
     for count in ("num_accepted_steps", "num_rejected_steps"):
         assert int(ours.stats[count]) == int(theirs.stats[count])
-    np.testing.assert_allclose(ours.ys, theirs.ys, rtol=1e-13, atol=0)
+    np.testing.assert_array_equal(ours.ys, theirs.ys)
 
 
 def test_a_batch_of_solves_forms_one_jacobian_per_step_each():
