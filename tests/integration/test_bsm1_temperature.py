@@ -252,6 +252,23 @@ def test_traced_parameters_cannot_be_read_and_are_left_alone():
     assert _temperature_warnings(lambda: run(plant.default_parameters())) == []
 
 
+@pytest.mark.parametrize("T, count", [(None, 0), (288.15, 1)])
+def test_known_parameters_are_read_inside_a_trace_over_something_else(T, count):
+    """Jitted over the start, a steady state closes over its parameters: a slice
+    of them is a tracer there, though every value is known. The run must work,
+    and the warning is given as outside the trace."""
+    plant = _plant("asm1", T=T)
+    params, y0 = plant.default_parameters(), plant.initial_state()
+    shapes = []
+    found = _temperature_warnings(
+        lambda: shapes.append(
+            jax.eval_shape(lambda y: plant.steady_state(params=params, y0=y).state, y0)
+        )
+    )
+    assert shapes[0].shape == y0.shape
+    assert len(found) == count
+
+
 def test_a_variants_own_constant_is_not_taken_for_the_benchmarks(tmp_path):
     """A model that extends ``asm1`` with a corrected constant the set lacks."""
     path = tmp_path / "variant.yaml"

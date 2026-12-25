@@ -17,6 +17,7 @@ import warnings
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
+import jax
 import numpy as np
 
 from aquakin.core.temperature import ZERO_CELSIUS, scale_of_value
@@ -151,9 +152,12 @@ def misread_constants(plant, params) -> str | None:
 
 def warn_misread_constants(plant, params) -> None:
     """Warn what :func:`misread_constants` finds in a run with ``params``, from
-    the user's own line. Nothing under tracing."""
-    if is_traced(params):
+    the user's own line. Nothing for traced parameters."""
+    if not plant._misread_defaults or is_traced(params):
         return
-    message = misread_constants(plant, params)
+    # A solve called inside jax.jit with parameters it closes over: slicing them
+    # there gives tracers, though every value is known.
+    with jax.ensure_compile_time_eval():
+        message = misread_constants(plant, params)
     if message:
         warnings.warn(message, ParameterSetWarning, skip_file_prefixes=USER_CALL_SKIP)
