@@ -20,6 +20,7 @@ from aquakin.plant import (
     HydraulicDelayUnit,
     IdealClarifier,
     InterfaceSettling,
+    MixerUnit,
     Plant,
     SetpointSplitter,
 )
@@ -35,7 +36,7 @@ T_EVAL = jnp.linspace(0.0, 20.0, 5)
 def _feed(model, Q=10.0):
     return InfluentSeries(
         t=np.array([0.0, 100.0]),
-        Q=np.full(2, Q),
+        Q=np.broadcast_to(Q, 2).astype(float),
         C=np.tile([1.0, 0.0], (2, 1)),
         model=model,
     )
@@ -383,3 +384,23 @@ def test_a_recycle_plant_is_compiled_with_its_loop(simple_model):
     compiled = plant.compile()
     assert compiled._recycle_keys == plant._recycle_keys != []
     np.testing.assert_array_equal(_states(compiled), _states(plant))
+
+
+@pytest.mark.parametrize("flow, kept", [([10.0, 10.0], True), ([10.0, 40.0], False)])
+def test_a_compiled_loop_judges_its_recycle_map_as_its_plant_does(simple_model, flow, kept):
+    """A loop of stateless units keeps its map only under a steady feed, and the
+    compiled plant reaches that verdict from its own influent."""
+    plant = Plant("loop", time_unit="s")
+    plant.add_unit(_tank(simple_model))
+    plant.add_unit(MixerUnit("mix", ["fresh", "back"], simple_model))
+    plant.add_unit(SetpointSplitter(
+        "split", simple_model, output_port_flows={"back": 30.0}, remainder_port="out"
+    ))
+    plant.connect("mix", "split")
+    plant.connect("split.back", "mix.back")
+    plant.connect("split.out", "a.inlet")
+    plant.add_influent("feed", _feed(simple_model, flow), to="mix.fresh")
+    compiled = plant.compile()
+    states = _states(compiled)
+    assert compiled._recycle.cache_flags()[0] is kept
+    np.testing.assert_array_equal(states, _states(plant))
