@@ -299,8 +299,8 @@ class Unit(Protocol):
       liquid volume its schedule fills and draws down, checked before a solve
       to stay within the tank (an SBR).
     - :class:`ScheduledSetpointUnit` (``scheduled_setpoints``) -- names the
-      flow setpoints that change during a solve (expressions of time, pumps on a
-      signal), which keep the plant from caching its recycle maps.
+      flow setpoints that change during a solve (expressions of time, pumps and
+      doses on a signal), which keep the plant from caching its recycle maps.
     - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
       control-signal bus, so the recycle-flow solve supplies it.
     - :class:`SampledInputUnit` (``input_sample_times``) -- reads a record
@@ -700,8 +700,8 @@ class VolumeScheduledUnit(Protocol):
 @runtime_checkable
 class ScheduledSetpointUnit(Protocol):
     """A unit whose flow setpoints may change during a solve: expressions of
-    time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump
-    flows that follow a control signal (:class:`SignalFlowUnit`).
+    time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump or
+    dose flows that follow a control signal (:class:`SignalFlowUnit`).
 
     ``scheduled_setpoints()`` names the ones that do. The recycle resolver
     caches the recycle flow map ``A`` and concentration map ``M`` once per solve
@@ -746,13 +746,14 @@ class SwitchingSetpointUnit(Protocol):
 @runtime_checkable
 class SignalFlowUnit(Protocol):
     """A unit whose flow rule reads the control-signal bus: a pump whose flow
-    follows a controller (a recycle pump on a nitrate loop).
+    follows a controller (a recycle pump on a nitrate loop), or a controlled
+    reagent dose.
 
     ``flow_signal_names()`` names the signals its ``flow_outputs`` reads. When a
     plant has such a unit, the recycle-flow solve computes the bus from the
     states it is given and passes it in :class:`FlowContext`, so the flow rule
-    and the material outputs read one value. A pumped flow does not depend on
-    the unit's inflow, so the flow solve stays affine and exact.
+    and the material outputs read one value. A pumped or dosed flow does not
+    depend on the unit's inflow, so the flow solve stays affine and exact.
     """
 
     def flow_signal_names(self) -> tuple[str, ...]: ...
