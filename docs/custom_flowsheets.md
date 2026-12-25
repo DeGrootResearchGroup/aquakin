@@ -270,7 +270,7 @@ Every one documents its settings in the [API reference](api.md).
 | `IFASUnit` / `MBBRUnit` | a mixed tank with a depth-resolved biofilm on carrier media |
 | `SBRUnit` | a sequencing batch reactor with timed phases (`SBRPhase`) |
 | `MBRUnit` | a membrane bioreactor |
-| `ADM1DigesterUnit` | a continuously fed, mesophilic ADM1 digester with a gas headspace |
+| `ADM1DigesterUnit` | a continuously fed ADM1 digester with a gas headspace; its kinetics stay at their 35 °C values whatever `T` is |
 | `HeadspaceDigesterUnit` | a digester whose gas headspace belongs to the unit, for any model that declares its dissolved gases (`gases:`) |
 | `TakacsClarifier` | a layered secondary clarifier |
 | `IdealClarifier` | a stateless ideal clarifier that sends a fixed fraction of the particulates to the underflow |
