@@ -112,7 +112,7 @@ git clone https://github.com/DeGrootResearchGroup/aquakin.git
 cd aquakin
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[test,lint,typecheck,docs]" -c constraints.txt
-git config core.hooksPath .githooks   # the pre-push hook runs the lint gate
+git config core.hooksPath .githooks   # the pre-push hook runs the lint and test-weakening checks
 ```
 
 Work on a branch named for the change (`fix-<thing>`, `add-<feature>`,
