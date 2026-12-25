@@ -27,6 +27,8 @@ What the pass does not say: the measured acids climb, peak around days 42 to 44
 and fall again (acetate to 99 and propionate to 33 g COD/m3 on day 46), while the
 model rises to a level and stays there, so it has the size of the acetate, not
 its course. The feed is a constant average, since the paper prints no daily one.
+Propionate's bar was not set blind: whoever wrote the protocol knew the authors'
+remark that propionate rose more than their own model.
 ``K_S_ac`` ends on the lower bound of its range, so the fit is not a source of a
 value for it.
 """
