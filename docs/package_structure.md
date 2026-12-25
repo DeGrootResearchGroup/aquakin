@@ -269,9 +269,11 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, layouts, RHS assembly,
+│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
 │   │   │                            #   stream reconstruction; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
+│   │   ├── layout.py                # Connection; the evaluation order, state and parameter
+│   │   │                            #   layouts, as immutable values built from the flowsheet
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
