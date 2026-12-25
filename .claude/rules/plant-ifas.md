@@ -75,7 +75,11 @@ load-bearing and easy to get wrong.
   (`XTSS` / `XSS`, the same solids again in g TSS, #1474) and the solids in
   other units (ASM1's `XND`, ASM2d's `XPP`, metal solids) are carried with the
   film but stay out of the production that sets the displacement velocity, the
-  seed's total and the seeded-density check. A model with no COD-carrying
+  seed's total and the seeded-density check. **Out of the density is not
+  out of the transport**: `_advect` must move every species of `_advect_mask`,
+  those by its second call (`_uncounted_mask`), or their N and P vanish as the
+  film's volume changes (#1903); a COD balance, or a pinned thickness, does not
+  show it. A model with no COD-carrying
   carried particulate falls back to all of them and warns once per build of
   the derived state, only where the density is read (a growing film or the
   default seed); its location skips `_constants.USER_CALL_SKIP`.

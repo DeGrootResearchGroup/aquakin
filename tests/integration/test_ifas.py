@@ -17,9 +17,11 @@ import pytest
 
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, IFASUnit, MBBRUnit, Plant
+from aquakin.plant._constants import cod_carrying_species, lumped_tss_state
 from aquakin.plant.ifas import _default_biofilm_fixed_mask
 from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.streams import Stream
+from aquakin.schema.loader import shipped_model_names
 from tests.conftest import FIXTURES
 
 
@@ -1400,3 +1402,145 @@ def test_declaring_the_attached_solids_in_cod_silences_the_warning(bm1_model):
                         biofilm_initial=model.concentrations({"XH": 1.0e4}))
     counted = [s for s, m in zip(model.species, np.asarray(u._density_mask), strict=True) if m]
     assert counted == ["XH"]
+
+
+# --- every attached solid is carried, counted in the density or not (#1903) ----
+
+#: The shipped models holding a solid that is attached but carries no COD, so
+#: that the film's density does not count it, and is not the lumped TSS state:
+#: organic nitrogen, polyphosphate or a metal solid.
+UNCOUNTED_SOLIDS = {
+    "asm1": {"XND"},
+    "asm1_ammonia_limitation": {"XND"},
+    "asm2d": {"XPP", "XMeOH", "XMeP"},
+    "asm2d_chemp": {"XPP", "X_FePO4", "X_FeOH3"},
+    "asm2d_tud": {"XPP"},
+    "asm3_biop": {"XPP"},
+    "asmn_n2o": {"XND"},
+}
+
+
+def _carried_species(model):
+    return [s for s in model.species if model.species_phases[s] == "particulate"]
+
+
+def test_the_models_with_uncounted_solids_are_all_listed():
+    """:data:`UNCOUNTED_SOLIDS` names every shipped model whose film would hold
+    one beside COD solids, so a new model joins the tests below."""
+    found = {}
+    for name in shipped_model_names():
+        model = aquakin.load_model(name)
+        carried = _carried_species(model)
+        cod = set(cod_carrying_species(model, carried))
+        rest = set(carried) - cod - {lumped_tss_state(model)}
+        if cod and rest:
+            found[name] = rest
+    assert found == UNCOUNTED_SOLIDS
+
+
+def _transport(model, scheme, law, rate, layers):
+    """What moves each species in a film with no feed and no aeration.
+
+    Returns the unit, the bulk and layer rates less their reaction terms, those
+    reaction terms, the concentrations, ``dL_f/dt``, the thickness and the film
+    area per volume of tank. ``layers`` scales the seed, layer by layer.
+    """
+    seed = np.array(model.default_concentrations())
+    carried = [model.species_index[s] for s in _carried_species(model)]
+    seed[carried] = 100.0 + np.arange(len(carried))  # none zero, all different
+    seed[carried] *= 1.0e4 / seed[np.isin(model.species, cod_carrying_species(
+        model, _carried_species(model)))].sum()
+    unit = _ifas(
+        model, conditions=dict.fromkeys(model.conditions_required, 293.15), n_layers=4,
+        dynamic_thickness=True, biofilm_density=1.0e4, detachment_law=law, detachment_rate=rate,
+        advection_scheme=scheme, biofilm_initial=jnp.asarray(seed),
+    )
+    n = model.n_species
+    state = np.array(unit.initial_state())
+    rows = state[:-1].reshape(5, n)
+    rows[1:, carried] *= np.asarray(layers)[:, None]
+    state = jnp.asarray(state)
+    feed = {"in": Stream(Q=jnp.asarray(0.0), C=model.default_concentrations(), model=model)}
+    params = model.default_parameters()
+    rhs = np.asarray(unit.rhs(jnp.asarray(0.0), state, feed, params))
+    y, thickness = unit._split(state)
+    conditions = unit._reaction_conditions(feed, None, params)
+    rates, _, area = unit._compartment_rates(jnp.asarray(0.0), y, thickness, conditions, params)
+    rates = np.asarray(rates)
+    moved = rhs[:-1].reshape(5, n) - rates
+    return unit, moved, rates, np.asarray(y), rhs[-1], float(thickness), float(area)
+
+
+@pytest.mark.parametrize("scheme", ["upwind", "limited"])
+@pytest.mark.parametrize(("law", "rate", "sign"), [("constant", 0.0, None), ("constant", 0.05, -1)])
+@pytest.mark.parametrize("name", sorted(UNCOUNTED_SOLIDS))
+def test_moving_the_film_creates_and_loses_no_species(name, law, rate, sign, scheme):
+    """The matrix's movement only moves material: a tank's inventory of every
+    species, bulk and film, changes by nothing but reaction and diffusion,
+    whether the surface follows production alone or detachment thins the film.
+    The solids outside the density (XPP, XND, the metal solids) once stayed at
+    their concentration while the film's volume changed, so their P and N
+    vanished as it thinned."""
+    model = aquakin.load_model(name)
+    unit, moved, rates, y, dLdt, thickness, area = _transport(
+        model, scheme, law, rate, layers=[0.9, 1.0, 1.05, 1.1])
+    assert dLdt != 0.0
+    assert sign is None or np.sign(dLdt) == sign
+    dz = thickness / unit.n_layers
+    # d/dt of [bulk + area * dz * sum(layers)], less its reaction and diffusion.
+    in_layers = area * dz * moved[1:].sum(axis=0)
+    in_volume = area * dLdt / unit.n_layers * y[1:].sum(axis=0)
+    scale = np.abs(moved[0]) + np.abs(in_layers) + np.abs(in_volume)
+    # ``moved`` is a difference, so it carries the round-off of the rates.
+    roundoff = 1e-14 * (np.abs(rates[0]) + area * dz * np.abs(rates[1:]).sum(axis=0))
+    left = np.abs(moved[0] + in_layers + in_volume)
+    wrong = [s for i, s in enumerate(model.species) if left[i] > 1e-11 * scale[i] + roundoff[i]]
+    assert wrong == []
+    for s in UNCOUNTED_SOLIDS[name]:  # the round-off allowed hides nothing
+        i = model.species_index[s]
+        assert roundoff[i] < 1e-6 * scale[i], s
+
+
+@pytest.mark.parametrize("scheme", ["upwind", "limited"])
+@pytest.mark.parametrize("name", sorted(UNCOUNTED_SOLIDS))
+def test_a_solid_outside_the_density_moves_in_step_with_the_film(name, scheme):
+    """On a film of one composition the matrix carries every attached solid at
+    one velocity, so each one's transport is its concentration times a common
+    rate, detachment into the bulk included. A pinned thickness hides a solid
+    that is not carried from a balance; this does not."""
+    model = aquakin.load_model(name)
+    _, moved, _, y, _, _, _ = _transport(model, scheme, "constant", 0.05, layers=np.ones(4))
+    i_ref = model.species_index[cod_carrying_species(model, _carried_species(model))[0]]
+    for s in _carried_species(model):
+        i = model.species_index[s]
+        # What enters the bulk is the detached solid; compare layers and bulk alike.
+        np.testing.assert_allclose(
+            moved[:, i] / y[1, i], moved[:, i_ref] / y[1, i_ref], rtol=1e-9, atol=1e-12, err_msg=s)
+    assert np.abs(moved[0, i_ref]) > 0.0
+
+
+@pytest.mark.parametrize(
+    ("name", "component", "feed"),
+    [
+        ("asm1", "N", {"SS": 70.0, "XS": 200.0, "SNH": 30.0, "XND": 10.6, "SALK": 7.0}),
+        ("asm2d", "P", {"SF": 150.0, "SA": 60.0, "SNH4": 30.0, "SPO4": 8.0, "XS": 60.0,
+                        "SALK": 0.008}),
+    ],
+)
+def test_a_thinning_film_closes_the_phosphorus_and_nitrogen_balance(request, name, component, feed):
+    """A film thinning over a plant solve keeps its N and P. An ASM2d film once
+    lost a tenth of the balance's phosphorus, held in the polyphosphate its
+    surface took with it."""
+    model = request.getfixturevalue(name)
+    unit = _ifas(model, dynamic_thickness=True, biofilm_density=1.0e4, detachment_law="constant",
+                 detachment_rate=1.0e-4, n_layers=3,
+                 aeration=Aeration(kla=100.0, species="SO2" if name == "asm2d" else "SO"))
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(unit)
+    plant.add_influent("feed", model.influent(feed, Q=3000.0), to="r.in")
+    sol = plant.solve((0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 11), balance=True)
+    thickness = np.asarray(sol.unit_state("r"))[:, -1]
+    assert thickness[-1] < 0.95 * thickness[0]
+    balance = plant.mass_balance(sol, components=("COD", component))
+    assert abs(balance[component].relative_imbalance) < 1.0e-6
+    assert abs(balance["COD"].relative_imbalance) < 1.0e-6
