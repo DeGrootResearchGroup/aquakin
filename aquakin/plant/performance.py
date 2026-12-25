@@ -62,12 +62,13 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
-from aquakin.plant.units import ReagentDosingUnit
+from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -313,6 +314,14 @@ class EvaluationSettings:
     digester_T_C: float | None = None
 
 
+#: The note of an evaluation whose averages cross a unit's phase switches.
+UNRESOLVED_PHASES = (
+    "averages: a unit switches phase between saved times that do not show each phase, so every "
+    "average here is approximate; evaluate the solution of the solve itself, or save at least "
+    "two times in each phase"
+)
+
+
 @dataclass
 class PlantEvaluation:
     """A solved plant's performance (:func:`evaluate_plant`).
@@ -503,11 +512,13 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     """
     settings = EvaluationSettings() if settings is None else settings
     params = solution_parameters(plant, solution, params)
-    solution = _windowed(solution, settings.window)
+    solution, resolved = split_if_resolved(plant, _windowed(solution, settings.window))
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(
         plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
     )
+    if not resolved:
+        ev.notes.append(UNRESOLVED_PHASES)
     lookup = _solution_streams(plant, solution, params)
     run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
     _effluent_and_limits(run, settings)
@@ -566,6 +577,8 @@ def evaluate_streams(
     time_unit = plant.time_unit if time_unit is None else time_unit
     t, lookup = _windowed_streams(plant, t, streams, settings.window, time_unit)
     ev = PlantEvaluation(plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), time_unit)
+    if any(isinstance(u, CycleEventSource) for u in plant.units.values()):
+        ev.notes.append(UNRESOLVED_PHASES)  # the streams do not hold their value at a switch
     run = _Run(plant, params, ev, t, lookup, None)
     _effluent_and_limits(run, settings)
     ev.notes.append("energy and sludge: they need every unit's state, not only the streams")
@@ -1138,7 +1151,7 @@ def limit_inputs(plant, solution, params, limit: Limit, window=None) -> tuple:
     KeyError
         If the stream cannot give the channel.
     """
-    solution = _windowed(solution, window)
+    solution, _ = split_if_resolved(plant, _windowed(solution, window))
     t = np.asarray(solution.t, dtype=float)
     lookup = _solution_streams(plant, solution, params)
     return _limit_series(plant, lookup, t, params, limit, solution.state)

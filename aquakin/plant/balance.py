@@ -50,17 +50,16 @@ components carry the unit's explanation in :attr:`ComponentBalance.notes`.
 
 from __future__ import annotations
 
-import dataclasses
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
+from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.state_layout import layout_inventory
 from aquakin.plant.units import (
-    CycleEventSource,
     ReagentDosingUnit,
     unit_model,
 )
@@ -589,7 +588,7 @@ def mass_balance(
         flux_terms = _integrated_flux_terms(plant, solution.boundary_flux, comps, *ports)
     else:
         fluxes = "saved times"
-        solution = _split_at_switches(plant, solution)
+        solution = split_at_switches(plant, solution)
         flux_terms = _sampled_flux_terms(plant, solution, params, comps, *ports)
     influents, dosing, outlets, gas_parts = flux_terms
     units = _accumulation_terms(plant, solution, comps, content_by_model, params)
@@ -634,56 +633,6 @@ def mass_balance(
         gas_detail=gas_detail,
         fluxes=fluxes,
     )
-
-
-#: How far either side of a phase switch :func:`_split_at_switches` places its
-#: two points, relative to the window (or the switch time, if larger): far
-#: enough that the phase each lands in is not a rounding of ``t mod period``,
-#: near enough that the interval between them carries no flow worth counting.
-SWITCH_OFFSET = 1e-9
-
-
-def _split_at_switches(plant, solution):
-    """The solution to integrate the balance over: ``solution`` itself, or, when
-    a unit switches phase inside the window (an SBR's
-    :class:`~aquakin.plant.units.CycleEventSource`), one with a point just before
-    and just after each switch added to its saved times.
-
-    A flow or an aeration that steps at a switch is discontinuous in time, and a
-    trapezoid across the step books half the jump over the whole interval it
-    falls in, an error that a coarse ``t_eval`` makes large and that shrinks only
-    with the interval. With the two points every trapezoid sees one phase. The
-    state there is interpolated linearly between the saved times: it is
-    continuous across the switch, so this is as accurate as the trapezoid. The
-    times are native (the flows are per native time unit), and the first and last
-    saved states, which the accumulation reads, are unchanged.
-    """
-    t = np.asarray(solution.t_native, dtype=float)
-    t0, t1 = float(t[0]), float(t[-1])
-    # A switch on the first or last saved time counts too (that save takes the
-    # phase after it), so ask for the switches just beyond the window; only the
-    # points inside it are added.
-    pad = SWITCH_OFFSET * (t1 - t0)
-    switches = sorted(
-        {
-            float(tt)
-            for unit in plant.units.values()
-            if isinstance(unit, CycleEventSource)
-            for event in unit.cycle_events(t0 - pad, t1 + pad)
-            for tt in event.at_times
-        }
-    )
-    if not switches:
-        return solution
-    offsets = [SWITCH_OFFSET * max(t1 - t0, abs(s)) for s in switches]
-    added = [s + side * d for s, d in zip(switches, offsets, strict=True) for side in (-1.0, 1.0)]
-    added = np.asarray([a for a in added if t0 < a < t1])
-    times = np.concatenate([t, added])
-    order = np.argsort(times, kind="stable")
-    state = np.asarray(solution.state, dtype=float)
-    interpolated = np.stack([np.interp(added, t, col) for col in state.T], axis=1)
-    rows = np.concatenate([state, interpolated])[order]
-    return dataclasses.replace(solution, t=times[order], state=rows, _requested_time_unit=None)
 
 
 def _reaction_terms_at(plant, t, state_full, params_full, reactive, maps=(None, None)):
