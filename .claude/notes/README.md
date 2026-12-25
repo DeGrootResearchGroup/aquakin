@@ -21,3 +21,4 @@ the one a task needs. A new note gets a row here.
 | `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
 | `.claude/notes/test-memory-log.md` | the per-module release of compiled programs in the tests and the integration job's `-n 4`: memory and wall time per shard, with and without it |
 | `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
+| `.claude/notes/release-0.7.0-draft.md` | draft release notes for 0.7.0 (2026-12-25), the fragments that say something untrue, and which entries were merged or dropped; superseded once 0.7.0 is in `CHANGELOG.md` |
