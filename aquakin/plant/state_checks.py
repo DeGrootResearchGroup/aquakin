@@ -19,11 +19,13 @@ from aquakin.core.methanogens import (
     warn_not_growing_producers,
     warn_temperature_blind_digesters,
 )
+from aquakin.core.plausibility import implausible_message
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.temperature import from_kelvin
 from aquakin.core.tracing import is_traced
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
+from aquakin.plant.influent import influent_peaks
 from aquakin.plant.kinetic import model_temperature_scale
 from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
@@ -156,7 +158,10 @@ def _held_temperatures(plant, params) -> dict:
 def plant_warnings(plant) -> list[str]:
     """What a solve of ``plant`` at its default parameters would warn about that
     can be told without solving it, for ``Plant.check``: the temperature of a
-    digester held at its own ``T``."""
+    digester held at its own ``T``, and each influent's concentrations."""
     held = _held_temperatures(plant, plant.default_parameters())
-    message = temperature_blind_digesters(held.values())
-    return [message] if message else []
+    findings = [temperature_blind_digesters(held.values())]
+    for name, influent in plant.influents.items():
+        peaks = influent_peaks(influent)
+        findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
+    return [message for message in findings if message]

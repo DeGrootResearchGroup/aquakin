@@ -445,7 +445,7 @@ class InfluentSeries:
         >>> InfluentSeries.constant(net, {"SS": 60.0, "SNH": 25.0}, Q=18446.0)
         >>> InfluentSeries.constant(net, SS=400.0, Q=2.0)
         """
-        C = model.concentrations(overrides, base=base, **species)
+        C = model._concentrations(overrides, base, species)  # checked by add_influent
         # Two identical samples -> a genuine constant: jnp.interp clamps outside
         # the range and interpolates a flat line within it, so any solve horizon
         # sees the same value.
@@ -1727,6 +1727,19 @@ def _differs(samples) -> bool:
         return True
     values = np.asarray(samples)
     return bool(np.any(values != values[:1]))
+
+
+def influent_peaks(influent) -> dict:
+    """Each species' largest concentration in ``influent``, by name: over the
+    samples of a record, and at ``t = 0`` for a feed given as expressions."""
+    C = (
+        influent.C
+        if isinstance(influent, InfluentSeries)
+        else influent.at(jnp.asarray(0.0)).C[None]
+    )
+    if is_traced(C):
+        return {}
+    return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
 
 
 def warn_if_outside_records(
