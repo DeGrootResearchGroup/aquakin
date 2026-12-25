@@ -59,7 +59,10 @@ Each model's page says what was compared.
 The comparisons are the tests under `tests/validation/` (validation) and
 `tests/unit/test_*_published_rhs.py` (rate-by-rate verification). Each figure
 is drawn from the same test, with the same digitized data and the same set-up,
-so a figure cannot show a case the tests do not run. Every shipped model that
+so a figure cannot show a case the tests do not run. Where a comparison uses a
+paper's own constants for an activated sludge model or `wats_sewer`, they are
+mostly one of the [published parameter sets](parameter_sets.md), which you can
+load by name. Every shipped model that
 declares its species' composition is also checked to conserve that COD,
 nitrogen and phosphorus in every reaction (to 0.1 %). In the figures, measured
 data are black markers with their error bars, and a paper's own simulation a

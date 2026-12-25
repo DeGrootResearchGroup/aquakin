@@ -126,6 +126,7 @@ for `asm1` (and `asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3
 models. They integrate in **days**. Each model's default concentrations are a
 typical aerated mixed liquor (an established bio-P sludge for the models with
 phosphorus-accumulating organisms), a starting point for trying the model.
+Some have [published parameter sets](parameter_sets.md) besides their defaults.
 
 `asm1`
 : Activated Sludge Model No. 1, the reference model for carbon oxidation,
