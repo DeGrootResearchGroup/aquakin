@@ -510,3 +510,103 @@ def test_a_second_calibrate_reuses_the_cached_solve_of_the_first(simple_model, o
             laplace=laplace,
         )
         np.testing.assert_allclose(fit.params[0], K, rtol=1e-6)
+
+
+# --- the reactor's inlet is on the call's clock (#1914) -----------------------
+
+_TANK_K = 0.01  # 1/s
+_MINUTES = np.array([4.0, 6.0, 8.0, 10.0, 15.0])
+
+
+@pytest.fixture(scope="module")
+def delayed_tank(simple_model):
+    """One tank (tau = 120 s) whose own inlet starts at ``t = 5``, and what it
+    holds at :data:`_MINUTES` when that is 5 minutes."""
+    reactor = aquakin.TanksInSeries(
+        simple_model, simple_model.default_conditions(), n_tanks=1, residence_time=120.0,
+        inlet={"A": "step(t - 5)", "B": 0.0},
+        settings=aquakin.SolverSettings(rtol=1e-9, atol=1e-12),
+    )
+    lam = 1.0 / 120.0 + _TANK_K
+    on = np.maximum(60.0 * (_MINUTES - 5.0), 0.0)
+    params = simple_model.default_parameters().at[0].set(2.0 * _TANK_K)
+    return reactor, jnp.zeros(2), (1.0 - np.exp(-lam * on)) / 120.0 / lam, params
+
+
+_MIN = dict(observed_species=["A"], time_unit="min")
+_NLL = dict(loss="nll", sigma=1.0e-3, optimizer=aquakin.OptimizerConfig(n_starts=1))
+
+
+@pytest.mark.parametrize("mode", ["reverse", "forward"])
+def test_a_fit_in_minutes_reads_the_inlet_in_minutes(delayed_tank, mode):
+    """The solve's own output, fitted in the solve's own unit, gives the rate it
+    was made with. Read at 5 s instead, the feed gave 0.0168 for 0.01."""
+    reactor, C0, data, start = delayed_tank
+    sol = reactor.solve(C0, (0.0, 15.0), t_eval=jnp.asarray(_MINUTES), time_unit="min",
+                        params=start.at[0].set(_TANK_K))
+    np.testing.assert_allclose(sol.C_named("A"), data, rtol=1e-6, atol=1e-10)
+    fit = aquakin.calibrate(reactor, C0, data, _MINUTES, ["A_to_B.k"], initial_params=start,
+                            diff=aquakin.DifferentiationConfig(mode=mode, method="through_solve"),
+                            **_MIN, **_NLL)
+    assert fit.params_named["A_to_B.k"] == pytest.approx(_TANK_K, rel=1e-4)
+    # The sampler rebuilds the forward model from the reactor: its chains stay there too.
+    draws = aquakin.sample_posterior(
+        fit, reactor, config=aquakin.SamplerConfig(n_chains=2, n_warmup=60, n_draws=60)
+    ).params_named["A_to_B.k"]
+    assert np.median(draws) == pytest.approx(_TANK_K, rel=0.05)
+
+
+def test_a_profile_in_minutes_reads_the_inlet_in_minutes(delayed_tank):
+    reactor, C0, data, start = delayed_tank
+    prof = aquakin.profile_likelihood(
+        reactor, C0, data, _MINUTES, ["A_to_B.k"], profile_param="A_to_B.k",
+        grid=np.array([0.8, 0.9, 1.0, 1.1, 1.2]) * _TANK_K, initial_params=start,
+        free_ic=aquakin.FreeICConfig(["B"], bounds=(1e-6, 1.0)), **_MIN, **_NLL)
+    assert prof.mle == pytest.approx(_TANK_K, rel=1e-6)
+
+
+def test_fisher_information_in_minutes_reads_the_inlet_in_minutes(delayed_tank):
+    """No information before the feed starts; after it, the closed form's."""
+    reactor, C0, _data, _start = delayed_tank
+    params = reactor.model.default_parameters().at[0].set(_TANK_K)
+
+    def info(minutes):
+        fim = aquakin.fisher_information(
+            reactor, aquakin.Experiment(C0=C0, t_obs=[minutes], sigma=1.0e-3, **_MIN),
+            ["A_to_B.k"], params=params, transforms={"A_to_B.k": "none"})
+        return float(np.asarray(fim.matrix)[0, 0])
+
+    assert info(4.0) == pytest.approx(0.0, abs=1e-6)
+    s, lam = 60.0 * 3.0, 1.0 / 120.0 + _TANK_K
+    dA = (s * np.exp(-lam * s) - (1.0 - np.exp(-lam * s)) / lam) / 120.0 / lam
+    assert info(8.0) == pytest.approx((dA / 1.0e-3) ** 2, rel=1e-4)
+
+
+def test_the_deprecated_fit_reads_the_inlet_in_its_unit(delayed_tank):
+    reactor, C0, data, start = delayed_tank
+    with pytest.warns(DeprecationWarning, match="fit"):
+        out = aquakin.fit(reactor, C0, data, _MINUTES, ["A_to_B.k"], initial_params=start, **_MIN)
+    assert out.params_named["A_to_B.k"] == pytest.approx(_TANK_K, rel=1e-2)
+
+
+def test_the_inlet_clock_is_the_calls_only(delayed_tank):
+    """The copy a fit solves reads the reactor's own inlet in the fit's unit; a
+    unit or an inlet given to a solve wins, and the reactor itself is unchanged."""
+    reactor, C0, data, start = delayed_tank
+    params = start.at[0].set(_TANK_K)
+    view = reactor.with_inlet_clock("min")
+    seconds = jnp.asarray(60.0 * _MINUTES)
+
+    def outlet(r, **kw):
+        return np.asarray(r.solve(C0, (0.0, 900.0), t_eval=seconds, params=params, **kw).C_named("A"))
+
+    np.testing.assert_allclose(outlet(view), data, rtol=1e-6, atol=1e-10)
+    at_5_s = outlet(reactor)
+    assert np.all(at_5_s[:-1] > data[:-1] + 1e-3)
+    np.testing.assert_allclose(outlet(view, time_unit="s"), at_5_s, rtol=1e-9)
+    np.testing.assert_allclose(
+        outlet(view, inlet={"A": "step(t - 5)", "B": 0.0}), at_5_s, rtol=1e-9)
+    # The variational solve reads the same clock.
+    _, S = view.solve_sensitivity(C0, (0.0, 900.0), t_eval=seconds, params=params,
+                                  sens_params=["A_to_B.k"])
+    assert float(np.abs(np.asarray(S)[0]).max()) < 1e-9  # t = 4 min: nothing fed yet

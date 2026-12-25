@@ -52,12 +52,13 @@ from aquakin.integrate._common import (
     cached_jitted_solver,
     friendly_solve_errors,
     init_solver_settings,
+    native_time_factor,
     reactor_settings_key,
     require_increasing_t_span,
     resolve_layered_atol,
     validate_t_eval,
 )
-from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings, _clone_reactor
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
@@ -296,6 +297,9 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
     """
 
     _kind: str
+    # The unit ``t`` has in the reactor's own inlet expressions when a solve
+    # names none; ``None`` is the model's (:meth:`with_inlet_clock`).
+    _inlet_clock: str | None = None
     # Weights over the cells that give ``C`` (``reactor.at(...)``); ``None``
     # reads the outlet, the last cell.
     _probe: np.ndarray | None = None
@@ -394,6 +398,18 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
                 f"got {active.n_locations}."
             )
         return active.fields
+
+    def with_inlet_clock(self, time_unit: str):
+        """A copy whose own inlet expressions read ``t`` in ``time_unit`` when a
+        solve names no unit (:class:`~aquakin.integrate._config.InletClockReactor`)."""
+        return _clone_reactor(self, _inlet_clock=time_unit)
+
+    def _own_inlet_factor(self, inlet) -> float:
+        """Native time per unit of the inlet's ``t`` in a call that names no unit:
+        an inlet given to the call is on the model's clock, the reactor's own on
+        the one it holds (:meth:`with_inlet_clock`)."""
+        clock = None if inlet is not None else self._inlet_clock
+        return native_time_factor(self.model.time_unit, clock)
 
     def _inlet(self, inlet):
         """The inlet of a call, or the reactor's own when the call gives none."""
@@ -496,7 +512,8 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
         constants, expressions = self._inlet(inlet)
         t_span, t_eval, factor = to_native_time(self.model.time_unit, time_unit, t_span, t_eval)
         warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, factor)
-        inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / factor)
+        inlet_factor = factor if time_unit is not None else self._own_inlet_factor(inlet)
+        inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / inlet_factor)
         t0, t1 = require_increasing_t_span(t_span)
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
         if t_eval_arr is not None:
@@ -518,7 +535,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
                 self._geometry_key(),
                 self.conditions.n_locations,
                 expressions,
-                factor,
+                inlet_factor,
                 # The span and the t_eval values are call arguments, so a new
                 # window reuses the program; only the t_eval length is compiled in.
                 None if t_eval_arr is None else tuple(t_eval_arr.shape),
@@ -613,7 +630,8 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
         constants, expressions = self._inlet(inlet)
         span = require_increasing_t_span(t_span)
         shape = y0.shape
-        inlet_fn = _compile_inlet(self.model, expressions)
+        inlet_factor = self._own_inlet_factor(inlet)
+        inlet_fn = _compile_inlet(self.model, expressions, time_scale=1.0 / inlet_factor)
         make_rhs, split = self._make_rhs, self._split_params
 
         def make_f_flat(args):
@@ -646,7 +664,7 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
             request,
             span=span,
             t_eval=t_eval,
-            rhs_key=expressions,
+            rhs_key=(expressions, inlet_factor),
         )
         profile = ys.reshape(ys.shape[0], *shape)
         return self._solution(ts, profile), self._read(S.reshape(*profile.shape, -1))

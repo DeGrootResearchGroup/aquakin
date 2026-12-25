@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._common import native_time_factor, with_dtmax
-from aquakin.integrate._config import stable_adjoint_step_budget
+from aquakin.integrate._config import on_inlet_clock, stable_adjoint_step_budget
 from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.config import PriorConfig
@@ -89,6 +89,10 @@ class _ReactorForwardModel:
     ``fitted_reactor`` is the reactor the caller passed to the fit, which
     ``sample_posterior`` requires; ``reactor`` may be a copy of it with a
     forward-capable adjoint. ``None`` means ``reactor`` itself.
+
+    ``time_unit`` is the unit the fit's times were given in. The times reach
+    :meth:`solve_trajectory` in native time; the unit is the clock of an inlet
+    expression the reactor carries (:func:`~aquakin.integrate._config.on_inlet_clock`).
     """
 
     reactor: ConditionedReactor
@@ -96,8 +100,10 @@ class _ReactorForwardModel:
     stable_adjoint_max_steps: int
     stable_adjoint_low_memory: bool
     fitted_reactor: ConditionedReactor | None = None
+    time_unit: str | None = None
 
     def __post_init__(self):
+        self._solved = on_inlet_clock(self.reactor, self.time_unit)
         self._da_rhs = None
         if self.gradient == "stable_adjoint":
             from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
@@ -129,7 +135,7 @@ class _ReactorForwardModel:
                 ),
                 low_memory=self.stable_adjoint_low_memory,
             )
-        return self.reactor.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C
+        return self._solved.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C
 
     def forward_capable(self) -> bool:
         """Whether the reactor's adjoint supports forward-mode AD (jacfwd)."""
@@ -149,6 +155,7 @@ class _ReactorForwardModel:
             self.stable_adjoint_max_steps,
             self.stable_adjoint_low_memory,
             self.fitted,
+            self.time_unit,
         )
 
     @property
