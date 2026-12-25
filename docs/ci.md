@@ -442,10 +442,18 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.14; validation: 8 shards, 3.12). The
+  ~1/N (slow on 3.14, validation on 3.12). **The number of shards is not written
+  in the workflow**: the **`shards`** job (**`count the slow and validation
+  shards`**) runs `scripts/smoke_shard.py --all`, which works out, from the
+  collected tests and `.test_durations`, the smallest number at which no shard is
+  predicted to take more than 20 of the 43 min its step is allowed (14 slow and 12
+  validation shards on 25 December 2026). With 8 fixed shards the longest took up
+  to 39 min (slow) and 42 min (validation) on `main`, and a slow runner, which
+  often takes 1.2 to 1.5 times as long, stopped some of them at the limit (#1782,
+  #1942). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
-  tests — else evenly by count; duration-balancing evens the wall time.) **But
+  tests — and counts any other test as average; duration-balancing evens the wall time.) **But
   sharding alone is loose memory control: more shards or better balancing only
   *relocate* an overweight shard** (a new whole-plant-AD test once walked the OOM
   4/6 → 5/8 across re-shard / re-balance attempts), because the accumulation is
@@ -768,8 +776,9 @@ the command each caller runs.
 
 **Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
 tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
-demand; CI runs them on 3.14. The shards are CI's (the same selection, split,
-workers and timeouts) without coverage, which CI measures on 3.14. A failed
+demand; CI runs them on 3.14. The selection, workers and timeouts are CI's,
+without coverage, which CI measures on 3.14. The slow tier has a fixed 12 shards
+here, with 57 min each (with 8, one took 46 min). A failed
 shard keeps its log, and a final job reports them all to the issue labelled
 `nightly-oldest-python`, which the next clean night closes. Nightly rather than
 weekly because many PRs merge a day, so a failure then points at one day's
