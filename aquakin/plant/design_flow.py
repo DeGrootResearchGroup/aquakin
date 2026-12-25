@@ -11,7 +11,6 @@ three times the design flow and is what the plant is for.
 from __future__ import annotations
 
 import warnings
-from pathlib import Path
 
 import jax.numpy as jnp
 
@@ -19,15 +18,13 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.metrics import time_average
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: How many times the design flow, up or down, the mean feed may be.
 DESIGN_FLOW_FACTOR = 5.0
 
 #: Points a feed written as expressions is averaged over.
 _SAMPLES = 97
-
-#: This package's folder: the warning skips it, so it names the user's own line.
-_PACKAGE_DIR = str(Path(__file__).resolve().parents[1])
 
 
 class DesignFlowWarning(UserWarning):
@@ -110,4 +107,4 @@ def warn_far_from_design_flow(plant, t0: float, t1: float | None) -> None:
     finds, at the first line outside this package."""
     message = design_flow_finding(plant, t0, t1)
     if message:
-        warnings.warn(message, DesignFlowWarning, stacklevel=2, skip_file_prefixes=(_PACKAGE_DIR,))
+        warnings.warn(message, DesignFlowWarning, stacklevel=2, skip_file_prefixes=USER_CALL_SKIP)
