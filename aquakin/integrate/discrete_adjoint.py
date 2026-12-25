@@ -82,6 +82,7 @@ from aquakin.integrate._solver import (
     solve_status,
     with_controller_state,
 )
+from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
 _DEFAULT_RTOL = 1e-6  # PID controller relative tolerance
@@ -846,6 +847,12 @@ def _esdirk_problem(rhs, y0, t_span, options: _EsdirkOptions):
             f"low_memory=True replays each step from where the solver began it, "
             f"which needs an FSAL solver such as Kvaerno3 or Kvaerno5; "
             f"{type(solver).__name__} is not one. Use low_memory=False."
+        )
+    if options.low_memory and isinstance(solver, ReusedJacobianKvaerno3):
+        raise ValueError(
+            "adjoint_low_memory=True (low_memory=True) replays each step from its "
+            "start, which reuse_jacobian=True does not allow: a step also depends on "
+            "the Jacobian kept from earlier ones. Drop one of the two."
         )
     forward = _ForwardSolve(
         primal,

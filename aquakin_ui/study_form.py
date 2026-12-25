@@ -260,7 +260,7 @@ def _read_observables(label: str, rows) -> list[dict]:
 
 
 #: The words a named setting may hold in place of a number (an integrator's
-#: ``colored_jacobian``, chosen in the dialog).
+#: ``colored_jacobian`` or ``reuse_jacobian``, chosen in the dialog).
 _WORDS = {"auto": "auto", "true": True, "false": False}
 
 

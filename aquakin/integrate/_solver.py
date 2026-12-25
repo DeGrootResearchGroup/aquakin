@@ -38,11 +38,13 @@ from aquakin.integrate._config import (
     FORWARD_REACTOR_REMEDY,
     PERSISTENT_NEWTON_PLANT_INTEGRATOR,
     PERSISTENT_NEWTON_REACTOR_SETTINGS,
+    PERSISTENT_NOT_REUSE,
     IntegratorConfig,
     SolverAttributes,
     SolverSettings,
 )
 from aquakin.integrate.collapse import CollapseDiagnosis
+from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -418,7 +420,8 @@ def step_budget_message(max_steps, what: str) -> str:
         "a rate turns sharply (an ion driven onto its solubility, say), let "
         "each implicit stage keep iterating while it converges: build a "
         f"reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
-        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve. If none help, "
+        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve "
+        f"{PERSISTENT_NOT_REUSE}. If none help, "
         "the model may be genuinely unstable at these parameters/inputs."
     )
 
@@ -466,7 +469,7 @@ def step_collapse_message(
         else (
             " If the stage root finder is giving up there, "
             f"build a reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
-            f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve."
+            f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve {PERSISTENT_NOT_REUSE}."
         )
     )
     return (
@@ -1174,7 +1177,8 @@ def configured_solver(integrator: IntegratorConfig) -> diffrax.AbstractSolver | 
     ``integrator.solver`` when given; otherwise ``None`` (the canonical solver
     of ``order``, built by :func:`build_implicit_solver`), unless
     ``persistent_newton`` is set: then the canonical solver of ``order`` with a
-    persistent :class:`StageChord`. Its tolerances are placeholders (diffrax
+    persistent :class:`StageChord`; or ``reuse_jacobian``: then
+    :class:`~aquakin.integrate.reused_jacobian.ReusedJacobianKvaerno3` with one. Its tolerances are placeholders (diffrax
     copies the step controller's); :func:`build_implicit_solver` replaces the
     root finder with one at the decoupled per-stage tolerance, as for the
     default solver, so it reaches every solve that honours ``solver``.
@@ -1187,9 +1191,11 @@ def configured_solver(integrator: IntegratorConfig) -> diffrax.AbstractSolver | 
     -------
     diffrax.AbstractSolver or None
     """
-    if not integrator.persistent_newton:
+    if not (integrator.persistent_newton or integrator.reuse_jacobian):
         return integrator.solver
     rf = diffrax.with_stepsize_controller_tols(StageChord)(persistent=True)
+    if integrator.reuse_jacobian:
+        return ReusedJacobianKvaerno3(root_finder=rf)
     return _canonical_solver(integrator.order)(root_finder=rf)
 
 

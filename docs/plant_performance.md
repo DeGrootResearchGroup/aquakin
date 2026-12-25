@@ -28,6 +28,30 @@ A batch reactor gains less, about 10 to 35 % over repeats with `asm1`, `asm2d` a
 and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 solve and
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
+**`reuse_jacobian=True` keeps the one that is left over many steps (#1865).** It is
+off by default. Measured on one core of an idle machine at `rtol=1e-4`,
+`atol=1e-3`, the median of eight compiled solves in each of two processes; the
+errors are against a tight solve, in units of the solve's own tolerance:
+
+| | BSM1 tanks (65 states, 7 days) | BSM2 (188 states, 3 days) | WWTP Holten (518 states, 1 day) |
+|---|---|---|---|
+| default | 1.38–1.46 s | 4.50–4.70 s | 7.20–7.67 s |
+| with reuse | 0.56–0.64 s | 3.49–3.73 s | 3.59–3.68 s |
+| error (root mean square), default → reuse | 0.106 → 0.128 | 0.101 → 0.130 | 0.199 → 0.229 |
+| largest error, default → reuse | 0.95 → 0.95 | 1.41 → 2.08 | 4.61 → 6.52 |
+
+- A first solve takes as long as before.
+- On the 48 metal-phosphate batches of #1687, reuse got through all in 22 s; the
+  default got through 47 in 54 s.
+- Every gradient route agrees with central differences: on BSM2 (0.5 days) within
+  3e-5; on Holten (0.1 days) the stable adjoint is within 6e-4 at `rtol=1e-4` and
+  5e-5 at 1e-6, as close as the default's (4e-4 at 1e-4).
+- On Holten a gradient is limited by memory, with reuse or without. The stable
+  adjoint peaks at 10.8 GB (default 11.6 GB) and the forward mode at 10.7 GB
+  (default 13.1 GB); reverse mode through the solve did not fit in 14 GB either way.
+  The step's stages are differentiated in one `scan`: written out one after
+  another, their three dense Jacobians took the forward mode past 14 GB too.
+
 **The split below was measured with both builds in place**, on another machine and
 from another Holten start state, so its shares and its largest possible savings no
 longer hold; the order of the parts does on Holten.

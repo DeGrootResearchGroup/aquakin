@@ -4,6 +4,7 @@ given."""
 
 import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -97,6 +98,29 @@ def test_the_settings_become_each_analysis_arguments():
             r"dtmax and max_steps; order and colored_jacobian are settings of sensitivity: "
             r"reverse",
         ),
+        (
+            {**DYNAMIC, "integrator": {"order": 5, "reuse_jacobian": True}},
+            "integrator.reuse_jacobian works with the third-order method only",
+        ),
+        (
+            {**FISHER, "integrator": {"reuse_jacobian": True}},
+            "reuse_jacobian is a setting of sensitivity: reverse",
+        ),
+        (
+            {
+                "kind": "fisher",
+                "reactor": {
+                    "model": "first_order_decay",
+                    "integrator": {"order": 5, "reuse_jacobian": True},
+                },
+                "experiments": [{"initial": {"A": 1.0}}],
+                "observed": ["A"],
+                "free": ["k"],
+                "t_obs": [1.0],
+                "sigma": 0.1,
+            },
+            "reactor.integrator.reuse_jacobian works with the third-order method only",
+        ),
         ({**DYNAMIC, "integrator": {"rtol": -1}}, "integrator.rtol must be positive"),
         ({**DYNAMIC, "integrator": {"max_steps": 0}}, "integrator.max_steps must be positive"),
         ({**DYNAMIC, "integrator": {"max_step": 10}}, "integrator.max_step"),
@@ -142,6 +166,54 @@ def test_a_study_without_integrator_settings_keeps_its_fingerprint(project):
     assert _study_fingerprint(folder, study) == hashlib.sha256(text.encode()).hexdigest()
     given = _Study.model_validate({**DYNAMIC, "integrator": {"max_steps": 5000}})
     assert _study_fingerprint(folder, given) != _study_fingerprint(folder, study)
+
+
+PLANT_RUN = {
+    "kind": "simulate",
+    "streams": ["effluent"],
+    "time": {"t_span": [0, 1], "t_eval": [0.5, 1.0]},
+    "integrator": {"max_steps": 5000},
+}
+REACTOR_FISHER = {
+    "kind": "fisher",
+    "reactor": {"model": "first_order_decay", "integrator": {"rtol": 1e-8}},
+    "experiments": [{"initial": {"A": 1.0}}],
+    "observed": ["A"],
+    "free": ["k"],
+    "t_obs": [1.0],
+    "sigma": 0.1,
+}
+
+
+@pytest.mark.parametrize(
+    ("settings", "before"),
+    [
+        (PLANT_RUN, "7e295709665f8fc9f511616e66d43005ddd48f15dd5181308770694944cafe36"),
+        (REACTOR_FISHER, "998060bda892841fef9297ed851809786dbf4bd7ca9c014e8e9378651360c58c"),
+    ],
+)
+def test_a_study_that_leaves_reuse_jacobian_out_keeps_its_fingerprint(tmp_path, settings, before):
+    """The fingerprints recorded before studies took ``reuse_jacobian``: a study
+    with other integrator settings stays current; one that gives it does not."""
+    assert _study_fingerprint(tmp_path, _Study.model_validate(settings)) == before
+    owner = settings.get("reactor", settings)
+    given = {**owner, "integrator": {**owner["integrator"], "reuse_jacobian": True}}
+    settings = {**settings, "reactor": given} if "reactor" in settings else given
+    assert _study_fingerprint(tmp_path, _Study.model_validate(settings)) != before
+
+
+def test_reuse_jacobian_reaches_the_solves(tmp_path, project, monkeypatch):
+    """A plant's solve and a reactor study's reactor run with it."""
+    calls = _spy(monkeypatch, Plant, "solve")
+    run_study(write_study(project, "run", {**DYNAMIC, "integrator": {"reuse_jacobian": True}}))
+    assert calls[0]["integrator"] == aquakin.IntegratorConfig(reuse_jacobian=True)
+
+    built = _spy(monkeypatch, aquakin.BatchReactor, "__init__")
+    model = str(Path(__file__).parents[1] / "fixtures" / "simple_model.yaml")
+    reactor = {"model": model, "integrator": {"reuse_jacobian": True}}
+    study = {**REACTOR_FISHER, "reactor": reactor, "free": ["A_to_B.k"]}
+    run_study(write_study(tmp_path / "batch", "run", study))
+    assert built[0]["settings"].integrator == aquakin.IntegratorConfig(reuse_jacobian=True)
 
 
 def test_changing_the_integrator_makes_the_results_stale(project):

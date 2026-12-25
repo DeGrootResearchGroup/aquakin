@@ -1125,7 +1125,7 @@ def _span(entry):
     return offset, offset + size
 
 
-@pytest.mark.parametrize("setting", ["persistent_newton"])
+@pytest.mark.parametrize("setting", ["persistent_newton", "reuse_jacobian"])
 def test_a_persistent_iteration_keeps_the_coloured_jacobian(make_cstr_plant, setting, monkeypatch):
     """The compiled solve builds its solver from the coloured one it is given; it
     used to put a dense root finder in place of a persistent coloured one."""

@@ -407,6 +407,14 @@ def test_colored_jacobian_is_offered_and_its_word_round_trips():
     assert study_from(FORM, "fisher", draft)["integrator"]["colored_jacobian"] is True
 
 
+def test_reuse_jacobian_is_offered_and_its_word_round_trips():
+    assert "reuse_jacobian" in FORM["fields"]["integrator"]["choices"]
+    study = {"kind": "simulate", "integrator": {"reuse_jacobian": True}}
+    draft = draft_for(FORM, "simulate", study)
+    assert {"name": "reuse_jacobian", "value": "true"} in draft["integrator"]
+    assert study_from(FORM, "simulate", draft)["integrator"] == {"reuse_jacobian": True}
+
+
 def test_a_sensor_sets_noise_model_survives_an_edit_of_the_study():
     """A rank study's sensor sets keep the settings the dialog does not edit
     (``relative_sigma``, ``sigma_floor``) through an edit of something else (#1485)."""

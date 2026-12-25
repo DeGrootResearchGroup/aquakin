@@ -626,6 +626,10 @@ def _limits_input() -> None:
         )
 
 
+#: The integrator settings chosen from words.
+_WORDED = "['colored_jacobian', 'reuse_jacobian']"
+
+
 def _prices_input() -> None:
     """Rows of a named setting and its value: a price (or the currency), or a
     setting of a design (``named_values``), each name one of the field's choices."""
@@ -636,11 +640,13 @@ def _prices_input() -> None:
         with html.Div(v_if=f"f.type === '{kind}'"):
             with html.Div(v_for=f"(r, ri) in {_DRAFT}", key="ri", classes="d-flex ga-2 mb-1"):
                 v3.VSelect(**_bound("r.name"), items=("f.choices",), label=name, **_COMMON)
-                # An integrator's colored_jacobian is a word, not a number.
+                # Two of an integrator's settings are words, not numbers.
                 v3.VSelect(
-                    v_if=f"'{kind}' === 'named_values' && r.name === 'colored_jacobian'",
+                    v_if=f"'{kind}' === 'named_values' && {_WORDED}.includes(r.name)",
                     **_bound("r.value"),
-                    items=("['auto', 'true', 'false']",),
+                    items=(
+                        "r.name === 'colored_jacobian' ? ['auto', 'true', 'false'] : ['true', 'false']",
+                    ),
                     label="Value",
                     style="max-width: 160px;",
                     **_COMMON,

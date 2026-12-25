@@ -271,6 +271,7 @@ class _Integrator(BaseModel):
     order: Literal[3, 5] | None = None
     dtmax: float | None = None
     max_steps: int | None = None
+    reuse_jacobian: bool | None = None
 
     _floats = field_validator("rtol", "atol", "dtmax", mode="before")(_to_float)
 
@@ -738,6 +739,10 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
         del settings["integrator"]
     if settings["reactor"] is not None and settings["reactor"]["parameter_set"] is None:
         del settings["reactor"]["parameter_set"]  # likewise
+    for block in (settings, settings["reactor"] or {}):
+        given = block.get("integrator")
+        if given is not None and given["reuse_jacobian"] is None:
+            del given["reuse_jacobian"]  # likewise
     inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):

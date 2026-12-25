@@ -86,6 +86,7 @@ from aquakin.integrate._solver import (
     with_controller_state,
 )
 from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.reused_jacobian import ReusedJacobianKvaerno3
 
 # The label a failed reactor sensitivity solve is reported under.
 _SENS_WHAT = "forward-sensitivity solve"
@@ -461,11 +462,19 @@ def augmented_forward_sensitivity(
     # keep its own dense one and the corrector would go unused. The solver is the
     # one ``configured_solver`` gives, so ``persistent_newton`` reaches it as it
     # reaches the reactor's ``solve``.
+    configured = configured_solver(integrator)
+    if isinstance(configured, ReusedJacobianKvaerno3):
+        raise ValueError(
+            "solve_sensitivity cannot reuse the Jacobian: it factorizes the state and "
+            "its sensitivities together at each step. Build the reactor without "
+            "IntegratorConfig(reuse_jacobian=True) for it, or differentiate "
+            "reactor.solve instead."
+        )
     solver = build_implicit_solver(
         rtol,
         atol_aug,
         order=integrator.order,
-        solver=configured_solver(integrator),
+        solver=configured,
         linear_solver=sc,
         force_root_finder=sc is not None,
     )
