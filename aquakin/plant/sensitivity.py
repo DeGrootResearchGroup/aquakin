@@ -53,6 +53,7 @@ from aquakin.integrate.seam import (
     _dgsm_aggregate,
     _validate_dgsm_ranges,
 )
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
@@ -1280,6 +1281,7 @@ def _build_sensitivity_solve(
         control = StepControl(
             dtmax=dtmax,
             max_steps=max_steps,
+            day=per_day_factor(plant),
             **({} if factormax is None else {"maxfac": factormax}),
         )
 

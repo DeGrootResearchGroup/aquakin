@@ -302,9 +302,8 @@ def test_the_stable_adjoint_forward_reports_a_collapse_too():
 
 # The lean ESDIRK loop (Plant.solve(forward_fast=True) and the plant's default
 # staggered solve_sensitivity) keeps its own step control, not a diffrax
-# controller. With an atol of 1e-8 the sign problem's step settles near 3e-11
-# at t ~ 1e4, a dozen spacings of t there, and the loop uses up its budget
-# without passing that time: the same collapse, found the same way.
+# controller. It stops by itself once its step falls below the spacing of t,
+# where a step no longer moves t: the same collapse, found the same way.
 
 
 def _lean_sign_solve(staggered, y0=1e4, atol=1e-8, max_steps=500):
@@ -336,14 +335,16 @@ def test_the_lean_loop_reports_a_collapse_at_the_time_it_stopped(staggered):
     """The lean loop records the step it would take next, so its budget
     running out at ``t = 1e4`` on a step a few dozen spacings long raises
     ``StepCollapseError`` at that time, not the plain budget error."""
-    ys, status = _lean_sign_solve(staggered)
+    ys, status = _lean_sign_solve(staggered, max_steps=63)
     assert status.result == diffrax.RESULTS.max_steps_reached
     t, dt = float(status.last_step.t), float(status.last_step.dt)
-    # 500 steps of ~3e-11 move t by ~2e-8 past the crossing at 1e4.
+    # The loop meets the crossing at 1e4 after about 50 attempts, and each one
+    # after that cuts the step by four: the 63rd leaves it 8 spacings long, short
+    # of the length at which the loop stops by itself.
     assert t == pytest.approx(1e4, rel=1e-11, abs=0)
     assert 0.0 < dt <= 100 * float(jnp.spacing(1e4))
     with pytest.raises(StepCollapseError, match=COLLAPSE + r" at t ~ 10000 \(a step of"):
-        check_solve_result(status, ys, max_steps=500, what="lean sign solve")
+        check_solve_result(status, ys, max_steps=63, what="lean sign solve")
 
 
 def test_the_lean_loop_records_the_step_it_proposes_next():
@@ -363,24 +364,23 @@ def test_the_lean_loop_records_the_step_it_proposes_next():
     assert jnp.allclose(ys[:, 0], jnp.exp(-3.0 * te), rtol=1e-6, atol=0)
 
 
-FLOOR = r"stopped advancing: its step size fell below the solver's fixed floor of 1e-13"
+FLOOR = r"stopped advancing: its step size fell below the floating-point spacing of t"
 
 
 @pytest.mark.parametrize("staggered", [False, True], ids=["forward_solve", "staggered"])
 def test_the_lean_loop_reports_its_step_floor_as_a_collapse(staggered):
-    """With a tight ``atol`` the lean loop's step proposal at the sign flip
-    falls below its fixed ``1e-13`` floor before the budget runs out; the
-    loop stops there as before (``dt_min_reached``), and the check reports it
-    as ``StepCollapseError`` naming the floor and the time, not Diffrax's
-    generic minimum-step error."""
+    """The lean loop's step proposal at the sign flip falls below the spacing of
+    ``t`` before the budget runs out; the loop stops there
+    (``dt_min_reached``), and the check reports it as ``StepCollapseError``
+    naming that floor and the time, not Diffrax's generic minimum-step error."""
     ys, status = _lean_sign_solve(staggered, y0=1.0, atol=1e-10, max_steps=2000)
     assert status.result == diffrax.RESULTS.dt_min_reached
     t, dt = float(status.last_step.t), float(status.last_step.dt)
-    # The loop stops a few hundred steps of ~1e-13 past the flip at t = 1.
+    # The loop stops within a few spacings of the flip at t = 1.
     assert t == pytest.approx(1.0, rel=1e-10, abs=0)
     assert 0.0 < dt < 1e-13
     assert bool(status.last_step.finite)
-    match = FLOOR + r" at t ~ 1 \(a proposed step of 9\.\de-14\), so it stopped there, within"
+    match = FLOOR + r" at t ~ 1 \(a proposed step of 2\.\de-17\), so it stopped there, within"
     with pytest.raises(StepCollapseError, match=match):
         check_solve_result(status, ys, max_steps=2000, what="lean sign solve")
 
