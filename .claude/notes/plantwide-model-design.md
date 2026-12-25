@@ -894,6 +894,26 @@ The influent alone does not bring nitrification back in either model, with the
 organics' N and P left out ("totals", which keeps the measured TKN and total P)
 or added ("on top", about 11.5 g P/m3).
 
+*Correction (owner, 2026-12-24).* `holten_plant` now has three labelled influents
+(`INFLUENT_CASES`): the measured totals, judged against the measurements; "as the
+authors' simulation appears to have used" ("on top"), compared with their Table 8;
+and the first one, by the characterization guideline the paper cites (Brdjanovic
+et al. 2000, Table 2, subtract the organics' share), which speaks against "on
+top". Bands and rules are as committed. The level's pre-registered verdict stands
+as what was run first. Its main case on the two added influents, run after the
+fault was found, has 0 of 7 in their bands with its own constants and with the
+papers':
+
+| Influent, constants | Aerobic NO3 | Anaerobic NH4 | Anaerobic PO4 | Aerobic PO4 |
+|---|---|---|---|---|
+| Measured totals, own | 0.04 | 47.8 | 44.6 | 0.004 |
+| Measured totals, papers' | 0.01 | 48.2 | 40.0 | 0.001 |
+| Authors' simulation (inferred), own | 0.51 | 54.4 | 57.9 | 0.004 |
+| Authors' simulation (inferred), papers' | 0.03 | 55.5 | 42.1 | 0.001 |
+
+With the level's own constants both states are stable against seeded GAOs and
+close their COD, N and P balances; the papers' were not checked.
+
 *Phosphorus balance*, kg P/d, recorded influent (34.7 in): the stripper takes
 16.9 on the level and 13.6 on `asm2d_tud` (the paper's constants). At the
 measured anaerobic phosphate it takes 9.9, so the plant's sludge held more
@@ -927,7 +947,7 @@ in place of Meijer's (2004), which the shipped model follows:
   paper measured 7.3 g P/m3 in total and does not say it used more.
 - It depends on a disputed constant. At `k_GLY` 1.09, which the paper and Meijer
   et al. (2001) print, the plant nitrifies; at 0.45, which Brdjanovic et al.
-  (2000, Table 4) say van Veldhuizen used, it does not.
+  (2000, Tables 4 and 6) say van Veldhuizen used, it does not.
 
 ### The PAOs' phosphate constants
 
@@ -952,8 +972,16 @@ The level has one, `K_PO4_BIOP` 0.31 g P/m3, for growth and poly-P storage. The
   0.35 with growth at 0.01.
 - Anaerobic phosphate stays above its band at Holten in every variant (28 to 58).
 - An inhibition constant of 0.01 alone washes the PAOs out of Hardenberg.
-- **Evidence against 3.1:** Rieger et al. (2001) use 0.2 for this step and
-  Wichern et al. (2001) 0.11 to 0.2. The 3.1 is Murnleitner et al.'s.
+- **Where the values come from.** 3.1 (0.1 mmol/L) was fitted by Smolders et al.
+  (1995), with the other aerobic constants, to cycles of an acetate-fed
+  enrichment, in a rate law that falls linearly with stored PHB and poly-P;
+  Murnleitner et al. (1997, Table V) and the 1999 paper took it over into another.
+  The 0.2 of Rieger et al. (2001, Table 9) is mainly from the literature, the
+  ASM2d default; Wichern et al. (2001) use 0.11 to 0.2. The level's own 0.31 is
+  López-Vázquez et al.'s (2009, supplement, Appendix 7) 0.01 mmol/L, which they
+  list as a *switch*, neither fitted nor cited. So 3.1 is the only one with
+  measurements directly behind it, and none was fitted in the level's rate law.
+  `K_VFA_BIOP` (0.032 g COD/m3) is a switch from the same table.
 
 ### Hardenberg's denitrification
 

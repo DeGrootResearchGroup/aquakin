@@ -30,7 +30,17 @@ model:
     (2010) to the published tables are applied: K_Ac in the acetate
     processes, the autotrophs' own oxygen constant K_A,O, a phosphate
     (S_PO) switch and a +i_TSS,BM X_TSS coefficient in autotrophic growth
-    (Table 6), and an oxygen switch in aerobic hydrolysis (Table 7).
+    (Table 6), and an oxygen switch in aerobic hydrolysis (Table 7). As
+    published, poly-P storage and glycogen formation are limited by
+    (f_max - f)/(K_f + f_max - f), with f = XPP/XPAO (fPP_max, KfPP) or
+    f = XGLY/XPAO (fGLY_max, KfGLY). The term falls to zero at f = f_max, is
+    negative between f_max and f_max + K_f, where the process runs backwards,
+    has a pole at f_max + K_f (0.36 for poly-P and 0.51 for glycogen at the
+    defaults), and is positive again above it, where the process runs forward
+    with no cap. A state past f_max is not one the model is meant to reach: a
+    plant whose streams mix fractions from both sides of a pole can stop with
+    a StepCollapseError there, and a steady-state solve that returns a state
+    past f_max warns (PAO's store_limits declare both maxima).
   references:
     - "Meijer, S.C.F. (2004). Theoretical and practical aspects of modelling activated sludge processes. PhD thesis, Delft University of Technology. Appendix III: Tables 1, 3a, 3b, 4 and 5 (stoichiometry and composition), 6a and 6b (parameters and temperature coefficients), 7a and 7b (rate equations)."
     - "Hauduc, Rieger, Takács, Héduit, Vanrolleghem & Gillot (2010). A systematic approach for model verification: application on seven published activated sludge models. Water Sci. Technol. 61(4), 825-839. doi:10.2166/wst.2010.898. Tables 1, 6 and 7 (corrections to the ASM2d+TUD matrix)."
@@ -69,12 +79,13 @@ species:
   - {name: XTSS, default_concentration: 4450.7, units: "g_TSS/m3", description: "Total suspended solids (TSS)", phase: particulate, composition: {}, lumped_tss: true}
 
 # The microbial populations: each one's biomass, its internal stores, the
-# species it grows on, and the oxidized nitrogen it may produce. Metadata for
+# species it grows on, the oxidized nitrogen it may produce, and the largest
+# ratio of a store to the biomass the rates are written for. Metadata for
 # checks and tools (tests/integration/test_population_invariants.py); the rates
 # do not read it.
 populations:
   - {name: H, biomass: XH, substrates: [SF, SA, XS], description: "Ordinary heterotrophic organisms"}
-  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA, XGLY], substrates: [XPHA, SA], description: "Phosphorus-accumulating organisms"}
+  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA, XGLY], substrates: [XPHA, SA], store_limits: {XPP: fPP_max, XGLY: fGLY_max}, description: "Phosphorus-accumulating organisms"}
   - {name: A, biomass: XA, substrates: [SNH], may_produce: [SNO], description: "Autotrophic nitrifiers (ammonium to nitrate)"}
 
 conditions:
@@ -241,7 +252,9 @@ expressions:
   Monod_XPHA: "monod([XPHA], KPHA)"
   # Poly-P storage limiter: falls to zero as the stored ratio XPP/XPAO reaches
   # its maximum fPP_max (a metabolic-model max-ratio saturation, not a plain
-  # ratio Monod). safe_div takes the ratio to 0 when XPAO = 0.
+  # ratio Monod), as published: negative (storage runs backwards) up to
+  # fPP_max + KfPP, where it has a pole, and positive again above that. It is
+  # not clamped. safe_div takes the ratio to 0 when XPAO = 0.
   Monod_XPP_max: "(fPP_max - safe_div([XPP], [XPAO])) / (KfPP + fPP_max - safe_div([XPP], [XPAO]))"
   # Autotroph-specific saturation terms (own half-saturations).
   Monod_SO_A: "monod([SO], KO_A)"
@@ -249,7 +262,9 @@ expressions:
   Monod_SPO_A: "monod([SPO], KP_A)"
   # Glycogen-formation limiter: falls to zero as the stored ratio XGLY/XPAO
   # reaches its maximum fGLY_max (Table 7b rows 15 and 19), as poly-P
-  # storage's Monod_XPP_max does. safe_div takes the ratio to 0 when XPAO = 0.
+  # storage's Monod_XPP_max does, with the same backward region and a pole at
+  # fGLY_max + KfGLY. It is not clamped. safe_div takes the ratio to 0 when
+  # XPAO = 0.
   Monod_XGLY_max: "(fGLY_max - safe_div([XGLY], [XPAO])) / (KfGLY + fGLY_max - safe_div([XGLY], [XPAO]))"
   # Floored stored poly-P, the denominator of the poly-P storage rates:
   # max(XPP, f_min * XPAO) with f_min = 1e-3 g P/g COD, written through the

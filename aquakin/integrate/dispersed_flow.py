@@ -40,6 +40,7 @@ from aquakin.core.conditions import SpatialConditions
 from aquakin.core.hints import did_you_mean
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.model import CompiledModel
+from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.time_expr import compile_time_expression, is_time_expression
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -804,6 +805,10 @@ class _AxialFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleChecke
             "profile there and a looser tol= would accept one that is not steady: "
             "integrate forward with solve() from this iterate instead, and report the "
             "case as a defect of the scheme.",
+        )
+        warn_past_store_limits(
+            f"{type(self).__name__} steady state",
+            [(f"cell {i}", self.model, c, params) for i, c in enumerate(state.reshape(y0.shape))],
         )
         return self._solution(
             jnp.asarray([jnp.inf]),

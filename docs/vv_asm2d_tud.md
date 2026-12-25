@@ -147,24 +147,53 @@ calibrated simulation, Table 8), at steady state on the averaged inputs with
 the mixed liquor held at the measured 6.5 g/L: the model **does not nitrify**,
 a recorded finding rather than a validation.
 
-- With the default constants the aerated phosphate falls to about 0.003 g
-  P/m³, below the 0.01 at which the nitrifiers' growth is limited, and they
-  wash out: aerobic ammonium 42 against 0 measured, nitrate 0.01 against
-  14.3 g N/m³.
-- With the paper's whole published constant set, temperature coefficients
-  included, it does not nitrify either (aerobic ammonium 41 g N/m³), where the
-  paper's own simulation did (aerobic nitrate 14.1). So the constants are not
-  the reason; the cause is not established. It may be the change from the
-  1999 equations to Meijer's 2004 revision, which this model follows, or a
-  detail of the set-up the paper does not give.
-- No steady state found nitrifies: started from a nitrifying state at the same
-  constants, the plant loses its nitrifiers within about 200 days. The
-  simulated sludge age is 24 d; the paper's "about 50 d" looks unreachable at
-  the 6.5 g/L held, so nothing was tuned to it. Nothing passes a band: 0 of 7
-  measured quantities with either set, 0 of 9 of the paper's simulated values.
-- Not asserted: with the nitrifiers' phosphate affinity `KP_A` at 0.001 g P/m³
-  (Meijer et al.'s 2001 value at Hardenberg), the paper's set nitrifies and
-  meets 3 of the 7 measured quantities.
+The paper gives the influent's total nitrogen (Kjeldahl N, 51 g N/m³) and total
+phosphorus (7.3 g P/m³), not how its simulation divided them, so three influents
+are run:
+
+- *measured totals*: all of it as ammonium and phosphate, the organics with none;
+  judged against the measurements;
+- *as the authors' simulation appears to have used*: the same with the organics'
+  nitrogen and phosphorus on top; compared with their simulation. This one is
+  **inferred** from their Fig. 3 and is not published: it carries about 11.5 g
+  P/m³ where they measured 7.3;
+- *by the characterization guideline* they cite: the organics' share taken out
+  of the totals (ammonium 37, phosphate 3.1). Until December 2026 only this one
+  was run.
+
+| Influent | Constants | Aerobic NH₄ (measured 0) | Aerobic NO₃ (measured 14.3) | Within the measured bands |
+|---|---|---|---|---|
+| Measured totals | the paper's | 43.0 | 0.01 | 0 of 7 |
+| Measured totals | defaults | 45.8 | 0.01 | 0 of 7 |
+| Authors' simulation (inferred) | the paper's | 54.1 | 0.10 | 0 of 7; 0 of 9 of the simulation |
+| Guideline | the paper's | 41.1 | 0.01 | 0 of 7 |
+| Guideline | defaults | 43.0 | 0.01 | 0 of 7 |
+
+In every case the aerated phosphate falls to 0.002–0.006 g P/m³, below the 0.01
+at which the nitrifiers' growth is limited, and they wash out. The simulated
+sludge age is about 24 d; the paper's "about 50 d" looks unreachable at the
+6.5 g/L held, so nothing was tuned to it.
+
+## Why it does not nitrify at Holten: a diagnosis after the fact
+
+These runs were chosen after the results above were known. They are neither
+verification nor validation, and change no verdict.
+
+- **The glycogen formation rate matters most.** This model follows Meijer's
+  (2004) revision, where the rate is proportional to the stored PHA fraction.
+  The 1999 paper's own rate uses that fraction to the power 2/3. With the 1999
+  form, the paper's constants *and* the inferred influent, the plant nitrifies:
+  aerobic nitrate is 13.6 g N/m³, and 4 of the 9 simulated and 4 of the 7
+  measured quantities are within their bands. Neither change does it alone, and
+  the 1999 form does not nitrify on the measured totals.
+- With all the 1999 rate forms and the paper's inhibition constant, 6 of 9 and 5
+  of 7 are within their bands.
+- **It depends on a disputed constant.** The paper and Meijer et al. (2001) print
+  1.09 for the glycogen formation rate; Brdjanovic et al. (2000) say the Holten
+  study used 0.45. At 0.45 the plant does not nitrify.
+- With the nitrifiers' phosphate affinity `KP_A` at 0.001 g P/m³ (Meijer et al.'s
+  2001 value at Hardenberg), the model nitrifies on all three influents and 3 or
+  4 of the 7 measured quantities are within their bands.
 
 ## Calibration checks
 
@@ -179,6 +208,14 @@ values.
 ## Limits
 
 - The aerobic and anoxic phases need calibration to a given sludge.
+- Poly-P storage and glycogen formation are limited, as published, by
+  (f_max − f)/(K_f + f_max − f), with f the stored fraction (`XPP/XPAO`,
+  `XGLY/XPAO`). Past its maximum (0.35 and 0.5 at the defaults) the process runs
+  backwards; at f_max + K_f (0.36 and 0.51) the term has a pole; above it the
+  process runs forward with no cap. A state past the maximum is not one the
+  model is meant to reach. A plant that mixes streams from both sides of a
+  pole can stop with a `StepCollapseError`, and a steady solver that returns a
+  state past a maximum warns with a `StoreLimitWarning`.
 - At full scale (Hardenberg), the defaults under-denitrify and take up
   phosphate too early; the authors' constants for that plant close it.
 - Where biological phosphorus removal takes the aerated phosphate below about

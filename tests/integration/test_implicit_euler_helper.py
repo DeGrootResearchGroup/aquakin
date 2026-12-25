@@ -12,22 +12,23 @@ import pytest
 
 from aquakin.plant import Plant
 from aquakin.plant.cstr import Aeration, CSTRUnit
+from tests.validation import plantwide_full_scale as fs
 from tests.validation.plant_steady import ImplicitEuler
 
 FEED = {"SS": 200.0, "XS": 100.0, "SNH": 30.0, "SALK": 7.0, "XB_H": 20.0, "XB_A": 1.0}
 
 
-def tank_plant(asm1, feed):
-    """One aerated tank under oxygen control (a state that is no concentration)
-    fed at a five-day residence time, long enough to nitrify."""
+def tank_plant(model, feed, aeration=None):
+    """One aerated tank, under oxygen control (a state that is no concentration)
+    unless given another ``aeration``, fed at a five-day residence time, long enough to nitrify."""
     plant = Plant("tank", time_unit="d")
     plant.add_unit(
         CSTRUnit(
-            name="tank", model=asm1, volume=1000.0, input_port_names=["in"],
-            conditions={"T": 293.15}, aeration=Aeration(do_setpoint=2.0),
+            name="tank", model=model, volume=1000.0, input_port_names=["in"],
+            conditions={"T": 293.15}, aeration=aeration or Aeration(do_setpoint=2.0),
         )
     )  # fmt: skip
-    plant.add_influent("feed", asm1.influent(feed, Q=200.0), to="tank.in")
+    plant.add_influent("feed", model.influent(feed, Q=200.0), to="tank.in")
     return plant
 
 
@@ -77,3 +78,33 @@ def test_it_reports_a_run_that_does_not_finish(tank):
     plant, y0 = tank
     with pytest.raises(RuntimeError, match=r"3 steps reached .* of 200 days"):
         ImplicitEuler(plant, max_steps=3)(plant.default_parameters(), y0, 200.0)
+
+
+def test_other_tolerances_share_the_compiled_plant(tank):
+    """The same run as an instance built at those tolerances, not the looser one it
+    came from, which it leaves as it was."""
+    plant, y0 = tank
+    params = plant.default_parameters()
+    loose = ImplicitEuler(plant)
+    tight = loose.at_tolerances(1e-4, 1e-4)
+    assert tight._rhs is loose._rhs and tight._jacobian is loose._jacobian
+    assert (loose.rtol, loose.atol) == (1e-2, 1e-1)
+    reached = tight(params, y0, 2.0)
+    np.testing.assert_array_equal(reached, ImplicitEuler(plant, rtol=1e-4, atol=1e-4)(params, y0, 2.0))
+    assert not np.array_equal(reached, loose(params, y0, 2.0))
+
+
+def test_the_full_scale_balance_closes_at_rest_and_sees_a_loss(asm2d):
+    """``fs.imbalances`` over a day of a tank at rest, and of the same day by a run
+    that loses 1 % of what the tank holds each quarter."""
+    feed = {"SF": 200.0, "XS": 100.0, "SNH4": 30.0, "SPO4": 6.0, "SALK": 7.0, "XH": 20.0, "XAUT": 1.0}
+    plant = tank_plant(asm2d, feed, Aeration(kla=120.0, do_sat=8.0, species="SO2"))
+    params = plant.default_parameters()
+    run = ImplicitEuler(plant).at_tolerances(**fs.PRECISE)
+    rest = run(params, plant.initial_state(), 1e4)
+    assert max(fs.imbalances(plant, params, rest, run).values()) < fs.BALANCE_TOLERANCE
+
+    def losing(p, y, days):
+        return 0.99 * run(p, y, days)
+
+    assert min(fs.imbalances(plant, params, rest, losing).values()) > fs.BALANCE_TOLERANCE

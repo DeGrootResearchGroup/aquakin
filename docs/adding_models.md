@@ -363,6 +363,36 @@ print([p.name for p in asm3.populations])   # ['H', 'A']
 % assert [p.name for p in asm3.populations] == ["H", "A"]
 % assert asm3.populations[1].may_produce == ("SNOX",)
 
+A population whose storage rates hold a store below a maximum ratio to its
+biomass, as a max-ratio limiter `(fmax - f) / (Kf + fmax - f)` does, declares
+that maximum, as a model-level parameter's name or a positive number:
+
+```yaml
+  - {name: PAO, biomass: XPAO, stores: [XPP, XPHA, XGLY], substrates: [XPHA, SA],
+     store_limits: {XPP: fPP_max, XGLY: fGLY_max}}
+```
+
+Past the maximum such a limiter runs its process backwards, and further on it
+has a pole, so a state there is outside the range the rates are written for.
+The plant's `steady_state` and `run_to_steady_state` and a reactor's
+`steady_state` warn with a `StoreLimitWarning` when the state they return has
+a store more than 0.1 % past its maximum, read at the run's parameters. A store
+that fills stops at its maximum, so a state on it does not warn, and neither
+does a population below a thousandth of the largest biomass in the same place,
+which has washed out. A dynamic solve's end state is not checked, nor are the
+biofilm layers of a plant's IFAS unit (its bulk liquid is), nor a unit whose
+state does not start with the model's concentrations (the layered settler).
+The rates never read the limits. asm2d, asm2d_tud and asm3_biop declare
+theirs:
+
+```python
+pao = aquakin.load_model("asm2d_tud").populations[1]
+print(pao.store_limits)   # (('XPP', 'fPP_max'), ('XGLY', 'fGLY_max'))
+```
+
+% invisible-code-block: python
+% assert pao.store_limits == (("XPP", "fPP_max"), ("XGLY", "fGLY_max"))
+
 Under `extends:`, populations merge by `name` like reactions, and
 `remove: {populations: [...]}` drops one.
 

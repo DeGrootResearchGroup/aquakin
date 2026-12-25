@@ -55,6 +55,7 @@ from jax.typing import ArrayLike
 from aquakin.core.conditions import SpatialConditions
 from aquakin.core.model import CompiledModel
 from aquakin.core.phases import particulate_species
+from aquakin.core.populations import warn_past_store_limits
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -1050,6 +1051,18 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             solver="BiofilmReactor.steady_state",
             tolerance=f"rtol={rtol:g}",
             remedy="raise newton_steps, give a closer C0, or integrate forward first with warmup=.",
+        )
+        warn_past_store_limits(
+            "biofilm steady state",
+            [
+                (
+                    "the bulk liquid" if k == 0 else f"biofilm layer {k}",
+                    self.model,
+                    y_star[k],
+                    params,
+                )
+                for k in range(n_comp)
+            ],
         )
         return BiofilmSolution(
             t=jnp.asarray([jnp.inf]),
