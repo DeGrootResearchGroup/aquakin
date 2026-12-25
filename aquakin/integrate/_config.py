@@ -86,7 +86,7 @@ class IntegratorConfig:
     persistent_newton : bool
         Let each implicit stage's chord (simplified Newton) iteration keep going,
         up to the solver's iteration budget, while it converges. ``False``
-        (default) keeps diffrax's own test, which gives up after two iterations
+        (default) gives up after two iterations
         unless the second has already met the tolerance, however fast the
         iteration converges; the step is then rejected and retried smaller.
         Where a rate turns sharply (an ion driven onto its solubility, whose
