@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
+from dataclasses import replace
 from importlib.resources import files
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import ValidationError
 
 from aquakin.core.compiler import compile_model
 from aquakin.core.model import CompiledModel
+from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.ph_solver import check_activity_model
 from aquakin.core.provenance import Source
 from aquakin.schema.inheritance import (
@@ -21,6 +25,13 @@ from aquakin.schema.inheritance import (
     refuse_own_removed_coefficients,
 )
 from aquakin.schema.model_spec import ModelSpec
+from aquakin.schema.parameter_sets import (
+    ParameterSetWarning,
+    apply_parameter_set,
+    find_parameter_set,
+    parameter_set_cautions,
+    parameter_sets_of,
+)
 from aquakin.utils.yaml_text import load_yaml
 
 
@@ -241,14 +252,53 @@ def _yaml_to_spec(text: str, source: str, *, base_dir=None) -> ModelSpec:
     return _validated(resolve_model_data(text, source, base_dir), source)
 
 
-def _resolved_spec(text: str, source: str, *, base_dir=None) -> tuple[ModelSpec, str, tuple]:
-    """The validated model, its :func:`model_fingerprint` and its ``extends``
-    chain, from one parse."""
-    data, bases = _resolve_text(text, source, base_dir)
+def _build(
+    text: str,
+    where: str,
+    origin: tuple[Literal["shipped", "file"], str],
+    *,
+    base_dir=None,
+    activity_model: str | None = None,
+    parameter_set: str | None = None,
+) -> CompiledModel:
+    """Compile a model YAML, from one parse, with the options of :func:`load_model`.
+
+    ``where`` names it in messages; ``origin`` is its ``(kind, location)``, as
+    :class:`~aquakin.core.provenance.Source` records them.
+    """
+    data, bases = _resolve_text(text, where, base_dir)
     # Hashed before validation, so the fingerprint is of the content as written
     # whatever validation does with the mapping.
     fingerprint = _data_fingerprint(data)
-    return _validated(data, source), fingerprint, bases
+    spec = _validated(data, where)
+    pset = None
+    if parameter_set is not None:
+        shipped = [location for kind, location in (origin, *bases) if kind == "shipped"]
+        pset = find_parameter_set(parameter_set, spec.model.name, shipped)
+        data = apply_parameter_set(data, pset)
+        spec = _validated(data, f"{where} with parameter set '{parameter_set}'")
+    if activity_model is not None:
+        spec = _apply_activity_override(spec, activity_model)
+    net = compile_model(spec)
+    if pset is not None:
+        cautions = parameter_set_cautions(pset, data, shipped_model_data(pset.model))
+        net._parameter_set = replace(pset, cautions=cautions)
+    elif activity_model is None:
+        # Where the model came from, for writing it into a flowsheet spec. Set
+        # after construction, so a modified copy (dataclasses.replace) does not
+        # carry it and is not mistaken for the loaded model. A model loaded with
+        # an option has none, since naming its source alone would drop the option.
+        net._aquakin_source = Source(origin[0], origin[1], fingerprint, bases)
+    return net
+
+
+def _warn_parameter_set(net: CompiledModel) -> CompiledModel:
+    """``net``, having warned (as from the loader's caller) of what does not fit
+    exactly about the parameter set it was loaded with."""
+    pset = net.parameter_set
+    for caution in pset.cautions if pset is not None else ():
+        warnings.warn(caution, ParameterSetWarning, stacklevel=3)
+    return net
 
 
 def _validated(data: dict, source: str) -> ModelSpec:
@@ -292,7 +342,9 @@ def _apply_activity_override(spec: ModelSpec, activity_model: str) -> ModelSpec:
 # time, so a stable ``id(model)`` lets the cross-instance compiled-solver cache
 # (see ``integrate/_cache.py``) share compiled solves across every reactor and
 # test that loads the same model. Call ``clear_model_cache()`` to reset.
-_MODEL_CACHE: dict[str, CompiledModel] = {}
+# A model loaded with a published parameter set is cached beside the plain one,
+# keyed by both names.
+_MODEL_CACHE: dict[tuple[str, str | None], CompiledModel] = {}
 
 
 def clear_model_cache() -> None:
@@ -350,12 +402,23 @@ def shipped_model_data(name: str) -> dict:
     return resolve_model_data(shipped_model_text(name), f"built-in model '{name}'")
 
 
-def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel:
+def _shipped_file(name: str):
+    """The resource of a shipped model's file, refused by the names there are."""
+    resource = files("aquakin.models") / f"{name}.yaml"
+    if not resource.is_file():
+        available = shipped_model_names()
+        raise FileNotFoundError(f"Built-in model '{name}' not found. Available: {available}")
+    return resource
+
+
+def load_model(
+    name: str, *, activity_model: str | None = None, parameter_set: str | None = None
+) -> CompiledModel:
     """
     Load a built-in model shipped with ``aquakin``.
 
-    The compiled model is cached by name and reused on subsequent calls (a
-    ``CompiledModel`` is immutable in use). Use
+    The compiled model is cached by name (and parameter set) and reused on
+    subsequent calls (a ``CompiledModel`` is immutable in use). Use
     :func:`clear_model_cache` to reset the cache.
 
     Parameters
@@ -370,34 +433,56 @@ def load_model(name: str, *, activity_model: str | None = None) -> CompiledModel
         to declare a ``speciation:`` block. When given, the cache is bypassed (so
         the default and the overridden model coexist); ``None`` (default)
         returns the cached default unchanged.
+    parameter_set : str, optional
+        A published parameter set to use in place of the model's defaults, by a
+        name :func:`parameter_sets` lists (``"koch_2000"`` for ``asm3``). Its
+        constants become the model's defaults, at the temperature the paper
+        gives them for and with the paper's temperature factors where it has
+        them; the rest stay the model's own. A value set on top of them
+        (``model.parameter_values({...})``) is read at that same temperature.
 
     Returns
     -------
     CompiledModel
+
+    Raises
+    ------
+    FileNotFoundError
+        If aquakin ships no model of that name.
+    ValueError
+        If the model has no parameter set of that name.
+
+    Warns
+    -----
+    ParameterSetWarning
+        If constants of the set were fitted with another rate law, or are used
+        in a rate this model changes from the one the set was published for.
+
+    Examples
+    --------
+    >>> import aquakin
+    >>> model = aquakin.load_model("asm3", parameter_set="koch_2000")
+    >>> float(model.default_parameters()[model.param_index["KS"]])
+    10.0
     """
-    if activity_model is None:
-        cached = _MODEL_CACHE.get(name)
-        if cached is not None:
-            return cached
-    resource = files("aquakin.models") / f"{name}.yaml"
-    if not resource.is_file():
-        available = shipped_model_names()
-        raise FileNotFoundError(f"Built-in model '{name}' not found. Available: {available}")
-    text = resource.read_text(encoding="utf-8")
-    spec, fingerprint, bases = _resolved_spec(text, f"built-in model '{name}'")
-    if activity_model is not None:
-        spec = _apply_activity_override(spec, activity_model)
-        return compile_model(spec)
-    net = compile_model(spec)
-    # Where the model came from, for writing it into a flowsheet spec. Set after
-    # construction, so a modified copy (dataclasses.replace) does not carry it
-    # and is not mistaken for the shipped model.
-    net._aquakin_source = Source("shipped", name, fingerprint, bases)
-    _MODEL_CACHE[name] = net
-    return net
+    key = (name, parameter_set)
+    net = _MODEL_CACHE.get(key) if activity_model is None else None
+    if net is None:
+        net = _build(
+            _shipped_file(name).read_text(encoding="utf-8"),
+            f"built-in model '{name}'",
+            ("shipped", name),
+            activity_model=activity_model,
+            parameter_set=parameter_set,
+        )
+        if activity_model is None:
+            _MODEL_CACHE[key] = net
+    return _warn_parameter_set(net)
 
 
-def load_model_from_file(path: str | Path, *, activity_model: str | None = None) -> CompiledModel:
+def load_model_from_file(
+    path: str | Path, *, activity_model: str | None = None, parameter_set: str | None = None
+) -> CompiledModel:
     """
     Load a model from a YAML file on disk.
 
@@ -407,6 +492,9 @@ def load_model_from_file(path: str | Path, *, activity_model: str | None = None)
         Path to a YAML model file.
     activity_model : str, optional
         Override the speciation ``activity_model`` (see :func:`load_model`).
+    parameter_set : str, optional
+        A published parameter set of a shipped model the file ``extends:`` (see
+        :func:`load_model`). Its values replace the file's own.
 
     Returns
     -------
@@ -415,12 +503,46 @@ def load_model_from_file(path: str | Path, *, activity_model: str | None = None)
     p = Path(path)
     if not p.is_file():
         raise FileNotFoundError(f"Model file not found: {p}")
-    text = p.read_text(encoding="utf-8")
-    spec, fingerprint, bases = _resolved_spec(text, str(p), base_dir=p.parent)
-    if activity_model is not None:
-        spec = _apply_activity_override(spec, activity_model)
-        return compile_model(spec)
-    net = compile_model(spec)
-    # See load_model; the fingerprint is the content this model was built from.
-    net._aquakin_source = Source("file", str(p.resolve()), fingerprint, bases)
-    return net
+    net = _build(
+        p.read_text(encoding="utf-8"),
+        str(p),
+        ("file", str(p.resolve())),
+        base_dir=p.parent,
+        activity_model=activity_model,
+        parameter_set=parameter_set,
+    )
+    return _warn_parameter_set(net)
+
+
+def parameter_sets(model: str) -> list[ParameterSet]:
+    """The published parameter sets a shipped model can be loaded with.
+
+    A published parameter set is a starting point for calibration. It records
+    what its authors used for their plant or culture. It does not mean the model
+    has been validated for that wastewater, or for yours.
+
+    Parameters
+    ----------
+    model : str
+        A shipped model's name.
+
+    Returns
+    -------
+    list of ParameterSet
+        Its own sets by name, then those of the model it extends. ``print`` one
+        to see its source, its values and the temperature each holds at.
+
+    Raises
+    ------
+    FileNotFoundError
+        If aquakin ships no model of that name.
+
+    Examples
+    --------
+    >>> import aquakin
+    >>> [s.name for s in aquakin.parameter_sets("asm3")]
+    ['koch_2000']
+    """
+    text = _shipped_file(model).read_text(encoding="utf-8")
+    _, bases = _resolve_text(text, f"built-in model '{model}'", None)
+    return [s for owner in (model, *(b for _, b in bases)) for s in parameter_sets_of(owner)]

@@ -1,0 +1,40 @@
+model: asm3
+source: "Koch et al. (2000), Water Res. 34(14), 3580-3590, Table 3"
+wastewater: "Swiss municipal wastewater (batch tests, pilot and full-scale plants)"
+temperature: {value: 20, units: degC}
+covers: partial
+notes:
+  - "The table does not give fSI or the suspended-solids factors; the model's own are kept."
+values:
+  kH: {value: 9.0, exp: 0.04}
+  KX: 1.0
+  qSTO: {value: 12.0, exp: 0.07}
+  etaNOX: 0.5
+  KO2: 0.2
+  KNOX: 0.5
+  KS: 10.0
+  KSTO: 0.1
+  muH: {value: 3.0, exp: 0.07}
+  KNH4: 0.01
+  KALK: {value: 1.0e-4, note: "0.1 mol/m3"}
+  bH_O2: {value: 0.3, exp: 0.07}
+  bH_NOX: {value: 0.1, exp: 0.07, note: "from batch tests; 0.15 from full-scale plants"}
+  bSTO_O2: {value: 0.3, exp: 0.07, note: "no factor printed; the authors set this rate equal to bH, whose factor it takes here"}
+  bSTO_NOX: {value: 0.15, exp: 0.07, note: "no factor printed; takes that of bH, as bSTO_O2 does"}
+  muA: {value: 1.3, exp: 0.105, note: "1.3 +/- 0.4"}
+  KA_NH4: {value: 1.4, note: "1.4 +/- 0.5"}
+  KA_O2: 0.5
+  KA_ALK: {value: 5.0e-4, note: "0.5 mol/m3"}
+  bA_O2: {value: 0.2, exp: 0.105}
+  bA_NOX: {value: 0.1, exp: 0.105}
+  fXI: 0.2
+  YSTO_O2: 0.8
+  YSTO_NOX: 0.7
+  YH_O2: 0.8
+  YH_NOX: 0.65
+  YA: 0.24
+  iN_SI: 0.01
+  iN_SS: 0.03
+  iN_XI: 0.04
+  iN_XS: 0.03
+  iN_BM: 0.07

@@ -1,0 +1,30 @@
+# build_bsm1 and the BSM2 builders and helpers read these values from here.
+model: asm1
+source: "Alex et al. (2008), Benchmark Simulation Model no. 1 (BSM1), Lund University, LUTEDX/(TEIE-7229), Tables 2 and 3"
+wastewater: "The IWA benchmark plants BSM1 and BSM2 (simulated municipal wastewater)"
+temperature: {value: 15, units: degC}
+covers: complete
+notes:
+  - "The benchmark says the values correspond approximately to 15 degC."
+  - "BSM2 (Gernaey et al. 2014) uses the same values for its activated sludge."
+  - "The benchmark gives no temperature factors here; the model's are kept."
+values:
+  muH: 4.0
+  KS: 10.0
+  KOH: 0.2
+  KNO: 0.5
+  etag: 0.8
+  muA: 0.5
+  KNH_A: 1.0
+  KOA: 0.4
+  bH: 0.3
+  bA: 0.05
+  ka: 0.05
+  kh: 3.0
+  KX: 0.1
+  etah: 0.8
+  Y_H: 0.67
+  Y_A: 0.24
+  i_XB: 0.08
+  i_XP: 0.06
+  f_P: 0.08

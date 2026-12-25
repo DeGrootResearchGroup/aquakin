@@ -48,6 +48,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/integration-differentiation.md` | adjoint, sensitivity and solver-config modules | differentiating stiff models |
 | `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `dispersed_flow.py`, `banded.py` | 1-D finite volumes, advection |
 | `.claude/rules/schema.md` | `aquakin/schema/**`, model `*.yaml` | the YAML model format |
+| `.claude/rules/schema-parameter-sets.md` | `models/parameter_sets/**`, `schema/parameter_sets.py`, `core/parameter_set.py` | published parameter sets |
 | `.claude/rules/plant.md` | `aquakin/plant/**` | the `Unit` contract, wiring, shared helpers |
 | `.claude/rules/plant-solve.md` | plant solve, recycle and cache modules | coloured Jacobian, solve caches, recycle |
 | `.claude/rules/plant-analysis.md` | `plant/calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | plant calibration, sensor ranking |
