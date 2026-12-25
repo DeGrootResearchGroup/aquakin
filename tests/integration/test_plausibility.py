@@ -14,8 +14,10 @@ import pytest
 import aquakin
 from aquakin.core.plausibility import (
     IMPLAUSIBLE_MOL_PER_L,
+    REFERENCE_FACTOR,
     ImplausibleConcentrationWarning,
     implausible_concentrations,
+    plausible_limit,
 )
 from aquakin.plant import CSTRUnit, InfluentExpression, InfluentSeries, Plant
 from aquakin.plant.dosing import Reagent
@@ -57,6 +59,20 @@ def test_asm1s_alkalinity_typed_into_asm3_warns_with_both_units():
 def test_the_same_number_in_mol_per_m3_is_silent():
     asm1 = aquakin.load_model("asm1")
     assert _caught(lambda: asm1.concentrations({"SALK": 7.0})) == []
+
+
+@pytest.mark.parametrize("name", shipped_model_names())
+def test_every_shipped_model_has_the_one_limit(name):
+    """Their reference concentrations are far below 1 mol/L, so none is on a
+    scale of its own: adm1, the strongest, holds 0.095."""
+    assert plausible_limit(aquakin.load_model(name)) == IMPLAUSIBLE_MOL_PER_L
+
+
+def test_a_model_on_a_larger_scale_is_judged_on_its_own(simple_model):
+    """simple_decay starts A at 1 mol/L, so 2 is ordinary and 11 is not."""
+    assert plausible_limit(simple_model) == REFERENCE_FACTOR
+    assert implausible_concentrations(simple_model, {"A": 2.0, "B": 10.0}) == []
+    assert len(implausible_concentrations(simple_model, {"A": 11.0})) == 1
 
 
 def test_the_limit_itself_is_silent():

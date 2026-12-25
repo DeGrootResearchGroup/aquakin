@@ -1,10 +1,11 @@
-"""Checks of a state a plant solver returns as its answer.
+"""Checks of what a plant solver is given and of the state it returns.
 
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
 each check warns about a state the model is not meant to reach (a store past
-its declared maximum; a digester whose methane producers are not growing), and
-none changes a number.
+its declared maximum; a digester whose methane producers are not growing).
+:func:`check_solve_start` checks a dynamic solve's input, and
+:func:`plant_warnings` says the same without a solve. None changes a number.
 """
 
 from __future__ import annotations
@@ -94,8 +95,31 @@ def _digester_places(plant, state, params, t) -> dict:
     ]
     if not names:
         return {}
-    points = unit_terms_at(plant, t, state, params, names, reaction_point_term)
+    points = _reaction_points(plant, state, params, t, names)
     return {n: (f"unit '{n}'", plant.units[n].model, *points[n], 0) for n in names}
+
+
+def _reaction_points(plant, state, params, t, names) -> dict:
+    """``{unit: (C, params, conditions)}``, the point each named unit's rates run
+    at (:meth:`~aquakin.plant.units.ProcessRateUnit.reaction_point`).
+
+    A unit held at its static temperature
+    (:class:`~aquakin.plant.units.StaticReactionTemperatureUnit`, as both
+    digesters are) runs its kinetics whatever its inlets, so its point is read
+    from its own state and parameters alone. Any other is fed the inputs and
+    signals the plant's assembly hands it (:func:`~aquakin.plant.balance.unit_terms_at`),
+    which on a plant the size of BSM2 costs seconds when run eagerly.
+    """
+    states = plant._split_state(jnp.asarray(state))
+    points = {
+        n: plant.units[n].reaction_point(states[n], {}, plant._params_for_unit(n, params), None)
+        for n in names
+        if isinstance(plant.units[n], StaticReactionTemperatureUnit)
+    }
+    streamed = [n for n in names if n not in points]
+    if streamed:
+        points.update(unit_terms_at(plant, t, state, params, streamed, reaction_point_term))
+    return points
 
 
 def _temperatures(places) -> list:
