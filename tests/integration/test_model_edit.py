@@ -368,7 +368,10 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     target = bsm1_project.parent / "models" / "asm1_bsm1.yaml"
     units = [u for u, e in spec["units"].items() if e.get("model") == "asm1"]
     assert planned == {"model": "asm1_bsm1", "model_file": str(target), "units": units,
-                       "warning": None, "references": [], "spec": None}
+                       # The project loads asm1 with the benchmark's set, bA among it.
+                       "warning": "The flowsheet loads the model with the parameter set 'bsm', "
+                       "which gives bA its own value; the edited value will not be used there.",
+                       "references": [], "spec": None}
     assert not target.exists() and bsm1_project.read_bytes() == before
 
     saved = save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_bsm1")
