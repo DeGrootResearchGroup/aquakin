@@ -211,8 +211,7 @@ def run_to_steady_state(
         ss_rtol=ss_rtol,
         solution=sol,
     )
-    # The solve above has checked its digesters' temperature.
-    check_returned_state(self, state, sol.params, t_final, stacklevel=2, temperature=False)
+    check_returned_state(self, state, sol.params, t_final, stacklevel=2, solved=True)
     return result
 
 

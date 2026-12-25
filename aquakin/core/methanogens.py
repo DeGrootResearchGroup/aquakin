@@ -308,22 +308,25 @@ def temperature_blind_producers(model, T) -> tuple[Population, ...]:
     return tuple(blind)
 
 
-def warn_temperature_blind_digesters(what: str, places) -> None:
-    """Warn with :class:`DigesterTemperatureWarning` when a digester runs more
-    than :data:`DIGESTER_TEMPERATURE_MARGIN` from its model's default ``T`` and
-    a methane producer's growth does not follow the temperature.
+def temperature_blind_digesters(places) -> str | None:
+    """What :class:`DigesterTemperatureWarning` says about the digesters that run
+    more than :data:`DIGESTER_TEMPERATURE_MARGIN` from their model's default
+    ``T`` while a methane producer's growth does not follow the temperature.
 
     Parameters
     ----------
-    what : str
-        The result, as the message names it (``"plant steady state"``).
-    places : iterable of (str, CompiledModel, array_like, array_like, dict, int)
-        As :func:`warn_not_growing_producers` takes them; only the running
-        ``T`` of each place's conditions is read. Nothing is checked where it is
-        traced. The warning is attributed to the first line outside this package.
+    places : iterable of (str, CompiledModel, dict, int)
+        ``(where, model, conditions, loc_idx)`` for each digester: where it is
+        as the message names it, its model, the condition arrays its rates run
+        at and the location in them. One whose ``T`` is traced is skipped.
+
+    Returns
+    -------
+    str or None
+        The message, ``None`` when there is nothing to say.
     """
     parts = []
-    for where, model, _, _, conditions, loc in places:
+    for where, model, conditions, loc in places:
         default = model.default_conditions().fields
         if "T" not in default or "T" not in conditions or is_traced(conditions["T"]):
             continue
@@ -340,13 +343,25 @@ def warn_temperature_blind_digesters(what: str, places) -> None:
                 f"that of T = {reference:g} in model '{model.name}'"
             )
     if not parts:
-        return
-    warnings.warn(
-        f"The {what} does not show the effect of the digester's temperature on its biology: "
-        f"{'; '.join(parts)}. A real digester slows down when it cools and can fail. Set the rate "
-        "constants for the temperature yourself (and then silence this warning, which cannot see "
-        "that), or do not read the result as one for that temperature.",
-        DigesterTemperatureWarning,
-        stacklevel=2,
-        skip_file_prefixes=(_PACKAGE_DIR,),
+        return None
+    return (
+        f"A digester's biology does not follow its temperature: {'; '.join(parts)}. A real "
+        "digester slows down when it cools and can fail. Set the rate constants for the "
+        "temperature yourself, or do not read the result as one for that temperature. This "
+        "check does not see rate constants you set; once you have, silence it with "
+        "warnings.filterwarnings('ignore', category=aquakin.DigesterTemperatureWarning)."
     )
+
+
+def warn_temperature_blind_digesters(places) -> None:
+    """Warn with :class:`DigesterTemperatureWarning` what
+    :func:`temperature_blind_digesters` finds in ``places``, attributed to the
+    first line outside this package."""
+    message = temperature_blind_digesters(places)
+    if message:
+        warnings.warn(
+            message,
+            DigesterTemperatureWarning,
+            stacklevel=2,
+            skip_file_prefixes=(_PACKAGE_DIR,),
+        )

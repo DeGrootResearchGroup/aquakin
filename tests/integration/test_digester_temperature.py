@@ -6,6 +6,7 @@ rates themselves: a methane producer that grows as fast at the running ``T`` as
 at the model's default does not follow the temperature. No number changes.
 """
 
+import dataclasses
 import warnings
 
 import numpy as np
@@ -19,6 +20,7 @@ from aquakin.core.methanogens import (
 )
 from aquakin.plant import Plant
 from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.spec import check_spec
 
 T_35C = 308.15
 FEED = {"X_ch": 10.0, "X_pr": 13.0, "X_li": 7.0, "X_I": 15.0, "S_IC": 0.04, "S_IN": 0.03, "S_cat": 0.04}
@@ -36,12 +38,17 @@ RUNS = {
 }
 
 
-def _run_warnings(model, T, run="steady_state"):
-    """The temperature warnings of running a digester at ``T``."""
+def _digester_plant(model, T):
     plant = Plant("works", time_unit="d")
     plant.add_unit(ADM1DigesterUnit("digester", model, volume=3400.0, input_port_names=["in"],
                                     conditions={"T": T}))
     plant.add_influent("feed", model.influent(FEED, Q=180.0), to="digester.in")
+    return plant
+
+
+def _run_warnings(model, T, run="steady_state"):
+    """The temperature warnings of running a digester at ``T``."""
+    plant = _digester_plant(model, T)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         RUNS[run](plant)
@@ -97,3 +104,40 @@ def test_the_mesophilic_range_is_silent(adm1, offset):
 
 def test_a_model_that_follows_the_temperature_is_silent(corrected):
     assert _run_warnings(corrected, 298.15) == []
+
+
+def test_the_message_names_the_line_that_silences_it(adm1):
+    """The line in the message, run as written, silences the warning."""
+    (found,) = _run_warnings(adm1, 298.15)
+    line = "warnings.filterwarnings('ignore', category=aquakin.DigesterTemperatureWarning)"
+    assert line in str(found.message)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        exec(line, {"warnings": warnings, "aquakin": aquakin})
+        _digester_plant(adm1, 298.15).solve(t_span=(0.0, 0.1))
+    assert [w for w in caught if w.category is DigesterTemperatureWarning] == []
+
+
+def test_the_check_reports_it_without_a_solve(adm1):
+    """``plant.check`` says it as advice (``ok`` stays true), prints it, and the
+    check reply the editor and the MCP tool read carries it."""
+    plant = _digester_plant(adm1, 298.15)
+    result = plant.check()
+    assert result.ok
+    (message,) = result.warnings
+    assert "unit 'digester' runs at T = 298.15" in message
+    assert message in result.summary()
+    assert message in check_spec(plant.to_spec())["warnings"]
+    assert _digester_plant(adm1, T_35C).check().warnings == []
+
+
+def test_the_check_reads_a_model_in_celsius_on_its_own_scale(adm1):
+    """A unit reports its temperature in kelvin; a model whose T is in Celsius
+    is compared in Celsius: a digester at 35 °C is silent, one at 25 °C is not."""
+    celsius = dataclasses.replace(
+        adm1, condition_units={**adm1.condition_units, "T": "degC"},
+        _condition_defaults={**adm1.condition_defaults(), "T": 35.0})
+    assert celsius.default_conditions().fields["T"][0] == 35.0
+    assert _digester_plant(celsius, 35.0).check().warnings == []
+    (message,) = _digester_plant(celsius, 25.0).check().warnings
+    assert "runs at T = 25," in message
