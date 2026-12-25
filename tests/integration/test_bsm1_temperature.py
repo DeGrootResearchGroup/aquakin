@@ -252,6 +252,34 @@ def test_traced_parameters_cannot_be_read_and_are_left_alone():
     assert _temperature_warnings(lambda: run(plant.default_parameters())) == []
 
 
+def test_a_variants_own_constant_is_not_taken_for_the_benchmarks(tmp_path):
+    """A model that extends ``asm1`` with a corrected constant the set lacks."""
+    path = tmp_path / "variant.yaml"
+    path.write_text(
+        "model: {name: variant, extends: asm1}\n"
+        "parameters:\n"
+        "  k_extra: {value: 1.0, units: 1/d, temperature: {theta: 1.05, ref_T: 293.15}}\n"
+        "reactions:\n"
+        "  - {name: extra, rate: 'k_extra * [SND]', stoichiometry: {SND: -1, SNH: 1}}\n"
+    )
+    model = aquakin.load_model_from_file(path)
+    plant = build_bsm1(model, use_takacs=False)
+    plant.add_influent("feed", model.influent(FEED, Q=Q, T=288.15))
+    message = _message(plant)
+    assert "muA" in message and "k_extra" not in message
+
+
+def test_a_flowsheet_without_tanks_has_nothing_to_read():
+    spec = _plant("asm1", T=288.15).to_spec()
+    influent = next(u for u, e in spec["units"].items() if e["kind"] == "influent")
+    spec["units"] = {u: spec["units"][u] for u in (influent, "inlet_mix")}
+    spec["connections"] = [f"{influent}.out -> inlet_mix.fresh"]
+    spec["streams"] = {}
+    for end in ("influent_endpoint", "effluent_endpoint"):
+        spec.pop(end, None)
+    assert _message(Plant.from_spec(spec)) is None
+
+
 def test_the_check_of_a_solve_does_not_rebuild_the_parameter_layout(monkeypatch):
     """Every solve runs it, and a lookup by name rebuilds the layout: 8 ms of a
     50 ms repeated solve."""
