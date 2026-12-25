@@ -119,6 +119,14 @@ None beyond the fit above.
   the feed's protein is positive and that the predicted ammonium is near the
   measured one.
 - Verified on the benchmark's steady state only, at 35 °C.
+- A steady state whose acetate or hydrogen consumers are not growing is a
+  digester that has failed, and the steady solvers warn with a
+  `MethanogensNotGrowingWarning` naming them and the pH. A feed built by hand
+  from measured sludge is the usual cause: at the default inert nitrogen content
+  `N_I` (0.06 g N/g COD, the benchmark's), a third of the COD inert can take all
+  the organic nitrogen, leaving too little protein, ammonium and alkalinity, and
+  the digester sours (#1851). Set `N_I` from the sludge, then check the starting
+  state.
 
 ## Sources
 

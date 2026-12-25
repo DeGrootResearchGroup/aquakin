@@ -1,0 +1,20 @@
+model: asm2d
+source: "Gernaey & Jørgensen (2004), Control Eng. Pract. 12(3), 357-373, Table 3"
+wastewater: "The BSM1-P benchmark plant (simulated municipal wastewater)"
+temperature: {value: 15, units: degC}
+covers: partial
+notes:
+  - "The table's decay reduction factors belong to the paper's modified ASM2d, which is another model."
+values:
+  Kh: 2.46
+  muH: 4.23
+  qfe: 2.11
+  bH: 0.28
+  qPHA: 2.46
+  qPP: 1.23
+  muPAO: 0.82
+  bPAO: 0.14
+  bPP: 0.14
+  bPHA: 0.14
+  muAUT: 0.61
+  bAUT: 0.09

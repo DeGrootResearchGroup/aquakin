@@ -173,8 +173,8 @@ def test_oxygen_depleted_asm1_steady_state_converges_and_matches_a_long_solve(as
     zero, which drained oxygen from cells already at zero: the steady iteration then
     stalled at the non-negativity bound (scaled residual 5.9e-7 here, for any
     ``max_iter``). Bounded, it meets the default ``tol``, every value is non-negative,
-    and the profile is the end of a 30-residence-time dynamic solve to the solver's
-    ``rtol`` of 1e-6 (1e-11 measured)."""
+    and the profile is the end of a 30-residence-time dynamic solve to that solve's
+    own tolerances (its worst difference is under a thousandth of one)."""
     reactor = DispersedFlowReactor(
         asm1, COND, AxialGeometry(1.0, 10), 1.0, dispersion_number=0.1, inlet=ANOXIC_INLET
     )
@@ -184,7 +184,8 @@ def test_oxygen_depleted_asm1_steady_state_converges_and_matches_a_long_solve(as
     assert steady.min() >= 0.0
     start = jnp.asarray([ANOXIC_INLET[name] for name in asm1.species])
     long = np.asarray(reactor.solve(start, (0.0, 30.0)).profile[-1])
-    np.testing.assert_allclose(steady, long, rtol=1e-6, atol=1e-12)
+    tolerance = np.asarray(reactor.atol) + reactor.rtol * np.abs(long)
+    np.testing.assert_array_less(np.abs(steady - long), tolerance)
 
 
 # --- tanks in series ---------------------------------------------------------

@@ -737,6 +737,13 @@ def _oxygen_transfer_term(unit, t, state, inputs, signals, params):
     return unit.oxygen_transfer(t, state, inputs, params, signals)
 
 
+def reaction_point_term(unit, t, state, inputs, signals, params):
+    """A unit's :meth:`~aquakin.plant.units.ProcessRateUnit.reaction_point`
+    (the state, parameters and conditions its rates run at), in
+    :func:`unit_terms_at`'s term signature."""
+    return unit.reaction_point(state, inputs, params, signals)
+
+
 def unit_terms_at(plant, t, state_full, params_full, names, term, maps=(None, None)):
     """``term(unit, t, state, inputs, signals, params)`` of each named unit at one
     saved instant, ``{unit: term}``, fed the inputs and signals the plant's RHS

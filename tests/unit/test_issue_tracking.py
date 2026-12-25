@@ -817,6 +817,15 @@ def test_the_check_runs_on_every_pull_request_change_and_reports_in_the_merge_qu
     ]
 
 
+def test_no_run_of_the_required_check_cancels_another():
+    """GitHub reads a required check from the commit's newest check suite. A push
+    and a description edit start two runs in the same second, and a concurrency
+    group may cancel the newer one, which blocks the pull request beside a green
+    run. A group without ``cancel-in-progress`` still cancels a waiting run."""
+    assert "concurrency" not in WORKFLOW
+    assert "concurrency" not in WORKFLOW["jobs"]["issue-link"]
+
+
 def test_progress_runs_only_on_a_merge_and_never_runs_the_pull_requests_code():
     """A merge is seen as its commit reaching ``main``, so the job runs on that
     push and checks out the pushed commit: never a pull request's own code. Not

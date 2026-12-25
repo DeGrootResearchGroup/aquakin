@@ -117,6 +117,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## What a converged steady state is
 
+- **A returned steady state is checked in one place**, `state_checks.check_returned_state`,
+  which both plant steady solvers call once; a new check of the answer joins it.
 - **Arclength must not jump branches**: `arclength_continuation_solve` rejects
   (and retries shorter) a corrector step farther than `max_correction * dsigma`
   from its predictor; near a fold it lands on the other branch, hiding the fold.

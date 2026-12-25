@@ -1254,26 +1254,6 @@ class Plant:
                 )
         return op_meta
 
-    @staticmethod
-    def _operating_design(op_meta, op_vals):
-        """Build the influent ``design`` dict that applies the operating scales
-        ``op_vals`` (one per ``op_meta`` entry, nominal ``1.0``).
-
-        A flow spec sets ``Q_scale``; a concentration spec sets the species' entry
-        of a per-species ``C_scale`` (ones elsewhere). The design threads through
-        the same ``_resolve_streams`` / ``_flow_one_pass`` override the
-        steady-state IFT uses, so the cached recycle/flow maps stay exact.
-        """
-        influent: dict = {}
-        for k, (port, is_flow, sp_idx, nsp) in enumerate(op_meta):
-            d = influent.setdefault(port, {})
-            if is_flow:
-                d["Q_scale"] = op_vals[k]
-            else:
-                cs = d.get("C_scale", jnp.ones(nsp))
-                d["C_scale"] = cs.at[sp_idx].set(op_vals[k])
-        return {"influent": influent}
-
     # ------------------------------------------------------------------
     # Sensitivity / uncertainty-quantification surface.
     #

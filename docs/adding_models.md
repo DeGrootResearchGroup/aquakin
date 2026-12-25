@@ -393,6 +393,25 @@ print(pao.store_limits)   # (('XPP', 'fPP_max'), ('XGLY', 'fGLY_max'))
 % invisible-code-block: python
 % assert pao.store_limits == (("XPP", "fPP_max"), ("XGLY", "fGLY_max"))
 
+A digester needs its methane producers, and the same steady solvers say when
+they are not growing: a `MethanogensNotGrowingWarning`. Nothing is declared for
+it. Methane is the species whose composition carries COD and carbon in
+methane's ratio (12 g C per 64 g COD), a methane producer is a population whose
+growth forms it, and only a digester is checked: a unit with a gas headspace, or
+a model with methane in a gas phase of its own, as adm1 has. A population counts
+as not growing when its biomass is below a thousandth of the largest in the same
+place, or when the processes forming it run at less than 1/30 of those destroying
+it. A healthy digester's producers form at three to seven times their decay, and
+a starved later stage's at about a tenth, because decayed biomass returns as
+their substrate. In a model whose decay makes only inerts, a starved last stage
+can fall below 1/30 and warn. The activated sludge models form no methane, so a
+washed-out nitrifier never trips it. The message names the unit, the pH and each
+producer. It means the digester has failed, as one whose acids have outrun their
+consumers does: check the feed first, its nitrogen in particular, then the
+starting state, since a solve started without methane producers and fed none
+can only find a state without them. The measurements behind the threshold are on
+issue #1851.
+
 Under `extends:`, populations merge by `name` like reactions, and
 `remove: {populations: [...]}` drops one.
 

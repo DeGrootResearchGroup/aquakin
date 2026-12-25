@@ -48,7 +48,7 @@ MODULE_ALLOWANCE = 25
 # to the file's new length when it shrinks (see the module docstring).
 RECORDED_LINES = {
     # The modules the Engineering Standards name as not to grow.
-    "aquakin/plant/plant.py": 1301,
+    "aquakin/plant/plant.py": 1281,
     "aquakin_ui/app.py": 570,
     "aquakin/core/model.py": 936,
 }
