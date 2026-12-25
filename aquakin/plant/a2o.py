@@ -33,6 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from aquakin.core.mineral_seeds import seeded_solids
 from aquakin.core.temperature import T_REF_20C
 from aquakin.plant._builder_support import (
     add_secondary_clarifier,
@@ -46,6 +47,7 @@ from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.units import stream_model
+from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
     import jax.numpy as jnp
@@ -95,24 +97,83 @@ A2O_INFLUENT = {
 class FerricDose:
     """Ferric (or alum) metal-salt dose for simultaneous chemical-P removal.
 
-    The metal is dosed as metal hydroxide ``XMeOH`` into the aerobic zone, where
-    the ASM2d precipitation reaction (``kPRE·[SPO4]·[XMeOH]``) precipitates
-    phosphate as metal phosphate ``XMeP`` -- the chemical-P polish that runs
+    The metal is dosed into the aerobic zone, the chemical-P polish that runs
     alongside biological P removal. Dosing more metal drives the effluent
-    phosphate lower (until metal is in excess).
+    phosphate lower (until metal is in excess). What is dosed is the metal the
+    plant's model precipitates phosphate with (:func:`ferric_reagent`):
+
+    - ``asm2d``: metal hydroxide ``XMeOH``, which its precipitation reaction
+      (``kPRE·[SPO4]·[XMeOH]``) turns into metal phosphate ``XMeP``;
+    - ``asm2d_chemp``: the same moles of iron, dissolved (``S_Fe3``), with a
+      millionth of it (:data:`FERRIC_TRACE`) as each iron mineral, since they
+      grow only onto solid already there.
+
+    The same iron is not the same reagent: dissolved iron is acidic, as a ferric
+    salt is, and metal hydroxide is not. Per mole of iron, ``asm2d_chemp`` loses
+    3 equivalents of alkalinity forming Fe(OH)₃ and 1.5 forming FePO₄, where
+    ``asm2d`` loses none and gains 1.5. So the ``asm2d_chemp`` plant has 3
+    equivalents per mole less, at ``flow=5`` about 14 keq/d (0.76 mol/m³ of
+    :data:`A2O_Q_AVG`, of the 7 mol/m³ in :data:`A2O_INFLUENT`), which can slow
+    its nitrification.
 
     Parameters
     ----------
     flow : float
         Reagent dose flow (m³/d).
     xmeoh_conc : float
-        Metal-hydroxide concentration of the neat reagent (g/m³ as ``XMeOH``);
+        Metal-hydroxide concentration of the neat reagent (g/m³ as ``XMeOH``,
+        i.e. as Fe(OH)₃);
         the metal mass dosed is ``flow · xmeoh_conc``. Default a concentrated
         stock so a small flow delivers the dose.
     """
 
     flow: float
     xmeoh_conc: float = 1.0e5
+
+
+#: Formula mass of Fe(OH)₃ (g/mol), from the IUPAC standard atomic weights
+#: (Fe 55.845, O 15.999, H 1.008): the iron in a dose stated as metal hydroxide.
+FE_OH3_MOLAR_MASS = 106.87
+
+#: Each iron mineral in a dose of dissolved iron, per mole of that iron: enough
+#: for the metal to precipitate in a tank with no solid left, and a millionth
+#: of what the dose itself forms.
+FERRIC_TRACE = 1.0e-6
+
+
+def ferric_reagent(model: CompiledModel, ferric: FerricDose) -> Reagent:
+    """The neat reagent of a :class:`FerricDose` in ``model``'s species.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The activated-sludge model of the dosed stream.
+    ferric : FerricDose
+        The dose, whose strength is stated as metal hydroxide.
+
+    Returns
+    -------
+    Reagent
+        Metal hydroxide ``XMeOH`` where the model has it; otherwise the same
+        moles of dissolved iron ``S_Fe3`` with :data:`FERRIC_TRACE` of it as
+        each mineral that iron precipitates to.
+
+    Raises
+    ------
+    ValueError
+        If the model has neither ``XMeOH`` nor ``S_Fe3`` in mol/m3.
+    """
+    if "XMeOH" in model.species_index:
+        return Reagent.from_species(model, {"XMeOH": ferric.xmeoh_conc}, label="ferric")
+    if not units_match(model.species_units.get("S_Fe3", ""), "mol/m3"):
+        raise ValueError(
+            f"FerricDose doses metal hydroxide (XMeOH) or dissolved iron (S_Fe3 in mol/m3), "
+            f"and model '{model.name}' has neither. Build the plant without it, and dose the "
+            f"model's own metal with a DosingUnit and Reagent.from_species(...)."
+        )
+    iron = ferric.xmeoh_conc / FE_OH3_MOLAR_MASS
+    trace = dict.fromkeys(seeded_solids(model, consuming="S_Fe3"), FERRIC_TRACE * iron)
+    return Reagent.from_species(model, {"S_Fe3": iron, **trace}, label="ferric")
 
 
 def a2o_influent(
@@ -139,7 +200,8 @@ def a2o_influent(
     Returns
     -------
     InfluentSeries
-        A constant-in-time, zero-based influent (unlisted species are 0). Its
+        A constant-in-time, zero-based influent (unlisted species are 0,
+        a mineral's solid included). Its
         suspended solids ``XTSS`` are the TSS of its particulates through the
         model's ``iTSS`` factors, unless ``overrides`` gives them.
     """
@@ -187,7 +249,10 @@ def a2o_warm_start(plant: Plant) -> jnp.ndarray:
     Seeds every activated-sludge reactor (the anaerobic/anoxic/aerobic CSTRs)
     with a healthy EBPR mixed liquor (:data:`A2O_WARM_REACTOR_COMPOSITION`) and
     every other unit at its default, so a ``plant.solve(y0=a2o_warm_start(plant))``
-    starts from an established bio-P population rather than cold.
+    starts from an established bio-P population rather than cold. The mixed
+    liquor keeps the model's own trace of each mineral that grows only onto
+    itself (``asm2d_chemp``'s iron solids), without which iron dosed to the
+    plant could not precipitate.
 
     Parameters
     ----------
@@ -203,7 +268,11 @@ def a2o_warm_start(plant: Plant) -> jnp.ndarray:
     if not reactors:  # pragma: no cover - a build_a2o plant always has reactors
         raise ValueError("no activated-sludge reactor found in the plant")
     model = stream_model(plant.units[reactors[0]], reactors[0], "seed a warm start")
-    ml = model.concentrations(with_lumped_tss(model, A2O_WARM_REACTOR_COMPOSITION), base="zero")
+    defaults = model.default_concentrations()
+    seeds = {s: float(defaults[model.species_index[s]]) for s in seeded_solids(model)}
+    # The TSS state is the mixed liquor's own: the seeds are 7e-8 of it.
+    composition = with_lumped_tss(model, A2O_WARM_REACTOR_COMPOSITION)
+    ml = model.concentrations({**composition, **seeds}, base="zero")
     return plant.initial_state(overrides=dict.fromkeys(reactors, ml))
 
 
@@ -314,10 +383,9 @@ def _wire_a2o(plant: Plant, model: CompiledModel, Qr: float, ferric: FerricDose 
     last_anox = f"anox{len(A2O_ANOXIC_VOLUMES)}"
     if ferric is not None:
         # Insert a metal-salt dosing unit on the line into the aerobic zone, so
-        # the dosed metal hydroxide precipitates phosphate (chemical-P) in the
+        # the dosed metal precipitates phosphate (chemical-P) in the
         # aerated reactors alongside the biological uptake.
-        reagent = Reagent.from_species(model, {"XMeOH": ferric.xmeoh_conc}, label="ferric")
-        plant.add_unit(DosingUnit("ferric_dose", reagent, flow=ferric.flow))
+        plant.add_unit(DosingUnit("ferric_dose", ferric_reagent(model, ferric), flow=ferric.flow))
         plant.connect(last_anox, "ferric_dose.in")
         plant.connect("ferric_dose.out", "aer1")
     else:
@@ -369,7 +437,7 @@ def build_a2o(
         The activated-sludge model. Defaults to ``aquakin.load_model("asm2d")``.
         Another model works if it names its particulates with an ``X`` prefix
         (they settle in the clarifier) and its oxygen ``SO2``; the ferric
-        dose needs ``XMeOH``, and the Takács settler a TSS state (``XTSS``
+        dose needs a metal :func:`ferric_reagent` knows, and the Takács settler a TSS state (``XTSS``
         or ``XSS``), so a model without one is built with
         ``use_takacs=False``.
     Q_avg : float

@@ -10,7 +10,7 @@ from __future__ import annotations
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
-from aquakin.plant.wiring import wiring_errors
+from aquakin.plant.wiring import is_tap, wiring_errors
 
 
 def check(
@@ -20,8 +20,9 @@ def check(
 
     Every unit input port must be fed by exactly one stream (an influent or
     another unit's output; an outlet feeds one, :mod:`aquakin.plant.wiring`); an **unfed** input port has no source, so the RHS
-    sweep cannot resolve it and the solve fails. Output ports consumed by no
-    connection are reported too, but as information -- a terminal stream that
+    sweep cannot resolve it and the solve fails. Output ports no unit takes
+    the stream of (a sensor or controller that reads one does not take it) are
+    reported too, but as information -- a terminal stream that
     leaves the plant (final effluent, wasted sludge, disposal cake, biogas)
     is legitimately unconsumed. The findings of :meth:`check_units` are
     included as well: its errors count as errors here, its warnings do not.
@@ -55,7 +56,12 @@ def check(
     """
     self._finalize_topology()
     fed = {(c.to_unit, c.to_port) for c in self.connections}
-    consumed = {(c.from_unit, c.from_port) for c in self.connections if c.from_unit is not None}
+    # A sensor or controller only reads the stream, which still leaves the plant there.
+    consumed = {
+        (c.from_unit, c.from_port)
+        for c in self.connections
+        if c.from_unit is not None and not is_tap(self, c.to_unit)
+    }
     unfed, dangling = [], []
     for name in self._insertion_order:
         unit = self.units[name]
