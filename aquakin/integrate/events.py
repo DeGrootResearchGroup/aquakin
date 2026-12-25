@@ -34,7 +34,7 @@ import dataclasses
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import diffrax
 import equinox as eqx
@@ -138,6 +138,19 @@ class Event:
         return self.at_times is not None
 
 
+class SegmentEnds(NamedTuple):
+    """The state where each segment of an evented solve ended.
+
+    ``t`` holds the end times, ``(n,)``, in the solve's native unit; ``before``
+    and ``after`` the state there, ``(n, n_state)``, before and after the resets
+    of the events that fired.
+    """
+
+    t: jnp.ndarray
+    before: jnp.ndarray
+    after: jnp.ndarray
+
+
 @dataclass
 class EventedResult:
     """Output of :func:`solve_with_events`.
@@ -156,11 +169,15 @@ class EventedResult:
     log : list[tuple[float, str]]
         The fired events, in order, as ``(time, name)`` -- the audit trail of
         switch times.
+    ends : SegmentEnds, optional
+        The state at each firing the solve stopped at, whether or not ``t_eval``
+        holds it, and at its end. ``None`` when it ended before a segment.
     """
 
     ts: jnp.ndarray
     ys: jnp.ndarray
     log: list = field(default_factory=list)
+    ends: SegmentEnds | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -665,6 +682,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             if ev.at_times and any(abs(t_end - t) <= tol and t > seg_t0 + tol for t in ev.at_times)
         ]
         y, terminal = _apply_resets(firing, t_end, y_end, args)
+        carried.end(t_end, y_end, y)
         for ev in firing:
             log.append((t_end, ev.name))
         seg_t0 = t_end
@@ -682,8 +700,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
 
 
 class _Carried:
-    """The running integrals the driver carries across segments, if the
-    right-hand side has any.
+    """What the driver carries across segments: the state at each segment's end,
+    and the running integrals, if the right-hand side has any.
 
     ``total`` is each integral from the solve's start to the end of the last
     accepted segment; ``rows`` its values at the ``t_eval`` points claimed so
@@ -695,6 +713,21 @@ class _Carried:
         self.total = None
         self.rows = None
         self._segment_rows = None
+        self._ends = []
+
+    def end(self, t, before, after) -> None:
+        """Record the state at an accepted segment's end, before and after the
+        resets there."""
+        self._ends.append((t, before, after))
+
+    @property
+    def ends(self) -> SegmentEnds | None:
+        """The recorded segment ends, ``None`` without one."""
+        if not self._ends:
+            return None
+        return SegmentEnds(
+            *(jnp.stack([jnp.asarray(x) for x in c]) for c in zip(*self._ends, strict=True))
+        )
 
     def add(self, integrals) -> None:
         """Add an accepted segment's integrals, ``(at its end, at its t_eval
@@ -890,8 +923,9 @@ def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log, carried):
     the state in each row (an unreached point takes their final values).
     """
     if t_eval is None:
-        return EventedResult(ts=jnp.asarray([t_end]), ys=carried.joined(y_end)[None, :], log=log)
+        ys = carried.joined(y_end)[None, :]
+        return EventedResult(ts=jnp.asarray([t_end]), ys=ys, log=log, ends=carried.ends)
     ys = jnp.where(claimed[:, None], out, y_final)
     if carried.rows is not None and carried.total is not None:
         ys = jnp.concatenate([ys, jnp.where(claimed[:, None], carried.rows, carried.total)], axis=1)
-    return EventedResult(ts=t_eval, ys=ys, log=log)
+    return EventedResult(ts=t_eval, ys=ys, log=log, ends=carried.ends)

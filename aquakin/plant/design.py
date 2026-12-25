@@ -46,6 +46,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.mixer import MixerUnit
+from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -560,6 +561,7 @@ def sludge_metrics(
     plant = solved_plant(plant, solution)
     reactors, model = _solids_reactors(plant, reactor_units)
     params_full = solution_parameters(plant, solution, params)
+    solution, _ = split_if_resolved(plant, solution)
     t = solution.t
     # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
     tss_of(model)
