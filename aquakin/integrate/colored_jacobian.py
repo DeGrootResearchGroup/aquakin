@@ -51,6 +51,7 @@ from jax.typing import ArrayLike
 from lineax.internal import complex_to_real_dtype
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
+from aquakin.integrate import _jacobian_prototype as prototype
 from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
 from aquakin.integrate.banded import linear_solver_for
 
@@ -537,7 +538,16 @@ class ColoredVeryChord(StageChord):
         # recycle and pH solves) and push the C color seeds through that one
         # tangent map, scattering each color's JVP back to its columns. Using
         # jax.jvp per color would redo the expensive nonlinear primal C times.
-        J = materialize_colored_jacobian(self, lambda z: g(z, args), y)
+        def build(z0):
+            return materialize_colored_jacobian(self, lambda z: g(z, args), z0)
+
+        if prototype.SKIP_PLACEHOLDER:
+            # diffrax asks for an operator before its stage loop, at a zero
+            # diagonal (args[1]), where the stage equation's Jacobian is the
+            # identity: no build is needed for that one.
+            J = lax.cond(args[1] == 0, lambda z: jnp.eye(z.shape[0], dtype=z.dtype), build, y)
+        else:
+            J = build(y)
         jac = lx.MatrixLinearOperator(J, tags=tags)
         init_later_state = self.linear_solver.init(jac, options={})
         dynamic, static = eqx.partition(init_later_state, eqx.is_array)
