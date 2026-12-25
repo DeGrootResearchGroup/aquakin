@@ -246,6 +246,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_compute_signals",
             "_declared_time_unit",
             "_default_atol",
+            "_derived_units",
             "_describe_state_index",
             "_esdirk_stable_adjoint",
             "_event_segment_solver",
