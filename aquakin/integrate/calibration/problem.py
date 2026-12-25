@@ -52,7 +52,11 @@ class _ForwardModel(Protocol):
     """What the generic calibration layer drives: a forward solve of one
     dataset to the trajectory it observes, whether forward-mode AD runs through
     that solve, and a clone with the integrator step capped at ``dtmax``.
-    :class:`_ReactorForwardModel` and the plant's forward model implement it."""
+    :class:`_ReactorForwardModel` and the plant's forward model implement it.
+    ``time_unit`` is the unit the fit's times were given in (``None``: not given)."""
+
+    @property
+    def time_unit(self) -> str | None: ...
 
     def solve_trajectory(self, p, C0_k, tspan, tobs) -> jnp.ndarray: ...
 
