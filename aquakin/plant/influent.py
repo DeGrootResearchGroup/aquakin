@@ -572,14 +572,15 @@ def read_influent_csv(
         semicolons with a decimal comma (``0,5;18446``, as a spreadsheet saves
         a CSV where the decimal mark is a comma) all work.
     units : dict[str, str], optional
-        The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"`` or a
-        species name. The data are converted to the model's units on
+        The units the file's data are in, keyed by ``"t"``, ``"Q"``, ``"T"``, a
+        species name or a measurement ``column_map`` maps (``"total_cod"``). The
+        data are converted to the model's units on
         construction (see :class:`InfluentSeries`). A unit the file's header
         states (``SNH [kg_N/m3]``) needs no entry here, whether the columns are
         read by name, by ``column_order`` or by ``column_map``; an entry that
-        contradicts it is refused. A unit that cannot be read, on a column that
-        ``column_order`` or ``column_map`` names, is passed over: the column is
-        taken to be in the model's unit, or the one given here.
+        contradicts it is refused. So is a header whose unit cannot be read
+        (``Q [MLD]``, ``COD [mg/L as COD]``), unless the column's unit is given
+        here.
 
     Returns
     -------
@@ -948,8 +949,7 @@ def _order_from_header(
         some of the model's species but mixes them with names it does not know
         or lacks ``t`` or ``Q``.
     """
-    names, stated = zip(*(split_unit(h) for h in header), strict=True)
-    names = list(names)
+    names = [split_unit(h)[0] for h in header]
     known = {"t", "Q", "T", *model.species}
     unknown = [n for n in names if n not in known]
     missing = [n for n in ("t", "Q") if n not in names]
@@ -970,61 +970,105 @@ def _order_from_header(
             f"file's order, or column_map= with the header name of 't', 'Q' and each "
             f"species to read."
         )
-    by_position = _positional_units(column_order or _BSM1_COLUMN_ORDER, stated)
+    # A header read in the standard order may be a title line, so a unit it states
+    # that cannot be read is refused only where the caller named the columns.
+    refuse = column_order is not None
+    by_position = _by_position(column_order or _BSM1_COLUMN_ORDER, header)
     if unknown or missing:
-        return column_order, _stated_units(by_position, model, given, readable=True)
+        return column_order, _stated_units(by_position, model, source, given, refuse=refuse)
     if column_order is None:
         refuse_repeated(f"Influent source {source}", names)
     elif len(set(names)) < len(names):
         # The header cannot say which of its repeated columns is meant.
-        return column_order, _stated_units(by_position, model, given, readable=True)
+        return column_order, _stated_units(by_position, model, source, given)
     if column_order is not None and list(column_order) != names:
         raise ValueError(
             f"Influent source {source} has the header {header}, which disagrees "
             f"with column_order {list(column_order)}; leave column_order out to "
             f"read the columns by their names."
         )
-    return names, _stated_units(dict(zip(names, stated, strict=True)), model, given)
+    return names, _stated_units(dict(zip(names, header, strict=True)), model, source, given)
 
 
-def _positional_units(column_order: list[str], stated) -> dict[str, str | None]:
-    """``{column: unit its header states}`` for a header read by position, empty
-    when it has another number of columns than ``column_order`` names (the rows
-    are then refused, or it is a title line)."""
-    if len(stated) != len(column_order):
+def _by_position(column_order: list[str], header: list[str]) -> dict[str, str]:
+    """``{column: its header}`` for a header read by position, empty when it has
+    another number of columns than ``column_order`` names (the rows are then
+    refused, or it is a title line)."""
+    if len(header) != len(column_order):
         return {}
-    return dict(zip(column_order, stated, strict=True))
+    return dict(zip(column_order, header, strict=True))
 
 
 def _stated_units(
-    stated: dict[str, str | None],
+    columns: dict[str, str],
     model: CompiledModel,
+    source: str,
     given: dict[str, str] | None = None,
     *,
-    readable: bool = False,
+    refuse: bool = True,
 ) -> dict[str, str]:
-    """The units a header states for the columns read: those other than the
-    model's own, which the data are converted from.
+    """The units a file's header states for the columns read: those other than
+    the column's own (the model's, or a laboratory measurement's), which the data
+    are converted from.
 
-    A flow stating none, beside a time that states one, is in m3 per that time
-    unit, as ``StreamSeries.to_dataframe`` writes it, unless ``given`` (the
-    caller's ``units``) says what it is in. With ``readable`` a unit no parser
-    knows is passed over, the column taken to be in the model's unit: a file
-    whose columns the caller had to name may head them with anything.
+    Parameters
+    ----------
+    columns : dict of str to str
+        What each column read is (``"t"``, ``"Q"``, ``"T"``, a species, a
+        measurement) -> its header as written. Other names are passed over.
+    model : CompiledModel
+    source : str
+        The file, for the message.
+    given : dict of str to str, optional
+        The caller's ``units``. A flow stating no unit, beside a time that states
+        one, is in m3 per that time unit, as ``StreamSeries.to_dataframe`` writes
+        it, unless this says what it is in; and this wins over a stated unit
+        that cannot be read.
+    refuse : bool
+        Whether such a unit, of a column ``given`` does not name, is refused;
+        otherwise the column is taken to be in its own unit.
+
+    Raises
+    ------
+    ValueError
+        If a unit cannot be read, naming the column, the unit and the ``units=``
+        entry that settles it.
     """
-    own = {"t": model.time_unit, **model.species_units}
-    units = {
-        n: u
-        for n, u in stated.items()
-        if u
-        and (n in own or n in ("Q", "T"))
-        and u != own.get(n)
-        and not units_match(u, own.get(n) or "")
-        and not (readable and parse_units(u) is None and temperature_scale(u) is None)
-    }
-    if "t" in units and not stated.get("Q") and "Q" not in (given or {}):
+    from aquakin.plant.characterize import LAB_MEASUREMENTS
+
+    given = given or {}
+    clock = model.time_unit
+    own = {"t": clock, "Q": clock and f"m3/{clock}", "T": "K", **LAB_MEASUREMENTS}
+    own |= model.species_units
+    stated = {n: split_unit(h)[1] for n, h in columns.items() if n in own}
+    units, unread = {}, []
+    for name, unit in stated.items():
+        target = own[name]
+        if not unit or _spelled_alike(unit, target or ""):
+            continue
+        if parse_units(unit) is None and temperature_scale(unit) is None:
+            # With no unit of its own the column has nothing to be converted to.
+            if target and name not in given:
+                unread.append(name)
+        elif name in ("Q", "T") or not units_match(unit, target or ""):
+            units[name] = unit
+    if unread and refuse:
+        entry = {n: own[n] for n in unread}
+        listed = ", ".join(f"{stated[n]!r} of the column {columns[n]!r}" for n in unread)
+        raise ValueError(
+            f"Influent source {source} states units aquakin cannot read: {listed}. If the "
+            f"values are in the units they are read in, pass units={entry}; "
+            f"if they are in others, name those there, or convert the column where the "
+            f"quantity differs (mg NH4/L is not mg N/L)."
+        )
+    if "t" in units and not stated.get("Q") and "Q" not in given:
         units["Q"] = f"m3/{units['t']}"
     return units
+
+
+def _spelled_alike(a: str, b: str) -> bool:
+    """Whether two units are the same text, spaces aside."""
+    return a.replace(" ", "") == b.replace(" ", "")
 
 
 def _same_unit(a: str, b: str) -> bool:
@@ -1157,11 +1201,11 @@ def _influent_from_column_map(
     T = col("T") if "T" in column_map else None
 
     # Aggregate measurement columns -> per-row fractionation into ASM1 states.
-    aggregates = {
-        r: _in_lab_unit(r, col(r), split_unit(column_map[r])[1], source)
-        for r in _AGGREGATE_ROLES
-        if r in column_map
-    }
+    stated = _stated_units(column_map, model, source, units)
+    units = _with_header_units(units, stated, source) or {}
+    mapped = [r for r in _AGGREGATE_ROLES if r in column_map]
+    aggregates = {r: _in_lab_unit(r, col(r), units.get(r), source) for r in mapped}
+    units = {k: v for k, v in units.items() if k not in mapped} or None
     produced: dict = {}
     if aggregates:
         for need in ("total_cod", "tkn"):
@@ -1174,9 +1218,6 @@ def _influent_from_column_map(
         overrides = None if fractions is None else fraction_overrides(fractions)
         kw["fractions"] = model_fractions(model, overrides)
         produced = in_model_units(model, fractionate(**kw))
-
-    stated = {role: split_unit(name)[1] for role, name in column_map.items()}
-    units = _with_header_units(units, _stated_units(stated, model, units, readable=True), source)
 
     n_t = data.shape[0]
     C = np.zeros((n_t, model.n_species))
@@ -1199,31 +1240,31 @@ def _influent_from_column_map(
 
 def _in_lab_unit(role: str, values, unit: str | None, source: str):
     """A measurement column in the unit :func:`~aquakin.plant.characterize.fractionate`
-    takes it in, from the unit its header states (if any, and if it can be read).
+    takes it in, from the unit it is in (``None``: that one).
 
     Raises
     ------
     ValueError
-        If the header states a unit of another quantity (an alkalinity in
-        moles, where it is read as mg CaCO3/L).
+        If the unit is of another quantity (an alkalinity in moles, where it is
+        read as mg CaCO3/L), or cannot be read.
     """
     from aquakin.plant.characterize import LAB_MEASUREMENTS
 
-    if unit is None or parse_units(unit) is None:
-        return values
     working = LAB_MEASUREMENTS[role]
+    if unit is None or _spelled_alike(unit, working):
+        return values
     # mg CaCO3/L is a mass per volume whose currency no unit string states, and
     # laboratories write a COD as the oxygen it demands.
     targets = ("g/m3",) if role == "alkalinity" else (working, working.replace("COD", "O2"))
-    for target in targets:
+    for target in targets if parse_units(unit) is not None else ():
         try:
             factor = conversion_factor(unit, target)
         except ValueError:
             continue
         return values if factor in (None, 1.0) else values * factor
     raise ValueError(
-        f"Influent source {source} states {role} in {unit!r}, which is not a quantity it can be "
-        f"read as ({working}); convert the column."
+        f"Influent source {source} has {role} in {unit!r}, which is not a unit it can be "
+        f"read in (its own is {working}); convert the column."
     )
 
 
