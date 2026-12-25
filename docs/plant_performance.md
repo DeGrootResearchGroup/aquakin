@@ -9,7 +9,29 @@ and rejected. Loaded on demand; the actionable plant guidance is in
 
 ## Where the time of a solve goes (December 2026)
 
-The Jacobian build is the largest part of a forward solve at both sizes measured
+**Each step formed the Jacobian twice until December 2026, and used one (#1865).**
+diffrax asks the root finder for an operator before a step's stage loop, at a zero
+implicit weight, where it is the identity; aquakin's root finders built and
+factorized a full Jacobian for it. `StageChord.init` now returns the identity
+there. The steps and the states are bit-identical, and the run times are (one core,
+one OpenBLAS thread, an idle machine, the range of three to five runs):
+
+| | BSM1 tanks, ideal settler (65 states, 7 days) | BSM2 (188 states, 3 days) | WWTP Holten (518 states, 1 day) |
+|---|---|---|---|
+| two builds a step | 1.26–1.46 s | 4.60–4.97 s | 18.6–19.5 s |
+| one build a step | 0.74–0.81 s | 3.53–3.84 s | 10.5–11.7 s |
+| accepted / rejected steps | 2214 / 532 | 1000 / 207 | 176 / 90 |
+
+A batch reactor gains about 15 % (`asm1`) to a third (`asm2d`, `adm1`). Compile times
+do not change measurably. One build, timed on its own, takes 0.82–0.83 ms on BSM2
+and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 solve and
+54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
+
+**The split below was measured with both builds in place**, on another machine and
+from another Holten start state, so its shares and its largest possible savings no
+longer hold; the order of the parts does on Holten.
+
+The Jacobian build was the largest part of a forward solve at both sizes measured
 (#1841). The table gives shares of the solve time with the default solver
 (`Kvaerno3` with the coloured Jacobian), one OpenBLAS thread and the process held
 to one core:
@@ -23,9 +45,9 @@ to one core:
 | accepted / rejected steps | 1049 / 222 | 352 / 126 |
 | colours; nonzero share of the pattern | 66; 9.6 % | 65; 4.0 % |
 
-- Each step attempt does one build, one factorization and six Newton iterations
-  (three implicit stages of two), each with one right-hand side and one
-  back-substitution.
+- Each step attempt did two builds and two factorizations, one of each unused, and
+  does six Newton iterations (three implicit stages of two), each with one
+  right-hand side and one back-substitution.
 - Within the build, the linearization with one tangent is about a third on BSM2
   and a tenth on Holten; the other tangents are the rest.
 - Making a part free would speed a solve up by at most: the build 1.8–2.9× (BSM2)
