@@ -76,6 +76,8 @@ class Case:
     amounts : tuple of str
         The systems in other amount units it runs on; none for a case whose
         answer has no amount in it, or depends on their unit by its definition.
+    celsius : bool
+        Whether the case reads a temperature, so that its scale can matter.
     group : str
         The cases of one group read the same solves or fits, so one test runs
         them all and pays for those once. By default a case's own name.
@@ -88,6 +90,7 @@ class Case:
     day_plant: str | None
     fast: tuple[str, ...]
     amounts: tuple[str, ...]
+    celsius: bool
     group: str
 
 
@@ -96,11 +99,12 @@ CASES: dict[str, Case] = {}
 
 def case(*covers: str, native: bool = False, plant: bool = False, day_plant: str | None = None,
          fast: tuple[str, ...] = (), amounts: tuple[str, ...] = ("smaller", "smaller_cod"),
-         group: str | None = None):
+         celsius: bool = True, group: str | None = None):
     """Register a case under its function's name."""
 
     def register(f):
-        CASES[f.__name__] = Case(f, covers, native, plant, day_plant, fast, amounts, group or f.__name__)
+        CASES[f.__name__] = Case(f, covers, native, plant, day_plant, fast, amounts, celsius,
+                                 group or f.__name__)
         return f
 
     return register
@@ -135,8 +139,8 @@ def disagreements(pairs, rtol: float) -> list[str]:
 
 
 def registries() -> dict[str, tuple[list, dict, list]]:
-    """For another clock and for other amount units: the cases, the tests elsewhere
-    by name, and the names listed with a reason."""
+    """For another clock, for other amount units and for the other temperature
+    scale: the cases, the tests elsewhere by name, and the names listed with a reason."""
     def names(*reasons):
         return [n for why in reasons for listed in why.values() for n in listed.split()]
 
@@ -145,6 +149,8 @@ def registries() -> dict[str, tuple[list, dict, list]]:
         "clock": (cases, ELSEWHERE, [*names(REASONS, NO_TIME), *OPEN]),
         "amounts": ([c for c in cases if c.amounts], AMOUNTS_ELSEWHERE,
                     [*names(REASONS, AMOUNTS_REASONS), *AMOUNTS_OPEN]),
+        "temperature": ([c for c in cases if c.celsius], TEMPERATURE_ELSEWHERE,
+                        [*names(REASONS, TEMPERATURE_REASONS), *TEMPERATURE_OPEN]),
     }
 
 
@@ -217,7 +223,7 @@ def _built_batch(s: UnitSystem):
 # --- the reactors --------------------------------------------------------------
 
 
-@case("BatchReactor.solve", "BatchSolution.final", group="batch", fast=("hour_call", "hour_model", "smaller_cod"))
+@case("BatchReactor.solve", "BatchSolution.final", group="batch", fast=("hour_call", "hour_model", "celsius_cod"))
 def batch(s):
     sol = _batch(s).solve(_start_state(s), _span(s), t_eval=jnp.asarray(s.times(DAYS)), params=s.params(),
                           **s.in_unit)
@@ -315,7 +321,7 @@ def biofilm(s):
 @case("ParticleTrackReactor.solve", "integrate_ensemble", native=True)
 def particle_track(s):
     track = aquakin.Track(t=jnp.asarray(s.native([0.0, 0.5, 1.2])),
-                          fields={"T": jnp.asarray([285.15, 290.15, 287.15])})
+                          fields={"T": jnp.asarray(s.temperature(np.array([285.15, 290.15, 287.15])))})
     one = aquakin.ParticleTrackReactor(s.model, track, n_save=4, settings=TIGHT)
     many = aquakin.integrate_ensemble(s.model, {0: track}, lambda _i: _start_state(s), s.params(), n_save=4,
                                       settings=TIGHT)
@@ -327,7 +333,7 @@ def particle_track(s):
 def cfd_step(s):
     r = aquakin.CFDReactor(s.model, settings=TIGHT)
     C = s.state([START, (5.0, 1.0, 40.0)])
-    out = r.step(C, {"T": np.array([285.15, 291.15])}, float(s.native(0.4)), params=s.params())
+    out = r.step(C, {"T": s.temperature(np.array([285.15, 291.15]))}, float(s.native(0.4)), params=s.params())
     return {"C": s.read(out)}
 
 
@@ -410,7 +416,7 @@ def _fitted(s, fit):
     }
 
 
-@case("calibrate", "aic", "aicc", "bic", "CalibrationResult.intervals", group="fits", fast=("hour_call", "smaller_cod"))
+@case("calibrate", "aic", "aicc", "bic", "CalibrationResult.intervals", group="fits", fast=("hour_call", "celsius_cod"))
 def fit(s):
     f = _fit(s)
     intervals = f.intervals(0.9)
@@ -419,7 +425,7 @@ def fit(s):
             **{k: v - 2.0 * _nll_shift(s) for k, v in criteria.items()}}
 
 
-@case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration", group="fits", fast=("hour_call", "smaller_cod"))
+@case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration", group="fits", fast=("hour_call", "celsius_cod"))
 def posterior_draws_of_a_saved_fit(s, folder=None):
     with tempfile.TemporaryDirectory() as tmp:
         _fit(s).save(Path(tmp) / "fit")
@@ -429,7 +435,7 @@ def posterior_draws_of_a_saved_fit(s, folder=None):
     return {**_fitted(s, loaded), "draws": s.per_day_of(draws)}
 
 
-@case("identifiability", "design_criterion", group="fits", fast=("hour_call", "smaller_cod"))
+@case("identifiability", "design_criterion", group="fits", fast=("hour_call", "celsius_cod"))
 def identifiability_of_a_fit(s):
     r = aquakin.identifiability(_fit(s))
     return {"eigenvalues": r.eigenvalues, "correlation": r.correlation,
@@ -439,7 +445,7 @@ def identifiability_of_a_fit(s):
             "D": aquakin.design_criterion(r.matrix / s.native_per_day**2, "D")}
 
 
-@case("profile_likelihood", native=True, fast=("hour_model", "smaller_cod"))
+@case("profile_likelihood", native=True, fast=("hour_model",))
 def profile(s):
     p = aquakin.profile_likelihood(
         _batch(s), _start_state(s), _data(s), s.native(DAYS), FREE, profile_param=FREE[0],
@@ -458,7 +464,7 @@ def _experiment(s, days=DAYS, start=START):
 
 
 @case("fisher_information", "FisherInformation.std", "FisherInformation.covariance",
-      "FisherInformation.physical", "FisherInformation.relative_std", group="information", fast=("hour_call", "smaller_cod"))
+      "FisherInformation.physical", "FisherInformation.relative_std", group="information", fast=("hour_call", "celsius_cod"))
 def fisher(s):
     fim = aquakin.fisher_information(_batch(s), _experiment(s), FREE, params=s.params())
     return {"matrix": fim.matrix / s.native_per_day**2, "std": [s.per_day_of(fim.std()[n]) for n in FREE],
@@ -509,7 +515,7 @@ def reaction_term(s):
             / s.state([1.0, 1.0, 1.0])[[2, 2, 1]]}
 
 
-@case("time_average", "t10_from_rtd", "fit_dispersion", "fit_tanks_in_series", group="batch", fast=("hour_call",), amounts=())
+@case("time_average", "t10_from_rtd", "fit_dispersion", "fit_tanks_in_series", group="batch", fast=("hour_call",), amounts=(), celsius=False)
 def residence_times(s):
     """Read from a tracer curve whose times are in the call's unit."""
     days = np.linspace(0.0, 4.0, 400)
@@ -584,7 +590,7 @@ TANK = [PlantObservable("tank.out", tuple(OBSERVED))]
 
 def _feed_to(s, plant, model, port, Q, feed):
     """``feed`` (g/m3) at ``Q`` m3/d, its flow in the model's unit."""
-    plant.add_influent("feed", model.influent(s.write(feed, model), Q=s.rate(Q), T=T_RUN), to=port)
+    plant.add_influent("feed", model.influent(s.write(feed, model), Q=s.rate(Q), **s.feed_temperature), to=port)
 
 
 def _tank(s: UnitSystem):
@@ -595,7 +601,7 @@ def _tank(s: UnitSystem):
 def _built_tank(s: UnitSystem):
     p = Plant("one_tank", time_unit=s.clock)
     p.add_unit(CSTRUnit("tank", s.model, volume=40.0, input_port_names=["inlet"],
-                        conditions={"T": T_RUN}))
+                        conditions={"T": s.temperature(T_RUN)}))
     _feed_to(s, p, s.model, "tank.inlet", 100.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
     return p
 
@@ -620,7 +626,7 @@ def _outlet(sol):
     return sol.C_named("tank", "S")
 
 
-@case("Plant.solve", "Plant.stream", "PlantSolution.final_named", plant=True, group="one_tank", fast=("hour_call", "hour_plant", "smaller_cod"))
+@case("Plant.solve", "Plant.stream", "PlantSolution.final_named", plant=True, group="one_tank", fast=("hour_call", "hour_plant", "celsius_cod"))
 def plant_solve(s):
     sol = _tank(s).solve(**_window(s), params=_plant_params(s), **_SOLVE, **s.in_unit)
     out = _tank(s).stream(sol, "tank.out")
@@ -712,7 +718,7 @@ def plant_screens(s):
     return {"moving": moving.sobol_total_bound, "steady": steady.sobol_total_bound}
 
 
-@case("storage_report", plant=True, amounts=())
+@case("storage_report", plant=True, amounts=(), celsius=False)
 def storage_volume(s):
     """A batch reactor fed from a holding volume that overflows at first."""
     clock = s.written
@@ -722,7 +728,7 @@ def storage_volume(s):
         ("decant", 0.05, {"decant": True}))]
     settling = InterfaceSettling(clock.plant_rate(40.0), area=10.0, remix_rate=clock.plant_rate(600.0))
     p.add_unit(SBRUnit("sbr", clock.model, phases, full_volume=30.0, feed_flow=clock.plant_rate(150.0),
-                       decant_flow=clock.plant_rate(300.0), settling=settling, conditions={"T": T_RUN},
+                       decant_flow=clock.plant_rate(300.0), settling=settling, conditions={"T": clock.temperature(T_RUN)},
                        feed="storage", storage_volume=12.0))
     _feed_to(clock, p, clock.model, "sbr.feed", 60.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
     days = np.linspace(0.0, 1.2, 25)
@@ -744,12 +750,13 @@ def _sludge(s: UnitSystem):
 @cache
 def _built_sludge(s: UnitSystem):
     """An aerated ASM1 tank with a clarifier returning and wasting sludge, its
-    influent stepping up at half a day."""
+    influent stepping up at half a day. The feed carries no temperature, so the
+    tank reads its own (the one-tank plant reads its feed's)."""
     m, settled = s.asm1, s.asm1_of_streams
     p = Plant("sludge", time_unit=s.clock)
     p.add_unit(CSTRUnit("r1", m, volume=300.0, input_port_names=["inlet", "ras"],
-                        conditions={"T": T_RUN},
-                        aeration=aquakin.Aeration(kla=s.plant_rate(180.0),
+                        conditions={"T": s.temperature(T_RUN)},
+                        aeration=aquakin.Aeration(kla=s.plant_rate(180.0), temperature_correction=True,
                                                   do_sat=s.write({"SO": 9.0}, m)["SO"])))
     p.add_unit(IdealClarifier("clar", model=settled,
                               particulate_species=list(particulate_species(settled)),
@@ -760,7 +767,7 @@ def _built_sludge(s: UnitSystem):
     p.connect("ras.back", "r1.ras")
     q = f"500 + 150*step(t - {0.5 * s.native_per_day!r})"
     p.add_influent("feed", InfluentExpression(
-        settled, Q=f"({q})/{s.native_per_day!r}", T=T_RUN,
+        settled, Q=f"({q})/{s.native_per_day!r}",
         composition=s.write({"SI": 30.0, "SS": 70.0, "XS": 180.0, "XI": 50.0, "XB_H": 28.0,
                              "SNH": 32.0, "SND": 7.0, "XND": 10.0, "SALK": 7.0}, settled)), to="r1.inlet")
     p.register_stream("effluent", "clar.overflow")
@@ -897,7 +904,7 @@ def chart(s):
             "axis and hover text agree": spec.y.unit == line.unit}
 
 
-@case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True, group="sludge_plant", fast=("hour_plant",), amounts=())
+@case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True, group="sludge_plant", fast=("hour_plant",), amounts=(), celsius=False)
 def flowsheet(s):
     p = _sludge(UnitSystem("spec", plant_unit=s.clock))  # a spec names a shipped model
     with tempfile.TemporaryDirectory() as tmp:
@@ -910,7 +917,7 @@ def flowsheet(s):
 
 
 @case("Plant.evaluate (held)", "sludge_metrics (held)", plant=True,
-      day_plant="as evaluation_energy; the other figures are on an hour clock in evaluation", amounts=("smaller_cod",), fast=("smaller_cod",))
+      day_plant="as evaluation_energy; the other figures are on an hour clock in evaluation", amounts=("smaller_cod",), fast=("celsius_cod",))
 def held_state(s):
     """The figures of the activated-sludge plant held at its default state: they
     read a state and do not integrate one, so they hold in a model whose
@@ -942,7 +949,7 @@ def _project(s: UnitSystem) -> Path:
     model = aquakin.load_model_from_file(file)
     p = Plant("one_tank", time_unit=s.clock)
     p.add_unit(CSTRUnit("tank", model, volume=40.0, input_port_names=["inlet"],
-                        conditions={"T": T_RUN}))
+                        conditions={"T": s.temperature(T_RUN)}))
     _feed_to(s, p, model, "tank.inlet", 100.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
     p.register_stream("effluent", "tank.out")
     p.to_spec(folder / "flowsheet.yaml")
@@ -979,7 +986,7 @@ def _read_yaml(file: Path) -> dict:
     return yaml.safe_load(file.read_text(encoding="utf-8"))
 
 
-@case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "smaller_cod"))
+@case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "celsius_cod"))
 def study_calibrate(s):
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
                  sigma=_sigma(s).tolist(), laplace=True, use_priors=False, parameters=_start(s),
@@ -1031,7 +1038,7 @@ def study_reactor(s):
     folder.mkdir()
     np.savetxt(folder / "run.csv", np.column_stack([s.times(DAYS), _measured()]), delimiter=",",
                header=_HEADS.format(""), comments="")
-    settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": T_RUN},
+    settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": s.temperature(T_RUN)},
                                                      "integrator": dict(_SOLVE)},
                     experiments=[{"data": "run.csv", "initial": dict(zip(s.model.species, s.state(START).tolist(), strict=True))}],
                     observed=OBSERVED, free=FREE, sigma=_sigma(s).tolist(), laplace=True, use_priors=False,
@@ -1225,6 +1232,40 @@ AMOUNTS_OPEN = {
     "plant_profile_likelihood": 1992,
     **dict.fromkeys(["derived_BOD", "derived_COD", "derived_TKN", "derived_TSS", "evaluate_bsm1",
                      "effluent_averages", "effluent_quality_index", "aeration_energy"], 1988),
+}
+
+# --- the public names, for the temperature scale -----------------------------------
+
+_TEMPERATURE = "integration/test_temperature_scale_invariance.py::"
+
+TEMPERATURE_ELSEWHERE = {
+    **dict.fromkeys(["Plant.digester_gas", "heating_energy"],
+                    _TEMPERATURE + "test_a_digester_gives_the_same_gas_and_heating_on_either_scale"),
+    "direct_n2o_emission": _TEMPERATURE + "test_stripped_n2o_is_the_same_on_either_scale",
+    **dict.fromkeys(["Plant.add_influent", "Plant.derivative"],
+                    _TEMPERATURE + "test_every_route_of_a_plant_temperature_gives_the_same_derivative"),
+}
+
+TEMPERATURE_REASONS = {
+    "no temperature in it": """
+        CompiledModel.check_conservation CompiledModel.check_nitrogen CompiledModel.check_units
+        Plant.check_units blower_airflow_total canonical_content carbon_mass check_conservation
+        check_model_units check_nitrogen composition_table ct_log_removal derived_BOD derived_COD
+        derived_TKN derived_TSS design_summary fit_dispersion fit_tanks_in_series fractionate
+        pumping_energy_bsm2 read_signal_record required_airflow size_activated_sludge storage_report
+        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record""",
+    "writes and reads a file the study cases make, of a model in degrees Celsius": """
+        Plant.to_spec Plant.from_spec""",
+    "takes a temperature in a unit its documentation states, or keeps the one it is given": """
+        characterize_influent oxygen_saturation InfluentSeries.in_time_unit read_influent_table
+        write_influent_table""",
+    "its two readings of temperature, the kLa delivered and the digester's heating, are "
+    "in the cases": """evaluate_bsm2""",
+}
+
+TEMPERATURE_OPEN = {
+    "CalibrationResult.predictive_band": 1971,
+    "plant_profile_likelihood": 1992,
 }
 
 #: The ``(case, system)`` pairs that fail on an open bug, left out until it is fixed.
