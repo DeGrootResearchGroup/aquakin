@@ -24,3 +24,4 @@ the one a task needs. A new note gets a row here.
 | `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
 | `.claude/notes/full-scale-data-survey.md` | full-scale data for `asm1` and `adm1` (#1742): each plant checked, what it lacks and what to ask its authors for; why gas from a stable digester cannot test `adm1` |
 | `.claude/notes/adm1-izzett-protocol.md` | the frozen protocol of the `adm1` retention-time test (Izzett et al. 1992): feed, fitted constants, bars and verdict rule, committed before the run |
+| `.claude/notes/sumo-export-design.md` | prototype (#1829): how SUMO stores models, plants and influents, each statement sourced and marked certain or inferred; what the export carries and refuses |

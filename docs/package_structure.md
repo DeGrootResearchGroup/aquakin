@@ -300,6 +300,8 @@ aquakin/
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
+│   │   ├── sumo_sheet.py            # a plant's setup sheet and influent tables for SUMO
+│   │   │                            #   (prototype, #1829)
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)
 │   │   ├── model_sets.py            # a model's published sets and Petersen matrix as plain data
@@ -439,6 +441,10 @@ aquakin/
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
 │   │   ├── user_frames.py           # USER_CALL_SKIP: a warning names the user's call
+│   │   ├── xlsx.py                  # write_xlsx: a plain Excel workbook, stdlib only
+│   │   ├── sumoslang.py             # AST -> SumoSlang, the language of Dynamita's SUMO
+│   │   ├── sumo_model.py            # a model as a SumoSlang workbook (prototype, #1829)
+│   │   ├── sumo_units.py            # the SUMO process units that run an exported model
 │   │   └── yaml_text.py             # load_yaml / dump_yaml: every YAML file aquakin
 │   │                                #   reads or writes, with YAML 1.2 scalars
 │   │
@@ -545,6 +551,7 @@ aquakin/
 │   ├── bsm2_seasonal_temperature.py   # BSM2 cold->warm nitrification effect
 │   ├── dgsm_sensitivity_screen.py     # DGSM global sensitivity, forward==reverse
 │   ├── ozone_demand_design.py  # worked example: identifiability + experiment design (docs page)
+│   ├── sumo/                   # ASM1 for SUMO, by hand and exported, with instructions (#1829)
 │   ├── ozone_demand.yaml       # its two-reaction ozone-demand model
 │   ├── bsm2_ghg_cost_report.py     # GHG (N2O/CO2e) + cost reporting + scenario KPI table
 │   └── event_handling.py           # located events: scheduled re-dosing + terminal cut-off
