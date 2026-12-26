@@ -157,8 +157,9 @@ pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant 
 ```
 
 The full fast tier runs at `-n 4` on a 4-core, 16 GB machine (a Claude Code
-cloud session included; about 29 min, peaking near 9 GB), because each worker
-drops its compiled programs after every test module (`tests/jit_maps.py`). If a
+cloud session included; about 87 min, peaking near 11.5 GB, measured
+2026-12-25 on 11,078 tests), because each worker drops its compiled programs
+and returns the freed heap after every test module (`tests/jit_maps.py`). If a
 worker is killed with no traceback, the machine ran out of memory: the memory
 watchdog, on in a cloud session, names the cause; use fewer workers.
 To reuse compiled programs between local runs, as CI does, point

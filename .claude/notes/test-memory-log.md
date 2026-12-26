@@ -90,3 +90,43 @@ JAX's persistent cache with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`
   were hits: the other worker's programs and the recompiles after a
   release); warm cache 310 s, every compile a hit, ~20 s of reads per worker
   against ~180 s compiling. 47 MB.
+
+## The whole fast tier again, and the C allocator (2026-12-25, #1944)
+
+`tests/unit tests/integration tests/ui -m "not validation and not slow" -n 4`,
+no coverage, `main` at 68b8da01, in a 4-core, 16 GB Claude Code cloud session,
+one run per arm, nothing else running except where noted. Peak and mean are
+the system's used memory sampled each second; "worker" is the range of the
+workers' `VmHWM`; "errors" are memory-watchdog trips (the floor of 2 GB
+available memory), not test failures.
+
+| arm | wall | peak | mean | worker | errors |
+|---|---|---|---|---|---|
+| default environment | 86 min | 13.3 GB | 9.1 GB | 3.1-3.5 GB | 4 |
+| `OMP_NUM_THREADS=1`, `XLA_FLAGS=--xla_cpu_multi_thread_eigen=false` | 84 min | 12.9 GB | | 2.8-3.5 GB | 4 |
+| with #1872 (SciPy's OpenBLAS on one thread) | 90 min | 12.9 GB | | | 4 |
+| `malloc_trim(0)` after each module's release | 87 min | 11.5 GB | 7.2 GB | 2.3-3.2 GB | 0 |
+
+The #1872 arm overlapped about 15 minutes of other test runs, so its time is
+high; with the threading arm it shows the thread settings move neither time
+nor memory.
+
+- **The time is the suite's growth**, not a slowdown: 11,078 tests against
+  the 6,333 of 2026-12-07, and the recorded durations of the fast-tier paths
+  doubled (9.1k s to 18.1k s, integration 8.5k s to 16.9k s; 112 new modules
+  3.3k s). The slowest modules: `test_calibrate` 890 s, `test_dispersed_flow`
+  668 s, `test_setting_order_invariance` 517 s, `test_sbr` 413 s,
+  `test_steady_state` 321 s, `test_mass_balance_plant` 313 s,
+  `test_experiment_design` 312 s.
+- **Without the trim a worker's resident memory never falls**: it climbs from
+  0.6 GB to 3.0-3.5 GB, with no drop at any module boundary, although
+  `jax.clear_caches()` runs at each. The memory is freed, but glibc keeps it.
+  In one process over eight heavy modules, without xdist, the resident memory
+  after each module was 2.2-2.3 GB throughout without the trim, and returned
+  to about 1.5 GB after each heavy module with it (largest `VmHWM` 2.45 GB
+  against 2.33 GB). `MALLOC_ARENA_MAX=2` instead lowered it less and cost
+  11 % in time.
+- **What the trim cannot reach** is a peak inside one module: three modules
+  (`test_dispersed_flow`, `test_mass_balance_plant`, `test_aeration_stripping`)
+  each grow a worker by about 0.8 GB, and four workers' largest modules
+  coinciding still set the peak.

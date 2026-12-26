@@ -42,6 +42,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
+from aquakin.integrate.calibration.noise import PROFILE_RISE_95
 from aquakin.integrate.calibration.problem import default_t_span
 from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
@@ -379,7 +380,8 @@ class _Study(BaseModel):
     # profile
     profile: str | None = None
     grid: _Grid | list[float] | None = None
-    delta: float = 1.92
+    # The rise that bounds the interval; left out, the 95 % one of the fit.
+    delta: float | None = None
     # rank
     candidates: list[_Candidate] = []
     base: _Candidate | None = None
@@ -746,6 +748,10 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
         del settings["integrator"]
     if settings["reactor"] is not None and settings["reactor"]["parameter_set"] is None:
         del settings["reactor"]["parameter_set"]  # likewise
+    if settings["delta"] is None and not (study.kind == "profile" and study.estimate_sigma):
+        # The default was 1.92, and still is where the noise is given: the results
+        # stay current. With an estimated noise the interval is another one.
+        settings["delta"] = PROFILE_RISE_95
     inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):

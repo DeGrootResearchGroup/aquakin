@@ -87,6 +87,7 @@ GUIDE_PAGES = [
     "docs/vv_ozone_bromate.md",
     "docs/vv_wats_sewer.md",
     "docs/public_api.md",
+    "docs/upgrading.md",
 ]
 
 # Pages whose examples take minutes (whole-plant solves, multistart fits).

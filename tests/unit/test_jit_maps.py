@@ -37,6 +37,36 @@ def test_map_count_counts_a_new_mapping(tmp_path):
     assert jit_maps.map_count() == before
 
 
+def _resident_mb():
+    """This process's resident memory, MB (the second field of statm, pages)."""
+    with open("/proc/self/statm") as fh:
+        return int(fh.read().split()[1]) * mmap.PAGESIZE / 2**20
+
+
+glibc_only = pytest.mark.skipif(
+    jit_maps._MALLOC_TRIM is None, reason="malloc_trim is glibc's; this C library has none"
+)
+
+
+@glibc_only
+def test_the_release_returns_freed_heap_to_the_system():
+    """Freed heap stays resident under glibc until it is trimmed: 200 MB of
+    2 kB blocks (above Python's small-object allocator, so from ``malloc``),
+    freed below a block still in use, keep the process's resident memory up;
+    the release (through ``return_freed_heap``) gives it back."""
+    base = _resident_mb()
+    blocks = [bytes(2048) + bytes([i % 256]) for i in range(100_000)]
+    pinned = bytes(2048) + b"top"  # still in use, above the freed blocks
+    grown = _resident_mb()
+    assert grown - base > 150
+    del blocks
+    freed = _resident_mb()
+    assert freed - base > 150
+    jit_maps.release_compiled_programs()
+    assert freed - _resident_mb() > 150
+    assert pinned.endswith(b"top")
+
+
 def test_release_compiled_programs_drops_a_jitted_functions_program():
     f = jax.jit(lambda x: x * 3.0)
     f(1.0)

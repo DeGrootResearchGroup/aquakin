@@ -17,8 +17,20 @@ about 45 % more compiles and no measurable change in wall time
 (``.claude/notes/test-memory-log.md``). Tests within one module still share
 their compiled solves.
 
+Dropping the programs frees their memory to the C allocator, which on glibc
+keeps freed heap for reuse rather than returning it: without more, a worker's
+resident memory still only grows, to 3.0-3.5 GB over the whole fast tier, and
+four of them tripped the memory watchdog on a 16 GB machine. So the release
+then asks glibc to return its free pages (``malloc_trim``), which keeps a
+worker near its largest module and costs no measurable time
+(``.claude/notes/test-memory-log.md``, 2026-12-25).
+
 The mapping counts below are Linux only; elsewhere they read ``None``.
 """
+
+import ctypes
+import sys
+
 
 def map_count():
     """The number of memory mappings this process holds, or ``None``.
@@ -74,3 +86,33 @@ def release_compiled_programs():
     import jax
 
     jax.clear_caches()
+    return_freed_heap()
+
+
+def _malloc_trim():
+    """glibc's ``malloc_trim``, or ``None`` where the C library has none (macOS,
+    Windows, musl)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    return getattr(ctypes.CDLL(None), "malloc_trim", None)
+
+
+_MALLOC_TRIM = _malloc_trim()
+
+
+def return_freed_heap():
+    """Return the C allocator's free heap pages to the operating system.
+
+    Calls glibc's ``malloc_trim(0)``, which releases every whole free page of
+    every arena, not only the top of the heap. A no-op where the C library has
+    no such call.
+
+    Returns
+    -------
+    bool
+        Whether the call was made.
+    """
+    if _MALLOC_TRIM is None:
+        return False
+    _MALLOC_TRIM(0)
+    return True

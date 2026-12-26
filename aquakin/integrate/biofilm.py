@@ -77,6 +77,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
+    names_moved_settings,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.finite_volume import (
@@ -427,6 +428,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
     rule is always "freeze only what is genuinely non-depleting".)
     """
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,

@@ -184,7 +184,7 @@ def _write_profile_files(out: Path, study: _Study, prof) -> list[Path]:
         "parameter": study.profile,
         "mle": None if not np.isfinite(prof.mle) else float(prof.mle),
         "ci": [None if lo is None else float(lo), None if hi is None else float(hi)],
-        "delta": study.delta,
+        "delta": float(prof.delta) if np.isfinite(prof.delta) else None,
     }
     written.append(write_yaml(out / PROFILE_SUMMARY_FILE, summary))
     return written

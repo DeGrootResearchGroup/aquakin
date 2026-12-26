@@ -1144,6 +1144,9 @@ def save_model_edits(
     checked, so nothing is written unless all of it can be; the flowsheet is
     then written with :func:`~aquakin.plant.spec.write_spec` (the model's new
     sha256 recorded), and the model file is put back as it was if that fails.
+    An edited value of a parameter the flowsheet has its own value for
+    (``parameters`` on its ``models:`` entry) becomes that value too, so the
+    plant runs the edit.
 
     Every place the flowsheet names a species the edits remove, or is affected
     by one they add, is reported (:mod:`aquakin.plant.species_references`): a
@@ -1224,7 +1227,8 @@ class ModelSave:
     writes : list
         The planned writes (:func:`~aquakin.plant.spec._check_writes`'s form).
     parameters : dict or None
-        The plant's defaults for the model, which follow it to its new name.
+        The plant's defaults for the model, which follow it to its new name,
+        with the edited value of each parameter an edit gives one.
     parameter_set : str or None
         The published parameter set the flowsheet loads the model with, which
         follows it likewise: the edited model extends the one it was for.
@@ -1337,7 +1341,9 @@ def plan_model_save(
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
     pset = ref.get("parameter_set")
-    replaced = _values_a_set_replaces(model, model_path, edits, pset)
+    own = ref.get("parameters") or {}
+    values = _edited_values(edits)
+    replaced = _values_a_set_replaces(model, model_path, [n for n in values if n not in own], pset)
     if replaced:
         lost = (
             f"The flowsheet loads the model with the parameter set '{pset}', which gives "
@@ -1352,7 +1358,7 @@ def plan_model_save(
         name,
         dest,
         writes,
-        ref.get("parameters"),
+        {name: values.get(name, value) for name, value in own.items()} or None,
         pset,
         warning,
         references,
@@ -1360,9 +1366,23 @@ def plan_model_save(
     )
 
 
-def _values_a_set_replaces(model: str, path, edits: dict, pset: str | None) -> list[str]:
-    """The parameters whose edited value the published set ``pset`` replaces."""
-    edited = [name for name, fields in (edits.get("parameters") or {}).items() if "value" in fields]
+def _edited_values(edits: dict) -> dict[str, float]:
+    """The parameter values a checked edit set gives, by the parameter's name in
+    the compiled model (``reaction.name`` for a reaction's own)."""
+    blocks = {"": edits.get("parameters") or {}} | {
+        f"{name}.": (fields or {}).get("parameters") or {}
+        for name, fields in (edits.get("reactions") or {}).items()
+    }
+    return {
+        prefix + name: float(str(fields["value"]).strip())
+        for prefix, block in blocks.items()
+        for name, fields in block.items()
+        if "value" in fields
+    }
+
+
+def _values_a_set_replaces(model: str, path, edited: list[str], pset: str | None) -> list[str]:
+    """The parameters of ``edited`` whose value the published set ``pset`` replaces."""
     if pset is None or not edited:
         return []
     loaded = load_with_set(model, path, pset)
