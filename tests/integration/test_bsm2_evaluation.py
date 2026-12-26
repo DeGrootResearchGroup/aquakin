@@ -646,7 +646,8 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
         alone = evaluate_bsm2(plant, sol, params, effluent_port=port)
         flow = jnp.trapezoid(stream.Q, t)
         bod = float(jnp.trapezoid(bod_load(stream, factor), t) / flow)
-        assert alone.effluent["BOD"] == pytest.approx(bod, rel=1e-10)
-        # Flow-weighted averages; the flow is steady to about 1 % over the three states.
+        # The averages take each interval's mean flow times its mean concentration, not
+        # the trapezoid of the product: 1e-8 apart where both change by about 1 %.
+        assert alone.effluent["BOD"] == pytest.approx(bod, rel=1e-6)
         load = sum(w * alone.effluent[k] for k, w in weights.items()) * float(flow) * 1e-3
-        assert alone.eqi == pytest.approx(load, rel=1e-3)
+        assert alone.eqi == pytest.approx(load, rel=1e-6)
