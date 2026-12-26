@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from aquakin.core.gases import R_GAS
 from aquakin.core.methanogens import has_methane_gas_phase
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.integrate._common import native_time_factor
+from aquakin.integrate._common import native_units_per_day
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
@@ -251,7 +251,7 @@ def per_day_factor(plant) -> float:
         1 on a plant in days, and on one with no time unit (no day to convert
         to); otherwise the number of the plant's time units in a day.
     """
-    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+    return native_units_per_day(plant.time_unit)
 
 
 #: The temperature (°C) BSM2 heats its digester to, which the heating takes for

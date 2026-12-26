@@ -51,6 +51,7 @@ from typing import Any
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.integrate._common import native_units_per_day
 from aquakin.plant.influent import record_lab
 from aquakin.utils.units import conversion_factor
 
@@ -315,7 +316,8 @@ def characterize_influent(
     model : CompiledModel
         An ASM1 (or ASM1-state-compatible) model.
     flow : float
-        Volumetric flow (m3/d).
+        Volumetric flow (m3/d, whatever the model's time unit: the series holds
+        it on that unit, as every influent does).
     total_cod, tkn, ammonia, nox, alkalinity, filtered_cod, flocculated_filtered_cod, soluble_inert_cod, fractions :
         Passed to :func:`fractionate`.
     T : float, optional
@@ -346,7 +348,10 @@ def characterize_influent(
         fractions=fraction_overrides(fractions),
     )
     feed = model.influent(
-        characterize_lab(model, record.lab, record.fractions), Q=float(flow), T=T, base="zero"
+        characterize_lab(model, record.lab, record.fractions),
+        Q=float(flow) / native_units_per_day(model.time_unit),
+        T=T,
+        base="zero",
     )
     return record_lab(feed, record)
 
