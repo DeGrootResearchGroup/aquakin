@@ -1343,6 +1343,18 @@ def test_steady_state_dgsm_normal_input(chemostat_kg):
     assert np.allclose(np.asarray(res.poincare), expected, rtol=1e-6)
     assert np.all(np.isfinite(np.asarray(res.sobol_total_bound)))
 
+    # The bound is that of the closed form screened over the same draws: centred
+    # on the nominal values, the band above is [v / sqrt(2), v * sqrt(2)].
+    def closed_form(z):
+        mumax, Ks, Y = z
+        return Y * (1.0 - Ks * 0.5 / (mumax - 0.5))     # Y (S0 - Ks D / (mumax - D))
+
+    exact = aquakin.dgsm(
+        closed_form, [(v / np.sqrt(2.0), v * np.sqrt(2.0)) for v in val], n_samples=16, seed=0,
+        inputs=aquakin.InputDistribution("normal", transforms=transforms))
+    np.testing.assert_allclose(
+        np.asarray(res.sobol_total_bound)[0], np.asarray(exact.sobol_total_bound), rtol=1e-5)
+
     # convergence() recomputes the bound from the retained per-sample data using
     # the SAME Poincare constant, so its last prefix matches the headline bound.
     counts, bound, se = res.convergence()

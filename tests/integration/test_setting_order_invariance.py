@@ -207,3 +207,26 @@ def test_an_edited_reactor_s_programs_do_not_reach_a_fresh_one(edited_runs):
     tightened and run again gives, bit for bit, what a reactor sharing no
     program with them gives."""
     np.testing.assert_array_equal(edited_runs.fresh, edited_runs.alone)
+
+
+def test_rtol_set_after_a_solve_reaches_the_next_at_a_given_atol(simple_model):
+    """``rtol`` is part of the compiled program's key in its own right. A default
+    ``atol`` is made from ``rtol``, so in the cases above a new ``rtol`` also
+    brings a new ``atol``, which would hide a key without it; an ``atol`` that
+    was given does not move. Every reactor's key is made by one function."""
+    loose, tight = SETTINGS["rtol"]
+    params = simple_model.default_parameters()
+
+    def reactor(rtol):
+        settings = aquakin.SolverSettings(rtol=rtol, atol=1e-12)
+        return BUILDERS["BatchReactor"](dataclasses.replace(simple_model), settings)
+
+    def solve(r):
+        return np.asarray(ROUTES["BatchReactor", "solve"](r, params))
+
+    edited = reactor(loose)
+    before = solve(edited)
+    edited.rtol = tight
+    after = solve(edited)
+    assert not np.array_equal(before, after)
+    np.testing.assert_array_equal(after, solve(reactor(tight)))

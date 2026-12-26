@@ -5,6 +5,7 @@ plant comes from a project folder written with ``Plant.to_spec``, with its ASM1
 a model file so an edit to it can be made.
 """
 
+import importlib
 import re
 import shutil
 
@@ -2138,6 +2139,57 @@ def test_a_designed_experiment_pastes_into_a_fisher_study(designed_decay, tmp_pa
 
 POSTERIOR = {"kind": "posterior", "fit": "fit", "n_chains": 2, "n_draws": 400, "n_warmup": 200}
 SHORT_POSTERIOR = {**POSTERIOR, "n_draws": 20, "n_warmup": 20}
+
+
+def test_a_calibration_study_uses_its_transforms(fitted_reactor, tmp_path):
+    """A calibrate study's ``transforms`` reach the fit: the
+    constant named is searched on a log scale, the other as its model says."""
+    project, folder = _copy_project(fitted_reactor, tmp_path)
+    default = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
+    assert default["transforms"] == dict.fromkeys(TRUE, "none")
+    scaled = _reactor_study(
+        project, "scaled", {**REACTOR_FIT, "transforms": {"A_to_B.k": "positive_log"}}
+    )
+    run_study(scaled)
+    fit = yaml.safe_load((scaled / "results" / "fit.yaml").read_text())
+    assert fit["transforms"] == {"A_to_B.k": "positive_log", "B_to_C.k2": "none"}
+    # The same data and optimum, reached on another scale.
+    assert fit["fitted"] == pytest.approx(default["fitted"], rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("fitted", "module", "calibrate"),
+    [
+        ("fitted_reactor", "aquakin", "calibrate"),
+        ("fitted_plant", "aquakin.plant", "calibrate_plant"),
+    ],
+)
+def test_a_posterior_study_re_enters_its_fit_at_the_optimum(
+    fitted, module, calibrate, request, tmp_path, monkeypatch
+):
+    """The fit a posterior study samples is re-entered from one start, the saved
+    optimum, and not from the starts the calibrate study used: a fit with more
+    than one optimum could otherwise end in another than the one saved. The
+    study stops at the call here; the sampling itself is tested below."""
+    project, folder = _copy_project(request.getfixturevalue(fitted), tmp_path)
+    post = _study(project, "post", SHORT_POSTERIOR)
+    asked = {}
+
+    class Reached(Exception):
+        pass
+
+    def fit(*args, optimizer, **kwargs):
+        asked["starts"] = optimizer.starts
+        raise Reached("the fit was asked for")
+
+    monkeypatch.setattr(importlib.import_module(module), calibrate, fit)
+    with pytest.raises(Reached, match="the fit was asked for"):
+        run_study(post)
+    (start,) = asked["starts"]
+    saved = aquakin.load_calibration(folder / "results")
+    np.testing.assert_array_equal(start, saved.params)
+    given = yaml.safe_load((folder / "study.yaml").read_text())["study"].get("parameters", {})
+    assert all(saved.params_named[name] != value for name, value in given.items())
 
 
 @pytest.fixture(scope="module")
