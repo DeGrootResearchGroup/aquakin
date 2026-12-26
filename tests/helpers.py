@@ -37,6 +37,25 @@ that needed more fails with a max-steps error instead of returning a wrong
 value. The library default stays: some real models need it."""
 
 
+#: Seconds in a day: what a rate per second is multiplied by to give one per day.
+SECONDS_PER_DAY = 86400.0
+
+#: A :class:`~aquakin.BiofilmReactor`'s settings that are stated per day.
+_BIOFILM_PER_DAY = ("diffusivity", "boundary_diffusivity", "k_att", "k_det", "dilution_rate")
+
+
+def per_day(settings: dict) -> dict:
+    """Biofilm settings with the transport ones, given per second, put per day.
+
+    For a test on a seconds-clock model, whose transport is chosen beside its
+    rate constants, while the reactor takes these settings per day.
+    """
+    return {
+        k: v * SECONDS_PER_DAY if k in _BIOFILM_PER_DAY and v is not None else v
+        for k, v in settings.items()
+    }
+
+
 def inlet_stream(model, Q):
     """A unit's ``in`` port fed ``Q`` of ``model``'s default concentrations."""
     return {"in": Stream(Q=jnp.asarray(float(Q)), C=model.default_concentrations(), model=model)}

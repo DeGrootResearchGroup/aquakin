@@ -177,16 +177,16 @@ class IFASUnit(
         a well-penetrated one cheaper. :meth:`layer_resolution` reads the achieved resolution back
         off a solved state.
     diffusivity : float or jnp.ndarray
-        Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day).
-        Scalar or per-species ``(n_species,)``; particulates never diffuse. A
+        Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day,
+        whatever the plant's clock or the model's time unit). Scalar or per-species ``(n_species,)``; particulates never diffuse. A
         flowsheet spec holds a number: a per-species array is given from Python
         and cannot be saved.
     boundary_layer : float
         External boundary-layer thickness ``L_bl`` (m); the bulk<->surface
         mass-transfer coefficient is ``D_bl / L_bl``.
     boundary_diffusivity : float or jnp.ndarray, optional
-        Diffusivity in the (liquid) external boundary layer; ``None`` reuses
-        ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
+        Diffusivity in the (liquid) external boundary layer (m^2/day, as
+        ``diffusivity``); ``None`` reuses ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
         Like ``diffusivity``, a spec holds a number only.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species diffuse. Defaults to every
