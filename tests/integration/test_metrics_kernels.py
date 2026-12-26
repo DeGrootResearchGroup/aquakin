@@ -458,15 +458,16 @@ def test_tkn_is_in_the_unit_the_model_gives_its_ammonia(asm1):
     assert float(aquakin.derived_TKN(C, model)) == pytest.approx(0.0136, rel=1e-12)
 
 
-def test_a_model_without_the_asm1_contents_takes_the_published_ones():
-    """``i_XB = 0.086``, ``i_XP = 0.06`` and ``f_P = 0.08`` (Henze et al. 1987)
-    stand in for contents a model does not declare."""
+def test_a_model_without_the_asm1_contents_takes_the_shipped_asm1s(asm1):
+    """``i_XB = 0.086``, ``i_XP = 0.06`` and ``f_P = 0.08``, the shipped ASM1's
+    own, stand in for contents a model does not declare."""
     from types import SimpleNamespace
 
     from aquakin.plant.metrics import _composition
 
     assert _composition(SimpleNamespace(param_index={})) == (0.086, 0.06, 0.08)
     assert _composition(None) == (0.086, 0.06, 0.08)
+    assert _composition(asm1) == (0.086, 0.06, 0.08)
 
 
 # Biomass decays two at a time, leaving 0.4 of inert: 0.4 / 2 = 20 % is not
@@ -503,11 +504,11 @@ def test_cod_and_bod_weigh_a_species_by_its_cod_content(wats_sewer):
     assert float(aquakin.derived_BOD(C, wats_sewer)) == pytest.approx(1.5, rel=1e-12)
 
 
-# ----- published constants and defaults -------------------------------------
+# ----- benchmark constants and defaults -------------------------------------
 
 
 def test_raw_sewage_has_65_percent_of_its_biodegradable_cod_as_bod5(asm1):
-    """Gernaey et al. (2014) weigh bypassed sewage at 0.65, not 0.25."""
+    """The BSM2 weight of bypassed sewage, where a treated effluent's is 0.25."""
     from aquakin.plant.metrics import BOD5_RAW_FACTOR
 
     C = asm1.concentrations({"SS": 100.0}, base="zero")
@@ -521,8 +522,11 @@ def test_raw_sewage_has_65_percent_of_its_biodegradable_cod_as_bod5(asm1):
         ("primary_underflow", 0.075), ("thickener_underflow", 0.060), ("dewatering_underflow", 0.004),
     ],
 )
-def test_each_bsm2_pump_has_its_published_factor(stream, kwh_per_m3):
-    """The pumping factors of Gernaey et al. (2014)."""
+def test_each_bsm2_pump_has_its_own_factor(stream, kwh_per_m3):
+    """The recycle, RAS and wastage factors are those of the updated BSM1
+    evaluation (Alex et al. 2008). The other three are BSM2's, as the
+    open-source bsm2-python defines them (PF_QPU, PF_QTU and PF_QDO in its
+    plantperformanceinit_bsm2.py)."""
     assert pumping_energy_bsm2(_T, {stream: _Q}) == pytest.approx(
         kwh_per_m3 * np.trapezoid(_Q, _T) / 7.0, rel=1e-12
     )

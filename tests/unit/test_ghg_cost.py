@@ -85,10 +85,11 @@ def test_carbon_footprint_report_and_kpis():
     assert kpis["Biogas credit (kgCO2e/d)"] == pytest.approx(-fp.biogas_credit_co2e, rel=1e-6, abs=0)
 
 
-def test_the_default_warming_potentials_are_the_ipcc_ar6_ones():
-    """IPCC AR6 WGI (2021), Table 7.15, over 100 years: 273 for N2O and 27.0
-    for methane of non-fossil origin. The footprint of 1 kg N2O-N and 1 kg of
-    leaked CH4, with no grid energy, is written out from them."""
+def test_the_default_warming_potentials_are_the_documented_ones():
+    """273 for N2O and 27.0 for methane of non-fossil origin over 100 years: IPCC
+    AR6 WGI, Table 7.15, read as the GHG Protocol's list of AR6 values (August
+    2024) quotes it, not from the table itself. The footprint of 1 kg N2O-N and 1 kg of leaked
+    CH4, with no grid energy, is written out from them."""
     assert ak.n2o_n_to_co2e(1.0) == pytest.approx(44.0 / 28.0 * 273.0, rel=1e-12)
     assert ak.methane_to_co2e(1.0) == pytest.approx(27.0, rel=1e-12)
     fp = ak.carbon_footprint(0.0, n2o_emission=1.0, methane_production=10.0, ch4_fugitive_fraction=0.1)
