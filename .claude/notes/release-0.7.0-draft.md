@@ -25,7 +25,8 @@ ion pairing, and adding or removing species and reactions in the editor.
 steps. The main causes, and what to do:
 
 - **BSM1**: tank-5 ammonia is 1.73 g N/m³ (was 0.46). Pass
-  `params=model.default_parameters()` for the old numbers. A BSM1 flowsheet you
+  `params=model.default_parameters()` for the old numbers, and
+  `criterion="norm"` too in `run_to_steady_state`. A BSM1 flowsheet you
   saved earlier keeps the old numbers, rerun or not: start a new project, or give
   its `asm1` entry the benchmark's `parameters:`.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
@@ -172,7 +173,8 @@ steps. The main causes, and what to do:
   g O₂/m³ (was 0.01). Anammox needs sludge retention and tolerates much less
   oxygen. ([#1484](https://github.com/DeGrootResearchGroup/aquakin/issues/1484), [#1653](https://github.com/DeGrootResearchGroup/aquakin/issues/1653))
 - `uv_h2o2` carries the HO₂• and carbonate radicals and needs a `pH` condition.
-  H₂O₂ is lost at a quantum yield of about 1, not 1.5. The state has three more
+  H₂O₂ is lost at a quantum yield of about 1, not 1.5. `products` no longer
+  counts what OH makes of H₂O₂ (now `HO2`), so it reads far lower. The state has three more
   species, so extend a vector built by position. ([#1655](https://github.com/DeGrootResearchGroup/aquakin/issues/1655))
 - `ozone_bromate` carries the carbonate radical, and its ozone decay and HOBr
   oxidation follow their sources. Ozone decays 2.5 times as fast through its
