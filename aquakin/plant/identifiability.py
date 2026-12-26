@@ -1148,9 +1148,9 @@ def plant_profile_likelihood(
         ``sigma``, larger with ``sigma="estimate"`` and few data. With several
         channels or a prior, and ``sigma="estimate"``, finding it costs one more
         fit. A constant that sets when an expression switches (``t_on`` in
-        ``step(t - t_on)``) cannot be fitted, so there the fitted quantities are
-        counted over every channel, which is approximate; give ``sigma`` where the
-        noise is known.
+        ``step(t - t_on)``) cannot be fitted. The threshold then takes one channel
+        alone to have determined every fitted quantity, which is on the safe side:
+        the interval covers 95 to 97 %.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional

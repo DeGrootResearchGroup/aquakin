@@ -4,12 +4,15 @@ No fit can free such a constant (a solve has no derivative by it), so the 95 % t
 the profile is found without one. The data are a tank whose feed steps up at a known time.
 """
 
+from types import SimpleNamespace
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from aquakin import PriorConfig
 from aquakin.integrate.calibration import noise
+from aquakin.integrate.profile import _threshold
 from aquakin.plant import CSTRUnit, Plant, plant_profile_likelihood
 from aquakin.plant.influent import InfluentExpression
 
@@ -65,11 +68,25 @@ def test_a_switch_time_profile_has_an_interval_with_estimated_noise(stepped, cas
     )
     low, high = profile.ci
     assert 6.7 < low < T_ON < high < 7.3
-    # The threshold counts the two fitted quantities, the rate and the switch time.
-    points = 20 * n
-    assert profile.delta == pytest.approx(
-        noise.profile_rise_95(points - 2, points / (points - 2)), rel=1e-12
+    # The rate and the switch time counted against one channel's 20 points.
+    assert profile.delta == pytest.approx(noise.profile_rise_95(18, 20 / 18), rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("points", "expected"),
+    [((8, 8), (6, 8 / 6)), ((8, 20), (6, 8 / 6)), ((2, 8), (6, 8 / 6)), ((2, 2), (2, 2.0))],
+    ids=["equal", "the shorter", "one too short", "both too short"],
+)
+def test_the_threshold_takes_one_output_for_every_quantity(points, expected):
+    """Two fitted quantities, the profiled one included, and no fit that frees it."""
+    problem = SimpleNamespace(
+        n_obs_per_output=points, n_observed=2, has_priors=False, m_ic=0, ic_prior_log_std=None
     )
+    fit = SimpleNamespace(
+        loss=1.0, at_bound={}, _fit_record=SimpleNamespace(problem=problem, theta_map=[0.0])
+    )
+    rise = _threshold(None, "estimate", [7.0], [fit], None, "t_on")
+    assert rise == pytest.approx(noise.profile_rise_95(*expected), rel=1e-12)
 
 
 def test_the_exemption_is_the_list_the_refusal_reads(stepped, monkeypatch):

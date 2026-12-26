@@ -644,8 +644,14 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str, prior
             return _rise_or_open(full.degrees_of_freedom[name], ratio, name)
     # The profiled quantity was fitted too, on the grid.
     used = len(best._fit_record.theta_map) - len(best.at_bound) + 1
-    dof = float(N.sum()) - used
-    return _rise_or_open(dof, float(N.sum()) / dof if dof > 0 else np.nan, name)
+    # Which output determined it is not known without that fit. Taking one alone for
+    # it, the shortest that could, covers 95 to 98 %; sharing the quantities over them
+    # all covers 87 to 95 % at 6 to 10 points each. With no output long enough for
+    # that, they are shared.
+    alone = N[used < N]
+    points = float(alone.min() if alone.size else N.sum())
+    dof = points - used
+    return _rise_or_open(dof, points / dof if dof > 0 else np.nan, name)
 
 
 def _rise_or_open(dof: float, ratio: float, name: str) -> float:
