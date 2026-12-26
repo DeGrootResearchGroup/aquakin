@@ -447,8 +447,8 @@ reactions:
 
 
 def test_influent_units_reject_unreadable_units(asm1):
-    with pytest.raises(ValueError, match="cannot be read: t='hours'"):
-        asm1.influent({"SS": 60.0}, Q=1.0, units={"t": "hours"})
+    with pytest.raises(ValueError, match="cannot be read: t='fortnight'"):
+        asm1.influent({"SS": 60.0}, Q=1.0, units={"t": "fortnight"})
 
 
 def test_influent_units_reject_unknown_keys(asm1):
