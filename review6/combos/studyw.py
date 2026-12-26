@@ -18,7 +18,8 @@ def main():
     d=st('cal',"study:\n  kind: calibrate\n  free: [asm1.muA]\n  observables:\n    - {stream: effluent, channels: [SNH, SNO]}\n  data: data.csv\n  sigma: [0.2, 0.3]\n  laplace: true\n  use_priors: false\n"); 
     (d/'data.csv').write_text('t,effluent.SNH,effluent.SNO\n'+''.join(f'{t!r},{a!r},{b!r}\n' for t,a,b in zip(map(float,np.linspace(0,2,17)),map(float,sn),map(float,so))))
     st('fish',"study:\n  kind: fisher\n  free: [asm1.muA, asm1.KNH_A]\n  observables:\n    - {stream: effluent, channels: [SNH, SNO]}\n  sigma: [0.2, 0.3]\n  t_obs: {start: 0, stop: 2, num: 9}\n")
-    for n in ('sim','lean','ev_sim','ev_lean','scen','scent','cal','fish'):
+    ONLY=sys.argv[2:] or ("sim","lean","ev_sim","ev_lean","scen","scent","cal","fish")
+    for n in ONLY:
         try: run_study(D/'studies'/n); print(n,'ok',check_study(D/'studies'/n),flush=True)
         except Exception as e: print(n,'EXC',type(e).__name__,str(e)[:400],flush=True)
 if __name__=='__main__': main()
