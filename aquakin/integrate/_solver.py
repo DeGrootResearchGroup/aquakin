@@ -1071,7 +1071,8 @@ def _is_stage_equation(args) -> bool:
 
 
 #: A residual that one correction leaves above this share of itself was not reduced.
-RESIDUAL_HELD = 0.5
+RESIDUAL_HELD = float(__import__("os").environ.get("HELD", 0.5))
+UNSOLVED = float(__import__("os").environ.get("UNS", 0.1))
 
 
 class StageState(_VeryChordState):
@@ -1202,15 +1203,8 @@ class StageChord(diffrax.VeryChord):
         new_y = jax.tree.map(lambda a, d: a - d, y, diff)
         scale = jax.tree.map(lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y))
         diffsize = self.norm(jax.tree.map(lambda d, s: d / s, diff, scale))
-        held = jax.tree.map(
-            lambda f, before, s: jnp.any(
-                (jnp.abs(f) > self.kappa * s) & (f * before > RESIDUAL_HELD * before**2)
-            ),
-            fx,
-            state.residual,
-            scale,
-        )
-        unsolved = (state.step > 0) & jnp.any(jnp.asarray(jax.tree.leaves(held)))
+        held = self._held(fx, state.residual, args)
+        unsolved = (state.step > 0) & held
         new_state = StageState(
             linear_state=state.linear_state,
             diff=diff,
@@ -1222,6 +1216,25 @@ class StageChord(diffrax.VeryChord):
             unsolved=unsolved,
         )
         return new_y, new_state, aux
+
+    def _held(self, fx, before, args):
+        """Whether an entry of the residual was not reduced, and would leave the
+        state off by more than ``UNSOLVED`` of the stage tolerance over the step."""
+        if not _is_stage_equation(args):
+            return jnp.array(False)
+        if len(args) == 8:
+            *_, prod, _, base, _, control = args
+            change = prod(fx, control)
+        else:
+            *_, base, _, _ = args
+            change = fx
+
+        def entry(f, last, dy, y, tol):
+            scale = tol + self.rtol * jnp.abs(y)
+            return jnp.any((jnp.abs(dy) > UNSOLVED * scale) & (f * last > RESIDUAL_HELD * last**2))
+
+        held = jax.tree.map(entry, fx, before, change, base, self._atol_like(base))
+        return jnp.any(jnp.asarray(jax.tree.leaves(held)))
 
     def _atol_like(self, y):
         """``atol`` for each leaf of ``y``: one value for all, or a matching tree."""
