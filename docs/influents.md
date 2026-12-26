@@ -120,6 +120,16 @@ sensitivities refuse such a parameter by name; a `jax.grad` of your own over
 or write the switch smoothly (`1/(1 + exp(-(t - t_on)/0.01))`). A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
+`mod` and `floor` jump too, so a constant in one (`P` in `mod(t, P)`) is refused
+in the same way, unless the whole expression takes the same value on both sides
+of the jump: the period of `sin(2*pi*mod(t, P)/P)` or `abs(mod(t, P) - P/2)` can
+be fitted. aquakin tells them apart by evaluating the expression at 10 000 times
+and values of its constants, each constant from 1/30 to 30 times its value, and
+refuses when it cannot tell. Two things follow. A jump that shows only in a very
+narrow range of times or values can be missed. And an expression whose calls jump
+together and cancel is refused although it is smooth:
+`mod(t, P)*(P - mod(t, P))`, or `floor(t/P)*P + mod(t, P)`, which is `t`.
+
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
