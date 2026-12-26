@@ -96,11 +96,33 @@ textbook defaults. The effluent ammonia at the constant-influent steady state is
 The benchmark's nitrifiers grow more slowly (`muA` is 0.5 per day, not 0.8), so
 less ammonia is oxidized. Every other BSM1 result moves with it.
 
-- For the earlier numbers, pass `params=model.default_parameters()` to the solve
-  and to the evaluation.
-- A BSM1 flowsheet saved earlier keeps the earlier parameters, even when you run
-  it again. For the benchmark's, start a new project from the `bsm1` template, or
-  copy the `parameters:` of its `asm1` entry into your file.
+For the earlier numbers, pass `model.default_parameters()` to the solve and to the
+evaluation. `run_to_steady_state` also needs its earlier stopping test:
+
+```python
+from aquakin.plant.bsm import build_bsm1
+
+model = aquakin.load_model("asm1")
+plant = build_bsm1(model)
+plant.add_influent("feed", model.influent(
+    {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+     "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}, Q=18446.0))
+
+ss = plant.run_to_steady_state(model.default_parameters(), criterion="norm")
+effluent = plant.stream(ss.solution, "effluent").final_named(["SNH", "SNO"])
+# {'SNH': 0.468, 'SNO': 11.625}, as 0.6.0 gives
+```
+
+<!-- invisible-code-block: python
+assert round(effluent["SNH"], 3) == 0.468 and round(effluent["SNO"], 3) == 11.625
+-->
+
+That test stopped early: run to the end, the same plant has 0.461 g N/m³ of
+ammonia, which is what the default test now gives.
+
+A BSM1 flowsheet saved earlier keeps the earlier parameters, even when you run
+it again. For the benchmark's, start a new project from the `bsm1` template, or
+copy the `parameters:` of its `asm1` entry into your file.
 
 ### Other models give different numbers
 
@@ -109,6 +131,11 @@ At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,
 `uv_h2o2`, `wats_sewer` and the `precipitation_*` models. `asm2d`, `asm3` and the
 models built on them also respond to temperature, so they move away from 20 °C.
 The changelog says what was corrected in each, and against which source.
+
+In `uv_h2o2`, `products` no longer includes what OH makes of H₂O₂, which is now the
+species `HO2`. At the defaults it falls from 2.4e-6 to 9.9e-8 mol/L after 300 s,
+while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed from
+`products`, read it from `target` instead.
 
 ### Change in your code
 
