@@ -7,6 +7,8 @@ plant that declares less, what it lacks is left out and said. The solutions
 hold one state over time, so every time average is that state's value.
 """
 
+import dataclasses
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -18,6 +20,7 @@ from aquakin.plant.biogas import digester_gas
 from aquakin.plant.cost import CostFactors
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
+from aquakin.plant.influent import InfluentExpression
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.metrics import derived_BOD, derived_TSS
 from aquakin.plant.performance import (
@@ -31,6 +34,7 @@ from aquakin.plant.performance import (
     streams_limit_inputs,
 )
 from aquakin.plant.results import PlantSolution
+from aquakin.study.evaluation import evaluation_figures
 
 LIMITS = (
     Limit("effluent", "TN", 18.0),
@@ -103,6 +107,62 @@ def test_cost_and_carbon_price_the_energy_and_the_sludge(held_evaluation):
         ev.sludge["production"] * factors.sludge_disposal_price, rel=1e-12
     )
     assert ev.carbon.energy_co2e == pytest.approx(ev.energy["total"] * 0.4, rel=1e-12)
+
+
+def test_the_operating_cost_charges_the_carbon_footprint_at_its_price(held_bsm1):
+    """``ghg_price`` was accepted and charged nothing. The charge is the energy's
+    footprint times the price, on top of the cost without one; a price without
+    the grid's intensity charges nothing and says so."""
+    plant, sol, _ = held_bsm1
+
+    def cost(ghg_price, grid_factor):
+        ev = evaluate_plant(plant, sol, settings=EvaluationSettings(
+            cost_factors=CostFactors(ghg_price=ghg_price), grid_factor=grid_factor))
+        return ev, [n for n in ev.notes if n.startswith("cost:")]
+
+    free, no_note = cost(0.0, 0.4)
+    charged, _ = cost(0.05, 0.4)
+    expected = free.energy["total"] * 0.4 * 0.05
+    assert free.cost.ghg_cost == 0.0 and no_note == [] and expected > 0.0
+    assert charged.cost.ghg_cost == pytest.approx(expected, rel=1e-12)
+    assert charged.cost.opex_per_day - free.cost.opex_per_day == pytest.approx(expected, rel=1e-9)
+    unknown, note = cost(0.05, None)
+    assert unknown.cost.ghg_cost == 0.0 and len(note) == 1 and "grid_factor" in note[0]
+
+
+@pytest.mark.parametrize("Q, mean", [
+    ("300 + 150*sin(2*pi*t)", 300.0),
+    ("1000*(step(mod(t, 1) - 0.5) - step(mod(t, 1) - 0.6))", 100.0),
+], ids=["varying", "on a tenth of the time"])
+def test_the_mean_of_a_flow_is_its_time_average(asm1, Q, mean):
+    """Weighted by itself, as a concentration is by the flow, the first read 337.5
+    and the second 1000. A flow has no load, and a concentration's mean is still
+    flow-weighted."""
+    plant = Plant("pipe", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", InfluentExpression(asm1, Q=Q, composition={"SI": 20.0}),
+                       to="tank.in")
+    t = np.arange(4.0, step=1e-3)
+    SI = 20.0 + 10.0 * np.sin(2 * np.pi * t)
+    state = np.tile(np.asarray(plant.initial_state()), (t.size, 1))
+    state[:, asm1.species_index["SI"]] = SI
+    sol = dataclasses.replace(_held(plant, t), state=jnp.asarray(state))
+    limits = tuple(Limit("tank.out", "Q", 1e9, basis=basis, period=1.0, q=q)
+                   for basis, q in (("mean", None), ("max", None), ("percentile", 95.0)))
+    settings = EvaluationSettings(roles={"effluent": "tank.out"}, channels=("Q", "SI"), limits=limits)
+    ev = evaluate_plant(plant, sol, settings=settings)
+    assert ev.effluent["Q"]["mean"] == pytest.approx(mean, rel=2e-3)
+    assert ev.effluent["Q"]["load"] is None and ev.effluent["SI"]["load"] is not None
+    for result in ev.compliance:
+        assert result.value == pytest.approx(mean, rel=2e-2), result.limit.basis
+    figures, units = evaluation_figures(ev)  # the flat record a scenario table saves
+    assert figures["effluent.Q"] == ev.effluent["Q"]["mean"]
+    assert "effluent.Q.load" not in figures and "effluent.Q.load" not in units
+    assert figures["effluent.SI.load"] == ev.effluent["SI"]["load"]
+    assert units["effluent.SI.load"] == ev.effluent["SI"]["load_unit"]
+    flow = np.asarray(sol.stream("tank.out").Q)
+    assert ev.effluent["SI"]["mean"] == pytest.approx(
+        np.trapezoid(flow * SI, t) / np.trapezoid(flow, t), rel=1e-6)
 
 
 def test_the_direct_n2o_is_labelled_as_nitrogen_as_the_footprint_holds_it(held_evaluation):
@@ -194,10 +254,10 @@ def test_a_channel_named_is_measured_or_refused(held_bsm1):
         evaluate_plant(plant, sol, settings=EvaluationSettings(limits=(Limit("effluent", "Q", 1.0, basis="load"),)))
 
 
-def _held(plant):
-    """A 'solution' holding the plant's initial state for one clock unit."""
-    t = jnp.linspace(0.0, 1.0, 3)
-    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (3, 1)), plant=plant, params=plant.default_parameters())
+def _held(plant, t=(0.0, 0.5, 1.0)):
+    """A 'solution' holding the plant's initial state at the times ``t`` (one clock unit)."""
+    t = jnp.asarray(t)
+    return PlantSolution(t=t, state=jnp.tile(plant.initial_state(), (t.size, 1)), plant=plant, params=plant.default_parameters())
 
 
 @pytest.fixture(scope="module")

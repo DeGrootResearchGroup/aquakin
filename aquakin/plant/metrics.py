@@ -160,9 +160,9 @@ def time_average(integrand, t, axis: int = 0):
     returned directly. This yields the meaningful **instantaneous (steady-state)
     value** for a one-point solution instead of dividing by a zero window (which
     previously raised ``ZeroDivisionError`` in ``aeration_energy``, or gave a
-    spurious zero in the guarded kernels). The metric kernels here are called
-    eagerly on concrete arrays after a solve, so the ``t.shape[0]`` branch is a
-    static check.
+    spurious zero in the guarded kernels). Several samples **all at one time**
+    (the two sides of a step, cut out by a narrow window) have no width either:
+    the last is returned, the value that holds from there.
 
     Parameters
     ----------
@@ -182,9 +182,13 @@ def time_average(integrand, t, axis: int = 0):
     """
     t = jnp.asarray(t)
     integrand = jnp.asarray(integrand)
+    last = jnp.take(integrand, -1, axis=axis)
     if t.shape[0] <= 1:
-        return jnp.take(integrand, 0, axis=axis)
-    return jnp.trapezoid(integrand, t, axis=axis) / (t[-1] - t[0])
+        return last
+    width = t[-1] - t[0]
+    # The divisor is never zero, so a gradient through the average stays finite.
+    mean = jnp.trapezoid(integrand, t, axis=axis) / jnp.where(width == 0.0, 1.0, width)
+    return jnp.where(width == 0.0, last, mean)
 
 
 # Every derived quantity below indexes ``C`` with ``C[..., i]`` (a scalar
@@ -435,7 +439,7 @@ def effluent_averages(
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     i_XB, i_XP, _ = _composition(model, params)
     t = jnp.asarray(t)
-    single_point = t.shape[0] <= 1
+    no_width = t.shape[0] <= 1 or bool(t[-1] == t[0])
     # Use trapezoidal integration over time.
     dt = jnp.diff(t)
     # Flow-weight via Q.
@@ -443,10 +447,10 @@ def effluent_averages(
     total_w = jnp.sum(weight)
 
     def time_avg(values: jnp.ndarray) -> float:
-        # A single saved point (a steady-state solution) has a zero-width window;
-        # the flow-weighted average of a constant is that sample.
-        if single_point:
-            return float(values[0])
+        # A single saved point (a steady-state solution), or several at one time,
+        # has a zero-width window: its value is the last sample, as in time_average.
+        if no_width:
+            return float(values[-1])
         v_mid = 0.5 * (values[:-1] + values[1:])
         return float(jnp.sum(v_mid * weight) / (total_w + EPS_Q))
 
