@@ -279,6 +279,9 @@ makes the study stale. `results/scenarios.yaml` records each scenario's tables
 with its parameter values; `comparison.csv` lists only the parameters. A sweep
 takes no tables: give the study's `influents:` instead.
 
+A warning a run raises is kept with the study's record and names the scenarios that
+raised it (`scenarios`).
+
 ## A change to the flowsheet itself
 
 A scenario cannot add a tank, move a recycle or change a unit's kind: those

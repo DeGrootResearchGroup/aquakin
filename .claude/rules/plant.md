@@ -146,8 +146,8 @@ optional hooks); these are the invariants around it.
 - **A solution is read at the parameters it was solved with**: every solve (and restore) stores its full vector as
   `PlantSolution.params`, and a reader of a solution resolves `params` through `solution_parameters.solution_parameters`,
   never `plant.default_parameters()`. A test reading states at other parameters builds a `PlantSolution` without `params`.
-- **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
-  never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
+- **A result built from a solution takes that solution's `time_unit`, never the model's**: pass `_requested_time_unit`, and to
+  a `StreamSeries` also `_flow_time_unit=plant.time_unit`, for its flow (#1990; `tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
   `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
   guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
