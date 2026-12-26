@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import CSTRUnit, HeadspaceDigesterUnit, InfluentSeries, MixerUnit, Plant
+from aquakin.plant import CSTRUnit, HeadspaceDigesterUnit, InfluentSeries, MBRUnit, MixerUnit, Plant
 from aquakin.plant.biogas import is_digester
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.errors import NoDigesterError, UnknownUnitError, WiringError
@@ -185,6 +185,24 @@ def test_a_stream_temperature_or_a_mixed_feed_is_read_as_it_is(adm1, asm1):
     ev = evaluate_plant(plant, sol)
     expected = _heat(Q_FEED, 15.0, 55.0) + _heat(Q_FEED + 10.0, 15.0, 35.0)
     assert ev.digester["heating"] == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("make", [CSTRUnit, MBRUnit])
+def test_a_reactor_that_is_a_digester_is_mixed_once(adm1, asm1, make):
+    """A plain tank or an MBR running ADM1 is a digester and one of the plant's
+    reactors, and had its volume counted as both."""
+    plant = Plant("tank digester", time_unit="d")
+    ports = {"input_port_names": ["inlet"]} if make is CSTRUnit else {"input_port": "inlet"}
+    plant.add_unit(make("dig", adm1, V_LIQ, conditions={"T": T_OP}, **ports))
+    plant.add_unit(MixerUnit("feed", ["in"], adm1))
+    plant.add_influent("sludge", InfluentSeries.constant(adm1, Q=Q_FEED, **INFLUENT), to="feed.in")
+    plant.connect("feed.out", "dig.inlet")
+    _add_tank(plant, asm1)
+    assert _digesters(plant) == ["dig"]
+    overrides = {"dig": _adm1_state(adm1)} if make is CSTRUnit else {}
+    ev = evaluate_plant(plant, _held(plant, overrides))
+    # As an ADM1DigesterUnit of that volume: 24 h x 0.005 kW/m3.
+    assert ev.energy["mixing"] == pytest.approx(0.12 * (V_LIQ + TANK), rel=1e-12)
 
 
 def test_an_sbr_digester_adds_no_fixed_volume(adm1, asm1, kinds):

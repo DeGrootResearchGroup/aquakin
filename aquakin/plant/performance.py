@@ -69,7 +69,7 @@ from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
-from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
+from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -1011,10 +1011,12 @@ def _dosing(run: _SolvedRun) -> dict:
 
 def _digester_volume(plant, params) -> float:
     """The volume of the plant's anaerobic digesters at ``params``, which are
-    always mixed (0 without one). An SBR digester has no fixed volume: it is
-    mixed in the phases it stirs, as one of the plant's reactors."""
-    fixed = [n for n in digester_names(plant) if isinstance(plant.units[n], FixedVolumeUnit)]
-    return float(sum(unit_volume(plant, name, params) for name in fixed))
+    always mixed (0 without one). A digester that is also one of the plant's
+    mixed reactors (a plain tank, an MBR or an SBR running ADM1) is left out:
+    its volume is counted there."""
+    reactors = mixed_reactors(plant)
+    volumes = [unit_volume(plant, n, params) for n in digester_names(plant) if n not in reactors]
+    return float(sum(volumes))
 
 
 def _influent_flow(run: _SolvedRun) -> float:
