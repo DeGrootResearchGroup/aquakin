@@ -1030,3 +1030,40 @@ reactions:
         assert part["XS"] == pytest.approx(expected_part_factor, rel=1e-12)
         assert part["XH"] == pytest.approx(expected_part_factor, rel=1e-12)
         assert part["XTSS"] == 0.0
+
+
+def test_in_place_edits_of_feed_layer_tss_factors_and_threshold_take_effect(asm1):
+    """An in-place edit of ``feed_layer``, ``tss_factors`` or ``settling_params``
+    on a built clarifier must reach the solve, as a clarifier built with the
+    edited settings does (the edited plant and the built one give the same
+    state, and the derived values follow the edits)."""
+    edited = _clarifier_plant(asm1)
+    clar = edited.units["clar"]
+    default_tss_factors = dict(clar.tss_factors)
+    default_params = dict(clar.settling_params)
+
+    clar.feed_layer = 3
+    clar.tss_factors["XS"] = 2.0
+    clar.settling_params["X_threshold"] = 1000.0
+
+    built = _clarifier_plant(
+        asm1,
+        feed_layer=3,
+        tss_factors={**default_tss_factors, "XS": 2.0},
+        settling_params={**default_params, "X_threshold": 1000.0},
+    )
+    built_clar = built.units["clar"]
+
+    assert clar._X_threshold == 1000.0
+    xs = clar.particulate_species.index("XS")
+    assert clar._part_tss_factors[xs] == 2.0
+    assert float(clar._is_feed[3]) == 1.0
+    assert float(clar._is_feed[5]) == 0.0
+    assert np.array_equal(
+        np.asarray(clar._part_tss_factors), np.asarray(built_clar._part_tss_factors)
+    )
+
+    solve = dict(t_span=(0.0, 2.0), t_eval=jnp.asarray([0.0, 2.0]), rtol=1e-6, atol=1e-4)
+    got = np.asarray(edited.solve(**solve).state[-1])
+    want = np.asarray(built.solve(**solve).state[-1])
+    np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-9)
