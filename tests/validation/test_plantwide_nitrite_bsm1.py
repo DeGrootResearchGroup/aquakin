@@ -14,8 +14,8 @@ in excess), at 20 C. Checked:
   sludge age; Liu et al. 2019: none at DO 0.3), and BSM1's last tank runs at
   about 0.2-0.5 g O2/m3.
 
-This level leaves 2.39 g N/m3 of ammonium, 0.09 of nitrite and 12.99 of
-nitrate (the core: 0.71 and 13.04); its AOB decay is the measured 0.17 1/d
+This level leaves 1.80 g N/m3 of ammonium, 0.08 of nitrite and 12.61 of
+nitrate (the core: 0.59 and 12.49); its AOB decay is the measured 0.17 1/d
 (the core's ASM2d autotrophs: 0.15).
 
 About 2 minutes.

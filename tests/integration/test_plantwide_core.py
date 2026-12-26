@@ -75,7 +75,8 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
     fermentation (`qfe` 0) and the core's (`q_FE` 0, `eta_b_AN` 1), since the
     anaerobic switch is small but not zero here. The nitrifiers' slower decay
     there and with nitrate, which ASM2d does not have, is set to ASM2d's
-    (`eta_b_AN_AUT` and `eta_b_NOX_AUT` 1).
+    (`eta_b_AN_AUT` and `eta_b_NOX_AUT` 1). ASM2d's inert solids are given the
+    core's N content, which is a choice of contents and not of processes.
 
     ASM2d also limits growth by phosphate and alkalinity; with both at 1e6 those
     Monod terms are 1 - O(1e-8), which sets the tolerance.
@@ -109,6 +110,8 @@ def test_aerobic_and_anoxic_reaction_terms_equal_asm2d(core, SO2):
         asm2d.default_parameters()
         .at[asm2d.param_index["qfe"]]
         .set(0.0)
+        .at[asm2d.param_index["iN_XI"]]
+        .set(core.composition()["XI"]["N"])
     )
     r_asm2d = asm2d.dCdt(c_asm2d, p_asm2d, asm2d.default_conditions().fields, 0)
     for s in state:
