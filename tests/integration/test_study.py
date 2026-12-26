@@ -530,21 +530,28 @@ def test_a_bad_study_file_says_where(project):
         check_study(folder)
 
 
-def _synthetic_data(project, folder, muH):
-    """Effluent SNH and SS of the project plant run at ``muH``, as a data table."""
+@pytest.fixture(scope="module")
+def synthetic_data(tmp_path_factory):
+    """``write(folder, muH)``: the effluent SNH and SS of the project plant run at
+    ``muH``, written as ``folder``'s data table. Every table is run on one plant,
+    so its solve is compiled once."""
     from aquakin.study import write_trajectory
 
+    project = _plant_project(tmp_path_factory.mktemp("synthetic") / "project")
     plant = Plant.from_spec(project / "flowsheet.yaml")
-    p = plant.parameter_values({"asm1_local.muH": muH})
     t = np.linspace(0.1, 0.5, 5)
-    sol = plant.solve((0.0, 0.5), t_eval=t, params=p)
-    s = plant.stream(sol, "effluent", p)
-    folder.mkdir(parents=True, exist_ok=True)
-    write_trajectory(
-        folder / "data.csv",
-        t,
-        {"effluent.SNH": s.C_named("SNH"), "effluent.SS": s.C_named("SS"), "other.X": t},
-    )
+
+    def write(folder, muH):
+        p = plant.parameter_values({"asm1_local.muH": muH})
+        s = plant.stream(plant.solve((0.0, 0.5), t_eval=t, params=p), "effluent", p)
+        folder.mkdir(parents=True, exist_ok=True)
+        write_trajectory(
+            folder / "data.csv",
+            t,
+            {"effluent.SNH": s.C_named("SNH"), "effluent.SS": s.C_named("SS"), "other.X": t},
+        )
+
+    return write
 
 
 FIT = {
@@ -561,14 +568,14 @@ FIT = {
 
 
 @pytest.fixture(scope="module")
-def fitted_plant(tmp_path_factory):
+def fitted_plant(tmp_path_factory, synthetic_data):
     """A plant project whose calibrate study ``fit`` (of ``muH``, from 3, to data
     made at 5) has run once: the plant path, whose fit has no cheaper analogue
     than this one-tank plant. A test that changes it works on a copy
     (:func:`_copy_project`)."""
     project = _plant_project(tmp_path_factory.mktemp("plant") / "project")
     folder = project / "studies" / "fit"
-    _synthetic_data(project, folder, 5.0)
+    synthetic_data(folder, 5.0)
     (folder / "study.yaml").write_text(
         yaml.safe_dump(
             {"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **FIT}}
@@ -598,14 +605,24 @@ def test_a_calibration_study_recovers_a_parameter(fitted_plant):
     np.testing.assert_allclose(fitted["effluent.SNH"], data["effluent.SNH"], rtol=1e-4)
 
 
-def test_a_plant_calibration_study_is_sampled(fitted_plant, tmp_path):
+@pytest.fixture(scope="module")
+def sampled_plant(fitted_plant, tmp_path_factory):
+    """A copy of the fitted plant project with a posterior study ``post`` of its
+    fit, run once with a few draws; a test that changes it works on a copy
+    (:func:`_copy_project`)."""
+    project, _ = _copy_project(fitted_plant, tmp_path_factory.mktemp("sampled_plant"))
+    post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
+    return project, run_study(post)
+
+
+def test_a_plant_calibration_study_is_sampled(sampled_plant, tmp_path):
     """A posterior study samples a fit without ``laplace`` all the same
     (re-entering the fit computes the Laplace posterior the sampler starts
     from), briefly here; its data table is one of its inputs."""
-    project, folder = _copy_project(fitted_plant, tmp_path)
+    assert sampled_plant[1].state == "fresh"
+    project, folder = _copy_project(sampled_plant, tmp_path)
+    post = project / "studies" / "post"
     fit = yaml.safe_load((folder / "results" / "fit.yaml").read_text())
-    post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
-    assert run_study(post).state == "fresh"
     summary = yaml.safe_load((post / "results" / "posterior.yaml").read_text())
     # Re-entered at the saved optimum: the optimizer starts there and stays.
     assert summary["parameters"]["asm1_local.muH"]["optimum"] == pytest.approx(
@@ -654,9 +671,9 @@ def test_a_run_replaces_results_only_when_it_succeeds(project):
     assert run_study(bad).state == "fresh"
 
 
-def test_a_study_names_the_data_columns_it_cannot_find(project):
+def test_a_study_names_the_data_columns_it_cannot_find(project, synthetic_data):
     folder = project / "studies" / "nodata"
-    _synthetic_data(project, folder, 4.0)
+    synthetic_data(folder, 4.0)
     study = {**FIT, "observables": [{"stream": "effluent", "channels": ["SNO"]}], "sigma": 0.1}
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": {"kind": "calibrate", **study}}))
     with pytest.raises(StudyError, match=r"has no column effluent\.SNO"):
@@ -664,11 +681,11 @@ def test_a_study_names_the_data_columns_it_cannot_find(project):
     assert check_study(folder).state == "failed"
 
 
-def test_a_cancelled_run_is_recorded(project):
+def test_a_cancelled_run_is_recorded(project, synthetic_data):
     from aquakin import Cancelled
 
     folder = project / "studies" / "cancel"
-    _synthetic_data(project, folder, 5.0)
+    synthetic_data(folder, 5.0)
     (folder / "study.yaml").write_text(
         yaml.safe_dump({"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **FIT}})
     )
@@ -682,11 +699,14 @@ def test_a_cancelled_run_is_recorded(project):
     assert not (folder / "results" / "fit.yaml").exists()
 
 
-def test_a_profile_study(project):
-    from aquakin.study import read_table
-
+@pytest.fixture(scope="module")
+def profiled_plant(tmp_path_factory, synthetic_data):
+    """A plant project whose profile study ``profile`` (of ``muH``, with ``KS``
+    refitted) has run once, and the progress it reported. A test that changes it
+    works on a copy."""
+    project = _plant_project(tmp_path_factory.mktemp("profiled") / "project")
     folder = project / "studies" / "profile"
-    _synthetic_data(project, folder, 4.0)
+    synthetic_data(folder, 4.0)
     study = {
         "kind": "profile",
         **FIT,
@@ -700,6 +720,14 @@ def test_a_profile_study(project):
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     seen = []
     run_study(folder, progress=seen.append)
+    return project, seen
+
+
+def test_a_profile_study(profiled_plant):
+    from aquakin.study import read_table
+
+    project, seen = profiled_plant
+    folder = project / "studies" / "profile"
     assert {p.stage for p in seen} >= {"setup", "profile"}
     table = read_table(folder / "results" / "profile.csv")
     assert table["asm1_local.muH"] == [3.5, 4.0]
@@ -768,12 +796,12 @@ def test_a_fisher_study_without_a_span_runs_its_plant_from_0(project):
     assert not np.allclose(matrix, direct((0.1, 0.3)), rtol=1e-3)
 
 
-def test_a_calibration_study_without_a_span_fits_the_curve_it_saves(project):
+def test_a_calibration_study_without_a_span_fits_the_curve_it_saves(project, synthetic_data):
     """With no ``t_span`` the fit runs the plant from 0, as ``fitted.csv`` does,
     so data made from 0 and first sampled at 0.1 give back their ``muH`` (#1468);
     from the first sampling time the fit compared the data with another curve."""
     folder = project / "studies" / "nospan"
-    _synthetic_data(project, folder, 5.0)
+    synthetic_data(folder, 5.0)
     study = {k: v for k, v in FIT.items() if k != "t_span"}
     (folder / "study.yaml").write_text(
         yaml.safe_dump({"study": {"kind": "calibrate", "parameters": {"asm1_local.muH": 3}, **study}})
@@ -794,13 +822,13 @@ class _Stop(Exception):
     ("kind", "function"),
     [("profile", "plant_profile_likelihood"), ("rank", "plant_rank_sensor_sets")],
 )
-def test_profile_and_rank_studies_without_a_span_run_from_0(project, monkeypatch, kind, function):
+def test_profile_and_rank_studies_without_a_span_run_from_0(project, monkeypatch, kind, function, synthetic_data):
     """The span each analysis is given when the study has none: from 0 to the
     last data or sampling time (#1468)."""
     import aquakin.plant as plant_module
 
     folder = project / "studies" / kind
-    _synthetic_data(project, folder, 4.0)  # sampled at 0.1 ... 0.5
+    synthetic_data(folder, 4.0)  # sampled at 0.1 ... 0.5
     fit = {k: v for k, v in FIT.items() if k != "t_span"}
     settings = {
         "profile": {**fit, "profile": "asm1_local.muH", "grid": [3.5, 4.0]},
@@ -1518,14 +1546,16 @@ def test_each_reactor_experiment_s_error_follows_its_own_table(fitted_reactor, t
 
 
 @pytest.mark.parametrize("kind", ["calibrate", "profile"])
-def test_a_plant_study_s_error_is_converted_with_its_column(project, monkeypatch, kind):
+def test_a_plant_study_s_error_is_converted_with_its_column(
+    project, synthetic_data, monkeypatch, kind
+):
     """One channel in kg/m3 and one without a unit: the fit is given what
     ``calibrate(observation_units=...)`` makes of the same data and errors."""
     import aquakin.plant as plant_module
     from aquakin.integrate.seam import _convert_observations
 
     folder = project / "studies" / f"headed_{kind}"
-    _synthetic_data(project, folder, 4.0)
+    synthetic_data(folder, 4.0)
     t, columns = read_trajectory(folder / "data.csv")
     ammonia, solids = columns["effluent.SNH"], 1e-3 * columns["effluent.SS"]
     rows = ["t [h],effluent.SNH,effluent.SS [kg/m3]"]
@@ -2382,27 +2412,20 @@ def test_a_calibration_saved_without_its_fitted_channels_has_no_charts(fitted_pl
     assert study_charts(folder) == []
 
 
-def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
+def test_a_profiles_and_a_posteriors_charts(sampled_plant, profiled_plant, tmp_path):
     """A profile's rise against its threshold; a posterior's histogram per
     parameter, from the histograms ``study_results`` gives."""
     from aquakin.core.charts import to_svg
     from aquakin.integrate.charts import histogram_chart, profile_chart
     from aquakin.study import study_charts, study_results
 
-    project, _ = _copy_project(fitted_plant, tmp_path)
-    post = _study(project, "post", {**POSTERIOR, "n_draws": 4, "n_warmup": 0})
-    run_study(post)
+    post = sampled_plant[0] / "studies" / "post"
     (hist,) = study_results(post)["histograms"].items()
     assert study_charts(post) == [
         {"channel": "asm1_local.muH", "svg": to_svg(histogram_chart(hist[0], **hist[1]))}
     ]
-    folder = project / "studies" / "profile"
-    _synthetic_data(project, folder, 4.0)
-    study = {**FIT, "kind": "profile", "free": ["asm1_local.muH", "asm1_local.KS"],
-             "transforms": {}, "profile": "asm1_local.muH", "grid": [3.5, 4.0], "sigma": 0.1,
-             "max_iter": 15}
-    (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
-    run_study(folder)
+    folder = tmp_path / "profile"
+    shutil.copytree(profiled_plant[0] / "studies" / "profile", folder)
     table = read_table(folder / "results" / "profile.csv")
     summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
     delta = summary["delta"]
@@ -2704,12 +2727,12 @@ def test_a_plant_calibration_study_saves_a_fit_load_calibration_reads(fitted_pla
     assert list(map(float, loaded.params)) == list(params.values())
 
 
-def test_a_plant_calibration_study_keys_its_noise_estimate_by_channel(project):
+def test_a_plant_calibration_study_keys_its_noise_estimate_by_channel(project, synthetic_data):
     """With ``estimate_sigma`` the saved fit's ``sigma_estimate`` is keyed by
     the measured channels' names, ``<stream>.<channel>``, and reads back in
     that order."""
     folder = project / "studies" / "noise"
-    _synthetic_data(project, folder, 5.0)
+    synthetic_data(folder, 5.0)
     study = {**FIT, "sigma": None, "estimate_sigma": True, "max_iter": 3}
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": {"kind": "calibrate", **study}}))
     run_study(folder)
