@@ -85,6 +85,20 @@ PAGE_CSS = """
 .ak-pointer { font-family: var(--ak-mono); white-space: pre; overflow-x: auto; margin: 0; }
 .ak-unit-status { height: 2.6em; line-height: 1.3em; overflow: hidden; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* A table wider than the dialog: a bar that is always drawn, a shadow at each edge
+   it goes on beyond (covered at an end by the first two layers), its names kept. */
+.ak-wide > .v-table__wrapper { overflow-x: auto; background:
+  linear-gradient(to right, rgb(var(--v-theme-surface)) 40%, transparent) left / 40px 100%,
+  linear-gradient(to left, rgb(var(--v-theme-surface)) 40%, transparent) right / 40px 100%,
+  linear-gradient(to right, rgba(var(--v-theme-on-surface), .3), transparent) left / 14px 100%,
+  linear-gradient(to left, rgba(var(--v-theme-on-surface), .3), transparent) right / 14px 100%;
+  background-repeat: no-repeat; background-attachment: local, local, scroll, scroll; }
+.ak-wide.v-table { background: transparent; }
+.ak-wide > .v-table__wrapper::-webkit-scrollbar { height: 10px; }
+.ak-wide > .v-table__wrapper::-webkit-scrollbar-thumb { border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), .35); }
+.ak-wide th:first-child, .ak-wide td:first-child { position: sticky; left: 0; z-index: 1;
+  background: rgb(var(--v-theme-surface)); }
 .ak-chart-span { fill: rgba(var(--v-theme-on-surface), .06); }
 """
 

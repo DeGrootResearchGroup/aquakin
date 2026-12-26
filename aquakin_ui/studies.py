@@ -23,6 +23,7 @@ from aquakin_ui.results import (
     channels_of,
     series_streams,
     steady_table,
+    unmet_limits,
     warning_heading,
     warning_lines,
 )
@@ -269,6 +270,7 @@ def _init_results(self: Editor) -> None:
     s.results_charts = []
     s.results_view_charts = []
     s.results_lines = []
+    s.results_unmet = ""
     s.results_tables = []
 
 
@@ -313,6 +315,7 @@ def show_results(self: Editor, name: str) -> None:
             s.results_mode = "analysis"
             view = analysis_view(results)
             s.results_lines = view["lines"]
+            s.results_unmet = unmet_limits(results)
             s.results_tables = view["tables"]
             s.results_view_charts = view["charts"]
             # Scenarios run in time also chart a stream across their runs.
