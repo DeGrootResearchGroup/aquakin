@@ -156,10 +156,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 
 - **No priors by default.** A noise-free BSM1 fit of `bH`, truly 0.3 per day, went
   to 0.61 because the model's prior is centred on the textbook value.
-- **Plant fits start at `t = 0`**, not at the first sample, as do plant Fisher
-  information, profiles and sensor ranking. Noise-free fits to data that start
-  later were 2.5% to 30% off in two tests. For data late on the plant's clock, pass
-  `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
+- **Plant fits start at `t = 0`**, not at the first sample, in Python and in studies,
+  as do Fisher information, profiles and sensor ranking. Run a fit or a study again
+  if its data do not start at 0 and it gives no `t_span`: 0.6.0 restarted the plant
+  at the first sample. Noise-free fits were 2.5% to 30% off in two tests, and one
+  study of a single tank fitted 1.5 where 6.0 is right. For data late on the plant's
+  clock, pass `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
 - **Standard deviations with `sigma="estimate"` are larger**: by 22% with 6 data
   points and 2 parameters, by 3% with 40 and 2. The fitted values do not change.
   A saved fit keeps the numbers it holds, so fit again for the corrected ones.
@@ -188,10 +190,10 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   `units: degC`. Rename a species called `Q` or `T`.
 - **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
   used to know them by their names. Give nitrate and nitrite `nitrogen_form:
-  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved
-  hydrogen and methane `dissolved_gas: true`. Otherwise TKN counts the first two
-  groups, and a measured COD the third. A file that `extends:` a shipped model
-  already has them.
+  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
+  and methane `dissolved_gas: true` where the file gives them a `composition:`.
+  Otherwise TKN counts the first two groups, and a measured COD the third. A file
+  that `extends:` a shipped model already has them.
 
   ```yaml
   - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
