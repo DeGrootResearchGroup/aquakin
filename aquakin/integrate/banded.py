@@ -36,7 +36,9 @@ import jax.scipy.linalg as jsl
 import lineax as lx
 import numpy as np
 
-__all__ = ["BlockTridiagonalLU", "band_widths", "linear_solver_for"]
+from aquakin.integrate.exact_zeros import BandCoupling, ExactZeros, keep_exact_zeros
+
+__all__ = ["BlockTridiagonalLU", "band_widths", "exact_solver_for", "linear_solver_for"]
 
 # The fewest blocks for which the block solve is used: with fewer, the matrix is
 # nearly a dense one, and the dense LU's single factorization is as cheap.
@@ -83,6 +85,14 @@ def linear_solver_for(pattern: np.ndarray) -> lx.AbstractLinearSolver:
     if -(-n // block) < MIN_BLOCKS:
         return lx.LU()
     return BlockTridiagonalLU(block=block)
+
+
+def exact_solver_for(pattern: np.ndarray) -> lx.AbstractLinearSolver:
+    """:func:`linear_solver_for`'s choice for an implicit step, which keeps an exact
+    zero exact (:mod:`aquakin.integrate.exact_zeros`): the banded solver does so
+    itself, the dense LU through its wrapper."""
+    solver = linear_solver_for(pattern)
+    return solver if isinstance(solver, BlockTridiagonalLU) else ExactZeros(solver)
 
 
 def _blocks(matrix: jnp.ndarray, block: int):
@@ -156,7 +166,8 @@ class BlockTridiagonalLU(lx.AbstractLinearSolver):
 
     Every nonzero ``(i, j)`` of the operator must satisfy
     ``|i - j| <= block``; :func:`linear_solver_for` sets ``block`` from the
-    sparsity pattern. Takes a flat ``(n,)`` vector.
+    sparsity pattern. Takes a flat ``(n,)`` vector. A state that is exactly zero
+    stays so (:func:`~aquakin.integrate.exact_zeros.keep_exact_zeros`).
 
     Parameters
     ----------
@@ -175,8 +186,10 @@ class BlockTridiagonalLU(lx.AbstractLinearSolver):
 
     def compute(self, state, vector, options: dict[str, Any]):
         del options
-        (factors, L, U), _ = state
-        solution = _solve(factors, L, U, jnp.ravel(vector))
+        (factors, L, U), matrix = state
+        b = jnp.ravel(vector)
+        coupled = BandCoupling(*(part != 0.0 for part in _blocks(matrix, self.block)))
+        solution = keep_exact_zeros(coupled, b, _solve(factors, L, U, b))
         return solution.reshape(jnp.shape(vector)), lx.RESULTS.successful, {}
 
     def transpose(self, state, options: dict[str, Any]):

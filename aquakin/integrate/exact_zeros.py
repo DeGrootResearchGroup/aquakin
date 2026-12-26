@@ -24,8 +24,6 @@ import jax.flatten_util
 import jax.numpy as jnp
 import lineax as lx
 
-from aquakin.integrate.banded import BlockTridiagonalLU, _blocks
-
 
 class BandCoupling(eqx.Module):
     """Which entries of a banded matrix are not zero, by its block rows.
@@ -119,11 +117,7 @@ class ExactZeros(lx.AbstractLinearSolver):
     solver: lx.AbstractLinearSolver = lx.LU()
 
     def init(self, operator: lx.AbstractLinearOperator, options: dict[str, Any]):
-        matrix = operator.as_matrix()
-        if isinstance(self.solver, BlockTridiagonalLU):
-            coupled = BandCoupling(*(part != 0.0 for part in _blocks(matrix, self.solver.block)))
-        else:
-            coupled = matrix != 0.0
+        coupled = operator.as_matrix() != 0.0
         return self.solver.init(operator, options), coupled
 
     def compute(self, state, vector, options: dict[str, Any]):

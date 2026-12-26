@@ -16,11 +16,6 @@ from aquakin.plant import Aeration, CSTRUnit, Plant, PlantSensitivitySettings, S
 _FEED = {"SI": 30.0, "SS": 60.0, "XS": 200.0, "SNH": 30.0, "XB_H": 5.0, "SALK": 7.0}
 
 
-@pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
 def _tank(asm1, time_unit="d"):
     """An aerated 4,000 m3 tank on 1,000 m3/d without nitrifiers, seeded with none."""
     per_day = {"d": 1.0, "s": 86400.0}[time_unit]

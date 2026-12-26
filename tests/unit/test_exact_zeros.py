@@ -6,7 +6,7 @@ import lineax as lx
 import numpy as np
 import pytest
 
-from aquakin.integrate.banded import BlockTridiagonalLU
+from aquakin.integrate.banded import BlockTridiagonalLU, _blocks
 from aquakin.integrate.exact_zeros import BandCoupling, ExactZeros, exact_zeros, keep_exact_zeros
 
 #: Unknowns 1 and 3 couple only to each other; 2 has a zero right-hand side too but
@@ -95,9 +95,24 @@ def test_a_band_finds_the_same_zeros_as_the_whole_matrix(transposed):
             M = np.where(near & (rng.random((n, n)) < 0.3), rng.normal(size=(n, n)), 0.0)
             M = M + 5.0 * np.eye(n)
             b = jnp.asarray(np.where(rng.random(n) < 0.7, 0.0, 1.0))
-            solver = ExactZeros(BlockTridiagonalLU(block=block))
-            _, coupled = solver.init(lx.MatrixLinearOperator(jnp.asarray(M)), {})
-            assert isinstance(coupled, BandCoupling)
+            coupled = BandCoupling(*(part != 0.0 for part in _blocks(jnp.asarray(M), block)))
             dense = jnp.asarray(M != 0.0)
             coupled, dense = (coupled.T, dense.T) if transposed else (coupled, dense)
             np.testing.assert_array_equal(exact_zeros(coupled, b), exact_zeros(dense, b))
+
+
+def test_the_banded_solver_keeps_them_itself():
+    """A chain of 12 cells of two states, the second absent: its rows couple to each
+    other only, along the band. The rest is the dense solve's answer."""
+    rng = np.random.default_rng(3)
+    n = 24
+    absent = np.arange(n) % 2 == 1
+    near = np.abs(np.subtract.outer(np.arange(n), np.arange(n))) <= 2
+    M = np.where(near, rng.normal(size=(n, n)), 0.0)
+    M[np.ix_(absent, ~absent)] = 0.0
+    M += np.diag(np.where(absent, 0.01, 4.0))
+    b = np.where(absent, 0.0, rng.normal(size=n))
+    operator = lx.MatrixLinearOperator(jnp.asarray(M))
+    x = np.asarray(lx.linear_solve(operator, jnp.asarray(b), BlockTridiagonalLU(block=2)).value)
+    np.testing.assert_array_equal(x[absent], 0.0)
+    np.testing.assert_allclose(x, np.linalg.solve(M, b), rtol=0, atol=1e-9)
