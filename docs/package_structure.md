@@ -298,6 +298,7 @@ aquakin/
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
+│   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)
@@ -318,6 +319,7 @@ aquakin/
 │   │   ├── collapse.py              # collapse_diagnoser: a plant solve's collapsed step,
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
+│   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that

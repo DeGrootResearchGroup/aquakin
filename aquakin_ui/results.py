@@ -220,18 +220,34 @@ def _rank_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     )
 
 
+def _between(bounds) -> str:
+    """An interval as ``low to high``."""
+    low, high = bounds or (None, None)
+    return NO_VALUE if low is None or high is None else f"{fmt(low)} to {fmt(high)}"
+
+
 def _calibrate_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     """A calibration: the fitted parameters, how the fit ended and any estimated
     measurement error (its charts of fit and data come drawn)."""
     fitted = summary.get("fitted") or {}
     std = summary.get("std") or {}
     status = summary.get("std_status") or {}
+    interval = summary.get("interval_95") or {}  # none in an older or uncorrected fit
     if fitted:
         tables.append(
             _table(
                 "Fitted parameters",
-                ["parameter", "value", "standard deviation"],
-                [[n, fmt(v), status.get(n) or fmt(std.get(n))] for n, v in fitted.items()],
+                [
+                    "parameter",
+                    "value",
+                    "standard deviation",
+                    *(["95 % interval"] if interval else []),
+                ],
+                [
+                    [n, fmt(v), status.get(n) or fmt(std.get(n))]
+                    + ([NO_VALUE if n in status else _between(interval.get(n))] if interval else [])
+                    for n, v in fitted.items()
+                ],
             )
         )
     if summary:
