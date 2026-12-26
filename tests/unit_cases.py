@@ -49,6 +49,7 @@ from aquakin.plant import (
 from aquakin.study import read_results, run_study
 from aquakin.utils.unit_convert import conversion_factor
 from tests.helpers import held_solution
+from tests.jit_maps import release_compiled_programs
 from tests.model_variants import compiled
 from tests.unit_systems import DAY, DAYS, FREE, START, T_RUN, TRUE, UnitSystem
 
@@ -133,9 +134,15 @@ def grouped(systems_of: Callable) -> list:
 
 def disagreements(pairs, rtol: float) -> list[str]:
     """Where the answers of ``(case, system)`` pairs differ from the problem's as
-    written, in words (:func:`differences`)."""
-    return [f"{name} on {system.name}: {difference}" for name, system in pairs
-            for difference in differences(answer(name, DAY), answer(name, system), rtol)]
+    written, in words (:func:`differences`).
+
+    The programs the group compiled are dropped after it: other groups use few of
+    them, and kept to the end of the module they fill a worker's memory."""
+    try:
+        return [f"{name} on {system.name}: {difference}" for name, system in pairs
+                for difference in differences(answer(name, DAY), answer(name, system), rtol)]
+    finally:
+        release_compiled_programs()
 
 
 def registries() -> dict[str, tuple[list, dict, list]]:
