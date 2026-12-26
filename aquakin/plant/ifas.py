@@ -105,9 +105,10 @@ class _FilmCore:
     area_per_volume: float
     layer_fixed: jnp.ndarray
     advect_mask: np.ndarray | jnp.ndarray
-    lumped_tss_mask: np.ndarray | jnp.ndarray
     density_mask: np.ndarray | jnp.ndarray
-    carries_lumped_tss: bool
+    # The carried solids that the density does not count, and whether any exist.
+    uncounted_mask: np.ndarray | jnp.ndarray
+    carries_uncounted: bool
     layer_seed: np.ndarray | jnp.ndarray
 
 
@@ -176,16 +177,16 @@ class IFASUnit(
         a well-penetrated one cheaper. :meth:`layer_resolution` reads the achieved resolution back
         off a solved state.
     diffusivity : float or jnp.ndarray
-        Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day).
-        Scalar or per-species ``(n_species,)``; particulates never diffuse. A
+        Effective soluble diffusivity inside the biofilm ``D_eff`` (m^2/day,
+        whatever the plant's clock or the model's time unit). Scalar or per-species ``(n_species,)``; particulates never diffuse. A
         flowsheet spec holds a number: a per-species array is given from Python
         and cannot be saved.
     boundary_layer : float
         External boundary-layer thickness ``L_bl`` (m); the bulk<->surface
         mass-transfer coefficient is ``D_bl / L_bl``.
     boundary_diffusivity : float or jnp.ndarray, optional
-        Diffusivity in the (liquid) external boundary layer; ``None`` reuses
-        ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
+        Diffusivity in the (liquid) external boundary layer (m^2/day, as
+        ``diffusivity``); ``None`` reuses ``diffusivity`` (see :class:`~aquakin.integrate.biofilm.BiofilmReactor`).
         Like ``diffusivity``, a spec holds a number only.
     soluble_mask : jnp.ndarray, optional
         Boolean ``(n_species,)``: which species diffuse. Defaults to every
@@ -423,9 +424,9 @@ class IFASUnit(
             area_per_volume=area_per_volume,
             layer_fixed=layer_fixed,
             advect_mask=advect_mask,
-            lumped_tss_mask=advect_mask & lumped,
             density_mask=density_mask,
-            carries_lumped_tss=tss is not None and bool(jnp.any(advect_mask & lumped)),
+            uncounted_mask=advect_mask & ~density_mask,
+            carries_uncounted=bool(jnp.any(advect_mask & ~density_mask)),
             layer_seed=self._layer_seed(advect_mask, density_mask),
         )
         return core
@@ -520,16 +521,16 @@ class IFASUnit(
         return self._core.advect_mask
 
     @property
-    def _lumped_tss_mask(self) -> np.ndarray | jnp.ndarray:
-        return self._core.lumped_tss_mask
-
-    @property
     def _density_mask(self) -> np.ndarray | jnp.ndarray:
         return self._core.density_mask
 
     @property
-    def _carries_lumped_tss(self) -> bool:
-        return self._core.carries_lumped_tss
+    def _uncounted_mask(self) -> np.ndarray | jnp.ndarray:
+        return self._core.uncounted_mask
+
+    @property
+    def _carries_uncounted(self) -> bool:
+        return self._core.carries_uncounted
 
     @property
     def _n(self) -> int:
@@ -939,9 +940,13 @@ class IFASUnit(
         """Carry the attached species with the matrix: :func:`advection_transport`.
 
         The solids that make up the density are carried together, so the
-        limited scheme holds each face to their total. A lumped TSS state is
-        carried as well, but by its own call, so that it does not enter that
-        total: it weighs the same solids again.
+        limited scheme holds each face to their total. The attached solids the
+        density does not count (a lumped TSS state, which weighs the same solids
+        again, and those that carry no COD: organic nitrogen, polyphosphate,
+        metal solids) are carried as well, but by their own call, so that they
+        do not enter that total. Every species of ``_advect_mask`` must be moved
+        by one of the two calls: one that is not keeps its concentration while
+        the film's volume changes, and its mass appears or vanishes.
 
         Returns
         -------
@@ -962,11 +967,11 @@ class IFASUnit(
             )
 
         d_layers, surface_flux = carry(self._density_mask)
-        if not self._carries_lumped_tss:
+        if not self._carries_uncounted:
             return d_layers, surface_flux
         d_all, flux_all = carry(self._advect_mask)
-        lumped = self._lumped_tss_mask
-        return d_layers + d_all * lumped[None, :], surface_flux + flux_all * lumped
+        rest = self._uncounted_mask
+        return d_layers + d_all * rest[None, :], surface_flux + flux_all * rest
 
 
 # An MBBR is an IFAS tank operated without significant suspended sludge (the bulk

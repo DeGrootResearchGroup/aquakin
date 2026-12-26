@@ -67,6 +67,7 @@ GUIDE_PAGES = [
     "docs/model_chemistry.md",
     "docs/adding_models.md",
     "docs/model_catalog.md",
+    "docs/parameter_sets.md",
     "docs/model_validation.md",
     "docs/vv_asm1.md",
     "docs/vv_asm1_ammonia_limitation.md",
@@ -87,6 +88,7 @@ GUIDE_PAGES = [
     "docs/vv_ozone_bromate.md",
     "docs/vv_wats_sewer.md",
     "docs/public_api.md",
+    "docs/upgrading.md",
 ]
 
 # Pages whose examples take minutes (whole-plant solves, multistart fits).

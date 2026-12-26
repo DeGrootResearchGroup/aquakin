@@ -21,7 +21,7 @@ from aquakin.schema.model_spec import PriorSpec
 from tests.decay_fits import A0 as DECAY_A0
 from tests.decay_fits import SIGMA as DECAY_SIGMA
 from tests.decay_fits import K as DECAY_K
-from tests.helpers import FORWARD_MODE_MAX_STEPS
+from tests.helpers import FORWARD_MODE_MAX_STEPS, SECONDS_PER_DAY
 
 # ---------- transform roundtrips ----------
 
@@ -629,7 +629,7 @@ def test_laplace_dtmax_keeps_a_biofilm_reactors_geometry(simple_model):
         n_layers=2,
         thickness=1e-3,
         area_per_volume=100.0,
-        diffusivity=1e-3,
+        diffusivity=1e-3 * SECONDS_PER_DAY,
         boundary_layer=1e-4,
     )
     C0 = jnp.zeros((reactor.n_layers + 1, simple_model.n_species)).at[0, 0].set(1.0)

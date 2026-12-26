@@ -730,6 +730,17 @@ def native_time_factor(model_time_unit, requested_unit) -> float:
     return _TIME_UNIT_SECONDS[requested_unit] / _TIME_UNIT_SECONDS[model_time_unit]
 
 
+def native_units_per_day(time_unit: str | None) -> float:
+    """How many ``time_unit`` there are in a day (24 for hours).
+
+    Dividing a quantity stated per day (a diffusivity in m2/d, a flow in m3/d)
+    by it puts the quantity on ``time_unit``; multiplying a rate per
+    ``time_unit`` by it gives the rate per day. 1 for a model or plant with no
+    time unit, which has no day to convert to.
+    """
+    return 1.0 if time_unit is None else native_time_factor(time_unit, "d")
+
+
 def to_native_time(model_time_unit, requested_unit, t_span, t_eval):
     """Scale ``(t_span, t_eval)`` from ``requested_unit`` into native time.
 
@@ -968,6 +979,50 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.factormax = integrator.factormax
     reactor.solver = reactor._configured_solver = configured_solver(integrator)
     reactor.atol_reference_scale = None
+
+
+_Built = TypeVar("_Built", bound=Callable)
+
+
+def names_moved_settings(build: _Built) -> _Built:
+    """Decorate a function that takes ``settings=`` to name it in the error for
+    a solver setting given on its own.
+
+    Up to aquakin 0.4.0 each reactor took ``rtol``, ``atol``, ``integrator``
+    and ``diff`` directly. The ``TypeError`` Python raises for one of them now
+    says only that it is unexpected; this one says where it goes.
+
+    Parameters
+    ----------
+    build : callable
+        A reactor's ``__init__``, or a function that builds one.
+
+    Returns
+    -------
+    callable
+        ``build``, with its signature.
+
+    Raises
+    ------
+    TypeError
+        From the decorated callable, when a field of :class:`SolverSettings` is
+        given as a keyword of its own.
+    """
+    moved = [f.name for f in dataclasses.fields(SolverSettings)]
+
+    @functools.wraps(build)
+    def checked(*args, **kwargs):
+        given = [name for name in moved if name in kwargs]
+        if given:
+            name = type(args[0]).__name__ if build.__name__ == "__init__" else build.__name__
+            example = ", ".join(f"{setting}=..." for setting in given)
+            raise TypeError(
+                f"{name}() takes {', '.join(given)} in settings=SolverSettings(...): "
+                f"pass settings=aquakin.SolverSettings({example})."
+            )
+        return build(*args, **kwargs)
+
+    return checked  # type: ignore[return-value]  # wraps() keeps build's signature
 
 
 def validate_C0_params(model, C0, params):

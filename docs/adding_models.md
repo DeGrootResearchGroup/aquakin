@@ -422,6 +422,42 @@ inherit it with `extends:` instead of copying it; see
 [Inheriting a model](model_format.md#inheriting-a-model-extends). The
 [Model catalogue](model_catalog.md) lists what is available.
 
+### Aerating a batch
+
+A reactor has no aeration setting, so oxygen transfer is a reaction added to the
+model, here to ASM1 with a `kLa` and a saturation concentration as parameters (a
+plant's tanks take [`Aeration`](plant_control.md) instead):
+
+```yaml
+# asm1_aerated.yaml
+model:
+  name: asm1_aerated
+  extends: asm1
+parameters:
+  kLa: {value: 240.0, units: "1/d"}
+  SO_sat: {value: 8.0, units: "g_O2/m3"}
+reactions:
+  - name: aeration
+    rate: "kLa * (SO_sat - [SO])"
+    stoichiometry: {SO: 1}
+    conservation_acknowledged: {COD: "oxygen enters from the air"}
+```
+
+```python
+aerated = aquakin.load_model_from_file("asm1_aerated.yaml")
+batch = aquakin.BatchReactor(aerated, aerated.default_conditions())
+C0_air = aerated.concentrations({"SS": 60.0, "SNH": 25.0, "XB_H": 500.0, "XB_A": 80.0, "SO": 2.0})
+air_sol = batch.solve(C0_air, t_span=(0.0, 0.05))
+print(f"oxygen after 0.05 d: {air_sol.final_named(['SO'])['SO']:.1f} g O2/m³")
+# oxygen after 0.05 d: 2.1 g O2/m³
+```
+
+% invisible-code-block: python
+%     assert f"{air_sol.final_named(['SO'])['SO']:.1f}" == "2.1"
+
+To hold the oxygen at a value instead, write that value for `SO_sat` and a large
+`kLa` (1e5 /d).
+
 ## Contributing a model to aquakin
 
 A model that others would use can be added to the shipped set:

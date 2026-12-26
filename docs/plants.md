@@ -249,13 +249,13 @@ print("converged:", root.converged, "by", root.method, "in", root.iterations, "i
 %     assert bool(root.converged) and root.method == "ptc" and root.iterations == 32
 
 Use `steady_state()` for sweeps and gradients, and `run_to_steady_state()` when
-you also want to know how long the plant takes to settle (`ss.time`).
-`ss.solution` is that forward solve, saved at its last time only. `root.method`
-says how the state was found: `"ptc"`, or `"ptc->forward"` when PTC did not
-converge and `steady_state()` fell back to integrating forward, with the
-influent held at its value at `influent_time` as PTC holds it. The fallback
-stops on the same scaled-residual test, with the `tol` and `scale_floor` you
-passed, and reports `converged` only when `root.residual` meets that `tol`;
+you also want the time to settle (`ss.time`); `ss.solution` is that solve's last
+time. To [evaluate `root`](plant_evaluation.md#what-it-reports), make it a solution.
+`root.method` says how the state was found: `"ptc"`, or `"ptc->forward"` when
+PTC did not converge and `steady_state()` integrated forward instead, with the
+influent held at its value at `influent_time` as PTC holds it. That run stops on
+the same scaled-residual test, with the `tol` and `scale_floor` you passed, and
+reports `converged` only when `root.residual` meets that `tol`;
 options for the forward run go in `fallback_kwargs`.
 
 Both methods report and stop on `residual`, the scaled residual
