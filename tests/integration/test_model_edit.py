@@ -368,10 +368,7 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     target = bsm1_project.parent / "models" / "asm1_bsm1.yaml"
     units = [u for u, e in spec["units"].items() if e.get("model") == "asm1"]
     assert planned == {"model": "asm1_bsm1", "model_file": str(target), "units": units,
-                       # The project loads asm1 with the benchmark's set, bA among it.
-                       "warning": "The flowsheet loads the model with the parameter set 'bsm', "
-                       "which gives bA its own value; the edited value will not be used there.",
-                       "references": [], "spec": None}
+                       "warning": None, "references": [], "spec": None}
     assert not target.exists() and bsm1_project.read_bytes() == before
 
     saved = save_model_edits(spec, bsm1_project, model="asm1", edits=edits, name="asm1_bsm1")
@@ -386,6 +383,8 @@ def test_a_shipped_model_is_saved_as_a_project_model_that_extends_it(bsm1_projec
     assert written["models"]["asm1_bsm1"]["source"] == "models/asm1_bsm1.yaml"
     assert all(written["units"][u]["model"] == "asm1_bsm1" for u in units)
     assert len(units) == 10
+    # The project loads asm1 with the benchmark's set, which gives bA a value.
+    assert written["models"]["asm1_bsm1"]["parameters"] == {"bA": 0.06}
 
     edited = aquakin.load_model_from_file(target)
     assert float(edited.default_parameters()[edited.param_index["k2"]]) == 1.5
@@ -1441,7 +1440,8 @@ def test_an_edited_value_of_a_reactions_own_parameter_is_the_one_the_plant_runs(
 
 def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_project):
     """The flowsheet's own values go on top of a set's, so an edit of one takes
-    effect; an edit of a value only the set gives does not, and that is said."""
+    effect, and so does an edit of a value only the set gives, which becomes the
+    flowsheet's own (#1980)."""
     write_benchmark_values_as_own(bsm1_project)
     spec = load_spec_file(bsm1_project)
     ref = spec["models"]["asm1"]
@@ -1452,8 +1452,8 @@ def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_p
         edits={"parameters": {"muA": {"value": "0.4"}, "muH": {"value": "5"}}},
     )
     assert _plant_value(bsm1_project, "mine.muA") == 0.4
-    assert "gives muH its own value" in out["warning"]
-    assert _plant_value(bsm1_project, "mine.muH") == 4.0
+    assert out["warning"] is None
+    assert _plant_value(bsm1_project, "mine.muH") == 5.0
 
 
 def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):
