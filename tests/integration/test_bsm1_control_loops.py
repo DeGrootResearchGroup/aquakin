@@ -11,9 +11,10 @@ import math
 import numpy as np
 import pytest
 
+import aquakin
 from aquakin.plant import Aeration, NoiseRecord, Plant
 from aquakin.plant.bsm import bsm1_do_aeration, build_bsm1_closed_loop
-from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
+from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG, _loop_nitrate
 from aquakin.plant.mixer import SetpointSplitter
 
 
@@ -154,6 +155,47 @@ def test_the_nitrate_loop_holds_nitrite_plus_nitrate(nox_loop):
     raised = params.at[nox_loop.parameter_index("nitrate_control.setpoint")].set(nox + 1.0)
     assert float(nox_loop.signals_at(0.0, y, raised)["bsm1_Qa"]) == pytest.approx(28500.0, rel=1e-9)
     assert nox_loop.units["nitrate_control"].species_read("measured") == {"SNO2", "SNO3"}
+
+
+@pytest.mark.parametrize("name, held", [
+    ("asm1", "SNO"), ("asm1_ammonia_limitation", "SNO"), ("asm3", "SNOX"),
+    ("asmn_n2o", "NOx"), ("asm3_2step_n2o_nhx", "NOx"),
+])
+def test_the_loop_holds_the_models_nitrate_plus_nitrite_by_default(name, held):
+    """``SNO`` is nitric oxide in ``asmn_n2o``, so the name alone cannot choose."""
+    model = aquakin.load_model(name)
+    oxygen = next(s for s in ("SO", "SO2") if s in model.species_index)
+    air = {f"tank{i}": Aeration(kla=240.0, species=oxygen) for i in (3, 4)}
+    air["tank5"] = bsm1_do_aeration(species=oxygen)
+    plant = build_bsm1_closed_loop(model, aeration=air, use_takacs=False)
+    assert plant.units["nitrate_control"].measured_species == held
+    y = plant.initial_state()
+    tank2 = plant.named_state(y)["tank2"]
+    nox = sum(v for s, v in tank2.items() if s in {"SNO3", "SNO2", "SNOX"} or s == held)
+    raised = plant.parameter_values({"nitrate_control.setpoint": nox + 1.0})
+    assert float(plant.signals_at(0.0, y, raised)["bsm1_Qa"]) == pytest.approx(28500.0, rel=1e-9)
+
+
+@pytest.mark.parametrize("sensors", ["ideal", "benchmark"])
+def test_the_default_on_asm1_is_the_loop_on_sno(asm1, sensors):
+    named, default = (
+        _fed(asm1, build_bsm1_closed_loop(asm1, sensors=sensors, **given))
+        for given in ({"nitrate_species": "SNO"}, {})
+    )
+    assert default.to_spec() == named.to_spec()
+    y = named.initial_state()
+    np.testing.assert_array_equal(np.asarray(default.derivative(y)), np.asarray(named.derivative(y)))
+
+
+def test_a_nitrogen_gas_is_refused_as_the_nitrate(asmn_n2o):
+    message = r"nitrate_species='SNO': in model 'asmn_n2o' that is a nitrogen gas .*Nitric oxide.*'NOx'"
+    with pytest.raises(ValueError, match=message):
+        build_bsm1_closed_loop(asmn_n2o, nitrate_species="SNO", use_takacs=False)
+
+
+def test_a_model_that_declares_no_nitrogen_forms_is_read_by_asm1s_name(simple_model):
+    assert _loop_nitrate(simple_model, None) == "SNO"
+    assert _loop_nitrate(simple_model, "A") == "A"
 
 
 def test_the_nox_loop_round_trips_its_spec(nox_loop):
