@@ -196,7 +196,7 @@ def forward_sensitivities(s):
     return {"S": S / s.native_per_day, "result": result.S / s.native_per_day}
 
 
-@case("sensitivity")
+@case("sensitivity", slow=True)
 def scalar_sensitivity(s):
     result = aquakin.sensitivity(
         _batch(s), C0, s.params(), lambda sol: sol.C_named("S")[-1], t_span=_span(s),
@@ -456,7 +456,7 @@ def plant_sensitivity(s):
     return {"S": np.asarray(S) / s.native_per_day}
 
 
-@case("Plant.dynamic_sensitivity", plant=True)
+@case("Plant.dynamic_sensitivity", plant=True, slow=True)
 def plant_output_sensitivity(s):
     D = _tank(s).dynamic_sensitivity(_plant_params(s), output_fn=_outlet, wrt=_names(s),
                                      mode="reverse", **_SOLVE, **_window(s), **s.in_unit)
@@ -469,7 +469,7 @@ def plant_steady_sensitivity(s):
     return {"S": np.asarray(S) / s.native_per_day}
 
 
-@case("Plant.adjoint_trajectory", plant=True)
+@case("Plant.adjoint_trajectory", plant=True, slow=True)
 def plant_adjoint_trajectory(s):
     a = _tank(s).adjoint_trajectory(("tank", "S"), params=_plant_params(s), **_window(s), **_SOLVE,
                                     **s.in_unit)
@@ -532,7 +532,7 @@ def plant_screens(s):
     return {"moving": moving.sobol_total_bound, "steady": steady.sobol_total_bound}
 
 
-@case("storage_report", plant=True)
+@case("storage_report", plant=True, slow=True)
 def storage_volume(s):
     """A batch reactor fed from a holding volume that overflows at first."""
     clock = s.written
@@ -805,7 +805,8 @@ def study_simulate(s):
     out = _study(s, "run", kind="simulate", streams=["effluent"], parameters=_start(s),
                  time={"t_span": [0.0, float(t[-1])], "t_eval": t.tolist()})
     table = read_results(out.parent, "streams")
-    cols = {k.rpartition(".")[2]: np.asarray(v) for k, v in table["columns"].items()}
+    cols = {k.removeprefix("effluent."): np.asarray(v) for k, v in table["columns"].items()
+            if k.startswith("effluent.")}  # the table holds the feed's too
     cols["Q"] = cols["Q"] * s.plant_per_day
     return {"t": np.asarray(table["t"]) / s.plant_per_day, **cols}
 
@@ -816,7 +817,8 @@ def study_profile(s):
                  sigma=list(SIGMA), use_priors=False, parameters=_start(s), profile=_names(s)[0],
                  grid=[float(s.rate(v)) for v in (1.5, 1.8, 2.1)],
                  table=("t,effluent.S,effluent.NH", s.plant_times(DAYS)))
-    return {"mle": s.per_day_of(_read_yaml(out / "profile.yaml")["mle"])}
+    curve = np.loadtxt(out / "profile.csv", delimiter=",", skiprows=1)
+    return {"mle": s.per_day_of(_read_yaml(out / "profile.yaml")["mle"]), "loss": curve[:, 1]}
 
 
 # --- the public names -------------------------------------------------------------

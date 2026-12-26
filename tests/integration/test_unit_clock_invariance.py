@@ -151,10 +151,16 @@ def _hour_systems(case):
     return [s for s in systems if case.day_plant is None or s.clock == "d"]
 
 
+def _marks(case, system):
+    """A plant's third system (its model written per hour too) compiles a second
+    plant for much the same comparison, so it runs in the slow tier."""
+    return [pytest.mark.slow] if case.slow or (case.plant and system is HOUR_MODEL) else []
+
+
 @pytest.mark.parametrize(
     ("name", "system"),
     [
-        pytest.param(name, s, id=f"{name}-{s.name}", marks=[pytest.mark.slow] if case.slow else [])
+        pytest.param(name, s, id=f"{name}-{s.name}", marks=_marks(case, s))
         for name, case in unit_cases.CASES.items()
         for s in _hour_systems(case)
     ],

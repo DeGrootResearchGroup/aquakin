@@ -2,7 +2,7 @@
 public calculation depends on the units its input is written in (#1985).
 
 :data:`TWO_STAGE` is a model made to show a units fault: a growth rate corrected
-for temperature and saturating in its substrate, a first-order decay, species in
+for temperature and saturating in both nutrients, two first-order losses, species in
 two currencies (g COD and g N), and every coefficient relating them a parameter
 with its unit declared. :data:`T_RUN` is not its reference temperature, and no
 value used is a default.
@@ -44,11 +44,12 @@ TWO_STAGE = {
     "conditions": [{"name": "T", "description": "Temperature", "units": "K", "default": 293.15}],
     "reactions": [
         {"name": "growth", "description": "Growth on S and NH",
-         "rate": "mu * [S] / (K_S + [S]) * [X]",
+         "rate": "mu * [S] / (K_S + [S]) * [NH] / (K_N + [NH]) * [X]",
          "parameters": {
              "mu": {"value": 1.5, "units": "1/d", "bounds": [0.05, 20.0],
                     "temperature": {"theta": 1.07, "ref_T": 293.15}},
              "K_S": {"value": 8.0, "units": "g_COD/m3", "bounds": [0.5, 100.0]},
+             "K_N": {"value": 1.5, "units": "g_N/m3", "bounds": [0.05, 20.0]},
              "Y": {"value": 0.6, "units": "g_COD/g_COD"},
              "i_N": {"value": 0.08, "units": "g_N/g_COD"}},
          "stoichiometry": {"S": "-1 / Y", "NH": "-i_N", "X": 1}},
@@ -58,6 +59,11 @@ TWO_STAGE = {
              "b": {"value": 0.3, "units": "1/d", "bounds": [0.01, 5.0]},
              "i_NX": {"value": 0.05, "units": "g_N/g_COD"}},
          "stoichiometry": {"X": -1, "NH": "i_NX"}},
+        # Never fitted, so a fit made with it misread cannot make up for it.
+        {"name": "loss", "description": "Loss of ammonia",
+         "rate": "k_loss * [NH]",
+         "parameters": {"k_loss": {"value": 0.25, "units": "1/d", "bounds": [0.01, 5.0]}},
+         "stoichiometry": {"NH": -1}},
     ],
 }
 
