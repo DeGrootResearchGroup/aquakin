@@ -542,6 +542,10 @@ Required before the release (26 December):
   design when all samples start late in the window. The second fault is older.
 - #2070: the owner wants the fix in 0.7.0. Take it off the limits below when it
   merges.
+- **Undecided:** #2148. The default solver can hold a used-up substrate at zero after
+  its supply returns, when a half-saturation is far below `atol`. 0.6.0 does it too.
+  Whether it blocks the release depends on whether the shipped N2O models are
+  affected at their default settings. If it does not, it joins the limits below.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
   correction to `2052.changed.md` (after #2121).
 - A warning when a plant is solved with a model whose rates are on two clocks
