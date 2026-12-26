@@ -56,6 +56,8 @@ steps. The main causes, and what to do:
   (`K` or `degC`), and `uv_h2o2` now needs a `pH` condition.
   One with nitrate, N₂, or dissolved hydrogen or methane must declare
   `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong.
+  Its COD, TKN, TN and TP channels are in g/m³ even for species in kg, so data in
+  kg must be converted.
 - **Your own plant units** must declare `state_layout()` and
   `compartment_volumes()` (see Removed), and be dataclasses or copyable.
 
@@ -500,7 +502,7 @@ frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
-#2061 and #2063.
+#2063 and #2066.
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
 
