@@ -30,6 +30,7 @@ from aquakin.plant.spec import check_spec
 from aquakin.schema.loader import load_model_from_file
 from aquakin.schema.model_spec import ModelFileWarning
 from tests.helpers import held_solution
+from tests.one_unit_plants import CASES, catalogue_kinds, one_unit_plant
 
 
 def left_out(model):
@@ -291,6 +292,52 @@ def test_agreeing_readings_are_not_noted(asm3):
     settings = EvaluationSettings(limits=(TSS_LIMIT,))
     evaluation = plant.evaluate(_held(plant, XI=1000.0, XSS=750.0), settings=settings)
     assert _solids_notes(evaluation) == [] and evaluation.compliant
+
+
+ASM3_SOLIDS = ["XI", "XS", "XH", "XSTO", "XA", "XSS"]
+#: Where a case's settings, or their defaults, name ASM1 species: ASM3's.
+ASM3_NAMES = {
+    "activated_sludge_tank": {
+        "zones": [{"name": "anox", "volume": 1000.0}, {"name": "aer", "volume": 2000.0}],
+    },
+    "clarifier": {"particulate_species": ASM3_SOLIDS},
+    "ideal_clarifier": {"particulate_species": ASM3_SOLIDS},
+    "primary_clarifier": {"settling_species": ASM3_SOLIDS},
+    "thickener": {"settling_species": ASM3_SOLIDS, "tss_species": ASM3_SOLIDS[:-1]},
+    "pi_controller": {"measured_species": "SO2"},
+    "sensor": {"measured": "SNOX"},
+    "expression_controller": {"law": "clip(offset + Kp*([SNH4] - sp), 0, 240)"},
+    "dosing": {"reagent": {"model": "asm3", "label": "carbon", "composition": {"SS": 4e5}}},
+}
+#: The catalogue kinds an ASM3 plant can hold, and those that are reactors.
+ASM3_KINDS = [k for k in catalogue_kinds() if CASES[k].get("model", "asm1") == "asm1"]
+REACTORS = {"activated_sludge_tank", "cstr", "ifas", "mbr", "sbr"}
+
+
+@pytest.mark.parametrize("kind", ASM3_KINDS)
+def test_every_unit_kind_is_evaluated_and_a_reactor_is_read_by_its_liquid(kind):
+    """A unit's state may hold more than its liquid (a membrane's fouling, a
+    biofilm, a volume and a settler). Every liquid here holds 1000 g/m³ of XI
+    (750 of TSS) and a solids state of -800, so a reactor's note says those."""
+    settings = {**CASES[kind], **ASM3_NAMES.get(kind, {})}
+    if "model" in settings:
+        settings["model"] = "asm3"
+    plant = one_unit_plant(kind, settings=settings).plant
+    plant.check()
+    liquid = {"XI": 1000.0, "XSS": -800.0}
+    overrides = {}
+    for name in plant.units:
+        if name in plant.activated_sludge_reactors(require_volume=False):
+            model = plant.units[name].model
+            state = plant.units[name].initial_state()
+            C = model.concentrations(liquid, base="zero")
+            overrides[name] = state.at[: model.n_species].set(C)
+    solution = held_solution(plant, 3, y0=plant.initial_state(overrides=overrides))
+    notes = _solids_notes(plant.evaluate(solution))
+    assert (kind in REACTORS) == any(n[0] == "u" for n in overrides)
+    if overrides:
+        (note,) = notes
+        assert re.search(r"-800 and 750 g/m³ in unit '(u|buffer|sink_)", note), note
 
 
 T = np.linspace(0.0, 2.0, 5)

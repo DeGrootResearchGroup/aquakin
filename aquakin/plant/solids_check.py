@@ -40,7 +40,7 @@ from aquakin.plant._constants import (
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.metrics import time_average
-from aquakin.plant.units import ReagentDosingUnit
+from aquakin.plant.units import ReagentDosingUnit, stream_model
 from aquakin.utils.unit_convert import names_element_mass
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -230,9 +230,13 @@ def solids_notes(
         C = time_average(Q[:, None] * effluent.C, t) / flow
         readings.append((effluent.model, "in the effluent", C))
     if solution is not None:
-        for name in plant.activated_sludge_reactors(require_volume=False):
-            C = time_average(solution.unit_state(name), t)
-            readings.append((plant.units[name].model, f"in unit '{name}'", C))
+        # A reactor's state leads with its liquid; what follows (a membrane's fouling,
+        # a biofilm, a volume and settler) is not a concentration.
+        reactors = plant.activated_sludge_reactors(require_volume=False)
+        for name in [n for n in reactors if plant._is_concentration_unit(plant.units[n])]:
+            model = stream_model(plant.units[name], name, "weigh its solids")
+            liquid = solution.unit_state(name)[:, : model.n_species]
+            readings.append((model, f"in unit '{name}'", time_average(liquid, t)))
 
     notes = []
     for model in {id(m): m for m, _, _ in readings}.values():

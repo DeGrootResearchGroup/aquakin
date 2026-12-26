@@ -156,8 +156,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The solve cache resets the plant's per-structure caches and flags, and
     # settles the structure (derived controllers, evaluation order) once.
     # A solution is read at the vector it was solved with, a given one padded first.
-    # The missing-solids check asks each of the plant's models what its TSS leaves out.
-    "plant/solids_check.py": frozenset({"_ordered_models"}),
+    # The missing-solids check asks each of the plant's models what its TSS leaves out,
+    # and reads the liquid of the units whose state leads with it.
+    "plant/solids_check.py": frozenset({"_is_concentration_unit", "_ordered_models"}),
     "plant/solution_parameters.py": frozenset({"_coerce_params"}),
     "plant/solve_cache.py": frozenset(
         {
