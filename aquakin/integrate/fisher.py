@@ -40,7 +40,7 @@ from aquakin.integrate._common import (
     reactor_settings_key,
     with_adjoint,
 )
-from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS
+from aquakin.integrate._config import DTMAX_REACTOR_SETTINGS, on_inlet_clock
 from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _null_inverse
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
@@ -671,7 +671,9 @@ class _FisherSetup:
                         f"positive in C0; got {pools.tolist()}."
                     )
             self.sources.append(rctr)
-            self.reactors.append(with_adjoint(rctr, forward_adjoint()))
+            self.reactors.append(
+                on_inlet_clock(with_adjoint(rctr, forward_adjoint()), ex.time_unit)
+            )
             self.obs_idx.append(jnp.asarray([model.species_index[s] for s in obs], dtype=int))
             self.obs_fn.append(ex.observation_fn)
             sig, keep, sigma_div = _experiment_noise(e, ex, model, obs, tobs.shape[0], n_out)

@@ -276,21 +276,25 @@ A **profile likelihood** checks one unknown without assuming the objective is
 quadratic. It fixes the unknown at a series of values and, at each, refits all
 the others. The result is the best objective attainable at each fixed value.
 The 95 % confidence interval is the range where the profile rises less than
-1.92 above its minimum.
+1.92 above its minimum (more with few data and an estimated noise level, as
+below).
 
 The 1.92 comes from the likelihood-ratio test. When one unknown is fixed at its
 true value and the others are refitted, twice the rise in the negative
 log-likelihood approximately follows a χ² distribution with one degree of
 freedom. The 95 % point of that distribution is 3.84, and the objective is the
 negative log-likelihood itself, so the threshold on the profile is half of
-3.84, 1.92. The χ² result is asymptotic (it holds as the data grow), so the
-interval is an approximation too, but one that follows a skewed or one-sided
+3.84, 1.92. The χ² result is asymptotic (it holds as the data grow). When the
+noise level is estimated from few data, `profile_likelihood` raises the threshold
+to match the degrees of freedom left
+([profile likelihood](fit_uncertainty.md#profile-likelihood)). The interval is
+still an approximation for a nonlinear model, but one that follows a skewed or one-sided
 uncertainty where the Laplace interval cannot.
 
 A profile close to a parabola, with an interval close to the Laplace one, says
 the Laplace uncertainty can be trusted. A profile that is flat on one side, or
 much wider than the Laplace interval, shows that the local approximation is
-not. A profile that stays below 1.92 out to the edge of every reasonable value
+not. A profile that stays below the threshold out to the edge of every reasonable value
 shows a parameter the data do not bound on that side.
 
 ## Which interval to report
@@ -304,8 +308,8 @@ shows a parameter the data do not bound on that side.
 With few data and an estimated noise level, the Laplace interval must use the
 degrees of freedom the fit reports
 ([small data sets](fit_uncertainty.md#small-data-sets)); with several outputs it
-is then still approximate. The profile's default threshold, 1.92, holds for a
-known σ or many data.
+is then still approximate, and so is the profile's. `result.intervals()` and
+`profile_likelihood` do both by default.
 
 State which one you report, with the noise model (known σ or estimated) and
 any priors, since all three depend on them. For a rate fitted in log space

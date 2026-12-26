@@ -445,6 +445,8 @@ class Plant:
             raise ValueError(f"Influent '{name}' already added")
         to = self.influent_endpoint if to is None else to
         to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
+        # An edit since it was built (``series.Q = ...``) is the feed's own.
+        series.recheck()
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
         self._influents_put[name] = self.influents[name]

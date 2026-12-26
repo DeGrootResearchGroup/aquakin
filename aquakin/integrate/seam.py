@@ -78,6 +78,7 @@ from aquakin.integrate.experiment_design import (
 from aquakin.integrate.fisher import _information_priors, _observation_noise
 from aquakin.integrate.global_sensitivity import _dgsm_aggregate, _validate_dgsm_ranges
 from aquakin.integrate.profile import (
+    _FULL_LAPLACE,
     _check_profile_args,
     _cold_starts,
     _Forwardable,
@@ -86,9 +87,11 @@ from aquakin.integrate.profile import (
     _PointProgress,
     _profile_result,
     _profile_sweep,
+    _threshold,
 )
 
 __all__ = [
+    "_FULL_LAPLACE",
     "_LARGER_IS_BETTER",
     "_TIME_UNIT_SECONDS",
     "_CalibrationProblem",
@@ -147,5 +150,6 @@ __all__ = [
     "_sigma_per_dataset",
     "_simplex_pools",
     "_subset_indices",
+    "_threshold",
     "_validate_dgsm_ranges",
 ]

@@ -170,7 +170,7 @@ def test_plant_stream_in_requested_units(cstr_run):
     np.testing.assert_allclose(df["A"].to_numpy(), 1e3 * A, rtol=1e-7)
     np.testing.assert_allclose(df["Q"].to_numpy(), 10.0)  # flow is left alone
     csv = effluent.to_csv(units="mmol/L")
-    assert csv.splitlines()[0] == "t [s],Q,A [mmol/L],B [mmol/L]"
+    assert csv.splitlines()[0] == "t [s],Q [m3/s],A [mmol/L],B [mmol/L]"
 
 
 class _Clock:

@@ -70,7 +70,7 @@ INFLUENT_TP = 7.3
 #:   Table 5's totals hold.
 #: - ``AUTHORS_SIMULATION``, compared with the authors' simulation (Table 8):
 #:   ammonium 51 and phosphate 7.3 with the organics' N and P on top (about 64 g
-#:   N/m3 and 11.5 g P/m3). **Inferred**: Fig. 3 plots the influent at 51 and 7.3,
+#:   N/m3 and 11.5 g P/m3 at ``asm2d_tud``'s contents). **Inferred**: Fig. 3 plots the influent at 51 and 7.3,
 #:   and its next point is the mix with the return flow at those values; the
 #:   paper does not state it.
 #: - ``GUIDELINE``: the totals less the organics' N and P, as the Dutch

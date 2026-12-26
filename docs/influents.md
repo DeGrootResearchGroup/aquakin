@@ -78,7 +78,7 @@ columns of its own naming ([A feed from laboratory
 measurements](#a-feed-from-laboratory-measurements)). `read_influent_csv` also
 reads a stream saved with `StreamSeries.to_csv`, so a plant's effluent can feed
 another plant, its temperature included: its columns are read by name, in the units its header states
-(`t [h]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
+(`t [h]`, `Q [m3/d]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
 the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
 what the columns are with `column_order=` or `column_map=`. So is one that names
@@ -111,8 +111,13 @@ in `aquakin.core.time_expr.FUNCTIONS` (`sin`, `cos`, `tan`, `exp`, `log`,
 `log10`, `sqrt`, `abs`, `floor`, `min`, `max`, `mod`, `clip`, `step`). They are
 evaluated inside the solve, so a run driven by one still differentiates.
 
-There is no `if`: a value that switches uses `step` or `clip`, which stay
-differentiable. A wastage pump that steps up for half the year is
+There is no `if`: a value that switches uses `step` or `clip`. A solve driven by
+one still differentiates by the plant's other parameters, but not by a constant
+that sets when a `step` switches (`t_on` in `step(t - t_on)`): moving a switch
+moves a jump, which the gradient leaves out. Fits, Fisher information and
+sensitivities refuse such a parameter by name; a `jax.grad` of your own over
+`params` reads 0 for it. Profile it (`aquakin.plant.plant_profile_likelihood`),
+or write the switch smoothly (`1/(1 + exp(-(t - t_on)/0.01))`). A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
 A solve ends a step on every time a `step` switches when its argument is a

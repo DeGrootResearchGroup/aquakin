@@ -765,6 +765,19 @@ class SwitchingSetpointUnit(Protocol):
 
 
 @runtime_checkable
+class SwitchConstantUnit(Protocol):
+    """A unit with named constants that set when a ``step`` call switches.
+
+    ``switch_constants()`` names them. The derivative of a solve by such a
+    constant would need the jump that moves with the switch, which no
+    sensitivity route carries, so a fit or a sensitivity refuses the parameter
+    ``"<unit>.<constant>"`` (:mod:`aquakin.plant.switch_constants`).
+    """
+
+    def switch_constants(self) -> frozenset[str]: ...
+
+
+@runtime_checkable
 class SignalFlowUnit(Protocol):
     """A unit whose flow rule reads the control-signal bus: a pump whose flow
     follows a controller (a recycle pump on a nitrate loop).

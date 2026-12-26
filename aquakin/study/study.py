@@ -42,6 +42,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
+from aquakin.integrate.calibration.noise import PROFILE_RISE_95
 from aquakin.integrate.calibration.problem import default_t_span
 from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
@@ -379,7 +380,8 @@ class _Study(BaseModel):
     # profile
     profile: str | None = None
     grid: _Grid | list[float] | None = None
-    delta: float = 1.92
+    # The rise that bounds the interval; left out, the 95 % one of the fit.
+    delta: float | None = None
     # rank
     candidates: list[_Candidate] = []
     base: _Candidate | None = None
@@ -710,8 +712,7 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where} has no 'study:' section")
     settings = data["study"]
     if isinstance(settings, dict) and "use_priors" not in settings and takes_use_priors(settings):
-        # Written when the setting defaulted to on: it keeps the meaning it had.
-        settings = {**settings, "use_priors": LEGACY_USE_PRIORS}
+        settings = {**settings, "use_priors": _unstated_use_priors(folder)}
     try:
         study = _Study.model_validate(settings)
     except ValidationError as exc:
@@ -722,6 +723,23 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where}:\n  " + "\n  ".join(lines)) from None
     _check_kind(study, where)
     return study
+
+
+def _unstated_use_priors(folder: Path) -> bool:
+    """What a fitting study's file means when it has no ``use_priors``.
+
+    Off, unless the study was already run when the setting defaulted to on: it
+    then keeps the meaning its results have. Every run since records the value it
+    used, so a run record without one is from before, and a study run again keeps
+    what it had. A record that cannot be read was cut short by an older aquakin.
+    """
+    try:
+        run = _read_yaml(folder / RUN_FILE)
+    except StudyError:
+        return LEGACY_USE_PRIORS
+    if run is None:
+        return False
+    return bool(run.get("use_priors", LEGACY_USE_PRIORS))
 
 
 def _folder(path) -> Path:
@@ -746,6 +764,10 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
         del settings["integrator"]
     if settings["reactor"] is not None and settings["reactor"]["parameter_set"] is None:
         del settings["reactor"]["parameter_set"]  # likewise
+    if settings["delta"] is None and not (study.kind == "profile" and study.estimate_sigma):
+        # The default was 1.92, and still is where the noise is given: the results
+        # stay current. With an estimated noise the interval is another one.
+        settings["delta"] = PROFILE_RISE_95
     inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):
@@ -1486,6 +1508,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
         "spec_fingerprint": fingerprint,
         "spec_inputs": inputs,
         "study": _study_fingerprint(folder, study),
+        **({"use_priors": study.use_priors} if takes_use_priors(vars(study)) else {}),
     }
     # The run writes beside the results it would replace, which stay until it
     # succeeds: a run that fails, is cancelled or is killed loses nothing.

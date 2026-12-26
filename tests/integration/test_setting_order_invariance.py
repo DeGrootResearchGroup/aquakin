@@ -33,6 +33,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.helpers import SECONDS_PER_DAY
 
 #: The decay A -> B from A = 1 (the conftest ``simple_model``).
 C0 = jnp.asarray([1.0, 0.0])
@@ -71,7 +72,7 @@ BUILDERS = {
         n_layers=4,
         thickness=1e-3,
         area_per_volume=100.0,
-        diffusivity=1e-3,
+        diffusivity=1e-3 * SECONDS_PER_DAY,
         boundary_layer=1e-4,
         settings=s,
     ),

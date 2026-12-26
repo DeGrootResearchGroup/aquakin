@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.helpers import SECONDS_PER_DAY
 
 
 def _tiny(net, cond, **kw):
@@ -27,7 +28,7 @@ def _tiny(net, cond, **kw):
         n_layers=2,
         thickness=8e-4,
         area_per_volume=50.0,
-        diffusivity=1e-4,
+        diffusivity=1e-4 * SECONDS_PER_DAY,
         boundary_layer=1e-4,
     )
     d.update(kw)

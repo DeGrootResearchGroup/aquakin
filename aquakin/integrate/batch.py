@@ -33,6 +33,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
+    names_moved_settings,
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )
@@ -155,6 +156,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
       raises an actionable error instead of returning silent ``NaN``.
     """
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,

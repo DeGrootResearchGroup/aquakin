@@ -39,16 +39,23 @@ or a higher pH favour the PAOs, as López-Vázquez et al. (2009) predict, and th
 heterotrophs' fermentation also makes propionate, so both influents below give
 a stable PAO state.
 
+The start has no methanogens, and the influent brings none, so these steady states
+hold only for a plant without them. This plant strips no gas, so the hydrogen that
+fermentation makes stays dissolved (17 g COD/m3), which is not realistic. With a trace
+of the hydrogen-using methanogens (`XH2M`) at the start they reach 28 g COD/m3, the
+hydrogen falls to 0.004, and the last tank's phosphate goes from 0.127 to 0.109 g
+P/m3 (measured with 0.02 g N/g COD in the inert solids).
+
 ## Results (20 C, pH 7)
 
 | | SF end of anaerobic zone (g COD/m3) | PAO (g COD/m3) | Effluent PO4 (g P/m3) |
 |---|---|---|---|
 | ASM2d | 1.05 | 583 | 2.98 |
-| plant-wide, VFA 75/25 | 0.35 | 1012 | 0.13 |
-| plant-wide, all acetate | 0.35 | 994 | 0.22 |
+| plant-wide, VFA 75/25 | 0.35 | 1018 | 0.10 |
+| plant-wide, all acetate | 0.35 | 999 | 0.19 |
 
 Seeded GAOs die out in both plant-wide cases (Competibacter -0.020 and -0.004
-1/d, Alphaproteobacteria -0.023 and -0.031 1/d). The plant-wide level removes
+1/d, Alphaproteobacteria -0.024 and -0.031 1/d). The plant-wide level removes
 far more phosphate than ASM2d here: its anaerobic zone releases 33 g P/m3
 against the influent's 8, with more substrate fermented there (hydrolysis by
 the heterotrophs plus first-order hydrolysis, and fermentation at Barker and
