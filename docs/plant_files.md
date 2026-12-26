@@ -383,10 +383,9 @@ it with its own code, and [may refuse an old
 one](upgrading.md#change-in-your-files). `aquakin study unfreeze
 --discard-results` makes it follow the flowsheet again and deletes the results
 computed on the snapshot. `aquakin study delete` removes no files: it moves the
-study to the project's `trash/` folder, and moving it back under `studies/`
-restores it. A study that another names as its source (a posterior's `fit:`, an
-evaluation's `simulation:`) is neither deleted nor renamed until that study is
-changed.
+study to the project's `trash/` folder, and moving it back restores it. A study
+that another names as its source (a posterior's `fit:`, an evaluation's
+`simulation:`) cannot be deleted or renamed until that one is changed.
 
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a
