@@ -78,7 +78,7 @@ columns of its own naming ([A feed from laboratory
 measurements](#a-feed-from-laboratory-measurements)). `read_influent_csv` also
 reads a stream saved with `StreamSeries.to_csv`, so a plant's effluent can feed
 another plant, its temperature included: its columns are read by name, in the units its header states
-(`t [h]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
+(`t [h]`, `Q [m3/d]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
 the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
 what the columns are with `column_order=` or `column_map=`. So is one that names

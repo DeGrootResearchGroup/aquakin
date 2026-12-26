@@ -286,6 +286,10 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         which backs the :attr:`time_unit` property; ``None`` falls back to the
         model's unit. A declared field, as on :class:`PlantSolution`, since the
         series is frozen.
+    _flow_time_unit : str, optional
+        The time unit :attr:`Q` is per (the plant's clock), which :attr:`t` need
+        not be in: a solve may be asked for another. ``None`` when not known, and
+        then the exporters state no unit for the flow.
     """
 
     t: jnp.ndarray
@@ -295,6 +299,7 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
     org: jnp.ndarray | None = None
     T: jnp.ndarray | None = None
     _requested_time_unit: str | None = None
+    _flow_time_unit: str | None = None
 
     # C_named / C_named_many / final_named / .final come from _HasNamedSpecies
     # (shared with the reactor solutions), keyed off .C and .model.
@@ -309,9 +314,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         Parameters
         ----------
         units_in_columns : bool, optional
-            If ``True``, append ``" [unit]"`` to each species column label;
-            otherwise columns are bare species names and per-species units are
-            stored in ``df.attrs["units"]``.
+            If ``True``, append ``" [unit]"`` to each column label, the flow's
+            included (``Q [m3/d]``); otherwise columns are bare names and their
+            units are stored in ``df.attrs["units"]``.
         units : str or dict[str, str], optional
             Units to tabulate the species in: one for every species, or
             ``{species: unit}`` for some of them (the rest stay in the model's
@@ -333,13 +338,15 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         columns, units = species_columns(self.model, self.C, units)
         if self.T is not None:
             columns, units = [("T", self.T), *columns], {"T": "K", **units}
+        columns = [("Q", self.Q), *columns]
+        if self._flow_time_unit:
+            units = {"Q": f"m3/{self._flow_time_unit}", **units}
         return build_dataframe(
             self.t,
             columns,
             index_name="t",
             units=units,
             units_in_columns=units_in_columns,
-            extra=[("Q", self.Q)],
             index_units={"t": self.time_unit},
         )
 
@@ -347,7 +354,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         """Write the stream trajectory to CSV (delegates to :meth:`to_dataframe`).
 
         :func:`~aquakin.plant.influent.read_influent_csv` reads the file back,
-        its temperature included, so the stream can feed another plant.
+        its temperature included, so the stream can feed another plant. The
+        flow is per the plant's time unit and the times are in the solve's, so
+        the header states both (``t [h]``, ``Q [m3/d]``).
 
         ``units_in_columns`` defaults to ``True`` so the written file is
         self-describing (a CSV cannot carry ``df.attrs``); ``units`` picks the
