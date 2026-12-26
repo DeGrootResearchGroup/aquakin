@@ -37,6 +37,13 @@ steps. The main causes, and what to do:
 - **Fitted values**: `calibrate`, `profile_likelihood` and new studies no longer
   apply a model's priors. Pass `priors=aquakin.PriorConfig()` (`use_priors: true`
   in a study) to keep them.
+- **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
+  states** could be wrong, sometimes with `converged=True` and no warning, when the
+  feed or a pump was constant at first and changed days after the start. 0.6.0 has
+  this too. Run such fits again. In 0.6.0, pass
+  `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
+- **MBRs and SBRs without `particulate_species`** now hold back solids: one MBR's
+  permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14.
 - **Plant fits** start at `t = 0`, not at the first sample. Fits to data that start
   later were up to 30% off in tests.
 - **Uncertainty of fits with `sigma="estimate"`**: standard errors and intervals
@@ -59,7 +66,8 @@ steps. The main causes, and what to do:
   One with nitrate, N₂, or dissolved hydrogen or methane must declare
   `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong.
   Its COD, TKN, TN and TP channels are in g/m³ even for species in kg, so data in
-  kg must be converted.
+  kg must be converted. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
+  on its suspended-solids species, or its TSS is estimated from the COD.
 - **Your own plant units** must declare `state_layout()` and
   `compartment_volumes()` (see Removed), and be dataclasses or copyable.
 
@@ -232,7 +240,8 @@ steps. The main causes, and what to do:
   refused unless `units=` gives it. ([#1469](https://github.com/DeGrootResearchGroup/aquakin/issues/1469), [#1641](https://github.com/DeGrootResearchGroup/aquakin/issues/1641), [#1688](https://github.com/DeGrootResearchGroup/aquakin/issues/1688), [#1806](https://github.com/DeGrootResearchGroup/aquakin/issues/1806), [#1906](https://github.com/DeGrootResearchGroup/aquakin/issues/1906), [#1954](https://github.com/DeGrootResearchGroup/aquakin/issues/1954))
 - `StreamSeries.to_csv` names the flow column with its unit (`Q [m3/d]`), so the
   flow reads back right when the solve had its own `time_unit`; it was 24 times
-  off between days and hours. It also writes the temperature. ([#1990](https://github.com/DeGrootResearchGroup/aquakin/issues/1990), [#1911](https://github.com/DeGrootResearchGroup/aquakin/issues/1911))
+  off between days and hours. It also writes the temperature, in a `T [K]` column after the
+  flow, so read the columns by name, not by position. ([#1990](https://github.com/DeGrootResearchGroup/aquakin/issues/1990), [#1911](https://github.com/DeGrootResearchGroup/aquakin/issues/1911))
 - A study's temperature column in °C must say so (`effluent.T [°C]`). Without a
   unit it is read as kelvin, and values that cannot be are refused. ([#1907](https://github.com/DeGrootResearchGroup/aquakin/issues/1907))
 - Composition contents are grams per gram, or per mole, in every model: ADM1's
@@ -326,8 +335,9 @@ steps. The main causes, and what to do:
 - A solution is read at the parameters it was solved with. Its flows, sludge age
   and energy used to be reported at the plant's defaults. Reading it at others is
   an error. ([#1478](https://github.com/DeGrootResearchGroup/aquakin/issues/1478))
-- Editing a unit, its model or an influent in place takes effect at the next
-  solve, gradients included. Such an edit could be silently ignored. ([#1330](https://github.com/DeGrootResearchGroup/aquakin/issues/1330), [#1364](https://github.com/DeGrootResearchGroup/aquakin/issues/1364), [#1470](https://github.com/DeGrootResearchGroup/aquakin/issues/1470), [#1645](https://github.com/DeGrootResearchGroup/aquakin/issues/1645), [#1712](https://github.com/DeGrootResearchGroup/aquakin/issues/1712))
+- Editing a unit's volume, aeration or flow, its model or an influent in place
+  takes effect at the next solve, gradients included. Such an edit could be
+  silently ignored. ([#1330](https://github.com/DeGrootResearchGroup/aquakin/issues/1330), [#1364](https://github.com/DeGrootResearchGroup/aquakin/issues/1364), [#1470](https://github.com/DeGrootResearchGroup/aquakin/issues/1470), [#1645](https://github.com/DeGrootResearchGroup/aquakin/issues/1645), [#1712](https://github.com/DeGrootResearchGroup/aquakin/issues/1712))
 - `MBRUnit` retains solids and `SBRUnit` settles them by default. Left unset,
   they retained and settled nothing. SBR draws follow the settled layers, and SBR
   aeration counts in energy and N₂O. ([#1467](https://github.com/DeGrootResearchGroup/aquakin/issues/1467), [#1545](https://github.com/DeGrootResearchGroup/aquakin/issues/1545), [#1593](https://github.com/DeGrootResearchGroup/aquakin/issues/1593), [#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423))
@@ -396,6 +406,9 @@ steps. The main causes, and what to do:
 
 **Gradients**
 
+- The default reverse-mode gradient of a plant with 50 or more states was wrong,
+  without a warning, when the feed or a pump first changed days after the
+  start. ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097))
 - Forward-mode `dynamic_sensitivity` and `dynamic_dgsm` left out what an output
   reads of a parameter directly. The effect of a pump flow or a split on an
   effluent load was wrong, sometimes exactly 0. ([#1905](https://github.com/DeGrootResearchGroup/aquakin/issues/1905))
@@ -424,7 +437,8 @@ steps. The main causes, and what to do:
   non-identifiable. ([#1318](https://github.com/DeGrootResearchGroup/aquakin/issues/1318), [#1319](https://github.com/DeGrootResearchGroup/aquakin/issues/1319), [#1320](https://github.com/DeGrootResearchGroup/aquakin/issues/1320), [#1327](https://github.com/DeGrootResearchGroup/aquakin/issues/1327))
 - Profile likelihood intervals were about 5% too narrow on a coarse grid, and a
   multistart fit could return a start with a NaN loss. Tools that need a
-  likelihood warn about a fit with an `mse` loss. ([#1482](https://github.com/DeGrootResearchGroup/aquakin/issues/1482))
+  likelihood warn about a fit with an `mse` loss, and `sigma=` with that loss,
+  which never used it, is refused. ([#1342](https://github.com/DeGrootResearchGroup/aquakin/issues/1342), [#1482](https://github.com/DeGrootResearchGroup/aquakin/issues/1482))
 - `design_from_candidates(criterion="modified_E")` no longer returns an empty
   design, `optimize_experiment` no longer stops at its start when
   `log det F` is near 0, and rival models in different units are refused. ([#1342](https://github.com/DeGrootResearchGroup/aquakin/issues/1342), [#1450](https://github.com/DeGrootResearchGroup/aquakin/issues/1450), [#1481](https://github.com/DeGrootResearchGroup/aquakin/issues/1481))
@@ -506,7 +520,8 @@ frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
-#2063, #2066, #2071, #2072, #2073 (item 2, second half), #2079, #2088 and #2089.
+#2063, #2066, #2071, #2072, #2073 (item 2, second half), #2079, #2088, #2089
+and #2103.
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
 
