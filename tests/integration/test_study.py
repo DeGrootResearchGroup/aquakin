@@ -394,6 +394,12 @@ def test_a_live_study_goes_stale_and_says_why(project, monkeypatch):
     assert check_study(folder).reasons == ["model 'asm1_local' has changed"]
     model.write_text("model:\n  name: asm1_local\n  extends: asm1\n")
     assert check_study(folder).state == "fresh"
+    # The flowsheet's own value of a model's parameter (once called "the influent table").
+    edited = yaml.safe_load(original)
+    edited["models"]["asm1_local"]["parameters"] = {"muH": 5.0}
+    spec.write_text(yaml.safe_dump(edited))
+    assert "the flowsheet's parameter list for model 'asm1_local' is new" in check_study(folder).reasons
+    spec.write_text(original)
     # A new aquakin version is noted, not counted as stale.
     import aquakin.plant.spec as spec_module
 
@@ -831,11 +837,13 @@ def test_a_steady_state_simulation_saves_measured_channels(project):
                     "channels": ["TN", {"measure": "twice_SNH", "weights": {"SNH": 2}}],
                 },
                 {"stream": "tank"},
+                {"stream": "effluent", "channels": ["COD"]},  # beside the first's, not in its place
             ],
         },
     )
     run_study(folder)
     measured = read_named_values(folder / "results" / "measured.yaml")
+    assert set(measured["effluent"]) == {"TN", "twice_SNH", "COD"}
     final = read_named_values(folder / "results" / "final_state.yaml")["tank"]
     assert measured["effluent"]["twice_SNH"] == pytest.approx(2 * final["SNH"])
     assert measured["tank"]["SNH"] == pytest.approx(final["SNH"])  # every species
@@ -2394,7 +2402,9 @@ def test_a_profiles_and_a_posteriors_charts(fitted_plant, tmp_path):
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": study}))
     run_study(folder)
     table = read_table(folder / "results" / "profile.csv")
-    delta = yaml.safe_load((folder / "results" / "profile.yaml").read_text()).get("delta", 1.92)
+    summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
+    delta = summary["delta"]
+    assert delta == 1.92 and summary["level"] == pytest.approx(0.95, abs=1e-4)
     (chart,) = study_charts(folder)
     assert chart == {
         "channel": "asm1_local.muH",
@@ -2760,6 +2770,23 @@ def test_a_plant_calibration_studys_saved_fit_records_its_units(fitted_plant):
     assert fit["units"]["time"] == {"asm1_local": "d"}
 
 
+@pytest.mark.parametrize(("delta", "level"), [(None, 0.95), (1.353, 0.9), (3.317, 0.99), (0.0, 0.0)])
+def test_a_profile_records_the_level_its_threshold_stands_for(tmp_path, delta, level):
+    """Half the chi-square quantile of one degree of freedom, 1.353 at 90 %."""
+    from types import SimpleNamespace
+
+    from aquakin.study.analysis import _write_profile_files
+
+    study = SimpleNamespace(profile="m.k", delta=delta)
+    profile = SimpleNamespace(
+        grid=[1.0, 2.0], loss=np.array([0.0, 3.0]), delta_loss=np.array([0.0, 3.0]),
+        ci=(None, 1.5), mle=1.0, delta=1.92 if delta is None else delta,
+    )
+    _write_profile_files(tmp_path, study, profile)
+    summary = yaml.safe_load((tmp_path / "profile.yaml").read_text())
+    assert summary["level"] == pytest.approx(level, abs=2e-4)
+
+
 def test_a_profile_study_takes_and_records_the_fits_own_threshold(tmp_path):
     """With an estimated noise and no ``delta`` the summary holds the 95 % threshold
     of these data, above 1.92, which the chart draws. Such a study run before the
@@ -2777,6 +2804,7 @@ def test_a_profile_study_takes_and_records_the_fits_own_threshold(tmp_path):
     run_study(folder)
     summary = yaml.safe_load((folder / "results" / "profile.yaml").read_text())
     assert 1.92 < summary["delta"] < 2.5
+    assert summary["level"] == 0.95  # whatever rise the fit needs for it
 
     def fingerprint(**changes):
         settings = {k: v for k, v in {**study, **changes}.items() if v is not None}

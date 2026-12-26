@@ -892,6 +892,8 @@ def _describe(key: str) -> str:
         return f"model '{name}'"
     if kind == "data":
         return f"data table '{name}'"
+    if kind == "parameters":  # a model entry's own ``parameters:`` in the flowsheet
+        return f"the flowsheet's parameter list for model '{name}'"
     unit, _, setting = name.partition(".")
     if setting:  # a unit setting held as a table (a sensor's noise)
         return f"the {setting} table of '{unit}'"

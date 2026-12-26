@@ -28,7 +28,7 @@ from aquakin.plant.performance import (
     limit_periods,
 )
 from aquakin.plant.results import PlantSolution
-from aquakin.plant.saved.common import time_window
+from aquakin.plant.saved.common import in_window, time_window
 from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
@@ -222,7 +222,7 @@ def _window(table: dict, t) -> dict:
     if t is None:
         return table
     times = np.asarray(table["t"], dtype=float)
-    keep = (times >= t[0]) & (times <= t[1])
+    keep = in_window(times, t)
     columns = {name: np.asarray(v)[keep] for name, v in table["columns"].items()}
     return {**table, "t": times[keep], "columns": columns}
 

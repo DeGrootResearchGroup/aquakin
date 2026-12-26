@@ -8,6 +8,7 @@ targets give the same files.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -180,7 +181,8 @@ def _write_fisher_files(out: Path, fim, parameters: dict) -> list[Path]:
 
 def _write_profile_files(out: Path, study: _Study, prof) -> list[Path]:
     """Write a profile likelihood's ``profile.csv`` (the grid, the loss and its
-    rise from the best) and ``profile.yaml`` (the best value and the interval)."""
+    rise from the best) and ``profile.yaml`` (the best value and the interval, with
+    the confidence ``level`` its threshold ``delta`` stands for)."""
     import numpy as np
 
     from aquakin.utils.result_files import write_table
@@ -201,6 +203,9 @@ def _write_profile_files(out: Path, study: _Study, prof) -> list[Path]:
         "mle": None if not np.isfinite(prof.mle) else float(prof.mle),
         "ci": [None if lo is None else float(lo), None if hi is None else float(hi)],
         "delta": float(prof.delta) if np.isfinite(prof.delta) else None,
+        # The default is the fit's own 95 % threshold. Twice a rise the study
+        # sets is chi-square distributed, with one degree of freedom.
+        "level": 0.95 if study.delta is None else math.erf(math.sqrt(max(study.delta, 0.0))),
     }
     written.append(write_yaml(out / PROFILE_SUMMARY_FILE, summary))
     return written
