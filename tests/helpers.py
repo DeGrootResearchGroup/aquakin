@@ -483,3 +483,18 @@ reactions:
     stoichiometry: {{A: -1}}
 """
     )
+
+
+def write_benchmark_values_as_own(flowsheet):
+    """Rewrite a copy of the BSM1 project's ``flowsheet`` as one saved from
+    ``build_bsm1(load_model("asm1"))``: the shipped model without a parameter
+    set, the benchmark's constants listed as the flowsheet's own values, and
+    the tanks at the model's 20 degC."""
+    from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS
+
+    spec = yaml.safe_load(flowsheet.read_text())
+    spec["models"]["asm1"] = {"source": "shipped", "parameters": dict(BSM2_ASM1_PARAMETERS)}
+    for unit in spec["units"].values():
+        if "T" in (unit.get("conditions") or {}):
+            unit["conditions"]["T"] = 293.15
+    flowsheet.write_text(yaml.safe_dump(spec, sort_keys=False))

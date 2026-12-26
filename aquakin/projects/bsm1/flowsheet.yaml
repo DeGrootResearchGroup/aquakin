@@ -1,5 +1,5 @@
 format: 2
-aquakin: 0.2.0+gbdcf2db
+aquakin: 0.6.0
 name: BSM1
 options:
   time_unit: d
@@ -10,27 +10,8 @@ options:
 models:
   asm1:
     source: shipped
-    sha256: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
-    parameters:
-      KNH_A: 1.0
-      KNO: 0.5
-      KOA: 0.4
-      KOH: 0.2
-      KS: 10.0
-      KX: 0.1
-      Y_A: 0.24
-      Y_H: 0.67
-      bA: 0.05
-      bH: 0.3
-      etag: 0.8
-      etah: 0.8
-      f_P: 0.08
-      i_XB: 0.08
-      i_XP: 0.06
-      ka: 0.05
-      kh: 3.0
-      muA: 0.5
-      muH: 4.0
+    sha256: 8c0be53d0de7f5bcf74fb6c3ef023327a581da21803bf109f11aba0ebc6a3a4f
+    parameter_set: bsm
 files: {}
 units:
   influent:
@@ -69,7 +50,7 @@ units:
     input_port_names:
     - inlet
     conditions:
-      T: 293.15
+      T: 288.15
     aeration: null
     output_port: out
     size_parameters: false
@@ -81,7 +62,7 @@ units:
     input_port_names:
     - inlet
     conditions:
-      T: 293.15
+      T: 288.15
     aeration: null
     output_port: out
     size_parameters: false
@@ -93,7 +74,7 @@ units:
     input_port_names:
     - inlet
     conditions:
-      T: 293.15
+      T: 288.15
     aeration:
       kla: 240.0
       do_setpoint: null
@@ -125,7 +106,7 @@ units:
     input_port_names:
     - inlet
     conditions:
-      T: 293.15
+      T: 288.15
     aeration:
       kla: 240.0
       do_setpoint: null
@@ -157,7 +138,7 @@ units:
     input_port_names:
     - inlet
     conditions:
-      T: 293.15
+      T: 288.15
     aeration:
       kla: 84.0
       do_setpoint: null

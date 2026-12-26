@@ -11,6 +11,8 @@ import re
 import pytest
 import yaml
 
+from tests.helpers import write_benchmark_values_as_own
+
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
@@ -171,6 +173,7 @@ def test_species_are_added_and_removed_and_apply_reports_what_the_flowsheet_lose
     expect(dialog.get_by_role("button", name="Save new model")).to_be_disabled()
 
 
+@pytest.mark.parametrize("project", [write_benchmark_values_as_own], indirect=True)
 def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
     page.get_by_role("tab", name="Model").click()
     choice = page.locator(".ak-parameter-set")
@@ -180,7 +183,7 @@ def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
     muH = page.locator(".ak-parameter").filter(has_text=re.compile(r"^\s*muH")).first
     expect(muH.locator(".ak-set-value")).to_contain_text("[petersen_2002_zele, at ")
 
-    # The BSM1 project gives its own values, which go on top of a set's.
+    # This flowsheet has its own values, which go on top of a set's.
     replaced = choice.locator(".ak-parameter-set-replaced")
     expect(replaced).to_contain_text("The flowsheet has its own values for")
     replaced.get_by_role("button", name="Use the set's values").click()
@@ -190,6 +193,7 @@ def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
     expect(page.locator("#app pre")).to_contain_text("parameter_set: petersen_2002_zele")
 
 
+@pytest.mark.parametrize("project", [write_benchmark_values_as_own], indirect=True)
 def test_a_value_the_flowsheet_replaces_is_shown_and_an_edit_of_it_takes_effect(page, tmp_path):
     """The field holds asm1's muA (0.8) and the BSM1 flowsheet runs 0.5: the
     page says so, and a value typed in the field is the one saved for both."""
