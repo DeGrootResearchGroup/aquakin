@@ -13,10 +13,13 @@ import numpy as np
 import pytest
 
 from aquakin.plant import DosingUnit, Reagent
+from aquakin.plant.control import ExpressionController
 from aquakin.plant.cstr import CSTRUnit
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.mixer import RatioSplitter
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
+from aquakin.plant.units import FlowContext, SignalFlowUnit
 
 
 def _tank(asm1, name="tank"):
@@ -286,3 +289,66 @@ def test_controlled_dose_without_bus_raises(asm1):
     with pytest.raises(ValueError, match="control-signal bus"):
         d.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), {"in": s_in},
                           asm1.default_parameters())          # signals=None
+
+
+def _ditch(model, recycle, flow="signal", **options):
+    """An oxidation ditch as a loop: a 1000 m3 tank fed 1000 m3/d, whose outlet
+    is dosed and split, the fraction ``recycle`` going back to the tank. The
+    dose, 100 m3/d from t = 1, follows a control law (``flow="signal"``) or is on
+    from the start (``flow="fixed"``)."""
+    plant = Plant("ditch", time_unit="s", **options)
+    plant.add_unit(CSTRUnit("tank", model, volume=1000.0, input_port_names=["feed", "back"],
+                            conditions={"T": 293.15}))
+    reagent = Reagent.from_species(model, {"B": 100.0})
+    plant.add_unit(DosingUnit("dose", reagent, flow=100.0) if flow == "fixed"
+                   else DosingUnit("dose", reagent, flow_signal="q"))
+    if flow == "signal":
+        plant.add_unit(ExpressionController("law", signal_name="q", law="dose*step(t - 1)",
+                                            constants={"dose": 100.0}))
+    plant.add_unit(RatioSplitter("split", model, {"back": recycle, "out": 1.0 - recycle}))
+    plant.add_influent("feed", InfluentSeries.constant(model, {"A": 1.0}, Q=1000.0), to="tank.feed")
+    plant.connect("tank", "dose")
+    plant.connect("dose", "split")
+    plant.connect("split.back", "tank.back")
+    return plant
+
+
+@pytest.mark.parametrize("recycle", [0.9, 0.98, 0.99])
+@pytest.mark.parametrize("options", [{}, {"recycle_tol": None}], ids=["default", "fixed_passes"])
+def test_a_signal_dose_in_a_recirculating_loop_adds_its_whole_flow(simple_model, recycle, options):
+    """What enters leaves: 1000 m3/d before the dose, 1100 after. The flow solve
+    took the dose at its nominal 0, and the refinement that made up for it
+    stopped at its pass cap in a loop this tight, so 12.5 m3/d of the dose
+    disappeared at a recycle of 0.98 and 35.5 at 0.99."""
+    plant = _ditch(simple_model, recycle, **options)
+    sol = plant.solve((0.0, 5.0), t_eval=jnp.asarray([0.0, 0.5, 2.0, 5.0]))
+    out = plant.stream(sol, "split.out")
+    np.testing.assert_allclose(out.Q, [1000.0, 1000.0, 1100.0, 1100.0], rtol=1e-6)
+
+
+def test_the_flow_solve_reads_the_dose_of_its_signal(simple_model):
+    """The unit's flow rule gives the dose its outlet carries, gain included, and
+    declares the signal it reads; a fixed dose reads none."""
+    reagent = Reagent.from_species(simple_model, {"B": 100.0})
+    dose = DosingUnit("dose", reagent, flow_signal="q", gain=0.5)
+    assert isinstance(dose, SignalFlowUnit) and dose.flow_signal_names() == ("q",)
+    assert dose.scheduled_setpoints() == ("q",)
+    ctx = FlowContext(t=jnp.asarray(0.0), signals={"q": jnp.asarray(30.0)})
+    assert float(dose.flow_outputs({"in": jnp.asarray(10.0)}, None, ctx)["out"]) == 25.0
+    fixed = DosingUnit("dose", reagent, flow=5.0)
+    assert fixed.flow_signal_names() == () and fixed.scheduled_setpoints() == ()
+
+
+def test_the_outflow_differentiates_with_respect_to_a_signal_dose_in_a_loop(simple_model):
+    """The outflow is the feed plus the dose, so its derivative with respect to
+    the dose the law asks for is 1, through the flow solve that reads it."""
+    plant = _ditch(simple_model, 0.98)
+    y0, params = plant.initial_state(), plant.default_parameters()
+    j = plant.parameter_names().index("law.dose")
+
+    def outflow(dose):
+        return plant.outputs_at(2.0, y0, params.at[j].set(dose))[("split", "out")].Q
+
+    value, slope = jax.value_and_grad(outflow)(jnp.asarray(100.0))
+    assert float(value) == pytest.approx(1100.0, rel=1e-9)
+    assert float(slope) == pytest.approx(1.0, rel=1e-9)
