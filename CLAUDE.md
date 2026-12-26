@@ -127,6 +127,9 @@ needs 64-bit floats; it warns once when it overrides an explicit float32
 preference (details in `docs/project_reference.md`). Do not remove the x64
 enablement.
 
+`import aquakin` also limits SciPy's OpenBLAS to one thread
+(`docs/project_reference.md`); a new process-wide setting goes beside these two.
+
 ---
 
 ## Testing Architecture
@@ -396,8 +399,10 @@ Commit or push only when the user asks. The convention is:
    — just push it.
 
 Run ruff before committing or pushing (Post-Change Checklist item 1). The
-committed pre-push hook (`.githooks/pre-push`) runs the same gate; enable it
-once per clone with `git config core.hooksPath .githooks`. A Claude Code cloud
+committed pre-push hook (`.githooks/pre-push`) runs the same gate, and refuses a
+push that weakens a test or changes a recorded number (`scripts/check_test_integrity.py`,
+as the `test integrity` job does); the hook's message says how to push one for the
+owner to approve. Enable it once per clone with `git config core.hooksPath .githooks`. A Claude Code cloud
 session does both for you: the SessionStart hook in `.claude/settings.json`
 (`scripts/session_start.py`) installs `.[test,lint,typecheck,docs]` pinned by
 `constraints.txt`, enables the pre-push hook, and puts the pinned `ruff` and

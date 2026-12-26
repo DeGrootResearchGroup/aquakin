@@ -84,6 +84,8 @@ aquakin/
 │   │   ├── speciation.py            # speciation block -> derived pH condition fn
 │   │   ├── ion_pairs.py             # aqueous ion pairs (CaCO3, MgHPO4, ...): the constant library
 │   │   │                            #   and the Newton solve for the unpaired totals (IFT gradient)
+│   │   ├── absent_minerals.py       # the warning for a mineral a solve had no solid of,
+│   │   │                            #   when a trace of it would grow
 │   │   ├── mineral_seeds.py         # the solids that precipitate only onto themselves
 │   │   ├── precipitation_plan.py    # the validated precipitation block resolved once (species
 │   │   │                            #   indices, distinct ionic-strength ions) for both engines
@@ -179,6 +181,7 @@ aquakin/
 │   │   │                            #   plant/steady.py re-exports the public names)
 │   │   ├── pfr.py                   # PlugFlowReactor, PFRSolution
 │   │   ├── particle.py              # Track, ParticleTrackReactor, integrate_ensemble
+│   │   ├── mineral_check.py         # the reactors' call of core/absent_minerals.py
 │   │   ├── cfd.py                   # CFDReactor (Option C runtime coupling)
 │   │   ├── sensitivity.py           # sensitivity(): local autodiff sensitivity
 │   │   ├── fit.py                    # fit(), FitResult: deprecated L-BFGS-B point fitter
@@ -285,7 +288,7 @@ aquakin/
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
-│   │   │                            #   steady state (store limits, digester producers)
+│   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
@@ -316,6 +319,7 @@ aquakin/
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
+│   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
 │   │   ├── solved_plant.py          # the copy of its plant a solution is read with
@@ -352,6 +356,8 @@ aquakin/
 │   │   ├── aeration_history.py      # each aerated tank's kLa and volume over a
 │   │   │                            #   solution, and the aeration energy on them
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
+│   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
+│   │   │                            #   of each SBR phase switch, for averages over time
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,
@@ -414,6 +420,8 @@ aquakin/
 │   │   └── api.py                   # the public API's names, signatures and docstrings
 │   │
 │   ├── utils/
+│   │   ├── blas_threads.py          # limit_scipy_openblas: one thread for SciPy's
+│   │   │                            #   OpenBLAS, set once by aquakin/__init__.py
 │   │   ├── latex.py                 # AST -> LaTeX rate expressions
 │   │   ├── balance.py               # mass / electron (COD) conservation checks
 │   │   ├── units.py                 # currency-aware dimensional check of rate
@@ -429,6 +437,7 @@ aquakin/
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
+│   │   ├── user_frames.py           # USER_CALL_SKIP: a warning names the user's call
 │   │   └── yaml_text.py             # load_yaml / dump_yaml: every YAML file aquakin
 │   │                                #   reads or writes, with YAML 1.2 scalars
 │   │
