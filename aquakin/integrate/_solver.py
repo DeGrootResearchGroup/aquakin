@@ -1089,6 +1089,10 @@ class StageChord(diffrax.VeryChord):
     slowly, or that grows by a ratio near 1, still fails, because its estimate is
     large: a small ``d`` alone is not enough.
 
+    The one ratio near 1 that does mean convergence is a correction too small to
+    move the iterate: the next residual, and so the next correction, is then the
+    same number. Such a stage has converged whatever the ratio says.
+
     A stage that has not converged by its second iteration fails, unless
     ``persistent=True`` (the opt-in ``IntegratorConfig(persistent_newton=True)``):
     then it iterates for as long as it contracts (``r < 1``), up to the solver's
@@ -1173,7 +1177,12 @@ class StageChord(diffrax.VeryChord):
         rate = state.diffsize / state.diffsize_prev
         # NaN (hence not converged) for a non-finite rate or correction.
         remaining = state.diffsize * rate / jnp.abs(1 - rate)
-        converged = _chord_small(state.diffsize) | (remaining < self.kappa)
+        # A correction too small to move the iterate has nothing left to correct.
+        # The next one repeats it exactly, so its rate is 1 and ``remaining`` is
+        # not finite, which would read as divergence.
+        moved = jax.tree.map(lambda new, step: jnp.any(new + step != new), y, state.diff)
+        absorbed = jnp.invert(jnp.any(jnp.asarray(jax.tree.leaves(moved))))
+        converged = _chord_small(state.diffsize) | (remaining < self.kappa) | absorbed
         iterate_on = self.persistent & (rate < 1) & jnp.invert(converged)
         terminate = at_least_two & jnp.invert(iterate_on)
         chord_result = optx.RESULTS.where(
