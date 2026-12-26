@@ -55,6 +55,8 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
+import jax
+
 from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
 
@@ -333,6 +335,28 @@ def check_structure(plant) -> None:
     recorded = plant._solve_cache.structure
     if recorded is not None and recorded != _structure_snapshot(plant):
         structure_changed(plant)
+
+
+def put_influent(plant, name: str, time_unit: str | None) -> None:
+    """Put the influent ``name``, as given, on ``time_unit`` in ``plant.influents``.
+
+    The plant keeps the converted series, and its first solve may be inside a
+    caller's ``jax.jit``: converted eagerly, the series holds no value of that
+    trace. A feed that is itself traced (a gradient by it) stays so.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with the influent in ``plant._influents_added``.
+    name : str
+        The influent's name.
+    time_unit : str or None
+        The clock to put it on; ``None`` for the series' own.
+    """
+    with jax.ensure_compile_time_eval():
+        put = plant._influents_added[name].in_time_unit(time_unit)
+    plant.influents[name] = plant._influents_put[name] = put
+    record_influent(plant, name)
 
 
 def record_influent(plant, name: str) -> None:
