@@ -215,6 +215,13 @@ def _carried_pairs(model, read, carried_as, owner: str) -> tuple[tuple[int, int]
                 f"'{units.get(pool, '')}'"
             )
     content = model.composition()
+    for species, pool in carried_as.items():
+        cod = [(content.get(s) or {}).get("COD", 0.0) for s in (species, pool)]
+        if content and not math.isclose(*cod, rel_tol=1e-9, abs_tol=1e-12):
+            raise ValueError(
+                f"{owner}: carried_as counts '{species}' with '{pool}', but they hold "
+                f"{cod[0]:.4g} and {cod[1]:.4g} g COD per unit"
+            )
     lost = [
         s
         for s in model.species
@@ -242,11 +249,52 @@ def _holds_cod_or_nitrogen(content: dict | None, units: str) -> bool:
     return states_currency(units, "COD") or states_currency(units, "N")
 
 
-def _carry(C, pairs):
-    """``C`` with each carried species' concentration added to its pool's."""
-    for species, pool in pairs:
-        C = C.at[pool].add(C[species])
-    return C
+class _Carried:
+    """The species an interface counts with one it reads (``carried_as``).
+
+    Calling it adds each one's concentration to its pool's and returns the
+    nitrogen it holds beyond what the pool holds per unit, so the interface can
+    move that to ammonia as it does the nitrogen of the pools it maps. A content
+    written with the model's nitrogen parameters follows them: it is linear in
+    them, so its slopes are read once.
+    """
+
+    def __init__(self, model, read, carried_as, owner: str) -> None:
+        self._pairs = _carried_pairs(model, read, carried_as, owner)
+        if not self._pairs:
+            return
+        self._defaults = model.default_parameters()
+        at_defaults = self._differences(model, self._defaults)
+        names = [*_ASM1_NITROGEN.values(), *_ADM1_NITROGEN.values()]
+        self._at = [model.param_index[n] for n in names if n in model.param_index]
+        steps = [self._differences(model, self._defaults.at[k].add(1.0)) for k in self._at]
+        self._difference = jnp.asarray(at_defaults)
+        self._slopes = jnp.asarray(np.array(steps) - at_defaults)
+
+    def _differences(self, model, params) -> np.ndarray:
+        """N per unit of each carried species less its pool's, in g N/g."""
+        content = model.composition(params=params)
+        names = model.species
+        N = np.array([(content.get(name) or {}).get("N", 0.0) for name in names])
+        return np.array([N[a] - N[b] for a, b in self._pairs])
+
+    def __call__(self, C, scale, params):
+        """``(C, excess)``: the pools with the carried species added, and the
+        excess nitrogen per volume in the pools' working mass unit."""
+        if not self._pairs:
+            return C, 0.0
+        change = (
+            0.0
+            if params is None
+            else params[jnp.asarray(self._at)] - self._defaults[jnp.asarray(self._at)]
+        )
+        difference = self._difference + (0.0 if params is None else change @ self._slopes)
+        excess = 0.0
+        for k, (species, pool) in enumerate(self._pairs):
+            added = C[species]
+            C = C.at[pool].add(added)
+            excess = excess + difference[k] * added * (1.0 if scale is None else scale[pool])
+        return C, excess
 
 
 class _NitrogenContents(NamedTuple):
@@ -445,7 +493,7 @@ class ASM1toADM1:
         self._source_scale = _unit_scales(self.source_model, _ASM1_UNITS, "source", "ASM1toADM1")
         self._target_scale = _unit_scales(self.target_model, _ADM1_UNITS, "target", "ASM1toADM1")
         self._nitrogen = _NitrogenReader(self.source_model, self.target_model, "ASM1toADM1")
-        self._carried = _carried_pairs(
+        self._carried = _Carried(
             self.source_model, self.SOURCE_SPECIES, self.carried_as, "ASM1toADM1"
         )
 
@@ -617,7 +665,7 @@ class ASM1toADM1:
             ADM1 concentrations, in the units the target model declares.
         """
         n = self._nitrogen(asm_params=source_params, adm_params=target_params)
-        C_source = _carry(C_source, self._carried)
+        C_source, carried_N = self._carried(C_source, self._source_scale, source_params)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
@@ -628,6 +676,7 @@ class ASM1toADM1:
         ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH = self._remove_electron_acceptor_demand(
             c, n.asm_biomass
         )
+        ut_SNH = ut_SNH + carried_N  # what carried species hold beyond their pools
         # --- 2, 3) SS -> amino acids, XS -> proteins, each limited by its N.
         saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND = self._substrates_to_amino_acids_and_proteins(
             n, ut_SS, ut_XS, c["SND"], c["XND"]
@@ -746,7 +795,7 @@ class ADM1toASM1:
         self._source_scale = _unit_scales(self.source_model, _ADM1_UNITS, "source", "ADM1toASM1")
         self._target_scale = _unit_scales(self.target_model, _ASM1_UNITS, "target", "ADM1toASM1")
         self._nitrogen = _NitrogenReader(self.target_model, self.source_model, "ADM1toASM1")
-        self._carried = _carried_pairs(
+        self._carried = _Carried(
             self.source_model, self.SOURCE_SPECIES, self.carried_as, "ADM1toASM1"
         )
 
@@ -801,7 +850,7 @@ class ADM1toASM1:
             ASM1 concentrations, in the units the target model declares.
         """
         n = self._nitrogen(asm_params=target_params, adm_params=source_params)
-        C_source = _carry(C_source, self._carried)
+        C_source, carried_N = self._carried(C_source, self._source_scale, source_params)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
@@ -829,6 +878,7 @@ class ADM1toASM1:
         inertX = X_I * 1000.0
         inertS = S_I
         S_IN_adj = S_IN_adj + S_I * (fsni_adm - fsni) / 14.0
+        S_IN_adj = S_IN_adj + carried_N / 14.0  # beyond the pools', kg N/m3
 
         # ASM outputs (gCOD/m3, gN/m3). Biomass/SO/SNO are zero.
         SI = inertS * 1000.0
