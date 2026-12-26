@@ -613,6 +613,7 @@ class ColoredJacobianManager:
             structural = self._structural_plant_pattern(coupling_mask=plain_probe)
             aug_extra = np.zeros((n + 1, n + 1), dtype=bool)
             aug_extra[:n, :n] = plain_probe | structural
+            aug_extra[:n, n] = True  # LOCAL: the cure of #2097
 
             # rtol/atol only set the (unused) chord tolerances on the returned
             # object; the seed matrix / coloring / pattern is all we use. A scalar
