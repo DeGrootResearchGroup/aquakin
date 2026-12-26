@@ -478,6 +478,17 @@ def test_a_molar_mass_number_is_read_as_written_and_named_unless_per_mol_per_gra
     assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(84.0, rel=1e-12)
 
 
+@pytest.mark.parametrize("content", ["i_N / 14", "14 * i_N / 1000", "1 / 14 * i_N", "14 * (i_N / 1000)"])
+def test_a_content_in_mol_per_gram_divided_by_a_number_warns(tmp_path, content):
+    """A molar mass multiplies a content in mol/g. Divided by it, or by 1000
+    after it, the value read as written is wrong: 0.006 mol N per g COD is
+    0.084 g N, not 0.0004 or 0.00008."""
+    text = _CONTENT_UNITS_MODEL.format(value=0.006, unit="mol_N/g_COD", content=content)
+    with pytest.warns(aquakin.ModelFileWarning, match=r"whose unit is N\.mol/COD\.g, where g/g is expected"):
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    assert canonical_content(model, "N")[model.species_index["X"]] < 0.6  # read as written: right is 84
+
+
 def test_a_molar_mass_given_as_a_parameter_in_grams_per_mole_converts(tmp_path):
     """The way out the warning names: ``M * i_N`` with ``M`` in g/mol and
     ``i_N`` in mmol/g is converted by its declared units, with no warning, to

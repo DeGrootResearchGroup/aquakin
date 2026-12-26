@@ -169,7 +169,11 @@ def _content_unit(content, species_unit: str, parameter_units: dict[str, str]):
         factor = conversion_factor_from(dimension, expected)
     except ValueError:
         if _molar_mass_form(tree, dimension, expected):
-            return 1.0, _molar_mass_issue(dimension, expected)
+            issue = _molar_mass_issue(dimension, expected)
+            # A molar mass multiplies a content in mol/g: one a number divides
+            # (``C_su / 12``, ``12 * C_su / 1000``) is not in grams.
+            if issue is not None or not _divided_by_a_number(tree):
+                return 1.0, issue
         return 1.0, f"whose unit is {dimension}, where {expected} is expected"
     return (1.0 if factor is None else float(factor)), None
 
@@ -229,6 +233,16 @@ def _numbers_and_parameters(tree, numbers: list) -> bool:
     if isinstance(tree, (MultiplyNode, DivideNode)):
         return all(_numbers_and_parameters(c, numbers) for c in tree.children())
     return False
+
+
+def _divided_by_a_number(tree) -> bool:
+    """Whether a product or quotient of numbers and parameters has a number in a divisor."""
+    if isinstance(tree, DivideNode):
+        _, divisor = tree.children()
+        numbers: list = []
+        if _numbers_and_parameters(divisor, numbers) and numbers:
+            return True
+    return any(_divided_by_a_number(c) for c in tree.children())
 
 
 def compile_declared_composition(
