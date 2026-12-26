@@ -304,7 +304,7 @@ class SludgeMetrics:
     SRT: Days
     HRT: Days
     FM: Annotated[float, InUnit("1/d")]
-    mlss: Annotated[float, InUnit("g_TSS/m3")]
+    mlss: Annotated[float, InUnit("g/m3")]
     reactor_volume: Volume
     solids_inventory: Annotated[float, InUnit("kg_TSS")]
     solids_wasted: Annotated[float, InUnit("kg_TSS/d")]

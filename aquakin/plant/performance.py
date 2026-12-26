@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.units import prettify_units
 from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
@@ -46,7 +47,7 @@ from aquakin.plant.biogas import (
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import main_influent, sludge_metrics
+from aquakin.plant.design import SludgeMetrics, main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
@@ -54,6 +55,8 @@ from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
 from aquakin.plant.measures import channel_name, measure_map
 from aquakin.plant.metrics import (
     BENCHMARK_NITROGEN,
+    aeration_energy,
+    carbon_mass,
     effluent_quality_index,
     heating_energy,
     mixing_energy,
@@ -106,11 +109,16 @@ _PUMPED = {
 DEFAULT_CHANNELS = ("COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP")
 
 
-def _declared_units(cls: type) -> dict[str, str]:
-    """The unit of each number a result class holds, as its annotation declares it."""
+#: The figures of the sludge's age, each by its name in :class:`SludgeMetrics`.
+_SLUDGE_AGE = {"SRT": "SRT", "HRT": "HRT", "FM_COD": "FM", "MLSS": "mlss"}
+
+
+def _declared_units(call) -> dict[str, str]:
+    """The unit of each number a result class holds, or a function takes and gives
+    (``"return"``), as its annotation declares it."""
     return {
-        name: unit.text if isinstance(unit, InUnit) else ""
-        for name, (_, unit) in declarations(cls).items()
+        name: prettify_units(unit.text) if isinstance(unit, InUnit) else ""
+        for name, (_, unit) in declarations(call).items()
         if unit is not None
     }
 
@@ -120,17 +128,20 @@ def _declared_units(cls: type) -> dict[str, str]:
 #: stands for the operating cost's currency.
 FIGURE_UNITS = {
     "energy": {
-        "aeration": "kWh/d",
-        "pumping": "kWh/d",
-        "mixing": "kWh/d",
+        "aeration": _declared_units(aeration_energy)["return"],
+        "pumping": _declared_units(pumping_energy_bsm2)["return"],
+        "mixing": _declared_units(mixing_energy)["return"],
         "total": "kWh/d",
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
-    "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
-    "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
-    "dosing": {"carbon": "kg_COD/d"},
-    "indices": {"EQI": "kg/d", "OCI": ""},
+    "sludge": {
+        "production": "kg_TSS/d",
+        **{figure: _declared_units(SludgeMetrics)[name] for figure, name in _SLUDGE_AGE.items()},
+    },
+    "digester": {"methane": "kg_CH4/d", "heating": _declared_units(heating_energy)["return"]},
+    "dosing": {"carbon": _declared_units(carbon_mass)["return"]},
+    "indices": {"EQI": _declared_units(effluent_quality_index)["return"], "OCI": ""},
     # N₂O is as nitrogen (kg N₂O-N/d), as CarbonFootprint holds it.
     "cost": _declared_units(OperatingCost),
     "carbon": _declared_units(CarbonFootprint),
@@ -1042,7 +1053,7 @@ def _sludge_age(run: _SolvedRun) -> dict:
         waste_port=roles["wastage"],
         substrate="COD",
     )
-    return {"SRT": m.SRT, "HRT": m.HRT, "FM_COD": m.FM, "MLSS": m.mlss}
+    return {figure: getattr(m, name) for figure, name in _SLUDGE_AGE.items()}
 
 
 def _solids_flow(run: _Run, role: str) -> float:
