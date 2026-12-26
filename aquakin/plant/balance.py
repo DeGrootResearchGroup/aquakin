@@ -208,7 +208,7 @@ def _unit_inventory(plant, unit_name, state_vec, content_by_model, params):
         return {}
     params_unit = plant._params_for_unit(unit_name, params)
     volumes = unit.compartment_volumes(state_vec, params_unit)
-    held = layout_inventory(layout, net.species, state_vec, volumes, content_by_model[id(net)])
+    held = layout_inventory(layout, net.species, state_vec, volumes, content_by_model[net.name])
     return {q: float(v) for q, v in held.items()}
 
 
@@ -245,29 +245,23 @@ def _liquid_content(content_vec, model):
 
 
 def _models_and_params(plant, params):
-    """Every distinct model in the plant (the units', then the influents'), and
-    each one's parameters in the run, ``{id(model): parameter vector or None}``.
-
-    Keyed by the object, not the name: a feed's model can share the name of the
-    units' and still declare other units. Such a feed reads the units' parameters
-    when it lists the same ones, and its own defaults (``None``) otherwise.
-    """
-    models, held = [], {}
-    for uname, u in plant.units.items():
+    """Every model in the plant, ``{name: CompiledModel}`` (the units' and the
+    influents'), and each unit model's parameters in the run,
+    ``{name: parameter vector}``, read from the first unit of that model."""
+    models = {}  # name -> CompiledModel
+    for u in plant.units.values():
         net = unit_model(u)
-        if net is not None and id(net) not in held:
-            models.append(net)
-            held[id(net)] = plant._params_for_unit(uname, params)
-    run_by_name = {net.name: net for net in models}
+        if net is not None:
+            models[net.name] = net
     for name in plant.influents:
         net = feed_model(plant, name)
-        if id(net) in held:
-            continue
-        run = run_by_name.get(net.name)
-        same = run is not None and list(run.parameters) == list(net.parameters)
-        models.append(net)
-        held[id(net)] = held[id(run)] if same else None
-    return models, held
+        models.setdefault(net.name, net)  # the units' model of that name is the one run
+    net_params = {}
+    for uname, u in plant.units.items():
+        net = unit_model(u)
+        if net is not None and net.name not in net_params:
+            net_params[net.name] = plant._params_for_unit(uname, params)
+    return models, net_params
 
 
 def _conservation_notes(plant, comps, params):
@@ -282,9 +276,8 @@ def _conservation_notes(plant, comps, params):
     """
     notes = {q: [] for q in comps}
     models, net_params = _models_and_params(plant, params)
-    # A feed's model that only renames units shares its reactions with a unit's.
-    for name, net in {net.name: net for net in reversed(models)}.items():
-        p = net_params[id(net)]
+    for name, net in models.items():
+        p = net_params.get(name)
         for reaction, q, residual in net.check_conservation(params=p, quantities=comps):
             notes[q].append(
                 f"model '{name}' reaction '{reaction}' does not conserve {q} (residual "
@@ -324,9 +317,11 @@ def _negative_gas_notes(gas, inflow, outflow, comps) -> dict:
 def _content_by_model(plant, comps, params):
     """Canonical per-species content vectors for every model in the plant.
 
-    Returns ``{id(model): {component: (n_species,) array}}``, keeping only the
+    Returns ``{model_name: {component: (n_species,) array}}``, keeping only the
     components the model actually carries (a model with no P contributes nothing
-    to the P balance).
+    to the P balance), and the same for each feed under ``("influent", name)``:
+    the units' models have names of their own, but a feed's can share one of
+    theirs and declare other units.
 
     Lab-COD convention for reporting: nitrate / N₂ carry no COD, so a reported
     COD is the organic oxygen demand (an analyst's COD), not a total electron
@@ -335,13 +330,19 @@ def _content_by_model(plant, comps, params):
     model), so a calibrated / BSM-specific i_XB flows through.
     """
     models, net_params = _models_and_params(plant, params)
-    return {
-        id(net): {
-            q: canonical_content(net, q, electron_acceptor_cod=False, params=net_params[id(net)])
-            for q in comps
-        }
-        for net in models
-    }
+
+    def contents(net):
+        run = models[net.name]  # the units' of that name, whose parameters the run holds
+        same = list(run.parameters) == list(net.parameters)
+        p = net_params.get(net.name) if same else None
+        return {q: canonical_content(net, q, electron_acceptor_cod=False, params=p) for q in comps}
+
+    found = {name: contents(net) for name, net in models.items()}
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        shared = net is models[net.name]
+        found["influent", name] = found[net.name] if shared else contents(net)
+    return found
 
 
 def _total(by_name: dict, q: str) -> float:
@@ -358,7 +359,7 @@ def _inflow_terms(plant, terms, t, comps, in_names, content_by_model):
     inflow = {}
     for name in in_names:
         net = feed_model(plant, name)
-        cvec = content_by_model[id(net)]
+        cvec = content_by_model["influent", name]
         Q, C = terms.influents[name]
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q], net), t)) for q in comps}
     return inflow
@@ -376,7 +377,7 @@ def _dosing_inflow(plant, solution, t, comps, content_by_model, params):
     for uname, u in plant.units.items():
         if not isinstance(u, ReagentDosingUnit):
             continue
-        cvec = content_by_model[id(u.model)]
+        cvec = content_by_model[u.model.name]
         comp_vec = np.asarray(u.reagent.composition)
         Q_dose = dose_flow_series(plant, uname, t, solution, params)
         C_dose = np.broadcast_to(comp_vec, (len(t), comp_vec.shape[0]))
@@ -395,7 +396,7 @@ def _outflow_terms(plant, terms, t, comps, effluent_ports, content_by_model):
             unit, port = plant._parse_endpoint(ep, role="source")
             Q, C = terms.outlets[(unit, port)]
             net = plant.units[unit].model
-            cvec = content_by_model[id(net)]
+            cvec = content_by_model[net.name]
             outflow[ep] = {
                 q: float(np.trapezoid(_flux(np.asarray(Q), np.asarray(C), cvec[q], net), t))
                 for q in comps
@@ -411,7 +412,7 @@ def _gas_export_terms(plant, terms, t, comps, content_by_model):
     for unit_name, vented in terms.gas_exports.items():
         rows = np.asarray(vented)
         model = plant.units[unit_name].model
-        for q, row in _component_rows(rows, content_by_model[id(model)], comps).items():
+        for q, row in _component_rows(rows, content_by_model[model.name], comps).items():
             exported[q] += float(np.trapezoid(row, t))
     return exported
 
@@ -519,7 +520,7 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
 
     def grams(kind, name, model, liquid=False):
         moved = flux.over_window(kind, name)
-        weights = content[id(model)]
+        weights = content["influent", name] if kind == "influent" else content[model.name]
         if liquid:  # a stream at the boundary carries no gas phase, as _flux counts it
             return {q: float(moved @ _liquid_content(weights[q], model)) for q in comps}
         return {q: float(moved @ weights[q]) for q in comps}
@@ -830,7 +831,7 @@ def _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps):
     for name, (reaction, volumes) in terms.reactions.items():
         unit = plant.units[name]
         vols = np.asarray(volumes)
-        cvec = content_by_model[id(unit.model)]
+        cvec = content_by_model[unit.model.name]
         react = np.asarray(reaction) * vols
         for q in rqs:
             if q in unit.reaction_gas_components:
