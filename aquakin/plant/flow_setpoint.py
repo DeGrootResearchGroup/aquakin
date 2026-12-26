@@ -609,6 +609,56 @@ def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
         owners[owner].check_setting_values(values)
 
 
+#: Where a unit's limits usually lie, tried before searching for one.
+_ROUND_LIMITS = (0.0, 1.0, 100.0)
+
+
+def setting_limits(plant, name: str, value: float) -> tuple[float | None, float | None]:
+    """The interval round ``value`` in which a unit accepts its parameter ``name``.
+
+    A unit states its limits only as what its constructor refuses, so they are
+    found by asking it (:func:`check_setting_overrides`): nothing repeats them.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    name : str
+        A parameter, ``"<unit>.<setting>"``. A model's has no limit here.
+    value : float
+        A value the unit accepts.
+
+    Returns
+    -------
+    tuple of (float or None, float or None)
+        The least and greatest value accepted, ``None`` where there is no limit.
+        A limit that is itself refused (a volume must be above 0) is given as the
+        nearest value accepted, to a millionth of the distance from ``value``.
+    """
+    owners = plant._parameter_owners()
+
+    def accepted(v: float) -> bool:
+        try:
+            check_setting_overrides(owners, {name: v})
+        except ValueError:
+            return False
+        return True
+
+    def limit(side: float) -> float | None:
+        if accepted(side * 1e30):
+            return None
+        for end in _ROUND_LIMITS:
+            if side * (end - value) >= 0 and accepted(end) and not accepted(end + side * 1e-9):
+                return end
+        inside, outside = value, side * 1e30
+        while abs(outside - inside) > 1e-6 * max(abs(value), 1e-30) and inside != outside:
+            middle = 0.5 * (inside + outside)
+            inside, outside = (middle, outside) if accepted(middle) else (inside, middle)
+        return inside
+
+    return limit(-1.0), limit(1.0)
+
+
 def checked_settings(plant, vector: jnp.ndarray) -> jnp.ndarray:
     """``vector``, refused if it sets a unit to what its constructor refuses.
 
