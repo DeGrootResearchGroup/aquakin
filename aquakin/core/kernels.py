@@ -31,10 +31,34 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 from jax import lax
+from jax.typing import ArrayLike
 
 from aquakin.core.tracing import is_traced
 
-__all__ = ["safe_log", "safe_pow", "safe_sqrt"]
+__all__ = ["nonnegative", "safe_log", "safe_pow", "safe_sqrt"]
+
+
+def nonnegative(x: ArrayLike) -> jnp.ndarray:
+    """``max(x, 0)`` whose derivative at exactly zero is 1, not 0.5.
+
+    ``jnp.maximum`` splits its derivative evenly between its arguments where
+    they tie. A concentration often sits at exactly zero (an organism nobody
+    seeded, a species the feed lacks), and it can only rise from there, so its
+    derivative is the one from above. With the even split the rate Jacobian by
+    that state is half its right value, and every gradient through it is wrong
+    by a finite amount that no comparison of AD methods shows.
+
+    Parameters
+    ----------
+    x : array_like
+        The value to clip, of any shape.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``x`` where it is not negative (NaN stays NaN), else 0.
+    """
+    return jnp.where(jnp.asarray(x) < 0.0, 0.0, x)
 
 
 def safe_log(x):
