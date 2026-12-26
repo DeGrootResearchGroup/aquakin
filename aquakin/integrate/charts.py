@@ -22,7 +22,9 @@ def _paired(x, y) -> tuple[list, list]:
     return x[:n], y[:n]
 
 
-def fit_chart(group: str, channel: str, fit, data=None) -> ChartSpec:
+def fit_chart(
+    group: str, channel: str, fit, data=None, *, unit: str = "", clock: str = ""
+) -> ChartSpec:
     """One fitted channel over time: the fit as a line, its data as points.
 
     Parameters
@@ -36,6 +38,9 @@ def fit_chart(group: str, channel: str, fit, data=None) -> ChartSpec:
         The fitted model at its times.
     data : (times, values), optional
         The observations; ``None`` (no data table) draws the fit alone.
+    unit, clock : str, optional
+        The units of the channel and of the times, on the axes; ``""`` when not
+        known.
 
     Returns
     -------
@@ -47,9 +52,10 @@ def fit_chart(group: str, channel: str, fit, data=None) -> ChartSpec:
         series.append(Series("data", *_paired(*data), mark="points"))
     return ChartSpec(
         series,
-        x=Axis("time", "", "t"),
+        x=Axis("time", clock, "t"),
+        y=Axis(channel, unit) if unit else Axis(),
         kind="time",
-        title=f"{group} {channel}",
+        title=f"{group} {channel}" + (f" ({unit})" if unit else ""),
         description=f"{channel} of {group}: data and fit",
     )
 

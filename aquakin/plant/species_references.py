@@ -28,6 +28,7 @@ from aquakin.plant.catalog import label_of, unit_kind
 from aquakin.plant.control_law import ControlLawError, compile_law
 from aquakin.plant.measures import MeasureSyntaxError, is_measure_expression, parse_measure
 from aquakin.plant.spec import _translators
+from aquakin.utils.result_files import CSV_ENCODING
 
 #: What saving does about a reference.
 ACTIONS = ("drop", "block", "warn")
@@ -211,7 +212,7 @@ def _table_references(uid: str, table: str, removed: set, base_dir) -> list[dict
     if not path.is_absolute() and base_dir is not None:
         path = Path(base_dir) / path
     try:
-        with path.open(encoding="utf-8", newline="") as f:
+        with path.open(encoding=CSV_ENCODING, newline="") as f:
             header = next(csv.reader(f), [])
     except OSError:  # the flowsheet's own check reports a missing table
         return []

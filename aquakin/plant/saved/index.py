@@ -36,6 +36,7 @@ from aquakin.core.units import prettify_units
 from aquakin.plant.measures import KEYWORDS, Measure, as_measure, channel_unit
 from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE, STATES_DIR
 from aquakin.utils.result_files import (
+    CSV_ENCODING,
     CSV_STYLES,
     detect_csv_style,
     read_trajectory,
@@ -165,7 +166,7 @@ def _describe(out: Path, name: str, groups: list[str]) -> dict:
     """One CSV result file's entry (``name`` relative to the results folder)."""
     path = out / name
     separator = CSV_STYLES[detect_csv_style(path)][0]
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         header = next(csv.reader(handle, delimiter=separator), [])
     if header and header[0] == "t":
         t, _ = read_trajectory(path, [])

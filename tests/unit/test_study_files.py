@@ -331,6 +331,28 @@ def test_a_study_record_in_another_encoding_is_refused_by_name(tmp_path):
         _read_yaml(tmp_path / "run.yaml")
 
 
+def test_a_table_a_spreadsheet_saved_as_csv_utf_8_is_read(tmp_path):
+    """Its byte-order mark is not part of the first column's name (#2034)."""
+    import aquakin
+    from aquakin.plant import read_influent_csv, read_influent_table
+    from aquakin.plant.noise import read_noise_record
+
+    path = tmp_path / "data.csv"
+    path.write_text("t,A\n0,1\n2,3\n", encoding="utf-8-sig")
+    t, columns = read_trajectory(path)
+    np.testing.assert_array_equal(t, [0.0, 2.0])
+    np.testing.assert_array_equal(columns["A"], [1.0, 3.0])
+    assert read_table(path) == {"t": [0.0, 2.0], "A": [1.0, 3.0]}
+    model = aquakin.load_model("asm1")
+    others = "".join(f",{s}" for s in model.species if s != "SS")
+    zeros = ",0" * others.count(",")
+    path.write_text(f"t,Q,SS{others}\n0,100,5{zeros}\n1,100,7{zeros}\n", encoding="utf-8-sig")
+    for series in (read_influent_table(path, model), read_influent_csv(path, model)):
+        np.testing.assert_array_equal(series.C[:, model.species_index["SS"]], [5.0, 7.0])
+    path.write_text("t,value\n0,1\n1,2\n", encoding="utf-8-sig")
+    np.testing.assert_array_equal(read_noise_record(path).value, [1.0, 2.0])
+
+
 def test_a_trajectory_reads_the_units_its_headers_state(tmp_path):
     """``name [unit]`` headers, as ``Solution.to_csv`` writes them, name the column
     without the unit; asked for units, each stated one is converted."""

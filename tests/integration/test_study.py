@@ -2363,8 +2363,10 @@ def test_a_calibrations_charts_are_its_fit_against_its_data(fitted_plant):
         column = chart["channel"]
         channel = column.split(".", 1)[1]
         expected = fit_chart("effluent", channel, (fitted["t"], fitted["columns"][column]),
-                             (data["t"], data["columns"][column]))
+                             (data["t"], data["columns"][column]),
+                             unit={"SNH": "g_N/m³", "SS": "g_COD/m³"}[channel], clock="d")
         assert chart["svg"] == to_svg(expected)
+        assert expected.title == f"effluent {channel} ({expected.y.unit})"
         # the five data points, and the legend's
         assert chart["svg"].count('class="ak-chart-dot"') == 6
 

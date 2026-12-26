@@ -236,10 +236,10 @@ _FIELDS = {
         "Integrator",
         "The tolerances and step settings of the study's time integration; each left "
         "out keeps the default. rtol and atol are the tolerances, order the integrator's "
-        "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
-        "the step budget (raise it for a long run) and adjoint_max_steps the step "
-        "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "
-        "dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
+        "(3 or 5), factormax the largest step growth, dtmax the largest step (not in a "
+        "fit or a reverse sensitivity), max_steps the step budget (raise it for a long run) "
+        "and adjoint_max_steps the step buffer of a fit's gradient. A forward sensitivity "
+        "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
         "implicit solver's Jacobian is built by graph colouring. Not for a steady state.",
         None,
     ),

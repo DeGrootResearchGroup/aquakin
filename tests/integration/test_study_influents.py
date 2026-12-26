@@ -110,6 +110,45 @@ def test_create_copies_the_table_into_the_study(projects):
     assert saved["influents"] == {"feed": "feed.csv"}
 
 
+def test_a_table_replaces_every_setting_of_a_feed():
+    """A new influent setting is one a table replaces, or is listed here as one
+    it leaves: ``constants`` was in neither and stopped the run (#2034)."""
+    from aquakin.plant.catalog import unit_kind
+    from aquakin.study.influents import _FEED
+
+    kept = {"model"}
+    names = {s.name for s in unit_kind("influent").settings}
+    assert set(_FEED) | kept == names and not kept & set(_FEED)
+
+
+def test_a_table_replaces_a_feed_with_named_constants(projects, tmp_path):
+    table, _ = projects
+    spec = yaml.safe_load((table / "flowsheet.yaml").read_text())
+    spec["units"]["feed"].update(Q="Q0 + 0*t", constants={"Q0": 2000.0})
+    (tmp_path / "flowsheet.yaml").write_text(yaml.safe_dump(spec))
+    (tmp_path / "feed.csv").write_text(TABLE)
+    plant = StudyPlant(tmp_path / "flowsheet.yaml", {"feed": tmp_path / "feed.csv"}).build()
+    assert float(plant.influents["feed"].Q[0]) == TABLED[0]
+
+
+def test_a_scenario_may_vary_what_another_scenarios_table_does_not_have(tmp_path):
+    """``feed.T_offset`` is a parameter only of a plant whose feed has a
+    temperature: the scenario with a table without one has an empty cell."""
+    project = _project(tmp_path, FLOWSHEET)
+    warm = OWN.replace("Q,", "Q,T,").replace(",2000,", ",2000,293.15,")
+    (project / "warm.csv").write_text(warm)
+    (project / "own.csv").write_text(OWN)
+    scenarios = {
+        "warmer": {"influents": {"feed": "warm.csv"}, "feed.T_offset": 2.0},
+        "plain": {"influents": {"feed": "own.csv"}},
+    }
+    folder = create_study(project, "s", {"kind": "scenarios", "scenarios": scenarios, **SAVED})
+    run_study(folder)
+    rows = study_results(folder)["comparison"]
+    assert rows["warmer"]["feed.T_offset"] == 2.0
+    assert rows["plain"].get("feed.T_offset") is None
+
+
 def test_a_steady_state_is_fed_from_the_table(projects):
     table, reference = projects
     got = study_results(table / "studies" / "steady")["measured"]["effluent"]["SS"]

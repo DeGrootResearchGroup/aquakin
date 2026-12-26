@@ -62,6 +62,10 @@ def _number(value) -> float:
     return float(np.asarray(value).item())
 
 
+#: The encoding a CSV table is read in: UTF-8, with or without the byte-order
+#: mark that a spreadsheet's "CSV UTF-8" puts before the first column's name.
+CSV_ENCODING = "utf-8-sig"
+
 #: Each CSV style: its field separator and its decimal mark.
 CSV_STYLES = {"standard": (",", "."), "excel-comma-decimal": (";", ",")}
 
@@ -157,7 +161,7 @@ def detect_csv_style(path) -> str:
     str
         One of :data:`CSV_STYLES`.
     """
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         header, first = handle.readline(), handle.readline()
 
     def fields(line: str, separator: str) -> int:
@@ -287,7 +291,7 @@ def _write_csv(path, header: Sequence[str], rows, style: str) -> Path:
 def _read_csv(path) -> tuple[list[str], list[list[str]], str]:
     """A table's header, its rows as text, and its decimal mark."""
     separator, decimal = CSV_STYLES[detect_csv_style(path)]
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         rows = list(csv.reader(handle, delimiter=separator))
     if not rows:
         raise ValueError(f"{path} is empty")
@@ -383,7 +387,7 @@ def read_trajectory(
         raise ValueError(f"{path} has no column {', '.join(map(repr, missing))}")
     use = [0, *(header.index(n) for n in names)]
     standard = detect_csv_style(path) == "standard"
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         next(handle)
         # A row holds numbers only, so a comma-decimal row reads as a standard
         # one once its marks are swapped back.
@@ -489,7 +493,7 @@ def split_unit(header: str) -> tuple[str, str | None]:
 def _raw_header(path) -> list[str]:
     """The header row of a trajectory table as written, units and all."""
     separator = CSV_STYLES[detect_csv_style(path)][0]
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")

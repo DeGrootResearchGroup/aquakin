@@ -341,7 +341,7 @@ study, may give any of `rtol`, `atol`, `order` (3 or 5), `factormax`,
 or `false`), the settings of `IntegratorConfig`. A study that
 differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
 `sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
-gradient's discrete adjoint.
+gradient's discrete adjoint, and no `dtmax`: the adjoint sets its own steps.
 A long run needs a larger step budget than the default 100 000:
 
 ```yaml
