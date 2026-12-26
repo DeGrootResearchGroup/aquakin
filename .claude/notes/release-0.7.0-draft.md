@@ -320,7 +320,9 @@ steps. The main causes, and what to do:
   state. It now uses the same test as `steady_state`. ([#1370](https://github.com/DeGrootResearchGroup/aquakin/issues/1370))
 - A solve could step over a short pulse in a quiet run: in an influent, a
   recorded signal, a clarifier schedule, a reactor inlet or track, or a `step()`
-  in an expression. Every such switch now ends a step. ([#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466), [#1589](https://github.com/DeGrootResearchGroup/aquakin/issues/1589), [#1640](https://github.com/DeGrootResearchGroup/aquakin/issues/1640))
+  in an expression. Each of these now ends a step, for a `step()` whose argument
+  is a straight line in `t`. A repeating pulse written with `mod()` can still be
+  missed: set `dtmax` below its length. ([#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466), [#1589](https://github.com/DeGrootResearchGroup/aquakin/issues/1589), [#1640](https://github.com/DeGrootResearchGroup/aquakin/issues/1640))
 - A solution is read at the parameters it was solved with. Its flows, sludge age
   and energy used to be reported at the plant's defaults. Reading it at others is
   an error. ([#1478](https://github.com/DeGrootResearchGroup/aquakin/issues/1478))
@@ -508,8 +510,16 @@ temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
 
-A limit that 0.6.0 has too, to state in the notes unless it is cured first: #2070
-(organisms can grow back from round-off).
+Limits that 0.6.0 has too, to state prominently in the notes unless they are cured
+first:
+
+- #2070: organisms can grow back from round-off.
+- A solve steps over short pulses written with `mod()`, such as
+  `step(on*P - mod(t, P))`, without a message. The remedy is a `dtmax` below the
+  pulse's length. `examples/pna_intermittent_aeration.py` shows 5% nitrogen removal
+  because of it, where 89% is right, so the last sentence of
+  `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
+  oxidizers) must be checked again and the entry above with it.
 
 ## The owner's steps
 
