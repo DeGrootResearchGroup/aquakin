@@ -421,6 +421,35 @@ def test_a_collapsed_forward_fast_solve_names_what_that_call_takes():
     assert "derivative" not in message and "build a reactor" not in message
 
 
+def test_a_collapsed_default_solve_names_the_fast_loop_only_where_it_can_run():
+    """The default solve of six mol/m3 of iron on four of phosphate at pH 7.5
+    collapses at ``rtol=1e-6``; its error names ``persistent_newton`` and
+    ``forward_fast=True``, and both get through, to one phosphate. The same solve
+    with ``balance=True``, which ``forward_fast`` refuses, does not name it."""
+    from aquakin.integrate import StepCollapseError
+
+    plant, C0 = _dosed_tank("d", {"S_Fe3": 6.0, "S_PO4": 4.0, "S_Al": 0.0}, 7.5)
+    kw = dict(y0=C0, rtol=1e-6, t_eval=jnp.asarray([5.0]))
+    budget = dict(max_steps=20_000)
+
+    def solve(newton=None, **options):
+        extra = {} if newton is None else {"persistent_newton": newton}
+        return plant.solve((0.0, 5.0), **kw, **options,
+                           integrator=aquakin.IntegratorConfig(**extra, **budget))
+
+    with pytest.raises(StepCollapseError) as info:
+        solve()
+    assert _PERSISTENT in str(info.value)
+    assert "try forward_fast=True" in str(info.value)
+    assert "cannot be differentiated" in str(info.value)
+    fast, persistent = solve(forward_fast=True), solve(newton=True)
+    np.testing.assert_allclose(fast.C_named("tank", "S_PO4"), persistent.C_named("tank", "S_PO4"),
+                               rtol=1e-4)
+    with pytest.raises(StepCollapseError) as info:
+        solve(balance=True)
+    assert _PERSISTENT in str(info.value) and "forward_fast" not in str(info.value)
+
+
 def test_a_collapsed_plant_sensitivity_names_what_gets_it_through():
     """At pH 7 and ``rtol=1e-8`` both correctors collapse on the iron kink (at 1e-4
     neither does). Each error names what works there: a looser ``rtol`` for the default corrector,

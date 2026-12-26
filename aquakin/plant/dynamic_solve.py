@@ -67,9 +67,10 @@ from aquakin.integrate.events import (
 )
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
+from aquakin.integrate.solve_advice import INTEGRATOR_ADVICE, SolveAdvice
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
-from aquakin.plant.collapse import FORWARD_FAST_ADVICE, collapse_diagnoser
+from aquakin.plant.collapse import FORWARD_FAST_ADVICE, PLANT_SOLVE_ADVICE, collapse_diagnoser
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -1306,6 +1307,7 @@ def _solve_jax_adjoint(
             max_steps=max_steps,
             what="plant solve",
             diagnose=collapse_diagnoser(self, params, rtol),
+            advice=_default_solve_advice(params, y0, event, report),
         )
     return self._finalize_solution(
         ts,
@@ -1315,6 +1317,13 @@ def _solve_jax_adjoint(
         time_unit=report.time_unit,
         flux=report.flux,
     )
+
+
+def _default_solve_advice(params, y0, event, report) -> SolveAdvice:
+    """What the default solve's error advises: ``forward_fast=True`` is named only
+    to a call it would accept."""
+    refused = event is not None or report.flux is not None or is_traced(params) or is_traced(y0)
+    return INTEGRATOR_ADVICE if refused else PLANT_SOLVE_ADVICE
 
 
 def _solve_with_events(
