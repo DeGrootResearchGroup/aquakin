@@ -114,7 +114,7 @@ from aquakin.plant.temperature import (
     TemperatureModel,
     inlet_flow_temperature,
 )
-from aquakin.plant.temperature_check import checked_temperatures
+from aquakin.plant.temperature_check import checked_temperatures, refuse_unread_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
@@ -575,7 +575,8 @@ class Plant:
         refuse_temperature_on_other_scale(celsius, "celsius", what="Plant.set_temperature's T")
         kelvin = float(celsius) + ZERO_CELSIUS
         targets: list[TemperatureSettable] = []
-        if units is None:
+        chosen = None if units is None else list(units)
+        if chosen is None:
             targets = [
                 u
                 for u in self.units.values()
@@ -583,17 +584,17 @@ class Plant:
                 and "T" in getattr(u.model, "conditions_required", ())
             ]
         else:
-            for name in units:
+            for name in chosen:
                 if name not in self.units:
                     raise UnknownUnitError(f"Unknown unit '{name}'.")
                 unit = self.units[name]
                 if not isinstance(unit, TemperatureSettable):
                     raise WiringError(f"Unit '{name}' does not support set_temperature.")
                 targets.append(unit)
+        refuse_unread_temperatures(self, chosen, f"set_temperature({celsius:g})")
         for unit in targets:
             unit.set_temperature(kelvin)
-        # The compiled solves bake in the (now-changed) condition values, so they
-        # must be recompiled on the next solve: dropped as any edit drops them.
+        # The compiled solves bake in the condition values: dropped, as for any edit.
         plant_edited(self)
         return self
 

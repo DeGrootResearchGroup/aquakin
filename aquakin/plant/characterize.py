@@ -186,7 +186,9 @@ def fractionate(
     Raises
     ------
     ValueError
-        If ``ammonia`` exceeds ``tkn`` (TKN includes ammonia).
+        If ``ammonia`` exceeds ``tkn`` (TKN includes ammonia), ``filtered_cod``
+        exceeds ``total_cod``, or ``flocculated_filtered_cod``, given or taken by
+        default as a fraction of ``total_cod``, exceeds ``filtered_cod``.
 
     Warns
     -----
@@ -209,6 +211,12 @@ def fractionate(
     scod = (
         flocculated_filtered_cod if flocculated_filtered_cod is not None else f.f_scod * total_cod
     )
+    _refuse_filtered_above(sccod, total_cod, "filtered_cod", "total_cod")
+    if flocculated_filtered_cod is None and filtered_cod is not None:
+        advice = f"; that is {f.f_scod:g} of total_cod by default, so give the measured one"
+        _refuse_filtered_above(scod, sccod, "flocculated_filtered_cod", "filtered_cod", advice)
+    else:
+        _refuse_filtered_above(scod, sccod, "flocculated_filtered_cod", "filtered_cod")
     ccod = sccod - scod  # colloidal COD
     pcod = total_cod - sccod  # particulate COD
 
@@ -279,6 +287,19 @@ def fractionate(
         "XND": XND,
         "SALK": SALK,
     }
+
+
+def _refuse_filtered_above(part, whole, part_name: str, whole_name: str, advice="") -> None:
+    """Refuse a filtered COD above the COD it was filtered from, naming the first row."""
+    part, whole = np.broadcast_arrays(np.asarray(part, float), np.asarray(whole, float))
+    above = np.flatnonzero(np.ravel(part > whole * (1.0 + 1e-6)))
+    if above.size:
+        i = above[0]
+        where = f" (row {i + 1})" if part.ndim else ""
+        raise ValueError(
+            f"{part_name} {np.ravel(part)[i]:g} is above {whole_name} "
+            f"{np.ravel(whole)[i]:g}{where}, which it is a part of{advice}."
+        )
 
 
 def _broadcast_like(value, ref):

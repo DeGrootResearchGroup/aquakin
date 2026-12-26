@@ -54,6 +54,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aquakin.core.hints import did_you_mean
 from aquakin.plant.boundary_flux import boundary_terms
 from aquakin.plant.dosing import dose_flow_series
 from aquakin.plant.phase_switches import split_at_switches
@@ -64,7 +65,7 @@ from aquakin.plant.units import (
     ReagentDosingUnit,
     unit_model,
 )
-from aquakin.utils.composition import canonical_content
+from aquakin.utils.composition import canonical_content, composition_table
 
 # CH4 / H2 oxygen demand (g COD per g gas): CH4 + 2 O2 -> CO2 + 2 H2O = 64/16.
 _COD_PER_CH4 = 4.0
@@ -337,6 +338,20 @@ def _content_by_model(plant, comps, params):
     }
 
 
+def _refuse_unknown_components(plant, comps, params) -> None:
+    """Refuse a component no model's composition names: its balance would close, on
+    nothing. COD, N and P are known to every plant, zero where no model has them."""
+    known = {"COD", "N", "P"}
+    for model in _models_and_params(plant, params)[0].values():
+        known.update(*(composition_table(model).values()))
+    for q in comps:
+        if q not in known:
+            raise ValueError(
+                f"mass_balance: no model of the plant has a component '{q}'; "
+                f"choose from {sorted(known)}.{did_you_mean(q, sorted(known))}"
+            )
+
+
 def _total(by_name: dict, q: str) -> float:
     """The sum of component ``q`` over ``{name: {component: g}}``, in its order."""
     total = 0.0
@@ -578,6 +593,7 @@ def mass_balance(
             "e.g. plant.solve(t_span=(0, 1), y0=solution.state[-1]), and balance that."
         )
     comps = list(components)
+    _refuse_unknown_components(plant, comps, params)
     content_by_model = _content_by_model(plant, comps, params)
 
     if effluent_ports is None:

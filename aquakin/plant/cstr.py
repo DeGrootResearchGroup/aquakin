@@ -29,8 +29,13 @@ from aquakin.core.gases import (
     temperature_and_pH,
     volatile_concentration,
 )
-from aquakin.core.temperature import T_REF_20C, arrhenius_factor
-from aquakin.plant._constants import check_not_negative, check_positive, grams_per_m3_factors
+from aquakin.core.temperature import T_REF_20C, arrhenius_factor, refuse_temperature_on_other_scale
+from aquakin.plant._constants import (
+    check_fraction,
+    check_not_negative,
+    check_positive,
+    grams_per_m3_factors,
+)
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
@@ -338,6 +343,10 @@ class Aeration:
         return _aeration_signal_name(self.controller_id(unit_name))
 
 
+#: The largest ``alpha`` or ``beta`` taken for a factor rather than a percentage.
+MOST_TRANSFER_FACTOR = 2.0
+
+
 def check_transfer_corrections(spec) -> None:
     """Refuse an unknown ``saturation_model``, a negative ``alpha``, ``beta`` or
     ``pressure_factor``, and a ``kla_theta`` that is not positive.
@@ -364,6 +373,9 @@ def check_transfer_corrections(spec) -> None:
     for name in ("alpha", "beta", "pressure_factor"):
         if getattr(spec, name) < 0.0:
             raise ValueError(f"{what} {name} must be >= 0, got {getattr(spec, name)}.")
+    # A factor above 1 is unusual but real (a surfactant can speed the transfer).
+    check_fraction(what, MOST_TRANSFER_FACTOR, alpha=spec.alpha, beta=spec.beta)
+    refuse_temperature_on_other_scale(spec.ref_T, "kelvin", what=f"{what} ref_T")
     if spec.kla_theta <= 0.0:
         raise ValueError(f"{what} kla_theta must be > 0, got {spec.kla_theta}.")
 
