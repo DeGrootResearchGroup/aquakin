@@ -199,7 +199,7 @@ def run_to_steady_state(
         return float(sol.t[-1]), sol.state[-1], sol
 
     f = lambda t: lambda y: self.derivative(y, params, t=t)
-    t_final, state, sol = _settle(self, segment, f, y0, event, criterion, tol, floor, max_time)
+    t_final, state, sol, left = _settle(self, segment, f, y0, event, criterion, tol, floor, max_time)
     result = self._steady_forward_result(
         state,
         self.derivative(state, params, t=t_final),
@@ -209,6 +209,7 @@ def run_to_steady_state(
         tol=tol,
         floor=floor,
         ss_rtol=ss_rtol,
+        left=left,
         solution=sol,
     )
     check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
@@ -216,20 +217,21 @@ def run_to_steady_state(
 
 
 def _settle(self, segment, field, y0, event, criterion, tol, floor, max_time):
-    from aquakin.integrate.steady import STEP_TOL, release_held_states, relative_newton_step, scaled_residual_event
+    from aquakin.integrate.steady import STEP_TOL, relative_newton_step, scaled_residual_event
     t, y, sol = segment(0.0, y0, event)
     if criterion == "norm":
-        return t, y, sol
-    test = tol
-    while t < float(max_time):
-        f = field(t); F = f(y); J, _ = release_held_states(jax.jacfwd(f)(y), F)
+        return t, y, sol, 0.0
+    test, T = tol, float(max_time)
+    while True:
+        # How far the linearized dynamics still carry the state within max_time:
+        # (I/T - J)^-1 F. A conserved total has no rate, so it adds nothing.
+        f = field(t); F = f(y); J = jnp.eye(y.size) / T - jax.jacfwd(f)(y)
         d = float(relative_newton_step(F, J, jnp.linalg.solve, y, floor))
         SETTLE_LOG.append((t, d))
-        if not d > STEP_TOL * tol or not np.isfinite(d):
-            break
+        if d <= STEP_TOL * tol or t >= T:
+            return t, y, sol, d
         test = test * max(0.5 * STEP_TOL * tol / d, 1e-3)
         t, y, sol = segment(t, y, diffrax.Event(scaled_residual_event(test, floor)))
-    return t, y, sol
 
 
 SETTLE_LOG = []
@@ -316,7 +318,7 @@ def _steady_forward_event(self, y0, *, criterion, ss_rtol, ss_atol, tol, scale_f
 
 
 def _steady_forward_result(
-    self, state, F, t_final, *, max_time, criterion, tol, floor, ss_rtol, solution=None
+    self, state, F, t_final, *, max_time, criterion, tol, floor, ss_rtol, solution=None, left=0.0
 ) -> SteadyStateResult:
     """Package a forward steady-state solve, with its scaled ``residual``.
 
@@ -333,7 +335,7 @@ def _steady_forward_result(
         if converged:
             self._warn_if_norm_test_overstates(state, F, floor, residual, ss_rtol)
     else:
-        converged = bool(residual <= tol)
+        converged = bool(residual <= tol and left <= 10.0 * tol)
     return SteadyStateResult(
         state=state,
         converged=converged,
@@ -772,7 +774,7 @@ def _steady_forward_frozen(
             ts, ys = saved_steps(sol)
             return float(ts[-1]), ys[-1], sol
 
-        t_final, state, _ = _settle(
+        t_final, state, _, left = _settle(
             self, segment, lambda t: lambda y: rhs(y, theta), y0, event, criterion, tol, floor, max_time
         )
     return self._steady_forward_result(
@@ -784,6 +786,7 @@ def _steady_forward_frozen(
         tol=tol,
         floor=floor,
         ss_rtol=ss_rtol,
+        left=left,
     )
 
 

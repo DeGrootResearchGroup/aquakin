@@ -705,7 +705,11 @@ def ptc_forward(
 
     def cond(carry):
         inner, d = carry
-        return (d > STEP_TOL * tol) & (inner[-1] < max_iter)
+        # A non-finite distance at a small residual is a singular dF/dy: no
+        # further step makes that root unique, so stop there (not converged).
+        r = inner[2]
+        go = (r > tol) | (jnp.isfinite(d) & (d > STEP_TOL * tol))
+        return go & (inner[-1] < max_iter)
 
     F0 = F(y0)
     r0 = scaled_resnorm(F0, y0, scale_floor)
