@@ -64,6 +64,24 @@ class FitResult:
     n_iter: int
 
 
+def _declared_bounds(model, free_params) -> list[tuple[float, float]] | None:
+    """The box of each free parameter, from its declared ``bounds``; ``None`` when none
+    has any. One without them among others that have is left unbounded, with a warning,
+    rather than dropping every other parameter's bounds."""
+    declared = [model.parameter_bounds.get(name) for name in free_params]
+    unbounded = [name for name, b in zip(free_params, declared, strict=True) if b is None]
+    if len(unbounded) == len(free_params):
+        return None
+    if unbounded:
+        warnings.warn(
+            "fit(): some free parameters have no declared bounds and are left "
+            f"unbounded while the others stay bounded: {unbounded}. Declare "
+            "bounds on these parameters to constrain them.",
+            stacklevel=3,
+        )
+    return [(-np.inf, np.inf) if b is None else (float(b[0]), float(b[1])) for b in declared]
+
+
 def fit(
     reactor: Reactor,
     C0: jnp.ndarray,
@@ -231,36 +249,16 @@ def fit(
         val, grad = loss_value_and_grad(jnp.asarray(z * scale))
         return float(val) / loss_scale, np.asarray(grad) * scale / loss_scale
 
-    # Per-parameter bounds: each free parameter keeps its declared box bounds;
-    # a parameter without declared bounds is left unbounded as (-inf, +inf)
-    # rather than dropping every other parameter's bounds.
-    bounds_list = []
-    unbounded = []
-    for name in free_params:
-        b = model.parameter_bounds.get(name)
-        if b is None:
-            bounds_list.append((-np.inf, np.inf))
-            unbounded.append(name)
-        else:
-            bounds_list.append((float(b[0]), float(b[1])))
-    if unbounded and len(unbounded) < len(free_params):
-        warnings.warn(
-            "fit(): some free parameters have no declared bounds and are left "
-            f"unbounded while the others stay bounded: {unbounded}. Declare "
-            "bounds on these parameters to constrain them.",
-            stacklevel=2,
-        )
-    # All free parameters unbounded => no box constraints at all.
-    use_bounds = len(unbounded) < len(free_params)
+    bounds = _declared_bounds(model, free_params)
 
     result = minimize(
         _np_loss_and_grad,
         x0_np / scale,
         jac=True,
         method="L-BFGS-B",
-        bounds=[(lo / s, hi / s) for (lo, hi), s in zip(bounds_list, scale, strict=True)]
-        if use_bounds
-        else None,
+        bounds=None
+        if bounds is None
+        else [(lo / s, hi / s) for (lo, hi), s in zip(bounds, scale, strict=True)],
     )
 
     fitted = result.x * scale
