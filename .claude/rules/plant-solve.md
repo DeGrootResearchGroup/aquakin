@@ -53,10 +53,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   zero at the probed state hides all it carries, and the backward pass then returned 0 or NaN
   (#2050). `test_self_coupling.py` has every way a unit can read itself: extend it with a new one.
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
-  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
-  entry at the default state, three perturbed copies and the concrete solve
-  `y0`, or the backward falls back to dense. Do not relax this check to keep the
-  coloured path on.
+  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered entry at the
+  default state, perturbed copies (later times too) and the solve's `y0`, or it falls back to
+  dense. Do not relax this. The time column is declared full: a probe misses a late change.
 
 ## Parameter-slice cache
 

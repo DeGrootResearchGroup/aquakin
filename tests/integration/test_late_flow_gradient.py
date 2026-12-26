@@ -1,4 +1,5 @@
-"""Couplings carried by a flow that is zero when a solve starts (#2050).
+"""Couplings a probe at the start of a solve cannot see (#2050): those of a flow
+that is zero there, and of a feed that is constant there and changes later.
 
 The coloured backward pass needs every entry the plant's Jacobian can have. A
 probe at the start state sees none of what a pump scheduled for later will
@@ -15,7 +16,11 @@ import numpy as np
 import pytest
 
 from aquakin import IntegratorConfig
-from aquakin.integrate.colored_jacobian import pattern_coverage_misses
+from aquakin.integrate.colored_jacobian import (
+    materialize_colored_jacobian,
+    pattern_coverage_misses,
+)
+from aquakin.integrate.seam import _autonomize
 from aquakin.plant import (
     ADM1DigesterUnit,
     Aeration,
@@ -239,3 +244,76 @@ def test_a_gradient_through_a_delay_fed_late(asm1):
     expected = central_fd(end, params, k, rel_step=1e-3)
     assert abs(expected) > 1.0
     assert float(reverse) == pytest.approx(expected, rel=1e-3)
+
+
+def _ramped_feed_plant(model, tanks=4):
+    """``tanks`` tanks in series on a feed constant to day 5, then rising for a day."""
+    low = {"SI": 30.0, "SS": 69.5, "XI": 51.0, "XS": 202.0, "XB_H": 28.0, "SNH": 31.6, "SALK": 7.0}
+    high = {**low, "SS": 150.0, "SNH": 50.0, "XS": 350.0}
+    C = jnp.stack([model.concentrations(c, base="zero") for c in (low, low, high, high)])
+    feed = InfluentSeries(t=jnp.array([0.0, 5.0, 6.0, 60.0]), Q=jnp.full(4, 1000.0), C=C,
+                          model=model)
+    plant = Plant("series", time_unit="d")
+    for i in range(tanks):
+        plant.add_unit(CSTRUnit(f"t{i}", model, volume=300.0, input_port_names=["in"],
+                                conditions={"T": 293.15}, aeration=Aeration(kla=120.0)))
+    plant.add_influent("feed", feed, to="t0.in")
+    for i in range(tanks - 1):
+        plant.connect(f"t{i}", f"t{i + 1}")
+    return plant
+
+
+def test_the_time_column_is_declared_not_probed(asm1):
+    """The backward pass carries the time as a state. Its column was probed near
+    the start, where a feed that changes on day 5 is constant, so the feed's rate
+    of change was summed into the state columns that shared its colour."""
+    plant = _ramped_feed_plant(asm1)
+    y0, params = plant.initial_state(), plant.default_parameters()
+    assert plant._colored.adjoint_jacobian_builder(0.0, 1e-6, 1e-6, y0) is not None
+    chord = plant._colored._adjoint_builder[4]
+    rhs, start = _autonomize(lambda t, y, p: plant._rhs(t, y, p), y0, 0.0)
+    ramping = start.at[-1].set(5.5)
+    dense = np.asarray(jax.jacfwd(lambda y: rhs(0.0, y, params))(ramping))
+    assert np.count_nonzero(dense[:-1, -1])  # the feed is changing
+    ours = np.asarray(materialize_colored_jacobian(chord, lambda y: rhs(0.0, y, params), ramping))
+    np.testing.assert_allclose(ours, dense, rtol=0, atol=1e-12 * np.abs(dense).max())
+
+
+@pytest.mark.slow
+def test_a_gradient_through_a_feed_that_changes_late(asm1):
+    """d(SNH)/d(muA) in the last tank was 4 % off, with no message."""
+    plant = _ramped_feed_plant(asm1)
+    params, y0 = plant.default_parameters(), plant.initial_state()
+    k = plant.parameter_index("asm1.muA")
+    entry = plant._state_layout["t3"][0] + asm1.species_index["SNH"]
+
+    def end(p):
+        return plant.solve((0.0, 8.0), jnp.array([8.0]), params=p, y0=y0, rtol=1e-7).state[-1, entry]
+
+    assert plant.colored_jacobian_decision()
+    reverse = float(jax.grad(end)(params)[k])
+    assert reverse == pytest.approx(central_fd(end, params, k, rel_step=1e-3), rel=1e-3)
+
+
+@pytest.mark.parametrize("change", ["feed", "flow"])
+def test_the_guard_looks_past_the_start(asm1, monkeypatch, change):
+    """With the couplings left to the probe again, the check of the pattern finds
+    the miss at a later time and the gradient takes the dense Jacobian."""
+    from aquakin.plant import colored
+
+    if change == "feed":
+        plant, needed = _ramped_feed_plant(asm1), "at a later time"
+        full = colored.ColoredJacobianManager._build_and_guard
+
+        def probed(self, *args, extra_pattern, **kw):
+            extra_pattern[:-1, -1] = False
+            return full(self, *args, extra_pattern=extra_pattern, **kw)
+
+        monkeypatch.setattr(colored.ColoredJacobianManager, "_build_and_guard", probed)
+    else:
+        feed = {"SS": 69.5, "XS": 202.0, "XB_H": 28.0, "SNH": 31.0, "SALK": 7.0}
+        plant, needed = _late_plant(_tank("late", asm1), feed), "at a later time"
+        monkeypatch.setattr(colored, "wiring_pattern", lambda p: np.zeros((26, 26), dtype=bool))
+    plant.initial_state()
+    with pytest.warns(RuntimeWarning, match=needed):
+        assert plant._colored.adjoint_jacobian_builder(0.0, 1e-6, 1e-6) is None

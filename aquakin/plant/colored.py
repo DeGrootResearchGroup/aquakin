@@ -40,6 +40,7 @@ this manager only builds the machinery when asked.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -51,6 +52,7 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.input_times import input_sample_times, switch_times
 from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 from aquakin.plant.wiring_pattern import wiring_pattern
@@ -216,6 +218,25 @@ def signal_coupling_pattern(plant) -> np.ndarray:
         for target in affected:
             P[block(target), :] |= cols
     return P
+
+
+def _times_inputs_change(plant: Plant, params, t0: float, count: int = 3) -> list[float]:
+    """Up to ``count`` times after ``t0`` between which the plant's inputs change:
+    points inside the intervals of its records' samples and its schedules'
+    switches, and one after the last."""
+    records = input_sample_times(plant)
+    parts = [] if records is None else [records]
+    parts += switch_times(plant, params)
+    if not parts:
+        return []
+    marks = np.unique(np.concatenate([np.asarray(p, dtype=float) for p in parts]))
+    marks = marks[marks > t0]
+    if not marks.size:
+        return []
+    ends = np.append(marks, marks[-1] + 1.0)
+    inside = 0.5 * (ends[:-1] + ends[1:])
+    pick = np.unique(np.linspace(0, inside.size - 1, count).astype(int))
+    return [float(t) for t in inside[pick]]
 
 
 class ColoredJacobianManager:
@@ -622,6 +643,10 @@ class ColoredJacobianManager:
             structural = self._structural_plant_pattern(coupling_mask=plain_probe)
             aug_extra = np.zeros((n + 1, n + 1), dtype=bool)
             aug_extra[:n, :n] = plain_probe | structural
+            # Any state's rate may change with time, at a time no probe near ``t0``
+            # sees (a feed that ramps days later, a schedule). Left out, the time
+            # column is summed into the states' columns that share its colour.
+            aug_extra[:n, n] = True
 
             # rtol/atol only set the (unused) chord tolerances on the returned
             # object; the seed matrix / coloring / pattern is all we use. A scalar
@@ -641,7 +666,12 @@ class ColoredJacobianManager:
             )
             if ok:
                 ok = self._adjoint_pattern_covers(
-                    rhs_aug_y, np.asarray(y0_aug), y_solve, rf.pattern, pattern_coverage_misses
+                    rhs_aug_y,
+                    np.asarray(y0_aug),
+                    y_solve,
+                    rf.pattern,
+                    pattern_coverage_misses,
+                    later=_times_inputs_change(plant, params, t0f),
                 )
 
         # ``builder`` is applied later in the backward to the real (traced) f/y;
@@ -660,9 +690,13 @@ class ColoredJacobianManager:
         )
         return self._adjoint_builder[0]
 
-    def _adjoint_pattern_covers(self, rhs_aug_y, y0_aug, y_solve, pattern, misses_fn) -> bool:
+    def _adjoint_pattern_covers(
+        self, rhs_aug_y, y0_aug, y_solve, pattern, misses_fn, later=()
+    ) -> bool:
         """Whether the stable-adjoint pattern covers the dense Jacobian at the
-        default state, its perturbed copies and the concrete solve start state.
+        default state, its perturbed copies and the concrete solve start state,
+        and at a perturbed state at each time in ``later``: a coupling can be off
+        near the start and on afterwards.
 
         Warns and returns ``False`` on any miss, so the caller falls back to the
         dense backward.
@@ -679,14 +713,16 @@ class ColoredJacobianManager:
             states.append(np.concatenate([y0_aug[:-1] * scale, tau]))
         if y_solve is not None:
             states.append(np.concatenate([y_solve, tau]))
+        for time, state in zip(later, itertools.cycle(states[1:]), strict=False):
+            states.append(np.concatenate([state[:-1], [time]]))
         count, worst = misses_fn(rhs_aug_y, states, pattern)
         if count:
             warnings.warn(
                 f"colored_jacobian (stable_adjoint): the sparsity pattern misses "
                 f"{count} Jacobian entries (largest {worst:.2e} of its row) at the "
-                f"default or start state; using the dense backward Jacobian. This "
-                f"indicates the structural pattern missed a coupling -- please "
-                f"report it.",
+                f"default or start state, or at a later time; using the dense "
+                f"backward Jacobian. This indicates the structural pattern missed a "
+                f"coupling -- please report it.",
                 RuntimeWarning,
                 stacklevel=4,
             )

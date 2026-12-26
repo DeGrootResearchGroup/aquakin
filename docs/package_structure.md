@@ -353,6 +353,7 @@ aquakin/
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
+│   │   ├── input_times.py           # when the inputs change: samples of records, switches
 │   │   ├── wiring_pattern.py        # which states move which through the plant's streams
 │   │   │                            #   and signals, for the coloured Jacobian
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
