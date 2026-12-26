@@ -239,6 +239,7 @@ UNIT_SYMBOLS = sorted(
         *(s for s in _SCALED_SYMBOLS if s not in _WORDS),
         "min",
         "bar",
+        "atm",
         "Pa",
         "dm",
         "m",

@@ -114,3 +114,27 @@ def test_what_is_kept_per_model_is_built_once_and_dropped_with_it(tmp_path):
 
         gc.collect()
     assert alive() is None and store == {}
+
+
+def test_a_rate_constant_per_atmosphere_gives_its_clock(tmp_path):
+    """``atm`` could not be read, so the rate was in no check and set no clock."""
+    path = tmp_path / "hydrogenation.yaml"
+    path.write_text("""model: {name: gas, version: "1.0", description: x}
+species: [{name: A, units: mol/L, default_concentration: 1.0, description: x}]
+conditions: [{name: p, units: atm, default: 2.0}]
+parameters: {k: {value: 0.5, units: L2/mol2/atm/min}}
+reactions:
+  - {name: r, description: x, rate: "k * {p} * [A] * [A] * [A]", stoichiometry: {A: -1}}
+""")
+    model = aquakin.load_model_from_file(path)
+    assert model.time_unit == "min" and model.check_units() == []
+    assert aquakin.units_coverage(model).complete
+    assert aquakin.conversion_factor("atm", "kPa") == 101.325
+
+
+def test_an_influents_temperature_unit_that_cannot_be_read_is_named(asm1):
+    """60 °F was answered with "60.0 reads as Celsius; pass 333.15"."""
+    with pytest.raises(ValueError, match="give T in 'degF', which is not a temperature unit"):
+        asm1.influent({"SS": 1.0}, Q=1.0, T=60.0, units={"T": "degF"})
+    given = asm1.influent({"SS": 1.0}, Q=1.0, T=15.0, units={"T": "degC"})
+    assert float(given.T[0]) == pytest.approx(288.15)
