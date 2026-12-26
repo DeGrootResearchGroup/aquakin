@@ -32,6 +32,7 @@ from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.units import StatelessUnit
 from tests.one_unit_plants import CASES, one_unit_plant
+from tests.tracer_leaks import held_tracers
 
 T_EVAL = jnp.linspace(0.0, 20.0, 5)
 
@@ -427,6 +428,24 @@ def test_a_plant_compiled_under_a_trace_keeps_no_tracer(simple_model):
     plant.influents["feed"] = given
     with jax.checking_leaks():
         assert float(plant.compile().derivative(jnp.zeros(2))[0]) == pytest.approx(0.1, rel=1e-12)
+
+
+@pytest.mark.parametrize("kind", sorted(CASES))
+def test_a_plant_first_compiled_inside_jit_keeps_no_tracer(kind):
+    """Under ``jax.jit`` every operation is traced, on constants too, so what a
+    unit works out when it is built again must be computed there and then: the
+    compiled plant is kept and used after the trace has ended."""
+    plant = one_unit_plant(kind).plant
+    compiled = []
+
+    @jax.jit
+    def scaled(x):
+        compiled.append(plant.compile())
+        return 2.0 * x
+
+    assert float(scaled(1.0)) == 2.0
+    assert held_tracers(compiled[0], "compiled") == []
+    assert plant.compile() is compiled[0]
 
 
 def test_a_recycle_plant_is_compiled_with_its_loop(simple_model):
