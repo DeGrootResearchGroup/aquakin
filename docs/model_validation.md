@@ -34,8 +34,8 @@ here is not untested: it carries the published model's record.
   its effluent COD with the defaults), `asm2d_tud` (defaults at Hardenberg,
   any set at Holten) and `uv_h2o2`'s H₂O₂ use; the N₂O models away from their
   batches; part of `asm3_biop`; comammox at 37 °C; `ozone_bromate` in
-  low-bromide water; `adm1`'s fatty acids and pH in laboratory digesters at
-  short retention times; and the iron chemistry of `asm2d_chemp` and the
+  low-bromide water; `adm1` in laboratory digesters at short retention times
+  (fatty acids and pH in one, propionate in another); and the iron chemistry of `asm2d_chemp` and the
   metal-phosphate models.
 - **No measured comparison here yet:** `asm2d` and
   `asm1_ammonia_limitation`.
@@ -101,7 +101,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 | [`asm3_2step_comammox`](vv_asm3_2step_comammox.md) | comammox ammonium affinity; not rates at 37 °C | inherited processes rate by rate; affinity | in the literature: its structure in a laboratory reactor (Mehrani et al. 2021); here: **own source**, Kits's culture, rate 5.6 times high |
 | [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | rate by rate (the AOB processes) | in the literature: the authors' own SBR; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
 | [`asmn_n2o`](vv_asmn_n2o.md) | N₂O with ASMN | rate by rate | in the literature: its parts, not the combination; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
-| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester steady state; rate by rate against another simulator | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here, in laboratory digesters: fitted at 20–12 days, methane and alkalinity met at 10 and 7 days, effluent COD (at 7 days), fatty acids and pH missed |
+| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester steady state; rate by rate against another simulator | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here, in two laboratory digesters, fitted at longer retention times: methane and alkalinity met at 10 and 7 days, effluent COD (at 7 days), fatty acids and pH missed; gas and acetate met at 5.3 days, propionate missed |
 | [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
 | [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none found of this structure; here: compared, misses Szabó's jar tests |
 | [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol); at full scale (Audenaert) its H₂O₂ consumption misses, radical chemistry untested |

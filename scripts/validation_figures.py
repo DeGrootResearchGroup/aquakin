@@ -81,6 +81,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_adm1_izzett_retention": "a miss at two retention times, its numbers in a table on the page",
+    "test_adm1_siegrist_step": "a partial result (propionate misses), its numbers in a table on the page",
     "test_asm2d_tud_holten": "a recorded finding (the plant does not nitrify), its numbers stated on the page",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
     "test_biofilm_analytical": _ANALYTICAL,
