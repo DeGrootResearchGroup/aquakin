@@ -677,3 +677,21 @@ def test_a_law_knows_the_constants_its_steps_read(simple_model, text, expected):
     derivative of a solve is refused by."""
     law = compile_law(text, {"gain": 2.0, "level": 0.4, "tc": 2.0}, simple_model, what="law")
     assert law.step_constants == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("gain*mod(t, P)", {"P"}),
+        ("gain*sin(2*pi*mod(t, P)/P)", set()),
+        # The jump shows only times something else the law reads.
+        ("[A]*mod(t, P)", {"P"}),
+        ("TSS*mod(t, P)", {"P"}),
+        ("other*mod(t, P)", {"P"}),
+        ("floor([A]/level)*gain + gain*sin(2*pi*mod(t, P)/P)", {"level"}),
+    ],
+)
+def test_a_law_knows_the_constants_that_set_where_it_jumps(asm1, text, expected):
+    law = compile_law(text.replace("[A]", "[SNH]"), {"gain": 2.0, "level": 0.4, "P": 3.0}, asm1,
+                      what="law")
+    assert law.jump_constants == law.switch_constants == expected

@@ -745,7 +745,8 @@ class SwitchingSetpointUnit(Protocol):
 
 @runtime_checkable
 class SwitchConstantUnit(Protocol):
-    """A unit with named constants that set when a ``step`` call switches.
+    """A unit with named constants that set when a ``step`` call switches, or
+    where a ``floor`` or ``mod`` call makes a value jump.
 
     ``switch_constants()`` names them. The derivative of a solve by such a
     constant would need the jump that moves with the switch, which no
