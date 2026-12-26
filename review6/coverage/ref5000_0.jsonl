@@ -1,0 +1,5 @@
+{"case": "decay n=8, sigma given", "params": ["r1.k"], "R": 5000, "fd": [95.0], "fd_nan": 0, "gauss_newton": [95.0], "gauss_newton_nan": 0, "naive 1.96": [95.0], "profile": [94.9], "s": 0.5}
+{"case": "decay n=4, sigma estimated", "params": ["r1.k"], "R": 5000, "fd": [94.5], "fd_nan": 0, "gauss_newton": [94.5], "gauss_newton_nan": 0, "naive 1.96": [81.4], "profile": [94.5], "s": 0.5}
+{"case": "chain 2 rates n=10x2, sigma given", "params": ["r1.k1", "r2.k2"], "R": 5000, "fd": [95.0, 95.2], "fd_nan": 0, "gauss_newton": [94.9, 95.2], "gauss_newton_nan": 0, "naive 1.96": [95.0, 95.2], "profile": [94.9, 95.1], "s": 24.7}
+{"case": "chain 2 rates n=13x2, sigma estimated", "params": ["r1.k1", "r2.k2"], "R": 5000, "fd": [93.4, 95.5], "fd_nan": 0, "gauss_newton": [92.6, 95.4], "gauss_newton_nan": 0, "naive 1.96": [90.4, 91.1], "profile": [93.8, 95.5], "s": 41.9}
+{"case": "chain, half of B missing, sigma given", "params": ["r1.k1", "r2.k2"], "R": 5000, "fd": [94.7, 95.0], "fd_nan": 0, "gauss_newton": [94.8, 94.9], "gauss_newton_nan": 0, "naive 1.96": [94.7, 95.0], "profile": [94.8, 94.9], "s": 28.8}

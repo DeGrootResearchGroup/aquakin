@@ -1,0 +1,4 @@
+{"case": "decay n=6, sigma estimated", "params": ["r1.k"], "R": 5000, "fd": [95.1], "fd_nan": 0, "gauss_newton": [95.2], "gauss_newton_nan": 0, "naive 1.96": [87.3], "profile": [95.2], "s": 0.6}
+{"case": "decay n=8, large noise, sigma given", "params": ["r1.k"], "R": 5000, "fd": [96.3], "fd_nan": 0, "gauss_newton": [95.9], "gauss_newton_nan": 0, "naive 1.96": [96.3], "profile": [95.0], "s": 1.6}
+{"case": "chain 2 rates n=6x2, sigma estimated", "params": ["r1.k1", "r2.k2"], "R": 5000, "fd": [90.7, 94.3], "fd_nan": 0, "gauss_newton": [89.0, 94.3], "gauss_newton_nan": 0, "naive 1.96": [80.9, 82.3], "profile": [91.9, 94.8], "s": 24.9}
+{"case": "chain, half of B missing, sigma estimated", "params": ["r1.k1", "r2.k2"], "R": 5000, "fd": [93.8, 94.7], "fd_nan": 0, "gauss_newton": [92.9, 94.7], "gauss_newton_nan": 0, "naive 1.96": [83.3, 82.5], "profile": [94.5, 95.0], "s": 48.6}
