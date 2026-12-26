@@ -689,6 +689,9 @@ def solve(
     t0, t1, t_eval, _time_factor = _native_window(self, t_span, t_eval, time_unit, dtmax)
     if t_eval is not None:
         validate_t_eval(t_eval, t0, t1)  # both routes below, events= included
+    # Events the caller gave, not a unit's own phase switches alone: a traced solve of
+    # those keeps the driver's steps, so it equals the eager one.
+    asked_events = events is not None
     events = _window_events(self, events, t0, t1, _time_factor, params)
     _check_volume_schedules(self, t0, t1, params, y0)
     # Reject incompatible argument combinations BEFORE any concrete solve work
@@ -717,9 +720,18 @@ def solve(
     flux = flux_layout(self, t0, y0, params) if balance else None
     tolerances = dict(rtol=rtol, atol=atol_eff)
     report = _Report(_time_factor, time_unit, flux)
-    if events is not None and not _stable_events(
-        events, params, y0, gradient=gradient, balance=balance
-    ):
+    # What both routes of the stable discrete adjoint take, with and without events.
+    stable = dict(
+        solver=solver,
+        factormax=factormax,
+        order=order,
+        colored_jacobian=colored_jacobian,
+        adjoint_max_steps=stable_adjoint_step_budget(max_steps, adjoint_max_steps),
+        adjoint_low_memory=adjoint_low_memory,
+    )
+    if asked_events and _stable_events(events, params, y0, gradient=gradient, balance=balance):
+        return _solve_stable_segments(self, window, events, report, **stable, **tolerances)
+    if events is not None:
         # (argument combinations validated above, before the concrete checks)
         return self._solve_with_events(
             *window,
@@ -736,22 +748,10 @@ def solve(
 
     if gradient == "auto":
         gradient = _auto_gradient(params, y0, event=event, adjoint=adjoint, dtmax=dtmax)
-    if gradient == "stable_adjoint" or events is not None:
+    if gradient == "stable_adjoint":
         _refuse_stable_balance(balance)
         return self._solve_stable_adjoint(
-            *window,
-            solver=solver,
-            factormax=factormax,
-            colored_jacobian=colored_jacobian,
-            order=order,
-            adjoint=adjoint,
-            dtmax=dtmax,
-            event=event,
-            adjoint_max_steps=stable_adjoint_step_budget(max_steps, adjoint_max_steps),
-            adjoint_low_memory=adjoint_low_memory,
-            events=events,
-            report=report,
-            **tolerances,
+            *window, adjoint=adjoint, dtmax=dtmax, event=event, **stable, **common
         )
 
     if forward_fast:
@@ -1051,8 +1051,8 @@ def _solve_stable_adjoint(
     event,
     adjoint_max_steps,
     adjoint_low_memory,
-    report,
-    events=None,
+    time_factor,
+    time_unit,
 ):
     """The cap-free reverse-mode discrete-adjoint solve (the internal ``"stable_adjoint"`` route).
 
@@ -1112,24 +1112,58 @@ def _solve_stable_adjoint(
             factormax=factormax,
             order=order,
             low_memory=adjoint_low_memory,
-            events=events,
         )
     if t_eval is None:
         ts = jnp.asarray([t1])
         ys = ys[None, :]
     else:
         ts = jnp.asarray(t_eval)
-    log = None
-    if events is not None:
-        schedule = TimeSchedule.of(events, t0, t1)
-        log = [
-            (t / report.time_factor, ev.name or "event")
-            for t, due in zip(schedule.edges, schedule.firing, strict=False)
-            for ev in due
-        ]
     return self._finalize_solution(
-        ts,
-        ys,
+        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+    )
+
+
+def _solve_stable_segments(
+    self,
+    window,
+    events,
+    report,
+    *,
+    colored_jacobian,
+    adjoint_max_steps,
+    adjoint_low_memory,
+    **options,
+):
+    """The stable discrete adjoint of a solve with time events
+    (:func:`~aquakin.integrate.segmented_adjoint.segmented_adjoint_solve`).
+
+    ``window`` is the solve's ``(t0, t1, t_eval, params, y0)`` and ``report`` what it
+    reports in; the keywords are :func:`_solve_stable_adjoint`'s.
+    """
+    t0, t1, t_eval, params, y0 = window
+    rtol, atol = options["rtol"], options["atol"]
+    with friendly_solve_errors(what="plant solve"):
+        ys = self._esdirk_stable_adjoint(
+            y0,
+            params,
+            t0,
+            t1,
+            t_eval,
+            events=events,
+            jacobian_builder=_stable_jacobian_builder(self, y0, t0, rtol, atol, colored_jacobian),
+            max_steps=adjoint_max_steps,
+            low_memory=adjoint_low_memory,
+            **options,
+        )
+    schedule = TimeSchedule.of(events, t0, t1)
+    log = [
+        (t / report.time_factor, ev.name or "event")
+        for t, due in zip(schedule.edges, schedule.firing, strict=False)
+        for ev in due
+    ]
+    return self._finalize_solution(
+        jnp.asarray([t1] if t_eval is None else t_eval),
+        ys[None, :] if t_eval is None else ys,
         params=params,
         time_factor=report.time_factor,
         time_unit=report.time_unit,

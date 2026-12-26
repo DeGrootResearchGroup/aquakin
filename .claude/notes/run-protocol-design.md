@@ -227,9 +227,9 @@ derivative of each reset between.
 - The forward pass keeps only each segment's start. The backward pass solves each
   segment again, so one step buffer is alive at a time. The price is one more forward
   solve per gradient.
-- `Plant.solve` under `jax.grad` with the default `diff` takes it too, so a plant with
-  an SBR changes route. An `asm1` SBR's gradient was already right there; both routes
-  agree with a finite difference (3e-5 new, 6e-5 old).
+- `Plant.solve` under `jax.grad` or `jax.jit`, with the default `diff`, takes it when the
+  caller gives time events. A plant whose only events are an SBR's phase switches keeps
+  today's route.
 
 ## Results
 
@@ -310,8 +310,9 @@ the seed, interpolated to the samples, and a scalar search over k.
 5. **Known times only in a fit** (recommended), state events refused.
 6. **A record shorter than the run** holds its end values with a warning, as an influent
    record does (prototyped). The alternative is to refuse it.
-7. **`Plant.solve` under `jax.grad` with time events** moves to the segmented adjoint by
-   default. The gradient changes within solver tolerance; forward solves do not change.
+7. **A traced `Plant.solve` with the caller's own time events** (under `jax.grad` or
+   `jax.jit`) moves to the segmented adjoint by default. Its states and gradient change
+   within solver tolerance; an untraced solve does not change.
 8. **How a saved fit records its runs.** `runs.yaml` (recommended), with the format raised
    to 3 for those fits only.
 9. **What ships first.** Recommended order: reactor and plant fits, then saved fits and
