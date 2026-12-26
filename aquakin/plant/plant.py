@@ -25,46 +25,37 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterable, Mapping
-from dataclasses import replace
 
-import jax
-import jax.numpy as jnp
-import numpy as np
-
-from aquakin.core.hints import did_you_mean
 from aquakin.core.model import CompiledModel
 from aquakin.core.temperature import ZERO_CELSIUS, refuse_temperature_on_other_scale
-from aquakin.core.tracing import is_traced
-from aquakin.integrate._common import (
-    default_atol,
-)
+from aquakin.integrate._common import default_atol as default_atol
+from aquakin.plant import addressing as _addressing
 from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
 from aquakin.plant import calibrate as _calibrate
 from aquakin.plant import control_loops as _control_loops
 from aquakin.plant import dynamic_solve as _dynamic
+from aquakin.plant import engine as _engine
+from aquakin.plant import layout as _layout
 from aquakin.plant import performance as _performance
 from aquakin.plant import plant_check as _plant_check
 from aquakin.plant import posterior as _posterior
 from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
+from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
-from aquakin.plant.clock_defaults import tell_clock
+from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.cstr import AerationUnit
-from aquakin.plant.dynamic_solve import _auto_colored, _concrete_teval_key
+from aquakin.plant.compiled import CompiledPlant, compile_plant
+from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.errors import (
     UnitsError,
-    UnknownPortError,
     UnknownUnitError,
     WiringError,
     check_name,
 )
 from aquakin.plant.flow_setpoint import (
-    FlowParameterized,
-    check_setting_overrides,
-    influent_stream,
     parameter_owners,
 )
 from aquakin.plant.influent import InfluentSeries
@@ -82,20 +73,17 @@ from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
     PlantCheck as PlantCheck,
 )
-from aquakin.plant.results import (
-    PlantSolution,
-)
 
 # Re-exported, as ``aquakin.plant.plant.<name>`` is an import path for them.
+from aquakin.plant.results import PlantSolution as PlantSolution
 from aquakin.plant.results import SteadyStateResult as SteadyStateResult
 from aquakin.plant.signal_bus import (
     check_sensed_inputs,
     order_signal_producers,
-    producer_inputs,
     validate_control_signals,
 )
-from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solve_cache import (
+    PlantInputs,
     SolveCache,
     adopt_replaced_influents,
     check_settings,
@@ -105,27 +93,21 @@ from aquakin.plant.solve_cache import (
     settle_structure,
     structure_changed,
 )
-from aquakin.plant.solved_plant import solved_plant
+from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
-from aquakin.plant.streams import Stream, StreamSeries
+from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    inlet_flow_temperature,
 )
-from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
     IdentityTranslator,
     StateTranslator,
     UnitScalingTranslator,
-    apply_translator,
-    translated_scalars,
 )
-from aquakin.plant.unit_sweep import unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
-    PHOperating,
-    SignalProducer,
+    SourcePHTranslator,
     TemperatureSettable,
     Unit,
     UnitGroup,
@@ -135,17 +117,10 @@ from aquakin.plant.units import (
     unit_model,
 )
 from aquakin.plant.units_check import (
-    PlantUnitsReport,
-    check_plant_units,
     time_unit_errors,
     warn_unit_advisories,
 )
 from aquakin.utils.units import check_time_unit, units_match
-
-# Reserved key under which :meth:`Plant._split_state` exposes the appended
-# temperature-state block in the per-unit state map (not a real unit, so it is
-# never iterated as one -- ``_unit_order`` does not contain it).
-_TEMPERATURE_KEY = "__temperature__"
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -341,45 +316,20 @@ class Plant:
         # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
         # views onto it.
         self._solve_cache = SolveCache()
+        self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
         self._copied_from: Plant | None = None
+        self._compiled: tuple[PlantInputs, CompiledPlant] | None = None  # plant/compiled.py
 
     # ----- the layouts' entries, by the names the plant's modules read -------
 
-    @property
-    def _recycle_conns(self) -> tuple[Connection, ...]:
-        """The recycle (back-edge) connections (:attr:`Topology.recycle_conns`)."""
-        return self._topology.recycle_conns
-
-    @property
-    def _recycle_keys(self) -> list[tuple[str, str]]:
-        """``(unit, port)`` of each recycle connection's source, in their order."""
-        return list(self._topology.recycle_keys)
-
-    @property
-    def _recycle_seeds(self) -> Mapping[tuple[str, str], Stream]:
-        """The zero-flow seed of each recycle connection given no ``initial_value``."""
-        return self._topology.recycle_seeds
-
-    @property
-    def _state_layout(self) -> Mapping[str, tuple[int, int]]:
-        """``(start, size)`` of each unit's slice of the flat state vector."""
-        return self._state_map.slices
-
-    @property
-    def _temperature_units(self) -> list[str]:
-        """The units with a temperature state, in state order."""
-        return list(self._state_map.temperature_units)
-
-    @property
-    def _temperature_block(self) -> tuple[int, int]:
-        """``(start, size)`` of the appended temperature-state block."""
-        return self._state_map.temperature_block
-
-    @property
-    def _total_state_size(self) -> int:
-        """The length of the flat state vector."""
-        return self._state_map.total_size
+    _recycle_conns = property(_layout._recycle_conns)
+    _recycle_keys = property(_layout._recycle_keys)
+    _recycle_seeds = property(_layout._recycle_seeds)
+    _state_layout = property(_layout._state_layout)
+    _temperature_units = property(_layout._temperature_units)
+    _temperature_block = property(_layout._temperature_block)
+    _total_state_size = property(_layout._total_state_size)
 
     @property
     def _jit_cache(self) -> dict:
@@ -418,6 +368,8 @@ class Plant:
         self._unit_order.append(unit.name)
         self._structure_changed()
 
+    compile = compile_plant
+    _solution_plant = solved_copy
     _structure_changed = structure_changed
     _settle_structure = settle_structure
 
@@ -685,89 +637,6 @@ class Plant:
         )
         self._structure_changed()
 
-    def check_units(self, *, include_models: bool = True) -> PlantUnitsReport:
-        """Audit the plant's declared units for consistency, before solving.
-
-        The plant integrates every unit against one clock (:attr:`time_unit`),
-        converting each model's rates, each influent's times and flows and the
-        unit operations' built-in time constants to it, but it passes stream
-        concentrations between units unconverted, so a concentration mismatch
-        is silent. This compares the units the plant's parts *declare*:
-
-        - on a plant created without ``time_unit`` (deprecated), every kinetic
-          model's time unit (:attr:`CompiledModel.time_unit`), which must
-          agree, and a warning for a model whose time unit cannot be inferred;
-        - species whose concentration basis a unit's constants fix (e.g. a
-          settler's ``g/m3`` settling parameters) against the model's units;
-        - each model's rate-expression check (:meth:`CompiledModel.check_units`)
-          and a ``T`` condition with no temperature unit, as warnings.
-
-        Comparisons are scale-aware (``mg/L`` matches ``g/m3``; ``kg/m3`` does
-        not). Blank or unparseable units are skipped. Models that disagree on a
-        plant without ``time_unit`` also make :meth:`solve` raise
-        :class:`UnitsError`; everything else here is reported, not raised.
-        :meth:`check` includes this report.
-
-        Parameters
-        ----------
-        include_models : bool, default True
-            Also report each model's rate-expression findings as warnings.
-            Each model gets the full check, at the defaults of
-            :meth:`CompiledModel.check_units` (root and stoichiometry checks
-            on, acknowledged findings left out): a plant audit runs every
-            check, and a model's ``units_acknowledged:`` entries are how to
-            silence a finding. For its other options, call
-            ``model.check_units(...)`` on the model itself.
-
-        Returns
-        -------
-        PlantUnitsReport
-            ``errors`` / ``warnings`` lists of :class:`PlantUnitIssue`, ``ok``,
-            the plant ``time_unit`` and a ``summary()``.
-
-        Examples
-        --------
-        >>> plant = build_bsm2()
-        >>> print(plant.check_units().summary())
-        Plant units: OK (time unit: d)
-        """
-        return check_plant_units(self, include_models=include_models)
-
-    def _parse_endpoint(self, spec: str, *, role: str) -> tuple[str, str]:
-        """Resolve a ``"unit.port"`` / ``"unit"`` endpoint string to ``(unit, port)``.
-
-        ``role`` is ``"source"`` (resolves against the unit's output ports) or
-        ``"destination"`` (input ports). A bare unit infers its sole port for
-        that role; an unknown unit, an unknown port, or an ambiguous bare unit
-        (more than one port for the role) raises a clear error.
-        """
-        unit_name, _, port = _unit_group.member_endpoint(self, spec, role).partition(".")
-        if unit_name not in self.units:
-            if unit_name in self.influents:
-                raise WiringError(
-                    f"'{unit_name}' is an influent, not a unit; wire it with "
-                    f"add_influent('{unit_name}', series, to=...), not connect()."
-                )
-            raise UnknownUnitError(f"Unknown unit '{unit_name}' in endpoint '{spec}'.")
-        ports = (
-            self.units[unit_name].output_ports
-            if role == "source"
-            else self.units[unit_name].input_ports
-        )
-        if port:
-            if port not in ports:
-                raise UnknownPortError(
-                    f"Unit '{unit_name}' has no {role} port '{port}'; available: {list(ports)}."
-                )
-            return unit_name, port
-        if len(ports) != 1:
-            raise WiringError(
-                f"Endpoint '{spec}' omits the port, but unit '{unit_name}' has "
-                f"{len(ports)} {role} ports {list(ports)}; name one explicitly "
-                f"as '{unit_name}.<port>'."
-            )
-        return unit_name, ports[0]
-
     def _default_translator(
         self, source_model, dest_unit, translator, src_label, dst_label
     ) -> StateTranslator:
@@ -970,6 +839,12 @@ class Plant:
         self._time_unit_key = key
         warn_unit_advisories(self)
 
+    def _settle_inputs(self) -> None:
+        """Take in the influents edited since the last read, and fill the per-day
+        defaults, so a spec is written with what the plant runs with."""
+        adopt_replaced_influents(self)
+        fill_plant(self)
+
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths
         (:func:`~aquakin.plant.layout.connections_by_unit`)."""
@@ -980,7 +855,11 @@ class Plant:
             # feedback would silently fall back to the fixed pH_adm. Not reachable
             # in shipped plants (the digester is always a real source unit); warn
             # if it is ever wired that way rather than failing silently.
-            if conn.from_unit is None and getattr(conn.translator, "needs_src_pH", False):
+            if (
+                conn.from_unit is None
+                and isinstance(conn.translator, SourcePHTranslator)
+                and conn.translator.needs_src_pH
+            ):
                 warnings.warn(
                     f"Translator on the influent edge into '{conn.to_unit}."
                     f"{conn.to_port}' declares needs_src_pH but has no source "
@@ -990,54 +869,6 @@ class Plant:
                     stacklevel=2,
                 )
         self._inputs_by_unit = connections_by_unit(self._unit_order, self.connections)
-
-    def _ordered_models(self) -> list[CompiledModel]:
-        """The distinct kinetic models, in first-appearance order.
-
-        Deduplicated by object **identity** (two units sharing the same
-        compiled model see one block). Parameter blocks are keyed by
-        ``model.name``, so two *distinct* models sharing a name would
-        collide; reject that here rather than silently mis-slice the
-        parameter vector. This is the single source of truth for both
-        :meth:`_build_parameter_layout` and :meth:`default_parameters`, so the
-        layout and the default vector can never disagree.
-        """
-        seen: list[CompiledModel] = []
-        for name in self._insertion_order:
-            net = unit_model(self.units[name])
-            if net is None:
-                continue
-            if any(s is net for s in seen):
-                continue
-            if any(s.name == net.name for s in seen):
-                raise ValueError(
-                    f"Two distinct models share the name '{net.name}'. "
-                    f"Parameter blocks are keyed by model name, so names "
-                    f"must be unique across the plant's models."
-                )
-            seen.append(net)
-        return seen
-
-    @property
-    def time_unit(self) -> str | None:
-        """The plant's clock, or ``None``.
-
-        ``t_span`` / ``t_eval`` passed to :meth:`solve` are in this unit (unless
-        a ``time_unit=`` override is given), and flows are in m3 per this unit.
-        It is the ``time_unit`` the plant was created with -- ``"d"`` for the
-        BSM-family builders. A plant created without one (deprecated) uses the
-        unit shared by every kinetic model's rate constants
-        (:attr:`CompiledModel.time_unit`), and is ``None`` when it has no
-        kinetic model or its models disagree on (or do not declare) one -- in
-        which case a ``time_unit=`` conversion in :meth:`solve` cannot be
-        applied.
-        """
-        if self._declared_time_unit is not None:
-            return self._declared_time_unit
-        units = {net.time_unit for net in self._ordered_models()}
-        if len(units) == 1:
-            return next(iter(units))
-        return None
 
     def _build_parameter_layout(self) -> ParameterLayout:
         """Concatenate kinetic-parameter vectors for every distinct model.
@@ -1055,858 +886,63 @@ class Plant:
 
     _parameter_owners = parameter_owners
 
-    @staticmethod
-    def _unit_flow_defaults(unit) -> list[float]:
-        """A flow-bearing unit's ordered setpoint defaults (``[]`` otherwise)."""
-        return list(unit.flow_param_defaults()) if isinstance(unit, FlowParameterized) else []
+    # ----- How a plant's parameters, states, units and ports are named and listed (plant/addressing.py)
 
-    def _coerce_params(self, params: jnp.ndarray) -> jnp.ndarray:
-        """Accept a full parameter vector, or a kinetic-only one (padded).
-
-        The full vector is ``[kinetic models | flow setpoints]``. A vector of
-        only the kinetic length -- e.g. one built by concatenating the model
-        defaults, the convention before flow setpoints became parameters -- is
-        padded with the default flow setpoints, so existing parameter vectors
-        keep working unchanged; one on the wrong temperature scale is refused.
-        """
-        self._build_parameter_layout()
-        params = jnp.asarray(params)
-        total = self._parameter_layout.total_size
-        kinetic = self._parameter_layout.kinetic_size
-        if params.shape == (kinetic,) and total > kinetic:
-            params = jnp.concatenate([params, self.default_parameters()[kinetic:]])
-        elif params.shape != (total,):
-            raise ValueError(
-                f"params has shape {params.shape}, expected ({total},) "
-                f"(or the kinetic-only ({kinetic},), padded with flow setpoints)."
-            )
-        return checked_temperatures(self, params)
-
-    def default_parameters(self) -> jnp.ndarray:
-        """Default parameters: kinetic models (with a builder's overrides), flow setpoints.
-
-        Evaluated eagerly, so it is a constant inside a ``jax.jit`` trace (a traced
-        default would route a forward solve to the differentiated path).
-
-        Builds the parameter layout on the way: it is what a unit's parameter
-        slice is read through, and nothing else on this path builds it when the
-        plant has no parameter defaults of its own (#1458).
-        """
-        self._build_parameter_layout()
-        blocks = [np.asarray(net.default_parameters()) for net in self._ordered_models()]
-        blocks += [self._unit_flow_defaults(o) for o in self._parameter_owners().values()]
-        vector = np.concatenate([np.zeros((0,)), *blocks]).astype(float)
-        for name, value in self._parameter_defaults.items():
-            vector[self._plant_param_index()[name]] = value
-        with jax.ensure_compile_time_eval():
-            return jnp.asarray(vector)
-
-    def _plant_param_index(self) -> dict[str, int]:
-        """Map ``"<model>.<param>"`` -> index in the flat plant parameter vector.
-
-        Built from the per-model parameter blocks (:attr:`model_param_blocks`)
-        and each model's own ``param_index``. The key prefixes a model's
-        namespaced parameter name with the model name, so the same flat vector
-        the integrator uses gets a friendly by-name address.
-        """
-        self._build_parameter_layout()
-        blocks = self._parameter_layout.model_param_blocks
-        index: dict[str, int] = {}
-        for net in self._ordered_models():
-            start, _ = blocks[net.name]
-            for pname, local in net.param_index.items():
-                index[f"{net.name}.{pname}"] = start + local
-        # Flow setpoints are addressed ``"<unit>.<setpoint>"`` (e.g.
-        # ``"underflow_split.ras"``), the differentiable design-variable knobs.
-        owners = self._parameter_owners()
-        for name, (fstart, _) in self._parameter_layout.unit_flow_blocks.items():
-            local_names = owners[name].flow_param_local_names()
-            for j, local_name in enumerate(local_names):
-                key = f"{name}.{local_name}"
-                if key in index:
-                    raise WiringError(
-                        f"plant parameter name '{key}' is both a model parameter and a flow "
-                        f"setpoint; rename unit '{name}' so it differs from every model name"
-                    )
-                index[key] = fstart + j
-        return index
-
-    def parameter_names(self) -> list[str]:
-        """The plant's calibratable parameter names, ``"<model>.<param>"``.
-
-        Each kinetic model contributes its (namespaced) parameter names
-        prefixed by the model name -- e.g. ``"asm1.muH"`` or
-        ``"adm1.k_hyd_ch"`` -- which are the keys accepted by
-        :meth:`parameter_values` / :meth:`parameter_index`.
-        """
-        return list(self._plant_param_index())
-
-    def parameter_index(self, name: str) -> int:
-        """Flat index of ``name`` (``"<model>.<param>"``) in the parameter vector.
-
-        The companion to :meth:`parameter_values` for code that needs the
-        *position* rather than a new vector -- e.g. ``jax.grad`` with respect to
-        one parameter, which can't go through :meth:`parameter_values` (that
-        materialises concrete values) -- without hand-computing the model
-        block offset. Raises ``KeyError`` with a close-match hint for an unknown
-        name.
-
-        Examples
-        --------
-        >>> gidx = plant.parameter_index("adm1.k_m_ac")
-        >>> grad = jax.grad(lambda th: f(params.at[gidx].set(th)))(theta0)
-        """
-        index = self._plant_param_index()
-        if name not in index:
-            suffix = did_you_mean(name, list(index))
-            raise KeyError(
-                f"Unknown plant parameter '{name}'. Keys are "
-                f"'<model>.<param>' (see plant.parameter_names()).{suffix}"
-            )
-        return index[name]
-
-    def parameter_values(self, overrides: dict | None = None, /) -> jnp.ndarray:
-        """Plant parameter vector: the defaults with named entries overridden.
-
-        The plant analogue of ``CompiledModel.parameter_values``. Keys are
-        ``"<model>.<param>"`` -- the model name plus the model's own
-        (namespaced) parameter name -- so you can bump one rate in a
-        multi-model plant (e.g. BSM2's ASM1 water line + ADM1 digester)
-        without hunting the block offset and index by hand.
-
-        Parameters
-        ----------
-        overrides : dict[str, float], optional
-            Map of ``"<model>.<param>"`` to a new value. Unknown names raise a
-            ``KeyError`` with a close-match hint. ``None`` returns the defaults.
-
-        Returns
-        -------
-        jnp.ndarray
-            The flat parameter vector to pass to :meth:`solve`.
-
-        Raises
-        ------
-        KeyError
-            For a name that is not a plant parameter.
-        ValueError
-            For an operating setting outside what its unit can run at, such as
-            a :class:`RatioSplitter` fraction outside ``[0, 1]``.
-
-        Examples
-        --------
-        >>> params = plant.parameter_values({"asm1.muH": 4.0, "adm1.k_hyd": 10.0})
-        >>> plant.solve(t_span=(0.0, 200.0), params=params)
-
-        See Also
-        --------
-        parameter_names : the valid keys.
-        """
-        base = self.default_parameters()
-        if overrides is None:
-            return base
-        if not isinstance(overrides, dict):
-            raise TypeError(
-                "overrides must be a dict of '<model>.<param>' -> value; got "
-                f"{type(overrides).__name__}."
-            )
-        if not overrides:
-            return base
-        index = self._plant_param_index()
-        idxs, vals = [], []
-        for name, value in overrides.items():
-            if name not in index:
-                suffix = did_you_mean(name, list(index))
-                raise KeyError(
-                    f"Unknown plant parameter '{name}'. Keys are "
-                    f"'<model>.<param>' (see plant.parameter_names()).{suffix}"
-                )
-            idxs.append(index[name])
-            vals.append(float(value))
-        check_setting_overrides(self._parameter_owners(), overrides)
-        return base.at[jnp.asarray(idxs)].set(jnp.asarray(vals, dtype=base.dtype))
+    _ordered_models = _addressing._ordered_models
+    time_unit = property(_addressing.time_unit)
+    _unit_flow_defaults = staticmethod(_addressing._unit_flow_defaults)
+    _coerce_params = _addressing._coerce_params
+    _parse_endpoint = _addressing._parse_endpoint
+    default_parameters = _addressing.default_parameters
+    _plant_param_index = _addressing._plant_param_index
+    parameter_names = _addressing.parameter_names
+    parameter_index = _addressing.parameter_index
+    parameter_values = _addressing.parameter_values
+    _unit_or_raise = _addressing._unit_or_raise
+    list_units = _addressing.list_units
+    list_ports = _addressing.list_ports
+    activated_sludge_reactors = _addressing.activated_sludge_reactors
+    _is_concentration_unit = staticmethod(_addressing._is_concentration_unit)
+    list_species = _addressing.list_species
+    _default_atol = _addressing._default_atol
+    initial_state = _addressing.initial_state
+    state_names = _addressing.state_names
+    _named_positions = _addressing._named_positions
+    named_state = _addressing.named_state
+    state_from_named = _addressing.state_from_named
+    states_by_unit = _addressing.states_by_unit
+    list_streams = _addressing.list_streams
 
     # ----- introspection: discover unit / port / species names ---------------
 
-    def _unit_or_raise(self, name: str) -> Unit:
-        """Return ``self.units[name]`` or a ``KeyError`` with a close-match hint."""
-        if name not in self.units:
-            suffix = did_you_mean(name, list(self.units))
-            raise UnknownUnitError(
-                f"Unknown unit '{name}'. Units (see plant.list_units()): "
-                f"{self.list_units()}.{suffix}"
-            )
-        return self.units[name]
+    # ----- A plant evaluated at an instant: its right-hand side and what it is built from (plant/engine.py)
 
-    def list_units(self) -> list[str]:
-        """The plant's unit names, in the order added.
-
-        Each name keys :attr:`units`, is the ``unit`` part of the ``"unit.port"``
-        endpoints :meth:`stream` / :meth:`connect` accept, and is a key of
-        :meth:`states_by_unit` / :meth:`PlantSolution.unit_state`. See
-        :meth:`list_ports` for the ports and :meth:`list_species` for a kinetic
-        unit's species. Available before solving (it is plant structure).
-        """
-        return list(self._insertion_order)
-
-    def list_ports(self, unit: str | None = None, *, role: str = "output") -> list[str]:
-        """The ``"unit.port"`` endpoint strings, for discovering stream args.
-
-        ``role="output"`` (default) returns every unit-*output* endpoint -- the
-        strings :meth:`stream` reconstructs and :meth:`connect` reads from as a
-        source. ``role="input"`` returns the input endpoints (:meth:`connect`
-        destinations). Pass ``unit`` to restrict to one unit. No reading the
-        builder source to find a port string.
-        """
-        if role not in ("output", "input"):
-            raise ValueError(f"role must be 'output' or 'input'; got {role!r}.")
-        names = [unit] if unit is not None else list(self._insertion_order)
-        out: list[str] = []
-        for name in names:
-            u = self._unit_or_raise(name)
-            ports = u.output_ports if role == "output" else u.input_ports
-            out.extend(f"{name}.{p}" for p in ports)
-        return out
-
-    def activated_sludge_reactors(self, *, require_volume: bool = True) -> list[str]:
-        """The activated-sludge reactor units (CSTR / MBR), in plant order.
-
-        Identified as an :class:`~aquakin.plant.cstr.AerationUnit` (a CSTR, MBR,
-        IFAS tank or SBR) -- the digester and the other volumed units are not.
-        ``require_volume`` (the default) additionally requires a fixed volume
-        (:class:`~aquakin.plant.units.FixedVolumeUnit`): warm-starts and sizing need
-        the volume, whereas the mixing-energy term wants every mechanically
-        mixed reactor regardless. The single source of truth behind the
-        warm-start / design / evaluation reactor heuristics.
-        """
-        names = []
-        for name in self._unit_order:
-            unit = self.units[name]
-            if not isinstance(unit, AerationUnit):
-                continue
-            if require_volume and not isinstance(unit, FixedVolumeUnit):
-                continue
-            names.append(name)
-        return names
-
-    @staticmethod
-    def _is_concentration_unit(unit) -> bool:
-        """Whether a unit's state leads with its model's concentration vector (so
-        it can be indexed by species).
-
-        Read from its declared layout
-        (:meth:`~aquakin.plant.state_layout.StateLayout.species_head`): true when
-        the layout starts with the model's species as concentrations (a CSTR,
-        a digester, a storage tank, an MBR, an SBR, the filtered primary
-        clarifier, the bulk liquid of an IFAS tank or a headspace digester).
-        False for a stateless unit, the layered Takacs settler, and a hydraulic
-        delay, whose state holds loads.
-        """
-        net = unit_model(unit)
-        if net is None:
-            return False
-        return unit.state_layout().species_head(net)
-
-    def list_species(self, unit: str) -> list[str]:
-        """The species names of a concentration-vector unit's model.
-
-        These are the valid names for :meth:`PlantSolution.C_named` and
-        :meth:`PlantSolution.to_dataframe` on that unit. Raises ``KeyError`` for
-        an unknown unit (with a hint), or for a unit whose state is not a
-        concentration vector (a mixer/splitter/clarifier) -- use
-        :meth:`stream` to read those as flow streams instead.
-        """
-        u = self._unit_or_raise(unit)
-        if not self._is_concentration_unit(u):
-            indexable = [
-                n for n in self._insertion_order if self._is_concentration_unit(self.units[n])
-            ]
-            raise KeyError(
-                f"Unit '{unit}' state is not a concentration vector, so it has "
-                f"no per-species columns (read it as a stream with "
-                f"plant.stream(sol, ...) instead). Concentration units: "
-                f"{indexable}."
-            )
-        return list(stream_model(u, unit, "list its species").species)
-
-    def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
-        """Slice out one unit's parameters: its kinetic model block, then (for
-        a flow-bearing unit) its appended flow-setpoint block.
-
-        One RHS step calls this hundreds of times (the flow probe, the
-        concentration probe, the output sweep, the signal bus and the dstate
-        loop each re-request every unit's slice), always with the *same*
-        ``params_full`` object and producing the *same* slice. So the per-unit
-        concrete slices are built once per distinct ``params_full`` and memoised:
-        the map is built once and every later request is a dict lookup. Keyed by
-        object identity (``is``), with a strong reference held, so an identity
-        can never be reused for a different array while the map is live.
-        """
-        # The memo must never be stored on the long-lived ``self`` when
-        # ``params_full`` or its slices are JAX tracers: diffrax reuses a tracer's
-        # object identity across its ``eqx.filter_eval_shape`` sub-trace and the real
-        # trace, so a slice built in the sub-trace could be served in the outer
-        # trace (a stale tracer), and the cached ``(params_full, built)`` tuple
-        # outlives the trace -- ``jax.checking_leaks`` flags it as a leaked
-        # tracer, the canonical UnexpectedTracerError antipattern. So only a
-        # CONCRETE ``params_full`` and slices are memoised on ``self`` (the eager
-        # forward solve, the results-level stream reconstruction); under a trace the
-        # slices are static-index slices that XLA constant-folds and CSE-dedupes
-        # anyway, so recomputing them costs nothing and nothing is cached.
-        if is_traced(params_full):
-            return self._slice_unit_params(unit_name, params_full)
-        cache = self.__dict__.get("_params_unit_cache")
-        if cache is None or cache[0] is not params_full:
-            # Slicing a concrete array closed over by jit still produces tracers.
-            unit_params = self._slice_unit_params(unit_name, params_full)
-            if is_traced(unit_params):
-                return unit_params
-            built = {
-                name: unit_params
-                if name == unit_name
-                else self._slice_unit_params(name, params_full)
-                for name in self._unit_order
-            }
-            cache = (params_full, built)
-            self._params_unit_cache = cache
-        return cache[1][unit_name]
-
-    def _slice_unit_params(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
-        """Compute one unit's parameter slice (uncached; see
-        :meth:`_params_for_unit`)."""
-        unit = self.units[unit_name]
-        net = unit_model(unit)
-        if net is None:
-            kinetic = jnp.zeros((0,))
-        else:
-            start, size = self._parameter_layout.model_param_blocks[net.name]
-            # ``start``/``size`` are static Python ints, so a static slice lets
-            # XLA constant-fold the index instead of emitting a dynamic_slice op.
-            kinetic = params_full[start : start + size]
-        flow_block = self._parameter_layout.unit_flow_blocks.get(unit_name)
-        if flow_block is None:
-            return kinetic
-        fstart, fsize = flow_block
-        # Read the unit's flow setpoints from its block -- unless the parameter
-        # vector is the kinetic-only length (the pre-flow convention, or a
-        # results-level reconstruction passing the same vector the run used): then
-        # fall back to the unit's default setpoints (a slice would otherwise
-        # silently clamp and read garbage). ``shape`` is static, so this branch
-        # is resolved at trace time.
-        if params_full.shape[0] >= fstart + fsize:
-            flow = params_full[fstart : fstart + fsize]
-        else:
-            flow = jnp.asarray(
-                self._unit_flow_defaults(self.units[unit_name]), dtype=params_full.dtype
-            )
-        return jnp.concatenate([kinetic, flow])
-
-    def _default_atol(self, y0: jnp.ndarray, atol_factor: float = 1e-6) -> jnp.ndarray:
-        """The default per-component ``atol``, scaled off ``y0`` and the unit defaults.
-
-        Shared by :meth:`solve` and :meth:`run_to_steady_state`. It is evaluated
-        under ``jax.ensure_compile_time_eval`` so that, inside a ``jax.jit`` /
-        ``jax.grad`` trace, a concrete ``y0`` gives a concrete tolerance (the same
-        value as the eager call) rather than one staged into the trace; a traced
-        ``y0`` still gives a traced tolerance.
-
-        Parameters
-        ----------
-        y0 : jnp.ndarray
-            Flat initial state, shape ``(total_state_size,)``.
-        atol_factor : float
-            Fraction of each component's typical magnitude used as its floor.
-
-        Returns
-        -------
-        jnp.ndarray
-            Per-component absolute tolerance, shape ``(total_state_size,)``.
-        """
-        with jax.ensure_compile_time_eval():
-            return default_atol(y0, self.initial_state(), atol_factor=atol_factor)
-
-    def initial_state(self, overrides: dict[str, jnp.ndarray] | None = None) -> jnp.ndarray:
-        """Concatenated initial state from each unit's ``initial_state()``.
-
-        Parameters
-        ----------
-        overrides : dict[str, array-like], optional
-            Map of unit name to an initial-state vector that replaces that
-            unit's own ``initial_state()``. Each vector must have length equal
-            to the unit's ``state_size``. Use this to warm-start a plant --
-            e.g. seed the activated-sludge reactors with a healthy biomass
-            before settling a slow digester -- without reaching into the
-            internal state layout::
-
-                warm = asm1.concentrations(XB_H=2244.0, ...)   # (n_species,)
-                y0 = plant.initial_state(overrides={t: warm for t in tanks})
-
-        Returns
-        -------
-        jnp.ndarray
-            The flat initial-state vector, shape ``(total_state_size,)``.
-
-        Raises
-        ------
-        KeyError
-            If an override names a unit not in the plant.
-        ValueError
-            If an override vector length does not match the unit's state size.
-        """
-        self._build_state_layout()
-        if self._total_state_size == 0:
-            return jnp.zeros((0,))
-        overrides = overrides or {}
-        unknown = set(overrides) - set(self.units)
-        if unknown:
-            raise UnknownUnitError(
-                f"initial_state overrides name unknown units {sorted(unknown)}; "
-                f"valid units are {sorted(self.units)}."
-            )
-        pieces: list[jnp.ndarray] = []
-        for name in self._unit_order:
-            if name in overrides:
-                vec = jnp.asarray(overrides[name])
-                expected = self.units[name].state_size
-                if vec.shape != (expected,):
-                    raise ValueError(
-                        f"initial_state override for unit '{name}' has shape "
-                        f"{vec.shape}, expected ({expected},)."
-                    )
-                pieces.append(vec)
-            else:
-                pieces.append(self.units[name].initial_state())
-        if self._temperature_block[1]:
-            pieces.append(self.temperature_model.initial_state(self))
-        return jnp.concatenate(pieces)
-
-    def state_names(self) -> dict[str, tuple[str, ...]]:
-        """The name of every state entry, by unit, in the plant's state order.
-
-        Each unit names its own entries (:meth:`Unit.state_names`): species for
-        concentrations, short names for anything else. A unit whose temperature
-        is a state (a :class:`HeatBalanceTemperature` model) has a ``"T"`` entry
-        too, although it sits in the temperature block at the tail of the flat
-        vector. Stored states are keyed by these names, so they survive a change
-        of unit order or of the state layout.
-
-        Returns
-        -------
-        dict
-            ``{unit_name: (name, ...)}``; stateless units are left out.
-
-        Raises
-        ------
-        WiringError
-            If a unit's names do not match its state size or repeat.
-        """
-        self._build_state_layout()
-        out: dict[str, tuple[str, ...]] = {}
-        for name in self._unit_order:
-            unit = self.units[name]
-            if unit.state_size == 0:
-                continue
-            names = tuple(unit.state_names())
-            if len(names) != unit.state_size or len(set(names)) != len(names):
-                raise WiringError(
-                    f"unit '{name}' names {len(names)} state entries "
-                    f"({len(set(names))} distinct) for a state of size {unit.state_size}"
-                )
-            out[name] = names
-        for name in self._temperature_units:
-            out[name] = (*out.get(name, ()), "T")
-        return out
-
-    def _named_positions(self) -> dict[str, dict[str, int]]:
-        """``{unit: {state name: flat index}}``."""
-        names = self.state_names()
-        positions: dict[str, dict[str, int]] = {}
-        for unit, (start, size) in self._state_layout.items():
-            if size:
-                positions[unit] = {n: start + i for i, n in enumerate(names[unit][:size])}
-        t_start, _ = self._temperature_block
-        for i, unit in enumerate(self._temperature_units):
-            positions.setdefault(unit, {})["T"] = t_start + i
-        return positions
-
-    def named_state(self, state_full) -> dict[str, dict[str, float]]:
-        """A flat plant vector as ``{unit: {state name: value}}``.
-
-        The by-name form of a state (an initial state, a solution's
-        :attr:`~PlantSolution.final_state`, a fitted ``y0``) for storing it:
-        :meth:`state_from_named` reads it back into this plant, or into one
-        whose units sit in a different order.
-
-        Parameters
-        ----------
-        state_full : array-like
-            A flat plant vector, shape ``(total_state_size,)``.
-
-        Returns
-        -------
-        dict
-        """
-        import numpy as np
-
-        values = np.asarray(state_full, dtype=float)
-        positions = self._named_positions()
-        if values.shape != (self._total_state_size,):
-            raise ValueError(
-                f"a plant state has shape ({self._total_state_size},), got {values.shape}"
-            )
-        return {
-            unit: {n: float(values[i]) for n, i in entries.items()}
-            for unit, entries in positions.items()
-        }
-
-    def state_from_named(self, named: dict, *, base=None) -> jnp.ndarray:
-        """A flat plant vector from ``{unit: {state name: value}}``.
-
-        The inverse of :meth:`named_state`. Entries not given keep their value in
-        ``base``.
-
-        Parameters
-        ----------
-        named : dict
-            ``{unit: {state name: value}}``; any subset of the plant's entries.
-        base : array-like, optional
-            The vector to start from (default :meth:`initial_state`).
-
-        Returns
-        -------
-        jnp.ndarray
-            Shape ``(total_state_size,)``.
-
-        Raises
-        ------
-        UnknownUnitError
-            If a unit is not in the plant or has no state.
-        KeyError
-            If a state name is not one of the unit's.
-        """
-        import numpy as np
-
-        positions = self._named_positions()
-        values = np.array(self.initial_state() if base is None else base, dtype=float)
-        for unit, entries in named.items():
-            if unit not in positions:
-                hint = did_you_mean(unit, list(positions))
-                raise UnknownUnitError(f"no unit with a state named '{unit}'.{hint}")
-            for n, v in entries.items():
-                if n not in positions[unit]:
-                    hint = did_you_mean(n, list(positions[unit]))
-                    raise KeyError(f"unit '{unit}' has no state entry '{n}'.{hint}")
-                values[positions[unit][n]] = float(v)
-        return jnp.asarray(values)
-
-    def states_by_unit(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
-        """Split a flat plant vector into a ``{unit_name: sub-vector}`` map.
-
-        The inverse of :meth:`initial_state` with ``overrides``: that assembles
-        a flat vector from per-unit pieces, this splits one back apart. Works on
-        any flat plant vector in the plant's state layout -- an initial state, a
-        solution snapshot (:attr:`PlantSolution.final_state`), or a derivative
-        from :meth:`derivative`::
-
-            dig = plant.states_by_unit(sol.final_state)["digester"]
-            rate = plant.states_by_unit(plant.derivative(y0))["tank5"]
-
-        Parameters
-        ----------
-        state_full : jnp.ndarray
-            A flat plant vector, shape ``(total_state_size,)``.
-
-        Returns
-        -------
-        dict
-            ``{unit_name: sub-vector}``, each of shape ``(unit.state_size,)`` in
-            the unit-addition order.
-        """
-        self._build_state_layout()
-        return self._split_state(jnp.asarray(state_full))
+    _params_for_unit = _engine._params_for_unit
+    _slice_unit_params = _engine._slice_unit_params
+    _split_state = _engine._split_state
+    _temperatures_by_unit = _engine._temperatures_by_unit
+    _resolve_streams = _engine._resolve_streams
+    outputs_at = _engine.outputs_at
+    derivative = _engine.derivative
+    _rhs = _engine._rhs
+    _unit_inputs_and_signals = _engine._unit_inputs_and_signals
+    _compute_signals = _engine._compute_signals
+    signals_at = _engine.signals_at
+    _sweep_outputs = _engine._sweep_outputs
+    _warn_if_flow_nonaffine = _engine._warn_if_flow_nonaffine
+    _collect_inputs = _engine._collect_inputs
+    _unit_operating_pH = _engine._unit_operating_pH
 
     # ----- RHS -------------------------------------------------------------
 
-    def _split_state(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
-        """Split the flat state vector into a per-unit ``{name: state}`` map.
+    # ----- What is read from a plant's solution: its streams, mass balance, sludge age and biogas (plant/stream_reading.py)
 
-        The appended temperature-state block (if any) is exposed under the
-        reserved :data:`_TEMPERATURE_KEY`, not a real unit name -- ``_unit_order``
-        does not contain it, so it is never iterated as a unit.
-        """
-        states: dict[str, jnp.ndarray] = {}
-        for name in self._unit_order:
-            start, size = self._state_layout[name]
-            # ``start``/``size`` are static Python ints; a static slice lets XLA
-            # constant-fold the index rather than emit a dynamic_slice op.
-            states[name] = state_full[start : start + size]
-        tstart, tsize = self._temperature_block
-        if tsize:
-            states[_TEMPERATURE_KEY] = state_full[tstart : tstart + tsize]
-        return states
-
-    def _temperatures_by_unit(self, states: dict[str, jnp.ndarray]) -> dict:
-        """Map each tracked unit to its current temperature state value.
-
-        Empty for the default :class:`AlgebraicTemperature` (no tracked units)
-        and when the influent carries no temperature (the channel is inactive,
-        so overriding an outlet to a number would be inconsistent with the
-        all-``None`` temperature field). When non-empty, it drives both the
-        outlet-temperature override in :meth:`_sweep_outputs` and the operating
-        temperature a reactor reads in its ``rhs``.
-        """
-        temp_state = states.get(_TEMPERATURE_KEY)
-        if temp_state is None or not self._temperature_units:
-            return {}
-        carries_T = any(getattr(s, "T", None) is not None for s in self.influents.values())
-        if not carries_T:
-            return {}
-        return {name: temp_state[i] for i, name in enumerate(self._temperature_units)}
-
-    def _resolve_streams(
-        self,
-        t: jnp.ndarray,
-        states: dict[str, jnp.ndarray],
-        params_full: jnp.ndarray,
-        signals: dict | None = None,
-        design: dict | None = None,
-        recycle_map: tuple | None = None,
-        flow_map: jnp.ndarray | None = None,
-    ) -> tuple[
-        dict[tuple[str, str], Stream],
-        dict[tuple[str | None, str], Stream],
-    ]:
-        """Resolve every unit's output streams at one instant.
-
-        Builds the influent + recycle-seed registry, resolves the (exact,
-        concentration-decoupled) recycle flow network, and runs the fixed-pass
-        Gauss-Seidel output sweep. Returns ``(all_outputs, influent_streams)``;
-        the second is needed by :meth:`_collect_inputs`.
-
-        ``design["influent"]`` (optional) maps an influent port name to a
-        ``{"Q": ..., "C": ..., "T": ...}`` dict of differentiable arrays, used
-        instead of the recorded :class:`InfluentSeries` at ``t`` (``T`` optional)
-        -- the hook that makes a steady-state / sweep differentiable w.r.t. the
-        influent load. (Plain arrays, not a :class:`Stream`, because the Stream
-        carries a non-JAX ``model`` field and so cannot be a differentiated
-        leaf; the model is supplied here from the recorded influent.)
-        """
-        # The control-signal bus is computed from the states up front (controllers
-        # sense reactor states), so it is available to every unit's
-        # compute_outputs during the sweep -- a feedback-dosing unit reads its
-        # dose flow there. Callers other than _rhs (outputs_at, the steady-state
-        # solve) leave it None and it is computed here; _rhs passes the bus it
-        # also reuses for the dstate pass.
-        if signals is None:
-            signals = self._compute_signals(t, states, params_full)
-        influent_override = (design or {}).get("influent", {})
-        streams: dict[tuple[str | None, str], Stream] = {
-            (None, name): influent_stream(self, name, t, params_full, influent_override.get(name))
-            for name in self.influents
-        }
-        resolved_flows = self._recycle._resolve_flows(
-            t, params_full, states, design=design, flow_map=flow_map, signals=signals
-        )
-        # Seed the recycle back-edges with their exact (affine) fixed point, so
-        # the Gauss-Seidel mop-up starts at the answer for any linear topology
-        # (gain-independent); it then only refines a genuinely non-affine
-        # in-cycle unit, if any. Falls back to the zero auto-seed when there are
-        # no recycle edges.
-        seeded = self._recycle._resolve_recycle_concentrations(
-            t,
-            states,
-            params_full,
-            resolved_flows,
-            signals,
-            recycle_map=recycle_map,
-            influent=streams,
-        )
-        all_outputs = self._sweep_outputs(t, states, streams, seeded, params_full, signals=signals)
-        return all_outputs, streams
-
-    def outputs_at(
-        self,
-        t: jnp.ndarray,
-        state_full: jnp.ndarray,
-        params: jnp.ndarray | None = None,
-    ) -> dict[tuple[str, str], Stream]:
-        """Reconstruct every unit's output streams at one ``(t, state)``.
-
-        The plant integrates unit *states*, not the inter-unit streams, so a
-        stream such as the clarifier effluent is recomputed from the state on
-        demand. This resolves the full output sweep (including recycle edges)
-        and returns the ``{(unit, port): Stream}`` map. See :meth:`stream` for
-        a named-stream trajectory over a whole solution.
-
-        Parameters
-        ----------
-        t : float
-            Time (plant units), used to interpolate the influents.
-        state_full : jnp.ndarray
-            Flat plant state at ``t`` (e.g. one row of ``PlantSolution.state``).
-        params : jnp.ndarray, optional
-            Plant parameters (defaults to :meth:`default_parameters`).
-
-        Returns
-        -------
-        dict
-            ``{(unit_name, port_name): Stream}`` for every unit output.
-        """
-        self._build_state_layout()
-        self._build_parameter_layout()
-        params_full = self.default_parameters() if params is None else self._coerce_params(params)
-        states = self._split_state(jnp.asarray(state_full))
-        recycle_map, flow_map = self._recycle.cached_maps(jnp.asarray(t), states, params_full)
-        all_outputs, _ = self._resolve_streams(
-            jnp.asarray(t), states, params_full, recycle_map=recycle_map, flow_map=flow_map
-        )
-        return all_outputs
-
-    def _stream_sweep(self, solution: PlantSolution, params_full):
-        """Reconstruct **every** unit-output stream over a whole solution, once.
-
-        The plant integrates unit *states*, not the inter-unit streams, so each
-        stream is recomputed from the saved states. This does that for all
-        ``(unit, port)`` outputs in a single pass over the saved times, and
-        **caches** the result on the solution keyed by the parameter vector --
-        so a sequence of ``plant.stream(sol, ...)`` calls (effluent, RAS,
-        wastage, ...) costs one reconstruction, not one per stream.
-
-        Returns ``({(unit, port): (Q (n_t,), C (n_t, n_species))},
-        {(unit, port): T (n_t,)}, {(unit, port): org (n_t,)})``, the second
-        and third holding only the streams that carry a temperature or an
-        indicator-organism density. Under tracing
-        (a differentiated/jitted solve) the parameter vector cannot be
-        materialised into a cache key, so the pass runs uncached.
-        """
-        key, concrete = _concrete_teval_key(params_full)
-        # A design carries traced influent scales, which the key does not hold.
-        concrete = concrete and solution._design is None
-        cache = solution.__dict__.setdefault("_stream_cache", {})
-        if concrete and key in cache:
-            return cache[key]
-        self._build_state_layout()
-        self._build_parameter_layout()
-        # Native times: influents and control signals are defined against the
-        # plant's native time unit, which differs from ``solution.t`` after a
-        # ``solve(time_unit=...)``.
-        ts = jnp.asarray(solution.t_native)
-        states_flat = jnp.asarray(solution.state)
-
-        # The recycle concentration map M is state-invariant for a fixed-pump
-        # plant, so precompute it once (from the first saved state) and reuse it
-        # across every reconstructed time -- skipping the per-time per-edge probe
-        # sweeps, exactly as the forward RHS does. None when the map is
-        # state-coupled (the resolver then probes per call). Built from
-        # params_full so a differentiated reconstruction still flows the gradient
-        # through M (the vmap below is traced when params_full is a tracer).
-        # Under a design they are probed per call, at the overridden influent.
-        recycle_map, flow_map = None, None
-        if solution._design is None:
-            recycle_map, flow_map = self._recycle.cached_maps(
-                ts[0], self._split_state(states_flat[0]), params_full
-            )
-
-        # Reconstruct every (unit, port) output stream at one saved time, keeping
-        # only the (Q, C) arrays (the Stream's `model` is a static, non-JAX
-        # field). vmap then batches this over all saved times in a single XLA
-        # program -- one vectorised sweep instead of a Python loop of per-step
-        # sweeps (each a recycle-flow + concentration solve), which dominated
-        # the cost of evaluating a long dynamic run.
-        def _scalar(stream, name):
-            value = stream.scalars.get(name)
-            return None if value is None else jnp.asarray(value)
-
-        def _one(t_i, state_row):
-            states = self._split_state(state_row)
-            outs, _ = self._resolve_streams(
-                t_i,
-                states,
-                params_full,
-                design=solution._design,
-                recycle_map=recycle_map,
-                flow_map=flow_map,
-            )
-            return {k: (s.Q, s.C, _scalar(s, "T"), _scalar(s, "org")) for k, s in outs.items()}
-
-        swept = jax.vmap(_one)(ts, states_flat)
-        result = {k: (Q, C) for k, (Q, C, _, _) in swept.items()}
-        temperatures = {k: T for k, (_, _, T, _) in swept.items() if T is not None}
-        organisms = {k: org for k, (_, _, _, org) in swept.items() if org is not None}
-        if concrete:
-            cache[key] = (result, temperatures, organisms)
-        return result, temperatures, organisms
-
-    def _cached_streams(self, solution: PlantSolution, params_full):
-        """Every output stream's ``(Q, C)`` trajectory (see :meth:`_stream_sweep`)."""
-        return self._stream_sweep(solution, params_full)[0]
-
-    def stream(
-        self,
-        solution: PlantSolution,
-        endpoint: str,
-        params: jnp.ndarray | None = None,
-    ) -> StreamSeries:
-        """Reconstruct a named output stream's trajectory from a solution.
-
-        **The plant integrates unit states, not the inter-unit streams**, so a
-        stream such as the secondary-clarifier effluent is *not stored* -- it is
-        recomputed (flow + concentration over time) from the saved states on
-        demand. The whole output sweep is reconstructed once and **cached on the
-        solution** (see :meth:`_cached_streams`), so a sequence of ``stream``
-        calls for different ports reuses one reconstruction.
-
-        Parameters
-        ----------
-        solution : PlantSolution
-            A solution returned by :meth:`solve` (carries ``t`` and ``state``).
-        endpoint : str
-            A registered **semantic name** (``"effluent"``, ``"ras"``,
-            ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ... -- see
-            :meth:`list_streams`) **or** a literal ``"unit.port"`` (e.g.
-            ``"clarifier.overflow"``; the port may be omitted for a single-output
-            unit). The semantic name is resolved to its port first, so an engineer
-            asks for ``"effluent"`` without knowing the internal port.
-        params : jnp.ndarray, optional
-            The plant parameters the run was solved with: by default the ones
-            the solution holds (``solution.params``). Flows set by an operating
-            parameter (a pumped flow, a split) are read at them.
-
-        Returns
-        -------
-        StreamSeries
-            ``t``, ``Q``, ``C`` (shape ``(n_t, n_species)``), ``model`` and the
-            temperature ``T`` (``None`` for a stream that carries none), with a
-            ``C_named(species)`` accessor.
-
-        Raises
-        ------
-        ValueError
-            If ``params`` is not the vector the solution was solved with, or is
-            omitted for a solution that holds none.
-        """
-        resolved = self.named_streams.get(endpoint)
-        if resolved is None and "." not in endpoint and endpoint not in self.units:
-            # An unregistered semantic name: list the registered ones, not "Unknown unit".
-            suffix = did_you_mean(endpoint, list(self.named_streams))
-            raise KeyError(
-                f"Unknown stream '{endpoint}'. Semantic names "
-                f"(plant.list_streams()): {sorted(self.named_streams)}; or pass "
-                f"a 'unit.port' (plant.list_ports()).{suffix}"
-            )
-        endpoint = resolved if resolved is not None else endpoint
-        solved = solved_plant(self, solution)
-        if solved is not self:
-            return solved.stream(solution, endpoint, params)
-        unit, port = self._parse_endpoint(endpoint, role="source")
-        params_full = solution_parameters(self, solution, params)
-        streams, temperatures, organisms = self._stream_sweep(solution, params_full)
-        Q, C = streams[(unit, port)]
-        T = temperatures.get((unit, port))
-        org = organisms.get((unit, port))
-        model = stream_model(self.units[unit], unit, "label a stream")
-        unit = solution.time_unit  # the unit of t, which may not be the model's
-        return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
+    _stream_sweep = _stream_reading._stream_sweep
+    stream = _stream_reading.stream
+    effluent_stream = _stream_reading.effluent_stream
+    digester_gas = _stream_reading.digester_gas
+    mass_balance = _stream_reading.mass_balance
+    sludge_age = _stream_reading.sludge_age
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
@@ -1926,314 +962,6 @@ class Plant:
         self.named_streams[name] = endpoint
         return self
 
-    def list_streams(self) -> dict[str, str]:
-        """The registered semantic stream names ``{name: "unit.port"}``.
-
-        The engineering shortcuts :meth:`stream` accepts (``"effluent"``,
-        ``"ras"``, ...) and the internal port each resolves to -- the discoverable
-        companion to :meth:`list_ports`, so you never read the builder source to
-        find a port string. Empty on a plant whose builder registered none.
-        """
-        return dict(self.named_streams)
-
-    def effluent_stream(
-        self, solution: PlantSolution, params: jnp.ndarray | None = None
-    ) -> StreamSeries:
-        """The plant's final effluent stream (a shortcut for the most-read one).
-
-        Reads the builder-recorded :attr:`effluent_endpoint` -- the right port
-        even when an option moved it (a BSM2 influent bypass relocates the
-        effluent to ``effluent_mix.out``). Equivalent to
-        ``plant.stream(sol, plant.effluent_endpoint)``.
-        """
-        if self.effluent_endpoint is None:
-            raise ValueError(
-                "This plant has no recorded effluent_endpoint (its builder did "
-                "not set one); pass an explicit endpoint to plant.stream(sol, ...)."
-            )
-        return self.stream(solution, self.effluent_endpoint, params)
-
-    def digester_gas(self, solution: PlantSolution, params: jnp.ndarray | None = None):
-        """The anaerobic digester's biogas trajectory.
-
-        A :class:`~aquakin.plant.biogas.DigesterGas` with the biogas flow
-        ``Q`` (m³/d), the CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow
-        ``ch4`` (kg/d), plus ``.methane_production()`` (time-averaged kg CH₄/d).
-        Unlike :meth:`stream`, derived from the headspace state of an ADM1 or a
-        :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit` digester; raises if none.
-        """
-        from aquakin.plant.biogas import digester_gas
-
-        return digester_gas(self, solution, params)
-
-    def mass_balance(
-        self,
-        solution: PlantSolution,
-        *,
-        components=("COD", "N", "P"),
-        influent_ports: list | None = None,
-        effluent_ports: list | None = None,
-        params: jnp.ndarray | None = None,
-    ):
-        """Results-level mass-balance closure of this plant over a solved window.
-
-        Accounts, per component (COD / N / P), the component that flowed **in**
-        (influents), **out** (terminal material streams), left as **gas** (O₂
-        transferred by aeration, digester biogas COD, denitrification N₂ + its
-        oxidised COD) and **accumulated** (inventory change across every unit) --
-        and reports the closure ``imbalance = in − out − gas − accumulation``,
-        which is ~0 for a trustworthy result. The gas terms are computed
-        independently of the in/out/accumulation bookkeeping (from the aeration
-        term, the digester headspace and an activated-sludge reaction integral),
-        so the imbalance is a genuine check rather than a definition.
-
-        Everything is reported on one canonical gram basis (g COD / g N / g P),
-        so inventories and fluxes sum across models of different units (the ASM
-        water line in g/m³, the ADM digester in kg/m³ and kmol/m³) via the
-        shipped :func:`aquakin.composition_table`.
-
-        Parameters
-        ----------
-        solution : PlantSolution
-            A solved trajectory (the closure is over ``solution.t[0]..t[-1]``).
-            The gas integrals are exact at steady state and otherwise accurate to
-            the ``t_eval`` sampling. A Takács settler with ``composition_mode=
-            "lumped_tss"`` estimates its blanket's N and P, so off steady state
-            those close only to ~1e-3 (2.2e-3 in N on BSM1, days 1-3 from the
-            warm start), whatever the sampling; ``mb[q].notes`` then says so.
-        components : tuple of str, optional
-            Which components to balance (default ``("COD", "N", "P")``); a model
-            that does not carry one contributes nothing to it.
-        influent_ports, effluent_ports : list of str, optional
-            Override the boundary streams. By default the influents are every
-            registered influent and the effluents are the plant's terminal
-            (dangling) output ports (final effluent, wasted sludge, disposal
-            cake) -- the biogas is handled as a gas term, not a material port.
-        params : jnp.ndarray, optional
-            Plant parameters used for the run (default: the one the solution holds; another raises ``ValueError``).
-
-        Returns
-        -------
-        MassBalance
-            Per-component :class:`~aquakin.plant.balance.ComponentBalance`
-            (index by name, e.g. ``mb["N"]``), with ``.closed(rtol)`` and
-            ``.summary()``. A component's ``notes`` also name every reaction of
-            the plant's models that does not conserve it (the gas term absorbs
-            what such a reaction creates, so the imbalance cannot show it) and
-            a negative gas term (the reactions created the component).
-
-        Raises
-        ------
-        ValueError
-            If ``solution`` spans no time (one saved point, such as a
-            :meth:`run_to_steady_state` result), over which every term is zero.
-        """
-        from aquakin.plant.balance import mass_balance
-
-        return mass_balance(
-            self,
-            solution,
-            components=components,
-            influent_ports=influent_ports,
-            effluent_ports=effluent_ports,
-            params=params,
-        )
-
-    def sludge_age(self, solution: PlantSolution, params: jnp.ndarray | None = None, **kwargs):
-        """Achieved SRT / HRT / F:M of this activated-sludge plant.
-
-        Convenience wrapper for :func:`aquakin.plant.design.sludge_metrics` --
-        the design loop's closing half: the solids retention time (sludge age)
-        is an emergent property of the wastage flow, so this reports what the
-        solved model actually achieved instead of requiring it be guessed.
-
-        Parameters
-        ----------
-        solution : PlantSolution
-            A solution from :meth:`solve` (ideally near steady state).
-        params : jnp.ndarray, optional
-            Plant parameters used for the run.
-        **kwargs
-            Forwarded to :func:`~aquakin.plant.design.sludge_metrics`
-            (``reactor_units``, ``influent_name``, ``effluent_port``,
-            ``waste_port``, ``substrate``).
-
-        Returns
-        -------
-        SludgeMetrics
-            SRT, HRT, F:M and the intermediate inventories / loads.
-        """
-        # Lazy import: the design layer depends on plant types, so importing it
-        # at module load would be circular.
-        from aquakin.plant.design import sludge_metrics
-
-        return sludge_metrics(self, solution, params, **kwargs)
-
-    def derivative(
-        self,
-        state: jnp.ndarray,
-        params: jnp.ndarray | None = None,
-        *,
-        t: float = 0.0,
-    ) -> jnp.ndarray:
-        """Evaluate the assembled flowsheet RHS once: ``dstate/dt`` at ``state``.
-
-        A public single evaluation of the same right-hand side :meth:`solve`
-        integrates (recycles resolved by the fixed-pass sweep). Useful for
-        inspecting the dynamics -- sign, magnitude, finiteness -- at a state
-        without running a full solve. Split the result with
-        :meth:`states_by_unit`::
-
-            d = plant.derivative(y0, params)
-            snh_rate = plant.states_by_unit(d)["tank5"][net.species_index["SNH"]]
-
-        Parameters
-        ----------
-        state : jnp.ndarray
-            Flat plant state, shape ``(total_state_size,)``.
-        params : jnp.ndarray, optional
-            Plant parameters (defaults to :meth:`default_parameters`).
-        t : float, optional
-            Time at which to evaluate, for time-varying influents (default 0).
-
-        Returns
-        -------
-        jnp.ndarray
-            ``dstate/dt``, shape ``(total_state_size,)`` -- the same layout as
-            ``state``.
-        """
-        self._build_state_layout()
-        self._build_parameter_layout()
-        params_full = self.default_parameters() if params is None else self._coerce_params(params)
-        return self._rhs(jnp.asarray(float(t)), jnp.asarray(state), params_full)
-
-    def _rhs(
-        self,
-        t: jnp.ndarray,
-        state_full: jnp.ndarray,
-        params_full: jnp.ndarray,
-        design: dict | None = None,
-        recycle_map: tuple | None = None,
-        flow_map: jnp.ndarray | None = None,
-    ) -> jnp.ndarray:
-        states = self._split_state(state_full)
-        inputs_by_unit, signals_by_unit, temp_by_unit = self._unit_inputs_and_signals(
-            t, states, params_full, design=design, recycle_map=recycle_map, flow_map=flow_map
-        )
-        # Every unit's rhs has the same signature; an uncontrolled unit ignores
-        # its signals. Under a heat-balance temperature model the flow-weighted
-        # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-        inlet_by_unit: dict = {}
-        dstates: list[jnp.ndarray] = []
-        for name in self._unit_order:
-            inputs = inputs_by_unit[name]
-            if name in temp_by_unit:
-                inlet_by_unit[name] = inlet_flow_temperature(inputs)
-            params_unit = self._params_for_unit(name, params_full)
-            unit_signals = signals_by_unit[name]
-            dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
-        if self._temperature_block[1]:
-            dstates.append(
-                self.temperature_model.state_rhs(
-                    self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
-                )
-            )
-        return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
-
-    def _unit_inputs_and_signals(
-        self, t, states, params_full, design=None, recycle_map=None, flow_map=None
-    ) -> tuple[dict, dict, dict]:
-        """What each unit's ``rhs`` reads at one instant, besides its own state.
-
-        Computes the control-signal bus from the states (before the sweep, so a
-        feedback-dosing unit reads its dose flow while its output is computed),
-        resolves the influent + recycle streams and the output sweep, and
-        collects each unit's converged input streams. Under a heat-balance
-        temperature model a reactor's operating temperature (its lagged tank
-        state) joins its signals under the reserved ``OPERATING_T_SIGNAL`` key.
-        The RHS and the mass balance's reaction integral both read this, so the
-        balance evaluates the kinetics at the conditions the solve used. It is
-        :func:`~aquakin.plant.unit_sweep.unit_sweep` without the outputs.
-
-        Returns
-        -------
-        inputs_by_unit : dict
-            ``{unit: {port: Stream}}``.
-        signals_by_unit : dict
-            ``{unit: signals}`` -- the signal bus each unit's ``rhs`` receives.
-        temp_by_unit : dict
-            ``{unit: temperature}`` for the heat-balance-tracked units (empty
-            otherwise; see :meth:`_temperatures_by_unit`).
-        """
-        sweep = unit_sweep(self, t, states, params_full, design, recycle_map, flow_map)
-        return sweep.inputs, sweep.signals, sweep.temperatures
-
-    def _compute_signals(
-        self,
-        t: jnp.ndarray,
-        states: dict[str, jnp.ndarray],
-        params_full: jnp.ndarray,
-    ) -> dict:
-        """Gather the control-signal bus from every controller unit -- BEFORE the
-        stream sweep.
-
-        Units exposing ``signal_outputs`` (e.g. PI controllers) read a sensed
-        reactor variable and their own state and write named scalar signals into
-        a shared dict; that dict is threaded into every unit's ``compute_outputs``
-        and ``rhs`` as ``signals``. The bus is computed *before* the sweep, which
-        is what lets a feedback-dosing unit read its dose-flow signal in
-        ``compute_outputs`` -- a dose changes the output stream, computed in the
-        sweep, so the signal must already exist. So each controller's sensed
-        ``inputs`` stream is the sensor's outlet evaluated from its state
-        (:func:`~aquakin.plant.units.sensed_concentration`), right for the
-        species the sensor declares (:class:`~aquakin.plant.units.SensedUnit`,
-        checked by :func:`~aquakin.plant.signal_bus.check_sensed_inputs`).
-        Producers run in ``_signal_order`` (each after those it reads) and each
-        is given the bus built so far.
-        """
-        signals: dict = {}
-        for name in self._signal_order:
-            unit = unit_as(self.units, name, SignalProducer)
-            inputs = producer_inputs(self, name, t, states, params_full, signals)
-            params = self._params_for_unit(name, params_full)
-            signals.update(unit.signal_outputs(t, states[name], inputs, params, dict(signals)))
-        return signals
-
-    def signals_at(
-        self,
-        t: jnp.ndarray,
-        state_full: jnp.ndarray,
-        params: jnp.ndarray | None = None,
-    ) -> dict:
-        """Reconstruct the control-signal bus at one ``(t, state)``.
-
-        The plant integrates unit states, not the control signals, so a signal
-        such as a DO controller's manipulated ``kLa`` is recomputed from the
-        state on demand -- the signal analogue of :meth:`outputs_at`. Returns
-        ``{}`` for an open-loop plant (no controllers).
-
-        Parameters
-        ----------
-        t : float
-            Time (plant units), used to interpolate the influents.
-        state_full : jnp.ndarray
-            Flat plant state at ``t`` (e.g. one row of ``PlantSolution.state``).
-        params : jnp.ndarray, optional
-            Plant parameters (defaults to :meth:`default_parameters`).
-
-        Returns
-        -------
-        dict
-            ``{signal_name: scalar}`` for every published control signal.
-        """
-        self._build_state_layout()
-        self._build_parameter_layout()
-        params_full = self.default_parameters() if params is None else self._coerce_params(params)
-        states = self._split_state(jnp.asarray(state_full))
-        # The bus is computed from the reactor states alone (controllers sense
-        # states), so no stream sweep is needed to reconstruct it.
-        return self._compute_signals(jnp.asarray(t), states, params_full)
-
     # ``colored_jacobian="auto"`` colours the forward solve and the stable-adjoint
     # backward of a plant of at least this many states. Both are never slower
     # than dense per solve or gradient, and the recycle plants gain from ~50
@@ -2244,172 +972,13 @@ class Plant:
     # .claude/notes/plant-solve-log.md.
     _COLORED_MIN_STATES = 50
 
-    def colored_jacobian_decision(self):
-        """Report the auto coloured-Jacobian decision (the forward solve and the
-        stable-adjoint backward):
-        ``("colored" | "dense", n_states)``, or ``None`` while the state layout
-        cannot be built (a wiring, name or units error, each a ``ValueError``
-        or ``KeyError``; any other error propagates).
-
-        Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
-        both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
-        this size gate does not apply.)
-        """
-        try:
-            n = int(self.initial_state().shape[0])
-        except (ValueError, KeyError):
-            return None
-        return (_auto_colored(n, self._COLORED_MIN_STATES), n)
-
-    def _sweep_outputs(
-        self,
-        t: jnp.ndarray,
-        states: dict[str, jnp.ndarray],
-        streams: dict[tuple[str | None, str], Stream],
-        seeded: dict[tuple[str, str], Stream],
-        params_full: jnp.ndarray,
-        passes: int | None = None,
-        signals: dict | None = None,
-    ) -> dict[tuple[str, str], Stream]:
-        """Resolve unit outputs with the fixed-pass Gauss-Seidel recycle sweep.
-
-        Recycle edges (downstream -> upstream) create cyclic data dependencies.
-        We resolve them with a fixed number of passes (``recycle_passes``,
-        default 3) over the unit-output computations: each pass refines the
-        stream estimates on recycle edges. The count is fixed, not
-        iterate-to-tolerance, because this RHS is jitted and differentiated --
-        a data-dependent loop is not allowed. Convergence is fast because most
-        recycle-stream concentrations are a source unit's *state* (read
-        directly, e.g. a CSTR's output is its own tank concentration), so the
-        only iterated chain is the short mixer/splitter/clarifier path. For
-        BSM-family topologies the streams reach a fixed point in 2 passes
-        (verified to machine precision in tests/integration/test_bsm1.py), so
-        the default 3 is a safe margin. ``streams`` is updated in place; the
-        returned ``all_outputs`` includes the recycle seeds.
-
-        ``passes`` overrides ``self.recycle_passes`` for this call -- used by the
-        one-time convergence diagnostic (:meth:`_check_recycle_convergence`),
-        which sweeps to a deeper count to see whether the default has converged.
-        """
-        n_passes = self.recycle_passes if passes is None else passes
-        # Under a HeatBalanceTemperature, a tracked unit's outlet leaves at its
-        # *tank* temperature (a state, constant w.r.t. its inlets this RHS), not
-        # the flow-weighted inlet T the unit self-computes. Override it here so the
-        # lagged temperature propagates downstream and (since this method also runs
-        # the affine recycle-temperature probe) through that exact solve. Empty for
-        # the algebraic default -> a pure no-op.
-        temp_by_unit = self._temperatures_by_unit(states)
-        all_outputs: dict[tuple[str, str], Stream] = {}
-        all_outputs.update(seeded)
-        for _pass in range(n_passes):
-            for name in self._unit_order:
-                unit = self.units[name]
-                inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
-                params_unit = self._params_for_unit(name, params_full)
-                outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-                override_T = temp_by_unit.get(name)
-                for port, stream in outputs.items():
-                    if override_T is not None:
-                        stream = replace(stream, scalars={**stream.scalars, "T": override_T})
-                    all_outputs[(name, port)] = stream
-                    streams[(name, port)] = stream
-        return all_outputs
-
-    def _warn_if_flow_nonaffine(self, recycled, x) -> None:
-        """Warn if the recycle-flow solve is inconsistent (non-affine flow rule).
-
-        ``recycled`` is the forward pass re-evaluated at the solved recycle flows
-        ``x``; for an affine flow network they are equal. A meaningful residual
-        means the affine ``(I - A) x = b`` solve does not actually solve the flow
-        model -- see :meth:`_resolve_flows`.
-        """
-        resid = float(jnp.max(jnp.abs(jnp.asarray(recycled) - jnp.asarray(x))))
-        scale = float(jnp.max(jnp.abs(jnp.asarray(x)))) + 1.0
-        if resid > 1e-6 * scale:
-            warnings.warn(
-                f"Recycle-flow solve is inconsistent (residual {resid:.3g} on "
-                f"flows of order {scale:.3g}): a unit's flow rule is non-affine "
-                f"in the recycle flows -- typically a ThresholdSplitter "
-                f"or a StorageTank bypass whose inlet varies with a recycle flow "
-                f"and crosses its kink. Plant._resolve_flows assumes affine flow "
-                f"rules, so the resolved recycle flows (and the steady state they "
-                f"drive) may be inaccurate. Feed such a unit from a recycle-"
-                f"independent source (e.g. an external influent).",
-                stacklevel=2,
-            )
-
-    def _collect_inputs(
-        self,
-        unit_name: str,
-        all_outputs: dict[tuple[str, str], Stream],
-        streams: dict[tuple[str | None, str], Stream],
-        states: dict[str, jnp.ndarray] | None = None,
-        params_full: jnp.ndarray | None = None,
-    ) -> dict[str, Stream]:
-        """Find the input stream for each port of ``unit_name``.
-
-        A translator that declares ``needs_dest_pH`` (the ASM->ADM interface)
-        has a pH-dependent inorganic-carbon charge balance, which BSM2
-        evaluates at the digester pH. It is fed the destination (digester) unit's
-        instantaneous, state-derived pH so the feed it produces is
-        BSM2-consistent. This needs ``states``/``params_full``; when they are absent
-        (e.g. the control-signal sweep) the translator falls back to its fixed
-        ``pH_adm``. A translator whose mapping reads its models' parameters (the
-        ASM<->ADM nitrogen contents) is given their blocks of ``params_full``.
-        """
-        inputs: dict[str, Stream] = {}
-        for conn in self._inputs_by_unit.get(unit_name, ()):
-            if conn.from_unit is None:
-                src = streams[(None, conn.from_port)]
-            else:
-                key = (conn.from_unit, conn.from_port)
-                if key in all_outputs:
-                    src = all_outputs[key]
-                elif key in streams:
-                    src = streams[key]
-                else:
-                    raise RuntimeError(
-                        f"Stream {conn.from_unit}.{conn.from_port} not yet "
-                        f"available for {conn.to_unit}.{conn.to_port}. "
-                        f"Recycle edges must be seeded with initial_value."
-                    )
-            digester_pH = None
-            if states is not None:
-                if getattr(conn.translator, "needs_dest_pH", False):
-                    # ASM->ADM: the digester is the destination.
-                    digester_pH = self._unit_operating_pH(unit_name, states, params_full)
-                elif getattr(conn.translator, "needs_src_pH", False) and conn.from_unit is not None:
-                    # ADM->ASM: the digester is the source.
-                    digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
-            C = apply_translator(
-                conn.translator,
-                src.C,
-                digester_pH,
-                params_full,
-                self._parameter_layout.model_param_blocks,
-            )
-            inputs[conn.to_port] = replace(
-                src, C=C, scalars=translated_scalars(conn.translator, src.scalars)
-            )
-        return inputs
-
-    def _unit_operating_pH(self, unit_name, states, params_full):
-        """The state-derived pH of ``unit_name`` for a pH-coupled translator.
-
-        Returns ``None`` (interface uses its fixed fallback) if the unit exposes
-        no ``operating_pH`` -- so the feedback is opt-in per unit.
-        """
-        unit = self.units[unit_name]
-        if not isinstance(unit, PHOperating):
-            return None
-        return unit.operating_pH(states[unit_name], self._params_for_unit(unit_name, params_full))
-
     # ----- solve -----------------------------------------------------------
     #
     # The dynamic solve -- the public ``solve`` router, its four paths and the jit builders that
     # compile them -- is implemented as free functions taking the plant in
     # :mod:`aquakin.plant.dynamic_solve`, bound here as methods so ``plant.solve(...)`` is unchanged.
 
+    colored_jacobian_decision = _dynamic.colored_jacobian_decision
     solve = _dynamic.solve
     _resolve_diff_config = staticmethod(_dynamic._resolve_diff_config)
     _validate_solve_args = _dynamic._validate_solve_args
@@ -2428,6 +997,7 @@ class Plant:
 
     # The pre-solve check, a free function in :mod:`aquakin.plant.plant_check`.
     check = _plant_check.check
+    check_units = _plant_check.check_units
 
     # ----- steady state ----------------------------------------------------
     #
@@ -2455,44 +1025,6 @@ class Plant:
     # and their dgsm screens -- accepts an IDENTICAL operating-input description.
     # This is the unification point: a new operating kind is added here once and
     # both stacks gain it, and the parity guard test asserts they stay in step.
-    def _parse_operating(self, operating):
-        """Validate operating-condition sensitivity specs into ``op_meta``.
-
-        Each spec is one of
-
-        * ``{"kind": "influent_flow", "port": p}`` -- a differentiable
-          multiplicative scale (nominal ``1.0``) on that influent's flow, or
-        * ``{"kind": "influent_concentration", "port": p, "species": s}`` -- a
-          scale on one species' influent load.
-
-        Returns a list of ``(port, is_flow, species_idx, n_species)`` tuples, one
-        per operating parameter, in the order given.
-        """
-        op_meta = []
-        for spec in operating or []:
-            port = spec["port"]
-            if port not in self.influents:
-                raise KeyError(
-                    f"operating influent port {port!r} is not an influent of this "
-                    f"plant; have {sorted(self.influents)}."
-                )
-            net = self.influents[port].model
-            kind = spec.get("kind")
-            if kind == "influent_flow":
-                op_meta.append((port, True, -1, int(net.n_species)))
-            elif kind == "influent_concentration":
-                sp = spec["species"]
-                if sp not in net.species_index:
-                    raise KeyError(
-                        f"operating species {sp!r} is not in the influent model for port {port!r}."
-                    )
-                op_meta.append((port, False, int(net.species_index[sp]), int(net.n_species)))
-            else:
-                raise ValueError(
-                    f"operating spec 'kind' must be 'influent_flow' or "
-                    f"'influent_concentration'; got {kind!r}."
-                )
-        return op_meta
 
     # ------------------------------------------------------------------
     # Sensitivity / uncertainty-quantification surface.
@@ -2501,6 +1033,7 @@ class Plant:
     # bound here as methods (``plant.steady_state_dgsm(...)``). They use only the
     # public solve API plus the parameter/state-layout helpers.
     # ------------------------------------------------------------------
+    _parse_operating = _sensitivity._parse_operating
     steady_state_sensitivity = _sensitivity.steady_state_sensitivity
     steady_state_dgsm = _sensitivity.steady_state_dgsm
     solve_sensitivity = _sensitivity.solve_sensitivity

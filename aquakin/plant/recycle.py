@@ -40,6 +40,7 @@ from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
@@ -47,7 +48,7 @@ class RecycleResolver:
     """Owns recycle-flow / recycle-concentration resolution and its per-solve
     map-constant caches for one :class:`Plant`. See the module docstring."""
 
-    def __init__(self, plant: Plant):
+    def __init__(self, plant: Plant | CompiledPlant):
         self.plant = plant
         # Tri-state: None until checked, then True/False -- whether the recycle
         # *concentration* map M is state-independent (so it can be precomputed

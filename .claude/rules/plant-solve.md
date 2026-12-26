@@ -97,14 +97,6 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   does identically before compiling (the time-unit resolution). Keys that name
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
-- **Every solve finds the edits made since the last one**: `check_structure` (connections, temperature
-  model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
-  `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them. Keep state
-  derived from a setting in private fields read through `derived.derived`, never set once in `__post_init__`.
-  **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
-- **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
-  solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
-  `detach` must copy. A new mutable `Plant` attribute is copied in `_copy_plant` or stated to be shared.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key

@@ -92,10 +92,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aquakin.core.time_expr import is_time_expression
-from aquakin.plant.clock_defaults import fill_plant, on_clock
+from aquakin.plant.clock_defaults import on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
-from aquakin.plant.solve_cache import adopt_replaced_influents
 from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
 from aquakin.utils.result_files import write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
@@ -1088,7 +1087,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     Parameters
     ----------
-    plant : Plant
+    plant : Plant or CompiledPlant
         The plant to write.
     path : str or pathlib.Path, optional
         Write the spec to this file with :func:`write_spec`, which copies the
@@ -1117,12 +1116,11 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
     tables = _TableRefs()
-    derived = getattr(plant, "_derived_units", set())
+    derived = plant._derived_units
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
-    adopt_replaced_influents(plant)
-    fill_plant(plant)  # a per-day default is written as the number the plant runs with
+    plant._settle_inputs()
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)

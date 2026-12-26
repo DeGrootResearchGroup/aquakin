@@ -1,0 +1,379 @@
+"""A compiled plant: a plant's structure, built once and never changed.
+
+A :class:`~aquakin.plant.plant.Plant` is edited: units, connections, influents and
+settings can change at any time, so whatever is derived from them can go stale.
+:func:`compile_plant` (``Plant.compile``) builds a :class:`CompiledPlant` from it:
+its own copy of the units and influents, on the plant's clock, with the controllers
+they need, the evaluation order and the layouts worked out once. No edit of the
+plant reaches it, and an edit of the compiled plant itself is refused.
+
+``Plant.solve`` does not use it yet: it still solves the plant itself.
+
+What it holds besides its structure are caches, which cost a recomputation when
+dropped and never change an answer: the compiled programs, the coloured-Jacobian
+patterns and the recycle maps' verdicts, reached by its first solve.
+
+How a unit is copied
+--------------------
+A dataclass unit is built again from its settings, so everything it derives from
+them is fresh. A unit is refused when that would change it: a setting that building
+again converts a second time, or an attribute that is not a setting and would be lost
+or go back to what the settings give. Any other unit is copied deeply
+(:func:`~aquakin.plant.solved_plant.deep_copy_unit`). The models are shared.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import warnings
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+import jax
+
+from aquakin.core.tracing import is_traced
+from aquakin.plant import addressing as _addressing
+from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
+from aquakin.plant import calibrate as _calibrate
+from aquakin.plant import dynamic_solve as _dynamic
+from aquakin.plant import engine as _engine
+from aquakin.plant import layout as _layout
+from aquakin.plant import performance as _performance
+from aquakin.plant import plant_check as _plant_check
+from aquakin.plant import posterior as _posterior
+from aquakin.plant import sensitivity as _sensitivity
+from aquakin.plant import spec as _spec
+from aquakin.plant import steady_solve as _steady
+from aquakin.plant import stream_reading as _stream_reading
+from aquakin.plant.colored import ColoredJacobianManager
+from aquakin.plant.derived import Same, detach, same_value, settings, unit_snapshot
+from aquakin.plant.errors import WiringError
+from aquakin.plant.flow_setpoint import parameter_owners
+from aquakin.plant.recycle import RecycleResolver
+from aquakin.plant.solve_cache import SolveCache, adopt_replaced_influents, plant_inputs
+from aquakin.plant.solved_plant import copy_plant, deep_copy_unit
+
+if TYPE_CHECKING:
+    from aquakin.plant.plant import Plant
+
+# What the library itself keeps on a unit besides its fields: the plant's clock,
+# told by ``set_time_unit``, and the caches ``derived`` and the setpoints fill.
+_CLOCK_STATE = frozenset({"_rate_factor", "_minutes_per_time", "_seconds_per_time", "_clock"})
+_CACHES = frozenset({"_setpoint_cache"})
+_DERIVED_SUFFIX = "_memo"
+
+
+def compile_plant(self: Plant) -> CompiledPlant:
+    """Build the plant's structure once, as a :class:`CompiledPlant`.
+
+    The compiled plant solves, reads and calibrates as this plant does as it now
+    stands, and no later edit of this plant changes it. Calling it again returns
+    the same object until something it was built from is edited.
+
+    ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
+    own compiled programs.
+
+    Returns
+    -------
+    CompiledPlant
+
+    Raises
+    ------
+    WiringError
+        If a unit holds an attribute that is not one of its settings and would be
+        lost or changed, does not build again to the same settings, or cannot be
+        copied.
+
+    Examples
+    --------
+    >>> compiled = plant.compile()  # doctest: +SKIP
+    >>> sol = compiled.solve(t_span=(0.0, 10.0))  # doctest: +SKIP
+    """
+    adopt_replaced_influents(self)
+    self._build_state_layout()  # settles the controllers and the clock's defaults
+    inputs = plant_inputs(self)
+    held = self._compiled
+    if held is None or held[0] != inputs:
+        held = (inputs, CompiledPlant(self))
+        # A traced setting must not outlive its trace.
+        self._compiled = None if _holds_tracer(inputs) else held
+    compiled = held[1]
+    for name, unit in self.units.items():
+        _refuse_lost_attributes(name, unit, compiled.units[name])
+    compiled.influent_endpoint = self.influent_endpoint
+    compiled.effluent_endpoint = self.effluent_endpoint
+    return compiled
+
+
+class CompiledPlant:
+    """A plant's structure, built once by ``Plant.compile`` and never changed.
+
+    It has the solving, reading, calibrating and saving methods of
+    :class:`~aquakin.plant.plant.Plant`, and none that edits: change the ``Plant``
+    and compile it again. A setting changed on one of its units is refused at the
+    next use. The stream names, the labels and the endpoints are the plant's own,
+    since they say how it is read, not what it is.
+
+    Attributes
+    ----------
+    name : str
+    units : Mapping
+        Its own units by name, derived controllers included.
+    connections : tuple of Connection
+    influents : Mapping
+        The influents, on the plant's clock.
+    """
+
+    def __init__(self, plant: Plant) -> None:
+        work = copy_plant(plant, _rebuilt_unit)
+        # The structure, derived once on the private copy.
+        work._structure_changed()
+        work._build_state_layout()
+        work._build_parameter_layout()
+        self._copied_from = plant
+
+        self.name = work.name
+        self.units = MappingProxyType(work.units)
+        self.connections = tuple(work.connections)
+        self.influents = MappingProxyType(work.influents)
+        self.temperature_model = work.temperature_model
+        self.recycle_passes = work.recycle_passes
+        self.recycle_tol = work.recycle_tol
+        self.recycle_max_passes = work.recycle_max_passes
+        self._declared_time_unit = work._declared_time_unit
+        self._parameter_defaults = MappingProxyType(work._parameter_defaults)
+        self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
+
+        self.named_streams = plant.named_streams
+        self.labels = plant.labels
+        self.influent_endpoint = plant.influent_endpoint
+        self.effluent_endpoint = plant.effluent_endpoint
+
+        self._insertion_order = tuple(work._insertion_order)
+        self._unit_order = tuple(work._unit_order)
+        self._unit_groups = MappingProxyType(work._unit_groups)
+        self._derived_units = frozenset(work._derived_units)
+        self._influents_added = MappingProxyType(work._influents_added)
+        self._influents_put = MappingProxyType(work._influents_put)
+        self._topology = work._topology
+        self._state_map = work._state_map
+        self._parameter_layout = work._parameter_layout
+        self._inputs_by_unit = work._inputs_by_unit
+        self._signal_order = work._signal_order
+
+        self._recycle = RecycleResolver(self)
+        self._colored = ColoredJacobianManager(self)
+        self._solve_cache = SolveCache()
+        self._params_unit_cache = None
+        self._flow_affinity_checked = False
+        self._recycle_convergence_checked = False
+        self._built_from = plant_inputs(self)
+
+    def _refuse_edits(self) -> None:
+        """Refuse a compiled plant one of whose parts was changed in place.
+
+        What each layout builder of a compiled plant does instead of building:
+        the layouts are those it was compiled with, so nothing is derived again,
+        and an edit that would need it is refused rather than half applied.
+        """
+        now = plant_inputs(self)
+        if now == self._built_from:
+            return
+        changed = [
+            name
+            for name, unit in self.units.items()
+            if unit_snapshot(unit) != dict(self._built_from.units).get(name)
+        ]
+        what = f"unit '{changed[0]}'" if changed else "the plant"
+        raise WiringError(
+            f"{what} was changed on a compiled plant, which is never changed: edit the Plant "
+            f"it was compiled from, and compile it again (plant.compile())"
+        )
+
+    def _finalize_topology(self) -> None:
+        """Check that nothing was edited; the evaluation order is worked out already."""
+        self._refuse_edits()
+
+    def _build_state_layout(self) -> None:
+        """Check that nothing was edited; the state layout is built already."""
+        self._refuse_edits()
+
+    def _build_parameter_layout(self) -> _layout.ParameterLayout:
+        """Check that nothing was edited; the parameter layout is built already."""
+        self._refuse_edits()
+        return self._parameter_layout
+
+    def _settle_inputs(self) -> None:
+        """Check that nothing was edited; the influents and clock defaults are settled already."""
+        self._refuse_edits()
+
+    def _solution_plant(self) -> CompiledPlant:
+        """The plant its solutions hold: itself, since it never changes."""
+        return self
+
+    # ----- the plant's own functions, on this structure
+
+    _recycle_conns = property(_layout._recycle_conns)
+    _recycle_keys = property(_layout._recycle_keys)
+    _recycle_seeds = property(_layout._recycle_seeds)
+    _state_layout = property(_layout._state_layout)
+    _temperature_units = property(_layout._temperature_units)
+    _temperature_block = property(_layout._temperature_block)
+    _total_state_size = property(_layout._total_state_size)
+    _parameter_owners = parameter_owners
+    _ordered_models = _addressing._ordered_models
+    time_unit = property(_addressing.time_unit)
+    _unit_flow_defaults = staticmethod(_addressing._unit_flow_defaults)
+    _coerce_params = _addressing._coerce_params
+    _parse_endpoint = _addressing._parse_endpoint
+    default_parameters = _addressing.default_parameters
+    _plant_param_index = _addressing._plant_param_index
+    parameter_names = _addressing.parameter_names
+    parameter_index = _addressing.parameter_index
+    parameter_values = _addressing.parameter_values
+    _unit_or_raise = _addressing._unit_or_raise
+    list_units = _addressing.list_units
+    list_ports = _addressing.list_ports
+    activated_sludge_reactors = _addressing.activated_sludge_reactors
+    _is_concentration_unit = staticmethod(_addressing._is_concentration_unit)
+    list_species = _addressing.list_species
+    _default_atol = _addressing._default_atol
+    initial_state = _addressing.initial_state
+    state_names = _addressing.state_names
+    _named_positions = _addressing._named_positions
+    named_state = _addressing.named_state
+    state_from_named = _addressing.state_from_named
+    states_by_unit = _addressing.states_by_unit
+    list_streams = _addressing.list_streams
+    _params_for_unit = _engine._params_for_unit
+    _slice_unit_params = _engine._slice_unit_params
+    _split_state = _engine._split_state
+    _temperatures_by_unit = _engine._temperatures_by_unit
+    _resolve_streams = _engine._resolve_streams
+    outputs_at = _engine.outputs_at
+    derivative = _engine.derivative
+    _rhs = _engine._rhs
+    _unit_inputs_and_signals = _engine._unit_inputs_and_signals
+    _compute_signals = _engine._compute_signals
+    signals_at = _engine.signals_at
+    _sweep_outputs = _engine._sweep_outputs
+    _warn_if_flow_nonaffine = _engine._warn_if_flow_nonaffine
+    _collect_inputs = _engine._collect_inputs
+    _unit_operating_pH = _engine._unit_operating_pH
+    _stream_sweep = _stream_reading._stream_sweep
+    stream = _stream_reading.stream
+    effluent_stream = _stream_reading.effluent_stream
+    digester_gas = _stream_reading.digester_gas
+    mass_balance = _stream_reading.mass_balance
+    sludge_age = _stream_reading.sludge_age
+    colored_jacobian_decision = _dynamic.colored_jacobian_decision
+    solve = _dynamic.solve
+    check = _plant_check.check
+    check_units = _plant_check.check_units
+    _resolve_diff_config = staticmethod(_dynamic._resolve_diff_config)
+    _validate_solve_args = _dynamic._validate_solve_args
+    _run_one_time_guards = _dynamic._run_one_time_guards
+    _finalize_solution = _dynamic._finalize_solution
+    _solve_stable_adjoint = _dynamic._solve_stable_adjoint
+    _solve_forward_fast = _dynamic._solve_forward_fast
+    _solve_jax_adjoint = _dynamic._solve_jax_adjoint
+    _solve_with_events = _dynamic._solve_with_events
+    _event_segment_solver = _dynamic._event_segment_solver
+    _build_jitted_solve = _dynamic._build_jitted_solve
+    _build_jitted_forward_fast = _dynamic._build_jitted_forward_fast
+    _esdirk_stable_adjoint = _dynamic._esdirk_stable_adjoint
+    run_to_steady_state = _steady.run_to_steady_state
+    _warn_if_norm_test_overstates = _steady._warn_if_norm_test_overstates
+    _describe_state_index = _steady._describe_state_index
+    _steady_forward_event = _steady._steady_forward_event
+    _steady_forward_result = _steady._steady_forward_result
+    _steady_scale_floor = _steady._steady_scale_floor
+    _steady_continuation_fallback = _steady._steady_continuation_fallback
+    _steady_arclength_fallback = _steady._steady_arclength_fallback
+    _steady_fallback_ladder = _steady._steady_fallback_ladder
+    _steady_forward_frozen = _steady._steady_forward_frozen
+    steady_state = _steady.steady_state
+    _parse_operating = _sensitivity._parse_operating
+    steady_state_sensitivity = _sensitivity.steady_state_sensitivity
+    steady_state_dgsm = _sensitivity.steady_state_dgsm
+    solve_sensitivity = _sensitivity.solve_sensitivity
+    dynamic_sensitivity = _sensitivity.dynamic_sensitivity
+    dynamic_dgsm = _sensitivity.dynamic_dgsm
+    adjoint_trajectory = _adjoint_trajectory.adjoint_trajectory
+    calibrate = _calibrate.calibrate_plant
+    sample_posterior = _posterior.sample_posterior_plant
+    evaluate = _performance.evaluate_plant
+    to_spec = _spec.plant_to_spec
+
+
+def _holds_tracer(record) -> bool:
+    """Whether a snapshot was taken of a setting that is traced."""
+    if isinstance(record, Same):
+        return is_traced(record.obj)
+    return isinstance(record, tuple) and any(_holds_tracer(item) for item in record)
+
+
+def _rebuilt_unit(name: str, unit):
+    """A compiled plant's own copy of a unit (see the module docstring).
+
+    A plant first compiled inside ``jax.jit`` outlives that trace, so what the
+    unit derives from its settings is computed at once, not traced. A unit with
+    a traced setting is built within the trace, and not kept after it.
+    """
+    if _holds_tracer(unit_snapshot(unit)):
+        return _build_again(name, unit)
+    with jax.ensure_compile_time_eval():
+        return _build_again(name, unit)
+
+
+def _build_again(name: str, unit):
+    """The unit built from its own settings, or copied when it is not a dataclass."""
+    if not dataclasses.is_dataclass(unit) or isinstance(unit, type):
+        return deep_copy_unit(name, unit)
+    init = {f.name for f in dataclasses.fields(unit) if f.init}
+    with warnings.catch_warnings():
+        # Its warnings were given when the user built it.
+        warnings.simplefilter("ignore")
+        built = dataclasses.replace(unit, **{k: detach(getattr(unit, k)) for k in init})
+    before, after = settings(unit), settings(built)
+    for key, value in before.items():
+        if not same_value(value, after[key]):
+            raise WiringError(
+                f"unit '{name}' ({type(unit).__name__}) does not build again from its own "
+                f"settings: '{key}' is {value!r} and becomes {after[key]!r}. Its __post_init__ "
+                f"changes a setting each time it runs; derive the value under another name"
+            )
+    return built
+
+
+def _refuse_lost_attributes(name: str, unit, built) -> None:
+    """Refuse a unit holding an attribute that its compiled copy ``built`` does not,
+    or, for a public one that is no setting, holds with another value.
+
+    A dataclass unit's copy derives such an attribute from the settings again, so a
+    value it was given since would be silently replaced.
+    """
+    own = {k: v for k, v in vars(unit).items() if not _is_library_state(k)}
+    kind = type(unit).__name__
+    lost = sorted(k for k in own if k not in vars(built))
+    if lost:
+        raise WiringError(
+            f"unit '{name}' ({kind}) has the attribute '{lost[0]}', which is not one of its "
+            f"settings, so compiling the plant would lose it: declare it as a field of {kind}"
+        )
+    if not dataclasses.is_dataclass(unit):
+        return
+    given = settings(unit)
+    for key, value in own.items():
+        if key.startswith("_") or key in given or same_value(value, getattr(built, key)):
+            continue
+        raise WiringError(
+            f"unit '{name}' ({kind}) has the attribute '{key}', which is not one of its "
+            f"settings, with another value than its settings give it: {value!r}, not "
+            f"{getattr(built, key)!r}. It, or a setting it comes from, was changed after the "
+            f"unit was built. Declare it as a field of {kind}, or work it out where it is used"
+        )
+
+
+def _is_library_state(attribute: str) -> bool:
+    return attribute in _CLOCK_STATE | _CACHES or attribute.endswith(_DERIVED_SUFFIX)

@@ -277,11 +277,13 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
-│   │   │                            #   stream reconstruction; binds the modules below
+│   │   ├── plant.py                 # Plant: construction, wiring; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
 │   │   ├── layout.py                # Connection; the evaluation order, state and parameter
 │   │   │                            #   layouts, as immutable values built from the flowsheet
+│   │   ├── engine.py                # the plant evaluated at an instant: streams, signals, RHS
+│   │   ├── stream_reading.py        # a solution's streams, mass balance, sludge age, biogas
+│   │   ├── addressing.py            # parameters, states, units and ports by name
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
@@ -324,6 +326,8 @@ aquakin/
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
+│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
 │   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()

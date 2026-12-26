@@ -80,7 +80,6 @@ from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.results import (
     PlantSolution,
 )
-from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
@@ -249,6 +248,24 @@ def _auto_colored(n_states, min_states):
         ``"colored"`` when ``n_states >= min_states``, else ``"dense"``.
     """
     return "colored" if wants_colored_jacobian("auto", n_states, min_states) else "dense"
+
+
+def colored_jacobian_decision(self):
+    """Report the auto coloured-Jacobian decision (the forward solve and the
+    stable-adjoint backward):
+    ``("colored" | "dense", n_states)``, or ``None`` while the state layout
+    cannot be built (a wiring, name or units error, each a ``ValueError``
+    or ``KeyError``; any other error propagates).
+
+    Deterministic from the plant size (:attr:`_COLORED_MIN_STATES`):
+    both are auto-enabled iff the plant has at least that many states. (With ``colored_jacobian=True``/``False`` the choice is forced and
+    this size gate does not apply.)
+    """
+    try:
+        n = int(self.initial_state().shape[0])
+    except (ValueError, KeyError):
+        return None
+    return (_auto_colored(n, self._COLORED_MIN_STATES), n)
 
 
 def _solve_initial_state(self, y0):
@@ -988,7 +1005,7 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=solved_copy(self),
+        plant=self._solution_plant(),
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,
