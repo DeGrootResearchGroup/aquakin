@@ -48,10 +48,37 @@ def test_a_carried_organism_brings_its_own_nitrogen_to_the_digester(
 
     def held(x):
         C = model.concentrations({**SLUDGE, "XNEW": x}, base="zero")
-        return _held(adm1, translator.translate_with_parameters(C, params, None))
+        out = translator.translate_with_parameters(C, params, None)
+        # A total can balance over a negative species and its opposite.
+        assert float(out.min()) >= 0.0
+        return _held(adm1, out)
 
     own = i_XB if nitrogen == "i_XB" else float(nitrogen)
     np.testing.assert_allclose(held(1000.0) - held(0.0), [1000.0, 1000.0 * own], rtol=1e-9)
+
+
+def test_a_nitrogen_poor_organism_makes_less_protein_and_nothing_else_moves(tmp_path, adm1):
+    """All 14 000 g COD/m³ of biomass holding 0.05 g N/g: 0.32 of it is inert at
+    0.06, so (0.05 - 0.0192)*14000 = 431.2 g N is left, 4400 of protein at 0.098;
+    the other 5120 of degradable COD is 0.4 lipid and 0.6 carbohydrate."""
+    model = _with_species(tmp_path, "asm1", "g_COD/m3", "{COD: 1.0, N: 0.05}")
+    translator = ASM1toADM1(model, adm1, carried_as={"XNEW": "XB_H"})
+    out = translator.translate(model.concentrations({"XNEW": 14000.0, "SALK": 7.0}, base="zero"))
+    got = {s: 1000.0 * float(out[adm1.species_index[s]]) for s in adm1.species if s[0] == "X"}
+    want = {"X_pr": 4400.0, "X_li": 2048.0, "X_ch": 3072.0, "X_I": 4480.0}
+    assert {s: v for s, v in got.items() if v} == pytest.approx(want, rel=1e-6)
+
+
+def test_an_organism_with_almost_no_nitrogen_is_refused(tmp_path, adm1):
+    model = _with_species(tmp_path, "asm1", "g_COD/m3", "{COD: 1.0, N: 0.01}")
+    with pytest.raises(ValueError, match="less than the 0\\.0192 the inert part"):
+        ASM1toADM1(model, adm1, carried_as={"XNEW": "XB_H"})
+
+
+def test_an_inert_with_less_nitrogen_than_its_pool_is_refused(tmp_path, adm1):
+    model = _with_species(tmp_path, "asm1", "g_COD/m3", "{COD: 1.0, N: 0.02}")
+    with pytest.raises(ValueError, match="which holds 0\\.04 more g N per unit"):
+        ASM1toADM1(model, adm1, carried_as={"XNEW": "XP"})
 
 
 @pytest.mark.parametrize("nitrogen", [0.08, 0.12])

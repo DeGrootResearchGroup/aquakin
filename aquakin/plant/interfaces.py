@@ -135,6 +135,7 @@ _ADM1_COD_SPECIES = (
     "S_su S_aa S_fa S_va S_bu S_pro S_ac S_h2 S_ch4 S_I "
     "X_c X_ch X_pr X_li X_su X_aa X_fa X_c4 X_pro X_ac X_h2 X_I"
 ).split()
+_ADM1_BIOMASS = ("X_su", "X_aa", "X_fa", "X_c4", "X_pro", "X_ac", "X_h2")
 _ADM1_UNITS = {
     **dict.fromkeys(_ADM1_COD_SPECIES, "kgCOD/m3"),
     "S_IC": "kmolC/m3",
@@ -253,13 +254,14 @@ class _Carried:
     """The species an interface counts with one it reads (``carried_as``).
 
     Calling it adds each one's concentration to its pool's and returns the
-    nitrogen it holds beyond what the pool holds per unit, so the interface can
-    move that to ammonia as it does the nitrogen of the pools it maps. A content
+    nitrogen it holds beyond what the pool holds per unit, which the interface
+    maps with the biomass's: a richer organism makes more protein (and ammonia
+    once no COD is left to hold it), a poorer one less. A content
     written with the model's nitrogen parameters follows them: it is linear in
     them, so its slopes are read once.
     """
 
-    def __init__(self, model, read, carried_as, owner: str) -> None:
+    def __init__(self, model, read, carried_as, biomass, owner: str) -> None:
         self._pairs = _carried_pairs(model, read, carried_as, owner)
         if not self._pairs:
             return
@@ -268,6 +270,14 @@ class _Carried:
         names = [*_ASM1_NITROGEN.values(), *_ADM1_NITROGEN.values()]
         self._at = [model.param_index[n] for n in names if n in model.param_index]
         steps = [self._differences(model, self._defaults.at[k].add(1.0)) for k in self._at]
+        for (species, pool), missing in zip(self._pairs, -at_defaults, strict=True):
+            if model.species[pool] not in biomass and missing > 1e-12:
+                raise ValueError(
+                    f"{owner}: carried_as counts '{model.species[species]}' with "
+                    f"'{model.species[pool]}', which holds {missing:.4g} more g N per unit: "
+                    "nothing there can make that up. Count it with a species that holds no "
+                    "more nitrogen than it does"
+                )
         self._difference = jnp.asarray(at_defaults)
         self._slopes = jnp.asarray(np.array(steps) - at_defaults)
 
@@ -494,8 +504,17 @@ class ASM1toADM1:
         self._target_scale = _unit_scales(self.target_model, _ADM1_UNITS, "target", "ASM1toADM1")
         self._nitrogen = _NitrogenReader(self.source_model, self.target_model, "ASM1toADM1")
         self._carried = _Carried(
-            self.source_model, self.SOURCE_SPECIES, self.carried_as, "ASM1toADM1"
+            self.source_model, self.SOURCE_SPECIES, self.carried_as, ("XB_H", "XB_A"), "ASM1toADM1"
         )
+        kept = (1.0 - self.frxs_adm) * float(self._nitrogen().adm_inert)
+        for species, pool in (self.carried_as or {}).items():
+            held = self.source_model.composition().get(species, {}).get("N", 0.0)
+            if pool in ("XB_H", "XB_A") and held < kept:
+                raise ValueError(
+                    f"ASM1toADM1: carried_as counts '{species}' with '{pool}', but it holds "
+                    f"{held:.4g} g N per unit, less than the {kept:.4g} the inert part of "
+                    "that biomass keeps"
+                )
 
     def _remove_electron_acceptor_demand(self, c: dict, fnbac):
         """Strip the O2 + NO3 electron-acceptor COD demand hierarchically from the
@@ -576,7 +595,7 @@ class ASM1toADM1:
         ut_XND = ut_XND - xpr1 * fnaa
         return saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND
 
-    def _biomass_to_proteins(self, n, biomass, ut_XND):
+    def _biomass_to_proteins(self, n, biomass, ut_XND, extra_N=0.0):
         """Map the residual biomass (``XB_H + XB_A``) to proteins, inerts, lipids
         and carbohydrates.
 
@@ -591,7 +610,7 @@ class ASM1toADM1:
         fnaa, fnbac, fxni = n.protein, n.asm_biomass, n.adm_inert
         frlibac, frxs_adm = self.frlibac, self.frxs_adm
         biomass_nobio = biomass * (1.0 - frxs_adm)  # -> ADM XI
-        biomass_bioN = biomass * fnbac - biomass_nobio * fxni
+        biomass_bioN = biomass * fnbac + extra_N - biomass_nobio * fxni
         xpr2_base = biomass_bioN / fnaa
         remCOD0 = biomass - biomass_nobio - xpr2_base
         condA = xpr2_base <= (biomass - biomass_nobio)
@@ -604,7 +623,7 @@ class ASM1toADM1:
         xch2_A = (1.0 - frlibac) * remCOD_A
         # Branch not-A: all biomass COD is protein; surplus N back to XND.
         xpr2_nA = biomass - biomass_nobio
-        utXND_nA = ut_XND + biomass * fnbac - biomass_nobio * fxni - xpr2_nA * fnaa
+        utXND_nA = ut_XND + biomass * fnbac + extra_N - biomass_nobio * fxni - xpr2_nA * fnaa
         xpr2 = jnp.where(condA, xpr2_A, xpr2_nA)
         xli2 = jnp.where(condA, xli2_A, 0.0)
         xch2 = jnp.where(condA, xch2_A, 0.0)
@@ -676,14 +695,13 @@ class ASM1toADM1:
         ut_SS, ut_XS, ut_XBH, ut_XBA, ut_SNH = self._remove_electron_acceptor_demand(
             c, n.asm_biomass
         )
-        ut_SNH = ut_SNH + carried_N  # what carried species hold beyond their pools
         # --- 2, 3) SS -> amino acids, XS -> proteins, each limited by its N.
         saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND = self._substrates_to_amino_acids_and_proteins(
             n, ut_SS, ut_XS, c["SND"], c["XND"]
         )
         # --- 4) Biomass (XBH+XBA) -> Xpr + XI; remainder -> Xli/Xch.
         biomass_nobio, xpr2, xli2, xch2, ut_XND = self._biomass_to_proteins(
-            n, ut_XBH + ut_XBA, ut_XND
+            n, ut_XBH + ut_XBA, ut_XND, carried_N
         )
         # --- 5) Particulate inerts XI, XP -> ADM XI (fdegrade_adm = 0).
         # XI and XP are untouched by the COD-demand removal, so use originals.
@@ -796,7 +814,7 @@ class ADM1toASM1:
         self._target_scale = _unit_scales(self.target_model, _ASM1_UNITS, "target", "ADM1toASM1")
         self._nitrogen = _NitrogenReader(self.target_model, self.source_model, "ADM1toASM1")
         self._carried = _Carried(
-            self.source_model, self.SOURCE_SPECIES, self.carried_as, "ADM1toASM1"
+            self.source_model, self.SOURCE_SPECIES, self.carried_as, _ADM1_BIOMASS, "ADM1toASM1"
         )
 
     def translate_scalars(self, scalars: dict) -> dict:
