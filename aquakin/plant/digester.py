@@ -47,8 +47,9 @@ def heated_outlet_scalars(unit: KineticUnit, inputs: dict[str, Stream], params) 
     temperature, not at the feed's. The feed temperature rides along as
     :data:`~aquakin.plant.streams.FEED_T_SCALAR`, so an interface back to the
     water line that models a heat exchanger (as BSM2's ``ADM1toASM1`` does)
-    restores it; a digester fed by another passes on the first one's. A digester fed only temperature-agnostic streams stays
-    agnostic, so it does not set the temperature of a plant that carries none.
+    restores it; a digester fed by another passes on the first one's. A digester
+    fed only temperature-agnostic streams stays agnostic, so it does not set the
+    temperature of a plant that carries none.
 
     Parameters
     ----------
