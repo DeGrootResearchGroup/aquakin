@@ -82,8 +82,30 @@ def _feed(model, Q=1000.0):
     return InfluentSeries.constant(model, {s: float(v) + 1.0 for s, v in values}, Q=Q)
 
 
-@pytest.mark.parametrize("way", ["recycle", "signal"])
-@pytest.mark.parametrize("kind", sorted(RECEIVERS))
+def _measured(unit):
+    """The ``(outlet, species)`` pairs a controller can read from the unit's state."""
+    if not isinstance(unit, SensedUnit):
+        return []
+    return [
+        (port, s)
+        for port in unit.output_ports
+        for s in unit.model.species
+        if s in unit.sensed_species(port)
+    ]
+
+
+MEASURABLE = [kind for kind in sorted(RECEIVERS) if _measured(RECEIVERS[kind])]
+
+
+def test_every_unit_but_the_contact_tank_can_be_measured():
+    """So that a unit cannot drop out of the ``signal`` cases below unseen."""
+    assert set(RECEIVERS) - set(MEASURABLE) == {"chlorine_contact"}
+
+
+@pytest.mark.parametrize(
+    "kind, way",
+    [(kind, "recycle") for kind in sorted(RECEIVERS)] + [(kind, "signal") for kind in MEASURABLE],
+)
 def test_a_catalogue_unit_in_its_own_loop(kind, way):
     """``recycle``: half of an outlet returns to the inlet. ``signal``: a law on
     what the unit holds sets the pump that feeds it, and nothing is recycled. Both
@@ -92,16 +114,7 @@ def test_a_catalogue_unit_in_its_own_loop(kind, way):
     model = unit.model
     out, species = unit.output_ports[0], model.species[0]
     if way == "signal":
-        measured = [
-            (port, s)
-            for port in unit.output_ports
-            if isinstance(unit, SensedUnit)
-            for s in model.species
-            if s in unit.sensed_species(port)
-        ]
-        if not measured:
-            pytest.skip(f"no outlet of a {kind} can be measured from its state")
-        out, species = measured[0]
+        out, species = _measured(unit)[0]
     plant = Plant("loop", time_unit="d")
     on = f"400*step(t-{LATE})"
     if way == "signal":
