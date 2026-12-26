@@ -43,6 +43,7 @@ from aquakin.integrate._solver import (
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.batch_run import Dose, as_events
 from aquakin.integrate.collapse import diagnose_collapse, process_sensitivity
 from aquakin.integrate.events import (
     Event,
@@ -60,7 +61,6 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_local
-from aquakin.integrate.run_protocol import Dose, as_events
 from aquakin.integrate.varying_conditions import (
     BoundConditions,
     VaryingConditions,

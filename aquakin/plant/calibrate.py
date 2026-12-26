@@ -45,6 +45,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
+from aquakin.integrate.batch_run import split_runs
 from aquakin.integrate.calibrate import (
     CalibrationResult,
     FreeICConfig,
@@ -54,7 +55,6 @@ from aquakin.integrate.calibrate import (
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.loss import SigmaArg
 from aquakin.integrate.calibration.problem import default_t_span, resolve_fit_runs
-from aquakin.integrate.run_protocol import RunProtocol
 from aquakin.integrate.seam import (
     _array_digest,
     _build_loss,
@@ -962,11 +962,11 @@ def _resolve_plant_problem(
     return problem, resolved_observables, use_c0_as_y0
 
 
-def _with_protocol(problem: _CalibrationProblem, plant: Plant, protocol) -> _CalibrationProblem:
-    """``problem`` with each dataset's :class:`~aquakin.RunProtocol` resolved. The
+def _with_runs(problem: _CalibrationProblem, given) -> _CalibrationProblem:
+    """``problem`` with each dataset's :class:`~aquakin.Run` resolved. The
     events stay in the unit of the fit's times, which ``plant.solve`` converts."""
     runs, key = resolve_fit_runs(
-        protocol,
+        given,
         [span for _, span, _, _ in problem.dataset_static],
         problem.model.species_index,
         1.0,
@@ -974,7 +974,7 @@ def _with_protocol(problem: _CalibrationProblem, plant: Plant, protocol) -> _Cal
     )
     if any(run.conditions is not None for run in runs):
         raise ValueError(
-            "Plant.calibrate: a RunProtocol's conditions are a batch reactor's. In a plant, give "
+            "Plant.calibrate: a Run's conditions are a batch reactor's. In a plant, give "
             "the unit its varying input: a temperature or feed record on its influent, a "
             "RecordedSignal, or an expression of time."
         )
@@ -999,7 +999,6 @@ def calibrate_plant(
     params: jnp.ndarray | None = None,
     transforms: dict | None = None,
     free_ic: FreeICConfig | None = None,
-    protocol: RunProtocol | list | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
@@ -1077,7 +1076,10 @@ def calibrate_plant(
         Warm-start plant state (e.g. ``bsm2_warm_start(plant)`` or a saved steady
         state). Strongly recommended for a stiff plant. In multi-batch mode this
         is **required** and must be a list of initial states, one per batch (the
-        batches differ in their initial state).
+        batches differ in their initial state). A :class:`~aquakin.Run` in place of a
+        state also gives the batch's scheduled doses (:class:`~aquakin.Dose`, its
+        species named ``"unit.species"``); ``Run(events=...)`` starts from the
+        plant's default state.
     params : jnp.ndarray, optional
         Starting parameter vector. Defaults to :meth:`Plant.default_parameters`.
     transforms : dict, optional
@@ -1097,11 +1099,6 @@ def calibrate_plant(
         state is returned as ``result.C0_fitted[0]``, the pools as
         ``result.ic_named[0]`` (and a split as ``result.ic_fractions[0]``).
         Default ``None`` (no free ICs).
-    protocol : RunProtocol or list of RunProtocol, optional
-        The scheduled doses of the run (:class:`~aquakin.Dose`, its species named
-        ``"unit.species"``) or other time events, one protocol shared by every batch
-        or one per batch, as for :func:`aquakin.calibrate`. A state event (``cond_fn``)
-        is refused, and so are a protocol's conditions: a plant's units carry theirs.
     time_unit : str, optional
         Unit ``t_obs`` / ``t_span`` are expressed in; passed to ``plant.solve``.
     loss, sigma, priors, optimizer, laplace, check_finite :
@@ -1159,6 +1156,7 @@ def calibrate_plant(
         integrator = IntegratorConfig()
 
     ad_mode, gradient = _fit_ad_selectors(diff)
+    y0, runs = split_runs(y0)
     _check_frees_something(free_params, free_ic)
     _check_sigma_arg(sigma, loss)
     _check_start_args(optimizer)
@@ -1205,8 +1203,8 @@ def calibrate_plant(
         use_model_bounds=optimizer.use_model_bounds,
     )
 
-    if protocol is not None:
-        problem = _with_protocol(problem, plant, protocol)
+    if runs is not None:
+        problem = _with_runs(problem, runs)
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,

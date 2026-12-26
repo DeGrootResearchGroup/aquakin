@@ -13,9 +13,9 @@ ramp or a dosed test has been fitted by hand each time (#1661, #1693, #1652).
 
 1. **`BatchReactor` accepts conditions that vary in time.** `ParticleTrackReactor`
    stays as it is, for CFD tracks.
-2. **A fit takes one new argument, `protocol=`**: what was done to each batch while it
-   ran, its conditions and its doses. The same argument on `calibrate`,
-   `profile_likelihood`, `Plant.calibrate` and `plant_profile_likelihood`.
+2. **The batch's start carries how it was run.** Where a fit takes an initial state, it
+   also takes a `Run`: the state, the conditions and the doses. No function gains a
+   parameter, so no recorded limit rises.
 3. **A fit takes interventions at known times only**, and refuses the rest with a
    message that says what to do.
 
@@ -55,40 +55,72 @@ Rejected. It changes the model, its fingerprint and the Jacobian for what is an 
 
 ## Question 2: how does a fit receive a run?
 
-### A. One `protocol=` (recommended)
+`calibrate` and `calibrate_plant` are at their recorded parameter limits (20 and 24), so
+an option has to fit within them. All four below keep every capability.
+
+### A. `C0` / `y0` takes a `Run` (recommended, and what the prototype now does)
 
 ```python
-seeded = aquakin.RunProtocol(
-    conditions=aquakin.VaryingConditions(pH=(t_h, pH_measured), T=298.15),
-    events=[aquakin.Dose({"X_struvite": 0.41}, at=2.17)],
-)
-aquakin.calibrate(reactor, C0, mg, t_obs, free, time_unit="h", protocol=seeded)
-
-# two batches, each run its own way
-aquakin.profile_likelihood(reactor, [C0a, C0b], [ya, yb], [ta, tb], free,
-                           grid=grid, profile_param=free[0], protocol=[seeded, None])
-
-# a plant: the same words, with the unit named
-held = aquakin.RunProtocol(events=[
-    aquakin.Dose({"tank.SNH4": 3.0, "tank.SALK": 0.21}, at=[20, 40, 60, 80])])
-plant.calibrate(y, t_obs, free, target="tank", time_unit="min", protocol=held)
+seeded = aquakin.Run(C0a, aquakin.VaryingConditions(pH=(t_h, pH), T=298.15),
+                     events=[aquakin.Dose({"X_struvite": 0.41}, at=2.17)])
+aquakin.calibrate(reactor, [seeded, C0b], [ya, yb], [ta, tb], free, time_unit="h")
+held = aquakin.Run(y0, events=[aquakin.Dose({"tank.SNH4": 3.0}, at=[20, 40, 60, 80])])
+plant.calibrate(y, t_obs, free, target="tank", time_unit="min", y0=held)
 ```
 
-### B. Two arguments, `conditions=` and `events=`, as `solve` has
+- One start per batch is already the rule, so one run per batch needs nothing new. A
+  plain state still works, and may stand beside a `Run`.
+- `profile_likelihood`, `plant_profile_likelihood` and `predictive_band` take it too,
+  with no new argument. `Experiment(C0=...)` could, which would give the Fisher
+  information doses (not built).
+- Weakness: the argument is called `C0`, and now holds more than a concentration.
+
+### B. The reactor carries conditions and doses; a fit takes one per batch
 
 ```python
-aquakin.calibrate(reactor, [C0a, C0b], [ya, yb], [ta, tb], free,
-                  conditions=[run_a, None], events=[[Dose(...)], []])
+a = aquakin.BatchReactor(model, aquakin.VaryingConditions(pH=(t_h, pH), T=298.15),
+                         doses=[aquakin.Dose({"X_struvite": 0.41}, at=2.17)])
+b = aquakin.BatchReactor(model, aquakin.OperatingConditions(pH=8.0, T=298.15))
+aquakin.calibrate([a, b], [C0a, C0b], [ya, yb], [ta, tb], free, time_unit="h")
+plant.add_dose("tank.SNH4", 3.0, at=[20/1440, 40/1440])      # a plant holds its own
 ```
 
-The names are already known from `solve`. But `events` is itself a list, so two doses
-for one batch and one dose for each of two batches look alike, and a plant would take
-one of the two arguments and not the other.
+- `Experiment(reactor=)` already works this way for conditions.
+- `plant.calibrate` is a method of one plant, so two plant runs dosed differently cannot
+  be fitted together without a new way to pass several plants.
+- Doses held by a reactor or plant act in every solve, also where nobody expects them.
 
-### C. A list of reactors, each carrying its conditions and doses
+### C. One object for the whole data set
 
-No new argument on `calibrate`, but a reactor stops being the vessel and becomes one
-run of it, and a plant has no equivalent.
+```python
+a = aquakin.Dataset(C0a, ya, ta, conditions=run_a, events=[aquakin.Dose(...)])
+b = aquakin.Dataset(C0b, yb, tb)
+aquakin.calibrate(reactor, [a, b], free, time_unit="h")
+plant.calibrate(aquakin.Dataset(y0, y, t_obs, events=[...]), free, target="tank")
+```
+
+- The tidiest call, and it takes `calibrate` well below its limit.
+- It replaces three positional arguments of the most used function. Every existing script
+  and document changes, or both forms are kept side by side.
+
+### D. An existing config
+
+None fits. `OptimizerConfig`, `DifferentiationConfig`, `LaplaceConfig` and `PriorConfig`
+say how to fit, not what was measured. `FreeICConfig` is the nearest, but it is given
+only when initial pools are fitted, and is one per fit, not one per batch.
+
+### Side by side
+
+| | A. `Run` as the start | B. on the reactor | C. `Dataset` |
+|---|---|---|---|
+| New parameters on a fit | none | none | fewer than now |
+| Existing scripts | unchanged | unchanged | rewritten, or two forms |
+| Same for reactor and plant | yes | no | yes |
+| Saved fit | a list of runs beside `initial_states.csv` | the reactor's settings, which a fit does not save today | one file per data set, a new format |
+| Study | `conditions:` and `doses:` on each `experiments:` entry | `reactor:` becomes a list | the `experiments:` entry is the `Dataset` |
+
+A keyword of its own (`protocol=`, or `conditions=` and `events=`) reads well too, but
+raises both recorded limits.
 
 ## Question 3: which interventions can a fit take?
 
@@ -119,7 +151,7 @@ experiments:
 ```
 
 - A plant study takes the same `doses:` with `unit.species` names.
-- A saved fit records its protocol in `fit.yaml`, so that a reader knows what was
+- A saved fit records each batch's run in `fit.yaml`, so that a reader knows what was
   fitted. An `Event` with a Python `apply` cannot be written; the file says so by name.
 - Record tables join the study's fingerprint, as data tables do.
 - `profile` over several experiments drops the study's one-experiment check.
@@ -182,7 +214,7 @@ Fig. 1A and 1C digitized afresh at 400 dpi, 66 pH and 24 Mg points; 25 °C; 100 
 seed at 2.17 h, where the model reaches saturation). By hand: two track solves split at
 the seed, interpolated to the samples, and a scalar search over k.
 
-| Model | By hand: k (/d), RSS | `calibrate(protocol=)`: k, RSS | Shipped k (100 /d): RSS |
+| Model | By hand: k (/d), RSS | `calibrate`: k, RSS | Shipped k (100 /d): RSS |
 |---|---|---|---|
 | Without ion pairs, as #1661 ran it | 12.190, 2087.0 | 12.191 ± 1.4, 2087.2 | 11473 |
 | As shipped now, with ion pairs | 51.736, 2030.6 | 51.735, 2030.7 | 3342 |
@@ -195,11 +227,11 @@ the seed, interpolated to the samples, and a scalar search over k.
 
 ## Limits of the prototype
 
-- **Not built:** studies, a protocol in a saved fit, doses in `Experiment` /
+- **Not built:** studies, the runs in a saved fit, doses in `Experiment` /
   `fisher_information`, in `plant_fisher_information` and in `solve_sensitivity`,
   profiling an initial pool over several batches, `sensitivity()` under varying
   conditions. Each refuses or lacks the argument; none takes the first value of a record.
-- `predictive_band` refuses a fit that had a protocol.
+- `predictive_band` refuses a plain state from a fit whose batches were `Run`s.
 - **Slow:** a Gauss-Newton fit of a stiff model through the stable adjoint compiles for
   a minute or more. A forward-mode Gauss-Newton fit of the titration had not finished
   compiling after several minutes and was stopped; that route is tested on a small model.
@@ -210,12 +242,10 @@ the seed, interpolated to the samples, and a scalar search over k.
 
 1. **Where varying conditions live.** `BatchReactor` (recommended) or
    `ParticleTrackReactor`.
-2. **How a fit receives a run.** One `protocol=` (recommended), or `conditions=` and
-   `events=`.
-3. **Names:** `VaryingConditions`, `Dose`, `RunProtocol`, `protocol=`.
-4. **A recorded limit goes up.** `calibrate` goes from 20 to 21 parameters and
-   `calibrate_plant` from 24 to 25; `tests/unit/test_function_size.py` refuses that
-   until you approve it. Recommended: approve, since the argument is already a grouping.
+2. **How a fit receives a run.** A `Run` as the start (recommended), on the reactor, or
+   a `Dataset`.
+3. **Names:** `VaryingConditions`, `Dose`, `Run`.
+4. **Keep the parameter limits** (recommended): option 2A needs no exception.
 5. **Known times only in a fit** (recommended), state events refused.
 6. **A record shorter than the run** holds its end values with a warning, as an influent
    record does (prototyped). The alternative is to refuse it.

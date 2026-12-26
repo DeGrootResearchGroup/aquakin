@@ -35,6 +35,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import ConditionedReactor
+from aquakin.integrate.batch_run import Run, split_runs
 from aquakin.integrate.calibrate import (
     FreeICConfig,
     OptimizerConfig,
@@ -244,7 +245,7 @@ def _interp_ci(grid, delta_loss, delta):
 
 def profile_likelihood(
     reactor: ConditionedReactor,
-    C0: ArrayLike | Sequence[ArrayLike],
+    C0: ArrayLike | Run | Sequence[ArrayLike | Run],
     observations: ArrayLike | Sequence[ArrayLike],
     t_obs: ArrayLike | Sequence[ArrayLike],
     free_params: list[str],
@@ -326,8 +327,8 @@ def profile_likelihood(
         every objective evaluation within it; raise :class:`aquakin.Cancelled`
         from it to stop the sweep.
     **calibrate_kwargs
-        Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``,
-        ``protocol`` and ``diff`` (whose ``check_finite`` is the start-gradient check), as
+        Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``
+        and ``diff`` (whose ``check_finite`` is the start-gradient check), as
         :func:`aquakin.plant.plant_profile_likelihood` forwards them to
         :meth:`Plant.calibrate`.
 
@@ -346,6 +347,7 @@ def profile_likelihood(
     """
     if (profile_param is None) == (profile_ic is None):
         raise ValueError("Pass exactly one of profile_param or profile_ic.")
+    C0, runs = split_runs(C0)
     several = _is_multi_dataset(C0)
     if several and profile_ic is not None:
         raise NotImplementedError(
@@ -403,7 +405,7 @@ def profile_likelihood(
             C0_pt = start.at[index].set(value)
         return calibrate(
             reactor,
-            C0_pt,
+            _with_starts(runs, C0_pt),
             observations,
             t_obs,
             inner_free,
@@ -423,7 +425,7 @@ def profile_likelihood(
             full_ic, C0_full = _with_pool(full_ic, profile_ic, value), start.at[index].set(value)
         return calibrate(
             reactor,
-            C0_full,
+            _with_starts(runs, C0_full),
             observations,
             t_obs,
             inner_free if profile_param is None else [*inner_free, profile_param],
@@ -440,6 +442,15 @@ def profile_likelihood(
     fit_all = None if beside_split else _fit_all
     threshold = _threshold(delta, sigma, grid, fits, fit_all, name)
     return _profile_result(profiled, grid, fits, threshold)
+
+
+def _with_starts(runs, starts):
+    """``runs`` (``None`` for plain initial states) starting from ``starts``."""
+    if runs is None:
+        return starts
+    if len(runs) == 1 and not isinstance(starts, list):
+        return replace(runs[0], start=starts)
+    return [replace(run, start=c) for run, c in zip(runs, starts, strict=True)]
 
 
 def _split_profiled(model, free_params, free_ic, profile_param, profile_ic):

@@ -19,7 +19,7 @@ from aquakin import (
     Dose,
     Event,
     OptimizerConfig,
-    RunProtocol,
+    Run,
     SolverSettings,
     VaryingConditions,
 )
@@ -174,32 +174,33 @@ def test_calibrate_recovers_a_rate_from_a_dosed_ramp(reactor, diff):
     """The ramp as a record, in place of the reactor's own conditions."""
     record = VaryingConditions(T=([0.0, 20.0], [293.15, 293.15 * (1 + 20.0 * A_RAMP)]))
     doses = [Dose({"A": 0.4}, at=5.0), Dose({"A": 0.2}, at=10.0)]
-    protocol = RunProtocol(record, doses)
+    run = Run(C0, record, doses)
     reactor = BatchReactor(
         reactor.model, aquakin.OperatingConditions(T=293.15), settings=TIGHT
     )
     fit = aquakin.calibrate(
         reactor,
-        C0,
+        run,
         closed_form(K, [(5.0, 0.4), (10.0, 0.2)]),
         T_OBS,
         [K_NAME],
         initial_params=jnp.array([0.05]),
         observed_species=["A"],
-        protocol=protocol,
         diff=diff,
         optimizer=OptimizerConfig(method="gauss_newton"),
         laplace=aquakin.LaplaceConfig(method="gauss_newton"),
     )
     assert fit.params_named[K_NAME] == pytest.approx(K, rel=1e-6)
-    # A band of the same reactor would leave the ramp and the doses out.
-    with pytest.raises(ValueError, match="this fit was given a protocol="):
+    band = fit.predictive_band(reactor, run, T_OBS, draws=np.asarray(fit.params), observed_species=["A"])
+    np.testing.assert_allclose(band.median[:, 0], closed_form(K, [(5.0, 0.4), (10.0, 0.2)]), rtol=1e-5)
+    # From the state alone it would leave the ramp and the doses out.
+    with pytest.raises(ValueError, match="C0 is a plain state"):
         fit.predictive_band(reactor, C0, T_OBS)
 
 
-def test_each_dataset_has_its_own_protocol(temperature_decay_model):
+def test_each_batch_is_run_its_own_way(temperature_decay_model):
     """Three batches, one ramped, one dosed and one at the reactor's constant
-    conditions, fitted in minutes: only their own protocols give the rate back."""
+    conditions, fitted in minutes: only each batch's own run gives the rate back."""
     reactor = BatchReactor(
         temperature_decay_model, aquakin.OperatingConditions(T=293.15), settings=TIGHT
     )
@@ -208,14 +209,13 @@ def test_each_dataset_has_its_own_protocol(temperature_decay_model):
     data = [closed_form(K), np.exp(-K * T_OBS) + after, np.exp(-K * T_OBS)]
     fit = aquakin.calibrate(
         reactor,
-        [C0] * 3,
+        [Run(C0, ramp), Run(C0, events=[Dose({"A": 0.4}, at=5.0 / 60.0)]), C0],
         data,
         [T_OBS / 60.0] * 3,
         [K_NAME],
         initial_params=jnp.array([0.05]),
         observed_species=["A"],
         time_unit="min",
-        protocol=[RunProtocol(ramp), RunProtocol(events=[Dose({"A": 0.4}, at=5.0 / 60.0)]), None],
         diff=STABLE,
         optimizer=OptimizerConfig(method="gauss_newton"),
         laplace=False,
@@ -241,7 +241,7 @@ def test_plant_calibrate_recovers_a_rate_from_a_dosed_tank(simple_model):
         target="tank",
         observed_channels=["A"],
         params=start,
-        protocol=RunProtocol(events=[Dose({"tank.A": [0.5, 0.25]}, at=[5.0, 10.0])]),
+        y0=Run(events=[Dose({"tank.A": [0.5, 0.25]}, at=[5.0, 10.0])]),
         integrator=aquakin.IntegratorConfig(rtol=1e-9),
         optimizer=OptimizerConfig(method="gauss_newton"),
     )
@@ -267,7 +267,7 @@ def test_profile_over_two_batches_is_the_joint_fit_at_each_point(temperature_dec
 
     profile = aquakin.profile_likelihood(
         reactor,
-        [C0, C0],
+        [C0, Run(C0, aquakin.OperatingConditions(T=293.15 * warm))],
         y,
         [T_OBS, T_OBS],
         [K_NAME],
@@ -277,7 +277,6 @@ def test_profile_over_two_batches_is_the_joint_fit_at_each_point(temperature_dec
         sigma=sigma,
         free_ic=aquakin.FreeICConfig(["A"]),
         optimizer=OptimizerConfig(method="gauss_newton"),
-        protocol=[None, RunProtocol(aquakin.OperatingConditions(T=293.15 * warm))],
         diff=STABLE,
     )
     exact = np.array([best(k) for k in grid])
@@ -309,9 +308,9 @@ def test_a_jitted_dosed_plant_solve_is_the_eager_one(simple_model):
 # --- What is refused ----------------------------------------------------------------
 
 
-def _fit(reactor, protocol, **kw):
+def _fit(reactor, start, **kw):
     return aquakin.calibrate(
-        reactor, C0, closed_form(K), T_OBS, [K_NAME], observed_species=["A"], protocol=protocol, **kw
+        reactor, start, closed_form(K), T_OBS, [K_NAME], observed_species=["A"], **kw
     )
 
 
@@ -326,15 +325,15 @@ def _fit(reactor, protocol, **kw):
 )
 def test_a_fit_refuses_an_event_it_cannot_follow(reactor, event, message):
     with pytest.raises(ValueError, match=message):
-        _fit(reactor, RunProtocol(events=[event]))
+        _fit(reactor, Run(C0, events=[event]))
 
 
 def test_a_dose_of_an_unknown_species_is_refused(reactor):
     with pytest.raises(KeyError, match="unknown species 'a'"):
-        _fit(reactor, RunProtocol(events=[Dose({"a": 1.0}, at=1.0)]))
+        _fit(reactor, Run(C0, events=[Dose({"a": 1.0}, at=1.0)]))
 
 
-def test_a_plant_fit_refuses_protocol_conditions(simple_model):
+def test_a_plant_fit_refuses_a_runs_conditions(simple_model):
     plant = single_cstr_plant(simple_model)
     with pytest.raises(ValueError, match="conditions are a batch reactor's"):
         plant.calibrate(
@@ -343,7 +342,7 @@ def test_a_plant_fit_refuses_protocol_conditions(simple_model):
             ["simple_decay.A_to_B.k"],
             target="tank",
             observed_channels=["A"],
-            protocol=RunProtocol(RAMP),
+            y0=Run(conditions=RAMP),
         )
 
 
@@ -374,7 +373,7 @@ def test_a_fit_refuses_a_ramp_in_celsius(temperature_decay_model, diff):
     """Checked before the fit, whose trace could not read the values."""
     reactor = BatchReactor(temperature_decay_model, VaryingConditions(T="20 + 0.1*t"))
     with pytest.raises(ValueError, match="BatchReactor: condition 'T'"):
-        _fit(reactor, None, diff=diff)
+        _fit(reactor, C0, diff=diff)
 
 
 def test_a_tool_that_reads_constant_conditions_refuses_varying_ones(reactor, simple_model):

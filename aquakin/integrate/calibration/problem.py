@@ -21,6 +21,7 @@ from aquakin.integrate._solver import (
     state_scaled_atol,
 )
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
+from aquakin.integrate.batch_run import as_events, run_key
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -39,7 +40,6 @@ from aquakin.integrate.calibration.loss import (
 )
 from aquakin.integrate.calibration.observation import observation_size, observe
 from aquakin.integrate.events import events_to_native_time
-from aquakin.integrate.run_protocol import as_events, protocol_key, protocols_per_dataset
 from aquakin.integrate.segmented_adjoint import (
     refuse_undifferentiable_events,
     segmented_adjoint_solve,
@@ -91,16 +91,16 @@ class FitRun:
     events: tuple = ()
 
 
-def resolve_fit_runs(protocol, spans, index, time_factor: float, what: str):
+def resolve_fit_runs(given, spans, index, time_factor: float, what: str):
     """The runs of a fit, and the key of the program that bakes them in.
 
     Shared by :func:`calibrate` and :meth:`Plant.calibrate`, so both take and refuse
-    the same protocols.
+    the same runs.
 
     Parameters
     ----------
-    protocol : RunProtocol, sequence of RunProtocol or None
-        The ``protocol=`` argument.
+    given : sequence of Run or None
+        One per dataset, from :func:`~aquakin.integrate.batch_run.split_runs`.
     spans : sequence of (float, float)
         Each dataset's window, in native time.
     index : mapping of str to int
@@ -113,7 +113,7 @@ def resolve_fit_runs(protocol, spans, index, time_factor: float, what: str):
     Returns
     -------
     runs : tuple of FitRun
-        Empty when there is no protocol.
+        Empty when no :class:`~aquakin.Run` was given.
     key : tuple
 
     Raises
@@ -121,11 +121,10 @@ def resolve_fit_runs(protocol, spans, index, time_factor: float, what: str):
     ValueError
         For an event a fit cannot take, or one with no time in the data set's window.
     """
-    protocols = protocols_per_dataset(protocol, len(spans))
-    if protocols is None:
+    if given is None:
         return (), ()
     runs = []
-    for k, (one, (t0, t1)) in enumerate(zip(protocols, spans, strict=True)):
+    for k, (one, (t0, t1)) in enumerate(zip(given, spans, strict=True)):
         events = as_events(one.events, index)
         refuse_undifferentiable_events(events, what)
         events = tuple(events_to_native_time(events, time_factor))
@@ -136,7 +135,7 @@ def resolve_fit_runs(protocol, spans, index, time_factor: float, what: str):
                     f"at {t1 / time_factor:g}. Give event times in the unit of t_obs."
                 )
         runs.append(FitRun(one.conditions, events))
-    return tuple(runs), (float(time_factor), tuple(protocol_key(p) for p in protocols))
+    return tuple(runs), (float(time_factor), tuple(run_key(run) for run in given))
 
 
 class _ParameterModel(Protocol):

@@ -5,17 +5,20 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate._linalg import _covariance_eigh
+from aquakin.integrate._solver import native_time_factor
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
+from aquakin.integrate.batch_run import Run, as_events, split_runs
 from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.noise import interval_quantile
 from aquakin.integrate.calibration.saved import read_calibration, save_calibration
+from aquakin.integrate.events import events_to_native_time
 from aquakin.integrate.reactor_parameters import parameter_model
 
 if TYPE_CHECKING:
@@ -551,7 +554,7 @@ class CalibrationResult:
     def predictive_band(
         self,
         reactor: Reactor,
-        C0: jnp.ndarray,
+        C0: jnp.ndarray | Run,
         t_eval: jnp.ndarray,
         *,
         n_draw: int = 200,
@@ -579,8 +582,9 @@ class CalibrationResult:
         ----------
         reactor : Reactor
             Reactor to integrate (forward solves only; any adjoint is fine).
-        C0 : jnp.ndarray
-            Initial state to propagate.
+        C0 : jnp.ndarray or Run
+            Initial state to propagate, or the :class:`~aquakin.Run` that starts there
+            (its times in the unit of the fit's).
         t_eval : jnp.ndarray
             Output times, in the model's time unit whatever unit the fit's times
             were in; the band is reported at these points. An inlet expression
@@ -617,11 +621,12 @@ class CalibrationResult:
             raise ValueError(
                 "predictive_band requires a Laplace posterior; call calibrate(..., laplace=True)."
             )
-        if self._fit_record is not None and self._fit_record.problem.runs:
+        C0, runs = split_runs(C0)
+        if runs is None and self._fit_record is not None and self._fit_record.problem.runs:
             raise ValueError(
-                "predictive_band solves the reactor under its own constant or varying conditions "
-                "and makes no doses, and this fit was given a protocol=. Propagate "
-                "posterior_draws(model) through reactor.solve(conditions=..., events=...)."
+                "this fit's batches were each a Run, with their own conditions or doses, and "
+                "C0 is a plain state: a band from it would leave them out. Give the Run to "
+                "predict (Run(C0) for none)."
             )
         model = parameter_model(reactor)
         if draws is None:
@@ -635,6 +640,14 @@ class CalibrationResult:
             )
         reactor = on_inlet_clock(reactor, self._time_unit)
         C0_j = jnp.asarray(C0)
+        how: dict[str, Any] = {}
+        if runs is not None:
+            events = as_events(runs[0].events, model.species_index)
+            factor = native_time_factor(reactor.model.time_unit, self._time_unit)
+            how = {
+                "conditions": runs[0].conditions,
+                "events": events_to_native_time(events, factor) or None,
+            }
         t_eval_j = jnp.asarray(t_eval)
         t_end = float(np.asarray(t_eval)[-1])
         curves = []
@@ -643,7 +656,7 @@ class CalibrationResult:
             p = jnp.asarray(p)
             try:
                 cc = np.asarray(
-                    reactor.solve(C0_j, params=p, t_span=(0.0, t_end), t_eval=t_eval_j).C
+                    reactor.solve(C0_j, params=p, t_span=(0.0, t_end), t_eval=t_eval_j, **how).C
                 )
             except Exception as exc:
                 if not _is_solve_failure(exc):

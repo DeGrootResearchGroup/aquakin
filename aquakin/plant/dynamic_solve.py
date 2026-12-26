@@ -54,6 +54,7 @@ from aquakin.integrate._solver import (
     validate_t_eval,
     warn_if_dtmax_not_rescaled,
 )
+from aquakin.integrate.batch_run import Dose, as_events
 from aquakin.integrate.colored_jacobian import wants_colored_jacobian
 from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, esdirk_adjoint_trajectory
 from aquakin.integrate.events import (
@@ -67,7 +68,6 @@ from aquakin.integrate.events import (
     segment_signature,
 )
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
-from aquakin.integrate.run_protocol import Dose, as_events
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.integrate.segmented_adjoint import (
     refuse_undifferentiable_events,

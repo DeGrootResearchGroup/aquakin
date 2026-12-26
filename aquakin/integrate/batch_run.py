@@ -2,8 +2,8 @@
 
 :class:`Dose` is a scheduled addition, written with species names rather than state
 indices; every ``events=`` takes one beside an :class:`~aquakin.Event`.
-:class:`RunProtocol` groups a run's events and conditions, so a fit can take one
-per data set.
+:class:`Run` puts them with the batch's initial state, so each batch of a fit carries
+its own.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate.events import Event
 from aquakin.integrate.varying_conditions import VaryingConditions
 
-__all__ = ["Dose", "RunProtocol", "as_events", "protocol_key", "protocols_per_dataset"]
+__all__ = ["Dose", "Run", "as_events", "run_key", "split_runs"]
 
 
 @dataclass(frozen=True, eq=False)
@@ -93,19 +93,28 @@ class Dose:
         return Event(at_times=self.at, apply=apply, name=self.name)
 
 
-@dataclass(frozen=True)
-class RunProtocol:
-    """How one experiment was run, for a fit to run its model the same way.
+@dataclass(frozen=True, eq=False)
+class Run:
+    """Where one batch started and what was done to it while it ran.
+
+    Given wherever a fit takes an initial state, one per batch: ``C0`` of
+    :func:`aquakin.calibrate` and :func:`aquakin.profile_likelihood`, ``y0`` of
+    :meth:`Plant.calibrate <aquakin.Plant>`. A plain initial state is a batch at the
+    reactor's own conditions with nothing added.
 
     Parameters
     ----------
+    start : array-like, optional
+        The initial state. ``None`` is for a plant alone: its default one.
     conditions : VaryingConditions or SpatialConditions, optional
-        The run's conditions, in place of the reactor's own. Not for a plant, whose
+        The batch's conditions, in place of the reactor's own. Not for a plant, whose
         units carry theirs.
     events : sequence of Dose or Event
-        The scheduled interventions. A fit takes time events only.
+        The scheduled interventions, timed in the unit of ``t_obs``. A fit takes time
+        events only.
     """
 
+    start: Any = None
     conditions: VaryingConditions | SpatialConditions | None = None
     events: tuple = ()
 
@@ -118,24 +127,33 @@ def as_events(events, index: Mapping[str, int]) -> list[Event]:
     return [ev.event(index) if isinstance(ev, Dose) else ev for ev in events]
 
 
-def protocols_per_dataset(protocol, n: int) -> list[RunProtocol] | None:
-    """One :class:`RunProtocol` per data set: a single one is shared; ``None`` stays."""
-    if protocol is None:
-        return None
-    given = list(protocol) if isinstance(protocol, (list, tuple)) else [protocol] * n
-    if len(given) != n:
-        raise ValueError(f"protocol has {len(given)} entries but there are {n} datasets.")
-    given = [RunProtocol() if p is None else p for p in given]
-    wrong = [type(p).__name__ for p in given if not isinstance(p, RunProtocol)]
-    if wrong:
-        raise TypeError(f"protocol= takes an aquakin.RunProtocol, or one per dataset; got {wrong}.")
-    return given
+def split_runs(starts) -> tuple[Any, list[Run] | None]:
+    """An initial-state argument as the plain states and each batch's :class:`Run`.
+
+    Parameters
+    ----------
+    starts : array-like, Run, or a list of them
+        ``C0`` or ``y0`` as given to a fit.
+
+    Returns
+    -------
+    starts : array-like or list
+        The initial states alone, in the form given.
+    runs : list of Run or None
+        One per batch; ``None`` when no :class:`Run` was given.
+    """
+    if isinstance(starts, Run):
+        return starts.start, [starts]
+    if not isinstance(starts, (list, tuple)) or not any(isinstance(s, Run) for s in starts):
+        return starts, None
+    runs = [s if isinstance(s, Run) else Run(s) for s in starts]
+    return [r.start for r in runs], runs
 
 
-def protocol_key(protocol: RunProtocol) -> tuple:
-    """``protocol`` by value, for the key of a compiled fit that bakes it in (an
+def run_key(run: Run) -> tuple:
+    """``run`` by value, less its start, for the key of a compiled fit that bakes it in (an
     :class:`~aquakin.Event`'s ``apply`` by its own equality)."""
-    conditions = protocol.conditions
+    conditions = run.conditions
     if isinstance(conditions, VaryingConditions):
         by_value: Any = conditions.content_key
     elif conditions is None:
@@ -146,6 +164,6 @@ def protocol_key(protocol: RunProtocol) -> tuple:
         (ev.at, tuple((s, np.asarray(a, dtype=float).tobytes()) for s, a in ev.add.items()))
         if isinstance(ev, Dose)
         else (tuple(ev.at_times or ()), ev.apply)
-        for ev in protocol.events
+        for ev in run.events
     )
     return by_value, events

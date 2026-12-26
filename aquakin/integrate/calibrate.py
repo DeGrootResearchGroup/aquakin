@@ -53,6 +53,7 @@ from aquakin.integrate._config import (
     refuse_stable_dtmax,
 )
 from aquakin.integrate.batch import BatchReactor
+from aquakin.integrate.batch_run import Run, split_runs
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -82,7 +83,6 @@ from aquakin.integrate.calibration.problem import (
 from aquakin.integrate.calibration.result import CalibrationResult, PredictiveBand
 from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
 from aquakin.integrate.reactor_parameters import parameter_model
-from aquakin.integrate.run_protocol import RunProtocol
 
 # ``calibrate`` and the configs and results it takes and returns. Names defined
 # elsewhere are not re-exported: the public ones are imported from ``aquakin``,
@@ -99,13 +99,15 @@ __all__ = [
 ]
 
 
-def _with_protocol(problem, reactor, protocol, time_unit):
-    """``problem`` with each dataset's :class:`~aquakin.RunProtocol` resolved."""
+def _with_runs(problem, reactor, given, time_unit):
+    """``problem`` with each dataset's :class:`~aquakin.Run` resolved."""
     if not isinstance(reactor, BatchReactor):
-        raise ValueError(f"protocol= describes a batch run; a {type(reactor).__name__} takes none.")
+        raise ValueError(
+            f"a Run in C0 is a batch reactor's; a {type(reactor).__name__} takes a plain C0."
+        )
     model = reactor.model
     runs, key = resolve_fit_runs(
-        protocol,
+        given,
         [span for _, span, _, _ in problem.dataset_static],
         model.species_index,
         native_time_factor(model.time_unit, time_unit),
@@ -134,7 +136,7 @@ def _check_run_conditions(problem, reactor, time_unit) -> None:
 
 def calibrate(
     reactor: ConditionedReactor,
-    C0: ArrayLike | Sequence[ArrayLike],
+    C0: ArrayLike | Run | Sequence[ArrayLike | Run],
     observations: ArrayLike | Sequence[ArrayLike],
     t_obs: ArrayLike | Sequence[ArrayLike],
     free_params: list[str],
@@ -152,7 +154,6 @@ def calibrate(
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
-    protocol: RunProtocol | Sequence[RunProtocol | None] | None = None,
     progress=None,
     _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
@@ -163,8 +164,9 @@ def calibrate(
     reactor : ConditionedReactor
         Batch reactor (or anything with ``conditions`` and a ``solve`` that
         takes ``t_span`` / ``t_eval``). Same usage contract as :func:`fit`.
-    C0 : jnp.ndarray or list of jnp.ndarray
-        Initial concentration vector. Pass a *list* of vectors for a joint
+    C0 : jnp.ndarray, Run, or list of them
+        Initial concentration vector. A :class:`~aquakin.Run` also says how the batch
+        was run: under which conditions, constant or varying, and with which doses. Pass a *list* of vectors for a joint
         multi-batch fit: each entry is one dataset's initial state, the
         batches share the parameter vector and prior, and their data terms are
         summed. ``observations`` and ``t_obs`` must then be matching lists.
@@ -311,13 +313,6 @@ def calibrate(
         ``LaplaceConfig(include_ic=True)``, and over the pools (``joint_cov``,
         ``ic_named_std``) when ``free_params`` is empty. Default ``None`` (no
         free ICs).
-    protocol : RunProtocol or list of RunProtocol, optional
-        How the experiment was run: its conditions, constant or varying in time
-        (:class:`~aquakin.VaryingConditions`), in place of the reactor's, and its
-        scheduled doses (:class:`~aquakin.Dose`). One is shared
-        by every dataset; a list has one per dataset (``None`` for an entry with
-        nothing done). Times are in the unit of ``t_obs``. State events
-        (``cond_fn``) and terminal ones are refused.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
@@ -361,6 +356,7 @@ def calibrate(
     # (diff.mode is the AD direction, and diff.gradient_backend() maps method ->
     # "stable_adjoint" / "jax_adjoint"), refusing what a fit cannot run.
     ad_mode, gradient = _fit_ad_selectors(diff)
+    C0, runs = split_runs(C0)
 
     _check_frees_something(free_params, free_ic)
     # Plant.calibrate has no check of its own here: _build_loss in
@@ -438,8 +434,8 @@ def calibrate(
         bounds=optimizer.bounds,
         use_model_bounds=optimizer.use_model_bounds,
     )
-    if protocol is not None:
-        problem = _with_protocol(problem, reactor, protocol, time_unit)
+    if runs is not None:
+        problem = _with_runs(problem, reactor, runs, time_unit)
     _check_run_conditions(problem, reactor, time_unit)
     fm = _ReactorForwardModel(
         solved_reactor,

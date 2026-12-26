@@ -100,7 +100,7 @@ from aquakin.integrate.scenarios import (
     compare_scenarios,
     kpi_comparison,
 )
-from aquakin.integrate.run_protocol import Dose, RunProtocol
+from aquakin.integrate.batch_run import Dose, Run
 from aquakin.integrate.varying_conditions import VaryingConditions
 from aquakin.integrate.sensitivity import SensitivityResult, sensitivity
 from aquakin.integrate.variance_sensitivity import (
@@ -154,7 +154,7 @@ __all__ = [
     "PredictiveBand",
     "PriorConfig",
     "ProfileResult",
-    "RunProtocol",
+    "Run",
     "SamplerConfig",
     "ScenarioComparison",
     "SensitivityConfig",
