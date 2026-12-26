@@ -78,7 +78,6 @@ from aquakin.plant.layout import (
     build_topology,
     connections_by_unit,
 )
-from aquakin.plant.misread_constants import Misread
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.results import (
     PlantCheck as PlantCheck,
@@ -280,15 +279,13 @@ class Plant:
         # never hard-code a "unit.port". A builder whose front/effluent ports move
         # with its options (e.g. a BSM2 influent bypass relocating the entry to
         # ``bypass_split.in`` and the effluent to ``effluent_mix.out``) records the
-        # right ones here, so ``plant.add_influent(series)`` and the metric
-        # evaluators read them instead of a guessable literal. ``None`` on a plant
-        # whose builder did not set them.
+        # right ones here, for ``plant.add_influent(series)`` and the metric
+        # evaluators to read. ``None`` on a plant whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
-        # Those the model reads at another temperature than they hold at.
-        self._misread_defaults: tuple[Misread, ...] = ()
+        self._misread_defaults: tuple = ()  # misread_constants.Misread of each such default
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
         # ``"internal_recycle"``, ``"primary_sludge"``, ``"reject"`` ...) -> the
         # internal ``"unit.port"`` they resolve to, registered by the builder
