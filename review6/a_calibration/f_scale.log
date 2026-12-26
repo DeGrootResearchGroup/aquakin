@@ -1,0 +1,9 @@
+size 1e-09 mse,None lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=False nit=0 warn=0 <<< ABNORMAL: 
+size 1e-09 mse,None gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=4 warn=0  `xtol` termination condition is satisfied.
+size 1e-09 nll,0.2 lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=False nit=0 warn=0 <<< ABNORMAL: 
+size 1e-09 nll,0.2 gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=4 warn=0  `xtol` termination condition is satisfied.
+size 1e-09 nll,estimate lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=False nit=0 warn=0 <<< ABNORMAL: 
+size 1e-09 nll,estimate gauss_newton: got k/size 0.29808 right 0.29808 (start .2) converged=True nit=6 warn=0  Both `ftol` and `xtol` termination conditions are 
+size 1e-09 wmse,0.2 lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=False nit=0 warn=0 <<< ABNORMAL: 
+size 1e-09 wmse,0.2 gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=4 warn=0  `xtol` termination condition is satisfied.
+size 0.001 mse,None lbfgsb: got k/size 0.29808 right 0.29808 (start .2) converged=True nit=6 warn=0  CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSM

@@ -1,0 +1,16 @@
+target/C0 from 0.86 to 0.03; RIGHT k = 1.971e+09; chi2/2 2.68 against 237.3 at the start
+   laplace=True raised: Laplace Hessian is not finite / positive-definite; cannot fo
+mse      lbfgsb       none         got 5e+09 +/- nan right 1.971e+09  n_iter 0 converged True warnings 0 <<< WRONG CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+mse      lbfgsb       positive_log got 1.971e+09 +/- 5.5e+16 right 1.971e+09  n_iter 7 converged True warnings 0  CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+mse      gauss_newton none         got 1.971e+09 +/- 5.5e+16 right 1.971e+09  n_iter 5 converged True warnings 0  `ftol` termination condition is satisfied.
+mse      gauss_newton positive_log got 1.971e+09 +/- 5.5e+16 right 1.971e+09  n_iter 5 converged True warnings 0  Both `ftol` and `xtol` termination conditions ar
+   laplace=True raised: Laplace Hessian is not finite / positive-definite; cannot fo
+nll      lbfgsb       none         got 5e+09 +/- nan right 1.971e+09  n_iter 0 converged True warnings 0 <<< WRONG CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+nll      lbfgsb       positive_log got 1.971e+09 +/- 6.4e+07 right 1.971e+09  n_iter 5 converged True warnings 0  CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EP
+nll      gauss_newton none         got 1.971e+09 +/- 6.4e+07 right 1.971e+09  n_iter 5 converged True warnings 0  `ftol` termination condition is satisfied.
+nll      gauss_newton positive_log got 1.971e+09 +/- 6.4e+07 right 1.971e+09  n_iter 5 converged True warnings 0  Both `ftol` and `xtol` termination conditions ar
+   laplace=True raised: Laplace Hessian is not finite / positive-definite; cannot fo
+nll  est lbfgsb       none         got 5e+09 +/- nan right 1.971e+09  n_iter 0 converged True warnings 0 <<< WRONG CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+target/C0 from 0.86 to 0.03; RIGHT k = 1.971e+09; chi2/2 2.68 against 237.3 at the start
+--- default laplace=True, start 2.5e9 (loss still convex there): silent, with a standard deviation
+got 2.5e+09 +/- 1.2e+08 right 1.971e+09 (chi2/2 26.1 against 2.7), n_iter 0, converged True

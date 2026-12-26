@@ -1,0 +1,29 @@
+== f1
+span 2e+01 s  got A=[1.24416 0.64549] doses logged at t/span=[0.025, 0.5]   right A=[1.24416 0.64549] at [0.025, 0.5]
+span 2e-06 s  got A=[1.24416 0.64549] doses logged at t/span=[0.025, 0.5]   right A=[1.24416 0.64549] at [0.025, 0.5]
+span 2e-08 s  got A=[1.21306 0.63855] doses logged at t/span=[0.0, 0.5]   right A=[1.24416 0.64549] at [0.025, 0.5]
+span 2e-09 s  got A=[1.      0.27067] doses logged at t/span=[0.0]   right A=[1.24416 0.64549] at [0.025, 0.5]
+0.5 ns after a pulse at 10 us: got 0.3678794410875749 right 1.3678110489092044
+== f2
+alarm at 99.00% of B's peak 48 h, no grid: got [(5.97836431250788, 'alarm')] right [(5.978, 'alarm')], stays above for 1.91 h of 48
+alarm at 99.00% of B's peak 0.5 h grid: got [(5.97836431250788, 'alarm')] right [(5.978, 'alarm')], stays above for 1.91 h of 48
+alarm at 99.50% of B's peak 48 h, no grid: got [(6.24823696371566, 'alarm')] right [(6.248, 'alarm')], stays above for 1.37 h of 48
+alarm at 99.50% of B's peak 0.5 h grid: got [(6.24823696371566, 'alarm')] right [(6.248, 'alarm')], stays above for 1.37 h of 48
+alarm at 99.80% of B's peak 48 h, no grid: got [(6.4939548204126964, 'alarm')] right [(6.494, 'alarm')], stays above for 0.88 h of 48
+alarm at 99.80% of B's peak 0.5 h grid: got [(6.4939548204126964, 'alarm')] right [(6.494, 'alarm')], stays above for 0.88 h of 48
+alarm at 99.90% of B's peak 48 h, no grid: got [(6.620119156626011, 'alarm')] right [(6.620, 'alarm')], stays above for 0.62 h of 48
+alarm at 99.90% of B's peak 0.5 h grid: got [(6.620119156626011, 'alarm')] right [(6.620, 'alarm')], stays above for 0.62 h of 48
+alarm at 99.95% of B's peak 48 h, no grid: got [(6.710296751941987, 'alarm')] right [(6.710, 'alarm')], stays above for 0.44 h of 48
+alarm at 99.95% of B's peak 0.5 h grid: got [(6.710296751941987, 'alarm')] right [(6.710, 'alarm')], stays above for 0.44 h of 48
+daily timer over 10 d: got 10 doses at [6.0, 30.0, 54.0, 78.0, 102.0, 126.0, 150.0, 174.0, 198.0, 222.0] right 10 doses, at 6, 30, 54, ...
+== f3
+A < 0.5 got (boolean) t=7.0912 A=0.492076 | difference form t=6.9315 | right t=6.9315 A=0.5
+A < 0.01 got (boolean) t=46.4752 A=0.00958516 | difference form t=46.0515 | right t=46.0517 A=0.01
+t > 100 got (boolean) t=101.2668 A=3.98311e-05 | difference form t=100.0000 | right t=100.0000 A=4.53999e-05
+== f4
+order 3 rtol 1e-06: A(60) got 0.602334898 right 0.602336779 -> error 3 x rtol; first event -9.7e-07 off; plain solve 0.21 x rtol
+order 3 rtol 1e-08: A(60) got 0.602336760 right 0.602336779 -> error 3 x rtol; first event -1.0e-08 off; plain solve 0.23 x rtol
+order 3 rtol 1e-10: A(60) got 0.602336779 right 0.602336779 -> error 3 x rtol; first event -1.0e-10 off; plain solve 0.24 x rtol
+order 5 rtol 1e-06: A(60) got 0.602307996 right 0.602336779 -> error 48 x rtol; first event -1.6e-04 off; plain solve 0.42 x rtol
+order 5 rtol 1e-08: A(60) got 0.602335978 right 0.602336779 -> error 133 x rtol; first event -1.4e-06 off; plain solve 0.64 x rtol
+order 5 rtol 1e-10: A(60) got 0.602336723 right 0.602336779 -> error 928 x rtol; first event -1.1e-08 off; plain solve 0.83 x rtol

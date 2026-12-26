@@ -1,0 +1,19 @@
+pfr 3 1 2.9e-09
+   after velocity set 3.5e-09
+pfr 3 2 4.1e-09
+   after velocity set 3.5e-09
+pfr 3 7 2.4e-09
+   after velocity set 2.7e-09
+track 3 2 1.3e-09
+track 3 5 3.1e-09
+track 3 40 1.8e-08
+cfd 3 0.001 2.8e-11 small cell 9.4e-15 sum of 10 substeps 1.3e-12
+cfd 3 1.0 3.0e-09 small cell 4.8e-05 sum of 10 substeps 3.0e-09
+cfd 3 50.0 2.2e-09 small cell 3.3e-07 sum of 10 substeps 1.7e-09
+pfr 5 1 5.5e-09
+   after velocity set 4.5e-09
+pfr 5 2 1.4e-08
+   after velocity set 3.7e-09
+pfr 5 7 2.2e-08
+   after velocity set 1.6e-08
+track 5 2 5.9e-08

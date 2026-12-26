@@ -3,3 +3,26 @@
   dC/dt_eval [ 0.          0.          0.          0.         -0.03105697  0.
   0.        ] -0.031056965764907758
 3 True value 1.3029799461605762e-11 log [(0.0, 'event0'), (5.0, 'event1'), (10.0, 'event2')]
+  rev 3.560529648893862e-10 fwd 3.560547412462256e-10 rev min 3.560529648893862e-10 jit rev 3.560538530678059e-10 vmap 1.6087020604516056e-11 end 2.645308416759917e-10
+  dC/dt_eval [ 0.          0.          0.          0.         -0.03105697  0.
+  0.        ] -0.031056965764907758
+5 False value 4.9490966880227916e-11 log [(0.0, 'event0'), (5.0, 'event1'), (10.0, 'event2')]
+  rev 2.693189671276741e-09 fwd 2.6931878949199017e-09 rev min 2.693189671276741e-09 jit rev 2.693189671276741e-09 vmap 5.5711879554110055e-11 end 1.9954611296668645e-09
+  dC/dt_eval [ 0.00000000e+00  8.07534192e-10  0.00000000e+00 -2.23485929e-07
+ -3.10569657e-02  0.00000000e+00  0.00000000e+00] -0.031056965764907758
+5 True value 4.9490966880227916e-11 log [(0.0, 'event0'), (5.0, 'event1'), (10.0, 'event2')]
+  rev 2.693189671276741e-09 fwd 2.6931878949199017e-09 rev min 2.693189671276741e-09 jit rev 2.693189671276741e-09 vmap 5.5711879554110055e-11 end 1.9954611296668645e-09
+  dC/dt_eval [ 0.00000000e+00  8.07534192e-10  0.00000000e+00 -2.23485929e-07
+ -3.10569657e-02  0.00000000e+00  0.00000000e+00] -0.031056965764907758
+state event grad: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun
+state event, dose closure: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun
+state event, dose closure, terminal: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun
+event time grad: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun
+t_span grad: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun
+threshold param traced concrete C0: ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` fun

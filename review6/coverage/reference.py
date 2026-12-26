@@ -83,13 +83,13 @@ class Fit:
             lam = np.where(good, lam/5, lam*8).clip(1e-12, 1e8)
             if np.max(np.abs(step[good]), initial=0) < 1e-10 and _ > 5: break
         return th
+    def grad(s, th):
+        g = np.einsum("rnmp,rnm,rm->rp", s.jac(th), s.res(th), 1/s.noise(th)**2); q = s.phys(th)
+        for i, m, sd in s.prior: g[:, i] += (q[:, i]-m)/sd**2*(q[:, i] if s.log[i] else 1.0)
+        return g
     def hess(s, th, h=1e-3):
-        H = np.zeros((s.R, s.p, s.p)); I = np.eye(s.p)*h; f0 = s.obj(th)
-        for i in range(s.p):
-            H[:, i, i] = (s.obj(th+I[i])-2*f0+s.obj(th-I[i]))/h**2
-            for j in range(i):
-                H[:, i, j] = H[:, j, i] = (s.obj(th+I[i]+I[j])-s.obj(th+I[i]-I[j])-s.obj(th-I[i]+I[j])+s.obj(th-I[i]-I[j]))/(4*h*h)
-        return H
+        H = np.stack([(s.grad(th+h*e)-s.grad(th-h*e))/(2*h) for e in np.eye(s.p)], -1)
+        return (H+H.transpose(0, 2, 1))/2
     def laplace(s, method="fd", correct=True, reported=None):
         """(std, dof) in theta. reported: number of leading coordinates in H (pools held)."""
         th = s.theta; k = s.p if reported is None else reported

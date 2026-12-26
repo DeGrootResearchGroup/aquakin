@@ -39,12 +39,12 @@ def load(text=YAML):
     fd, p = tempfile.mkstemp(suffix=".yaml"); os.write(fd, text.encode()); os.close(fd)
     return aquakin.load_model_from_file(p)
 
-TIGHT = SolverSettings(rtol=1e-9, atol=1e-11)
+TIGHT = SolverSettings(rtol=1e-8, atol=1e-9, integrator=aquakin.IntegratorConfig(order=5))
 
 def chain(t, p, C0):
     f, k1, k2 = p; A0, B0, D0 = C0
     t = np.asarray(t, float)
     ea, eb = np.exp(-k1*t), np.exp(-k2*t)
-    g = k1*t*ea if abs(k1-k2) < 1e-12 else k1/(k2-k1)*(ea-eb)
+    g = k1*t*ea if abs(k1-k2) < 1e-12 else -k1*ea*np.expm1(-(k2-k1)*t)/(k2-k1)
     A = A0*ea; B = B0*eb + f*A0*g
     return np.stack([A, B, A0+B0+D0-A-B], axis=1)

@@ -9,6 +9,7 @@ R, part, nparts = map(int, sys.argv[1:4]); names = list(CASES)
 opt = sys.argv[4] if len(sys.argv) > 4 else "lbfgsb"; meth = sys.argv[5] if len(sys.argv) > 5 else "fd"
 warnings.simplefilter("ignore")
 for idx in range(part, len(names), nparts):
+    if len(sys.argv) > 6 and sys.argv[6] not in names[idx]: continue
     name = names[idx]; c = CASES[name]; truth, y = simulate(c, 5000, 1000+idx); truth, y = truth[:R], y[:R]
     f = ref_fit(c, truth, y); joint = bool(c.get("joint")); k = 1 if c.get("free_ic") and not joint else f.p
     sd, nu = f.laplace(meth, reported=k); lo, hi = f.interval(sd, nu)

@@ -1,0 +1,10 @@
+size 1e+09 mse,None lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=True nit=0 warn=0 <<< CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+size 1e+09 mse,None gauss_newton: got k/size 0.27630 right 0.29808 (start .2) converged=True nit=2 warn=0 <<< `gtol` termination condition is satisfied.
+size 1e+09 nll,0.2 lbfgsb: got k/size 0.27608 right 0.29808 (start .2) converged=True nit=3 warn=0 <<< CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+size 1e+09 nll,0.2 gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=4 warn=0  `gtol` termination condition is satisfied.
+size 1e+09 nll,estimate lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=True nit=0 warn=0 <<< CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+size 1e+09 nll,estimate gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=6 warn=0  `gtol` termination condition is satisfied.
+size 1e+09 wmse,0.2 lbfgsb: got k/size 0.20000 right 0.29808 (start .2) converged=True nit=0 warn=0 <<< CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+size 1e+09 wmse,0.2 gauss_newton: got k/size 0.29716 right 0.29808 (start .2) converged=True nit=3 warn=0 <<< `gtol` termination condition is satisfied.
+size 1e+07 mse,None lbfgsb: got k/size 0.27732 right 0.29808 (start .2) converged=True nit=3 warn=0 <<< CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+size 1e+07 mse,None gauss_newton: got k/size 0.29809 right 0.29808 (start .2) converged=True nit=4 warn=0  `gtol` termination condition is satisfied.

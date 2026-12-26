@@ -1,0 +1,44 @@
+alarm at 99.95% of B's peak 48 h, no grid: got [(6.710296751941987, 'alarm')] right [(6.710, 'alarm')], stays above for 0.44 h of 48
+alarm at 99.95% of B's peak 0.5 h grid: got [(6.710296751941987, 'alarm')] right [(6.710, 'alarm')], stays above for 0.44 h of 48
+alarm at 99.99% of B's peak 48 h, no grid: got [(6.831895410789296, 'alarm')] right [(6.832, 'alarm')], stays above for 0.20 h of 48
+alarm at 99.99% of B's peak 0.5 h grid: got [(6.831895410789296, 'alarm')] right [(6.832, 'alarm')], stays above for 0.20 h of 48
+alarm at 100.00% of B's peak 48 h, no grid: got [(6.86090527883829, 'alarm')] right [(6.861, 'alarm')], stays above for 0.14 h of 48
+alarm at 100.00% of B's peak 0.5 h grid: got [(6.86090527883829, 'alarm')] right [(6.861, 'alarm')], stays above for 0.14 h of 48
+Traceback (most recent call last):
+  File "/home/user/aquakin/review6/c_reactors/f2_event_hump_missed.py", line 20, in <module>
+    s=r.solve(y0,(0.,1000.),jnp.linspace(0,1000,1001),events=[Event(cond_fn=lambda t,y,p:jnp.sin(2*jnp.pi*(t-6)/24),direction=1,apply=lambda t,y,p:y.at[2].add(10.),name="daily")])
+  File "/home/user/aquakin/aquakin/integrate/batch.py", line 260, in solve
+    sol = self._solve_with_events(
+        C0, params, condition_arrays, t0, t1, t_eval, events, _time_factor
+    )
+  File "/home/user/aquakin/aquakin/integrate/batch.py", line 371, in _solve_with_events
+    res = run_segmented(
+        solve_segment,
+    ...<6 lines>...
+        settings=segment_settings,
+    )
+  File "/home/user/aquakin/aquakin/integrate/events.py", line 595, in run_segmented
+    return _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings)
+  File "/home/user/aquakin/aquakin/integrate/events.py", line 676, in _drive
+    t_end, y_end, stopped, ys, integrals = stop.earliest_root(
+                                           ~~~~~~~~~~~~~~~~~~^
+        root_events, y, seg_t0, seg_t1
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/user/aquakin/aquakin/integrate/events.py", line 840, in earliest_root
+    t_end, y_end, fired, mask, ys, integrals = self.solve(y, t0, t1)
+                                               ~~~~~~~~~~^^^^^^^^^^^
+  File "/home/user/aquakin/aquakin/integrate/events.py", line 808, in solve
+    t_end, y_end, fired, mask, ys = check_solve_result(
+                                    ~~~~~~~~~~~~~~~~~~^
+        result, segment, max_steps=self.max_steps, what="event solve"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/user/aquakin/aquakin/integrate/_solver.py", line 620, in check_solve_result
+    raise eqx.EquinoxRuntimeError(f"The {what} stopped before the end of its span: {reason}")
+EquinoxRuntimeError: The event solve stopped before the end of its span: The maximum number of steps was reached in the nonlinear solver. The problem may not be solveable (e.g., a root-find on a function that has no roots), or you may need to increase `max_steps`.
+A < 0.5 got (boolean) t=7.0912 A=0.492076 | difference form t=6.9315 | right t=6.9315 A=0.5
+A < 0.01 got (boolean) t=46.4752 A=0.00958516 | difference form t=46.0515 | right t=46.0517 A=0.01
+t > 300 got (boolean) t=344.5434 A=5.19557e-10 | difference form t=300.0000 | right t=300.0000 A=9.35762e-14

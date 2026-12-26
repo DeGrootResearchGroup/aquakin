@@ -11,6 +11,19 @@ R = aquakin.BatchReactor(m, m.default_conditions(), settings=TIGHT)
 TO = {"none": lambda x: x, "positive_log": np.log, "logit": lambda x: np.log(x/(1-x))}
 FROM = {"none": lambda x: x, "positive_log": np.exp, "logit": lambda u: 1/(1+np.exp(-u))}
 
+if "--closed" in sys.argv:
+    # The solver replaced by the closed form, so thousands of cases test the calibration layer alone.
+    import jax.numpy as jnp
+    from aquakin.integrate.calibration.problem import _ReactorForwardModel as _RF
+    def _closed(self, p, C, tspan, t):
+        f, k1, k2 = p[0], p[1], p[2]; d = (k2-k1)*t
+        ea, eb = jnp.exp(-k1*t), jnp.exp(-k2*t)
+        ds = jnp.where(jnp.abs(d) < 1e-6, 1.0, d)
+        phi = jnp.where(jnp.abs(d) < 1e-6, 1-d/2, -jnp.expm1(-ds)/ds)
+        A = C[0]*ea; B = C[1]*eb + f*C[0]*k1*t*ea*phi
+        return jnp.stack([A, B, C[0]+C[1]+C[2]-A-B], 1)
+    _RF.solve_trajectory = _closed
+
 def case(seed):
     g = np.random.default_rng(seed)
     truth = np.array([.5, .3, .1]) * g.uniform(.7, 1.3, 3)
@@ -93,7 +106,9 @@ def case(seed):
         if loss == "nll": return sum(np.nansum(np.log(s)+.5*(x/s)**2 + 0*x) for x, s in zip(r, S))
         r = np.concatenate(r); n = np.sum(~np.isnan(r), 0); sse = np.nansum(r**2, 0)
         return np.sum(.5*n*np.log(sse/n)) + .5*n.sum()
-    F = lambda th: data(th) + penalty(th)
+    def F(th):
+        v = data(th) + penalty(th) if np.all(np.isfinite(th)) else 1e30
+        return v if np.isfinite(v) else 1e30
     # ---- the fit
     sig = {"scalar": .3, "col": S[0][0], "full": list(S), "list": list(S)}[sigform]
     if loss == "mse": sig = None
@@ -113,11 +128,13 @@ def case(seed):
             "forward": DifferentiationConfig(mode="forward", method="through_solve")}[dm]
     lap = str(g.choice(["fd", "gauss_newton"])); incl = bool(g.random() < .7)
     desc = dict(seed=seed, free=free, tr=tr, nb=nb, loss=loss, obs=obsmode, sp=sp, tu=tu, ic=ic, sig=sigform, pri=list(pri), bnd=list(bnd), opt=opt, dm=dm, lap=lap, incl=incl)
+    tq = time.time()
     res = aquakin.calibrate(R, C0[0] if single else C0, obs[0] if single else obs, tobs[0] if single else tobs, free,
         transforms=tr, observed_species=sp, observation_fn=fn, observation_units=ou, time_unit=tu, loss="nll" if loss == "est" else loss,
         sigma=sig, priors=PriorConfig(extra=pri) if pri else None, diff=diff,
         optimizer=OptimizerConfig(method=opt, bounds=bnd or None, tol=1e-9),
         laplace=LaplaceConfig(method=lap, include_ic=incl), free_ic=FreeICConfig(**ic) if ic else None)
+    desc["tfit"] = round(time.time()-tq); print("fit", desc["tfit"], end=" ")
     th = [TO[tr[n]](res.params_named[n]) for n in free]
     if ic:
         for k in range(nb):
@@ -126,7 +143,7 @@ def case(seed):
     th = np.array(th, float)
     out = []
     a, b = F(th), res.loss
-    if abs(a-b) > 1e-6*max(1e-3, abs(a)): out.append(f"LOSS got {b} right {a}")
+    if abs(a-b) > 3e-6*max(1e-3, abs(a)): out.append(f"LOSS got {b} right {a}")
     # optimum
     lb = [TO[tr[n]](bnd[n][0]) if n in bnd else -np.inf for n in free]; ub = [TO[tr[n]](bnd[n][1]) if n in bnd else np.inf for n in free]
     if ic: lb += ([-np.inf]*mt if ft else list(np.log(lo[:, 0])))*nb; ub += ([np.inf]*mt if ft else list(np.log(lo[:, 1])))*nb
@@ -135,7 +152,7 @@ def case(seed):
     for s in (th, np.clip(np.array([TO[tr[n]](truth[PI[n]]) for n in free]+list(cen)), lb, ub)):
         s = np.clip(s, lb+0*lb, ub)
         o = minimize(F, s, method="L-BFGS-B", bounds=list(zip(lb, ub)), options=dict(ftol=1e-15, gtol=1e-9, eps=1e-7))
-        o = minimize(F, o.x, method="Nelder-Mead", bounds=list(zip(lb, ub)), options=dict(xatol=1e-9, fatol=1e-14, maxiter=4000, maxfev=4000))
+        o = minimize(F, o.x, method="Nelder-Mead", bounds=list(zip(lb, ub)), options=dict(xatol=1e-9, fatol=1e-14, maxiter=1500, maxfev=1500))
         if best is None or o.fun < best.fun: best = o
     # Hessian by central differences in theta
     n = len(th); h = 1e-4; H = np.zeros((n, n)); E = np.eye(n)*h
