@@ -188,10 +188,10 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   `units: degC`. Rename a species called `Q` or `T`.
 - **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
   used to know them by their names. Give nitrate and nitrite `nitrogen_form:
-  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
-  and methane `dissolved_gas: true`. Otherwise TKN counts the first two groups, and
-  a measured COD the third. Only nitrate or nitrite with a negative `COD` content
-  gets a warning. A file that `extends:` a shipped model already has them.
+  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved
+  hydrogen and methane `dissolved_gas: true`. Otherwise TKN counts the first two
+  groups, and a measured COD the third. A file that `extends:` a shipped model
+  already has them.
 
   ```yaml
   - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
@@ -199,9 +199,11 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   - {name: S_ch4, units: kgCOD/m3, composition: {COD: 1.0}, dissolved_gas: true}
   ```
 
-- **Data for a model written in kg**: the channels `COD`, `TKN`, `TN` and `TP` are
-  in g/m³ on every model. If your model declares species in `kgCOD/m3`, they are
-  1000 times what they were for those species, so convert the data you fit to.
+- **Data for your own model written in kg**: the channels `COD`, `TKN`, `TN` and
+  `TP` are in g/m³ on every model. If your model declares species in `kgCOD/m3` with
+  a `composition:` of their own, the channels are 1000 times what they were for
+  those species, so convert the data you fit to. `adm1`, and a model that
+  `extends:` it, were in g/m³ already: leave their data as it is.
 - **Flowsheets that link ASM1 and ADM1**, BSM2 among them, open as they are unless
   you changed `fnaa`, `fnxc`, `fnbac`, `fxni` or `fsni_adm`, or your ASM1 has
   another biomass nitrogen content than BSM2's. The error then names the model
