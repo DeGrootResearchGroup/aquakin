@@ -430,16 +430,18 @@ print(report.summary())
 %     assert sbr.output_ports == ["effluent", "overflow"], "the ports stated above changed"
 %     assert report.level.max() <= 600.0 * (1 + 1e-6) and report.level.min() > 0.0
 %     assert abs(sbr_plant.mass_balance(sbr_sol)["COD"].relative_imbalance) < 2e-2
+%     assert all(0.0 < sbr_plant.named_state(y)["sbr"]["V"] <= sbr.full_volume for y in sbr_sol.state)
 
-`storage_report` gives the holding volume's level and its inflow, draw,
-overflow and shortfall over the saved times, with the overflow and the
-shortfall integrated. The overflow is also a stream (`sbr.overflow`) that can be
-wired onward, and `plant.mass_balance` counts it as an outflow when it is left
-unconnected, like the effluent. The holding volume is part of the SBR's state
-(`storage.<species>`, `storage.V`) and of its inventory in the mass balance.
-Its pump cuts out over the bottom 1 % of `storage_volume` and the overflow takes
-over in the top 1 %, so the level stays between them without a located event,
-and `jax.grad` flows through both.
+`storage_report` gives the holding volume's level, inflow, draw, overflow and
+shortfall. The overflow is also a stream (`sbr.overflow`) to wire onward; left
+unconnected, it is an outflow of `plant.mass_balance`. The holding volume is in
+the SBR's state (`storage.<species>`, `storage.V`). Its pump cuts out over the
+bottom 1 % of `storage_volume` and the overflow takes over in the top 1 %.
+
+A solve refuses a cycle that would overfill the tank, but cannot see one, and
+does not report it, where the inflow is known only during the solve: a
+`"storage"` SBR, or a `"continuous"` one fed by another unit. There, compare
+`sbr_plant.named_state(y)["sbr"]["V"]` with `full_volume` at the saved states `y`.
 
 For `feed="batch"`, write a fill-only influent as an expression of time (see
 [A feed that follows a pattern](influents.md#a-feed-that-follows-a-pattern)), for the
@@ -449,12 +451,10 @@ steps at the phase boundaries.
 An SBR sets its sludge age by wasting. A phase with `waste=True` draws
 `waste_flow` m³/d out of a `waste` port, at the concentration of the bottom of
 the tank: the mixed liquor when the tank is mixed, the settled blanket after a
-settle. `InterfaceSettling` puts the solids the clarified zone does not hold
-into the blanket, thickened at most `max_thickening` times the mixed liquor
-(default 3); `LayeredSettling` wastes its bottom layer. Both follow the decant:
-what it draws off the top is gone, so a waste after a decant of the whole
-clarified zone takes the tank's contents as they are. Without a waste phase
-the solids the decant leaves behind build up cycle after cycle.
+settle (`InterfaceSettling` thickens it at most `max_thickening` times, default 3;
+`LayeredSettling` wastes its bottom layer). A waste after a decant of the whole
+clarified zone takes the tank's contents as they are. Without a waste phase the
+solids the decant leaves behind build up cycle after cycle.
 
 ```python
 wasting = [SBRPhase("fill", 0.1, feed=True), SBRPhase("react", 0.3, kla=240.0),
