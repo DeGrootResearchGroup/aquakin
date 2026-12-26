@@ -962,10 +962,14 @@ class Plant:
                 self._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        for name, series in self._influents_added.items():
-            self.influents[name] = series.in_time_unit(time_unit)
-            self._influents_put[name] = self.influents[name]
-            record_influent(self, name)
+        # The plant keeps the converted influents, and its first solve may be inside
+        # a caller's jit: converted eagerly, they hold no value of that trace. A
+        # feed that is itself traced (a gradient by it) stays so.
+        with jax.ensure_compile_time_eval():
+            for name, series in self._influents_added.items():
+                self.influents[name] = series.in_time_unit(time_unit)
+                self._influents_put[name] = self.influents[name]
+                record_influent(self, name)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
