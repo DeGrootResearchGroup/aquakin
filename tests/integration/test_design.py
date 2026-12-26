@@ -239,6 +239,41 @@ def test_the_sludge_age_takes_joined_trains_whole_and_leaves_a_bypass_out(asm1):
     assert _srt_ports(bypassed, effluent_port="effmix.out")[0] == "effmix.out"
 
 
+def test_the_traced_effluent_stops_at_a_unit_with_a_state_and_refuses_a_mixed_inlet(asm1):
+    """Tracing the effluent back stops at the first unit with a state of its
+    own that is not a secondary clarifier: raw sewage settled in a primary
+    clarifier before it joins the treated effluent is untreated, so the treated inlet is the
+    activated-sludge effluent. An inlet that already mixes treated and
+    untreated streams (the joined trains with a bypass) has no single port
+    to stand for it, which is refused; ``evaluate`` notes it and reports no
+    sludge age rather than stopping."""
+    from aquakin.plant import MixerUnit
+    from aquakin.plant.design import activated_sludge_effluent
+    from aquakin.plant.primary_clarifier import PrimaryClarifier
+    from aquakin.plant.results import PlantSolution
+
+    held = _trains(asm1, trains=("a",))
+    held.add_unit(MixerUnit("final", ["treated", "held"], asm1))
+    held.add_unit(PrimaryClarifier("primary", asm1, volume=500.0))
+    held.add_influent("raw", InfluentSeries.constant(asm1, Q=100.0, SS=70.0, XS=200.0), to="primary")
+    held.connect("effmix.out", "final.treated")
+    held.connect("primary.effluent", "final.held")
+    assert activated_sludge_effluent(held, "final.out") == "effmix.out"
+
+    mixed = _trains(asm1, bypass=True)
+    mixed.add_unit(MixerUnit("final", ["all"], asm1))
+    mixed.connect("effmix.out", "final.all")
+    with pytest.raises(ValueError, match="'final.out' mixes activated sludge with untreated streams"):
+        activated_sludge_effluent(mixed, "final.out")
+
+    plant = _trains(asm1, bypass=True)
+    y0 = plant.initial_state()
+    sol = PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y0]), plant=plant, params=plant.default_parameters())
+    ev = plant.evaluate(sol)
+    assert "SRT" not in ev.sludge
+    assert any(n.startswith("sludge: the effluent 'effmix.out' mixes activated sludge") for n in ev.notes)
+
+
 @pytest.mark.parametrize("trains, bypass", [(("a", "b"), False), (("a",), True)])
 def test_evaluate_and_sludge_metrics_agree_with_the_sludge_age_by_hand(asm1, trains, bypass):
     """At a steady state, the sludge age both report is the tanks' solids over
@@ -617,6 +652,30 @@ def test_takacs_clarifier_blanket_counts_in_srt(asm1):
     assert m.solids_inventory == pytest.approx(inventory * 1e-3, rel=1e-9)
     reactor_only = m.mlss * m.reactor_volume / (wasted + effluent)
     assert 1.05 * reactor_only < m.SRT
+
+
+def test_a_thickener_on_the_wasted_sludge_does_not_count_in_srt(asm1):
+    """A Takács settler that thickens the wasted sludge holds solids that have
+    already left the system (#2014): the sludge age is the one worked by hand
+    from the reactors and the secondary clarifier alone. With the wastage
+    taken after the thickener instead, the thickener is inside the system and
+    its blanket counts."""
+    from aquakin.plant.takacs import TakacsClarifier
+
+    plant = _bsm1(asm1, use_takacs=True)
+    plant.add_unit(TakacsClarifier(name="thickener", model=asm1, area=50.0, height=3.0, underflow_Q=60.0))
+    plant.connect("underflow_split.waste", "thickener")
+    sol = _warm_solution(plant)
+    assert np.asarray(sol.unit_state("thickener")).sum() > 0.0
+    m = sludge_metrics(plant, sol, waste_port="underflow_split.waste")
+    assert pytest.approx(_srt_by_hand(plant, sol, asm1)[0], rel=1e-9) == m.SRT
+    inside = sludge_metrics(plant, sol, waste_port="thickener.underflow")
+    thickener = plant.units["thickener"]
+    blanket = sum(
+        thickener.solids_mass(s, plant._params_for_unit("thickener", sol.params))
+        for s in np.asarray(sol.unit_state("thickener"))
+    ) / 2  # the window mean of the two saves, by the trapezoid rule
+    assert inside.solids_inventory == pytest.approx(m.solids_inventory + float(blanket) * 1e-3, rel=1e-9)
 
 
 def test_a2o_srt_weighs_the_solids_by_their_itss_factors():

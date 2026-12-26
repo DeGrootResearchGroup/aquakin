@@ -95,7 +95,11 @@ an SBR through each phase switch however far apart the saved times are; a
 solution read back from files does so only when it was saved at least twice in
 every phase, and a note says when it was not. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with a digester also gets its methane and heating
+solids. The sludge age counts the solids in the reactors and in each settler
+they feed; a thickener on the wasted sludge holds solids that have already left,
+so it is not counted. Nor is a settler fed only from beyond the wastage whose
+sludge returns to the reactors (a reaeration loop): the streams are not traced
+that far. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.

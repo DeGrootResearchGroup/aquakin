@@ -450,13 +450,15 @@ def activated_sludge_effluent(plant, effluent: str) -> str:
     )
 
 
-def _reaches_activated_sludge(plant, conn, reactors, seen) -> bool | None:
+def _reaches_activated_sludge(plant, conn, reactors, seen, wastage=None) -> bool | None:
     """Whether the stream on ``conn`` comes from an activated-sludge reactor
     (``True``), from untreated flow only (``False``), or from both (``None``):
     traced back through stateless units (mixers, splitters, an ideal
-    clarifier) to the first unit with a state, or an influent."""
+    clarifier) to the first unit with a state, or an influent. Sludge that
+    has passed the ``wastage`` endpoint (``"unit.port"``) has left the
+    system, so a stream drawn from it counts as untreated."""
     source = conn.from_unit
-    if source is None:
+    if source is None or f"{source}.{conn.from_port}" == wastage:
         return False
     if source in reactors:
         return True
@@ -467,7 +469,7 @@ def _reaches_activated_sludge(plant, conn, reactors, seen) -> bool | None:
     # A feed from a unit already on this path closes a loop of stateless
     # units, which brings no flow of its own: it is left out.
     feeds = {
-        _reaches_activated_sludge(plant, c, reactors, seen)
+        _reaches_activated_sludge(plant, c, reactors, seen, wastage)
         for c in plant.connections
         if c.to_unit == source and c.from_unit not in seen
     }
@@ -476,6 +478,28 @@ def _reaches_activated_sludge(plant, conn, reactors, seen) -> bool | None:
     if feeds <= {False}:
         return False
     return None
+
+
+def _activated_sludge_settlers(plant, reactors, wastage: str) -> dict[str, SettledSolidsUnit]:
+    """The settlers whose sludge blanket is part of the activated-sludge
+    inventory: every stateful :class:`SettledSolidsUnit` save one whose feed
+    reaches no activated-sludge reactor without first passing the ``wastage``
+    endpoint (a thickener on the wasted sludge, whose solids have already
+    left the system). A settler fed from both sides counts. Whether sludge
+    drawn beyond the wastage comes back to the reactors (a reaeration loop)
+    is not traced: a settler fed only from beyond it is left out."""
+    reactors = set(reactors)
+    return {
+        name: unit
+        for name, unit in plant.units.items()
+        if unit.state_size > 0
+        and isinstance(unit, SettledSolidsUnit)
+        and any(
+            _reaches_activated_sludge(plant, c, reactors, {name}, wastage) is not False
+            for c in plant.connections
+            if c.to_unit == name
+        )
+    }
 
 
 def _reactor_units(plant, explicit):
@@ -648,22 +672,19 @@ def sludge_metrics(
         X = solution.unit_state(name)  # (n_t, n_species)
         reactor_solids = reactor_solids + model_tss_grams(X, model) * volumes[name]
 
+    eff_port, w_port = _srt_ports(plant, effluent_port, waste_port)
     clarifier_solids = jnp.zeros_like(t)
-    for name, unit in plant.units.items():
-        # Any stateful separator that can report its sludge blanket (the Takács
-        # clarifier); the stateless IdealClarifier holds ~0 inventory.
-        if isinstance(unit, SettledSolidsUnit) and unit.state_size > 0:
-            states = solution.unit_state(name)  # (n_t, state_size)
-            params_unit = plant._params_for_unit(name, params_full)
-            solids = jax.vmap(lambda s, u=unit, p=params_unit: u.solids_mass(s, p))(states)
-            clarifier_solids = clarifier_solids + solids
+    for name, unit in _activated_sludge_settlers(plant, reactors, w_port).items():
+        states = solution.unit_state(name)  # (n_t, state_size)
+        params_unit = plant._params_for_unit(name, params_full)
+        solids = jax.vmap(lambda s, u=unit, p=params_unit: u.solids_mass(s, p))(states)
+        clarifier_solids = clarifier_solids + solids
 
     system_solids = reactor_solids + clarifier_solids  # (n_t,) g
     inventory_mean = float(time_average(system_solids, t))  # g
     reactor_solids_mean = float(time_average(reactor_solids, t))  # g
 
     # ----- Solids leaving via wastage + effluent (g/d). -----
-    eff_port, w_port = _srt_ports(plant, effluent_port, waste_port)
     eff = plant.stream(solution, eff_port, params_full)
     waste = plant.stream(solution, w_port, params_full)
     # The flows are per the plant's clock; every rate below is per day.
