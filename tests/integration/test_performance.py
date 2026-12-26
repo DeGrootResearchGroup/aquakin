@@ -705,6 +705,8 @@ def test_a_load_and_its_limit_are_per_day_on_any_clock(on_two_clocks, asm1, peri
         assert [r.passed for r in ev.compliance] == [False, False]
         assert {r.unit for r in ev.compliance} == {"kg_COD/d"}
         assert {r.periods for r in ev.compliance} == {1 if period is None else 2}
+        noted = [n for n in ev.notes if n.startswith("limits: a load limit is read per day")]
+        assert len(noted) == (per_day != 1.0)
 
 
 def test_a_sum_of_different_units_has_no_load(on_two_clocks):

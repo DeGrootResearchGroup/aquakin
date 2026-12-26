@@ -627,6 +627,11 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
     solution = run.solution if isinstance(run, _SolvedRun) else None
     run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
+    clock = run.plant.time_unit
+    if clock not in (None, "d") and any(limit.basis == "load" for limit in settings.limits):
+        run.ev.notes.append(
+            f"limits: a load limit is read per day, not per the plant's clock ({clock!r})"
+        )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:

@@ -209,6 +209,20 @@ def test_a_load_has_no_unit_when_the_flow_has_none():
     assert found["streams"] == {"out": {"flow_weighted": {"SNH": 25.0}, "load": {"SNH": 5000.0}}}
 
 
+def test_a_saved_load_is_per_day_on_any_clock():
+    """The flow's unit says its clock; the same water on an hour clock is one load."""
+    from aquakin.plant.saved.statistics import table_statistics
+
+    for clock, per_day in (("d", 1.0), ("h", 24.0)):
+        units = {"SNH": "g_N/m³", "Q": f"m³/{clock}"}
+        entry = {"groups": {"out": ["SNH", "Q"]}, "units": {"out": units}}
+        values = {"out.SNH": np.array([10.0, 30.0]), "out.Q": np.array([100.0, 300.0]) / per_day}
+        times = np.array([0.0, 10.0]) * per_day
+        found = table_statistics(times, values, entry, ["out.SNH"])["streams"]["out"]
+        assert found["load"]["SNH"] == pytest.approx(5000.0)
+        assert found["load_units"] == {"SNH": "g_N/d"}
+
+
 @pytest.mark.parametrize("style", ["standard", "excel-comma-decimal"])
 def test_a_one_column_table_holding_a_separator_reads_back(tmp_path, style):
     """A ``;`` in a column name or a text cell of a one-data-column table is not
