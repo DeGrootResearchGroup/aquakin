@@ -18,12 +18,23 @@ species' largest value on the outlet.
 
 A kind with no material outlet (a controller, a sensor, a recorded signal)
 has nothing to compare here.
+
+**What surrounds a solve** (#1985, step 1): the reactors, fits and their
+uncertainty, information and design, sensitivities, evaluations, balances,
+result files and studies. :mod:`tests.unit_cases` holds a case for each, on one
+small problem (:mod:`tests.unit_systems`), and each is run on the problem written
+per day and in hours two or three ways: the times given in hours, the model
+written per hour, the plant on an hour clock. Every public function and method has a
+case, a test elsewhere, or a written reason, so a new one without fails.
 """
+
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests import unit_cases
 from tests.one_unit_plants import (
     PULSE,
     T_END,
@@ -34,6 +45,7 @@ from tests.one_unit_plants import (
     settings_on_clock,
     time_power,
 )
+from tests.unit_systems import DAY, HOUR_CALL, HOUR_MODEL, HOUR_PLANT
 
 #: Hours per day: the second clock.
 FACTOR = 24.0
@@ -122,3 +134,56 @@ def test_a_day_and_an_hour_clock_give_the_same_outlets(kind):
             np.testing.assert_allclose(
                 np.asarray(h.T), np.asarray(d.T), rtol=RTOL, err_msg=f"{kind}: {outlet} T"
             )
+
+
+# --- what surrounds a solve -----------------------------------------------------
+
+#: Agreement of a case on two clocks, relative to each figure's largest value:
+#: three decades above the ``rtol`` of ``1e-9`` its solves are given (two for
+#: the activated-sludge plant's ``1e-8``).
+CASE_RTOL = 1e-6
+
+
+def _hour_systems(case):
+    """The systems on an hour clock that write the case another way than days do."""
+    systems = [HOUR_CALL] if not case.native else []
+    systems += [HOUR_MODEL] + ([HOUR_PLANT] if case.plant else [])
+    return [s for s in systems if case.day_plant is None or s.clock == "d"]
+
+
+@pytest.mark.parametrize(
+    ("name", "system"),
+    [
+        pytest.param(name, s, id=f"{name}-{s.name}", marks=[pytest.mark.slow] if case.slow else [])
+        for name, case in unit_cases.CASES.items()
+        for s in _hour_systems(case)
+    ],
+)
+def test_a_calculation_gives_the_same_answer_on_an_hour_clock(name, system):
+    day, hour = unit_cases.answer(name, DAY), unit_cases.answer(name, system)
+    assert hour.keys() == day.keys()
+    for figure, expected in day.items():
+        if isinstance(expected, (str, bool, type(None))):
+            assert hour[figure] == expected, figure
+            continue
+        size = np.max(np.abs(np.nan_to_num(np.asarray(expected, dtype=float))), initial=0.0)
+        np.testing.assert_allclose(
+            np.asarray(hour[figure], dtype=float), np.asarray(expected, dtype=float), rtol=0,
+            atol=CASE_RTOL * size, err_msg=f"{name}: {figure}")
+
+
+def test_every_public_calculation_has_a_case_or_a_reason():
+    """A public function or method with no case, no test elsewhere and no reason is
+    named here, and so is an entry whose name or test no longer exists."""
+    names = set(unit_cases.public_calculations())
+    cases = {c.partition(" (")[0] for case in unit_cases.CASES.values() for c in case.covers}
+    reasons = [n for listed in unit_cases.REASONS.values() for n in listed.split()]
+    listed = [*reasons, *unit_cases.ELSEWHERE, *unit_cases.OPEN]
+    assert sorted(names - cases - set(listed)) == []
+    assert sorted(set(listed) - names) == [], "listed, but not public"
+    assert sorted(set(listed) & cases) == [], "has a case, so it needs no reason"
+    assert len(listed) == len(set(listed)), "listed twice"
+    tests = Path(__file__).parents[1]
+    for test in unit_cases.ELSEWHERE.values():
+        file, _, function = test.partition("::")
+        assert f"def {function}(" in (tests / file).read_text(encoding="utf-8"), test

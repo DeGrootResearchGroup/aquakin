@@ -10,7 +10,10 @@ compare. A case names the public calculations it covers, so
 
 from __future__ import annotations
 
+import copy
+import inspect
 import tempfile
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
@@ -21,20 +24,28 @@ import numpy as np
 import yaml
 
 import aquakin
+import aquakin.study
 from aquakin.core.phases import particulate_species
 from aquakin.plant import (
     CSTRUnit,
     IdealClarifier,
     InfluentExpression,
+    InterfaceSettling,
     Plant,
     PlantObservable,
     PlantSensitivitySettings,
+    SBRPhase,
+    SBRUnit,
     SensorSet,
+    StreamSeries,
     plant_fisher_information,
+    plant_profile_likelihood,
     plant_rank_sensor_sets,
+    storage_report,
 )
 from aquakin.study import read_results, run_study
 from aquakin.utils.unit_convert import conversion_factor
+from tests.model_variants import compiled
 from tests.unit_systems import DAYS, FREE, START, T_RUN, TRUE, UnitSystem
 
 
@@ -55,6 +66,8 @@ class Case:
         Whether the case solves a plant, which has a clock of its own.
     day_plant : str or None
         Why the case holds only for a plant on a day clock.
+    slow : bool
+        Whether it runs in the slow tier only.
     """
 
     run: Callable
@@ -62,19 +75,27 @@ class Case:
     native: bool
     plant: bool
     day_plant: str | None
+    slow: bool
 
 
 CASES: dict[str, Case] = {}
 
 
-def case(*covers: str, native: bool = False, plant: bool = False, day_plant: str | None = None):
+def case(*covers: str, native: bool = False, plant: bool = False, day_plant: str | None = None,
+         slow: bool = False):
     """Register a case under its function's name."""
 
     def register(f):
-        CASES[f.__name__] = Case(f, covers, native, plant, day_plant)
+        CASES[f.__name__] = Case(f, covers, native, plant, day_plant, slow)
         return f
 
     return register
+
+
+@cache
+def answer(name: str, system: UnitSystem) -> dict:
+    """What case ``name`` answers on ``system``, computed once."""
+    return CASES[name].run(system)
 
 
 TIGHT = aquakin.SolverSettings(rtol=1e-9, atol=1e-10)
@@ -266,10 +287,14 @@ def _experiment(s, days=DAYS, start=START):
                               observed_species=OBSERVED, **s.in_unit)
 
 
-@case("fisher_information", "FisherInformation.std")
+@case("fisher_information", "FisherInformation.std", "FisherInformation.covariance",
+      "FisherInformation.physical", "FisherInformation.relative_std")
 def fisher(s):
     fim = aquakin.fisher_information(_batch(s), _experiment(s), FREE, params=s.params())
-    return {"matrix": fim.matrix / s.native_per_day**2, "std": [s.per_day_of(fim.std()[n]) for n in FREE]}
+    return {"matrix": fim.matrix / s.native_per_day**2, "std": [s.per_day_of(fim.std()[n]) for n in FREE],
+            "relative": [fim.relative_std()[n] for n in FREE],
+            "covariance": np.asarray(fim.covariance()) * s.native_per_day**2,
+            "physical": np.asarray(fim.physical()) / s.native_per_day**2}
 
 
 @case("rank_experiments")
@@ -281,12 +306,88 @@ def ranked_experiments(s):
     return {"order": [c.index for c in ranked], "value": [c.value - unit for c in ranked]}
 
 
-@case("optimize_experiment")
-def optimal_times(s):
-    best = aquakin.optimize_experiment(
-        _batch(s), _experiment(s, (0.3, 0.9)), FREE, params=s.params(),
-        time_bounds=(float(s.times(0.05)), float(s.times(2.0))), min_spacing=float(s.times(0.1)))
-    return {"times": np.asarray(best.experiments[0].t_obs) / s.per_day, "value": best.value}
+@case("BatchReactor.solve (events)", "solve_with_events")
+def batch_events(s):
+    """A dose at a time, and one each time S falls through a level."""
+    dose = aquakin.Event(at_times=[float(s.times(0.2))], apply=lambda t, C, p: C.at[1].add(3.0))
+    refill = aquakin.Event(cond_fn=lambda t, C, p: C[0] - 15.0, direction=-1, name="refill",
+                           apply=lambda t, C, p: C.at[0].add(12.0))
+    sol = _batch(s).solve(C0, _span(s), t_eval=jnp.asarray(s.times(DAYS)), params=s.params(),
+                          events=[dose, refill], **s.in_unit)
+    return {"C": sol.C, "log": [float(t) / s.per_day for t, _name in sol.events_log]}
+
+
+@case("CompiledModel.dCdt", "CompiledModel.rates", native=True)
+def reaction_term(s):
+    fields = s.conditions.fields
+    return {"dCdt": s.per_day_of(s.model.dCdt(C0, s.params(), fields, 0)),
+            "rates": s.per_day_of(s.model.rates(C0, s.params(), fields, 0))}
+
+
+@case("time_average", "t10_from_rtd", "fit_dispersion", "fit_tanks_in_series")
+def residence_times(s):
+    """Read from a tracer curve whose times are in the call's unit."""
+    days = np.linspace(0.0, 4.0, 400)
+    tau = 1.0 / 3.0
+    curve = days**2 * np.exp(-days / tau) / (2.0 * tau**3)  # three tanks in series, 1 d
+    t = jnp.asarray(s.times(days))
+    return {"t10": aquakin.t10_from_rtd(t, curve) / s.per_day,
+            "average": aquakin.time_average(jnp.asarray(curve), t),
+            "dispersion": aquakin.fit_dispersion(t, curve),
+            "tanks": aquakin.fit_tanks_in_series(t, curve)}
+
+
+@case("fit", slow=True)
+def deprecated_fit(s):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)  # what the case is about
+        f = aquakin.fit(_batch(s), C0, _data(), s.times(DAYS), FREE,
+                        initial_params=s.params(1.8, 0.35), observed_species=OBSERVED, **s.in_unit)
+    return {"loss": f.loss}
+
+
+@case("sample_posterior", slow=True)
+def posterior(s):
+    draws = aquakin.sample_posterior(
+        _fit(s), _batch(s), config=aquakin.SamplerConfig(n_chains=2, n_warmup=100, n_draws=100, seed=2))
+    return {"mean": [s.per_day_of(np.mean(draws.params_named[n])) for n in FREE],
+            "std": [s.per_day_of(np.std(draws.params_named[n])) for n in FREE]}
+
+
+@cache
+def _rival(s: UnitSystem):
+    """The same experiment on a model with another saturation constant, fitted."""
+    data = copy.deepcopy(s.model_data)
+    data["model"]["name"] = "rival"
+    data["reactions"][0]["parameters"]["K_S"]["value"] = 40.0
+    model = compiled(data)
+    reactor = aquakin.BatchReactor(model, s.conditions, settings=TIGHT)
+    fitted = aquakin.calibrate(
+        reactor, C0, _data(), s.times(DAYS), FREE, laplace=True,
+        initial_params=model.parameter_values(dict(zip(FREE, (s.rate(4.0), s.rate(0.4)), strict=True))),
+        optimizer=aquakin.OptimizerConfig(tol=1e-10), **_FIT, **s.in_unit)
+    return reactor, fitted
+
+
+@case("rank_discrimination", "optimize_discrimination", slow=True)
+def discrimination(s):
+    mine, rival = (_batch(s), _fit(s)), _rival(s)
+    candidates = [_experiment(s, DAYS * f) for f in (0.3, 1.0)]
+    ranked = aquakin.rank_discrimination(mine, rival, candidates)
+    best = aquakin.optimize_discrimination(
+        mine, rival, _experiment(s, (0.3, 0.9)),
+        design=aquakin.DesignConfig(time_bounds=(float(s.times(0.05)), float(s.times(2.0))),
+                                    min_spacing=float(s.times(0.1))))
+    return {"order": [c.index for c in ranked], "value": [c.value for c in ranked],
+            "times": np.asarray(best.experiments[0].t_obs) / s.per_day, "best": best.value}
+
+
+@case("compare_models", slow=True)
+def compared_models(s):
+    one = aquakin.calibrate(_batch(s), C0, _data(), s.times(DAYS), FREE[:1],
+                            initial_params=s.params(1.5, TRUE[1]), laplace=True, **_FIT, **s.in_unit)
+    table = aquakin.compare_models({"two": _fit(s), "one": one})
+    return {"delta": [table.delta[n] for n in ("two", "one")]}
 
 
 # --- a plant of one tank --------------------------------------------------------
@@ -398,6 +499,59 @@ def plant_information(s):
     unit = 2.0 * len(FREE) * np.log(s.native_per_day)
     return {"matrix": fim.matrix / s.native_per_day**2, "order": [c.index for c in ranked],
             "value": [c.value - unit for c in ranked]}
+
+
+@case("Plant.solve (events)", plant=True)
+def plant_events(s):
+    dose = aquakin.Event(at_times=[float(s.plant_times(0.2))], name="dose",
+                         apply=lambda t, y, p: y.at[1].add(3.0))
+    sol = _tank(s).solve(**_window(s), params=_plant_params(s), events=[dose], **_SOLVE, **s.in_unit)
+    return {"C": sol.state}
+
+
+@case("plant_profile_likelihood", native=True, plant=True, slow=True)
+def plant_profile(s):
+    mu, _b = _names(s)
+    p = plant_profile_likelihood(
+        _tank(s), _data(), s.plant_native(DAYS), _names(s), profile_param=mu,
+        grid=np.asarray([s.rate(v) for v in (1.5, 1.8, 2.1)]), observables=TANK, sigma=np.array(SIGMA),
+        t_span=(0.0, float(s.plant_native(DAYS[-1]))), params=_plant_params(s), y0=jnp.asarray(START))
+    return {"loss": p.loss, "mle": s.per_day_of(p.mle)}
+
+
+def _ranges(s):
+    return jnp.asarray([[s.rate(0.8 * v), s.rate(1.2 * v)] for v in TRUE])
+
+
+@case("Plant.dynamic_dgsm", "Plant.steady_state_dgsm", native=True, plant=True, slow=True)
+def plant_screens(s):
+    window = dict(t_span=(0.0, float(s.plant_native(1.5))), t_eval=jnp.asarray(s.plant_native(DAYS)))
+    kw = dict(wrt=_names(s), n_samples=8, seed=1)
+    moving = _tank(s).dynamic_dgsm(_ranges(s), output_fn=lambda sol: _outlet(sol)[-1:], **window, **kw)
+    steady = _tank(s).steady_state_dgsm(_ranges(s), output_fn=lambda y: y[:1], tol=1e-10, **kw)
+    return {"moving": moving.sobol_total_bound, "steady": steady.sobol_total_bound}
+
+
+@case("storage_report", plant=True)
+def storage_volume(s):
+    """A batch reactor fed from a holding volume that overflows at first."""
+    clock = s.written
+    p = Plant("batch_fed", time_unit=clock.clock)
+    phases = [SBRPhase(name, float(clock.plant_native(d)), **kw) for name, d, kw in (
+        ("fill", 0.1, {"feed": True}), ("react", 0.2, {}), ("settle", 0.05, {"settle": True}),
+        ("decant", 0.05, {"decant": True}))]
+    settling = InterfaceSettling(clock.plant_rate(40.0), area=10.0, remix_rate=clock.plant_rate(600.0))
+    p.add_unit(SBRUnit("sbr", clock.model, phases, full_volume=30.0, feed_flow=clock.plant_rate(150.0),
+                       decant_flow=clock.plant_rate(300.0), settling=settling, conditions={"T": T_RUN},
+                       feed="storage", storage_volume=12.0))
+    _feed_to(clock, p, clock.model, "sbr.feed", 60.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
+    days = np.linspace(0.0, 1.2, 25)
+    sol = p.solve((0.0, float(s.plant_times(1.2))), t_eval=jnp.asarray(s.plant_times(days)),
+                  rtol=1e-9, **s.in_unit)
+    r = storage_report(p, sol, "sbr")
+    flows = {k: getattr(r, k) * s.plant_per_day for k in ("inflow", "draw", "overflow", "shortfall")}
+    return {"level": r.level, "t": np.asarray(r.t) / s.plant_per_day, **flows,
+            "overflow_volume": r.overflow_volume, "shortfall_volume": r.shortfall_volume}
 
 
 # --- a plant of activated sludge, and what is read from its solve ------------------
@@ -539,8 +693,7 @@ def _per(unit):
     return {"d": 1.0, "h": 24.0}[unit]
 
 
-@case("PlantSolution.to_csv", "PlantSolution.save", "load_results", "StreamSeries.to_csv",
-      plant=True)
+@case("PlantSolution.to_csv", "PlantSolution.save", "load_results", plant=True)
 def result_files(s):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -551,6 +704,8 @@ def result_files(s):
         found = {}
         for head, column in zip(heads, rows.T, strict=True):
             name, _, unit = head.rstrip("]").partition(" [")
+            if name == "Q":
+                continue  # written with no unit (#1990)
             fixed = {"h": "d", "d": "d"}.get(unit, unit.replace("/h", "/d"))
             found[name] = column * (conversion_factor(unit, fixed) or 1.0)
             found[f"{name} unit"] = fixed
@@ -565,7 +720,7 @@ def _saved_and_read(s, folder):
     return np.asarray(table["t"]) / float(s.plant_times(1.0)), np.asarray(table["columns"]["r1.SNH"])
 
 
-@case("Plant.to_spec", "Plant.from_spec", plant=True, native=True)
+@case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True)
 def flowsheet(s):
     p = _sludge(UnitSystem("spec", plant_unit=s.clock))  # a spec names a shipped model
     with tempfile.TemporaryDirectory() as tmp:
@@ -653,3 +808,138 @@ def study_simulate(s):
     cols = {k.rpartition(".")[2]: np.asarray(v) for k, v in table["columns"].items()}
     cols["Q"] = cols["Q"] * s.plant_per_day
     return {"t": np.asarray(table["t"]) / s.plant_per_day, **cols}
+
+
+@case("run_study (profile)", plant=True, slow=True)
+def study_profile(s):
+    out = _study(s, "profile", kind="profile", free=_names(s), observables=_CHANNELS, data="data.csv",
+                 sigma=list(SIGMA), use_priors=False, parameters=_start(s), profile=_names(s)[0],
+                 grid=[float(s.rate(v)) for v in (1.5, 1.8, 2.1)],
+                 table=("t,effluent.S,effluent.NH", s.plant_times(DAYS)))
+    return {"mle": s.per_day_of(_read_yaml(out / "profile.yaml")["mle"])}
+
+
+# --- the public names -------------------------------------------------------------
+
+#: The classes whose public methods are calculations of their own.
+CLASSES = (
+    aquakin.BatchReactor, aquakin.PlugFlowReactor, aquakin.DispersedFlowReactor,
+    aquakin.TanksInSeries, aquakin.BiofilmReactor, aquakin.ParticleTrackReactor,
+    aquakin.CFDReactor, aquakin.BatchSolution, aquakin.CalibrationResult,
+    aquakin.FisherInformation, aquakin.InfluentSeries, InfluentExpression, aquakin.PlantEvaluation,
+    aquakin.CompiledModel, Plant, aquakin.PlantSolution, StreamSeries, aquakin.SavedResults,
+)
+
+
+def public_calculations() -> list[str]:
+    """Every public function by name, and every public method of :data:`CLASSES`
+    as ``Class.method``, read from the package."""
+    names = {n for package in (aquakin, aquakin.plant, aquakin.study) for n in package.__all__
+             if callable(f := getattr(package, n)) and not inspect.isclass(f)}
+    for cls in CLASSES:
+        names |= {f"{cls.__name__}.{n}" for n, f in inspect.getmembers(cls, callable)
+                  if not n.startswith("_")}
+    return sorted(names)
+
+
+#: Tests of a public name's units that are written elsewhere, by name.
+ELSEWHERE = {
+    "Plant.digester_gas": "integration/test_headspace_digester.py::"
+                          "test_digester_gas_is_per_day_on_a_plant_in_hours",
+    "direct_n2o_emission": "unit/test_aeration_stripping.py::"
+                           "test_direct_n2o_emission_is_per_day_whatever_the_plant_clock",
+    "design_summary": "unit/test_rate_helpers_time_unit.py::test_design_summary_reports_the_kla_per_day",
+    "size_activated_sludge": "integration/test_design.py::test_hrt_days_equivalent_to_hours",
+    "evaluate_bsm2": "integration/test_bsm2_evaluation.py::"
+                     "test_time_unit_override_leaves_bsm2_metrics_unchanged",
+    "uv_dose": "unit/test_plant_time_unit.py::test_uv_exposure_is_in_seconds_on_any_clock",
+    "Plant.add_influent": "unit/test_plant_time_unit.py::test_influents_are_put_on_the_plant_clock",
+    "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
+                                   "test_influent_converts_amounts_and_times",
+    "read_influent_table": "integration/test_spec_influent_clock.py::"
+                           "test_a_table_feed_keeps_its_file_and_says_its_clock",
+    "write_influent_table": "integration/test_spec_influent_clock.py::"
+                            "test_a_table_feed_keeps_its_file_and_says_its_clock",
+    "read_signal_record": "integration/test_recorded_signal.py::"
+                          "test_a_records_time_unit_is_read_written_and_checked",
+    "write_signal_record": "integration/test_recorded_signal.py::"
+                           "test_a_records_time_unit_is_read_written_and_checked",
+    **dict.fromkeys(
+        ["blower_airflow_total", "heating_energy", "pumping_energy_bsm2",
+         "required_airflow", "carbon_mass"],
+        "unit/test_rate_helpers_time_unit.py::test_a_rate_per_hour_gives_the_per_day_result"),
+}
+
+
+#: Public names no unit system can change the answer of, or none of its own, by why.
+REASONS = {
+    "lists, looks up or describes; no number of its own": """
+        BatchSolution.units_named CompiledModel.description_of CompiledModel.summary
+        CompiledModel.to_latex CompiledModel.units_of DispersedFlowReactor.at TanksInSeries.at
+        Plant.activated_sludge_reactors Plant.check Plant.colored_jacobian_decision
+        Plant.effluent_stream Plant.list_ports Plant.list_species Plant.list_streams
+        Plant.list_units Plant.parameter_index Plant.parameter_names Plant.state_names
+        PlantEvaluation.units PlantSolution.available_streams StreamSeries.units_named
+        channel_name parameter_sets parse_measure parse_rate_expression parse_units plant_roles
+        registered_rate_functions units_coverage units_match InfluentExpression.flow_varies
+        InfluentSeries.flow_varies InfluentExpression.check_temperature_scale
+        InfluentExpression.recheck InfluentSeries.recheck conversion_factor""",
+    "builds, wires or changes an object; what it makes is solved by the cases": """
+        CompiledModel.composition CompiledModel.condition_defaults CompiledModel.default_concentrations
+        CompiledModel.default_conditions CompiledModel.default_parameters CompiledModel.concentrations
+        CompiledModel.influent CompiledModel.parameter_values InfluentSeries.constant Plant.add_unit
+        Plant.connect Plant.default_parameters Plant.initial_state Plant.parameter_values
+        Plant.register_stream Plant.remove_influent Plant.set_temperature Plant.set_temperature_model
+        Plant.state_from_named Plant.named_state Plant.states_by_unit a2o_influent a2o_warm_start
+        build_a2o clear_model_cache compile_model compile_time_expression composition_expression
+        forward_adjoint load_model load_model_from_file register_rate_function""",
+    "reads a solution or stream a case compares": """
+        BatchSolution.C_named BatchSolution.C_named_many BatchSolution.final_named
+        InfluentExpression.at InfluentSeries.at InfluentExpression.in_time_unit
+        InfluentExpression.switch_times Plant.outputs_at Plant.signals_at PlantSolution.C_named
+        PlantSolution.C_named_many PlantSolution.stream PlantSolution.unit_state StreamSeries.C_named
+        StreamSeries.C_named_many StreamSeries.final_named StreamSeries.to_dataframe
+        PlantSolution.to_dataframe BatchSolution.to_csv BatchSolution.to_dataframe SavedResults.read""",
+    "one evaluation of what a case solves, or the same code as a case": """
+        CompiledModel.atol CompiledModel.compute_stoich CompiledModel.petersen_matrix
+        CompiledModel.precipitation_equilibrium check_finite_gradient
+        BatchReactor.check_gradient_finite BiofilmReactor.check_gradient_finite
+        DispersedFlowReactor.check_gradient_finite ParticleTrackReactor.check_gradient_finite
+        PlugFlowReactor.check_gradient_finite TanksInSeries.check_gradient_finite
+        PlugFlowReactor.solve_sensitivity DispersedFlowReactor.solve_sensitivity
+        TanksInSeries.solve_sensitivity Plant.sample_posterior""",
+    "works on the caller's own function or arrays, whose units it never learns": """
+        dgsm sobol_indices sobol_indices_cost monte_carlo compare_scenarios design_from_candidates
+        optimize_design esdirk_adjoint_solve esdirk_adjoint_trajectory implicit_euler_adjoint_solve
+        fisher_information_from_fn ptc_forward kpi_comparison""",
+    "contents and concentrations only: no time in it": """
+        canonical_content composition_table derived_BOD derived_COD derived_TKN derived_TSS
+        fractionate characterize_influent CompiledModel.check_conservation CompiledModel.check_nitrogen
+        CompiledModel.check_units Plant.check_units check_conservation check_nitrogen
+        check_model_units oxygen_saturation t10_from_baffling ct_log_removal uv_log_inactivation""",
+    "takes and gives fixed units, which its documentation states": """
+        blower_power_kw co2e_from_energy methane_to_co2e n2o_n_to_co2e operational_cost_index
+        operational_cost_index_bsm2 stripped_n2o ct_value""",
+    "draws; tests/unit/test_plant_charts.py checks its labels": """
+        BatchSolution.plot PlantSolution.plot StreamSeries.plot comparison_chart compliance_chart
+        stream_chart study_charts""",
+    "manages files of a project, or writes what it is given": """
+        cancel_study check_spec check_study copy_study create_study delete_study estimate_results
+        freeze_study list_studies load_spec_file load_study new_project plant_choices preview_table
+        project_settings project_templates read_matrix read_named_values read_study read_table
+        read_trajectory read_noise_record write_noise_record rename_study set_csv_style
+        simulation_study spec_changes spec_fingerprint spec_inputs study_form study_comparison
+        unfreeze_study update_study write_matrix write_named_values write_spec write_table
+        write_trajectory""",
+}
+
+#: What fails today, or cannot run yet, by the issue that says why.
+OPEN = {
+    "optimize_experiment": 1989,
+    "read_influent_csv": 1990,
+    "StreamSeries.to_csv": 1990,
+    "BiofilmReactor.solve": 1917,
+    "BiofilmReactor.solve_sensitivity": 1917,
+    "BiofilmReactor.steady_state": 1917,
+    "CalibrationResult.predictive_band": 1971,
+}
