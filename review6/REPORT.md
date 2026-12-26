@@ -89,12 +89,20 @@ and one break git does not report (#1999).
 
 ## G. Not covered
 
-- Rain and storm BSM2 runs; `sample_posterior` on 0.6.0 against the base.
+- `sample_posterior` on 0.6.0 against the base.
 - Profile, Fisher, ranking and posterior studies on an SBR.
 - Mass balance with events beyond the cases run by hand; heat balance on disinfection units.
-- Interfaces between models other than `asm1` and `adm1`; seconds clocks on a compiled plant.
+- Seconds clocks on a compiled plant.
 - The search for code written for one kind of unit was by reading; only suspicious places were run.
 - Units of measure were left to #1985.
+
+## I. Found after this report was first written
+
+- Reverse-mode gradients wrong by orders of magnitude when an input changes gradually and late (#2097); also in 0.6.0.
+- `ASM1toADM1` built on another model than the plant's reads the wrong nitrogen content (#2103).
+- BSM1 and BSM2 leave the change in stored solids out of the sludge production and the OCI (#2095): 5.6 % in rain.
+- BSM1 against the published weeks (Alex et al. 2008): the EQI of today's defaults is within 0.3 % in all six; 0.6.0's was 9 to 18 % low.
+- Rain and storm on both versions: no regression in BSM2; BSM1 moves by its documented parameter set.
 
 ## H. Looked at and dismissed
 
