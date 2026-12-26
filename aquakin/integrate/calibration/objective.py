@@ -375,10 +375,11 @@ def _build_objective(
     )
 
 
-def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0):
+def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0, *, stable=True):
     """Evaluate the gradient / Jacobian once at the start point and fail loudly
     (with the remedy) if it is non-finite -- a stiff reverse-mode adjoint
-    overflowing -- rather than letting the optimizer wander on NaNs."""
+    overflowing -- rather than letting the optimizer wander on NaNs. ``stable``
+    says whether the fitted object takes the stable adjoint, which is then advised."""
     jac_j = bundle.jac_j
     assert cfg.optimizer != "gauss_newton" or jac_j is not None, "built for gauss_newton"
     try:
@@ -409,11 +410,11 @@ def _check_start_gradient(cfg: _FitConfig, bundle: _ObjectiveBundle, theta0):
             "and parameter ranges."
         )
     else:
-        # Both remedies serve a reactor and a plant fit.
+        offer = f"{STABLE_REVERSE_DIFF} (cap-free reverse-mode, handled internally), or "
         remedy = (
-            f"Pass {STABLE_REVERSE_DIFF} (cap-free reverse-mode, handled "
-            f"internally), or {GAUSS_NEWTON_OPTIMIZER} with "
+            f"Pass {offer if stable else ''}{GAUSS_NEWTON_OPTIMIZER} with "
             f"{FORWARD_THROUGH_SOLVE_DIFF} (forward-mode, finite through a stiff "
-            "solve). Neither needs diffrax or a dtmax cap in your code."
+            f"solve). {'Neither' if stable else 'It'} needs {'' if stable else 'no '}diffrax "
+            "or a dtmax cap in your code."
         )
     check_finite_gradient(probe, what="calibration gradient", remedy=remedy)

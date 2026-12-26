@@ -715,8 +715,8 @@ class GradientCheckMixin(SolverAttributes):
                 f"reactor with a dtmax cap ({DTMAX_REACTOR_SETTINGS}, a small "
                 "multiple of the fastest reaction timescale), "
                 "or differentiate in forward mode (jax.jacfwd): "
-                f"{FORWARD_REACTOR_REMEDY}. aquakin.calibrate (cap-free with "
-                f"{STABLE_REVERSE_DIFF}) and aquakin.sensitivity (with "
+                f"{FORWARD_REACTOR_REMEDY}. aquakin.calibrate (cap-free for a "
+                f"BatchReactor with {STABLE_REVERSE_DIFF}) and aquakin.sensitivity (with "
                 f"{FORWARD_DIFF}) handle this for you."
             )
         else:

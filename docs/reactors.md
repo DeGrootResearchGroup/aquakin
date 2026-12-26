@@ -144,6 +144,13 @@ The conditions passed here are the pH gradient built above: a
 `SpatialConditions` with `n_points` locations describes a temperature or pH
 that changes down the channel.
 
+To fit rate constants to a profile, note that plug flow under the same conditions all
+along the reactor is a batch in residence time: fit a `BatchReactor` with
+`t_obs = position / velocity` (`aquakin.calibrate` also takes the plug-flow reactor
+itself with `diff=aquakin.DifferentiationConfig(method="stable")`, and reads `t_obs`
+the same way). It refuses one whose conditions change along it: differentiate
+`reactor.solve` in a loss of your own.
+
 ## Dispersed flow and tanks in series (non-ideal 1-D)
 
 Real contactors, columns and channels fall between plug flow and a stirred
