@@ -40,8 +40,9 @@ plant passes into :meth:`flow_outputs` when resolving the flow network.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.plant._constants import check_positive
@@ -62,40 +63,57 @@ _EPS_V = 1e-9  # guard the 1/V mixing term
 STORAGE_BAND = 0.01
 
 
-def limited_release(level, cut_out, band, demand, supply):
+def limited_release(level, cut_out, band, demand, supply, refills: bool = False):
     """A release that cannot drain a holding volume below its lower limit.
 
-    Above ``cut_out + band`` the pump delivers ``demand``; at ``cut_out`` it
-    delivers ``min(demand, supply)``, what arrives at most; in between it ramps
-    linearly from one to the other, and on down below ``cut_out``, to nothing at
-    the least, so a volume that starts below fills up to it. The release is
-    continuous in the level, and a volume drained faster than it is fed settles
-    at ``cut_out`` instead of switching the pump on and off at a level.
+    Above ``cut_out + band`` the pump delivers ``demand``; at ``cut_out`` and
+    below it delivers ``min(demand, supply)``, what arrives at most; in between
+    it ramps linearly from one to the other, so the release is continuous in
+    the level and a volume drained faster than it is fed settles at ``cut_out``
+    instead of switching the pump on and off at a level.
 
     Parameters
     ----------
     level : jax.typing.ArrayLike
         Liquid volume held (m³).
     cut_out : jax.typing.ArrayLike
-        Level (m³) at which the pump releases only what arrives, where a volume
-        drained faster than it is fed settles.
+        Level (m³) at and below which the pump releases only what arrives.
     band : jax.typing.ArrayLike
         Width (m³) of the ramp above ``cut_out``; positive.
     demand : jax.typing.ArrayLike
         Requested release (m³ per time).
     supply : jax.typing.ArrayLike
         Inflow to the holding volume (m³ per time).
+    refills : bool, optional
+        Whether the ramp goes on down below ``cut_out``, to no release at the
+        least, so that a volume below it fills up to it. The release then has one
+        slope through the level the volume rests at. Default ``False``.
 
     Returns
     -------
     jnp.ndarray
         The release (m³ per time).
     """
-    # One slope through ``cut_out``, where the level rests: a kink there would let
-    # round-off pick the side a derivative is taken on.
-    pumping = jnp.clip((level - cut_out) / band, -1.0, 1.0)
-    held = jnp.minimum(demand, supply)
-    return jnp.maximum(held + pumping * (demand - held), 0.0)
+    pumping = jnp.clip((level - cut_out) / band, -1.0 if refills else 0.0, 1.0)
+    release = pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
+    return jnp.maximum(release, 0.0) if refills else release
+
+
+#: The part of the band below full, from its top, in which a filling tank's contents
+#: count as at rest when a derivative is taken (:meth:`StorageTank._flow_split`): wider
+#: than the solver's error in the level, and too thin to hold feed that matters.
+_REST = 1e-3
+
+
+class _Split(NamedTuple):
+    """A storage tank's flows (m³ per time): released, bypassed (``spilled``, the
+    tank's own water, included), stored, spilled, and the rise of its volume."""
+
+    out: jnp.ndarray
+    bypass: jnp.ndarray
+    stored: jnp.ndarray
+    spilled: jnp.ndarray
+    rise: jnp.ndarray
 
 
 def _share(part: jnp.ndarray, whole: jnp.ndarray) -> jnp.ndarray:
@@ -211,15 +229,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     def held_water(self, state: jnp.ndarray, inputs: dict[str, Stream], params):
         """The liquid volume held (m³) and the inflow stored, the bypass left out."""
         V = state[self.model.n_species]
-        _, _, Q_in_stored, _ = self._flow_split(V, inputs[self.input_port].Q, params)
-        return jnp.maximum(V, _EPS_V), Q_in_stored
+        return jnp.maximum(V, _EPS_V), self._flow_split(V, inputs[self.input_port].Q, params).stored
 
     def held_shares(self, state: jnp.ndarray, inputs: dict[str, Stream], params) -> dict:
         """The part of the bypass that the tank held: what a level above full
         spills over it."""
         V = state[self.model.n_species]
-        _, Q_bypass, _, Q_spill = self._flow_split(V, inputs[self.input_port].Q, params)
-        return {"bypass": _share(Q_spill, Q_bypass)}
+        flows = self._flow_split(V, inputs[self.input_port].Q, params)
+        return {"bypass": _share(flows.spilled, flows.bypass)}
 
     @property
     def input_ports(self) -> list[str]:
@@ -248,30 +265,31 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         Q = bias + gain * (V - self._setting("level_setpoint", params))
         return jnp.clip(Q, 0.0, self.output_flow_max)
 
-    def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params):
-        """Return ``(Q_out, Q_bypass, Q_in_stored, Q_spill)`` from the level and
-        inflow; ``Q_bypass`` includes the spill, the tank's own water."""
+    def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params) -> _Split:
+        """Where the inflow and the tank's water go, from the level and inflow."""
         Vmax = self._size("volume", params)
         Q_req = self._release_request(V, params)
         band = STORAGE_BAND * Vmax
         full = self.full_fraction * Vmax
+        # The ramp spans the band below empty, and stays above the tank's bottom.
+        cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
+        release = limited_release(V, cut_out, band, Q_req, Q_in, refills=True)
         # A tank fills when it is fed more than it would release at full: a level
         # control that holds the level short of full releases the feed there. While it
         # fills, the feed turns to the bypass over the band below full, and a level
         # above full spills over it, so that full is where the tank settles.
         # The spill keeps growing with the excess, a slope a steady solve that stepped
-        # past full returns by. At full itself the derivatives are the spilling side's,
-        # where the contents stand still (``jnp.maximum`` would average the two sides).
+        # past full returns by.
         surplus = Q_in - self._release_request(full, params)
         room = jnp.where(surplus > 0.0, jnp.minimum((full - V) / band, 1.0), 1.0)
-        storing = jnp.where(room > 0.0, room, 0.0)
-        spilling = jnp.where(room > 0.0, 0.0, -room)
-        # The ramp spans the band below empty, and stays above the tank's bottom.
-        cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
-        Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
-        Q_spill = spilling * surplus
-        Q_bypass = (1.0 - storing) * Q_in + Q_spill
-        return storing * Q_release, Q_bypass, storing * Q_in, Q_spill
+        # The level's own rate has one slope through full. The feed that enters has a
+        # kink there: the contents of a full tank stand still, so near full it counts
+        # as constant in a derivative, or round-off in the level would pick the side.
+        rise = jnp.where(room > 0.0, room * (Q_in - release), room * surplus)
+        storing = jnp.where(room > _REST, room, jax.lax.stop_gradient(jnp.maximum(room, 0.0)))
+        spilled = jnp.where(room > 0.0, 0.0, -room) * surplus
+        bypass = (1.0 - storing) * Q_in + spilled
+        return _Split(storing * release, bypass, storing * Q_in, spilled, rise)
 
     def sensed_species(self, port: str) -> frozenset[str]:
         """Every species on the released ``out`` stream (the tank's contents);
@@ -290,14 +308,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, Q_bypass, _, Q_spill = self._flow_split(V, s_in.Q, params)
-        C_bypass = s_in.C + _share(Q_spill, Q_bypass) * (C_tank - s_in.C)
+        flows = self._flow_split(V, s_in.Q, params)
+        C_bypass = s_in.C + _share(flows.spilled, flows.bypass) * (C_tank - s_in.C)
         return {
             # Released stream carries the (well-mixed) tank concentration.
-            "out": Stream(Q=Q_out, C=C_tank, model=self.model, scalars=s_in.scalars),
+            "out": Stream(Q=flows.out, C=C_tank, model=self.model, scalars=s_in.scalars),
             # Bypassed inflow passes straight through at its inlet concentration,
             # with what the tank spills.
-            "bypass": Stream(Q=Q_bypass, C=C_bypass, model=self.model, scalars=s_in.scalars),
+            "bypass": Stream(Q=flows.bypass, C=C_bypass, model=self.model, scalars=s_in.scalars),
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
@@ -307,8 +325,8 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         the liquid level, so this reads the unit's own state from ``ctx``.
         """
         V = context_state(ctx, self.name)[-1]
-        Q_out, Q_bypass, _, _ = self._flow_split(V, input_flows[self.input_port], params)
-        return {"out": Q_out, "bypass": Q_bypass}
+        flows = self._flow_split(V, input_flows[self.input_port], params)
+        return {"out": flows.out, "bypass": flows.bypass}
 
     def rhs(
         self,
@@ -321,8 +339,8 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, _, Q_in_stored, Q_spill = self._flow_split(V, s_in.Q, params)
+        flows = self._flow_split(V, s_in.Q, params)
         V_safe = jnp.maximum(V, _EPS_V)
-        dC = Q_in_stored / V_safe * (s_in.C - C_tank)
-        dV = jnp.reshape(Q_in_stored - Q_out - Q_spill, (1,))
+        dC = flows.stored / V_safe * (s_in.C - C_tank)
+        dV = jnp.reshape(flows.rise, (1,))
         return jnp.concatenate([dC, dV])

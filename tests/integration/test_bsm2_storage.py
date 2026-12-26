@@ -187,6 +187,59 @@ def test_a_tanks_steady_level_is_the_one_a_long_run_reaches(simple_model, releas
     assert float(sol.unit_state("store")[-1, -1]) == pytest.approx(level, rel=1e-6)
 
 
+FORWARD = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+
+
+@pytest.mark.parametrize("rtol", [1e-4, 1e-9])
+@pytest.mark.parametrize("start, slope", [(0.5, 0.0247), (0.98, 0.0)], ids=["fills", "too full"])
+def test_derivatives_hold_while_a_tank_rests_at_full(simple_model, start, slope, rtol):
+    """A tank full since t = 8 keeps its contents, so at t = 30 their derivative by its
+    volume is still the one at the fill (0.0247 for B, by finite differences; 0 for one
+    that only spilled). Reverse mode picked up the filling side's slope at some steps:
+    1.0 to 3.6, by the tolerance."""
+    plant = _lone_tank(simple_model, output_flow=5.0, initial_fraction=start, size_parameters=True)
+    p0, y0 = plant.default_parameters(), plant.initial_state()
+    at = plant.parameter_index("store.volume")
+
+    def held(volume, diff):
+        sol = plant.solve((0.0, 30.0), params=p0.at[at].set(volume), y0=y0, rtol=rtol,
+                          t_eval=jnp.asarray([30.0]), diff=diff)
+        return sol.unit_state("store")[-1, 1]
+
+    reverse = jax.grad(held)(50.0, aquakin.DifferentiationConfig())
+    forward = jax.jacfwd(held)(50.0, FORWARD)
+    np.testing.assert_allclose([reverse, forward], slope, rtol=5e-3, atol=1e-5)
+
+
+@pytest.mark.parametrize("mode", ["reverse", "forward"])
+def test_a_fill_reaches_the_derivatives_of_the_tanks_downstream(mode):
+    """When a tank fills, its release stops and the feed takes the bypass, at a time its
+    release sets. The derivatives of the tanks that receive the two left that out:
+    0.1007 and 0 for ``XI``, 0.1166 and 0 for ``SNH``."""
+    asm1 = aquakin.load_model("asm1")
+    plant = aquakin.plant.Plant("p", time_unit="d")
+    plant.add_unit(StorageTank("store", asm1, volume=100.0, output_flow=60.0, initial_fraction=0.5))
+    for outlet in ("out", "bypass"):
+        plant.add_unit(CSTRUnit(f"on_{outlet}", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.connect(f"store.{outlet}", f"on_{outlet}.in")
+    feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.3, "XB_H": 28.17, "SNH": 31.56,
+            "SND": 6.95, "XND": 10.59, "SALK": 7.0}
+    plant.add_influent("feed", asm1.influent(feed, Q=100.0), to="store.in")
+    p0, at = plant.default_parameters(), plant.parameter_index("store.output_flow")
+    diff = FORWARD if mode == "forward" else aquakin.DifferentiationConfig()
+
+    def held(release, **options):
+        sol = plant.solve((0.0, 2.0), params=p0.at[at].set(release), rtol=1e-8,
+                          t_eval=jnp.asarray([2.0]), **options)
+        return jnp.stack([sol.unit_state(unit)[-1, asm1.species_index[name]]
+                          for unit in ("on_out", "on_bypass") for name in ("XI", "SNH")])
+
+    derivative = (jax.jacfwd if mode == "forward" else jax.jacrev)(lambda q: held(q, diff=diff))(60.0)
+    differences = (held(60.1) - held(59.9)) / 0.2
+    assert float(jnp.min(jnp.abs(differences))) > 0.2
+    np.testing.assert_allclose(derivative, differences, rtol=5e-3)
+
+
 @pytest.mark.parametrize("setpoint", [44.55, 44.75, 44.95])
 def test_a_level_held_just_below_full_bypasses_nothing(simple_model, setpoint):
     """A control that holds the level in the last 1 % below full (45 m³) never lets the
