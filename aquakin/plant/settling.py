@@ -317,7 +317,7 @@ class LayeredSettling(SettlingModel):
     n_layers : int
         Number of vertical layers (>= 2).
     v_settle : float
-        Settling velocity (m/d), on the plant's clock.
+        Settling velocity (m/d), on the plant's clock. Default 100 m/d.
     area : float
         Tank cross-sectional area (m²).
     remix_rate : float
@@ -326,7 +326,7 @@ class LayeredSettling(SettlingModel):
     """
 
     n_layers: int = 4
-    v_settle: float = 100.0
+    v_settle: float | None = day_default(100.0, -1)
     area: float = 1.0
     remix_rate: float | None = day_default(1.0e3, -1)
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
@@ -352,7 +352,7 @@ class LayeredSettling(SettlingModel):
         r = extra
         depth = jnp.maximum(V / self.area, 1e-9)
         layer_depth = depth / self.n_layers
-        k = self.v_settle / jnp.maximum(layer_depth, 1e-9)  # interlayer rate
+        k = day_value(self, "v_settle") / jnp.maximum(layer_depth, 1e-9)  # interlayer rate
         # Downward flux f_k = k * r_k out of each layer except the bottom.
         flux = k * r
         flux = flux.at[-1].set(0.0)  # bottom is a sink/floor
