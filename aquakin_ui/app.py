@@ -187,11 +187,13 @@ class Editor:
         """Take back the last edit of the flowsheet (a removal, a wire, a move, Apply)."""
         if not self._history:
             return
+        models = self.doc.unit_models()
         self.doc.restore(self._history.pop())
         self.state.can_undo = bool(self._history)
         if self.state.selected not in self.doc.units:
             self.state.selected = None
         self.publish()
+        model_panel.say_models_undone(self, models)
 
     # -- canvas events (finished edits only) --------------------------------
 
