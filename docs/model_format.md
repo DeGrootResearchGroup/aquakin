@@ -582,7 +582,7 @@ The derived file is merged onto the base before it is validated:
   keeps the reaction's `stoichiometry`); a new name is added at the end. One
   list naming an entry twice is an error. A `stoichiometry:` merges species by
   species, and a species given as `null` is dropped: `{B: null, C: 1}` turns
-  the base's `A -> B` into `A -> C`.
+  the base's `A -> B` into `A -> C`. `composition: {}` replaces the base's.
 - Every other block merges key by key; a value that is not a mapping, such as a
   list or a number, replaces the base's.
 

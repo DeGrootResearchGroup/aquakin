@@ -424,6 +424,41 @@ def test_a_renamed_nitrate_keeps_its_dinitrogen_credit(renamed_nitrate):
     assert renamed.check_nitrogen() == shipped.check_nitrogen() == []
 
 
+@pytest.mark.parametrize(
+    ("units", "n_content", "per_g_n"),
+    [("g_N/m3", 1.0, 1.0), ("g/m3", 14 / 62, 62 / 14), ("mol/m3", 14.0, 1 / 14), ("kmol/m3", 14.0, 1e-3 / 14)],
+)
+@pytest.mark.parametrize("nitrate_cod", [-64 / 14, -40 / 14])
+def test_a_denitrification_balances_whatever_unit_nitrate_is_in(
+    tmp_path, units, n_content, per_g_n, nitrate_cod
+):
+    """1 g COD is oxidized, by 14/40 g N of nitrate reduced to N2: one reaction,
+    written with nitrate as N, as NO3 and in moles. Twice the nitrate is a leak
+    of COD in each, by the same amount."""
+    text = """
+model: {{name: denit}}
+species:
+  - {{name: SS, units: g_COD/m3, composition: {{COD: 1.0}}}}
+  - {{name: NO3, units: {units}, composition: {{COD: {cod!r}, N: {n!r}}}, nitrogen_form: oxidized}}
+  - {{name: XB, units: g_COD/m3, composition: {{COD: 1.0}}}}
+parameters: {{mu: {{value: 1.0, units: 1/d}}}}
+reactions:
+  - {{name: denit, rate: "mu * [XB]", stoichiometry: {{SS: -2.0, XB: 1.0, NO3: {nu!r}}}}}
+"""
+
+    def model(times):
+        nu = -times * 14 / 40 * per_g_n
+        filled = text.format(units=units, cod=nitrate_cod * n_content, n=n_content, nu=nu)
+        return aquakin.load_model_from_file(_write(tmp_path, filled, "denit.yaml"))
+
+    right = model(1)
+    assert right.check_conservation() == [] and right.check_nitrogen() == []
+    ((_, quantity, leak),) = model(2).check_conservation()
+    assert quantity == "COD"
+    # The extra 14/40 g N takes up 40/14 g COD per g N in becoming N2.
+    assert abs(leak) == pytest.approx(1.0, rel=1e-9)
+
+
 _TWO_OXIDIZED = """
 model: {name: toy_nitrite, version: "1.0"}
 species:
