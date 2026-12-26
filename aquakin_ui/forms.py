@@ -84,8 +84,9 @@ def move_solids(setting: dict, value, old: list[dict], new: list[dict]) -> list[
     setting : dict
         The catalogue's setting; one that does not list solids stays.
     value : list of str or None
-        The unit's list on the old model (``None``: the setting's default). An
-        empty one stays.
+        The unit's list on the old model (``None``: the setting's default, or
+        every particulate where the default names species the old model lacks).
+        An empty one stays.
     old, new : list of dict
         The two models' species records.
 
@@ -97,6 +98,9 @@ def move_solids(setting: dict, value, old: list[dict], new: list[dict]) -> list[
     if setting["name"] not in _SOLIDS_SETTINGS:
         return None
     current = list(setting.get("default") or []) if value is None else list(value)
+    if value is None and not set(current) <= {sp["name"] for sp in old}:
+        # The default was never a list for the old model: all the new one's settle.
+        return [sp["name"] for sp in new if sp.get("phase") == "particulate"]
     had = {sp["name"] for sp in old if sp.get("phase") == "particulate"}
     moved = [
         sp["name"]

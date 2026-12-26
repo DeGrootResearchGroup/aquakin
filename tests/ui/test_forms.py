@@ -212,6 +212,7 @@ def test_a_units_solids_follow_it_to_another_model():
     assert moved([]) is None  # nothing settles, or every particulate does
     asm1, asm3 = _info("asm1")["species"], _info("asm3")["species"]
     assert moved(None, asm1, asm3) == ["XI", "XS", "XH", "XSTO", "XA", "XSS"]
+    assert moved(None) == [*solids, "XAMX"]  # ASM1's default never fitted the old model
     assert forms.move_solids({"name": "gas_species", "default": ["X"]}, None, asm1, asm3) is None
 
 
