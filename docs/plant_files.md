@@ -378,18 +378,15 @@ killed leaves no lock behind; the next run starts as usual.
 
 `aquakin study freeze` instead pins a study to a snapshot of its plant, taken
 inside the study folder with every model flattened (shipped models too) and
-every influent table copied, so no edit to the project and no new shipped model
-changes what it runs. A later aquakin runs the snapshot with its own code, so
-its numbers can still move, and it can refuse an old one: a study frozen by
-0.6.0 or earlier keeps its saved results but mostly cannot run again
-([Upgrading](upgrading.md#change-in-your-files)). To be able to repeat a run
-exactly, keep the version of aquakin that `run.yaml` names. `aquakin study unfreeze --discard-results`
-makes it follow the flowsheet again and deletes its results, which were
-computed on the snapshot. A delete never removes files: `aquakin study delete`
-moves the study to the project's `trash/` folder, from which moving it back
-under `studies/` restores it. A study that another names as its source (a
-posterior's `fit:`, an evaluation's `simulation:`) is neither deleted nor
-renamed until that study is changed.
+every influent table copied, so later edits do not change what it runs. A later
+aquakin runs it with its own code, and [may refuse an old
+one](upgrading.md#change-in-your-files). `aquakin study unfreeze
+--discard-results` makes it follow the flowsheet again and deletes its results,
+which were computed on the snapshot. A delete never removes files: `aquakin
+study delete` moves the study to the project's `trash/` folder, from which
+moving it back under `studies/` restores it. A study that another names as its
+source (a posterior's `fit:`, an evaluation's `simulation:`) is neither deleted
+nor renamed until that study is changed.
 
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a

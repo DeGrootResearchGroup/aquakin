@@ -57,7 +57,7 @@ def test_the_saved_results_can_still_be_read(project):
 
 
 def test_a_stream_the_run_did_not_save_points_to_0_6_0(project):
-    with pytest.raises(StudyError, match="was frozen by aquakin 0.6.0,.*install aquakin 0.6.0"):
+    with pytest.raises(StudyError, match=r"was frozen by aquakin 0\.6\.0,.*install aquakin 0\.6\.0"):
         read_results(project / "studies" / "steady", "stream:tank.out")
 
 
