@@ -79,7 +79,6 @@ from aquakin.integrate._solver import (
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,
-    with_sample_times,
 )
 from aquakin.integrate.colored_jacobian import (
     REACTOR_COLORED_MIN_STATES,
@@ -296,13 +295,11 @@ class _Inlet:
         return constants
 
     def landing_on_switches(self, rhs: Callable) -> Callable:
-        """``rhs``, its steps landing on :attr:`switch_times` and on every occurrence
-        of :attr:`repeats`, when there are any."""
-        if self.repeats.shape[0]:
-            return SampledCallable(rhs, self.switch_times, self.repeats)
-        if self.switch_times.shape[0] == 0:
+        """``rhs``, its steps crossing the jumps at :attr:`switch_times` and at every
+        occurrence of :attr:`repeats`, when there are any."""
+        if self.repeats.shape[0] == 0 and self.switch_times.shape[0] == 0:
             return rhs
-        return with_sample_times(rhs, self.switch_times)
+        return SampledCallable(rhs, jnp.zeros((0,)), self.repeats, self.switch_times)
 
 
 def _compile_inlet(model: CompiledModel, expressions, time_scale: float = 1.0) -> _Inlet:

@@ -1446,37 +1446,63 @@ class SampledCallable(eqx.Module):
         Ascending sample times, shape ``(n,)``.
     repeats : jnp.ndarray, optional
         Switches of the input that repeat, shape ``(m, 2)``: each row a time and
-        a period. Every step lands on each of their occurrences too.
+        a period.
+    jumps : jnp.ndarray, optional
+        Switches of the input that happen once, ascending, shape ``(k,)``. The
+        solve crosses these and each occurrence of ``repeats`` in a step of its
+        own (:class:`_CrossJumps`).
     """
 
     fn: Callable
     step_ts: jax.Array
     repeats: jax.Array | None = None
+    jumps: jax.Array | None = None
 
     def __call__(self, *args):
         """``fn(*args)``."""
         return self.fn(*args)
 
 
+#: How far before and after a jump of the input a solve ends a step, relative to
+#: the time of the jump. It covers the rounding of the time a switch is worked out
+#: at against the time the input switches at, some tens of floating-point spacings,
+#: and the state hardly moves over it.
+_JUMP_GAP = 1e-14
+
+
 class StepTimes(eqx.Module):
-    """The times every step of a solve must land on: ``ts``, ascending, and every
-    occurrence of the ``repeats`` (rows of a time and a period)."""
+    """The times the steps of a solve are bound to: they land on ``ts``,
+    ascending, and cross each jump of the input, one of ``jumps`` (once) or an
+    occurrence of the ``repeats`` (rows of a time and a period), in a step of its
+    own, from just before it to just after it."""
 
     ts: jax.Array
     repeats: jax.Array
+    jumps: jax.Array
 
     def with_times(self, times: jax.Array) -> StepTimes:
         """These times and ``times``."""
-        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats)
+        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats, self.jumps)
 
-    def next_repeat(self, t, slack) -> jax.Array:
-        """The first occurrence of a repeat more than ``slack`` after ``t``."""
+    def next_crossing(self, t) -> tuple[jax.Array, jax.Array]:
+        """Where the crossing of the first jump not yet behind ``t`` starts and
+        ends; infinite when there is none. A jump is behind ``t`` once a step has
+        ended after it, to rounding."""
         at, period = self.repeats[:, 0], self.repeats[:, 1]
-        # The occurrence found by division can be the one a step just landed on,
-        # to rounding: the slack passes over it.
-        upcoming = at + period * (jnp.floor((t + slack - at) / period) + 1.0)
-        upcoming = jnp.where(upcoming <= t + slack, upcoming + period, upcoming)
-        return jnp.min(jnp.where(jnp.isfinite(upcoming), upcoming, jnp.inf))
+        nearest = at + period * jnp.round((t - at) / period)
+        candidates = jnp.concatenate([self.jumps, nearest, nearest + period])
+        gap = _JUMP_GAP * jnp.abs(candidates)
+        ahead = jnp.isfinite(candidates) & (t < candidates + 0.75 * gap)
+        jump = jnp.min(jnp.where(ahead, candidates, jnp.inf), initial=jnp.inf)
+        gap = jnp.where(jnp.isfinite(jump), _JUMP_GAP * jnp.abs(jump), 0.0)
+        return jump - gap, jump + gap
+
+    def next_boundary(self, t) -> tuple[jax.Array, jax.Array]:
+        """The next end or start of a crossing after ``t``, and whether ``t`` is
+        inside one, so that a step from ``t`` crosses the jump."""
+        start, end = self.next_crossing(t)
+        inside = t >= start - 0.25 * (end - start) / 2.0
+        return jnp.where(inside, end, start), inside
 
     def passed(self, t0, t) -> jax.Array:
         """How many occurrences of the repeats lie after ``t0`` and up to ``t``."""
@@ -1504,11 +1530,14 @@ def sample_times(fn) -> jax.Array | StepTimes | None:
     Returns
     -------
     jax.Array, StepTimes or None
-        :class:`StepTimes` for a callable with repeats.
+        :class:`StepTimes` for a callable with jumps or repeats.
     """
     if not isinstance(fn, SampledCallable):
         return None
-    return fn.step_ts if fn.repeats is None else StepTimes(fn.step_ts, fn.repeats)
+    if fn.repeats is None and fn.jumps is None:
+        return fn.step_ts
+    repeats = jnp.zeros((0, 2)) if fn.repeats is None else fn.repeats
+    return StepTimes(fn.step_ts, repeats, jnp.zeros((0,)) if fn.jumps is None else fn.jumps)
 
 
 def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
@@ -1530,7 +1559,8 @@ def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
     """
     if not isinstance(fn, SampledCallable):
         return SampledCallable(fn, times)
-    return SampledCallable(fn.fn, jnp.sort(jnp.concatenate([fn.step_ts, times])), fn.repeats)
+    times = jnp.sort(jnp.concatenate([fn.step_ts, times]))
+    return SampledCallable(fn.fn, times, fn.repeats, fn.jumps)
 
 
 def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
@@ -1664,27 +1694,31 @@ def recording_step_controller(
 
 
 def landing_controller(controller, step_times) -> diffrax.AbstractAdaptiveStepSizeController:
-    """``controller``, its steps clipped to land on ``step_times`` (a
-    :func:`sample_times`; ``None`` clips none)."""
+    """``controller``, its steps bound to ``step_times`` (a :func:`sample_times`;
+    ``None`` binds none)."""
     if step_times is None:
         return controller
     if isinstance(step_times, StepTimes):
-        controller = _LandOnRepeats(controller, step_times)
+        controller = _CrossJumps(controller, step_times)
         step_times = step_times.ts
         if step_times.shape[0] == 0:
             return controller
     return diffrax.ClipStepSizeController(controller, step_ts=step_times)
 
 
-#: How close to a repeating switch counts as having landed on it, relative to
-#: the time: the rounding of a time worked out from a whole number of periods.
-_REPEAT_RTOL = 1e-13
+class _CrossJumps(StepRecorder):
+    """A :class:`StepRecorder`'s steps, crossing each jump of the input in a step
+    of its own.
 
-
-class _LandOnRepeats(StepRecorder):
-    """A :class:`StepRecorder`'s steps, each ending on the next repeating switch
-    of ``step_times`` it would pass. The switches are found as the solve goes, so
-    neither their number nor a traced period has to be known before it."""
+    A step that ends on a jump evaluates its last stage after it, and one that
+    starts there may evaluate its first before it. Its error estimate then holds
+    the jump, times the step, and where that is large for the tolerance (flow
+    into an empty tank) no step size passes. So a step ends just before the jump,
+    and the next, over :data:`_JUMP_GAP`, is kept whatever its error estimate:
+    the state hardly moves in it, and the steps on either side see one side of
+    the jump each. The step after the crossing has the size the controller
+    proposed before it.
+    """
 
     step_times: StepTimes
 
@@ -1692,24 +1726,39 @@ class _LandOnRepeats(StepRecorder):
         self.controller = controller
         self.step_times = step_times
 
-    def _clip(self, t0, t1):
-        return jnp.minimum(t1, self.step_times.next_repeat(t0, _REPEAT_RTOL * jnp.abs(t0)))
-
     def wrap(self, direction):
-        times = StepTimes(self.step_times.ts, self.step_times.repeats * jnp.array([direction, 1]))
-        return _LandOnRepeats(self.controller.wrap(direction), times)
+        times = self.step_times
+        times = StepTimes(
+            times.ts, times.repeats * jnp.array([direction, 1]), times.jumps * direction
+        )
+        return _CrossJumps(self.controller.wrap(direction), times)
 
     def init(self, terms, t0, t1, y0, dt0, args, func, error_order):
         tnext, state = self.controller.init(terms, t0, t1, y0, dt0, args, func, error_order)
-        return self._clip(t0, tnext), state
+        boundary, inside = self.step_times.next_boundary(t0)
+        return jnp.minimum(tnext, boundary), (state, inside, tnext - t0)
 
     def adapt_step_size(
         self, t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
     ):
-        keep, next_t0, next_t1, *rest = self.controller.adapt_step_size(
-            t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
+        inner, crossing, size = controller_state
+        keep, next_t0, next_t1, made_jump, state, result = self.controller.adapt_step_size(
+            t0, t1, y0, y1_candidate, args, y_error, error_order, inner
         )
-        return (keep, next_t0, self._clip(next_t0, next_t1), *rest)
+        # A crossing that failed to solve its stages has an infinite error.
+        solved = jnp.all(
+            jnp.stack([jnp.all(jnp.isfinite(leaf)) for leaf in jax.tree.leaves(y_error)])
+        )
+        crossed = crossing & solved
+        keep = keep | crossed
+        next_t0 = jnp.where(crossed, t1, next_t0)
+        next_t1 = jnp.where(crossed, t1 + size, next_t1)
+        # What the controller remembers of its errors is of the steps it chose.
+        state = jax.tree.map(lambda old, new: jnp.where(crossed, old, new), inner, state)
+        size = jnp.where(crossing, size, next_t1 - next_t0)
+        boundary, inside = self.step_times.next_boundary(next_t0)
+        next_t1 = jnp.minimum(next_t1, boundary)
+        return keep, next_t0, next_t1, made_jump, (state, inside, size), result
 
 
 def _run_diffeqsolve(
@@ -1904,7 +1953,7 @@ def make_chemistry_rhs(
     # The right-hand side is sampled wherever its conditions are.
     if not isinstance(cond_fn, SampledCallable):
         return rhs
-    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats)
+    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats, cond_fn.jumps)
 
 
 def solve_chemistry(
