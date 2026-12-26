@@ -14,6 +14,9 @@ import numpy as np
 # zero (a structurally non-identifiable direction), so the parameters loading on
 # them get an infinite standard error rather than a round-off-sized finite one.
 _NULL_RTOL = 1e-10
+# The same for the correlation matrix of a covariance (:func:`_covariance_eigh`),
+# whose null directions the inversion set to zero, so only round-off is left there.
+_NULL_COV_RTOL = 1e-12
 # Default smallest loading on a null direction that counts as involvement (see
 # ``identifiability``'s ``null_loading_tol``); calibrate's Laplace covariance
 # uses the same value.
@@ -83,6 +86,37 @@ def _null_directions(w, rtol: float = _NULL_RTOL):
     """Which eigenvalues of a :func:`_scaled_eigh` decomposition are exactly
     null: at or below ``rtol`` times the largest (a negative one included)."""
     return w <= rtol * w[-1]
+
+
+def _covariance_eigh(cov: np.ndarray):
+    """Eigen-decomposition of a covariance on its unit-diagonal (correlation) axes.
+
+    :func:`_scaled_eigh` applied to a covariance, with its null directions: a
+    direction with no variance is judged on the correlation matrix, so a
+    parameter known to 1e-3 beside one known to 1e6 is not taken for a null one.
+    ``cov = diag(d) V diag(w) V^T diag(d)``, so ``diag(d) V diag(sqrt(w))`` is a
+    factor of it.
+
+    Parameters
+    ----------
+    cov : np.ndarray, shape (n, n)
+        The covariance; it is symmetrized first.
+
+    Returns
+    -------
+    d : np.ndarray, shape (n,)
+        The standard deviations, 0 where the variance is not positive.
+    w : np.ndarray, shape (n,)
+        Eigenvalues of the correlation matrix, ascending.
+    V : np.ndarray, shape (n, n)
+        Matching unit eigenvectors as columns.
+    null : np.ndarray, shape (n,)
+        Which eigenvalues are exactly null: at or below :data:`_NULL_COV_RTOL`
+        of the largest. All of them for a covariance with no variance at all.
+    """
+    s, w, V = _scaled_eigh(cov)
+    d = np.divide(1.0, s, out=np.zeros_like(s), where=s > 0.0)
+    return d, w, V, _null_directions(w, _NULL_COV_RTOL)
 
 
 def _directions_in_parameter_coordinates(s, V):
