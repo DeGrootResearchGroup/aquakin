@@ -64,6 +64,7 @@ from aquakin.plant._constants import (
     check_positive,
     grams_per_m3_factors,
     species_indices,
+    weights_in_grams,
 )
 from aquakin.plant._flow_split import (
     split_controlled_flows,
@@ -356,17 +357,9 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             # flux split is a ratio, so the species themselves stay in the
             # model's units. User-supplied parameters are in the model's units
             # and need no conversion.
-            solids = [
-                sp
-                for sp, f in zip(self.particulate_species, self._part_tss_factors, strict=True)
-                if f != 0.0
-            ]
-            factors, self._unconverted_tss = grams_per_m3_factors(self.model, solids)
-            to_g = dict(zip(solids, factors, strict=True))
-            self._part_tss_factors = [
-                f if to_g.get(sp, 1.0) == 1.0 else f * to_g[sp]
-                for sp, f in zip(self.particulate_species, self._part_tss_factors, strict=True)
-            ]
+            per_gram = dict(zip(self.particulate_species, self._part_tss_factors, strict=True))
+            weights, self._unconverted_tss = weights_in_grams(self.model, per_gram)
+            self._part_tss_factors = [weights[sp] for sp in self.particulate_species]
         self._n_part = len(self._part_indices)
         # Soluble = everything not in particulate.
         self._soluble_indices = [
