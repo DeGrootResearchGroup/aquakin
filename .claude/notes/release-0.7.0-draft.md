@@ -499,7 +499,8 @@ Not in it yet: #1947, #1949, #1951, #1964, #1966, and the bug fixes of
 frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
-temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959) and #2057.
+temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
+#2061 and #2063.
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
 
