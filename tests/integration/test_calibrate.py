@@ -1,6 +1,7 @@
 """Tests for MAP calibration + Laplace posterior."""
 
 import sys
+from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -2471,6 +2472,11 @@ reactions:
     for name in free:
         spread = draws[:, model.param_index[name]].std()
         assert spread == pytest.approx(result.params_named_std[name], rel=0.05), name
+    # A rounding of the covariance does not change what a seed draws.
+    for std in (np.array([1.0 + 4e-16, 1.0]), np.array([1.0, 1.0 + 4e-16])):
+        rounded = replace(result, posterior_cov=np.asarray(result.posterior_cov) * np.outer(std, std))
+        np.testing.assert_allclose(rounded.posterior_draws(model, n_draw=50),
+                                   result.posterior_draws(model, n_draw=50), rtol=1e-9)
     k, sd = result.params_named["rA.k"], result.params_named_std["rA.k"]
     band = result.predictive_band(reactor, C0, t, n_draw=400, observed_species=["A"])
     width = 2 * 1.96 * sd * t * np.exp(-k * t)  # dA/dk = -t exp(-k t)

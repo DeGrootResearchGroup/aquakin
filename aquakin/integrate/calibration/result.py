@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._config import on_inlet_clock
-from aquakin.integrate._linalg import _covariance_eigh
+from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.noise import interval_quantile
@@ -530,16 +530,15 @@ class CalibrationResult:
         # direction has zero variance in posterior_cov and is not sampled. The
         # test is on the correlation matrix, so it does not compare units.
         d, w, V, null = _covariance_eigh(np.asarray(self.posterior_cov, dtype=float))
-        pos = ~null
-        if not np.any(pos):
+        if np.all(null):
             raise ValueError(
                 "Posterior covariance has no positive-variance directions; the "
                 "Laplace posterior is degenerate."
             )
         warn_undetermined_posterior(self, "posterior_draws")
         rng = np.random.default_rng(seed)
-        z = rng.standard_normal((n_draw, int(pos.sum())))
-        steps = (z * np.sqrt(w[pos])) @ V[:, pos].T * d
+        root = _symmetric_root(np.where(null, 0.0, w), V)
+        steps = rng.standard_normal((n_draw, len(d))) @ root * d
         if self._noise_information is not None:
             steps *= self._noise_information.spread_factors(n_draw, rng)[:, : len(names)]
         thetas = theta_map[None, :] + steps

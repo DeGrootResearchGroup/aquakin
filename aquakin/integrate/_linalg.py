@@ -94,8 +94,8 @@ def _covariance_eigh(cov: np.ndarray):
     :func:`_scaled_eigh` applied to a covariance, with its null directions: a
     direction with no variance is judged on the correlation matrix, so a
     parameter known to 1e-3 beside one known to 1e6 is not taken for a null one.
-    ``cov = diag(d) V diag(w) V^T diag(d)``, so ``diag(d) V diag(sqrt(w))`` is a
-    factor of it.
+    ``cov = diag(d) V diag(w) V^T diag(d)``, so ``diag(d) R`` with ``R`` the
+    :func:`_symmetric_root` of ``w`` and ``V`` is a factor of it.
 
     Parameters
     ----------
@@ -117,6 +117,18 @@ def _covariance_eigh(cov: np.ndarray):
     s, w, V = _scaled_eigh(cov)
     d = np.divide(1.0, s, out=np.zeros_like(s), where=s > 0.0)
     return d, w, V, _null_directions(w, _NULL_COV_RTOL)
+
+
+def _symmetric_root(w: np.ndarray, V: np.ndarray) -> np.ndarray:
+    """``V diag(sqrt(w)) V^T``, the symmetric square root of ``V diag(w) V^T``.
+
+    For drawing from a covariance it is used in place of ``V diag(sqrt(w))``,
+    which is a factor too but follows the eigenvectors' signs and order. Those
+    turn on round-off, and for a correlation matrix of two parameters always do
+    (its diagonal entries are equal), so a seed would give other draws on
+    another machine. This root is unique, and moves by round-off only.
+    """
+    return (V * np.sqrt(w)) @ V.T
 
 
 def _directions_in_parameter_coordinates(s, V):

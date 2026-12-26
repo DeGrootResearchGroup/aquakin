@@ -47,7 +47,7 @@ import numpy as np
 from scipy.special import ndtri
 from scipy.stats import rankdata
 
-from aquakin.integrate._linalg import _covariance_eigh
+from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
@@ -218,14 +218,14 @@ def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        ``diag(std) V diag(sqrt(w))``, shape ``(d, d)``, from the
-        eigendecomposition ``V diag(w) V^T`` of the correlation matrix with its
-        null eigenvalues raised (:func:`~aquakin.integrate._linalg._covariance_eigh`).
+        ``diag(std) R``, shape ``(d, d)``, ``R`` the symmetric square root of the
+        correlation matrix with its null eigenvalues raised
+        (:func:`~aquakin.integrate._linalg._covariance_eigh`).
     """
     std, w, V, null = _covariance_eigh(cov)
     std = np.where(std > 0.0, std, std.max())
     w = np.where(null, w[-1], w)
-    return std[:, None] * V * np.sqrt(w)[None, :]
+    return std[:, None] * _symmetric_root(w, V)
 
 
 def _start_points(density, theta_map, L, config: SamplerConfig, rng):
