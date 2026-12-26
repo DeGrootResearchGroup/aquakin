@@ -222,8 +222,9 @@ def outside_records(conditions, t0: float, t1: float) -> Mapping[str, tuple[floa
     if not isinstance(conditions, VaryingConditions):
         return {}
     tol = 1e-9 * max(1.0, abs(t1 - t0))
+    # Read on the host: indexing a jax array under a trace gives a traced value.
     spans = {
-        k: (float(ts[0]), float(ts[-1]))
+        k: (float(np.asarray(ts)[0]), float(np.asarray(ts)[-1]))
         for k, (ts, _) in conditions.records.items()
         if not is_traced(ts)
     }

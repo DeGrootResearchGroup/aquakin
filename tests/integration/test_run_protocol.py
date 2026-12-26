@@ -34,6 +34,7 @@ K, K_NAME = 0.13, "A_to_B.k"
 TIGHT = SolverSettings(rtol=1e-9)
 STABLE = DifferentiationConfig(method="stable")
 THROUGH = DifferentiationConfig(method="through_solve")
+FORWARD = DifferentiationConfig(mode="forward", method="through_solve")
 
 
 def warped(t):
@@ -158,9 +159,15 @@ def test_segmented_adjoint_gives_the_initial_state_gradient_through_a_dose_at_th
 # --- Fits ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("diff", [STABLE, THROUGH], ids=["stable", "through_solve"])
+@pytest.mark.parametrize("diff", [STABLE, THROUGH, FORWARD], ids=["stable", "through", "forward"])
 def test_calibrate_recovers_a_rate_from_a_dosed_ramp(reactor, diff):
-    protocol = RunProtocol(events=[Dose({"A": 0.4}, at=5.0), Dose({"A": 0.2}, at=10.0)])
+    """The ramp as a record, in place of the reactor's own conditions."""
+    record = VaryingConditions(T=([0.0, 20.0], [293.15, 293.15 * (1 + 20.0 * A_RAMP)]))
+    doses = [Dose({"A": 0.4}, at=5.0), Dose({"A": 0.2}, at=10.0)]
+    protocol = RunProtocol(record, doses)
+    reactor = BatchReactor(
+        reactor.model, aquakin.OperatingConditions(T=293.15), settings=TIGHT
+    )
     fit = aquakin.calibrate(
         reactor,
         C0,
@@ -172,9 +179,12 @@ def test_calibrate_recovers_a_rate_from_a_dosed_ramp(reactor, diff):
         protocol=protocol,
         diff=diff,
         optimizer=OptimizerConfig(method="gauss_newton"),
-        laplace=False,
+        laplace=aquakin.LaplaceConfig(method="gauss_newton"),
     )
     assert fit.params_named[K_NAME] == pytest.approx(K, rel=1e-6)
+    # A band of the same reactor would leave the ramp and the doses out.
+    with pytest.raises(ValueError, match="this fit was given a protocol="):
+        fit.predictive_band(reactor, C0, T_OBS)
 
 
 def test_each_dataset_has_its_own_protocol(temperature_decay_model):
@@ -265,6 +275,27 @@ def test_profile_over_two_batches_is_the_joint_fit_at_each_point(temperature_dec
     assert profile.ci[0] is not None and profile.ci[1] is not None
 
 
+def test_a_jitted_dosed_plant_solve_is_the_eager_one(simple_model):
+    """Traced parameters take the segmented adjoint's forward pass, whose states and
+    event log are those of the event driver."""
+    plant = single_cstr_plant(simple_model)
+    doses = [Dose({"tank.A": 0.5}, at=[0.0, 5.0], name="feed"), Dose({"tank.B": 1.0}, at=5.0)]
+
+    def solve(p):
+        return plant.solve((0.0, 20.0), jnp.asarray(T_OBS), params=p, events=doses, rtol=1e-9)
+
+    p = plant.default_parameters()
+    eager, logs = solve(p), []
+
+    def states(p):
+        sol = solve(p)
+        logs.append(sol.events_log)
+        return sol.state
+
+    np.testing.assert_allclose(jax.jit(states)(p), eager.state, rtol=1e-7)
+    assert logs[0] == eager.events_log == [(0.0, "feed"), (5.0, "feed"), (5.0, "dose tank.B")]
+
+
 # --- What is refused ----------------------------------------------------------------
 
 
@@ -326,6 +357,14 @@ def test_a_ramp_in_celsius_is_refused(temperature_decay_model):
     reactor = BatchReactor(temperature_decay_model, VaryingConditions(T="20 + 0.1*t"))
     with pytest.raises(ValueError, match="BatchReactor: condition 'T'"):
         reactor.solve(C0, (0.0, 20.0))
+
+
+@pytest.mark.parametrize("diff", [STABLE, THROUGH], ids=["stable", "through_solve"])
+def test_a_fit_refuses_a_ramp_in_celsius(temperature_decay_model, diff):
+    """Checked before the fit, whose trace could not read the values."""
+    reactor = BatchReactor(temperature_decay_model, VaryingConditions(T="20 + 0.1*t"))
+    with pytest.raises(ValueError, match="BatchReactor: condition 'T'"):
+        _fit(reactor, None, diff=diff)
 
 
 def test_a_tool_that_reads_constant_conditions_refuses_varying_ones(reactor, simple_model):

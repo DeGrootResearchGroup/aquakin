@@ -25,3 +25,4 @@ the one a task needs. A new note gets a row here.
 | `.claude/notes/full-scale-data-survey.md` | full-scale data for `asm1` and `adm1` (#1742): each plant checked, what it lacks and what to ask its authors for; why gas from a stable digester cannot test `adm1` |
 | `.claude/notes/adm1-izzett-protocol.md` | the frozen protocol of the `adm1` retention-time test (Izzett et al. 1992): feed, fitted constants, bars and verdict rule, committed before the run |
 | `.claude/notes/adm1-siegrist-protocol.md` | the frozen protocol of the `adm1` step-in-load test (Siegrist et al. 2002, Fig. 9a), with the trial on made-up data behind its bars |
+| `.claude/notes/run-protocol-design.md` | prototyped, not decided (#1680, #1724): fitting a run as it was run, with conditions that vary in time, scheduled doses and several batches; the options, the numerics, the results and the owner's decisions |

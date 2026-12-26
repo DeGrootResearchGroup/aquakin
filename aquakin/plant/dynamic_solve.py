@@ -750,7 +750,8 @@ def solve(
             adjoint_max_steps=stable_adjoint_step_budget(max_steps, adjoint_max_steps),
             adjoint_low_memory=adjoint_low_memory,
             events=events,
-            **common,
+            report=report,
+            **tolerances,
         )
 
     if forward_fast:
@@ -1050,8 +1051,7 @@ def _solve_stable_adjoint(
     event,
     adjoint_max_steps,
     adjoint_low_memory,
-    time_factor,
-    time_unit,
+    report,
     events=None,
 ):
     """The cap-free reverse-mode discrete-adjoint solve (the internal ``"stable_adjoint"`` route).
@@ -1123,12 +1123,17 @@ def _solve_stable_adjoint(
     if events is not None:
         schedule = TimeSchedule.of(events, t0, t1)
         log = [
-            (t / time_factor, ev.name or "event")
+            (t / report.time_factor, ev.name or "event")
             for t, due in zip(schedule.edges, schedule.firing, strict=False)
             for ev in due
         ]
     return self._finalize_solution(
-        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit, events_log=log
+        ts,
+        ys,
+        params=params,
+        time_factor=report.time_factor,
+        time_unit=report.time_unit,
+        events_log=log,
     )
 
 

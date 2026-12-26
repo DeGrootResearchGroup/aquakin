@@ -617,6 +617,12 @@ class CalibrationResult:
             raise ValueError(
                 "predictive_band requires a Laplace posterior; call calibrate(..., laplace=True)."
             )
+        if self._fit_record is not None and self._fit_record.problem.runs:
+            raise ValueError(
+                "predictive_band solves the reactor under its own constant or varying conditions "
+                "and makes no doses, and this fit was given a protocol=. Propagate "
+                "posterior_draws(model) through reactor.solve(conditions=..., events=...)."
+            )
         model = parameter_model(reactor)
         if draws is None:
             draws = self.posterior_draws(model, n_draw, seed=seed)

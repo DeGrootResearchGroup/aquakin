@@ -114,8 +114,19 @@ def _with_protocol(problem, reactor, protocol, time_unit):
     for run in runs:
         if run.conditions is not None:
             run.conditions.validate_required(model.conditions_required)
-            reactor._checked_conditions(run.conditions)
     return replace(problem, runs=runs, runs_key=key)
+
+
+def _check_run_conditions(problem, reactor, time_unit) -> None:
+    """Check each dataset's conditions over its window, once and before the fit: the
+    stable adjoint reads them without ``reactor.solve``, which checks them otherwise."""
+    if not isinstance(reactor, BatchReactor):
+        return
+    factor = native_time_factor(reactor.model.time_unit, time_unit)
+    for k, (_, span, _, _) in enumerate(problem.dataset_static):
+        reactor._bound_conditions(
+            problem.runs[k].conditions if problem.runs else None, span, factor
+        )
 
 
 # --- Main entry point --------------------------------------------------
@@ -429,6 +440,7 @@ def calibrate(
     )
     if protocol is not None:
         problem = _with_protocol(problem, reactor, protocol, time_unit)
+    _check_run_conditions(problem, reactor, time_unit)
     fm = _ReactorForwardModel(
         solved_reactor,
         gradient,

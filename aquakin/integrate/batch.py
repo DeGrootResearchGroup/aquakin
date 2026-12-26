@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -207,10 +208,13 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         if time_factor is None:
             time_factor = native_time_factor(self.model.time_unit, self._condition_clock)
         t0, t1 = (float(t) / time_factor for t in span)
-        for t in np.linspace(t0, t1, 9):  # an expression's values are known only now
-            refuse_conditions_on_other_scale(
-                self.model.condition_units, active.at(t), type(self).__name__
-            )
+        # An expression's values are known only now, and must be read outside any
+        # trace the solve runs in (a fit's), where they could not be checked.
+        with jax.ensure_compile_time_eval():
+            for t in np.linspace(t0, t1, 9):
+                refuse_conditions_on_other_scale(
+                    self.model.condition_units, active.at(t), type(self).__name__
+                )
         for name, (first, last) in outside_records(active, t0, t1).items():
             warnings.warn(
                 f"the record of condition '{name}' covers t = {first:g} to {last:g}, but the "
