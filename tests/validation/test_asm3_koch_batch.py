@@ -110,7 +110,7 @@ import pytest
 from scipy.optimize import least_squares
 
 import aquakin
-from tests.helpers import published_set
+from tests.helpers import published_set, with_solids_state
 from tests.validation.fit_uncertainty import assert_recorded
 
 pytestmark = pytest.mark.validation
@@ -197,7 +197,7 @@ def batch_start(model, case, fitted):
     zero = dict.fromkeys(model.species, 0.0)
     acceptor = {"SO2": _EXCESS} if case["acceptor"] == "SO2" else {"SO2": 0.0, "SNOX": _EXCESS}
     named = {**case["known"], **{k: v for k, v in fitted.items() if k != "dose"}}
-    return model.concentrations({**zero, "SNH4": 20.0, "SALK": 0.005, **acceptor, **named})
+    return with_solids_state(model, model.concentrations({**zero, "SNH4": 20.0, "SALK": 0.005, **acceptor, **named}))
 
 
 def modelled_rates(model, reactor, params, case, fitted):
@@ -370,9 +370,9 @@ def calibration_check(model, name):
         return -model.dCdt(C, params, cond.fields, 0)[i]
 
     zero = dict.fromkeys(model.species, 0.0)
-    C0 = model.concentrations(
+    C0 = with_solids_state(model, model.concentrations(
         {**zero, "SO2": _EXCESS, "SNH4": 20.0, "SALK": 0.005, "XH": case["XH"], **case["start"]}
-    )
+    ))
     result = aquakin.calibrate(
         reactor, C0, jnp.asarray(y_obs), jnp.asarray(t_obs), case["free"],
         observation_fn=uptake,

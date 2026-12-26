@@ -92,7 +92,7 @@ process the model lacks. The batch temperature is not reported.
 ```
 
 The ± is one standard deviation, widened by the misfit where the model misses by more
-than the measurements scatter.
+than the measurements scatter. One factor covers all quantities and cycles of a fit.
 
 On Smolders' cycles, YPO4 and qPHA fitted to the anaerobic acetate and
 phosphate go beyond their published ranges (0.443 ± 0.017 and 9.4 ± 0.6 /d,

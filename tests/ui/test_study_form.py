@@ -356,6 +356,67 @@ def test_edited_scenarios_and_sweeps_read_back_and_an_unnamed_one_is_refused():
             study_from(FORM, "scenarios", {**draft, field: rows})
 
 
+def _named(*pairs):
+    return [{"name": n, "value": v} for n, v in pairs]
+
+
+def _scenario(name, *pairs):
+    return {"name": name, "values": _named(*pairs), "influents": []}
+
+
+_GRID = {"mode": "list", "start": "", "stop": "", "num": "", "list": "1, 2"}
+_CHANNELS = {"channels": ["SNH"], "measures": {}}
+_SET = {"name": "a", "sigma": "0.1", "observables": [{"stream": "effluent", **_CHANNELS}]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "rows", "message"),
+    [
+        ("simulate", "parameters", _named(("asm1.muH", "3"), ("asm1.muH", "8")),
+         "Parameters: asm1.muH is given two values"),
+        ("simulate", "parameters", _named(("", "9")),
+         "Parameters: choose what the value 9 is for"),
+        ("simulate", "parameters", _named(("asm1.muH", " ")),
+         "Parameters asm1.muH: give its value"),
+        ("simulate", "observables", [{"stream": "", **_CHANNELS}],
+         "choose the stream of each row of channels"),
+        ("scenarios", "scenarios", [_scenario("low", ("asm1.muH", "3")), _scenario("low", ("asm1.muH", "8"))],
+         "Scenarios: low is given to two scenarios"),
+        ("scenarios", "scenarios", [_scenario("typo", ("", "9"))],
+         "Scenarios typo: choose what the value 9 is for"),
+        ("scenarios", "sweep", [{**_GRID, "name": "tank3.kla"}, {**_GRID, "name": "tank3.kla", "list": "3"}],
+         "Sweep: tank3.kla is given two sets of values"),
+        ("evaluate", "costs", _named(("energy_price", "")), "energy_price: give its value"),
+        ("evaluate", "costs", _named(("", "0.2")), "choose what the value 0.2 is for"),
+        ("evaluate", "costs", _named(("energy_price", "0.2"), ("energy_price", "0.3")),
+         "energy_price is given two values"),
+        ("calibrate", "transforms", [{"name": "asm1.muH", "transform": "none"}, {"name": "asm1.muH", "transform": "positive_log"}],
+         "asm1.muH is given two transforms"),
+        ("calibrate", "transforms", [{"name": "", "transform": "none"}],
+         "choose the parameter of the none transform"),
+        ("rank", "candidates", [_SET, _SET], "a is given to two sensor sets"),
+        ("rank", "candidates", [{"name": "", "sigma": "0.1", "observables": []}],
+         "give each sensor set a name"),
+    ],
+)
+def test_a_row_that_would_be_lost_is_refused_by_name(kind, field, rows, message):
+    """The settings are kept by name, so a repeated name would keep only its last
+    row, and a row without one would be dropped."""
+    draft = draft_for(FORM, kind)
+    assert field in draft
+    with pytest.raises(ValueError, match=message):
+        study_from(FORM, kind, {**draft, field: rows})
+
+
+def test_an_added_transform_left_as_it_was_is_left_out():
+    draft = draft_for(FORM, "calibrate")
+    draft["transforms"] = [
+        {"name": "asm1.muH", "transform": "none"},
+        {"name": "", "transform": "positive_log"},
+    ]
+    assert study_from(FORM, "calibrate", draft)["transforms"] == {"asm1.muH": "none"}
+
+
 def test_edited_influent_tables_read_back_and_an_incomplete_row_is_named():
     draft = draft_for(FORM, "simulate")
     assert draft["influents"] == []

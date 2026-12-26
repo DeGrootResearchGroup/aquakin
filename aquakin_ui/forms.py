@@ -90,13 +90,24 @@ _PER_DAY = {"d": "{}", "1/d": "1/{}", "m³/d": "m³/{}", "m/d": "m/{}"}
 def with_model(settings: dict, model: str, info: dict | None) -> dict:
     """A unit's ``settings`` moved to ``model`` (described by ``info``, or
     ``None``): an aerated species the model lacks becomes its oxygen, as the
-    form suggests for the unit on show."""
+    form suggests for the unit on show. Of its conditions it keeps those the new
+    model has, and gets the default of each it lacked, as a unit just placed does."""
     out = {**settings, "model": model}
     aeration = out.get("aeration")
     species = [sp["name"] for sp in info["species"]] if info else []
     if aeration and species and aeration.get("species") not in species:
         out["aeration"] = {**aeration, "species": _oxygen(species) or aeration.get("species")}
+    if info and out.get("conditions") is not None:
+        # aquakin refuses a condition the model does not declare.
+        declared = {c["name"] for c in info["conditions"]}
+        given = {k: v for k, v in out["conditions"].items() if k in declared}
+        out["conditions"] = default_conditions(info) | given
     return out
+
+
+def default_conditions(info: dict) -> dict:
+    """The value of each condition the model ``info`` describes has a default for."""
+    return {c["name"]: c["default"] for c in info["conditions"] if c["default"] is not None}
 
 
 def unit_in(help_text: str, clock: str = "d") -> str:
@@ -244,6 +255,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     current = doc.catalog.defaults(u.kind) | u.settings
     kind_settings = doc.catalog.settings(u.kind)
     clock, declared = _clock_of(doc, u.settings)
+    to_give = doc.catalog.spec_required(u.kind)
     for s in kind_settings:
         if not applies(s.get("when"), current):
             continue  # a setting of another mode (an SBR's holding volume)
@@ -281,8 +293,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
                 chosen = suggested
             rows.append(_row(key, label, "multi", chosen, items=species, **common))
         elif t == "boolean":
-            text = "" if value is None else str(value).lower()
-            rows.append(_row(key, label, "select", text, items=["true", "false"], **common))
+            rows.append(_boolean_row(key, label, value, **common))
         elif t == "choice":
             # A choice other settings depend on redraws the form when it changes.
             governs = any((o.get("when") or {}).get("setting") == key for o in kind_settings)
@@ -317,6 +328,10 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         # Kept out of sight until asked for, unless the unit cannot do without it.
         for row in rows[first:]:
             row["advanced"] = s["advanced"] and not s["required"]
+            if key in to_give:  # its default only draws the unit: the plant is refused without it
+                row["label"] += " *"
+                like = f", such as {_text(s['default'])}" if isinstance(s["default"], dict) else ""
+                row["placeholder"] = f"required{like}"
     return rows + _stream_rows(doc, uid)
 
 
@@ -589,6 +604,17 @@ def _read_records(s: dict, entries: list[dict]) -> list[dict]:
     return out
 
 
+#: What a boolean setting's choice holds, as :func:`_boolean_row` writes it.
+_BOOLEANS = ("true", "false")
+
+
+def _boolean_row(key: str, label: str, value, placeholder: str, hint: str, **more) -> dict:
+    """A boolean setting's row: a choice of true and false (empty for unset)."""
+    text = "" if value is None else str(value).lower()
+    more |= {"placeholder": placeholder, "hint": hint}
+    return _row(key, label, "select", text, items=list(_BOOLEANS), **more)
+
+
 def _tagged_rows(s: dict, value: dict, clock: str) -> list[dict]:
     """The rows of a ``tagged`` setting: its kind (a choice that redraws the
     form), then the arguments of that kind."""
@@ -607,11 +633,17 @@ def _tagged_rows(s: dict, value: dict, clock: str) -> list[dict]:
     ]
     for f in s["fields"].get(kind, []):
         label = f"{s['label']}: {f['label']}" + (" *" if f["required"] else "")
+        given = value.get(f["name"])
+        if f["type"] == "boolean":
+            rows.append(
+                _boolean_row(f"{name}.{f['name']}", label, given, _placeholder(f), f["help"])
+            )
+            continue
         rows.append(
             _row(
                 f"{name}.{f['name']}",
                 label,
-                value=_text(value.get(f["name"])),
+                value=_text(given),
                 hint=f["help"],
                 placeholder=_placeholder(f),
                 suffix=unit_in(f["help"], clock),
@@ -684,6 +716,8 @@ def _parse(s: dict, text):
         except ValueError:
             raise ValueError(f"{text!r} is not a whole number") from None
     if t == "boolean":
+        if text not in _BOOLEANS:
+            raise ValueError(f"{text!r} is neither true nor false")
         return text == "true"
     if t in ("port_names", "species_list"):
         if isinstance(text, list):
@@ -736,6 +770,8 @@ def _mapping(text: str, read) -> dict:
         name, colon, value = pair.partition(":")
         if not colon or not name.strip():
             raise ValueError(f"write each entry as 'name: value' (not {pair.strip()!r})")
+        if name.strip() in out:
+            raise ValueError(f"{name.strip()} is given two values")
         out[name.strip()] = read(value.strip())
     return out
 

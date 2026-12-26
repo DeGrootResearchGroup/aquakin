@@ -743,6 +743,11 @@ class SBRUnit(
         n = self.model.n_species
         return state[-(n + 1) : -1], state[-1]
 
+    def missing_state(self, entries) -> dict[str, float]:
+        """The settling states a saved state leaves out
+        (:meth:`~aquakin.plant.settling.SettlingModel.missing_state`)."""
+        return self.settling.missing_state(entries)
+
     def storage_flows(self, t, state: jnp.ndarray, inflow, params=None) -> dict:
         """The holding volume's flows at ``t`` (``feed="storage"``).
 

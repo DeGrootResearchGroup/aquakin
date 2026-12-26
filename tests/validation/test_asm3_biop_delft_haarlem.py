@@ -108,6 +108,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.helpers import with_solids_state
 from tests.validation.fit_uncertainty import assert_recorded
 from tests.validation.test_asm2d_tud_lab_sbr import (
     ACETATE_FED,
@@ -137,7 +138,7 @@ def smolders_start(model, srt):
     no t = 0 sample), ammonium, PAO, PHA and poly-P; no glycogen state."""
     data = SMOLDERS[srt]
     t_po4, po4 = data["PO4"][0]
-    return model.concentrations({
+    return with_solids_state(model, model.concentrations({
         **dict.fromkeys(model.species, 0.0),
         "SS": ACETATE_FED,
         "SPO4": po4 if t_po4 == 0.0 else SMOLDERS_PHOSPHATE_FED,
@@ -146,7 +147,7 @@ def smolders_start(model, srt):
         "XPAO": SMOLDERS_X_PAO[srt],
         "XPHA": data["PHB"][0][1],
         "XPP": data["PP"][0][1],
-    })
+    }))
 
 
 @pytest.fixture(scope="module")
@@ -204,11 +205,11 @@ HAARLEM_RELEASE_PER_ACETATE = (0.29, 0.04)
 def release_per_acetate(model, hours=1.0):
     """The phosphate released per acetate taken up (g P/g COD) in an
     anaerobic batch of PAO sludge with poly-P in excess, at 20 degC."""
-    start = model.concentrations({
+    start = with_solids_state(model, model.concentrations({
         **dict.fromkeys(model.species, 0.0),
         "SS": 100.0, "SPO4": 5.0, "SNH4": 20.0, "SHCO": ALKALINITY,
         "XPAO": 1500.0, "XPP": 300.0, "XPHA": 50.0,
-    })
+    }))
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
     sol = reactor.solve(start, (0.0, hours / 24.0), t_eval=jnp.asarray([hours / 24.0]))
     end = np.asarray(sol.C)[-1]

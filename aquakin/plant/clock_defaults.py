@@ -194,20 +194,29 @@ def fill_unit(unit, time_unit: str | None) -> None:
     """Fill a unit's unset per-day fields, and those of the settings it holds, in place.
 
     A field another plant filled on another clock is filled again.
-    A field of the unit itself is set; a setting that is itself a dataclass
-    with such fields (an aeration, a settling model) is replaced by its filled
-    copy (:func:`with_clock_defaults`). A unit that is not a dataclass has none.
+    A field of the unit itself is set, and so is one of a setting it holds that is
+    a dataclass with such fields (a settling model): the user may hold that object
+    and edit it later, as they may the unit. A frozen setting (an aeration), which
+    no one can edit, is replaced by its filled copy (:func:`with_clock_defaults`).
+    A unit that is not a dataclass has none.
     """
     if not dataclasses.is_dataclass(unit):
         return
-    for name, default in _unfilled(unit, time_unit).items():
-        setattr(unit, name, default)
+    _fill(unit, time_unit)
     for f in dataclasses.fields(unit):
         value = getattr(unit, f.name)
-        if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            filled = with_clock_defaults(value, time_unit)
-            if filled is not value:
-                setattr(unit, f.name, filled)
+        if not dataclasses.is_dataclass(value) or isinstance(value, type):
+            continue
+        if not type(value).__dataclass_params__.frozen:  # pyright: ignore[reportAttributeAccessIssue]  # set by @dataclass, not declared
+            _fill(value, time_unit)
+        elif (filled := with_clock_defaults(value, time_unit)) is not value:
+            setattr(unit, f.name, filled)
+
+
+def _fill(obj, time_unit: str | None) -> None:
+    """Set each unset per-day field of ``obj`` to its default on ``time_unit``."""
+    for name, default in _unfilled(obj, time_unit).items():
+        setattr(obj, name, default)
 
 
 def fill_plant(plant) -> None:
