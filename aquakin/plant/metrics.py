@@ -59,6 +59,7 @@ from aquakin.plant.readings import (
 from aquakin.plant.readings import (
     BOD5_RAW_FACTOR as BOD5_RAW_FACTOR,
 )
+from aquakin.plant.streams import StreamSeries
 from aquakin.utils.composition import unit_scale
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -470,8 +471,8 @@ def effluent_quality_index(
     params : array-like, optional
         The model's parameters, for its composition and BOD.
     time_unit : str, optional
-        The time unit the flow is per (the plant's clock); ``None`` means
-        per day.
+        The time unit the flow is per (the plant's clock). ``None`` (default)
+        is the clock of the plant a stream was read from, and otherwise days.
 
     Returns
     -------
@@ -485,6 +486,8 @@ def effluent_quality_index(
     ValueError
         If ``time_unit`` is not a unit of time.
     """
+    if time_unit is None and isinstance(stream_or_t, StreamSeries):
+        time_unit = stream_or_t._flow_time_unit
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
     readings = _effluent_readings(C_traj, model, params)
     integrand = Q_traj * (
@@ -685,7 +688,7 @@ def mixing_energy(
     Parameters
     ----------
     t : (n_t,) save times in days.
-    kla_history : (n_t, n_reactors) kLa per reactor at each save time.
+    kla_history : (n_t, n_reactors) kLa per reactor at each save time, per day (1/d).
     volumes : (n_reactors,) or (n_t, n_reactors)
         Reactor liquid volumes, fixed or, for a reactor whose mixed volume
         changes over time, at each save time (0 while it is not stirred).

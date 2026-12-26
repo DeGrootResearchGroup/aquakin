@@ -66,6 +66,29 @@ def test_the_effluent_quality_index_does_not_depend_on_the_units(asm1, in_mg_cod
         assert effluent_quality_index(_stream(model, asm1)) == pytest.approx(right, rel=RTOL)
 
 
+def test_the_effluent_quality_index_is_per_day_on_the_clock_of_the_stream(asm1):
+    """It read an hourly plant's flow as per day unless told, 24 times too little."""
+    per_day = effluent_quality_index(_stream(asm1, asm1))
+    hourly = _stream(asm1, asm1, clock="h")  # the same number of m3, each hour
+    assert effluent_quality_index(hourly) == pytest.approx(24 * per_day, rel=RTOL)
+    assert effluent_quality_index(hourly, time_unit="h") == pytest.approx(24 * per_day, rel=RTOL)
+    # The flow's clock counts, not the unit its times were asked for in.
+    asked = _tank_plant_eqi(asm1)
+    assert asked["h"] == pytest.approx(asked["d"], rel=1e-9)
+
+
+def _tank_plant_eqi(asm1):
+    """The EQI of one hourly tank's outlet, its solve asked for in days and in hours."""
+    plant = _plant(asm1, asm1, asm1, asm1, clock="h")
+    span = {"h": 24.0, "d": 1.0}
+    return {
+        unit: effluent_quality_index(plant.stream(
+            plant.solve((0.0, end), t_eval=np.linspace(0.0, end, 5), time_unit=unit), "r1.out"
+        ))
+        for unit, end in span.items()
+    }
+
+
 def test_derived_tkn_reads_a_content_in_the_unit_it_declares(asm1, in_mg_cod):
     """``i_XB`` is 8.6e-5 g N per mg COD there; given by the caller, it is per g."""
     C = _same_water(in_mg_cod, asm1)
@@ -181,8 +204,8 @@ def test_a_load_needs_the_clock_of_the_flow(asm1):
 # --- #1915: streams and tanks of other units in one plant -------------------------
 
 
-def _plant(tank, settler, feed, asm1):
-    plant = Plant("mixed", time_unit="d")
+def _plant(tank, settler, feed, asm1, clock="d"):
+    plant = Plant("mixed", time_unit=clock)
     plant.add_unit(CSTRUnit("r1", tank, volume=100.0, input_port_names=["inlet"],
                             conditions={c: {"T": 293.15, "pH": 7.0}[c] for c in tank.conditions_required}))
     plant.add_unit(IdealClarifier(
