@@ -29,18 +29,23 @@ and 23.5–24.6 ms on Holten, so the one that is left is 26–29 % of the BSM2 s
 54–62 % of the Holten one: a free build would now save at most 1.4× and 2.7×.
 
 **`reuse_jacobian=True` keeps the one that is left over many steps (#1865).** It is
-off by default. Measured on one core of an idle machine at `rtol=1e-4`,
-`atol=1e-3`, the median of eight compiled solves in each of two processes; the
+off by default. Measured on an idle machine at `rtol=1e-4`, `atol=1e-3` with one
+OpenBLAS thread, the median of eight compiled solves in each of two processes; the
 errors are against a tight solve, in units of the solve's own tolerance:
 
 | | BSM1 tanks (65 states, 7 days) | BSM2 (188 states, 3 days) | WWTP Holten (518 states, 1 day) |
 |---|---|---|---|
-| default | 1.38–1.46 s | 4.50–4.70 s | 7.20–7.67 s |
-| with reuse | 0.56–0.64 s | 3.49–3.73 s | 3.59–3.68 s |
+| one core, default | 0.73–0.84 s | 3.15–3.34 s | 11.8–11.9 s |
+| one core, with reuse | 0.38–0.44 s | 2.04–2.12 s | 4.40–4.54 s |
+| four cores, default | 1.38–1.46 s | 4.50–4.70 s | 7.20–7.67 s |
+| four cores, with reuse | 0.56–0.64 s | 3.49–3.73 s | 3.59–3.68 s |
 | error (root mean square), default → reuse | 0.106 → 0.128 | 0.101 → 0.130 | 0.199 → 0.229 |
 | largest error, default → reuse | 0.95 → 0.95 | 1.41 → 2.08 | 4.61 → 6.52 |
 
 - A first solve takes as long as before.
+- The two small plants are slower on four cores than on one, with either solver:
+  XLA splits work too small to gain from it. Hold the process to one core
+  (`taskset -c 0`) before comparing two solvers; one OpenBLAS thread does not.
 - On the 48 metal-phosphate batches of #1687, reuse got through all in 22 s; the
   default got through 47 in 54 s.
 - Every gradient route agrees with central differences: on BSM2 (0.5 days) within

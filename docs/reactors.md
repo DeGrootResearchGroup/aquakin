@@ -526,8 +526,8 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   every one, and forms it again when a step's iteration slows or fails.
   - **Use it** for a long forward run of a plant, or for many repeated solves
     (a fit, a sweep of scenarios). What it saves depends on the
-    plant: once compiled, a solve took about 40 % of the default's time on BSM1's
-    tanks and half on a plant-wide model of 518 states, but 80 % on BSM2. A
+    plant: once compiled, a solve took about half of the default's time on BSM1's
+    tanks and on a plant-wide model of 518 states, and 60 to 80 % on BSM2. A
     first solve, which is mostly compiling, takes as long as before.
   - **Leave it off** where accuracy matters more than time: the results differ
     from the default's within the tolerances, but were 15 to 30 % further from a
