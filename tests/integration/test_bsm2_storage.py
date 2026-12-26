@@ -165,6 +165,45 @@ def test_the_empty_hold_has_the_right_gradient(simple_model):
     assert float(jax.grad(level)(15.0)) == pytest.approx(-4.1 / e, rel=1e-3)
 
 
+# A 50 m³ tank fed 10 m³/d that fills (release 4), starts too full, empties
+# (release 15) or is in balance, and the level it settles at: full (90 %), the
+# hold below empty, or where it started.
+SETTLES = {"fills": (4.0, 0.5, 45.0), "too full": (4.0, 0.98, 45.0),
+           "empties": (15.0, 0.5, HOLD), "nearly empty": (15.0, 0.03, HOLD), "in balance": (10.0, 0.5, 25.0)}
+
+
+@pytest.mark.parametrize("release, start, level", SETTLES.values(), ids=SETTLES)
+def test_a_tanks_steady_level_is_the_one_a_long_run_reaches(simple_model, release, start, level):
+    """Any level above full counted as steady, and any below empty, so the steady
+    solve stopped wherever its last step left it: 53.9 m³ in a tank of 50."""
+    plant = _lone_tank(simple_model, output_flow=release, initial_fraction=start)
+    steady = plant.steady_state()
+    assert bool(steady.converged)
+    assert float(steady.state[-1]) == pytest.approx(level, rel=1e-6)
+    sol = plant.solve((0.0, 90.0), t_eval=jnp.asarray([0.0, 90.0]))
+    assert float(sol.unit_state("store")[-1, -1]) == pytest.approx(level, rel=1e-6)
+
+
+@pytest.mark.parametrize("derivative", [jax.jacrev, jax.jacfwd], ids=["reverse", "forward"])
+def test_a_tank_that_filled_has_the_right_derivatives(simple_model, derivative):
+    """It holds 90 % of its volume whatever it releases, so the level's derivative
+    is 0.9 by the volume and 0 by the release. The switch at the full level gave
+    0 and -6.67, those of a tank still filling."""
+    plant = _lone_tank(simple_model, output_flow=4.0, size_parameters=True)
+    p0 = plant.default_parameters()
+    at = jnp.asarray([plant.parameter_index("store.volume"), plant.parameter_index("store.output_flow")])
+    diff = aquakin.DifferentiationConfig()
+    if derivative is jax.jacfwd:
+        diff = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
+
+    def level(x):
+        sol = plant.solve((0.0, 20.0), params=p0.at[at].set(x), t_eval=jnp.asarray([20.0]),
+                          diff=diff)
+        return sol.unit_state("store")[-1, -1]
+
+    np.testing.assert_allclose(derivative(level)(p0[at]), [0.9, 0.0], atol=1e-5)
+
+
 @pytest.mark.parametrize("V,Qreq,Qin", [
     (80.0, 200.0, 500.0), (144.0, 0.0, 438.0), (144.0, 600.0, 400.0),
     (16.0, 600.0, 400.0)])

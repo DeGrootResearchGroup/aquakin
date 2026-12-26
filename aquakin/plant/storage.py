@@ -16,8 +16,10 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 
 - normal (``empty_frac < V/Vmax < full_frac``): store the inflow, release the
   requested output flow ``Q_out``;
-- full and filling (``V >= full_frac*Vmax`` and ``Q_in > Q_out``): divert the
-  whole inflow to the bypass outlet (do not overfill);
+- full and filling (``V`` at ``full_frac*Vmax`` and ``Q_in > Q_out``): divert the
+  whole inflow to the bypass outlet (do not overfill). The feed turns to the
+  bypass over the band of :data:`STORAGE_BAND` of ``Vmax`` below the full level,
+  so the tank settles at that level, and one started above it runs down to it;
 - full and draining (``Q_in <= Q_out``): behave normally (the tank is emptying);
 - empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
   (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
@@ -62,18 +64,20 @@ STORAGE_BAND = 0.01
 def limited_release(level, cut_out, band, demand, supply):
     """A release that cannot drain a holding volume below its lower limit.
 
-    Above ``cut_out + band`` the pump delivers ``demand``; at ``cut_out`` and
-    below it delivers ``min(demand, supply)``, what arrives at most; in between
-    it ramps linearly from one to the other, so the release is continuous in
-    the level and a volume drained faster than it is fed settles inside the band
-    instead of switching the pump on and off at a level.
+    Above ``cut_out + band`` the pump delivers ``demand``; at ``cut_out`` it
+    delivers ``min(demand, supply)``, what arrives at most; in between it ramps
+    linearly from one to the other, and on down below ``cut_out``, to nothing at
+    the least, so a volume that starts below fills up to it. The release is
+    continuous in the level, and a volume drained faster than it is fed settles
+    at ``cut_out`` instead of switching the pump on and off at a level.
 
     Parameters
     ----------
     level : jax.typing.ArrayLike
         Liquid volume held (m³).
     cut_out : jax.typing.ArrayLike
-        Level (m³) at and below which the pump releases only what arrives.
+        Level (m³) at which the pump releases only what arrives, where a volume
+        drained faster than it is fed settles.
     band : jax.typing.ArrayLike
         Width (m³) of the ramp above ``cut_out``; positive.
     demand : jax.typing.ArrayLike
@@ -86,8 +90,11 @@ def limited_release(level, cut_out, band, demand, supply):
     jnp.ndarray
         The release (m³ per time).
     """
-    pumping = jnp.clip((level - cut_out) / band, 0.0, 1.0)
-    return pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
+    # One slope through ``cut_out``, where the level rests: a kink there would let
+    # round-off pick the side a derivative is taken on.
+    pumping = jnp.clip((level - cut_out) / band, -1.0, 1.0)
+    held = jnp.minimum(demand, supply)
+    return jnp.maximum(held + pumping * (demand - held), 0.0)
 
 
 @dataclass
@@ -232,15 +239,18 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         """Return ``(Q_out, Q_bypass, Q_in_stored)`` from the level and inflow."""
         Vmax = self._size("volume", params)
         Q_req = self._release_request(V, params)
-        full = self.full_fraction * Vmax <= V
-        filling_full = full & (Q_in > Q_req)
         band = STORAGE_BAND * Vmax
+        full = self.full_fraction * Vmax
+        # While it fills, the feed turns to the bypass over the band below full, and
+        # a level above full runs down to it, so that full is where the tank settles.
+        room = jnp.where(Q_in > Q_req, jnp.clip((full - V) / band, -1.0, 1.0), 1.0)
+        storing, spilling = jnp.maximum(room, 0.0), jnp.maximum(-room, 0.0)
         # The ramp spans the band below empty, and stays above the tank's bottom.
         cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
         Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
-        Q_bypass = jnp.where(filling_full, Q_in, 0.0)
-        Q_out = jnp.where(filling_full, 0.0, Q_release)
-        Q_in_stored = jnp.where(filling_full, 0.0, Q_in)
+        Q_bypass = (1.0 - storing) * Q_in
+        Q_out = storing * Q_release + spilling * (Q_in - Q_release)
+        Q_in_stored = storing * Q_in
         return Q_out, Q_bypass, Q_in_stored
 
     def sensed_species(self, port: str) -> frozenset[str]:

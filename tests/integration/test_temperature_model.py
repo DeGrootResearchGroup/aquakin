@@ -163,7 +163,7 @@ def test_a_storage_tanks_heat_balance_is_of_the_water_it_holds(asm1, inflow, rel
 def test_feed_a_full_storage_tank_bypasses_keeps_its_temperature(asm1):
     """A full tank sends its whole feed past itself: that leaves at the feed's
     temperature, and the water held is not warmed or cooled by it."""
-    plant, y0 = _storage(asm1, inflow=2000.0, release=100.0, level=0.95, T_in=283.15)
+    plant, y0 = _storage(asm1, inflow=2000.0, release=100.0, level=0.9, T_in=283.15)
     sol = plant.solve((0.0, 1.0), y0=y0, t_eval=jnp.asarray([0.0, 1.0]))
     bypass, out = sol.stream("store.bypass"), sol.stream("store.out")
     np.testing.assert_allclose(bypass.Q, 2000.0, rtol=1e-12)
