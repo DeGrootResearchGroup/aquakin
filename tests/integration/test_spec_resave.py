@@ -16,6 +16,7 @@ import pytest
 
 from aquakin.plant import CSTRUnit, Plant, characterize_influent, read_influent_table
 from aquakin.plant.catalog import aeration_field_unset
+from aquakin.plant.influent import InfluentExpression
 from aquakin.plant.spec import spec_fingerprint
 from aquakin.utils.yaml_text import load_yaml
 
@@ -183,10 +184,13 @@ def _recorded_feed(kind, model, folder):
 
 
 def _edit(feed, sno):
+    if isinstance(feed, InfluentExpression):
+        feed.composition = {**feed.composition, "SNO": sno}
+        return
     feed.C = feed.C.at[:, feed.model.species_index["SNO"]].set(sno)
 
 
-@pytest.mark.parametrize("kind", ["table", "lab"])
+@pytest.mark.parametrize("kind", ["table", "lab", "lab pattern"])
 def test_an_influent_edited_after_it_was_read_is_saved_as_edited(kind, asm1, tmp_path):
     """The spec held the table or the measurements the influent came from, so it
     read back without the edit (SNO 0 where the plant had 5)."""
@@ -223,8 +227,7 @@ def test_an_influent_not_edited_is_saved_as_its_source(kind, asm1, tmp_path):
     keeps its table or its measurements; and measurements with another flow
     stay measurements, since the flow is not one of them."""
     feed = _recorded_feed(kind, asm1, tmp_path)
-    if kind != "lab pattern":  # a pattern holds no samples
-        _edit(feed, 0.0)
+    _edit(feed, 0.0)
     if kind == "lab":
         feed.Q = 2.0 * feed.Q
     entry = _fed_tank(asm1, feed).to_spec()["units"]["feed"]

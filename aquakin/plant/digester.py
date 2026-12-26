@@ -77,6 +77,10 @@ class ADM1DigesterUnit(
 ):
     """Continuously-fed ADM1 digester (BSM2 mesophilic, 35 °C).
 
+    The temperature ``T`` moves the acid-base, Henry and gas constants only.
+    ``adm1``'s kinetic constants are the 35 °C values whatever ``T`` is, so a
+    cooler digester does not slow down as a real one would.
+
     Parameters
     ----------
     name : str

@@ -126,15 +126,15 @@ for `asm1` (and `asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3
 models. They integrate in **days**. Each model's default concentrations are a
 typical aerated mixed liquor (an established bio-P sludge for the models with
 phosphorus-accumulating organisms), a starting point for trying the model.
+Some have [published parameter sets](parameter_sets.md) besides their defaults.
 
 `asm1`
 : Activated Sludge Model No. 1, the reference model for carbon oxidation,
-  nitrification, and denitrification (Henze et al. 1987). This is the
-  textbook Gujer matrix the IWA benchmark simulation plants use, with the
-  textbook 20 °C parameter values as its defaults. The benchmarks define their
-  own parameter set: `build_bsm1` runs it by default, `bsm2_parameters`
-  (`aquakin.plant.bsm`) gives it for BSM2, and with it the model reproduces the
-  published BSM1 and BSM2 results. *(13 species, 8 reactions.)*
+  nitrification, and denitrification (Henze et al. 1987): the matrix the IWA
+  benchmark plants use, with the textbook 20 °C parameter values as its
+  defaults. The benchmarks have a parameter set of their own (`"bsm"`), which
+  reproduces their published results: `build_bsm1` runs it by default, and
+  `bsm2_parameters` gives it for BSM2. *(13 species, 8 reactions.)*
 
 `asm1_ammonia_limitation`
 : `asm1` plus a nutrient-availability switch: both heterotrophic growth rates
@@ -254,8 +254,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
   The shipped defaults are Gujer et al.'s (1999). The set validated against
-  data is Koch et al.'s (2000) calibrated one (their Table 3), which a user
-  passes as parameters: with it the model reproduces Koch's aerobic
+  data is Koch et al.'s (2000) calibrated one (their Table 3), loaded with
+  `load_model("asm3", parameter_set="koch_2000")`: with it the model reproduces Koch's aerobic
   respiration on wastewater at 15 °C and anoxic denitrification at 20 °C
   within the scatter of the measurements, with the unpublished initial
   biomass and substrate estimated as the paper did. The shipped defaults miss
@@ -592,8 +592,9 @@ dissolution from the free-ion activities at the operating pH.
 
   **Solving at a high metal dose.** When the dose drives a dissolved metal or
   phosphate far below the solve tolerance, a solve can still stop with
-  `StepBudgetError` or `StepCollapseError`; in our tests every solve that
-  completed reached the same equilibrium. Retrying with
-  `IntegratorConfig(persistent_newton=True)` completed every failing case we
-  tried but stopped one that had completed: a retry, not a guarantee. For an
+  `StepBudgetError` or `StepCollapseError`. Of 60 such batch solves (12 doses
+  and pH values, five solver settings), 58 completed; the other two, at pH 7
+  with `rtol` 1e-7 and with `order=5`, completed with
+  `IntegratorConfig(persistent_newton=True)`. Every solve that completed reached
+  the same equilibrium. For an
   equilibrium in a batch, use `precipitation_metal_phosphate_equilibrium`.

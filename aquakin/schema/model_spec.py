@@ -836,9 +836,10 @@ class MineralSpec(BaseModel):
     ``rate_constant * [solid] * sign(sigma) * |sigma|^order`` driven by the
     supersaturation ``sigma`` of the ion-activity product against ``Ksp``,
     exposing the rate factor ``R_<name>``. ``supersaturation_form: bounded``
-    swaps the power law for the bounded driver ``tanh(SI/(2 nu) ln10)`` (a ``~k``
-    rate Jacobian, for a differentiable dynamic solve of an ultra-insoluble
-    mineral). ``pKsp`` is at the reference temperature; ``dH_sp`` is the enthalpy
+    swaps the power law for the bounded driver ``tanh(SI/(2 nu) ln10)`` (a rate
+    Jacobian of ``~k*[solid]/(2 nu [ion])``, so a differentiable dynamic solve of
+    an ultra-insoluble mineral while every ion stays well above its solve
+    tolerance). ``pKsp`` is at the reference temperature; ``dH_sp`` is the enthalpy
     of dissolution (J/mol) that van't Hoff-corrects ``Ksp`` with temperature (0,
     the default, leaves ``Ksp`` temperature-independent).
 

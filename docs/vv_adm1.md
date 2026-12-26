@@ -3,10 +3,13 @@
 **Verified in part**: against the BSM2 digester benchmark's steady state, to
 its published precision, and rate by rate against an independent simulator, at
 35 °C. **Validated in the literature** at full scale with its default constants
-(Shang et al. 2005). **Compared here with laboratory digesters, and missed**:
-fitted at retention times of 20 to 12 days, it predicts the methane and
-alkalinity at 10 and 7 days, but not the volatile fatty acids, the pH or, at 7
-days, the effluent COD. No full-scale comparison here.
+(Shang et al. 2005). **Compared here
+with two laboratory digesters at short retention times**, after fitting a few
+constants at longer ones: in one it **missed** (the methane and alkalinity were
+predicted, but not the volatile fatty acids, the pH or, at 7 days, the effluent
+COD); in the other the result was **partial** (the gas and acetate were
+predicted, the propionate was not). With the shipped constants it did much
+worse in both. No full-scale comparison here.
 
 IWA Anaerobic Digestion Model No. 1 (Batstone et al. 2002), in the BSM2
 implementation of Rosen & Jeppsson (2006). Part of
@@ -120,9 +123,62 @@ Explanations found after the scoring, which change no result:
 With the shipped constants the same feeds acidify the digester at all five
 retention times (see the first limit).
 
+**A laboratory test of a step in load: partial, with propionate missed.**
+Siegrist et al. (2002, Fig. 9a) fed municipal raw sludge to a stirred 28 L
+digester at 35 °C and cut its retention time from 17.5 to 8.7 and then to
+5.3 days. After fitting three constants to the first two retention times (the
+degradable share of the feed and the half-saturation constants of acetate and
+propionate), the model predicted the ten days measured at 5.3 days. The
+hydrolysis rate was fixed beforehand at the paper's 0.25 1/d. The rules and
+pass marks were again written down first, and the fit and the predictions were
+made with the 5.3-day data hidden. The trivial rule assumes the same gas per
+COD fed, and acids unchanged, from 8.7 days.
+
+| Quantity at 5.3 d | Measured | `adm1`, fitted | `adm1`, shipped constants | Trivial rule | Pass mark | Fitted model |
+|---|---|---|---|---|---|---|
+| Gas, mean (L/d) | 45.0 | 43.3 | 57.3 | 53.9 | 10 % | met |
+| Acetate, mean (mg COD/L) | 138 | 123 | 562 | 36 | factor of 1.5 | met |
+| Acetate, highest (mg COD/L) | 169 | 133 | 601 | 48 | factor of 1.5 | met |
+| Propionate, mean (mg COD/L) | 75 | 46 | 102 | 23 | factor of 1.5 | **missed** |
+| Propionate, highest (mg COD/L) | 101 | 48 | 106 | 36 | factor of 1.5 | **missed** |
+
+**With the shipped constants, acetate is about four times too high and gas 27 %
+too high.** (Shipped here means all but the nitrogen content of the inerts,
+which follows the feed's measured nitrogen; see the first limit. This run was
+not scored. Its propionate is inside the pass mark at
+5.3 days but about twice the measured level at 8.7 days.)
+
+What the result does and does not say:
+
+- The acetate result is about its size, not its course. The measured acids
+  swing from day to day (acetate 161, then 77, then 169 mg COD/L, and 99 at the
+  end), while the model rises and stays flat. The model's feed is constant; the
+  paper does not print how the real one varied.
+- The acetate half-saturation constant ended on its lower bound,
+  0.04 kg COD/m³, so it is not identified, and the acetate result depends partly
+  on the range it was given. At 8.7 days the fitted model was already too high
+  (45 against 36 mg COD/L).
+- The propionate miss does not come from the hydrolysis rate or from how the
+  feed was read: it stays when either is changed and the model refitted.
+  Siegrist et al. report that their own model also fell short of the measured
+  propionate here. That remark was known when the pass mark was set, so the
+  mark for propionate is not a blind one.
+- The figure's axes, and the paper's own simulated lines for the first two
+  retention times, were visible while the constants were fitted.
+
+**The two tests side by side.** They agree on two things. At short retention
+times the shipped constants leave far more acid than was measured, though not
+in the same way: Izzett's digester acidifies completely, because of the
+nitrogen in its hand-built feed, while Siegrist's, whose feed was given its
+measured nitrogen, stays healthy with too much acetate. And in both the data
+pull the acetate half-saturation constant to the bottom of its published range,
+from the shipped 0.15 to 0.04 kg COD/m³. That is an observation from two
+laboratory digesters, not a recommended value: neither test identifies the
+constant.
+
 ## Calibration checks
 
-None beyond the fit above.
+None beyond the fits above.
 
 ## Limits
 
@@ -184,6 +240,9 @@ None beyond the fit above.
 - Shang, Y., Johnson, B.R. & Sieger, R. (2005). Application of the IWA
   Anaerobic Digestion Model (ADM1) for simulating full-scale anaerobic sewage
   sludge digestion. *Water Sci. Technol.* 52(1–2), 487–492.
+- Siegrist, H., Vogt, D., Garcia-Heras, J.L. & Gujer, W. (2002). Mathematical
+  model for meso- and thermophilic anaerobic sewage sludge digestion. *Environ.
+  Sci. Technol.* 36(5), 1113–1123.
 - Sötemann, S.W., van Rensburg, P., Ristow, N.E., Wentzel, M.C., Loewenthal,
   R.E. & Ekama, G.A. (2005). Integrated chemical/physical and biological
   processes modelling. Part 2: anaerobic digestion of sewage sludges. *Water

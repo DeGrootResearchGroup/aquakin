@@ -41,8 +41,6 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from aquakin.integrate import StepBudgetError
-
 ROOT = _checkout.ROOT
 OUT = ROOT / "docs" / "images" / "validation"
 
@@ -81,6 +79,7 @@ _ANALYTICAL = "an analytical solution, not published measurements (not a model's
 NO_FIGURE = {
     "test_adm1_bsm2_steadystate": _BENCHMARK,
     "test_adm1_izzett_retention": "a miss at two retention times, its numbers in a table on the page",
+    "test_adm1_siegrist_step": "a partial result (propionate misses), its numbers in a table on the page",
     "test_asm2d_tud_holten": "a recorded finding (the plant does not nitrify), its numbers stated on the page",
     "test_asm1_ammonia_limitation_bsm1": "two shipped models compared with each other on BSM1, not with measurements",
     "test_biofilm_analytical": _ANALYTICAL,
@@ -628,15 +627,9 @@ def precipitation_coexistence():
         ("precipitation_metal_phosphate_bounded", 5.0, "^"),
     ):
         model = aquakin.load_model(name)
-        points, stalled = [], []
-        for x in (5.0, 7.0):
-            try:
-                points.append((x, dissolved_log10_p(model, v.relaxed_state(model, x, days))))
-            except StepBudgetError:  # the known stall of the bounded driver at pH 5 (#1660)
-                stalled.append(f"{x:g}")
-        note = f" (the solve at pH {', '.join(stalled)} stalls, #1660)" if stalled else ""
+        points = [(x, dissolved_log10_p(model, v.relaxed_state(model, x, days))) for x in (5.0, 7.0)]
         ax.plot(*np.array(points).T, linestyle="none", marker=marker, markersize=8, fillstyle="none",
-                color=PAPER_SET["color"], label=f"aquakin, {name} after a {days:g} d batch{note}")
+                color=PAPER_SET["color"], label=f"aquakin, {name} after a {days:g} d batch")
     ax.set(xlabel="pH", ylabel="log₁₀ dissolved P (mol/L)")
     legend_below(fig, ncol=1)
     return fig
@@ -1067,9 +1060,9 @@ def asm3_biop_makinia():
     for ax, test in zip(axes[1:], sorted(v.FIG_4B), strict=True):
         T, mlss, points = v.FIG_4B[test]
         pts = np.array(points)
-        for label, overrides, style in (("shipped defaults", {}, SHIPPED),
-                                        ("Makinia et al.'s Table 4 set", v.MAKINIA_TABLE_4, PAPER_SET)):
-            curves = np.array([v.denitrification_run(model, overrides, test, dose, vss)
+        for label, run_model, style in (("shipped defaults", model, SHIPPED),
+                                        ("Makinia et al.'s set", v.makinia_model(), PAPER_SET)):
+            curves = np.array([v.denitrification_run(run_model, {}, test, dose, vss)
                                for dose in v.NUR_DOSES for vss in (v.VSS_PER_COD, v.VSS_PER_COD_ALT)])
             ax.fill_between(pts[:, 0], curves.min(axis=0), curves.max(axis=0), color=style["color"], alpha=0.25,
                             linewidth=0)

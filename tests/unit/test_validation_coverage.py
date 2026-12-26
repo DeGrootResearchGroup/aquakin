@@ -58,8 +58,7 @@ RECORDED_NO_COMPARISON = {
     "aquakin/models/asm2d_chemp.yaml": 1,
     # Only the Rieger 2001 calibration check: the shipped model misses its data.
     "aquakin/models/asm3_biop.yaml": 1,
-    # Only the coexistence closed form, as for asm2d_chemp; its test also has an
-    # xfail case (#1660), which no declaration may carry.
+    # Only the coexistence closed form, as for asm2d_chemp.
     "aquakin/models/precipitation_metal_phosphate.yaml": 1,
     # As for precipitation_metal_phosphate.
     "aquakin/models/precipitation_metal_phosphate_bounded.yaml": 1,
@@ -92,6 +91,9 @@ NOT_A_MODEL_VALIDATION = {
     ),
     "tests/validation/test_adm1_izzett_retention.py": (
         "a laboratory test that misses: methane and alkalinity are predicted, effluent COD, VFA and pH are not (#1742)"
+    ),
+    "tests/validation/test_adm1_siegrist_step.py": (
+        "partial: gas and acetate after a step in load are predicted, propionate is not (#1742)"
     ),
     "tests/validation/test_biofilm_analytical.py": "the biofilm solver against analytical solutions",
     "tests/validation/test_bm1_biofilm_benchmark.py": "the biofilm solver against the IWA BM1 benchmark",

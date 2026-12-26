@@ -143,8 +143,8 @@ kept equal by putting the organic-N difference in ammonium.
   pressure 0.670 against 0.662 bar.
 - Ammonium released (effluent minus feed) 1198 g N/m3 against ADM1's 1295
   (-7.5%). Effluent ammonium itself is not comparable: the core's inerts carry
-  0.02 g N/g COD (ASM2d) against BSM2's 0.06, so the difference enters the feed
-  as ammonium.
+  0.02 g N/g COD (ASM2d; 0.04 since decision 33) against BSM2's 0.06, so the
+  difference enters the feed as ammonium.
 - Pinned by `tests/validation/test_plantwide_core_digester.py`.
 
 9. **Two GAO groups**, as López-Vázquez et al. (2009): *Competibacter*
@@ -379,6 +379,42 @@ kept equal by putting the organic-N difference in ammonium.
     have it; the generator had given it the acetate uptake's step (+9%, on a
     rate of 0.01 C-mol/(C-mol h)).
 
+33. **The inert solids hold 0.04 g N/g COD, not ASM2d's 0.02** (owner,
+    2026-12-25), in every level. The reason is measured sludge nitrogen (*Nitrogen in
+    the inert solids*), not closeness to BSM2, whose ASM1 has 0.06. The evidence
+    gives a range, 0.028 to 0.062, and 0.04 is Koch et al.'s (2000, Table 3) printed
+    value. They fitted it together with `XS` at 0.03; `XS` stays at ASM2d's 0.04
+    here, which is our choice. `asm2d` is unchanged. Figures in this
+    note dated before 2026-12-25 are at 0.02 unless they say otherwise.
+
+### Nitrogen in the inert solids (2026-12-24)
+
+Organic N per particulate COD, g N/g COD, at BSM2's steady state. The measured
+ranges were written down before either plant was computed. "Calc" is our own
+division of a source's N/VSS by its COD/VSS.
+
+| | Measured | BSM2 as shipped | Core at 0.02 | Core at 0.04 |
+|---|---|---|---|---|
+| Primary sludge | 0.020 to 0.048 | 0.051 | 0.039 | 0.043 |
+| Waste sludge | 0.055 to 0.084 | 0.070 | 0.043 | 0.054 |
+| Digested sludge | 0.022 to 0.059 | 0.063 | 0.029 | 0.046 |
+| Inert solids (inferred) | 0.028 to 0.062 | 0.06 | 0.02 | 0.04 |
+
+- *Primary:* Izzett et al. (1992) in Sötemann et al. (2005, Table 6), 0.020 to
+  0.022; Ikumi (2011, Table 5.4.4a), 0.023 to 0.048 (calc).
+- *Waste:* Ikumi (2011), laboratory systems at 10 d, 0.055 to 0.084 (calc);
+  Makinia et al. (2005, Table 2), a pilot, 0.068 (calc). Left out: Petersen et al.
+  (2002, Table 3), a full-scale plant with industrial wastewater, 0.035 and 0.039,
+  each +- about 0.013, which 0.02 would fit.
+- *Digested:* Izzett, primary, 0.022 to 0.034 (calc); Ikumi, primary 0.033 to 0.051
+  and waste 0.028 to 0.059 (calc). None is of primary and waste sludge mixed, so
+  this range is a weak test.
+- *Inert solids:* Ikumi, what 60 days of digestion leave: 0.040 from primary, 0.028
+  to 0.059 from waste sludge. Koch et al. (2000) fitted 0.04 and Makinia et al.
+  (2005, Table 4) 0.062 to the nitrogen of plants' sludge.
+- Most of these are laboratory or pilot systems. A full-scale measurement of N and
+  COD in mixed digested sludge would settle more than any of them.
+
 ### Known limits recorded with these decisions (2026-12-24)
 
 - **Heterotrophs decay at the full rate with nitrate**, as ASM2d has it.
@@ -493,6 +529,10 @@ butyrate or valerate, so total VFA is 21% high. ADM1 holds 107 g COD/m3 of
 LCFA the core has no state for, and its inerts are higher because its
 interface puts part of the feed's biomass into them, which the core instead
 degrades (particulate COD destroyed 58.9% against 54.2%).
+
+*With 0.04 g N/g COD in the inert solids (decision 33):* the translated feed holds
+502 g N/m3 of ammonium and the digester 1768; methane is 1163 kg/d, acetate 119 g
+COD/m3 and total VFA 137.
 
 The competition test's 3-point tolerance was justified by the simplified
 form's 3.1-point worst case; the generated model's is 12.3 points, all of it
@@ -804,6 +844,24 @@ final phosphate (not above a limit) hold. The nitrite level was not run (owner).
 | aerobic PO4 | at most 0.8 | 0.00373 | 0.00319 to 0.00443 | pass | 0.000478 |
 
 The last row of each table, the final phosphate, is a condition and not counted.
+
+*The same runs with 0.04 g N/g COD in the inert solids* (decision 33; **post hoc**,
+beside the verdicts, which stay). Every run was repeated
+(`RERUN_INERT_N` in `plantwide_full_scale_results.py`). No class changes at either
+plant: again 3 of 9 and 0 of 7. Main case, g/m3, where it moves by 1 % or more:
+
+| Quantity | At 0.02 | At 0.04 | Every start and range end at 0.04 |
+|---|---|---|---|
+| Hardenberg, R2 NOx | 1.75 | 1.67 | 1.31 to 1.75 |
+| Hardenberg, R4 and effluent NOx | 7.15 | 7.02 | 6.68 to 7.10 |
+| Hardenberg, effluent PO4 | 0.522 | 0.465 | 0.287 to 2.15 |
+| Holten, anaerobic NH4 | 42.3 | 40.4 | 40.4 to 40.5 |
+| Holten, anoxic NH4 | 43.2 | 41.3 | 41.2 to 41.4 |
+| Holten, simultaneous NH4 | 42.2 | 40.3 | 40.2 to 40.4 |
+
+Hardenberg's ammonium is the paper's, so its feed there holds more N than before;
+Holten's keeps the measured total, so its ammonium falls.
+
 The papers' constants are reported only, since the authors fitted some of them
 to these data: 6 of 9 quantities are in their bands at Hardenberg (all three
 nitrate ones miss) and none at Holten, which does not nitrify with them either.
@@ -913,6 +971,14 @@ papers':
 
 With the level's own constants both states are stable against seeded GAOs and
 close their COD, N and P balances; the papers' were not checked.
+
+At 0.04 g N/g COD in the inert solids (decision 33, **post hoc**) the authors'
+influent gives aerobic NO3 0.51 and 0.02 and anaerobic NH4 54.3 and 55.3 (own and
+papers' constants), still 0 of 7. That influent carries the organics' N on top of
+ammonium 51, so it now brings 66.65 g N/m3 instead of 64.93. The authors' model has
+an inert content of its own, so this is no closer to what they simulated, only
+consistent with the core. The measured totals give the organics no N, so their two
+runs do not depend on the content. The tables of variants below are at 0.02.
 
 *Phosphorus balance*, kg P/d, recorded influent (34.7 in): the stripper takes
 16.9 on the level and 13.6 on `asm2d_tud` (the paper's constants). At the
@@ -1065,33 +1131,35 @@ rejected), for the record; without a batch that can judge they carry no verdict:
 
 A comparison of models, not a validation. Protocol, every table and the source of
 each choice: `examples/plantwide/bsm2/README.md`; rerun with its
-`bsm2_comparison.py`. A is `build_bsm2` (`asm1`, `adm1`, interfaces), B the core in
+`bsm2_comparison.py`. The figures are of the rerun of 2026-12-25 with 0.04 g N/g COD
+in the inert solids (decision 33); the first results had 0.02. The protocol and its
+bands did not change. A is `build_bsm2` (`asm1`, `adm1`, interfaces), B the core in
 every unit of the same plant.
 
 **Finding: no defect on the plant-wide side; the plants differ mainly in nitrogen.**
 
 | | A | B | Class |
 |---|---|---|---|
-| NO3, g N/m3 | 9.20 | 12.27 | explained in combination |
-| total N, g N/m3 | 11.25 | 13.64 | explained (N contents) |
-| BOD5, g/m3 | 2.34 | 2.07 | explained in combination |
-| sludge, kg TSS/d | 2683 | 2405 | explained (biomass left inert) |
+| NO3, g N/m3 | 9.20 | 11.54 (12.27 at 0.02) | explained in combination |
+| total N, g N/m3 | 11.25 | 13.05 (13.64 at 0.02) | agreement (explained by N contents at 0.02) |
+| BOD5, g/m3 | 2.34 | 2.06 | explained in combination |
+| sludge, kg TSS/d | 2683 | 2401 | explained (biomass left inert) |
 | NH4, COD, TSS, quality index, methane (+7 %), oxygen | | | agreement |
 
 - With A's N contents, constants, water-line processes and biomass inerts together,
   B gives A's nitrate (9.21). The 0.53 g N/m3 of total N left is ASM1's soluble
   organic N, which it ammonifies in a separate slow process.
-- The largest difference is one no effluent figure shows: the sludge takes 105 kg
-  N/d to disposal against 219, since the core's `XI` holds 0.02 g N/g COD against
-  ASM1's 0.06.
+- The largest nitrogen difference is one no effluent figure shows: the sludge takes
+  157 kg N/d to disposal against 219 (105 at 0.02), since the core's `XI` holds 0.04
+  g N/g COD against ASM1's 0.06.
 - The interfaces lose little (0.27 % of the COD, as dissolved gas; 0.06 % of the N)
   but relabel 726 kg COD/d as inert. They carry no P, so they have no P error.
 - Run time: the same as A's per simulated day, with 252 states against 188, and half
   the compile time (14 days: 79 against 77 s).
-- Over a year the gaps keep their size; in the cold the ammonium gap reaches 1.15
-  g N/m3.
+- Over a year nitrate stays outside its band (+1.47 g N/m3); in the cold the ammonium
+  gap reaches 0.73 g N/m3 (1.15 at 0.02).
 - The bio-P level is the core here (its PAOs and GAOs die out); the nitrite level
-  leaves 3.3 g N/m3 of ammonium.
+  leaves 1.9 g N/m3 of ammonium (3.3 at 0.02).
 
 Whether to ship is open (*Open decisions*, 7).
 
@@ -1279,6 +1347,38 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
   parameters, a reference between models, not data, and its nitrifier decay
   (0.05 1/d at 15 C) is a third of the measured rates. N, P and COD close over
   the plant with the stripped gases counted.
+
+## Every new case starts with a trace of the anaerobic groups (owner, 2026-12-25)
+
+A new plant-wide case starts with 0.01 g COD/m3 of each anaerobic group (`XPRO`,
+`XAC`, `XH2M`) in every reactor. The trace goes in the starting state, not in the
+influent, which would feed the group for ever. Cases recorded before this keep the
+starts they have.
+
+A group that is at zero and that the influent does not bring can never appear, so a
+steady state without it says nothing about whether it would grow. The recorded cases
+at Hardenberg and Holten, on BSM1 and on the A2O start with none of the three. The
+core's fermentation makes hydrogen, and `XH2M` lives on it wherever the air does not
+strip it. BSM2 is not affected: its digester starts with all three.
+
+*Post hoc*, each recorded case again with the trace (inert solids at 0.02 g N/g COD;
+no recorded result changes):
+
+| | `XH2M` at the end, g COD/m3 | What moves |
+|---|---|---|
+| Hardenberg, bio-P | 20 to 25 in the tanks, 43 in the sludge blanket | counted quantities by at most 1.7 %, no class in the main case; effluent PO4 0.52 to 0.45 g P/m3 |
+| A2O, bio-P | 28 | last tank's PO4 0.127 to 0.109 g P/m3, NO3 9.59 to 9.56 g N/m3; dissolved hydrogen 17 to 0.004 g COD/m3 |
+| BSM1, core | dies out | nothing |
+
+- `XPRO` and `XAC` die out in all three. Holten was not run with this trace; with 1 g
+  COD/m3 of `XH2M` no class changed there (*Why neither plant is described*).
+- **The recorded A2O case holds only without methanogens.** `build_a2o` strips no
+  gas, so without them 17 g COD/m3 of hydrogen stays dissolved, which is not
+  realistic.
+- Each case builds its own start, so there is no shared constant for the trace. If a
+  shared helper comes to build starts, the value belongs there.
+- `ImplicitEuler` (`tests/validation/plant_steady.py`) holds a group at zero only
+  below 1e-20 in every reactor, so it does not drop the trace.
 
 ## Structure: a linear `extends:` chain
 
@@ -1593,6 +1693,9 @@ paper itself before citing it in a model file.
   systematic study of multiple minerals precipitation modelling in wastewater
   treatment. *Water Res.* 85, 359–370.
   https://doi.org/10.1016/j.watres.2015.08.041
+- Koch, G., Kühni, M., Gujer, W. & Siegrist, H. (2000). Calibration and
+  validation of Activated Sludge Model No. 3 for Swiss municipal wastewater.
+  *Water Res.* 34(14), 3580–3590. https://doi.org/10.1016/S0043-1354(00)00105-6
 - Latimer, R.J., Pitt, P., Dold, P., Takács, I. & Lynch, T.J. (2009). Kinetic
   parameters for modeling two-step nitrification and denitrification: a case
   study. *Water Sci. Technol.* 59(4), 631–638. doi:10.2166/wst.2009.593
@@ -1610,6 +1713,9 @@ paper itself before citing it in a model file.
   physico-chemical transformations into multi-phase wastewater treatment
   process models. *Water Res.* 74, 239–256.
   https://doi.org/10.1016/j.watres.2015.01.031
+- Makinia, J., Rosenwinkel, K.-H. & Spering, V. (2005). Long-term simulation of
+  the activated sludge process at the Hanover-Gümmerwald pilot WWTP. *Water Res.*
+  39(8), 1489–1502. https://doi.org/10.1016/j.watres.2005.01.023
 - Mehrani, M.-J., Lu, X., Kowal, P., Sobotka, D. & Makinia, J. (2021).
   Incorporation of the complete ammonia oxidation (comammox) process for
   modeling nitrification in suspended growth wastewater treatment systems.
@@ -1633,6 +1739,9 @@ paper itself before citing it in a model file.
 - Sander, R. (2023). Compilation of Henry's law constants (version 5.0.0) for
   water as solvent. *Atmos. Chem. Phys.* 23, 10901–12440.
   https://doi.org/10.5194/acp-23-10901-2023
+- Petersen, B., Gernaey, K., Henze, M. & Vanrolleghem, P.A. (2002). Evaluation of
+  an ASM1 model calibration procedure on a municipal–industrial wastewater
+  treatment plant. *J. Hydroinformatics* 4(1), 15–38.
 - Picioreanu, C., Pérez, J. & van Loosdrecht, M.C.M. (2016). Impact of cell
   cluster size on apparent half-saturation coefficients for oxygen in
   nitrifying sludge and biofilms. *Water Res.* 106, 371–382.
