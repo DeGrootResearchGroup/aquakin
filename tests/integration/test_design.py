@@ -180,6 +180,87 @@ def test_srt_ports_prefer_recorded_endpoints_over_unit_names():
     assert _srt_ports(plant) == ("final.overflow", "final.underflow")
 
 
+_CLARIFIER = {"a": "clarifier", "b": "clar_b"}
+
+
+def _trains(asm1, *, trains=("a", "b"), bypass=False):
+    """Parallel asm1 trains (a tank, an ideal clarifier, a RAS / wastage split
+    each) whose overflows, and optionally a share of the raw feed bypassing
+    them, join in ``effmix``, the recorded final effluent; the wastages join
+    in ``wmix``, the registered wastage. Train ``a``'s clarifier is named
+    ``clarifier``, a name the port's fallback knows."""
+    from aquakin.plant import MixerUnit, Plant, RatioSplitter, SetpointSplitter
+    from aquakin.plant.clarifier import IdealClarifier
+
+    plant = Plant("trains", time_unit="d")
+    share = {x: (0.8 if bypass else 1.0) / len(trains) for x in trains}
+    plant.add_unit(RatioSplitter("split", asm1, {**share, **({"by": 0.2} if bypass else {})}))
+    mixed = [*trains, *(["by"] if bypass else [])]
+    plant.add_unit(MixerUnit("effmix", mixed, asm1))
+    plant.add_unit(MixerUnit("wmix", list(trains), asm1))
+    for x in trains:
+        clar = _CLARIFIER[x]
+        plant.add_unit(aquakin.CSTRUnit(f"aer_{x}", asm1, volume=1000.0, input_port_names=["feed", "ras"],
+                                        conditions={"T": 288.15}, aeration=aquakin.Aeration(kla=200.0)))  # fmt: skip
+        plant.add_unit(IdealClarifier(clar, asm1, underflow_Q=1400.0))
+        plant.add_unit(SetpointSplitter(f"ras_{x}", asm1, {"ras": 1350.0}, remainder_port="waste"))
+        for a, b in ((f"split.{x}", f"aer_{x}.feed"), (f"aer_{x}", clar), (f"{clar}.underflow", f"ras_{x}"),
+                     (f"ras_{x}.ras", f"aer_{x}.ras"), (f"{clar}.overflow", f"effmix.{x}"),
+                     (f"ras_{x}.waste", f"wmix.{x}")):  # fmt: skip
+            plant.connect(a, b)
+    if bypass:
+        plant.connect("split.by", "effmix.by")
+    feed = dict(SI=30.0, SS=70.0, XI=50.0, XS=200.0, XB_H=30.0, SNH=30.0, SND=7.0, XND=10.0, SALK=7.0)
+    plant.add_influent("feed", InfluentSeries.constant(asm1, Q=3000.0, **feed), to="split")
+    plant.effluent_endpoint = "effmix.out"
+    plant.register_stream("effluent", "effmix.out")
+    plant.register_stream("wastage", "wmix.out")
+    return plant
+
+
+def test_the_sludge_age_takes_joined_trains_whole_and_leaves_a_bypass_out(asm1):
+    """The activated sludge leaving in the effluent (#2001, #2014): two
+    parallel trains' joined overflow is all activated sludge, so the joined
+    outlet is it (not one train's clarifier, which the name fallback once
+    took); a raw-feed bypass rejoining one train's overflow is not, so that
+    overflow is; and two trains joined with a bypass in one mixer have no
+    single port that separates them, which is refused with what to do."""
+    from aquakin.plant.design import _srt_ports
+
+    assert _srt_ports(_trains(asm1)) == ("effmix.out", "wmix.out")
+    bypassed = _trains(asm1, trains=("a",), bypass=True)
+    assert _srt_ports(bypassed) == ("clarifier.overflow", "wmix.out")
+    from aquakin.plant.design import activated_sludge_effluent
+
+    assert activated_sludge_effluent(bypassed, "clarifier.overflow") == "clarifier.overflow"
+    with pytest.raises(ValueError, match="no single port separates; name the clarified effluent as effluent_port="):
+        _srt_ports(_trains(asm1, bypass=True))
+    # A port named by the caller keeps its meaning.
+    assert _srt_ports(bypassed, effluent_port="effmix.out")[0] == "effmix.out"
+
+
+@pytest.mark.parametrize("trains, bypass", [(("a", "b"), False), (("a",), True)])
+def test_evaluate_and_sludge_metrics_agree_with_the_sludge_age_by_hand(asm1, trains, bypass):
+    """At a steady state, the sludge age both report is the tanks' solids over
+    the solids leaving in the clarifiers' overflow and the wastage, worked from
+    the states and flows (asm1's TSS: 0.75 of the particulate COD). The bypass
+    once made ``evaluate`` count the raw feed's solids as lost sludge."""
+    plant = _trains(asm1, trains=trains, bypass=bypass)
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 3), y0=plant.steady_state().state)
+    tss = np.array([0.75 if s in ("XI", "XS", "XB_H", "XB_A", "XP") else 0.0 for s in asm1.species])
+
+    def solids_flow(endpoint):
+        stream = plant.stream(sol, endpoint)
+        return float(stream.Q[-1]) * float(np.asarray(stream.C)[-1] @ tss)
+
+    held = sum(float(np.asarray(sol.unit_state(f"aer_{x}"))[-1] @ tss) * 1000.0 for x in trains)
+    leaving = sum(solids_flow(f"{_CLARIFIER[x]}.overflow") + solids_flow(f"ras_{x}.waste") for x in trains)
+    # The figures are means over a solve that holds the steady state to the
+    # solver's tolerance, the hand values the last save's: rel 1e-6 covers it.
+    assert pytest.approx(held / leaving, rel=1e-6) == sludge_metrics(plant, sol).SRT
+    assert plant.evaluate(sol).sludge["SRT"] == pytest.approx(held / leaving, rel=1e-6)
+
+
 # ----- Sizing result fields / summary branches (fast, no solve) -----------
 
 

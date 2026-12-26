@@ -46,7 +46,7 @@ from aquakin.plant.biogas import (
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
-from aquakin.plant.design import main_influent, sludge_metrics
+from aquakin.plant.design import activated_sludge_effluent, main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
@@ -1032,11 +1032,16 @@ def _sludge_age(run: _SolvedRun) -> dict:
             f"'feed' to report the HRT and F:M against it"
         )
         return {}
+    try:
+        effluent = activated_sludge_effluent(plant, roles["effluent"])
+    except ValueError as exc:
+        notes.append(f"sludge: {exc}")
+        return {}
     m = sludge_metrics(
         plant,
         run.solution,
         run.params,
-        effluent_port=roles["effluent"],
+        effluent_port=effluent,
         waste_port=roles["wastage"],
         substrate="COD",
     )
