@@ -558,9 +558,6 @@ Limits that 0.6.0 has too, to state prominently in the notes unless they are cur
 first:
 
 - #2070: organisms can grow back from round-off.
-- #2150: a solve of an SBR can stop with an error when a decant uses up the clear
-  water and the effluent jumps to mixed liquor (3 of 24 variations of one case on
-  `main`). Whether 0.6.0 does it, and what helps, is being asked.
 - #2148: the default solver can hold a used-up substrate at zero after its supply
   returns. It takes a user's own model with a half-saturation far below `atol`, or
   loosened tolerances. No shipped model gave a wrong result at the default settings
@@ -574,6 +571,14 @@ first:
   because of it, where 89% is right, so the last sentence of
   `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
   oxidizers) must be checked again and the entry above with it.
+
+A limit that is new since 0.6.0 (its decant never ran out of clear water, the fault
+of #1593; read in the source, not run):
+
+- #2150: an SBR with `InterfaceSettling` can stop with a `StepCollapseError` when a
+  decant uses up the clear water and the solve runs at a very tight tolerance
+  (`rtol=1e-10`). Loosen `rtol` (1e-9 or the default 1e-6 worked in all three cases
+  that stop), or set `persistent_newton=True`. A small `dtmax` does not help.
 
 ## The owner's steps
 
