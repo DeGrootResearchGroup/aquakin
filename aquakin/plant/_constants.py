@@ -61,6 +61,31 @@ ASM1_TSS_SPECIES: tuple[str, ...] = ("XS", "XI", "XB_H", "XB_A", "XP")
 ASM1_TSS_FACTOR: float = 0.75
 
 
+def dissolved_oxygen(model) -> str | None:
+    """The model's dissolved oxygen, read from its composition table.
+
+    Oxygen is the one species whose content is negative COD and nothing else
+    (nitrate and N₂ hold nitrogen too).
+
+    Parameters
+    ----------
+    model : CompiledModel
+
+    Returns
+    -------
+    str or None
+        The species' name; ``None`` when the table is absent or does not single
+        one out.
+    """
+    table = model.composition() or {}
+    found = [
+        s
+        for s, content in table.items()
+        if {k for k, v in content.items() if v} == {"COD"} and content["COD"] < 0.0
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def lumped_tss_state(model: CompiledModel) -> str | None:
     """The state that carries a model's suspended solids, or ``None``.
 

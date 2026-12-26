@@ -80,7 +80,7 @@ def test_alpha_temperature_and_a_controllers_kla_are_in_it(asm1):
     fixed = Aeration(kla=150.0, do_sat=SAT, alpha=0.6, temperature_correction=True)
     plant = tanks(asm1, [fixed, Aeration(do_setpoint=2.0, do_sat=SAT)], T=T)
     sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 9))
-    rates = oxygen_transferred(plant, sol)
+    rates, _ = oxygen_transferred(plant, sol)
     sat = SAT * float(oxygen_saturation(T) / oxygen_saturation(293.15))
     kla = 150.0 * 0.6 * 1.024 ** (T - 293.15)
     so = np.asarray(sol.C_named("t0", "SO"))
@@ -115,7 +115,7 @@ def test_an_sbr_counts_its_aerated_phase_at_its_volume(asm1):
                               composition={"SS": 200.0, "SNH": 40.0, "SALK": 7.0})
     plant.add_influent("feed", feed, to="sbr.feed")
     sol = plant.solve(t_span=(0.0, 0.5), t_eval=jnp.linspace(0.0, 0.5, 51))
-    rate = np.asarray(oxygen_transferred(plant, sol)["sbr"])
+    rate = np.asarray(oxygen_transferred(plant, sol)[0]["sbr"])
     t = np.asarray(sol.t)
     volume = np.asarray([plant.named_state(y)["sbr"]["V"] for y in sol.state])
     by_hand = 200.0 * (sbr.do_sat - np.asarray(sol.C_named("sbr", "SO"))) * volume / 1000.0
@@ -156,7 +156,7 @@ def test_the_oxygen_is_in_kilograms_whatever_the_models_unit(tmp_path, unit, sca
     sol = aquakin.PlantSolution(t=jnp.zeros(1), state=state[None, :], plant=plant,
                                 params=plant.default_parameters())
     oxygen = 200.0 * SAT / (200.0 + 50.0 + 1.0)          # g/m³ at steady state
-    assert float(oxygen_transferred(plant, sol)["t"][0]) == pytest.approx(
+    assert float(oxygen_transferred(plant, sol)[0]["t"][0]) == pytest.approx(
         200.0 * (SAT - oxygen) * 100.0 / 1000.0, rel=1e-6
     )
 
@@ -168,11 +168,32 @@ def test_oxygen_in_an_unreadable_unit_is_left_out_with_a_note(tmp_path):
                             aeration=Aeration(kla=200.0, do_sat=SAT, species="O2")))
     plant.add_influent("f", model.influent({"O2": 0.0}, Q=100.0), to="t.in")
     sol = plant.solve(t_span=(0.0, 0.1), t_eval=jnp.linspace(0.0, 0.1, 3))
-    with pytest.raises(ValueError, match="the unit 'blobs' of 'O2' in model 'o2' cannot be read"):
-        oxygen_transferred(plant, sol)
     ev = plant.evaluate(sol)  # the rest is evaluated, and a note says what is missing
     assert ev.oxygen == {} and "aeration" in ev.energy
-    assert "oxygen transferred: the unit 'blobs' of 'O2' in model 'o2' cannot be read" in ev.notes
+    assert ("oxygen transferred: 't' not counted: the unit 'blobs' of 'O2' in model 'o2' "
+            "cannot be read") in ev.notes
+
+
+@pytest.mark.parametrize("unit", ["g/m3", "mol/m3"])
+def test_a_tank_that_strips_another_species_is_named_and_not_counted(asm1, tmp_path, unit):
+    """An ``Aeration`` set up on a gas moves no oxygen, whatever the gas's unit,
+    and the plant's other tanks keep their figure."""
+    model = aquakin.load_model_from_file(write_yaml(tmp_path, f"""
+model: {{name: asm1_gas, version: "1.0", description: ASM1 and a gas, extends: asm1}}
+species:
+  - {{name: SGAS, units: "{unit}", default_concentration: 0.0, composition: {{}}}}
+"""))
+    feed = {"SS": 100.0, "SNH": 30.0, "XB_H": 400.0, "SALK": 7.0, "SGAS": 5.0}
+    strip = Aeration(kla=100.0, species="SGAS", do_sat=0.0)
+    plant = tanks(model, [Aeration(kla=120.0, do_sat=SAT), strip], feed=feed)
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 21))
+    ev = plant.evaluate(sol)
+    by_hand = mean(120.0 * (SAT - np.asarray(sol.C_named("t0", "SO"))) * 0.5, sol.t)
+    assert ev.oxygen["by_tank"] == pytest.approx({"t0": by_hand}, rel=1e-10)
+    assert ev.oxygen["transferred"] == pytest.approx(by_hand, rel=1e-10)
+    assert [n for n in ev.notes if n.startswith("oxygen")] == [
+        "oxygen transferred: 't1' not counted: its Aeration moves 'SGAS', not the model's "
+        "oxygen 'SO'"]
 
 
 def test_a_plant_without_aeration_reports_no_oxygen(asm1):

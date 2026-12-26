@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from aquakin.core.phases import particulate_species
 from aquakin.plant._constants import (
     cod_carrying_species,
+    dissolved_oxygen,
     lumped_tss_settler_factors,
     lumped_tss_state,
     tss_weights,
@@ -25,9 +26,9 @@ if TYPE_CHECKING:
 def oxygen_hint(model: CompiledModel) -> str:
     """How to name the model's dissolved oxygen in an ``Aeration``.
 
-    Oxygen is the one species whose content is negative COD and nothing else
-    (nitrate and N₂ hold nitrogen too), so it is found in a model with a
-    composition table; for any other model the hint names only the setting.
+    A model without a composition table does not say which species it is
+    (:func:`~aquakin.plant._constants.dissolved_oxygen`), so for one the hint
+    names only the setting.
 
     Parameters
     ----------
@@ -39,12 +40,9 @@ def oxygen_hint(model: CompiledModel) -> str:
     str
         A sentence for the end of an error message.
     """
-    contents = {s: {k for k, v in c.items() if v} for s, c in (model.composition() or {}).items()}
-    oxygen = [
-        s for s, c in contents.items() if c == {"COD"} and model.composition()[s]["COD"] < 0.0
-    ]
-    if len(oxygen) == 1:
-        return f"Model '{model.name}' calls dissolved oxygen '{oxygen[0]}': pass Aeration(..., species='{oxygen[0]}')."
+    oxygen = dissolved_oxygen(model)
+    if oxygen is not None:
+        return f"Model '{model.name}' calls dissolved oxygen '{oxygen}': pass Aeration(..., species='{oxygen}')."
     return f"Name the dissolved oxygen of model '{model.name}' with Aeration(..., species=...)."
 
 
@@ -82,8 +80,9 @@ def thickener_hint(model: CompiledModel) -> str:
     Returns
     -------
     str
-        A sentence for the end of an error message. Without the TSS species
-        when no particulate carries COD; empty for a model with no particulates.
+        A sentence for the end of an error message. When no particulate carries
+        COD, it says that the TSS species and factor are the user's to give;
+        empty for a model with no particulates.
     """
     hint = settling_hint(model, "settling_species")
     if not hint:
@@ -92,7 +91,12 @@ def thickener_hint(model: CompiledModel) -> str:
     if state is not None:
         return f"{hint[:-1]}, tss_species=['{state}'], tss_factor=1.0."
     tss = list(cod_carrying_species(model, particulate_species(model)))
-    return f"{hint[:-1]}, tss_species={tss}." if tss else hint
+    if tss:
+        return f"{hint[:-1]}, tss_species={tss}."
+    return (
+        "None of the model's particulates carries COD, so also give tss_species, those that "
+        f"count as suspended solids, and tss_factor, their g TSS per unit. {hint}"
+    )
 
 
 def settler_hint(model: CompiledModel) -> str:

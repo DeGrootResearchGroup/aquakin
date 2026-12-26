@@ -351,7 +351,8 @@ class PlantEvaluation:
         ``transferred``: the oxygen aeration transfers into the plant's tanks
         (kg O₂/d), and ``by_tank``, the same for each aerated tank
         (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Empty
-        for a plant with no aerated tank.
+        for a plant with no aerated tank; a note names an aerated tank that is
+        left out.
     sludge : dict
         ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
         plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
@@ -982,11 +983,8 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
 
 def _oxygen(run: _SolvedRun) -> dict:
     """The oxygen transferred (kg O₂/d), in all and into each aerated tank."""
-    try:
-        rates = oxygen_transferred(run.plant, run.solution, run.params)
-    except ValueError as err:
-        run.ev.notes.append(f"oxygen transferred: {err}")
-        return {}
+    rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
+    run.ev.notes.extend(notes)
     by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
     return {"transferred": sum(by_tank.values()), "by_tank": by_tank} if by_tank else {}
 

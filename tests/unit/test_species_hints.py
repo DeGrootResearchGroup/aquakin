@@ -99,6 +99,11 @@ def test_solids_without_cod_get_no_tss_factors():
     thickener = refused(lambda: IdealThickener("t", model, target_tss_percent=5.0))
     assert list(takacs) == ["particulate_species"]
     assert list(thickener) == ["settling_species"]
+    # Following it leaves the TSS to the user, and the error says so.
+    with pytest.raises(ValueError, match=r"also give tss_species, .* and tss_factor"):
+        IdealThickener("t", model, target_tss_percent=5.0, **thickener)
+    IdealThickener("t", model, target_tss_percent=5.0, **thickener,
+                   tss_species=thickener["settling_species"], tss_factor=100.0)
 
 
 def test_no_particulates_leaves_the_message_without_a_suggestion():

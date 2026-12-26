@@ -100,7 +100,9 @@ solution read back from files does so only when it was saved at least twice in
 every phase, and a note says when it was not. `ev.oxygen` holds the oxygen the
 aeration transfers into the tanks, in all (`transferred`) and for each aerated tank
 (`by_tank`): kLa·(saturation − oxygen)·volume at the kLa the tank receives, its
-`alpha` and temperature correction included. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
+`alpha` and temperature correction included. It follows the oxygen in the tank from one
+saved time to the next, so save an SBR several times within each aerated phase. A tank
+whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
