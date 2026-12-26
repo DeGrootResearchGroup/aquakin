@@ -214,6 +214,9 @@ def _resolve_streams(
         influent=streams,
     )
     all_outputs = self._sweep_outputs(t, states, streams, seeded, params_full, signals=signals)
+    all_outputs = self._recycle.close_feed_temperature(
+        all_outputs, t, states, streams, seeded, params_full, signals
+    )
     return all_outputs, streams
 
 

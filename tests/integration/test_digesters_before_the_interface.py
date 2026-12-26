@@ -2,7 +2,7 @@
 
 The interface takes the alkalinity at the digester's pH and returns the reject
 to the temperature of the digester's feed. Both must survive a mixer, a
-splitter, a storage tank and a second digester on the way.
+splitter, a storage tank, a second digester and a return of sludge to the feed.
 """
 
 import jax
@@ -17,6 +17,7 @@ from aquakin.plant import (
     MixerUnit,
     Plant,
     RatioSplitter,
+    SetpointSplitter,
     StorageTank,
 )
 
@@ -141,6 +142,49 @@ def test_sludge_that_was_not_heated_counts_at_its_own_temperature(adm1, asm1):
 def test_two_digesters_in_series_return_the_reject_to_the_first_feed(adm1, asm1):
     plant = _plant(adm1, asm1, chain=True)
     assert _reject(plant, {})[1] == pytest.approx(FEED_T, rel=1e-12)
+
+
+def _returning(adm1, asm1, raw, returned):
+    """A digester fed ``raw`` m3/d of sludge and ``returned`` m3/d of its own effluent."""
+    plant = Plant("returned", time_unit="d")
+    plant.add_unit(MixerUnit("feed", ["raw", "back"], adm1))
+    plant.add_unit(ADM1DigesterUnit("d0", adm1, volume=3400.0))
+    plant.add_unit(SetpointSplitter(
+        "split", adm1, output_port_flows={"back": returned}, remainder_port="out"
+    ))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    plant.add_influent("raw", adm1.influent({"X_ch": 5.0}, Q=raw, T=FEED_T), to="feed.raw")
+    for source, to in (("feed", "d0"), ("d0", "split"), ("split.back", "feed.back")):
+        plant.connect(source, to)
+    plant.connect("split.out", "reject.in", translator=ADM1toASM1(adm1, asm1))
+    return plant
+
+
+@pytest.mark.parametrize("returned", [50.0, 900.0])
+def test_sludge_returned_to_the_digesters_feed_leaves_the_reject_at_the_raw_feeds(
+    adm1, asm1, returned
+):
+    """The raw sludge is the only feed of the loop, so its temperature is the
+    reject's however much digested sludge is returned: nine times the feed here,
+    which a few sweeps around the loop would not settle."""
+    plant = _returning(adm1, asm1, Q, returned)
+    assert _reject(plant, {})[1] == pytest.approx(FEED_T, rel=1e-7)
+    feed = plant.outputs_at(0.0, plant.initial_state())[("feed", "out")]
+    assert float(feed.scalars["T"]) == pytest.approx(
+        (Q * FEED_T + returned * 308.15) / (Q + returned), rel=1e-10
+    )
+
+
+def test_a_digester_fed_only_its_own_sludge_has_no_other_feed_temperature(adm1, asm1):
+    """With the raw sludge pump off nothing in the loop says what the feed's
+    temperature was; the reject is then at the digester's, never a NaN."""
+    plant = _returning(adm1, asm1, 0.0, 50.0)
+    assert _reject(plant, {})[1] == pytest.approx(308.15, rel=1e-4)
+
+    def temperature(y):
+        return plant.outputs_at(0.0, y)[("reject", "out")].scalars["T"]
+
+    assert np.all(np.isfinite(np.asarray(jax.grad(temperature)(plant.initial_state()))))
 
 
 def test_the_derivative_of_the_rejects_alkalinity_behind_a_mixer(adm1, asm1):
