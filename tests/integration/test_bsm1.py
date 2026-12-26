@@ -24,6 +24,7 @@ from aquakin import (
 from aquakin.plant import PlantSolution
 from aquakin.plant.bsm import bsm1_warm_start, build_bsm1, load_bsm1_influent
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.steady_report import SteadyStateWarning
 
 # Each test is marked slow on its own: most solve the full BSM1 plant (5
 # reactors + clarifier + recycles) and run in the merge-to-main suite.
@@ -379,7 +380,10 @@ def test_a_washout_root_from_a_low_biomass_start_is_not_converged(bsm1_plant):
     lands on the washout root, tank-5 ammonia about 40 against the published
     1.733 g N/m3. The nitrifiers were present at the start and grow at that
     root, so it is not a converged steady state (it was reported converged)."""
-    ss = bsm1_plant.steady_state(y0=0.01 * bsm1_warm_start(bsm1_plant), fallback=False)
+    with pytest.warns(SteadyStateWarning, match="Washed out during the solve.*XB_A") as said:
+        ss = bsm1_plant.steady_state(y0=0.01 * bsm1_warm_start(bsm1_plant), fallback=False)
+    assert "SNO" not in str(said[0].message)  # gone too, but only because XB_A is
+    assert "Still changing" not in str(said[0].message)  # every rate there is about zero
     tank5 = bsm1_plant.named_state(ss.state)["tank5"]
     assert tank5["XB_A"] < 1e-12
     assert tank5["SNH"] > 30.0

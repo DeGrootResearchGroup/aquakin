@@ -119,6 +119,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 - **A returned steady state is checked in one place**, `state_checks.check_returned_state`,
   which both plant steady solvers call once; a new check of the answer joins it.
+- **An unconverged steady state warns once, naming the states still changing**
+  (`steady_report.warn_not_converged`). A caller that runs many solves wraps them in
+  `quiet_steady_state` and warns once with a count. A root refused with every rate
+  within `tol` (washout) has no state "still changing", so it has its own text. A
+  unit's own advice is `units.SteadyStateAdvisor`.
 - **Arclength must not jump branches**: `arclength_continuation_solve` rejects
   (and retries shorter) a corrector step farther than `max_correction * dsigma`
   from its predictor; near a fold it lands on the other branch, hiding the fold.

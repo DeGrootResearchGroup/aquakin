@@ -1128,14 +1128,8 @@ def steady_state(
             result = _ptc_result(state, converged, iterations, residual)
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
         fixed = jax.lax.stop_gradient((result.state, theta))
-        warn_not_converged(
-            self,
-            result,
-            lambda: rhs(*fixed),
-            scale_floor,
-            solver="Plant.steady_state",
-            stacklevel=3,
-        )
+        said = {"solver": "Plant.steady_state", "stacklevel": 3, "start": y0, "tol": tol}
+        warn_not_converged(self, result, lambda: rhs(*fixed), scale_floor, **said)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver

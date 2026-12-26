@@ -287,6 +287,8 @@ aquakin/
 │   │   │                            #   events) and the jit builders
 │   │   ├── steady_solve.py          # Plant.steady_state (PTC + fallback ladder),
 │   │   │                            #   Plant.run_to_steady_state
+│   │   ├── steady_report.py         # the warning of a steady state that did not
+│   │   │                            #   converge: which states are still changing
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM

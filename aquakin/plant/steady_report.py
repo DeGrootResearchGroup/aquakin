@@ -14,7 +14,8 @@ import warnings
 
 import numpy as np
 
-from aquakin.plant.units import SteadyStateAdvisor
+from aquakin.core.phases import particulate_species
+from aquakin.plant.units import SteadyStateAdvisor, unit_model
 
 #: States named by a report: those within this factor of the fastest one, relative
 #: to their size (two solids that build up together change at the same relative
@@ -22,6 +23,8 @@ from aquakin.plant.units import SteadyStateAdvisor
 _NAMED_WITHIN = 2.0
 #: ... and at most this many of them.
 _NAMED_AT_MOST = 3
+#: A state is washed out of a refused root when less than this share of its start is left.
+_LOST_FRACTION = 1e-6
 
 
 class SteadyStateWarning(RuntimeWarning):
@@ -81,7 +84,45 @@ def still_changing(plant, state, rate, floor) -> str:
     return " ".join(sentences)
 
 
-def warn_not_converged(plant, result, rate, floor, *, solver: str, stacklevel: int) -> None:
+def _is_population(plant, name: str) -> bool:
+    """Whether the plant state ``name`` (``unit.entry``) is a biomass: one of its
+    model's declared populations, or any solid of a model that declares none."""
+    unit, _, entry = name.partition(".")
+    model = unit_model(plant.units[unit]) if unit in plant.units else None
+    if model is None:
+        return False
+    biomass = {p.biomass for p in model.populations} or set(particulate_species(model))
+    return entry.rsplit(".", 1)[-1] in biomass
+
+
+def _refused_root(plant, state, rate, start) -> str:
+    """Why a state whose rates are all within the tolerance is not a steady state.
+
+    The algebraic solve refuses such a root when it is unstable (a population
+    present at the start is gone, and would grow back), when a state in it grows
+    slowly without limit, or when the equations do not determine it (a tank
+    nothing flows through). The populations that the
+    solve took to nearly nothing and that are growing are named.
+    """
+    text = (
+        "Its rates are zero to the tolerance, but the plant does not settle there: the state "
+        "is unstable, still drifts slowly, or is not determined (a tank with no flow through it)."
+    )
+    state, rate, start = (np.asarray(a, dtype=float) for a in (state, rate, start))
+    lost = np.flatnonzero((start > 0) & (state <= _LOST_FRACTION * start) & (rate > 0))
+    names = [n for n in map(plant._describe_state_index, lost.tolist()) if _is_population(plant, n)]
+    if not names:
+        return text
+    more = f" and {len(names) - _NAMED_AT_MOST} more" if len(names) > _NAMED_AT_MOST else ""
+    return (
+        f"{text} Washed out during the solve, though it would grow back: "
+        f"{', '.join(names[:_NAMED_AT_MOST])}{more}. Start from more of it (y0)."
+    )
+
+
+def warn_not_converged(
+    plant, result, rate, floor, *, solver: str, stacklevel: int, start=None, tol: float = 0.0
+) -> None:
     """Warn (:class:`SteadyStateWarning`) if ``result`` is not a steady state.
 
     Parameters
@@ -98,6 +139,10 @@ def warn_not_converged(plant, result, rate, floor, *, solver: str, stacklevel: i
         The method, as the warning names it.
     stacklevel : int
         The ``warnings.warn`` stack level, counted from the caller.
+    start : jax.typing.ArrayLike, optional
+        The state an algebraic solve started from; with ``tol`` its tolerance on
+        the scaled residual. A result within it that was still refused is not
+        changing, and says why it was refused instead.
     """
     if result.converged:
         return
@@ -108,6 +153,9 @@ def warn_not_converged(plant, result, rate, floor, *, solver: str, stacklevel: i
             f"from continuation_from: the branch turns back before it reaches them "
             f"(method='past_fold')."
         )
+    elif start is not None and result.method == "ptc" and result.residual <= tol:
+        detail = _refused_root(plant, result.state, rate(), start)
+        text = f"{solver} did not converge. {detail}"
     else:
         detail = still_changing(plant, result.state, rate(), floor)
         text = f"{solver} did not converge. {detail}"
