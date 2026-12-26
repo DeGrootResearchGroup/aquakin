@@ -275,12 +275,10 @@ class Plant:
         # The copy of each on the plant's clock last put in ``influents``; an entry
         # that is not this copy was replaced (solve_cache.adopt_replaced_influents).
         self._influents_put: dict[str, InfluentSeries] = {}
-        # Canonical entry / exit endpoints, set by the plant builders so callers
-        # never hard-code a "unit.port". A builder whose front/effluent ports move
-        # with its options (e.g. a BSM2 influent bypass relocating the entry to
-        # ``bypass_split.in`` and the effluent to ``effluent_mix.out``) records the
-        # right ones here, for ``plant.add_influent(series)`` and the metric
-        # evaluators to read. ``None`` on a plant whose builder did not set them.
+        # Canonical entry / exit endpoints ("unit.port"), set by the plant builders
+        # because they can move with a builder's options (a BSM2 influent bypass moves
+        # both); ``add_influent`` and the metric evaluators read them here. ``None`` on
+        # a plant whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
