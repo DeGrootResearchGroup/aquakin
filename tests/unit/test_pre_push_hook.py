@@ -7,7 +7,8 @@ pushed. These tests run the real hook in a throwaway repository, with a ``PATH``
 holding only the system tools, so ruff is not found and the lint gate after the
 checks exits early; what they see is the session check and, for a push that
 changes ``constraints.txt`` or ``pyproject.toml``, the check that the pins
-resolve on every supported Python, run against a stub ``uv``.
+resolve on every supported Python, run against a stub ``uv``, and the check that
+no test was weakened.
 """
 
 import os
@@ -45,8 +46,9 @@ def repo(tmp_path):
     return work
 
 
-def _run_hook(repo, stdin, *, path="/usr/bin:/bin", fail_on=""):
-    env = {**os.environ, "PATH": path, "FAIL_ON": fail_on}
+def _run_hook(repo, stdin, *, path="/usr/bin:/bin", fail_on="", **extra):
+    env = {k: v for k, v in os.environ.items() if k != "AQUAKIN_ALLOW_TEST_FINDINGS"}
+    env.update(PATH=path, FAIL_ON=fail_on, **extra)
     return subprocess.run(
         ["bash", str(HOOK), "origin", "url"],
         cwd=repo,
@@ -193,3 +195,75 @@ def test_a_pin_change_among_many_changed_files_is_still_noticed(repo, stub_path)
                        path=stub_path, fail_on="3.11")
     assert result.returncode == 1, result.stderr
     assert "Python 3.11: does not resolve" in result.stderr
+
+
+TEST_FILE = "def test_a():\n    assert f(1) == 2\n    assert f(2) == 3\n"
+WEAKER = "def test_a():\n    assert f(1) == 2\n"
+
+
+@pytest.fixture
+def tested(repo):
+    """``repo`` with a test and a recorded number on the pushed ``main``, on a new branch ``b``."""
+    for folder, name, text in (("tests", "test_a.py", TEST_FILE), ("tests/golden", "m.json", '{"x": 1.0}')):
+        (repo / folder).mkdir(exist_ok=True)
+        _commit_file(repo, f"{folder}/{name}", text, f"Add {name}")
+    git(repo, "push", "-q", "--no-verify", "origin", "main")
+    git(repo, "checkout", "-q", "-b", "b")
+    return repo
+
+
+@pytest.mark.parametrize("path, text, label", [
+    ("tests/test_a.py", WEAKER, "test-weakening-approved"),
+    ("tests/golden/m.json", '{"x": 2.0}', "numbers-changed-approved"),
+])
+def test_a_change_only_the_owner_approves_blocks_the_push_until_allowed(tested, stub_path, path, text, label):
+    """The message names the label and the way through, which must exist: the label
+    is applied to a pull request, so the change is pushed before it is approved."""
+    sha = _commit_file(tested, path, text, "Weaken")
+    push = f"refs/heads/b {sha} refs/heads/b {ZERO}\n"
+    blocked = _run_hook(tested, push, path=stub_path)
+    assert blocked.returncode == 1
+    assert path in blocked.stderr and label in blocked.stderr
+    assert "AQUAKIN_ALLOW_TEST_FINDINGS=1 git push" in blocked.stderr
+    allowed = _run_hook(tested, push, path=stub_path, AQUAKIN_ALLOW_TEST_FINDINGS="1")
+    assert allowed.returncode == 0, allowed.stderr
+    assert path in allowed.stderr and "CI refuses them" in allowed.stderr
+
+
+def test_the_allowance_leaves_the_other_checks_on(tested, stub_path):
+    (tested / "tests" / "test_a.py").write_text(WEAKER)
+    git(tested, "add", "tests")
+    sha = git_commit(tested, f"Weaken\n\nClaude-Session: {LINK}")
+    result = _run_hook(tested, f"refs/heads/b {sha} refs/heads/b {ZERO}\n",
+                       path=stub_path, AQUAKIN_ALLOW_TEST_FINDINGS="1")
+    assert result.returncode == 1
+    assert "link to a Claude session" in result.stderr
+
+
+def test_the_pushed_commit_is_checked_not_the_one_checked_out(tested, stub_path):
+    weak = _commit_file(tested, "tests/test_a.py", WEAKER, "Weaken")
+    git(tested, "checkout", "-q", "main")
+    assert _run_hook(tested, f"refs/heads/b {weak} refs/heads/b {ZERO}\n", path=stub_path).returncode == 1
+
+
+def test_a_weakening_already_on_main_does_not_block_a_branch_that_merged_it(tested, stub_path):
+    """The base is the merge base with main, as in CI, not the branch's last push."""
+    pushed = _commit_file(tested, "README.md", "text\n", "Branch work")
+    git(tested, "checkout", "-q", "main")
+    _commit_file(tested, "tests/test_a.py", WEAKER, "Approved weakening")
+    git(tested, "push", "-q", "--no-verify", "origin", "main")
+    git(tested, "checkout", "-q", "b")
+    git(tested, "merge", "-q", "--no-edit", "main")
+    merged = git(tested, "rev-parse", "HEAD")
+    result = _run_hook(tested, f"refs/heads/b {merged} refs/heads/b {pushed}\n", path=stub_path)
+    assert result.returncode == 0, result.stderr
+    assert "No test was weakened." in result.stderr
+
+
+def test_a_clone_without_main_skips_the_test_check(tested, stub_path):
+    sha = _commit_file(tested, "tests/test_a.py", WEAKER, "Weaken")
+    git(tested, "update-ref", "-d", "refs/remotes/origin/main")
+    result = _run_hook(tested, f"refs/heads/b {sha} refs/heads/b {ZERO}\n", path=stub_path)
+    assert result.returncode == 0, result.stderr
+    assert "no merge base with origin/main" in result.stderr
+    assert "skipping the test integrity check" in result.stderr
