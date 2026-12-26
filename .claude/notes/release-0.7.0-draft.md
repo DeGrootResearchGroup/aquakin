@@ -43,6 +43,9 @@ steps. The main causes, and what to do:
 - **Studies of a shipped model read as out of date**, because nearly every model
   file changed, and need one rerun. Their saved results can still be read, and a
   study of your own model stays current.
+- **Studies frozen by 0.6.0 or earlier** still show what they saved, but most
+  cannot be run again here. Unfreeze them, or run them with 0.6.0 (see
+  Upgrading).
 - **Fits you save are in a new format** that 0.6.0 refuses to read. Fits saved by
   0.6.0 still load, with the numbers they hold.
 - **Influent files**: a header whose unit cannot be read (`Q [MLD]`) is refused
@@ -489,9 +492,9 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Not in it yet: #1947, #1949, #1951, #1964, #1966, and the two entries of the
-branch `name-priors-in-use-priors-error` (a study frozen by 0.6.0 or earlier
-needs 0.6.0 to rerun; its results can be read).
+Not in it yet: #1947, #1949, #1951, #1964, #1966, and the bug fixes of
+26 December (#1915, #1988, #1991, #1993, #1994, #2000, #2001). The entry on
+frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
 ## The owner's steps
 
