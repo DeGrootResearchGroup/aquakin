@@ -8,6 +8,7 @@ plant itself is refused.
 import copy
 import dataclasses
 import threading
+import warnings
 from pathlib import Path
 
 import jax
@@ -153,6 +154,7 @@ def test_a_compiled_plant_has_the_plants_attributes(simple_model):
     compiled = plant.compile()
     assert set(vars(plant)) - set(vars(compiled)) == {
         "_compiled",
+        "_units_as_built",
         "_structure_settled",
         "_time_unit_key",
         "_time_unit_warned",
@@ -431,24 +433,6 @@ def test_an_attribute_that_is_not_a_setting_is_refused(simple_model):
         plant.compile()
 
 
-@dataclasses.dataclass
-class _Doubling(IdealClarifier):
-    """A user's unit whose construction changes a setting each time."""
-
-    gain: float = 1.0
-
-    def __post_init__(self):
-        super().__post_init__()
-        self.gain = 2.0 * self.gain
-
-
-def test_a_unit_that_does_not_build_again_to_itself_is_refused(asm1):
-    plant = Plant("odd", time_unit="d")
-    plant.add_unit(_Doubling("c", asm1, underflow_Q=10.0))
-    with pytest.raises(WiringError, match=r"'gain' is 2\.0 and becomes 4\.0"):
-        plant.compile()
-
-
 class _OnePort(StatelessUnit):
     input_ports = ("in",)
     output_ports = ("out",)
@@ -459,7 +443,7 @@ class _OnePort(StatelessUnit):
 
 @dataclasses.dataclass
 class _Percent(_OnePort):
-    """A user's unit whose construction converts percentages held in ``share``."""
+    """A user's unit that multiplies by ``share``, given in percent and converted when built."""
 
     name: str
     model: object
@@ -473,22 +457,18 @@ class _Percent(_OnePort):
         else:
             self.share = self.share / 100.0
 
+    def factor(self):
+        value = self.share["A"] if isinstance(self.share, dict) else self.share
+        return value[0] if isinstance(value, list) else value
 
-@pytest.mark.parametrize(
-    "share", [{"A": 50.0}, [50.0], np.array([50.0]), jnp.array([50.0])],
-    ids=["dict", "list", "numpy", "jax"],
-)
-def test_a_setting_converted_at_each_construction_is_refused(simple_model, share):
-    """Whatever holds it: built again, 50 % would become 0.5 %."""
-    plant = Plant("odd", time_unit="s")
-    plant.add_unit(_Percent("p", simple_model, share))
-    with pytest.raises(WiringError, match=r"does not build again from its own settings: 'share' is"):
-        plant.compile()
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["in"]
+        return {"out": dataclasses.replace(s, C=s.C * self.factor())}
 
 
 @dataclasses.dataclass
 class _Fraction(_OnePort):
-    """A user's unit that derives public attributes from its setting once."""
+    """A user's unit that works out what it multiplies by once, when it is built."""
 
     name: str
     model: object
@@ -497,31 +477,116 @@ class _Fraction(_OnePort):
     def __post_init__(self):
         self.fraction = self.percent / 100.0
         self.weights = np.array([self.fraction, 1.0])
-        self.law = lambda t: self.fraction * t
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["in"]
+        return {"out": dataclasses.replace(s, C=s.C * self.fraction)}
 
 
-@pytest.mark.parametrize("when", ["before compiling", "after compiling"])
-@pytest.mark.parametrize(
-    "edit",
-    [
-        lambda u: setattr(u, "fraction", 0.8),
-        lambda u: u.weights.__setitem__(0, 0.8),
-        lambda u: setattr(u, "law", lambda t: 0.8 * t),
-        lambda u: setattr(u, "percent", 80.0),
-    ],
-    ids=["number", "array in place", "function", "the setting it comes from"],
-)
-def test_a_derived_attribute_out_of_step_with_its_settings_is_refused(simple_model, edit, when):
-    """Building the unit again would give another answer than the plant's own unit;
-    unedited, it compiles."""
-    plant = Plant("odd", time_unit="s")
-    unit = _Fraction("f", simple_model)
+@dataclasses.dataclass
+class _Hidden(_Percent):
+    """And one that converts its setting and keeps what it multiplies by in private."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self._factor = self.share
+
+    def factor(self):
+        return self._factor
+
+
+def _through(unit, model):
+    """``unit`` between a feed of A = 1 and a tank: dA/dt of the empty tank is
+    Q A / V = 0.1 times the unit's factor."""
+    plant = Plant("through", time_unit="s")
     plant.add_unit(unit)
-    if when == "after compiling":
-        assert plant.compile().units["f"].fraction == 0.5
+    plant.add_unit(_tank(model))
+    plant.connect(unit.name, "a")
+    plant.add_influent("feed", _feed(model), to=f"{unit.name}.in")
+    return plant
+
+
+def _factor(plant):
+    return float(plant.compile().derivative(jnp.zeros(2))[0]) / 0.1
+
+
+@pytest.mark.parametrize(
+    ("share", "edit"),
+    [
+        (50.0, lambda u: setattr(u, "share", 0.4)),
+        ({"A": 50.0}, lambda u: u.share.update(A=0.4)),
+        ([50.0], lambda u: u.share.__setitem__(0, 0.4)),
+        (np.array([50.0, 50.0]), lambda u: u.share.__setitem__(slice(None), 0.4)),
+        (jnp.array([50.0, 50.0]), lambda u: setattr(u, "share", jnp.array([0.4, 0.4]))),
+    ],
+    ids=["number", "dict", "list", "numpy", "jax"],
+)
+def test_a_setting_converted_at_each_construction_is_not_converted_again(
+    simple_model, recwarn, share, edit
+):
+    """Built again, 50 % would become 0.5 %: the unit is copied instead. An edit of
+    the setting is used by the next compile, and does not reach the one before."""
+    unit = _Percent("p", simple_model, share)
+    plant = _through(unit, simple_model)
+    compiled = plant.compile()
+    assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
     edit(unit)
-    with pytest.raises(WiringError, match=r"unit 'f' \(_Fraction\) has the attribute .* another value"):
+    assert _factor(plant) == pytest.approx(0.4, rel=1e-12)
+    assert float(compiled.derivative(jnp.zeros(2))[0]) == pytest.approx(0.05, rel=1e-12)
+    assert not [w for w in recwarn.list if "unit 'p'" in str(w.message)]
+
+
+def test_an_attribute_set_after_the_unit_was_built_is_used(simple_model):
+    """It is not a setting, so building the unit again would lose the value: the
+    unit is copied, with a warning of what its settings give. Said once per edit."""
+    unit = _Fraction("f", simple_model)
+    plant = _through(unit, simple_model)
+    assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit.fraction = 0.8
+    with pytest.warns(UserWarning, match=r"unit 'f' .*'fraction' is 0\.8, but its settings now give 0\.5"):
+        assert _factor(plant) == pytest.approx(0.8, rel=1e-12)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the same compiled plant is given, so nothing new is said
+        assert _factor(plant) == pytest.approx(0.8, rel=1e-12)
+    unit.weights[0] = 0.8  # an array changed in place is seen too
+    with pytest.warns(UserWarning, match="unit 'f'"):
+        assert _factor(plant) == pytest.approx(0.8, rel=1e-12)
+
+
+@pytest.mark.parametrize("when", ["before adding", "before compiling", "after compiling"])
+def test_a_setting_whose_edit_has_no_effect_is_said(simple_model, when):
+    """The unit multiplies by what it worked out from ``percent`` when it was built.
+    Setting ``percent`` changes nothing, on the plant as on the compiled plant: the
+    warning says so. With both set there is nothing to say."""
+    unit = _Fraction("f", simple_model)
+    if when == "before adding":
+        unit.percent = 80.0
+    plant = _through(unit, simple_model)
+    if when == "after compiling":
         plant.compile()
+    unit.percent = 80.0
+    with pytest.warns(UserWarning, match=r"'fraction' is 0\.5, but its settings now give 0\.8"):
+        assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit.fraction = 0.8
+    unit.weights[0] = 0.8
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _factor(plant) == pytest.approx(0.8, rel=1e-12)
+
+
+@pytest.mark.parametrize("compiled_first", [False, True])
+def test_a_private_value_that_an_edit_leaves_behind_is_said(simple_model, compiled_first):
+    """The unit cannot be built again, so its private value cannot be checked: an
+    edit of the setting warns that the value stays as it was."""
+    unit = _Hidden("h", simple_model, 50.0)
+    plant = _through(unit, simple_model)
+    if compiled_first:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # nothing was edited
+            assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit.share = 0.4
+    with pytest.warns(UserWarning, match=r"unit 'h' .*a setting was changed .* but '_factor' as it was"):
+        assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
 
 
 class _Gain(StatelessUnit):

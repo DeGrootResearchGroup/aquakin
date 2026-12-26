@@ -197,6 +197,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_time_unit_key",
             "_unit_groups",
             "_unit_order",
+            "_units_as_built",
         }
     ),
     # A plant built from a spec shares its compiled solves under its fingerprint.

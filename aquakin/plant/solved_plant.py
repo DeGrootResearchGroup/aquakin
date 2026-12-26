@@ -126,6 +126,7 @@ def copy_plant(plant: Plant, copy_unit: Callable) -> Plant:
     out._influents_put = {n: held[id(s)] for n, s in plant._influents_put.items()}
     out._insertion_order = list(plant._insertion_order)
     out._unit_order = list(plant._unit_order)
+    out._units_as_built = dict(plant._units_as_built)
     out._derived_units = set(plant._derived_units)
     out._derived_settings = dict(plant._derived_settings)
     out._unit_groups = {n: placed.on_its_own() for n, placed in plant._unit_groups.items()}

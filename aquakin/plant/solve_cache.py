@@ -429,10 +429,9 @@ def check_settings(plant) -> None:
     Seen (:func:`~aquakin.plant.derived.snapshot`): a unit setting or an
     influent replaced by assignment, an item of a dict or list setting, an entry
     of an array or a field of a setting object (a settling model) changed in
-    place, a unit replaced in ``plant.units``. Not seen: a change inside a model
-    or an object of the user's own class. What
-    a unit derives from its settings follows the same edits on its own
-    (:func:`~aquakin.plant.derived.derived`).
+    place, a unit replaced in ``plant.units``. Not seen: a change inside a model,
+    or of a private attribute. What a unit derives from its settings through
+    :func:`~aquakin.plant.derived.derived` follows the same edits on its own.
 
     Parameters
     ----------

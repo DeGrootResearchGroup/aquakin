@@ -256,9 +256,28 @@ def fields_snapshot(unit) -> object:
     return snapshot(settings(unit))
 
 
+def public_attributes(unit) -> dict:
+    """The public attributes a dataclass unit holds besides its :func:`settings`:
+    what its class works out from them when it is built, or what was added since.
+
+    Parameters
+    ----------
+    unit : object
+        A unit.
+
+    Returns
+    -------
+    dict
+        ``{name: value}``; empty for a unit that is not a dataclass, whose public
+        attributes are all settings.
+    """
+    given = settings(unit)
+    return {k: v for k, v in vars(unit).items() if not k.startswith("_") and k not in given}
+
+
 def unit_snapshot(unit) -> tuple:
-    """The snapshot of a unit's settings: the unit itself (by identity) and
-    each field its constructor takes (:func:`fields_snapshot`).
+    """The snapshot of a unit: the unit itself (by identity), each field its
+    constructor takes (:func:`fields_snapshot`) and its other public attributes.
 
     The private state a unit derives from them (a clock factor set by
     ``set_time_unit``, its :func:`derived` state) is left out: it follows them.
@@ -271,9 +290,10 @@ def unit_snapshot(unit) -> tuple:
     Returns
     -------
     tuple
-        Equal to the snapshot of the same unit with the same settings.
+        Equal to the snapshot of the same unit with the same settings and
+        public attributes.
     """
-    return (Same(unit), fields_snapshot(unit))
+    return (Same(unit), fields_snapshot(unit), snapshot(public_attributes(unit)))
 
 
 def derived(owner, slot: str, source, build: Callable[[], T]) -> T:
