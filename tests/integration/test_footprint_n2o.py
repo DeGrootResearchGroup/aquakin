@@ -117,7 +117,8 @@ def test_a_model_without_n2o_is_not_counted(asm1):
     plant.add_unit(CSTRUnit("t", asm1, volume=V, input_port_names=["in"],
                             conditions={"T": 293.15}, aeration=Aeration(kla=KLA)))
     plant.add_influent("feed", asm1.influent({"SS": 60.0, "SNH": 25.0}, Q=Q), to="t.in")
-    _, ev = evaluate(plant, days=0.2)
+    sol, ev = evaluate(plant, days=0.2)
+    assert direct_n2o_emission(plant, sol) == 0.0
     assert ev.carbon.direct_n2o is None
     assert carbon_notes(ev) == []  # the report says it; there is no N2O to leave out
     assert "Direct N2O" in str(ev.carbon) and "not counted" in str(ev.carbon)
