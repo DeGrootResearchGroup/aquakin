@@ -35,7 +35,7 @@ paths:
 
 ## A fit nothing responds to (`calibration/response.py`)
 
-- `_fit_result` warns when the data's gradient is exactly zero at the optimum and
+- `_fit_result` warns, and reports `converged=False`, when the data's gradient is exactly zero at the optimum and
   at the start (`nothing_responds`). It reads the gradient already computed for the
   reported loss, so an ordinary fit pays nothing. **Three cases are left out on
   purpose:** predictions that pass through the data, a NaN prediction, and a

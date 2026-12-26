@@ -420,9 +420,9 @@ Anything in the model's parameter vector can be fitted, and is also reached by
 ## When a fit does not converge
 
 `calibrate` does not warn when the optimizer stops without converging: check
-`result.converged` before using a fit. It does warn when no observation responds to
-any fitted quantity, since such a fit returns its start: check that what you
-observe depends on what you fit. When `converged` is `False`:
+`result.converged` before using a fit. It is `False`, with a warning, when no
+observation responds to any fitted quantity: check that what you observe depends on
+what you fit. For any other fit that did not converge:
 
 1. **Read `result.message`**, the optimizer's reason for stopping. If
    `result.n_iter` reached `OptimizerConfig(max_iter=)` (default 500), raise

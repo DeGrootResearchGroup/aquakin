@@ -57,7 +57,9 @@ def test_a_growth_rate_fitted_to_an_inert_species_is_told(batch, kw):
     """No reaction makes or uses ASM1's ``SI``, whatever ``muA`` is."""
     data = np.asarray(batch[2].C_named("SI")) * 1.05
     with pytest.warns(RuntimeWarning, match=rf"{SAYS} \(muA\)"):
-        _fit(batch, "SI", data, **kw)
+        fit = _fit(batch, "SI", data, **kw)
+    assert not fit.converged
+    assert fit.message == SAYS
 
 
 def test_a_fit_moved_by_its_prior_alone_is_told(batch):
@@ -97,6 +99,7 @@ def test_digester_gas_read_from_the_effluent_is_told_and_from_the_digester_is_fi
 
     with pytest.warns(RuntimeWarning, match="read from the digester, not from its effluent"):
         lost = plant.calibrate(data, T_OBS, [k], observables=[("digester.effluent", ["S_gas_ch4"])])
+    assert not lost.converged
     assert lost.params_named[k] == pytest.approx(float(params[i]))  # its start
 
     fit = _quietly(
@@ -113,6 +116,7 @@ def test_a_start_at_the_data_is_not_told(batch, sigma):
         lambda: _fit(batch, "SNH", batch[2].C_named("SNH"), loss="nll", sigma=sigma)
     )
     assert fit.n_iter == 0
+    assert fit.converged
 
 
 def test_one_output_that_responds_is_enough(batch):

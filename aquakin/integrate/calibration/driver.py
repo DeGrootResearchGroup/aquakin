@@ -41,6 +41,10 @@ if TYPE_CHECKING:
     from aquakin.integrate.calibration.problem import _CalibrationProblem
 
 
+#: What a fit whose observations nothing it fits can move says of itself.
+_NOTHING_RESPONDS = "no observation responds to any fitted quantity"
+
+
 def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
     """The fit's AD direction and reverse backend from a :class:`DifferentiationConfig`.
 
@@ -280,7 +284,7 @@ def _fit_result(
     if unseen:
         # stacklevel 3: past this helper and the calibrate entry point.
         warnings.warn(
-            f"calibrate: no observation responds to any fitted quantity "
+            f"calibrate: {_NOTHING_RESPONDS} "
             f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
             "Check that what you observe depends on them: an inert species does not, and "
             "the gas in a digester's headspace is read from the digester, not from its "
@@ -296,8 +300,8 @@ def _fit_result(
         params=full_params,
         params_named={name: float(physical_opt[i]) for i, name in enumerate(problem.free_params)},
         loss=reported_loss,
-        converged=bool(result.success),
-        message=str(result.message),
+        converged=bool(result.success) and not unseen,
+        message=_NOTHING_RESPONDS if unseen else str(result.message),
         n_iter=int(result.nit),
         parameter_names=list(problem.free_params),
         transforms=list(problem.transforms),
