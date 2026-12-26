@@ -471,3 +471,47 @@ def test_internal_singular_and_projection_edges():
         max_passes=1,
     )
     assert n.sum() == 1.0
+
+
+@pytest.mark.parametrize("criterion", ["D", "A"])
+@pytest.mark.parametrize("method", ["auto", "relaxed", "exchange"])
+@pytest.mark.parametrize(
+    "last", [[0.0, 0.0, 0.0, 0.0], [0.0, 1.0, -1.0, 2.0]], ids=["unseen", "seen only as a sum"]
+)
+def test_a_subset_beside_a_nuisance_the_pool_does_not_determine(last, method, criterion):
+    """``d`` is not seen by any candidate, or only as ``c + d``: the pool still
+    determines ``a``, and candidates 1 and 2 cancel ``c`` best, leaving ``a`` with
+    2^2 + 1^2 - (2 - 1)^2 / 2 = 4.5 (#2079)."""
+    J = np.column_stack([[1.0, 2.0, 1.0, 0.0], [0.0, 1.0, -1.0, 2.0], last])
+    F = np.einsum("ci,cj->cij", J, J)
+    r = design_from_candidates(
+        F, budget=2, names=["a", "c", "d"], subset=["a"], criterion=criterion, method=method
+    )
+    assert r.counts.tolist() == [0, 1, 1, 0]
+    assert r.value == pytest.approx(np.log(4.5) if criterion == "D" else 1.0 / 4.5)
+
+
+@pytest.mark.parametrize("criterion", ["D", "A"])
+def test_the_relaxed_gradient_beside_an_undetermined_nuisance(criterion):
+    """Against central differences of the criterion itself, over two draws of a
+    pool that never sees the last quantity and sees two others only as a sum."""
+    from aquakin.integrate.candidate_design import _value_and_grad
+
+    J = np.random.default_rng(1).standard_normal((2, 6, 5))
+    J[:, :, 3], J[:, :, 4] = J[:, :, 2], 0.0
+    F = np.einsum("dci,dcj->dcij", J, J)
+    w, names = np.arange(1.0, 7.0), list("abcde")
+    sign = 1.0 if criterion == "D" else -1.0
+
+    def value(w):
+        M = np.einsum("c,dcij->dij", w, F)
+        kw = dict(subset=["a", "b"], names=names)
+        return sign * np.mean([design_criterion(m, criterion, **kw) for m in M])
+
+    f, grad = _value_and_grad(
+        w, F, np.zeros((2, 5, 5)), criterion, np.array([0, 1]), np.array([2, 3, 4])
+    )
+    assert f == pytest.approx(value(w), rel=1e-10)
+    h = 1e-4
+    slopes = [(value(w + h * e) - value(w - h * e)) / (2.0 * h) for e in np.eye(6)]
+    np.testing.assert_allclose(grad, slopes, rtol=1e-6, atol=1e-9)
