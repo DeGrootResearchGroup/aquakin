@@ -254,10 +254,9 @@ time. To [evaluate `root`](plant_evaluation.md#what-it-reports), make it a solut
 `root.method` says how the state was found: `"ptc"`, or `"ptc->forward"` when
 PTC did not converge and `steady_state()` integrated forward instead, with the
 influent held at its value at `influent_time` as PTC holds it. That run stops on
-the same scaled-residual test, with the `tol` and `scale_floor` you passed, and
-reports `converged` only when `root.residual` meets that `tol`;
-options for the forward run go in `fallback_kwargs`. A steady state that does not
-converge warns, naming the states that are still changing.
+the same test, with your `tol` and `scale_floor`; its other options go in
+`fallback_kwargs`. A steady state that does not converge warns, naming the states
+still changing.
 
 Both methods report and stop on `residual`, the scaled residual
 `max_i |dy_i/dt| / max(|y_i|, scale_floor)`, with the same default `tol` and
