@@ -25,6 +25,7 @@ from aquakin.plant import (
     check_limit,
 )
 from aquakin.plant.charts import limit_chart
+from aquakin.plant.performance import evaluate_streams
 from aquakin.plant.solids_check import left_out_particulates
 from aquakin.plant.spec import check_spec
 from aquakin.schema.loader import load_model_from_file
@@ -195,6 +196,11 @@ def test_a_reagent_without_its_solids_state_is_named(asm2d):
     assert _plant(asm2d, feed, reagent=whole).check().warnings == []
 
 
+def test_a_reagent_on_a_model_without_a_solids_state_has_none_to_name(asm1):
+    dose = Reagent.from_species(asm1, XS=1e5)
+    assert _plant(asm1, asm1.influent({"SS": 60.0}, Q=3000.0), reagent=dose).check().warnings == []
+
+
 # ----- a particulate the TSS leaves out ---------------------------------------
 
 
@@ -259,6 +265,19 @@ def test_a_negative_effluent_tss_meets_no_limit_and_both_readings_are_given(asm3
     assert held == pytest.approx(result.value, rel=1e-3)
     assert held / counted == pytest.approx(-800.0 / 750.0, rel=1e-3)
     assert "-800 and 750 g/m³ in unit 'tank'" in note
+
+
+def test_each_place_is_read_only_where_it_is_known(asm3):
+    """From the streams alone, only the effluent; without an effluent, only the
+    tank."""
+    plant = _plant(asm3, asm3.influent(SOLIDS, Q=3000.0))
+    held = _held(plant, XI=1000.0, XSS=-800.0)
+    streams = {"effluent": plant.stream(held, "effluent")}
+    (note,) = _solids_notes(evaluate_streams(plant, held.t, streams))
+    assert "in the effluent" in note and "in unit 'tank'" not in note
+    settings = EvaluationSettings(roles={"wastage": "split.waste"})
+    (note,) = _solids_notes(plant.evaluate(held, settings=settings))
+    assert "in unit 'tank'" in note and "in the effluent" not in note
 
 
 def test_agreeing_readings_are_not_noted(asm3):
