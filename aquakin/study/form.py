@@ -366,8 +366,9 @@ _FIELDS = {
     "delta": (
         "number",
         "Threshold",
-        "The likelihood-ratio threshold of the confidence interval (1.92 for 95 %).",
-        1.92,
+        "How far the loss may rise from its best within the confidence interval. Leave it "
+        "empty for a 95 % interval.",
+        None,
     ),
     "candidates": (
         "candidates",

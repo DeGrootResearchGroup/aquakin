@@ -634,5 +634,7 @@ def sample_posterior(
             "reactor is on a different model from the one the result was calibrated on."
         )
     _check_fitted_on(reactor, record.forward_model.fitted, "reactor")
-    fm = _ReactorForwardModel(reactor, "jax_adjoint", 0, False)
+    fm = _ReactorForwardModel(
+        reactor, "jax_adjoint", 0, False, time_unit=record.forward_model.time_unit
+    )
     return _run_sampler(result, fm, config, prior_space, progress)

@@ -58,6 +58,7 @@ from aquakin.plant.dynamic_solve import _native_window, check_start_finite, samp
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.switch_constants import refuse_switch_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,13 @@ def _params_and_wrt(plant, params, wrt) -> tuple[jnp.ndarray, list[int]]:
     if wrt is None:
         return params_full, list(range(n_given))
     return params_full, [plant.parameter_index(w) if isinstance(w, str) else int(w) for w in wrt]
+
+
+def _refuse_switches(plant, wrt_idx) -> None:
+    """Refuse a dynamic derivative by a parameter that sets when a ``step()``
+    switches (:func:`~aquakin.plant.switch_constants.refuse_switch_parameters`)."""
+    names = plant.parameter_names()
+    refuse_switch_parameters(plant, [names[i] for i in wrt_idx], "wrt")
 
 
 def _resolve_screen(plant, wrt, ranges):
@@ -1081,6 +1089,7 @@ def solve_sensitivity(
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
+    _refuse_switches(plant, free_list)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
     check_start_finite(plant, params_full, y0)
     if corrector == "staggered" and (is_traced(params_full) or is_traced(y0)):
@@ -1201,9 +1210,9 @@ class _SensitivityColumns:
         """The columns of one call, and its ``theta`` at the nominal point.
 
         Operating inputs reach the right-hand side through the ``design``
-        influent override, the path the steady-state IFT uses, so the cached
-        recycle / flow maps, which do not depend on the influent, stay exact;
-        the spec and design are the shared ``_parse_operating`` /
+        influent override, the path the steady-state IFT uses. A cached recycle
+        map can depend on the influent's flow, so the right-hand side does not
+        rely on one under an override (``RecycleResolver.rhs_with_maps``); the spec and design are the shared ``_parse_operating`` /
         :func:`operating_design`."""
         n_params = int(params_full.shape[0])
         op_meta = tuple(plant._parse_operating(operating))
@@ -1609,6 +1618,7 @@ def dynamic_sensitivity(
         ``(m, k)`` sensitivity of the ``m`` outputs to the ``k`` parameters.
     """
     params, wrt_idx = _params_and_wrt(plant, params, wrt)
+    _refuse_switches(plant, wrt_idx)
     theta0 = params[jnp.asarray(wrt_idx, dtype=int)]
     n_op = len(plant._parse_operating(operating))
     # Operating-condition sensitivity rides the augmented variational solve, so
@@ -1682,6 +1692,7 @@ def dynamic_dgsm(
     """
     inputs = _screen_inputs(inputs, solve_kwargs, "dynamic_dgsm")
     params, wrt_idx, ranges_arr, input_names = _resolve_screen(plant, wrt, ranges)
+    _refuse_switches(plant, wrt_idx)
     lo, hi = ranges_arr[:, 0], ranges_arr[:, 1]
     chosen = "reverse" if mode == "auto" else mode
 

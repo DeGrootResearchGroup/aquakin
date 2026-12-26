@@ -88,6 +88,7 @@ from aquakin.integrate.seam import (
 )
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
+from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -353,7 +354,9 @@ def _resolve_endpoint_species(plant: Plant, target: str):
 
 
 def _check_free_params(ns: _PlantParamNamespace, free_params) -> None:
-    """Raise a hinted ``KeyError`` for a free parameter the plant does not have."""
+    """Raise a hinted ``KeyError`` for a free parameter the plant does not have,
+    and a ``ValueError`` for one a solve has no derivative by
+    (:func:`~aquakin.plant.switch_constants.refuse_switch_parameters`)."""
     for name in free_params:
         if name not in ns.param_index:
             suffix = did_you_mean(name, list(ns.param_index))
@@ -361,6 +364,7 @@ def _check_free_params(ns: _PlantParamNamespace, free_params) -> None:
                 f"Unknown plant parameter '{name}'. Keys are '<model>.<param>' "
                 f"(plant.parameter_names()).{suffix}"
             )
+    refuse_switch_parameters(ns.plant, free_params, "free_params")
 
 
 @dataclass(frozen=True)
