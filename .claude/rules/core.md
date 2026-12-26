@@ -110,15 +110,13 @@ is authored. The contract below is what the nodes must keep.
   and computes that branch under `stop_gradient`, so it changes no value.
   It also keeps a traced exponent's tangent off `log(base)` at a non-positive
   base (a zero tangent times NaN is NaN): keep that guard there, not in a kernel.
-- **Clip a concentration with `nonnegative` (`core/kernels.py`), not `jnp.maximum(C, 0)`**, whose derivative at
-  exactly 0 is 0.5: every AD route then agrees on a wrong gradient (#2076). Check one against a finite difference.
 - **Put a guarded numeric in `core/kernels.py` when a second language will
   evaluate it**, and nowhere else: the same spelling must mean the same thing in
   every language. `core/time_expr.py` binds `sqrt` and `log` to these, not to
   `jnp`; a clock starts every solve at `t = 0`, where their derivative is
   infinite, and the failure is quiet (the forward solve is right, the gradient
   breaks). `_safe_ratio` stays in `nodes.py` because only the rate language has
-  the Monod family and `safe_div`.
+  the Monod family and `safe_div`. Clip a concentration with `nonnegative` there: `jnp.maximum(C, 0)` halves its derivative at 0 (#2076).
 - **A node's `op` is the one implementation**, shared by the scalar closure and
   the vectorized kernel, so the two paths are bit-identical by construction. Do
   not write a second evaluation of a node anywhere.
