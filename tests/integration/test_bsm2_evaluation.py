@@ -638,3 +638,15 @@ def test_bsm2_wrapper_on_held_states_scores_the_bypass_and_its_cost_index(bsm2_a
     load = jnp.trapezoid(bod_load(treated, 0.25) + bod_load(bypassed, 0.65), t)
     flow = jnp.trapezoid(treated.Q + bypassed.Q, t)
     assert ev.effluent["BOD"] == pytest.approx(float(load / flow), rel=1e-10)
+
+    # A named port is scored as the stream it is: the treated overflow alone holds
+    # no bypassed sewage, and the bypass alone is all sewage.
+    weights = {"COD": 1.0, "BOD": 2.0, "TSS": 2.0, "TKN": 30.0, "SNO": 10.0}
+    for port, stream, factor in (("settler.overflow", treated, 0.25), ("bypass_split.bypass", bypassed, 0.65)):
+        alone = evaluate_bsm2(plant, sol, params, effluent_port=port)
+        flow = jnp.trapezoid(stream.Q, t)
+        bod = float(jnp.trapezoid(bod_load(stream, factor), t) / flow)
+        assert alone.effluent["BOD"] == pytest.approx(bod, rel=1e-10)
+        # Flow-weighted averages; the flow is steady to about 1 % over the three states.
+        load = sum(w * alone.effluent[k] for k, w in weights.items()) * float(flow) * 1e-3
+        assert alone.eqi == pytest.approx(load, rel=1e-3)
