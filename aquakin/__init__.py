@@ -142,6 +142,7 @@ from aquakin.integrate.sensitivity import SensitivityResult, sensitivity
 from aquakin.integrate.fit import FitResult, fit
 from aquakin.progress import Cancelled, Progress
 from aquakin.integrate.global_sensitivity import DGSMResult, dgsm
+from aquakin.integrate.calibration.band import FittedStart
 from aquakin.integrate.events import Event, EventedResult, solve_with_events
 from aquakin.integrate.design import Constraint, OptimizeResult, optimize_design
 from aquakin.integrate.monte_carlo import MonteCarloResult, monte_carlo
@@ -320,6 +321,7 @@ __all__ = [
     "ExperimentDesignResult",
     "FisherInformation",
     "FitResult",
+    "FittedStart",
     "ForwardSensitivityResult",
     "FreeICConfig",
     "HeatBalanceTemperature",

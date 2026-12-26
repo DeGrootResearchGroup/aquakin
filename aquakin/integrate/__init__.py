@@ -41,6 +41,7 @@ from aquakin.integrate.discrete_adjoint import (
     esdirk_adjoint_trajectory,
     implicit_euler_adjoint_solve,
 )
+from aquakin.integrate.calibration.band import FittedStart
 from aquakin.integrate.events import Event, EventedResult, solve_with_events
 from aquakin.integrate.fit import FitResult, fit
 from aquakin.integrate.forward_sensitivity import (
@@ -133,6 +134,7 @@ __all__ = [
     "ExperimentDesignResult",
     "FisherInformation",
     "FitResult",
+    "FittedStart",
     "ForwardSensitivityResult",
     "FreeICConfig",
     "IdentifiabilityResult",

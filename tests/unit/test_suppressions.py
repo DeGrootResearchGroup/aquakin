@@ -47,7 +47,6 @@ BROAD = {"Exception", "BaseException"}
 RECORDED = {
     "aquakin/__main__.py": 2,
     "aquakin/integrate/calibration/multistart.py": 2,
-    "aquakin/integrate/calibration/result.py": 1,
     "aquakin/integrate/calibration/sampling.py": 1,
     "aquakin/integrate/profile.py": 1,
     "aquakin/plant/catalog.py": 1,

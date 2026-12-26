@@ -114,6 +114,14 @@ band.median, band.lo, band.hi        # each (12, 6): (n_t, n_species)
 draws = result.posterior_draws(model, n_draw=50, seed=0)   # (50, 7) parameter vectors
 ```
 
+An array given as `C0` is taken as known exactly. When the fit estimated the initial
+concentrations too (`free_ic`) and you want the band of a fitted batch, pass
+`aquakin.FittedStart()` in place of `C0`, or `FittedStart(1)` for the second batch.
+It draws the start together with the rates, so fit with
+`laplace=aquakin.LaplaceConfig(include_ic=True)`. With the fitted start given as an
+array instead, the band has no width at the start and can be too wide later, and a
+warning says so.
+
 ## Sampling the posterior
 
 When the posterior is curved, skewed or cut by a bound, the Laplace Gaussian

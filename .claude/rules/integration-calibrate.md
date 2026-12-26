@@ -225,8 +225,8 @@ unmasked path is unchanged); `Experiment(mask=)` sets the unmeasured entries'
 sigma to `inf` in `_FisherSetup` and is part of the design `_structure_key`; it
 is a defaulted field on `_CalibrationProblem` (and in `struct_key`), so plant
 calibration, which builds its own problem, is unaffected.
-`CalibrationResult.posterior_draws(model, ...)` is the one Laplace sampler (`predictive_band`
-propagates its rows); **a new use of a fit's posterior calls `warn_unscaled_posterior`**
+`aquakin/integrate/calibration/band.py::laplace_draws` is the one Laplace sampler (`posterior_draws` and
+`predictive_band` call it); **a new use of a fit's posterior calls `warn_unscaled_posterior`**
 (`"mse"` / `"wmse"` are off scale). MCMC: `integration-sampling.md`. **The
 forward-solve is a seam**: `_ReactorForwardModel` is the *only* piece that touches the fitted object
 — it turns `(params, C0)` into an observed-species trajectory (via the reactor's

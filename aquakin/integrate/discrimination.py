@@ -31,11 +31,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._common import Reactor, cached_jitted_solver
-from aquakin.integrate.calibration.problem import _ReactorForwardModel
-from aquakin.integrate.calibration.result import (
+from aquakin.integrate.calibration.band import (
     warn_undetermined_posterior,
     warn_unscaled_posterior,
 )
+from aquakin.integrate.calibration.problem import _ReactorForwardModel
 from aquakin.integrate.experiment_design import (
     CandidateScore,
     ExperimentDesignResult,

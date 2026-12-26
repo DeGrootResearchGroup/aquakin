@@ -50,7 +50,8 @@ from aquakin.integrate._linalg import (
     _unit_diagonal_scale,
 )
 from aquakin.integrate._transforms import dphysical_dunconstrained
-from aquakin.integrate.calibration.result import CalibrationResult, warn_unscaled_posterior
+from aquakin.integrate.calibration.band import warn_unscaled_posterior
+from aquakin.integrate.calibration.result import CalibrationResult
 from aquakin.integrate.fisher import FisherInformation
 
 # Loadings below this fraction of a direction's largest are ignored when fixing

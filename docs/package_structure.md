@@ -240,6 +240,8 @@ aquakin/
 │   │   │   │                        #   observation-unit conversion
 │   │   │   ├── coords.py            #   free-IC log-pool / simplex coordinates + names
 │   │   │   ├── result.py            #   CalibrationResult, PredictiveBand, PosteriorSamples
+│   │   │   ├── band.py              #   FittedStart, the Laplace draws and the envelope
+│   │   │   │                        #   behind posterior_draws and predictive_band
 │   │   │   ├── problem.py           #   _ReactorForwardModel (forward-solve seam),
 │   │   │   │                        #   _CalibrationProblem and its resolver helpers
 │   │   │   ├── objective.py         #   _FitConfig, jit-cached objective / residual / Jacobian

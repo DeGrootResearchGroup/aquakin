@@ -9,12 +9,19 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.integrate._config import on_inlet_clock
-from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
 from aquakin.integrate._solver import native_time_factor
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
-from aquakin.integrate.calibration.multistart import _is_solve_failure
+from aquakin.integrate.calibration.band import (
+    FittedStart,
+    band_draws,
+    envelope,
+    laplace_draws,
+    warn_undetermined_posterior,
+    warn_unscaled_posterior,
+)
 from aquakin.integrate.calibration.noise import interval_quantile
 from aquakin.integrate.calibration.saved import read_calibration, save_calibration
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -121,55 +128,6 @@ class PredictiveBand:
     percentiles: tuple[float, float]
     n_valid: int
     species: list[str] | None = None
-
-
-def warn_unscaled_posterior(result: CalibrationResult, use: str) -> None:
-    """Warn that ``use`` reads the Laplace posterior of a fit whose loss is not
-    a likelihood (``"mse"`` or ``"wmse"``), so its covariance has the right
-    shape but not the right absolute scale.
-
-    Such a fit carries no ``log_likelihood`` but does count its observations;
-    a result built by hand counts none and is not warned about.
-
-    Parameters
-    ----------
-    result : CalibrationResult
-        The fit whose posterior is used.
-    use : str
-        What uses it, to start the message.
-    """
-    if result.log_likelihood is None and result.n_observations is not None:
-        warnings.warn(
-            f"{use} uses the Laplace posterior of a fit with loss='mse' or "
-            "'wmse', which is not a likelihood: its covariance has the right "
-            "shape but not the right scale, so the spread it gives is not an "
-            "uncertainty. Refit with loss='nll' and a sigma (or "
-            "sigma='estimate').",
-            UserWarning,
-            stacklevel=3,
-        )
-
-
-def warn_undetermined_posterior(result: CalibrationResult, use: str) -> None:
-    """Warn that ``use`` holds a parameter at its fitted value although its
-    standard deviation is infinite: the Laplace covariance has no variance for a
-    direction the data do not determine, so what is built on it is too narrow.
-
-    Parameters
-    ----------
-    result : CalibrationResult
-        The fit whose posterior is used.
-    use : str
-        What uses it, to start the message.
-    """
-    held = [n for n, sd in (result.params_named_std or {}).items() if np.isposinf(sd)]
-    if held:
-        warnings.warn(
-            f"{use} holds {held} at the fitted value, although the fit does not determine "
-            "it (its standard deviation is inf), so the spread it gives is too small.",
-            UserWarning,
-            stacklevel=3,
-        )
 
 
 @dataclass
@@ -518,47 +476,24 @@ class CalibrationResult:
             )
         warn_unscaled_posterior(self, "posterior_draws")
         names = self.parameter_names
-        free_idx = np.asarray([model.param_index[n] for n in names])
-        theta_map = np.array(
-            [
-                float(to_unconstrained(jnp.asarray(self.params_named[n]), t))
-                for n, t in zip(names, self.transforms, strict=True)
-            ]
-        )
-
-        # Draw from N(theta_map, posterior_cov), the covariance that also backs
-        # params_named_std. Eigen-decompose to sample; an exactly null Hessian
-        # direction has zero variance in posterior_cov and is not sampled. The
-        # test is on the correlation matrix, so it does not compare units.
-        d, w, V, null = _covariance_eigh(np.asarray(self.posterior_cov, dtype=float))
-        if np.all(null):
-            raise ValueError(
-                "Posterior covariance has no positive-variance directions; the "
-                "Laplace posterior is degenerate."
-            )
+        free_idx = [int(model.param_index[n]) for n in names]
+        rates, _ = laplace_draws(self, n_draw, seed, pools=False)
         warn_undetermined_posterior(self, "posterior_draws")
-        rng = np.random.default_rng(seed)
-        root = _symmetric_root(np.where(null, 0.0, w), V)
-        steps = rng.standard_normal((n_draw, len(d))) @ root * d
-        if self._noise_information is not None:
-            steps *= self._noise_information.spread_factors(n_draw, rng)[:, : len(names)]
-        thetas = theta_map[None, :] + steps
         out = np.tile(np.asarray(self.params, dtype=float), (n_draw, 1))
-        for i, t in enumerate(self.transforms):
-            out[:, free_idx[i]] = np.asarray(from_unconstrained(jnp.asarray(thetas[:, i]), t))
+        out[:, free_idx] = rates
         return out
 
     def predictive_band(
         self,
         reactor: Reactor,
-        C0: jnp.ndarray,
+        C0: ArrayLike | FittedStart,
         t_eval: jnp.ndarray,
         *,
         n_draw: int = 200,
         percentiles: tuple[float, float] = (2.5, 97.5),
         seed: int = 0,
         observed_species: list[str] | None = None,
-        draws: np.ndarray | None = None,
+        draws: np.ndarray | PosteriorSamples | None = None,
     ) -> PredictiveBand:
         """Posterior-predictive band by propagating posterior draws through a solve.
 
@@ -579,8 +514,11 @@ class CalibrationResult:
         ----------
         reactor : Reactor
             Reactor to integrate (forward solves only; any adjoint is fine).
-        C0 : jnp.ndarray
-            Initial state to propagate.
+        C0 : array-like or FittedStart
+            Initial state to propagate. An array is known exactly, as for a new batch.
+            :class:`~aquakin.FittedStart` is a batch of the fit whose initial
+            concentrations were estimated (``free_ic``): they are drawn together with
+            the rates, which needs ``LaplaceConfig(include_ic=True)`` or ``draws=samples``.
         t_eval : jnp.ndarray
             Output times, in the unit the fit's times were given in (its
             ``time_unit``), so the fit's own times can be passed as they are; the
@@ -596,9 +534,9 @@ class CalibrationResult:
             Seed for the draws (reproducible).
         observed_species : list[str], optional
             Restrict the returned band to these species. ``None`` returns all.
-        draws : np.ndarray, optional
-            Full parameter vectors to propagate, shape ``(n, n_params)``, such
-            as ``PosteriorSamples.draws`` from :func:`aquakin.sample_posterior`.
+        draws : np.ndarray or PosteriorSamples, optional
+            Draws to propagate: the samples :func:`aquakin.sample_posterior`
+            returns, or full parameter vectors, shape ``(n, n_params)``.
             ``n_draw`` and ``seed`` are then not used. ``None`` (default) draws
             from the Laplace posterior.
 
@@ -620,55 +558,27 @@ class CalibrationResult:
                 "predictive_band requires a Laplace posterior; call calibrate(..., laplace=True)."
             )
         model = parameter_model(reactor)
-        if draws is None:
-            draws = self.posterior_draws(model, n_draw, seed=seed)
-        draws = np.atleast_2d(np.asarray(draws, dtype=float))
-        if draws.shape[1] != model.n_params:
+        pools = None
+        if isinstance(draws, PosteriorSamples):
+            draws, pools = draws.draws, draws.ic_draws
+        params, starts = band_draws(
+            self, C0, draws, pools, model.param_index, model.species_index, n_draw, seed
+        )
+        if params.shape[1] != model.n_params:
             raise ValueError(
-                f"draws has {draws.shape[1]} columns; the model has "
+                f"draws has {params.shape[1]} columns; the model has "
                 f"{model.n_params} parameters (pass full parameter vectors, "
                 "such as PosteriorSamples.draws)."
             )
         unit = self._time_unit
-        factor = native_time_factor(model.time_unit, unit)
         reactor = on_inlet_clock(reactor, unit)
-        C0_j = jnp.asarray(C0)
-        t_eval_j = jnp.asarray(t_eval) * factor
+        t_eval_j = jnp.asarray(t_eval) * native_time_factor(model.time_unit, unit)
         t_end = float(t_eval_j[-1])
-        curves = []
-        first_error = None
-        for p in draws:
-            p = jnp.asarray(p)
-            try:
-                cc = np.asarray(
-                    reactor.solve(C0_j, params=p, t_span=(0.0, t_end), t_eval=t_eval_j).C
-                )
-            except Exception as exc:
-                if not _is_solve_failure(exc):
-                    raise
-                if first_error is None:
-                    first_error = exc  # keep the first cause, to report if all fail
-                continue
-            if np.all(np.isfinite(cc)):
-                curves.append(cc)
-        if not curves:
-            # Don't swallow the cause: surface the first solve failure (or note
-            # that every draw merely went non-finite) instead of a bare message.
-            if first_error is not None:
-                raise RuntimeError(
-                    "All posterior draws failed to solve; the first error is the "
-                    "direct cause above."
-                ) from first_error
-            raise RuntimeError(
-                "All posterior draws produced a non-finite trajectory (no "
-                "exception raised) -- the Laplace draws may leave the feasible "
-                "region; check the fit and params_named_std for poorly identified "
-                "parameters."
-            )
-        curves = np.array(curves)
-        lo = np.percentile(curves, percentiles[0], axis=0)
-        hi = np.percentile(curves, percentiles[1], axis=0)
-        median = np.percentile(curves, 50.0, axis=0)
+
+        def solve(p, start):
+            return reactor.solve(start, params=p, t_span=(0.0, t_end), t_eval=t_eval_j).C
+
+        median, lo, hi, n_valid = envelope(solve, params, starts, percentiles)
         if observed_species is not None:
             sp_idx = [model.species_index[s] for s in observed_species]
             lo, hi, median = lo[:, sp_idx], hi[:, sp_idx], median[:, sp_idx]
@@ -678,7 +588,7 @@ class CalibrationResult:
             lo=lo,
             hi=hi,
             percentiles=(percentiles[0], percentiles[1]),
-            n_valid=len(curves),
+            n_valid=n_valid,
             species=list(observed_species) if observed_species is not None else None,
         )
 

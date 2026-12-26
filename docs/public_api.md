@@ -147,7 +147,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | To… | Use |
 |---|---|
 | Point-estimate fit (deprecated: `calibrate(..., priors=None, laplace=False)`) | `fit` → `FitResult` |
-| MAP fit + Laplace posterior | `calibrate` → `CalibrationResult` (→ `predictive_band` → `PredictiveBand`; `posterior_draws` for parameter samples) |
+| MAP fit + Laplace posterior | `calibrate` → `CalibrationResult` (→ `predictive_band` → `PredictiveBand`, of a fitted batch with `FittedStart`; `posterior_draws` for parameter samples) |
 | Configure the fit | `LaplaceConfig`, `OptimizerConfig`, `FreeICConfig` |
 | Sample the posterior of a fit (MCMC) | `sample_posterior` → `PosteriorSamples` (`draws` for `predictive_band(draws=)` and `param_draws`), configured by `SamplerConfig` |
 | Profile-likelihood interval of one parameter or pool | `profile_likelihood` → `ProfileResult`; how it sweeps the grid is a `SweepConfig` |
