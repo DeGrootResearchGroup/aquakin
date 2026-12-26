@@ -1,0 +1,17 @@
+exec(open("r5.py").read().split("p=aquakin.Plant.from_spec")[0].replace('w5','w5b'))
+def go(n,cfg):
+    s=st(d,n,cfg,storm=storm,stormT=storm.replace("Q,A","Q,T,A").replace(",30\n",",288.15,30\n").replace(",60\n",",288.15,60\n"))
+    try: run_study(s); print(n,"ok",{k:v for k,v in read_table(s/"results/comparison.csv").items() if "feed" in k or "eff" in k or "scen" in k})
+    except Exception as e: f=traceback.extract_tb(e.__traceback__)[-1]; print(n,type(e).__name__,str(e)[:300],f.filename.split("/")[-1],f.lineno)
+    print("  status",check_study(s).reasons,(s/"results").exists())
+T={"t_span":[0,10],"t_eval":{"start":0,"stop":10,"num":101}}
+b=dict(kind="scenarios",time=T,streams=["effluent"],channels=["A","Q"])
+def flow(feed): (d/"flowsheet.yaml").write_text((F%dict(m="m",src="models/m.yaml",c="@",x=", conditions: {T: 293.15}")).replace("Q: 100.0, composition: {@}",feed))
+flow("Q: 100.0, T: 293.15, composition: {A: 30.0}")
+p=aquakin.Plant.from_spec(d/"flowsheet.yaml"); print([x for x in p.parameter_names() if not x.startswith("m.")])
+go("toff",dict(b,scenarios={"warm":{"feed.T_offset":5.0},"storm":{"influents":{"feed":"storm.csv"}}}))
+go("toffT",dict(b,scenarios={"warm":{"feed.T_offset":5.0},"storm":{"influents":{"feed":"stormT.csv"}}}))
+go("toffrev",dict(b,scenarios={"storm":{"influents":{"feed":"storm.csv"}},"warm":{"feed.T_offset":5.0}}))
+go("tank",dict(b,scenarios={"warm":{"tank.T":298.15},"storm":{"influents":{"feed":"storm.csv"}}}))
+flow("Q: 'Q0*(1+0.2*sin(2*pi*t))', composition: {A: 30.0}, constants: {Q0: 100.0}")
+go("const",dict(b,scenarios={"more":{"feed.Q0":150.0},"storm":{"influents":{"feed":"storm.csv"}}}))
