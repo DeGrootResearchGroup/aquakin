@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-25 from the 249 fragments on `main` at `73cf126e`. It is a
-proposal for the owner to edit: nothing here is released, and `CHANGELOG.md` and
-the fragments are untouched.
+Drafted 2026-12-26 from 299 fragments: `main` with the pull requests that were
+finished that day, some not merged yet. It is a proposal for the owner to edit:
+nothing here is released, and `CHANGELOG.md` and the fragments are untouched.
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
 moves most models' numbers, so a patch release (0.6.1) would mislead. Before 1.0
@@ -20,35 +20,60 @@ converted where a wrong one used to give a wrong answer silently. New: published
 parameter sets loaded by name, a mass balance integrated with the solve, aqueous
 ion pairing, and adding or removing species and reactions in the editor.
 
-**Before you upgrade.** Most results change. The main causes:
+**Before you upgrade.** Most results change. The
+[Upgrading](https://aquakin.readthedocs.io/en/latest/upgrading.html) page has the
+steps. The main causes, and what to do:
 
 - **BSM1**: tank-5 ammonia is 1.73 g N/m³ (was 0.46). Pass
-  `params=model.default_parameters()` for the old numbers.
-  A BSM1 flowsheet you saved earlier keeps the old numbers, rerun or not: start
-  a new project, or give its `asm1` entry the benchmark's `parameters:`.
+  `params=model.default_parameters()` for the old numbers. A BSM1 flowsheet you
+  saved earlier keeps the old numbers, rerun or not: start a new project, or give
+  its `asm1` entry the benchmark's `parameters:`.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
   1% in the digester), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
   `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
   `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
   `asm2d` are unchanged at 20 °C.
-- **Fits**: `calibrate` and `profile_likelihood` no longer apply a model's
-  priors unless you pass `priors=aquakin.PriorConfig()`.
-- **Saved BSM2 flowsheets do not open** until `fnaa`, `fnxc`, `fnbac`, `fxni`
-  and `fsni_adm` are deleted from their two translators (see Removed).
-- **Nearly every saved study reads as out of date** and needs one rerun. Its
-  saved results can still be read.
+- **Fitted values**: `calibrate`, `profile_likelihood` and new studies no longer
+  apply a model's priors. Pass `priors=aquakin.PriorConfig()` (`use_priors: true`
+  in a study) to keep them.
+- **Uncertainty of fits with `sigma="estimate"`**: standard errors and intervals
+  are larger, by 22% for 6 points and 2 parameters and 3% for 40 and 2. The old
+  ones were too small. Refit to get the corrected ones; fitted values do not move.
+- **Studies of a shipped model read as out of date**, because nearly every model
+  file changed, and need one rerun. Their saved results can still be read, and a
+  study of your own model stays current.
+- **Fits you save are in a new format** that 0.6.0 refuses to read. Fits saved by
+  0.6.0 still load, with the numbers they hold.
+- **Influent files**: a header whose unit cannot be read (`Q [MLD]`) is refused
+  where it used to be read as the default unit, 1000 times off. Check results from
+  such a file. A flow column that `StreamSeries.to_csv` writes is named
+  `Q [m3/d]`, not `Q`.
 - **Your own model files** must give a temperature condition its `units:`
   (`K` or `degC`), and `uv_h2o2` now needs a `pH` condition.
 - **Your own plant units** must declare `state_layout()` and
-  `compartment_volumes()` (see Removed).
+  `compartment_volumes()` (see Removed), and be dataclasses or copyable.
 
 ### Added
 
 - Published parameter sets by name: `aquakin.load_model("asm3",
   parameter_set="koch_2000")`, listed by `aquakin.parameter_sets("asm3")`. The
-  benchmark's ASM1 parameters are the set `"bsm"`. A set is a starting point for
-  calibration. A model loaded with a set cannot be written to a flowsheet file
-  yet. ([#1740](https://github.com/DeGrootResearchGroup/aquakin/issues/1740))
+  benchmark's ASM1 parameters are the set `"bsm"`, and `asm1`, `asm2d`,
+  `asm2d_tud`, `asm3`, `asm3_biop`, `asm3_2step` and `wats_sewer` have others.
+  A flowsheet or a study names one with `parameter_set:`, and the editor's
+  **Model** tab has a menu of them. A set is a starting point for
+  calibration. ([#1740](https://github.com/DeGrootResearchGroup/aquakin/issues/1740))
+- `CalibrationResult.intervals(level=0.95)`: confidence intervals of a fit, with
+  Student's t when the noise is estimated. Studies and the editor show the 95%
+  interval. ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886))
+- `aquakin.MethanogensNotGrowingWarning`: a digester whose methane producers have
+  washed out or stopped growing used to come back as an ordinary converged steady
+  state. ([#1851](https://github.com/DeGrootResearchGroup/aquakin/issues/1851))
+- `aquakin.AbsentMineralWarning`: a mineral that grows only onto itself is absent,
+  so what it should remove stays dissolved. ([#1773](https://github.com/DeGrootResearchGroup/aquakin/issues/1773))
+- `build_a2o(asm2d_chemp, ferric=FerricDose(...))` doses iron to the
+  chemical-phosphorus model. ([#1773](https://github.com/DeGrootResearchGroup/aquakin/issues/1773))
+- A study keeps the warnings its run raised. The editor, `aquakin study check` and
+  the AI assistant show them. ([#1900](https://github.com/DeGrootResearchGroup/aquakin/issues/1900))
 - `Plant.solve(..., balance=True)` integrates everything that crosses the
   plant's boundary on the solver's own steps, and `Plant.mass_balance` reads it.
   On BSM1's dry-weather day the balance closes to 1e-10 instead of 2 to 8%. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
@@ -120,6 +145,15 @@ ion pairing, and adding or removing species and reactions in the editor.
   plant's clock. Plants on a day clock are unchanged. ([#1590](https://github.com/DeGrootResearchGroup/aquakin/issues/1590), [#1796](https://github.com/DeGrootResearchGroup/aquakin/issues/1796))
 - `plant.evaluate` heats digester feed to the digester's own temperature, not
   always 35 °C. BSM2 is unchanged. ([#1592](https://github.com/DeGrootResearchGroup/aquakin/issues/1592))
+- `plant.evaluate` averages a stream's flow over time. It weighted the flow by
+  itself, so 300 ± 150 read 337.5. ([#1916](https://github.com/DeGrootResearchGroup/aquakin/issues/1916))
+- `CostFactors.ghg_price` is charged in the operating cost. It was accepted and
+  charged nothing. ([#1919](https://github.com/DeGrootResearchGroup/aquakin/issues/1919))
+- A state event with no `direction` fires once at each crossing, and not when the
+  state only starts on the threshold. ([#1909](https://github.com/DeGrootResearchGroup/aquakin/issues/1909))
+- A solution keeps its own copy of the plant, so editing the plant later does not
+  change it. `sol.plant is plant` is false, reading a solution through another
+  plant is an error, and an influent's arrays are read-only: assign a new one. ([#1844](https://github.com/DeGrootResearchGroup/aquakin/issues/1844))
 - `Plant.steady_state(influent_time=...)` warns outside the influent record, and
   `Plant.solve(events=...)` takes `solver=` and `persistent_newton=`. ([#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423))
 - IFAS tanks and headspace digesters can be read by species. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
@@ -153,9 +187,17 @@ ion pairing, and adding or removing species and reactions in the editor.
 
 **Calibration and analysis**
 
+- Standard errors with `sigma="estimate"` divide by `N - p`, the data less the
+  fitted quantities, not by `N`. `degrees_of_freedom` says how many. With as many
+  quantities as data they are `inf`, with a warning. ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886))
+- `profile_likelihood`'s default `delta` is the 95% threshold of the fit: 1.92
+  with a given `sigma`, larger with an estimated one and few data. ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886))
+- A fit or sensitivity by a constant that sets when a `step()` switches is
+  refused. Its derivative came out as exactly 0, so a fit never moved it. ([#1912](https://github.com/DeGrootResearchGroup/aquakin/issues/1912))
 - `calibrate`, `profile_likelihood` and `Plant.calibrate` apply no priors by
   default. The shipped priors are centred on textbook values and pulled fits away
-  from a plant run at others. New studies do the same. ([#1586](https://github.com/DeGrootResearchGroup/aquakin/issues/1586))
+  from a plant run at others. Studies do the same unless they say `use_priors:
+  true`; one already run keeps the priors it was run with. ([#1586](https://github.com/DeGrootResearchGroup/aquakin/issues/1586), [#1901](https://github.com/DeGrootResearchGroup/aquakin/issues/1901))
 - Plant fits, Fisher information, profiles and sensor ranking start at `t = 0`,
   not at the first observation. Pass `t_span` for data late on the plant's
   clock. ([#1595](https://github.com/DeGrootResearchGroup/aquakin/issues/1595), [#1468](https://github.com/DeGrootResearchGroup/aquakin/issues/1468))
@@ -174,7 +216,14 @@ ion pairing, and adding or removing species and reactions in the editor.
   temperature on the other scale is refused wherever it is given. ([#1445](https://github.com/DeGrootResearchGroup/aquakin/issues/1445), [#1476](https://github.com/DeGrootResearchGroup/aquakin/issues/1476), [#1556](https://github.com/DeGrootResearchGroup/aquakin/issues/1556), [#1591](https://github.com/DeGrootResearchGroup/aquakin/issues/1591))
 - `read_influent_csv` reads a file with a header by its column names and units,
   and refuses unknown, repeated or missing columns. It used to read some of them
-  by position, taking the flow from the alkalinity column, for one. ([#1469](https://github.com/DeGrootResearchGroup/aquakin/issues/1469), [#1641](https://github.com/DeGrootResearchGroup/aquakin/issues/1641), [#1688](https://github.com/DeGrootResearchGroup/aquakin/issues/1688), [#1806](https://github.com/DeGrootResearchGroup/aquakin/issues/1806))
+  by position, taking the flow from the alkalinity column, for one. Header units
+  now also apply with `column_order=` and `column_map=`, and one it cannot read is
+  refused unless `units=` gives it. ([#1469](https://github.com/DeGrootResearchGroup/aquakin/issues/1469), [#1641](https://github.com/DeGrootResearchGroup/aquakin/issues/1641), [#1688](https://github.com/DeGrootResearchGroup/aquakin/issues/1688), [#1806](https://github.com/DeGrootResearchGroup/aquakin/issues/1806), [#1906](https://github.com/DeGrootResearchGroup/aquakin/issues/1906), [#1954](https://github.com/DeGrootResearchGroup/aquakin/issues/1954))
+- `StreamSeries.to_csv` names the flow column with its unit (`Q [m3/d]`), so the
+  flow reads back right when the solve had its own `time_unit`; it was 24 times
+  off between days and hours. It also writes the temperature. ([#1990](https://github.com/DeGrootResearchGroup/aquakin/issues/1990), [#1911](https://github.com/DeGrootResearchGroup/aquakin/issues/1911))
+- A study's temperature column in °C must say so (`effluent.T [°C]`). Without a
+  unit it is read as kelvin, and values that cannot be are refused. ([#1907](https://github.com/DeGrootResearchGroup/aquakin/issues/1907))
 - Composition contents are grams per gram, or per mole, in every model: ADM1's
   nitrogen reads 14 times and its carbon 12 times what it did. ([#1614](https://github.com/DeGrootResearchGroup/aquakin/issues/1614))
 - `remove:` in a derived model applies before the merge, and also drops a removed
@@ -182,10 +231,18 @@ ion pairing, and adding or removing species and reactions in the editor.
 - A CSV from `to_csv` heads its time column with the unit (`t [d]`). ([#1450](https://github.com/DeGrootResearchGroup/aquakin/issues/1450))
 - A `speciation:` block's `n_iter` must be at least 20. ([#1341](https://github.com/DeGrootResearchGroup/aquakin/issues/1341))
 - A species may not be named `Q` or `T`. ([#1596](https://github.com/DeGrootResearchGroup/aquakin/issues/1596))
-- `equinox` and `lineax` are declared dependencies. ([#1347](https://github.com/DeGrootResearchGroup/aquakin/issues/1347))
+- `equinox` and `lineax` are declared dependencies, and `threadpoolctl` is a new
+  one. ([#1347](https://github.com/DeGrootResearchGroup/aquakin/issues/1347), [#1838](https://github.com/DeGrootResearchGroup/aquakin/issues/1838))
+- A reactor given `rtol=`, `atol=`, `integrator=` or `diff=` names the
+  `settings=` to pass instead. ([#1894](https://github.com/DeGrootResearchGroup/aquakin/issues/1894))
 
 **Speed**
 
+- Stiff solves form the Jacobian once per step, not twice. The measured plant
+  solves run in a quarter to nearly a half less time, with the same results. ([#1865](https://github.com/DeGrootResearchGroup/aquakin/issues/1865))
+- `import aquakin` limits SciPy's OpenBLAS to one thread, so several runs at once
+  no longer slow each other almost to a stop. Set `OPENBLAS_NUM_THREADS` to
+  choose the count. ([#1838](https://github.com/DeGrootResearchGroup/aquakin/issues/1838))
 - A solve with `events=` compiles once over starts of different scale, and the
   editor's study dialogs open in about 0.3 s (was 2 s). ([#1548](https://github.com/DeGrootResearchGroup/aquakin/issues/1548), [#1549](https://github.com/DeGrootResearchGroup/aquakin/issues/1549))
 
@@ -197,9 +254,9 @@ ion pairing, and adding or removing species and reactions in the editor.
 ### Removed
 
 - The interface settings `fnaa`, `fnxc`, `fnbac`, `fxni` and `fsni_adm`.
-  Flowsheets saved by 0.6.0 or earlier that link ASM1 and ADM1, BSM2 among them,
-  name all five and are refused. Delete those lines. If you had changed a value,
-  set the model parameter the message names.
+  A flowsheet saved with them, BSM2 among them, still opens when the values are the
+  ones the interface now reads. If you had changed one, it is refused, naming the
+  model parameter to set.
 - For writers of plant units: the hooks `LiquidVolumeUnit`,
   `ComponentInventoryUnit` and `ApproximateInventoryUnit`, with the units'
   `liquid_volume`, `component_inventory` and `inventory_caveats`. Declare
@@ -219,7 +276,8 @@ ion pairing, and adding or removing species and reactions in the editor.
   20 °C kinetics. ([#1475](https://github.com/DeGrootResearchGroup/aquakin/issues/1475))
 - `adm1` conserves carbon in biomass decay: at BSM2's digester steady state,
   biogas rises 0.65% and its CO₂ 1.3%, matching the published values to about
-  0.2%. Its acid-base and gas constants follow `T`. ([#1465](https://github.com/DeGrootResearchGroup/aquakin/issues/1465), [#1475](https://github.com/DeGrootResearchGroup/aquakin/issues/1475))
+  0.2%. Its acid-base and gas constants follow `T`. Its two ammonia pKa values
+  agree, which raises acetate by 0.08%. ([#1465](https://github.com/DeGrootResearchGroup/aquakin/issues/1465), [#1475](https://github.com/DeGrootResearchGroup/aquakin/issues/1475), [#1881](https://github.com/DeGrootResearchGroup/aquakin/issues/1881))
 - Mineral saturation with an activity model was up to 0.6 SI units low, in
   `asm2d_chemp` and every `precipitation_*` model. ([#1321](https://github.com/DeGrootResearchGroup/aquakin/issues/1321))
 - Precipitation with species in mass units, or with ions and solids on different
@@ -263,6 +321,21 @@ ion pairing, and adding or removing species and reactions in the editor.
 - Mass balances count biofilm reactions, stripped gas, liquid held in a delay and
   SBR phase switches and an outlet that a sensor or an oxygen controller reads,
   treat a digester's gas as gas, and say when a closure cannot be trusted. ([#1325](https://github.com/DeGrootResearchGroup/aquakin/issues/1325), [#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423), [#1594](https://github.com/DeGrootResearchGroup/aquakin/issues/1594), [#1615](https://github.com/DeGrootResearchGroup/aquakin/issues/1615), [#1636](https://github.com/DeGrootResearchGroup/aquakin/issues/1636), [#1797](https://github.com/DeGrootResearchGroup/aquakin/issues/1797), [#1859](https://github.com/DeGrootResearchGroup/aquakin/issues/1859))
+- The averages, loads and N₂O of a plant with an SBR were far off with coarse
+  saves: a decant load of 160 kg/d read 40 with hourly ones. ([#1902](https://github.com/DeGrootResearchGroup/aquakin/issues/1902))
+- A recycle through no tank is right when the influent varies, a dose under
+  control keeps its flow at high recirculation, and `steady_state(design=...)`
+  solves recycles at the influent it is given. ([#1913](https://github.com/DeGrootResearchGroup/aquakin/issues/1913), [#1920](https://github.com/DeGrootResearchGroup/aquakin/issues/1920), [#1940](https://github.com/DeGrootResearchGroup/aquakin/issues/1940))
+- Digester gas is zero, not negative, while the headspace is below atmospheric
+  pressure. A mixer or tank ahead of the digester is not taken for it, and
+  evaluating a plant with sensors no longer fails. ([#1891](https://github.com/DeGrootResearchGroup/aquakin/issues/1891), [#1984](https://github.com/DeGrootResearchGroup/aquakin/issues/1984))
+- Iron dosed to `asm2d` counts in the reported TSS, and iron precipitates in the
+  A²O plant on `asm2d_chemp`. ([#1890](https://github.com/DeGrootResearchGroup/aquakin/issues/1890), [#1773](https://github.com/DeGrootResearchGroup/aquakin/issues/1773))
+- Biofilm transport settings and `characterize_influent`'s flow are per day on
+  every model, as documented. A model in hours or seconds read them on its own
+  clock. If you converted them yourself, give them per day again. ([#1917](https://github.com/DeGrootResearchGroup/aquakin/issues/1917))
+- A characterized or table influent changed afterwards runs and is saved as
+  changed. ([#1918](https://github.com/DeGrootResearchGroup/aquakin/issues/1918), [#1927](https://github.com/DeGrootResearchGroup/aquakin/issues/1927))
 - Metrics on a plant whose clock is not days, or a model not in g/m³, were off by
   factors of 24 or 1000: sludge production, SRT, EQI, TKN, BOD, N₂O and measured
   channels. ([#1446](https://github.com/DeGrootResearchGroup/aquakin/issues/1446), [#1449](https://github.com/DeGrootResearchGroup/aquakin/issues/1449), [#1520](https://github.com/DeGrootResearchGroup/aquakin/issues/1520), [#1587](https://github.com/DeGrootResearchGroup/aquakin/issues/1587), [#1644](https://github.com/DeGrootResearchGroup/aquakin/issues/1644), [#1711](https://github.com/DeGrootResearchGroup/aquakin/issues/1711))
@@ -298,11 +371,21 @@ ion pairing, and adding or removing species and reactions in the editor.
 - Changing a reactor's tolerances or integrator settings after its first solve
   takes effect, and `solve_sensitivity` uses them. ([#1324](https://github.com/DeGrootResearchGroup/aquakin/issues/1324), [#1343](https://github.com/DeGrootResearchGroup/aquakin/issues/1343), [#1486](https://github.com/DeGrootResearchGroup/aquakin/issues/1486), [#1638](https://github.com/DeGrootResearchGroup/aquakin/issues/1638), [#1674](https://github.com/DeGrootResearchGroup/aquakin/issues/1674), [#1707](https://github.com/DeGrootResearchGroup/aquakin/issues/1707))
 - Two events in one solver step both fire, in order. ([#1486](https://github.com/DeGrootResearchGroup/aquakin/issues/1486), [#1651](https://github.com/DeGrootResearchGroup/aquakin/issues/1651))
+- A stiff solve no longer runs out of steps at equilibrium, and sensitivities and
+  `forward_fast=True` no longer stall where a dosed metal meets its
+  solubility. ([#1687](https://github.com/DeGrootResearchGroup/aquakin/issues/1687), [#1868](https://github.com/DeGrootResearchGroup/aquakin/issues/1868))
+- A state event with a `direction` no longer fires twice, which gave a dose twice in
+  about one start in ten. ([#1909](https://github.com/DeGrootResearchGroup/aquakin/issues/1909))
+- A plant whose clock is not its model's can have its first solve inside
+  `jax.jit`. ([#1992](https://github.com/DeGrootResearchGroup/aquakin/issues/1992))
 - `CFDReactor(on_nan="ignore")` reports a cell with non-finite rates instead of
   failing the step. ([#1343](https://github.com/DeGrootResearchGroup/aquakin/issues/1343), [#1379](https://github.com/DeGrootResearchGroup/aquakin/issues/1379))
 
 **Gradients**
 
+- Forward-mode `dynamic_sensitivity` and `dynamic_dgsm` left out what an output
+  reads of a parameter directly. The effect of a pump flow or a split on an
+  effluent load was wrong, sometimes exactly 0. ([#1905](https://github.com/DeGrootResearchGroup/aquakin/issues/1905))
 - The default reverse-mode plant gradient was wrong, without a warning, when a
   control loop started at its output limit. ([#1314](https://github.com/DeGrootResearchGroup/aquakin/issues/1314))
 - Steady-state gradients through a PI loop with a negative integral, a condition
@@ -316,6 +399,12 @@ ion pairing, and adding or removing species and reactions in the editor.
 
 **Calibration and design**
 
+- A fit with a `time_unit` reads the reactor's own `inlet=` expression on that
+  clock, as the solve does. The fitted constants were wrong, with
+  `converged=True`. ([#1914](https://github.com/DeGrootResearchGroup/aquakin/issues/1914))
+- Predictive bands and posterior samples no longer freeze a well-determined
+  parameter fitted beside a much larger one. Draws at a given `seed` differ. ([#1910](https://github.com/DeGrootResearchGroup/aquakin/issues/1910))
+- `optimize_experiment` finds the same D-optimal design in any time unit. ([#1989](https://github.com/DeGrootResearchGroup/aquakin/issues/1989))
 - Standard errors: a per-time `sigma` was misread, the Laplace step and ridge
   gave errors far too small for very small or large parameters, and
   well-determined parameters of very different size were called
@@ -340,6 +429,8 @@ ion pairing, and adding or removing species and reactions in the editor.
 - Files are UTF-8 on every system, repeated keys are refused, and run records are
   written atomically. ([#1337](https://github.com/DeGrootResearchGroup/aquakin/issues/1337), [#1340](https://github.com/DeGrootResearchGroup/aquakin/issues/1340), [#1344](https://github.com/DeGrootResearchGroup/aquakin/issues/1344), [#1373](https://github.com/DeGrootResearchGroup/aquakin/issues/1373))
 - Saved results label every state with its unit and phase. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627), [#1798](https://github.com/DeGrootResearchGroup/aquakin/issues/1798))
+- The editor wires a sensor or controller to an outlet that already feeds a
+  unit. ([#1862](https://github.com/DeGrootResearchGroup/aquakin/issues/1862))
 - The editor refuses to change the clock of a flowsheet that has units, shows each
   stream's own units, and draws long measured series in full. ([#1447](https://github.com/DeGrootResearchGroup/aquakin/issues/1447), [#1588](https://github.com/DeGrootResearchGroup/aquakin/issues/1588))
 - `aquakin-ui` without its extra says what to install, and
@@ -359,34 +450,21 @@ ion pairing, and adding or removing species and reactions in the editor.
 
 ---
 
-## Fragments that say something untrue
+## Fragments to correct before towncrier runs
 
-Each reads correctly on its own date and was overtaken by a later change, or was
-wrong. The draft above is worded for the final state.
+The thirteen contradictions found in the first draft were corrected in the
+fragments. One is left:
 
 | Fragment | What it says | What is true |
 |---|---|---|
-| `1338.changed` | a project made from the `bsm1` template needs a rerun | A 0.6.0 project has no `parameters:` in its flowsheet, so a rerun gives the old 0.461 g N/m³ again (run and checked) |
-| `1586.changed` | older studies' results stay current | True of calibrate and profile studies only. Every other kind reads as stale, "the study's settings have changed", because the `use_priors` default is part of the study fingerprint |
-| `1489.added` | pass `tol=1e-9` to see an ADM1 carbon leak | `tol=` is deprecated (`1531.changed`) and the default threshold is relative, so it is not needed |
-| `1423.fixed.5` | SBR aeration is not counted in energy or N₂O | It is (`1423.fixed.15`) |
-| `1343.fixed` | a non-converged axial `steady_state` under `jax.grad` raises `RuntimeError` | It warns (`1423.fixed.8`) |
-| `1475.fixed` | `asm2d_tud` corrects every PAO rate by exp(0.069) per K; results at 20 °C are unchanged | Each rate has its own coefficient (`1547.changed`), and the model changes at 20 °C (`1547.fixed`, `1650.changed`) |
-| `1547.changed`, `1484.fixed`, `1821.changed.1` | `asm2d_tud` results do not change at 20 °C / by default | They do, through `1547.fixed` and `1650.changed` |
-| `+bounded-precipitation-stiffness.changed` | no number of either model changes | Both change, through `1321.fixed` and `1691.changed` |
-| `1656.changed`, `1801.changed` | `ozone_bromate` is as before at `C_T` = 0; numbers unchanged | They change, through `1597.fixed` and `1756.fixed` |
-| `1321.fixed` | struvite SI is 1.71 at the default state | About 1.50 once ion pairing is included (`1692.changed`), worked back from the recorded rate |
-| `929.added.1` | a removed coefficient is written as `0` | It is written as `null` (`929.changed`) |
-| `1445.fixed` | `check_units()` warns about a `T` with no unit | Such a model file no longer loads (`1476.changed`) |
-| `1627.removed` | removes `SignedStateUnit` and `signed_states` | Neither was in 0.6.0 |
-
-`1740.added` says a model with a set cannot be written to a flowsheet file; that
-stops being true when #1863 merges.
+| `1586.changed` | a study saved earlier without `use_priors` still fits with the priors | Only one that was already run. One never run now fits without them (`1901.changed`) |
 
 ## Entries merged or dropped
 
 - **Dropped: they fix or speed up something 0.6.0 did not have.** `1634.fixed`
-  and `1635.fixed` (`sigma_units`, `time_unit` of a noise record).
+  and `1635.fixed` (`sigma_units`, `time_unit` of a noise record), `1874.fixed`
+  (studies read as stale for the new `use_priors` default) and `1904.fixed` (a
+  flowsheet's own `parameters:` hid an edit in the editor).
 - **Folded into the entry they belong to, for the same reason.** `1420` into
   `1367`; `1636` and `1797` into the mass-balance entry; `1796` into `1590`;
   `1798` into the saved-results entry.
@@ -397,9 +475,10 @@ stops being true when #1863 merges.
   `1345`, `1371`, `1374`, `1375`, `1391`, `1407`, `1423`, `1479`, `1483`); plant
   metrics' units (`1446`, `1449`, `1520`, `1587`, `1644`, `1711`); steady states
   (`1328`, `1329`, `1471`, `1583`); reactor settings changed after a solve
-  (`1324`, `1343`, `1486`, `1638`, `1674`, `1707`); each shipped model's changes.
+  (`1324`, `1343`, `1486`, `1638`, `1674`, `1707`); influent headers (`1906`,
+  `1954`, `+standard-order-unit`); recycles (`1913`, `1920`, `1940`); each shipped model's changes.
 - **Wording to remove wherever it survives**: "the project owner agreed" and
-  "(#1423, step 9)", in eight `1423.*` fragments.
+  "(#1423, step 9)", in four `1423.*` fragments.
 
 ## Using this draft
 
@@ -407,3 +486,41 @@ After `towncrier build --yes --version 0.7.0 --date YYYY-MM-DD` on the
 release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
+
+Not in it yet: #1947, #1949, #1951, #1964, #1966, and the two entries of the
+branch `name-priors-in-use-priors-error` (a study frozen by 0.6.0 or earlier
+needs 0.6.0 to rerun; its results can be read).
+
+## The owner's steps
+
+Only the owner does these. `RELEASING.md` has each in full.
+
+Before:
+
+1. Run **Actions → Weekly → Run workflow** on the final `main` (about an hour).
+   The last clean run was 8 December. No `weekly-*` issue may stay open.
+2. Agree the version (0.7.0) and the notes above.
+3. Check the settings only the owner sees: environment `pypi` still has its
+   reviewer and the `v*` tag rule; Trusted Publishers exist on PyPI and on
+   TestPyPI; Zenodo and Read the Docs are still connected.
+4. Merge the release-prep PR. It changes the version in `aquakin/__init__.py`,
+   `plugin.json`, `.mcp.json`, `CITATION.cff` and the fallback in `docs/conf.py`,
+   and writes `CHANGELOG.md`. A session can prepare it.
+
+Practice, after that PR is merged:
+
+5. **Actions → Release → Run workflow** on `main` uploads to TestPyPI. Its
+   pre-release check takes about an hour and has never run inside this workflow,
+   so this is its first try. TestPyPI has 0.1.0 and 0.2.0 only, and takes each
+   version once.
+6. Install that upload in a clean environment, with `aquakin==0.7.0` in the command
+   of `RELEASING.md` section 3, and check the version it prints.
+
+Release:
+
+7. Tag the merged commit `v0.7.0` and push the tag.
+8. Publish a GitHub Release from the tag, with the notes above.
+9. When its checks pass, approve the `pypi` deployment. **This is the step that
+   cannot be undone.**
+10. Check the Release's assets (`install-aquakin.sh`, `install-aquakin.bat`,
+    `aquakin.mcpb`), a clean `pip install aquakin`, Read the Docs and Zenodo.
