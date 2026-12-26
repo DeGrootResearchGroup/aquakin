@@ -17,8 +17,10 @@ VSS/COD of 0.64 (Table 4); ``VSS_PER_COD_ALT`` 0.75 (the ASM3 value) brackets
 that reading.
 
 Two parameter sets are run: the shipped defaults (Rieger et al. 2001, with
-Koch et al. 2000's ASM3 constants), and Makinia's calibrated set (Table 4,
-``MAKINIA_TABLE_4``). Makinia fitted ``mu_A``, ``K_NH,A``, ``k_h``, ``mu_H``,
+Koch et al. 2000's ASM3 constants), and Makinia's calibrated set, the
+published set ``makinia_2005``: their Table 4 values and the lower temperature
+factor of the PAOs' maximum growth rate (1.04 for 1.07) their text gives
+(p. 1498). Makinia fitted ``mu_A``, ``K_NH,A``, ``k_h``, ``mu_H``,
 ``K_O,H`` and ``eta_NO,end,H`` to these same batch tests (Table 3, level 2), so
 their set is **source data** here, never independent evidence. The shipped
 set was not fitted to these data.
@@ -52,11 +54,14 @@ A. **Nitrification (Fig. 4a): the temperature dependence of the specific
 
    **Recorded, not asserted** (``FIG_4A_RECORDED``). The DO changes these
    absolute comparisons enough that none is decided:
-   - Makinia's set reproduces their own simulated lines at DO 2 (RMS
-     0.24-0.84 g N/m3 per test, in a prototype with the DO fixed) but not at
-     DO 4 (1.0-2.4). Its rates are 0.94-1.19 of the measured at DO 2 and
-     0.98-1.30 at DO 4, and its slope is 0.098 and 0.094 (0.087-0.107 over
-     the variations above).
+   - Makinia's Table 4 values alone reproduced their own simulated lines at
+     DO 2 (RMS 0.24-0.84 g N/m3 per test, in a prototype with the DO fixed)
+     but not at DO 4 (1.0-2.4); not measured again with the whole set. The
+     set's rates are 0.94-1.20 of the measured at DO 2 and 0.98-1.31 at DO 4,
+     and its slope is 0.096 and 0.093 (0.084-0.105 over the variations
+     above). Its lower PAO temperature factor lets the PAOs take up a little
+     more ammonium in the cold tests, which flattens the slope: Table 4's
+     values alone give 0.098 and 0.094.
    - The shipped set's rates are 0.73-0.91 of the measured at DO 2 and
      0.81-1.00 at DO 4, against a ±20 % rule.
    - With Rieger's Tüffenwies ``mu_A`` of 1.6 /d (a record only), the rates
@@ -100,7 +105,7 @@ B. **Denitrification (Fig. 4b): nitrate uptake after a dose of settled
      ``eta_NO`` factors at a quarter give 0.40-0.50.
 
    **Recorded, not asserted** (``FIG_4B_RECORDED``):
-   - Makinia's set fails to replicate test 6 (RMS 1.07-2.49): the modelled
+   - Makinia's set fails to replicate test 6 (RMS 1.02-2.44): the modelled
      nitrate runs out before 4 h, where their line ends near 1 g N/m3.
    - The shipped rate in test 7 is undetermined: 0.74-0.92 of the measured,
      outside ±20 % only at 0.15 dm3 with VSS/COD 0.75.
@@ -122,7 +127,6 @@ import pytest
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
-from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -143,13 +147,9 @@ TSS_PER_P_XPP = 3.23  # the model's iTSS_XPP
 WASTEWATER_COD = 507.0
 WASTEWATER = {"SI": 0.054, "SS": 0.274, "XS": 0.389, "XI": 0.283}
 
-#: Makinia et al. (2005) Table 4, "after calibration" (the set ``makinia_2005``).
-#: The set also lowers muPAO's temperature factor, which the runs here do not.
-MAKINIA_TABLE_4 = {
-    name: value
-    for name, value in published_values("asm3_biop", "makinia_2005").items()
-    if name != "muPAO"
-}
+#: Makinia et al. (2005): Table 4 "after calibration" and the text's muPAO
+#: temperature factor, loaded as a whole (#1870).
+MAKINIA_SET = "makinia_2005"
 
 #: Fig. 4a: (temperature degC, MLSS kg/m3, ((t h, NH4 g N/m3), ...)).
 FIG_4A = {
@@ -191,18 +191,23 @@ RATE_TOL = 0.20
 REPLICATION_RMS = 1.0  # g N/m3
 
 FIG_4A_RECORDED = {
-    "makinia_vs_their_lines_rms": {"DO 2": (0.24, 0.84), "DO 4": (1.0, 2.4)},
-    "makinia_rate_over_measured": {"DO 2": (0.94, 1.19), "DO 4": (0.98, 1.30)},
-    "makinia_slope": {"DO 2": 0.098, "DO 4": 0.094, "variations": (0.087, 0.107)},
+    "makinia_table_4_vs_their_lines_rms": {"DO 2": (0.24, 0.84), "DO 4": (1.0, 2.4)},
+    "makinia_rate_over_measured": {"DO 2": (0.94, 1.20), "DO 4": (0.98, 1.31)},
+    "makinia_slope": {"DO 2": 0.096, "DO 4": 0.093, "variations": (0.084, 0.105)},
     "shipped_rate_over_measured": {"DO 2": (0.73, 0.91), "DO 4": (0.81, 1.00)},
     "shipped_slope": {"DO 2": 0.109, "DO 4": 0.108, "variations": (0.106, 0.110)},
     "tueffenwies_muA_1.6_rate_over_measured": {"DO 2": (0.97, 1.45), "DO 4": (0.94, 1.57)},
     "tueffenwies_muA_1.6_slope": {"DO 2": 0.093, "DO 4": 0.088},
 }
 FIG_4B_RECORDED = {
-    "makinia_test_6_replication_rms": (1.07, 2.49),
+    "makinia_test_6_replication_rms": (1.02, 2.44),
     "shipped_test_7_rate_over_measured": (0.74, 0.92),
 }
+
+
+def makinia_model():
+    """``asm3_biop`` with Makinia's whole published set."""
+    return aquakin.load_model("asm3_biop", parameter_set=MAKINIA_SET)
 
 
 def sludge(model, mlss, vss_per_cod=VSS_PER_COD):
@@ -345,13 +350,12 @@ def test_shipped_nitrification_temperature_slope_matches_the_measured(do):
 @pytest.fixture(scope="module")
 def nur():
     """Every Fig. 4b run: ``{(set, test, dose, vss_per_cod): NO3 series}``."""
-    model = aquakin.load_model("asm3_biop")
     runs = {}
-    for label, overrides in (("makinia", MAKINIA_TABLE_4), ("shipped", {})):
+    for label, model in (("makinia", makinia_model()), ("shipped", aquakin.load_model("asm3_biop"))):
         for test in FIG_4B:
             for dose in NUR_DOSES:
                 for vss in (VSS_PER_COD, VSS_PER_COD_ALT):
-                    runs[(label, test, dose, vss)] = denitrification_run(model, overrides, test, dose, vss)
+                    runs[(label, test, dose, vss)] = denitrification_run(model, {}, test, dose, vss)
     return runs
 
 

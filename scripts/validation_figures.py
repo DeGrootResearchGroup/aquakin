@@ -1060,9 +1060,9 @@ def asm3_biop_makinia():
     for ax, test in zip(axes[1:], sorted(v.FIG_4B), strict=True):
         T, mlss, points = v.FIG_4B[test]
         pts = np.array(points)
-        for label, overrides, style in (("shipped defaults", {}, SHIPPED),
-                                        ("Makinia et al.'s Table 4 set", v.MAKINIA_TABLE_4, PAPER_SET)):
-            curves = np.array([v.denitrification_run(model, overrides, test, dose, vss)
+        for label, run_model, style in (("shipped defaults", model, SHIPPED),
+                                        ("Makinia et al.'s set", v.makinia_model(), PAPER_SET)):
+            curves = np.array([v.denitrification_run(run_model, {}, test, dose, vss)
                                for dose in v.NUR_DOSES for vss in (v.VSS_PER_COD, v.VSS_PER_COD_ALT)])
             ax.fill_between(pts[:, 0], curves.min(axis=0), curves.max(axis=0), color=style["color"], alpha=0.25,
                             linewidth=0)
