@@ -146,9 +146,9 @@ the same time unit.
 [Checking units](#checking-units).
 
 **They label and convert results on request.** A solution reports each species
-in its declared unit, and readers such as `sol.C_named("SNH", units="mg/L")`
-convert to another unit of the same quantity
-([Reading results](getting_started.md#reading-results)).
+in its declared unit, and `sol.C_named("SNH", units="mg/L")` converts to another
+([Reading results](getting_started.md#reading-results)). A time may be spelled
+out (`1/day`), and `mg/l`, `ng/L`, `MLD`, `kPa`, `%` and `kWh` are read too.
 
 ## Shared parameters vs reaction-local parameters
 
