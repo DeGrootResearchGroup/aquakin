@@ -315,6 +315,44 @@ ranked_sensors = plant_rank_sensor_sets(plant, sensor_candidates, t_obs,
 ranked_sensors[0].index, ranked_sensors[0].improvement
 ```
 
+```{warning}
+Both functions take the state at the start of the run as **exactly known**
+unless `free_ic` names the pools that are not. Over a run shorter than the sludge
+age the biomass at the start matters as much as the growth rate, and leaving it
+out makes a sensor look more informative than it is.
+```
+
+Here one ammonia sensor watches an aerated tank for a week, as it recovers from an
+upset that took half its nitrifiers. The start is first taken as known, then the
+nitrifiers are known only to about 20 %:
+
+```python
+from aquakin.plant import CSTRUnit
+
+asm1 = aquakin.load_model("asm1")
+works = Plant("works", time_unit="d")
+works.add_unit(CSTRUnit("tank", asm1, volume=6000.0, input_port_names=["in"],
+                        conditions={"T": 293.15}, aeration=aquakin.Aeration(kla=120.0)))
+works.add_influent("feed", asm1.influent({"SS": 70.0, "XS": 200.0, "XB_H": 30.0, "SNH": 30.0,
+                                          "SND": 7.0, "XND": 10.0, "SALK": 7.0}, Q=2500.0), to="tank.in")
+settled = works.steady_state().state
+nitrifiers = float(works.named_state(settled)["tank"]["XB_A"])
+upset = works.state_from_named({"tank": {"XB_A": nitrifiers / 2}}, base=settled)
+
+week = dict(sigma=0.5, t_span=(0.0, 7.0), y0=upset)
+sensor, times = [("tank", ["SNH"])], jnp.linspace(0.5, 7.0, 14)
+known = plant_fisher_information(works, sensor, times, ["asm1.muA"], **week)
+uncertain = plant_fisher_information(
+    works, sensor, times, ["asm1.muA"], **week,
+    free_ic=aquakin.FreeICConfig(["tank.XB_A"], prior_log_std=0.2),
+    priors=aquakin.PriorConfig(use_model=False))      # the prior on the pool only
+print(f"std of muA: {known.std()['asm1.muA']:.3f}, {uncertain.std()['asm1.muA']:.3f} 1/d")
+# std of muA: 0.007, 0.019 1/d
+```
+
+% invisible-code-block: python
+%     assert [f"{f.std()['asm1.muA']:.3f}" for f in (known, uncertain)] == ["0.007", "0.019"]
+
 `plant_profile_likelihood` re-fits the other parameters with `plant.calibrate`
 at each grid value of the profiled one, with the same warm-started sweep as
 `profile_likelihood`, and every grid point reuses one compiled objective.

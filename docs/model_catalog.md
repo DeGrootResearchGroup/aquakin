@@ -254,8 +254,8 @@ phosphorus-accumulating organisms), a starting point for trying the model.
   rate constants are at 20 °C and follow the temperature `T` through the
   published 10 °C and 20 °C values. *(13 species, 12 reactions.)*
   The shipped defaults are Gujer et al.'s (1999). The set validated against
-  data is Koch et al.'s (2000) calibrated one (their Table 3), which a user
-  passes as parameters: with it the model reproduces Koch's aerobic
+  data is Koch et al.'s (2000) calibrated one (their Table 3), loaded with
+  `load_model("asm3", parameter_set="koch_2000")`: with it the model reproduces Koch's aerobic
   respiration on wastewater at 15 °C and anoxic denitrification at 20 °C
   within the scatter of the measurements, with the unpublished initial
   biomass and substrate estimated as the paper did. The shipped defaults miss
