@@ -19,7 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.core.nodes import ConstantNode, MultiplyNode
+from aquakin.core.nodes import ConstantNode, DivideNode, MultiplyNode, ParamNode
 from aquakin.core.param_expressions import compile_param_expression
 from aquakin.core.parser import parse_rate_expression
 from aquakin.utils.unit_convert import concentration_scale, conversion_factor_from
@@ -140,7 +140,9 @@ def content_unit_issue(content, species_unit: str, parameter_units: dict[str, st
         or belongs to a species whose unit is not a readable concentration.
         A number times a content per mole of the measure (``12 * C_su``, a
         molar mass times ``kmol C/kg COD``) is the molar-mass form, read as
-        grams, and gives ``None``.
+        grams, and gives ``None`` when the content is in exactly ``mol/g``
+        (``kmol/kg``); in another unit the number's own unit is not known, and
+        the phrase says so.
     """
     return _content_unit(content, species_unit, parameter_units)[1]
 
@@ -167,25 +169,66 @@ def _content_unit(content, species_unit: str, parameter_units: dict[str, str]):
         factor = conversion_factor_from(dimension, expected)
     except ValueError:
         if _molar_mass_form(tree, dimension, expected):
-            return 1.0, None
+            return 1.0, _molar_mass_issue(dimension, expected)
         return 1.0, f"whose unit is {dimension}, where {expected} is expected"
     return (1.0 if factor is None else float(factor)), None
 
 
+def _per_mole(expected: str) -> str:
+    """The content per mole a molar mass in g/mol turns into ``expected``."""
+    return "mol/g" if expected == "g/g" else "mol/mol"
+
+
 def _molar_mass_form(tree, dimension, expected: str) -> bool:
-    """Whether ``tree`` is a number times a content per mole of the measure
-    (``12 * C_su`` with ``C_su`` in ``kmol/kg``): the number is a molar mass
-    in g/mol, which carries no unit, so the product is in grams as expected."""
-    per_mole = "mol/g" if expected == "g/g" else "mol/mol"
-    if not (
-        isinstance(tree, MultiplyNode)
-        and any(isinstance(child, ConstantNode) for child in tree.children())
-    ):
+    """Whether ``tree`` is the molar-mass form: numbers times a content per
+    mole of the measure (``12 * C_su`` with ``C_su`` in ``kmol/kg``, or
+    ``12 * C_su / 1000``), whose number is a molar mass."""
+    numbers: list = []
+    if not (_numbers_and_parameters(tree, numbers) and numbers):
         return False
     try:
-        return conversion_factor_from(dimension, per_mole) is not None
+        conversion_factor_from(dimension, _per_mole(expected))
     except ValueError:
         return False
+    return True
+
+
+def _molar_mass_issue(dimension, expected: str) -> str | None:
+    """What is wrong with a molar-mass-form content in ``dimension``.
+
+    A number states no unit, so the product is read as written: grams only when
+    the content is in exactly ``mol/g`` (``kmol/kg``; ``mol/mol`` for a species
+    in moles). In ``mmol/g`` the same number may be a molar mass in g/mol (then
+    1000 times too large) or in g/mmol (right), and nothing tells which (#2061).
+
+    Returns
+    -------
+    str or None
+        ``None`` in exactly the expected unit per mole, else the phrase the
+        load warning gives.
+    """
+    per_mole = _per_mole(expected)
+    factor = conversion_factor_from(dimension, per_mole)
+    if factor is None or float(factor) == 1.0:
+        return None
+    return (
+        f"a number times a content in {dimension}, where a molar mass in g/mol times a "
+        f"content in {per_mole} is expected (a number states no unit, so its own is not known: "
+        f"state the content in {per_mole}, or the molar mass as a parameter in g/mol)"
+    )
+
+
+def _numbers_and_parameters(tree, numbers: list) -> bool:
+    """Whether ``tree`` multiplies and divides numbers and parameters only;
+    the numbers met are appended to ``numbers``."""
+    if isinstance(tree, ConstantNode):
+        numbers.append(tree)
+        return True
+    if isinstance(tree, ParamNode):
+        return True
+    if isinstance(tree, (MultiplyNode, DivideNode)):
+        return all(_numbers_and_parameters(c, numbers) for c in tree.children())
+    return False
 
 
 def compile_declared_composition(
