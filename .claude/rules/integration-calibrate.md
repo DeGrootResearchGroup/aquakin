@@ -171,8 +171,7 @@ quantity loading on it above `null_loading_tol`, read in the fitted coordinates
 (`_directions_in_parameter_coordinates`, never on the scaled axes, which
 stretch a weakly informed parameter), gets an infinite std (calibrate warns),
 and `std()` raises `LinAlgError` itself (`np.linalg.inv` raises only on a zero
-pivot). A `subset`'s nuisances are inverted over their determined directions
-(`_subset_information`). Only `bound="full"` differs: it inverts the unit-column Jacobian by
+pivot). `_subset_information` inverts nuisances over their non-null directions. Only `bound="full"` differs: it inverts the unit-column Jacobian by
 SVD, never `F` (condition squared), null at `n * eps` (`_jacobian_inverse`).
 `ridge` is relative (`H + ridge diag(H)`); the FD step is `_fd_steps`.
 `fisher.py`'s `_FisherSetup` holds the static part (validation, reactors,
