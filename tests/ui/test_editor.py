@@ -132,6 +132,7 @@ def test_studies_are_listed_run_frozen_and_copied(tmp_path, real_worker):
             "has_results": True,
             "reasons": [],
             "notes": [],
+            "warnings": [],
         }
         assert ed._study("short")["state"] == "fresh" and not ed._runs
 

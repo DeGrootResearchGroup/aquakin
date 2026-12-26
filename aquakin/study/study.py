@@ -170,6 +170,7 @@ from aquakin.utils.result_files import (
     write_trajectory,
     write_yaml,
 )
+from aquakin.utils.run_warnings import collect_warnings, warning_text
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -839,6 +840,12 @@ class StudyStatus:
         started and its latest progress (see
         :func:`aquakin.study.running.run_state`). ``state`` is meanwhile that of
         the results the study had before the run.
+    warnings : list of dict or None
+        What the run that ``state`` describes warned about, each distinct
+        warning once: its ``"class"`` and ``"message"``, or, past ten messages
+        of one class, how many more were ``"left_out"``. Empty when it warned
+        about nothing; ``None`` when that was not recorded (a run by an aquakin
+        that did not yet, or no run).
     """
 
     state: str
@@ -846,6 +853,7 @@ class StudyStatus:
     reasons: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     running: dict | None = None
+    warnings: list[dict] | None = None
 
     @property
     def has_results(self) -> bool:
@@ -911,7 +919,7 @@ def check_study(path) -> StudyStatus:
         return StudyStatus("damaged", frozen is not None, [str(exc)], running=running)
     if run is None:
         return StudyStatus("not run", frozen is not None, running=running)
-    status = StudyStatus("fresh", frozen is not None, running=running)
+    status = StudyStatus("fresh", frozen is not None, running=running, warnings=run.get("warnings"))
     attempt = _read_yaml(folder / ATTEMPT_FILE)
     if attempt is not None:
         what = "was cancelled" if attempt.get("outcome") == "cancelled" else "failed"
@@ -919,6 +927,10 @@ def check_study(path) -> StudyStatus:
         status.notes.append(
             f"the last run, started {attempt.get('started')}, {what}{error}; these are the "
             f"results of the run before"
+        )
+        status.notes.extend(
+            f"the last run warned before it ended: {warning_text(w)}"
+            for w in attempt.get("warnings") or []
         )
     if run.get("aquakin") != aquakin_version():
         status.notes.append(
@@ -1041,7 +1053,12 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
 def _observations(folder: Path, study: _Study, plant):
     """``(t, observations (n_t, n_channels), channel names)`` from the study's data
     table, in the units the plant's channels are in (a column whose header
-    states another is converted)."""
+    states another is converted). A temperature column whose values read as
+    Celsius, though its header does not say so, is refused."""
+    import numpy as np
+
+    from aquakin.core.temperature import refuse_temperature_on_other_scale
+
     assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
@@ -1049,6 +1066,17 @@ def _observations(folder: Path, study: _Study, plant):
     t, observations = _read_observations(
         folder / study.data, names, "data", _data_units(study, plant)
     )
+    for j, name in enumerate(names):
+        if name.rpartition(".")[2] == "T":
+            column = observations[:, j]
+            try:
+                refuse_temperature_on_other_scale(
+                    column[np.isfinite(column)], "kelvin", what=f"column {name}"
+                )
+            except ValueError as exc:
+                raise StudyError(
+                    f"data: {exc} Or head the column '{name} [°C]', and it is converted."
+                ) from None
     return t, observations, names
 
 
@@ -1496,6 +1524,12 @@ def refuse_replacing_results(folder: Path, replace: bool) -> bool:
 
 def _run_held(folder: Path, replace: bool, progress) -> None:
     """:func:`run_study`'s run, once it holds the study's :class:`RunLock`."""
+    with collect_warnings() as raised:
+        _run_recorded(folder, replace, progress, raised)
+
+
+def _run_recorded(folder: Path, replace: bool, progress, raised: list[dict]) -> None:
+    """:func:`_run_held`'s run and its record, which keeps the warnings in ``raised``."""
     from aquakin.plant.spec import aquakin_version
 
     study = load_study(folder)
@@ -1531,6 +1565,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
             "finished": _now(),
             "outcome": "cancelled" if cancelled else "failed",
             "error": "cancelled" if cancelled else f"{type(exc).__name__}: {exc}",
+            "warnings": raised,
         }
         shutil.rmtree(partial, ignore_errors=True)
         if has_results:
@@ -1551,7 +1586,12 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
         shutil.rmtree(out)
     partial.rename(out)
     (folder / ATTEMPT_FILE).unlink(missing_ok=True)
-    record |= {"finished": _now(), "outcome": "finished", "results": digests}
+    record |= {
+        "finished": _now(),
+        "outcome": "finished",
+        "warnings": raised,
+        "results": digests,
+    }
     write_yaml(folder / RUN_FILE, record)
 
 

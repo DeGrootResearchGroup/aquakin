@@ -441,6 +441,8 @@ aquakin/
 │   │   │                            #   to_base_units, check_time_unit
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
+│   │   ├── run_warnings.py          # collect_warnings: what a run warned about, kept
+│   │   │                            #   in its record; raised_in names the scenario
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
 │   │   ├── user_frames.py           # USER_CALL_SKIP: a warning names the user's call
