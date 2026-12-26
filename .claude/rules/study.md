@@ -35,7 +35,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 | file | written by | holds |
 |---|---|---|
 | `study.yaml` | the user / the editor, **never rewritten by the runner** | `study:` inputs, validated strictly (`_Study`, Pydantic, `allow_inf_nan=False`) |
-| `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}` |
+| `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}`, and `warnings` (owner's decision on #1900): `class` + `message`, at most `KEPT_PER_CLASS` a class then one entry with `left_out`, each with `scenarios` in a scenarios study; `[]` is none, no entry is "not recorded", never "none"; in no fingerprint; collected for every kind by `_run_held` (`utils/run_warnings.py`), never by a runner |
 | `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name, `index.yaml` and `statistics.yaml` (`plant/saved/`) |
 | `results.partial/` | `run_study` | where a run writes; renamed to `results/` only on success (a killed run leaves it; the next run deletes it, copies leave it out) |
 | `running.yaml` | `run_study` (`RunLock`) | present while a run is in progress, **held under an OS lock** (`flock` / `msvcrt.locking`): when it started, its pid, its latest progress; removed at the end; one nobody holds (a killed run) is ignored |
@@ -105,7 +105,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header); the saved fit by `save_calibration`, channel
     names as `outputs`, so `load_calibration` reads it (an older run's `fit.yaml` without
     `format` stays readable by the study readers); `fitted.csv` (the fitted channels at the data times).
-    Priors are on by default (`use_priors`, passed to the fit as `PriorConfig(use_model=...)`), as in `Plant.calibrate`.
+    Priors are off unless `use_priors: true`; a file without the key keeps them on only if its `run.yaml` is from before runs recorded `use_priors`.
   - `profile`: the calibrate fields plus `profile` and `grid`; `profile.csv`
     (`write_table`) and `profile.yaml` (MLE, interval).
   - `rank`: `candidates` (named sensor sets) and optional `base`; `ranking.csv`.

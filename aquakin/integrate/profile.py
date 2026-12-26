@@ -38,8 +38,10 @@ from aquakin.integrate.calibrate import (
     OptimizerConfig,
     calibrate,
 )
-from aquakin.integrate.calibration.config import PriorConfig, _SweepPoint
+from aquakin.integrate.calibration import noise
+from aquakin.integrate.calibration.config import LaplaceConfig, PriorConfig, _SweepPoint
 from aquakin.integrate.calibration.driver import _check_start_args
+from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -108,7 +110,8 @@ class ProfileResult:
         The re-optimised fit at each grid point, for extracting RMSEs or the
         re-optimised parameters. ``None`` where the inner fit failed.
     delta : float
-        The likelihood-ratio threshold used.
+        The likelihood-ratio threshold used; ``inf`` when the data leave no
+        estimate of the noise, and then ``ci`` is open.
     """
 
     profiled: str
@@ -246,7 +249,7 @@ def profile_likelihood(
     grid,
     profile_param: str | None = None,
     profile_ic: str | None = None,
-    delta: float = 1.92,
+    delta: float | None = None,
     sweep: SweepConfig = SweepConfig(),
     transforms: dict[str, str] | None = None,
     initial_params: jnp.ndarray | None = None,
@@ -284,13 +287,19 @@ def profile_likelihood(
         Name of a species whose initial concentration to profile. It cannot
         be a pool of a ``FreeICConfig(fixed_total=True)`` split.
     delta : float, optional
-        Likelihood-ratio threshold for the confidence interval. Default ``1.92``
-        = ``0.5 * chi2_{1, 0.95}`` (the one-degree-of-freedom 95% level). Use
-        with ``loss="nll"`` and a calibrated ``sigma`` so the objective is a
-        proper negative log-likelihood and the threshold is meaningful. With
-        an unknown noise level pass ``sigma="estimate"`` (the concentrated
-        likelihood, see :func:`aquakin.calibrate`): the same threshold applies,
-        and with one output the profile rise is ``(N / 2) log(SSE / SSE_min)``.
+        Likelihood-ratio threshold for the confidence interval. ``None``
+        (default) is the 95 % level of this fit; the value used is
+        ``ProfileResult.delta``. Use with ``loss="nll"`` so the objective is a
+        proper negative log-likelihood and the threshold is meaningful. With a
+        given ``sigma`` it is ``1.92`` (``0.5 * chi2_{1, 0.95}``). With
+        ``sigma="estimate"`` (the concentrated likelihood, see
+        :func:`aquakin.calibrate`) it is larger for a small data set, by the
+        degrees of freedom the noise estimate has: ``(N / 2) log(1 + t^2 / (N -
+        p))`` with one output, the rise ``(N / 2) log(SSE / SSE_min)`` at which
+        the interval is the exact one of a linear model. With several outputs or
+        a prior the degrees of freedom come from one more fit, at the best grid
+        point (not for a pool beside a ``fixed_total`` split, which no fit can
+        free as well: there the fitted quantities are counted).
     sweep : SweepConfig, optional
         How the grid is swept: by default a cold fit at the grid midpoint, a
         warm-started continuation outward from it, and up to two polish passes
@@ -345,36 +354,11 @@ def profile_likelihood(
         jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
     )
 
-    # Resolve the profiled quantity and strip it from the relevant free set.
-    inner_free = list(free_params)
-    inner_free_ic = list(free_ic.species) if free_ic is not None else []
-    if profile_param is not None:
-        if profile_param not in model.param_index:
-            raise KeyError(
-                f"Unknown profile_param '{profile_param}'. Available: {model.parameters}"
-            )
-        inner_free = [p for p in inner_free if p != profile_param]
-        p_idx = model.param_index[profile_param]
-        profiled = profile_param
-    else:
-        if profile_ic not in model.species_index:
-            raise KeyError(f"Unknown profile_ic '{profile_ic}'. Available: {model.species}")
-        if free_ic is not None and free_ic.fixed_total and profile_ic in free_ic.species:
-            raise NotImplementedError(
-                "profile_ic cannot profile a pool of a FreeICConfig(fixed_total=True) "
-                "split: pinning one pool would change the total the others share. "
-                "Profile a rate parameter, or fit the pools with fixed_total=False."
-            )
-        inner_free_ic = [s for s in inner_free_ic if s != profile_ic]
-        s_idx = model.species_index[profile_ic]
-        profiled = profile_ic
-    if not inner_free and not inner_free_ic:
-        raise ValueError(
-            "After removing the profiled quantity, free_params is empty and no "
-            "free_ic pool is left. Each grid point is a calibrate() fit, which "
-            "needs something to re-optimise: free another rate parameter, or "
-            "another initial pool with free_ic."
-        )
+    profiled = profile_param if profile_param is not None else profile_ic
+    assert profiled is not None, "exactly one is given, checked above"
+    index, inner_free, inner_free_ic_cfg = _split_profiled(
+        model, free_params, free_ic, profile_param, profile_ic
+    )
 
     # One compiled-objective cache shared across every grid point: the inner
     # fits are structurally identical (same reactor, observations, free set,
@@ -383,15 +367,6 @@ def profile_likelihood(
     # program instead of recompiling the stiff objective + Jacobian per point.
     cache: dict = {}
 
-    # Rebuild the free-IC config for the inner fits with the profiled species (if
-    # any) removed; carry the caller's bounds / prior across.
-    # A per-species bounds dict drops the profiled species with it.
-    inner_free_ic_cfg = None
-    if free_ic is not None and inner_free_ic:
-        inner_bounds = free_ic.bounds
-        if isinstance(inner_bounds, dict):
-            inner_bounds = {s: b for s, b in inner_bounds.items() if s in inner_free_ic}
-        inner_free_ic_cfg = replace(free_ic, species=inner_free_ic, bounds=inner_bounds)
     inner_kw: dict[str, Any] = dict(
         transforms=transforms,
         observed_species=observed_species,
@@ -416,10 +391,10 @@ def profile_likelihood(
         init_p = base_params if warm is None else warm.params
         ic_start = None if warm is None else warm.C0_fitted
         if profile_param is not None:
-            init_p = init_p.at[p_idx].set(value)
+            init_p = init_p.at[index].set(value)
             C0_pt = C0
         else:
-            C0_pt = C0.at[s_idx].set(value)
+            C0_pt = C0.at[index].set(value)
         return calibrate(
             reactor,
             C0_pt,
@@ -433,8 +408,163 @@ def profile_likelihood(
             **inner_kw,
         )
 
+    def _fit_all(best, value):
+        # Every quantity free, the profiled one included, from the best point.
+        full_ic, C0_full = inner_free_ic_cfg, C0
+        if profile_ic is not None:
+            # A pool is fitted in log space, so zero cannot start it.
+            value = value if value > 0.0 else float(grid[grid > 0.0][0])
+            full_ic, C0_full = _with_pool(full_ic, profile_ic, value), C0.at[index].set(value)
+        return calibrate(
+            reactor,
+            C0_full,
+            observations,
+            t_obs,
+            inner_free if profile_param is None else [*inner_free, profile_param],
+            initial_params=best.params,
+            optimizer=replace(optimizer, n_starts=1, starts=None),
+            _sweep_point=_SweepPoint({}, best.C0_fitted if profile_ic is None else None),
+            **{**inner_kw, "free_ic": full_ic, "laplace": _FULL_LAPLACE},
+        )
+
     fits = _profile_sweep(grid, _guarded(_fit_point, profiled), sweep)
-    return _profile_result(profiled, grid, fits, delta)
+    name = profiled if profile_param is not None else f"ic[0].{profiled}"
+    # A pool beside a fixed-total split cannot be freed: free_ic is one or the other.
+    beside_split = profile_ic is not None and free_ic is not None and free_ic.fixed_total
+    fit_all = None if beside_split else _fit_all
+    threshold = _threshold(delta, sigma, grid, fits, fit_all, name)
+    return _profile_result(profiled, grid, fits, threshold)
+
+
+def _split_profiled(model, free_params, free_ic, profile_param, profile_ic):
+    """``(index, inner_free, inner_free_ic)``: the profiled quantity's position in
+    the parameter vector or the initial state, and what the inner fits still free,
+    the rates and a :class:`FreeICConfig` or ``None``, with the caller's bounds and
+    prior (a per-species bounds dict drops the profiled species too).
+
+    Raises
+    ------
+    KeyError
+        If the profiled quantity is not in the model.
+    NotImplementedError
+        If it is a pool of a fixed-total split.
+    ValueError
+        If nothing is left to refit.
+    """
+    inner_free = list(free_params)
+    pools = list(free_ic.species) if free_ic is not None else []
+    if profile_param is not None:
+        if profile_param not in model.param_index:
+            raise KeyError(
+                f"Unknown profile_param '{profile_param}'. Available: {model.parameters}"
+            )
+        inner_free = [p for p in inner_free if p != profile_param]
+        index = model.param_index[profile_param]
+    else:
+        if profile_ic not in model.species_index:
+            raise KeyError(f"Unknown profile_ic '{profile_ic}'. Available: {model.species}")
+        if free_ic is not None and free_ic.fixed_total and profile_ic in free_ic.species:
+            raise NotImplementedError(
+                "profile_ic cannot profile a pool of a FreeICConfig(fixed_total=True) "
+                "split: pinning one pool would change the total the others share. "
+                "Profile a rate parameter, or fit the pools with fixed_total=False."
+            )
+        pools = [s for s in pools if s != profile_ic]
+        index = model.species_index[profile_ic]
+    if not inner_free and not pools:
+        raise ValueError(
+            "After removing the profiled quantity, free_params is empty and no "
+            "free_ic pool is left. Each grid point is a calibrate() fit, which "
+            "needs something to re-optimise: free another rate parameter, or "
+            "another initial pool with free_ic."
+        )
+    if free_ic is None or not pools:
+        return index, inner_free, None
+    bounds = free_ic.bounds
+    if isinstance(bounds, dict):
+        bounds = {s: b for s, b in bounds.items() if s in pools}
+    return index, inner_free, replace(free_ic, species=pools, bounds=bounds)
+
+
+# --- The threshold ------------------------------------------------------
+
+# The posterior of the one fit _threshold makes with every quantity free: by
+# finite differences, so that it needs no Jacobian through the solve.
+_FULL_LAPLACE = LaplaceConfig(method="fd", include_ic=True)
+
+
+def _with_pool(free_ic: FreeICConfig | None, species: str, value: float) -> FreeICConfig:
+    """``free_ic`` with the pool ``species`` freed too, within a factor of 1000 of
+    ``value``."""
+    around = {species: (1e-3 * value, 1e3 * value)}
+    if free_ic is None:
+        return FreeICConfig([species], bounds=around)
+    given = free_ic.bounds
+    others = given if isinstance(given, dict) else dict.fromkeys(free_ic.species, given)
+    return replace(free_ic, species=[*free_ic.species, species], bounds={**others, **around})
+
+
+def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> float:
+    """The rise that bounds the interval: ``delta`` as given, else the 95 % one.
+
+    Parameters
+    ----------
+    delta : float or None
+        The caller's threshold.
+    sigma
+        The caller's noise level.
+    grid, fits : sequence
+        The grid points and their fits (``None`` for a gap).
+    fit_all : callable or None
+        ``fit_all(best, value) -> CalibrationResult``: the fit with the profiled
+        quantity free as well, started from the best grid point's fit and value,
+        with a Laplace posterior.
+        Only called when counting the fitted quantities is not enough; ``None``
+        where no such fit can be made, and then they are counted.
+    name : str
+        The profiled quantity as a fit names it.
+
+    Returns
+    -------
+    float
+        Infinite when the fit leaves no degrees of freedom, so that no interval is
+        bounded.
+    """
+    if delta is not None:
+        return delta
+    if not _is_sigma_estimate(sigma):
+        return noise.PROFILE_RISE_95
+    good = [(f, v) for f, v in zip(fits, grid, strict=True) if f and np.isfinite(f.loss)]
+    if not good:
+        return noise.PROFILE_RISE_95
+    best, value = min(good, key=lambda pair: pair[0].loss)
+    problem = best._fit_record.problem
+    N = np.asarray(problem.n_obs_per_output, dtype=float)
+    if fit_all is not None and (problem.n_observed > 1 or noise.has_any_prior(problem)):
+        full = fit_all(best, float(value))
+        if name not in full.at_bound:
+            ratios = full._noise_information.variance_ratio(N)
+            ratio = ratios[list(full.degrees_of_freedom).index(name)]
+            return _rise_or_open(full.degrees_of_freedom[name], ratio, name)
+    # The profiled quantity was fitted too, on the grid.
+    used = len(best._fit_record.theta_map) - len(best.at_bound) + 1
+    dof = float(N.sum()) - used
+    return _rise_or_open(dof, float(N.sum()) / dof if dof > 0 else np.nan, name)
+
+
+def _rise_or_open(dof: float, ratio: float, name: str) -> float:
+    """:func:`~aquakin.integrate.calibration.noise.profile_rise_95`, or infinity
+    with a warning when there are no degrees of freedom."""
+    if dof > 0.0 and np.isfinite(ratio):
+        return noise.profile_rise_95(dof, ratio)
+    warnings.warn(
+        f"The profile of {name} has no 95 % threshold: as many quantities were fitted as there "
+        "are data, so the noise cannot be estimated (sigma='estimate') and the interval is "
+        "open on both sides. Give sigma, fit fewer quantities or add data.",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+    return float("inf")
 
 
 # --- The sweep shared by the reactor and plant profiles -----------------
@@ -458,7 +588,7 @@ def _check_profile_args(grid, delta, optimizer, calibrate_kwargs, forwardable) -
     # crossings either side of the minimum, which holds only in ascending order.
     if grid.size > 1 and not np.all(np.diff(grid) > 0.0):
         raise ValueError("grid must be strictly ascending (sort it, and drop repeated values).")
-    if delta <= 0:
+    if delta is not None and delta <= 0:
         raise ValueError(f"delta must be > 0; got {delta}.")
     _check_start_args(optimizer)
     if "laplace" in calibrate_kwargs:

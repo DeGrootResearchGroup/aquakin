@@ -48,6 +48,7 @@ from aquakin.integrate._config import SolverAttributes, SolverSettings
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
+    names_moved_settings,
     saved_steps,
     solve_status,
     state_scaled_atol,
@@ -112,6 +113,7 @@ class CFDReactor(SolverAttributes):
         supplied. Equal to ``model.species``.
     """
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,

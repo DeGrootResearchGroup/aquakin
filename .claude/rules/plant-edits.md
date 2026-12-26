@@ -24,6 +24,9 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   attribute a user added, which compiling refuses.
 - **A setting object's private field is not compared** (`derived.settings`): an SBR writes its settling
   model's mask at every use, and comparing it recompiled the plant at every solve.
+- **A plain object of a user's class** (a translator) is compared by its public attributes and copied like a
+  mutable dataclass (`derived.is_plain_object`). A unit's rebuilt settings and public attributes are
+  compared by `derived.same_value`, which counts what it cannot compare as different: refuse, never guess.
 - **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
 - **Every solve runs on the compiled plant**: a function that builds a program or fills a cache starts with
   `plant = plant._solution_plant()`, or its program closes over a plant that can be edited.

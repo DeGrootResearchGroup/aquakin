@@ -405,9 +405,10 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
     Returns
     -------
     values : dict of str to float or str
-        ``effluent.<channel>`` (the flow-weighted mean) and
-        ``effluent.<channel>.load``; ``<section>.<figure>`` for every number
-        of the energy, sludge, digester, dosing, indices, cost and carbon;
+        ``effluent.<channel>`` (its mean: flow-weighted, or a flow's average
+        over time) and ``effluent.<channel>.load`` (none for a flow);
+        ``<section>.<figure>`` for every number of the energy, sludge,
+        digester, dosing, indices, cost and carbon;
         ``limit_<i>`` (the value a limit judged, numbered as in
         ``compliance.csv``) with ``limit_<i>.passed``, and ``compliant``, both
         ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass.
@@ -420,8 +421,9 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
     for channel, entry in (data.get("effluent") or {}).items():
         values[f"effluent.{channel}"] = entry.get("mean")
         units[f"effluent.{channel}"] = entry.get("unit")
-        values[f"effluent.{channel}.load"] = entry.get("load")
-        units[f"effluent.{channel}.load"] = entry.get("load_unit")
+        if entry.get("load") is not None:  # a flow has none
+            values[f"effluent.{channel}.load"] = entry["load"]
+            units[f"effluent.{channel}.load"] = entry.get("load_unit")
     for section in _FIGURE_SECTIONS:
         known = data["units"].get(section) or {}
         for key, value in (data.get(section) or {}).items():

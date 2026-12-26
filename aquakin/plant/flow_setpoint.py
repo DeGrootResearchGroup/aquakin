@@ -208,6 +208,11 @@ class ExpressionSetpoint:
         """
         return self._fn.switch_times({n: sp.resolve(flow_params) for n, sp in self.constants})
 
+    @property
+    def switch_constants(self) -> frozenset[str]:
+        """The named constants a ``step`` call of the expression reads."""
+        return self._fn.step_constants
+
     def initial(self) -> float:
         """The setpoint's value at ``t = 0``, clipped into its range."""
         return float(self.resolve(jnp.zeros((0,)), jnp.asarray(0.0)))
@@ -465,6 +470,17 @@ class FlowParameterized:
             if isinstance(sp, ExpressionSetpoint)
         ]
         return jnp.concatenate(times) if times else jnp.zeros((0,))
+
+    def switch_constants(self) -> frozenset[str]:
+        """The unit's named constants that set when a setpoint switches
+        (:class:`~aquakin.plant.units.SwitchConstantUnit`)."""
+        return frozenset().union(
+            *(
+                sp.switch_constants
+                for sp in self._flow_setpoints().values()
+                if isinstance(sp, ExpressionSetpoint)
+            )
+        )
 
     def scheduled_setpoints(self) -> tuple[str, ...]:
         """The names of the setpoints written as expressions that read ``t``.

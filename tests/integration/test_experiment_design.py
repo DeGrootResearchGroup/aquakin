@@ -392,3 +392,49 @@ def test_optimize_validation(decay_reactor, decay_params):
 def test_nothing_to_estimate(decay_reactor):
     with pytest.raises(ValueError, match="Nothing to estimate"):
         aquakin.fisher_information(decay_reactor, _exp([1.0]), [])
+
+
+_TWO_CLOCKS_YAML = """
+model: {{name: two_stage, version: "1.0", description: growth and decay, references: []}}
+species:
+  - {{name: S, units: g_COD/m3, default_concentration: 20.0}}
+  - {{name: NH, units: g_N/m3, default_concentration: 6.0}}
+  - {{name: X, units: g_COD/m3, default_concentration: 10.0}}
+reactions:
+  - name: growth
+    rate: "mu * [S] / (K_S + [S]) * [X]"
+    parameters: {{mu: {{value: {mu!r}, units: 1/{unit}}}, K_S: {{value: 8.0, units: g_COD/m3}}}}
+    stoichiometry: {{S: "-1 / 0.6", NH: -0.08, X: 1}}
+  - name: decay
+    rate: "b * [X]"
+    parameters: {{b: {{value: {b!r}, units: 1/{unit}}}}}
+    stoichiometry: {{X: -1, NH: 0.05}}
+"""
+
+
+@pytest.mark.parametrize("start", [(0.3, 0.9), (0.5, 1.0)])
+def test_a_d_optimal_design_does_not_depend_on_the_models_time_unit(tmp_path, start):
+    """One model with its rates per day and per hour. The unit adds a constant to
+    log det F, and the problem has two local optima: the search divided by its
+    starting value, constant included, ended in the poorer one per day only."""
+    times, values = [], []
+    for unit, per_day in (("d", 1.0), ("h", 24.0)):
+        path = tmp_path / f"{unit}.yaml"
+        path.write_text(_TWO_CLOCKS_YAML.format(mu=1.164 / per_day, b=0.4 / per_day, unit=unit))
+        model = aquakin.load_model_from_file(path)
+        reactor = aquakin.BatchReactor(model, model.default_conditions())
+        experiment = Experiment(
+            jnp.array([30.0, 5.0, 12.0]), np.array(start) * per_day,
+            sigma=np.array([0.4, 0.08]), observed_species=["S", "NH"],
+        )  # fmt: skip
+        best = aquakin.optimize_experiment(
+            reactor, experiment, ["growth.mu", "decay.b"], min_spacing=0.1 * per_day,
+            time_bounds=(0.05 * per_day, 2.0 * per_day),
+        )  # fmt: skip
+        assert best.success
+        times.append(np.asarray(best.experiments[0].t_obs) / per_day)
+        # Each rate is 24 times smaller per hour, which adds 2 log 24 for each.
+        values.append(best.value - 4.0 * np.log(per_day))
+    np.testing.assert_allclose(times[0], times[1], rtol=1e-3)
+    assert values[0] == pytest.approx(values[1], abs=1e-5)
+    assert values[0] > 13.7  # the poorer optimum is at 13.65

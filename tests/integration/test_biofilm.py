@@ -15,19 +15,24 @@ import pytest
 
 import aquakin
 from tests.finite_difference import central_fd
+from tests.helpers import per_day
 
 # Each test compiles its own stiff layered solve, most in under 5 s, so most run
 # in the fast tier. The four marked ``slow`` (the merge-to-main suite) cost more,
 # and what they check is also exercised on the PR gate by
 # tests/unit/test_biofilm_fast.py.
 
+
 def _reactor(net, cond, **kw):
+    """A biofilm on the seconds-clock fixture, its transport settings given per
+    second (m2/s, 1/s) as the decay rate is, and converted to the per-day
+    settings the reactor takes."""
     defaults = dict(
         n_layers=6, thickness=8e-4, area_per_volume=50.0,
         diffusivity=1e-4, boundary_layer=1e-4,
     )
     defaults.update(kw)
-    return aquakin.BiofilmReactor(net, cond, **defaults)
+    return aquakin.BiofilmReactor(net, cond, **per_day(defaults))
 
 
 def test_pure_diffusion_conserves_and_equilibrates(simple_model, uniform_conditions):

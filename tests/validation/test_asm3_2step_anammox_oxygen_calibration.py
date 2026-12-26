@@ -24,12 +24,14 @@ activity scale, not a growth-rate estimate. The panels are fitted jointly,
 which ``aquakin.profile_likelihood`` (single batch) cannot do, so the profile
 of ``K_O2_AMX_inh`` is built from ``calibrate`` at fixed values of it, the
 activity refitted at each, on the concentrated likelihood (``loss="nll"``,
-``sigma="estimate"``), where a rise of 1.92 is the 95 % limit.
+``sigma="estimate"``), where the 95 % limit is a rise of 2.13 (``THRESHOLD``: 26
+observations and 2 fitted constants, by ``aquakin.profile_likelihood``'s rule for
+one noise level).
 
 Result (``CALIBRATED``, ``K_O2_UPPER_95``): the best fit lies on the model's
 declared lower bound, 0.001 g O2/m3, because panel A shows no activity at all
 and so bounds the constant only from above; the 95 % upper limit is about
-0.0022 g O2/m3, and the former 0.01 is rejected (a rise of 12.3). With the
+0.0023 g O2/m3, and the former 0.01 is rejected (a rise of 12.3). With the
 fitted constant the model reproduces panel A within the case's tolerance. The
 model's form can therefore match these data, with ``K_O2_AMX_inh`` at or below
 0.002 g O2/m3. The oxygen level carries the stated +/- 0.2 % air saturation,
@@ -49,6 +51,7 @@ sludge. Applied and Environmental Microbiology 63(6), 2446-2448.
 import pytest
 
 import aquakin
+from aquakin.integrate.calibration.noise import profile_rise_95
 from tests.validation.anammox_oxygen_reference import (
     FIG_2,
     PANEL_A_TOLERANCE,
@@ -64,7 +67,9 @@ pytestmark = pytest.mark.validation
 #: ``K_O2_AMX_inh`` on the model's lower bound (g O2/m3).
 CALIBRATED = {"mu_AMX": 0.0668, "K_O2_AMX_inh": 0.001}
 #: g O2/m3: the 95 % profile-likelihood upper limit of ``K_O2_AMX_inh``.
-K_O2_UPPER_95 = 0.0022
+K_O2_UPPER_95 = 0.0023
+#: The rise of the profile that bounds it, at 26 - 2 degrees of freedom.
+THRESHOLD = profile_rise_95(24.0, 26.0 / 24.0)
 
 
 def fit_oxygen_inhibition(reactor, free_params, initial_params=None):
@@ -124,11 +129,11 @@ def test_calibration_check_reaches_panel_a_with_the_fitted_constant(reactor, fit
 
 def test_calibration_check_profile_rejects_the_shipped_constant(reactor, fitted):
     """Calibration check: on the profile of ``K_O2_AMX_inh``, the recorded
-    95 % upper limit is where the likelihood has risen by 1.92 from the best
+    95 % upper limit is where the likelihood has risen by ``THRESHOLD`` from the best
     fit (bracketed by the grid values either side of it), and the former
     default 0.01 g O2/m3 lies far outside it."""
     best = float(fitted.loss)
-    assert profile_point(reactor, 0.0015) - best < 1.92
-    assert profile_point(reactor, 0.003) - best > 1.92
+    assert profile_point(reactor, 0.0015) - best < THRESHOLD
+    assert profile_point(reactor, 0.003) - best > THRESHOLD
     assert 0.0015 < K_O2_UPPER_95 < 0.003
     assert profile_point(reactor, 0.01) - best > 10.0
