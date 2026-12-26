@@ -21,7 +21,7 @@ from aquakin import (
     characterize_influent,
     fractionate,
 )
-from aquakin.plant.characterize import characterize_lab
+from aquakin.plant.characterize import characterize_lab, in_model_units
 from aquakin.plant.influent import _influent_from_column_map
 from aquakin.plant.metrics import derived_TKN
 
@@ -68,6 +68,65 @@ def test_fractions_only_path_is_reasonable():
     assert s["SS"] > 0 and s["XS"] > s["SS"]      # particulate-dominant municipal
 
 
+def test_the_default_split_of_a_municipal_sewage():
+    """400 g COD/m3 and 40 g N/m3 with nothing else measured, worked by hand:
+    40.5 % filtered (162) of which 20.2 % of the total is truly soluble (80.8)
+    and 11.8 % of the filtered inert (19.116); a fifth of the 81.2 of colloids,
+    and 14 % of the total, unbiodegradable; 5 % heterotrophs with a fifth as
+    much debris; ammonia 70 % of the TKN and 0.04 g N/g COD in the substrate."""
+    s = fractionate(total_cod=400.0, tkn=40.0)
+    expected = {
+        "SI": 19.116, "SS": 80.8 - 19.116, "XI": 56.0 + 16.24, "XS": 64.96 + 238.0 - 56.0 - 24.0,
+        "XB_H": 20.0, "XB_A": 0.0, "XP": 4.0, "SO": 0.0, "SNO": 0.0, "SNH": 28.0,
+        "SND": 0.04 * 61.684, "SALK": 7.0,
+    }
+    expected["XND"] = 40.0 - 28.0 - 0.04 * 61.684 - 0.086 * 20.0 - 0.06 * (4.0 + 72.24)
+    assert set(s) == set(expected)
+    for name, value in expected.items():
+        assert s[name] == pytest.approx(value, rel=1e-12, abs=0), name
+
+
+def test_every_state_is_a_column_when_the_measurements_are():
+    """The states that are a constant or not measured are columns too, a
+    measured column is kept, and a measured nitrate is not scaled."""
+    cod, tkn = np.array([420.0, 500.0, 380.0]), np.array([34.4, 40.0, 30.0])
+    nox = np.array([1.0, 2.0, 3.0])
+    s = fractionate(total_cod=cod, tkn=tkn, nox=nox)
+    assert all(np.shape(v) == (3,) for v in s.values())
+    np.testing.assert_array_equal(s["SNO"], nox)
+    np.testing.assert_array_equal(s["SALK"], [7.0, 7.0, 7.0])
+    np.testing.assert_array_equal(s["XB_A"], np.zeros(3))
+    np.testing.assert_array_equal(fractionate(total_cod=cod, tkn=tkn, nox=1.5)["SNO"], [1.5] * 3)
+    assert fractionate(total_cod=420.0, tkn=34.4, nox=1.5)["SNO"] == 1.5
+
+
+def test_a_state_with_nothing_in_it_is_zero():
+    """A fraction of zero, or one the measurements leave nothing for, gives a
+    state of exactly zero."""
+    none = InfluentFractions(f_xu=0.0, f_cu=0.0, f_oho=0.0)
+    s = fractionate(total_cod=400.0, tkn=40.0, soluble_inert_cod=0.0, fractions=none)
+    assert (s["SI"], s["XI"], s["XB_H"], s["XP"]) == (0.0, 0.0, 0.0, 0.0)
+    all_inert = fractionate(
+        total_cod=400.0, tkn=90.0, filtered_cod=400.0, flocculated_filtered_cod=30.0,
+        soluble_inert_cod=30.0, fractions=dataclasses.replace(none, f_cu=1.0),
+    )
+    assert (all_inert["SS"], all_inert["SND"], all_inert["XS"]) == (0.0, 0.0, 0.0)
+    assert all_inert["XI"] == pytest.approx(370.0, rel=1e-12)
+
+
+def test_one_bad_row_of_a_record_is_noticed():
+    """One day in three whose measurements disagree is refused, or warned of,
+    as it would be alone."""
+    good = {"total_cod": np.full(3, 420.0), "tkn": np.full(3, 34.4)}
+    with pytest.raises(ValueError, match="ammonia exceeds tkn"):
+        fractionate(**good, ammonia=np.array([24.0, 24.0, 35.0]))
+    with pytest.warns(UserWarning, match="TKN fractionation does not close"):
+        fractionate(**good, ammonia=np.array([24.0, 24.0, 34.3]))
+    with pytest.warns(UserWarning, match="COD fractionation does not close"):
+        fractionate(total_cod=good["total_cod"], tkn=60.0, filtered_cod=np.array([170.0, 170.0, 418.0]),
+                    flocculated_filtered_cod=np.array([85.0, 85.0, 400.0]))
+
+
 def test_fractionate_is_vectorised_per_row():
     cod = np.array([420.0, 500.0, 380.0])
     tkn = np.array([34.4, 40.0, 30.0])
@@ -107,6 +166,16 @@ def test_fractionate_warns_when_cod_does_not_close():
                         flocculated_filtered_cod=190.0, tkn=34.0, ammonia=24.0)
     cod = sum(float(s[k]) for k in ("SI", "SS", "XI", "XS", "XB_H", "XP"))
     assert cod > 200.0 + 1e-6   # over-allocated by the clamp
+
+
+def test_a_small_excess_of_cod_is_warned_of():
+    """346 filtered of 420, 336 of it soluble, leaves 8 of biodegradable
+    colloids and -10 of particulate: the clamp adds 2 g COD/m3, less than any
+    state but XS holds, and the warning still comes."""
+    with pytest.warns(UserWarning, match="COD fractionation does not close"):
+        s = fractionate(total_cod=420.0, tkn=60.0, filtered_cod=346.0, flocculated_filtered_cod=336.0)
+    assert s["XS"] == 0.0
+    assert sum(s[k] for k in _COD_STATES) == pytest.approx(422.0, rel=1e-12)
 
 
 def test_fractionate_rejects_ammonia_above_tkn():
@@ -309,6 +378,8 @@ def test_characterize_lab_refuses_a_state_in_another_quantity(asm1):
     )
     with pytest.raises(ValueError, match="lab: SNH is measured in g/m3, which model 'asm1' cannot take"):
         characterize_lab(molar, _LAB)
+    with pytest.raises(ValueError, match="lab: SNH is measured in g/m3"):  # one empty day of two
+        in_model_units(molar, {"SNH": np.array([0.0, 24.0])})
     fixed = dataclasses.replace(molar, species_units={**molar.species_units, "SNH": "mg/L"})
     states = characterize_lab(fixed, _LAB)
     assert states["SNH"] == pytest.approx(24.0, rel=1e-12)
