@@ -482,14 +482,13 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
             spans.append(Span(result.worst_start, result.worst_start + period, "worst period"))
     verdict = "met" if result.passed else "exceeded"
     value = f"{result.value:.4g} {result.unit}".rstrip()
-    bound = limit.allowed if limit.basis == "time_above" else limit.max
     return ChartSpec(
         series,
         x=Axis("time" if clock else "", clock, "t"),
         y=Axis(label, unit),
         kind="time",
         title=f"{label} of {limit.stream}" + (f" ({unit})" if unit else ""),
-        description=f"{_statistic(limit, clock)}: {value} against {bound:g}, {verdict}",
+        description=f"{_statistic(limit, clock)}: {value} against {limit.bound:g}, {verdict}",
         references=[Reference(limit.max, "limit")],
         spans=spans,
     )

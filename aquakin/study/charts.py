@@ -20,7 +20,6 @@ from functools import partial
 from pathlib import Path
 
 from aquakin.core.charts import Axis, ChartSpec, Reference, Series, to_svg
-from aquakin.core.charts.svg import MAX_POINTS
 from aquakin.integrate.calibration.noise import PROFILE_RISE_95
 from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
 from aquakin.plant.charts import (
@@ -56,8 +55,10 @@ _PROFILE_THRESHOLD = PROFILE_RISE_95
 
 
 def _series_table(path, index: dict, streams, channels, t=None, scenario=None) -> dict:
-    """The channels of ``streams`` over time, thinned to what a chart draws
-    (of the run ``scenario`` of a scenarios study, when given).
+    """The channels of ``streams`` over time (of the run ``scenario`` of a
+    scenarios study, when given). Every row is read: a chart's maximum, last
+    value and count above a limit are stated from them, and the renderer thins
+    what it draws.
 
     Raises
     ------
@@ -71,7 +72,7 @@ def _series_table(path, index: dict, streams, channels, t=None, scenario=None) -
             "with study_results"
         )
     read = partial(read_results, path, scenario=scenario)
-    return saved_table(read, index, streams, channels, max_rows=MAX_POINTS, t=t)
+    return saved_table(read, index, streams, channels, t=t)
 
 
 def _simulate(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec]]:
@@ -173,7 +174,7 @@ def _scenarios(path, index: dict, stream, channels) -> list[tuple[str, ChartSpec
     rows, units = scenario_comparison(out)
     swept = list(study.sweep)
     figures = channels or _swept_figures(rows, swept)
-    limits = {f"limit_{i}": limit.max for i, limit in enumerate(limits_of(study), 1)}
+    limits = {f"limit_{i}": limit.bound for i, limit in enumerate(limits_of(study), 1)}
     return [(f, sweep_chart(rows, swept, f, units.get(f, ""), limits.get(f))) for f in figures]
 
 
