@@ -133,6 +133,7 @@ import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
 from aquakin.integrate._solver import SolveStatus, recorded_step, sample_times
+from aquakin.integrate.exact_zeros import keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
@@ -406,7 +407,8 @@ def _stage_solve(residual, guess, lu, scale):
     history = jnp.zeros((rows.shape[0], max(depth, 1), rows.shape[1]), guess.dtype)
 
     def precondition(r):
-        return -jsla.lu_solve(lu, r.T).T
+        factors, coupled = lu
+        return -keep_exact_zeros(coupled, r, jsla.lu_solve(factors, r.T).T)
 
     def accelerate(f, x, f_prev, x_prev, dF, dX, it):
         if depth == 0:
@@ -532,7 +534,8 @@ def _state_stages(rhs, args, t, y, h, lu, weight, k1):
 def _factor(jac, t, y, args, h):
     """``LU(I - h*G*J)`` with ``J = jac(t, y, args)``, the step's Newton operator."""
     J = jac(t, y, args)
-    return jsla.lu_factor(jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J)
+    M = jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J
+    return jsla.lu_factor(M), M != 0.0
 
 
 def _state_attempt(rhs, jac, args, tol: _Tolerances):

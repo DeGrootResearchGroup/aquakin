@@ -53,6 +53,7 @@ from lineax.internal import complex_to_real_dtype
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
 from aquakin.integrate.banded import linear_solver_for
+from aquakin.integrate.exact_zeros import ExactZeros
 
 __all__ = [
     "COLORED_JACOBIAN_GUARD_RTOL",
@@ -525,7 +526,7 @@ class ColoredVeryChord(StageChord):
     seed_matrix: jax.Array = dataclasses.field(kw_only=True)
     color_of: jax.Array = dataclasses.field(kw_only=True)
     pattern: jax.Array = dataclasses.field(kw_only=True)
-    linear_solver: lx.AbstractLinearSolver = lx.LU()
+    linear_solver: lx.AbstractLinearSolver = ExactZeros()
 
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         g = _NoAux(fn)
