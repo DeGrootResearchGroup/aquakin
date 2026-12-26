@@ -114,6 +114,22 @@ def format_model_summary(model: CompiledModel) -> str:
     return "\n".join(lines)
 
 
+def published_values(model: CompiledModel) -> dict[str, str]:
+    """Each value a model's published parameter set gives it, as text: the
+    number, the temperature it holds at, where its temperature factor is from
+    and any remark on it. Empty for a model loaded without a set."""
+    pset = model.parameter_set
+    if pset is None:
+        return {}
+    ref_T = {idx: ref for idx, _, ref, _ in model.temperature_corrections}
+    return {
+        name: f"{published.value:.12g}"
+        f"{_value_origin(model, name, ref_T.get(model.param_index[name]))}"
+        + (f" ({published.note})" if published.note else "")
+        for name, published in pset.values.items()
+    }
+
+
 def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
     """Where a parameter's value is from and the temperature it holds at, for a
     model loaded with a published parameter set; blank for any other model.
@@ -124,14 +140,21 @@ def _value_origin(model: CompiledModel, name: str, ref_T: float | None) -> str:
     pset = model.parameter_set
     if pset is None:
         return ""
-    published = pset.values.get(name)
-    if published is not None and published.temperature is not None:
-        return f" [{pset.name}, {at_temperature(published.temperature)}]"
-    held = ""
+    reference = ""
     if ref_T is not None:
         kelvin = scale_of_value(ref_T) == "kelvin"
-        held = f", {at_temperature(round(ref_T - ZERO_CELSIUS, 6) if kelvin else ref_T)}"
-    return f" [{pset.name if published is not None else 'model default'}{held}]"
+        reference = at_temperature(round(ref_T - ZERO_CELSIUS, 6) if kelvin else ref_T)
+    published = pset.values.get(name)
+    if published is None:
+        return f" [model default{', ' if reference else ''}{reference}]"
+    held = at_temperature(published.temperature)
+    if ref_T is None:
+        # The model uses it at every temperature, whatever one it was given for.
+        return f" [{pset.name}, {held}, not temperature-corrected]"
+    if published.temperature is None:
+        held += f", read {reference}"
+    factor = "the model's" if published.theta is None else published.theta_from
+    return f" [{pset.name}, {held}, theta from {factor}]"
 
 
 def model_to_latex(model: CompiledModel) -> dict[str, str]:

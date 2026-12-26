@@ -462,8 +462,13 @@ reset:
   boundaries are static, so `jax.grad` stays finite through the solve, and the
   whole solve can be wrapped in `jax.jit`.
 - `cond_fn=lambda t, C, p: ...` fires when the scalar condition crosses zero (in
-  an optional `direction`: `-1` for downward only, `+1` for upward only). This
-  is located by a root find, so it is forward-simulation only.
+  an optional `direction`: `-1` for downward only, `+1` for upward only). With a
+  `direction`, each crossing fires the event once, and it fires again only when
+  the condition has come back and crosses anew. Without one, the `apply` reset
+  must move the state off the threshold, or the event can fire again there. An
+  event cannot hold the state at a limit: a reset that puts it back on the
+  threshold acts once, and the state then goes on past it. This trigger is
+  located by a root find, so it is forward-simulation only.
 
 Set `terminal=True` to stop the solve when the event fires, and `apply=...` to
 reset the state. Event times (`at_times`, the `t` passed to `cond_fn` and

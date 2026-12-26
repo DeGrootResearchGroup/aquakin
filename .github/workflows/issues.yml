@@ -41,9 +41,12 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: issue-link-${{ github.ref }}
-      cancel-in-progress: true
+    # No concurrency group. GitHub reads a required check from the commit's newest
+    # check suite; a push and a description edit start two runs in the same second,
+    # and a group may cancel the newer of them (its order is not guaranteed), which
+    # left the pull request blocked beside a green run (#1866; ci.yml has the same
+    # rule for labels). The job takes seconds and reads the description when it
+    # runs, so an older run beside a newer one does no harm.
     permissions:
       contents: read
       issues: read

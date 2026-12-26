@@ -591,7 +591,7 @@ dissolution from the free-ion activities at the operating pH.
   measured phosphate, and with recycled sludge both leave 2–3 times too much.
 
   **Solving at a high metal dose.** When the dose drives a dissolved metal or
-  phosphate far below the solve tolerance, a solve can stop with
+  phosphate far below the solve tolerance, a solve can still stop with
   `StepBudgetError` or `StepCollapseError`; in our tests every solve that
   completed reached the same equilibrium. Retrying with
   `IntegratorConfig(persistent_newton=True)` completed every failing case we

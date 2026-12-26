@@ -1,0 +1,100 @@
+kind: simulate
+time_unit: d
+tables:
+  states/tank:
+    rows: 3
+    t_range:
+    - 0.0
+    - 1.0
+    stats:
+      tank.A:
+        min: 1.0
+        max: 2.2969976655881834
+        mean: 1.7483929629818984
+        p05: 1.0948181223357512
+        p50: 1.948181223357512
+        p95: 2.262116021365116
+        final: 2.2969976655881834
+        time_mean: 1.7983400280758017
+  streams:
+    rows: 3
+    t_range:
+    - 0.0
+    - 1.0
+    stats:
+      tank.Q:
+        min: 10.0
+        max: 10.0
+        mean: 10.0
+        p05: 10.0
+        p50: 10.0
+        p95: 10.0
+        final: 10.0
+        time_mean: 10.0
+      tank.A:
+        min: 1.0
+        max: 2.2969976655881834
+        mean: 1.7483929629818984
+        p05: 1.0948181223357512
+        p50: 1.948181223357512
+        p95: 2.262116021365116
+        final: 2.2969976655881834
+        time_mean: 1.7983400280758017
+      tank.out.Q:
+        min: 10.0
+        max: 10.0
+        mean: 10.0
+        p05: 10.0
+        p50: 10.0
+        p95: 10.0
+        final: 10.0
+        time_mean: 10.0
+      tank.out.A:
+        min: 1.0
+        max: 2.2969976655881834
+        mean: 1.7483929629818984
+        p05: 1.0948181223357512
+        p50: 1.948181223357512
+        p95: 2.262116021365116
+        final: 2.2969976655881834
+        time_mean: 1.7983400280758017
+      feed.Q:
+        min: 10.0
+        max: 10.0
+        mean: 10.0
+        p05: 10.0
+        p50: 10.0
+        p95: 10.0
+        final: 10.0
+        time_mean: 10.0
+      feed.A:
+        min: 5.0
+        max: 5.0
+        mean: 5.0
+        p05: 5.0
+        p50: 5.0
+        p95: 5.0
+        final: 5.0
+        time_mean: 5.0
+    streams:
+      tank:
+        flow_weighted:
+          A: 1.798340028075802
+        load:
+          A: 17.98340028075802
+        load_units:
+          A: g/d
+      tank.out:
+        flow_weighted:
+          A: 1.798340028075802
+        load:
+          A: 17.98340028075802
+        load_units:
+          A: g/d
+      feed:
+        flow_weighted:
+          A: 5.0
+        load:
+          A: 50.0
+        load_units:
+          A: g/d

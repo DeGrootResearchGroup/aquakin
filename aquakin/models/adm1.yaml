@@ -25,7 +25,12 @@ model:
     speciation each RHS call over the four VFAs, inorganic carbon and nitrogen,
     with the strong-ion difference carried by the explicit S_cat / S_an states.
     The free-ammonia and dissolved-CO2 fractions therefore track the state
-    automatically.
+    automatically. One deliberate addition to the published model: the charge
+    balance counts carbonate (CO3 2-) as well as bicarbonate, where Batstone et
+    al. (2002) and Rosen & Jeppsson (2006) have bicarbonate only. At the BSM2
+    digester's steady state (pH 7.26) this lowers the pH by 0.0006 and the
+    acetate by 0.1 %; at pH 8.5 it lowers the pH by about 0.04, which raises the
+    acetate uptake rate by about 6 % through the free-ammonia inhibition.
 
     Complete ADM1 in the BSM2 form: liquid phase + gas headspace +
     state-derived pH with explicit strong-ion (S_cat / S_an) states. Parameter
@@ -188,7 +193,7 @@ parameters:
   pH_LL_ac:  {value: 6.0, units: "-"}
   pH_UL_h2:  {value: 6.0, units: "-"}
   pH_LL_h2:  {value: 5.0, units: "-"}
-  pKa_IN:    {value: 8.955, units: "-"}   # NH4+/NH3 pKa at 35 C (9.25 at 25 C, van't Hoff dH=51965 J/mol); matches the charge-balance solver's effective ammonia pKa
+  pKa_IN:    {value: 8.954564, units: "-"}   # NH4+/NH3 pKa at 35 C (9.25 at 25 C, van't Hoff dH=51965 J/mol); the charge-balance solver's own ammonia pKa at 35 C (tests/integration/test_adm1_temperature.py holds the two together)
   # --- yields (kgCOD biomass / kgCOD substrate) ---
   Y_su:  {value: 0.10, units: "kgCOD/kgCOD", bounds: [0.02, 0.2], transform: positive_log, prior: {mean: 0.1, std: 0.005}}
   Y_aa:  {value: 0.08, units: "kgCOD/kgCOD", bounds: [0.02, 0.2], transform: positive_log, prior: {mean: 0.08, std: 0.004}}
@@ -232,6 +237,12 @@ parameters:
   # --- nitrogen content (kmolN/kgCOD) ---
   N_aa:  {value: 0.007, units: "kmolN/kgCOD"}
   N_bac: {value: 0.00571429, units: "kmolN/kgCOD"}   # 0.08/14
+  # N_I is BSM2's value, 0.06 g N/g COD: Rosen & Jeppsson (2006) raised it from
+  # the original ADM1's 0.002 kmol N/kg COD (0.028 g N/g COD) to match the inert
+  # nitrogen of the benchmark's asm1. For a feed built from a measured sludge, set
+  # it from that sludge's nitrogen: at 0.06 a large inert fraction can take all of
+  # the measured organic nitrogen and leave none for protein, so the predicted
+  # ammonium and alkalinity come out too low.
   N_I:   {value: 0.00428571, units: "kmolN/kgCOD"}   # 0.06/14
   N_xc:  {value: 0.00268571, units: "kmolN/kgCOD"}   # 0.0376/14
   # --- gas-liquid transfer / headspace ---

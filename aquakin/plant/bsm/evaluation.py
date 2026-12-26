@@ -61,7 +61,9 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
+from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -346,6 +348,7 @@ def evaluate_bsm2(
     BSM2Evaluation
         EQI, OCI and all component terms.
     """
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     if effluent_port is None:
         effluent_port = plant.effluent_endpoint or (
@@ -584,6 +587,7 @@ def evaluate_bsm1(
     BSM1Evaluation
         EQI, OCI and all component terms.
     """
+    plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     roles = {
         "effluent": effluent_port,
@@ -675,12 +679,14 @@ def direct_n2o_emission(
         time unit; on a plant without one (``plant.time_unit`` is ``None``), kg N
         per unit of its clock.
     """
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     reactors = mixed_reactors(plant)
     # Reactors whose model resolves the dissolved N₂O state.
     n2o_reactors = [n for n in reactors if n2o_species in plant.units[n].model.species_index]
     if not n2o_reactors:
         return 0.0
+    solution, _ = split_if_resolved(plant, solution)  # an SBR's kLa steps at each phase
     # The gas the solve stripped is read from the solve's own transfer term;
     # the rest is estimated from the oxygen kLa.
     in_solve = [

@@ -1,0 +1,6 @@
+study:
+  kind: posterior
+  fit: calibrate
+  n_chains: 2
+  n_draws: 20
+  n_warmup: 20

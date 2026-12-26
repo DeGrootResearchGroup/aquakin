@@ -64,7 +64,11 @@ nor concentrating it in a few files makes the whole suite fast.
   recorded debt into progress), a loosened threshold
   constant (`MAX_*`, `*_BUDGET`, `*_ALLOWANCE`, `MIN_*`, an `ALLOWED*` entry), or
   a `pytest_*` hook of a `conftest.py` added, removed or rewritten. It needs only git and the standard library, so it installs nothing
-  and finishes in seconds. When the owner agrees the change is right, the
+  and finishes in seconds. The pre-push hook runs it too, against the merge base
+  with `main` (for a pull request onto another branch it can therefore report
+  that branch's findings), and blocks the push. The approval label needs a pull request to sit on,
+  so `AQUAKIN_ALLOW_TEST_FINDINGS=1 git push` lets one push through with every
+  other check still on; `git push --no-verify` would drop them all. When the owner agrees the change is right, the
   **`test-weakening-approved`** label makes it list the findings and pass. Being
   cheap, it runs on the `labeled` event too, so applying the label re-evaluates
   it and a run skipped on some other label never replaces a failed one. Of the
@@ -644,7 +648,8 @@ order).
   open; a `Part of` issue must have a checklist whose named steps exist and are
   unticked; and a PR that finishes the last unticked steps must say `Closes`.
   It reads the description through the API, so re-running it after an edit
-  sees the edit. A PR opened by `dependabot[bot]` passes unchecked: no issue
+  sees the edit. It has no concurrency group: cancelling one of two runs started
+  in the same second could cancel the newer, which is the one GitHub reads. A PR opened by `dependabot[bot]` passes unchecked: no issue
   tracks a version bump, and Dependabot cannot write the references. On `merge_group` it passes without checking: the queue changes
   neither the description nor the issues, and a required check that skipped
   there would hold the queue forever.

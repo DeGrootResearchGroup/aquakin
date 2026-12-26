@@ -114,8 +114,10 @@ its declared unit alone (`_unit_scale`); no model name or base picks a factor (a
 base's units only refuse a species redeclared in another quantity). Unknown-channel errors keep the historic "Unknown observed
 channel" wording. The Fisher
 forward mode takes `S` from `Plant.solve_sensitivity` and maps it through the
-stream reconstruction (`outputs_at`, vmapped) with one `jax.linearize`, so it
-includes the reconstruction's direct `dg/dθ`; the reverse mode is `jacrev` of
+stream reconstruction (`outputs_at`, vmapped) with `sensitivity.output_sensitivity`,
+the one map from `S` to an output (`dynamic_sensitivity` too): it adds the output's
+direct `dg/dθ` (a pumped flow, a split, an influent scale through the solution's
+`_design`), without which a stream's derivative can be 0 (#1905); the reverse mode is `jacrev` of
 `_PlantForwardModel.solve_trajectory` — the solve `Plant.calibrate`
 differentiates, which is why it equals the Gauss-Newton Laplace Hessian at a
 `loss="nll"` fit (pinned to 1e-8). **Free initial pools** (`free_ic=`, Fisher and ranking) are resolved per run
