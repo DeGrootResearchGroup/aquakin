@@ -483,17 +483,6 @@ def test_loaded_fits_draw_as_the_fit_does(fits, simple_model, tmp_path):
     )
 
 
-def test_a_damaged_noise_information_is_refused(fits, tmp_path):
-    folder = fits["estimate"].save(tmp_path / "fit")
-    path = folder / saved.NOISE_INFORMATION_FILE
-    path.write_text(path.read_text().replace("priors |", "prior |"))
-    with pytest.raises(ValueError, match="is damaged"):
-        aquakin.load_calibration(folder)
-
-
-# --- One species observed twice ------------------------------------------------------
-
-
 @pytest.mark.parametrize("sigma", ["estimate", "given"])
 @pytest.mark.parametrize("laplace", [True, False], ids=["laplace", "no laplace"])
 def test_a_species_observed_twice_round_trips(shared_decay_reactor, tmp_path, sigma, laplace):
@@ -537,3 +526,11 @@ def test_repeated_output_names_are_numbered_and_never_collide():
     assert saved._distinct(["A", "B"]) == ["A", "B"]
     assert saved._distinct(["A", "B", "A", "A"]) == ["A", "B", "A (2)", "A (3)"]
     assert saved._distinct(["A", "A", "A (2)"]) == ["A", "A (3)", "A (2)"]
+
+
+def test_a_damaged_noise_information_is_refused(fits, tmp_path):
+    folder = fits["estimate"].save(tmp_path / "fit")
+    path = folder / saved.NOISE_INFORMATION_FILE
+    path.write_text(path.read_text().replace("priors |", "prior |"))
+    with pytest.raises(ValueError, match="is damaged"):
+        aquakin.load_calibration(folder)
