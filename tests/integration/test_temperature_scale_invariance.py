@@ -21,16 +21,19 @@ number or an expression of time) and the ``"<unit>.T"`` plant parameter.
 """
 
 import inspect
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import yaml
 
 import aquakin
 import aquakin.integrate
 from aquakin import SpatialConditions
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant import CSTRUnit, HeadspaceDigesterUnit, Plant
+from aquakin.plant.biogas import digester_temperature_C
 from aquakin.plant.catalog import build_unit, unit_kinds
 from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.schema.loader import (
@@ -40,8 +43,16 @@ from aquakin.schema.loader import (
     shipped_model_names,
 )
 from aquakin.utils.unit_convert import temperature_scale
+from tests import unit_cases
 from tests.catalog_cases import BUILDABLE
+from tests.conftest import EXAMPLES
+from tests.helpers import held_solution
 from tests.model_variants import compiled, temperature_scale_of, with_temperature_on_other_scale
+from tests.unit_systems import CELSIUS as CELSIUS_SYSTEM
+from tests.unit_systems import CELSIUS_COD
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
+PLANTWIDE_CORE = EXAMPLES / "plantwide" / "models" / "plantwide_core.yaml"
 
 #: Two temperatures away from every reference temperature a shipped model uses
 #: (20 and 35 °C), so a correction read on the wrong scale cannot cancel.
@@ -288,6 +299,84 @@ def test_every_route_of_a_plant_temperature_gives_the_same_derivative(scale_pair
     assert np.max(np.abs(derivative(kelvin, CELSIUS[1]) - expected)) > 1e-3
     # One RHS evaluation of the same arithmetic: equal up to the offset's rounding.
     np.testing.assert_allclose(derivative(celsius, CELSIUS[0]), expected, rtol=1e-12, atol=1e-15)
+
+
+# ----- what surrounds a solve (#1985, step 1) ------------------------------------
+
+#: Agreement of a case on the two scales, relative to each figure's largest value:
+#: two decades above the ``rtol`` of ``1e-9`` its solves are given.
+CASE_RTOL = 1e-7
+
+
+def _celsius_systems(case):
+    if not case.celsius:
+        return []
+    return [CELSIUS_SYSTEM, *([CELSIUS_COD] if CELSIUS_COD.name in case.fast else [])]
+
+
+@pytest.mark.parametrize("pairs", unit_cases.grouped(_celsius_systems))
+def test_a_calculation_gives_the_same_answer_on_either_temperature_scale(pairs):
+    """Every public calculation, on the cases of :mod:`tests.unit_cases` with their
+    models in degrees Celsius. The fast tier's also have the COD amounts in smaller
+    units, so that one run of a family sees a fault of either."""
+    assert unit_cases.disagreements(pairs, CASE_RTOL) == []
+
+
+def _celsius(data):
+    return compiled(with_temperature_on_other_scale(data)[0])
+
+
+def test_stripped_n2o_is_the_same_on_either_scale():
+    """The N2O stripped at a kLa corrected to 30 °C, off the correction's 20 °C."""
+    data = yaml.safe_load((FIXTURES / "stripped_gas_model.yaml").read_text(encoding="utf-8"))
+    data.setdefault("conditions", [{"name": "T", "units": "K", "default": 293.15}])
+
+    def emission(model, at=30.0, corrected=True):
+        plant = Plant("strip", time_unit="d")
+        aeration = aquakin.Aeration(kla=120.0, stripped={"SN2O": 0.9}, temperature_correction=corrected)
+        plant.add_unit(CSTRUnit("tank", model, 1000.0, ["in"], aeration=aeration,
+                                conditions={"T": _on_scale(model, at)}))
+        plant.add_influent("feed", model.influent({"SS": 200.0, "SN2O": 2.0}, Q=2000.0), to="tank.in")
+        return aquakin.direct_n2o_emission(plant, held_solution(plant, 3, y0=1.0 + plant.initial_state()))
+
+    kelvin = emission(compiled(data))
+    assert abs(emission(compiled(data), corrected=False) / kelvin - 1.0) > 0.05
+    assert emission(_celsius(data)) == pytest.approx(kelvin, rel=1e-12)
+
+
+def test_a_digester_gives_the_same_gas_and_heating_on_either_scale():
+    """The biogas and the heating of the plant-wide core's digester at 35 °C, whose
+    gases leave by their Henry constants there, and of its rate of change."""
+    data = yaml.safe_load(PLANTWIDE_CORE.read_text(encoding="utf-8"))
+
+    def answers(model, at=35.0):
+        plant = Plant("digester", time_unit="d")
+        plant.add_unit(HeadspaceDigesterUnit("digester", model, volume=2000.0, gas_volume=200.0,
+                                             conditions={"T": _on_scale(model, at), "pH": 7.1}))
+        plant.add_influent("sludge", model.influent({}, Q=100.0, T=288.15), to="digester.inlet")
+        # Off zero, with enough gas in the headspace's five states to vent.
+        y0 = (jnp.abs(plant.initial_state()) + 1.0).at[-5:].set(500.0)
+        sol = held_solution(plant, 3, y0=y0)
+        params = plant.default_parameters()
+        heating = aquakin.heating_energy(sol.t, np.full(3, 100.0), 15.0, digester_temperature_C(plant, params))
+        gas = plant.digester_gas(sol)
+        return {"derivative": np.asarray(plant.derivative(y0)), "gas": np.asarray(gas.Q), "heating": heating}
+
+    kelvin, celsius = answers(compiled(data)), answers(_celsius(data))
+    assert kelvin["gas"][0] > 0.0
+    assert np.max(np.abs(answers(compiled(data), at=45.0)["derivative"] - kelvin["derivative"])) > 1e-3
+    assert unit_cases.differences(kelvin, celsius, 1e-9) == []
+
+
+def test_a_stream_exported_and_read_back_keeps_its_temperature(scale_pair, tmp_path):
+    """A tank's outflow at 12 °C, written as CSV and fed to a plant of the other
+    model, reaches it at 12 °C (a stream carries kelvin on either scale)."""
+    for number, (model, other) in enumerate((scale_pair, scale_pair[::-1])):
+        plant = _tank(model, feed_T=12.0, feed_units={"T": "degC"})
+        file = tmp_path / f"out{number}.csv"
+        plant.stream(plant.solve((0.0, 1.0), t_eval=_T_EVAL), "tank.out").to_csv(file)
+        feed = aquakin.read_influent_csv(file, other)
+        np.testing.assert_allclose(np.asarray(feed.T), 285.15, rtol=1e-12)
 
 
 # ----- refusal of a temperature on the wrong scale -------------------------------
