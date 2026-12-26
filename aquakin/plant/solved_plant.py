@@ -113,6 +113,7 @@ def _copy_plant(plant: Plant) -> Plant:
     out._insertion_order = list(plant._insertion_order)
     out._unit_order = list(plant._unit_order)
     out._derived_units = set(plant._derived_units)
+    out._derived_settings = dict(plant._derived_settings)
     out._unit_groups = dict(plant._unit_groups)
     out._parameter_defaults = dict(plant._parameter_defaults)
     # Its own programs and patterns, and the verdicts the solve reached, which

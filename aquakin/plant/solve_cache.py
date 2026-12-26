@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING
 
 from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
+from aquakin.plant.unit_group import refuse_lost_group_edits
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -370,6 +371,7 @@ def check_settings(plant) -> None:
     plant : Plant
         The plant about to be solved, its clock resolved.
     """
+    refuse_lost_group_edits(plant)
     cache = plant._solve_cache
     units = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
     influents = snapshot(plant.influents)

@@ -13,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from aquakin.plant.derived import detach
+from aquakin.plant.clock_defaults import setting_record
+from aquakin.plant.derived import detach, settings
 from aquakin.plant.errors import UnknownPortError, WiringError, check_name
 from aquakin.plant.units import GroupLayout, ReadBackUnitGroup, UnitGroup
 
@@ -31,6 +32,12 @@ class PlacedGroup:
 
     group: UnitGroup
     layout: GroupLayout
+    given: UnitGroup
+
+    def edited(self) -> list[str]:
+        """The settings of the caller's own object changed since it was added."""
+        then, now = settings(self.group), settings(self.given)
+        return [k for k in then if setting_record(then[k]) != setting_record(now[k])]
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -69,7 +76,7 @@ def add_unit_group(plant: Plant, group: UnitGroup) -> None:
         plant.add_unit(unit)
     for source, dest in layout.connections:
         plant.connect(source, dest)
-    plant._unit_groups[group.name] = PlacedGroup(detach(group), layout)
+    plant._unit_groups[group.name] = PlacedGroup(detach(group), layout, group)
 
 
 def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
@@ -107,6 +114,36 @@ def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
             f"Unit '{name}' has no {role} port '{port}'; available: {list(ports)}."
         )
     return ports[port]
+
+
+def refuse_lost_group_edits(plant: Plant) -> None:
+    """Refuse an edit of a group's own object made after it was added.
+
+    The plant solves and saves the member units, which such an edit
+    (``tank.internal_recycle = 20000.0``) does not reach. One that says what the
+    members already hold is let through.
+
+    Raises
+    ------
+    WiringError
+        Naming the group, the settings edited and the units to edit instead.
+    """
+    for name, placed in plant._unit_groups.items():
+        edited = placed.edited()
+        if not edited:
+            continue
+        now, _ = group_as_solved(plant, name)
+        if all(
+            setting_record(getattr(now, k)) == setting_record(getattr(placed.given, k))
+            for k in edited
+        ):
+            continue
+        raise WiringError(
+            f"'{name}' was changed after it was added to the plant ({', '.join(edited)}), which "
+            f"solves and saves the units it was added as: {', '.join(placed.members)}. Change "
+            f"those (plant.units['{placed.members[0]}']) and undo the change of '{name}', or build "
+            "the plant with the changed tank."
+        )
 
 
 def group_as_solved(plant: Plant, name: str) -> tuple[UnitGroup, list[str]]:

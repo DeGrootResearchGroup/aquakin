@@ -18,9 +18,9 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, cast
 
 from aquakin.plant._constants import check_positive
-from aquakin.plant.clock_defaults import without_clock_defaults
+from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.cstr import Aeration, CSTRUnit
-from aquakin.plant.derived import settings, snapshot
+from aquakin.plant.derived import settings
 from aquakin.plant.errors import check_name
 from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.units import GroupLayout
@@ -303,7 +303,7 @@ class ActivatedSludgeTank:
             f"{unit.name}.{setting}"
             for unit in tank.layout().units
             for setting, value in settings(unit).items()
-            if _record(value) != _record(getattr(units[unit.name], setting))
+            if setting_record(value) != setting_record(getattr(units[unit.name], setting))
         ]
 
     def _aeration_forms(self, aerations) -> tuple[Aeration | None, list[dict]]:
@@ -328,16 +328,6 @@ class ActivatedSludgeTank:
         return best
 
 
-def _record(value) -> object:
-    """A comparable record of a setting, a default filled in on the plant's clock
-    counted as unset (:func:`~aquakin.plant.clock_defaults.without_clock_defaults`)."""
-    return (
-        snapshot(settings(without_clock_defaults(value)))
-        if isinstance(value, Aeration)
-        else snapshot(value)
-    )
-
-
 def _zone_form(zone: TankZone, aeration: Aeration | None, base: Aeration | None):
     """``(form, exact)``: the :class:`TankZone` arguments that say ``aeration``
     in a tank whose own is ``base``, and whether they say all of it."""
@@ -350,11 +340,11 @@ def _zone_form(zone: TankZone, aeration: Aeration | None, base: Aeration | None)
             if base is None
             else replace(base, kla=aeration.kla, do_setpoint=aeration.do_setpoint, kla_signal=None)
         )
-        own_exact = _record(said) == _record(aeration)
+        own_exact = setting_record(said) == setting_record(aeration)
     else:
         own_exact = False
     if own_exact and (zone.kla is not None or zone.do_setpoint is not None):
         return own, True  # written as the zone was given
-    if base is not None and _record(base) == _record(aeration):
+    if base is not None and setting_record(base) == setting_record(aeration):
         return {"aerated": True}, True
     return (own, own_exact) if aeration.kla_signal is None else ({"aerated": True}, False)

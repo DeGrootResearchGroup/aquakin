@@ -16,6 +16,7 @@ import pytest
 
 from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone
 from aquakin.plant.derived import settings
+from aquakin.plant.errors import WiringError
 from aquakin.plant.plant import Plant
 from aquakin.plant.spec import SpecError
 from aquakin.plant.unit_group import group_as_solved
@@ -224,6 +225,41 @@ def test_what_a_tank_cannot_say_of_a_zone(asm1, edit, named, tmp_path):
         return
     with pytest.raises(SpecError, match=f"'basin' is written to a file as one tank.*{named}"):
         plant.to_spec(tmp_path / "flowsheet.yaml")
+
+
+# --- edits of what the plant does not solve ----------------------------------------------
+
+
+@pytest.mark.parametrize("use", ["solve", "to_spec"])
+def test_an_edit_of_a_controller_the_plant_made_is_refused(asm1, use):
+    """The plant makes ``basin_aer1_aeration`` from the zone's aeration, and used
+    to make it again over the edit (#2048). The loop set on the zone is taken, even
+    after the refused edit; the controller's parameter still moves the solve."""
+    plant, _ = _basin(asm1, aeration=Aeration(do_setpoint=2.0))
+    plant.default_parameters()
+    act = {"solve": lambda: plant.solve((0.0, 0.01)), "to_spec": plant.to_spec}[use]
+    controller = plant.units["basin_aer1_aeration"]
+    controller.setpoint = 1.0
+    for _ in range(2):
+        with pytest.raises(WiringError, match=r"'basin_aer1_aeration'.*setpoint would be undone.*'basin_aer1'"):
+            act()
+    zone = plant.units["basin_aer1"]
+    zone.aeration = dataclasses.replace(zone.aeration, do_setpoint=1.0)
+    act()
+    assert float(plant.parameter_values()[plant.parameter_index("basin_aer1_aeration.setpoint")]) == 1.0
+
+
+@pytest.mark.parametrize("use", ["solve", "to_spec"])
+def test_an_edit_of_the_tank_object_is_refused_unless_the_zones_have_it(asm1, use):
+    plant, tank = _basin(asm1)
+    act = {"solve": lambda: plant.solve((0.0, 0.01)), "to_spec": plant.to_spec}[use]
+    act()
+    tank.internal_recycle = 9000.0
+    with pytest.raises(WiringError, match=r"'basin' was changed after.*\(internal_recycle\).*basin_recycle"):
+        act()
+    plant.units["basin_recycle"].output_port_flows = {"internal_recycle": 9000.0}
+    act()  # the tank and the pump now say the same
+    assert plant.to_spec()["units"]["basin"]["internal_recycle"] == 9000.0
 
 
 def test_a_zone_replaced_by_another_kind_of_unit_is_refused(asm1):

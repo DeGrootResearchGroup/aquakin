@@ -93,10 +93,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.clock_defaults import fill_plant, on_clock
+from aquakin.plant.control_loops import refuse_lost_controller_edits
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.solve_cache import adopt_replaced_influents
-from aquakin.plant.unit_group import group_as_solved, group_of, is_internal, spec_endpoint
+from aquakin.plant.unit_group import (
+    group_as_solved,
+    group_of,
+    is_internal,
+    refuse_lost_group_edits,
+    spec_endpoint,
+)
 from aquakin.utils.result_files import write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
@@ -1082,6 +1089,19 @@ def _seed_spec(stream, model, where) -> dict:
     }
 
 
+def _group_to_write(plant, name: str):
+    """The unit group ``name`` as its member units now are, refused where it
+    cannot say what they hold."""
+    group, lost = group_as_solved(plant, name)
+    if lost:
+        raise SpecError(
+            f"unit '{name}' is written to a file as one tank, which cannot say "
+            f"{', '.join(lost)}: set it alike in every zone, or build the zones as "
+            "separate units"
+        )
+    return group
+
+
 def plant_to_spec(plant, path=None, *, models=None) -> dict:
     """The plant as a spec that :meth:`Plant.from_spec` rebuilds.
 
@@ -1124,6 +1144,8 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     units: dict[str, dict] = {}
     adopt_replaced_influents(plant)
     fill_plant(plant)  # a per-day default is written as the number the plant runs with
+    refuse_lost_controller_edits(plant)
+    refuse_lost_group_edits(plant)
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
@@ -1136,16 +1158,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         written = groups.get(member, member)
         if written in units:
             continue
-        if member in groups:
-            unit, lost = group_as_solved(plant, written)
-            if lost:
-                raise SpecError(
-                    f"unit '{written}' is written to a file as one tank, which cannot say "
-                    f"{', '.join(lost)}: set it alike in every zone, or build the zones as "
-                    "separate units"
-                )
-        else:
-            unit = plant.units[member]
+        unit = _group_to_write(plant, written) if member in groups else plant.units[member]
         try:
             kind, settings = unit_settings(unit, full=True, model_ref=refs, table_ref=tables)
         except ValueError as exc:
