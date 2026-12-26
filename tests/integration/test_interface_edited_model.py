@@ -143,6 +143,28 @@ def test_the_balance_counts_the_feed_with_the_copy_s_contents(tmp_path, asm1, ca
     assert abs(nitrogen.relative_imbalance) < 1e-8
 
 
+@pytest.mark.parametrize("integrated", [True, False])
+def test_a_feed_with_the_units_model_s_name_and_other_units_balances(asm1, asm1_kg, integrated):
+    """The two models were told apart by name, so one's contents weighed the
+    other's stream, 1000 times off, and the balance said it did not close."""
+    feed_model = dataclasses.replace(asm1_kg, name=asm1.name)
+    solids = {"SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP"}
+    in_kg = {s: v / 1000.0 if s in solids else v for s, v in SLUDGE.items()}
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", feed_model.influent(in_kg, Q=170.0, T=293.15), to="tank.in")
+    solution = plant.solve(
+        t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 101), balance=integrated
+    )
+    balance = plant.mass_balance(solution)
+    cod = sum(SLUDGE[s] for s in solids)
+    nitrogen = 2200.0 * SHIPPED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    assert balance["COD"].inflow == pytest.approx(170.0 * cod, rel=1e-9)
+    assert balance["N"].inflow == pytest.approx(170.0 * nitrogen, rel=1e-9)
+    for component in ("COD", "N"):
+        assert abs(balance[component].relative_imbalance) < (1e-8 if integrated else 1e-2)
+
+
 def test_a_feed_that_crosses_a_translator_keeps_its_own_model(asm1, asm1_kg):
     """A feed in g into a tank in kg is weighed in g: only one that enters a
     unit as it is takes the unit's model."""
