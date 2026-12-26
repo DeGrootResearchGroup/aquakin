@@ -27,7 +27,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.provenance import Source
 from aquakin.plant.influent import _parse_named_table
-from aquakin.utils.result_files import split_unit
+from aquakin.utils.result_files import CSV_ENCODING, split_unit
 from aquakin.utils.unit_convert import check_time_unit, conversion_factor
 
 __all__ = ["TimeRecord", "read_record", "record_bytes", "write_record"]
@@ -214,7 +214,7 @@ def read_record(cls: type[R], path: str | Path) -> R:
     if not p.is_file():
         raise FileNotFoundError(f"{title} not found: {p}")
     content = p.read_bytes()
-    raw, data = _parse_named_table(content.decode("utf-8"), None, title)
+    raw, data = _parse_named_table(content.decode(CSV_ENCODING), None, title)
     names, units = zip(*(split_unit(h) for h in raw), strict=True)
     if sorted(names) != sorted(COLUMNS):
         raise ValueError(

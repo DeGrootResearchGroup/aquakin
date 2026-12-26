@@ -236,13 +236,13 @@ _FIELDS = {
         "Integrator",
         "The tolerances and step settings of the study's time integration; each left "
         "out keeps the default. rtol and atol are the tolerances, order the integrator's "
-        "(3 or 5), factormax the largest step growth, dtmax the largest step, max_steps "
-        "the step budget (raise it for a long run) and adjoint_max_steps the step "
-        "buffer of a fit's gradient. A forward sensitivity takes rtol, atol, factormax, "
-        "dtmax and max_steps. colored_jacobian (auto, true or false) chooses whether the "
-        "implicit solver's Jacobian is built by graph colouring. reuse_jacobian (true or "
-        "false) keeps it over several steps, which makes a long run faster and a little "
-        "less accurate, within the tolerances. Not for a steady state.",
+        "(3 or 5), factormax the largest step growth, dtmax the largest step (not in a "
+        "fit or a reverse sensitivity), max_steps the step budget (raise it for a long run) "
+        "and adjoint_max_steps the step buffer of a fit's gradient. A forward sensitivity "
+        "takes rtol, atol, factormax, dtmax and max_steps. colored_jacobian (auto, true or "
+        "false) chooses whether the implicit solver's Jacobian is built by graph colouring. "
+        "reuse_jacobian (true or false) keeps it over several steps, which makes a long run "
+        "faster and a little less accurate, within the tolerances. Not for a steady state.",
         None,
     ),
     "streams": (
@@ -296,7 +296,8 @@ _FIELDS = {
         "numbers",
         "Measurement error",
         "The standard deviation of each channel's measurements: one number for all, or "
-        "one per channel.",
+        "one per channel, each in the unit of its data column (the one its header states, "
+        "else the channel's own). Without data, it is in the channel's own unit.",
         None,
     ),
     "relative_sigma": (
@@ -375,7 +376,8 @@ _FIELDS = {
     "candidates": (
         "candidates",
         "Candidates",
-        "The sensor sets to rank, each named, with its channels and measurement error. "
+        "The sensor sets to rank, each named, with its channels and measurement error "
+        "(in each channel's own unit). "
         "A channel of your own is written as a weighted sum, "
         "'BOD5 = 0.65*[SS] + 0.65*[XS]'.",
         [],

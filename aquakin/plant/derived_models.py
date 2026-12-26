@@ -21,6 +21,7 @@ from aquakin.plant.model_errors import _error, _load_errors
 from aquakin.plant.spec import SpecError, _located, _model_chain, _within
 from aquakin.plant.species_references import _ref, species_references
 from aquakin.schema.loader import resolve_model_data
+from aquakin.utils.yaml_text import read_yaml_text
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,7 @@ def _derived(file: Path, texts: Mapping[Path, str]) -> DerivedModel:
 def _loaded(file: Path, texts: Mapping[Path, str]) -> tuple[list[str] | None, list[dict]]:
     """``(species, problems)`` of a model file; ``None`` for the species when its
     ``extends:`` chain does not merge."""
-    text = file.read_text(encoding="utf-8")
+    text = read_yaml_text(file)
     try:
         data = resolve_model_data(text, str(file), file.parent, texts=texts)
     except (ValueError, FileNotFoundError) as exc:  # e.g. it removes what its base lost

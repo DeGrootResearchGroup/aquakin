@@ -454,3 +454,44 @@ def test_a_decimal_comma_in_a_list_of_numbers_is_refused_with_both_readings(text
     # A list with a space after each comma, or of decimals with points, is read as before.
     assert study_from(FORM, "fisher", {**draft, "sigma": "0.1,0.5"})["sigma"] == [0.1, 0.5]
     assert study_from(FORM, "fisher", {**draft, "sigma": "1,2,3"})["sigma"] == [1.0, 2.0, 3.0]
+
+
+@pytest.mark.parametrize(
+    ("text", "given", "one", "several"),
+    [
+        ("2,5, 3,8", "2,5", 2.5, [2.0, 5.0]),
+        ("1, 2,5e1", "2,5e1", 25.0, [2.0, 50.0]),
+        ("0.5 ,3,8", "3,8", 3.8, [3.0, 8.0]),
+        ("1,234.5", "1,234.5", 1234.5, [1.0, 234.5]),
+        ("7; 1,000,000", "1,000,000", 1e6, [1.0, 0.0, 0.0]),
+    ],
+)
+def test_an_ambiguous_number_within_a_list_is_refused(text, given, one, several):
+    """A list of decimal commas, or of thousands with commas, was read as twice
+    as many numbers, and a sweep ran them (#2007). The two ways to write it that
+    the message names read back as they say."""
+
+    def swept(listed):
+        rows = [{"name": "asm1.muH", "mode": "list", "list": listed}]
+        draft = {**draft_for(FORM, "scenarios"), "sweep": rows}
+        return study_from(FORM, "scenarios", draft)["sweep"]["asm1.muH"]
+
+    with pytest.raises(ValueError, match=f"'{given}' could be one number") as refused:
+        swept(text)
+    first, second = str(refused.value).split("write ")[1].split(" for one, or ")
+    assert swept(first.strip("'")) == [one]
+    assert swept(second.rsplit(" for ", 1)[0].strip("'")) == several
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("100,200,300", [100.0, 200.0, 300.0]),
+        ("0.5,1.5, 2", [0.5, 1.5, 2.0]),
+        ("1, 2, 3,", [1.0, 2.0, 3.0]),
+        ("1.5; 2.5", [1.5, 2.5]),
+    ],
+)
+def test_a_list_that_reads_one_way_is_read(text, numbers):
+    draft = {**draft_for(FORM, "fisher"), "sigma": text}
+    assert study_from(FORM, "fisher", draft)["sigma"] == numbers
