@@ -286,23 +286,64 @@ scenario maps an influent unit to its table, beside the parameter values. It
 takes the place of the study's [`influents:` table](plant_files.md#studies) for
 that unit, and of the flowsheet's feed when the study has none; units the
 scenario does not name keep the study's. Here the design is run in dry weather
-and in a storm, the storm also with more air:
+and in a storm that triples the flow for three days, the storm also with twice
+the air. First the two tables:
+
+```python
+import numpy as np
+from pathlib import Path
+
+t = np.arange(337) / 24                            # d, hourly for two weeks
+dry = 4000 + 1200 * np.sin(2 * np.pi * t)          # m³/d
+storm = np.where((t >= 5) & (t < 8), 3 * dry, dry)
+folder = Path("studies/storm")
+folder.mkdir(parents=True)
+for name, flow in {"dry_weather": dry, "storm": storm}.items():
+    rows = [f"{a},{q},30,70,50,200,30,30,7,10,7" for a, q in zip(t, flow)]
+    header = "t,Q,SI,SS,XI,XS,XB_H,SNH,SND,XND,SALK"
+    (folder / f"{name}.csv").write_text("\n".join([header, *rows]) + "\n")
+```
 
 ```yaml
+# studies/storm/study.yaml
 study:
   kind: scenarios
+  initial_state: steady
   influents: {feed: dry_weather.csv}
   scenarios:
     dry: {}
     storm:
       influents: {feed: storm.csv}
     storm-aerated:
-      aeration.kla: 200
+      aeration.kla: 400
       influents: {feed: storm.csv}
   time:
     t_span: [0, 14]
+    t_eval: {start: 0, stop: 14, num: 337}
   streams: [effluent]
+  limits:
+    - {stream: effluent, channel: SNH, max: 2, basis: max}
 ```
+
+```python
+run_study("studies/storm")
+table = read_table("studies/storm/results/comparison.csv")
+for i, name in enumerate(table["scenario"]):
+    print(f"{name:13}  peak SNH {table['limit_1'][i]:.1f} {table['limit_1.passed'][i]}")
+# dry            peak SNH 0.4 true
+# storm          peak SNH 2.6 false
+# storm-aerated  peak SNH 1.9 true
+```
+
+% invisible-code-block: python
+%     assert table["scenario"] == ["dry", "storm", "storm-aerated"]
+%     assert [f"{v:.1f}" for v in table["limit_1"]] == ["0.4", "2.6", "1.9"]
+%     assert table["limit_1.passed"] == ["true", "false", "true"]
+
+Always give a run in time its `t_eval`, close enough together to follow the
+storm. Every mean, maximum and limit is taken over the saved times, and without
+`t_eval` only the last instant is saved: the storm would be judged on day 14,
+long after it passed, and would meet the limit.
 
 The tables are copied into the study when it is created, and a changed table
 makes the study stale. `results/scenarios.yaml` records each scenario's tables
