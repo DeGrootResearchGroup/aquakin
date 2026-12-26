@@ -1,8 +1,10 @@
 """A model's time unit is that of its rates, and what hides it is named."""
 
+import dataclasses
 import warnings
 import weakref
 
+import jax
 import numpy as np
 import pytest
 
@@ -130,6 +132,20 @@ reactions:
     assert model.time_unit == "min" and model.check_units() == []
     assert aquakin.units_coverage(model).complete
     assert aquakin.conversion_factor("atm", "kPa") == 101.325
+
+
+def test_the_clock_is_read_inside_a_traced_function():
+    """A solve in a jitted function reads it. ``wats_sewer`` has the power ``2 / 3``
+    of literals, which could not be evaluated while tracing."""
+    source = aquakin.load_model("wats_sewer")
+    model = dataclasses.replace(source)  # whose clock nothing has read yet
+
+    def read(x):
+        assert model.time_unit == "d"
+        return 2.0 * x
+
+    assert float(jax.jit(read)(3.0)) == 6.0
+    assert float(jax.grad(read)(3.0)) == 2.0
 
 
 def test_a_litre_is_read_in_lower_case_with_any_prefix():
