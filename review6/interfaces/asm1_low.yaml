@@ -1,0 +1,6 @@
+model:
+  name: asm1_low
+  extends: asm1
+  description: x
+parameters:
+  i_XB: {value: 0.07}

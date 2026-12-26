@@ -1,0 +1,8 @@
+model:
+  name: asm1
+  extends: asm1
+  description: x
+remove:
+  reactions: [ammonification]
+  expressions: [rho_ammonification]
+  parameters: [ka]

@@ -1,0 +1,9 @@
+model:
+  name: asm1
+  extends: asm1
+  description: x
+parameters:
+  aaa_extra: {value: 0.001, units: "-"}
+  KNH_H: {value: 0.05, units: g_N/m3}
+expressions:
+  rho_hetero_aerobic:  "aaa_extra*0*muH + muH * [SS] / (KS + [SS]) * [SO] / (KOH + [SO]) * [SNH] / (KNH_H + [SNH]) * [XB_H]"
