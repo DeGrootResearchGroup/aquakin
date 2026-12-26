@@ -132,10 +132,33 @@ At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,
 models built on them also respond to temperature, so they move away from 20 °C.
 The changelog says what was corrected in each, and against which source.
 
+BSM2's plant-wide figures hardly move: over seven dry days EQI goes from 5446.9 to
+5447.0, OCI from 9198.5 to 9196.9, and methane from 1090.0 to 1090.3 kg/d. The
+methane in the digester's headspace is now 1.6531 kg COD/m³, where the benchmark
+publishes 1.6535 and 0.6.0 gave 1.6635.
+
+`sludge_metrics(substrate="BOD")` gives an F:M 2.6 times what it was, because it
+now uses raw sewage's BOD factor and not the effluent's.
+
 In `uv_h2o2`, `products` no longer includes what OH makes of H₂O₂, which is now the
 species `HO2`. At the defaults it falls from 2.4e-6 to 9.9e-8 mol/L after 300 s,
 while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed from
 `products`, read it from `target` instead.
+
+### Fits give different numbers
+
+- **No priors by default.** A noise-free BSM1 fit of `bH`, truly 0.3 per day, went
+  to 0.61 because the model's prior is centred on the textbook value.
+- **Plant fits start at `t = 0`**, not at the first sample, as do plant Fisher
+  information, profiles and sensor ranking. Noise-free fits to data that start
+  later were 2.5% to 30% off in two tests. For data late on the plant's clock, pass
+  `t_span=(t_start, t_obs[-1])` with a `y0` for `t_start`.
+- **Standard deviations with `sigma="estimate"` are larger**: by 22% with 6 data
+  points and 2 parameters, by 3% with 40 and 2. The fitted values do not change.
+  A saved fit keeps the numbers it holds, so fit again for the corrected ones.
+- **Profile intervals with `sigma="estimate"` are wider** for few data. The default
+  `delta` is 3.2 with 6 points and 2 fitted quantities, where it was 1.92. With a
+  given `sigma` it is still 1.92.
 
 ### Change in your code
 
