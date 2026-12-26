@@ -420,8 +420,8 @@ def test_the_trajectory_factors_are_those_the_columns_are_converted_by(tmp_path)
     }
     with pytest.raises(ValueError, match=r"column 'XS' is in 'kgCOD/m3', which cannot be converted"):
         trajectory_factors(path, {"XS": "mol/L"})
-    path.write_text("t,A [umol/l]\n0,1\n")
-    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umol/l', which cannot be read"):
+    path.write_text("t,A [umoles/L]\n0,1\n")
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umoles/L', which cannot be read"):
         trajectory_factors(path, {"A": "mol/L"})
     # A quantity whose unit is not known; one ``units`` does not name reads as written.
     with pytest.raises(ValueError, match="'A' has no known unit to convert it into"):
