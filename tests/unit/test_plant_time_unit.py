@@ -283,6 +283,28 @@ def test_takacs_default_velocities_follow_the_clock(asm1):
         assert settler("h", settling_params=own)._v0 == 20.0
 
 
+def test_takacs_parameters_given_after_a_resolve_are_read_as_given(asm1):
+    """On an hour clock the defaults are scaled to m/h; settling parameters
+    given afterwards, as on a plant already solved, are in the plant's units
+    and read as given, not scaled by the scale the defaults had (#2060)."""
+    own = dict(v0=20.0, vmax=10.0, rh=5.76e-4, rp=2.86e-3, fns=2.28e-3, X_threshold=3000.0)
+
+    def hourly(**kw):
+        plant = Plant("st", time_unit="h")
+        plant.add_unit(TakacsClarifier("st", asm1, area=1500.0, height=4.0, underflow_Q=500.0, **kw))
+        plant.add_influent("f", asm1.influent(Q=20000.0), to="st")
+        return plant
+
+    plant = hourly()
+    unit = _resolved(plant).units["st"]
+    np.testing.assert_allclose(unit._v0, 474.0 / 24.0)
+    unit.settling_params = dict(own)
+    edited = _resolved(plant).units["st"]
+    with pytest.warns(UserWarning, match="read unconverted"):
+        built = _resolved(hourly(settling_params=dict(own))).units["st"]
+    assert (edited._v0, edited._vmax) == (built._v0, built._vmax) == (20.0, 10.0)
+
+
 def test_a_solve_warns_when_own_takacs_parameters_stop_the_conversion(asm1):
     """Changing one settling parameter on an hour-clock plant makes every one
     read unconverted (v0 474 then means m/h); ``check_units`` reported it, and

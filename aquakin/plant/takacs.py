@@ -618,6 +618,9 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         :class:`~aquakin.plant.units.PlantTimeUnitAware`).
         """
         if self.settling_params != _BSM1_TAKACS_DEFAULTS:
+            # Given ones are read as given, whatever scale an earlier clock set
+            # while the defaults were held (#2060).
+            self._velocity_scale = 1.0
             return
         factor = None if time_unit is None else conversion_factor("m/d", f"m/{time_unit}")
         self._velocity_scale = 1.0 if factor is None else float(factor)
