@@ -156,6 +156,17 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 
 - **Model files**: give a temperature condition its unit, `units: K` or
   `units: degC`. Rename a species called `Q` or `T`.
+- **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
+  used to know them by their names. Without the declaration, TKN counts nitrate,
+  nitrite and N₂, a measured COD counts dissolved hydrogen and methane, and no
+  message says so. A file that `extends:` a shipped model already has them.
+
+  ```yaml
+  - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
+  - {name: SN2, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: gas}
+  - {name: S_ch4, units: kgCOD/m3, composition: {COD: 1.0}, dissolved_gas: true}
+  ```
+
 - **Flowsheets that link ASM1 and ADM1**, BSM2 among them, open as they are unless
   you changed `fnaa`, `fnxc`, `fnbac`, `fxni` or `fsni_adm`, or your ASM1 has
   another biomass nitrogen content than BSM2's. The error then names the model
