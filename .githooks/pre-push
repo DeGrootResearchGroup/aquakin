@@ -8,12 +8,16 @@
 # and, when pyright is installed, the CI `typecheck` job (`pyright`). When the
 # commits being pushed change constraints.txt or pyproject.toml, it also checks
 # that the pins resolve on every supported Python and that every floor installs
-# from a wheel on the oldest (scripts/check_constraints.py).
+# from a wheel on the oldest (scripts/check_constraints.py). And it runs the CI
+# `test integrity` check (scripts/check_test_integrity.py): a weakened test or a
+# changed recorded number blocks the push.
 #
 # Enable it once per clone (git does not install repo hooks automatically):
 #     git config core.hooksPath .githooks
 #
 # Bypass for a one-off push with:  git push --no-verify
+# To push a test change the owner has yet to approve, with every other check on:
+#     AQUAKIN_ALLOW_TEST_FINDINGS=1 git push
 #
 set -euo pipefail
 
@@ -27,8 +31,10 @@ set -euo pipefail
 # ruff is not installed.
 zero=0000000000000000000000000000000000000000
 pins_changed=0
+pushed_shas=()
 while read -r _local_ref local_sha _remote_ref _remote_sha; do
   [ "$local_sha" = "$zero" ] && continue          # a branch deletion
+  pushed_shas+=("$local_sha")
   range=("$local_sha" --not --remotes)
   # Read the whole list before matching: piped into `grep -q`, git would be
   # killed by SIGPIPE once grep stops at a match, and `pipefail` turns that into
@@ -59,6 +65,35 @@ if [ "$pins_changed" -eq 1 ]; then
     fi
   fi
 fi
+
+# The CI `test integrity` check, on each commit pushed, against its merge base
+# with main as in CI. It blocks rather than warns, because a warning scrolls past
+# in a push's output and the push then costs a CI run that is bound to fail. The
+# owner's approval is a label on the pull request, so an approved change has to be
+# pushable before it is approved: the variable below lets one push through, and
+# CI still refuses the change until the label is there. The script exits 2 when it
+# finds no main to compare with. Like the checks above, it runs before the ruff
+# gate, which exits early when ruff is not installed.
+for sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
+    echo "pre-push: no python3 of 3.12 or newer -- skipping the test integrity check." >&2
+    break
+  fi
+  echo "pre-push: test integrity" >&2
+  status=0
+  python3 "$(dirname "${BASH_SOURCE[0]}")/../scripts/check_test_integrity.py" --head "$sha" >&2 || status=$?
+  if [ "$status" -eq 2 ]; then
+    echo "pre-push: skipping the test integrity check (see above)." >&2
+  elif [ "$status" -ne 0 ] && [ "${AQUAKIN_ALLOW_TEST_FINDINGS:-}" = 1 ]; then
+    echo "pre-push: pushing with the findings above (AQUAKIN_ALLOW_TEST_FINDINGS=1). CI refuses them until the owner applies the label they name." >&2
+  elif [ "$status" -ne 0 ]; then
+    echo "pre-push: blocked by the findings above: undo them." >&2
+    echo "          Only if the test itself was wrong, or the owner agreed to the new numbers: push once with" >&2
+    echo "              AQUAKIN_ALLOW_TEST_FINDINGS=1 git push" >&2
+    echo "          then say why in the pull request and ask the owner for the label named above. CI refuses the change until it is applied." >&2
+    exit 1
+  fi
+done
 
 # Use whatever ruff is on PATH (the project's pinned one after
 # `pip install -e ".[lint]"`). If ruff is not installed, warn but do not block

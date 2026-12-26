@@ -552,10 +552,10 @@ def read_influent_csv(
         gives the layout itself: its columns are read by name, in the units
         it states (a flow stating none beside a time that does is in m3 per
         that time unit), and a ``column_order`` that disagrees with it is
-        refused. A header with none of the model's species is skipped and the
-        columns are read by position. One that mixes them with other
-        names, or names them but no ``t`` or no ``Q``, is refused unless ``column_order`` (or ``column_map``) says what the
-        columns are; a ``column_order`` name that is no species is not read.
+        refused. A header with none of the model's species names no column:
+        they are read by position, in the units it states. One that mixes them
+        with other names, or names them but no ``t`` or no ``Q``, is refused
+        unless ``column_order`` (or ``column_map``) says what the columns are; a ``column_order`` name that is no species is not read.
     column_map : dict, optional
         Map of role -> CSV header name, for an arbitrary-header file (a lab /
         SCADA export) -- no renaming the file. Roles are ``"t"``, ``"Q"``,
@@ -937,8 +937,9 @@ def _order_from_header(
     unless ``column_order`` says what each column is.
 
     The units are those the header states (:func:`_stated_units`, given the
-    caller's ``units``): by name, or by position where ``column_order`` says
-    what the columns are.
+    caller's ``units``): by name, or by position where the header names no
+    species and has as many columns as the order they are read in. One with
+    another number is a title line, whose words state no unit.
 
     Returns
     -------
@@ -975,12 +976,9 @@ def _order_from_header(
             f"file's order, or column_map= with the header name of 't', 'Q' and each "
             f"species to read."
         )
-    # A header read in the standard order may be a title line, so a unit it states
-    # that cannot be read is refused only where the caller named the columns.
-    refuse = column_order is not None
     by_position = _by_position(column_order or _BSM1_COLUMN_ORDER, header)
     if unknown or missing:
-        return column_order, _stated_units(by_position, model, source, given, refuse=refuse)
+        return column_order, _stated_units(by_position, model, source, given)
     if column_order is None:
         refuse_repeated(f"Influent source {source}", names)
     elif len(set(names)) < len(names):
@@ -998,8 +996,15 @@ def _order_from_header(
 def _by_position(column_order: list[str], header: list[str]) -> dict[str, str]:
     """``{column: its header}`` for a header read by position, empty when it has
     another number of columns than ``column_order`` names (the rows are then
-    refused, or it is a title line)."""
+    refused, or it is a title line).
+
+    A row with text in one cell alone is a title a spreadsheet padded to the
+    data's width, so what it holds in brackets is no unit unless it reads as one
+    (``time [h]`` over unnamed columns)."""
     if len(header) != len(column_order):
+        return {}
+    named = [h for h in header if h.strip()]
+    if len(named) == 1 and not _readable(split_unit(named[0])[1]):
         return {}
     return dict(zip(column_order, header, strict=True))
 
@@ -1009,8 +1014,6 @@ def _stated_units(
     model: CompiledModel,
     source: str,
     given: dict[str, str] | None = None,
-    *,
-    refuse: bool = True,
 ) -> dict[str, str]:
     """The units a file's header states for the columns read: those other than
     the column's own (the model's, or a laboratory measurement's), which the data
@@ -1029,15 +1032,13 @@ def _stated_units(
         one, is in m3 per that time unit, as ``StreamSeries.to_dataframe`` writes
         it, unless this says what it is in; and this wins over a stated unit
         that cannot be read.
-    refuse : bool
-        Whether such a unit, of a column ``given`` does not name, is refused;
-        otherwise the column is taken to be in its own unit.
 
     Raises
     ------
     ValueError
-        If a unit cannot be read, naming the column, the unit and the ``units=``
-        entry that settles it.
+        If a unit cannot be read and ``given`` does not name its column. The
+        message gives the column, the unit and the ``units=`` entry that
+        settles it.
     """
     from aquakin.plant.characterize import LAB_MEASUREMENTS
 
@@ -1051,13 +1052,13 @@ def _stated_units(
         target = own[name]
         if not unit or _spelled_alike(unit, target or ""):
             continue
-        if parse_units(unit) is None and temperature_scale(unit) is None:
+        if not _readable(unit):
             # With no unit of its own the column has nothing to be converted to.
             if target and name not in given:
                 unread.append(name)
         elif name in ("Q", "T") or not units_match(unit, target or ""):
             units[name] = unit
-    if unread and refuse:
+    if unread:
         entry = {n: own[n] for n in unread}
         listed = ", ".join(f"{stated[n]!r} of the column {columns[n]!r}" for n in unread)
         raise ValueError(
@@ -1069,6 +1070,11 @@ def _stated_units(
     if "t" in units and not stated.get("Q") and "Q" not in given:
         units["Q"] = f"m3/{units['t']}"
     return units
+
+
+def _readable(unit: str | None) -> bool:
+    """Whether ``unit`` is one the data can be converted from."""
+    return bool(unit) and (parse_units(unit) is not None or temperature_scale(unit) is not None)
 
 
 def _spelled_alike(a: str, b: str) -> bool:
@@ -1607,6 +1613,11 @@ class InfluentExpression:
         if time_unit is None or time_unit == (self.clock or self._expression_clock):
             return self
         return dataclasses.replace(self, clock=time_unit)
+
+    def switch_constants(self) -> frozenset[str]:
+        """The named constants a ``step`` call of the feed reads in its argument
+        (:attr:`~aquakin.core.time_expr.TimeExpression.step_constants`)."""
+        return frozenset().union(*(f.step_constants for f in self._expressions))
 
     def switch_times(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
         """The times at which the feed's ``step`` calls switch.

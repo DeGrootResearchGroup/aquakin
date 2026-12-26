@@ -1711,7 +1711,13 @@ class Plant:
         # in-cycle unit, if any. Falls back to the zero auto-seed when there are
         # no recycle edges.
         seeded = self._recycle._resolve_recycle_concentrations(
-            t, states, params_full, resolved_flows, signals, recycle_map=recycle_map
+            t,
+            states,
+            params_full,
+            resolved_flows,
+            signals,
+            recycle_map=recycle_map,
+            influent=streams,
         )
         all_outputs = self._sweep_outputs(t, states, streams, seeded, params_full, signals=signals)
         return all_outputs, streams

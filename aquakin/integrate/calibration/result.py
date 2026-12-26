@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.noise import interval_quantile
@@ -340,6 +341,14 @@ class CalibrationResult:
     # fingerprints it was saved with, so it can be saved again.
     _model_record: dict | None = field(default=None, repr=False, compare=False)
 
+    @property
+    def _time_unit(self) -> str | None:
+        """The ``time_unit`` the fit was given, also once saved and
+        loaded; ``None`` for one given none (or saved before it was recorded)."""
+        if self._fit_record is not None:
+            return self._fit_record.forward_model.time_unit
+        return (self._model_record or {}).get("fit_time_unit")
+
     def save(self, folder, *, model=None):
         """Save the fit to a folder of plain files, to read back with
         :func:`aquakin.load_calibration`.
@@ -574,7 +583,10 @@ class CalibrationResult:
         C0 : jnp.ndarray
             Initial state to propagate.
         t_eval : jnp.ndarray
-            Output times; the band is reported at these points.
+            Output times, in the model's time unit whatever unit the fit's times
+            were in; the band is reported at these points. An inlet expression
+            the reactor carries is read in the unit of the fit's times, as the
+            fit read it.
         n_draw : int
             Number of posterior draws.
         percentiles : tuple[float, float]
@@ -616,6 +628,7 @@ class CalibrationResult:
                 f"{model.n_params} parameters (pass full parameter vectors, "
                 "such as PosteriorSamples.draws)."
             )
+        reactor = on_inlet_clock(reactor, self._time_unit)
         C0_j = jnp.asarray(C0)
         t_eval_j = jnp.asarray(t_eval)
         t_end = float(np.asarray(t_eval)[-1])

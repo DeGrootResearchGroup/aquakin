@@ -515,8 +515,8 @@ you edit and lists any errors.
 
 The **Model** tab shows a model the flowsheet uses. Its **Parameter set** is
 the published set the flowsheet loads it with, listed with the temperature its
-values hold at. The tab names any parameter the flowsheet has its own value for
-(BSM1's project does), and **Use the set's values** removes those.
+values hold at. The flowsheet's own value for a parameter (BSM1's project has 19)
+is shown under it: a value typed there replaces it, and **Drop it** removes it.
 
 The model's species, reactions and parameters can be edited. An error appears
 under a field as you leave it, and an edited expression lists the names it

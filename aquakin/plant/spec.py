@@ -562,21 +562,52 @@ _TRANSLATOR_MODELS = ("source_model", "target_model")
 def _translator_settings(spec: dict, where: str) -> tuple[type, dict]:
     """The translator class and its settings, every one filled in, checked by type."""
     from aquakin.plant.catalog import kind_settings
-    from aquakin.plant.interfaces import NITROGEN_SETTINGS_NOW_PARAMETERS as now_parameters
 
-    named = [name for name in spec if name in now_parameters]
-    if named:
-        remedy = "; ".join(f"'{name}' by {now_parameters[name]}" for name in named)
-        raise SpecError(
-            f"{where}: {', '.join(repr(name) for name in named)} is no longer a translator "
-            "setting. The ASM1 <-> ADM1 interfaces read their nitrogen contents from the "
-            f"connected models' parameters: {remedy}. Delete it from the spec and set "
-            "those parameters instead."
-        )
     try:
         return kind_settings(spec, _translators(), "translator", _TRANSLATOR_MODELS)
     except ValueError as exc:
         raise SpecError(f"{where}: {exc}") from None
+
+
+def _drop_former_settings(doc: _Document, models: dict) -> None:
+    """Leave out of ``doc``'s connections the interface settings earlier releases
+    saved (:mod:`aquakin.plant.former_settings`), refusing a value that is not
+    the one the interface reads from ``models`` at the spec's parameters."""
+    from aquakin.plant.former_settings import without_former_settings
+
+    defaults = _parameter_defaults(doc, models)
+
+    def model_of(endpoint: str):
+        unit = doc.units.get(_unit_of(endpoint))
+        name = None if unit is None else (unit.model_extra or {}).get("model")
+        if name not in models:
+            return None
+        params = models[name].default_parameters()
+        for key, value in defaults.items():
+            owner, _, param = key.partition(".")
+            if owner == name:
+                params = params.at[models[name].param_index[param]].set(value)
+        return models[name], params
+
+    try:
+        doc.connections = without_former_settings(doc.connections, model_of)
+    except ValueError as exc:
+        raise SpecError(str(exc)) from None
+
+
+def _read_without_former_settings(spec: dict, base_dir: Path | None) -> _Document:
+    """``spec`` validated, with :func:`_drop_former_settings` applied. The models
+    are loaded only when a connection names such a setting."""
+    from aquakin.plant.former_settings import names_former_settings
+
+    doc = _validate(spec)
+    if names_former_settings(doc.connections):
+        with warnings.catch_warnings():
+            # Whether a model has changed is reported when the plant is built.
+            warnings.simplefilter("ignore", SpecWarning)
+            models, _ = _load_models(doc, base_dir)
+        _drop_former_settings(doc, models)
+    return doc
 
 
 def _build_translator(spec: dict, src_model, dst_model, where: str):
@@ -641,6 +672,7 @@ def plant_from_spec(cls, spec, *, base_dir=None):
     spec, base_dir = _resolve(spec, base_dir)
     doc = _validate(spec)
     models, model_files = _load_models(doc, base_dir)
+    _drop_former_settings(doc, models)
     _check_files(doc, base_dir)
 
     options = doc.options.model_dump()
@@ -1536,6 +1568,15 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
             out[key] = spec[key]
     if spec.get("layout"):
         out["layout"] = spec["layout"]
+    # Read with the models where the spec has them now: not yet copied.
+    given = {**out, "models": spec.get("models") or {}}
+    current = _read_without_former_settings(given, base).connections
+    out["connections"] = [
+        {**entry, "translator": now.translator}
+        if not isinstance(now, str) and now.translator
+        else entry
+        for entry, now in zip(out["connections"], current, strict=True)
+    ]
     _check_document(out)
     try:
         json_text = json.dumps(out, indent=2, allow_nan=False) + "\n"
@@ -1615,7 +1656,8 @@ def spec_inputs(spec, *, base_dir=None) -> dict[str, str]:
     def table_digest(key, source):
         return _file_digest(_located(source, base_dir, f"units.{key}"))
 
-    return _inputs_of(_validate(spec), model_digest, table_digest)
+    doc = _read_without_former_settings(spec, base_dir)
+    return _inputs_of(doc, model_digest, table_digest)
 
 
 def _inputs_of(doc: _Document, model_digest, table_digest) -> dict[str, str]:

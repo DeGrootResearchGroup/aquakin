@@ -107,6 +107,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import stream_model
 from aquakin.progress import report
 
@@ -563,6 +564,7 @@ class _PlantDesign:
         for r, pl in enumerate(self.plants[1:], start=1):
             if list(pl.parameter_names()) != names:
                 raise ValueError(f"run {r}: its plant has different parameters from run 0's.")
+            refuse_switch_parameters(pl, free_params, "free_params")
         self.free_params = list(free_params)
         self.rate_transforms = _resolve_transforms(self.ns, free_params, transforms)
         self.free_idx = jnp.asarray([self.ns.param_index[n] for n in free_params], dtype=int)

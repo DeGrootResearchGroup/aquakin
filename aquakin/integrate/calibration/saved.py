@@ -11,7 +11,8 @@ The folder holds plain files a person can open, written with
                            the fitted initial pools, the model fingerprints and
                            the published parameter sets of those loaded with one,
                            each model's time unit, the unit of each observed
-                           output, the format and the aquakin version
+                           output, the unit of the fit's times when it was given
+                           one, the format and the aquakin version
     parameters.yaml        the full parameter vector, by name
     covariance.csv         posterior_cov             (with a Laplace posterior)
     hessian.csv            hessian_unconstrained     (with a Laplace posterior)
@@ -250,7 +251,7 @@ def _record_of(result: CalibrationResult, model) -> dict:
     else of the ``model`` given."""
     if result._fit_record is not None:
         problem = result._fit_record.problem
-        return _model_record(problem.model, problem)
+        return {**_model_record(problem.model, problem), "fit_time_unit": result._time_unit}
     if result._model_record is not None:
         return result._model_record
     if model is not None:
@@ -393,7 +394,12 @@ def save_calibration(
         **({"parameter_sets": sets} if (sets := record.get("parameter_sets")) else {}),
         # The unit each observed output was fitted in (sigma_estimate's), and
         # each model's time unit (its fitted rates are per it).
-        "units": {"outputs": units, "time": record.get("time_units")},
+        "units": {
+            "outputs": units,
+            "time": record.get("time_units"),
+            # The unit the fit's times were given in, when it was given one.
+            **({"fit_times": unit} if (unit := record.get("fit_time_unit")) else {}),
+        },
         "output_degrees_of_freedom": None
         if result._noise_information is None
         else dict(zip(outputs, map(float, result._noise_information.output_dof), strict=True)),
@@ -579,6 +585,7 @@ def _fields(folder: Path, s: dict) -> dict:
         "models": dict(s["models"]),
         "parameter_sets": dict(s.get("parameter_sets") or {}),
         "time_units": recorded.get("time"),
+        "fit_time_unit": recorded.get("fit_times"),
         # Its outputs are named by the noise estimate, or else by their units.
         "outputs": list(sigma) if sigma is not None else _keys(output_units),
         "output_units": output_units,

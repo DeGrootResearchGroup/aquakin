@@ -25,6 +25,7 @@ from aquakin.plant import (
     a2o_warm_start,
     build_a2o,
 )
+from aquakin.plant._constants import lumped_tss_weights, model_tss
 from aquakin.plant.a2o import ferric_reagent
 from tests.conftest import TSS_FACTOR_PARAMS
 
@@ -430,12 +431,53 @@ def test_ferric_dose_gives_both_models_the_same_iron(asm2d, asm2d_chemp):
     as the dissolved iron dosed to ``asm2d_chemp``, which comes with a
     millionth of it as each iron mineral."""
     ferric = FerricDose(flow=5.0, xmeoh_conc=2.0e4)
-    assert _dose(build_a2o(asm2d, ferric=ferric)) == {"XMeOH": pytest.approx(1.0e5)}
+    assert _dose(build_a2o(asm2d, ferric=ferric)) == {
+        "XMeOH": pytest.approx(1.0e5),
+        "XTSS": pytest.approx(1.0e5),
+    }
     iron = 1.0e5 / (55.845 + 3 * (15.999 + 1.008))  # Fe(OH)3, g/mol
     assert _dose(build_a2o(asm2d_chemp, ferric=ferric)) == {
         "S_Fe3": pytest.approx(iron, rel=1e-4),
         "X_FePO4": pytest.approx(1e-6 * iron, rel=1e-4, abs=0),
         "X_FeOH3": pytest.approx(1e-6 * iron, rel=1e-4, abs=0),
+        "XTSS": pytest.approx(1e-6 * iron * (150.82 + 106.87), rel=1e-4, abs=0),
+    }
+
+
+@pytest.mark.parametrize("ferric", [None, FerricDose(flow=10.0)], ids=["undosed", "dosed"])
+@pytest.mark.parametrize("model_name", ["asm2d", "asm2d_chemp"])
+def test_dosed_iron_counts_in_the_tss_state(request, model_name, ferric):
+    """The TSS state changes by the TSS of the solids in every tank, the dosed
+    one included: XTSS is what the measured TSS reads, and the solids are what
+    the settler and the sludge production weigh."""
+    model = request.getfixturevalue(model_name)
+    plant = build_a2o(model, use_takacs=False, ferric=ferric)
+    plant.add_influent("feed", a2o_influent(model))
+    weights = lumped_tss_weights(model)
+
+    def solids_of(tank):
+        return sum(w * tank[s] for s, w in weights.items())
+
+    tanks = plant.activated_sludge_reactors()
+    warm = a2o_warm_start(plant)  # leaves its mineral seeds out of XTSS
+    named = plant.named_state(warm)
+    start = plant.state_from_named({t: {"XTSS": solids_of(named[t])} for t in tanks}, base=warm)
+    rates = plant.named_state(plant.derivative(start))
+    for tank in tanks:
+        solids = solids_of(rates[tank])
+        assert rates[tank]["XTSS"] == pytest.approx(solids, rel=1e-8), tank
+
+
+def test_ferric_dose_on_a_model_without_a_tss_state_is_iron_alone():
+    """The precipitation model holds no suspended solids: the dose is its iron
+    and the trace of each iron mineral, in mol/m3."""
+    model = aquakin.load_model("precipitation_metal_phosphate_bounded")
+    reagent = ferric_reagent(model, FerricDose(flow=5.0, xmeoh_conc=106.87))
+    dose = {s: float(c) for s, c in zip(model.species, reagent.composition, strict=True) if c}
+    assert dose == {
+        "S_Fe3": pytest.approx(1.0, rel=1e-4),
+        "X_FePO4": pytest.approx(1e-6, rel=1e-4, abs=0),
+        "X_FeOH3": pytest.approx(1e-6, rel=1e-4, abs=0),
     }
 
 
@@ -555,6 +597,9 @@ def test_ferric_dosing_polishes_phosphorus(asm2d):
             integrator=aquakin.IntegratorConfig(max_steps=8_000_000),
         )
         eff = plant.stream(sol, "effluent")
+        # The effluent's TSS state is the TSS of its solids, the iron's included.
+        solids = float(model_tss(eff.C[-1], net))
+        assert float(eff.C_named("XTSS")[-1]) == pytest.approx(solids, rel=1e-4)
         return float(eff.C_named("SPO4")[-1]), float(eff.C_named("XMeP")[-1])
 
     p_bio, xmep_bio = effluent_p(None)
