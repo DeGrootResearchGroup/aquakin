@@ -8,15 +8,17 @@ compares the two plants' states and time derivatives, which every solve is made 
 """
 
 import dataclasses
+import re
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import ActivatedSludgeTank, Aeration, TankZone
+from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone
 from aquakin.plant.derived import settings
 from aquakin.plant.plant import Plant
 from aquakin.plant.spec import SpecError
+from aquakin.plant.unit_group import group_as_solved
 from tests.integration.test_operating_parameters import (  # noqa: F401  (build: the fixture)
     CASES,
     build,
@@ -87,8 +89,8 @@ def test_a_setting_edited_in_place_is_solved_and_saved_alike(case_id, build, tmp
             setattr(unit, field, value)
             try:
                 solved = _response(plant)
-            except ValueError:
-                with pytest.raises(ValueError):
+            except ValueError as refusal:
+                with pytest.raises(ValueError, match=re.escape(str(refusal))):
                     _response(_reopened(plant, tmp_path))
             else:
                 assert _same(solved, _response(_reopened(plant, tmp_path))), f"{name}.{setting}"
@@ -222,3 +224,31 @@ def test_what_a_tank_cannot_say_of_a_zone(asm1, edit, named, tmp_path):
         return
     with pytest.raises(SpecError, match=f"'basin' is written to a file as one tank.*{named}"):
         plant.to_spec(tmp_path / "flowsheet.yaml")
+
+
+def test_a_zone_replaced_by_another_kind_of_unit_is_refused(asm1):
+    """A tank's zones are plain tanks: a membrane reactor put in place of one is
+    named, since the tank's entry in a file cannot hold it."""
+    plant, _ = _basin(asm1)
+    plant.units["basin_aer2"] = MBRUnit(
+        "basin_aer2", asm1, volume=900.0, conditions={"T": 293.15}, particulate_species=["XB_H"])
+    with pytest.raises(SpecError, match="cannot say basin_aer2:"):
+        plant.to_spec()
+
+
+def test_a_group_that_cannot_be_read_back_is_given_as_added(asm1):
+    """A user's own group without ``read_back`` is taken as it was added."""
+    tank = _basin(asm1)[1]
+
+    class Pair:
+        name = "pair"
+        input_ports, output_ports = ["in"], ["out"]
+
+        def layout(self):
+            return dataclasses.replace(tank, name="pair").layout()
+
+    plant = Plant("works", time_unit="d")
+    plant.add_unit(Pair())
+    plant.units["pair_aer1"].volume = 1.0
+    group, lost = group_as_solved(plant, "pair")
+    assert isinstance(group, Pair) and lost == []
