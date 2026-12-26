@@ -99,10 +99,18 @@ def limited_release(level, cut_out, band, demand, supply, refills: bool = False)
     return jnp.maximum(release, 0.0) if refills else release
 
 
-#: The part of the band below full, from its top, in which a filling tank's contents
-#: count as at rest when a derivative is taken (:meth:`StorageTank._flow_split`): wider
-#: than the solver's error in the level, and too thin to hold feed that matters.
+#: How near its full level, in bands, a tank counts as at rest when a derivative is
+#: taken (:func:`_resting`): wider than the solver's error in the level, and too thin to
+#: hold water that matters.
 _REST = 1e-3
+
+
+def _resting(share: jnp.ndarray) -> jnp.ndarray:
+    """``share`` where it is positive, else 0: how far a flow is on that stops where a
+    tank comes to rest. Within :data:`_REST` of there it counts as constant in a
+    derivative. Its slope ends at the level the tank rests at, so round-off in the level
+    would choose, step by step, whether a reverse pass sees it."""
+    return jnp.where(share > _REST, share, jax.lax.stop_gradient(jnp.maximum(share, 0.0)))
 
 
 class _Split(NamedTuple):
@@ -282,12 +290,11 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         # past full returns by.
         surplus = Q_in - self._release_request(full, params)
         room = jnp.where(surplus > 0.0, jnp.minimum((full - V) / band, 1.0), 1.0)
-        # The level's own rate has one slope through full. The feed that enters has a
-        # kink there: the contents of a full tank stand still, so near full it counts
-        # as constant in a derivative, or round-off in the level would pick the side.
+        # The level's own rate has one slope through full. The feed that enters below it
+        # and the spill above it each stop there with a kink (:func:`_resting`).
         rise = jnp.where(room > 0.0, room * (Q_in - release), room * surplus)
-        storing = jnp.where(room > _REST, room, jax.lax.stop_gradient(jnp.maximum(room, 0.0)))
-        spilled = jnp.where(room > 0.0, 0.0, -room) * surplus
+        storing = _resting(room)
+        spilled = _resting(-room) * surplus
         bypass = (1.0 - storing) * Q_in + spilled
         return _Split(storing * release, bypass, storing * Q_in, spilled, rise)
 

@@ -212,32 +212,33 @@ def test_derivatives_hold_while_a_tank_rests_at_full(simple_model, start, slope,
 
 
 @pytest.mark.parametrize("mode", ["reverse", "forward"])
-def test_a_fill_reaches_the_derivatives_of_the_tanks_downstream(mode):
+@pytest.mark.parametrize("by", ["output_flow", "volume"])
+@pytest.mark.parametrize("start", [0.5, 0.98], ids=["fills", "too full"])
+def test_a_full_tank_gives_the_derivatives_of_the_tanks_downstream(simple_model, start, by, mode):
     """When a tank fills, its release stops and the feed takes the bypass, at a time its
-    release sets. The derivatives of the tanks that receive the two left that out:
-    0.1007 and 0 for ``XI``, 0.1166 and 0 for ``SNH``."""
-    asm1 = aquakin.load_model("asm1")
-    plant = aquakin.plant.Plant("p", time_unit="d")
-    plant.add_unit(StorageTank("store", asm1, volume=100.0, output_flow=60.0, initial_fraction=0.5))
+    settings decide. The derivatives of the tanks that receive the two left that out in
+    both modes, and by the volume reverse mode then drifted for as long as the tank
+    stayed full. Here it is full from t = 8 at the latest to t = 40."""
+    plant = _lone_tank(simple_model, output_flow=5.0, initial_fraction=start, size_parameters=True)
     for outlet in ("out", "bypass"):
-        plant.add_unit(CSTRUnit(f"on_{outlet}", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.add_unit(CSTRUnit(f"on_{outlet}", simple_model, 400.0, ["in"], conditions={"T": 293.15}))
         plant.connect(f"store.{outlet}", f"on_{outlet}.in")
-    feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.3, "XB_H": 28.17, "SNH": 31.56,
-            "SND": 6.95, "XND": 10.59, "SALK": 7.0}
-    plant.add_influent("feed", asm1.influent(feed, Q=100.0), to="store.in")
-    p0, at = plant.default_parameters(), plant.parameter_index("store.output_flow")
+    p0, y0 = plant.default_parameters(), plant.initial_state()
+    p0 = p0.at[0].set(0.001)  # slow decay, so that what arrived is still there
+    at = plant.parameter_index(f"store.{by}")
     diff = FORWARD if mode == "forward" else aquakin.DifferentiationConfig()
 
-    def held(release, **options):
-        sol = plant.solve((0.0, 2.0), params=p0.at[at].set(release), rtol=1e-8,
-                          t_eval=jnp.asarray([2.0]), **options)
-        return jnp.stack([sol.unit_state(unit)[-1, asm1.species_index[name]]
-                          for unit in ("on_out", "on_bypass") for name in ("XI", "SNH")])
+    def held(value, rtol=1e-6, **options):
+        sol = plant.solve((0.0, 40.0), params=p0.at[at].set(value), y0=y0, rtol=rtol,
+                          t_eval=jnp.asarray([40.0]), **options)
+        return jnp.concatenate([sol.unit_state(f"on_{outlet}")[-1] for outlet in ("out", "bypass")])
 
-    derivative = (jax.jacfwd if mode == "forward" else jax.jacrev)(lambda q: held(q, diff=diff))(60.0)
-    differences = (held(60.1) - held(59.9)) / 0.2
-    assert float(jnp.min(jnp.abs(differences))) > 0.2
-    np.testing.assert_allclose(derivative, differences, rtol=5e-3)
+    here = float(p0[at])
+    step = 2e-3 * here
+    differences = (held(here + step, 1e-10) - held(here - step, 1e-10)) / (2.0 * step)
+    assert start > 0.9 or float(jnp.max(jnp.abs(differences))) > 1e-3
+    derivative = (jax.jacfwd if mode == "forward" else jax.jacrev)(lambda x: held(x, diff=diff))(here)
+    np.testing.assert_allclose(derivative, differences, rtol=5e-3, atol=2e-5)
 
 
 @pytest.mark.parametrize("setpoint", [44.55, 44.75, 44.95])
