@@ -22,7 +22,8 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 - empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
   (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
   limit. The release ramps to that limit over a band of :data:`STORAGE_BAND`
-  of ``Vmax`` below the empty level (:func:`limited_release`), so the
+  of ``Vmax`` below the empty level, but never down to zero volume: the band's
+  floor is one band above zero (:func:`limited_release`), so the
   right-hand side stays continuous and a tank released faster than it is fed
   holds its level there rather than switching its pump on and off.
 
@@ -222,7 +223,12 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         full = self.full_fraction * Vmax <= V
         filling_full = full & (Q_in > Q_req)
         band = STORAGE_BAND * Vmax
-        Q_release = limited_release(V, self.empty_fraction * Vmax - band, band, Q_req, Q_in)
+        # The ramp must lie above zero volume: with a small empty_fraction the
+        # band would otherwise reach below empty, where the release is never cut
+        # back and the tank drains negative. Floor the cut-off at one band, as the
+        # SBR holding volume does (sbr.py).
+        cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
+        Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
         Q_bypass = jnp.where(filling_full, Q_in, 0.0)
         Q_out = jnp.where(filling_full, 0.0, Q_release)
         Q_in_stored = jnp.where(filling_full, 0.0, Q_in)

@@ -146,6 +146,25 @@ def test_the_empty_hold_has_the_right_gradient(simple_model):
     assert float(jax.grad(level)(15.0)) == pytest.approx(-4.1 / e, rel=1e-3)
 
 
+@pytest.mark.parametrize("Qin", [0.0, 10.0], ids=["no inflow", "inflow"])
+def test_zero_empty_fraction_keeps_volume_nonnegative(simple_model, Qin):
+    """With ``empty_fraction=0`` a 1000 m³ tank released at 600 m³/d must not be
+    drained through zero volume (#2039). Water is conserved, so the level stays
+    at or above zero, and it holds one 1 % band above zero (10 m³): with no
+    inflow nothing is released once it is there, and with inflow the release
+    falls back to what arrives."""
+    plant = aquakin.plant.Plant("p", time_unit="s")
+    plant.add_unit(StorageTank("store", simple_model, volume=1000.0,
+                               output_flow=600.0, empty_fraction=0.0))
+    plant.add_influent("feed", constant_feed(simple_model, Q=Qin, C=(1.0, 2.0)), to="store.in")
+    sol = plant.solve((0.0, 10.0), t_eval=jnp.linspace(0.0, 10.0, 11),
+                      integrator=aquakin.IntegratorConfig(max_steps=20_000))
+    V = sol.unit_state("store")[:, -1]
+    assert float(jnp.min(V)) >= -1e-9
+    assert float(V[-1]) == pytest.approx(10.0, rel=1e-6)
+    assert float(sol.stream("store.out").Q[-1]) == pytest.approx(Qin, rel=1e-6, abs=1e-9)
+
+
 @pytest.mark.parametrize("V,Qreq,Qin", [
     (80.0, 200.0, 500.0), (144.0, 0.0, 438.0), (144.0, 600.0, 400.0),
     (16.0, 600.0, 400.0)])
