@@ -71,6 +71,7 @@ from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
+from aquakin.utils.quantity import InUnit, declarations
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -104,6 +105,16 @@ _PUMPED = {
 #: The effluent channels reported by default, where the model has them.
 DEFAULT_CHANNELS = ("COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP")
 
+
+def _declared_units(cls: type) -> dict[str, str]:
+    """The unit of each number a result class holds, as its annotation declares it."""
+    return {
+        name: unit.text if isinstance(unit, InUnit) else ""
+        for name, (_, unit) in declarations(cls).items()
+        if unit is not None
+    }
+
+
 #: The unit of each figure an evaluation reports beside the effluent's (whose
 #: channels carry their own), ``{section: {figure: unit}}``; ``{currency}``
 #: stands for the operating cost's currency.
@@ -120,31 +131,9 @@ FIGURE_UNITS = {
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
     "indices": {"EQI": "kg/d", "OCI": ""},
-    "cost": {
-        "energy_cost": "{currency}/d",
-        "carbon_cost": "{currency}/d",
-        "sludge_cost": "{currency}/d",
-        "biogas_credit": "{currency}/d",
-        "ghg_cost": "{currency}/d",
-        "opex_per_day": "{currency}/d",
-        "capex_per_day": "{currency}/d",
-        "total_per_day": "{currency}/d",
-        "annual_total": "{currency}/yr",
-    },
-    "carbon": {
-        "direct_n2o": "kg_N/d",  # N₂O as nitrogen (kg N₂O-N/d), as CarbonFootprint holds it
-        "energy_kwh": "kWh/d",
-        "ch4_fugitive": "kg_CH4/d",
-        "biogas_recovered_kwh": "kWh/d",
-        "grid_factor": "kg_CO2e/kWh",
-        "gwp_n2o": "",
-        "gwp_ch4": "",
-        "direct_n2o_co2e": "kg_CO2e/d",
-        "energy_co2e": "kg_CO2e/d",
-        "ch4_fugitive_co2e": "kg_CO2e/d",
-        "biogas_credit_co2e": "kg_CO2e/d",
-        "total_co2e": "kg_CO2e/d",
-    },
+    # N₂O is as nitrogen (kg N₂O-N/d), as CarbonFootprint holds it.
+    "cost": _declared_units(OperatingCost),
+    "carbon": _declared_units(CarbonFootprint),
 }
 
 #: The statistics a :class:`Limit` can state.

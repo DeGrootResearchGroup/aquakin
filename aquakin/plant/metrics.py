@@ -35,7 +35,7 @@ Scientific and Technical Report No. 23. IWA Publishing, London.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import jax.numpy as jnp
 from jax.typing import ArrayLike
@@ -60,6 +60,16 @@ from aquakin.plant.readings import (
     BOD5_RAW_FACTOR as BOD5_RAW_FACTOR,
 )
 from aquakin.utils.composition import unit_scale
+from aquakin.utils.quantity import (
+    EnergyPerDay,
+    Factor,
+    Fraction,
+    InUnit,
+    NoUnit,
+    OwnUnit,
+    Temperature,
+    Volume,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -149,7 +159,7 @@ def _effluent_args(stream_or_t, C, Q, model) -> tuple[Any, Any, Any, CompiledMod
     return stream_or_t, C, Q, model
 
 
-def time_average(integrand, t, axis: int = 0):
+def time_average(integrand, t, axis: Annotated[int, NoUnit("index")] = 0):
     """Trapezoidal time-average of ``integrand`` over the window ``[t0, t1]``.
 
     The **single** public helper behind every time-averaged index -- the
@@ -201,7 +211,9 @@ def time_average(integrand, t, axis: int = 0):
 # ``(n_t, n_species)`` -> vector, so no rank branch is needed.
 
 
-def derived_TSS(C, model: CompiledModel | None = None) -> jnp.ndarray:
+def derived_TSS(
+    C, model: CompiledModel | None = None
+) -> Annotated[jnp.ndarray, OwnUnit("the model's solids")]:
     """Total suspended solids, on the clarifiers' basis.
 
     Each species weighs its :func:`~aquakin.plant._constants.tss_weights`
@@ -221,7 +233,9 @@ def derived_TSS(C, model: CompiledModel | None = None) -> jnp.ndarray:
     return model_tss(C, model)
 
 
-def derived_COD(C, model: CompiledModel | None = None) -> jnp.ndarray:
+def derived_COD(
+    C, model: CompiledModel | None = None
+) -> Annotated[jnp.ndarray, OwnUnit("the model's COD species")]:
     """Total COD: every COD-bearing species weighted by its COD content.
 
     The species and their content come from the model (:func:`cod_content`:
@@ -243,10 +257,10 @@ def derived_BOD(
     C,
     model: CompiledModel | None = None,
     *,
-    f_P: float | None = None,
+    f_P: Fraction | None = None,
     params=None,
-    factor: float = BOD5_EFFLUENT_FACTOR,
-) -> jnp.ndarray:
+    factor: Fraction = BOD5_EFFLUENT_FACTOR,
+) -> Annotated[jnp.ndarray, OwnUnit("the model's COD species")]:
     """BOD₅ proxy: 0.25 × the biodegradable COD (Copp 2002), of an effluent.
 
     The biodegradable COD is every COD-bearing species the model's reactions
@@ -306,8 +320,12 @@ def with_f_P(model: CompiledModel, f_P: float, params=None) -> jnp.ndarray:
 
 
 def derived_TKN(
-    C, model: CompiledModel | None = None, *, i_XB: float | None = None, i_XP: float | None = None
-) -> jnp.ndarray:
+    C,
+    model: CompiledModel | None = None,
+    *,
+    i_XB: Annotated[float, InUnit("g_N/g_COD")] | None = None,
+    i_XP: Annotated[float, InUnit("g_N/g_COD")] | None = None,
+) -> Annotated[jnp.ndarray, OwnUnit("the model's SNH")]:
     """Total Kjeldahl Nitrogen = S_NH + S_ND + X_ND + i_XB × (XB_H + XB_A)
     + i_XP × (XP + XI).
 
@@ -386,7 +404,7 @@ def effluent_averages(
     model: CompiledModel | None = None,
     *,
     params=None,
-) -> dict[str, float]:
+) -> Annotated[dict[str, float], InUnit("g/m3")]:
     """Time-flow-weighted average effluent concentrations.
 
     Accepts either a :class:`~aquakin.plant.streams.StreamSeries` (the usual
@@ -445,7 +463,7 @@ def effluent_quality_index(
     *,
     params=None,
     time_unit: str | None = None,
-) -> float:
+) -> Annotated[float, InUnit("kg/d")]:
     """EQI with the updated BSM1 / BSM2 weights (Alex et al. 2008).
 
     ``EQI = (1 / T) × ∫ Q × (B_TSS×TSS + B_COD×COD + B_BOD×BOD + B_TKN×TKN + B_NO×SNO) dt × 1e-3``
@@ -498,13 +516,13 @@ def effluent_quality_index(
 
 
 def aeration_energy(
-    t: jnp.ndarray,
-    kla_history: jnp.ndarray,
-    volumes: jnp.ndarray,
-    saturation: float = 8.0,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    kla_history: Annotated[jnp.ndarray, InUnit("1/{time_unit}")],
+    volumes: Annotated[jnp.ndarray, InUnit("m3")],
+    saturation: Annotated[float, InUnit("g/m3")] = 8.0,
     *,
     time_unit: str | None = None,
-) -> float:
+) -> EnergyPerDay:
     """Aeration energy (kWh/d) of the updated BSM1 / BSM2 evaluation.
 
     AE = (S_sat / (T × 1.8 × 1000)) × ∫ Σ_i V_i × kLa_i(t) dt
@@ -547,13 +565,13 @@ def aeration_energy(
 
 
 def pumping_energy(
-    t: jnp.ndarray,
-    Q_internal: jnp.ndarray,
-    Q_ras: jnp.ndarray,
-    Q_was: jnp.ndarray,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    Q_internal: Annotated[jnp.ndarray, InUnit("m3/{time_unit}")],
+    Q_ras: Annotated[jnp.ndarray, InUnit("m3/{time_unit}")],
+    Q_was: Annotated[jnp.ndarray, InUnit("m3/{time_unit}")],
     *,
     time_unit: str | None = None,
-) -> float:
+) -> EnergyPerDay:
     """Pumping energy (kWh/d) of the updated BSM1 evaluation.
 
     PE = (1 / T) × ∫ (0.004 × Q_internal + 0.008 × Q_ras + 0.05 × Q_was) dt
@@ -581,11 +599,11 @@ def pumping_energy(
 
 
 def operational_cost_index(
-    aeration: float,
-    pumping: float,
-    sludge_production: float,
-    mixing: float = 0.0,
-) -> float:
+    aeration: EnergyPerDay,
+    pumping: EnergyPerDay,
+    sludge_production: Annotated[float, InUnit("kg_TSS/d")],
+    mixing: EnergyPerDay = 0.0,
+) -> Factor:
     """OCI (BSM1 form):
 
     OCI = aeration + pumping + mixing + 5 × sludge_production
@@ -616,12 +634,12 @@ _BSM2_PUMP_FACTORS = {
 
 
 def pumping_energy_bsm2(
-    t: jnp.ndarray,
-    flows: dict[str, jnp.ndarray],
-    factors: dict[str, float] | None = None,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    flows: Annotated[dict[str, jnp.ndarray], InUnit("m3/{time_unit}")],
+    factors: Annotated[dict[str, float], InUnit("kWh/m3")] | None = None,
     *,
     time_unit: str | None = None,
-) -> float:
+) -> EnergyPerDay:
     """Pumping energy (kWh/d) for the full BSM2 pump set.
 
     ``PE = (1/T) × ∫ Σ_k PF_k × Q_k dt`` over the pumped streams: the AS internal
@@ -656,14 +674,14 @@ def pumping_energy_bsm2(
 
 
 def mixing_energy(
-    t: jnp.ndarray,
-    kla_history: jnp.ndarray,
-    volumes: jnp.ndarray,
-    digester_volume: float,
-    kla_threshold: float = 20.0,
-    reactor_unit: float = 0.005,
-    digester_unit: float = 0.005,
-) -> float:
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    kla_history: Annotated[jnp.ndarray, InUnit("1/d")],
+    volumes: Annotated[jnp.ndarray, InUnit("m3")],
+    digester_volume: Volume,
+    kla_threshold: Annotated[float, InUnit("1/d")] = 20.0,
+    reactor_unit: Annotated[float, InUnit("kW/m3")] = 0.005,
+    digester_unit: Annotated[float, InUnit("kW/m3")] = 0.005,
+) -> EnergyPerDay:
     """Mixing energy (kWh/d) per Gernaey et al. 2014.
 
     A reactor needs mechanical mixing only while it is *not* aerated
@@ -712,12 +730,12 @@ def mixing_energy(
 
 
 def carbon_mass(
-    t: jnp.ndarray,
-    Q_carbon: ArrayLike,
-    carbon_conc: float,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    Q_carbon: Annotated[ArrayLike, InUnit("m3/{time_unit}")],
+    carbon_conc: Annotated[float, InUnit("g_COD/m3")],
     *,
     time_unit: str | None = None,
-) -> float:
+) -> Annotated[float, InUnit("kg_COD/d")]:
     """External-carbon mass dose (kg COD/d), time-averaged.
 
     ``= (1/T) × ∫ Q_carbon(t) × carbon_conc dt × 1e-3`` (the dose flow times the
@@ -744,15 +762,15 @@ def carbon_mass(
 
 
 def heating_energy(
-    t: jnp.ndarray,
-    Q_feed: ArrayLike,
-    T_feed_C: ArrayLike,
-    T_target_C: float = 35.0,
-    rho: float = 1000.0,
-    cp: float = 4.186,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    Q_feed: Annotated[ArrayLike, InUnit("m3/{time_unit}")],
+    T_feed_C: Annotated[ArrayLike, Temperature("degC")],
+    T_target_C: Annotated[float, Temperature("degC")] = 35.0,
+    rho: Annotated[float, InUnit("kg/m3")] = 1000.0,
+    cp: Annotated[float, InUnit("kJ/(kg*K)")] = 4.186,
     *,
     time_unit: str | None = None,
-) -> float:
+) -> EnergyPerDay:
     """Digester sludge-heating energy (kWh/d) per Gernaey et al. 2014.
 
     Energy to raise the digester feed from ``T_feed_C`` to ``T_target_C``::
@@ -821,14 +839,14 @@ def bsm2_oci_terms(
 
 
 def operational_cost_index_bsm2(
-    aeration: float,
-    pumping: float,
-    mixing: float,
-    sludge_production: float,
-    carbon: float,
-    methane: float,
-    heating: float,
-) -> float:
+    aeration: EnergyPerDay,
+    pumping: EnergyPerDay,
+    mixing: EnergyPerDay,
+    sludge_production: Annotated[float, InUnit("kg_TSS/d")],
+    carbon: Annotated[float, InUnit("kg_COD/d")],
+    methane: Annotated[float, InUnit("kg_CH4/d")],
+    heating: EnergyPerDay,
+) -> Factor:
     """Full BSM2 OCI (Gernaey et al. 2014):
 
     ``OCI = AE + PE + ME + 3·sludge + 3·carbon − 6·methane + max(0, heating − 7·methane)``

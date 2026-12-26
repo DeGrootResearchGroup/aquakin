@@ -51,6 +51,7 @@ components carry the unit's explanation in :attr:`ComponentBalance.notes`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Annotated
 
 import numpy as np
 
@@ -65,6 +66,7 @@ from aquakin.plant.units import (
     unit_model,
 )
 from aquakin.utils.composition import canonical_content
+from aquakin.utils.quantity import InUnit
 
 # CH4 / H2 oxygen demand (g COD per g gas): CH4 + 2 O2 -> CO2 + 2 H2O = 64/16.
 _COD_PER_CH4 = 4.0
@@ -115,15 +117,15 @@ class ComponentBalance:
     """
 
     component: str
-    inflow: float
-    outflow: float
-    gas: float
-    accumulation: float
-    imbalance: float
+    inflow: Annotated[float, InUnit("g")]
+    outflow: Annotated[float, InUnit("g")]
+    gas: Annotated[float, InUnit("g")]
+    accumulation: Annotated[float, InUnit("g")]
+    imbalance: Annotated[float, InUnit("g")]
     notes: list[str] = field(default_factory=list)
-    inflow_by_source: dict[str, float] = field(default_factory=dict)
-    outflow_by_outlet: dict[str, float] = field(default_factory=dict)
-    accumulation_by_unit: dict[str, float] = field(default_factory=dict)
+    inflow_by_source: Annotated[dict[str, float], InUnit("g")] = field(default_factory=dict)
+    outflow_by_outlet: Annotated[dict[str, float], InUnit("g")] = field(default_factory=dict)
+    accumulation_by_unit: Annotated[dict[str, float], InUnit("g")] = field(default_factory=dict)
 
     @property
     def relative_imbalance(self) -> float:
@@ -148,7 +150,7 @@ class MassBalance:
     window: tuple[float, float]  # (t0, t1) in the solution's time unit
     influent_ports: list[str] = field(default_factory=list)
     effluent_ports: list[str] = field(default_factory=list)
-    gas_detail: dict[str, float] = field(default_factory=dict)
+    gas_detail: Annotated[dict[str, float], InUnit("g")] = field(default_factory=dict)
     #: How the flows in and out and the gas terms were integrated: ``"solve"``
     #: (``Plant.solve(balance=True)``, on the solver's own steps, independent of
     #: the saved times) or ``"saved times"`` (the trapezoid rule over them).

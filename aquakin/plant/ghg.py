@@ -31,11 +31,13 @@ from __future__ import annotations
 
 import textwrap
 from dataclasses import dataclass
+from typing import Annotated
 
 import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.plant.metrics import time_average
+from aquakin.utils.quantity import EnergyPerDay, Factor, Fraction, InUnit, NoUnit, OwnUnit
 
 # IPCC AR6 (2021) 100-year global warming potentials (kg CO₂e / kg gas).
 # N₂O and *biogenic* CH₄ (the wastewater case -- carbon of recent biological
@@ -61,7 +63,9 @@ DEFAULT_GRID_FACTOR = 0.4
 # ``jax.jit`` / ``jax.grad``.
 
 
-def co2e_from_energy(energy_kwh_per_d: float, grid_factor: float) -> float:
+def co2e_from_energy(
+    energy_kwh_per_d: EnergyPerDay, grid_factor: Annotated[float, InUnit("kg_CO2e/kWh")]
+) -> Annotated[float, InUnit("kg_CO2e/d")]:
     """Indirect CO₂e from electricity use (kg CO₂e/d).
 
     ``= energy × grid_factor``, the energy draw (kWh/d) times the grid carbon
@@ -70,7 +74,9 @@ def co2e_from_energy(energy_kwh_per_d: float, grid_factor: float) -> float:
     return float(energy_kwh_per_d) * float(grid_factor)
 
 
-def n2o_n_to_co2e(n2o_n_kg_per_d: float, gwp: float = GWP_N2O) -> float:
+def n2o_n_to_co2e(
+    n2o_n_kg_per_d: Annotated[float, InUnit("kg_N/d")], gwp: Factor = GWP_N2O
+) -> Annotated[float, InUnit("kg_CO2e/d")]:
     """CO₂e of an N₂O emission given as an **N₂O-N** mass flow (kg CO₂e/d).
 
     ``= n2o_n × (44/28) × GWP`` -- the N₂O-N mass is first converted to N₂O gas
@@ -79,20 +85,22 @@ def n2o_n_to_co2e(n2o_n_kg_per_d: float, gwp: float = GWP_N2O) -> float:
     return float(n2o_n_kg_per_d) * _N2O_PER_N * float(gwp)
 
 
-def methane_to_co2e(ch4_kg_per_d: float, gwp: float = GWP_CH4) -> float:
+def methane_to_co2e(
+    ch4_kg_per_d: Annotated[float, InUnit("kg_CH4/d")], gwp: Factor = GWP_CH4
+) -> Annotated[float, InUnit("kg_CO2e/d")]:
     """CO₂e of a methane mass flow (kg CO₂e/d). ``= ch4 × GWP``."""
     return float(ch4_kg_per_d) * float(gwp)
 
 
 def stripped_n2o(
-    t: jnp.ndarray,
-    kla_o2_history: jnp.ndarray,
-    s_n2o_history: jnp.ndarray,
-    volumes: jnp.ndarray,
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit: only the shape in time counts")],
+    kla_o2_history: Annotated[jnp.ndarray, InUnit("1/d")],
+    s_n2o_history: Annotated[jnp.ndarray, InUnit("g_N/m3")],
+    volumes: Annotated[jnp.ndarray, InUnit("m3")],
     *,
-    kla_ratio: ArrayLike = 1.0,
-    s_n2o_sat: ArrayLike = 0.0,
-) -> float:
+    kla_ratio: Annotated[ArrayLike, NoUnit("factor")] = 1.0,
+    s_n2o_sat: Annotated[ArrayLike, InUnit("g_N/m3")] = 0.0,
+) -> Annotated[float, InUnit("kg_N/d")]:
     """Time-averaged N₂O stripped from the aerated reactors (kg N₂O-N/d).
 
     Each reactor strips dissolved N₂O at the aeration mass-transfer rate::
@@ -165,18 +173,18 @@ class CarbonFootprint:
         Net carbon footprint (kg CO₂e/d).
     """
 
-    direct_n2o: float
-    energy_kwh: float
-    ch4_fugitive: float
-    biogas_recovered_kwh: float
-    grid_factor: float
-    gwp_n2o: float
-    gwp_ch4: float
-    direct_n2o_co2e: float
-    energy_co2e: float
-    ch4_fugitive_co2e: float
-    biogas_credit_co2e: float
-    total_co2e: float
+    direct_n2o: Annotated[float, InUnit("kg_N/d")]
+    energy_kwh: EnergyPerDay
+    ch4_fugitive: Annotated[float, InUnit("kg_CH4/d")]
+    biogas_recovered_kwh: EnergyPerDay
+    grid_factor: Annotated[float, InUnit("kg_CO2e/kWh")]
+    gwp_n2o: Factor
+    gwp_ch4: Factor
+    direct_n2o_co2e: Annotated[float, InUnit("kg_CO2e/d")]
+    energy_co2e: Annotated[float, InUnit("kg_CO2e/d")]
+    ch4_fugitive_co2e: Annotated[float, InUnit("kg_CO2e/d")]
+    biogas_credit_co2e: Annotated[float, InUnit("kg_CO2e/d")]
+    total_co2e: Annotated[float, InUnit("kg_CO2e/d")]
     note: str = (
         "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). "
         "Direct N2O is stripped from the aerated reactors; energy CO2e uses the "
@@ -224,15 +232,15 @@ class CarbonFootprint:
 
 
 def carbon_footprint(
-    energy_kwh_per_d: float,
+    energy_kwh_per_d: EnergyPerDay,
     *,
-    grid_factor: float = DEFAULT_GRID_FACTOR,
-    n2o_emission: float = 0.0,
-    methane_production: float = 0.0,
-    ch4_fugitive_fraction: float = 0.0,
-    biogas_recovered_kwh: float = 0.0,
-    gwp_n2o: float = GWP_N2O,
-    gwp_ch4: float = GWP_CH4,
+    grid_factor: Annotated[float, InUnit("kg_CO2e/kWh")] = DEFAULT_GRID_FACTOR,
+    n2o_emission: Annotated[float, InUnit("kg_N/d")] = 0.0,
+    methane_production: Annotated[float, InUnit("kg_CH4/d")] = 0.0,
+    ch4_fugitive_fraction: Fraction = 0.0,
+    biogas_recovered_kwh: EnergyPerDay = 0.0,
+    gwp_n2o: Factor = GWP_N2O,
+    gwp_ch4: Factor = GWP_CH4,
 ) -> CarbonFootprint:
     """Assemble a :class:`CarbonFootprint` from energy use and gas emissions.
 

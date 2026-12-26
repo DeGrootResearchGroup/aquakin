@@ -68,7 +68,7 @@ from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.schema.loader import shipped_model_names, shipped_model_text
-from aquakin.utils.quantity import InUnit, NoUnit, OwnUnit, Temperature, declared
+from aquakin.utils.quantity import InUnit, NoUnit, OwnUnit, Temperature, declarations
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -692,13 +692,10 @@ def _generic_help(name: str, kind: str) -> str:
 def declared_types(cls: type) -> dict[str, tuple[str, dict | None]]:
     """Each constructor argument's annotation without its unit, and the unit it
     declares as plain data (``None`` for none)."""
-    namespace = vars(inspect.getmodule(cls))
-    out = {}
-    for p in inspect.signature(cls).parameters.values():
-        text = p.annotation if isinstance(p.annotation, str) else p.annotation.__name__
-        base, unit = declared(text, namespace)
-        out[p.name] = (base, None if unit is None else unit.plain())
-    return out
+    return {
+        name: (base, None if unit is None else unit.plain())
+        for name, (base, unit) in declarations(cls).items()
+    }
 
 
 def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:

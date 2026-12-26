@@ -16,6 +16,9 @@ already computed by ``evaluate_bsm2``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Annotated
+
+from aquakin.utils.quantity import EnergyPerDay, InUnit
 
 # Days per year for annualising CAPEX and reporting annual OPEX.
 _DAYS_PER_YEAR = 365.0
@@ -51,12 +54,12 @@ class CostFactors:
     """
 
     currency: str = "USD"
-    energy_price: float = 0.12
-    carbon_price: float = 0.50
-    sludge_disposal_price: float = 0.35
-    biogas_value: float = 0.20
-    ghg_price: float = 0.0
-    capex_annual: float = 0.0
+    energy_price: Annotated[float, InUnit("{currency}/kWh")] = 0.12
+    carbon_price: Annotated[float, InUnit("{currency}/kg_COD")] = 0.50
+    sludge_disposal_price: Annotated[float, InUnit("{currency}/kg_TSS")] = 0.35
+    biogas_value: Annotated[float, InUnit("{currency}/kg_CH4")] = 0.20
+    ghg_price: Annotated[float, InUnit("{currency}/kg_CO2e")] = 0.0
+    capex_annual: Annotated[float, InUnit("{currency}/yr")] = 0.0
 
 
 @dataclass(frozen=True)
@@ -90,15 +93,15 @@ class OperatingCost:
     """
 
     currency: str
-    energy_cost: float
-    carbon_cost: float
-    sludge_cost: float
-    biogas_credit: float
-    ghg_cost: float
-    opex_per_day: float
-    capex_per_day: float
-    total_per_day: float
-    annual_total: float
+    energy_cost: Annotated[float, InUnit("{currency}/d")]
+    carbon_cost: Annotated[float, InUnit("{currency}/d")]
+    sludge_cost: Annotated[float, InUnit("{currency}/d")]
+    biogas_credit: Annotated[float, InUnit("{currency}/d")]
+    ghg_cost: Annotated[float, InUnit("{currency}/d")]
+    opex_per_day: Annotated[float, InUnit("{currency}/d")]
+    capex_per_day: Annotated[float, InUnit("{currency}/d")]
+    total_per_day: Annotated[float, InUnit("{currency}/d")]
+    annual_total: Annotated[float, InUnit("{currency}/yr")]
 
     def kpis(self) -> dict:
         """Headline cost KPIs for a comparison table (currency/d, annual/yr)."""
@@ -140,12 +143,12 @@ class OperatingCost:
 
 def operating_cost(
     *,
-    energy_kwh_per_d: float,
-    carbon_kg_cod_per_d: float = 0.0,
-    sludge_kg_tss_per_d: float = 0.0,
-    methane_kg_per_d: float = 0.0,
+    energy_kwh_per_d: EnergyPerDay,
+    carbon_kg_cod_per_d: Annotated[float, InUnit("kg_COD/d")] = 0.0,
+    sludge_kg_tss_per_d: Annotated[float, InUnit("kg_TSS/d")] = 0.0,
+    methane_kg_per_d: Annotated[float, InUnit("kg_CH4/d")] = 0.0,
     factors: CostFactors | None = None,
-    co2e_per_d: float | None = None,
+    co2e_per_d: Annotated[float, InUnit("kg_CO2e/d")] | None = None,
 ) -> OperatingCost:
     """Monetise a plant's operating cost from its physical flows.
 

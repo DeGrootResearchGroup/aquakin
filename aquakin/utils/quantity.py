@@ -10,25 +10,30 @@ statement of it. A declaration is one of
 
 - :class:`InUnit`: a unit, which may hold ``{clock}`` (the plant's time unit) or the
   name of another setting in braces, for the unit of the species that setting names;
+  in a function, ``{time_unit}`` is the value of its ``time_unit=`` argument;
 - :class:`Temperature`: a temperature scale, whose conversion has an offset;
 - :class:`UnitBy`: a unit that another setting chooses;
 - :class:`UnitPerKey`: one declaration for each key of a mapping;
 - :class:`NoUnit`: none, saying what the number is instead (a fraction, a count);
 - :class:`OwnUnit`: a unit only the user's flowsheet determines, saying what does.
 
-:func:`declared` reads the declaration of an annotation written as text.
+:func:`declared` reads the declaration of an annotation written as text. An argument
+that takes arrays writes its type out: ``Annotated[ArrayLike, InUnit("m3/d")]``.
 """
 
 from __future__ import annotations
 
 import ast
+import inspect
 import typing
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
+from jax.typing import ArrayLike
+
 #: What a number without a unit can be.
-NO_UNIT_KINDS = ("fraction", "factor", "count", "exponent base", "logs", "number")
+NO_UNIT_KINDS = ("fraction", "factor", "count", "exponent base", "logs", "index")
 
 
 @dataclass(frozen=True)
@@ -128,6 +133,13 @@ Duration = Annotated[float, InUnit("{clock}")]
 Fraction = Annotated[float, NoUnit("fraction")]
 Factor = Annotated[float, NoUnit("factor")]
 Count = Annotated[int, NoUnit("count")]
+#: Per day whatever the plant's clock, as the reports give them.
+Days = Annotated[float, InUnit("d")]
+FlowPerDay = Annotated[float, InUnit("m3/d")]
+EnergyPerDay = Annotated[float, InUnit("kWh/d")]
+Pressure = Annotated[float, InUnit("kPa")]
+#: The parameter vector of a model or a plant.
+Parameters = Annotated[ArrayLike, OwnUnit("each parameter")]
 #: The named numbers a setting written as an expression reads.
 Constants = Annotated[dict[str, float], OwnUnit("the expression that reads it")]
 
@@ -179,6 +191,21 @@ def declared(annotation: str, namespace: Mapping[str, Any]) -> tuple[str, Declar
     if len(found) > 1:
         raise ValueError(f"the annotation {annotation!r} declares more than one unit: {found}")
     return ast.unparse(tree), found[0] if found else None
+
+
+def declarations(call) -> dict[str, tuple[str, Declaration | None]]:
+    """:func:`declared` of each argument of a function or class, by name, and of what
+    a function returns (``"return"``), where they are annotated."""
+    signature = inspect.signature(call)
+    annotations = {p.name: p.annotation for p in signature.parameters.values()}
+    if not inspect.isclass(call):
+        annotations["return"] = signature.return_annotation
+    namespace = vars(inspect.getmodule(inspect.unwrap(call)))
+    return {
+        name: declared(a if isinstance(a, str) else a.__name__, namespace)
+        for name, a in annotations.items()
+        if a is not inspect.Signature.empty
+    }
 
 
 def _annotated(text: str, namespace: Mapping[str, Any]):

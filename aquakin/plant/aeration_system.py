@@ -41,11 +41,22 @@ time unit and the existing energy kernels (kWh/d).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Annotated
 
 import jax.numpy as jnp
 
 from aquakin.plant._constants import HOURS_PER_DAY, MINUTES_PER_DAY, SECONDS_PER_DAY, per_day
 from aquakin.plant.metrics import time_average
+from aquakin.utils.quantity import (
+    EnergyPerDay,
+    Factor,
+    FlowPerDay,
+    Fraction,
+    InUnit,
+    Length,
+    Pressure,
+    Volume,
+)
 
 # Standard physical constants (SI).
 _RHO_WATER = 1000.0  # kg/m3
@@ -98,16 +109,16 @@ class AerationSystem:
         1.4.
     """
 
-    depth: float
-    sote: float | None = None
-    sote_per_meter: float = 0.06
-    fouling_F: float = 1.0
-    standard_do_sat: float = 9.09
-    o2_per_air: float = 0.279
-    blower_efficiency: float = 0.6
-    headloss_kpa: float = 0.0
-    p_atm_kpa: float = 101.325
-    gamma: float = 1.4
+    depth: Length
+    sote: Fraction | None = None
+    sote_per_meter: Annotated[float, InUnit("1/m")] = 0.06
+    fouling_F: Factor = 1.0
+    standard_do_sat: Annotated[float, InUnit("g/m3")] = 9.09
+    o2_per_air: Annotated[float, InUnit("kg/m3")] = 0.279
+    blower_efficiency: Fraction = 0.6
+    headloss_kpa: Pressure = 0.0
+    p_atm_kpa: Pressure = 101.325
+    gamma: Factor = 1.4
 
     def __post_init__(self) -> None:
         if self.depth <= 0.0:
@@ -190,7 +201,7 @@ def blower_power_kw(airflow_m3_per_d, system: AerationSystem):
 
 def blower_airflow_total(
     t, kla_history, volumes, system: AerationSystem, *, time_unit: str | None = None
-) -> float:
+) -> FlowPerDay:
     """Time-averaged total air flow over the window (m³/d), summed across tanks.
 
     ``kla_history`` is ``(n_t, n_tanks)`` and ``volumes`` is ``(n_tanks,)``, or
@@ -207,7 +218,7 @@ def blower_airflow_total(
 
 def blower_energy(
     t, kla_history, volumes, system: AerationSystem, *, time_unit: str | None = None
-) -> float:
+) -> EnergyPerDay:
     """Aeration energy (kWh/d) from the blower model, the mechanistic replacement
     for :func:`aquakin.plant.metrics.aeration_energy`.
 
@@ -232,13 +243,13 @@ def blower_energy(
 class AerationDesignPoint:
     """Sizing summary for one tank at one ``kLa`` (a design point)."""
 
-    kla: float  # 1/d
-    volume: float  # m3
-    sote: float  # effective standard transfer efficiency (fraction)
-    sotr: float  # standard oxygen transfer rate (kg O2/d)
-    airflow: float  # m3/d
-    discharge_pressure: float  # kPa
-    power: float  # kW
+    kla: Annotated[float, InUnit("1/d")]  # 1/d
+    volume: Volume  # m3
+    sote: Fraction  # effective standard transfer efficiency (fraction)
+    sotr: Annotated[float, InUnit("kg_O2/d")]  # standard oxygen transfer rate (kg O2/d)
+    airflow: FlowPerDay  # m3/d
+    discharge_pressure: Pressure  # kPa
+    power: Annotated[float, InUnit("kW")]  # kW
 
     def report(self) -> str:
         return (

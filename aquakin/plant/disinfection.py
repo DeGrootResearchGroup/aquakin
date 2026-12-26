@@ -79,12 +79,12 @@ def uvt_intensity_factor(uvt: ArrayLike | None, uvt_ref: ArrayLike | None) -> jn
 
 
 def uv_dose(
-    intensity: ArrayLike,
-    exposure_time: ArrayLike,
+    intensity: Annotated[ArrayLike, InUnit("mW/cm2")],
+    exposure_time: Annotated[ArrayLike, InUnit("s")],
     *,
-    uvt: ArrayLike | None = None,
-    uvt_ref: ArrayLike | None = None,
-) -> jnp.ndarray:
+    uvt: Annotated[ArrayLike, InUnit("%/cm")] | None = None,
+    uvt_ref: Annotated[ArrayLike, InUnit("%/cm")] | None = None,
+) -> Annotated[jnp.ndarray, InUnit("mJ/cm2")]:
     """UV dose (fluence) = average fluence rate × exposure time.
 
     ``intensity`` is the average fluence rate (e.g. mW/cm²) and ``exposure_time``
@@ -94,8 +94,11 @@ def uv_dose(
 
 
 def uv_log_inactivation(
-    dose: ArrayLike, d10: ArrayLike, *, max_log: ArrayLike | None = None
-) -> jnp.ndarray:
+    dose: Annotated[ArrayLike, InUnit("mJ/cm2")],
+    d10: Annotated[ArrayLike, InUnit("mJ/cm2")],
+    *,
+    max_log: Annotated[ArrayLike, NoUnit("logs")] | None = None,
+) -> Annotated[jnp.ndarray, NoUnit("logs")]:
     """Log-inactivation from a UV dose by a log-linear dose-response.
 
     ``log10(N/N0) = dose / d10`` where ``d10`` is the dose for one log of
@@ -111,8 +114,10 @@ def uv_log_inactivation(
 
 
 def t10_from_baffling(
-    volume: ArrayLike, flow: ArrayLike, baffling_factor: ArrayLike
-) -> jnp.ndarray:
+    volume: Annotated[ArrayLike, InUnit("m3")],
+    flow: Annotated[ArrayLike, OwnUnit("m3 per any time unit")],
+    baffling_factor: Annotated[ArrayLike, NoUnit("factor")],
+) -> Annotated[jnp.ndarray, OwnUnit("the time unit of flow")]:
     """T10 contact time from the baffling factor: ``T10 = baffling·V/Q``.
 
     The baffling factor is the ratio of the T10 (the time below which 10 % of the
@@ -121,7 +126,10 @@ def t10_from_baffling(
     return jnp.asarray(baffling_factor) * jnp.asarray(volume) / (jnp.asarray(flow) + EPS_Q)
 
 
-def t10_from_rtd(t: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
+def t10_from_rtd(
+    t: Annotated[jnp.ndarray, OwnUnit("any time unit")],
+    C: Annotated[jnp.ndarray, OwnUnit("any concentration unit")],
+) -> Annotated[jnp.ndarray, OwnUnit("t")]:
     """T10 contact time from a measured/simulated residence-time distribution.
 
     Reuses :func:`aquakin.utils.rtd.percentile_time` (the 10th percentile -- the
@@ -132,14 +140,20 @@ def t10_from_rtd(t: jnp.ndarray, C: jnp.ndarray) -> jnp.ndarray:
     return percentile_time(t, C, 0.10)
 
 
-def ct_value(residual: ArrayLike, t10: ArrayLike) -> jnp.ndarray:
+def ct_value(
+    residual: Annotated[ArrayLike, OwnUnit("the CT wanted, over time")],
+    t10: Annotated[ArrayLike, OwnUnit("the CT wanted, over concentration")],
+) -> Annotated[jnp.ndarray, OwnUnit("residual times t10")]:
     """CT = disinfectant residual × T10 contact time (e.g. mg·min/L)."""
     return jnp.asarray(residual) * jnp.asarray(t10)
 
 
 def ct_log_removal(
-    ct: ArrayLike, ct_per_log: ArrayLike, *, max_log: ArrayLike | None = None
-) -> jnp.ndarray:
+    ct: Annotated[ArrayLike, OwnUnit("ct_per_log")],
+    ct_per_log: Annotated[ArrayLike, OwnUnit("the CT table")],
+    *,
+    max_log: Annotated[ArrayLike, NoUnit("logs")] | None = None,
+) -> Annotated[jnp.ndarray, NoUnit("logs")]:
     """Log-removal from a CT value by a CT-based credit (Chick–Watson form).
 
     ``log = CT / ct_per_log`` where ``ct_per_log`` is the CT that earns one log of

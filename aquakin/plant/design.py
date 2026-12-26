@@ -25,7 +25,7 @@ ASM3) has its solids weighed by its own TSS factors instead.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax
 import jax.numpy as jnp
@@ -45,6 +45,7 @@ from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import SettledSolidsUnit, unit_model
+from aquakin.utils.quantity import Count, Days, Factor, FlowPerDay, InUnit, Parameters, Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant, PlantSolution
@@ -88,16 +89,16 @@ class ActivatedSludgeSizing:
         mixed-liquor wasting).
     """
 
-    SRT: float
-    HRT: float
-    Q: float
-    volume: float
-    wastage_flow: float
+    SRT: Days
+    HRT: Days
+    Q: FlowPerDay
+    volume: Volume
+    wastage_flow: FlowPerDay
     tank_volumes: tuple = ()
-    internal_recycle_flow: float | None = None
-    ras_flow: float | None = None
+    internal_recycle_flow: FlowPerDay | None = None
+    ras_flow: FlowPerDay | None = None
     wastage_from: str = "mixed_liquor"
-    thickening_ratio: float = 1.0
+    thickening_ratio: Factor = 1.0
 
     def summary(self) -> str:
         """A human-readable one-block summary of the sizing."""
@@ -123,16 +124,16 @@ class ActivatedSludgeSizing:
 
 def size_activated_sludge(
     *,
-    SRT: float,
-    Q: float,
-    HRT: float | None = None,
-    HRT_h: float | None = None,
-    n_tanks: int = 1,
+    SRT: Days,
+    Q: FlowPerDay,
+    HRT: Days | None = None,
+    HRT_h: Annotated[float, InUnit("h")] | None = None,
+    n_tanks: Count = 1,
     volume_fractions: list | None = None,
     wastage_from: str = "mixed_liquor",
-    thickening_ratio: float = 1.0,
-    internal_recycle_ratio: float | None = None,
-    ras_ratio: float | None = None,
+    thickening_ratio: Factor = 1.0,
+    internal_recycle_ratio: Factor | None = None,
+    ras_ratio: Factor | None = None,
 ) -> ActivatedSludgeSizing:
     """Size an activated-sludge basin from SRT / HRT design targets.
 
@@ -300,16 +301,16 @@ class SludgeMetrics:
         Notes on the computation.
     """
 
-    SRT: float
-    HRT: float
-    FM: float
-    mlss: float
-    reactor_volume: float
-    solids_inventory: float
-    solids_wasted: float
-    solids_effluent: float
-    influent_flow: float
-    influent_bod_load: float
+    SRT: Days
+    HRT: Days
+    FM: Annotated[float, InUnit("1/d")]
+    mlss: Annotated[float, InUnit("g_TSS/m3")]
+    reactor_volume: Volume
+    solids_inventory: Annotated[float, InUnit("kg_TSS")]
+    solids_wasted: Annotated[float, InUnit("kg_TSS/d")]
+    solids_effluent: Annotated[float, InUnit("kg_TSS/d")]
+    influent_flow: FlowPerDay
+    influent_bod_load: Annotated[float, InUnit("kg/d")]
     reactor_units: list = field(default_factory=list)
     notes: str = (
         "Time-averaged over the solution window. SRT counts reactor + secondary-"
@@ -486,7 +487,7 @@ def _solids_reactors(plant, reactor_units) -> dict:
 def sludge_metrics(
     plant: Plant,
     solution: PlantSolution,
-    params: jnp.ndarray | None = None,
+    params: Parameters | None = None,
     *,
     reactor_units: list | None = None,
     influent_name: str | None = None,

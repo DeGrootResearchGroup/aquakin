@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import textwrap
 from dataclasses import dataclass, field
+from typing import Annotated
 
 import jax.numpy as jnp
 
@@ -63,6 +64,7 @@ from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.readings import BOD5_EFFLUENT_FACTOR, BOD5_RAW_FACTOR, reading
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
+from aquakin.utils.quantity import EnergyPerDay, Factor, FlowPerDay, InUnit, Parameters, Temperature
 
 # Default BSM1 port names (as wired by build_bsm1).
 _BSM1_EFFLUENT_PORT = "clarifier.overflow"
@@ -187,18 +189,18 @@ class BSM2Evaluation:
         Notes on the OCI computation.
     """
 
-    eqi: float
-    oci: float
-    aeration_energy: float
-    pumping_energy: float
-    mixing_energy: float
-    sludge_production: float
-    carbon_mass: float
-    methane_production: float
-    heating_energy: float
+    eqi: Annotated[float, InUnit("kg/d")]
+    oci: Factor
+    aeration_energy: EnergyPerDay
+    pumping_energy: EnergyPerDay
+    mixing_energy: EnergyPerDay
+    sludge_production: Annotated[float, InUnit("kg_TSS/d")]
+    carbon_mass: Annotated[float, InUnit("kg_COD/d")]
+    methane_production: Annotated[float, InUnit("kg_CH4/d")]
+    heating_energy: EnergyPerDay
     effluent: dict = field(default_factory=dict)
     aerated_tanks: list = field(default_factory=list)
-    air_flow: float | None = None
+    air_flow: FlowPerDay | None = None
     oci_note: str = (
         "Full BSM2 OCI (Gernaey et al. 2014): AE + PE + ME + 3*sludge + "
         "3*carbon - 6*methane + max(0, HE - 7*methane). Sludge production is the "
@@ -298,15 +300,15 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
 def evaluate_bsm2(
     plant,
     solution,
-    params: jnp.ndarray | None = None,
+    params: Parameters | None = None,
     *,
     effluent_port: str | None = None,
     disposal_port: str = _DISPOSAL_PORT,
     internal_recycle_port: str = _INTERNAL_RECYCLE_PORT,
     ras_port: str = _RAS_PORT,
     waste_port: str = _WASTE_PORT,
-    do_saturation: float = DO_SATURATION,
-    digester_feed_T_C: float = EvaluationSettings.digester_feed_T_C,
+    do_saturation: Annotated[float, InUnit("g/m3")] = DO_SATURATION,
+    digester_feed_T_C: Annotated[float, Temperature("degC")] = EvaluationSettings.digester_feed_T_C,
     aeration_system=None,
 ) -> BSM2Evaluation:
     """Compute the BSM2 performance indices from a solved plant.
@@ -466,15 +468,15 @@ class BSM1Evaluation:
         Notes on the OCI computation.
     """
 
-    eqi: float
-    oci: float
-    aeration_energy: float
-    pumping_energy: float
-    sludge_production: float
-    mixing_energy: float = 0.0
+    eqi: Annotated[float, InUnit("kg/d")]
+    oci: Factor
+    aeration_energy: EnergyPerDay
+    pumping_energy: EnergyPerDay
+    sludge_production: Annotated[float, InUnit("kg_TSS/d")]
+    mixing_energy: EnergyPerDay = 0.0
     effluent: dict = field(default_factory=dict)
     aerated_tanks: list = field(default_factory=list)
-    air_flow: float | None = None
+    air_flow: FlowPerDay | None = None
     oci_note: str = (
         "Updated BSM1 EQI and OCI (Alex et al. 2008): OCI = AE + PE + ME + "
         "5*sludge, where ME is the mechanical-mixing energy of the unaerated "
@@ -542,13 +544,13 @@ class BSM1Evaluation:
 def evaluate_bsm1(
     plant,
     solution,
-    params: jnp.ndarray | None = None,
+    params: Parameters | None = None,
     *,
     effluent_port: str = _BSM1_EFFLUENT_PORT,
     internal_recycle_port: str = _BSM1_INTERNAL_RECYCLE_PORT,
     ras_port: str = _BSM1_RAS_PORT,
     waste_port: str = _BSM1_WASTE_PORT,
-    do_saturation: float = DO_SATURATION,
+    do_saturation: Annotated[float, InUnit("g/m3")] = DO_SATURATION,
     aeration_system=None,
 ) -> BSM1Evaluation:
     """Compute the BSM1 performance indices from a solved plant.
@@ -628,11 +630,11 @@ _N2O_SPECIES = "SN2O"
 def direct_n2o_emission(
     plant,
     solution,
-    params: jnp.ndarray | None = None,
+    params: Parameters | None = None,
     *,
     n2o_species: str = _N2O_SPECIES,
-    kla_ratio: float | None = None,
-) -> float:
+    kla_ratio: Factor | None = None,
+) -> Annotated[float, InUnit("kg_N/d")]:
     """Direct N₂O stripped from the activated-sludge reactors (kg N₂O-N/d).
 
     The activated-sludge model must track a dissolved nitrous-oxide state
