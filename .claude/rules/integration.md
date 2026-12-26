@@ -140,7 +140,7 @@ within `COLLAPSED_STEP_SPACINGS` spacings of `t`. A solve returning bare
 controller's steps; keep it so, and keep `build_step_controller` returning the
 bare `PIDController`, which the stable-adjoint tests inspect. The lean
 `forward_solve` loop carries the same `LastStep` (shared `recorded_step`) and
-returns a `SolveStatus` with `step_floor=_H_STUCK`: a stop on that floor after
+returns a `SolveStatus` with `stops_on_collapse`: it stops below the spacing of `t`, and that after
 a finite state is also a `StepCollapseError`, through the same check and message; a reactor running a model's rates passes it a `diagnose` (`integrate/collapse.py`).
 
 **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
