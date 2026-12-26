@@ -26,11 +26,17 @@ from aquakin.plant import (
 )
 from aquakin.plant.charts import limit_chart
 from aquakin.plant.performance import evaluate_streams
-from aquakin.plant.solids_check import left_out_particulates
 from aquakin.plant.spec import check_spec
 from aquakin.schema.loader import load_model_from_file
 from aquakin.schema.model_spec import ModelFileWarning
 from tests.helpers import held_solution
+
+
+def left_out(model):
+    # Imported here so the other tests also run on code without the module.
+    from aquakin.plant.solids_check import left_out_particulates
+
+    return left_out_particulates(model)
 
 #: g COD/m³ of each particulate in the feed; by ASM3's own TSS factors
 #: 0.75*30 + 0.75*120 + 0.9*10 = 121.5 g TSS/m³.
@@ -219,7 +225,7 @@ def test_what_the_shipped_models_leave_out():
     """Nothing: ASM1's particulate nitrogen is part of solids it counts."""
     from aquakin.schema.loader import shipped_model_names
 
-    found = {n: left_out_particulates(aquakin.load_model(n)) for n in shipped_model_names()}
+    found = {n: left_out(aquakin.load_model(n)) for n in shipped_model_names()}
     assert len(found) > 10 and set(found.values()) == {()}
 
 
@@ -242,7 +248,7 @@ def test_a_content_of_other_solids_is_told_by_its_unit(tmp_path, units, expected
     )
     with pytest.warns(ModelFileWarning, match="XND") if units != "g_N/m3" else nullcontext():
         model = load_model_from_file(path)
-    assert left_out_particulates(model) == expected
+    assert left_out(model) == expected
 
 
 # ----- a negative concentration meets no limit --------------------------------
