@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple, Protocol
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 import diffrax
 import jax.numpy as jnp
@@ -14,7 +14,12 @@ import numpy as np
 
 from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import on_inlet_clock, stable_adjoint_step_budget
-from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
+from aquakin.integrate._solver import (
+    SampledCallable,
+    _check_finite_entries,
+    sample_times,
+    state_scaled_atol,
+)
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
@@ -33,6 +38,13 @@ from aquakin.integrate.calibration.loss import (
     _sigma_per_dataset,
 )
 from aquakin.integrate.calibration.observation import observation_size, observe
+from aquakin.integrate.events import events_to_native_time
+from aquakin.integrate.run_protocol import as_events, protocol_key, protocols_per_dataset
+from aquakin.integrate.segmented_adjoint import (
+    refuse_undifferentiable_events,
+    segmented_adjoint_solve,
+)
+from aquakin.integrate.varying_conditions import bind_conditions
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import ConditionedReactor
@@ -63,6 +75,68 @@ class _ForwardModel(Protocol):
     def forward_capable(self) -> bool: ...
 
     def with_dtmax(self, dtmax) -> _ForwardModel: ...
+
+    def for_run(self, run) -> _ForwardModel:
+        """A clone that runs one dataset's protocol (:class:`FitRun`)."""
+        ...
+
+
+@dataclass(frozen=True)
+class FitRun:
+    """One dataset's protocol as its forward model runs it: the conditions (on the
+    clock of the fit's times; ``None`` for the reactor's own) and the time events in
+    native time."""
+
+    conditions: Any = None
+    events: tuple = ()
+
+
+def resolve_fit_runs(protocol, spans, index, time_factor: float, what: str):
+    """The runs of a fit, and the key of the program that bakes them in.
+
+    Shared by :func:`calibrate` and :meth:`Plant.calibrate`, so both take and refuse
+    the same protocols.
+
+    Parameters
+    ----------
+    protocol : RunProtocol, sequence of RunProtocol or None
+        The ``protocol=`` argument.
+    spans : sequence of (float, float)
+        Each dataset's window, in native time.
+    index : mapping of str to int
+        ``species name -> state index``, for a :class:`~aquakin.Dose`.
+    time_factor : float
+        Native time units per unit of the fit's times.
+    what : str
+        The caller, for messages.
+
+    Returns
+    -------
+    runs : tuple of FitRun
+        Empty when there is no protocol.
+    key : tuple
+
+    Raises
+    ------
+    ValueError
+        For an event a fit cannot take, or one with no time in the data set's window.
+    """
+    protocols = protocols_per_dataset(protocol, len(spans))
+    if protocols is None:
+        return (), ()
+    runs = []
+    for k, (one, (t0, t1)) in enumerate(zip(protocols, spans, strict=True)):
+        events = as_events(one.events, index)
+        refuse_undifferentiable_events(events, what)
+        events = tuple(events_to_native_time(events, time_factor))
+        for ev in events:
+            if not any(t0 <= t <= t1 for t in ev.at_times or ()):
+                raise ValueError(
+                    f"{what}: dataset {k}: no time of '{ev.name}' is within the run, which ends "
+                    f"at {t1 / time_factor:g}. Give event times in the unit of t_obs."
+                )
+        runs.append(FitRun(one.conditions, events))
+    return tuple(runs), (float(time_factor), tuple(protocol_key(p) for p in protocols))
 
 
 class _ParameterModel(Protocol):
@@ -105,41 +179,66 @@ class _ReactorForwardModel:
     stable_adjoint_low_memory: bool
     fitted_reactor: ConditionedReactor | None = None
     time_unit: str | None = None
+    run: FitRun | None = None
 
     def __post_init__(self):
         self._solved = on_inlet_clock(self.reactor, self.time_unit)
         self._da_rhs = None
+        self._varying = False
         if self.gradient == "stable_adjoint":
             from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve
 
             model = self.reactor.model
-            fields = self.reactor.conditions.fields
+            own = None if self.run is None else self.run.conditions
+            bound = bind_conditions(
+                self.reactor.conditions if own is None else own,
+                native_time_factor(model.time_unit, self.time_unit),
+            )
+            cond = bound.cond_fn(bound.arrays)
+            self._varying = bound.varying
             self._esdirk = esdirk_adjoint_solve
-            self._da_rhs = lambda t, y, p: model.dCdt(y, p, fields, 0)
+
+            def rhs(t, y, p):
+                return model.dCdt(y, p, cond(t), 0)
+
+            times = sample_times(cond)
+            self._da_rhs = rhs if times is None else SampledCallable(rhs, times)
 
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         """Full ``(n_t, n_species)`` trajectory for one dataset."""
+        events = () if self.run is None else self.run.events
         if self.gradient == "stable_adjoint":
             assert self._da_rhs is not None, "set in __post_init__ for stable_adjoint"
-            return self._esdirk(
-                self._da_rhs,
-                C0_k,
-                p,
-                tspan,
-                tobs,
-                order=self.reactor.order,
-                solver=self.reactor.solver,
-                factormax=self.reactor.factormax,
-                rtol=self.reactor.rtol,
-                atol=jnp.asarray(
+            options = {
+                "order": self.reactor.order,
+                "solver": self.reactor.solver,
+                "factormax": self.reactor.factormax,
+                "rtol": self.reactor.rtol,
+                "atol": jnp.asarray(
                     state_scaled_atol(self.reactor.atol, C0_k, self.reactor.atol_reference_scale)
                 ),
-                max_steps=stable_adjoint_step_budget(
+                "max_steps": stable_adjoint_step_budget(
                     self.reactor.max_steps, self.stable_adjoint_max_steps
                 ),
-                low_memory=self.stable_adjoint_low_memory,
+                "low_memory": self.stable_adjoint_low_memory,
+            }
+            if events:
+                return segmented_adjoint_solve(
+                    self._da_rhs, C0_k, p, tspan, tobs, events, **options
+                )
+            return self._esdirk(
+                self._da_rhs, C0_k, p, tspan, tobs, time_dependent=self._varying, **options
             )
-        return self._solved.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C
+        how: dict[str, Any] = {}
+        if self.run is not None and self.run.conditions is not None:
+            how["conditions"] = self.run.conditions
+        if events:
+            how["events"] = events
+        return self._solved.solve(C0_k, params=p, t_span=tspan, t_eval=tobs, **how).C
+
+    def for_run(self, run: FitRun) -> _ReactorForwardModel:
+        """This forward model running one dataset's protocol."""
+        return replace(self, run=run)
 
     def forward_capable(self) -> bool:
         """Whether the reactor's adjoint supports forward-mode AD (jacfwd)."""
@@ -153,14 +252,7 @@ class _ReactorForwardModel:
         if dtmax is None or dtmax == getattr(self.reactor, "dtmax", None):
             return self
         rctr = with_dtmax(self.reactor, dtmax)
-        return _ReactorForwardModel(
-            rctr,
-            self.gradient,
-            self.stable_adjoint_max_steps,
-            self.stable_adjoint_low_memory,
-            self.fitted,
-            self.time_unit,
-        )
+        return replace(self, reactor=rctr, fitted_reactor=self.fitted)
 
     @property
     def fitted(self) -> ConditionedReactor:
@@ -254,6 +346,10 @@ class _CalibrationProblem:
     # model-discrimination design for the fit's noise level; the loss closures
     # hold their own copy, so it is not part of :meth:`struct_key`.
     fit_sigma: jnp.ndarray | list | str | None = None
+    # Each dataset's protocol (its conditions and doses), empty when the fit was
+    # given none; ``runs_key`` holds them by value for :meth:`struct_key`.
+    runs: tuple = ()
+    runs_key: tuple = ()
 
     @property
     def m_ic_theta(self) -> int:
@@ -324,6 +420,7 @@ class _CalibrationProblem:
             else None,
             self.ic_prior_log_std,
             self.data_key,
+            self.runs_key,
         )
 
 
@@ -384,7 +481,8 @@ def _predict(problem: _CalibrationProblem, fm: _ReactorForwardModel, p, ic_theta
             C0_k = C0_i.at[problem.ic_species_idx].set(
                 problem.ic_pools(ic_thetas[k * mt : (k + 1) * mt], C0_i)
             )
-        ys = fm.solve_trajectory(p, C0_k, tspan_i, tobs_i)
+        run_fm = fm.for_run(problem.runs[k]) if problem.runs else fm
+        ys = run_fm.solve_trajectory(p, C0_k, tspan_i, tobs_i)
         t_user = problem.obs_times[k] if problem.obs_times else None
         preds.append(observe(ys, p, problem.obs_species_indices, problem.observation_fn, t=t_user))
     return preds

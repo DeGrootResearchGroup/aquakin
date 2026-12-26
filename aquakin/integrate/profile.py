@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import inspect
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
-from typing import Any
+from typing import Any, cast
 
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import ConditionedReactor
@@ -43,6 +45,7 @@ from aquakin.integrate.calibration.config import LaplaceConfig, PriorConfig, _Sw
 from aquakin.integrate.calibration.driver import _check_start_args
 from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
+from aquakin.integrate.calibration.problem import _is_multi_dataset
 from aquakin.integrate.reactor_parameters import parameter_model
 
 
@@ -241,9 +244,9 @@ def _interp_ci(grid, delta_loss, delta):
 
 def profile_likelihood(
     reactor: ConditionedReactor,
-    C0: jnp.ndarray,
-    observations: jnp.ndarray,
-    t_obs: jnp.ndarray,
+    C0: ArrayLike | Sequence[ArrayLike],
+    observations: ArrayLike | Sequence[ArrayLike],
+    t_obs: ArrayLike | Sequence[ArrayLike],
     free_params: list[str],
     *,
     grid,
@@ -272,13 +275,14 @@ def profile_likelihood(
 
     Exactly one of ``profile_param`` or ``profile_ic`` must be given. The
     profiled quantity is removed from the corresponding free set automatically if
-    present. Single batch only: ``C0`` / ``observations`` / ``t_obs`` are single
-    arrays, not lists.
+    present. Lists of ``C0`` / ``observations`` / ``t_obs`` profile a parameter over
+    several batches at once, as :func:`aquakin.calibrate` fits them jointly; an
+    initial concentration is profiled over a single batch.
 
     Parameters
     ----------
     reactor, C0, observations, t_obs, free_params
-        As for :func:`aquakin.calibrate` (single batch).
+        As for :func:`aquakin.calibrate`, lists for several batches included.
     grid : array-like
         Values at which to fix the profiled quantity.
     profile_param : str, optional
@@ -322,8 +326,8 @@ def profile_likelihood(
         every objective evaluation within it; raise :class:`aquakin.Cancelled`
         from it to stop the sweep.
     **calibrate_kwargs
-        Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``
-        and ``diff`` (whose ``check_finite`` is the start-gradient check), as
+        Forwarded to every inner :func:`aquakin.calibrate` call: ``time_unit``,
+        ``protocol`` and ``diff`` (whose ``check_finite`` is the start-gradient check), as
         :func:`aquakin.plant.plant_profile_likelihood` forwards them to
         :meth:`Plant.calibrate`.
 
@@ -342,14 +346,16 @@ def profile_likelihood(
     """
     if (profile_param is None) == (profile_ic is None):
         raise ValueError("Pass exactly one of profile_param or profile_ic.")
-    if isinstance(C0, (list, tuple)):
+    several = _is_multi_dataset(C0)
+    if several and profile_ic is not None:
         raise NotImplementedError(
-            "profile_likelihood supports a single batch; C0 must be one vector."
+            "profile_ic profiles an initial concentration of a single batch; over several, "
+            "each has its own. Profile a rate parameter, or pass one batch's data."
         )
     grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs, _REACTOR_FORWARDABLE)
 
     model = parameter_model(reactor)
-    C0 = jnp.asarray(C0)
+    start: Any = list(map(jnp.asarray, cast(Sequence, C0))) if several else jnp.asarray(C0)
     base_params = (
         jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
     )
@@ -392,9 +398,9 @@ def profile_likelihood(
         ic_start = None if warm is None else warm.C0_fitted
         if profile_param is not None:
             init_p = init_p.at[index].set(value)
-            C0_pt = C0
+            C0_pt = start
         else:
-            C0_pt = C0.at[index].set(value)
+            C0_pt = start.at[index].set(value)
         return calibrate(
             reactor,
             C0_pt,
@@ -410,11 +416,11 @@ def profile_likelihood(
 
     def _fit_all(best, value):
         # Every quantity free, the profiled one included, from the best point.
-        full_ic, C0_full = inner_free_ic_cfg, C0
+        full_ic, C0_full = inner_free_ic_cfg, start
         if profile_ic is not None:
             # A pool is fitted in log space, so zero cannot start it.
             value = value if value > 0.0 else float(grid[grid > 0.0][0])
-            full_ic, C0_full = _with_pool(full_ic, profile_ic, value), C0.at[index].set(value)
+            full_ic, C0_full = _with_pool(full_ic, profile_ic, value), start.at[index].set(value)
         return calibrate(
             reactor,
             C0_full,

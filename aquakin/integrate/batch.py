@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
 import jax.numpy as jnp
+import numpy as np
 
-from aquakin.core.conditions import SpatialConditions
+from aquakin.core.conditions import SpatialConditions, refuse_conditions_on_other_scale
 from aquakin.core.model import CompiledModel
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
@@ -28,12 +30,15 @@ from aquakin.integrate._common import (
     validate_C0_params,
     validate_t_eval,
 )
-from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings, _clone_reactor
 from aquakin.integrate._solver import (
+    SampledCallable,
     check_solve_result,
     init_atol,
     jitted_span_solve,
     names_moved_settings,
+    native_time_factor,
+    sample_times,
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )
@@ -54,6 +59,13 @@ from aquakin.integrate.forward_sensitivity import (
     sensitivity_request,
 )
 from aquakin.integrate.mineral_check import check_local
+from aquakin.integrate.run_protocol import Dose, as_events
+from aquakin.integrate.varying_conditions import (
+    BoundConditions,
+    VaryingConditions,
+    bind_conditions,
+    outside_records,
+)
 
 
 @dataclass
@@ -98,9 +110,11 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
     ----------
     model : CompiledModel
         Compiled reaction model.
-    conditions : SpatialConditions
+    conditions : SpatialConditions or VaryingConditions
         Condition fields. For a batch reactor only the single location
-        ``loc_idx=0`` is used.
+        ``loc_idx=0`` is used. A :class:`~aquakin.VaryingConditions` gives
+        conditions that vary in time over the run (a pH record, a temperature
+        ramp).
     settings : SolverSettings, optional
         Tolerances and solver configuration. Its fields, as this reactor uses
         them:
@@ -156,11 +170,13 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
       raises an actionable error instead of returning silent ``NaN``.
     """
 
+    _takes_varying_conditions = True
+
     @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,
-        conditions: SpatialConditions,
+        conditions: SpatialConditions | VaryingConditions,
         *,
         settings: SolverSettings = SolverSettings(),
     ) -> None:
@@ -171,6 +187,39 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         # The forward-sensitivity solves' compile cache (the plain solve uses the
         # shared cache, :func:`cached_jitted_solver`).
         self._sens_jit_cache: dict = {}
+        # The unit ``t`` has in varying conditions when a solve names none;
+        # ``None`` is the model's (:meth:`with_inlet_clock`).
+        self._condition_clock: str | None = None
+
+    def with_inlet_clock(self, time_unit: str) -> BatchReactor:
+        """A copy whose varying conditions read ``t`` in ``time_unit`` when a solve
+        names no unit (:class:`~aquakin.integrate._config.InletClockReactor`):
+        what a fit, which solves in native time, runs."""
+        return _clone_reactor(self, _condition_clock=time_unit)
+
+    def _bound_conditions(self, conditions, span, time_factor: float | None) -> BoundConditions:
+        """The conditions of a call over the native ``span``, on the clock of a
+        call whose unit is ``time_factor`` native ones (``None``: it names none)."""
+        active = self._active_conditions(conditions)
+        if not isinstance(active, VaryingConditions):
+            return bind_conditions(active)
+        active.validate_required(self.model.conditions_required)
+        if time_factor is None:
+            time_factor = native_time_factor(self.model.time_unit, self._condition_clock)
+        t0, t1 = (float(t) / time_factor for t in span)
+        for t in np.linspace(t0, t1, 9):  # an expression's values are known only now
+            refuse_conditions_on_other_scale(
+                self.model.condition_units, active.at(t), type(self).__name__
+            )
+        for name, (first, last) in outside_records(active, t0, t1).items():
+            warnings.warn(
+                f"the record of condition '{name}' covers t = {first:g} to {last:g}, but the "
+                f"solve runs from {t0:g} to {t1:g}: outside it the condition holds its first or "
+                "last value. Check that the record is in the unit of the solve's times.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+        return bind_conditions(active, time_factor)
 
     def solve(
         self,
@@ -179,9 +228,9 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         t_eval: jnp.ndarray | None = None,
         *,
         params: jnp.ndarray | None = None,
-        conditions: SpatialConditions | None = None,
+        conditions: SpatialConditions | VaryingConditions | None = None,
         time_unit: str | None = None,
-        events: Sequence[Event] | None = None,
+        events: Sequence[Event | Dose] | None = None,
     ) -> BatchSolution:
         """
         Integrate the reaction model over a time span.
@@ -220,7 +269,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
             time unit is undeclared (``model.time_unit is None``), since there
             is then no native unit to convert to. ``dtmax`` stays in the native
             unit, and a ``UserWarning`` says so when both are set.
-        events : sequence of Event, optional
+        events : sequence of Event or Dose, optional
             Located discontinuities (on/off switches, SBR phases, level limits)
             applied during the solve. Each :class:`~aquakin.Event` fires at a
             known time (``at_times=``) or when a state ``cond_fn`` crosses zero,
@@ -250,16 +299,17 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         )
         warn_if_dtmax_not_rescaled(self.dtmax, self.model.time_unit, time_unit, _time_factor)
         t0, t1 = require_increasing_t_span(t_span)
-        active_conditions = self._active_conditions(conditions)
-        condition_arrays = active_conditions.fields
+        bound = self._bound_conditions(
+            conditions, (t0, t1), None if time_unit is None else _time_factor
+        )
+        condition_arrays, cond_fn = bound.arrays, bound.cond_fn
 
         def check_minerals(ts, ys):
-            check_local("batch reactor solve", self.model, ts, ys, params, [0.0], condition_arrays)
+            grid, fields = bound.on_grid(ts)
+            check_local("batch reactor solve", self.model, ts, ys, params, grid, fields)
 
         if events is not None:
-            sol = self._solve_with_events(
-                C0, params, condition_arrays, t0, t1, t_eval, events, _time_factor
-            )
+            sol = self._solve_with_events(C0, params, bound, t0, t1, t_eval, events, _time_factor)
             check_minerals(sol.t * _time_factor, sol.C)
             if time_unit is not None:
                 sol._requested_time_unit = time_unit
@@ -283,11 +333,11 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         cache_key = (
             None
             if settings is None
-            else ("batch", id(self.model), sig, settings, self.atol_reference_scale)
+            else ("batch", id(self.model), sig, settings, self.atol_reference_scale, bound.key)
         )
         jitted = cached_jitted_solver(
             cache_key,
-            self._build_jitted_solve,
+            lambda: self._build_jitted_solve(cond_fn),
             self.model,
             self.adjoint,
         )
@@ -300,7 +350,8 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
                 max_steps=self.max_steps,
                 what="batch reactor solve",
                 diagnose=lambda t, y: diagnose_collapse(
-                    [process_sensitivity("", self.model, y, params, condition_arrays)], self.rtol
+                    [process_sensitivity("", self.model, y, params, cond_fn(condition_arrays)(t))],
+                    self.rtol,
                 ),
             )
         check_minerals(ts, ys)
@@ -311,10 +362,10 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
             sol._requested_time_unit = time_unit
         return sol
 
-    def _solve_with_events(self, C0, params, condition_arrays, t0, t1, t_eval, events, time_factor):
+    def _solve_with_events(self, C0, params, bound, t0, t1, t_eval, events, time_factor):
         """Run the event-driven segmented solve (the ``events=`` path).
 
-        Builds the same constant-condition RHS the plain batch solve uses --
+        Builds the same RHS the plain batch solve uses --
         through the shared :func:`make_chemistry_rhs` factory, so the event path
         and ``solve_chemistry`` cannot drift -- and hands it to the segmented
         driver, which locates the events and applies their resets between
@@ -329,6 +380,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         """
         # t0/t1/t_eval are already native; the events are still in the requested
         # unit, so convert copies of them (the caller's Events are not mutated).
+        events = as_events(events, self.model.species_index)
         events = events_to_native_time(events, time_factor)
 
         t_eval_arr = None if t_eval is None else jnp.asarray(t_eval)
@@ -339,7 +391,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
 
         def make_rhs(ctx):
             ctx_params, ctx_conditions = ctx
-            return make_chemistry_rhs(model, ctx_params, cond_fn=lambda t: ctx_conditions)
+            return make_chemistry_rhs(model, ctx_params, cond_fn=bound.cond_fn(ctx_conditions))
 
         segment_settings = SegmentSettings(
             rtol=self.rtol,
@@ -357,7 +409,14 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         cache_key = (
             None
             if settings is None
-            else ("batch_events", id(self.model), settings, has_t_eval, segment_signature(events))
+            else (
+                "batch_events",
+                id(self.model),
+                settings,
+                has_t_eval,
+                segment_signature(events),
+                bound.key,
+            )
         )
         solve_segment = cached_jitted_solver(
             cache_key,
@@ -370,7 +429,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         with friendly_solve_errors(what="batch reactor solve"):
             res = run_segmented(
                 solve_segment,
-                (params, condition_arrays),
+                (params, bound.arrays),
                 C0,
                 params,
                 t_span=(t0, t1),
@@ -393,7 +452,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         *,
         params: jnp.ndarray,
         sens_params,
-        conditions: SpatialConditions | None = None,
+        conditions: SpatialConditions | VaryingConditions | None = None,
         options: SensitivityConfig = SensitivityConfig(),
     ) -> tuple[BatchSolution, jnp.ndarray]:
         """Solve and return the forward sensitivity ``dC/dtheta`` alongside ``C``.
@@ -429,20 +488,34 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
         C0, params = prepare_sensitivity(self.model, C0, params)
         request = sensitivity_request(self.model, sens_params, options)
         span = require_increasing_t_span(t_span)
-        active = self._active_conditions(conditions)
+        bound = self._bound_conditions(conditions, span, None)
         model = self.model
 
         def make_f_flat(condition_arrays):
-            return lambda t, y, p: model.dCdt(y, p, condition_arrays, 0)
+            cond = bound.cond_fn(condition_arrays)
+
+            def f(t, y, p):
+                return model.dCdt(y, p, cond(t), 0)
+
+            times = sample_times(cond)
+            return f if times is None else SampledCallable(f, times)
 
         ts, y_traj, S_traj = self._forward_sensitivity_solve(
-            make_f_flat, C0, params, active.fields, request, span=span, t_eval=t_eval
+            make_f_flat,
+            C0,
+            params,
+            bound.arrays,
+            request,
+            span=span,
+            t_eval=t_eval,
+            rhs_key=bound.key,
         )
         return BatchSolution(t=ts, C=y_traj, model=model), S_traj
 
-    def _build_jitted_solve(self):
+    def _build_jitted_solve(self, cond_fn):
         """Build the jit-compiled solve, ``(C0, params, condition_arrays, t0, t1[,
-        t_eval])``: the time span is an argument, so one compile serves every span."""
+        t_eval])``: the time span is an argument, so one compile serves every span.
+        ``cond_fn(condition_arrays)`` gives the conditions at a time."""
         model = self.model
         atol, reference_scale = self.atol, self.atol_reference_scale
         kw: dict[str, Any] = dict(
@@ -460,7 +533,7 @@ class BatchReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCond
                 model,
                 C0,
                 params,
-                cond_fn=lambda t: condition_arrays,
+                cond_fn=cond_fn(condition_arrays),
                 saveat=saveat,
                 t0=t0,
                 t1=t1,

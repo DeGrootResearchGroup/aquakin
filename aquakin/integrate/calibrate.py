@@ -34,6 +34,7 @@ available two ways (``laplace_method``):
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import jax.numpy as jnp
 from jax.typing import ArrayLike
@@ -42,6 +43,7 @@ from aquakin.integrate._common import (
     ConditionedReactor,
     DifferentiationConfig,
     forward_adjoint,
+    native_time_factor,
     with_adjoint,
 )
 from aquakin.integrate._config import (
@@ -50,6 +52,7 @@ from aquakin.integrate._config import (
     STABLE_REVERSE_DIFF,
     refuse_stable_dtmax,
 )
+from aquakin.integrate.batch import BatchReactor
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -71,10 +74,15 @@ from aquakin.integrate.calibration.loss import (
     _observation_unit_factors,
 )
 from aquakin.integrate.calibration.objective import _FitConfig
-from aquakin.integrate.calibration.problem import _ReactorForwardModel, _resolve_problem
+from aquakin.integrate.calibration.problem import (
+    _ReactorForwardModel,
+    _resolve_problem,
+    resolve_fit_runs,
+)
 from aquakin.integrate.calibration.result import CalibrationResult, PredictiveBand
 from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
 from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.run_protocol import RunProtocol
 
 # ``calibrate`` and the configs and results it takes and returns. Names defined
 # elsewhere are not re-exported: the public ones are imported from ``aquakin``,
@@ -89,6 +97,25 @@ __all__ = [
     "PredictiveBand",
     "calibrate",
 ]
+
+
+def _with_protocol(problem, reactor, protocol, time_unit):
+    """``problem`` with each dataset's :class:`~aquakin.RunProtocol` resolved."""
+    if not isinstance(reactor, BatchReactor):
+        raise ValueError(f"protocol= describes a batch run; a {type(reactor).__name__} takes none.")
+    model = reactor.model
+    runs, key = resolve_fit_runs(
+        protocol,
+        [span for _, span, _, _ in problem.dataset_static],
+        model.species_index,
+        native_time_factor(model.time_unit, time_unit),
+        "calibrate",
+    )
+    for run in runs:
+        if run.conditions is not None:
+            run.conditions.validate_required(model.conditions_required)
+            reactor._checked_conditions(run.conditions)
+    return replace(problem, runs=runs, runs_key=key)
 
 
 # --- Main entry point --------------------------------------------------
@@ -114,6 +141,7 @@ def calibrate(
     optimizer: OptimizerConfig = OptimizerConfig(),
     laplace: bool | LaplaceConfig = True,
     free_ic: FreeICConfig | None = None,
+    protocol: RunProtocol | Sequence[RunProtocol | None] | None = None,
     progress=None,
     _sweep_point: _SweepPoint | None = None,
 ) -> CalibrationResult:
@@ -272,6 +300,13 @@ def calibrate(
         ``LaplaceConfig(include_ic=True)``, and over the pools (``joint_cov``,
         ``ic_named_std``) when ``free_params`` is empty. Default ``None`` (no
         free ICs).
+    protocol : RunProtocol or list of RunProtocol, optional
+        How the experiment was run: its conditions, constant or varying in time
+        (:class:`~aquakin.VaryingConditions`), in place of the reactor's, and its
+        scheduled doses (:class:`~aquakin.Dose`). One is shared
+        by every dataset; a list has one per dataset (``None`` for an entry with
+        nothing done). Times are in the unit of ``t_obs``. State events
+        (``cond_fn``) and terminal ones are refused.
     progress : callable, optional
         Called with a :class:`aquakin.Progress` at every objective evaluation;
         raise :class:`aquakin.Cancelled` from it to stop the fit (see
@@ -392,6 +427,8 @@ def calibrate(
         bounds=optimizer.bounds,
         use_model_bounds=optimizer.use_model_bounds,
     )
+    if protocol is not None:
+        problem = _with_protocol(problem, reactor, protocol, time_unit)
     fm = _ReactorForwardModel(
         solved_reactor,
         gradient,

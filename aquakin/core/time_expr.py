@@ -455,7 +455,7 @@ def compile_time_expression(
     time_scale: float = 1.0,
     what: str = "value",
     constants: Mapping[str, float] | None = None,
-) -> Callable:
+) -> TimeExpression:
     """Read ``value`` as a function of time.
 
     Parameters

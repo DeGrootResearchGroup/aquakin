@@ -424,7 +424,54 @@ def _landing_on(rhs, t_eval):
     return with_sample_times(rhs, t_eval)
 
 
-def _apply_resets(events_to_fire, t, y, args):
+@dataclass(frozen=True)
+class TimeSchedule:
+    """Where the time events of a solve split it, and which fire at each split.
+
+    The one rule for both event solves with static times: the driver of this
+    module and the segmented discrete adjoint
+    (:mod:`~aquakin.integrate.segmented_adjoint`).
+
+    Attributes
+    ----------
+    edges : tuple of float
+        The start, each distinct event time inside the span, and the end.
+    firing : tuple of tuple of Event
+        The events that fire at the start of each segment, in the order given
+        (those at the solve's own start first), ``len(edges) - 1`` entries. An
+        event at the very end changes no reported state and is not among them.
+    tol : float
+        How close two times are one.
+    """
+
+    edges: tuple[float, ...]
+    firing: tuple[tuple[Event, ...], ...]
+    tol: float
+
+    @staticmethod
+    def due(events: Sequence[Event], t: float, tol: float, after: float = -np.inf) -> list[Event]:
+        """The time events with a time within ``tol`` of ``t`` that is past ``after``."""
+        return [
+            ev
+            for ev in events
+            if ev.at_times and any(abs(t - s) <= tol and s > after for s in ev.at_times)
+        ]
+
+    @classmethod
+    def of(cls, events: Sequence[Event], t0: float, t1: float) -> TimeSchedule:
+        """The schedule of ``events`` over ``(t0, t1)``; state events are not in it."""
+        tol = _BOUNDARY_ASSIGN_RTOL * max(1.0, abs(t1 - t0))
+        inside = sorted({t for ev in events for t in (ev.at_times or []) if t0 + tol < t < t1})
+        edges = [t0]
+        for t in inside:
+            if t > edges[-1] + tol:
+                edges.append(t)
+        firing = [cls.due(events, t0, tol)]
+        firing += [cls.due(events, b, tol, after=a + tol) for a, b in itertools.pairwise(edges)]
+        return cls((*edges, t1), tuple(map(tuple, firing)), tol)
+
+
+def apply_resets(events_to_fire, t, y, args):
     """Apply the ``apply`` resets of the fired events in order; return new ``y``
     and whether any was terminal."""
     terminal = False
@@ -631,11 +678,12 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     """
     root_events = root_events_of(events)
     has_root = bool(root_events)
-    tol = _BOUNDARY_ASSIGN_RTOL * max(1.0, abs(t1 - t0))
+    schedule = TimeSchedule.of(events, t0, t1)
+    tol = schedule.tol
     # A runtime argument of every segment, as a float array so a scalar and an
     # array floor each trace once.
     atol = jnp.asarray(settings.atol, dtype=float)
-    time_times = sorted({t for ev in events for t in (ev.at_times or []) if t0 + tol < t < t1})
+    time_times = schedule.edges[1:-1]
 
     log = []
     y = jnp.asarray(y0)
@@ -652,8 +700,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     t_report, y_report = t0, y
 
     # Time events at exactly t0 act on the initial state before integration.
-    firing = [ev for ev in events if ev.at_times and any(abs(t - t0) <= tol for t in ev.at_times)]
-    y, terminal = _apply_resets(firing, t0, y, args)
+    firing = list(schedule.firing[0])
+    y, terminal = apply_resets(firing, t0, y, args)
     for ev in firing:
         log.append((t0, ev.name))
     if terminal:
@@ -699,12 +747,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         # time, so the time event fires now or never. A time at the segment's
         # start was applied when the previous segment ended.
         firing = list(stopped)
-        firing += [
-            ev
-            for ev in events
-            if ev.at_times and any(abs(t_end - t) <= tol and t > seg_t0 + tol for t in ev.at_times)
-        ]
-        y, terminal = _apply_resets(firing, t_end, y_end, args)
+        firing += TimeSchedule.due(events, t_end, tol, after=seg_t0 + tol)
+        y, terminal = apply_resets(firing, t_end, y_end, args)
         carried.end(t_end, y_end, y)
         for ev in firing:
             log.append((t_end, ev.name))

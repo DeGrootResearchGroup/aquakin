@@ -22,6 +22,7 @@ from aquakin.core.tracing import is_traced
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.conditions import SpatialConditions
+    from aquakin.integrate.varying_conditions import VaryingConditions
 
 
 # --- Public solver / autodiff configuration objects --------------------------
@@ -792,7 +793,7 @@ class ConditionedReactor(Reactor, Protocol):
     ``ConditionedReactor``.
     """
 
-    conditions: SpatialConditions
+    conditions: SpatialConditions | VaryingConditions
 
 
 class ScaleCheckedConditions:
@@ -810,24 +811,32 @@ class ScaleCheckedConditions:
     """
 
     model: CompiledModel
-    _conditions: SpatialConditions
+    _conditions: SpatialConditions | VaryingConditions
+    # Whether the reactor's solves take conditions that vary in time.
+    _takes_varying_conditions = False
 
     @property
-    def conditions(self) -> SpatialConditions:
+    def conditions(self) -> SpatialConditions | VaryingConditions:
         """The reactor's own conditions."""
         return self._conditions
 
     @conditions.setter
-    def conditions(self, value: SpatialConditions) -> None:
+    def conditions(self, value: SpatialConditions | VaryingConditions) -> None:
         self._conditions = self._checked_conditions(value)
 
-    def _checked_conditions(self, conditions: SpatialConditions) -> SpatialConditions:
-        """``conditions``, refused if a temperature reads as the other scale."""
+    def _checked_conditions(self, conditions):
+        """``conditions``, refused if a temperature reads as the other scale, or if
+        they vary in time and the reactor's solves cannot take that."""
+        if conditions.varies_in_time and not self._takes_varying_conditions:
+            raise ValueError(
+                f"{type(self).__name__} takes conditions that are constant in time; "
+                "VaryingConditions are for a BatchReactor."
+            )
         refuse_conditions_on_other_scale(
-            self.model.condition_units, conditions.fields, type(self).__name__
+            self.model.condition_units, conditions.given_values(), type(self).__name__
         )
         return conditions
 
-    def _active_conditions(self, override: SpatialConditions | None) -> SpatialConditions:
+    def _active_conditions(self, override):
         """The conditions of a call: its checked ``override``, or the reactor's own."""
         return self.conditions if override is None else self._checked_conditions(override)

@@ -100,6 +100,8 @@ from aquakin.integrate.scenarios import (
     compare_scenarios,
     kpi_comparison,
 )
+from aquakin.integrate.run_protocol import Dose, RunProtocol
+from aquakin.integrate.varying_conditions import VaryingConditions
 from aquakin.integrate.sensitivity import SensitivityResult, sensitivity
 from aquakin.integrate.variance_sensitivity import (
     BootstrapConfig,
@@ -126,6 +128,7 @@ __all__ = [
     "DesignConfig",
     "DifferentiationConfig",
     "DispersedFlowReactor",
+    "Dose",
     "EigenDirection",
     "Event",
     "EventedResult",
@@ -151,6 +154,7 @@ __all__ = [
     "PredictiveBand",
     "PriorConfig",
     "ProfileResult",
+    "RunProtocol",
     "SamplerConfig",
     "ScenarioComparison",
     "SensitivityConfig",
@@ -163,6 +167,7 @@ __all__ = [
     "TanksInSeries",
     "Track",
     "TrackSolution",
+    "VaryingConditions",
     "aic",
     "aicc",
     "bic",

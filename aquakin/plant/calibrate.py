@@ -53,7 +53,8 @@ from aquakin.integrate.calibrate import (
 )
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.loss import SigmaArg
-from aquakin.integrate.calibration.problem import default_t_span
+from aquakin.integrate.calibration.problem import default_t_span, resolve_fit_runs
+from aquakin.integrate.run_protocol import RunProtocol
 from aquakin.integrate.seam import (
     _array_digest,
     _build_loss,
@@ -197,6 +198,8 @@ class _PlantForwardModel:
     diff: DifferentiationConfig
     time_unit: str | None
     use_c0_as_y0: bool = False
+    #: The run's time events, in ``time_unit``, as ``plant.solve`` takes them.
+    events: tuple = ()
 
     def solve_trajectory(self, p, C0_k, tspan, tobs):
         # ``C0_k`` is the plant's assembled ``y0`` for this dataset -- a per-batch
@@ -212,12 +215,17 @@ class _PlantForwardModel:
             integrator=self.integrator,
             diff=self.diff,
             time_unit=self.time_unit,
+            events=self.events or None,
         )
         cols = []
         for endpoint, measurement in self.observables:
             stream = self.plant.stream(sol, endpoint, p)
             cols.append(measured(stream.C, stream.Q, stream.T, measurement, p, sol.state))
         return jnp.concatenate(cols, axis=1)  # (n_t, n_observed)
+
+    def for_run(self, run) -> _PlantForwardModel:
+        """This forward model running one dataset's protocol."""
+        return replace(self, events=run.events)
 
     def forward_capable(self) -> bool:
         # Forward-mode AD through the whole plant solve is not wired for the
@@ -954,6 +962,25 @@ def _resolve_plant_problem(
     return problem, resolved_observables, use_c0_as_y0
 
 
+def _with_protocol(problem: _CalibrationProblem, plant: Plant, protocol) -> _CalibrationProblem:
+    """``problem`` with each dataset's :class:`~aquakin.RunProtocol` resolved. The
+    events stay in the unit of the fit's times, which ``plant.solve`` converts."""
+    runs, key = resolve_fit_runs(
+        protocol,
+        [span for _, span, _, _ in problem.dataset_static],
+        problem.model.species_index,
+        1.0,
+        "Plant.calibrate",
+    )
+    if any(run.conditions is not None for run in runs):
+        raise ValueError(
+            "Plant.calibrate: a RunProtocol's conditions are a batch reactor's. In a plant, give "
+            "the unit its varying input: a temperature or feed record on its influent, a "
+            "RecordedSignal, or an expression of time."
+        )
+    return replace(problem, runs=runs, runs_key=key)
+
+
 # --- Public entry point ------------------------------------------------
 
 
@@ -972,6 +999,7 @@ def calibrate_plant(
     params: jnp.ndarray | None = None,
     transforms: dict | None = None,
     free_ic: FreeICConfig | None = None,
+    protocol: RunProtocol | list | None = None,
     time_unit: str | None = None,
     loss: str = "mse",
     sigma: SigmaArg = None,
@@ -1069,6 +1097,11 @@ def calibrate_plant(
         state is returned as ``result.C0_fitted[0]``, the pools as
         ``result.ic_named[0]`` (and a split as ``result.ic_fractions[0]``).
         Default ``None`` (no free ICs).
+    protocol : RunProtocol or list of RunProtocol, optional
+        The scheduled doses of the run (:class:`~aquakin.Dose`, its species named
+        ``"unit.species"``) or other time events, one protocol shared by every batch
+        or one per batch, as for :func:`aquakin.calibrate`. A state event (``cond_fn``)
+        is refused, and so are a protocol's conditions: a plant's units carry theirs.
     time_unit : str, optional
         Unit ``t_obs`` / ``t_span`` are expressed in; passed to ``plant.solve``.
     loss, sigma, priors, optimizer, laplace, check_finite :
@@ -1172,6 +1205,8 @@ def calibrate_plant(
         use_model_bounds=optimizer.use_model_bounds,
     )
 
+    if protocol is not None:
+        problem = _with_protocol(problem, plant, protocol)
     fm = _PlantForwardModel(
         plant=plant,
         observables=resolved_observables,

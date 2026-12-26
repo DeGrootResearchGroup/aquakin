@@ -59,6 +59,7 @@ from aquakin.integrate.discrete_adjoint import esdirk_adjoint_solve, esdirk_adjo
 from aquakin.integrate.events import (
     Event,
     SegmentSettings,
+    TimeSchedule,
     build_segment_solver,
     events_to_native_time,
     root_events_of,
@@ -66,7 +67,12 @@ from aquakin.integrate.events import (
     segment_signature,
 )
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
+from aquakin.integrate.run_protocol import Dose, as_events
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
+from aquakin.integrate.segmented_adjoint import (
+    refuse_undifferentiable_events,
+    segmented_adjoint_solve,
+)
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
@@ -390,6 +396,8 @@ def _window_events(self, events, t0, t1, time_factor, params):
         The events to locate, or ``None`` when there are none.
     """
     if events is not None:
+        if any(isinstance(ev, Dose) for ev in events):
+            events = as_events(events, _state_index(self))
         events = events_to_native_time(events, time_factor)
     _check_inlet_flows(self, t0, t1, params)
     warn_if_outside_records(self.influents, t0, t1, self.time_unit)
@@ -400,6 +408,29 @@ def _window_events(self, events, t0, t1, time_factor, params):
     if unit_events:
         events = (list(events) + unit_events) if events is not None else unit_events
     return events
+
+
+def _state_index(self) -> dict[str, int]:
+    """The flat plant state's entries by ``"<unit>.<state name>"``, which a
+    :class:`~aquakin.Dose` names."""
+    self._build_state_layout()
+    return {
+        f"{unit}.{name}": i
+        for unit, entries in self._named_positions().items()
+        for name, i in entries.items()
+    }
+
+
+def _stable_events(events, params, y0, *, gradient: str, balance: bool) -> bool:
+    """Whether an evented solve takes the segmented stable discrete adjoint: a
+    differentiated one, under the default ``diff``, whose events all have known
+    times. ``balance=True`` and a terminal event are kept on the solve that
+    differentiates through each segment."""
+    if gradient != "auto" or not any(is_traced(v) for v in (params, y0)):
+        return False
+    if not all(ev.is_time_event for ev in events):
+        refuse_undifferentiable_events(events, "A differentiated (or jitted) Plant.solve")
+    return not balance and not any(ev.terminal for ev in events)
 
 
 def input_sample_times(self) -> jnp.ndarray | None:
@@ -686,7 +717,9 @@ def solve(
     flux = flux_layout(self, t0, y0, params) if balance else None
     tolerances = dict(rtol=rtol, atol=atol_eff)
     report = _Report(_time_factor, time_unit, flux)
-    if events is not None:
+    if events is not None and not _stable_events(
+        events, params, y0, gradient=gradient, balance=balance
+    ):
         # (argument combinations validated above, before the concrete checks)
         return self._solve_with_events(
             *window,
@@ -703,7 +736,7 @@ def solve(
 
     if gradient == "auto":
         gradient = _auto_gradient(params, y0, event=event, adjoint=adjoint, dtmax=dtmax)
-    if gradient == "stable_adjoint":
+    if gradient == "stable_adjoint" or events is not None:
         _refuse_stable_balance(balance)
         return self._solve_stable_adjoint(
             *window,
@@ -716,6 +749,7 @@ def solve(
             event=event,
             adjoint_max_steps=stable_adjoint_step_budget(max_steps, adjoint_max_steps),
             adjoint_low_memory=adjoint_low_memory,
+            events=events,
             **common,
         )
 
@@ -1018,6 +1052,7 @@ def _solve_stable_adjoint(
     adjoint_low_memory,
     time_factor,
     time_unit,
+    events=None,
 ):
     """The cap-free reverse-mode discrete-adjoint solve (the internal ``"stable_adjoint"`` route).
 
@@ -1077,14 +1112,23 @@ def _solve_stable_adjoint(
             factormax=factormax,
             order=order,
             low_memory=adjoint_low_memory,
+            events=events,
         )
     if t_eval is None:
         ts = jnp.asarray([t1])
         ys = ys[None, :]
     else:
         ts = jnp.asarray(t_eval)
+    log = None
+    if events is not None:
+        schedule = TimeSchedule.of(events, t0, t1)
+        log = [
+            (t / time_factor, ev.name or "event")
+            for t, due in zip(schedule.edges, schedule.firing, strict=False)
+            for ev in due
+        ]
     return self._finalize_solution(
-        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit
+        ts, ys, params=params, time_factor=time_factor, time_unit=time_unit, events_log=log
     )
 
 
@@ -1558,7 +1602,9 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
     return _solve
 
 
-def _esdirk_stable_adjoint(self, y0, params, t0, t1, t_eval, *, cotangent=None, **options):
+def _esdirk_stable_adjoint(
+    self, y0, params, t0, t1, t_eval, *, cotangent=None, events=None, **options
+):
     """Cap-free reverse-mode plant solve with the cached recycle map hoisted
     out of the backward pass.
 
@@ -1602,6 +1648,10 @@ def _esdirk_stable_adjoint(self, y0, params, t0, t1, t_eval, *, cotangent=None, 
     if rmap is None:
         primal_rhs = None
 
+    if events is not None:
+        return segmented_adjoint_solve(
+            rhs, y0, params, (t0, t1), t_eval, events, primal_rhs=primal_rhs, **options
+        )
     fields: dict[str, Any] = dict(time_dependent=True, primal_rhs=primal_rhs, **options)
     if cotangent is None:
         return esdirk_adjoint_solve(rhs, y0, params, (t0, t1), t_eval, **fields)

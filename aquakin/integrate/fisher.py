@@ -66,6 +66,7 @@ from aquakin.integrate.calibration.problem import (
     check_t_obs,
 )
 from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.varying_conditions import VaryingConditions
 
 
 @dataclass(frozen=True)
@@ -726,9 +727,13 @@ class _FisherSetup:
         per_experiment = []
         for e, (src, rctr) in enumerate(zip(self.sources, self.reactors, strict=True)):
             conditions = (
-                tuple(sorted((n, atol_cache_key(v)) for n, v in rctr.conditions.fields.items()))
-                if isinstance(rctr, ConditionedReactor)
-                else None
+                None
+                if not isinstance(rctr, ConditionedReactor)
+                else rctr.conditions.content_key
+                if isinstance(rctr.conditions, VaryingConditions)
+                else tuple(
+                    sorted((n, atol_cache_key(v)) for n, v in rctr.conditions.fields.items())
+                )
             )
             keep = self.keep[e]
             per_experiment.append(

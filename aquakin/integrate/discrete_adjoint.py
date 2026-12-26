@@ -70,6 +70,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import (
     build_implicit_solver,
     build_step_controller,
@@ -102,6 +103,11 @@ _WHAT = (
 # ``build_step_controller`` (``aquakin.integrate._common``), the single source of
 # truth this forward pass and ``_run_diffeqsolve`` both use -- so the two paths'
 # per-step configuration cannot silently drift.
+
+
+def _float_or_traced(t):
+    """A concrete time as a ``float``; a traced one as it is."""
+    return t if is_traced(t) else float(t)
 
 
 class _SavedTrajectory(NamedTuple):
@@ -170,9 +176,10 @@ class _ForwardSolve:
     step_ts: Any = None
 
     @property
-    def t0(self) -> float:
-        """The start of the solve."""
-        return float(self.t_span[0])
+    def t0(self) -> Any:
+        """The start of the solve: a float, or a traced time for one segment of
+        :mod:`~aquakin.integrate.segmented_adjoint`."""
+        return _float_or_traced(self.t_span[0])
 
     def save_times(self, t_eval):
         """The save times: ``t_eval`` once checked, or the end time alone.
@@ -199,7 +206,7 @@ class _ForwardSolve:
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
             self.solver,
             self.t0,
-            float(self.t_span[1]),
+            _float_or_traced(self.t_span[1]),
             self.dt0,
             y0,
             args=params,

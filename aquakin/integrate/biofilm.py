@@ -1048,7 +1048,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
 
         if warmup and warmup > 0.0:
             seed = self.solve(
-                y0, params=params, t_span=(0.0, float(warmup)), conditions=active
+                y0, params=params, t_span=(0.0, float(warmup)), conditions=conditions
             ).profile[-1]
         else:
             seed = y0

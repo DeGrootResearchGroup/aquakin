@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 import jax.numpy as jnp
 
@@ -74,6 +75,7 @@ class SpatialConditions:
     """
 
     fields: dict[str, jnp.ndarray] = field(default_factory=dict)
+    varies_in_time: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         normalised: dict[str, jnp.ndarray] = {}
@@ -99,6 +101,10 @@ class SpatialConditions:
         if not self.fields:
             return 0
         return int(next(iter(self.fields.values())).shape[0])
+
+    def given_values(self) -> dict[str, jnp.ndarray]:
+        """The values given, by field, to check for a wrong scale."""
+        return self.fields
 
     @classmethod
     def uniform(cls, n_locations: int = 1, **kwargs: float) -> SpatialConditions:

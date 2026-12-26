@@ -142,6 +142,8 @@ from aquakin.integrate.sensitivity import SensitivityResult, sensitivity
 from aquakin.integrate.fit import FitResult, fit
 from aquakin.progress import Cancelled, Progress
 from aquakin.integrate.global_sensitivity import DGSMResult, dgsm
+from aquakin.integrate.run_protocol import Dose, RunProtocol
+from aquakin.integrate.varying_conditions import VaryingConditions
 from aquakin.integrate.events import Event, EventedResult, solve_with_events
 from aquakin.integrate.design import Constraint, OptimizeResult, optimize_design
 from aquakin.integrate.monte_carlo import MonteCarloResult, monte_carlo
@@ -312,6 +314,7 @@ __all__ = [
     "DesignConfig",
     "DifferentiationConfig",
     "DispersedFlowReactor",
+    "Dose",
     "EigenDirection",
     "EvaluationSettings",
     "Event",
@@ -364,6 +367,7 @@ __all__ = [
     "RateFunction",
     "RatioSplitter",
     "ResultsError",
+    "RunProtocol",
     "SamplerConfig",
     "SavedResults",
     "ScenarioComparison",
@@ -392,6 +396,7 @@ __all__ = [
     "UnitsError",
     "UnknownPortError",
     "UnknownUnitError",
+    "VaryingConditions",
     "WiringError",
     "aeration_energy",
     "aic",
