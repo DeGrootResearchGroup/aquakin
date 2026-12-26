@@ -291,8 +291,7 @@ class EvaluationSettings:
     grid_factor : float, optional
         Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint is
         reported: the energy's, and that of the N₂O the tanks strip where their
-        ``Aeration`` strips it (``direct_n2o`` is ``None``, with a note, where
-        none is counted).
+        ``Aeration`` strips it (``direct_n2o`` is ``None`` where none is counted).
     do_saturation : float
         The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
     roles : dict, optional

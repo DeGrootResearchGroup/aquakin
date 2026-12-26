@@ -15,7 +15,6 @@ FIXTURE = "tests/fixtures/stripped_gas_model.yaml"
 V, Q, KLA, RATIO, GRID, PRICE = 1000.0, 2000.0, 120.0, 0.9, 0.1, 0.05
 #: kg CO₂e per kg N₂O-N: the molar masses of N₂O and N₂, and the AR6 warming potential.
 PER_KG_N = 44.0 / 28.0 * 273.0
-NO_STATE = "carbon: direct N2O not counted: the model has no dissolved N2O (a species named SN2O)"
 
 
 @pytest.fixture(scope="module")
@@ -120,20 +119,20 @@ def test_a_model_without_n2o_is_not_counted(asm1):
     plant.add_influent("feed", asm1.influent({"SS": 60.0, "SNH": 25.0}, Q=Q), to="t.in")
     _, ev = evaluate(plant, days=0.2)
     assert ev.carbon.direct_n2o is None
-    assert carbon_notes(ev) == [NO_STATE]
+    assert carbon_notes(ev) == []  # the report says it; there is no N2O to leave out
     assert "Direct N2O" in str(ev.carbon) and "not counted" in str(ev.carbon)
     assert "N2O direct (kgCO2e/d)" not in ev.carbon.kpis()
     assert "carbon.direct_n2o" not in evaluation_figures(ev)[0]
 
 
-def test_a_models_n2o_under_another_name_is_not_said_to_be_absent(toy, request, tmp_path):
-    """The figure looks for ``SN2O``; the note says so rather than that none is made."""
+def test_n2o_under_another_name_is_not_counted_and_not_reported_as_zero(toy, request, tmp_path):
+    """The figure looks for ``SN2O``."""
     path = tmp_path / "renamed.yaml"
     path.write_text((request.config.rootpath / FIXTURE).read_text().replace("SN2O", "S_N2O"))
     model = aquakin.load_model_from_file(path)
     plant = tanks(model, [Aeration(kla=KLA, stripped={"S_N2O": RATIO})], n2o="S_N2O")
     _, ev = evaluate(plant, days=0.1)
-    assert ev.carbon.direct_n2o is None and carbon_notes(ev) == [NO_STATE]
+    assert ev.carbon.direct_n2o is None and "not counted" in str(ev.carbon)
 
 
 def test_an_sbrs_aerated_phase_is_counted_at_its_volume(asm3_2step_n2o):

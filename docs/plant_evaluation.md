@@ -205,8 +205,12 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 The N₂O counts where the model holds it (`SN2O`) and the tank's `Aeration` strips
 it (`stripped={"SN2O": 1.0}`), as kg N₂O-N/d in `ev.carbon.direct_n2o`; its CO₂
 equivalent is for the gas, 44/28 of that. Otherwise, as on this ASM1 plant,
-`direct_n2o` is `None`, and a note says why. N₂O that leaves dissolved in the
-effluent is not counted.
+`direct_n2o` is `None` and the breakdown says "not counted"; a note names a tank
+that holds N₂O and does not strip it. N₂O that leaves dissolved in the effluent
+is not counted. On an N₂O model this figure can outweigh the energy's many times
+over, and at the shipped constants it is uncalibrated for a mainstream plant:
+[fit them to the plant's own data](model_catalog.md) before using it, and compare
+the emission with the influent nitrogen, the share measured plants report.
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)

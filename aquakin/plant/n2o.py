@@ -123,16 +123,14 @@ def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[st
     emission : float or None
         kg N₂O-N/d, ``None`` when no tank strips the gas.
     notes : list of str
-        What is not counted, and why.
+        What a model that holds N₂O leaves uncounted, and why. Empty for a model
+        without the species :data:`_N2O_SPECIES`, which has none to leave out.
     """
     making = [
         n for n in mixed_reactors(plant) if _N2O_SPECIES in plant.units[n].model.species_index
     ]
     if not making:
-        return None, [
-            f"carbon: direct N2O not counted: the model has no dissolved N2O "
-            f"(a species named {_N2O_SPECIES})"
-        ]
+        return None, []
     stripping = [n for n in making if _N2O_SPECIES in plant.units[n].stripped_gases]
     held = [n for n in making if n in aerated and n not in stripping]
     notes = []
