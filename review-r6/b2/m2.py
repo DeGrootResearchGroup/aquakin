@@ -1,0 +1,30 @@
+from mc import *
+import shutil
+S=str(W/"bsm2/studies/short"); H=str(W/"hr/studies/a"); T=str(W/"tb/studies/excel")
+async def f(call,wait):
+    for c in (["cod"],["TN"],["COD","O2"],["Fe"],["S"],["charge"]): 
+        r=await call("mass_balance",path=S,components=c,_q=True); print(c,(r if isinstance(r,str) else {k:(v["inflow"],v["closed"],v["notes"]) for k,v in r["components"].items()}))
+    await call("query_results",path=S,table="measured",columns=["effluent.SNH"],t=[30,31])
+    await call("query_results",path=S,table="measured",columns=["effluent.*"],stats=True)
+    await call("query_results",path=S,table="states/settler",columns=["settler.layer1*"],t=[30,30.5])
+    await call("query_results",path=S,table="stream:influent",columns=["influent.SNH"],t=[30,31])
+    await call("query_results",path=S,table="streams",columns=["influent.SNH","influent.Q"],every=24)
+    await call("chart",path=S,streams=["effluent","influent"],channels=["SNH"],limit=4)
+    await call("chart",path=S,streams=["digester.effluent"],channels=["T","COD"],t=[30,40])
+    await call("compare",paths=[S,H],stream="effluent",channel="SNH")
+    shutil.rmtree(W/"cmp",ignore_errors=True); 
+    await call("compare",paths=[H,T],stream="eff",channel="SS",limit=20)
+    await call("compare",paths=[H,T],stream="eff",channel="Q")
+    await call("compare",paths=[H,T],stream="feed",channel="Q")
+    await call("characterize_influent",lab={"total_cod":400,"tkn":40,"ammonia":28,"alkalinity":250},name="asm1",_n=2500)
+    await call("characterize_influent",lab={"total_cod":400,"tkn":40,"ammonia":28,"filtered_cod":150,"flocculated_filtered_cod":180},name="asm1",_n=900)
+    await call("check_model",name="asm1",_n=700); await call("check_model",name="adm1",_n=900)
+    await call("describe_unit_kind",kind="cstr",_n=1500)
+    await call("check_unit",kind="cstr",settings={"model":"asm1","volume":1000,"input_port_names":["in"],"conditions":{"T":20}})
+    await call("check_unit",kind="cstr",settings={"model":"asm1","volume":1000,"input_port_names":["in"],"aeration":{"kla":240}})
+    await call("preview_table",path=str(W/"hr/studies/a/w.csv"),flowsheet=str(W/"hr/flowsheet.yaml"),_n=1500)
+    await call("run_python",project=str(W/"hr"),code="import aquakin\nfrom aquakin.plant import Plant\np=Plant.from_spec('flowsheet.yaml')\nprint(float(p.outputs_at(0.0,p.steady_state().state)[('tank','out')].C[1]))\nopen('x.txt','w').write('a')")
+    await call("read_doc_page",page="plants",section="Mass balance",_n=700)
+    await call("describe_model",name="wats_sewer",_n=400)
+    await call("study_choices",flowsheet=str(W/"hr/flowsheet.yaml"),_n=900)
+run(f)

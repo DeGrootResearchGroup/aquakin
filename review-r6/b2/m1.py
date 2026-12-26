@@ -1,0 +1,21 @@
+from mc import *
+import shutil
+async def f(call,wait):
+    for n in ("bsm1","bsm2"): shutil.rmtree(W/n,ignore_errors=True)
+    await call("new_project",folder=str(W/"bsm1"),template="bsm1")
+    await call("new_project",folder=str(W/"bsm2"),template="bsm2")
+    await call("list_studies",project=str(W/"bsm2"))
+    await call("list_models",_n=600)
+    await call("describe_model",name="asm1",_n=6000)
+    await call("check_flowsheet",path=str(W/"bsm2/flowsheet.yaml"),_n=3000)
+    await call("study_choices",flowsheet=str(W/"bsm2/flowsheet.yaml"),_n=3500)
+    await call("search_docs",query="mass balance digester",_n=1500)
+    await call("search_docs",query="time_unit of influent table",_n=1500)
+    await call("list_doc_pages",_n=2500)
+    await call("describe_api",name="Plant.solve",_n=800)
+    await call("describe_api",name="calibrate",_n=300)
+    await call("list_api",module="aquakin.plant",_n=300)
+    await call("estimate_results",path=str(W/"bsm2/studies/dry_weather"))
+    await call("run_study",path=str(W/"bsm2/studies/steady")); await wait(str(W/"bsm2/studies/steady"))
+    r=await call("study_results",path=str(W/"bsm2/studies/steady"),_n=9000)
+run(f)

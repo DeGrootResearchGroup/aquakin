@@ -1,0 +1,11 @@
+const L=require('../c/lib.js'),fs=require('fs');(async()=>{const h=await L.start(L.C+'/tpl/tank','c2mx');const {pg}=h;try{
+await h.unit('feed'); const tb=pg.locator('.ak-species-table'); await tb.getByLabel('SNH',{exact:true}).fill('30 + 5*sin(2*pi*t)'); await tb.getByLabel('XS',{exact:true}).fill(''); await tb.getByPlaceholder('Filter species').fill('SAL'); await pg.waitForTimeout(200); await tb.getByLabel('SALK',{exact:true}).fill('6'); await h.btn('Apply changes').click(); await h.idle(); await h.btn('Save').click(); await h.idle(); console.log(h.file().match(/ composition:[\s\S]*?constants/)[0]);
+await h.tab('Model'); await pg.waitForTimeout(3000);
+await pg.getByRole('button',{name:'Matrix',exact:true}).click(); await pg.waitForTimeout(800); const dlg=pg.locator('.v-dialog').last();
+const rows=dlg.locator('tbody tr'); console.log('row0', await rows.nth(0).locator('input').evaluateAll(x=>x.map(i=>i.value)));
+const sp=['SI','SS','XI','XS','XB_H','XB_A','XP','SO','SNO','SNH','SND','XND','SALK'];
+const cell=(r,s)=>rows.nth(r).locator('input').nth(sp.indexOf(s));
+await cell(0,'SNO').fill('-0.5'); await cell(0,'SNO').blur(); await cell(1,'SALK').fill(''); await cell(1,'SALK').blur(); await cell(4,'XP').fill('f_P/2'); await cell(4,'XP').blur(); await h.idle(); console.log('row0', await rows.nth(0).locator('input').evaluateAll(x=>x.map(i=>i.value))); console.log('errors',await h.st('model_errors'),await h.st('model_valid'));
+await dlg.getByRole('button',{name:'Values'}).click(); await pg.waitForTimeout(600); console.log('Values view after unsaved edits:',(await dlg.locator('tbody tr').nth(0).innerText()).replace(/\s+/g,' '), '| note:', (await dlg.innerText()).split('reaction')[0].replace(/\s+/g,' '));
+await dlg.getByRole('button',{name:'Apply',exact:true}).click(); await pg.waitForTimeout(3500); const d2=pg.locator('.v-dialog').last(); console.log((await d2.innerText()).replace(/\s+/g,' ').slice(0,500)); await d2.getByRole('button',{name:/^Save/}).last().click(); await h.idle(); await pg.waitForTimeout(1500); console.log(await h.msg()); console.log(fs.readdirSync(h.d+'/models').map(f=>fs.readFileSync(h.d+'/models/'+f,'utf8')).join('---'));
+}catch(x){console.log('ERR',x.message);await h.shot('../c2/err')}await h.stop()})()
