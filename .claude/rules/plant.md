@@ -19,6 +19,7 @@ it on demand when a change elsewhere touches the topic):
 | Rule | Loads for | Covers |
 |---|---|---|
 | `plant-solve.md` | `plant.py`, `dynamic_solve.py`, `steady_solve.py`, `recycle.py`, `colored.py`, `solve_cache.py`, `steady.py` | the coloured Jacobian, the parameter-slice and compiled-solve caches, recycle resolution and the cached recycle / flow maps |
+| `plant-edits.md` | `plant.py`, `compiled.py`, `solved_plant.py`, `solve_cache.py`, `derived.py` | editing a plant, `Plant.compile`, what a solution holds |
 | `plant-analysis.md` | `calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | `Plant.calibrate`, Fisher / profile / sensor ranking, measured channels and measure expressions |
 | `plant-audits.md` | `units_check.py`, `balance.py`, `metrics.py` | `plant.check_units()` and `plant.mass_balance()` |
 | `plant-ifas.md` | `ifas.py`, `integrate/biofilm*.py`, `integrate/finite_volume.py` | the IFAS / MBBR biofilm unit |
@@ -29,9 +30,8 @@ it on demand when a change elsewhere touches the topic):
 
 Each list is a contract, so a rename shows every module it touches: add a name with its first use, remove it with its last.
 
-- **Take every private name of `aquakin.integrate` from `integrate/seam.py`**,
-  never its defining module, even inside a function body
-  (`tests/unit/test_integrate_seam.py`). Public names come from their own modules.
+- **Take every private name of `aquakin.integrate` from `integrate/seam.py`**, never its defining module, even
+  inside a function body (`tests/unit/test_integrate_seam.py`). Public names come from their own modules.
 - **List each private `Plant` member another module reaches (`plant._x`, `self.plant._x`) under that module in
   `plant/internals.py`** (`tests/unit/test_plant_internals.py`); bound modules' `self._x` are exempt.
 - **Pad a plant's `params` with `plant._coerce_params(params)`, never `jnp.asarray(params)`**, outside `plant.py`: a
@@ -142,12 +142,12 @@ optional hooks); these are the invariants around it.
 - **`plant.activated_sludge_reactors()` is the one definition of "the AS reactors"** (warm start, sizing, evaluation).
 - **Streams are recomputed from saved states, never stored in the solution.** `plant.stream`, `plant.outputs_at`,
   `plant.derivative` and the RHS all go through the one `_resolve_streams`, vectorized over the saved times and
-  cached on the solution (`Plant._cached_streams`); do not add a per-stream or per-time loop.
+  cached on the solution (`Plant._stream_sweep`); do not add a per-stream or per-time loop.
 - **A solution is read at the parameters it was solved with**: every solve (and restore) stores its full vector as
   `PlantSolution.params`, and a reader of a solution resolves `params` through `solution_parameters.solution_parameters`,
   never `plant.default_parameters()`. A test reading states at other parameters builds a `PlantSolution` without `params`.
-- **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
-  never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
+- **A result built from a solution takes that solution's `time_unit`, never the model's**: pass `_requested_time_unit`, and to
+  a `StreamSeries` also `_flow_time_unit=plant.time_unit`, for its flow (#1990; `tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
   `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
   guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.

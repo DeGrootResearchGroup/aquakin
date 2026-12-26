@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from aquakin.core.model import CompiledModel
@@ -48,12 +49,12 @@ def solved_copy(plant: Plant) -> Plant:
     Raises
     ------
     WiringError
-        If a unit cannot be copied (:func:`_unit_copy`).
+        If a unit cannot be copied (:func:`deep_copy_unit`).
     """
     cache = plant._solve_cache
     held = cache.solved_copy
     if held is None:
-        held = cache.solved_copy = _copy_plant(plant)
+        held = cache.solved_copy = copy_plant(plant, _unit_copy)
     return held
 
 
@@ -93,10 +94,23 @@ def solved_plant(plant, solution):
     return held
 
 
-def _copy_plant(plant: Plant) -> Plant:
+def copy_plant(plant: Plant, copy_unit: Callable) -> Plant:
+    """A copy of ``plant`` that no edit of it reaches, its units copied by ``copy_unit``.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, its layouts and clock settled.
+    copy_unit : callable
+        ``copy_unit(name, unit)`` returning the copy's own unit.
+
+    Returns
+    -------
+    Plant
+    """
     out = copy.copy(plant)
     out._copied_from = plant
-    out.units = {name: _unit_copy(name, unit) for name, unit in plant.units.items()}
+    out.units = {name: copy_unit(name, unit) for name, unit in plant.units.items()}
     out.connections = [
         dataclasses.replace(c, translator=detach(c.translator)) for c in plant.connections
     ]
@@ -113,7 +127,10 @@ def _copy_plant(plant: Plant) -> Plant:
     out._insertion_order = list(plant._insertion_order)
     out._unit_order = list(plant._unit_order)
     out._derived_units = set(plant._derived_units)
-    out._unit_groups = dict(plant._unit_groups)
+    out._unit_groups = {
+        name: dataclasses.replace(placed, group=_unit_copy(name, placed.group))
+        for name, placed in plant._unit_groups.items()
+    }
     out._parameter_defaults = dict(plant._parameter_defaults)
     # Its own programs and patterns, and the verdicts the solve reached, which
     # say whether a reconstruction may reuse the recycle maps.
@@ -134,11 +151,24 @@ def _unit_copy(name: str, unit):
     """A copy of a unit that no edit of the original reaches.
 
     A dataclass unit has its settings copied (:func:`~aquakin.plant.derived.detach`).
-    Any other unit is copied deeply, its models shared. A unit is never shared
-    instead: an edit of it would then change what its old solutions read.
+    Any other unit is copied deeply (:func:`deep_copy_unit`).
     """
     if dataclasses.is_dataclass(unit):
         return detach(unit)
+    return deep_copy_unit(name, unit)
+
+
+def deep_copy_unit(name: str, unit):
+    """A deep copy of a unit that is not a dataclass, its models shared.
+
+    A unit that cannot be copied is refused, never shared instead: an edit of it
+    would then reach the copy.
+
+    Raises
+    ------
+    WiringError
+        If the unit cannot be copied.
+    """
     models = {id(v): v for v in vars(unit).values() if isinstance(v, CompiledModel)}
     try:
         return copy.deepcopy(unit, models)

@@ -95,6 +95,7 @@ share by-name accessors: `C_named`, `C_named_many`, `final_named`, `final`,
 | Select a temperature model | `AlgebraicTemperature`, `HeatBalanceTemperature` (both `TemperatureModel`s) |
 | Configure aeration | `Aeration`, `AerationSystem` |
 | Translate state between models (ASM↔ADM) | `StateTranslator`, `IdentityTranslator`, `UnitScalingTranslator`, `aquakin.plant.ParameterizedTranslator`, `aquakin.plant.ASM1toADM1`, `aquakin.plant.ADM1toASM1` |
+| Fix a plant's structure, so no later edit reaches what you solve with it | `Plant.compile` → `aquakin.plant.CompiledPlant` |
 | Run to steady state | `Plant.steady_state`, `Plant.run_to_steady_state`, `aquakin.plant.solve_steady_state` → `aquakin.plant.SteadyStateResult` |
 | Report progress from a long solve, or cancel it | `Progress`, `Cancelled` |
 

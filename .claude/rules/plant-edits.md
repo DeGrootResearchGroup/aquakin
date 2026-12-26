@@ -1,0 +1,40 @@
+---
+paths:
+  - "aquakin/plant/plant.py"
+  - "aquakin/plant/compiled.py"
+  - "aquakin/plant/solved_plant.py"
+  - "aquakin/plant/solve_cache.py"
+  - "aquakin/plant/derived.py"
+  - "aquakin/plant/engine.py"
+  - "aquakin/plant/addressing.py"
+  - "aquakin/plant/stream_reading.py"
+---
+
+# Rules — an edited plant, a solved one and a compiled one (`aquakin/plant/`)
+
+A `Plant` can be edited at any time; its solutions and a `CompiledPlant` must not
+follow. The caches themselves: `.claude/rules/plant-solve.md`.
+
+- **Every solve finds the edits made since the last one**: `check_structure` (connections, temperature
+  model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
+  `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them **and in
+  `solve_cache.plant_inputs`**, the one record `Plant.compile` compares.
+- **Keep state derived from a setting in private fields read through `derived.derived`**, never set once in
+  `__post_init__`. A slot is named `_<what>_memo`: `compiled._is_library_state` tells it by that from an
+  attribute a user added, which compiling refuses.
+- **A setting object's private field is not compared** (`derived.settings`): an SBR writes its settling
+  model's mask at every use, and comparing it recompiled the plant at every solve.
+- **A plain object of a user's class** (a translator) is compared by its public attributes and copied like a
+  mutable dataclass (`derived.is_plain_object`). A unit's rebuilt settings and public attributes are
+  compared by `derived.same_value`, which counts what it cannot compare as different: refuse, never guess.
+- **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
+- **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
+  solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
+  `detach` must copy. A new mutable `Plant` attribute is copied in `solved_plant.copy_plant`, or stated to
+  be shared, and given to `CompiledPlant.__init__`.
+- **The plant's behaviour is functions taking the plant** (`engine.py`, `addressing.py`,
+  `stream_reading.py`, the solve modules), bound onto both `Plant` and `CompiledPlant`. A new method that
+  does not edit the plant is bound onto both; a test compares the two lists.
+- **`CompiledPlant` never changes**: its layout builders and `_settle_inputs` only check that
+  (`_refuse_edits`). Its programs, patterns and verdicts are caches and may be dropped, never
+  invalidated by an edit.

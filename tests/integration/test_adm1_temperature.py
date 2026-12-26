@@ -129,7 +129,7 @@ def lone_digester(adm1):
 
 @pytest.mark.parametrize("T", [293.15, 308.15, 328.15])
 def test_reported_biogas_is_the_gas_the_model_vents_at_T(adm1, lone_digester, T):
-    """``digester_gas`` reports Q = k_P (P_gas - P_atm) P_gas / P_atm with the
+    """``digester_gas`` reports Q = k_P max(0, P_gas - P_atm) P_gas / P_atm with the
     headspace pressure at the digester's temperature (partial pressures R T S_gas
     and the water vapour at T). Where the headspace is above atmospheric, that
     P_gas is also the one the model's own CH4 outflow rate,
@@ -145,7 +145,7 @@ def test_reported_biogas_is_the_gas_the_model_vents_at_T(adm1, lone_digester, T)
     P_gas = (RT * (s["S_gas_h2"] / 16 + s["S_gas_ch4"] / 64 + s["S_gas_co2"])
              + pv["p_h2o"] * math.exp(5290 * (1 / T_REF - 1 / T)))
     assert float(gas.p_ch4[0]) == pytest.approx(RT / 64 * s["S_gas_ch4"], rel=1e-12)
-    expected_Q = pv["k_P"] * (P_gas - pv["P_atm"]) * P_gas / pv["P_atm"]
+    expected_Q = pv["k_P"] * max(0.0, P_gas - pv["P_atm"]) * P_gas / pv["P_atm"]
     assert float(gas.Q[0]) == pytest.approx(expected_Q, rel=1e-9)
     cond = dict(adm1.default_conditions().with_(T=T).fields)
     rate = float(adm1.rates(state, kinetic, cond, 0)[adm1.reaction_names.index("gas_outflow_ch4")])

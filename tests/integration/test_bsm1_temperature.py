@@ -133,6 +133,10 @@ def test_plain_asm1_warns_once_when_the_influent_carries_a_temperature(how):
     assert warning.filename == __file__
     # Warned about, not corrected: the plant is as it was asked for.
     assert plant.units["tank5"].conditions == {"T": 293.15}
+    # A compiled plant holds the same constants, so it says the same.
+    (compiled,) = _temperature_warnings(lambda: SOLVES[how](plant.compile()))
+    assert str(compiled.message) == str(warning.message)
+    assert compiled.filename == __file__
 
 
 @pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])

@@ -10,6 +10,7 @@ from __future__ import annotations
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
+from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
 from aquakin.plant.wiring import is_tap, wiring_errors
 
 
@@ -96,3 +97,52 @@ def check(
             + "\n".join(f"  {i}" for i in result.unit_errors)
         )
     return result
+
+
+def check_units(self, *, include_models: bool = True) -> PlantUnitsReport:
+    """Audit the plant's declared units for consistency, before solving.
+
+    The plant integrates every unit against one clock (:attr:`time_unit`),
+    converting each model's rates, each influent's times and flows and the
+    unit operations' built-in time constants to it, but it passes stream
+    concentrations between units unconverted, so a concentration mismatch
+    is silent. This compares the units the plant's parts *declare*:
+
+    - on a plant created without ``time_unit`` (deprecated), every kinetic
+      model's time unit (:attr:`CompiledModel.time_unit`), which must
+      agree, and a warning for a model whose time unit cannot be inferred;
+    - species whose concentration basis a unit's constants fix (e.g. a
+      settler's ``g/m3`` settling parameters) against the model's units;
+    - each model's rate-expression check (:meth:`CompiledModel.check_units`)
+      and a ``T`` condition with no temperature unit, as warnings.
+
+    Comparisons are scale-aware (``mg/L`` matches ``g/m3``; ``kg/m3`` does
+    not). Blank or unparseable units are skipped. Models that disagree on a
+    plant without ``time_unit`` also make :meth:`solve` raise
+    :class:`UnitsError`; everything else here is reported, not raised.
+    :meth:`check` includes this report.
+
+    Parameters
+    ----------
+    include_models : bool, default True
+        Also report each model's rate-expression findings as warnings.
+        Each model gets the full check, at the defaults of
+        :meth:`CompiledModel.check_units` (root and stoichiometry checks
+        on, acknowledged findings left out): a plant audit runs every
+        check, and a model's ``units_acknowledged:`` entries are how to
+        silence a finding. For its other options, call
+        ``model.check_units(...)`` on the model itself.
+
+    Returns
+    -------
+    PlantUnitsReport
+        ``errors`` / ``warnings`` lists of :class:`PlantUnitIssue`, ``ok``,
+        the plant ``time_unit`` and a ``summary()``.
+
+    Examples
+    --------
+    >>> plant = build_bsm2()
+    >>> print(plant.check_units().summary())
+    Plant units: OK (time unit: d)
+    """
+    return check_plant_units(self, include_models=include_models)
