@@ -142,7 +142,8 @@ def design_criterion(
         ``"modified_E"`` (condition number, smaller is better).
     subset : list of str, optional
         Score only the information about these quantities, treating the others
-        as nuisance parameters (the Schur complement). Needs names: from the
+        as nuisance parameters (the Schur complement). A nuisance the data do
+        not determine takes nothing from them. Needs names: from the
         ``FisherInformation``, or ``names=`` for a bare matrix.
     names : list of str, optional
         Row names of a bare matrix, for ``subset``.
