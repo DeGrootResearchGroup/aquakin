@@ -108,11 +108,13 @@ report("continuous, kLa 4/d", last_day(continuous, startup))
 
 # Then 120 days of each cycle from that state. The tank's state is the same
 # whatever drives its aeration (the controller is stateless), so the start-up
-# state seeds the cycling plant directly.
+# state seeds the cycling plant directly. The last day is saved every 1.5 min, so
+# that the oxygen of a 6 min pulse is seen.
 for kla_on, on in ((16.0, 0.25), (40.0, 0.10)):
     plant = build((kla_on, on))
     sol = plant.solve(
-        t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 97), y0=warm,
+        t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 961),
+        y0=warm,
         integrator=aquakin.IntegratorConfig(max_steps=2_000_000),
     )
     report(f"kLa {kla_on:.0f}/d, {100 * on:.0f} % of each hour", last_day(plant, sol))

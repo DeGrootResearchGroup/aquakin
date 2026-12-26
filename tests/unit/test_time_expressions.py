@@ -476,6 +476,8 @@ def _occurrences(f, end, values=None):
         # Two calls of one period, and a step that never crosses zero in it.
         ("step(mod(t, 3) + mod(t + 1, 3) - 2)", [0, 0.5, 2, 3, 3.5, 5, 6]),
         ("step(mod(t, 3) + 1)", [0, 3, 6]),
+        # Two calls that jump together.
+        ("step(mod(t, 3) + mod(t, 3) - 2)", [0, 1, 3, 4, 6]),
         # A line until t = 27, which it was taken for: only t = 5 was found.
         ("step(mod(t, 27) - 5)", [0, 5]),
     ],

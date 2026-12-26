@@ -177,7 +177,7 @@ def intermittent_last_day():
     warm = sol.state[-1]
     for cycle in ((16.0, 0.25), (40.0, 0.10)):
         cyc, _ = _pna_plant(cycle=cycle)
-        s = cyc.solve(t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 97), y0=warm,
+        s = cyc.solve(t_span=(0.0, 120.0), t_eval=jnp.linspace(119.0, 120.0, 961), y0=warm,
                       integrator=aquakin.IntegratorConfig(max_steps=2_000_000))
         out[cycle] = _last_day(cyc, s)
     return out

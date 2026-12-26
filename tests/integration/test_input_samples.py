@@ -406,14 +406,26 @@ def test_a_short_interval_of_a_clarifier_schedule_is_not_stepped_over(asm1):
 # slowest rate is 0.2 / s, so e^-20), so 5 s after the pulse at 300 s it holds
 # what one pulse alone gives.
 
-_REPEATED = ["step(2 - mod(t, 100))", "1 - step(mod(t, 100) - 2)", "floor(t/100) - floor((t - 2)/100)"]
+_REPEATED = [
+    "step(2 - mod(t, 100))",
+    "1 - step(mod(t, 100) - 2)",
+    "floor(t/100) - floor((t - 2)/100)",
+    "step(t - 250)*step(2 - mod(t, 100))",  # with a switch that happens once
+]
 
 
 @pytest.mark.parametrize("text", _REPEATED)
 @pytest.mark.parametrize(
     "route",
-    [{}, {"forward_fast": True}, {"events": [aquakin.Event(at_times=[350.0])]}],
-    ids=["diffrax", "forward_fast", "events"],
+    [
+        {},
+        {"forward_fast": True},
+        {"events": [aquakin.Event(at_times=[350.0])]},
+        # Order 5 lands on the save times too. Its larger steps leave an error near
+        # 1e-4 at a jump at the default rtol, which falls with it.
+        {"integrator": aquakin.IntegratorConfig(order=5, rtol=1e-8)},
+    ],
+    ids=["diffrax", "forward_fast", "events", "order5"],
 )
 def test_a_repeating_pulse_is_not_stepped_over(simple_model, route, text):
     """Only a ``step`` on a straight line in ``t`` was found before a solve, so a
