@@ -404,3 +404,21 @@ def test_period_statistics_are_stepped_and_only_a_worst_period_is_shaded(day):
     assert largest.description.startswith("0.25 d mean, the largest: ")
     assert len(largest.spans) == 1 and q90.spans == ()
     assert q90.description.startswith("90th percentile of the 0.25 d means: ")
+
+
+def test_a_compliance_chart_steps_over_whole_periods_with_saves_off_the_edges():
+    """Saves every 7 days and a 30-day period: the period means are drawn from
+    each period's start to its end (days 0, 30, 60), not from its first save
+    to its last, at the means the evaluation judges (#2000)."""
+    from aquakin.plant import Limit
+    from aquakin.plant.charts import limit_chart
+
+    t = np.arange(0.0, 64.0, 7.0)
+    c = 3.0 + 0.5 * t
+    spec = limit_chart(t, np.full(t.shape, 100.0), c, "g/m3", 1.0, Limit("effluent", "TN", 20.0, period=30.0), "d")
+    steps = next(s for s in spec.series if s.label == "period means")
+    np.testing.assert_array_equal(steps.x, [0.0, 30.0, 30.0, 60.0])
+    np.testing.assert_allclose(steps.y, [10.5, 10.5, 25.5, 25.5], rtol=1e-12)
+    (span,) = spec.spans
+    assert (span.start, span.end) == (30.0, 60.0)
+    assert spec.description.endswith("25.5 g/m3 against 20, exceeded")

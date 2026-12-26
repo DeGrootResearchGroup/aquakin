@@ -5,7 +5,7 @@ integral every time average in ``aquakin.plant.metrics`` uses."""
 import numpy as np
 import pytest
 
-from aquakin.plant.performance import Limit, _load_unit, check_limit
+from aquakin.plant.performance import Limit, _load_unit, check_limit, limit_periods
 
 DAYS = np.arange(0.0, 61.0)  # two 30-day periods, one sample a day
 FLOW = 1000.0  # m³/d: a plant's flow, so the division guard EPS_Q is far below the tolerances
@@ -139,3 +139,109 @@ def test_a_limit_that_cannot_be_checked_is_refused(kwargs, message):
 )
 def test_a_load_is_in_kilograms_where_the_concentration_is_in_grams(unit, expected):
     assert _load_unit(unit, "d") == expected
+
+
+# --- a period is averaged whole, its edges included (#2000) -----------------
+
+#: ``C = A + B t`` on a constant flow: linear between any saves, so the
+#: trapezoid is exact wherever the saves fall, and a period's mean is the value
+#: at its midpoint.
+A, B = 3.0, 0.5
+
+
+def _linear_mean(start, end):
+    return A + B * (start + end) / 2.0
+
+
+def _means(t, period, basis="mean", **kwargs):
+    q = np.full(t.shape, FLOW)
+    return limit_periods(t, q, A + B * t, Limit("effluent", "TN", 1e9, period=period, basis=basis), **kwargs)
+
+
+def test_hourly_periods_keep_both_edge_saves_that_rounding_would_drop():
+    """Hourly saves over 14 days (``linspace(0, 14, 337)``) with a one-hour
+    period: each period's edges are saves only up to rounding, and 69 of the
+    336 periods once kept one of the two, averaging a single sample. Every
+    period now averages over the whole hour."""
+    t = np.linspace(0.0, 14.0, 337)
+    periods = _means(t, 1.0 / 24.0)
+    starts = np.arange(336) / 24.0
+    np.testing.assert_allclose(periods.means, _linear_mean(starts, starts + 1.0 / 24.0), rtol=1e-12)
+    assert periods.bounds.shape == (336, 2)
+
+
+def test_saves_off_the_edges_leave_no_time_out():
+    """A save every 7 days and a 30-day period: days 28 to 30 belonged to
+    neither period's saves. Each period's mean is now over its whole 30 days,
+    the edges interpolated between the saves either side."""
+    t = np.arange(0.0, 64.0, 7.0)  # 0, 7, ..., 63
+    periods = _means(t, 30.0)
+    np.testing.assert_allclose(periods.means, [_linear_mean(0, 30), _linear_mean(30, 60)], rtol=1e-12)
+    np.testing.assert_array_equal(periods.bounds, [[0.0, 30.0], [30.0, 60.0]])
+
+
+def test_a_save_just_inside_or_outside_an_edge_moves_the_mean_by_its_offset_only():
+    """A save a hair off an edge is one more point of the same straight line:
+    the mean stays the closed form, where a dropped save once changed it."""
+    for nudge in (-1e-9, 0.0, 1e-9):
+        t = np.array([0.0, 10.0 + nudge, 20.0, 30.0 + nudge, 40.0])
+        periods = _means(t, 10.0)
+        np.testing.assert_allclose(periods.means, _linear_mean(np.arange(4) * 10.0, np.arange(1, 5) * 10.0),
+                                   rtol=1e-12)  # fmt: skip
+
+
+def test_a_period_without_a_save_is_the_interpolated_mean():
+    """Saves every 7 days and a one-day period: most periods hold no save. Each
+    is the mean of the series interpolated between the saves either side,
+    where it once stopped with an ``IndexError``."""
+    t = np.arange(0.0, 15.0, 7.0)  # 0, 7, 14
+    periods = _means(t, 1.0)
+    starts = np.arange(14.0)
+    np.testing.assert_allclose(periods.means, _linear_mean(starts, starts + 1.0), rtol=1e-12)
+
+
+def test_a_load_period_is_averaged_whole_too():
+    """A load limit averages the mass flow ``Q·C`` over each whole period, in
+    the load's unit."""
+    t = np.arange(0.0, 64.0, 7.0)
+    periods = _means(t, 30.0, basis="load", load_scale=1e-3)
+    expected = FLOW * np.array([_linear_mean(0, 30), _linear_mean(30, 60)]) * 1e-3
+    np.testing.assert_allclose(periods.means, expected, rtol=1e-12)
+
+
+def test_a_flow_weighted_period_mean_with_saves_off_the_edges():
+    """A flow that doubles between days 10 and 20, and a concentration that
+    falls from 4 to 1 there, averaged over 15-day periods whose edge at day 15
+    has no save: worked by hand on ``Q`` and ``Q·C`` linear between the saves."""
+    t = np.array([0.0, 10.0, 20.0, 40.0])
+    q = np.array([1.0, 1.0, 2.0, 2.0])
+    c = np.array([4.0, 4.0, 1.0, 1.0])
+    result = check_limit(t, q, c, Limit("effluent", "TN", 10.0, period=15.0))
+    # At day 15, Q = 1.5 and Q·C = 3. Over [0, 15]: ∫Q = 10 + 5 · (1 + 1.5) / 2
+    # = 16.25 and ∫Q·C = 40 + 5 · (4 + 3) / 2 = 57.5. Over [15, 30]: ∫Q = 5 ·
+    # 3.5 / 2 + 10 · 2 = 28.75 and ∫Q·C = 5 · 5 / 2 + 10 · 2 = 32.5.
+    assert result.value == pytest.approx(57.5 / 16.25, rel=1e-12)
+    assert result.worst_start == 0.0 and result.periods == 2
+    means = limit_periods(t, q, c, Limit("effluent", "TN", 10.0, period=15.0)).means
+    np.testing.assert_allclose(means, [57.5 / 16.25, 32.5 / 28.75], rtol=1e-12)
+
+
+def test_the_worst_period_starts_at_its_edge_not_at_its_first_save():
+    """With saves off the edges the worst period is reported from its start."""
+    t = np.arange(0.0, 64.0, 7.0)
+    result = check_limit(t, np.full(t.shape, FLOW), A + B * t, Limit("effluent", "TN", 1.0, period=30.0))
+    assert result.worst_start == 30.0
+    assert result.value == pytest.approx(_linear_mean(30, 60), rel=1e-12)
+
+
+def test_the_periods_add_up_to_the_whole_window():
+    """Each period is the trapezoid integral over that period alone, so over a
+    span of whole periods their mean is the whole window's, saves anywhere."""
+    t = np.sort(np.concatenate([[0.0, 60.0], np.random.default_rng(3).uniform(0.0, 60.0, 40)]))
+    y = np.sin(t) + 2.0
+    q = np.full(t.shape, FLOW)
+    by_period = check_limit(t, q, y, Limit("effluent", "TN", 1e9, period=20.0, basis="load"), load_scale=1.0)
+    means = limit_periods(t, q, y, Limit("effluent", "TN", 1e9, period=20.0, basis="load")).means
+    whole = check_limit(t, q, y, Limit("effluent", "TN", 1e9, basis="load")).value
+    assert by_period.periods == 3
+    assert np.mean(means) == pytest.approx(whole, rel=1e-12)

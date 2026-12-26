@@ -1184,18 +1184,20 @@ class LimitPeriods:
     series : numpy.ndarray
         The channel, or for a load limit the mass flow ``Q·C`` in the load's
         unit, ``(n_t,)``.
-    windows : list of numpy.ndarray
-        The indices of each whole period from the first time (one window of
-        every time without a period, or when the times are shorter than one).
+    bounds : numpy.ndarray
+        Each whole period's start and end from the first time, ``(n, 2)``
+        (one row from the first time to the last without a period, or when
+        the times are shorter than one).
     whole : bool
         Whether the times were taken whole because they are shorter than one
         period.
     means : numpy.ndarray
-        Each window's mean: flow-weighted for a concentration, plain for a load.
+        Each period's mean over the whole period, its edges included:
+        flow-weighted for a concentration, plain for a load.
     """
 
     series: np.ndarray
-    windows: list
+    bounds: np.ndarray
     whole: bool
     means: np.ndarray
 
@@ -1218,8 +1220,11 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     series = np.asarray(values, dtype=float)
     if limit.basis == "load":
         series = Q * series * load_scale
-    windows, whole = _periods(t, limit.period)
-    return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
+    bounds, whole = _periods(t, limit.period)
+    means = _period_means(
+        t, Q, series, bounds, limit, by_period=limit.period is not None and not whole
+    )
+    return LimitPeriods(series, bounds, whole, means)
 
 
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
@@ -1245,7 +1250,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     """
     t = np.asarray(t, dtype=float)
     periods = limit_periods(t, Q, values, limit, load_scale=load_scale)
-    series, windows, whole = periods.series, periods.windows, periods.whole
+    series, bounds, whole = periods.series, periods.bounds, periods.whole
     if limit.basis == "time_above":
         value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
     elif limit.basis == "percentile":
@@ -1261,7 +1266,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         value, worst = float(series[i]), float(t[i])
     else:
         i = int(np.argmax(periods.means))
-        value, worst = float(periods.means[i]), float(t[windows[i]][0])
+        value, worst = float(periods.means[i]), float(bounds[i, 0])
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return LimitResult(
         limit=limit,
@@ -1270,37 +1275,61 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         passed=value <= bound,
         margin=bound - value,
         worst_start=worst,
-        periods=0 if whole else len(windows),
+        periods=0 if whole else len(bounds),
         time_over=_fraction_over(t, series, limit.max),
     )
 
 
-def _periods(t, period) -> tuple[list, bool]:
-    """The index arrays of each whole ``period`` from ``t[0]``, and whether the
-    window was taken whole instead (no period, or shorter than one)."""
+def _periods(t, period) -> tuple[np.ndarray, bool]:
+    """The start and end of each whole ``period`` from ``t[0]``, ``(n, 2)``,
+    and whether the window was taken whole instead (no period, or shorter than
+    one)."""
     if period is None:
-        return [np.arange(t.size)], False
+        return np.array([[t[0], t[-1]]]), False
     # A whole period count, robust to the rounding of a span that is an exact
     # multiple of the period (60 days of 30 computed as 1.9999999999).
     count = math.floor((t[-1] - t[0]) / period + 1e-9)
     if count == 0:
-        return [np.arange(t.size)], True
+        return np.array([[t[0], t[-1]]]), True
     starts = t[0] + period * np.arange(count)
-    return [np.flatnonzero((t >= s) & (t <= s + period)) for s in starts], False
+    return np.column_stack([starts, starts + period]), False
 
 
-def _window_means(t, Q, series, windows, limit: Limit) -> np.ndarray:
-    """Each window's mean: flow-weighted for a concentration, plain for a load
-    (already a mass flow)."""
-    means = []
-    for idx in windows:
+def _period_means(t, Q, series, bounds, limit: Limit, *, by_period: bool) -> np.ndarray:
+    """Each period's mean: flow-weighted for a concentration, plain for a load
+    (already a mass flow).
+
+    The whole window (``by_period`` false) is the trapezoid average of every
+    save. A period is the same average over the period alone: the integral,
+    between its edges, of the series the trapezoid rule integrates (linear
+    between saves), so an edge without a save is interpolated and the periods
+    add up to the whole window.
+    """
+    if not by_period:
         if limit.basis == "load":
-            means.append(float(time_average(series[idx], t[idx])))
-            continue
-        flow = float(time_average(Q[idx], t[idx]))
-        mass = float(time_average(Q[idx] * series[idx], t[idx]))
-        means.append(mass / (flow + EPS_Q))
-    return np.asarray(means)
+            return np.asarray([float(time_average(series, t))])
+        flow, mass = float(time_average(Q, t)), float(time_average(Q * series, t))
+        return np.asarray([mass / (flow + EPS_Q)])
+    starts, ends = bounds[:, 0], bounds[:, 1]
+    span = ends - starts
+
+    def mean(y):
+        return (_trapezoid_integral_to(t, y, ends) - _trapezoid_integral_to(t, y, starts)) / span
+
+    if limit.basis == "load":
+        return mean(series)
+    return mean(Q * series) / (mean(Q) + EPS_Q)
+
+
+def _trapezoid_integral_to(t, y, x) -> np.ndarray:
+    """The integral from ``t[0]`` to each ``x`` of ``y`` linear between the
+    saves ``t`` (the series the trapezoid rule integrates); ``x`` within
+    ``[t[0], t[-1]]`` up to rounding."""
+    t, y = np.asarray(t, dtype=float), np.asarray(y, dtype=float)
+    to_save = np.concatenate([[0.0], np.cumsum(np.diff(t) * (y[1:] + y[:-1]) / 2.0)])
+    i = np.clip(np.searchsorted(t, x, side="right") - 1, 0, t.size - 2)
+    at_x = np.interp(x, t, y)
+    return to_save[i] + (x - t[i]) * (y[i] + at_x) / 2.0
 
 
 def _time_percentile(t, series, q: float) -> float:

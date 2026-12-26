@@ -475,7 +475,7 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
     spans = []
     period = limit.period
     if period is not None and limit.basis != "time_above" and not periods.whole:
-        xs = [x for w in periods.windows for x in (t[w[0]], t[w[-1]])]
+        xs = [float(x) for edge in periods.bounds for x in edge]
         ys = [m for m in periods.means for _ in range(2)]
         series.append(Series("period means", xs, ys, unit=unit))
         if result.worst_start is not None:
