@@ -54,7 +54,11 @@ from aquakin.plant.units import DeclaredStateUnit, context_state
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
-_EPS_V = 1e-9  # guard the 1/V mixing term
+# The least volume the feed mixes with, as a fraction of ``Vmax``. A tank that starts
+# empty takes up its feed's concentrations at ``Q_in/V``, which has no bound as ``V``
+# rises from 0: at a floor near zero no step can follow the first inflow. At this
+# one the tank misses less than 1e-6 of the mass it holds once a third full.
+_MIXING_FLOOR = 1e-6
 
 #: The level band, as a fraction of a holding volume, over which a release pump
 #: that would draw it below its lower limit cuts back to what arrives
@@ -356,7 +360,7 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         C_tank = state[: self.model.n_species]
         V = state[-1]
         flows = self._flow_split(V, s_in.Q, params)
-        V_safe = jnp.maximum(V, _EPS_V)
-        dC = flows.stored / V_safe * (s_in.C - C_tank)
+        V_mixed = jnp.maximum(V, _MIXING_FLOOR * self._size("volume", params))
+        dC = flows.stored / V_mixed * (s_in.C - C_tank)
         dV = jnp.reshape(flows.rise, (1,))
         return jnp.concatenate([dC, dV])

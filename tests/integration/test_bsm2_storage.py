@@ -107,6 +107,25 @@ def _lone_tank(simple_model, **settings):
     return plant
 
 
+@pytest.mark.parametrize("volume, flow, start", [(1000.0, 100.0, 5.0), (0.5, 10.0, 300.0)],
+                         ids=["large tank", "small tank, late"])
+def test_an_empty_tank_fills_from_its_first_inflow(simple_model, volume, flow, start):
+    """Its concentrations change at Q/V, unbounded as V leaves 0, which stopped the
+    solve at the first inflow (#2101). It holds the water and the mass that came in,
+    whatever concentrations the empty tank was given."""
+    plant = aquakin.plant.Plant("p", time_unit="d")
+    plant.add_unit(SetpointSplitter("pump", simple_model, {"on": f"{flow}*step(t-{start})"},
+                                    remainder_port="rest"))
+    plant.add_unit(StorageTank("store", simple_model, volume=volume, initial_fraction=0.0))
+    plant.add_influent("feed", constant_feed(simple_model, Q=2.0 * flow, C=(3.0, 2.0)), to="pump")
+    plant.connect("pump.on", "store.in")
+    filled = 0.3 * volume / flow
+    sol = plant.solve((0.0, start + filled), t_eval=jnp.asarray([0.0, start + filled]))
+    *held, level = np.asarray(sol.unit_state("store"))[-1]
+    assert level == pytest.approx(0.3 * volume, rel=1e-6)
+    np.testing.assert_allclose(np.asarray(held) * level, np.asarray([3.0, 2.0]) * flow * filled, rtol=2e-6)
+
+
 # The empty level of a 50 m³ tank (10 %) and the level it holds at, one 1 % band
 # below it, once released faster than it is fed.
 EMPTY, HOLD = 5.0, 4.5

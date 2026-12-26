@@ -1718,6 +1718,9 @@ class _CrossJumps(StepRecorder):
     the state hardly moves in it, and the steps on either side see one side of
     the jump each. The step after the crossing has the size the controller
     proposed before it.
+
+    ``Kvaerno5`` (``order=5``) has a stage 5 % beyond the end of its step, so its
+    steps up to a jump still see it, within the tolerance: it takes more of them.
     """
 
     step_times: StepTimes
