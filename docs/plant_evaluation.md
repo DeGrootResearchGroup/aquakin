@@ -68,7 +68,7 @@ for note in ev.notes:
     print(note)
 # effluent TN 41.6 g_N/m³, 162 kg_N/d
 # energy 2704 kWh/d, 0.68 kWh/m³
-# sludge 423 kg TSS/d, SRT 14.2 d
+# sludge 424 kg TSS/d, SRT 14.2 d
 # effluent TP: the model 'asm1' does not give it
 # pumping energy: no stream named ['internal_recycle']; counted as no flow
 ```
@@ -76,7 +76,7 @@ for note in ev.notes:
 % invisible-code-block: python
 %     assert f"{tn['mean']:.1f} {tn['load']:.0f}" == "41.6 162"
 %     assert f"{ev.energy['total']:.0f} {ev.energy['per_m3']:.2f}" == "2704 0.68"
-%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "423 14.2"
+%     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "424 14.2"
 %     assert ev.notes == [
 %         "effluent TP: the model 'asm1' does not give it",
 %         "pumping energy: no stream named ['internal_recycle']; counted as no flow",

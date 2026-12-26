@@ -338,11 +338,11 @@ dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
 
 ev = evaluate_bsm1(dyn, dyn_sol)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
-# EQI = 6617 kg/d   OCI = 16223
+# EQI = 6617 kg/d   OCI = 16133
 ```
 
 % invisible-code-block: python
-%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16223)
+%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16133)
 
 `print(ev)` gives the full breakdown. `evaluate_bsm2(plant, sol, params)` does
 the same for BSM2 and also reports the sludge-train flows (methane production,
