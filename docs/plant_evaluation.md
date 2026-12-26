@@ -210,7 +210,11 @@ that holds N₂O and does not strip it. N₂O that leaves dissolved in the efflu
 is not counted. On an N₂O model this figure can outweigh the energy's many times
 over, and at the shipped constants it is uncalibrated for a mainstream plant:
 [fit them to the plant's own data](model_catalog.md) before using it, and compare
-the emission with the influent nitrogen, the share measured plants report.
+the emission with the influent nitrogen: measured plants report 0.01 to more than
+10 % of it (Spérandio et al. 2016, *Bioprocess Biosyst. Eng.* 39, 493–510,
+[doi:10.1007/s00449-015-1532-2](https://doi.org/10.1007/s00449-015-1532-2)). An
+emission near zero can also mean that the plant has stopped nitrifying, which
+shows as a high effluent TKN.
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
