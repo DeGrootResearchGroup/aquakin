@@ -226,9 +226,9 @@ print({k: round(aer3[k], 1) for k in ("SNH4", "SNO3", "SPO4")})
 %     assert {k: round(aer3[k], 1) for k in ("SNH4", "SNO3", "SPO4")} == {"SNH4": 0.2, "SNO3": 10.1, "SPO4": 3.0}
 
 Its options set the design flow, the wastage flow and the two recycle ratios;
-`ferric=FerricDose(flow=...)` doses a metal salt into the aerated zone (on
-`asm2d_chemp`, dissolved iron with a trace of its minerals to grow on); and
-`use_takacs=False` swaps its ten-layer `TakacsClarifier` for the stateless
+`ferric=FerricDose(flow=...)` doses a metal salt into the aerated zone as Fe(OH)₃,
+0.523 g Fe per g (on `asm2d_chemp`, dissolved iron with a trace of its minerals to
+grow on); and `use_takacs=False` swaps its ten-layer `TakacsClarifier` for the
 `IdealClarifier`. Its streams are `effluent`, `internal_recycle`, `ras`, `wastage`.
 
 ## Steady state, faster

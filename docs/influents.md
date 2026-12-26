@@ -111,8 +111,13 @@ in `aquakin.core.time_expr.FUNCTIONS` (`sin`, `cos`, `tan`, `exp`, `log`,
 `log10`, `sqrt`, `abs`, `floor`, `min`, `max`, `mod`, `clip`, `step`). They are
 evaluated inside the solve, so a run driven by one still differentiates.
 
-There is no `if`: a value that switches uses `step` or `clip`, which stay
-differentiable. A wastage pump that steps up for half the year is
+There is no `if`: a value that switches uses `step` or `clip`. A solve driven by
+one still differentiates by the plant's other parameters, but not by a constant
+that sets when a `step` switches (`t_on` in `step(t - t_on)`): moving a switch
+moves a jump, which the gradient leaves out. Fits, Fisher information and
+sensitivities refuse such a parameter by name; a `jax.grad` of your own over
+`params` reads 0 for it. Profile it (`aquakin.plant.plant_profile_likelihood`),
+or write the switch smoothly (`1/(1 + exp(-(t - t_on)/0.01))`). A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
 A solve ends a step on every time a `step` switches when its argument is a
@@ -277,7 +282,8 @@ fractionated row by row.
 from pathlib import Path
 from aquakin.plant import characterize_influent, read_influent_csv
 
-lab_feed = characterize_influent(model, flow=18446.0, total_cod=420.0, tkn=40.0,
+benchmark = aquakin.load_model("asm1", parameter_set="bsm")   # for BSM1, below
+lab_feed = characterize_influent(benchmark, flow=18446.0, total_cod=420.0, tkn=40.0,
                                  ammonia=28.0, alkalinity=330.0, T=288.15)
 
 Path("scada.csv").write_text(
@@ -296,8 +302,11 @@ Either is an influent like any other. A builder's plant takes it at its inlet,
 and a plant of your own names the input port with `to=`:
 
 ```python
-lab_plant = build_bsm1(model)
+lab_plant = build_bsm1(benchmark)
 lab_plant.add_influent("feed", lab_feed)            # the plant's inlet
+settled = lab_plant.steady_state()
+print(f"tank 5 ammonia: {lab_plant.named_state(settled.state)['tank5']['SNH']:.1f} g N/m³")
+# tank 5 ammonia: 1.1 g N/m³
 
 tank = aquakin.Plant("lab_tank", time_unit="d")
 tank.add_unit(aquakin.CSTRUnit("tank", model, volume=1000.0, input_port_names=["in"],
@@ -307,6 +316,16 @@ tank.add_influent("feed", scada_feed, to="tank.in")
 
 % invisible-code-block: python
 %     assert lab_plant.check().ok and tank.check().ok
+%     assert settled.converged
+%     assert f"{lab_plant.named_state(settled.state)['tank5']['SNH']:.1f}" == "1.1"
+
+```{warning}
+Give BSM1 a feed with a temperature only on a model loaded with
+`parameter_set="bsm"`, as above. The benchmark's rate constants hold at 15 °C,
+and that model records it. `build_bsm1(load_model("asm1"))` runs the same
+constants as if they held at 20 °C, so a feed at 15 °C slows them a second time:
+this plant would lose most of its nitrification, without a warning.
+```
 
 In a flowsheet file, an influent can hold the measurements themselves, and the
 plant characterizes them when it is built:
@@ -334,7 +353,12 @@ assistant shows the states they give with its `characterize_influent` tool
 before it writes the file.
 
 % invisible-code-block: python
-%     saved = lab_plant.to_spec()["units"]["feed"]
+%     from aquakin.plant import CSTRUnit, Plant
+%     works = Plant("lab_works", time_unit="d")
+%     works.add_unit(CSTRUnit("tank", model, volume=1000.0, input_port_names=["in"], conditions={"T": 293.15}))
+%     works.add_influent("feed", characterize_influent(model, flow=18446.0, total_cod=420.0, tkn=40.0,
+%                                                      ammonia=28.0, alkalinity=330.0, T=288.15), to="tank.in")
+%     saved = works.to_spec()["units"]["feed"]
 %     assert saved["lab"] == {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0, "alkalinity": 330.0}
 %     assert saved["composition"] == {}
 

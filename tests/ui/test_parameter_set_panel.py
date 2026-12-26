@@ -183,3 +183,18 @@ def test_a_new_bsm1_project_shows_the_benchmarks_set_with_nothing_in_its_place()
     assert ed.state.model_set == "bsm"
     assert ed.state.model_set_info["temperature"] == "at 15 degC"
     assert ed.state.model_set_replaced == []
+
+
+def test_the_flowsheets_own_value_is_shown_and_dropped_one_at_a_time(bsm1):
+    """This BSM1 runs muA at 0.5, not the 0.8 of asm1 that the field holds (#1904)."""
+    ed, _, _ = bsm1
+    own = dict(_ref(ed)["parameters"])
+    assert ed.state.model_own_values["muA"] == "0.5"
+    assert ed.state.model_own_values.keys() == own.keys()
+    ed.use_model_value("muA")
+    assert _ref(ed)["parameters"] == {k: v for k, v in own.items() if k != "muA"}
+    assert "muA" not in ed.state.model_own_values
+    ed.use_model_value("muA")  # it has none now: no edit
+    assert len(ed._history) == 1
+    ed.undo()
+    assert ed.state.model_own_values["muA"] == "0.5"

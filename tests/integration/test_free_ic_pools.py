@@ -11,6 +11,7 @@ import warnings
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.stats import t as student_t
 
 import aquakin
 from aquakin import Experiment, FreeICConfig, LaplaceConfig, OptimizerConfig
@@ -449,6 +450,26 @@ def test_profile_ic_rejects_fixed_total_pool(two_pool):
             sigma=SIGMA,
             free_ic=FreeICConfig(["S", "X"], fixed_total=True),
         )
+
+
+def test_a_pool_beside_a_fixed_total_split_takes_a_counted_threshold(two_pool):
+    """With an estimated noise and two outputs the threshold would come from one more
+    fit with the profiled pool freed too, which a split leaves no way to ask for: the
+    fitted quantities are counted instead (a rate, the split and the pool)."""
+    _model, reactor = two_pool
+    sol = reactor.solve(jnp.asarray([0.3, 0.7, 0.1]), t_span=(0.0, 20.0), t_eval=T_OBS)
+    clean = np.column_stack([sol.C_named("P"), sol.C_named("S")])
+    obs = clean + SIGMA * np.random.default_rng(3).standard_normal(clean.shape)
+    prof = aquakin.profile_likelihood(
+        reactor, jnp.asarray([0.5, 0.5, 0.1]), obs, T_OBS, ["fast.kS"],
+        grid=np.linspace(0.08, 0.12, 5), profile_ic="P", observed_species=["P", "S"],
+        sigma="estimate", free_ic=FreeICConfig(["S", "X"], fixed_total=True),
+        optimizer=OptimizerConfig(method="gauss_newton", n_starts=1),
+    )  # fmt: skip
+    dof = obs.size - 3
+    expected = 0.5 * obs.size * np.log1p(student_t.ppf(0.975, dof) ** 2 / dof)
+    assert prof.delta == pytest.approx(expected)
+    assert prof.ci[0] < prof.mle < prof.ci[1]
 
 
 def test_profile_param_warm_start_with_fixed_total_split(two_pool):

@@ -191,3 +191,27 @@ def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
 
     page.get_by_role("tab", name="Spec").click()
     expect(page.locator("#app pre")).to_contain_text("parameter_set: petersen_2002_zele")
+
+
+@pytest.mark.parametrize("project", [write_benchmark_values_as_own], indirect=True)
+def test_a_value_the_flowsheet_replaces_is_shown_and_an_edit_of_it_takes_effect(page, tmp_path):
+    """The field holds asm1's muA (0.8) and the BSM1 flowsheet runs 0.5: the
+    page says so, and a value typed in the field is the one saved for both."""
+    page.get_by_role("tab", name="Model").click()
+    notes = page.locator(".ak-own-value")
+    expect(notes).to_have_count(19)
+    row = page.locator(".ak-parameter").filter(has=page.get_by_text("muA", exact=True))
+    expect(row.locator(".ak-own-value")).to_contain_text("The plant uses 0.5, the flowsheet's own")
+    row.get_by_label("value").fill("0.4")
+    row.get_by_label("value").press("Tab")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Save new model").click()
+    expect(dialog).to_be_hidden()
+    expect(row.locator(".ak-own-value")).to_contain_text("The plant uses 0.4")
+    spec = yaml.safe_load((tmp_path / "bsm1" / "flowsheet.yaml").read_text())
+    assert spec["models"]["asm1_bsm1"]["parameters"]["muA"] == 0.4
+
+    row.get_by_role("button", name="Drop it").click()
+    expect(row.locator(".ak-own-value")).to_have_count(0)
+    expect(notes).to_have_count(18)
