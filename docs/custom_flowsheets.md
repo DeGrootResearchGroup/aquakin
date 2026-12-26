@@ -250,7 +250,7 @@ other's. `aquakin.plant` ships these:
 | `IdentityTranslator` | nothing: the two units share a model. Used by default. |
 | `UnitScalingTranslator` | the same species, in the same order, some declared in different units (`kgCOD/m3` against `g/m3`). Inserted by `connect` and `add_influent` on their own. |
 | `ASM1toADM1` | activated sludge (ASM1) into the anaerobic digester (ADM1): the BSM2 interface, conserving COD and nitrogen, with the inorganic carbon and alkalinity from a charge balance at the digester's pH |
-| `ADM1toASM1` | the digester effluent back into the water line |
+| `ADM1toASM1` | the digester effluent back into the water line, with the alkalinity from a charge balance at the pH of the digested sludge, and at the temperature of the digester's feed |
 
 Any other pair of models needs a translator passed to `connect` (or to
 `add_influent`) as `translator=`; one of your own is a class with

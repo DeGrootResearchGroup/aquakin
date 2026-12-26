@@ -93,13 +93,13 @@ def make_scalars(**values) -> dict:
     return {k: v for k, v in values.items() if v is not None}
 
 
-#: The side-channel scalars combined by default: temperature (a heat balance) and
-#: indicator-organism density (an indicator mass balance).
-_FIRST_CLASS_SCALARS = ("T", "org")
 #: The temperature a heated unit's feed had, carried on its outlet beside its own
 #: ``T`` so an interface modelling a heat exchanger can restore it
-#: (:func:`aquakin.plant.translators.translated_scalars`). Mixers drop it.
+#: (:func:`aquakin.plant.translators.translated_scalars`).
 FEED_T_SCALAR = "T_feed"
+#: The side-channel scalars combined by default: temperature and feed temperature
+#: (heat balances) and indicator-organism density (an indicator mass balance).
+_FIRST_CLASS_SCALARS = ("T", "org", FEED_T_SCALAR)
 
 
 def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -> dict:
@@ -109,6 +109,10 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
     digester) uses to combine inlet side-channel scalars -- temperature ``T`` (a
     heat balance), indicator density ``org`` (a mass balance), and any future
     scalar -- so the convention cannot drift between units or between scalars.
+
+    The feed temperature :data:`FEED_T_SCALAR` is combined when an inlet comes from
+    a heated unit; an inlet that was not heated counts at its own ``T``, which is
+    what a heat exchanger would leave it at.
 
     For each name in ``keys``, only the inlets that actually carry it
     (``name in stream.scalars``) are combined; an inlet that does not -- a
@@ -133,7 +137,7 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
     names : iterable of str
         The input-port names to combine (the unit's ``input_port_names``).
     keys : iterable of str, optional
-        The scalar names to combine (default: the first-class ``T`` and ``org``).
+        The scalar names to combine (default: ``T``, ``org`` and the feed temperature).
 
     Returns
     -------
@@ -141,10 +145,18 @@ def mixed_scalars(inputs: dict[str, Stream], names, keys=_FIRST_CLASS_SCALARS) -
         The flow-weighted value of each combined scalar at least one inlet carries.
     """
     out = {}
+    names = list(names)
     for key in keys:
         carriers = [
             (inputs[n].Q, inputs[n].scalars[key]) for n in names if key in inputs[n].scalars
         ]
+        if key == FEED_T_SCALAR and carriers:
+            unheated = [
+                (inputs[n].Q, inputs[n].scalars["T"])
+                for n in names
+                if key not in inputs[n].scalars and "T" in inputs[n].scalars
+            ]
+            carriers += unheated
         if carriers:
             out[key] = _flow_weighted_scalar(carriers)
     return out
