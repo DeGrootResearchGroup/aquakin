@@ -122,6 +122,9 @@ tight = aquakin.BatchReactor(model, conditions, settings=settings)
 The same value works for every reactor, so one configuration can be built once
 and passed to several.
 
+A reactor has no aeration setting: oxygen transfer is a reaction of the model.
+[Aerating a batch](adding_models.md#aerating-a-batch) adds it to a shipped one.
+
 ## Plug-flow reactor (1-D)
 
 The plug-flow reactor integrates the steady-state concentration profile along a
