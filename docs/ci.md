@@ -307,8 +307,14 @@ nor concentrating it in a few files makes the whole suite fast.
   sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
   persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
   solve. The per-module release (above) unmaps the pages too, so a process
-  holds at most its largest module's mappings (about 6000 for the largest
-  measured), however long it runs.
+  holds at most its largest module's mappings, however long it runs. That
+  bound is a module's own: measured 2026-12-26 over every slow module
+  (each worker releasing between modules, Linux), the largest held 43,000
+  (`test_unit_scale_invariance`, `test_model_swap_invariance`), and
+  `test_species_renaming_invariance`, which compiles a batch and a plant solve
+  per shipped model, reached the limit and aborted (#1867) until it released
+  after each solve test. A module that compiles many distinct plants releases
+  within itself the same way.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
