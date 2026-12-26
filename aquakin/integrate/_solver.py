@@ -1243,12 +1243,11 @@ def build_implicit_solver(
         if persistent:
             rf = dataclasses.replace(rf, persistent=True)
     else:
-        rf_kw = {"linear_solver": ExactZeros() if linear_solver is None else linear_solver}
         rf = StageChord(
             persistent=persistent,
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
-            **rf_kw,
+            linear_solver=ExactZeros() if linear_solver is None else linear_solver,
         )
     if solver is None:
         return _canonical_solver(order)(root_finder=rf)

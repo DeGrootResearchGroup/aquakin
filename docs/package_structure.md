@@ -163,6 +163,8 @@ aquakin/
 │   │   ├── batch.py                 # BatchReactor, BatchSolution
 │   │   ├── collapse.py              # which rate made a step size collapse: process
 │   │   │                            #   elasticities and the StepCollapseError's diagnosis
+│   │   ├── exact_zeros.py           # ExactZeros: the implicit solves' linear solver that
+│   │   │                            #   keeps an absent organism at exactly 0
 │   │   ├── biofilm.py               # BiofilmReactor (layered 1-D diffusion-reaction)
 │   │   ├── finite_volume.py         # the shared 1-D finite-volume core:
 │   │   │                            #   Grid1D, diffusive_flux, upwind_flux, divergence,

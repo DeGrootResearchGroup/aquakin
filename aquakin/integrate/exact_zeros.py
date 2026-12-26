@@ -18,19 +18,65 @@ from __future__ import annotations
 
 from typing import Any
 
+import equinox as eqx
 import jax
 import jax.flatten_util
 import jax.numpy as jnp
 import lineax as lx
 
+from aquakin.integrate.banded import BlockTridiagonalLU, _blocks
 
-def exact_zeros(coupled: jnp.ndarray, b: jnp.ndarray) -> jnp.ndarray:
+
+class BandCoupling(eqx.Module):
+    """Which entries of a banded matrix are not zero, by its block rows.
+
+    ``diagonal`` is ``(k, m, m)``, ``lower`` and ``upper`` ``(k - 1, m, m)``: the
+    blocks of :class:`~aquakin.integrate.banded.BlockTridiagonalLU`, so finding the
+    exact zeros costs the band and not the whole matrix.
+    """
+
+    diagonal: jnp.ndarray
+    lower: jnp.ndarray
+    upper: jnp.ndarray
+
+    def reaches(self, on: jnp.ndarray) -> jnp.ndarray:
+        """The rows with a nonzero in a column where ``on`` (``(n,)``) is true."""
+        k, m, _ = self.diagonal.shape
+        n = on.shape[0]
+        blocks = jnp.zeros(k * m, dtype=bool).at[:n].set(on).reshape(k, m)
+
+        def hit(block, column):
+            return jnp.any(block & column[:, None, :], axis=2)
+
+        rows = hit(self.diagonal, blocks)
+        rows = rows.at[1:].set(rows[1:] | hit(self.lower, blocks[:-1]))
+        rows = rows.at[:-1].set(rows[:-1] | hit(self.upper, blocks[1:]))
+        return rows.reshape(-1)[:n]
+
+    @property
+    def T(self) -> BandCoupling:
+        """The coupling of the transposed matrix."""
+        across = (0, 2, 1)
+        return BandCoupling(
+            self.diagonal.transpose(across),
+            self.upper.transpose(across),
+            self.lower.transpose(across),
+        )
+
+
+def _reaches(coupled: jnp.ndarray | BandCoupling, on: jnp.ndarray) -> jnp.ndarray:
+    if isinstance(coupled, BandCoupling):
+        return coupled.reaches(on)
+    return jnp.any(coupled & on[None, :], axis=1)
+
+
+def exact_zeros(coupled: jnp.ndarray | BandCoupling, b: jnp.ndarray) -> jnp.ndarray:
     """The unknowns of ``M x = b`` that are exactly zero because ``b`` is.
 
     Parameters
     ----------
-    coupled : jnp.ndarray
-        ``M != 0``, shape ``(n, n)``.
+    coupled : jnp.ndarray or BandCoupling
+        ``M != 0``, shape ``(n, n)``, or the same by the blocks of a band.
     b : jnp.ndarray
         Shape ``(n,)``.
 
@@ -43,14 +89,16 @@ def exact_zeros(coupled: jnp.ndarray, b: jnp.ndarray) -> jnp.ndarray:
 
     def shrink(state):
         zero, _ = state
-        kept = zero & ~jnp.any(coupled & ~zero[None, :], axis=1)
+        kept = zero & ~_reaches(coupled, ~zero)
         return kept, jnp.any(kept != zero)
 
     zero, _ = jax.lax.while_loop(lambda s: s[1], shrink, (b == 0.0, jnp.asarray(True)))
     return zero
 
 
-def keep_exact_zeros(coupled: jnp.ndarray, b: jnp.ndarray, x: jnp.ndarray) -> jnp.ndarray:
+def keep_exact_zeros(
+    coupled: jnp.ndarray | BandCoupling, b: jnp.ndarray, x: jnp.ndarray
+) -> jnp.ndarray:
     """``x``, the computed solution of ``M x = b``, with its exact zeros restored.
 
     ``b`` and ``x`` are ``(n,)`` or one system per row, ``(k, n)``. Where ``b`` has
@@ -71,7 +119,12 @@ class ExactZeros(lx.AbstractLinearSolver):
     solver: lx.AbstractLinearSolver = lx.LU()
 
     def init(self, operator: lx.AbstractLinearOperator, options: dict[str, Any]):
-        return self.solver.init(operator, options), operator.as_matrix() != 0.0
+        matrix = operator.as_matrix()
+        if isinstance(self.solver, BlockTridiagonalLU):
+            coupled = BandCoupling(*(part != 0.0 for part in _blocks(matrix, self.solver.block)))
+        else:
+            coupled = matrix != 0.0
+        return self.solver.init(operator, options), coupled
 
     def compute(self, state, vector, options: dict[str, Any]):
         inner, coupled = state

@@ -244,7 +244,7 @@ class ColumnColouring(eqx.Module):
     def linear_solver(self) -> lx.AbstractLinearSolver:
         """The solver :func:`~aquakin.integrate.banded.linear_solver_for` picks
         for a matrix with this pattern (diagonal included)."""
-        return linear_solver_for(np.asarray(self.pattern) > 0)
+        return ExactZeros(linear_solver_for(np.asarray(self.pattern) > 0))
 
 
 class StructuredJacobian(eqx.Module):
@@ -787,7 +787,9 @@ def colored_implicit_solver(rhs: Callable, args, *, rtol: float, atol, order: in
         atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
         probe_pattern=pattern,
     )
-    root_finder = eqx.tree_at(lambda r: r.linear_solver, root_finder, linear_solver_for(pattern))
+    root_finder = eqx.tree_at(
+        lambda r: r.linear_solver, root_finder, ExactZeros(linear_solver_for(pattern))
+    )
     return build_implicit_solver(
         rtol, atol, order=order, solver=solver, colored_root_finder=root_finder
     )
