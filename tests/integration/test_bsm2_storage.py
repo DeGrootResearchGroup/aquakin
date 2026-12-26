@@ -107,8 +107,8 @@ def _lone_tank(simple_model, **settings):
     return plant
 
 
-@pytest.mark.parametrize("volume, flow, start", [(1000.0, 100.0, 5.0), (0.5, 10.0, 300.0)],
-                         ids=["large tank", "small tank, late"])
+@pytest.mark.parametrize("volume, flow, start", [(1000.0, 100.0, 5.0), (100.0, 1e4, 300.0)],
+                         ids=["large tank", "fast and late"])
 def test_an_empty_tank_fills_from_its_first_inflow(simple_model, volume, flow, start):
     """Its concentrations change at Q/V, unbounded as V leaves 0, which stopped the
     solve at the first inflow (#2101). It holds the water and the mass that came in,
