@@ -69,7 +69,9 @@ The dotted calibration check fits YPO4 and qPHA beyond their published ranges.
 Left: the nitrification rate per MLSS against temperature; the shipped model
 sits 9–27 % below the measured rate at DO 2 g O₂/m³ but rises with temperature
 as it does. Middle and right: nitrate in the two anoxic tests, the bands
-spanning the two wastewater doses and two VSS/COD conversions.
+spanning the two wastewater doses and two VSS/COD conversions. Makinia's set
+is the published set `makinia_2005`: their Table 4 values with the lower
+temperature factor for PAO growth (1.04) that their text gives.
 ```
 
 A whole-plant check (the Tüffenwies pilot, Rieger's Fig. 10) put 3 of 9 tank

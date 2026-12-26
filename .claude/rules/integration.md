@@ -200,7 +200,7 @@ and `Plant.solve` take `events=`; the solution carries `events_log` of `(time, n
   `max_segments` refuses a reset that re-fires without advancing.
 - **One crossing, one firing**: a segment restarts a round-off either side of the
   root, so a fired event its reset did not move is judged from just past it
-  (`_Thresholds`, a runtime shift; `_crossed` too), except `direction=0` (#1909).
+  (`_Thresholds`, a runtime shift; `_crossed` too), for `direction=0` as well.
 - **The plant's `events=` cannot be differentiated through the stable discrete
   adjoint** (it has no segmented form) and refuses `colored_jacobian=True`
   (no coloured Jacobian); it takes `integrator.solver` and `persistent_newton`

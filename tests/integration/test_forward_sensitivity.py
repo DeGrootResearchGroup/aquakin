@@ -16,6 +16,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate.forward_sensitivity import sensitivity_request
+from tests.helpers import SECONDS_PER_DAY
 
 # This module mixes three tiers (see the per-test markers):
 #   * fast gate     -- cheap correctness/equivalence checks on the toy decay
@@ -106,7 +107,7 @@ def test_biofilm_sensitivity_matches_jacfwd(simple_model):
     cond = aquakin.SpatialConditions.uniform(T=293.15)
     kw = dict(
         n_layers=4, thickness=8e-4, area_per_volume=50.0,
-        diffusivity=1e-4, boundary_layer=1e-4,
+        diffusivity=1e-4 * SECONDS_PER_DAY, boundary_layer=1e-4,
     )
     tol = dict(rtol=1e-9, atol=1e-11)
     n = simple_model.n_species
