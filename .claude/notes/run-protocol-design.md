@@ -137,3 +137,89 @@ derivative of each reset between.
 - `Plant.solve` under `jax.grad` with the default `diff` takes it too, so a plant with
   an SBR changes route. An `asm1` SBR's gradient was already right there; both routes
   agree with a finite difference (3e-5 new, 6e-5 old).
+
+## Results
+
+**Gradients of a dosed run under a ramped condition, against finite differences**
+(two doses, `rtol` 1e-8, central differences; the condition's value is the ramp's two
+end points).
+
+| Model, ramp | Rate constants (largest) | Dose size | Condition's value |
+|---|---|---|---|
+| `asm1`, T 15-25 °C | 1e-8 to 3e-6 | 6e-12 | 1e-6, 5e-6 |
+| `adm1`, T 32-37 °C | 3e-8 to 1.4e-5 | 6e-6 | 4e-7, 1e-6 |
+| `precipitation_struvite_calcite`, pH 7.0-8.6 | 4e-8, 1.4e-5 | 8e-8 | 1e-6, 2e-6 |
+
+- These used a chain of `esdirk_adjoint_solve`. The segmented adjoint that replaced it
+  is checked against closed forms (1e-7) and, on the dosed plant below, against finite
+  differences (2e-5 and 1e-8).
+- A dose time: a traced time raises. A derivative through a state event raises.
+
+**Cost of one gradient** (`asm1`, buffer of 100 000 steps):
+
+| Doses | Chain: compile, memory | Segmented: compile, memory, run |
+|---|---|---|
+| 1 | 25 s, 217 MB | 17 s, 160 MB, 0.12 s |
+| 4 | 45 s, 387 MB | 17 s, 160 MB, 0.22 s |
+| 20 | not run | 16 s, 160 MB, 0.36 s |
+
+**Known constants recovered from synthetic data**
+
+| Case | Result |
+|---|---|
+| Temperature ramp with two doses, first-order decay, no noise | rate to 1e-6 |
+| Three batches in one fit: ramped, dosed, neither | rate to 1e-6 |
+| Dosed stirred tank, `Plant.calibrate`, no noise | rate to 1e-6 |
+| Peng et al. (2014) style test on `asm3_2step_n2o_nhx`: NH4HCO3 every 20 min, DO held, NH4 and N2O with noise | AMO rate 6.49 ± 0.05 (true 6.5); ND factor 0.177 ± 0.007 (true 0.175) |
+| The same data fitted without the doses | AMO rate 2.56; ND factor on its bound of 1 |
+| Profile over two batches, a free pool in each | the exact joint profile to 1e-4 |
+
+The Peng case uses the paper's conditions with made-up data; it is not a fit to Peng's
+measurements.
+
+**The struvite titration of #1661, redone** (Kazadi Mbamba et al. 2015b, Exp. 1, Mg;
+Fig. 1A and 1C digitized afresh at 400 dpi, 66 pH and 24 Mg points; 25 °C; 100 mg/L of
+seed at 2.17 h, where the model reaches saturation). By hand: two track solves split at
+the seed, interpolated to the samples, and a scalar search over k.
+
+| Model | By hand: k (/d), RSS | `calibrate(protocol=)`: k, RSS | Shipped k (100 /d): RSS |
+|---|---|---|---|
+| Without ion pairs, as #1661 ran it | 12.190, 2087.0 | 12.191 ± 1.4, 2087.2 | 11473 |
+| As shipped now, with ion pairs | 51.736, 2030.6 | 51.735, 2030.7 | 3342 |
+
+- The two ways agree to 1e-4 or better.
+- The first row reproduces #1661 (k about 10-12 /d, RSS about 1900).
+- With the ion pairs added since, the best k rises from 12 to 52 /d, next to the lower
+  end of the paper's own 3.2 ± 1.0 /h (53-101 /d). #1661 had read the low k as
+  a rate compensating for missing pairs. No verdict or page was changed.
+
+## Limits of the prototype
+
+- **Not built:** studies, a protocol in a saved fit, doses in `Experiment` /
+  `fisher_information`, in `plant_fisher_information` and in `solve_sensitivity`,
+  profiling an initial pool over several batches, `sensitivity()` under varying
+  conditions. Each refuses or lacks the argument; none takes the first value of a record.
+- `predictive_band` refuses a fit that had a protocol.
+- **Slow:** a Gauss-Newton fit of a stiff model through the stable adjoint compiles for
+  a minute or more. A forward-mode Gauss-Newton fit of the titration had not finished
+  compiling after several minutes and was stopped; that route is tested on a small model.
+- `BatchReactor` answers the axial reactors' `with_inlet_clock`, whose name no longer
+  fits; rename it when this is built.
+
+## Decisions for the owner
+
+1. **Where varying conditions live.** `BatchReactor` (recommended) or
+   `ParticleTrackReactor`.
+2. **How a fit receives a run.** One `protocol=` (recommended), or `conditions=` and
+   `events=`.
+3. **Names:** `VaryingConditions`, `Dose`, `RunProtocol`, `protocol=`.
+4. **A recorded limit goes up.** `calibrate` goes from 20 to 21 parameters and
+   `calibrate_plant` from 24 to 25; `tests/unit/test_function_size.py` refuses that
+   until you approve it. Recommended: approve, since the argument is already a grouping.
+5. **Known times only in a fit** (recommended), state events refused.
+6. **A record shorter than the run** holds its end values with a warning, as an influent
+   record does (prototyped). The alternative is to refuse it.
+7. **`Plant.solve` under `jax.grad` with time events** moves to the segmented adjoint by
+   default. The gradient changes within solver tolerance; forward solves do not change.
+8. **What ships first.** Recommended order: reactor and plant fits, then saved fits and
+   studies, then the information matrices.

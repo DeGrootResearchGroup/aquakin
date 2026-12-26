@@ -104,6 +104,16 @@ def test_forward_sensitivity_under_a_ramp_matches_the_closed_form(reactor):
     np.testing.assert_allclose(S[:, 0, 0], -warped(T_OBS) * closed_form(K), rtol=1e-6)
 
 
+def test_fisher_information_under_a_ramp_matches_the_closed_form(temperature_decay_model):
+    """In minutes, so the ramp must be read on the clock of ``t_obs``."""
+    ramp = VaryingConditions(T=f"293.15*(1 + {60 * A_RAMP}*t)")
+    reactor = BatchReactor(temperature_decay_model, ramp, settings=TIGHT)
+    run = aquakin.Experiment(C0, T_OBS / 60.0, 0.1, observed_species=["A"], time_unit="min")
+    fim = aquakin.fisher_information(reactor, [run], [K_NAME], params=jnp.array([K]))
+    exact = np.sum((warped(T_OBS) * closed_form(K) / 0.1) ** 2)
+    assert float(fim.physical()[0, 0]) == pytest.approx(exact, rel=1e-6)
+
+
 # --- The segmented stable adjoint -----------------------------------------------
 
 
