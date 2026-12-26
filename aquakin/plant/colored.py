@@ -53,6 +53,7 @@ from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, 
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
+from aquakin.plant.wiring_pattern import wiring_pattern
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -242,6 +243,9 @@ class ColoredJacobianManager:
         # narrow, so the start-state pattern stays valid throughout (unlike a wide
         # dynamic run).
         self._steady_builder: tuple | None = None
+        # The couplings the plant's streams and signals can create, shared by the
+        # three builders (:func:`~aquakin.plant.wiring_pattern.wiring_pattern`).
+        self._wiring: np.ndarray | None = None
 
     def reset(self) -> None:
         """Drop the three builder caches.
@@ -255,6 +259,7 @@ class ColoredJacobianManager:
         self._root_finder = None
         self._adjoint_builder = None
         self._steady_builder = None
+        self._wiring = None
 
     # --- structural sparsity -------------------------------------------------
 
@@ -319,8 +324,8 @@ class ColoredJacobianManager:
         # restricted to the unit pairs the probe shows actually coupled (the
         # recycle's real reach), keeping the pattern tight. Couplings that run
         # through the plant's flows rather than a concentration path (a
-        # TSS-dependent thickener flow changing every downstream dilution) are not
-        # modelled here; the probe supplies them.
+        # TSS-dependent thickener flow changing every downstream dilution) come
+        # from the wiring pattern below.
         tcache: dict[tuple, np.ndarray | None] = {}
 
         def _translator(src_net, tgt_net):
@@ -363,7 +368,11 @@ class ColoredJacobianManager:
                 P[a_off : a_off + a_rows, b_off : b_off + b_cols] |= block
         # The signal bus couples a controller's state and its sensed unit to
         # every unit reading the signal, through a clip a probe can see as zero.
-        return P | signal_coupling_pattern(plant)
+        # The wiring pattern has what neither the mask nor the probe can show:
+        # the couplings of a flow that is zero at the probed state (#2050).
+        if self._wiring is None:
+            self._wiring = wiring_pattern(plant)
+        return P | signal_coupling_pattern(plant) | self._wiring
 
     def _outlet_sources(self) -> dict:
         """``{name: (unit, outlet pattern)}`` for every unit a downstream inlet

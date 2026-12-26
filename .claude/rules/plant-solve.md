@@ -48,9 +48,10 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   own signals; a stateless reader (a pump on a controller) passes them to every
   unit downstream. A PI output is clipped, so a probe at a saturated state
   sees no entry; never leave a coupling behind a `clip` to the probe.
-  Flow-path couplings (TSS-dependent thickener / dewatering flows, the interface
-  pH feedback) are **not** modelled structurally; they come only from the
-  numerical probe, whose threshold is per row.
+- **Couplings between units come from the wiring, never from a probe alone**
+  (`wiring_pattern.py`): one stream sweep traced with every value unknown, its
+  recycles followed round. A flow that is zero at the probed state hides all it
+  carries, and the backward pass then returned 0 or NaN (#2050).
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
   corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
   entry at the default state, three perturbed copies and the concrete solve
