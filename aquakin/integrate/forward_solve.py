@@ -529,13 +529,7 @@ def _state_stages(rhs, args, t, y, h, factor, weight, k1):
     def solve_stage(i, acc, guess):
         t_i = t + _C[i] * h
         base = y + h * acc
-        return _stage_solve(
-            lambda k: k - rhs(t_i, base + h * _G * k, args),
-            guess,
-            factor.lu,
-            weight,
-            factor.coupled,
-        )
+        return _stage_solve(lambda k: k - rhs(t_i, base + h * _G * k, args), guess, factor, weight)
 
     ks, rate, conv = _stages(k1, solve_stage)
     Ys = [y] + [y + h * (_weighted(_A_ROWS[i], ks) + _G * ks[i]) for i in range(1, 4)]
