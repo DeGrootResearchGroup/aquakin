@@ -164,9 +164,25 @@ def test_reactor_takes_solver_settings_as_one_keyword(cls):
 @pytest.mark.parametrize("keyword", ["rtol", "atol", "integrator", "diff"])
 @pytest.mark.parametrize("cls", list(_BUILDERS))
 def test_reactor_rejects_loose_solver_keywords(simple_model, cls, keyword):
-    """The loose spelling is a ``TypeError``, not silently accepted."""
-    with pytest.raises(TypeError, match=f"unexpected keyword argument '{keyword}'"):
+    """The loose spelling is a ``TypeError`` that says where the setting goes."""
+    with pytest.raises(TypeError) as error:
         _BUILDERS[cls](simple_model, **{keyword: None})
+    assert str(error.value) == (
+        f"{cls.__name__}() takes {keyword} in settings=SolverSettings(...): "
+        f"pass settings=aquakin.SolverSettings({keyword}=...)."
+    )
+
+
+def test_every_loose_solver_keyword_given_is_named(simple_model):
+    with pytest.raises(TypeError, match=r"SolverSettings\(rtol=\.\.\., diff=\.\.\.\)\.$"):
+        aquakin.BatchReactor(simple_model, None, diff=None, rtol=1e-8)
+    with pytest.raises(TypeError, match=r"^integrate_ensemble\(\) takes atol in settings="):
+        aquakin.integrate_ensemble(simple_model, {}, None, None, atol=1e-8)
+
+
+def test_another_unknown_reactor_keyword_keeps_pythons_error(simple_model):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'tolerance'"):
+        aquakin.BatchReactor(simple_model, None, tolerance=1e-8)
 
 
 def test_integrate_ensemble_takes_solver_settings_as_one_keyword():

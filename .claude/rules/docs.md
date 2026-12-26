@@ -31,6 +31,7 @@ paths:
   - "docs/model_chemistry.md"
   - "docs/adding_models.md"
   - "docs/model_catalog.md"
+  - "docs/parameter_sets.md"
   - "docs/model_validation.md"
   - "docs/vv_asm1.md"
   - "docs/vv_asm1_ammonia_limitation.md"
@@ -51,6 +52,7 @@ paths:
   - "docs/vv_ozone_bromate.md"
   - "docs/vv_wats_sewer.md"
   - "docs/public_api.md"
+  - "docs/upgrading.md"
   - "conftest.py"
 ---
 
@@ -82,7 +84,8 @@ moving content.
   in `model_format.md`, `public_api.md` or a docstring (which `api.md`
   renders), and the guide links to it.
 - **Describe the current behaviour.** No history ("now", "previously", "since
-  0.2", "was renamed"): that is the changelog's. Keep dev-internal detail out
+  0.2", "was renamed"): that is the changelog's, and what a user must change is
+  `upgrading.md`'s, the one page organized by version. Keep dev-internal detail out
   (`CLAUDE.md`, "Published documentation site").
 
 ## Page size and splitting

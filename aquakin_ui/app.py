@@ -385,22 +385,7 @@ class Editor:
         s.ask_replace = self.settings["ask_before_replacing"]
         s.study_confirm_kind = ""
         s.study_confirm_dont_ask = False
-        s.results_open = False
-        s.results_title = ""
-        s.results_folder = ""
-        s.results_files = []
-        s.results_note = ""
-        s.results_mode = "steady"
-        s.results_measured = {"columns": [], "rows": []}
-        s.results_streams = {"columns": [], "rows": []}
-        s.results_stream = ""
-        s.results_stream_choices = []
-        s.results_channel_choices = []
-        s.results_channels = []
-        s.results_charts = []
-        s.results_view_charts = []
-        s.results_lines = []
-        s.results_tables = []
+        self._init_results()
         s.panel = "properties"
         s.dark = False
         s.sel_colour = ""  # the selected unit's category colour, for its header
@@ -570,6 +555,7 @@ class Editor:
     _simulation = studies._simulation
     _run_simulation = studies._run_simulation
     show_results = studies.show_results
+    _init_results = studies._init_results
     choose_results_stream = studies.choose_results_stream
     show_charts = studies.show_charts
     _plant_choices = studies._plant_choices
