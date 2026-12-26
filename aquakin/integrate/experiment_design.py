@@ -654,12 +654,11 @@ def _design_scale(v0: float, *, logarithmic: bool) -> float:
     A criterion that scales with the information (A, E, modified-E, a
     discrimination divergence) is divided by its starting magnitude, so the
     tolerance is relative to it whatever the units. The D criterion is a
-    logarithm: rescaling the information adds a constant to it, and its value
-    can be near zero at any design, where dividing by it would blow the
-    objective up (a start at log det F = 1e-6 was returned unchanged, or sent
-    the sampling times out of order). It is divided by ``max(|v0|, 1)``, so
-    the tolerance is absolute on ``log det F`` (a relative change of
-    ``det F``) unless the value is large.
+    logarithm, so it is not divided: rescaling the information (rates per hour
+    instead of per day) adds a constant to it, and dividing by a value that
+    holds that constant would let the units choose the first step, and with it
+    which of two local optima the search ends in. The tolerance is then absolute
+    on ``log det F``, a relative change of ``det F``.
 
     Parameters
     ----------
@@ -673,7 +672,7 @@ def _design_scale(v0: float, *, logarithmic: bool) -> float:
     float
     """
     if logarithmic:
-        return max(abs(v0), 1.0)
+        return 1.0
     return abs(v0) if v0 != 0.0 else 1.0
 
 
@@ -809,7 +808,7 @@ def optimize_experiment(
         SLSQP iteration limit.
     tol : float
         SLSQP tolerance on the criterion, relative to its starting value (for
-        D, on ``log det F`` divided by ``max(1, |starting value|)``).
+        D, absolute on ``log det F``).
 
     Returns
     -------
