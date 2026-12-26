@@ -542,10 +542,6 @@ Required before the release (26 December):
   design when all samples start late in the window. The second fault is older.
 - #2070: the owner wants the fix in 0.7.0. Take it off the limits below when it
   merges.
-- **Undecided:** #2148. The default solver can hold a used-up substrate at zero after
-  its supply returns, when a half-saturation is far below `atol`. 0.6.0 does it too.
-  Whether it blocks the release depends on whether the shipped N2O models are
-  affected at their default settings. If it does not, it joins the limits below.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
   correction to `2052.changed.md` (after #2121).
 - A warning when a plant is solved with a model whose rates are on two clocks
@@ -562,6 +558,11 @@ Limits that 0.6.0 has too, to state prominently in the notes unless they are cur
 first:
 
 - #2070: organisms can grow back from round-off.
+- #2148: the default solver can hold a used-up substrate at zero after its supply
+  returns. It takes a user's own model with a half-saturation far below `atol`, or
+  loosened tolerances. No shipped model gave a wrong result at the default settings
+  (107 cases of `asm3_2step_n2o`, `asmn_n2o`, `adm1` hydrogen and metal phosphate;
+  worst difference 9e-5). The owner can still make it a blocker.
 - #2095: the sludge production of BSM1 and BSM2 leaves out the change in the solids
   held in the plant, so the OCI is 5.6% off in rain. The owner decides.
 - A solve steps over short pulses written with `mod()`, such as
