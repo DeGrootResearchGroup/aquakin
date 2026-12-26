@@ -267,6 +267,95 @@ def _F(clar, X):
     return float(clar._settling_velocity(X, jnp.asarray(_X_MIN)) * X)
 
 
+# --- the whole right-hand side against the published equations --------------
+
+
+def _published_settler(C, C_in, factors, Q_in, Q_under, rule, area=1500.0, height=4.0):
+    """``dC/dt`` of the ten-layer settler of BSM1 (Takacs et al. 1991; Alex et
+    al. 2008), written as its layer-by-layer equations with the published
+    coefficients, layer 0 at the bottom and the feed entering layer 5.
+
+    ``C`` is ``(10, n)``; ``factors`` is each column's TSS per unit, zero for a
+    column that only follows the liquid when no column has one."""
+    n, feed, h = 10, 5, height / 10
+    X, X_min = C @ factors, 0.00228 * float(C_in @ factors)
+
+    def flux(x):
+        v = 474.0 * (np.exp(-0.000576 * (x - X_min)) - np.exp(-0.00286 * (x - X_min)))
+        return np.clip(v, 0.0, 250.0) * x
+
+    settled = np.zeros((n + 1, C.shape[1]))  # through the bottom of each layer
+    for upper in range(1, n):
+        x_up, x_low = X[upper], X[upper - 1]
+        if rule == "godunov":  # the least, or the greatest, flux between the two states
+            between = flux(np.linspace(x_up, x_low, 400_001))
+            down = between.min() if x_up <= x_low else between.max()
+        elif upper > feed and x_low <= 3000.0:  # free settling into a dilute layer
+            down = flux(x_up)
+        else:
+            down = min(flux(x_up), flux(x_low))
+        settled[upper] = down * C[upper] / X[upper] if X[upper] > 0 else 0.0
+    v_down, v_up = Q_under / area, (Q_in - Q_under) / area
+    out = np.zeros_like(C)
+    for k in range(n):
+        if k < feed:
+            moved = v_down * (C[k + 1] - C[k])
+        elif k > feed:
+            moved = v_up * (C[k - 1] - C[k])
+        else:
+            moved = Q_in / area * C_in - (v_up + v_down) * C[k]
+        out[k] = (moved + settled[k + 1] - settled[k]) / h
+    return out
+
+
+# Layer TSS (g/m3), bottom up: a settled blanket, and one mid-upset with a dense
+# layer over a dilute one above and below the feed and a layer over the 3000 of
+# the clarification rule.
+_PROFILES = {
+    "settled": [6400.0, 356.0, 356.0, 356.0, 356.0, 356.0, 69.0, 29.5, 18.1, 12.5],
+    "upset": [2500.0, 9000.0, 600.0, 4200.0, 1500.0, 5200.0, 3900.0, 4600.0, 40.0, 700.0],
+}
+
+
+@pytest.mark.parametrize("rule", ["takacs", "godunov"])
+@pytest.mark.parametrize("profile", _PROFILES)
+def test_the_right_hand_side_is_the_published_settler(asm1, rule, profile):
+    """Every layer's derivative, of the solids by species (each layer of another
+    composition), lumped as TSS, and of the solubles held in the layers."""
+    X = np.asarray(_PROFILES[profile])
+    kw = dict(name="clar", model=asm1, area=1500.0, height=4.0, underflow_Q=18831.0,
+              interface_flux=rule, soluble_holdup=True)
+    by_species = TakacsClarifier(**kw, composition_mode="per_species")
+    lumped = TakacsClarifier(**kw, composition_mode="lumped_tss")
+    solids, solubles = list(by_species.particulate_species), [
+        s for s in asm1.species if s not in by_species.particulate_species
+    ]
+    factors = np.array([0.0 if s == "XND" else 0.75 for s in solids])
+    rng = np.random.default_rng(3)
+    shares = rng.uniform(0.2, 1.0, (10, len(solids)))
+    C = shares * (X / (shares @ factors))[:, None]
+    held = rng.uniform(1.0, 30.0, (10, len(solubles)))
+    feed = asm1.default_concentrations()
+    C_in = np.array([float(feed[asm1.species_index[s]]) for s in solids])
+    S_in = np.array([float(feed[asm1.species_index[s]]) for s in solubles])
+    inlet = {"inlet": Stream(Q=jnp.asarray(36892.0), C=feed, model=asm1)}
+    flows = dict(Q_in=36892.0, Q_under=18831.0, rule=rule)
+
+    expected = _published_settler(C, C_in, factors, **flows)
+    # The solubles ride with the water: the same equations with nothing settling.
+    dissolved = _published_settler(held, S_in, np.zeros(len(solubles)), **flows)
+    # The greatest flux is found on a grid, to about 1e-9 of it.
+    close = dict(rtol=1e-6, atol=1e-6 * np.abs(expected).max())
+    state = jnp.asarray(np.concatenate([C.ravel(), held.ravel()]))
+    got = np.asarray(by_species.rhs(0.0, state, inlet, None))
+    np.testing.assert_allclose(got[: C.size].reshape(C.shape), expected, **close)
+    np.testing.assert_allclose(got[C.size :].reshape(held.shape), dissolved, rtol=1e-9, atol=1e-6)
+    state = jnp.asarray(np.concatenate([X, held.ravel()]))
+    got = np.asarray(lumped.rhs(0.0, state, inlet, None))
+    np.testing.assert_allclose(got[:10], expected @ factors, **close)
+    np.testing.assert_allclose(got[10:].reshape(held.shape), dissolved, rtol=1e-9, atol=1e-6)
+
+
 def test_flux_peak_is_the_maximum_of_the_settling_flux(asm1):
     """``_flux_peak`` finds the maximum of ``F(X) = v_s(X) * X``: no point of a
     fine grid exceeds it, and it sits within the grid spacing of the grid's
