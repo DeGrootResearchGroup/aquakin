@@ -6,8 +6,10 @@ import itertools
 import threading
 
 import pytest
+import yaml
 from trame.app import get_server
 
+from aquakin.study import run_study
 from aquakin_ui.app import Editor
 from tests.conftest import study_project
 
@@ -201,3 +203,29 @@ def test_deleting_asks_first_and_moves_the_study_to_the_trash(make_editor, proje
     ed.answer_study("copy")
     assert [(st["name"], st["has_results"]) for st in ed.state.studies] == [("short_copy", True)]
     assert len(list((project / "trash").iterdir())) == 2
+
+
+def test_a_studys_warnings_show_on_its_card_and_with_its_results(editor, project):
+    """After the run, and in a run record from before warnings were kept."""
+    ed, worker = editor
+    folder = project / "studies" / "short"
+    run_study(folder)
+
+    def show(kept):
+        record = yaml.safe_load((folder / "run.yaml").read_text())
+        record.pop("warnings")
+        if kept is not None:
+            record["warnings"] = kept
+        (folder / "run.yaml").write_text(yaml.safe_dump(record))
+        ed.refresh_studies()
+        ed.show_results("short")
+        card, s = ed._study("short"), ed.state
+        assert (card["warned"], card["warned_heading"]) == (
+            s.results_warnings, s.results_warned_heading
+        )  # fmt: skip
+        return s.results_warned_heading, s.results_warnings, s.results_unrecorded
+
+    assert show([{"class": "A", "message": "the feed ends"}]) == ("1 warning", ["the feed ends"], "")
+    assert show([]) == ("", [], "")
+    heading, lines, unrecorded = show(None)
+    assert (heading, lines) == ("", []) and "not recorded" in unrecorded

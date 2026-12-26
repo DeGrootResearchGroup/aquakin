@@ -156,6 +156,11 @@ def _study_card_item() -> None:
             key="n",
             classes="text-caption text-medium-emphasis",
         )
+        with html.Details(v_if="st.warned_heading", classes="text-caption"):
+            html.Summary(
+                "{{ st.warned_heading }}", classes="text-warning", style="cursor: pointer;"
+            )
+            html.Div("{{ w }}", v_for="w in st.warned", key="w", classes="mt-1")
         with html.Div(v_if="st.running", classes="mt-1"):
             v3.VProgressLinear(
                 model_value=(f"{_PROGRESS}.fraction == null ? 0 : 100 * {_PROGRESS}.fraction",),
@@ -832,6 +837,33 @@ def _results_dialog(self: Editor) -> None:
                     variant="tonal",
                     density="compact",
                     classes="mb-3 text-body-2",
+                )
+                with v3.VAlert(
+                    v_if="results_warnings.length",
+                    type="warning",
+                    variant="tonal",
+                    density="compact",
+                    classes="mb-3 text-body-2",
+                ):
+                    # A long list starts folded, so the results stay in view.
+                    with html.Details(
+                        key=("results_title",), open=("results_warnings.length <= 2",)
+                    ):
+                        html.Summary(
+                            "This run raised {{ results_warned_heading }}",
+                            classes="font-weight-medium",
+                            style="cursor: pointer;",
+                        )
+                        html.Div(
+                            "{{ w }}",
+                            v_for="w in results_warnings",
+                            key="w",
+                            classes="mt-1 text-high-emphasis",
+                        )
+                html.Div(
+                    "{{ results_unrecorded }}",
+                    v_if="results_unrecorded",
+                    classes="mb-3 text-caption text-medium-emphasis",
                 )
                 with html.Div(v_if="results_mode === 'steady'"):
                     with html.Div(v_if="results_measured.rows.length"):

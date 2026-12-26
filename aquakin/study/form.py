@@ -726,7 +726,8 @@ def list_studies(project) -> list[dict]:
         ``"reactor"`` (a reactor study's model, else ``None``), ``"running"``
         (the run in progress, from whichever program, as
         :class:`~aquakin.study.StudyStatus` gives it, else ``None``),
-        ``"reasons"`` and ``"notes"``.
+        ``"reasons"``, ``"notes"`` and ``"warnings"`` (what the run warned
+        about, ``None`` when that was not recorded).
         An unreadable study's ``reasons`` holds why.
     """
     from aquakin.plant.errors import error_reply
@@ -751,6 +752,7 @@ def list_studies(project) -> list[dict]:
                 "running": status.running,
                 "reasons": status.reasons,
                 "notes": status.notes,
+                "warnings": status.warnings,
             }
         except Exception as exc:  # one broken study is listed as such, not the listing lost
             entry |= {
@@ -764,6 +766,7 @@ def list_studies(project) -> list[dict]:
                 "running": None,
                 "reasons": [error_reply(exc)["error"]],
                 "notes": [],
+                "warnings": None,
             }
         out.append(entry)
     return out
@@ -788,7 +791,7 @@ def study_results(path) -> dict:
     dict
         ``{"kind", "files"}`` (the result file names), the study's standing as
         :func:`~aquakin.study.check_study` gives it (``"state"``,
-        ``"has_results"``, ``"reasons"``, ``"notes"``), ``"index"`` (the
+        ``"has_results"``, ``"reasons"``, ``"notes"``, ``"warnings"``), ``"index"`` (the
         results index: each table's columns, rows, time range and units), and
         what its kind's reader finds (``_READERS``). A ``simulate`` study gives
         ``"steady"``, and at a steady state ``"units"`` and per stream its
@@ -819,6 +822,7 @@ def study_results(path) -> dict:
         "has_results": status.has_results,
         "reasons": status.reasons,
         "notes": status.notes,
+        "warnings": status.warnings,
         "index": read_index(out, lambda: _index_inputs(folder, study)),
     }
     result.update(_reader(study.kind)(folder, study, out))
