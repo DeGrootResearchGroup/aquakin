@@ -227,7 +227,7 @@ derived again. Every refusal is a `SpecError` naming the unit / connection / opt
 reader fills in no setting a constructor requires**: a required setting the
 catalogue gives a placement default (`_kind(defaults=)`, other than a port
 name) is in `UnitKind.spec_required`, and `plant_from_spec` refuses it unset
-(`unset_spec_required`); a stream or endpoint must name a unit and port the
+(`unset_spec_required`), and `write_spec` leaves it out rather than write that default as the user's; a stream or endpoint must name a unit and port the
 plant has (`_check_endpoint`), and a draft-only key (`_DRAFT_KEYS`) is dropped
 by the reader, the writer and the fingerprint alike.
 `check_spec(spec, base_dir=)` builds the plant and returns `Plant.check` (the

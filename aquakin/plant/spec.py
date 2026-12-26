@@ -1464,7 +1464,8 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
 
     The one writer behind :meth:`Plant.to_spec` and the flowsheet editor's
     Save. It checks every unit's settings (a draft may leave required ones
-    unset), fills them in from the catalogue defaults with every number a float,
+    unset, and they stay so), fills in the optional ones from the catalogue
+    defaults with every number a float,
     records the aquakin version and the current sha256 of every model and
     influent table, copies a model (with its whole ``extends:`` chain) or a
     table from outside the spec's folder into ``models/`` or
@@ -1494,7 +1495,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         If a unit kind or setting is unknown or of the wrong type (NaN included),
         a referenced file is missing, or a file to copy would overwrite another.
     """
-    from aquakin.plant.catalog import table_bytes, unit_kind
+    from aquakin.plant.catalog import table_bytes, unit_kind, unset_spec_required
 
     path = Path(path)
     folder = path.parent if str(path.parent) else Path(".")
@@ -1532,7 +1533,11 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
         clock = (spec.get("options") or {}).get("time_unit")
-        settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}", clock)
+        # The catalogue's placement default for a setting the constructor requires
+        # is not the user's value: it is left out, as the reader refuses it unset.
+        unset = {n for group in unset_spec_required(k, entry) for n in group}
+        filled = {n: v for n, v in {**k.defaults(), **entry}.items() if n not in unset}
+        settings = _canonical_settings(k, filled, f"units.{uid}", clock)
         planned = []  # (setting, file name in data/, content held in memory or None, what)
         if kind == "influent" and (settings.get("series") is not None or series_obj is not None):
             content = None if series_obj is None else _series_bytes(series_obj)

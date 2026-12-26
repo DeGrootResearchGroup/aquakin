@@ -15,6 +15,7 @@ from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
 from aquakin_ui.repeated import add_button, bound, redraw, remove_button
+from aquakin_ui.study_form import ADDED_TRANSFORM
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -678,7 +679,8 @@ def _transforms_input() -> None:
                 **_COMMON,
             )
             remove_button(_DRAFT, "ri", _STATE)
-        add_button("Add a transform", _DRAFT, "{name: '', transform: 'positive_log'}", _STATE)
+        added = f"{{name: '', transform: '{ADDED_TRANSFORM}'}}"
+        add_button("Add a transform", _DRAFT, added, _STATE)
 
 
 def _influents_input() -> None:

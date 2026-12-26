@@ -268,6 +268,8 @@ def test_a_scheduled_value_keeps_a_number_a_number_and_an_expression_text():
     assert _parse(number, " 2000 ") == 2000.0
     assert _parse(number, "1e4") == 1e4
     assert _parse(number, "") is None
+    with pytest.raises(ValueError, match="ras is given two values"):
+        _parse({"type": "scheduled_port_map"}, "ras: 200, waste: 5, ras: 300")
     # Anything that is not a number is kept verbatim for aquakin to read --
     # aquakin_ui cannot read it (the independence rule), so it does not try.
     assert _parse(number, "2000 + 500*sin(2*pi*t)") == "2000 + 500*sin(2*pi*t)"
@@ -627,6 +629,20 @@ def test_an_unedited_sbr_form_gives_back_the_same_settings_and_plant(sbr):
     full = Plant.from_spec(sbr.to_spec()).to_spec()
     sbr.apply("sbr", settings, None)
     assert Plant.from_spec(sbr.to_spec()).to_spec() == full
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_a_true_or_false_argument_of_a_tagged_setting_reads_back_as_written(sbr, given):
+    aeration = {"kind": "phases", "temperature_correction": given, "alpha": 0.6}
+    sbr.apply("sbr", {**sbr.units["sbr"].settings, "aeration": aeration}, None)
+    rows = forms.rows_for(sbr, "sbr", _info)
+    row = next(r for r in rows if r["key"] == "aeration.temperature_correction")
+    assert (row["widget"], row["value"]) == ("select", str(given).lower())
+    assert row["items"] == ["true", "false"]
+    assert forms.read_rows(sbr, "sbr", rows)[1]["aeration"] == aeration
+    row["value"] = "yes"
+    with pytest.raises(forms.FieldError, match="'yes' is neither true nor false"):
+        forms.read_rows(sbr, "sbr", rows)
 
 
 def test_the_feed_mode_is_a_choice_that_shows_only_its_own_settings(sbr):

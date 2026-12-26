@@ -94,7 +94,8 @@ class Editor:
         self._saved: str | None = None  # the document as last opened or saved
         self._show_when_done: set[str] = set()  # runs whose results open when they finish
         self._results: dict = {}  # the results on show
-        self._study_flowsheet: str | None = None  # the spec the study being edited follows
+        #: The study being edited: the spec it follows, and its file's digest when opened.
+        self._study_edited: tuple[str | None, str | None] = (None, None)
         self._form_revision = 0  # makes a reset of the unit form reach the page
         self._drawn_rows: list[dict] | None = None  # the unit form as last drawn
         self._drawn_plant_rows: list[dict] | None = None  # the plant settings as last drawn
@@ -505,6 +506,7 @@ class Editor:
     # -- aquakin's checks (checks.py) --------------------------------------
 
     model_info = checks.model_info
+    forget_checks = checks.forget_checks
     _unit_check = checks._unit_check
     _ask_unit = checks._ask_unit
     _check_unit = checks._check_unit

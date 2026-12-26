@@ -541,9 +541,7 @@ def _saved(self: Editor, path: Path, spec: dict, saved: dict | str) -> None:
     self._opened = (path, _digest(path))
     self._saved = self._snapshot()
     self.state.spec_path = str(path)
-    self._model_info.clear()
-    self._unit_checks.clear()
-    self._plant_check = (None, None)
+    self.forget_checks()
     self.publish()
     units = ", ".join(saved["units"]) or "no unit"
     self.say(
