@@ -39,6 +39,7 @@ from aquakin.core.tracing import is_traced
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
+from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.units import (
     check_time_unit,
     conversion_factor,
@@ -169,6 +170,7 @@ def _check_declared_units(units: dict, model: CompiledModel) -> None:
             f"units declares {unreadable} in units that cannot be read: "
             + ", ".join(f"{k}={units[k]!r}" for k in unreadable)
             + ". Use e.g. 'd', 'm3/d', 'K', 'g_N/m3' or 'mg/L'."
+            + refusal_hint(" ".join(units[k] for k in unreadable))
         )
 
 
@@ -584,7 +586,7 @@ def read_influent_csv(
         states (``SNH [kg_N/m3]``) needs no entry here, whether the columns are
         read by name, by ``column_order`` or by ``column_map``; an entry that
         contradicts it is refused. So is a header whose unit cannot be read
-        (``Q [MLD]``, ``COD [mg/L as COD]``), unless the column's unit is given
+        (``Q [MGD]``, ``COD [mg/L as COD]``), unless the column's unit is given
         here.
 
     Returns
@@ -1066,6 +1068,7 @@ def _stated_units(
             f"values are in the units they are read in, pass units={entry}; "
             f"if they are in others, name those there, or convert the column where the "
             f"quantity differs (mg NH4/L is not mg N/L)."
+            f"{refusal_hint(' '.join(str(stated[n]) for n in unread))}"
         )
     if "t" in units and not stated.get("Q") and "Q" not in given:
         units["Q"] = f"m3/{units['t']}"
@@ -1275,7 +1278,7 @@ def _in_lab_unit(role: str, values, unit: str | None, source: str):
         return values if factor in (None, 1.0) else values * factor
     raise ValueError(
         f"Influent source {source} has {role} in {unit!r}, which is not a unit it can be "
-        f"read in (its own is {working}); convert the column."
+        f"read in (its own is {working}); convert the column.{refusal_hint(unit)}"
     )
 
 

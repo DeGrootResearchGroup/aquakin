@@ -304,14 +304,14 @@ def test_a_trajectory_refuses_a_unit_it_cannot_convert_and_a_repeated_column(tmp
 
 def test_a_trajectory_refuses_a_header_unit_it_cannot_read(tmp_path):
     """A header unit the unit reader cannot read is refused when the column
-    is read in a unit (#1590): ``t [minutes]`` and ``A [umol/l]`` were read
-    as they stood, so a fit in hours or mol/L was off by 60 or 1e6. Read
+    is read in a unit (#1590): ``t [fortnights]`` and ``A [umoles/L]`` were read
+    as they stood, so a fit in hours or mol/L was off by 336 or 1e6. Read
     without units, or asked for the same spelling, it reads as written."""
     path = tmp_path / "data.csv"
-    path.write_text("t [minutes],A [umol/l]\n0,1\n60,0.5\n")
-    with pytest.raises(ValueError, match=r"column 't' states the unit 'minutes', which cannot be read"):
+    path.write_text("t [fortnights],A [umoles/L]\n0,1\n60,0.5\n")
+    with pytest.raises(ValueError, match=r"column 't' states the unit 'fortnights', which cannot be read"):
         read_trajectory(path, units={"t": "h"})
-    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umol/l', which cannot be read.*'umol/L'"):
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umoles/L', which cannot be read.*'umol/L'"):
         read_trajectory(path, units={"A": "mol/L"})
     t, cols = read_trajectory(path)
     np.testing.assert_array_equal(t, [0.0, 60.0])
