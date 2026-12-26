@@ -9,6 +9,7 @@ its upper limit and bypasses all reject, so the steady state is unchanged.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -123,6 +124,24 @@ def test_a_tank_drained_to_its_empty_level_holds_there(simple_model, settings):
     assert float(V[-1]) == pytest.approx(HOLD, rel=1e-6)
     assert float(jnp.min(V)) >= HOLD * (1 - 1e-6)
     assert float(sol.stream("store.out").Q[-1]) == pytest.approx(10.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("inflow", [0.0, 10.0])
+@pytest.mark.parametrize("empty_fraction", [0.0, 0.005, 0.015])
+def test_a_tank_emptied_to_its_bottom_releases_no_more_than_it_held(simple_model, empty_fraction, inflow):
+    """The band the release is cut off over lay below the empty level, so with
+    that level near the bottom the tank held a negative volume: water it never
+    had. It holds one band (0.5 of 50 m³), fed or not."""
+    plant = _lone_tank(simple_model, output_flow=110.0, empty_fraction=empty_fraction)
+    plant.influents["feed"].Q = jnp.full_like(plant.influents["feed"].Q, inflow)
+    t = jnp.concatenate([jnp.linspace(0.0, 0.5, 1001), jnp.asarray([5.0])])
+    sol = plant.solve((0.0, 5.0), t_eval=t, integrator=aquakin.IntegratorConfig(max_steps=20_000))
+    V, released = np.asarray(sol.unit_state("store"))[:, -1], np.asarray(sol.stream("store.out").Q)
+    assert V.min() > 0.0 and V[-1] == pytest.approx(0.5, rel=1e-6)
+    # Water balance while it empties: what left is what it held and was fed.
+    left = np.trapezoid(released[:-1], np.asarray(t)[:-1])
+    assert left == pytest.approx(25.0 + inflow * 0.5 - V[-2], rel=1e-3)
+    assert released[-1] == pytest.approx(inflow, abs=1e-4)
 
 
 def test_the_empty_hold_has_the_right_gradient(simple_model):

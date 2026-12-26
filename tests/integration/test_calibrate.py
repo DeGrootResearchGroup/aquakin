@@ -1,6 +1,7 @@
 """Tests for MAP calibration + Laplace posterior."""
 
 import sys
+from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -2426,6 +2427,69 @@ def test_posterior_draws_match_laplace_posterior(simple_model, decay_fit):
     assert logk.mean() == pytest.approx(np.log(result.params_named["A_to_B.k"]), abs=1e-3)
     assert logk.std() == pytest.approx(float(result.posterior_std_unconstrained[0]), rel=0.05)
     np.testing.assert_array_equal(draws, result.posterior_draws(simple_model, 4000, seed=1))
+
+
+def test_posterior_draws_spread_every_parameter_whatever_its_size(tmp_path):
+    """Two independent rates of very different size (0.1 and 1e8), fitted
+    untransformed: each one's draws have its reported standard deviation, and
+    the band of the output the small rate sets has its delta-method width. The
+    small rate's variance, 1e-18 of the other's, was once taken for that of a
+    direction the data cannot see, so its draws had no spread at all."""
+    path = tmp_path / "two_rates.yaml"
+    path.write_text("""
+model: {name: two_rates, version: "1.0", description: Two decays., references: []}
+species:
+  - {name: A, description: a, units: mol/L, default_concentration: 1.0}
+  - {name: B, description: b, units: mol/L, default_concentration: 1.0e-3}
+  - {name: X, description: a trace radical held constant, units: mol/L, default_concentration: 1.0e-9}
+conditions: []
+reactions:
+  - name: rA
+    description: first order
+    rate: "k * [A]"
+    parameters: {k: {value: 0.1, units: "1/s"}}
+    stoichiometry: {A: -1}
+  - name: rB
+    description: second order with the radical
+    rate: "k * [B] * [X]"
+    parameters: {k: {value: 1.0e8, units: "L/mol/s"}}
+    stoichiometry: {B: -1}
+""")
+    model = aquakin.load_model_from_file(path)
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    t = np.linspace(1.0, 20.0, 12)
+    sigma = np.array([0.03, 3.0e-5])
+    clean = np.stack([np.exp(-0.1 * t), 1.0e-3 * np.exp(-0.1 * t)], axis=1)
+    obs = clean + sigma * np.random.default_rng(0).standard_normal(clean.shape)
+    free = ["rA.k", "rB.k"]
+    C0 = model.default_concentrations()
+    result = aquakin.calibrate(
+        reactor, C0, obs, t, free, observed_species=["A", "B"], loss="nll", sigma=sigma,
+        optimizer=OptimizerConfig(method="gauss_newton"),
+        laplace=LaplaceConfig(method="gauss_newton"),
+    )
+    draws = result.posterior_draws(model, n_draw=4000)
+    for name in free:
+        spread = draws[:, model.param_index[name]].std()
+        assert spread == pytest.approx(result.params_named_std[name], rel=0.05), name
+    # A rounding of the covariance does not change what a seed draws.
+    for std in (np.array([1.0 + 4e-16, 1.0]), np.array([1.0, 1.0 + 4e-16])):
+        rounded = replace(result, posterior_cov=np.asarray(result.posterior_cov) * np.outer(std, std))
+        np.testing.assert_allclose(rounded.posterior_draws(model, n_draw=50),
+                                   result.posterior_draws(model, n_draw=50), rtol=1e-9)
+    k, sd = result.params_named["rA.k"], result.params_named_std["rA.k"]
+    band = result.predictive_band(reactor, C0, t, n_draw=400, observed_species=["A"])
+    width = 2 * 1.96 * sd * t * np.exp(-k * t)  # dA/dk = -t exp(-k t)
+    # 400 draws give a 95 % range to about 5 %, held at three times that.
+    np.testing.assert_allclose(np.asarray(band.hi - band.lo)[:, 0], width, rtol=0.15)
+    # The sampler's proposal reads the same covariance: with the large rate's
+    # step for both, it proposed rates that no solve could finish at.
+    chains = aquakin.sample_posterior(
+        result, reactor, config=aquakin.SamplerConfig(n_chains=4, n_warmup=300, n_draws=500)
+    )
+    for name in free:
+        spread = chains.params_named[name].std()
+        assert spread == pytest.approx(result.params_named_std[name], rel=0.25), name
 
 
 def test_posterior_draws_require_laplace(simple_model, decay_fit):

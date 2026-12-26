@@ -44,7 +44,7 @@ from aquakin.core.parameter_set import ParameterSet, PublishedValue
 from aquakin.core.temperature import ZERO_CELSIUS, scale_of_value
 from aquakin.schema.model_spec import ConditionSpec, Real
 from aquakin.schema.temperature_units import condition_scale
-from aquakin.utils.unit_convert import temperature_scale
+from aquakin.utils.unit_convert import conversion_factor, temperature_scale
 from aquakin.utils.yaml_text import load_yaml
 
 _STRICT = ConfigDict(extra="forbid")
@@ -283,6 +283,54 @@ def find_parameter_set(name: str, model: str, lineage: list[str]) -> ParameterSe
 # ---------------------------------------------------------------------------
 
 
+def in_units_of(pset: ParameterSet, data: dict, base: dict) -> ParameterSet:
+    """A set with each value in the unit a model declares the constant in.
+
+    A set's values are in the units of the shipped model it was written for. A
+    variant of that model may declare another, such as a rate per hour. A value
+    that cannot be converted is left as it is, and
+    :func:`parameter_set_cautions` names it.
+
+    Parameters
+    ----------
+    pset : ParameterSet
+        The set.
+    data : dict
+        The model it is to be loaded on, its ``extends`` chain merged in.
+    base : dict
+        The shipped model the set was written for.
+
+    Returns
+    -------
+    ParameterSet
+        ``pset`` itself when no value changes.
+    """
+    values = {
+        name: replace(pset.values[name], value=pset.values[name].value * factor)
+        for name, _, _, factor in _other_units(pset, data, base)
+        if factor is not None and factor != 1.0
+    }
+    return replace(pset, values={**pset.values, **values}) if values else pset
+
+
+def _other_units(pset: ParameterSet, data: dict, base: dict) -> list[tuple]:
+    """``(name, unit in base, unit in data, factor)`` of each of a set's constants
+    the two models declare in another unit; the factor is ``None`` where one
+    cannot be converted into the other."""
+    now, then = data.get("parameters") or {}, base.get("parameters") or {}
+    found = []
+    for name in pset.values:
+        have, want = (str((p.get(name) or {}).get("units") or "") for p in (then, now))
+        if have == want or name not in now or name not in then:
+            continue  # one the model lacks is refused where the set is applied
+        try:
+            factor = conversion_factor(have, want)
+        except ValueError:  # another quantity
+            factor = None
+        found.append((name, have, want, factor))
+    return found
+
+
 def apply_parameter_set(data: dict, pset: ParameterSet) -> dict:
     """A model's mapping with a set's values as its parameters' own.
 
@@ -368,8 +416,9 @@ def parameter_set_cautions(pset: ParameterSet, data: dict, base: dict) -> tuple[
     Returns
     -------
     tuple of str
-        A sentence for its constants fitted with another rate law, and one for
-        those in a rate the variant ``data`` changes; empty when there are none.
+        A sentence for its constants fitted with another rate law, one for those
+        whose unit in ``data`` they cannot be converted into, and one for those in
+        a rate the variant ``data`` changes; empty when there are none.
     """
     cautions = []
     if pset.other_rate_law:
@@ -377,6 +426,17 @@ def parameter_set_cautions(pset: ParameterSet, data: dict, base: dict) -> tuple[
         cautions.append(
             f"Parameter set '{pset.name}': these constants were fitted with a rate law other "
             f"than the one in '{pset.model}': {named}."
+        )
+    unconverted = [
+        f"{name} ({have or 'no unit'} there, {want or 'no unit'} here)"
+        for name, have, want, factor in _other_units(pset, data, base)
+        if factor is None
+    ]
+    if unconverted:
+        cautions.append(
+            f"Parameter set '{pset.name}' was published for '{pset.model}', whose units for "
+            f"these constants cannot be converted into those of '{data['model']['name']}'; "
+            f"their values are used as published: {', '.join(unconverted)}."
         )
     now, then = _written_out_rates(data), _written_out_rates(base)
     changed = [

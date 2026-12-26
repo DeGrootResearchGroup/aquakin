@@ -54,7 +54,7 @@ from scipy.optimize import minimize_scalar
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, Plant, oxygen_saturation
 from aquakin.plant.influent import InfluentSeries
-from tests.helpers import published_values
+from tests.helpers import published_values, with_solids_state
 
 pytestmark = pytest.mark.validation
 
@@ -154,9 +154,9 @@ def net_growth_rate(plant, model, population, t_celsius):
     params = params.at[names.index("tank.T")].set(T)
     params = params.at[names.index("tank_aeration.setpoint")].set(do)
     zero = dict.fromkeys(model.species, 0.0)
-    C0 = model.concentrations(
+    C0 = with_solids_state(model, model.concentrations(
         {**zero, "SALK": ALKALINITY, "SO2": do, spec["biomass"]: INOCULUM, **spec["start"]}
-    )
+    ))
     t_end = 2.0 / FIG_3[population][t_celsius]
     sol = plant.solve(
         t_span=(0.0, t_end),
@@ -286,7 +286,7 @@ def denitrification(reactor, panel, x_h, eta=None):
     for name, value in eta.items():
         params = params.at[model.param_index[name]].set(value)
     zero = dict.fromkeys(model.species, 0.0)
-    C0 = model.concentrations(
+    C0 = with_solids_state(model, model.concentrations(
         {
             **zero,
             "SALK": 0.005,
@@ -296,7 +296,7 @@ def denitrification(reactor, panel, x_h, eta=None):
             "SS": spec["SS"],
             "XH": x_h,
         }
-    )
+    ))
     t = jnp.linspace(0.0, spec["t_end"], 601)
     sol = reactor.solve(C0, (0.0, spec["t_end"]), t_eval=t, params=params)
     return np.asarray(sol.t), np.asarray(sol.C_named("SNO3")), np.asarray(sol.C_named("SNO2"))

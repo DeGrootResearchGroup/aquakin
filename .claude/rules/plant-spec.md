@@ -39,7 +39,7 @@ guarded logarithm, not two. **A `step` whose argument is affine in `t` is a
 switch a solve steps onto**: the parser records each `step` argument, and
 `TimeExpression.switch_times` places it at the solve's own constant values (traced
 or not); every plant source of an expression reports them (`InfluentExpression.switch_times`,
-a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too, and names the constants that set it (`switch_constants`), which every derivative refuses (#1912). New functions go in `FUNCTIONS`
+a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too, and names the constants that set it or a `floor`/`mod` jump (`switch_constants`, `core/jumps.py`), which every derivative refuses (#1912, #1967). New functions go in `FUNCTIONS`
 (name → `(callable, arities)`), which the parser, the arity check and the
 error messages all read, so they cannot drift. A function that is associative is
 named in `core/precedence.ASSOCIATIVE_CALLS` rather than given a second arity: a
@@ -227,7 +227,7 @@ derived again. Every refusal is a `SpecError` naming the unit / connection / opt
 reader fills in no setting a constructor requires**: a required setting the
 catalogue gives a placement default (`_kind(defaults=)`, other than a port
 name) is in `UnitKind.spec_required`, and `plant_from_spec` refuses it unset
-(`unset_spec_required`); a stream or endpoint must name a unit and port the
+(`unset_spec_required`), and `write_spec` leaves it out rather than write that default as the user's; a stream or endpoint must name a unit and port the
 plant has (`_check_endpoint`), and a draft-only key (`_DRAFT_KEYS`) is dropped
 by the reader, the writer and the fingerprint alike.
 `check_spec(spec, base_dir=)` builds the plant and returns `Plant.check` (the

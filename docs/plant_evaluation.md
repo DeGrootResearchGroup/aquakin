@@ -232,7 +232,9 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window.
+window. A concentration whose mean is negative meets no limit, and the `notes`
+say so: the figure is wrong, often because
+[a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed).
 
 **A daily maximum can mean two things.** `basis="max"` with no `period` is the
 highest value at any moment, for a limit on a grab sample. `basis="max",

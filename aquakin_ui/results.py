@@ -533,6 +533,25 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
         tables.append(_comparison_table(comparison, results.get("units") or {}))
 
 
+def unmet_limits(results: dict) -> str:
+    """Names the scenarios that failed a limit, whose columns a wide table may
+    hold out of sight.
+
+    Parameters
+    ----------
+    results : dict
+        As :func:`analysis_view` takes them.
+
+    Returns
+    -------
+    str
+        A sentence; empty when no scenario failed one, or for another kind.
+    """
+    comparison = results.get("comparison") or {}
+    failed = [name for name, row in comparison.items() if row.get("compliant") == "false"]
+    return f"A limit was not met by: {', '.join(failed)}." if failed else ""
+
+
 def _comparison_table(comparison: dict, units: dict) -> dict:
     """``{scenario: {column: value}}`` turned on its side: a row per parameter
     and figure, with its unit, and a column per scenario (a run that did not
