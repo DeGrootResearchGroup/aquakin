@@ -154,6 +154,26 @@ def dispersed_flow(s):
     return {"C": sol.C}
 
 
+def _own_inlet(s, reactor):
+    """``reactor``, whose own inlet is :func:`_pulse`, solved at native times: its
+    inlet is on the clock :meth:`with_inlet_clock` names."""
+    sol = reactor.with_inlet_clock(s.call_unit or s.model_unit).solve(
+        C0, (0.0, float(s.native(DAYS[-1]))), t_eval=jnp.asarray(s.native(DAYS)), params=s.params())
+    return {"C": sol.C}
+
+
+@case("DispersedFlowReactor.with_inlet_clock", slow=True)
+def dispersed_flow_with_its_own_inlet(s):
+    return _own_inlet(s, aquakin.DispersedFlowReactor(
+        s.model, s.conditions, aquakin.AxialGeometry(12.0, 8), velocity=s.rate(15.0),
+        dispersion=s.rate(9.0), inlet=_pulse(s), settings=TIGHT))
+
+
+@case("TanksInSeries.with_inlet_clock")
+def tanks_in_series_with_their_own_inlet(s):
+    return _own_inlet(s, _tanks(s, _pulse(s)))
+
+
 def _tanks(s, inlet=None):
     return aquakin.TanksInSeries(s.model, s.conditions, n_tanks=2, residence_time=float(s.native(0.6)),
                                  inlet=inlet, settings=TIGHT)
@@ -247,10 +267,12 @@ def _fitted(s, fit):
     }
 
 
-@case("calibrate", "aic", "aicc", "bic", group="fits")
+@case("calibrate", "aic", "aicc", "bic", "CalibrationResult.intervals", group="fits")
 def fit(s):
     f = _fit(s)
-    return {**_fitted(s, f), "aic": aquakin.aic(f), "aicc": aquakin.aicc(f), "bic": aquakin.bic(f)}
+    intervals = f.intervals(0.9)
+    return {**_fitted(s, f), "intervals": [s.per_day_of(intervals[n]) for n in FREE],
+            "aic": aquakin.aic(f), "aicc": aquakin.aicc(f), "bic": aquakin.bic(f)}
 
 
 @case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration", group="fits")
@@ -938,7 +960,7 @@ REASONS = {
     "reads a solution or stream a case compares": """
         BatchSolution.C_named BatchSolution.C_named_many BatchSolution.final_named
         InfluentExpression.at InfluentSeries.at InfluentExpression.in_time_unit
-        InfluentExpression.switch_times Plant.outputs_at Plant.signals_at PlantSolution.C_named
+        InfluentExpression.switch_times InfluentExpression.switch_constants Plant.outputs_at Plant.signals_at PlantSolution.C_named
         PlantSolution.C_named_many PlantSolution.stream PlantSolution.unit_state StreamSeries.C_named
         StreamSeries.C_named_many StreamSeries.final_named StreamSeries.to_dataframe
         PlantSolution.to_dataframe BatchSolution.to_csv BatchSolution.to_dataframe SavedResults.read""",
