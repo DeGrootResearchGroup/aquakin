@@ -70,6 +70,10 @@ class Reagent:
 
         Thin wrapper over :meth:`CompiledModel.concentrations` with
         ``base="zero"`` -- the neat reagent contains only the species you name.
+        A model that tracks its suspended solids as a state (``XTSS`` in ASM2d)
+        needs that state named too when the reagent carries particulates: give it
+        their TSS (for ASM2d's ``XMeOH``, already in g TSS/m³, the same value),
+        or the plant's TSS leaves them out.
 
         Parameters
         ----------
