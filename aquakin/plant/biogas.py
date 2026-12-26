@@ -45,7 +45,9 @@ class DigesterGas:
     Q : jnp.ndarray
         Total biogas flow ``Q_gas`` (m³/d), shape ``(n_t,)``, normalized to
         atmospheric pressure (the benchmark convention: the raw overpressure
-        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``).
+        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``). It is wet gas at
+        the digester's temperature: about a fifth more, at 35 °C, than the same
+        gas dry at 0 °C and 1 atm.
     p_ch4, p_co2, p_h2 : jnp.ndarray
         CH₄ / CO₂ / H₂ partial pressures (bar), shape ``(n_t,)``.
     ch4 : jnp.ndarray

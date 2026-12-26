@@ -83,6 +83,8 @@ not in the model **raises** a clear `ValueError` at construction (it does *not*
 silently drop it — the old, contradictory behaviour that under-settled without
 warning). So a non-ASM1 model must name its own `settling_species` /
 `particulate_species` / `tss_species` rather than rely on the ASM1 defaults.
+The error ends with the lists and factors to pass on that model, from
+`plant/species_hints.py` (the `advice=` of the two helpers): give a new unit's too.
 **A model that tracks its TSS as a state (the species it declares `lumped_tss`,
 read through `_constants.lumped_tss_state`, never by name) takes its settler `tss_factors` from `_constants.lumped_tss_weights`**
 (solved from the stoichiometry: each particulate at its `iTSS` factor, the TSS

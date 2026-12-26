@@ -821,6 +821,11 @@ class CompiledModel:
         for the model's own defaults (see :func:`aquakin.load_model`)."""
         return self._parameter_set
 
+    def __repr__(self) -> str:
+        """The model's name and size, short enough to print."""
+        size = f"{self.n_species} species, {self.n_reactions} reactions, {self.n_params} parameters"
+        return f"<CompiledModel '{self.name}': {size}; summary() lists them>"
+
     def summary(self) -> str:
         """Return a human-readable table summarising the model."""
         from aquakin.core import introspect

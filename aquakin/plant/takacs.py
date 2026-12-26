@@ -73,6 +73,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.species_hints import settler_hint
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit
@@ -346,6 +347,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             self.model,
             self.particulate_species,
             what=f"TakacsClarifier '{self.name}': particulate species",
+            advice=lambda: settler_hint(self.model),
         )
         self._part_tss_factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
         self._unconverted_tss: list = []

@@ -199,13 +199,13 @@ species its `Aeration` names, so it works whatever the model calls oxygen).
 ### A²O
 
 `build_a2o` builds an anaerobic–anoxic–oxic (A²O) biological nutrient removal
-plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic
-tanks, where the phosphorus-accumulating organisms take up the volatile fatty
-acids, two anoxic and three aerated tanks, and a secondary clarifier, with a
-nitrate recycle from the last aerated tank to the anoxic zone and the RAS to the
-anaerobic zone. It is a representative municipal design rather than a published
-benchmark. It runs on `asm2d` by default, or on a model extending it that keeps
-its species names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
+plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic tanks,
+where the phosphorus-accumulating organisms take up the volatile fatty acids, and two
+anoxic tanks, all of 750 m³, three aerated tanks of 1333 m³ and a clarifier of 1500 m²
+by 4 m (`a2o.units["aer1"].volume = 2000.0` changes one), with a nitrate recycle to the
+anoxic zone and the RAS to the anaerobic zone. It is a representative municipal design, not
+a published benchmark. It runs on `asm2d`, or on a model extending it that keeps its species
+names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
 `a2o_warm_start(plant)` seeds the tanks with an established phosphorus-removing
 sludge, which a cold start takes a long time to grow:
 

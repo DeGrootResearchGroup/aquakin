@@ -306,6 +306,8 @@ aquakin/
 │   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
 │   │   ├── derived_models.py        # the project's models that extend an edited one, and
 │   │   │                            #   what the edit breaks in them
+│   │   ├── species_hints.py         # what to pass when a species setting names none of the
+│   │   │                            #   model's: its oxygen, solids and TSS factors
 │   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
