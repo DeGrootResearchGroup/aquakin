@@ -49,7 +49,7 @@ for secondary settling tanks in wastewater treatment. Water Research, 45(6),
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -70,6 +70,7 @@ from aquakin.plant._flow_split import (
     validate_controlled_split,
 )
 from aquakin.plant.coupling import CouplingAware
+from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sized import SizedUnit
@@ -134,6 +135,20 @@ class SettlingCoefficients:
     rh: jnp.ndarray
     rp: jnp.ndarray
     fns: jnp.ndarray
+
+
+class _TakacsDerived(NamedTuple):
+    """What a :class:`TakacsClarifier` derives from its settings (see
+    :meth:`TakacsClarifier._derived`)."""
+
+    part_tss_factors: list
+    unconverted_tss: list
+    factors_arr: jnp.ndarray
+    solids_per_tss: jnp.ndarray
+    is_below_feed: jnp.ndarray
+    is_above_feed: jnp.ndarray
+    is_feed: jnp.ndarray
+    X_threshold: float
 
 
 @dataclass
@@ -317,6 +332,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         # unpack is independent and runs last.
         self._validate()
         self._resolve_species_indices()
+        self._derived()  # built now, so a bad setting is refused here
         self._precompute_geometry()
         self._unpack_settling_params()
 
@@ -341,14 +357,64 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         )
 
     def _resolve_species_indices(self) -> None:
-        """Resolve particulate / soluble species to model indices and TSS factors."""
+        """Resolve particulate / soluble species to model indices."""
         self._part_indices = species_indices(
             self.model,
             self.particulate_species,
             what=f"TakacsClarifier '{self.name}': particulate species",
         )
-        self._part_tss_factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
-        self._unconverted_tss: list = []
+        self._n_part = len(self._part_indices)
+        # Soluble = everything not in particulate.
+        self._soluble_indices = [
+            i for i in range(self.model.n_species) if i not in self._part_indices
+        ]
+        self._n_sol = len(self._soluble_indices)
+
+    def _equal_solids_per_tss(self, factors=None) -> np.ndarray:
+        """Per-species concentration share per unit TSS when defaults hold no solids.
+
+        Parameters
+        ----------
+        factors : sequence of float, optional
+            The TSS factor of each particulate species; by default the
+            clarifier's own (:attr:`_part_tss_factors`).
+
+        Returns
+        -------
+        np.ndarray
+            Shape ``(n_part,)``.
+        """
+        if factors is None:
+            factors = self._part_tss_factors
+        factors = np.asarray(factors, dtype=np.float64)
+        counted = factors != 0.0
+        n_counted = float(np.count_nonzero(counted))
+        if n_counted == 0.0:
+            return np.zeros_like(factors)
+        frac = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0)
+        return frac / n_counted
+
+    def _precompute_geometry(self) -> None:
+        """Precompute the constant particulate and soluble index arrays ONCE,
+        so the per-RHS-call hot path does not rebuild them with ``jnp.asarray``
+        of a Python list every step. The factor and mask arrays that follow the
+        settings are in :meth:`_derived`."""
+        self._part_idx_arr = jnp.asarray(self._part_indices)
+        self._sol_idx_arr = jnp.asarray(self._soluble_indices)
+
+    def _unpack_settling_params(self) -> None:
+        """Read the controlled-outflow setpoint; the settling coefficients are
+        read per evaluation (:meth:`_settling`)."""
+        self._flow_setpoints()  # read any expression now: a bad one fails here
+        # The factor taking v0 and vmax as given to metres per plant time unit
+        # (set by set_time_unit for the BSM defaults, which are in m/d).
+        self._velocity_scale = 1.0
+
+    def _tss_factors_on_basis(self) -> tuple[list, list]:
+        """The TSS factor of each particulate species on the settling basis, and
+        the species whose declared unit could not be converted to ``g/m3``."""
+        factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
+        unconverted: list = []
         if self.settling_params == _BSM1_TAKACS_DEFAULTS and not self.tss_factors_per_model_unit:
             # The default settling parameters are per g/m3 of solids, so the TSS
             # each particulate contributes is put on that basis from the unit
@@ -358,59 +424,98 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             # and need no conversion.
             solids = [
                 sp
-                for sp, f in zip(self.particulate_species, self._part_tss_factors, strict=True)
+                for sp, f in zip(self.particulate_species, factors, strict=True)
                 if f != 0.0
             ]
-            factors, self._unconverted_tss = grams_per_m3_factors(self.model, solids)
-            to_g = dict(zip(solids, factors, strict=True))
-            self._part_tss_factors = [
+            to_factors, unconverted = grams_per_m3_factors(self.model, solids)
+            to_g = dict(zip(solids, to_factors, strict=True))
+            factors = [
                 f if to_g.get(sp, 1.0) == 1.0 else f * to_g[sp]
-                for sp, f in zip(self.particulate_species, self._part_tss_factors, strict=True)
+                for sp, f in zip(self.particulate_species, factors, strict=True)
             ]
-        self._n_part = len(self._part_indices)
-        # Soluble = everything not in particulate.
-        self._soluble_indices = [
-            i for i in range(self.model.n_species) if i not in self._part_indices
-        ]
-        self._n_sol = len(self._soluble_indices)
+        return factors, unconverted
 
-    def _equal_solids_per_tss(self) -> np.ndarray:
-        """Per-species concentration share per unit TSS when defaults hold no solids."""
-        factors = np.asarray(self._part_tss_factors, dtype=np.float64)
-        counted = factors != 0.0
-        n_counted = float(np.count_nonzero(counted))
-        if n_counted == 0.0:
-            return np.zeros_like(factors)
-        frac = np.where(counted, 1.0 / np.where(counted, factors, 1.0), 0.0)
-        return frac / n_counted
+    def _derived_source(self) -> tuple:
+        """The settings the derived state is built from. An edit of any of them
+        in place (``clar.feed_layer = 3``, ``clar.tss_factors["XS"] = 0.8``,
+        ``clar.settling_params["X_threshold"] = 1500.0``) is seen by
+        :func:`~aquakin.plant.derived.derived`."""
+        return (
+            self.feed_layer,
+            self.n_layers,
+            self.tss_factors,
+            self.tss_factors_per_model_unit,
+            self.settling_params,
+        )
 
-    def _precompute_geometry(self) -> None:
-        """Precompute the constant index/factor arrays and per-layer geometric
-        masks ONCE, so the per-RHS-call hot path does not rebuild them with
-        ``jnp.asarray`` of a Python list / ``astype`` every step."""
-        self._part_idx_arr = jnp.asarray(self._part_indices)
-        self._sol_idx_arr = jnp.asarray(self._soluble_indices)
-        self._factors_arr = jnp.asarray(self._part_tss_factors)
-        frac, tss_per_unit = self._default_solids()
+    def _derived(self) -> _TakacsDerived:
+        """What the clarifier derives from its settings, rebuilt whenever one of
+        them is edited (:meth:`_derived_source`)."""
+        return derived(self, "_derived_memo", self._derived_source(), self._build_derived)
+
+    def _build_derived(self) -> _TakacsDerived:
+        """Build :meth:`_derived` from the live settings: the TSS factors on the
+        settling basis, the solids composition the lumped blanket is valued at,
+        the per-layer masks of the feed position and the settling threshold."""
+        part_tss_factors, unconverted = self._tss_factors_on_basis()
+        frac, tss_per_unit = self._default_solids(part_tss_factors)
         if tss_per_unit <= 0.0:
             # The model's defaults hold no solids: share a unit of TSS equally
             # among the species that count towards it.
-            self._solids_per_tss = jnp.asarray(self._equal_solids_per_tss())
+            solids_per_tss = jnp.asarray(self._equal_solids_per_tss(part_tss_factors))
         else:
-            self._solids_per_tss = jnp.asarray(frac / tss_per_unit)
+            solids_per_tss = jnp.asarray(frac / tss_per_unit)
         layer_idx = jnp.arange(self.n_layers)
-        self._is_below_feed = (layer_idx < self.feed_layer).astype(jnp.float64)
-        self._is_above_feed = (layer_idx > self.feed_layer).astype(jnp.float64)
-        self._is_feed = (layer_idx == self.feed_layer).astype(jnp.float64)
+        return _TakacsDerived(
+            part_tss_factors=part_tss_factors,
+            unconverted_tss=unconverted,
+            factors_arr=jnp.asarray(part_tss_factors),
+            solids_per_tss=solids_per_tss,
+            is_below_feed=(layer_idx < self.feed_layer).astype(jnp.float64),
+            is_above_feed=(layer_idx > self.feed_layer).astype(jnp.float64),
+            is_feed=(layer_idx == self.feed_layer).astype(jnp.float64),
+            X_threshold=float(self.settling_params["X_threshold"]),
+        )
 
-    def _unpack_settling_params(self) -> None:
-        """Read the controlled-outflow setpoint and the settling threshold; the
-        settling coefficients are read per evaluation (:meth:`_settling`)."""
-        self._flow_setpoints()  # read any expression now: a bad one fails here
-        # The factor taking v0 and vmax as given to metres per plant time unit
-        # (set by set_time_unit for the BSM defaults, which are in m/d).
-        self._velocity_scale = 1.0
-        self._X_threshold = float(self.settling_params["X_threshold"])
+    @property
+    def _part_tss_factors(self) -> list:
+        """The TSS factor of each particulate species on the settling basis."""
+        return self._derived().part_tss_factors
+
+    @property
+    def _unconverted_tss(self) -> list:
+        """Species whose declared unit could not be put on the ``g/m3`` basis."""
+        return self._derived().unconverted_tss
+
+    @property
+    def _factors_arr(self) -> jnp.ndarray:
+        """:attr:`_part_tss_factors` as a JAX array."""
+        return self._derived().factors_arr
+
+    @property
+    def _solids_per_tss(self) -> jnp.ndarray:
+        """The solids composition per unit TSS the lumped blanket is valued at."""
+        return self._derived().solids_per_tss
+
+    @property
+    def _is_below_feed(self) -> jnp.ndarray:
+        """Mask of the layers below the feed layer."""
+        return self._derived().is_below_feed
+
+    @property
+    def _is_above_feed(self) -> jnp.ndarray:
+        """Mask of the layers above the feed layer."""
+        return self._derived().is_above_feed
+
+    @property
+    def _is_feed(self) -> jnp.ndarray:
+        """Mask of the feed layer."""
+        return self._derived().is_feed
+
+    @property
+    def _X_threshold(self) -> float:
+        """The TSS (g/m³) above which the receiving layer limits the flux."""
+        return self._derived().X_threshold
 
     def _settling(self, params=None) -> SettlingCoefficients:
         """The settling coefficients at the unit's parameter vector ``params``
@@ -712,7 +817,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         if X_f <= 0.0:
             # The model's defaults hold no solids: share each layer's TSS
             # equally among the species that count towards it (as in
-            # _precompute_geometry).
+            # _build_derived).
             per_tss = self._equal_solids_per_tss()
             state = tss[:, None] * per_tss[None, :]
         else:
@@ -808,8 +913,14 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             tss_per_layer = jnp.sum(layered * self._factors_arr[None, :], axis=1)
         return jnp.sum(tss_per_layer) * self._layer_volume(params)
 
-    def _default_solids(self) -> tuple[np.ndarray, float]:
+    def _default_solids(self, factors=None) -> tuple[np.ndarray, float]:
         """The model-default particulate concentrations and their TSS.
+
+        Parameters
+        ----------
+        factors : sequence of float, optional
+            The TSS factor of each particulate species; by default the
+            clarifier's own (:attr:`_part_tss_factors`).
 
         Returns
         -------
@@ -820,9 +931,11 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         tss_per_unit : float
             The TSS of ``frac`` (g/m³ on the settling basis).
         """
+        if factors is None:
+            factors = self._part_tss_factors
         defaults = np.asarray(self.model.default_concentrations())
         frac = np.asarray([float(defaults[i]) for i in self._part_indices])
-        factors = np.asarray(self._part_tss_factors)
+        factors = np.asarray(factors)
         return frac, float(np.sum(frac * factors))
 
     def _inventory_caveats(self):
@@ -1243,7 +1356,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
 
         Below the feed the bulk moves down at ``v_down``, above it up at
         ``v_up``; the feed layer takes the inlet and sheds both ways. The zone
-        masks are pure geometry, precomputed in ``__post_init__``. Component-count
+        masks are pure geometry, read from :meth:`_derived`. Component-count
         agnostic (inferred from ``layered.shape[1]``) so it serves both the
         particulate transport and the optional soluble-holdup transport.
         """
