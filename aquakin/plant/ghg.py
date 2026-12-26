@@ -218,7 +218,7 @@ class CarbonFootprint:
         ]
         for lbl, val, unit, co2e in terms:
             if val is None or co2e is None:
-                lines.append(f"  {lbl:<{width}}  {'not counted':>12}")
+                lines.append(f"  {lbl:<{width}}  {'not counted':>12}  {unit}")
                 continue
             lines.append(f"  {lbl:<{width}}  {val:12.3f}  {unit:<9}  {co2e:12.1f}")
         lines.append("")
