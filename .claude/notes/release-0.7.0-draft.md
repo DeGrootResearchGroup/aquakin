@@ -45,8 +45,10 @@ steps. The main causes, and what to do:
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
 - **MBRs and SBRs without `particulate_species`** now hold back solids: one MBR's
   permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14.
-- **Plant fits** start at `t = 0`, not at the first sample. Fits to data that start
-  later were up to 30% off in tests.
+- **Plant fits and plant studies** (calibrate, profile, Fisher, rank) start at
+  `t = 0`, not at the first sample. Run one again if its data start later and it
+  gives no `t_span`: fits were up to 30% off in tests, and one study of a single
+  tank fitted 1.5 where 6.0 is right.
 - **Uncertainty of fits with `sigma="estimate"`**: standard errors and intervals
   are larger, by 22% for 6 points and 2 parameters and 3% for 40 and 2. The old
   ones were too small. Refit to get the corrected ones; fitted values do not move.
