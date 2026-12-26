@@ -281,8 +281,10 @@ def test_one_tank_object_changed_between_plants_builds_each_of_them(asm1):
         assert plant.to_spec()["units"]["basin"]["internal_recycle"] == recycle
     tank.internal_recycle = 500.0
     for plant in plants:
-        with pytest.raises(WiringError, match="'basin' was changed after"):
+        with pytest.raises(WiringError, match="'basin' was changed after.*give it a tank of its own"):
             plant.solve((0.0, 0.05))
+    Plant("next", time_unit="d").add_unit(tank)  # the change was meant for this one
+    plants[0].solve((0.0, 0.05))
 
 
 def test_a_solution_reads_the_same_after_the_tank_object_is_changed(asm1):
