@@ -212,7 +212,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parameter_defaults",
             "_parse_endpoint",
             "_solve_cache",
-            "_unit_groups",
         }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before

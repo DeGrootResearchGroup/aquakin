@@ -71,7 +71,7 @@ def _edits(unit):
 
 
 @pytest.mark.parametrize("case_id", CASES)
-def test_a_setting_edited_in_place_is_solved_and_saved_alike(case_id, build, tmp_path):  # noqa: F811
+def test_a_setting_edited_in_place_is_solved_and_saved_alike(case_id, build, tmp_path):  # noqa: F811  (the fixture)
     """Each number of each unit, edited alone: the plant from the saved file has
     the edited plant's state, parameters and derivative. An edit the unit refuses
     must be refused by the solve and the file alike."""
