@@ -808,7 +808,7 @@ def _evaluated(s: UnitSystem):
     settings = aquakin.EvaluationSettings(
         limits=[aquakin.Limit("effluent", "TKN", 20.0, basis="mean"),
                 aquakin.Limit("effluent", "TKN", 12.0, basis="max", period=float(s.plant_times(0.5))),
-                aquakin.Limit("effluent", "COD", float(s.plant_rate(40.0)), basis="load")],
+                aquakin.Limit("effluent", "COD", 40.0, basis="load")],
         indices=True, cost_factors=aquakin.CostFactors(), grid_factor=0.3, do_saturation=9.0,
         window=(float(s.plant_times(0.25)), float(s.plant_times(1.5))))
     return _numbers(_sludge(s).evaluate(_sludge_run(s), settings=settings).as_dict())

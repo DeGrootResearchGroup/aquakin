@@ -139,3 +139,9 @@ def test_a_limit_that_cannot_be_checked_is_refused(kwargs, message):
 )
 def test_a_load_is_in_kilograms_where_the_concentration_is_in_grams(unit, expected):
     assert _load_unit(unit, "d") == expected
+
+
+def test_a_load_is_per_day_on_any_clock():
+    """The flow is per the plant's clock, so an hour of it is a 24th of the load."""
+    assert _load_unit("g_N/m³", "h") == (pytest.approx(0.024), "kg_N/d")
+    assert _load_unit("kg_COD/m³", "min") == (1440.0, "kg_COD/d")
