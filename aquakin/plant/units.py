@@ -744,6 +744,19 @@ class SwitchingSetpointUnit(Protocol):
 
 
 @runtime_checkable
+class RepeatingSetpointUnit(Protocol):
+    """A :class:`SwitchingSetpointUnit` whose switches may repeat for ever
+    (``step(c - mod(t, P))``).
+
+    ``setpoint_repeating_switches(params_unit)`` gives them as rows of a time and
+    a period on the plant's clock, shape ``(n, 2)``: a solve ends a step at that
+    time and at every whole number of periods from it.
+    """
+
+    def setpoint_repeating_switches(self, params_unit) -> jnp.ndarray: ...
+
+
+@runtime_checkable
 class SwitchConstantUnit(Protocol):
     """A unit with named constants that set when a ``step`` call switches.
 

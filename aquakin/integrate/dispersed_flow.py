@@ -61,6 +61,7 @@ from aquakin.integrate._common import (
 from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings, _clone_reactor
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
+    SampledCallable,
     check_solve_result,
     init_atol,
     names_moved_settings,
@@ -256,6 +257,8 @@ class _Inlet:
         with jax.ensure_compile_time_eval():
             times = [fn.switch_times() for _, fn in self._compiled]
             self.switch_times = jnp.sort(jnp.concatenate(times)) if times else jnp.zeros((0,))
+            rows = [fn.repeating_switches() for _, fn in self._compiled]
+            self.repeats = jnp.concatenate(rows) if rows else jnp.zeros((0, 2))
 
     def __call__(self, t, constants):
         """The inlet vector at ``t``."""
@@ -264,7 +267,10 @@ class _Inlet:
         return constants
 
     def landing_on_switches(self, rhs: Callable) -> Callable:
-        """``rhs``, its steps landing on :attr:`switch_times` when there are any."""
+        """``rhs``, its steps landing on :attr:`switch_times` and on every occurrence
+        of :attr:`repeats`, when there are any."""
+        if self.repeats.shape[0]:
+            return SampledCallable(rhs, self.switch_times, self.repeats)
         if self.switch_times.shape[0] == 0:
             return rhs
         return with_sample_times(rhs, self.switch_times)

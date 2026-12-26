@@ -131,7 +131,7 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
-from aquakin.integrate._solver import SolveStatus, recorded_step, sample_times
+from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
@@ -601,6 +601,11 @@ def _to_boundary(t, t1, step_ts):
     """
     if step_ts is None:
         return t1 - t
+    if isinstance(step_ts, StepTimes):
+        slack = _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
+        t1, step_ts = jnp.minimum(t1, step_ts.next_repeat(t, slack)), step_ts.ts
+        if step_ts.shape[0] == 0:
+            return t1 - t
     i = jnp.searchsorted(step_ts, t + _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t)), side="right")
     upcoming = jnp.where(i < step_ts.shape[0], step_ts[jnp.minimum(i, step_ts.shape[0] - 1)], t1)
     return jnp.minimum(upcoming, t1) - t

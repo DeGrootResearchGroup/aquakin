@@ -30,7 +30,7 @@ stream sweep, from the sensed unit's state, so no flow exists yet.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 import jax.numpy as jnp
@@ -40,11 +40,11 @@ from aquakin.core.hints import did_you_mean
 from aquakin.core.lexer import Token, located, prefixed
 from aquakin.core.time_expr import (
     RESERVED,
+    ClockSwitches,
     ClosureParser,
-    affine_steps,
     check_constant_names,
+    clock_switches,
     read,
-    step_switch_times,
 )
 from aquakin.plant.measures import KEYWORDS, measure_map, weights_at
 
@@ -158,9 +158,8 @@ class ControlLaw:
     _fn: Callable
     _weights: tuple | None
     _constants: Mapping
-    #: The arguments of its ``step`` calls of the clock alone, affine in ``t``
-    #: (:func:`~aquakin.core.time_expr.affine_steps`).
-    _steps: tuple = ()
+    #: Its switches by the clock alone, whose times are known before a solve.
+    _switches: ClockSwitches = field(default_factory=ClockSwitches)
     #: The named constants a ``step`` argument reads, of the clock or of a
     #: measurement: those that set when the law switches.
     step_constants: frozenset[str] = frozenset()
@@ -215,7 +214,25 @@ class ControlLaw:
             The switch times on the plant's clock, unsorted, shape ``(n,)``.
         """
         values = _float_values(self._constants if constants is None else constants)
-        return step_switch_times(self._steps, _clock_inputs(values))
+        return self._switches.times(_clock_inputs(values))
+
+    def repeating_switches(self, constants=None) -> jnp.ndarray:
+        """The law's switches by the clock that repeat, as
+        :meth:`TimeExpression.repeating_switches
+        <aquakin.core.time_expr.TimeExpression.repeating_switches>` gives them.
+
+        Parameters
+        ----------
+        constants : mapping, optional
+            As for :meth:`switch_times`.
+
+        Returns
+        -------
+        jnp.ndarray
+            Rows of a time and a period on the plant's clock, shape ``(n, 2)``.
+        """
+        values = _float_values(self._constants if constants is None else constants)
+        return self._switches.repeats(_clock_inputs(values))
 
     def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.
@@ -317,7 +334,7 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         )
     weights = _channel_weights(model, parser.channels, what) if parser.channels else None
     defaults = _float_values(constants)
-    steps = affine_steps(parser.step_arguments, _clock_inputs(defaults))
+    switches = clock_switches(parser, _clock_inputs(defaults))
     return ControlLaw(
         text,
         tuple(parser.species),
@@ -326,7 +343,7 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         fn,
         weights,
         dict(constants),
-        steps,
+        switches,
         frozenset(parser.step_constants),
     )
 

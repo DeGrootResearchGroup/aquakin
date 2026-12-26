@@ -1640,6 +1640,13 @@ class InfluentExpression:
         """
         return jnp.concatenate([fn.switch_times(values) for fn in self._expressions])
 
+    def repeating_switches(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The feed's switches that repeat
+        (:meth:`~aquakin.core.time_expr.TimeExpression.repeating_switches`), as
+        :meth:`switch_times` searches and reads them: rows of a time and a
+        period, shape ``(n, 2)``."""
+        return jnp.concatenate([fn.repeating_switches(values) for fn in self._expressions])
+
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.
 

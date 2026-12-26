@@ -84,6 +84,7 @@ from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
+    RepeatingSetpointUnit,
     SampledInputUnit,
     SwitchingSetpointUnit,
     VolumeScheduledUnit,
@@ -470,13 +471,31 @@ def switch_times(self, params) -> list[jnp.ndarray]:
     return [t for t in times if t.shape[0]]
 
 
+def repeating_switches(self, params) -> list[jnp.ndarray]:
+    """The switches of the plant's expressions of time that repeat
+    (``step(c - mod(t, P))``), from the sources and at the values that
+    :func:`switch_times` reads: one ``(n, 2)`` array per source that has any,
+    each row a time and a period on the plant's clock."""
+    rows = [
+        series.repeating_switches(influent_constant_values(self, name, params))
+        for name, series in self.influents.items()
+        if isinstance(series, InfluentExpression)
+    ]
+    rows += [
+        unit.setpoint_repeating_switches(self._params_for_unit(name, params))
+        for name, unit in self.units.items()
+        if isinstance(unit, RepeatingSetpointUnit)
+    ]
+    return [r for r in rows if r.shape[0]]
+
+
 def sampled_rhs(self, rhs: Callable, params) -> Callable:
     """The plant right-hand side ``rhs`` marked with the times it must step onto.
 
     Every route of a dynamic solve integrates this, so each step ends on every
     sample of a time-varying record (:func:`input_sample_times`) and on every
-    switch of an expression of time (:func:`switch_times`, read at
-    ``params``). The switch times are a fixed input of the controller, never
+    switch of an expression of time (:func:`switch_times` and
+    :func:`repeating_switches`, read at ``params``). The switch times are a fixed input of the controller, never
     differentiated, so their gradient is stopped.
 
     Parameters
@@ -495,9 +514,11 @@ def sampled_rhs(self, rhs: Callable, params) -> Callable:
     records = input_sample_times(self)
     parts = [] if records is None else [records]
     parts += [jax.lax.stop_gradient(t) for t in switch_times(self, params)]
-    if not parts:
+    rows = [jax.lax.stop_gradient(r) for r in repeating_switches(self, params)]
+    if not parts and not rows:
         return rhs
-    return SampledCallable(rhs, jnp.sort(jnp.concatenate(parts)))
+    times = jnp.sort(jnp.concatenate(parts)) if parts else jnp.zeros((0,))
+    return SampledCallable(rhs, times, jnp.concatenate(rows) if rows else None)
 
 
 def _auto_gradient(params, y0, *, event, adjoint, dtmax):

@@ -78,6 +78,8 @@ from aquakin.integrate._common import (
 from aquakin.integrate._solver import (
     StepRecorder,
     check_solve_result,
+    landing_controller,
+    merged_step_times,
     sample_times,
     solve_status,
     with_controller_state,
@@ -188,12 +190,9 @@ class _ForwardSolve:
 
     def run(self, y0, params, teval) -> _SavedTrajectory:
         """Solve from ``y0`` and keep what the backward sweep reads."""
-        step_ts = (
-            teval if self.step_ts is None else jnp.sort(jnp.concatenate([teval, self.step_ts]))
-        )
-        controller = diffrax.ClipStepSizeController(
+        controller = landing_controller(
             StepRecorder(build_step_controller(self.rtol, self.atol, factormax=self.factormax)),
-            step_ts=step_ts,
+            merged_step_times(teval, self.step_ts),
         )
         sol = diffrax.diffeqsolve(
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
