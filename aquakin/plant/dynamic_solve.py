@@ -445,8 +445,9 @@ def switch_times(self, params) -> list[jnp.ndarray]:
     (:class:`~aquakin.plant.units.SwitchingSetpointUnit`), their named
     constants read from ``params`` as the right-hand side reads them, so a
     switch a parameter moves is found where the solve puts it, traced or not.
-    Only a ``step`` whose argument is affine in ``t`` is located; one such as
-    ``step(sin(t))`` is not (``docs/influents.md``).
+    A ``step`` whose argument is affine in ``t`` is here; one over ``mod`` or
+    ``floor`` is in :func:`repeating_switches`, and one such as ``step(sin(t))``
+    is not located (``docs/influents.md``).
 
     Parameters
     ----------

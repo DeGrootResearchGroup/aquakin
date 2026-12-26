@@ -168,8 +168,7 @@ def intermittent_last_day():
     aeration cycles of the same mean kLa (4/d) run 120 d from that state;
     the mean effluent nitrogen, reactor biomass and dissolved oxygen over the
     last day (24 whole cycles) of each run, keyed ``None`` for the continuous
-    run and by ``(kla_on, on_fraction)`` for a cycle. The short strong pulses
-    take longer than a month to wash the AOB out, hence 120 d."""
+    run and by ``(kla_on, on_fraction)`` for a cycle."""
     plant, y0 = _pna_plant()
     t_end = 400.0
     sol = plant.solve(t_span=(0.0, t_end), t_eval=jnp.linspace(t_end - 1.0, t_end, 97), y0=y0,
@@ -216,14 +215,15 @@ def test_intermittent_aeration_restores_the_removal_continuous_aeration_loses(
 
 
 @pytest.mark.slow
-def test_short_strong_aeration_pulses_wash_out_the_ammonia_oxidizers(intermittent_last_day):
-    """kLa 40/d for a tenth of each hour has the same mean kLa, but the AOB
-    grow only while the air is on: within 120 d most of them are gone, too
-    little nitrite is made and ammonium passes through, where the quarter-hour
-    cycle keeps removing it."""
+def test_short_strong_aeration_pulses_remove_as_much(intermittent_last_day):
+    """kLa 40/d for a tenth of each hour has the same mean kLa and removes as much
+    nitrogen as the quarter-hour cycle, about 89 % (solves with the step capped at
+    a half, a quarter and an eighth of a pulse give 89.0 %). The solver used to
+    step over most of its pulses, which left the tank without air and this test
+    asserting that the oxidizers wash out (#2087)."""
     cont = intermittent_last_day[None]
     quarter, tenth = intermittent_last_day[(16.0, 0.25)], intermittent_last_day[(40.0, 0.10)]
-    assert tenth["XAOB"] < 0.3 * cont["XAOB"]
-    assert tenth["removal"] < 0.5
-    assert tenth["removal"] < quarter["removal"] - 0.5
-    assert tenth["SNH4"] > 0.8 * 500.0
+    assert tenth["XAOB"] > 0.8 * cont["XAOB"]
+    assert tenth["removal"] == pytest.approx(0.890, abs=0.005)
+    assert quarter["removal"] == pytest.approx(0.897, abs=0.005)
+    assert tenth["DO_max"] > 2.0 * quarter["DO_max"]  # the air is on, and stronger

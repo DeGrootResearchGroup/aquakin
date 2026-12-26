@@ -455,6 +455,74 @@ def test_a_large_line_with_rounding_is_located():
     np.testing.assert_allclose(np.asarray(f.switch_times()), [300.0], rtol=1e-12)
 
 
+def _occurrences(f, end, values=None):
+    """Every time in ``[0, end]`` that ``f``'s repeating switches name."""
+    found = set()
+    for at, period in np.asarray(f.repeating_switches(values)):
+        k = np.arange(np.ceil((-at) / period - 1e-9), np.floor((end - at) / period + 1e-9) + 1)
+        found |= {round(float(t), 9) + 0.0 for t in at + k * period}
+    return sorted(found)
+
+
+@pytest.mark.parametrize(
+    ("text", "times"),
+    [
+        ("step(0.75 - mod(t, 3))", [0, 0.75, 3, 3.75, 6]),
+        ("step(mod(t, 3) - 2)", [0, 2, 3, 5, 6]),
+        ("step(mod(t + 1, 3) - 2)", [1, 2, 4, 5]),
+        ("step(0.3 - mod(-t, 2))", [0, 1.7, 2, 3.7, 4, 5.7, 6]),
+        ("step(t - floor(t) - 0.4)", [0, 0.4, 1, 1.4, 2, 2.4, 3, 3.4, 4, 4.4, 5, 5.4, 6]),
+        ("floor(t/2) - floor((t - 0.5)/2)", [0, 0.5, 2, 2.5, 4, 4.5, 6]),
+        # Two calls of one period, and a step that never crosses zero in it.
+        ("step(mod(t, 3) + mod(t + 1, 3) - 2)", [0, 0.5, 2, 3, 3.5, 5, 6]),
+        ("step(mod(t, 3) + 1)", [0, 3, 6]),
+        # A line until t = 27, which it was taken for: only t = 5 was found.
+        ("step(mod(t, 27) - 5)", [0, 5]),
+    ],
+)
+def test_the_switches_of_a_periodic_step_are_found_in_every_period(text, times):
+    """A ``step`` over ``mod`` or ``floor`` switches where they jump and where its
+    argument crosses zero between two jumps, each once a period (#2087)."""
+    f = compile_time_expression(text)
+    np.testing.assert_allclose(_occurrences(f, 6.0), times, atol=1e-9)
+    assert f.switch_times().shape == (0,)
+
+
+def test_a_periodic_switch_follows_its_constants_traced_or_not():
+    f = compile_time_expression("step(on*P - mod(t, P))", constants={"on": 0.25, "P": 4.0})
+    assert _occurrences(f, 9.0) == [0, 1, 4, 5, 8, 9]
+    assert _occurrences(f, 5.0, {"on": 0.5, "P": 2.0}) == [0, 1, 2, 3, 4, 5]
+    traced = jax.jit(lambda p: f.repeating_switches({"on": 0.5, "P": p}))(2.0)
+    np.testing.assert_allclose(np.asarray(traced), [[0.0, 2.0], [1.0, 2.0]], atol=1e-12)
+
+
+def test_a_periodic_switch_is_on_the_callers_clock():
+    """An hour of every day, written in days and read on a clock in hours."""
+    f = compile_time_expression("step(1/24 - mod(t, 1))", time_scale=1 / 24)
+    np.testing.assert_allclose(_occurrences(f, 48.0), [0, 1, 24, 25, 48], atol=1e-9)
+
+
+def test_a_period_of_zero_repeats_nowhere():
+    f = compile_time_expression("step(1 - mod(t, P))", constants={"P": 2.0})
+    rows = np.asarray(f.repeating_switches({"P": 0.0}))
+    assert np.all(rows[:, 0] == -math.inf) and np.all(rows[:, 1] == math.inf)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(mod(t, 3)**2 - 2)",  # curved between its jumps
+        "step(mod(t, 3) + t/10 - 2)",  # not the same in every period
+        "step(mod(t, 3) - mod(t, 2))",  # two periods
+        "step(mod(t*t, 3) - 1)",  # jumps at uneven times
+    ],
+)
+def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
+    """Only the jumps of its ``mod`` calls are, where those are evenly spaced."""
+    f = compile_time_expression(text)
+    assert f._switches.repeating == () and f._switches.unlocated == 1
+
+
 def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
     """A reactor built inside a calibration objective compiles its expressions
     under ``jax.jit``: the test of which ``step`` arguments are affine is made

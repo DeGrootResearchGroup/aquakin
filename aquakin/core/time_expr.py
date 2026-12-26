@@ -27,10 +27,12 @@ differentiable, rather than an ``if`` that a traced value cannot take.
 
 A solve ends a step on every switch of a ``step`` whose argument is affine in
 ``t`` (:meth:`TimeExpression.switch_times`), read at the constants' values,
-so a short pulse between two such switches is not stepped over. Other switches
+so a short pulse between two such switches is not stepped over; and on every
+jump of a ``floor`` or ``mod`` call and every switch of a ``step`` over one, once
+a period (:meth:`TimeExpression.repeating_switches`). Other switches
 (``step(sin(t))``, a ``clip``) are not located, and an interval they open that
 is shorter than the solver's step can be stepped over; write a short pulse as
-an affine ``step``, a measured record or a time event instead.
+one of the forms above, a measured record or a time event instead.
 
 ``sqrt`` and ``log`` are the guarded ones from :mod:`aquakin.core.kernels`, the
 same definitions the rate language uses -- a name must not mean two things

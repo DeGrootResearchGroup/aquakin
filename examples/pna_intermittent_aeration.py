@@ -16,15 +16,11 @@ clock ``t``, published as the signal the tank reads as its kLa:
 of every period ``P`` and 0 for the rest.
 
 Two cycles with the same time-averaged kLa (4/d, the continuous value), each run
-120 days, show what the cycle has to respect:
-
-* kLa 16/d for a quarter of each hour removes about 80 % of the nitrogen, where
-  the continuous tank removed under 10 %.
-* kLa 40/d for a tenth of each hour removes almost none. The AOB only grow
-  while the air is on, and in pulses that short they no longer outgrow their
-  wastage, so too little nitrite is made and ammonium passes through. The
-  washout is slow: after one month this cycle still removes as much as the
-  other.
+120 days, show what matters: kLa 16/d for a quarter of each hour and kLa 40/d
+for a tenth of it both remove about 90 % of the nitrogen, where the continuous
+tank removed 10 %. The oxygen the AOB receive is about the same in all three. What the
+cycle adds is the time without oxygen, in which the anammox work. The shorter,
+stronger pulses reach a higher oxygen peak and leave a little more ammonium.
 """
 import jax.numpy as jnp
 import numpy as np

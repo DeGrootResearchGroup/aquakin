@@ -309,6 +309,8 @@ class Unit(Protocol):
     - :class:`SwitchingSetpointUnit` (``setpoint_switch_times``) -- has
       setpoints written as expressions of time whose ``step`` calls switch,
       which every dynamic solve steps onto.
+    - :class:`RepeatingSetpointUnit` (``setpoint_repeating_switches``) -- the
+      same for switches that repeat with a fixed period.
     - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
       operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`ReactionTemperatureUnit` (``reaction_temperature_K``) -- the

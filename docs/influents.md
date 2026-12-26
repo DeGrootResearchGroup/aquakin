@@ -123,10 +123,12 @@ or write the switch smoothly (`1/(1 + exp(-(t - t_on)/0.01))`). A wastage pump t
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
-missed. Other switches are not located: an interval opened by `step(sin(t))`,
-or by `clip`, that is shorter than the solver's step can be stepped over. Write
-a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
-a time `Event` instead.
+missed. A cycle written with `mod` or `floor` is found too, in every period:
+`"step(on*P - mod(t, P))"` is 1 for the first fraction `on` of each period `P`.
+Other switches are not located: an interval opened by `step(sin(t))`, or by
+`clip`, that is shorter than the solver's step can be stepped over, with no
+message. Write such a pulse in one of the forms above, as a measured record
+(`InfluentSeries`) or as a time `Event`.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant

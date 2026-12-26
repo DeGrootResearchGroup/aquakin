@@ -399,3 +399,76 @@ def test_a_short_interval_of_a_clarifier_schedule_is_not_stepped_over(asm1):
     # Two adaptive solves at rtol 1e-6, held a decade or two above it
     # (measured 5e-6 on the solids layers).
     np.testing.assert_allclose(default, capped, rtol=1e-4, atol=1e-6)
+
+
+# --- a pulse that repeats ----------------------------------------------------
+# On for 2 s of every 100 s. The tank forgets a pulse by the next one (its
+# slowest rate is 0.2 / s, so e^-20), so 5 s after the pulse at 300 s it holds
+# what one pulse alone gives.
+
+_REPEATED = ["step(2 - mod(t, 100))", "1 - step(mod(t, 100) - 2)", "floor(t/100) - floor((t - 2)/100)"]
+
+
+@pytest.mark.parametrize("text", _REPEATED)
+@pytest.mark.parametrize(
+    "route",
+    [{}, {"forward_fast": True}, {"events": [aquakin.Event(at_times=[350.0])]}],
+    ids=["diffrax", "forward_fast", "events"],
+)
+def test_a_repeating_pulse_is_not_stepped_over(simple_model, route, text):
+    """Only a ``step`` on a straight line in ``t`` was found before a solve, so a
+    quiet solve stepped over the pulses of a cycle and gave 0 (#2087)."""
+    plant = _expression_pulse_plant(simple_model, text)
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=jnp.zeros(2), **route)
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(float(_pulse_value(0.1)), rel=1e-4)
+
+
+def test_a_repeating_pulse_in_a_control_law_follows_its_period(simple_model):
+    """A cycle of an aeration law, its period the plant parameter ``pulse.P``:
+    moved from 100 s to 60 s, the pulse at 300 s is still found, and the default
+    reverse gradient, the parameters traced, is the closed form's."""
+    plant = _law_pulse_plant(simple_model, "step(2 - mod(t, P))", constants={"P": 100.0})
+    params = plant.default_parameters().at[plant.parameter_index("pulse.P")].set(60.0)
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+
+    def response(p):
+        sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), params=p, y0=y0)
+        return sol.C_named("tank", "A")[0]
+
+    def closed(k):
+        lam = 1.0 + DILUTION + k
+        return 4.0 / lam * (1.0 - jnp.exp(-lam * WIDTH)) * jnp.exp(-(DILUTION + k) * AFTER)
+
+    # What is left of the pulse 60 s before is e^-11.6 of it.
+    assert float(response(params)) == pytest.approx(float(closed(0.1)), rel=1e-4)
+    g = jax.grad(response)(params)
+    assert float(g[plant.parameter_index(K)]) == pytest.approx(float(jax.grad(closed)(0.1)), rel=1e-3)
+
+
+def test_a_repeating_pulse_in_a_setpoint_is_not_stepped_over(simple_model):
+    """A pump that runs for 2 s of every 100 s into a tank with no way out, which
+    decays at 0.1 / s: the closed form of the pulse at 300 s."""
+    from aquakin.plant import SetpointSplitter
+
+    plant = Plant("pumped_cycle", time_unit="s")
+    plant.add_unit(
+        SetpointSplitter(name="split", model=simple_model,
+                         output_port_flows={"dose": "10*step(2 - mod(t, 100))"},
+                         remainder_port="rest")
+    )
+    plant.add_unit(
+        CSTRUnit(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+                 conditions={"T": 293.15})
+    )
+    plant.connect("split.dose", "tank.inlet")
+    plant.add_influent(
+        "feed",
+        InfluentSeries(t=jnp.asarray([0.0, T_END]), Q=jnp.full((2,), 40.0),
+                       C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model),
+        to="split",
+    )
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=y0)
+    # The doses before it add their remains: e^-10 of each, 100 s apart.
+    expected = 0.5 * (1.0 - np.exp(-0.2 * WIDTH)) * np.exp(-0.1 * AFTER)
+    assert float(sol.C_named("tank", "A")[0]) == pytest.approx(expected, rel=2e-4)
