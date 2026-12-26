@@ -16,7 +16,7 @@ oxygen demand -- is the downstream reactor's chemistry, not this unit's job.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax
 import jax.numpy as jnp
@@ -30,6 +30,7 @@ from aquakin.plant.metrics import carbon_mass
 from aquakin.plant.readings import reading
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit, StatelessUnit
+from aquakin.utils.quantity import Duration, Factor, Flow, InUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -194,19 +195,19 @@ class DosingUnit(StatelessUnit, FlowParameterized):
 
     name: str
     reagent: Reagent
-    flow: float | None = None
-    setpoint: float | None = None
+    flow: Flow | None = None
+    setpoint: Annotated[float, InUnit("{measured_species}")] | None = None
     flow_signal: str | None = None
     measured_species: str | None = None
     sensor: str | None = None
     controller: str | None = None
-    gain: float = 1.0
-    Kp: float | None = day_default(1.0, -1)
-    Ti: float | None = day_default(0.05, 1)
-    Tt: float | None = day_default(0.02, 1)
-    flow_offset: float = 0.0
-    flow_min: float = 0.0
-    flow_max: float | None = day_default(1.0e6, -1)
+    gain: Factor = 1.0
+    Kp: Annotated[float, InUnit("m3/{clock}/({measured_species})")] | None = day_default(1.0, -1)
+    Ti: Duration | None = day_default(0.05, 1)
+    Tt: Duration | None = day_default(0.02, 1)
+    flow_offset: Flow = 0.0
+    flow_min: Flow = 0.0
+    flow_max: Flow | None = day_default(1.0e6, -1)
     input_port: str = "in"
     output_port: str = "out"
 

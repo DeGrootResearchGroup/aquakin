@@ -15,13 +15,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from aquakin.plant._constants import check_positive
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.errors import check_name
 from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.units import GroupLayout
+from aquakin.utils.quantity import Flow, OwnUnit, Rate, Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -54,10 +55,12 @@ class TankZone:
     """
 
     name: str
-    volume: float
+    volume: Volume
     aerated: bool = False
-    kla: float | None = None
-    do_setpoint: float | None = None
+    kla: Rate | None = None
+    do_setpoint: (
+        Annotated[float, OwnUnit("the aerated oxygen species (aeration.species)")] | None
+    ) = None
 
     def __post_init__(self) -> None:
         check_positive(f"zone '{self.name}'", "volume", self.volume)
@@ -123,7 +126,7 @@ class ActivatedSludgeTank:
     input_port_names: list[str] = field(default_factory=lambda: ["in"])
     conditions: dict[str, float] = field(default_factory=dict)
     aeration: Aeration | None = None
-    internal_recycle: float | str | None = None
+    internal_recycle: Flow | str | None = None
     internal_recycle_to: str | None = None
     output_port: str = "out"
     size_parameters: bool = False

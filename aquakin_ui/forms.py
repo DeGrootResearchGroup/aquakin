@@ -78,15 +78,6 @@ def _oxygen(species: list[str]) -> str | None:
     return next((s for s in species if s.upper().startswith(("SO", "S_O"))), None)
 
 
-_UNIT_IN_HELP = re.compile(r"\(([^()]{1,40})\)|,\s*(m³/d|m³/h)\b")
-_UNIT = re.compile(
-    r"^(m³|m²|m|mm|K|°C|d|h|s|min|1/d|1/h|1/s|m³/d|m³/h|m/d|m/h|g/m³|kg/m³|mg/L|g/L|%"
-    r"|m²/m³|mW/cm²|mJ/cm²|mJ/cm²/log|g_\w+/m³|kg_\w+/m³|mol/m³|kmol/m³)$"
-)
-#: Units on the plant's clock, written per day in the help; shown per the clock.
-_PER_DAY = {"d": "{}", "1/d": "1/{}", "m³/d": "m³/{}", "m/d": "m/{}"}
-
-
 def with_model(settings: dict, model: str, info: dict | None) -> dict:
     """A unit's ``settings`` moved to ``model`` (described by ``info``, or
     ``None``): an aerated species the model lacks becomes its oxygen, as the
@@ -99,16 +90,37 @@ def with_model(settings: dict, model: str, info: dict | None) -> dict:
     return out
 
 
-def unit_in(help_text: str, clock: str = "d") -> str:
-    """The unit a setting's help names, ``(m³)``, ``(g/m³, i.e. mg/L)`` or
-    ``, m³/d``, or ``""``. aquakin runs every flow and time on the plant's clock,
-    and the help writes them per day: they are shown per ``clock``."""
-    for match in _UNIT_IN_HELP.finditer(help_text or ""):
-        text = re.split(r"[,;:]", match.group(1) or match.group(2))[0].strip()
-        text = text.replace("^3", "³").replace("^2", "²")
-        if _UNIT.match(text):
-            return _PER_DAY[text].format(clock) if text in _PER_DAY else text
-    return ""
+def unit_of(declared: dict | None, clock: str, values: dict, species_units: dict) -> str:
+    """A setting's unit as its label shows it.
+
+    Parameters
+    ----------
+    declared : dict or None
+        The catalogue's ``unit`` of the setting.
+    clock : str
+        The time unit its flows and times are on.
+    values : dict
+        The unit's settings, which name the species or the law the unit follows.
+    species_units : dict
+        The unit of each species of the model, by name.
+
+    Returns
+    -------
+    str
+        ``""`` for a number without a unit, or in one that cannot be named yet (a
+        controller of a signal, a species not chosen).
+    """
+    text = (declared or {}).get("unit")
+    if declared and "by" in declared:
+        text = declared["units"].get(values.get(declared["by"]))
+    if not text:
+        return ""
+    for name in re.findall(r"\{(\w+)\}", text):
+        unit = clock if name == "clock" else species_units.get(values.get(name))
+        if not unit:
+            return ""
+        text = text.replace(f"{{{name}}}", unit)
+    return _written(text)
 
 
 def _written(unit: str) -> str:
@@ -237,6 +249,7 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
     info = model_info(model) if model else None
     records = info["species"] if info else []
     species = [s["name"] for s in records]
+    species_units = {s["name"]: s.get("unit", "") for s in records}
     rows = [
         _row("id", "Identifier", "readonly", uid, hint="The unit's stable name in aquakin."),
         _row("label", "Label", value=u.label or "", hint="Free display text.", placeholder=uid),
@@ -253,7 +266,9 @@ def rows_for(doc: Flowsheet, uid: str, model_info) -> list[dict]:
         common = {
             "hint": s["help"],
             "placeholder": _placeholder(s),
-            "suffix": _written(declared[key]) if key in declared else unit_in(s["help"], clock),
+            "suffix": _written(declared[key])
+            if key in declared
+            else unit_of(s["unit"], clock, current, species_units),
         }
         if t == "model":
             rows.append(
@@ -404,7 +419,7 @@ def _aeration_rows(s: dict, value, info, clock: str) -> list[dict]:
     if mode != "none" and value:  # a mode other than none is read from value
         oxygen = value.get("species") or _oxygen(species) or ""
         units = {sp["name"]: sp.get("unit", "") for sp in info["species"]} if info else {}
-        suffix = {"kla": f"1/{clock}", "kla_signal": ""}.get(mode, units.get(oxygen, ""))
+        suffix = unit_of(s["unit"]["keys"].get(mode), clock, {"species": oxygen}, units)
         rows.append(
             _row(
                 "aeration.value",
@@ -534,7 +549,7 @@ def _records_row(s: dict, value: list, clock: str) -> dict:
     fields = [
         {
             **f,
-            "suffix": unit_in(f["help"], clock),
+            "suffix": unit_of(f["unit"], clock, {}, {}),
             "label": f["label"] + (" *" if f["required"] else ""),
             "placeholder": _placeholder(f),
         }
@@ -614,7 +629,7 @@ def _tagged_rows(s: dict, value: dict, clock: str) -> list[dict]:
                 value=_text(value.get(f["name"])),
                 hint=f["help"],
                 placeholder=_placeholder(f),
-                suffix=unit_in(f["help"], clock),
+                suffix=unit_of(f["unit"], clock, {}, {}),
             )
         )
     return rows

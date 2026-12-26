@@ -399,6 +399,7 @@ allow-dict-calls-with-keyword-arguments = true
 # Frozen config dataclasses: a shared default instance cannot be mutated, so
 # B008 has nothing to catch in them. A name is the path a module imports it by.
 extend-immutable-calls = [
+    "aquakin.plant.clock_defaults.day_default",  # returns a dataclasses.field
     "aquakin.integrate._common.DifferentiationConfig",
     "aquakin.integrate._common.IntegratorConfig",
     "aquakin.integrate._config.SolverSettings",

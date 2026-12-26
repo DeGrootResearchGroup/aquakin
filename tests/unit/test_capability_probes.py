@@ -43,7 +43,7 @@ RECORDED = {
     "aquakin/integrate/identifiability.py": 1,
     "aquakin/plant/_flow_split.py": 1,
     "aquakin/plant/bsm/bsm2.py": 3,
-    "aquakin/plant/catalog.py": 3,
+    "aquakin/plant/catalog.py": 2,
     "aquakin/plant/control.py": 2,
     "aquakin/plant/design.py": 2,
     "aquakin/plant/disinfection.py": 1,

@@ -23,7 +23,7 @@ carries the true split.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Annotated, NamedTuple
 
 import jax.numpy as jnp
 
@@ -41,6 +41,7 @@ from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
+from aquakin.utils.quantity import Fraction, InUnit, Percent
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -97,12 +98,12 @@ class IdealThickener(StatelessUnit, FlowParameterized):
 
     name: str
     model: CompiledModel
-    target_tss_percent: float
-    tss_removal_percent: float = 98.0
+    target_tss_percent: Percent
+    tss_removal_percent: Percent = 98.0
     settling_species: tuple[str, ...] = ASM1_SETTLING_SPECIES
     tss_species: tuple[str, ...] = ASM1_TSS_SPECIES
-    tss_factor: float = ASM1_TSS_FACTOR
-    nominal_underflow_fraction: float = 0.02
+    tss_factor: Annotated[float, InUnit("g_TSS/g")] = ASM1_TSS_FACTOR
+    nominal_underflow_fraction: Fraction = 0.02
     input_port: str = "inlet"
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"

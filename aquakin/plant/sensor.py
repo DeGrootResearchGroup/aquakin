@@ -33,7 +33,7 @@ blower that takes time to reach the value a controller asks for.
 from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 import numpy as np
@@ -47,6 +47,7 @@ from aquakin.plant.noise import NoiseRecord
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit
+from aquakin.utils.quantity import Count, Duration, OwnUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -108,13 +109,13 @@ class Sensor(DeclaredStateUnit, FlowParameterized):
     name: str
     _: KW_ONLY
     signal_name: str
-    tau: float
+    tau: Duration
     model: CompiledModel | None = None
     measured: str | None = None
     measured_signal: str | None = None
-    order: int = 1
-    out_min: float | None = None
-    out_max: float | None = None
+    order: Count = 1
+    out_min: Annotated[float, OwnUnit("the reading")] | None = None
+    out_max: Annotated[float, OwnUnit("the reading")] | None = None
     noise: NoiseRecord | None = field(default=None, metadata={"written_when_set": True})
     # The plant's clock, from set_time_unit: the noise's times are put on it.
     _clock: str | None = field(default=None, init=False, repr=False, compare=False)

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 
@@ -39,6 +39,7 @@ from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
+from aquakin.utils.quantity import Constants, Duration, OwnUnit
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -147,13 +148,13 @@ class PIController(DeclaredStateUnit, FlowParameterized):
     name: str
     model: CompiledModel | None
     measured_species: str | None
-    setpoint: float
-    Kp: float
-    Ti: float
-    Tt: float
-    offset: float
-    out_min: float
-    out_max: float
+    setpoint: Annotated[float, OwnUnit("the measured variable")]
+    Kp: Annotated[float, OwnUnit("the output, per unit of the measured variable")]
+    Ti: Duration
+    Tt: Duration
+    offset: Annotated[float, OwnUnit("the signal it gives")]
+    out_min: Annotated[float, OwnUnit("the signal it gives")]
+    out_max: Annotated[float, OwnUnit("the signal it gives")]
     signal_name: str
     use_antiwindup: bool = True
     input_port: str = "measured"
@@ -389,7 +390,7 @@ class ExpressionController(StatelessUnit, FlowParameterized):
     model: CompiledModel | None = None
     signal_name: str
     law: str
-    constants: dict[str, float] = field(default_factory=dict)
+    constants: Constants = field(default_factory=dict)
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The law's named constants, in the order given."""

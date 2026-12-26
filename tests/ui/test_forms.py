@@ -144,17 +144,13 @@ def test_the_aerated_species_is_chosen_from_the_units_model(ui_catalog):
     assert forms._oxygen(["SA", "S_O2_aq"]) == "S_O2_aq" and forms._oxygen(["SA"]) is None
 
 
-def test_help_text_is_plain_and_names_the_unit(bsm1_flowsheet):
+def test_help_text_is_plain_and_a_field_has_its_unit(bsm1_flowsheet):
     from aquakin_ui.catalog import plain
 
     assert plain("Sums ``Q_in``, see :class:`~aquakin.plant.Aeration` and *note*.") == (
         "Sums Q_in, see Aeration and note."
     )
     assert "``" not in bsm1_flowsheet.catalog.kind("mixer")["summary"]
-    assert forms.unit_in("Clarifier liquid volume (m³); sets the HRT.") == "m³"
-    assert forms.unit_in("Bulk liquid volume (m^3).") == "m³"
-    assert forms.unit_in("Fixed underflow flow rate, m³/d (the pump).") == "m³/d"
-    assert forms.unit_in("A ratio (e.g. 0.5).") == ""
     rows = {r["key"]: r for r in forms.rows_for(bsm1_flowsheet, "tank3", _info)}
     assert rows["volume"]["suffix"] == "m³" and rows["conditions.T"]["suffix"] == "K"
     assert rows["aeration.value"]["suffix"] == "1/d"
@@ -195,14 +191,23 @@ def test_settling_species_follow_the_units_model():
 
 
 def test_units_on_the_plants_clock_follow_it(ui_catalog):
-    assert forms.unit_in("Fixed dose flow (m³/d).", "h") == "m³/h"
-    assert forms.unit_in("Integral time (d, on the plant's clock).", "min") == "min"
-    assert forms.unit_in("Decay rate (1/d). Default 0.", "s") == "1/s"
-    assert forms.unit_in("Applied dose (g/m³, i.e. mg/L of chlorine).", "h") == "g/m³"
-    assert forms.unit_in("Surface (m²/m³: biofilm area per volume).") == "m²/m³"
+    units = {"SO": "gO2/m³"}
+    for declared, values, shown in [
+        ({"unit": "m3/{clock}"}, {}, "m³/h"),
+        ({"unit": "1/{clock}/({species})"}, {"species": "SO"}, "1/h/(gO2/m³)"),
+        ({"unit": "{species}"}, {"species": "SO"}, "gO2/m³"),
+        ({"unit": "{species}"}, {"species": None}, ""),  # not chosen yet
+        ({"unit": "{species}"}, {"species": "S9"}, ""),  # not of this model
+        ({"by": "law", "units": {"linear": "1/{clock}"}}, {"law": "linear"}, "1/h"),
+        ({"by": "law", "units": {"linear": "1/{clock}"}}, {"law": "balance"}, ""),
+        ({"none": "fraction"}, {}, ""),
+        ({"own": "the signal it gives"}, {}, ""),
+        (None, {}, ""),
+    ]:
+        assert forms.unit_of(declared, "h", values, units) == shown
     # Every shipped unit kind names the unit of its main sizes and flows.
     named = {
-        (k, s["name"]): forms.unit_in(s["help"])
+        (k, s["name"]): forms.unit_of(s["unit"], "d", {}, {})
         for k, kind in ui_catalog.kinds.items()
         for s in kind["settings"]
     }

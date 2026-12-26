@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import jax.numpy as jnp
 import numpy as np
@@ -65,6 +65,7 @@ from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
+from aquakin.utils.quantity import Count, Fraction, InUnit, Length, OwnUnit, UnitBy, Volume
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -95,6 +96,13 @@ def _default_biofilm_fixed_mask(model, soluble_mask) -> jnp.ndarray:
 #: thicker than a suspended liquor. It is converted to the model's units
 #: (10 on a model in kgCOD/m^3).
 DEFAULT_BIOFILM_DENSITY = 1.0e4
+
+
+#: Per law, the unit that makes the detachment velocity (m/time) of a film of L_f metres.
+_DETACHMENT_RATE_UNIT = UnitBy(
+    "detachment_law",
+    (("constant", "m/{clock}"), ("linear", "1/{clock}"), ("quadratic", "1/(m*{clock})")),
+)
 
 
 @dataclass(frozen=True)
@@ -296,15 +304,17 @@ class IFASUnit(
 
     name: str
     model: CompiledModel
-    volume: float
+    volume: Volume
     input_port_names: list[str]
-    specific_surface_area: float
-    fill_fraction: float
-    biofilm_thickness: float
-    n_layers: int = 8
-    diffusivity: ArrayLike = field(default=1e-4, metadata={"written_when_set": True})
-    boundary_layer: float = 1e-4
-    boundary_diffusivity: ArrayLike | None = field(
+    specific_surface_area: Annotated[float, InUnit("m2/m3")]
+    fill_fraction: Fraction
+    biofilm_thickness: Length
+    n_layers: Count = 8
+    diffusivity: Annotated[ArrayLike, InUnit("m2/d")] = field(
+        default=1e-4, metadata={"written_when_set": True}
+    )
+    boundary_layer: Length = 1e-4
+    boundary_diffusivity: Annotated[ArrayLike, InUnit("m2/d")] | None = field(
         default=None, metadata={"written_when_set": True}
     )
     conditions: dict = field(default_factory=dict)
@@ -314,10 +324,12 @@ class IFASUnit(
     biofilm_reactions: object = None
     biofilm_initial: jnp.ndarray | None = None
     dynamic_thickness: bool = False
-    biofilm_density: float | None = None
-    detachment_rate: float = 0.0
+    biofilm_density: (
+        Annotated[float, OwnUnit("the model's particulate species that carry COD")] | None
+    ) = None
+    detachment_rate: Annotated[float, _DETACHMENT_RATE_UNIT] = 0.0
     detachment_law: Literal["quadratic", "linear", "constant", "balance"] = "quadratic"
-    matrix_diffusivity: float = 0.0
+    matrix_diffusivity: Annotated[float, InUnit("m2/{clock}")] = 0.0
     advection_scheme: Literal["upwind", "limited"] = "upwind"
     output_port: str = "out"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})

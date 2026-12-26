@@ -45,6 +45,7 @@ import jax.numpy as jnp
 from aquakin.plant._constants import species_mask
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.state_layout import StateEntry, scalar
+from aquakin.utils.quantity import Area, Count, Factor, Rate, Velocity
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -190,10 +191,10 @@ class InterfaceSettling(SettlingModel):
         to the bulk (>= 1): the cap on a waste draw's concentration. Default 3.
     """
 
-    v_settle: float
-    area: float
-    remix_rate: float | None = day_default(1.0e3, -1)
-    max_thickening: float = 3.0
+    v_settle: Velocity
+    area: Area
+    remix_rate: Rate | None = day_default(1.0e3, -1)
+    max_thickening: Factor = 3.0
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):
@@ -300,10 +301,10 @@ class LayeredSettling(SettlingModel):
         Default 1e3.
     """
 
-    n_layers: int = 4
-    v_settle: float = 100.0
-    area: float = 1.0
-    remix_rate: float | None = day_default(1.0e3, -1)
+    n_layers: Count = 4
+    v_settle: Velocity = 100.0
+    area: Area = 1.0
+    remix_rate: Rate | None = day_default(1.0e3, -1)
     _particulate_mask: jnp.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self):

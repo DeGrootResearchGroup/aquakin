@@ -43,6 +43,7 @@ from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.state_layout import CLOCK, StateEntry, StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
+from aquakin.utils.quantity import Duration, Flow
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -80,8 +81,8 @@ class HydraulicDelayUnit(DeclaredStateUnit, StateOutletsUnit, FlowParameterized)
 
     name: str
     model: CompiledModel
-    tau: float
-    initial_flow: float = 0.0
+    tau: Duration
+    initial_flow: Flow = 0.0
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
     output_port: str = "out"

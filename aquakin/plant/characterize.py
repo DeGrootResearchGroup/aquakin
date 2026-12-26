@@ -46,13 +46,14 @@ import dataclasses
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import native_units_per_day
 from aquakin.plant.influent import record_lab
+from aquakin.utils.quantity import Fraction, InUnit
 from aquakin.utils.units import conversion_factor
 
 # The ASM1 state names this module produces (the 13 ASM1 species).
@@ -134,20 +135,22 @@ class InfluentFractions:
         g CaCO3 per equivalent: ``SALK [mol/m3] = alkalinity [mg CaCO3/L] / caco3_eq``.
     """
 
-    f_sccod: float = 0.405
-    f_scod: float = 0.202
-    f_su: float = 0.118
-    f_xu: float = 0.14
-    f_oho: float = 0.05
-    f_xe: float = 0.20
-    f_cu: float = 0.20
-    f_snh: float = 0.70
-    iN_sb: float = 0.04
-    iN_xb: float = 0.086
-    iN_xp: float = 0.06
-    iN_xi: float = 0.06
-    caco3_eq: float = 50.0
-    default_alkalinity_mol: float = 7.0  # SALK when alkalinity is not supplied
+    f_sccod: Fraction = 0.405
+    f_scod: Fraction = 0.202
+    f_su: Fraction = 0.118
+    f_xu: Fraction = 0.14
+    f_oho: Fraction = 0.05
+    f_xe: Fraction = 0.20
+    f_cu: Fraction = 0.20
+    f_snh: Fraction = 0.70
+    iN_sb: Annotated[float, InUnit("g_N/g_COD")] = 0.04
+    iN_xb: Annotated[float, InUnit("g_N/g_COD")] = 0.086
+    iN_xp: Annotated[float, InUnit("g_N/g_COD")] = 0.06
+    iN_xi: Annotated[float, InUnit("g_N/g_COD")] = 0.06
+    caco3_eq: Annotated[float, InUnit("g/mol")] = 50.0
+    default_alkalinity_mol: Annotated[float, InUnit("mol/m3")] = (
+        7.0  # SALK when alkalinity is not supplied
+    )
 
 
 def fractionate(

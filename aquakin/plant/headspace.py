@@ -21,7 +21,7 @@ balance through :meth:`HeadspaceDigesterUnit.gas_export`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 import numpy as np
@@ -42,6 +42,7 @@ from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_feed, total_flow
 from aquakin.plant.units import Biogas, DeclaredStateUnit, StateOutletsUnit
+from aquakin.utils.quantity import InUnit, Rate, Volume
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from aquakin.core.model import CompiledModel
@@ -89,11 +90,11 @@ class HeadspaceDigesterUnit(
 
     name: str
     model: CompiledModel
-    volume: float
-    gas_volume: float = 300.0
-    kla: float | None = day_default(200.0, -1)
-    k_p: float | None = day_default(5.0e4, -1)
-    p_atm: float = 1.013
+    volume: Volume
+    gas_volume: Volume = 300.0
+    kla: Rate | None = day_default(200.0, -1)
+    k_p: Annotated[float, InUnit("m3/({clock}*bar)")] | None = day_default(5.0e4, -1)
+    p_atm: Annotated[float, InUnit("bar")] = 1.013
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
     conditions: dict[str, float] = field(default_factory=dict)
     output_port: str = "effluent"

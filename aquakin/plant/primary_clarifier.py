@@ -49,6 +49,7 @@ from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit
+from aquakin.utils.quantity import Constants, Duration, Factor, Flow, Fraction, Volume
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -103,18 +104,18 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
 
     name: str
     model: CompiledModel
-    volume: float
+    volume: Volume
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
-    f_corr: float = 0.65
-    f_X: float = 0.85
-    f_PS: float | str = 0.007
-    t_m: float = 0.0
-    initial_flow: float | None = None
+    f_corr: Factor = 0.65
+    f_X: Fraction = 0.85
+    f_PS: Fraction | str = 0.007
+    t_m: Duration = 0.0
+    initial_flow: Flow | None = None
     settling_species: tuple[str, ...] = ASM1_SETTLING_SPECIES
     effluent_port: str = "effluent"
     sludge_port: str = "underflow"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
-    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    constants: Constants = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("f_PS", "f_corr", "f_X")
     setting_ranges: ClassVar = {"f_PS": FRACTION_RANGE}

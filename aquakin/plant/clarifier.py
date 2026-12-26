@@ -31,6 +31,7 @@ from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
+from aquakin.utils.quantity import Constants, Flow, Fraction
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -86,14 +87,14 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
 
     name: str
     model: CompiledModel
-    overflow_Q: float | str | None = None
-    underflow_Q: float | str | None = None
-    capture_efficiency: float = 0.998
+    overflow_Q: Flow | str | None = None
+    underflow_Q: Flow | str | None = None
+    capture_efficiency: Fraction = 0.998
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     input_port: str = "inlet"
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
-    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    constants: Constants = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("overflow_Q", "underflow_Q", "capture_efficiency")
 

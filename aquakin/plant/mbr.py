@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 
@@ -39,6 +39,7 @@ from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
+from aquakin.utils.quantity import Area, Flow, Fraction, OwnUnit, Rate, Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -106,19 +107,21 @@ class MBRUnit(
 
     name: str
     model: CompiledModel
-    volume: float
+    volume: Volume
     aeration: Aeration | None = None
-    waste_flow: float = 0.0
-    rejection: float = 0.999
+    waste_flow: Flow = 0.0
+    rejection: Fraction = 0.999
     particulate_species: Sequence[str] = ()
-    membrane_area: float = 1.0
-    fouling_rate: float = 0.0
-    fouling_relax: float = 0.0
-    membrane_resistance: float = 1.0
-    tmp_viscosity: float = 1.0
+    membrane_area: Area = 1.0
+    fouling_rate: Annotated[float, OwnUnit("membrane_resistance, per m of permeate")] = 0.0
+    fouling_relax: Rate = 0.0
+    membrane_resistance: Annotated[float, OwnUnit("the resistances the user works in")] = 1.0
+    tmp_viscosity: Annotated[
+        float, OwnUnit("the pressure wanted, per m/{clock} and unit of resistance")
+    ] = 1.0
     conditions: dict = field(default_factory=dict)
     initial_concentrations: jnp.ndarray | None = None
-    initial_fouling: float = 0.0
+    initial_fouling: Annotated[float, OwnUnit("membrane_resistance")] = 0.0
     input_port: str = "feed"
     permeate_port: str = "permeate"
     waste_port: str = "waste"

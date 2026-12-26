@@ -49,7 +49,7 @@ for secondary settling tanks in wastewater treatment. Water Research, 45(6),
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax
 import jax.numpy as jnp
@@ -77,6 +77,7 @@ from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit
+from aquakin.utils.quantity import Area, Constants, Count, Flow, InUnit, Length, NoUnit, UnitPerKey
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -109,6 +110,17 @@ _BSM1_TAKACS_DEFAULTS = dict(
     # downward settling flux is limited by the layer below only when that layer
     # exceeds this concentration (Takács 1991). NOT a settling-velocity cutoff.
     X_threshold=3000.0,
+)
+
+_SETTLING_UNITS = UnitPerKey(
+    (
+        ("v0", InUnit("m/{clock}")),
+        ("vmax", InUnit("m/{clock}")),
+        ("rh", InUnit("m3/g")),
+        ("rp", InUnit("m3/g")),
+        ("fns", NoUnit("fraction")),
+        ("X_threshold", InUnit("g/m3")),
+    )
 )
 
 
@@ -282,12 +294,12 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
 
     name: str
     model: CompiledModel
-    area: float
-    height: float
-    overflow_Q: float | str | None = None
-    underflow_Q: float | str | None = None
-    n_layers: int = 10
-    feed_layer: int = 5
+    area: Area
+    height: Length
+    overflow_Q: Flow | str | None = None
+    underflow_Q: Flow | str | None = None
+    n_layers: Count = 10
+    feed_layer: Count = 5
     # Initial-condition operating point for a settled-blanket start (state-point
     # analysis). When ``init_underflow_Q`` is given, ``initial_state`` seeds a
     # settled profile -- clarification layers near the non-settleable floor, a
@@ -295,11 +307,15 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     # violent startup transient (the blanket forming from scratch through the
     # flux kinks). ``init_feed_tss`` is the expected feed TSS (MLSS); if None it
     # is taken from the model's default particulate concentrations.
-    init_underflow_Q: float | None = None
-    init_feed_tss: float | None = None
+    init_underflow_Q: Flow | None = None
+    init_feed_tss: Annotated[float, InUnit("g/m3")] | None = None
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
-    settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
-    tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
+    settling_params: Annotated[dict[str, float], _SETTLING_UNITS] = field(
+        default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS)
+    )
+    tss_factors: Annotated[dict[str, float], InUnit("g_TSS/g_COD")] = field(
+        default_factory=lambda: dict(_DEFAULT_TSS_FACTORS)
+    )
     tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
@@ -308,7 +324,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     overflow_port: str = "overflow"
     underflow_port: str = "underflow"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
-    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    constants: Constants = field(default_factory=dict, metadata={"written_when_set": True})
 
     size_settings = ("area", "height")
 

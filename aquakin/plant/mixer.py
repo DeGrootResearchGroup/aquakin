@@ -12,6 +12,7 @@ from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import StatelessUnit
+from aquakin.utils.quantity import Constants, Flow, Fraction
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -145,7 +146,7 @@ class RatioSplitter(_SplitterBase):
         last port takes what the others leave, so the fractions keep their sum.
     """
 
-    output_port_ratios: dict[str, float]
+    output_port_ratios: dict[str, Fraction]
 
     def __post_init__(self) -> None:
         negative = {p: r for p, r in self.output_port_ratios.items() if not r >= 0.0}
@@ -282,9 +283,9 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
         signal at the current state, so the flows stay exact (default: none).
     """
 
-    output_port_flows: dict[str, float | str]
+    output_port_flows: dict[str, Flow | str]
     remainder_port: str
-    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    constants: Constants = field(default_factory=dict, metadata={"written_when_set": True})
     flow_signals: dict[str, str] = field(default_factory=dict, metadata={"written_when_set": True})
 
     def __post_init__(self) -> None:
@@ -428,10 +429,10 @@ class ThresholdSplitter(_SplitterBase, NamedConstantsUnit):
         Each is the plant parameter ``"<unit>.<name>"`` (default: none).
     """
 
-    threshold: float | str
+    threshold: Flow | str
     threshold_port: str
     remainder_port: str
-    constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    constants: Constants = field(default_factory=dict, metadata={"written_when_set": True})
 
     parameter_settings = ("threshold",)
 

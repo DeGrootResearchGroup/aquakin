@@ -29,6 +29,7 @@ from aquakin.plant.kinetic import KineticUnit, StaticReactionTemperature, held_t
 from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import FEED_T_SCALAR, Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
+from aquakin.utils.quantity import Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -109,7 +110,7 @@ class ADM1DigesterUnit(
 
     name: str
     model: CompiledModel
-    volume: float
+    volume: Volume
     input_port_names: list[str] = field(default_factory=lambda: ["inlet"])
     conditions: dict[str, float] = field(default_factory=dict)
     gas_species: tuple[str, ...] = ADM1_GAS_SPECIES

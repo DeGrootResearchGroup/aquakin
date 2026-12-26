@@ -38,7 +38,7 @@ mW/cm², dose in mJ/cm²); the chlorine T10/CT stay in the plant time unit.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 from jax.typing import ArrayLike
@@ -49,6 +49,7 @@ from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit, StatelessUnit
+from aquakin.utils.quantity import Factor, InUnit, NoUnit, OwnUnit, Rate, Volume
 from aquakin.utils.units import conversion_factor
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -201,14 +202,14 @@ class UVUnit(StatelessUnit, SizedUnit):
 
     name: str
     model: CompiledModel
-    volume: float
-    intensity: float
-    d10: float
-    uvt: float | None = None
-    uvt_ref: float | None = None
-    max_log: float | None = None
-    baffling_factor: float = 1.0
-    inlet_density: float = 0.0
+    volume: Volume
+    intensity: Annotated[float, InUnit("mW/cm2")]
+    d10: Annotated[float, InUnit("mJ/cm2")]
+    uvt: Annotated[float, InUnit("%/cm")] | None = None
+    uvt_ref: Annotated[float, InUnit("%/cm")] | None = None
+    max_log: Annotated[float, NoUnit("logs")] | None = None
+    baffling_factor: Factor = 1.0
+    inlet_density: Annotated[float, OwnUnit("the organisms the streams carry")] = 0.0
     input_port: str = "in"
     output_port: str = "out"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
@@ -324,14 +325,14 @@ class ChlorineContactUnit(DeclaredStateUnit, SizedUnit):
 
     name: str
     model: CompiledModel
-    volume: float
-    dose: float
-    ct_per_log: float
-    decay_rate: float = 0.0
-    baffling_factor: float = 0.5
-    max_log: float | None = None
-    inlet_density: float = 0.0
-    initial_residual: float = 0.0
+    volume: Volume
+    dose: Annotated[float, InUnit("g/m3")]
+    ct_per_log: Annotated[float, InUnit("g*{clock}/m3")]
+    decay_rate: Rate = 0.0
+    baffling_factor: Factor = 0.5
+    max_log: Annotated[float, NoUnit("logs")] | None = None
+    inlet_density: Annotated[float, OwnUnit("the organisms the streams carry")] = 0.0
+    initial_residual: Annotated[float, InUnit("g/m3")] = 0.0
     dechlorinate: bool = False
     input_port: str = "in"
     output_port: str = "out"

@@ -45,6 +45,7 @@ from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit, context_state
+from aquakin.utils.quantity import Flow, Fraction, Rate, Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -150,15 +151,15 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     name: str
     model: CompiledModel
-    volume: float
-    output_flow: float = 0.0
-    level_setpoint: float | None = None
-    level_gain: float = 0.0
-    output_flow_bias: float = 0.0
-    output_flow_max: float = float("inf")
-    initial_fraction: float = 0.5
-    full_fraction: float = 0.9
-    empty_fraction: float = 0.1
+    volume: Volume
+    output_flow: Flow = 0.0
+    level_setpoint: Volume | None = None
+    level_gain: Rate = 0.0
+    output_flow_bias: Flow = 0.0
+    output_flow_max: Flow = float("inf")
+    initial_fraction: Fraction = 0.5
+    full_fraction: Fraction = 0.9
+    empty_fraction: Fraction = 0.1
     initial_concentrations: jnp.ndarray | None = None
     input_port: str = "in"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})

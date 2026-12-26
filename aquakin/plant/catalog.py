@@ -41,6 +41,7 @@ import numpy as np
 
 from aquakin.core.time_expr import TimeExpressionError, is_time_expression, time_expression_reads
 from aquakin.plant.activated_sludge import ActivatedSludgeTank, TankZone
+from aquakin.plant.characterize import LAB_MEASUREMENTS, InfluentFractions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.clock_defaults import PER_DAY, fill_mapping, with_clock_defaults
 from aquakin.plant.control import ExpressionController, PIController
@@ -67,6 +68,7 @@ from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.schema.loader import shipped_model_names, shipped_model_text
+from aquakin.utils.quantity import InUnit, NoUnit, OwnUnit, Temperature, declared
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -255,6 +257,13 @@ class Setting:
         ``(value, power of time)`` for a setting whose default is stated per
         day and given on the plant's clock (``clock_defaults.day_default``):
         unset, it is that value on the plant's clock.
+    unit : dict, optional
+        What the setting's numbers are in, as its annotation declares it
+        (:mod:`aquakin.utils.quantity`), as plain data: ``{"unit": "m3/{clock}"}``,
+        ``{"none": "fraction"}``, ``{"by": "detachment_law", "units": {...}}``,
+        ``{"keys": {name: ...}}`` or ``{"own": "the signal it gives"}``. ``None`` for
+        a setting that holds no number, or numbers whose units its model declares
+        (conditions, a composition).
     """
 
     name: str
@@ -271,6 +280,7 @@ class Setting:
     advanced: bool = False
     choice_text: dict[str, str] | None = None
     per_day: tuple[float, int] | None = None
+    unit: dict | None = None
 
     def to_json(self) -> dict:
         """The setting as plain data, with its ``label`` (:func:`label_of` its
@@ -679,6 +689,18 @@ def _generic_help(name: str, kind: str) -> str:
     return ""
 
 
+def declared_types(cls: type) -> dict[str, tuple[str, dict | None]]:
+    """Each constructor argument's annotation without its unit, and the unit it
+    declares as plain data (``None`` for none)."""
+    namespace = vars(inspect.getmodule(cls))
+    out = {}
+    for p in inspect.signature(cls).parameters.values():
+        text = p.annotation if isinstance(p.annotation, str) else p.annotation.__name__
+        base, unit = declared(text, namespace)
+        out[p.name] = (base, None if unit is None else unit.plain())
+    return out
+
+
 def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting, ...]:
     """The settings of a unit class, read from its signature and docstring;
     the arguments its ``Other Parameters`` lists, and its port names, are
@@ -697,13 +719,12 @@ def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting,
         per_day = {
             f.name: f.metadata[PER_DAY] for f in dataclasses.fields(cls) if PER_DAY in f.metadata
         }
+    types = declared_types(cls)
     out = []
     for p in inspect.signature(cls).parameters.values():
         if p.name in skip:
             continue
-        annotation = (
-            p.annotation if isinstance(p.annotation, str) else getattr(p.annotation, "__name__", "")
-        )
+        annotation, unit = types[p.name]
         kind, optional = _setting_type(p.name, annotation)
         help_text = helps.get(p.name, "") or _generic_help(p.name, kind)
         required = p.default is inspect.Parameter.empty
@@ -725,9 +746,16 @@ def _settings_of(cls: type, skip: tuple[str, ...] = ("name",)) -> tuple[Setting,
                 written_when_set=p.name in when_set,
                 advanced=p.name in other or kind in ("port_name", "port_names"),
                 per_day=per_day.get(p.name),
+                unit=_keyed_units(Aeration) if kind == "aeration" else unit,
             )
         )
     return tuple(out)
+
+
+def _keyed_units(cls: type) -> dict:
+    """The unit of each number a mapping of the arguments of ``cls`` holds."""
+    units = {name: unit for name, (_, unit) in declared_types(cls).items()}
+    return {"keys": {name: unit for name, unit in units.items() if unit is not None}}
 
 
 def _private(cls) -> tuple[str, ...]:
@@ -800,13 +828,14 @@ def record_settings(value: dict, cls: type, what: str, owner: str, skip=()) -> d
     from aquakin.core.hints import did_you_mean
 
     params = {k: p for k, p in inspect.signature(cls).parameters.items() if k not in skip}
+    types = declared_types(cls)
     full = {key: p.default for key, p in params.items()}
     for key, v in value.items():
         if key not in params:
             hint = did_you_mean(str(key), list(params))
             raise ValueError(f"'{key}' is not a setting of {owner}.{hint}")
-        example = _example(params[key])
-        if v is None and (params[key].default is None or "None" in str(params[key].annotation)):
+        example = _example(params[key], types[key][0])
+        if v is None and (params[key].default is None or "None" in types[key][0]):
             full[key] = None
             continue
         if not same_kind(example, v):
@@ -825,12 +854,11 @@ def record_settings(value: dict, cls: type, what: str, owner: str, skip=()) -> d
 _EXAMPLES = {"bool": False, "int": 0, "float": 0.0, "str": ""}
 
 
-def _example(p: inspect.Parameter):
+def _example(p: inspect.Parameter, annotation: str):
     """A value of the type argument ``p`` takes: its default, or else one of
-    its annotation (``None`` when that is not a plain type: any plain value)."""
+    its ``annotation`` (``None`` when that is not a plain type: any plain value)."""
     if p.default is not inspect.Parameter.empty and p.default is not None:
         return p.default
-    annotation = p.annotation if isinstance(p.annotation, str) else p.annotation.__name__
     return _EXAMPLES.get(_base(annotation))
 
 
@@ -1047,6 +1075,7 @@ def _lab_settings() -> tuple[Setting, Setting]:
             False,
             None,
             optional=True,
+            unit={"keys": {name: {"unit": unit} for name, unit in LAB_MEASUREMENTS.items()}},
             written_when_set=True,
             help=(
                 "The feed's laboratory measurements, characterized into the model's "
@@ -1062,6 +1091,7 @@ def _lab_settings() -> tuple[Setting, Setting]:
             False,
             None,
             optional=True,
+            unit=_keyed_units(InfluentFractions),
             advanced=True,
             written_when_set=True,
             help=(
@@ -1083,6 +1113,7 @@ def _influent_pattern_settings() -> tuple[Setting, ...]:
             False,
             None,
             optional=True,
+            unit=InUnit("m3/{clock}").plain(),
             help=(
                 "Volumetric flow rate of the feed (m³/d), per the plant's clock like t: "
                 "m³/h on a plant running on hours, unless time_unit gives the feed a "
@@ -1096,6 +1127,7 @@ def _influent_pattern_settings() -> tuple[Setting, ...]:
             False,
             None,
             optional=True,
+            unit=Temperature("K").plain(),
             help=(
                 "Influent temperature (K), a number or an expression of time; unset "
                 "leaves the feed temperature-agnostic."
@@ -1118,6 +1150,7 @@ def _influent_pattern_settings() -> tuple[Setting, ...]:
             False,
             {},
             written_when_set=True,
+            unit=OwnUnit("the expression that reads it").plain(),
             help=(
                 "Named numbers the feed's expressions read beside t: Q '"
                 "Q0*(1 + A*sin(2*pi*t))' with constants {Q0: 18446, A: 0.3}. Each is "
@@ -1675,7 +1708,7 @@ def _check_aeration(name: str, value: dict) -> None:
     """Check an aeration mapping's keys and value types against :class:`Aeration`."""
     from aquakin.core.hints import did_you_mean
 
-    fields = {f.name: str(f.type) for f in dataclasses.fields(Aeration)}
+    fields = {name: annotation for name, (annotation, _) in declared_types(Aeration).items()}
     for k, v in value.items():
         if k not in fields:
             hint = did_you_mean(str(k), sorted(fields))
@@ -2242,6 +2275,11 @@ def plant_options() -> list[Setting]:
         "temperature_model": list(TEMPERATURE_MODELS),
     }
     types = {"recycle_passes": "integer", "recycle_tol": "number", "recycle_max_passes": "integer"}
+    units = {
+        "recycle_passes": NoUnit("count").plain(),
+        "recycle_tol": NoUnit("fraction").plain(),
+        "recycle_max_passes": NoUnit("count").plain(),
+    }
     return [
         Setting(
             name=name,
@@ -2250,6 +2288,7 @@ def plant_options() -> list[Setting]:
             default=defaults[name],
             optional=name in ("time_unit", "recycle_tol"),
             help=_PLANT_OPTION_HELP[name],
+            unit=units.get(name),
             choices=choices.get(name),
             choice_text=_TIME_UNIT_TEXT if name == "time_unit" else None,
         )

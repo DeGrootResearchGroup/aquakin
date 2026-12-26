@@ -47,7 +47,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import jax
 import jax.numpy as jnp
@@ -75,6 +75,17 @@ from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
+from aquakin.utils.quantity import (
+    Duration,
+    Factor,
+    Flow,
+    Fraction,
+    InUnit,
+    Kelvin,
+    NoUnit,
+    Rate,
+    Volume,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -180,11 +191,11 @@ class SBRPhase:
     """
 
     name: str
-    duration: float
+    duration: Duration
     feed: bool = False
     decant: bool = False
     waste: bool = False
-    kla: float = 0.0
+    kla: Rate = 0.0
     settle: bool = False
     mixed: bool | None = None
 
@@ -239,12 +250,12 @@ class SBRAeration:
         Python only.
     """
 
-    alpha: float = 1.0
-    beta: float = 1.0
-    pressure_factor: float = 1.0
+    alpha: Factor = 1.0
+    beta: Factor = 1.0
+    pressure_factor: Factor = 1.0
     temperature_correction: bool = False
-    ref_T: float = T_REF_20C
-    kla_theta: float = 1.024
+    ref_T: Kelvin = T_REF_20C
+    kla_theta: Annotated[float, NoUnit("exponent base")] = 1.024
     saturation_model: str = "benson_krause"
     stripped: dict | str | None = None
     air: dict | None = None
@@ -357,29 +368,29 @@ class SBRUnit(
     name: str
     model: CompiledModel
     phases: Sequence[SBRPhase]
-    full_volume: float
-    feed_flow: float | None
-    decant_flow: float
+    full_volume: Volume
+    feed_flow: Flow | None
+    decant_flow: Flow
     settling: SettlingModel
     particulate_species: Sequence[str] = ()
-    initial_fraction: float = 0.25
+    initial_fraction: Fraction = 0.25
     conditions: dict = field(default_factory=dict)
-    do_sat: float = 8.0
+    do_sat: Annotated[float, InUnit("{oxygen_species}")] = 8.0
     oxygen_species: str = "SO"
     # Added after plants with an SBR were first saved: written when set.
     aeration: SBRAeration | None = field(  # pyright: ignore[reportIncompatibleVariableOverride]  the SBR's own setting; AerationUnit reads the spec it builds from it through _aeration_spec
         default=None, metadata={"written_when_set": True}
     )
     initial_concentrations: jnp.ndarray | None = None
-    cycle_origin: float = 0.0
+    cycle_origin: Duration = 0.0
     input_port: str = "feed"
     output_port: str = "effluent"
     feed: Literal["continuous", "storage", "batch"] | None = None
-    storage_volume: float | None = None
-    storage_initial_fraction: float = _DEFAULT_STORAGE_FRACTION
+    storage_volume: Volume | None = None
+    storage_initial_fraction: Fraction = _DEFAULT_STORAGE_FRACTION
     storage_initial_concentrations: jnp.ndarray | None = None
     overflow_port: str = "overflow"
-    waste_flow: float | None = None
+    waste_flow: Flow | None = None
     waste_port: str = "waste"
 
     parameter_settings = ("feed_flow", "decant_flow", "waste_flow", "do_sat")

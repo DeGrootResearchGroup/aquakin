@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import jax.numpy as jnp
 
@@ -39,6 +39,7 @@ from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import ControlLoop, DeclaredStateUnit, PILoopSettings, StateOutletsUnit
+from aquakin.utils.quantity import Duration, Factor, InUnit, Kelvin, NoUnit, Rate, Volume
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -262,26 +263,26 @@ class Aeration:
         headspace holds CO2. Default ``None`` (dry air).
     """
 
-    kla: float | None = None
-    do_setpoint: float | None = None
+    kla: Rate | None = None
+    do_setpoint: Annotated[float, InUnit("{species}")] | None = None
     kla_signal: str | None = field(default=None, metadata={"written_when_set": True})
-    do_sat: float = 8.0
+    do_sat: Annotated[float, InUnit("{species}")] = 8.0
     species: str = "SO"
     controller: str | None = None
     sensor: str | None = None
-    gain: float = 1.0
-    Kp: float | None = day_default(25.0, -1)
-    Ti: float | None = day_default(0.002, 1)
-    Tt: float | None = day_default(0.001, 1)
-    kla_offset: float | None = day_default(120.0, -1)
-    kla_min: float = 0.0
-    kla_max: float | None = day_default(360.0, -1)
+    gain: Factor = 1.0
+    Kp: Annotated[float, InUnit("1/{clock}/({species})")] | None = day_default(25.0, -1)
+    Ti: Duration | None = day_default(0.002, 1)
+    Tt: Duration | None = day_default(0.001, 1)
+    kla_offset: Rate | None = day_default(120.0, -1)
+    kla_min: Rate = 0.0
+    kla_max: Rate | None = day_default(360.0, -1)
     temperature_correction: bool = False
-    ref_T: float = T_REF_20C
-    alpha: float = 1.0
-    beta: float = 1.0
-    pressure_factor: float = 1.0
-    kla_theta: float = 1.024
+    ref_T: Kelvin = T_REF_20C
+    alpha: Factor = 1.0
+    beta: Factor = 1.0
+    pressure_factor: Factor = 1.0
+    kla_theta: Annotated[float, NoUnit("exponent base")] = 1.024
     saturation_model: str = "benson_krause"
     stripped: dict | tuple | str | None = field(default=None, metadata={"written_when_set": True})
     air: dict | tuple | None = field(default=None, metadata={"written_when_set": True})
@@ -1235,7 +1236,7 @@ class CSTRUnit(
 
     name: str
     model: CompiledModel
-    volume: float
+    volume: Volume
     input_port_names: list[str]
     conditions: dict[str, float] = field(default_factory=dict)
     aeration: Aeration | None = None
