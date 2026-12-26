@@ -44,6 +44,41 @@ def test_a_sensor_reads_an_outlet_without_taking_it(bsm1_flowsheet):
     assert bsm1_flowsheet.port_status()[1]["clarifier"] == before
 
 
+SENSOR = {"signal_name": "reading", "tau": 0.01, "model": "asm1", "measured": "SNH"}
+
+
+def test_an_outlet_feeds_one_unit_and_any_number_of_readers(bsm1_flowsheet, tmp_path):
+    """Readers wired after the unit that takes the stream and before one, each kept
+    through a save and a reload, and accepted by aquakin; a second unit is refused
+    whether or not the outlet is read."""
+    doc = bsm1_flowsheet
+    probe, final = (doc.add("sensor", {"x": 0, "y": y}, {**SENSOR, "signal_name": n}) for y, n in ((0, "a"), (9, "b")))
+    pi = doc.add("pi_controller", {"x": 0, "y": 18}, {
+        "model": "asm1", "measured_species": "SNH", "signal_name": "c", "setpoint": 2.0, "Kp": 1.0, "Ti": 0.1,
+        "Tt": 0.1, "offset": 100.0, "out_min": 0.0, "out_max": 240.0, "input_port": "measured",
+    })  # fmt: skip
+    tank = doc.add("cstr", {"x": 0, "y": 400}, {
+        "model": "asm1", "volume": 10.0, "input_port_names": ["in"], "conditions": {"T": 288.15},
+    })  # fmt: skip
+    other = doc.add("cstr", {"x": 0, "y": 500}, {"model": "asm1"})
+    for reader in (probe, pi):  # tank1.out feeds tank2
+        assert doc.connect("tank1", "out", reader, "measured") is None
+    assert "already feeds a unit" in doc.connect("tank1", "out", tank, "in")
+    assert doc.connect("clarifier", "overflow", final, "measured") is None
+    assert doc.connect("clarifier", "overflow", tank, "in") is None  # the reader did not take it
+    assert "already feeds a unit" in doc.connect("clarifier", "overflow", other, "in")
+    doc.remove(units=[other])
+
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(doc.to_spec()))
+    again = Flowsheet.from_spec(doc.catalog, yaml.safe_load(path.read_text()), base_dir=PROJECTS / "bsm1")
+    assert sorted(again.connections) == sorted(doc.connections)
+    plant = Plant.from_spec(doc.to_spec(), base_dir=PROJECTS / "bsm1")
+    check = plant.check()
+    assert check.ok
+    assert f"{tank}.out" in check.dangling_outputs and "clarifier.overflow" not in check.dangling_outputs
+
+
 def test_wiring_rules(bsm1_flowsheet):
     uid = bsm1_flowsheet.add("cstr", {"x": 0, "y": 400}, {"model": "asm1"})
     assert uid == "cstr1"

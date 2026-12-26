@@ -1,0 +1,16 @@
+started: '2026-12-25T05:04:01+00:00'
+aquakin: 0.6.0
+spec_fingerprint: f4751407f1e8eea66b7a8e8b7faeb164fac09164c7772b1dba4b1e9b257a5207
+spec_inputs:
+  flowsheet: c85a4ca278bc98ad44322012f2b6b6f9c471d563fa44800a023a3f10cbf30643
+  model:decay: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+study: 629473d8b315d782d5a018b4076f1cc693e085e00062885cd38e5f4a21af1db2
+finished: '2026-12-25T05:04:09+00:00'
+outcome: finished
+results:
+  results/parameters.yaml: 4e6196a8a4af574003fb502cabc104a6d4d2f6a2ac25c42d91cf48fe19783f09
+  results/fit.yaml: ce16fd539a051fc553b9a8d0e005fdfc22c86dec8cfb4005c86909a652e9e283
+  results/covariance.csv: 81a069f3e88cfff7b7f185859358f8510085923b86cbe84eca073c3a460c316f
+  results/fitted.csv: f2b8761ef0f15fcf8270829d01d2daa27745ce0545f1cd0265731c1e149f1b9e
+  results/statistics.yaml: 957221d126df63bb57a093de5259955d047efa77e8d29b8f8f39e61c6e8ab1e2
+  results/index.yaml: b2112dc261accdba0f0234f3cd7381f238a6e8a872e56de52cd434abbe3713f4

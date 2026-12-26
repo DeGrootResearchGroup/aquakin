@@ -169,3 +169,22 @@ def test_species_are_added_and_removed_and_apply_reports_what_the_flowsheet_lose
         "study 'dry_weather': its file dry_weather.csv names XND"
     )
     expect(dialog.get_by_role("button", name="Save new model")).to_be_disabled()
+
+
+def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
+    page.get_by_role("tab", name="Model").click()
+    choice = page.locator(".ak-parameter-set")
+    choice.locator(".v-select").click()
+    page.get_by_role("option", name=re.compile("petersen_2002_zele")).click()
+    expect(choice.locator(".ak-parameter-set-info")).to_contain_text("Petersen et al. (2002)")
+    muH = page.locator(".ak-parameter").filter(has_text=re.compile(r"^\s*muH")).first
+    expect(muH.locator(".ak-set-value")).to_contain_text("[petersen_2002_zele, at ")
+
+    # The BSM1 project gives its own values, which go on top of a set's.
+    replaced = choice.locator(".ak-parameter-set-replaced")
+    expect(replaced).to_contain_text("The flowsheet has its own values for")
+    replaced.get_by_role("button", name="Use the set's values").click()
+    expect(replaced).to_be_hidden()
+
+    page.get_by_role("tab", name="Spec").click()
+    expect(page.locator("#app pre")).to_contain_text("parameter_set: petersen_2002_zele")

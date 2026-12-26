@@ -34,12 +34,13 @@ import dataclasses
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 import diffrax
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optimistix as optx
 
 from aquakin.integrate._common import (
@@ -62,6 +63,10 @@ from aquakin.integrate._solver import (
 # a segment boundary, so it is assigned to the segment ending there (its
 # pre-reset value) rather than duplicated across the reset.
 _BOUNDARY_ASSIGN_RTOL = 1e-9
+# A state event that has fired is judged from this far past its threshold,
+# relative to the largest value its condition has held (:class:`_Thresholds`):
+# above the round-off of evaluating the condition, below any solver tolerance.
+_SHIFT_RTOL = 1e-13
 # What SegmentSettings.cache_key keys ``atol`` as: a runtime argument of the
 # segment, not a compiled-in value.
 _RUNTIME_ATOL = "runtime"
@@ -100,6 +105,11 @@ class Event:
     direction : int, optional
         For a ``cond_fn`` event: ``+1`` fires only on an upward crossing
         (negative→positive), ``-1`` only downward, ``0`` (default) either way.
+        With ``+1`` or ``-1`` each crossing fires the event once, whether or not
+        ``apply`` moves the condition. With ``0``, ``apply`` must move it off
+        the threshold, or the event can fire there again.
+        An event cannot hold the state at a limit: a reset that puts the state
+        back on the threshold acts once, and the state then goes on past it.
     apply : callable, optional
         State reset ``apply(t, y, args) -> y_new`` producing the post-event state
         (same shape as ``y``). ``None`` (default) leaves the state unchanged --
@@ -138,6 +148,19 @@ class Event:
         return self.at_times is not None
 
 
+class SegmentEnds(NamedTuple):
+    """The state where each segment of an evented solve ended.
+
+    ``t`` holds the end times, ``(n,)``, in the solve's native unit; ``before``
+    and ``after`` the state there, ``(n, n_state)``, before and after the resets
+    of the events that fired.
+    """
+
+    t: jnp.ndarray
+    before: jnp.ndarray
+    after: jnp.ndarray
+
+
 @dataclass
 class EventedResult:
     """Output of :func:`solve_with_events`.
@@ -156,11 +179,15 @@ class EventedResult:
     log : list[tuple[float, str]]
         The fired events, in order, as ``(time, name)`` -- the audit trail of
         switch times.
+    ends : SegmentEnds, optional
+        The state at each firing the solve stopped at, whether or not ``t_eval``
+        holds it, and at its end. ``None`` when it ended before a segment.
     """
 
     ts: jnp.ndarray
     ys: jnp.ndarray
     log: list = field(default_factory=list)
+    ends: SegmentEnds | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -300,7 +327,8 @@ def build_segment_solver(
     Returns
     -------
     callable
-        ``solve_segment(ctx, y0, t0, t1, args, t_eval, tol, atol)`` returning
+        ``solve_segment(ctx, y0, span, args, t_eval, tol, atol, shifts)``, with
+        ``span`` the segment's ``(t0, t1)``, returning
         ``((t_end, y_end, fired, mask, ys), status)``, the solve's
         :class:`~aquakin.integrate._solver.SolveStatus` for
         :func:`~aquakin.integrate._solver.check_solve_result`
@@ -309,11 +337,17 @@ def build_segment_solver(
         fired flags, and -- with ``has_t_eval`` -- the state at every ``t_eval``
         point (meaningful for the points in ``(t0, t_end]``; a point within
         ``tol`` of ``t_end`` reports the exact end state), else ``None``.
+        ``shifts`` holds each state event's threshold (:class:`_Thresholds`).
     """
-    diffrax_event = None
-    if root_events:
-        diffrax_event = diffrax.Event(
-            [_wrap_cond(ev) for ev in root_events],
+
+    def terminating_event(shifts):
+        if not root_events:
+            return None
+        return diffrax.Event(
+            [
+                _Condition(_condition(ev), shift)
+                for ev, shift in zip(root_events, shifts, strict=True)
+            ],
             root_finder=optx.Newton(rtol=settings.root_rtol, atol=settings.root_atol),
             direction=[
                 None if ev.direction == 0 else bool(ev.direction == 1) for ev in root_events
@@ -332,7 +366,8 @@ def build_segment_solver(
     settings = dataclasses.replace(settings, atol=None)
 
     @jax.jit
-    def solve_segment(ctx, y0, t0, t1, args, t_eval, tol, atol):
+    def solve_segment(ctx, y0, span, args, t_eval, tol, atol, shifts):
+        t0, t1 = span
         rhs = make_rhs(ctx)
         if land_on_grid:
             rhs = _landing_on(rhs, t_eval)
@@ -348,7 +383,7 @@ def build_segment_solver(
             adjoint=settings.adjoint,
             max_steps=settings.max_steps,
             dtmax=settings.dtmax,
-            event=diffrax_event,
+            event=terminating_event(shifts),
             order=settings.order,
             factormax=settings.factormax,
             solver=settings.solver,
@@ -357,7 +392,7 @@ def build_segment_solver(
         t_end = ts_saved[-1]
         y_end = ys_saved[-1]
         fired = sol.result == diffrax.RESULTS.event_occurred
-        if diffrax_event is None:
+        if not root_events:
             mask = ()
         else:
             assert sol.event_mask is not None, "a solve with an Event reports its mask"
@@ -623,6 +658,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         log.append((t0, ev.name))
     if terminal:
         return _assemble(out, claimed, t_eval, y, t_report, y_report, log, carried)
+    thresholds = _Thresholds(root_events, args, t0, y)
 
     n_iter = settings.max_segments if has_root else len(time_times) + 1
     for _ in range(n_iter):
@@ -633,7 +669,9 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         if seg_t1 <= seg_t0:
             seg_t0 = seg_t1
             continue
-        stop = _Segment(solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps, n)
+        stop = _Segment(
+            solve_segment, ctx, args, t_eval, tol, atol, settings.max_steps, n, thresholds.shifts
+        )
         if has_root:
             t_end, y_end, stopped, ys, integrals = stop.earliest_root(
                 root_events, y, seg_t0, seg_t1
@@ -665,8 +703,10 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
             if ev.at_times and any(abs(t_end - t) <= tol and t > seg_t0 + tol for t in ev.at_times)
         ]
         y, terminal = _apply_resets(firing, t_end, y_end, args)
+        carried.end(t_end, y_end, y)
         for ev in firing:
             log.append((t_end, ev.name))
+        thresholds.after(stopped, t_end, y_end, y)
         seg_t0 = t_end
         if terminal:
             break
@@ -682,8 +722,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
 
 
 class _Carried:
-    """The running integrals the driver carries across segments, if the
-    right-hand side has any.
+    """What the driver carries across segments: the state at each segment's end,
+    and the running integrals, if the right-hand side has any.
 
     ``total`` is each integral from the solve's start to the end of the last
     accepted segment; ``rows`` its values at the ``t_eval`` points claimed so
@@ -695,6 +735,21 @@ class _Carried:
         self.total = None
         self.rows = None
         self._segment_rows = None
+        self._ends = []
+
+    def end(self, t, before, after) -> None:
+        """Record the state at an accepted segment's end, before and after the
+        resets there."""
+        self._ends.append((t, before, after))
+
+    @property
+    def ends(self) -> SegmentEnds | None:
+        """The recorded segment ends, ``None`` without one."""
+        if not self._ends:
+            return None
+        return SegmentEnds(
+            *(jnp.stack([jnp.asarray(x) for x in c]) for c in zip(*self._ends, strict=True))
+        )
 
     def add(self, integrals) -> None:
         """Add an accepted segment's integrals, ``(at its end, at its t_eval
@@ -733,6 +788,7 @@ class _Segment:
     atol: object
     max_steps: int
     n: int
+    shifts: np.ndarray
 
     def solve(self, y, t0, t1) -> tuple[Any, ...]:
         """``(t_end, y_end, fired, mask, ys, integrals)`` of the segment from
@@ -745,7 +801,7 @@ class _Segment:
         adds them only for the solve it keeps.
         """
         segment, result = self.solve_segment(
-            self.ctx, y, t0, t1, self.args, self.t_eval, self.tol, self.atol
+            self.ctx, y, (t0, t1), self.args, self.t_eval, self.tol, self.atol, self.shifts
         )
         t_end, y_end, fired, mask, ys = check_solve_result(
             result, segment, max_steps=self.max_steps, what="event solve"
@@ -784,8 +840,8 @@ class _Segment:
             stopped = [ev for ev, m in zip(root_events, mask, strict=True) if bool(m)]
             crossed = [
                 ev
-                for ev in root_events
-                if ev not in stopped and _crossed(ev, (t0, y), (t_end, y_end), self.args)
+                for ev, shift in zip(root_events, self.shifts, strict=True)
+                if ev not in stopped and _crossed(ev, shift, (t0, y), (t_end, y_end), self.args)
             ]
             earlier = float(t_end) - self.tol
             if not crossed or earlier <= t0:
@@ -798,12 +854,74 @@ class _Segment:
         return float(t_end), y_end, [], ys, integrals
 
 
-def _crossed(ev: Event, before, after, args) -> bool:
-    """Whether the state event ``ev``'s condition crossed between the
-    ``(t, y)`` points ``before`` and ``after``, in its direction: the test
-    diffrax applies across a step (a boolean condition crosses when it holds)."""
-    fn = ev.cond_fn
-    assert fn is not None, "a state event has a cond_fn (Event.__post_init__)"
+class _Thresholds:
+    """Where each state event's crossing is judged: its condition less a shift.
+
+    A segment starts at the root the last one stopped at, and that root lies a
+    round-off before the threshold as often as past it. A reset that leaves the
+    condition where it was (a dose of another species) would then have the
+    next segment's first step cross the same threshold again, firing the event a
+    second time, or without end. So an event that fired and whose condition its
+    reset did not move is judged from just past its threshold: its shift puts
+    the condition there at the segment's start, by an amount of the size of the
+    round-off (:data:`_SHIFT_RTOL` of the largest value the condition has held),
+    and the event fires again only on a new crossing.
+
+    An event of ``direction=0``, whose far side is either one, is not shifted: a
+    reset that does not clear its threshold is the runaway ``max_segments``
+    refuses. Nor is a boolean condition, which has no threshold.
+
+    Attributes
+    ----------
+    shifts : np.ndarray
+        One per state event, in the solve's order; 0 until an event fires.
+    """
+
+    def __init__(self, root_events, args, t, y):
+        self.root_events = root_events
+        self.args = args
+        self.shifts = np.zeros(len(root_events))
+        self._largest = np.abs(self._values(t, y))
+
+    def _values(self, t, y) -> np.ndarray:
+        return np.asarray([float(_condition(ev)(t, y, self.args)) for ev in self.root_events])
+
+    def after(self, stopped, t, before, y) -> None:
+        """Set the shifts for a segment starting at ``(t, y)``, where the state
+        was ``before`` ahead of the resets and the events ``stopped`` fired."""
+        if not self.root_events:
+            return
+        old, new = self._values(t, before), self._values(t, y)
+        self._largest = np.fmax(self._largest, np.fmax(np.abs(old), np.abs(new)))
+        shifts = self.shifts.copy()  # the last segment may still hold the array
+        for i, ev in enumerate(self.root_events):
+            if ev.direction == 0 or _is_boolean(ev, t, y, self.args):
+                continue
+            # A round-off in the condition's own scale.
+            margin = _SHIFT_RTOL * self._largest[i] + np.finfo(float).tiny
+            if ev in stopped:
+                held = abs(new[i]) <= abs(old[i]) + margin
+                past = ev.direction * (abs(new[i]) + margin)
+                shifts[i] = new[i] - past if held else 0.0
+            elif abs(new[i] - old[i]) > margin:
+                shifts[i] = 0.0  # another event's reset moved the condition
+        self.shifts = shifts
+
+
+def _condition(ev: Event) -> Callable:
+    assert ev.cond_fn is not None, "a state event has a cond_fn (Event.__post_init__)"
+    return ev.cond_fn
+
+
+def _is_boolean(ev: Event, t, y, args) -> bool:
+    return jnp.issubdtype(jnp.asarray(_condition(ev)(t, y, args)).dtype, jnp.bool_)
+
+
+def _crossed(ev: Event, shift, before, after, args) -> bool:
+    """Whether the state event ``ev``'s condition, less its ``shift``, crossed
+    between the ``(t, y)`` points ``before`` and ``after``, in its direction: the
+    test diffrax applies across a step (a boolean condition crosses when it holds)."""
+    fn = _Condition(_condition(ev), shift)
     new = jnp.asarray(fn(after[0], after[1], args))
     if jnp.issubdtype(new.dtype, jnp.bool_):
         return bool(new)
@@ -870,11 +988,19 @@ def events_to_native_time(events: Sequence[Event], time_factor: float) -> list[E
     ]
 
 
-def _wrap_cond(ev: Event):
-    """Adapt our ``cond_fn(t, y, args)`` to diffrax's ``(t, y, args, **kwargs)``."""
-    fn = ev.cond_fn
-    assert fn is not None, "a state event has a cond_fn (Event.__post_init__)"
-    return lambda t, y, args, **kwargs: fn(t, y, args)
+class _Condition(eqx.Module):
+    """``cond_fn(t, y, args)`` less ``shift`` (:class:`_Thresholds`), as the
+    ``(t, y, args, **kwargs)`` diffrax calls. ``shift`` is a leaf, so it stays a
+    runtime argument of the compiled segment. A boolean condition takes none."""
+
+    cond_fn: Callable = eqx.field(static=True)
+    shift: jax.typing.ArrayLike
+
+    def __call__(self, t, y, args, **kwargs):
+        value = jnp.asarray(self.cond_fn(t, y, args))
+        if jnp.issubdtype(value.dtype, jnp.bool_):
+            return value
+        return value - self.shift
 
 
 def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log, carried):
@@ -890,8 +1016,9 @@ def _assemble(out, claimed, t_eval, y_final, t_end, y_end, log, carried):
     the state in each row (an unreached point takes their final values).
     """
     if t_eval is None:
-        return EventedResult(ts=jnp.asarray([t_end]), ys=carried.joined(y_end)[None, :], log=log)
+        ys = carried.joined(y_end)[None, :]
+        return EventedResult(ts=jnp.asarray([t_end]), ys=ys, log=log, ends=carried.ends)
     ys = jnp.where(claimed[:, None], out, y_final)
     if carried.rows is not None and carried.total is not None:
         ys = jnp.concatenate([ys, jnp.where(claimed[:, None], carried.rows, carried.total)], axis=1)
-    return EventedResult(ts=t_eval, ys=ys, log=log)
+    return EventedResult(ts=t_eval, ys=ys, log=log, ends=carried.ends)

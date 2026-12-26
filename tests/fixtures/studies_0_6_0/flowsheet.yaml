@@ -1,0 +1,40 @@
+format: 2
+aquakin: 0.6.0
+name: tank
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  decay:
+    source: decay.yaml
+    sha256: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+files: {}
+units:
+  feed:
+    kind: influent
+    model: decay
+    Q: 10.0
+    T: null
+    composition:
+      A: 5.0
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  tank:
+    kind: cstr
+    model: decay
+    volume: 10.0
+    input_port_names:
+    - inlet
+    conditions: {}
+    aeration: null
+    output_port: out
+    size_parameters: false
+connections:
+- feed.out -> tank.inlet
+streams: {}

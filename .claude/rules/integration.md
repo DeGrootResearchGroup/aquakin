@@ -175,18 +175,15 @@ integration over one transport timestep at a fixed spatial location.
 ### Located events (`integrate/events.py`)
 
 `aquakin.Event` + `solve_with_events` locate a discontinuity (a pump switch, an
-SBR phase, a relay, a level limit) exactly and apply a reset there, instead of
-smoothing it or snapping it to a grid. `BatchReactor.solve` and `Plant.solve`
-take `events=`; the solution carries `events_log` of `(time, name)`.
+SBR phase, a level limit) exactly and apply a reset there. `BatchReactor.solve`
+and `Plant.solve` take `events=`; the solution carries `events_log` of `(time, name)`.
 
 - **The event path reuses the plain solve's two pieces**: the RHS
   (`make_chemistry_rhs` for a reactor, `self._rhs` for the plant) and
-  `_run_diffeqsolve` per segment, through one driver (`_drive`) for both kinds
-  of event. Do not give it its own RHS or integrator: an
-  identity reset must reproduce `solve()` (`tests/integration/test_events.py`).
-- **An `Event` has exactly one trigger**: `at_times=` (time event) or `cond_fn`
-  (state event, root-found, filtered by `direction`), plus an optional `apply`
-  reset and `terminal`.
+  `_run_diffeqsolve` per segment, through one driver (`_drive`). Do not give it its
+  own RHS or integrator: an identity reset must reproduce `solve()` (`test_events.py`).
+- **An `Event` has exactly one trigger**: `at_times=` (time event) or `cond_fn` (state
+  event, root-found, filtered by `direction`), plus optional `apply` and `terminal`.
 - **A reported point at a firing is pre-reset**, for `t_eval` points and for the
   single final point with `t_eval=None` alike, so the two agree; a time event at
   exactly `t0` is applied to `y0` and logged.
@@ -201,6 +198,9 @@ take `events=`; the solution carries `events_log` of `(time, name)`.
 - **Any state event: the loop is an eager forward simulation**, not
   differentiable through the switch (use a smoothed `cond_fn` for that);
   `max_segments` refuses a reset that re-fires without advancing.
+- **One crossing, one firing**: a segment restarts a round-off either side of the
+  root, so a fired event its reset did not move is judged from just past it
+  (`_Thresholds`, a runtime shift; `_crossed` too), except `direction=0` (#1909).
 - **The plant's `events=` cannot be differentiated through the stable discrete
   adjoint** (it has no segmented form) and refuses `colored_jacobian=True`
   (no coloured Jacobian); it takes `integrator.solver` and `persistent_newton`

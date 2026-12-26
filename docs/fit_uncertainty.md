@@ -64,6 +64,34 @@ with `loss="nll"` and a calibrated `sigma` (or `sigma="estimate"`): with
 Jacobian, which with `loss="nll"` and no prior is the Fisher information of the
 experiment at the fitted values.
 
+### Small data sets
+
+With `sigma="estimate"` the noise level comes from the residuals of the same
+data, so with few data two things matter: the RMS residual is too small, because
+the fit has followed part of the noise, and it is itself uncertain. The first is
+corrected in `params_named_std` and `posterior_cov` (for one output, the factor is
+`sqrt(N / (N - p))` for `N` observations and `p` fitted quantities, as in
+`scipy.optimize.curve_fit`). For the second,
+`result.degrees_of_freedom` gives each standard deviation's degrees of freedom,
+and an interval takes Student's t quantile there instead of 1.96, as in
+[Reporting the estimates](#reporting-the-estimates). `posterior_draws` and
+`predictive_band` draw the noise level too. With a `sigma` you give, neither
+applies: the degrees of freedom are `inf` and the quantile is 1.96.
+
+- Fitted initial pools count among the `p`, even where `include_ic=False` holds
+  them at their fitted values: fitting them used up data all the same. A prior
+  makes a parameter count for less than one, and one on a bound does not count.
+- **Several outputs**, each with a noise level of its own: every parameter gets the
+  degrees of freedom of the outputs that determine it. This is an approximation.
+  In simulations of straight lines, a nominal 95 % interval covers 95 % when one
+  output carries most of the information, but only 92 to 93 % for two equally
+  informative outputs of 13 points each, and 88 % for two of 6 (89 % and 77 %
+  without the correction). For small data sets of that kind, call it an
+  approximate interval, or give `sigma`.
+- **As many fitted quantities as data** leave nothing to estimate the noise from.
+  The fit is returned, with a standard deviation of `inf` and a warning that names
+  the output and the parameters.
+
 A parameter that ends on a bound, its own or one of its initial pools
 (`"ic[k].<species>"`), is listed in `result.at_bound` (for example
 `{"O3_Br_direct.k1": "lower"}`), with a warning. The Laplace approximation is
@@ -204,24 +232,29 @@ A table of estimates with their standard deviations and 95 % intervals comes
 straight from a result. For a parameter fitted in log space, build the
 interval in that space, from the diagonal of `posterior_cov`: it follows a
 skewed posterior far better than `p ± 1.96 * params_named_std`, the same
-uncertainty mapped linearly to physical units, and it never reaches zero.
+uncertainty mapped linearly to physical units, and it never reaches zero. The
+multiplier is Student's t quantile at the parameter's degrees of freedom, which
+is 1.96 with a given `sigma`, as here.
 
 ```python
+from scipy.stats import t as student_t
+
 sd_fit = np.sqrt(np.diag(joint.posterior_cov))       # in the fit's coordinates
 for name, transform, sd in zip(joint.parameter_names, joint.transforms, sd_fit):
     p = joint.params_named[name]
+    half = student_t.ppf(0.975, joint.degrees_of_freedom[name]) * sd
     if transform == "positive_log":
-        lo, hi = p * np.exp(-1.96 * sd), p * np.exp(1.96 * sd)
+        lo, hi = p * np.exp(-half), p * np.exp(half)
     else:                                             # "none"
-        lo, hi = p - 1.96 * sd, p + 1.96 * sd
+        lo, hi = p - half, p + half
     print(f"{name:18s} {p:9.4g} ± {joint.params_named_std[name]:.2g}"
           f"   95 %: {lo:.4g} to {hi:.4g}")
 ```
 
 % invisible-code-block: python
 %     assert joint.transforms == ["positive_log", "positive_log"]
-%     k1 = joint.params_named["O3_Br_direct.k1"]
-%     assert k1 * np.exp(-1.96 * sd_fit[0]) < k1 < k1 * np.exp(1.96 * sd_fit[0])
+%     assert np.isclose(half, 1.96 * sd_fit[-1], rtol=1e-4)
+%     assert lo < p < hi
 
 The profile interval is `prof.ci`, and the MCMC interval the percentiles of the
 draws, `np.percentile(samples.params_named[name], [2.5, 97.5])`.
@@ -246,7 +279,8 @@ saved.params_named == joint.params_named     # True
 %     assert saved.ic_named == joint.ic_named
 %     assert np.array_equal(saved.joint_cov, joint.joint_cov)
 
-The folder holds `fit.yaml` (the fitted values and their standard deviations,
+The folder holds `fit.yaml` (the fitted values, their standard deviations and
+degrees of freedom,
 the loss and the optimizer's status, the transforms and priors, the fitted
 initial pools, the counts the information criteria use, a fingerprint of the
 model and its time unit, the unit each observed species was fitted in and the
@@ -257,6 +291,10 @@ calibration study writes its `fit.yaml`, `parameters.yaml` and
 `covariance.csv` the same way, and a
 [study of a batch reactor](reactor_studies.md#a-study-of-a-batch-reactor) saves its
 whole fit with `save`. `save` refuses a folder that already holds a saved fit.
+
+A fit saved by aquakin 0.6 or older with `sigma="estimate"` still loads, with the
+standard deviations it was saved with. Those are not corrected for a small data
+set, and loading it warns so.
 
 A loaded fit works wherever only its numbers are needed: the information
 criteria and `compare_models` (it still knows which observations it was fitted

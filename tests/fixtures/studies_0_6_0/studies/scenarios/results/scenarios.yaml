@@ -1,0 +1,15 @@
+scenarios:
+  fast:
+    parameters:
+      decay.decay.k: 2.0
+    outcome: finished
+  slow:
+    parameters:
+      decay.decay.k: 0.5
+    outcome: finished
+units:
+  energy.aeration: kWh/d
+  energy.pumping: kWh/d
+  energy.mixing: kWh/d
+  energy.total: kWh/d
+  energy.per_m3: kWh/m³

@@ -5,7 +5,8 @@ These differentiate a time-window output through the stiff dynamic solve -- the
 dynamic counterpart of the steady-state IFT sensitivity. The wrapper's job is to
 pick the adjoint that matches the AD direction (reverse -> the cap-free stable
 adjoint; forward -> a forward-capable adjoint), which is the easy thing to get
-wrong by hand. The solves are stiff plant integrations, so these are slow.
+wrong by hand. The BSM1 solves are stiff plant integrations, so those tests are
+slow; the ones on a small tank and splitter are not.
 """
 import dataclasses
 
@@ -15,6 +16,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import CSTRUnit, InfluentSeries, Plant, SetpointSplitter
 
 # These are whole-plant stable-adjoint gradient tests: each builds a BSM1 plant and
 # differentiates the stiff solve, compiling a multi-GB whole-plant program. Run
@@ -280,3 +282,90 @@ def test_dynamic_dgsm_matches_dgsm():
     # convergence runs from the retained per-sample data
     counts, bound, se = res.convergence()
     assert bound.shape == (len(counts), 1, 3)
+
+
+# --- an output that reads a stream, so a parameter directly (#1905) ------------
+
+#: The setpoint and the two operating scales the tests below differentiate by.
+_WASTE = "split.waste"
+_SCALES = [{"kind": "influent_flow", "port": "feed"},
+           {"kind": "influent_concentration", "port": "feed", "species": "A"}]
+
+
+def _split_plant(model, flow=1.0, strength=1.0):
+    """Feed -> tank -> splitter: a pumped waste, a recycle back to the tank and
+    the rest as effluent. The feed is scaled by ``flow`` and ``strength``."""
+    p = Plant("p", time_unit="s")
+    p.add_unit(CSTRUnit("tank", model, volume=100.0, input_port_names=["inlet", "recycle"],
+                        conditions={"T": 293.15}))
+    p.add_unit(SetpointSplitter("split", model, output_port_flows={"waste": 2.0, "ras": 5.0},
+                                remainder_port="eff"))
+    p.connect("tank", "split")
+    p.connect("split.ras", "tank.recycle")
+    p.add_influent("feed", InfluentSeries.constant(model, Q=10.0 * flow, A=1.0 * strength),
+                   to="tank.inlet")
+    return p
+
+
+def _effluent_load(sol):
+    s = sol.stream("split.eff")
+    return s.Q * s.C_named("A")
+
+
+_WINDOW = dict(t_span=(0.0, 20.0), t_eval=jnp.array([5.0, 20.0]))
+_TIGHT = dict(rtol=1e-10, atol=1e-12)
+
+
+def _load(model, waste=2.0, **scales):
+    p = _split_plant(model, **scales)
+    sol = p.solve(params=p.parameter_values({_WASTE: waste}), **_WINDOW, **_TIGHT)
+    return np.asarray(_effluent_load(sol))
+
+
+def _central(f, x, h=1e-3):
+    return (f(x + h) - f(x - h)) / (2 * h)
+
+
+def test_a_flow_parameters_direct_effect_on_a_load_is_in_every_mode(simple_model):
+    """The effluent load ``Q * C`` depends on the wasted flow through the
+    stream's ``Q`` alone: the waste leaves after the tank, so the tank does not
+    feel it and the derivative is minus the tank's concentration. Forward mode
+    once pushed the states only, and gave exactly 0."""
+    p = _split_plant(simple_model)
+    kw = dict(output_fn=_effluent_load, wrt=[_WASTE], **_WINDOW, **_TIGHT)
+    tank = np.asarray(p.solve(**_WINDOW, **_TIGHT).C_named("tank", "A"))
+    for mode in ("forward", "reverse"):
+        S = np.asarray(p.dynamic_sensitivity(mode=mode, **kw))
+        np.testing.assert_allclose(S, -tank[:, None], rtol=1e-6, err_msg=mode)
+    np.testing.assert_allclose(_central(lambda w: _load(simple_model, waste=w), 2.0), -tank,
+                               rtol=1e-6)
+
+
+def test_operating_scales_reach_the_streams_an_output_reads(simple_model):
+    """The scales of the influent's flow and strength change the effluent's flow
+    as well as the states: the columns match finite differences of plants built
+    with the scaled feed, beside a parameter's column and as elasticities."""
+    p = _split_plant(simple_model)
+    kw = dict(output_fn=_effluent_load, wrt=[_WASTE], operating=_SCALES, mode="forward",
+              **_WINDOW, **_TIGHT)
+    expected = np.stack([
+        _central(lambda w: _load(simple_model, waste=w), 2.0),
+        _central(lambda s: _load(simple_model, flow=s), 1.0),
+        _central(lambda s: _load(simple_model, strength=s), 1.0),
+    ], axis=1)
+    np.testing.assert_allclose(np.asarray(p.dynamic_sensitivity(**kw)), expected, rtol=1e-5)
+    elastic = np.asarray(p.dynamic_sensitivity(elasticity=True, **kw))
+    np.testing.assert_allclose(
+        elastic, expected * np.array([2.0, 1.0, 1.0]) / _load(simple_model)[:, None], rtol=1e-5)
+
+
+def test_the_dgsm_of_a_load_is_the_same_in_both_modes(simple_model):
+    """``dynamic_dgsm`` averages the squares of the same derivatives, so a pump
+    that sets the load does not screen as uninfluential in forward mode."""
+    p = _split_plant(simple_model)
+    kw = dict(output_fn=_effluent_load, wrt=[_WASTE], n_samples=2, **_WINDOW, **_TIGHT)
+    ranges = jnp.array([[1.0, 3.0]])
+    tank = np.asarray(p.solve(**_WINDOW, **_TIGHT).C_named("tank", "A"))
+    for mode in ("forward", "reverse"):
+        nu = np.asarray(p.dynamic_dgsm(ranges, mode=mode, **kw).nu).ravel()
+        np.testing.assert_allclose(nu, tank**2, rtol=1e-6, err_msg=mode)

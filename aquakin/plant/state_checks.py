@@ -3,8 +3,8 @@
 :func:`check_returned_state` is the one place the plant's steady solvers
 (``steady_state`` and ``run_to_steady_state``) check the state they return:
 each check warns about a state the model is not meant to reach (a store past
-its declared maximum; a digester whose methane producers are not growing), and
-none changes a number.
+its declared maximum; a digester whose methane producers are not growing; a
+mineral that had no solid to grow on), and none changes a number.
 """
 
 from __future__ import annotations
@@ -15,10 +15,13 @@ from aquakin.core.methanogens import warn_not_growing_producers
 from aquakin.core.populations import warn_past_store_limits
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.biogas import is_digester
+from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.units import ProcessRateUnit, StaticReactionTemperatureUnit, unit_model
 
 
-def check_returned_state(plant, state, params, t, stacklevel: int) -> None:
+def check_returned_state(
+    plant, state, params, t, stacklevel: int, *, design: dict | None = None, minerals: bool = True
+) -> None:
     """Check a steady state the plant returns (concrete: both steady solvers
     read its convergence as Python values first).
 
@@ -35,6 +38,12 @@ def check_returned_state(plant, state, params, t, stacklevel: int) -> None:
         influent time, or where a forward run stopped).
     stacklevel : int
         As :func:`warnings.warn`, counted from the caller.
+    design : dict, optional
+        The solve's ``design`` overrides, which the mineral check's right-hand
+        side reads.
+    minerals : bool, optional
+        Check for a mineral with no solid to grow on. ``False`` where ``state``
+        ends a forward solve, which has checked its own saved states.
     """
     states = plant._split_state(jnp.asarray(state))
     places = []
@@ -46,6 +55,10 @@ def check_returned_state(plant, state, params, t, stacklevel: int) -> None:
             places.append((f"unit '{name}'", model, C, plant._params_for_unit(name, params)))
     warn_past_store_limits("plant steady state", places, stacklevel=stacklevel + 1)
     _check_digesters(plant, state, params, t, stacklevel + 1)
+    if minerals:
+        check_plant_minerals(
+            plant, "plant steady state", [t], jnp.asarray(state)[None], params, design
+        )
 
 
 def _check_digesters(plant, state, params, t, stacklevel: int) -> None:

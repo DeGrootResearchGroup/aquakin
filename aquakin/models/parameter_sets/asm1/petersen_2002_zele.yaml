@@ -1,0 +1,22 @@
+model: asm1
+source: "Petersen et al. (2002), J. Hydroinformatics 4(1), 15-38, Table 5"
+wastewater: "WWTP Zele, Belgium (November 1998): municipal with industrial wastewater"
+temperature: {value: 10, units: degC}
+covers: partial
+notes:
+  - "The table does not list ka, etah or the composition fractions; the model's own are kept."
+values:
+  Y_H: 0.67
+  Y_A: 0.24
+  muH: 2.8
+  muA: 0.31
+  bH: 0.5
+  bA: 0.02
+  KS: 15.0
+  KNH_A: 1.0
+  KNO: 0.5
+  KOH: 0.5
+  KOA: 0.4
+  kh: 1.0
+  KX: 0.01
+  etag: 0.6

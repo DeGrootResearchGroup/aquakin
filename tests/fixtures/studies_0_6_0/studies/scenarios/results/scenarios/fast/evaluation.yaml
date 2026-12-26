@@ -1,0 +1,32 @@
+roles: {}
+window:
+- 0.0
+- 0.0
+time_unit: d
+effluent: {}
+energy:
+  aeration: 0.0
+  pumping: 0.0
+  mixing: 1.2000000000000002
+  total: 1.2000000000000002
+  per_m3: 0.11999999999998802
+  aerated_tanks: []
+sludge: {}
+digester: {}
+dosing: {}
+indices: {}
+cost: null
+carbon: null
+notes:
+- 'no effluent: name a stream ''effluent'' or set the effluent endpoint'
+- 'pumping energy: no stream named [''internal_recycle'', ''ras'', ''wastage'']; counted
+  as no flow'
+- 'sludge: name the streams ''wastage'' and ''effluent'' to report it'
+compliant: true
+units:
+  energy:
+    aeration: kWh/d
+    pumping: kWh/d
+    mixing: kWh/d
+    total: kWh/d
+    per_m3: kWh/m³

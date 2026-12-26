@@ -297,9 +297,15 @@ shows a parameter the data do not bound on that side.
 
 | Interval | Cost | Use it when |
 |---|---|---|
-| Laplace (estimate ± 1.96 sd, in the fit's coordinates) | free with the fit | the parameters are well determined and the profile, where checked, is close to a parabola |
+| Laplace (estimate ± 1.96 sd, or Student's t quantile with an estimated noise, in the fit's coordinates) | free with the fit | the parameters are well determined and the profile, where checked, is close to a parabola |
 | Profile likelihood | one refit per grid point, per parameter | a key parameter, one near a bound, or one whose Laplace interval is wide or reaches zero |
 | MCMC (percentiles of the draws; with the default `prior_space`, on the same prior as the other two) | thousands of solves | the posterior is curved or skewed, or you need intervals of predictions or of functions of several parameters |
+
+With few data and an estimated noise level, the Laplace interval must use the
+degrees of freedom the fit reports
+([small data sets](fit_uncertainty.md#small-data-sets)); with several outputs it
+is then still approximate. The profile's default threshold, 1.92, holds for a
+known σ or many data.
 
 State which one you report, with the noise model (known σ or estimated) and
 any priors, since all three depend on them. For a rate fitted in log space

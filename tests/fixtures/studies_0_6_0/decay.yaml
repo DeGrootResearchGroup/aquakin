@@ -1,0 +1,8 @@
+model: {name: decay, description: First-order decay}
+species:
+  - {name: A, units: g/m3, default_concentration: 1.0}
+reactions:
+  - name: decay
+    rate: "k * [A]"
+    stoichiometry: {A: -1}
+    parameters: {k: {value: 1.0, units: 1/d}}

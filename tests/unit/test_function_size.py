@@ -35,7 +35,6 @@ LINE_ALLOWANCE = 5
 RECORDED_LINES = {
     "aquakin/core/speciation.py::build_ph_derived_fn": 129,
     "aquakin/integrate/biofilm.py::BiofilmReactor.__init__": 173,
-    "aquakin/integrate/calibration/laplace.py::_laplace_posterior": 109,
     "aquakin/integrate/fit.py::fit": 103,
     "aquakin/integrate/forward_solve.py::_integrate": 130,
     "aquakin/integrate/profile.py::profile_likelihood": 103,

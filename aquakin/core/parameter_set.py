@@ -36,6 +36,12 @@ class PublishedValue:
     note : str
         A remark on this number (another value printed elsewhere, a value the
         paper only implies).
+    exp : float or None
+        The temperature factor as printed, where the paper writes
+        ``exp(exp * (T - T0))``; ``theta`` is then its exponential.
+    theta_from : str or None
+        The set ``theta`` comes from: this one, or the one it builds on where
+        the paper changes the number and gives no factor.
     """
 
     value: float
@@ -43,6 +49,8 @@ class PublishedValue:
     theta: float | None
     source: str
     note: str = ""
+    exp: float | None = None
+    theta_from: str | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -111,13 +119,21 @@ class ParameterSet:
         lines += [f"  Note: {n}" for n in self.notes]
         lines.append("  Values:")
         for name, v in self.values.items():
-            theta = f", theta={v.theta:g}" if v.theta is not None else ""
+            theta = "" if v.theta is None else f", theta={v.theta:g}{self.theta_origin(v)}"
             note = f"  ({v.note})" if v.note else ""
             lines.append(f"    {name} = {v.value:g} {at_temperature(v.temperature)}{theta}{note}")
+        lines.append(
+            "  Where no theta is shown the paper gives no temperature factor: the model's "
+            "is used, if it has one."
+        )
         for name, why in (self.other_rate_law or {}).items():
             lines.append(f"  Another rate law: {name}: {why}")
         lines.append(f"  {STARTING_POINT}")
         return "\n".join(lines)
+
+    def theta_origin(self, value: PublishedValue) -> str:
+        """``" from <set>"`` for a temperature factor that is not this set's own."""
+        return "" if value.theta_from in (None, self.name) else f" from {value.theta_from}"
 
 
 def at_temperature(celsius: float | None) -> str:

@@ -62,6 +62,7 @@ import pytest
 
 from aquakin.plant import Plant
 from aquakin.plant.a2o import a2o_influent, build_a2o
+from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -77,11 +78,9 @@ DRY_1 = {
     "SF": 41.70, "SA": 27.80, "SI": 30.00, "SNH4": 40.03, "SPO4": 9.01, "SALK": 0.007,
     "XI": 51.20, "XS": 202.32, "XH": 28.17, "XTSS": 215.49,
 }
-#: Table 3: the 15 degC values (1/d) of the temperature-dependent rate constants.
-TABLE_3 = {
-    "Kh": 2.46, "muH": 4.23, "qfe": 2.11, "bH": 0.28, "qPHA": 2.46, "qPP": 1.23,
-    "muPAO": 0.82, "bPAO": 0.14, "bPP": 0.14, "bPHA": 0.14, "muAUT": 0.61, "bAUT": 0.09,
-}
+#: Table 3: the 15 degC values (1/d) of the temperature-dependent rate constants
+#: (the set ``gernaey_2004``).
+TABLE_3 = published_values("asm2d", "gernaey_2004")
 
 #: Fig. 5 (p. 366), panel (e): the effluent suspended solids (g/m3) of the
 #: ASM2d stars at Qws = 250, 400 and 450 m3/d.

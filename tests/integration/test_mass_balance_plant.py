@@ -1,5 +1,6 @@
 """Shipped composition tables + results-level plant mass balance (#150)."""
 
+import dataclasses
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -737,16 +738,17 @@ def test_an_sbr_balance_converges_with_its_sampling_across_the_phase_switches(
 
 def test_the_balance_splits_its_integrals_at_each_phase_switch(make_small_sbr_plant, asm1):
     """The balance integrates over the saved times plus a point either side of
-    each switch in the window, the state there interpolated (it is continuous);
-    a switch on the first or last save (a cycle starts at 0 and 27) gets the
+    each switch in the window, the state there the one the solve stopped with,
+    or interpolated for a solution that did not record it; a switch on the first or last save (a cycle starts at 0 and 27) gets the
     point inside the window. The first and last saved states, which the
     accumulation reads, are kept. A plant without switches is integrated over
     its own saves."""
-    from aquakin.plant.balance import SWITCH_OFFSET, _split_at_switches
+    from aquakin.plant.phase_switches import SWITCH_OFFSET, split_at_switches
 
     plant = make_small_sbr_plant("continuous")
     sol = plant.solve(t_span=(0.0, 27.0), t_eval=jnp.linspace(0.0, 27.0, 4), rtol=1e-8)
-    split = _split_at_switches(plant, sol)
+    split = split_at_switches(plant, sol)
+    assert split_at_switches(plant, split) is split
     switches = np.asarray([5.0, 15.0, 20.0, 25.0])
     d = SWITCH_OFFSET * 27.0
     ends = np.asarray([d, 27.0 - d])
@@ -756,15 +758,20 @@ def test_the_balance_splits_its_integrals_at_each_phase_switch(make_small_sbr_pl
     np.testing.assert_allclose(np.asarray(split.t), expected_t, rtol=1e-15)
     t, S = np.asarray(sol.t), np.asarray(sol.state)
     at = np.searchsorted(np.asarray(split.t), switches + d)
+    np.testing.assert_allclose(np.asarray(sol.switch_states.t), [*switches, 27.0], rtol=1e-12)
+    for rows, states in ((at, "after"), (at - 1, "before")):
+        np.testing.assert_array_equal(np.asarray(split.state)[rows],
+                                      np.asarray(getattr(sol.switch_states, states))[:-1])
+    unrecorded = split_at_switches(plant, dataclasses.replace(sol, switch_states=None))
     for k in (0, S.shape[1] - 1):
-        np.testing.assert_allclose(np.asarray(split.state)[at, k],
+        np.testing.assert_allclose(np.asarray(unrecorded.state)[at, k],
                                    np.interp(switches + d, t, S[:, k]), rtol=1e-12)
     np.testing.assert_array_equal(np.asarray(split.state)[[0, -1]], S[[0, -1]])
 
     cstr = Plant("tank", time_unit="d")
     cstr.add_unit(CSTRUnit("tank", asm1, 1000.0, ["inlet"],
                            conditions={"T": 293.15}))
-    assert _split_at_switches(cstr, sol) is sol
+    assert split_at_switches(cstr, sol) is sol
 
 
 def _delayed_tank(asm1, with_delay):

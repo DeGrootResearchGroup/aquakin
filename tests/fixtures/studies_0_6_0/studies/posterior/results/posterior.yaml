@@ -1,0 +1,19 @@
+fit: calibrate
+n_chains: 2
+n_draws: 20
+n_warmup: 20
+seed: 0
+prior_space: transformed
+parameters:
+  decay.decay.k:
+    optimum: 0.8302945854728915
+    mean: 0.8288082427024375
+    std: 0.040738360517086195
+    q05: 0.7736739858582364
+    q50: 0.8392577698655381
+    q95: 0.8912538489248589
+    r_hat: 1.2904188435134354
+    ess_bulk: 11.319708624692417
+acceptance_rate:
+- 0.55
+- 0.35

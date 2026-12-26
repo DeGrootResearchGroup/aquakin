@@ -110,37 +110,20 @@ import pytest
 from scipy.optimize import least_squares
 
 import aquakin
+from tests.helpers import published_set
 
 pytestmark = pytest.mark.validation
 
-#: Koch et al. (2000) Table 3 (p. 3587), "calculated values" column: the value
-#: at 20 °C and the exponential temperature coefficient theta_T (1/°C), None
-#: for a constant without one. bH,NO is the batch value (0.10; Table 3 gives
-#: 0.15 for the full-scale plants). The nitrifier constants are not listed:
-#: the batches here have no nitrifiers.
+#: The nitrifiers' constants, left out: the batches here have none.
+_NITRIFIERS = ("muA", "KA_NH4", "KA_O2", "KA_ALK", "bA_O2", "bA_NOX", "YA")
+#: Koch et al. (2000) Table 3 (p. 3587), "calculated values" column, read from
+#: the published set ``koch_2000``: the value at 20 °C and the exponential
+#: temperature coefficient theta_T (1/°C), None for a constant without one.
+#: bH,NO is the batch value (0.10; Table 3 gives 0.15 for the full-scale plants).
 KOCH_TABLE_3 = {
-    "kH": (9.0, 0.04),
-    "KX": (1.0, None),
-    "qSTO": (12.0, 0.07),
-    "etaNOX": (0.5, None),
-    "KO2": (0.2, None),
-    "KNOX": (0.5, None),
-    "KS": (10.0, None),
-    "KSTO": (0.1, None),
-    "muH": (3.0, 0.07),
-    "KNH4": (0.01, None),
-    "KALK": (1e-4, None),  # 0.1 mol/m3, in the model's kmol/m3
-    "bH_O2": (0.3, 0.07),
-    "bH_NOX": (0.1, 0.07),
-    "bSTO_O2": (0.3, 0.07),
-    "bSTO_NOX": (0.15, 0.07),
-    "fXI": (0.2, None),
-    "YSTO_O2": (0.8, None),
-    "YSTO_NOX": (0.7, None),
-    "YH_O2": (0.8, None),
-    "YH_NOX": (0.65, None),
-    "iN_XI": (0.04, None),
-    "iN_XS": (0.03, None),
+    name: (v.value, v.exp)
+    for name, v in published_set("asm3", "koch_2000").values.items()
+    if name not in _NITRIFIERS
 }
 
 #: Measured rates, digitized from the figures at 400 dpi (marker centroids).

@@ -1,0 +1,14 @@
+started: '2026-12-25T05:04:19+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 5ec0d05e591f3fe8760c19f4b04420e6ee375ee7ee067e123257eb8aaf63ed41
+spec_inputs:
+  simulation/flowsheet: c85a4ca278bc98ad44322012f2b6b6f9c471d563fa44800a023a3f10cbf30643
+  simulation/model:decay: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+  simulation/settings: f30f0f9adb0f22bf6e624f43c1caeaccdc20bbb8cd01911e0c0a0097468a1579
+  simulation/results: 7846131ad65bde387417add7f1fa5154c8c23f4ebe1947cc5d837c170d8f0bb2
+study: 18b2f2b7f53d52dbd19cd12f4a6b0efdc08cffeb0fc83343b36da8adfd309d9a
+finished: '2026-12-25T05:04:19+00:00'
+outcome: finished
+results:
+  results/evaluation.yaml: a4c4a3f13b076c9a826deee348b149fda310601cf0f85cf9d5c8709cc9cf79f7
+  results/index.yaml: 29335f081c0a2cd7a970d31424ed9eae96782e2c1f270c4013a52994b3f56a09

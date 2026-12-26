@@ -50,7 +50,6 @@ from aquakin.integrate.biofilm_growth import (
 )
 from aquakin.integrate.seam import _default_soluble_mask
 from aquakin.plant._constants import (
-    USER_CALL_SKIP,
     check_positive,
     cod_carrying_species,
     grams_per_m3_factors,
@@ -66,6 +65,7 @@ from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel

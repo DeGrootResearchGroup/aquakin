@@ -135,6 +135,7 @@ import pytest
 
 import aquakin
 from tests.validation.pocquet_reactor import (
+    AMMONIUM_LEFT,
     GRID,
     MODELS,
     T_K,
@@ -406,9 +407,10 @@ def cycle_emissions(model, names, cycles, *, nh4=NH4_CYCLE, x_aob=X_AOB, params=
                                                   jnp.asarray(c["do"])))
     i_nh, i_n2o, n_of = model.species.index(names["SNH"]), model.species.index("SN2O"), nitrogen_contents(model)
     left = traj[:, :, i_nh] / nh4
-    done = (left < 0.01).any(axis=1)
-    end = np.where(done, np.argmax(left < 0.01, axis=1), len(GRID) - 1)
+    done = (left < AMMONIUM_LEFT).any(axis=1)
+    end = np.where(done, np.argmax(left < AMMONIUM_LEFT, axis=1), len(GRID) - 1)
     last = traj[np.arange(len(end)), end]
+    assert np.isfinite(last).all()  # no phase stopped before the point it is read at
     oxidized = nh4 - last[:, i_nh]
     n2o = last[:, i_n2o] / oxidized
     no = (np.asarray(C0) @ n_of - last @ n_of) / oxidized
@@ -476,9 +478,6 @@ def test_the_authors_simulation_misses_their_n2o():
     assert not (0.8 <= AUTHORS["n2o.P1"] <= 1.25) and not (0.8 <= AUTHORS["n2o.P2"] <= 1.25)
 
 
-# Five solves of 156 cycles: 175 to 675 s in CI depending on the runner, too close to
-# the job's 900 s limit per test (#1817).
-@pytest.mark.timeout(1800)
 @pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_every_cycle_and_the_sensitivity_values_give_the_recorded_verdicts(name):

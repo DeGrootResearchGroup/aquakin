@@ -1,0 +1,16 @@
+kind: posterior
+time_unit: null
+csv: standard
+tables:
+  draws:
+    file: draws.csv
+    layout: table
+    columns:
+    - chain
+    - draw
+    - decay.decay.k
+    rows: 40
+    axis: draw
+files:
+- draws.csv
+- posterior.yaml

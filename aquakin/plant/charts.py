@@ -33,6 +33,7 @@ from aquakin.plant.saved.folder import SavedResults
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.saving import influent_columns
 from aquakin.plant.solution_parameters import solution_parameters
+from aquakin.plant.solved_plant import solved_plant
 
 __all__ = [
     "SERIES_TABLES",
@@ -442,6 +443,7 @@ def compliance_chart(plant, solution, limit: Limit, *, params=None, window=None)
     >>> spec = compliance_chart(plant, solution,
     ...                         Limit("effluent", "TN", 10.0, period=7.0))  # doctest: +SKIP
     """
+    plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
     t, Q, values, unit, scale = limit_inputs(plant, solution, params, limit, window)
     return limit_chart(t, Q, values, unit, scale, limit, clock=solution.time_unit or "")

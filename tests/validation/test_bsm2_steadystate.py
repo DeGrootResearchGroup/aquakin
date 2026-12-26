@@ -89,7 +89,7 @@ def test_bsm2_digester_matches_reference(solved):
     d = plant.states_by_unit(sol.final_state)["digester"]
     # Within 0.5%, the bound the standalone digester validation uses: the
     # digester's stoichiometry and constants are the reference's (measured
-    # here: S_ac 0.19%, S_gas_ch4 0.015%, X_ac and S_IN < 0.01%; before the
+    # here: S_ac 0.11%, S_gas_ch4 0.015%, X_ac and S_IN < 0.01%; before the
     # decay carbon term of #1465, S_ac 0.80% and S_gas_ch4 0.62%).
     for sp, rv in REF_DIG.items():
         mv = float(d[adm1.species_index[sp]])

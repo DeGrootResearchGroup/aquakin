@@ -78,6 +78,17 @@ fresh import (the common case). It always enables x64 regardless; the warning is
 only a signal. See `tests/unit/test_x64_import.py` (subprocess-per-scenario, since
 the effect is process-global). Do not remove the x64 enablement.
 
+### One OpenBLAS thread
+
+`aquakin/__init__.py` also limits SciPy's OpenBLAS, which JAX's CPU LAPACK calls
+run on, to one thread for the process (`aquakin/utils/blas_threads.py`), unless
+the user set a thread count in the environment. Several solves at once otherwise
+nearly stop (BSM1 at four processes on four cores, BSM2 at two), and one solve
+alone takes about the same time or less with one thread, up to the 518 states
+measured. Results
+differ from a multi-threaded run at round-off (about 1e-12 relative). Any new
+import-time, process-wide setting belongs beside these two.
+
 ## Technology stack
 
 | Concern | Choice | Rationale |

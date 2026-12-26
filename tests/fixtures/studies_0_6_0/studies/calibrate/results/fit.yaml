@@ -1,0 +1,10 @@
+fitted:
+  decay.decay.k: 0.8302945854728915
+std:
+  decay.decay.k: 0.06302287201275197
+loss: 35.43568161982385
+converged: true
+message: 'CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL'
+iterations: 4
+at_bound: {}
+sigma_estimate: null

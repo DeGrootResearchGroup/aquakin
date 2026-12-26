@@ -14,7 +14,7 @@ the MBR's wasting flow (its SRT), a DO controller's setpoint and a fixed dose
 flow.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import jax
 import jax.numpy as jnp
@@ -1172,7 +1172,9 @@ def test_digester_gas_reads_the_outflow_coefficient_parameter(plantwide_core):
     # The run's states read at other parameters: a solution that holds none.
     sol = PlantSolution(t=run.t, state=run.state, plant=plant)
     got = plant.digester_gas(sol, plant.parameter_values({"dig.k_p": 3.0e4}))
-    want = rebuilt.digester_gas(sol, rebuilt.default_parameters())
+    rebuilt.initial_state()  # lays its state out, as a solve does
+    states = replace(sol, plant=rebuilt)
+    want = rebuilt.digester_gas(states, rebuilt.default_parameters())
     np.testing.assert_allclose(np.asarray(got.Q), np.asarray(want.Q), rtol=1e-12)
     assert float(got.Q[0]) != pytest.approx(float(plant.digester_gas(run).Q[0]), rel=1e-3)
 

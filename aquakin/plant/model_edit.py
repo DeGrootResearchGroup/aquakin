@@ -59,6 +59,7 @@ from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
 from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
 from aquakin.plant.model_errors import _error, _load_errors
+from aquakin.plant.model_sets import available_sets, load_with_set, petersen_document
 from aquakin.plant.spec import (
     SpecError,
     _check_identifier_or_error,
@@ -75,7 +76,6 @@ from aquakin.plant.species_references import drop_references, species_references
 from aquakin.schema.inheritance import pop_inheritance_keys
 from aquakin.schema.loader import (
     load_model,
-    load_model_from_file,
     parse_model_yaml,
     resolve_extends,
     resolve_model_data,
@@ -212,8 +212,10 @@ def model_document(model: str, path=None) -> dict:
         each as text); ``elements``, the composition's elements, in the order
         the species name them (``None`` for a model without ``composition:``,
         whose species then take none); ``phases``, those a species may be
-        in; and ``matrix``, the model as a Petersen
-        matrix (:func:`_matrix`).
+        in; ``matrix``, the model as a Petersen matrix
+        (:func:`~aquakin.plant.model_sets.petersen_document`); and
+        ``parameter_sets``, the published sets it can be loaded with
+        (:func:`~aquakin.plant.model_sets.available_sets`).
     """
     import hashlib
 
@@ -251,7 +253,8 @@ def model_document(model: str, path=None) -> dict:
         "species_details": _species_details(data, context["species"]),
         "elements": context["elements"],
         "phases": list(PHASES),
-        "matrix": _matrix(_compiled(model, path)),
+        "matrix": petersen_document(_compiled(model, path)),
+        "parameter_sets": available_sets(model, path),
     }
 
 
@@ -285,34 +288,6 @@ def _elements(data: dict) -> list[str] | None:
     for e in entries:
         elements += [k for k in e.get("composition") or {} if k not in elements]
     return elements
-
-
-def _matrix(compiled) -> dict:
-    """The model's Petersen matrix as plain data for a front end.
-
-    ``species`` (``name``, ``units``) are the columns; each of ``reactions``
-    (``name``, ``rate`` as written) has one cell per species, ``text`` the
-    coefficient as written (``""`` where the reaction does not name the
-    species) and ``value`` its number at the default parameters, to four
-    significant figures (``""`` likewise).
-    """
-    m = compiled.petersen_matrix()
-    return {
-        "species": [{"name": s, "units": u} for s, u in zip(m.species, m.units, strict=True)],
-        "reactions": [
-            {
-                "name": name,
-                "rate": rate,
-                "cells": [
-                    {"text": text, "value": f"{float(value):.4g}" if text else ""}
-                    for text, value in zip(written, values, strict=True)
-                ],
-            }
-            for name, rate, written, values in zip(
-                m.reactions, m.rates, m.written, m.coefficients, strict=True
-            )
-        ],
-    }
 
 
 def _context(model: str, path) -> dict:
@@ -1390,11 +1365,7 @@ def _values_a_set_replaces(model: str, path, edits: dict, pset: str | None) -> l
     edited = [name for name, fields in (edits.get("parameters") or {}).items() if "value" in fields]
     if pset is None or not edited:
         return []
-    loaded = (
-        load_model(model, parameter_set=pset)
-        if path is None
-        else load_model_from_file(path, parameter_set=pset)
-    )
+    loaded = load_with_set(model, path, pset)
     assert loaded.parameter_set is not None, "it was loaded with one"
     return [name for name in edited if name in loaded.parameter_set.values]
 

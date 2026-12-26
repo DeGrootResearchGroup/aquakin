@@ -1,0 +1,27 @@
+model: asm3_biop
+source: "Makinia et al. (2005), Water Res. 39(8), 1489-1502, Table 4"
+wastewater: "Hanover-Gümmerwald pilot plant, Germany (municipal, nitrogen and bio-P removal)"
+temperature: {value: 20, units: degC}
+covers: partial
+notes:
+  - "The table also changes the VSS per COD of XI, XS and the biomass from 0.75 to 0.64, which the model does not have."
+  - "The constants the table does not list are Rieger et al.'s (2001) in the paper and the model's own here."
+values:
+  iN_SI: {value: 0.09, note: "from calibrating the effluent TKN"}
+  iN_XI: 0.062
+  iN_XS: 0.037
+  iP_XI: 0.008
+  iP_XS: 0.008
+  YPO4: 0.28
+  kH: 13.0
+  muH: 5.5
+  KO_H: 0.5
+  bH: 0.2
+  bSto: 0.2
+  etaNO_end_H: 0.6
+  muA: 1.2
+  KNH_A: 0.2
+  qPHA: 2.35
+  qPP: 1.35
+  Kmax_PAO: 0.34
+  muPAO: {value: 1.0, theta: 1.04, note: "the rate is unchanged; the text lowers its temperature factor from 1.07"}

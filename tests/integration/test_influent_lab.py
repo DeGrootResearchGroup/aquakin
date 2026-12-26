@@ -193,3 +193,19 @@ def test_the_preview_returns_a_cod_split_that_does_not_close_as_a_warning(asm1):
     got = characterization_preview(asm1, lab)
     assert len(got["warnings"]) == 1
     assert got["warnings"][0].startswith("Influent COD fractionation does not close")
+
+
+def test_the_preview_lists_the_fractions_the_split_used(tmp_path):
+    """A model's own nitrogen contents close the TKN balance, so they are what
+    the preview lists: it gave the defaults (0.086 and 0.06), which do not give
+    the XND beside them."""
+    path = tmp_path / "less_nitrogen.yaml"
+    path.write_text("model: {name: less_nitrogen, extends: asm1}\n"
+                    "parameters: {i_XB: {value: 0.05}, i_XP: {value: 0.02}}\n")
+    model = aquakin.load_model_from_file(path)
+    got = characterization_preview(model, LAB)
+    assert got["fractions"]["iN_xb"] == 0.05 and got["fractions"]["iN_xi"] == 0.02
+    again = fractionate(**LAB, fractions=InfluentFractions(**got["fractions"]))
+    assert again["XND"] == pytest.approx(got["states"]["XND"]["value"], rel=1e-12)
+    named = characterization_preview(model, LAB, {"iN_xb": 0.07})
+    assert named["fractions"]["iN_xb"] == 0.07

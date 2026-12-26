@@ -54,7 +54,7 @@ def test_digester_unit_reproduces_bsm2_steady_state():
     si = net.species_index
     worst, worst_name = worst_relative_error(net, C)
     # Every state within 0.5% of the published BSM2 digester steady state,
-    # reached from a start away from it (measured worst 0.19%, S_ac). The
+    # reached from a start away from it (measured worst 0.11%, S_ac). The
     # stoichiometry matches the official adm1_ODE_bsm2.c and the constants
     # adm1init_bsm2.m; see test_adm1_bsm2_steadystate for the decay carbon term
     # (#1465) that was the ~1% residual before.

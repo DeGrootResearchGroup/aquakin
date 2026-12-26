@@ -10,9 +10,11 @@ Two such rewrites are pinned here: an aeration's ``stripped`` at its default
 import shutil
 from pathlib import Path
 
+import jax.numpy as jnp
+import numpy as np
 import pytest
 
-from aquakin.plant import Plant
+from aquakin.plant import CSTRUnit, Plant, characterize_influent, read_influent_table
 from aquakin.plant.catalog import aeration_field_unset
 from aquakin.plant.spec import spec_fingerprint
 from aquakin.utils.yaml_text import load_yaml
@@ -156,3 +158,91 @@ def test_a_table_influent_keeps_its_declared_plant_clock(asm1, tmp_path):
     saved = load_yaml((tmp_path / "flowsheet.yaml").read_text(encoding="utf-8"))
     assert saved["units"]["u"]["time_unit"] == "d"
     assert saved["units"]["u"]["series"] == "feed.csv"
+
+
+_LAB = {"total_cod": 420.0, "tkn": 34.4, "ammonia": 24.0}
+
+
+def _fed_tank(model, feed):
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", model, volume=500.0, input_port_names=["in"],
+                            conditions={"T": 293.15}))
+    plant.add_influent("feed", feed, to="tank.in")
+    return plant
+
+
+def _recorded_feed(kind, model, folder):
+    """An influent that records what it was made from: a table, or lab numbers."""
+    if kind == "table":
+        (folder / "feed.csv").write_text("t,Q,SS,SNH\n0,1000,60,30\n1,1200,70,32\n")
+        return read_influent_table(folder / "feed.csv", model)
+    if kind == "lab":
+        return characterize_influent(model, flow=1000.0, **_LAB)
+    spec = _feed_spec({"Q": "1000 + 100*sin(2*pi*t)", "lab": dict(_LAB)})
+    return Plant.from_spec(spec).influents["u"]
+
+
+def _edit(feed, sno):
+    feed.C = feed.C.at[:, feed.model.species_index["SNO"]].set(sno)
+
+
+@pytest.mark.parametrize("kind", ["table", "lab"])
+def test_an_influent_edited_after_it_was_read_is_saved_as_edited(kind, asm1, tmp_path):
+    """The spec held the table or the measurements the influent came from, so it
+    read back without the edit (SNO 0 where the plant had 5)."""
+    feed = _recorded_feed(kind, asm1, tmp_path)
+    _edit(feed, 5.0)
+    plant = _fed_tank(asm1, feed)
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    saved = load_yaml((tmp_path / "flowsheet.yaml").read_text(encoding="utf-8"))["units"]["feed"]
+    assert not saved.get("lab")
+    back = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    for t in (0.0, 0.3, 1.0):
+        had, has = plant.influents["feed"].at(t), back.influents["feed"].at(t)
+        assert float(has.C[asm1.species_index["SNO"]]) == 5.0
+        np.testing.assert_allclose(has.C, had.C, rtol=1e-14)
+        assert float(has.Q) == pytest.approx(float(had.Q), rel=1e-14)
+
+
+def test_the_flow_and_temperature_a_table_was_given_after_it_was_read_are_saved(asm1, tmp_path):
+    feed = _recorded_feed("table", asm1, tmp_path)
+    feed.T = jnp.asarray([285.0, 286.0])  # the table has none
+    _fed_tank(asm1, feed).to_spec(tmp_path / "warm" / "flowsheet.yaml")
+    back = Plant.from_spec(tmp_path / "warm" / "flowsheet.yaml").influents["feed"]
+    np.testing.assert_array_equal(back.T, [285.0, 286.0])
+    np.testing.assert_array_equal(back.Q, [1000.0, 1200.0])
+    feed.Q = 2.0 * feed.Q
+    _fed_tank(asm1, feed).to_spec(tmp_path / "flowsheet.yaml")
+    back = Plant.from_spec(tmp_path / "flowsheet.yaml")
+    np.testing.assert_array_equal(back.influents["feed"].Q, [2000.0, 2400.0])
+
+
+@pytest.mark.parametrize("kind", ["table", "lab", "lab pattern"])
+def test_an_influent_not_edited_is_saved_as_its_source(kind, asm1, tmp_path):
+    """The other side: an influent left alone, or set back to the same values,
+    keeps its table or its measurements; and measurements with another flow
+    stay measurements, since the flow is not one of them."""
+    feed = _recorded_feed(kind, asm1, tmp_path)
+    if kind != "lab pattern":  # a pattern holds no samples
+        _edit(feed, 0.0)
+    if kind == "lab":
+        feed.Q = 2.0 * feed.Q
+    entry = _fed_tank(asm1, feed).to_spec()["units"]["feed"]
+    if kind == "table":
+        assert entry["series"] == str((tmp_path / "feed.csv").resolve())
+    else:
+        assert entry["lab"] == _LAB
+    if kind == "lab":
+        assert entry["Q"] == 2000.0
+
+
+def test_measurements_whose_flow_was_made_to_vary_are_saved_as_a_series(asm1, tmp_path):
+    """Measurements describe a constant feed: given a varying flow they were
+    written beside the series, which the reader refuses."""
+    feed = _recorded_feed("lab", asm1, tmp_path)
+    feed.Q = feed.Q * jnp.asarray([1.0, 2.0])
+    plant = _fed_tank(asm1, feed)
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    back = Plant.from_spec(tmp_path / "flowsheet.yaml").influents["feed"]
+    np.testing.assert_array_equal(back.Q, feed.Q)
+    np.testing.assert_array_equal(back.C, feed.C)

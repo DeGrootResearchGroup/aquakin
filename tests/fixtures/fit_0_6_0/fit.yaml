@@ -1,0 +1,30 @@
+format: 1
+aquakin: 0.6.0
+fitted:
+  A_to_B.k: 0.10057080805499456
+std:
+  A_to_B.k: 0.0031770899074560033
+loss: -19.68126932253113
+converged: true
+message: 'CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH'
+iterations: 3
+at_bound: {}
+sigma_estimate:
+  A: 0.02281786370969716
+transforms:
+  A_to_B.k: none
+std_unconstrained:
+  A_to_B.k: 0.0031770899074560033
+priors: {}
+log_likelihood: 14.167638123303092
+n_observations: 6
+n_estimated: 2
+observations_key: 9ea4739b4b5e7397c6e7a7df09051af910ad83da
+prior_in_loss: false
+initial_pools: null
+joint_names: null
+models:
+  simple_decay: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
+files:
+- covariance.csv
+- hessian.csv

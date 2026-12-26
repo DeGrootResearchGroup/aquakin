@@ -17,6 +17,8 @@ The folder holds plain files a person can open, written with
     hessian.csv            hessian_unconstrained     (with a Laplace posterior)
     joint_covariance.csv   joint_cov, joint_hessian  (with include_ic=True)
     joint_hessian.csv
+    noise_information.csv  each output's information, for its Student-t draws
+                           (with sigma="estimate" and a Laplace posterior)
     initial_states.csv     C0_fitted, one row per dataset (with free_ic)
 
 A calibrate study (:mod:`aquakin.study`) saves its fit the same way, a plant
@@ -25,6 +27,10 @@ outputs. A plant study run by an older aquakin wrote ``fit.yaml`` as
 :func:`fit_summary` alone, with no ``format``: its files are still read by the
 study's readers, and :func:`aquakin.load_calibration` refuses it as not a saved
 fit. The file names are part of the stored format and do not change.
+
+Format 2 added each standard deviation's degrees of freedom. A format 1 fit is
+read as it was saved: with an estimated noise level, its standard deviations
+are not corrected for the number of fitted quantities.
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ import numpy as np
 
 from aquakin.core.model import CompiledModel
 from aquakin.core.units import prettify_units
+from aquakin.integrate.calibration.noise import NoiseInformation
 from aquakin.utils.result_files import (
     read_matrix,
     read_named_values,
@@ -58,6 +65,7 @@ __all__ = [
     "INITIAL_STATES_FILE",
     "JOINT_COVARIANCE_FILE",
     "JOINT_HESSIAN_FILE",
+    "NOISE_INFORMATION_FILE",
     "PARAMETERS_FILE",
     "fit_summary",
     "write_fit_files",
@@ -70,9 +78,12 @@ HESSIAN_FILE = "hessian.csv"
 JOINT_COVARIANCE_FILE = "joint_covariance.csv"
 JOINT_HESSIAN_FILE = "joint_hessian.csv"
 INITIAL_STATES_FILE = "initial_states.csv"
+NOISE_INFORMATION_FILE = "noise_information.csv"
 #: The format of a saved fit, recorded in its ``fit.yaml``. Raise it when the
-#: layout changes; :func:`aquakin.load_calibration` refuses any other.
-FORMAT = 1
+#: layout changes; :func:`aquakin.load_calibration` refuses any it does not list
+#: in ``READABLE_FORMATS``.
+FORMAT = 2
+READABLE_FORMATS = (1, 2)
 
 # The optional matrices: (file, result field, row/column names field).
 _MATRICES = (
@@ -106,7 +117,8 @@ def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
     dict
         ``fitted`` and ``std`` (by parameter name; ``std`` is ``None`` without
         a Laplace posterior), ``loss``, ``converged``, ``message``,
-        ``iterations``, ``at_bound`` and ``sigma_estimate`` (by output name, or
+        ``iterations``, ``at_bound``, ``sigma_estimate`` (by output name, or
+        ``None``) and ``degrees_of_freedom`` (of each standard deviation, or
         ``None``), as plain Python values.
 
     Raises
@@ -131,6 +143,7 @@ def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
         "iterations": int(result.n_iter),
         "at_bound": dict(result.at_bound),
         "sigma_estimate": sigma,
+        "degrees_of_freedom": _floats(result.degrees_of_freedom),
     }
 
 
@@ -323,7 +336,13 @@ def save_calibration(
     folder = Path(folder)
     taken = [
         name
-        for name in (FIT_FILE, PARAMETERS_FILE, INITIAL_STATES_FILE, *(m[0] for m in _MATRICES))
+        for name in (
+            FIT_FILE,
+            PARAMETERS_FILE,
+            INITIAL_STATES_FILE,
+            NOISE_INFORMATION_FILE,
+            *(m[0] for m in _MATRICES),
+        )
         if (folder / name).exists()
     ]
     if taken:
@@ -370,14 +389,20 @@ def save_calibration(
         # The unit each observed output was fitted in (sigma_estimate's), and
         # each model's time unit (its fitted rates are per it).
         "units": {"outputs": units, "time": record.get("time_units")},
+        "output_degrees_of_freedom": None
+        if result._noise_information is None
+        else dict(zip(outputs, map(float, result._noise_information.output_dof), strict=True)),
         "files": [m[0] for m in matrices]
-        + ([INITIAL_STATES_FILE] if result.C0_fitted is not None else []),
+        + ([INITIAL_STATES_FILE] if result.C0_fitted is not None else [])
+        + ([NOISE_INFORMATION_FILE] if result._noise_information is not None else []),
     }
     parameters = dict(zip(record["parameters"], map(float, params), strict=True))
     write_fit_files(folder, result, summary, parameters)  # covariance.csv among them
     for file, attr, names in matrices:
         if file != COVARIANCE_FILE:
             write_matrix(folder / file, np.asarray(getattr(result, attr)), getattr(result, names))
+    if result._noise_information is not None:
+        _write_noise_information(folder / NOISE_INFORMATION_FILE, result, outputs)
     if result.C0_fitted is not None:
         write_matrix(
             folder / INITIAL_STATES_FILE,
@@ -386,6 +411,35 @@ def save_calibration(
             record["states"],
         )
     return folder
+
+
+def _noise_rows(outputs, names) -> list[str]:
+    """The row names of ``noise_information.csv``: each output's block, then the
+    priors'."""
+    return [f"{source} | {n}" for source in [*outputs, "priors"] for n in names]
+
+
+def _write_noise_information(path: Path, result: CalibrationResult, outputs) -> None:
+    info = result._noise_information
+    assert info is not None, "the caller checks"
+    names = result.joint_names or result.parameter_names
+    blocks = np.concatenate([*info.information, info.prior])
+    write_matrix(path, blocks, _noise_rows(outputs, names), names)
+
+
+def _read_noise_information(folder: Path, s: dict, names) -> NoiseInformation:
+    dof = s["output_degrees_of_freedom"]
+    path = _listed(folder, NOISE_INFORMATION_FILE)
+    m, rows, columns = read_matrix(path)
+    if rows != _noise_rows(dof, names) or columns != list(names):
+        raise _Damaged(f"{path} is damaged: its rows or columns are not the ones {FIT_FILE} names")
+    blocks = m.reshape(len(dof) + 1, len(names), len(names))
+    return NoiseInformation(
+        output_dof=np.asarray(list(dof.values()), dtype=float),
+        information=blocks[:-1],
+        prior=blocks[-1],
+        fixed=np.asarray([n in s["at_bound"] for n in names], dtype=bool),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -422,10 +476,10 @@ def _read_summary(folder: Path) -> dict:
             "its summary alone)"
         )
     version = summary["format"]
-    if version != FORMAT:
+    if version not in READABLE_FORMATS:
         raise ValueError(
             f"{path} is in saved-fit format {version!r}; this aquakin ({__version__}) reads "
-            f"format {FORMAT}. A fit saved by a newer aquakin needs that version to read it."
+            f"formats {', '.join(map(str, READABLE_FORMATS))}. A fit saved by a newer aquakin needs that version to read it."
         )
     return summary
 
@@ -496,6 +550,7 @@ def _fields(folder: Path, s: dict) -> dict:
         "log_likelihood": s["log_likelihood"],
         "n_observations": s["n_observations"],
         "n_estimated": s["n_estimated"],
+        "degrees_of_freedom": s.get("degrees_of_freedom"),  # none in a format 1 fit
         "_observations_key": s["observations_key"],
         "_prior_in_loss": bool(s["prior_in_loss"]),
         **_pool_fields(s["initial_pools"]),
@@ -503,6 +558,9 @@ def _fields(folder: Path, s: dict) -> dict:
     for file, attr, labels in _MATRICES:
         if file in files:
             fields[attr] = jnp.asarray(_matrix(folder, file, fields[labels]))
+    if NOISE_INFORMATION_FILE in files:
+        coordinates = fields["joint_names"] or names
+        fields["_noise_information"] = _read_noise_information(folder, s, coordinates)
     states = None
     if INITIAL_STATES_FILE in files:
         c0, _rows, states = read_matrix(_listed(folder, INITIAL_STATES_FILE))

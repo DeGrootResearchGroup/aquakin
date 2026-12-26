@@ -1,0 +1,13 @@
+started: '2026-12-25T05:04:00+00:00'
+aquakin: 0.6.0
+spec_fingerprint: f4751407f1e8eea66b7a8e8b7faeb164fac09164c7772b1dba4b1e9b257a5207
+spec_inputs:
+  flowsheet: c85a4ca278bc98ad44322012f2b6b6f9c471d563fa44800a023a3f10cbf30643
+  model:decay: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+study: 9bda053afb82a6b937ab700e581e8e61b24726714477c39ab43ae94d2f6f719c
+finished: '2026-12-25T05:04:01+00:00'
+outcome: finished
+results:
+  results/ranking.csv: cf13d39f8d288c71c743d580712fa6a26ef41723f00d39a6eec45c929d7c0991
+  results/parameters.yaml: 048dd949a7a6aa6a4f41cac24638c4e36de9417c3bd4e2478b0326b7aee039d7
+  results/index.yaml: 6def068f6071e34279737c0cb10cd457063d85ad945fb1a118c8fadc32c4e814

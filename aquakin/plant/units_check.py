@@ -37,10 +37,10 @@ import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from aquakin.plant._constants import USER_CALL_SKIP
 from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
 from aquakin.utils.unit_convert import temperature_scale
 from aquakin.utils.units import units_match
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant

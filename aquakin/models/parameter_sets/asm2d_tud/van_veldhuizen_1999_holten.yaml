@@ -1,0 +1,12 @@
+model: asm2d_tud
+based_on: van_veldhuizen_1999
+source: "van Veldhuizen et al. (1999), Water Res. 33(16), 3459-3468, Table 7"
+wastewater: "WWTP Holten, the Netherlands (November 1995): municipal, bio-P with phosphate stripping"
+temperature: {value: 12, units: degC}
+covers: partial
+notes:
+  - "With this set the model does not nitrify at WWTP Holten, where the plant and the paper's own simulation did (see the model's validation page)."
+values:
+  qfe: 1.0
+  qPP: 0.07
+  etaNO_PAO: 0.7

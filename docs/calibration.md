@@ -109,6 +109,12 @@ entries (pooled over the datasets of a multi-batch fit). It takes one fit, in
 place of fitting with `"mse"` and refitting with `sigma` set to the residual
 RMS.
 
+Estimating the noise from few data leaves it uncertain, and the fit has already
+followed part of it. The parameters' standard deviations are corrected for both
+when `sigma="estimate"`: see
+[small data sets](fit_uncertainty.md#small-data-sets). `sigma_estimate` itself
+stays the RMS residual, the value the likelihood is maximized at.
+
 ### Using your own measurements
 
 Measured data usually arrive as a table: one row per sample time, one column
@@ -336,7 +342,8 @@ the pools, whatever `include_ic` says: read `ic_named_std` and `joint_cov`.
 When rates are fitted too, by default the Laplace covariance covers the rate parameters only, with the
 fitted pools held at their best values. When a rate constant and a pool trade
 off against each other (for example `k` and `[X]0` when only their product
-shapes the data), that understates the rate uncertainty. Ask for the joint
+shapes the data), that understates the rate uncertainty, and `calibrate` warns
+that the pools are left out. Ask for the joint
 covariance instead. Here the rates are also fitted in log space, so that every
 coordinate of the joint covariance is relative and an
 [identifiability report](fit_uncertainty.md#identifiability-report) of it

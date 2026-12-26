@@ -17,7 +17,6 @@ model. The two species sets are deliberately different:
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -28,14 +27,6 @@ from aquakin.utils.unit_convert import cod_per_unit
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
-
-#: The ``skip_file_prefixes`` of a warning about the user's setup, so that it
-#: names the user's call, the first frame outside the package: the installed
-#: ``aquakin`` directory, and the ``__init__`` a dataclass unit is given (it
-#: calls the unit's ``__post_init__``), whose file name is ``<string>``. That
-#: one is matched by ``<string`` because CPython 3.13 never matches a prefix
-#: as long as the whole file name.
-USER_CALL_SKIP = (str(Path(__file__).resolve().parents[1]), "<string")
 
 # Shared near-zero-denominator guard for the plant units' flow-/mass-weighted
 # concentration divisions -- mass/flow and load/flow mixing, the capture split,

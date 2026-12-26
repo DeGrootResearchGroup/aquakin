@@ -154,12 +154,13 @@ def test_ifas_removes_more_than_equivalent_cstr(asm1):
         biofilm_initial=asm1.concentrations({"XB_H": 3000.0, "XB_A": 150.0}),
     )
 
-    sc = _plant(cstr, asm1).run_to_steady_state()
+    pc = _plant(cstr, asm1)
+    sc = pc.run_to_steady_state()
     pi = _plant(ifas, asm1)
     si = pi.run_to_steady_state()
     assert sc.converged and si.converged
 
-    ec = _plant(cstr, asm1).stream(sc.solution, "r.out")
+    ec = pc.stream(sc.solution, "r.out")
     ei = pi.stream(si.solution, "r.out")
     ss_c, ss_i = float(ec.C_named("SS")[-1]), float(ei.C_named("SS")[-1])
     nh_c, nh_i = float(ec.C_named("SNH")[-1]), float(ei.C_named("SNH")[-1])

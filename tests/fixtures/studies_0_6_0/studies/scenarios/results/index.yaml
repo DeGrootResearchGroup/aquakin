@@ -1,0 +1,20 @@
+kind: scenarios
+time_unit: d
+csv: standard
+tables:
+  comparison:
+    file: comparison.csv
+    layout: table
+    columns:
+    - scenario
+    - outcome
+    - decay.decay.k
+    - energy.aeration
+    - energy.pumping
+    - energy.mixing
+    - energy.total
+    - energy.per_m3
+    rows: 2
+files:
+- comparison.csv
+- scenarios.yaml

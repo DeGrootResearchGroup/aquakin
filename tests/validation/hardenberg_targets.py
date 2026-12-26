@@ -9,6 +9,7 @@ number and every tolerance here was fixed before the first run of the model.
 
 from dataclasses import dataclass
 
+from tests.helpers import published_values
 from tests.validation.hardenberg_plant import T_CELSIUS
 from tests.validation.tud_published_constants import at_published_temperature, published_set
 
@@ -82,7 +83,9 @@ def informative(band):
 #: heterotrophs keep KP_H at 0.01. q_fe (3)
 #: and eta_PNO3 (0.8) are the shipped values already; f_XS,in = 0.493 is in
 #: Table 2's influent.
-RUN_A = {"qPP": 0.05, "qGLY": 1.09, "gPP": 0.25, "KO_PAO": 0.7, "KO_H": 0.7, "KP_A": 0.001}
+#: The values are the published set ``meijer_2001_hardenberg``'s.
+_HARDENBERG = published_values("asm2d_tud", "meijer_2001_hardenberg")
+RUN_A = {k: v for k, v in _HARDENBERG.items() if k not in ("qfe", "etaNO_PAO")}
 #: Run A with the 2004 storage rates: k_PP and k_GLY were fitted to Murnleitner's
 #: rate laws, which Meijer (2004) revised, so they do not carry over one for one.
 RUN_A2 = {name: value for name, value in RUN_A.items() if name not in ("qPP", "qGLY")}
@@ -90,7 +93,7 @@ RUN_A2 = {name: value for name, value in RUN_A.items() if name not in ("qPP", "q
 RUN_B: dict[str, float] = {}
 #: Run B with the nitrifiers' phosphate affinity alone changed, to show how much
 #: of the effluent nitrogen it moves.
-RUN_B_KP = {"KP_A": 0.001}
+RUN_B_KP = {"KP_A": _HARDENBERG["KP_A"]}
 
 RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
 #: Run A': the paper's whole published set (``tud_published_constants``) with
@@ -100,9 +103,9 @@ RUNS = {"A": RUN_A, "A2": RUN_A2, "B": RUN_B, "B_KP": RUN_B_KP}
 #: being 0.8 already, but the published set's 0.5 would otherwise replace it.
 #: The paper's temperature coefficients (``PUBLISHED_THETA``) are applied at the
 #: plant's 17.6 degC, Table 7's k_PP and k_GLY being 20 degC values.
-RUN_A_PRIME = at_published_temperature({**published_set(), **RUN_A, "etaNO_PAO": 0.8}, T_CELSIUS)
+RUN_A_PRIME = at_published_temperature({**published_set(), **RUN_A, "etaNO_PAO": _HARDENBERG["etaNO_PAO"]}, T_CELSIUS)
 #: The first run of A', on record: the shipped temperature coefficients.
-RUN_A_PRIME_SHIPPED_THETA = {**published_set(), **RUN_A, "etaNO_PAO": 0.8}
+RUN_A_PRIME_SHIPPED_THETA = {**published_set(), **RUN_A, "etaNO_PAO": _HARDENBERG["etaNO_PAO"]}
 RUNS.update({"A_prime": RUN_A_PRIME, "A_prime_shipped_theta": RUN_A_PRIME_SHIPPED_THETA})
 #: The main case asserted: run A with S and R2 as two tanks at 17.6 degC.
 ASSERTED_RUN = "A"

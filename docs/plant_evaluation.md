@@ -90,7 +90,10 @@ BOD, TSS, TKN, NOx, TN and TP by default, where the model has them;
 `channels=` picks others, any channel a measured stream can give).
 `ev.energy` holds the aeration, pumping and mixing energy of the benchmark
 definitions; an SBR's come from each phase's kLa and the tank's volume over
-time, and it counts as mixed only in the phases it stirs. `ev.sludge` the sludge production, the sludge age, the hydraulic
+time, and it counts as mixed only in the phases it stirs. The averages follow
+an SBR through each phase switch however far apart the saved times are; a
+solution read back from files does so only when it was saved at least twice in
+every phase, and a note says when it was not. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).

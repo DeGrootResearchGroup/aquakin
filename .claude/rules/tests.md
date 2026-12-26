@@ -46,8 +46,8 @@ hides the gap from the coverage number.
 - **Do not weaken, skip, `xfail` or delete a failing test to get green.** An
   `xfail` is only for a documented open defect, is `strict=True`, and names the
   defect. A `skip` needs a condition that is actually about the environment.
-  The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
-  before pushing) refuses a removed test, fewer checks, an added `skip` / `xfail`,
+  The `test integrity` CI job (`scripts/check_test_integrity.py`, which
+  the pre-push hook also runs) refuses a removed test, fewer checks, an added `skip` / `xfail`,
   a loosened tolerance, a raised `RECORDED` entry (a lowered `RECORDED_FLOOR_*` one,
   or a table switching between the two), a loosened limit constant or a changed
   `conftest.py` hook; only the owner approves one (`test-weakening-approved`).

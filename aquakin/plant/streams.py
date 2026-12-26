@@ -302,8 +302,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
     def to_dataframe(self, *, units_in_columns: bool = False, units=None):
         """Return the stream trajectory as a pandas ``DataFrame``.
 
-        One row per save time, indexed by time ``t``, with a flow column ``Q``
-        followed by one column per species (in model ordering).
+        One row per save time, indexed by time ``t``, with a flow column ``Q``,
+        a temperature column ``T`` (K) when the stream carries a temperature,
+        then one column per species (in model ordering).
 
         Parameters
         ----------
@@ -330,6 +331,8 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         from aquakin.integrate._common import build_dataframe
 
         columns, units = species_columns(self.model, self.C, units)
+        if self.T is not None:
+            columns, units = [("T", self.T), *columns], {"T": "K", **units}
         return build_dataframe(
             self.t,
             columns,
@@ -342,6 +345,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
 
     def to_csv(self, path_or_buf=None, *, units_in_columns: bool = True, units=None, **kwargs):
         """Write the stream trajectory to CSV (delegates to :meth:`to_dataframe`).
+
+        :func:`~aquakin.plant.influent.read_influent_csv` reads the file back,
+        its temperature included, so the stream can feed another plant.
 
         ``units_in_columns`` defaults to ``True`` so the written file is
         self-describing (a CSV cannot carry ``df.attrs``); ``units`` picks the

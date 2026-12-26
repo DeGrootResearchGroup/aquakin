@@ -162,6 +162,8 @@ def test_a_study_without_integrator_settings_keeps_its_fingerprint(project):
     study = _Study.model_validate(DYNAMIC)
     settings = study.model_dump(mode="json")
     del settings["integrator"]
+    # Hashed at its first default: a simulation does not take the setting.
+    settings["use_priors"] = True
     text = json.dumps({"study": settings}, sort_keys=True, separators=(",", ":"))
     assert _study_fingerprint(folder, study) == hashlib.sha256(text.encode()).hexdigest()
     given = _Study.model_validate({**DYNAMIC, "integrator": {"max_steps": 5000}})
@@ -188,8 +190,8 @@ REACTOR_FISHER = {
 @pytest.mark.parametrize(
     ("settings", "before"),
     [
-        (PLANT_RUN, "7e295709665f8fc9f511616e66d43005ddd48f15dd5181308770694944cafe36"),
-        (REACTOR_FISHER, "998060bda892841fef9297ed851809786dbf4bd7ca9c014e8e9378651360c58c"),
+        (PLANT_RUN, "052a8af105bd4c411dd6e2c36943b2e99cf5079699492e4ee75a95299e175055"),
+        (REACTOR_FISHER, "47e26abf45f5376c9ef563246431647922899aa52acf133a68b358295743cd69"),
     ],
 )
 def test_a_study_that_leaves_reuse_jacobian_out_keeps_its_fingerprint(tmp_path, settings, before):

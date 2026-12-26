@@ -1,0 +1,12 @@
+model: asm3
+based_on: koch_2000
+source: "Wichern et al. (2001), Water Sci. Technol. 44(1), 49-56, Table 1"
+wastewater: "WWTP Koblenz, Germany (1994): municipal with paper-mill wastewater, nitrogen removal only"
+temperature: not stated
+covers: partial
+notes:
+  - "No test of aquakin runs this set."
+values:
+  KA_O2: 0.13
+  KO2: 0.5
+  bH_NOX: {value: 0.15, note: "the paper gives the anoxic reduction factor 0.5; times bH_O2 of 0.3"}

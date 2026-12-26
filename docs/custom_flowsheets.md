@@ -212,6 +212,32 @@ The steady state is found algebraically, as described in
 [Steady state, faster](plants.md#steady-state-faster); how to read the solution
 is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 
+### Changing it after a solve
+
+A plant can be edited at any time: assign a unit's setting, assign an
+influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then
+is. A solution keeps the plant it was solved on, so it reads the same after the
+edit:
+
+```python
+before = line.sludge_age(line_sol).SRT
+line.units["aerobic"].volume *= 2
+print(line.sludge_age(line_sol).SRT == before)
+# True
+line.units["aerobic"].volume /= 2
+```
+
+% invisible-code-block: python
+%     assert line.sludge_age(line_sol).SRT == before
+
+An influent's arrays are read-only, so assign a new one (`series.Q = 2 * series.Q`)
+rather than changing one in place. Two edits are not seen:
+
+- **A change inside a model, or an object of your own class,** that a unit holds.
+  Assign a changed copy of it to the unit instead: the next solve sees that.
+- **A `params` or `y0` vector you keep across an edit** that adds or reorders
+  units. Build it again (`plant.parameter_values`, `plant.state_from_named`).
+
 ## Units that run different models
 
 Each unit runs one kinetic model, and a stream carries the concentrations of

@@ -69,6 +69,17 @@ None for this model; the ASM3 form's NO calibration is on its page.
 
 ## Limits
 
+- **Use it near 20 °C, or give it your plant's own rates.** Only the ammonia
+  oxidizers' growth rate `muAOB` is corrected for temperature, and with it the
+  oxidation of ammonia and hydroxylamine and both N₂O pathways. The growth of
+  the heterotrophs (so all four denitrification steps) and of the nitrite
+  oxidizers, every decay rate, the ammonia oxidizers' included, hydrolysis,
+  ammonification and assimilative nitrate reduction stay at their 20 °C values:
+  Hiatt & Grady (2008) describe a correction but do not print its coefficients.
+  Temperature otherwise enters only through the free ammonia and free nitrous
+  acid. In a cold plant or over a season, the ammonia oxidizers therefore slow
+  while the rest of the sludge does not. For a plant at another temperature, set
+  the uncorrected rate constants to their values there.
 - The N₂O constants hold near Pocquet et al.'s conditions only, and the misses
   on independent data go both ways.
 - Its ammonia oxidation follows ASMN's rate law, not Pocquet et al.'s.

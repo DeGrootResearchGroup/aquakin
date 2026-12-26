@@ -1,0 +1,16 @@
+kind: rank
+time_unit: d
+csv: standard
+tables:
+  ranking:
+    file: ranking.csv
+    layout: table
+    columns:
+    - rank
+    - candidate
+    - D
+    - improvement
+    rows: 1
+files:
+- parameters.yaml
+- ranking.csv

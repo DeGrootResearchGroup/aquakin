@@ -1,0 +1,14 @@
+study:
+  kind: fisher
+  free:
+  - decay.decay.k
+  observables:
+  - stream: tank
+    channels:
+    - A
+  t_obs:
+  - 0.25
+  - 0.5
+  - 1.0
+  - 2.0
+  sigma: 0.1

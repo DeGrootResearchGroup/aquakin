@@ -6,19 +6,22 @@ import { inject, computed } from "vue";
 import { Handle, Position, useVueFlow } from "@vue-flow/core";
 
 const props = defineProps({ id: String, data: Object, selected: Boolean });
-const { getEdges } = useVueFlow();
+const { getEdges, findNode } = useVueFlow();
 const icons = inject("akIcons", computed(() => ({})));
 const iconSvg = computed(() => icons.value[props.data.icon] || "");
 
+// A unit with no outputs (a sensor, a controller) reads a stream without taking it.
+const reads = (id) => findNode(id)?.data.outputs.length === 0;
+
 // Instant feedback while a wire is drawn (an input is fed once, an output
-// feeds one unit). It sits on the handles so it judges only wires being drawn,
+// feeds one unit, however many read it). It sits on the handles so it judges only wires being drawn,
 // never edges loaded from Python, which stays the authority on every edit.
 function isValidConnection(c) {
   if (c.source === c.target) return false;
   return !getEdges.value.some(
     (e) =>
       (e.target === c.target && e.targetHandle === c.targetHandle) ||
-      (e.source === c.source && e.sourceHandle === c.sourceHandle)
+      (e.source === c.source && e.sourceHandle === c.sourceHandle && !reads(e.target) && !reads(c.target))
   );
 }
 

@@ -150,7 +150,7 @@ def test_the_files_hold_the_values_by_name(fits, shared_decay_reactor, tmp_path)
     fit = fits["free_ic"]
     folder = fit.save(tmp_path / "fit")
     summary = yaml.safe_load((folder / saved.FIT_FILE).read_text())
-    assert summary["format"] == 1 and summary["aquakin"] == aquakin.__version__
+    assert summary["format"] == 2 and summary["aquakin"] == aquakin.__version__
     text = (FIXTURES / "simple_model.yaml").read_text()
     assert summary["models"] == {"simple_decay": model_fingerprint(text, "simple_model")}
     assert summary["fitted"] == {K: fit.params_named[K]}
@@ -391,6 +391,7 @@ def test_the_saved_file_names_are_the_stored_ones():
         saved.JOINT_COVARIANCE_FILE,
         saved.JOINT_HESSIAN_FILE,
         saved.INITIAL_STATES_FILE,
+        saved.NOISE_INFORMATION_FILE,
         saved.FORMAT,
     ) == (
         "fit.yaml",
@@ -400,7 +401,8 @@ def test_the_saved_file_names_are_the_stored_ones():
         "joint_covariance.csv",
         "joint_hessian.csv",
         "initial_states.csv",
-        1,
+        "noise_information.csv",
+        2,
     )
 
 
@@ -453,3 +455,37 @@ def test_a_saved_fit_records_its_units(fits, cstr_plant, tmp_path):
     # Renamed outputs drop the species' units, which no longer key them.
     renamed = saved.save_calibration(fit, tmp_path / "renamed", outputs=["a", "b"])
     assert yaml.safe_load((renamed / saved.FIT_FILE).read_text())["units"]["outputs"] is None
+
+
+def test_a_fit_saved_by_0_6_0_reads_as_it_was_saved_and_says_so(simple_model, tmp_path):
+    """A format 1 fit with an estimated noise (written by aquakin 0.6.0): its
+    standard deviation is the uncorrected one it holds, with a warning, and so are
+    draws from it. Saved again and reloaded, it still says so."""
+    old = FIXTURES / "fit_0_6_0"
+    for folder in (old, tmp_path / "again"):
+        with pytest.warns(UserWarning, match="did not correct its standard deviations"):
+            fit = aquakin.load_calibration(folder)
+        assert fit.params_named_std == {K: 0.0031770899074560033}
+        assert fit.degrees_of_freedom is None
+        if folder == old:
+            fit.save(tmp_path / "again")
+    draws = fit.posterior_draws(simple_model, 4000)[:, simple_model.param_index[K]]
+    assert np.std(draws) == pytest.approx(0.0031770899074560033, rel=0.05)  # normal, not Student t
+
+
+def test_loaded_fits_draw_as_the_fit_does(fits, simple_model, tmp_path):
+    """The Student-t draws of an estimated noise need each output's information,
+    which the folder keeps."""
+    fit = fits["estimate"]
+    loaded = _round_trip(fit, tmp_path / "fit")
+    np.testing.assert_array_equal(
+        loaded.posterior_draws(simple_model, 20), fit.posterior_draws(simple_model, 20)
+    )
+
+
+def test_a_damaged_noise_information_is_refused(fits, tmp_path):
+    folder = fits["estimate"].save(tmp_path / "fit")
+    path = folder / saved.NOISE_INFORMATION_FILE
+    path.write_text(path.read_text().replace("priors |", "prior |"))
+    with pytest.raises(ValueError, match="is damaged"):
+        aquakin.load_calibration(folder)

@@ -1,0 +1,32 @@
+kind: calibrate
+time_unit: null
+csv: standard
+tables:
+  fitted:
+    file: fitted.csv
+    layout: trajectory
+    columns:
+    - exp.A
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      exp:
+      - A
+  data:
+    layout: trajectory
+    columns:
+    - exp.A
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      exp:
+      - A
+files:
+- fit.yaml
+- fitted.csv
+- parameters.yaml
+- statistics.yaml

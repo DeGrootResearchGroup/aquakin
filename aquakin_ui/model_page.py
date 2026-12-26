@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
+from aquakin_ui.parameter_sets import parameter_set_choice, set_value
 from aquakin_ui.repeated import add_button, bound, redraw
 
 if TYPE_CHECKING:
@@ -77,6 +78,7 @@ def _model_panel(self: Editor) -> None:
             hide_details=True,
             classes="mb-1",
         )
+        parameter_set_choice(self)
         with html.Div(classes="d-flex ga-2 mb-2"):
             html.Div("{{ model_source }}", classes="text-caption text-medium-emphasis")
             v3.VBtn(
@@ -214,7 +216,8 @@ def _matrix_dialog(self: Editor, send: str) -> None:
                 classes="px-6 text-caption text-warning",
             )
             html.Div(
-                "Values at the model's default parameters; a blank cell is a reaction "
+                "Values at the model's {{ model_set ? 'parameters, with ' + model_set : "
+                "'default parameters' }}; a blank cell is a reaction "
                 "that does not change the species. Hover a cell for it as written.",
                 v_if="model_matrix_view === 'values'",
                 classes="px-6 pb-2 text-caption text-medium-emphasis",
@@ -702,6 +705,7 @@ def _parameters(send: str) -> None:
                     style=f"flex: {flex};",
                     **bound(f"p.{name}", "model_draft", _DIRTY),
                 )
+        set_value()
         v3.VTextField(
             label="description",
             error_messages=("model_errors['param.' + pi] || []",),

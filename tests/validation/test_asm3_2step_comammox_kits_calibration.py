@@ -27,8 +27,8 @@ Result:
   on its upper one, and misses the data by a residual s.d. of 45 uM/h.
 - With the model's declared bounds, it reaches the data as closely as Kits'
   own Michaelis-Menten curve does (residual s.d. 6.1 uM/h for both) at
-  ``mu_CMX`` = 0.078 +/- 0.002 1/d (plus the 17 % of the protein conversion)
-  and ``K_NH4_CMX`` = 0.0085 +/- 0.0019 g N/m3 (0.61 uM; Kits fitted
+  ``mu_CMX`` = 0.078 +/- 0.003 1/d (plus the 17 % of the protein conversion)
+  and ``K_NH4_CMX`` = 0.0085 +/- 0.0021 g N/m3 (0.61 uM; Kits fitted
   0.65 +/- 0.12 uM to the same points).
 
 So the model matches these data only with ``mu_CMX`` below the literature

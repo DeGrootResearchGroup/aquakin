@@ -16,6 +16,7 @@ pass. The conversions are one multiplication each way, so the comparison is to
 """
 
 import csv
+import dataclasses
 
 import jax.numpy as jnp
 import numpy as np
@@ -97,3 +98,20 @@ def test_a_stream_reads_back_from_its_csv(name, clock, scaled, tmp_path):
     np.testing.assert_allclose(back.t, np.asarray(stream.t) * to_model, rtol=RTOL, atol=0)
     np.testing.assert_allclose(back.Q, np.asarray(stream.Q) / to_model, rtol=RTOL, atol=0)
     np.testing.assert_allclose(back.C, expected_C, rtol=RTOL, atol=0)
+
+
+@pytest.mark.parametrize("units_in_columns", [True, False])
+def test_a_streams_temperature_reads_back_from_its_csv(units_in_columns, tmp_path):
+    """The temperature was left out, so a plant fed from the file ran at its
+    tanks' own; a stream without one still writes no column."""
+    model = load_model("asm1")
+    plain = _stream(model, model.time_unit)
+    warm = dataclasses.replace(plain, T=jnp.asarray([283.15, 285.0]))
+    path = tmp_path / "stream.csv"
+    warm.to_csv(path, units_in_columns=units_in_columns)
+    back = read_influent_csv(path, model)
+    np.testing.assert_array_equal(back.T, warm.T)
+    np.testing.assert_array_equal(back.C, warm.C)
+    assert warm.to_dataframe().attrs["units"]["T"] == "K"
+    plain.to_csv(path)
+    assert read_influent_csv(path, model).T is None

@@ -1,0 +1,10 @@
+model: wats_sewer
+source: "Nielsen et al. (2004), Water Sci. Technol. 50(4), 185-192, Table 4"
+wastewater: "Sewers at Frejlev and Aalborg East, Denmark: the low end of the chemical sulfide oxidation rates"
+temperature: {value: 20, units: degC}
+covers: partial
+notes:
+  - "The model's own values are the table's average."
+values:
+  k_h2sc: {value: 0.48, note: "0.02 per hour"}
+  k_hsc: {value: 6.0, note: "0.25 per hour"}

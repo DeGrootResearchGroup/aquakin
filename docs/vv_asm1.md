@@ -1,6 +1,7 @@
 # asm1
 
-**Verified** against the BSM1 and BSM2 benchmarks to their published precision.
+**Verified** against the BSM1 and BSM2 benchmarks to their published precision,
+and rate by rate against an independent simulator.
 **Validated in the literature** by full-scale calibrations judged sufficiently
 accurate for their purpose (Gernaey et al. 2004). **Compared here** with one
 of them, the Zele plant: the sludge production and mean effluent ammonium
@@ -20,7 +21,8 @@ ammonium.
 
 ## Verification
 
-Against the IWA benchmarks' published reference results, to the benchmarks'
+Rate by rate against an independent simulator (below), and against the IWA
+benchmarks' published reference results, to the benchmarks'
 own precision:
 
 - BSM1 (Alex et al. 2008): the open-loop dry-weather week's flow-weighted
@@ -34,7 +36,19 @@ own precision:
   clarifier) against independent transcriptions of their published equations,
   to rounding.
 
-No rate-by-rate check against Henze et al.'s matrix yet.
+### Against another simulator
+
+QSDsan (Li et al. 2022) is an independent open-source simulator that also
+implements this model. With the same constants and states, all eight process
+rates agree to round-off. The coefficients agree too, apart from two
+conventions of QSDsan: it uses the exact oxygen equivalents of nitrogen (32/7
+and 20/7) where aquakin has the 4.57 and 2.86 printed in the published matrix,
+and exact atomic weights where the matrix has 12 and 14. Both are sound
+readings of the model, and QSDsan has an option for the printed values. In BSM1 at steady state they move the nitrate by up to
+0.7 %; with the printed values in both, every state of the five tanks, the
+effluent and the return sludge agrees to 2 parts in a million. This compares
+two implementations, so it is verification; it says nothing about how well the
+model describes a plant.
 
 ## Validation
 
@@ -123,6 +137,11 @@ None.
 - Henze, M., Gujer, W., Mino, T. & van Loosdrecht, M. (2000). *Activated Sludge
   Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No.
   9.
+- Li, Y., Zhang, X., Morgan, V.L., Lohman, H.A.C., Rowles, L.S., Mittal, S.,
+  Kogler, A., Cusick, R.D., Tarpeh, W.A. & Guest, J.S. (2022). QSDsan: an
+  integrated platform for quantitative sustainable design of sanitation and
+  resource recovery systems. *Environ. Sci.: Water Res. Technol.* 8,
+  2289–2303. Compared: QSDsan 1.5.5 with EXPOsan 1.5.5.
 - Petersen, B., Gernaey, K., Henze, M. & Vanrolleghem, P.A. (2002). Evaluation
   of an ASM1 model calibration procedure on a municipal–industrial wastewater
   treatment plant. *J. Hydroinformatics* 4(1), 15–38.

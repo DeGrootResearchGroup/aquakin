@@ -51,6 +51,7 @@ from typing import Any
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.plant.influent import record_lab
 from aquakin.utils.units import conversion_factor
 
 # The ASM1 state names this module produces (the 13 ASM1 species).
@@ -347,8 +348,7 @@ def characterize_influent(
     feed = model.influent(
         characterize_lab(model, record.lab, record.fractions), Q=float(flow), T=T, base="zero"
     )
-    feed._aquakin_lab = record
-    return feed
+    return record_lab(feed, record)
 
 
 @dataclass(frozen=True)
@@ -577,7 +577,8 @@ def characterization_preview(
     dict
         ``{"model", "measured", "states", "fractions", "warnings"}``: the
         measurements and the states as ``{name: {"value", "unit"}}``, every
-        fraction's value (defaults included), and the warnings' messages.
+        fraction's value as the split used it (the defaults, and the model's own
+        nitrogen contents, included), and the warnings' messages.
 
     Raises
     ------
@@ -593,7 +594,7 @@ def characterization_preview(
         "states": {
             k: {"value": v, "unit": model.species_units.get(k, "")} for k, v in states.items()
         },
-        "fractions": dataclasses.asdict(lab_fractions(fractions)),
+        "fractions": dataclasses.asdict(model_fractions(model, fractions)),
         "warnings": [str(w.message) for w in caught],
     }
 

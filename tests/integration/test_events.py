@@ -652,3 +652,102 @@ def test_an_events_solve_at_another_start_scale_compiles_nothing(reference_one_m
         exact = scale * np.exp(-0.1 * np.asarray(t_eval))
         # rtol 1e-6 accumulates to ~4e-5 over the span (#1501's measure).
         np.testing.assert_allclose(sol.C_named("A"), exact, rtol=2e-4, atol=0)
+
+
+# --- one crossing, one firing (#1909) -----------------------------------------
+
+#: A falling through 0.5, as a downward and as an upward crossing.
+_FALLS = {-1: lambda t, y, a: y[0] - 0.5, 1: lambda t, y, a: 0.5 - y[0]}
+
+
+def _dose_B(t, y, a):
+    return y.at[1].add(10.0)
+
+
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_a_reset_that_leaves_the_condition_alone_fires_once(reactor, direction):
+    """A falls through 0.5 once and each solve doses 10 of B there. The next
+    segment starts at the located root, a round-off before or past the
+    threshold, and used to cross it again: the dose went in twice for one start
+    in ten, and the upward form mostly ended in the runaway error. Whether a
+    start did so is down to round-off, so many are tried."""
+    ev = Event(cond_fn=_FALLS[direction], direction=direction, apply=_dose_B)
+    for A0 in np.linspace(0.8, 3.0, 40):
+        sol = reactor.solve(jnp.array([A0, 0.0]), (0.0, 40.0), events=[ev])
+        assert [t for t, _ in sol.events_log] == [
+            pytest.approx(10.0 * np.log(A0 / 0.5), rel=1e-4)], A0
+        assert float(sol.C[-1, 1]) == pytest.approx(10.0 + A0 * (1 - np.exp(-4.0)), rel=1e-4), A0
+
+
+def test_a_plant_event_that_leaves_the_condition_alone_fires_once(cstr_plant):
+    """The same on a plant: the tank starts above its steady 0.5 in A and falls
+    through 0.6 once."""
+    ev = Event(cond_fn=lambda t, y, _: 0.6 - y[0], direction=1, apply=_dose_B)
+    for A0 in np.linspace(0.8, 3.0, 20):
+        sol = cstr_plant.solve((0.0, 30.0), y0=jnp.asarray([A0, 0.0]), events=[ev])
+        # A(t) = 0.5 + (A0 - 0.5) exp(-0.2 t).
+        assert [t for t, _ in sol.events_log] == [
+            pytest.approx(5.0 * np.log((A0 - 0.5) / 0.1), rel=1e-3)], A0
+
+
+def test_an_event_fires_again_on_each_new_crossing():
+    """Judged from just past its threshold after it fires, an event still sees
+    the condition come back and cross again. ``y = sin t`` rises through 0.5 at
+    pi/6 + 2 pi n, with a reset that counts the crossings in another entry."""
+    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, direction=1,
+               apply=lambda t, y, a: y.at[2].add(1.0))
+    res = solve_with_events(lambda t, y, a: jnp.array([y[1], -y[0], 0.0]),
+                            jnp.array([0.0, 1.0, 0.0]), None, t0=0.0, t1=20.0, t_eval=None,
+                            events=[ev], rtol=1e-9, atol=1e-11, max_segments=20)
+    np.testing.assert_allclose([t for t, _ in res.log],
+                               np.pi / 6 + 2 * np.pi * np.arange(4), rtol=1e-6)
+    assert float(res.ys[-1, 2]) == 4.0
+
+
+def test_a_fired_event_put_back_by_another_events_reset_fires_again(reactor):
+    """A falls to 0.5, which doses B only. A timed reset at t = 10 lifts A back
+    to 1, and the event fires at the next crossing too, at its own threshold."""
+    low = Event(cond_fn=_FALLS[-1], direction=-1, apply=_dose_B, name="low")
+    refill = Event(at_times=[10.0], apply=lambda t, y, a: y.at[0].set(1.0), name="refill")
+    sol = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 19.0), events=[low, refill])
+    assert [name for _, name in sol.events_log] == ["low", "refill", "low"]
+    np.testing.assert_allclose([t for t, _ in sol.events_log],
+                               [10 * np.log(2), 10.0, 10 + 10 * np.log(2)], rtol=1e-4)
+
+
+def test_a_fired_event_does_not_fire_again_with_the_next_event(reactor):
+    """An event whose reset left it at its threshold must not count as crossed
+    when another event stops the solve later (the driver looks for every event
+    that crossed since the segment's start)."""
+    dose = Event(cond_fn=_FALLS[-1], direction=-1, apply=_dose_B, name="dose")
+    end = Event(cond_fn=lambda t, y, a: y[0] - 0.3, direction=-1, terminal=True, name="end")
+    for A0 in np.linspace(0.8, 3.0, 20):
+        sol = reactor.solve(jnp.array([A0, 0.0]), (0.0, 40.0), events=[dose, end])
+        assert [name for _, name in sol.events_log] == ["dose", "end"], A0
+
+
+def test_a_reset_back_to_the_near_side_keeps_firing(reactor):
+    """A refill that lifts A to 1 each time it reaches 0.5 fires every ln 2 / k."""
+    ev = Event(cond_fn=_FALLS[-1], direction=-1, apply=lambda t, y, a: y.at[0].set(1.0))
+    sol = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 40.0), events=[ev])
+    np.testing.assert_allclose([t for t, _ in sol.events_log],
+                               10 * np.log(2) * np.arange(1, 6), rtol=1e-3)
+
+
+def test_a_reset_onto_the_threshold_acts_once_and_does_not_hold_the_state(reactor):
+    """As documented, an event is no limiter: clamping B to 0.5 as it rises
+    through it is one crossing, and B goes on to its unclamped value."""
+    ev = Event(cond_fn=lambda t, y, a: y[1] - 0.5, direction=1,
+               apply=lambda t, y, a: y.at[1].min(0.5))
+    sol = reactor.solve(jnp.array([2.0, 0.0]), (0.0, 40.0), events=[ev])
+    assert len(sol.events_log) == 1
+    assert float(sol.C[-1, 1]) == pytest.approx(2.0 * (1 - np.exp(-4.0)), rel=1e-4)
+
+
+def test_a_boolean_condition_beside_a_threshold_is_not_shifted(reactor):
+    """A boolean condition has no threshold to shift: one that stops the solve
+    works beside an event that fired before it."""
+    dose = Event(cond_fn=_FALLS[-1], direction=-1, apply=_dose_B, name="dose")
+    dosed = Event(cond_fn=lambda t, y, a: y[1] > 10.7, direction=1, terminal=True, name="dosed")
+    sol = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 40.0), events=[dose, dosed])
+    assert [name for _, name in sol.events_log] == ["dose", "dosed"]

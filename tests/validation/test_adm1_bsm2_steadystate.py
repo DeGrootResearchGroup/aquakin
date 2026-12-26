@@ -86,7 +86,7 @@ def digester_cstr_solution():
 @pytest.mark.validation
 def test_adm1_reproduces_bsm2_digester_steady_state(digester_cstr_solution):
     """The CSTR settles onto the published BSM2 steady state to within 0.5% on
-    every state (measured worst 0.19%, S_ac) and the biogas within 0.3%
+    every state (measured worst 0.11%, S_ac) and the biogas within 0.3%
     (measured 0.032%, S_gas_co2).
 
     The biochemical stoichiometry matches the official BSM2 ``adm1_ODE_bsm2.c``

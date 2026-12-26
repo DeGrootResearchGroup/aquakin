@@ -1,0 +1,11 @@
+started: '2026-12-25T05:04:31+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 019a2266352116dd46d0d229adc7458a66366a82d99dce7ade6547bb496b09dc
+spec_inputs:
+  model:../../decay.yaml: 0307df08253ec33bd7f23ec00001189f2356fe767c8b485e5a189bcda4613020
+study: 3e9ebee6eab544f290dfa7636e540529509da32d248173e319dac3aecd79961e
+finished: '2026-12-25T05:04:39+00:00'
+outcome: finished
+results:
+  results/design.yaml: 98cd3331fd0fad4f863724e79b0db0004a72adf4fe39c9d7a5c18fcc9bbae78b
+  results/index.yaml: 05b36eec23d1cb335c7904cc45ebb4493f409e20716cc3a1f4810f3e2dd0fc1d

@@ -1,0 +1,9 @@
+study:
+  kind: scenarios
+  streams:
+  - tank
+  scenarios:
+    fast:
+      decay.decay.k: 2.0
+    slow:
+      decay.decay.k: 0.5

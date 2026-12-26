@@ -44,6 +44,19 @@ def _value(adm1, vec, name, index):
     return float(vec[index[name]])
 
 
+@pytest.mark.parametrize(
+    ("parameter", "system", "typed_to"), [("pKa_IN", "nh", 1e-6), ("pKa_co2", "co3_1", 1e-4)]
+)
+def test_the_rates_pKa_is_the_ph_solvers(adm1, parameter, system, typed_to):
+    """The file repeats two of the pH solver's constants as parameters, so the
+    rates' free ammonia and dissolved CO2 follow the acid-base balance the pH
+    was solved with only while the two agree. Each may differ by half a unit of
+    the last decimal the file gives it."""
+    solver = -math.log10(float(equilibrium_constants(T_REF)[system]))
+    value = float(adm1.default_parameters()[adm1.param_index[parameter]])
+    assert value == pytest.approx(solver, abs=0.5 * typed_to)
+
+
 @pytest.mark.parametrize("T", [293.15, 308.15, 328.15])
 def test_free_ammonia_inhibition_uses_the_pKa_of_the_solved_pH(adm1, T):
     """Acetate uptake carries the free-ammonia inhibition

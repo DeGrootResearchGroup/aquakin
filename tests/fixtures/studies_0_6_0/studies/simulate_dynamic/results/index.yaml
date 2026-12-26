@@ -1,0 +1,59 @@
+kind: simulate
+time_unit: d
+csv: standard
+tables:
+  states/tank:
+    file: states/tank.csv
+    layout: trajectory
+    columns:
+    - tank.A
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      tank:
+      - A
+    units:
+      tank:
+        A: g/m³
+  streams:
+    file: streams.csv
+    layout: trajectory
+    columns:
+    - tank.Q
+    - tank.A
+    - tank.out.Q
+    - tank.out.A
+    - feed.Q
+    - feed.A
+    rows: 3
+    t:
+    - 0.0
+    - 1.0
+    groups:
+      tank:
+      - Q
+      - A
+      tank.out:
+      - Q
+      - A
+      feed:
+      - Q
+      - A
+    units:
+      tank:
+        Q: m³/d
+        A: g/m³
+      tank.out:
+        Q: m³/d
+        A: g/m³
+      feed:
+        Q: m³/d
+        A: g/m³
+files:
+- final_state.yaml
+- parameters.yaml
+- states/tank.csv
+- statistics.yaml
+- streams.csv

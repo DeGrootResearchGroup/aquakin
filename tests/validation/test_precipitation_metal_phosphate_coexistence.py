@@ -55,11 +55,6 @@ def equilibrium_model():
     return aquakin.load_model("precipitation_metal_phosphate_equilibrium")
 
 
-@pytest.fixture(scope="module")
-def bounded_model():
-    return aquakin.load_model("precipitation_metal_phosphate_bounded")
-
-
 def start_state(model):
     """Ferric and phosphate totals with both solids able to form; no aluminium."""
     return model.concentrations({"S_Fe3": FE_TOTAL, "S_PO4": P_TOTAL, "S_Al": 0.0})

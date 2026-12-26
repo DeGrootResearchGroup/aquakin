@@ -1,0 +1,11 @@
+values:
+  decay.k: 1.0
+transforms:
+  decay.k: none
+std:
+  decay.k: 0.04297102533001037
+criteria:
+  D: 6.294458439896745
+  A: 0.0018465090179123928
+  E: 541.562478330363
+  modified_E: 1.0

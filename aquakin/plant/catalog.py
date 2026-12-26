@@ -1856,6 +1856,7 @@ def _influent(args: dict, base_dir, clock: str | None):
             raise ValueError("an influent's fractions apply to its lab measurements; set lab")
         return _declared_clock(_influent_feed(args, base_dir, clock), args)
     from aquakin.plant.characterize import LabRecord, characterize_lab
+    from aquakin.plant.influent import record_lab
 
     if args.get("series") is not None or args.get("composition"):
         raise ValueError(
@@ -1871,8 +1872,7 @@ def _influent(args: dict, base_dir, clock: str | None):
     record = LabRecord(lab=dict(lab), fractions=dict(fractions or {}))
     composition = characterize_lab(args["model"], record.lab, record.fractions)
     feed = _influent_feed(args, base_dir, clock, composition)
-    feed._aquakin_lab = record
-    return _declared_clock(feed, args)
+    return _declared_clock(record_lab(feed, record), args)
 
 
 def _declared_clock(feed, args: dict):

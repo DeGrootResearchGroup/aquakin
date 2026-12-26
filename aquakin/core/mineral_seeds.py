@@ -9,8 +9,10 @@ nothing (every unlisted species at 0) uses :func:`seeded_solids` to keep it.
 
 from __future__ import annotations
 
+import weakref
 from typing import TYPE_CHECKING
 
+import jax
 import numpy as np
 
 if TYPE_CHECKING:
@@ -38,20 +40,61 @@ def seeded_solids(model: CompiledModel, consuming: str | None = None) -> tuple[s
         Species names, in the model's order; empty for a model without
         kinetic minerals.
     """
+    solids = set()
+    for row, produced in _self_precipitation(model):
+        if consuming is None or row[model.species_index[consuming]] < 0.0:
+            solids |= produced
+    return tuple(s for s in model.species if s in solids)
+
+
+def precipitation_use(model: CompiledModel, solid: str) -> dict[str, float]:
+    """What forming one unit of a seeded solid consumes, by species.
+
+    Parameters
+    ----------
+    model : CompiledModel
+    solid : str
+        One of :func:`seeded_solids`.
+
+    Returns
+    -------
+    dict of str to float
+        The amount of each species consumed, positive, in its own unit.
+    """
+    index = model.species_index
+    for row, produced in _self_precipitation(model):
+        if solid in produced:
+            made = row[index[solid]]
+            return {s: float(-row[i] / made) for s, i in index.items() if row[i] < 0.0}
+    raise ValueError(f"'{solid}' does not precipitate onto itself in model '{model.name}'")
+
+
+# ``id(model) -> (weak reference, its self-precipitating reactions)``. Every solve
+# asks, and evaluating a large model's stoichiometry takes about 0.1 s.
+_REACTIONS: dict[int, tuple[weakref.ref, list]] = {}
+
+
+def _self_precipitation(model: CompiledModel) -> list[tuple[np.ndarray, set[str]]]:
+    """Each reaction that precipitates a kinetic mineral onto itself, as its
+    stoichiometry (at the default parameters) and the solids it forms."""
+    known = _REACTIONS.get(id(model))
+    if known is not None and known[0]() is model:
+        return known[1]
     drivers = {
         f"R_{field[3:]}"
         for field in model.derived_fields
         if field.startswith("SI_") and f"R_{field[3:]}" in model.derived_fields
     }
-    if not drivers:
-        return ()
-    stoich = np.asarray(model.compute_stoich(model.default_parameters()))
-    index = model.species_index
-    solids = set()
-    for row, rate in zip(stoich, model.rate_asts, strict=True):
-        if drivers.isdisjoint(rate.condition_names()):
-            continue
-        if consuming is not None and not row[index[consuming]] < 0.0:
-            continue
-        solids |= {s for s in rate.species() if row[index[s]] > 0.0}
-    return tuple(s for s in model.species if s in solids)
+    reactions = []
+    if drivers:
+        # A model's first solve may run inside an outer trace.
+        with jax.ensure_compile_time_eval():
+            stoich = np.asarray(model.compute_stoich(model.default_parameters()))
+        index = model.species_index
+        for row, rate in zip(stoich, model.rate_asts, strict=True):
+            if not drivers.isdisjoint(rate.condition_names()):
+                produced = {s for s in rate.species() if row[index[s]] > 0.0}
+                reactions.append((row, produced))
+    key = id(model)
+    _REACTIONS[key] = (weakref.ref(model, lambda _: _REACTIONS.pop(key, None)), reactions)
+    return reactions
