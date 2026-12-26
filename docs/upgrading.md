@@ -137,6 +137,13 @@ BSM2's plant-wide figures hardly move: over seven dry days EQI goes from 5446.9 
 methane in the digester's headspace is now 1.6531 kg COD/m³, where the benchmark
 publishes 1.6535 and 0.6.0 gave 1.6635.
 
+An `IFASUnit` or `MBBRUnit` built without `biofilm_initial` starts its film at a
+biofilm's density, about eleven times what an `asm1` film held before. One tank
+with a 0.5 mm film of 8 layers goes from an effluent ammonia of 12.9 to 7.9 g N/m³.
+With 4 layers the same film no longer reaches a steady state (`converged` is
+`False`): use more layers, or give the film's own solids as `biofilm_initial`. For
+the earlier numbers, pass `biofilm_initial=model.default_concentrations()`.
+
 `sludge_metrics(substrate="BOD")` gives an F:M 2.6 times what it was, because it
 now uses raw sewage's BOD factor and not the effluent's.
 
