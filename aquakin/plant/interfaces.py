@@ -73,7 +73,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.plant.streams import FEED_T_SCALAR
-from aquakin.utils.units import conversion_factor
+from aquakin.utils.unit_convert import states_currency
+from aquakin.utils.units import conversion_factor, units_match
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -179,6 +180,73 @@ def _unit_scales(model, working_units: dict, side: str, owner: str):
     if np.all(scale == 1.0):
         return None
     return jnp.asarray(scale)
+
+
+def _carried_pairs(model, read, carried_as, owner: str) -> tuple[tuple[int, int], ...]:
+    """``(index, index of its pool)`` of each species of ``model`` that the
+    interface has no equation for and counts with one it has (``carried_as``).
+
+    Raises
+    ------
+    ValueError
+        If a species holding COD or nitrogen is neither in ``read`` nor in
+        ``carried_as`` (its mass would vanish at the interface), or if
+        ``carried_as`` names a species the model lacks, one the interface reads
+        already, or a pool that is not read or is in another unit.
+    """
+    carried_as = dict(carried_as or {})
+    index = model.species_index
+    for species, pool in carried_as.items():
+        if species not in index or species in read:
+            raise ValueError(
+                f"{owner}: carried_as names '{species}', which is not a species of model "
+                f"'{model.name}' that the interface leaves out"
+            )
+        if pool not in read:
+            raise ValueError(
+                f"{owner}: carried_as counts '{species}' with '{pool}', which the interface "
+                f"does not read; it reads {list(read)}"
+            )
+        units = model.species_units
+        if units_match(units.get(species, ""), units.get(pool, "")) is not True:
+            raise ValueError(
+                f"{owner}: carried_as counts '{species}' with '{pool}', but model "
+                f"'{model.name}' declares them in '{units.get(species, '')}' and "
+                f"'{units.get(pool, '')}'"
+            )
+    content = model.composition()
+    lost = [
+        s
+        for s in model.species
+        if s not in read
+        and s not in carried_as
+        and model.species_phases[s] != "gas"
+        and _holds_cod_or_nitrogen(
+            content.get(s) if content else None, model.species_units.get(s, "")
+        )
+    ]
+    if lost:
+        raise ValueError(
+            f"{owner}: model '{model.name}' has {lost}, which hold COD or nitrogen and have no "
+            f"equation in the interface, so their mass would vanish there. Say which of its "
+            f"species each is counted with, as carried_as={{'{lost[0]}': <species>}}, out of "
+            f"{list(read)}."
+        )
+    return tuple((index[a], index[b]) for a, b in carried_as.items())
+
+
+def _holds_cod_or_nitrogen(content: dict | None, units: str) -> bool:
+    """Whether a species holds COD or N, by its composition, else its unit."""
+    if content is not None:
+        return any(content.get(q) for q in ("COD", "N"))
+    return states_currency(units, "COD") or states_currency(units, "N")
+
+
+def _carry(C, pairs):
+    """``C`` with each carried species' concentration added to its pool's."""
+    for species, pool in pairs:
+        C = C.at[pool].add(C[species])
+    return C
 
 
 class _NitrogenContents(NamedTuple):
@@ -339,6 +407,8 @@ class ASM1toADM1:
     frlibac: float = 0.4  # lipid fraction of non-N biomass
     frxs_adm: float = 0.68  # anaerobically degradable fraction of biomass
     fdegrade_adm: float = 0.0  # AS XI/XP degradable in AD (BSM2: 0)
+    # {species the source model gained: the SOURCE_SPECIES it is counted with}
+    carried_as: dict[str, str] | None = None
 
     R: float = 0.083145
     T_base: float = 298.15
@@ -375,6 +445,9 @@ class ASM1toADM1:
         self._source_scale = _unit_scales(self.source_model, _ASM1_UNITS, "source", "ASM1toADM1")
         self._target_scale = _unit_scales(self.target_model, _ADM1_UNITS, "target", "ASM1toADM1")
         self._nitrogen = _NitrogenReader(self.source_model, self.target_model, "ASM1toADM1")
+        self._carried = _carried_pairs(
+            self.source_model, self.SOURCE_SPECIES, self.carried_as, "ASM1toADM1"
+        )
 
     def _remove_electron_acceptor_demand(self, c: dict, fnbac):
         """Strip the O2 + NO3 electron-acceptor COD demand hierarchically from the
@@ -544,6 +617,7 @@ class ASM1toADM1:
             ADM1 concentrations, in the units the target model declares.
         """
         n = self._nitrogen(asm_params=source_params, adm_params=target_params)
+        C_source = _carry(C_source, self._carried)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
@@ -640,6 +714,8 @@ class ADM1toASM1:
     fsni: float = 0.0  # gN/gCOD in SI (ASM1: 0)
     frxs_as: float = 0.79  # aerobically degradable fraction of AD biomass
     fdegrade_as: float = 0.0
+    # {species the source model gained: the SOURCE_SPECIES it is counted with}
+    carried_as: dict[str, str] | None = None
 
     R: float = 0.083145
     T_base: float = 298.15
@@ -670,6 +746,9 @@ class ADM1toASM1:
         self._source_scale = _unit_scales(self.source_model, _ADM1_UNITS, "source", "ADM1toASM1")
         self._target_scale = _unit_scales(self.target_model, _ASM1_UNITS, "target", "ADM1toASM1")
         self._nitrogen = _NitrogenReader(self.target_model, self.source_model, "ADM1toASM1")
+        self._carried = _carried_pairs(
+            self.source_model, self.SOURCE_SPECIES, self.carried_as, "ADM1toASM1"
+        )
 
     def translate_scalars(self, scalars: dict) -> dict:
         """The effluent's scalars on the water line: back at the temperature the
@@ -722,6 +801,7 @@ class ADM1toASM1:
             ASM1 concentrations, in the units the target model declares.
         """
         n = self._nitrogen(asm_params=target_params, adm_params=source_params)
+        C_source = _carry(C_source, self._carried)
         if self._source_scale is not None:
             C_source = C_source * self._source_scale
         si = self._si
