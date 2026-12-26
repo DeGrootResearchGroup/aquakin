@@ -22,15 +22,25 @@ from typing import TYPE_CHECKING
 
 from aquakin.core.hints import did_you_mean
 from aquakin.plant.errors import UnknownUnitError, WiringError, check_name
+from aquakin.plant.translators import (
+    IdentityTranslator,
+    ModelCheckedTranslator,
+    StateTranslator,
+    end_models,
+)
+from aquakin.utils.units import units_match
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Plant
 
 __all__ = [
     "check_port_names",
+    "connection_model_errors",
     "feed_endpoint",
+    "refuse_changed_models",
     "refuse_doubled",
     "remove_influent",
+    "translator_mismatch",
     "wiring_errors",
 ]
 
@@ -135,6 +145,118 @@ def wiring_errors(plant: Plant) -> list[str]:
     return [f"input port '{u}.{p}' is fed by {n} streams" for (u, p), n in fed.items() if n > 1] + [
         f"output port '{u}.{p}' feeds {n} units" for (u, p), n in consumed.items() if n > 1
     ]
+
+
+def _species_differ(one, other) -> tuple | None:
+    """Where two models' concentrations cannot be read as each other's.
+
+    ``(None, name, name)`` for two species lists, ``(species, unit, unit)`` for
+    the first species in two units, ``None`` when they agree (or one is absent).
+    """
+    if one is None or other is None or one is other:
+        return None
+    if list(one.species) != list(other.species):
+        return None, one.name, other.name
+    for species in one.species:
+        units = one.species_units.get(species, ""), other.species_units.get(species, "")
+        if units_match(*units) is False:
+            return species, *units
+    return None
+
+
+def _ends_disagree(source, target) -> str | None:
+    """Why a stream cannot pass from ``source`` to ``target`` as it is."""
+    differs = _species_differ(source, target)
+    if differs is None:
+        return None
+    species, sent, read = differs
+    what = (
+        f"its two ends run '{sent}' and '{read}', which list different species"
+        if species is None
+        else f"'{species}' leaves in '{sent}' and is read in '{read}'"
+    )
+    return (
+        f"{what}, and the stream is passed on as it is. A model was changed after they were "
+        "connected: give both ends the changed copy (an influent is made again from it)."
+    )
+
+
+def translator_mismatch(translator, source_model, target_model) -> str | None:
+    """Why ``translator`` cannot connect ``source_model`` to ``target_model``.
+
+    A translator reads and writes species by index, converts from the units its
+    models declare and may read contents from their parameters
+    (:class:`~aquakin.plant.translators.ModelCheckedTranslator`). A model with
+    another species list, with a species in another unit or without a content it
+    needs would be read wrong, silently.
+
+    Returns
+    -------
+    str or None
+        ``None`` when it can: another *instance* with the same species and
+        units, whatever its parameters' values, is one it can read.
+    """
+    if not isinstance(translator, StateTranslator):
+        return None  # it does not say which models it was built for
+    for side, built_for, model in (
+        ("source", translator.source_model, source_model),
+        ("target", translator.target_model, target_model),
+    ):
+        differs = _species_differ(built_for, model)
+        if differs is None:
+            continue
+        species, built, used = differs
+        if species is None:
+            return (
+                f"the translator's {side} model is '{built}', but the {side} of this "
+                f"connection uses model '{used}' with a different species list. Build the "
+                "translator with the models it connects."
+            )
+        return (
+            f"the translator was built for a {side} model declaring '{species}' in "
+            f"'{built}', but the {side} of this connection declares it in '{used}'. "
+            "Build the translator with the models it connects."
+        )
+    if source_model is None or target_model is None:
+        return None
+    if isinstance(translator, ModelCheckedTranslator):
+        return translator.models_problem(source_model, target_model)
+    return None
+
+
+def connection_model_errors(plant: Plant) -> list[str]:
+    """The connections whose models no longer fit, as messages.
+
+    :meth:`~aquakin.plant.plant.Plant.connect` checks the models a connection
+    is made between. A changed copy assigned to a unit afterwards can have other
+    units or species, which its translator would not see; nor would a stream
+    passed on as it is, whose two ends then disagree.
+    """
+    problems = []
+    for conn in plant.connections:
+        source, target = end_models(plant, conn)
+        if isinstance(conn.translator, IdentityTranslator):
+            problem = _ends_disagree(source, target)
+        else:
+            problem = translator_mismatch(conn.translator, source, target)
+        if problem:
+            problems.append(
+                f"Connection {_feeder(conn)} -> {conn.to_unit}.{conn.to_port}: {problem}"
+            )
+    return problems
+
+
+def refuse_changed_models(plant: Plant) -> None:
+    """Refuse a solve over a connection whose models no longer fit.
+
+    Raises
+    ------
+    WiringError
+        The first of :func:`connection_model_errors`.
+    """
+    problems = connection_model_errors(plant)
+    if problems:
+        raise WiringError(problems[0])
 
 
 def remove_influent(self: Plant, name: str) -> None:

@@ -78,6 +78,19 @@ class ParameterizedTranslator(Protocol):
 
 
 @runtime_checkable
+class ModelCheckedTranslator(Protocol):
+    """A translator that can say whether it can read the models at its ends.
+
+    A plant asks it before a solve, since a unit's model can be replaced after
+    the connection was made.
+    """
+
+    def models_problem(self, source_model, target_model) -> str | None:
+        """Why it cannot connect these two models, or ``None`` when it can."""
+        ...
+
+
+@runtime_checkable
 class ScalarTranslator(Protocol):
     """A translator that also maps a stream's side-channel scalars.
 

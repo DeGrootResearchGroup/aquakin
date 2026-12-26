@@ -15,7 +15,9 @@ import yaml
 from aquakin.plant import CSTRUnit, Plant, translators
 from aquakin.plant.balance import _content_by_model
 from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.errors import WiringError
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+from aquakin.plant.wiring import translator_mismatch
 from aquakin.schema.loader import load_model_from_file, shipped_model_data
 from aquakin.utils.composition import canonical_content
 
@@ -112,13 +114,7 @@ def test_a_content_the_copy_does_not_have_keeps_the_interface_s_own(asm1, adm1):
     """``i_XP`` left out of the units' model (and so of the reactions that read
     it): the other contents are the copy's, that one the model's the interface
     was built with."""
-    kept = [p for p in asm1.parameters if p != "i_XP"]
-    copy = dataclasses.replace(
-        asm1, parameters=kept, param_index={p: i for i, p in enumerate(kept)},
-        _default_parameters=jnp.asarray(
-            [asm1.default_parameters()[asm1.param_index[p]] for p in kept]
-        ),
-    )  # fmt: skip
+    copy = _without(asm1, "i_XP")
     own = asm1.default_parameters()
     run = copy.default_parameters().at[copy.param_index["i_XB"]].set(EDITED)
     want = own.at[asm1.param_index["i_XB"]].set(EDITED)
@@ -259,3 +255,91 @@ def test_the_gradient_reaches_the_copy_s_nitrogen_content(tmp_path, asm1, adm1):
     difference = (fed(EDITED + step) - fed(EDITED - step)) / (2.0 * step)
     assert float(jax.grad(fed)(EDITED)) == pytest.approx(float(difference), rel=1e-6)
     assert float(difference) > 1.0
+
+
+# ----- a copy the plant's connections cannot read ----------------------------
+
+
+def _molar(model):
+    return dataclasses.replace(model, parameter_units={**model.parameter_units, "i_XB": "mol/m3"})
+
+
+def _without(model, parameter):
+    kept = [p for p in model.parameters if p != parameter]
+    values = jnp.asarray([model.default_parameters()[model.param_index[p]] for p in kept])
+    index = {p: i for i, p in enumerate(kept)}
+    return dataclasses.replace(
+        model, name="without", parameters=kept, param_index=index, _default_parameters=values
+    )
+
+
+def test_a_copy_in_other_units_is_refused_before_a_solve(asm1, adm1, asm1_kg):
+    """The interface would read kg as g. ``connect`` refuses the same models."""
+    plant = _assign(_line(asm1, adm1), asm1=asm1_kg)
+    report = plant.check()
+    assert not report.ok and len(report.wiring_errors) == 3  # the feed, and each interface
+    assert "influent 'feed' -> sludge.in" in report.wiring_errors[0]
+    for solve in (
+        lambda: plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1])),
+        lambda: plant.steady_state(),
+    ):
+        with pytest.raises(WiringError, match=r"'SI' leaves in 'g_COD/m³' and is read in 'kgCOD/m3'"):
+            solve()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [(lambda m: _without(m, "i_XB"), "has no parameter 'i_XB'"), (_molar, "'i_XB' in 'mol/m3'")],
+)
+def test_a_copy_without_a_content_the_interface_reads_is_refused(asm1, adm1, change, message):
+    plant = _assign(_line(asm1, adm1), asm1=change(asm1))
+    problems = plant.check().wiring_errors
+    assert len(problems) == 2 and all(message in p for p in problems)
+    with pytest.raises(WiringError, match=message):
+        plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.1]))
+
+
+def test_units_changed_at_both_ends_of_a_plain_connection_are_accepted(asm1, asm1_kg):
+    """A stream passed on as it is needs only that its two ends agree."""
+    plant = Plant("two", time_unit="d")
+    plant.add_unit(CSTRUnit("first", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("second", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    plant.connect("first", "second")
+    plant.units["first"].model = plant.units["second"].model = asm1_kg
+    (problem,) = plant.check().wiring_errors  # only the feed, still in grams
+    assert "influent 'feed'" in problem and "made again from it" in problem
+    plant.influents["feed"] = asm1_kg.influent(SLUDGE, Q=170.0, T=293.15)
+    assert plant.check().wiring_errors == []  # as the message advises
+
+
+def test_a_copy_with_another_species_is_refused(asm1, adm1):
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    plant.units["tank"].model = adm1
+    (problem,) = plant.check().wiring_errors
+    assert "run 'asm1' and 'adm1', which list different species" in problem
+
+
+@pytest.mark.parametrize(
+    ("end", "message"),
+    [
+        ("species", r"translator's source model is 'adm1', but the source .* uses model 'asm1'"),
+        ("units", r"for a source model declaring 'SI' in 'kgCOD/m3', but .* declares it in 'g_COD"),
+    ],
+)
+def test_connect_refuses_a_translator_built_for_other_models(asm1, asm1_kg, adm1, end, message):
+    """The same check, by the same function, when the connection is made."""
+    built = ADM1toASM1(adm1, asm1) if end == "species" else ASM1toADM1(asm1_kg, adm1)
+    plant = Plant("line", time_unit="d")
+    plant.add_unit(CSTRUnit("sludge", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("next", adm1, 10.0, ["in"], conditions={"T": 308.15}))
+    with pytest.raises(WiringError, match=message):
+        plant.connect("sludge", "next", translator=built)
+
+
+def test_a_tap_with_no_model_needs_no_match(asm1, adm1):
+    """A connection into a unit without a model has nothing to disagree with."""
+    assert translator_mismatch(ASM1toADM1(asm1, adm1), asm1, None) is None
+    assert translator_mismatch(object(), asm1, adm1) is None

@@ -12,7 +12,7 @@ from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
-from aquakin.plant.wiring import is_tap, wiring_errors
+from aquakin.plant.wiring import connection_model_errors, is_tap, wiring_errors
 
 
 def check(
@@ -79,7 +79,7 @@ def check(
         dangling_outputs=dangling,
         recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
         unit_issues=self.check_units().issues,
-        wiring_errors=wiring_errors(self),
+        wiring_errors=wiring_errors(self) + connection_model_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
         warnings=solids_warnings(self),
