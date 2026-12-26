@@ -175,6 +175,12 @@ def second_order():
 
 
 @pytest.fixture(scope="session")
+def chemostat_kg():
+    """The Monod chemostat model with concentrations in kg/m3, loaded once."""
+    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
+
+
+@pytest.fixture(scope="session")
 def math_functions_model():
     """The fixture model exercising exp / log / sqrt / min together, once per
     session. Do not mutate it."""

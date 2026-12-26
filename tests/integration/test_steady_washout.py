@@ -15,9 +15,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import aquakin
 from aquakin.integrate.steady import ptc_forward, solve_steady_state
-from tests.conftest import FIXTURES
+from tests.helpers import chemostat_plant
 
 D, S0, MUMAX, KS, Y = 0.5, 100.0, 2.0, 10.0, 0.5  # g/m3 and 1/d
 S_STAR = KS * D / (MUMAX - D)  # 3.333 g/m3
@@ -173,26 +172,12 @@ def test_continuation_default_floor_is_relative_for_a_small_state():
     assert abs(float(absolute.state[0]) / root(1e-6) - 1.0) > 0.05
 
 
-@pytest.fixture(scope="module")
-def chemostat_kg():
-    """The Monod chemostat model with concentrations in kg/m3."""
-    return aquakin.load_model_from_file(FIXTURES / "monod_chemostat_kg.yaml")
-
-
 @pytest.mark.parametrize("x0", [10.0, 0.01])
 def test_plant_chemostat_in_kg_m3_reaches_its_operating_point(chemostat_kg, x0):
     """``Plant.steady_state`` of a 100 m3 tank fed 50 m3/d (D = 0.5 /d) of
     S = 0.1 kg/m3, from a seeded biomass of 10 and 0.01 g/m3, reaches the
     operating point by PTC itself (it returned washout as converged)."""
-    from aquakin.plant import CSTRUnit, Plant
-    from aquakin.plant.influent import InfluentSeries
-
-    plant = Plant("chemostat", time_unit="d")
-    plant.add_unit(CSTRUnit(name="tank", model=chemostat_kg, volume=100.0,
-                            input_port_names=["inlet"], conditions={"T": 293.15}))
-    plant.add_influent("feed", InfluentSeries(
-        t=jnp.asarray([0.0, 100.0]), Q=jnp.asarray([50.0, 50.0]),
-        C=jnp.asarray([[0.1, 0.0], [0.1, 0.0]]), model=chemostat_kg), to="tank.inlet")
+    plant = chemostat_plant(chemostat_kg, 0.1)
     ss = plant.steady_state(y0=jnp.asarray([0.1, x0 * 1e-3]))
     assert bool(ss.converged)
     assert ss.method == "ptc"

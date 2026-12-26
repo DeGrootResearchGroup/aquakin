@@ -94,6 +94,23 @@ def single_cstr_plant(net):
     return plant
 
 
+def chemostat_plant(model, S0):
+    """A 100 m3 tank of ``model`` (S, X: the ``chemostat_kg`` fixture) fed
+    50 m3/d of ``S0`` kg/m3 of S and no biomass, so at D = 0.5 1/d."""
+    plant = Plant("chemostat", time_unit="d")
+    plant.add_unit(
+        CSTRUnit(
+            name="tank",
+            model=model,
+            volume=100.0,
+            input_port_names=["inlet"],
+            conditions={"T": 293.15},
+        )
+    )
+    plant.add_influent("feed", constant_feed(model, Q=50.0, C=(S0, 0.0)), to="tank.inlet")
+    return plant
+
+
 def count_calls(monkeypatch, owner, name):
     """Count every call to the method ``owner.name`` from now on (restored by
     ``monkeypatch``); returns the list each call's arguments are appended to.
