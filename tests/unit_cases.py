@@ -451,7 +451,7 @@ def plant_steady_state(s):
 @case("Plant.solve_sensitivity", plant=True)
 def plant_sensitivity(s):
     _t, _y, S = _tank(s).solve_sensitivity(
-        _plant_params(s), _names(s), settings=PlantSensitivitySettings(rtol=1e-9, atol=1e-10),
+        _plant_params(s), _names(s), settings=PlantSensitivitySettings(**_SOLVE),
         **_window(s), **s.in_unit)
     return {"S": np.asarray(S) / s.native_per_day}
 
@@ -490,7 +490,7 @@ def plant_fit(s):
 
 @case("plant_fisher_information", "plant_rank_sensor_sets", plant=True)
 def plant_information(s):
-    kw = dict(params=_plant_params(s), **s.in_unit)
+    kw = dict(params=_plant_params(s), sensitivity_options=dict(_SOLVE), **s.in_unit)
     fim = plant_fisher_information(_tank(s), TANK, s.plant_times(DAYS), _names(s),
                                    sigma=np.array(SIGMA), **kw)
     sets = [SensorSet([PlantObservable("tank.out", (sp,))], sigma=v, name=sp)
@@ -517,8 +517,8 @@ def _ranges(s):
 def plant_screens(s):
     window = dict(t_span=(0.0, float(s.plant_native(1.5))), t_eval=jnp.asarray(s.plant_native(DAYS)))
     kw = dict(wrt=_names(s), n_samples=8, seed=1)
-    moving = _tank(s).dynamic_dgsm(_ranges(s), output_fn=lambda sol: _outlet(sol)[-1:], **window, **kw)
-    steady = _tank(s).steady_state_dgsm(_ranges(s), output_fn=lambda y: y[:1], tol=1e-10, **kw)
+    moving = _tank(s).dynamic_dgsm(_ranges(s), output_fn=lambda sol: _outlet(sol)[-1:], **window, **_SOLVE, **kw)
+    steady = _tank(s).steady_state_dgsm(_ranges(s), output_fn=lambda y: y[:1], tol=1e-12, **kw)
     return {"moving": moving.sobol_total_bound, "steady": steady.sobol_total_bound}
 
 
@@ -537,7 +537,7 @@ def storage_volume(s):
     _feed_to(clock, p, clock.model, "sbr.feed", 60.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
     days = np.linspace(0.0, 1.2, 25)
     sol = p.solve((0.0, float(s.plant_times(1.2))), t_eval=jnp.asarray(s.plant_times(days)),
-                  rtol=1e-9, **s.in_unit)
+                  rtol=1e-10, **s.in_unit)
     r = storage_report(p, sol, "sbr")
     flows = {k: getattr(r, k) * s.plant_per_day for k in ("inflow", "draw", "overflow", "shortfall")}
     return {"level": r.level, "t": np.asarray(r.t) / s.plant_per_day, **flows,
@@ -715,8 +715,10 @@ def chart(s):
     """The numbers a chart draws, converted by the units it labels them with."""
     spec = stream_chart(_sludge_run(s), "effluent", "Q")
     line = spec.series[0]
+    ammonia = stream_chart(_sludge_run(s), "effluent", "SNH").series[0]
     return {"t": np.asarray(line.x) * conversion_factor(spec.x.unit, "d"),
             "Q": np.asarray(line.y) * conversion_factor(line.unit, "m3/d"),
+            "SNH": ammonia.y, "SNH unit": ammonia.unit,
             "axis and hover text agree": spec.y.unit == line.unit}
 
 
@@ -765,6 +767,7 @@ def _study(s, name, /, **settings) -> Path:
         np.savetxt(folder / "data.csv", rows, delimiter=",", header=head, comments="")
     if s.call_unit is not None and settings["kind"] != "simulate":
         settings["time_unit"] = s.call_unit
+    settings["integrator"] = dict(_SOLVE)
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}), encoding="utf-8")
     assert run_study(folder).state == "fresh"
     return folder / "results"
@@ -831,7 +834,8 @@ def study_reactor(s):
     folder.mkdir()
     np.savetxt(folder / "run.csv", np.column_stack([s.times(DAYS), _data()]), delimiter=",",
                header="t,S,NH", comments="")
-    settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": T_RUN}},
+    settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": T_RUN},
+                                                     "integrator": dict(_SOLVE)},
                     experiments=[{"data": "run.csv", "initial": dict(zip(s.model.species, START, strict=True))}],
                     observed=OBSERVED, free=FREE, sigma=list(SIGMA), laplace=True, use_priors=False,
                     parameters=dict(zip(FREE, (float(s.rate(1.5)), float(s.rate(0.3))), strict=True)),
