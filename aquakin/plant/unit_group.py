@@ -166,7 +166,7 @@ def refuse_lost_group_edits(plant: Plant) -> None:
             f"'{name}' was changed after it was added to the plant ({', '.join(edited)}), which "
             f"solves and saves the units it was added as: {', '.join(placed.members)}. Change "
             f"those (plant.units['{placed.members[0]}']) and undo the change of '{name}', or build "
-            "the plant with the changed tank."
+            "the plant with the changed tank. To prepare another plant, give it a tank of its own."
         )
 
 
