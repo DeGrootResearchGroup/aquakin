@@ -21,6 +21,7 @@ from pathlib import Path
 
 from aquakin.core.charts import Axis, ChartSpec, Reference, Series, to_svg
 from aquakin.core.charts.svg import MAX_POINTS
+from aquakin.integrate.calibration.noise import PROFILE_RISE_95
 from aquakin.integrate.charts import fit_chart, histogram_chart, profile_chart
 from aquakin.plant.charts import (
     SERIES_TABLES,
@@ -51,7 +52,7 @@ __all__ = [
 
 #: A profile's threshold when its summary does not record one: the rise of the
 #: loss that bounds a 95 % interval of one parameter (half the chi-square 3.84).
-_PROFILE_THRESHOLD = 1.92
+_PROFILE_THRESHOLD = PROFILE_RISE_95
 
 
 def _series_table(path, index: dict, streams, channels, t=None, scenario=None) -> dict:

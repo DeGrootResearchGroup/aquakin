@@ -92,6 +92,9 @@ None.
 
 ## Limits
 
+- **No temperature dependence.** Each rate constant is the value its cited paper
+  gives, used at every temperature: the model has no `T` condition and refuses
+  one.
 - No direct photolysis of the target.
 - Validated in laboratory reactors only; at full scale only the H₂O₂
   consumption is compared, and it misses.

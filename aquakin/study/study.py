@@ -42,6 +42,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ValidationError, field_validator
 
+from aquakin.integrate.calibration.noise import PROFILE_RISE_95
 from aquakin.integrate.calibration.problem import default_t_span
 from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
@@ -169,6 +170,7 @@ from aquakin.utils.result_files import (
     write_trajectory,
     write_yaml,
 )
+from aquakin.utils.run_warnings import collect_warnings, warning_text
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -380,7 +382,8 @@ class _Study(BaseModel):
     # profile
     profile: str | None = None
     grid: _Grid | list[float] | None = None
-    delta: float = 1.92
+    # The rise that bounds the interval; left out, the 95 % one of the fit.
+    delta: float | None = None
     # rank
     candidates: list[_Candidate] = []
     base: _Candidate | None = None
@@ -711,8 +714,7 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where} has no 'study:' section")
     settings = data["study"]
     if isinstance(settings, dict) and "use_priors" not in settings and takes_use_priors(settings):
-        # Written when the setting defaulted to on: it keeps the meaning it had.
-        settings = {**settings, "use_priors": LEGACY_USE_PRIORS}
+        settings = {**settings, "use_priors": _unstated_use_priors(folder)}
     try:
         study = _Study.model_validate(settings)
     except ValidationError as exc:
@@ -723,6 +725,23 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where}:\n  " + "\n  ".join(lines)) from None
     _check_kind(study, where)
     return study
+
+
+def _unstated_use_priors(folder: Path) -> bool:
+    """What a fitting study's file means when it has no ``use_priors``.
+
+    Off, unless the study was already run when the setting defaulted to on: it
+    then keeps the meaning its results have. Every run since records the value it
+    used, so a run record without one is from before, and a study run again keeps
+    what it had. A record that cannot be read was cut short by an older aquakin.
+    """
+    try:
+        run = _read_yaml(folder / RUN_FILE)
+    except StudyError:
+        return LEGACY_USE_PRIORS
+    if run is None:
+        return False
+    return bool(run.get("use_priors", LEGACY_USE_PRIORS))
 
 
 def _folder(path) -> Path:
@@ -751,6 +770,10 @@ def _study_fingerprint(folder: Path, study: _Study) -> str:
         given = block.get("integrator")
         if given is not None and given["reuse_jacobian"] is None:
             del given["reuse_jacobian"]  # likewise
+    if settings["delta"] is None and not (study.kind == "profile" and study.estimate_sigma):
+        # The default was 1.92, and still is where the noise is given: the results
+        # stay current. With an estimated noise the interval is another one.
+        settings["delta"] = PROFILE_RISE_95
     inputs: dict[str, Any] = {"study": settings}
     files = {"data": study.data}
     if study.initial_state not in ("default", "steady"):
@@ -822,6 +845,12 @@ class StudyStatus:
         started and its latest progress (see
         :func:`aquakin.study.running.run_state`). ``state`` is meanwhile that of
         the results the study had before the run.
+    warnings : list of dict or None
+        What the run that ``state`` describes warned about, each distinct
+        warning once: its ``"class"`` and ``"message"``, or, past ten messages
+        of one class, how many more were ``"left_out"``. Empty when it warned
+        about nothing; ``None`` when that was not recorded (a run by an aquakin
+        that did not yet, or no run).
     """
 
     state: str
@@ -829,6 +858,7 @@ class StudyStatus:
     reasons: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     running: dict | None = None
+    warnings: list[dict] | None = None
 
     @property
     def has_results(self) -> bool:
@@ -894,7 +924,7 @@ def check_study(path) -> StudyStatus:
         return StudyStatus("damaged", frozen is not None, [str(exc)], running=running)
     if run is None:
         return StudyStatus("not run", frozen is not None, running=running)
-    status = StudyStatus("fresh", frozen is not None, running=running)
+    status = StudyStatus("fresh", frozen is not None, running=running, warnings=run.get("warnings"))
     attempt = _read_yaml(folder / ATTEMPT_FILE)
     if attempt is not None:
         what = "was cancelled" if attempt.get("outcome") == "cancelled" else "failed"
@@ -902,6 +932,10 @@ def check_study(path) -> StudyStatus:
         status.notes.append(
             f"the last run, started {attempt.get('started')}, {what}{error}; these are the "
             f"results of the run before"
+        )
+        status.notes.extend(
+            f"the last run warned before it ended: {warning_text(w)}"
+            for w in attempt.get("warnings") or []
         )
     if run.get("aquakin") != aquakin_version():
         status.notes.append(
@@ -1024,7 +1058,12 @@ def _run_fisher(plant, folder: Path, study: _Study, params, y0, out: Path, progr
 def _observations(folder: Path, study: _Study, plant):
     """``(t, observations (n_t, n_channels), channel names)`` from the study's data
     table, in the units the plant's channels are in (a column whose header
-    states another is converted)."""
+    states another is converted). A temperature column whose values read as
+    Celsius, though its header does not say so, is refused."""
+    import numpy as np
+
+    from aquakin.core.temperature import refuse_temperature_on_other_scale
+
     assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
     names = [
         f"{o.stream}.{name}" for o in study.observables for name in channel_names(_channels(o))
@@ -1032,6 +1071,17 @@ def _observations(folder: Path, study: _Study, plant):
     t, observations = _read_observations(
         folder / study.data, names, "data", _data_units(study, plant)
     )
+    for j, name in enumerate(names):
+        if name.rpartition(".")[2] == "T":
+            column = observations[:, j]
+            try:
+                refuse_temperature_on_other_scale(
+                    column[np.isfinite(column)], "kelvin", what=f"column {name}"
+                )
+            except ValueError as exc:
+                raise StudyError(
+                    f"data: {exc} Or head the column '{name} [°C]', and it is converted."
+                ) from None
     return t, observations, names
 
 
@@ -1479,6 +1529,12 @@ def refuse_replacing_results(folder: Path, replace: bool) -> bool:
 
 def _run_held(folder: Path, replace: bool, progress) -> None:
     """:func:`run_study`'s run, once it holds the study's :class:`RunLock`."""
+    with collect_warnings() as raised:
+        _run_recorded(folder, replace, progress, raised)
+
+
+def _run_recorded(folder: Path, replace: bool, progress, raised: list[dict]) -> None:
+    """:func:`_run_held`'s run and its record, which keeps the warnings in ``raised``."""
     from aquakin.plant.spec import aquakin_version
 
     study = load_study(folder)
@@ -1491,6 +1547,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
         "spec_fingerprint": fingerprint,
         "spec_inputs": inputs,
         "study": _study_fingerprint(folder, study),
+        **({"use_priors": study.use_priors} if takes_use_priors(vars(study)) else {}),
     }
     # The run writes beside the results it would replace, which stay until it
     # succeeds: a run that fails, is cancelled or is killed loses nothing.
@@ -1513,6 +1570,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
             "finished": _now(),
             "outcome": "cancelled" if cancelled else "failed",
             "error": "cancelled" if cancelled else f"{type(exc).__name__}: {exc}",
+            "warnings": raised,
         }
         shutil.rmtree(partial, ignore_errors=True)
         if has_results:
@@ -1533,7 +1591,12 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
         shutil.rmtree(out)
     partial.rename(out)
     (folder / ATTEMPT_FILE).unlink(missing_ok=True)
-    record |= {"finished": _now(), "outcome": "finished", "results": digests}
+    record |= {
+        "finished": _now(),
+        "outcome": "finished",
+        "warnings": raised,
+        "results": digests,
+    }
     write_yaml(folder / RUN_FILE, record)
 
 

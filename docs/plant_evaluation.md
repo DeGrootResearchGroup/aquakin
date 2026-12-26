@@ -85,7 +85,8 @@ for note in ev.notes:
 The notes say what the plant could not give: ASM1 has no phosphorus, and this
 plant has no nitrate recycle to pump. The `window` leaves out the first week, in the plant's time unit, so the figures
 are those of a plant that has settled into its daily cycle. Over the window,
-`ev.effluent` holds each channel's **flow-weighted mean** and **load** (COD,
+`ev.effluent` holds each channel's **flow-weighted mean** and **load** (a flow's
+mean is its time average, and it has no load) (COD,
 BOD, TSS, TKN, NOx, TN and TP by default, where the model has them;
 `channels=` picks others, any channel a measured stream can give).
 `ev.energy` holds the aeration, pumping and mixing energy of the benchmark
@@ -200,7 +201,8 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
-keeps its `CostFactors` default; what each price and factor means is in
+keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
+charges the footprint, so it needs the `grid_factor` too; what each price and factor means is in
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
 figure under `units`, ready to write to a file or a table.

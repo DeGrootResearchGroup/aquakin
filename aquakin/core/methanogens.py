@@ -33,12 +33,17 @@ measurements are on issue #1851.
 from __future__ import annotations
 
 import warnings
+import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.populations import WASHED_OUT_FRACTION, Population
 from aquakin.core.positivity import limited_rates
+from aquakin.core.rate_inputs import check_rate_inputs
 from aquakin.core.tracing import is_traced
 from aquakin.utils.composition import composition_table
 
@@ -98,6 +103,9 @@ def has_methane_gas_phase(model) -> bool:
 def methane_producers(model) -> tuple[Population, ...]:
     """The declared populations whose growth forms methane in the liquid.
 
+    Found once per model object (:func:`_per_model`), as the check reads them
+    on every steady state.
+
     Parameters
     ----------
     model : CompiledModel
@@ -108,6 +116,11 @@ def methane_producers(model) -> tuple[Population, ...]:
         Each population a process forms (a positive coefficient on its
         biomass) while it forms a liquid methane species, in declaration order.
     """
+    return _per_model(model).producers
+
+
+def _find_producers(model) -> tuple[Population, ...]:
+    """As :func:`methane_producers`, found from the model."""
     liquid = [
         model.species_index[s]
         for s in methane_species(model)
@@ -158,6 +171,10 @@ class NotGrowing:
 def not_growing_producers(model, C, params, conditions, loc_idx=0) -> list[NotGrowing]:
     """The methane producers of ``model`` that are not growing at ``C``.
 
+    The rates are evaluated by one compiled program per model
+    (:func:`_per_model`), so a repeated check costs a call of it, not an
+    eager evaluation of the model's rates and pH solve.
+
     Parameters
     ----------
     model : CompiledModel
@@ -175,36 +192,148 @@ def not_growing_producers(model, C, params, conditions, loc_idx=0) -> list[NotGr
     list of NotGrowing
         One per producer below the size floor or :data:`GROWTH_TO_DECAY_FLOOR`.
     """
-    producers = methane_producers(model)
-    if not producers:
+    if not methane_producers(model):
         return []
-    C = np.asarray(C, dtype=float)
-    largest = max(C[model.species_index[p.biomass]] for p in model.populations)
-    stoich = model.compute_stoich(params)
-    rates = np.asarray(limited_rates(model, model.rates(C, params, conditions, loc_idx), stoich, C))
+    return _not_growing(model, _growth_at(model, C, params, conditions, loc_idx))
+
+
+@dataclass(frozen=True)
+class _Growth:
+    """What the check reads at a state, from one call of :func:`_growth_kernel`.
+
+    Attributes
+    ----------
+    amounts, growth, decay : numpy.ndarray
+        Each methane producer's biomass and the summed rates of the processes
+        forming and destroying it, in :func:`methane_producers` order.
+    largest : float
+        The largest declared biomass.
+    pH : float or None
+        As :func:`state_pH`.
+    """
+
+    amounts: np.ndarray
+    growth: np.ndarray
+    decay: np.ndarray
+    largest: float
+    pH: float | None
+
+
+def _not_growing(model, at: _Growth) -> list[NotGrowing]:
+    """The producers of ``model`` that ``at`` finds not growing."""
     found = []
-    for pop in producers:
-        b = model.species_index[pop.biomass]
-        if not C[b] > WASHED_OUT_FRACTION * largest:
-            found.append(NotGrowing(pop.name, pop.biomass, float(C[b]), None))
-            continue
-        flux = np.asarray(stoich)[:, b] * rates
-        growth, decay = flux[flux > 0.0].sum(), -flux[flux < 0.0].sum()
-        if growth < GROWTH_TO_DECAY_FLOOR * decay:
-            found.append(NotGrowing(pop.name, pop.biomass, float(C[b]), float(growth / decay)))
+    for i, pop in enumerate(methane_producers(model)):
+        amount, growth, decay = float(at.amounts[i]), at.growth[i], at.decay[i]
+        if not amount > WASHED_OUT_FRACTION * at.largest:
+            found.append(NotGrowing(pop.name, pop.biomass, amount, None))
+        elif growth < GROWTH_TO_DECAY_FLOOR * decay:
+            found.append(NotGrowing(pop.name, pop.biomass, amount, float(growth / decay)))
     return found
+
+
+def _growth_at(model, C, params, conditions, loc_idx) -> _Growth:
+    """Evaluate :func:`_growth_kernel` of ``model`` at a concrete point."""
+    C = jnp.asarray(C, dtype=float)
+    check_rate_inputs(model, C, params, conditions, loc_idx)
+    amounts, growth, decay, largest, pH = _per_model(model).kernel(C, params, conditions, loc_idx)
+    return _Growth(
+        np.asarray(amounts),
+        np.asarray(growth),
+        np.asarray(decay),
+        float(largest),
+        None if pH is None else float(pH),
+    )
+
+
+@dataclass(frozen=True)
+class _ModelCheck:
+    """What the check needs of one model: its methane producers and the
+    compiled program that reads their growth (:func:`_growth_kernel`)."""
+
+    producers: tuple[Population, ...]
+    kernel: Callable
+
+
+# ``id(model) -> (weakref to the model, _ModelCheck)``; an entry is dropped
+# when its model is collected, so an ``id`` is never reused for another model.
+_PER_MODEL: dict[int, tuple[weakref.ref, _ModelCheck]] = {}
+
+
+def _per_model(model) -> _ModelCheck:
+    """The :class:`_ModelCheck` of ``model``, built on its first use.
+
+    Kept per model object, as the solver caches key a model by identity (a
+    ``CompiledModel`` is not changed after it is first solved). Everything a
+    plant edit can change (the state, parameters, conditions and location) is
+    an argument of the kernel, so an edited plant is checked as edited without
+    a new compile.
+    """
+    entry = _PER_MODEL.get(id(model))
+    if entry is not None:
+        return entry[1]
+    producers = _find_producers(model)
+    check = _ModelCheck(producers, jax.jit(_growth_kernel(model, producers)))
+    key = id(model)
+    _PER_MODEL[key] = (weakref.ref(model, lambda _ref: _PER_MODEL.pop(key, None)), check)
+    return check
+
+
+def _growth_kernel(model, producers) -> Callable:
+    """The function the check compiles for ``model``.
+
+    Parameters
+    ----------
+    model : CompiledModel
+    producers : tuple of Population
+        Its methane producers (:func:`methane_producers`).
+
+    Returns
+    -------
+    callable
+        ``kernel(C, params, conditions, loc_idx) -> (amounts, growth, decay,
+        largest, pH)``: as the fields of :class:`_Growth`, as arrays.
+    """
+    biomass = np.asarray([model.species_index[p.biomass] for p in producers], dtype=int)
+    every_biomass = np.asarray(
+        [model.species_index[p.biomass] for p in model.populations], dtype=int
+    )
+
+    # The kernel reaches the model through a weak reference, so the cache
+    # entry holding it does not keep the model alive: the model is called
+    # only while a check of it runs.
+    ref = weakref.ref(model)
+
+    def kernel(C, params, conditions, loc_idx):
+        live = ref()
+        assert live is not None, "a model is checked only while it is alive"
+        stoich = live.compute_stoich(params)
+        rates = limited_rates(live, live.rates(C, params, conditions, loc_idx), stoich, C)
+        flux = stoich[:, biomass] * rates[:, None]
+        growth = jnp.where(flux > 0.0, flux, 0.0).sum(axis=0)
+        decay = -jnp.where(flux < 0.0, flux, 0.0).sum(axis=0)
+        pH = _pH(live, C, params, conditions, loc_idx)
+        return C[biomass], growth, decay, C[every_biomass].max(), pH
+
+    return kernel
+
+
+def _pH(model, C, params, conditions, loc_idx):
+    """The pH the rates of ``model`` see at ``C`` (traceable); ``None`` when
+    the model neither derives one nor is given one as a condition."""
+    fn = model.derived_condition_fn
+    derived = fn(C, params, conditions, loc_idx) if fn is not None else {}
+    if "pH" in derived:
+        return jnp.ravel(jnp.asarray(derived["pH"]))[0]
+    if "pH" in conditions:
+        return jnp.ravel(jnp.asarray(conditions["pH"]))[loc_idx]
+    return None
 
 
 def state_pH(model, C, params, conditions, loc_idx=0) -> float | None:
     """The pH the rates of ``model`` see at ``C``: derived from the state where
     the model computes it, else its ``pH`` condition; ``None`` without either."""
-    fn = model.derived_condition_fn
-    derived = fn(C, params, conditions, loc_idx) if fn is not None else {}
-    if "pH" in derived:
-        return float(np.asarray(derived["pH"]).ravel()[0])
-    if "pH" in conditions:
-        return float(np.asarray(conditions["pH"]).ravel()[loc_idx])
-    return None
+    pH = _pH(model, C, params, conditions, loc_idx)
+    return None if pH is None else float(pH)
 
 
 def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
@@ -228,10 +357,12 @@ def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
         return
     parts = []
     for where, model, C, params, conditions, loc in places:
-        found = not_growing_producers(model, C, params, conditions, loc)
+        if not methane_producers(model):
+            continue
+        growth = _growth_at(model, C, params, conditions, loc)
+        found = _not_growing(model, growth)
         if found:
-            pH = state_pH(model, C, params, conditions, loc)
-            at = f"in {where}" + (f" (pH {pH:.2f})" if pH is not None else "")
+            at = f"in {where}" + (f" (pH {growth.pH:.2f})" if growth.pH is not None else "")
             parts.append(f"{at}, " + "; ".join(f.describe() for f in found))
     if not parts:
         return

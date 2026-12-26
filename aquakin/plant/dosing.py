@@ -308,6 +308,16 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             return ()
         return (dose_signal_name(self.controller_id()),)
 
+    def flow_signal_names(self) -> tuple[str, ...]:
+        """The signals the flow rule reads
+        (:class:`~aquakin.plant.units.SignalFlowUnit`)."""
+        return self.required_signals
+
+    def scheduled_setpoints(self) -> tuple[str, ...]:
+        """The flows that change during a solve: an expression of time, or a dose
+        on a signal (:class:`~aquakin.plant.units.ScheduledSetpointUnit`)."""
+        return (*super().scheduled_setpoints(), *self.required_signals)
+
     # ----- behaviour ------------------------------------------------------
     def dose_flow(self, signals: dict | None, params=None) -> jnp.ndarray:
         """The dose flow at one step: the fixed ``flow``, or the gain-scaled
@@ -362,18 +372,11 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         return {self.output_port: Stream(Q=q_out, C=c_out, model=self.model, scalars=s_in.scalars)}
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
-        """Output flow = inflow + dose flow. For a feedback or signal-driven dose
-        the actual flow is signal- (and so state-) dependent, so the linear flow solve
-        uses the nominal ``flow_offset`` here and the exact value is applied in
-        :meth:`compute_outputs` -- the same convention the concentration-dependent
-        separator flows use. Dosing is feed-forward and the dose is small relative
-        to the through-flow, so the nominal is a good seed."""
-        q_in = input_flows[self.input_port]
-        if self.flow is not None:
-            q_dose = self._setting("flow", params)
-        else:
-            q_dose = jnp.asarray(float(self.flow_offset))
-        return {self.output_port: q_in + q_dose}
+        """Output flow = inflow + dose flow, the dose :meth:`compute_outputs`
+        adds: a feedback or signal-driven one is read from the bus in ``ctx``.
+        It does not depend on the inflow, so the linear flow solve stays exact."""
+        q_dose = self.dose_flow(None if ctx is None else ctx.signals, params)
+        return {self.output_port: input_flows[self.input_port] + q_dose}
 
 
 def dose_flow_at(unit: ReagentDosingUnit, signals: dict | None, unit_params):

@@ -44,7 +44,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/core-precipitation.md` | `core/precipitation*.py`, `core/ion_pairs.py`, `core/mineral_seeds.py` | mineral precipitation, ion pairs |
 | `.claude/rules/integration.md` | `aquakin/integrate/**` | solvers, splitting, events, solve caching |
 | `.claude/rules/integration-calibrate.md` | calibration, Fisher, profile and design modules | `calibrate()` and what `Plant.calibrate` shares |
-| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py` | corrected standard deviations, degrees of freedom |
+| `.claude/rules/integration-uncertainty.md` | `integrate/calibration/noise.py`, `laplace.py`, `result.py`, `saved.py`, `integrate/profile.py` | corrected standard deviations, degrees of freedom, profile thresholds |
 | `.claude/rules/integration-sampling.md` | `integrate/calibration/sampling.py`, `plant/posterior.py` | `sample_posterior` |
 | `.claude/rules/integration-differentiation.md` | adjoint, sensitivity and solver-config modules | differentiating stiff models |
 | `.claude/rules/integration-transport.md` | `integrate/finite_volume.py`, `dispersed_flow.py`, `banded.py` | 1-D finite volumes, advection |
@@ -157,8 +157,9 @@ pytest docs -m slow -n 2 --dist loadfile  # the user-guide pages of whole-plant 
 ```
 
 The full fast tier runs at `-n 4` on a 4-core, 16 GB machine (a Claude Code
-cloud session included; about 29 min, peaking near 9 GB), because each worker
-drops its compiled programs after every test module (`tests/jit_maps.py`). If a
+cloud session included; about 87 min, peaking near 11.5 GB, measured
+2026-12-25 on 11,078 tests), because each worker drops its compiled programs
+and returns the freed heap after every test module (`tests/jit_maps.py`). If a
 worker is killed with no traceback, the machine ran out of memory: the memory
 watchdog, on in a cloud session, names the cause; use fewer workers.
 To reuse compiled programs between local runs, as CI does, point

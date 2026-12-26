@@ -169,8 +169,9 @@ def test_multiple_time_events_in_order():
 
 
 def test_runaway_state_event_raises():
-    # A reset that does not clear the threshold re-fires forever.
-    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, apply=lambda t, y, a: y)
+    # Each reset puts the state back a millionth below the threshold it rises
+    # through, so it crosses again and again without getting anywhere.
+    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, apply=lambda t, y, a: y - 1e-6)
     with pytest.raises(RuntimeError, match="max_segments"):
         solve_with_events(_const_rhs(1.0), jnp.array([0.0]), 1.0,
                           t0=0.0, t1=1.0, t_eval=None, events=[ev],
@@ -656,15 +657,16 @@ def test_an_events_solve_at_another_start_scale_compiles_nothing(reference_one_m
 
 # --- one crossing, one firing (#1909) -----------------------------------------
 
-#: A falling through 0.5, as a downward and as an upward crossing.
-_FALLS = {-1: lambda t, y, a: y[0] - 0.5, 1: lambda t, y, a: 0.5 - y[0]}
+#: A falling through 0.5, as a downward, an upward and an either-way crossing.
+_FALLS = {-1: lambda t, y, a: y[0] - 0.5, 1: lambda t, y, a: 0.5 - y[0],
+          0: lambda t, y, a: y[0] - 0.5}
 
 
 def _dose_B(t, y, a):
     return y.at[1].add(10.0)
 
 
-@pytest.mark.parametrize("direction", [-1, 1])
+@pytest.mark.parametrize("direction", [-1, 1, 0])
 def test_a_reset_that_leaves_the_condition_alone_fires_once(reactor, direction):
     """A falls through 0.5 once and each solve doses 10 of B there. The next
     segment starts at the located root, a round-off before or past the
@@ -742,6 +744,35 @@ def test_a_reset_onto_the_threshold_acts_once_and_does_not_hold_the_state(reacto
     sol = reactor.solve(jnp.array([2.0, 0.0]), (0.0, 40.0), events=[ev])
     assert len(sol.events_log) == 1
     assert float(sol.C[-1, 1]) == pytest.approx(2.0 * (1 - np.exp(-4.0)), rel=1e-4)
+
+
+def test_an_either_way_event_fires_at_each_crossing_up_and_down():
+    """``y = sin t`` crosses 0.5 upward at pi/6 and downward at 5 pi/6, every
+    turn; an event with no direction fires once at each."""
+    ev = Event(cond_fn=lambda t, y, a: y[0] - 0.5, apply=lambda t, y, a: y.at[2].add(1.0))
+    res = solve_with_events(lambda t, y, a: jnp.array([y[1], -y[0], 0.0]),
+                            jnp.array([0.0, 1.0, 0.0]), None, t0=0.0, t1=16.0, t_eval=None,
+                            events=[ev], rtol=1e-9, atol=1e-11, max_segments=20)
+    turns = 2 * np.pi * np.arange(3)
+    expected = np.sort(np.concatenate([turns + np.pi / 6, turns + 5 * np.pi / 6]))
+    np.testing.assert_allclose([t for t, _ in res.log], expected[expected < 16.0], rtol=1e-6)
+    assert float(res.ys[-1, 2]) == len(res.log)
+
+
+@pytest.mark.parametrize("rate", [1.0, -1.0])
+def test_leaving_the_threshold_it_starts_on_does_not_fire_an_either_way_event(rate):
+    """``y = rate sin t`` starts exactly on the threshold 0 and leaves it
+    upward or downward: the event fires at its next crossing, at pi, not at 0.
+    The second starts elsewhere and is put on its threshold by a timed reset."""
+    ev = Event(cond_fn=lambda t, y, a: y[0], apply=lambda t, y, a: y.at[2].add(1.0))
+    rhs = lambda t, y, a: jnp.array([y[1], -y[0], 0.0])
+    kw = dict(t0=0.0, t_eval=None, rtol=1e-9, atol=1e-11, max_segments=20)
+    res = solve_with_events(rhs, jnp.array([0.0, rate, 0.0]), None, t1=4.0, events=[ev], **kw)
+    np.testing.assert_allclose([t for t, _ in res.log], [np.pi], rtol=1e-6)
+    onto = Event(at_times=[1.0], apply=lambda t, y, a: jnp.array([0.0, rate, 0.0]), name="onto")
+    res = solve_with_events(rhs, jnp.array([1.0, 0.0, 0.0]), None, t1=5.0, events=[ev, onto], **kw)
+    assert [name for _, name in res.log] == ["onto", "event0"]
+    assert res.log[1][0] == pytest.approx(1.0 + np.pi, rel=1e-6)
 
 
 def test_a_boolean_condition_beside_a_threshold_is_not_shifted(reactor):

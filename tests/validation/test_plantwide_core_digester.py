@@ -16,16 +16,15 @@ Checked, each independently of any fitted value:
   digester makes no less methane. (Hydrolysis catalyzed by the heterotrophs
   alone made 113 against 1067 kg CH4/d here.)
 
-Not asserted, for the record: on this feed the core makes 1162 kg CH4/d
+Not asserted, for the record: on this feed the core makes 1163 kg CH4/d
 against ADM1's 1065 (+9.1%) and destroys 58.7% of the particulate COD against
 54.2%. Both are model results; the core's hydrolysis constants are ASM2d's
-and Siegrist et al.'s (2002), not fitted to ADM1. Its ammonium is 2065
-against ADM1's 1323 g N/m3, but the feed already accounts for 745 of the
-difference: the core's inerts and biomass carry less N than ASM1's (0.02 and
-0.07 g N/g COD against 0.06 and 0.08), so the translated feed holds 773 g N/m3
-of ammonium where ADM1's holds 28. Acetate is 142 against 89 g COD/m3, but
-the core lumps butyrate and valerate into acetate and propionate: total VFA
-is 160 against 133.
+and Siegrist et al.'s (2002), not fitted to ADM1. Its ammonium is 1768
+against ADM1's 1323 g N/m3, but the feed already accounts for 474 of it: the
+core's inerts and biomass carry less N than ASM1's (0.04 and 0.07 g N/g COD
+against 0.06 and 0.08), so the translated feed holds 502 g N/m3 of ammonium where
+ADM1's holds 28. Acetate is 119 against 89 g COD/m3, but the core lumps butyrate
+and valerate into acetate and propionate: total VFA is 137 against 133.
 
 About 30 s.
 """

@@ -39,9 +39,6 @@ the models.
 ```{figure} images/validation/precipitation_coexistence.png
 :alt: dissolved phosphate against pH on the coexistence line, three precipitation models against the closed form
 :width: 85%
-
-The bounded model's solve at pH 5 can stop with a step-size failure on some
-machines; the kinetic and equilibrium forms solve there.
 ```
 
 ## Validation

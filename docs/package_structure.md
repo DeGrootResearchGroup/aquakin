@@ -321,6 +321,7 @@ aquakin/
 │   │   ├── collapse.py              # collapse_diagnoser: a plant solve's collapsed step,
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
+│   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
@@ -438,6 +439,8 @@ aquakin/
 │   │   │                            #   to_base_units, check_time_unit
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
+│   │   ├── run_warnings.py          # collect_warnings: what a run warned about, kept
+│   │   │                            #   in its record; raised_in names the scenario
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
 │   │   ├── user_frames.py           # USER_CALL_SKIP: a warning names the user's call
