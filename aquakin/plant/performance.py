@@ -1120,10 +1120,8 @@ def _oci(ev: PlantEvaluation) -> float:
     )
 
 
-def _direct_n2o(run: _Run) -> float | None:
+def _direct_n2o(run: _SolvedRun) -> float | None:
     """The N₂O the plant's tanks strip (kg N₂O-N/d), ``None`` when none is counted."""
-    if not isinstance(run, _SolvedRun):
-        return None
     aerated = run.ev.energy["aerated_tanks"]
     emission, notes = counted_n2o(run.plant, run.solution, run.params, aerated)
     run.ev.notes.extend(notes)
@@ -1141,8 +1139,10 @@ def _money_and_carbon(run: _Run, settings: EvaluationSettings) -> None:
         return
     sludge = ev.sludge.get("production", 0.0)
     if settings.grid_factor is not None:
+        # The energy was reported, so this run has every unit's state.
+        n2o = _direct_n2o(cast(_SolvedRun, run))
         ev.carbon = carbon_footprint(
-            ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=_direct_n2o(run)
+            ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=n2o
         )
     if settings.cost_factors is not None:
         if settings.cost_factors.ghg_price and ev.carbon is None:
