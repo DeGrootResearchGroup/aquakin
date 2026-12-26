@@ -4,6 +4,7 @@ paths:
   - "aquakin/integrate/calibration/laplace.py"
   - "aquakin/integrate/calibration/result.py"
   - "aquakin/integrate/calibration/saved.py"
+  - "aquakin/integrate/profile.py"
   - "aquakin/integrate/discrimination.py"
   - "aquakin/study/form.py"
 ---
@@ -22,6 +23,11 @@ paths:
   `inf` for a given `sigma`). A profile's `delta=None` means "95 % for this fit"
   (`profile._threshold`, shared with the plant); scaling 1.92 by the variance alone
   covers 99 %, not 95 %.
+- **The inner fits of a profile hold the profiled quantity fixed, so they leave its
+  prior out**: `profile._grid_loss` adds it back (`_ProfiledPrior`), and everything
+  that compares grid points or finds the threshold reads that loss, never `fit.loss`
+  (#1908). The profiled quantity counts as fitted whether or not the caller lists it.
+  The extra fit of `_threshold` must carry the same prior at the same centre.
 - One output without priors counts fitted quantities; otherwise each output's share
   is `trace(H^-1 F_j)` from the residual Jacobian (finite differences under
   `method="fd"`, so no new AD through the solve). Counting `N - p` over several
