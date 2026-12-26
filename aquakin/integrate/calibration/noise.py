@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.stats import t as student_t
 
 from aquakin.integrate._linalg import _null_directions, _null_inverse, _scaled_eigh
 
@@ -82,6 +83,16 @@ class NoiseInformation:
             var[keep] = std**2
         return cov, var
 
+    def variance_ratio(self, n_observed) -> np.ndarray:
+        """Each coordinate's variance over the one at the uncorrected RMS noise,
+        given each output's number of observations; ``nan`` when it is not
+        determined."""
+        some = self.output_dof > 0.0
+        weights = np.zeros(len(self.output_dof))
+        weights[some] = np.asarray(n_observed, dtype=float)[some] / self.output_dof[some]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return self.variances()[1] / self.variances(weights)[1]
+
     def degrees_of_freedom(self) -> np.ndarray:
         """Per coordinate, the degrees of freedom of its standard deviation:
         infinite when only priors determine it, ``nan`` when it is fixed or not
@@ -113,6 +124,42 @@ class NoiseInformation:
             _cov, var = self.variances(weights[k])
             out[k, use] = np.sqrt(var[use] / at[use])
         return np.where(np.isfinite(out), out, 1.0)
+
+
+#: Half the 95 % point of the chi-square distribution with one degree of freedom:
+#: the rise of a profile likelihood that bounds a 95 % interval when the noise
+#: level is known.
+PROFILE_RISE_95 = 1.92
+
+
+def interval_quantile(level: float, dof) -> np.ndarray:
+    """The two-sided quantile of an interval: Student's t at ``dof`` degrees of
+    freedom, the normal one where that is infinite, ``nan`` where it is ``nan``."""
+    return np.asarray(student_t.ppf(0.5 * (1.0 + level), dof))
+
+
+def profile_rise_95(dof: float, variance_ratio: float) -> float:
+    """The rise of the concentrated likelihood's profile that bounds a 95 %
+    interval.
+
+    With one output the likelihood ratio is a function of the t statistic, so the
+    threshold is exact for a linear model: ``(N / 2) log(1 + t^2 / (N - p))``.
+    Written with the degrees of freedom ``nu = N - p`` and the ratio ``r = N / (N -
+    p)`` of the corrected to the uncorrected variance it is ``(nu r / 2) log(1 +
+    t^2 / nu)``, which is used with several outputs too, at the profiled quantity's
+    own ``nu`` and ``r``. It tends to 1.92 as the data grow.
+
+    Parameters
+    ----------
+    dof : float
+        Degrees of freedom of the profiled quantity.
+    variance_ratio : float
+        Its corrected variance over the uncorrected one.
+    """
+    if np.isinf(dof):
+        return PROFILE_RISE_95 * variance_ratio
+    t = float(interval_quantile(0.95, dof))
+    return 0.5 * dof * variance_ratio * float(np.log1p(t**2 / dof))
 
 
 def has_any_prior(problem: _CalibrationProblem) -> bool:

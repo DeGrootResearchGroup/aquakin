@@ -13,6 +13,7 @@ import numpy as np
 from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.multistart import _is_solve_failure
+from aquakin.integrate.calibration.noise import interval_quantile
 from aquakin.integrate.calibration.saved import read_calibration, save_calibration
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -390,6 +391,81 @@ class CalibrationResult:
             or ``model`` does not have the result's number of parameters.
         """
         return save_calibration(self, folder, model)
+
+    def intervals(self, level: float = 0.95) -> dict[str, tuple[float, float]]:
+        """The Laplace confidence interval of each fitted quantity.
+
+        Formed in the coordinates the fit ran in and mapped to physical values, so
+        a rate fitted in log space has an interval that is not symmetric and never
+        reaches zero. The multiplier is Student's t quantile at the quantity's
+        ``degrees_of_freedom``: the normal one, 1.96 at 95 %, with a given
+        ``sigma``.
+
+        With ``sigma="estimate"`` and several outputs the interval is approximate:
+        for two equally informative outputs of a few points each, a nominal 95 %
+        interval covers less (88 % at 6 points each, 92 to 93 % at 13).
+
+        Parameters
+        ----------
+        level : float
+            The confidence level, strictly between 0 and 1.
+
+        Returns
+        -------
+        dict of str to tuple of float
+            ``(low, high)`` in physical units, by the names of ``joint_names`` or
+            else ``parameter_names`` (a fitted pool, ``"ic[k].<species>"``, only
+            when the posterior includes the pools). ``(nan, nan)`` for a quantity
+            on an optimizer bound, and the whole range its transform allows for one
+            the data do not determine.
+
+        Raises
+        ------
+        ValueError
+            If ``level`` is not between 0 and 1, there is no Laplace posterior, the
+            loss was not a likelihood, or the fit was saved by an aquakin that did
+            not correct its standard deviations.
+        """
+        if not 0.0 < level < 1.0:
+            raise ValueError(f"level must lie strictly between 0 and 1; got {level!r}.")
+        cov = self.posterior_cov if self.joint_cov is None else self.joint_cov
+        if cov is None:
+            raise ValueError(
+                "intervals requires a Laplace posterior; call calibrate(..., laplace=True)."
+            )
+        if self.degrees_of_freedom is None:
+            raise ValueError(
+                "This fit's standard deviations have no confidence level: its loss was 'mse' or "
+                "'wmse', which is not a likelihood, or it was saved before aquakin corrected "
+                "them. Refit with loss='nll' and a sigma (or sigma='estimate')."
+            )
+        names = list(self.degrees_of_freedom)
+        transforms = [*self.transforms, *["positive_log"] * (len(names) - len(self.transforms))]
+        half = interval_quantile(level, list(self.degrees_of_freedom.values())) * np.sqrt(
+            np.diag(np.asarray(cov))
+        )
+        out = {}
+        for name, transform, h in zip(names, transforms, half, strict=True):
+            if np.isnan(h) and name not in self.at_bound:
+                h = np.inf  # the data do not determine it
+            theta = to_unconstrained(self._fitted_value(name), transform, xp=np)
+            with np.errstate(over="ignore"):
+                low, high = (from_unconstrained(theta + d, transform, xp=np) for d in (-h, h))
+            out[name] = (float(low), float(high))
+        return out
+
+    def _fitted_value(self, name: str) -> float:
+        """The fitted value of a rate, a pool ``"ic[k].<species>"`` or a ratio of
+        pools ``"ic[k].<c_j>:<c_0>"``."""
+        if name in self.params_named:
+            return self.params_named[name]
+        assert self.ic_named is not None, "a name that is no rate is a fitted pool"
+        dataset, _, pool = name.removeprefix("ic[").partition("].")
+        pools = self.ic_named[int(dataset)]
+        if pool in pools:
+            return pools[pool]
+        over, _, under = pool.partition(":")
+        return pools[over] / pools[under]
 
     def posterior_draws(self, model, n_draw: int = 200, *, seed: int = 0) -> np.ndarray:
         """Full parameter vectors drawn from the Laplace posterior.

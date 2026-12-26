@@ -17,8 +17,11 @@ paths:
   carries are at the noise corrected for the fitted quantities; `sigma_estimate`,
   `loss`, `log_likelihood` and the criteria stay at the RMS residual the
   likelihood is maximized at. A given `sigma` is never corrected.
-- **Never form an interval with 1.96**: use Student's t at `degrees_of_freedom[name]`
-  (`inf` for a given `sigma`).
+- **Never form an interval with 1.96, nor a profile's with 1.92**: `intervals()` and
+  `noise.profile_rise_95` hold the two rules (Student's t at `degrees_of_freedom[name]`,
+  `inf` for a given `sigma`). A profile's `delta=None` means "95 % for this fit"
+  (`profile._threshold`, shared with the plant); scaling 1.92 by the variance alone
+  covers 99 %, not 95 %.
 - One output without priors counts fitted quantities; otherwise each output's share
   is `trace(H^-1 F_j)` from the residual Jacobian (finite differences under
   `method="fd"`, so no new AD through the solve). Counting `N - p` over several
