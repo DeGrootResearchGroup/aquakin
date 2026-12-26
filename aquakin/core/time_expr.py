@@ -219,6 +219,13 @@ class ClosureParser(PrecedenceParser):
         #: and signals): a language counts them in its :meth:`variable` and
         #: :meth:`bracket`, so a ``step`` of the state is not located in time.
         self.state_reads = 0  # pragma: no mutate - equivalent: only a change in it is read
+        #: Each read of a named constant, in order; a language appends to it in
+        #: its :meth:`variable`.
+        self.constant_reads: list[str] = []
+        #: The named constants a ``step`` argument reads, whatever else it reads:
+        #: they set when the expression switches, and an expression's derivative
+        #: by one leaves out the jump that moves with the switch.
+        self.step_constants: set[str] = set()
 
     def parse(self) -> Callable:
         if self.peek().kind == "EOF":
@@ -297,6 +304,7 @@ class ClosureParser(PrecedenceParser):
         func, arities = spec
         self.expect("LPAREN")
         state_reads = self.state_reads
+        constant_reads = len(self.constant_reads)
         args = self.arglist()
         self.expect("RPAREN")
         if not accepts(name, arities, len(args)):
@@ -306,8 +314,10 @@ class ClosureParser(PrecedenceParser):
                 f"(at position {token.pos})",
                 token.pos,
             )
-        if name == "step" and self.state_reads == state_reads:
-            self.step_arguments.append(args[0])
+        if name == "step":
+            self.step_constants.update(self.constant_reads[constant_reads:])
+            if self.state_reads == state_reads:
+                self.step_arguments.append(args[0])
         if len(args) > max(arities):
             # An associative built-in called on more than it is defined for:
             # fold left, as max(a, b, c) means max(max(a, b), c).
@@ -338,6 +348,7 @@ class _Parser(ClosureParser):
                 self.reads.append(name)
             if name == "t":
                 return read(lambda x: x.t)
+            self.constant_reads.append(name)
             return lambda x, c=name: x.constants[c]
         known = ["t", *self.constants, *CONSTANTS, *FUNCTIONS]
         own = "".join(f"'{c}', " for c in self.constants)
@@ -386,9 +397,9 @@ def _finite_number(value, what: str) -> float:
     return number
 
 
-def _read(value, constants, what: str) -> tuple[Callable, list[str], list[Callable]]:
-    """Parse ``value`` with ``constants``' names: its closure, the names it
-    reads and the argument of each ``step`` call."""
+def _read(value, constants, what: str) -> tuple[Callable, _Parser]:
+    """Parse ``value`` with ``constants``' names: its closure, and the parser,
+    which holds the names it reads and what its ``step`` calls read."""
     check_constant_names(
         constants,
         reserved=RESERVED,
@@ -401,7 +412,7 @@ def _read(value, constants, what: str) -> tuple[Callable, list[str], list[Callab
         fn = parser.parse()
     except TimeExpressionError as exc:
         raise prefixed(exc, what) from None
-    return fn, parser.reads, parser.step_arguments
+    return fn, parser
 
 
 def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[str, ...]:
@@ -435,7 +446,7 @@ def time_expression_reads(value, constants=(), *, what: str = "value") -> tuple[
     if not is_time_expression(value):
         _finite_number(value, what)
         return ()
-    return tuple(_read(value, constants, what)[1])
+    return tuple(_read(value, constants, what)[1].reads)
 
 
 def compile_time_expression(
@@ -499,11 +510,11 @@ def compile_time_expression(
     # built inside a calibration objective): its leaves stay concrete, and the
     # affine test reads concrete values.
     with jax.ensure_compile_time_eval():
-        fn, _, steps = _read(value, constants, what)
+        fn, parser = _read(value, constants, what)
         # Each a float array, as every leaf of the language is.
         defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
-        affine = affine_steps(steps, lambda t: _Inputs(t, defaults))
-    return TimeExpression(fn, defaults, time_scale, affine)
+        affine = affine_steps(parser.step_arguments, lambda t: _Inputs(t, defaults))
+    return TimeExpression(fn, defaults, time_scale, affine, frozenset(parser.step_constants))
 
 
 #: The times, on the expression's clock, at which a ``step`` argument is sampled to
@@ -606,13 +617,24 @@ class TimeExpression:
         The factor from the caller's clock to the expression's.
     steps : tuple of callable
         The arguments of the ``step`` calls to locate.
+    step_constants : frozenset of str
+        The named constants any ``step`` call reads in its argument, located or
+        not: those that set when the expression switches.
     """
 
-    def __init__(self, fn: Callable, defaults: Mapping, time_scale: float, steps: tuple) -> None:
+    def __init__(
+        self,
+        fn: Callable,
+        defaults: Mapping,
+        time_scale: float,
+        steps: tuple,
+        step_constants: frozenset[str] = frozenset(),
+    ) -> None:
         self._fn = fn
         self._defaults = defaults
         self._time_scale = time_scale
         self._steps = steps
+        self.step_constants = step_constants
 
     def _inputs(self, t, values):
         given = self._defaults if values is None else values

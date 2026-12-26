@@ -467,3 +467,21 @@ def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
     value, times = jax.jit(inside)(4.0)
     assert float(value) == 1.0
     np.testing.assert_allclose(np.asarray(times), [3.0], rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1 + dA*step(t - ton)", {"ton"}),
+        ("dA*(step(t - ton) - step(t - ton - w))", {"ton", "w"}),
+        ("step(sin(2*pi*t) - c)*dA", {"c"}),  # not a line in t, so not located
+        ("max(step(t), dA)", set()),
+        ("dA*sin(w*t)", set()),
+        ("step(step(t - ton) - c)", {"ton", "c"}),  # nested
+        ("step(1 - t)*ton", set()),  # beside a step, not in one
+        ("3", set()),
+    ],
+)
+def test_the_constants_a_step_reads_are_known(text, expected):
+    constants = dict.fromkeys(("dA", "ton", "w", "c"), 0.5)
+    assert compile_time_expression(text, constants=constants).step_constants == expected
