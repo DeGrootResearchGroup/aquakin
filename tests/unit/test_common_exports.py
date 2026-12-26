@@ -43,6 +43,7 @@ EXPORTED = [
     "is_forward_mode_ad_error",
     "make_chemistry_rhs",
     "native_time_factor",
+    "native_units_per_day",
     "reactor_settings_key",
     "require_increasing_t_span",
     "require_matplotlib",

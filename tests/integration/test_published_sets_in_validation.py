@@ -83,7 +83,8 @@ def test_the_koblenz_set_is_koch_s_with_three_changes():
 
 
 def test_makinia_s_set_lowers_the_pao_growth_temperature_factor():
-    """The validation run leaves this factor out (its table is values only)."""
+    """The paper's text gives the factor (its Table 4 lists values only); the
+    validation run of its batch tests loads the whole set (#1870)."""
     pset = published_set("asm3_biop", "makinia_2005")
     assert (pset.values["muPAO"].value, pset.values["muPAO"].theta) == (1.0, 1.04)
     at_10 = _loaded("asm3_biop", "makinia_2005", 283.15)["muPAO"]

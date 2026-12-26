@@ -182,8 +182,8 @@ def test_a_study_is_created_read_and_updated(project, tmp_path):
 
 def test_a_new_fit_study_writes_priors_off_and_an_older_one_keeps_them_on(project, tmp_path):
     """A calibrate study created without ``use_priors`` fits without the
-    models' priors, and its file says so. A study file written when priors were
-    on by default, with no ``use_priors`` key, still fits with them, and its
+    models' priors, and its file says so. A study run when priors were on by
+    default, with no ``use_priors`` key, still fits with them, and its
     fingerprint is the one an explicit ``use_priors: true`` gives, so its saved
     results stay current. A simulation, which fits nothing, is left alone."""
     from aquakin.study.study import _study_fingerprint, load_study
@@ -205,6 +205,7 @@ def test_a_new_fit_study_writes_priors_off_and_an_older_one_keeps_them_on(projec
     older = project / "studies" / "older"
     older.mkdir()
     (older / "study.yaml").write_text(yaml.safe_dump({"study": fit}))
+    (older / "run.yaml").write_text("outcome: finished\n")  # run then: it records no use_priors
     assert load_study(older).use_priors is True
     explicit = project / "studies" / "explicit"
     explicit.mkdir()

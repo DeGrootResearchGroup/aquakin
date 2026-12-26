@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from aquakin.core.gases import R_GAS
 from aquakin.core.methanogens import has_methane_gas_phase
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.integrate._common import native_time_factor
+from aquakin.integrate._common import native_units_per_day
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
@@ -127,7 +127,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
 
     For an ADM1 digester, from its headspace states and gas parameters: the
-    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
+    partial pressures give the biogas flow ``Q_gas = k_P·max(0, P_gas − P_atm)`` and
     the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
     evaluation formula). For a unit whose own headspace vents the biogas
     (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
@@ -167,7 +167,8 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     # normalization understates the biogas flow, and hence the methane production
     # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
     # point), while leaving the gas-phase concentrations unchanged.
-    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
+    # Below atmospheric pressure the model vents nothing (it never draws gas in).
+    Q_gas = k_P * jnp.maximum(P_gas - P_atm, 0.0) * P_gas / P_atm  # m3/d, normalized to P_atm
     ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
     return DigesterGas(
         t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
@@ -250,7 +251,7 @@ def per_day_factor(plant) -> float:
         1 on a plant in days, and on one with no time unit (no day to convert
         to); otherwise the number of the plant's time units in a day.
     """
-    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+    return native_units_per_day(plant.time_unit)
 
 
 #: The temperature (°C) BSM2 heats its digester to, which the heating takes for

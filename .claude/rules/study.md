@@ -105,7 +105,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
     column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header); the saved fit by `save_calibration`, channel
     names as `outputs`, so `load_calibration` reads it (an older run's `fit.yaml` without
     `format` stays readable by the study readers); `fitted.csv` (the fitted channels at the data times).
-    Priors are on by default (`use_priors`, passed to the fit as `PriorConfig(use_model=...)`), as in `Plant.calibrate`.
+    Priors are off unless `use_priors: true`; a file without the key keeps them on only if its `run.yaml` is from before runs recorded `use_priors`.
   - `profile`: the calibrate fields plus `profile` and `grid`; `profile.csv`
     (`write_table`) and `profile.yaml` (MLE, interval).
   - `rank`: `candidates` (named sensor sets) and optional `base`; `ranking.csv`.
