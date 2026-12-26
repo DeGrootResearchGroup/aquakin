@@ -352,6 +352,7 @@ _PTC_GROWTH_GUARD = 2.0
 #: root, a small fraction of the state. ``1`` only refuses an iterate whose
 #: linearization puts the root at least its own size away.
 ROOT_STEP_MAX = 1.0
+STEP_TOL = 10.0
 
 #: Raised when a steady state is differentiated where ``dF/dy`` is singular.
 SINGULAR_STEADY_MESSAGE = (
@@ -552,6 +553,7 @@ def ptc_forward(
     ser_norm: str = "mean",
     stall_patience: int = 30,
     jac_fn: Callable | None = None,
+    day: float = 1.0,
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Run the PTC iteration to a steady state of ``rhs(y, params) = 0``.
 
@@ -688,25 +690,35 @@ def ptc_forward(
         stall_patience=stall_patience,
     )
 
+    def distance(y):
+        Fv, J = F(y), jac(y)
+        if not isinstance(jac_fn, StructuredJacobian):
+            J, _ = release_held_states(J, Fv)
+        return relative_newton_step(Fv, J, solve, y, scale_floor)
+
+    def far(y, r):
+        return jax.lax.cond(r <= tol, distance, lambda y: jnp.asarray(jnp.inf, y.dtype), y)
+
     def step(carry):
-        return _ptc_step(carry, cfg)
+        inner = _ptc_step(carry[0], cfg)
+        return inner, far(inner[0], inner[2])
 
     def cond(carry):
-        r, k = carry[2], carry[-1]
-        return (r > tol) & (k < max_iter)
+        inner, d = carry
+        return (d > STEP_TOL * tol) & (inner[-1] < max_iter)
 
     F0 = F(y0)
     r0 = scaled_resnorm(F0, y0, scale_floor)
     rs0 = _ser_resnorm(F0, y0)
     dt_init = jnp.asarray(dt0)
     init = (y0, dt_init, r0, rs0, r0, y0, rs0, dt_init, rs0, jnp.asarray(0), jnp.asarray(0))
-    y_star, _, r_star, *_, k_star = jax.lax.while_loop(cond, step, init)
+    (y_star, _, r_star, *_, k_star), _ = jax.lax.while_loop(cond, step, (init, far(y0, r0)))
     F_star, J_star = F(y_star), jac(y_star)
     growth = root_growth_rate(J_star, y_star, scale_floor, start=y0)
     if not isinstance(jac_fn, StructuredJacobian):
         J_star, _ = release_held_states(J_star, F_star)
     newton = relative_newton_step(F_star, J_star, solve, y_star, scale_floor)
-    converged = (r_star <= tol) & (newton <= ROOT_STEP_MAX) & (growth <= tol)
+    converged = (r_star <= tol) & (newton <= STEP_TOL * tol) & (growth * day <= tol)
     return y_star, r_star, k_star, converged
 
 

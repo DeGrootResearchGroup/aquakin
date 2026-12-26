@@ -20,6 +20,7 @@ import warnings
 
 import diffrax
 import jax
+import numpy as np
 import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
@@ -27,6 +28,7 @@ from aquakin.integrate._common import IntegratorConfig, atol_cache_key, friendly
 from aquakin.integrate._solver import check_solve_result, saved_steps, solve_status
 from aquakin.integrate.seam import _run_diffeqsolve
 from aquakin.integrate.steady import steady_scale_floor
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.dynamic_solve import check_start_finite
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import (
@@ -189,17 +191,15 @@ def run_to_steady_state(
         tol=tol,
         scale_floor=scale_floor,
     )
-    sol = self.solve(
-        t_span=(0.0, float(max_time)),
-        params=params,
-        y0=y0,
-        rtol=rtol,
-        atol=atol,
-        event=event,
-        integrator=IntegratorConfig(max_steps=max_steps),
-    )
-    t_final = float(sol.t[-1])
-    state = sol.state[-1]
+    def segment(t0, start, event):
+        sol = self.solve(
+            t_span=(t0, float(max_time)), params=params, y0=start, rtol=rtol, atol=atol,
+            event=event, integrator=IntegratorConfig(max_steps=max_steps),
+        )
+        return float(sol.t[-1]), sol.state[-1], sol
+
+    f = lambda t: lambda y: self.derivative(y, params, t=t)
+    t_final, state, sol = _settle(self, segment, f, y0, event, criterion, tol, floor, max_time)
     result = self._steady_forward_result(
         state,
         self.derivative(state, params, t=t_final),
@@ -213,6 +213,26 @@ def run_to_steady_state(
     )
     check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
     return result
+
+
+def _settle(self, segment, field, y0, event, criterion, tol, floor, max_time):
+    from aquakin.integrate.steady import STEP_TOL, release_held_states, relative_newton_step, scaled_residual_event
+    t, y, sol = segment(0.0, y0, event)
+    if criterion == "norm":
+        return t, y, sol
+    test = tol
+    while t < float(max_time):
+        f = field(t); F = f(y); J, _ = release_held_states(jax.jacfwd(f)(y), F)
+        d = float(relative_newton_step(F, J, jnp.linalg.solve, y, floor))
+        SETTLE_LOG.append((t, d))
+        if not d > STEP_TOL * tol or not np.isfinite(d):
+            break
+        test = test * max(0.5 * STEP_TOL * tol / d, 1e-3)
+        t, y, sol = segment(t, y, diffrax.Event(scaled_residual_event(test, floor)))
+    return t, y, sol
+
+
+SETTLE_LOG = []
 
 
 def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
@@ -740,26 +760,21 @@ def _steady_forward_frozen(
     with friendly_solve_errors(what="plant steady-state fallback"):
         # The shared forward-solve wrapper builds the implicit solver and step
         # controller, configured as plant.solve's default integrator.
-        sol = _run_diffeqsolve(
-            lambda _t, y, th: rhs(y, th),
-            t0=0.0,
-            t1=float(max_time),
-            y0=y0,
-            args=theta,
-            saveat=diffrax.SaveAt(t1=True),
-            rtol=rtol,
-            atol=atol,
-            max_steps=max_steps,
-            event=event,
-            order=_DEFAULT_INTEGRATOR.order,
-            factormax=_DEFAULT_INTEGRATOR.factormax,
+        def segment(t0, start, event):
+            sol = _run_diffeqsolve(
+                lambda _t, y, th: rhs(y, th), t0=t0, t1=float(max_time), y0=start, args=theta,
+                saveat=diffrax.SaveAt(t1=True), rtol=rtol, atol=atol, max_steps=max_steps,
+                event=event, order=_DEFAULT_INTEGRATOR.order, factormax=_DEFAULT_INTEGRATOR.factormax,
+            )
+            sol = check_solve_result(
+                solve_status(sol), sol, max_steps=max_steps, what="plant steady-state fallback"
+            )
+            ts, ys = saved_steps(sol)
+            return float(ts[-1]), ys[-1], sol
+
+        t_final, state, _ = _settle(
+            self, segment, lambda t: lambda y: rhs(y, theta), y0, event, criterion, tol, floor, max_time
         )
-        sol = check_solve_result(
-            solve_status(sol), sol, max_steps=max_steps, what="plant steady-state fallback"
-        )
-    ts, ys = saved_steps(sol)
-    t_final = float(ts[-1])
-    state = ys[-1]
     return self._steady_forward_result(
         state,
         rhs(state, theta),
@@ -872,7 +887,7 @@ def _cached_steady_forward(self, rhs, ptc, influent_time, start):
     if jitted is None:
 
         def _fwd(y0_, params_, scale_floor_):
-            return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, **ptc)
+            return ptc_forward(rhs, params_, y0_, scale_floor=scale_floor_, day=per_day_factor(self), **ptc)
 
         jitted = jax.jit(_fwd)
         self._solve_cache.put("steady_jit", key, jitted)
@@ -1133,6 +1148,7 @@ def steady_state(
         jac_fn=jac_fn,
         primal_rhs=primal_rhs,
         scale_floor=scale_floor,
+        day=per_day_factor(self),
         **ptc,
     )
 
