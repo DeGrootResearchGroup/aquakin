@@ -585,7 +585,7 @@ class _PlantDesign:
                 {
                     "t_obs": tobs,
                     "t_span": (float(span[0]), float(span[1])),
-                    "y0": None if y0_list[r] is None else jnp.asarray(y0_list[r]),
+                    "y0": None if y0_list[r] is None else jnp.asarray(y0_list[r], dtype=float),
                     "time_unit": time_unit,
                 }
             )
