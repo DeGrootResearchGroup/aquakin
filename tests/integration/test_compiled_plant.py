@@ -34,6 +34,7 @@ from aquakin.plant import (
 from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.errors import WiringError
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.layout import ReadOnlyMapping
 from aquakin.plant.units import StatelessUnit
 from tests.one_unit_plants import CASES, one_unit_plant
 from tests.tracer_leaks import held_tracers
@@ -842,3 +843,11 @@ def test_a_compiled_loop_judges_its_recycle_map_as_its_plant_does(simple_model, 
     states = _states(compiled)
     assert compiled._recycle.cache_flags()[0] is kept
     np.testing.assert_array_equal(states, _states(plant))
+
+
+def test_a_read_only_mapping_shows_its_items_and_refuses_an_assignment():
+    mapping = ReadOnlyMapping({"tank": 1.5})
+    assert repr(mapping) == "ReadOnlyMapping({'tank': 1.5})"
+    with pytest.raises(TypeError):
+        mapping["tank"] = 2.0
+    assert dict(mapping) == {"tank": 1.5}
