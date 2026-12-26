@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -768,9 +769,14 @@ def _positivity_limiter(spec, species_index: dict[str, int]) -> dict[str, Any]:
     }
 
 
+@jax.ensure_compile_time_eval()
 def compile_model(spec: Any) -> CompiledModel:
     """
     Build a :class:`CompiledModel` from a validated :class:`ModelSpec`.
+
+    A model is kept and shared (:func:`~aquakin.schema.loader.load_model` caches
+    it), and the first use of one may be inside a caller's ``jax.jit``, so it is
+    compiled on concrete values, outside any trace.
 
     Parameters
     ----------
