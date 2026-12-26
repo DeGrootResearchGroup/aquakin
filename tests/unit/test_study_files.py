@@ -382,6 +382,31 @@ def test_a_trajectory_refuses_a_header_unit_it_cannot_read(tmp_path):
     np.testing.assert_array_equal(read_trajectory(path, units={"pH": "pH"})[1]["pH"], [7.0])
 
 
+def test_the_trajectory_factors_are_those_the_columns_are_converted_by(tmp_path):
+    """An error in a column's unit is scaled by the column's factor; a
+    temperature's is not, since a degree is the same step in °C and K (#2002)."""
+    from aquakin.utils.result_files import trajectory_factors
+
+    path = tmp_path / "data.csv"
+    path.write_text("t [h],XS [kgCOD/m3],T [°C],SO\n0,0.5,20,1\n12,0.25,15,2\n")
+    units = {"XS": "g_COD/m3", "T": "K", "SO": "g_O2/m3"}
+    assert trajectory_factors(path, units) == {
+        "t": 1.0,
+        "XS": pytest.approx(1000.0),
+        "T": 1.0,
+        "SO": 1.0,
+    }
+    with pytest.raises(ValueError, match=r"column 'XS' is in 'kgCOD/m3', which cannot be converted"):
+        trajectory_factors(path, {"XS": "mol/L"})
+    path.write_text("t,A [umol/l]\n0,1\n")
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umol/l', which cannot be read"):
+        trajectory_factors(path, {"A": "mol/L"})
+    # A quantity whose unit is not known; one ``units`` does not name reads as written.
+    with pytest.raises(ValueError, match="'A' has no known unit to convert it into"):
+        read_trajectory(path, units={"A": ""})
+    assert trajectory_factors(path, {}) == {"t": 1.0, "A": 1.0}
+
+
 def test_following_the_header_unit_advice_converts_the_columns(tmp_path):
     """Written in the units the refusal names (``min``, ``umol/L``), the same
     table is converted: an hour in minutes is 1 h, and 1 umol/L is 1e-6 mol/L."""

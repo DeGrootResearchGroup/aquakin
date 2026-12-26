@@ -33,7 +33,7 @@ import numpy as np
 import yaml
 
 from aquakin.core.units import prettify_units
-from aquakin.plant.measures import KEYWORDS, channel_unit
+from aquakin.plant.measures import KEYWORDS, Measure, as_measure, channel_unit
 from aquakin.plant.saved.common import DRAWS_FILE, INDEX_FILE, STATES_DIR
 from aquakin.utils.result_files import (
     CSV_STYLES,
@@ -376,6 +376,36 @@ def measure_units(model) -> dict:
             continue
         if unit:
             out[keyword] = prettify_units(unit)
+    return out
+
+
+def measured_units(plant, stream: str, channels) -> dict[str, str]:
+    """The units of the channels of the user's own on a stream, ``{name: unit}``:
+    those that :func:`plant_units` does not name.
+
+    Parameters
+    ----------
+    plant : Plant
+    stream : str
+        A stream (or unit) of the plant.
+    channels : sequence of (str or Measure) or None
+        The channels measured there; a species or a measurement keyword is left
+        out.
+
+    Returns
+    -------
+    dict
+        A measure's unit is the one its terms share, and ``""`` when they share
+        none or it is not known.
+    """
+    out = {}
+    for channel in map(as_measure, channels or ()):
+        if isinstance(channel, Measure):
+            try:
+                unit = channel_unit(model_of(plant, stream), channel, plant.time_unit)
+            except ValueError:  # its terms are in different units
+                unit = ""
+            out[channel.name] = prettify_units(unit)
     return out
 
 

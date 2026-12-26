@@ -294,7 +294,8 @@ _FIELDS = {
         "numbers",
         "Measurement error",
         "The standard deviation of each channel's measurements: one number for all, or "
-        "one per channel.",
+        "one per channel, each in the unit of its data column (the one its header states, "
+        "else the channel's own). Without data, it is in the channel's own unit.",
         None,
     ),
     "relative_sigma": (
@@ -373,7 +374,8 @@ _FIELDS = {
     "candidates": (
         "candidates",
         "Candidates",
-        "The sensor sets to rank, each named, with its channels and measurement error. "
+        "The sensor sets to rank, each named, with its channels and measurement error "
+        "(in each channel's own unit). "
         "A channel of your own is written as a weighted sum, "
         "'BOD5 = 0.65*[SS] + 0.65*[XS]'.",
         [],

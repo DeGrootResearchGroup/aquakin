@@ -252,14 +252,14 @@ calibration's uncertainty (below). A `calibrate`, `profile`, `fisher` or `design
 study can run a batch reactor instead of the flowsheet
 ([Studies of a batch reactor](reactor_studies.md)).
 A fit reads its observations from a CSV table in the study folder, a `t` column
-and one `<stream>.<channel>` column per measured channel. Because it fits the
-likelihood of the data, it needs each channel's measurement error: `sigma`, one
-value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit. A column is read in the unit the plant gives that
-channel (a species' concentration unit, the plant's flow unit for `Q`, kelvin
-for `T`) unless its header states another, `effluent.T [°C]` or `t [h]`, as
+and one `<stream>.<channel>` column per measured channel. A column is read in
+the unit the plant gives that channel (a species' concentration unit, the flow
+unit for `Q`, kelvin for `T`, the unit its terms share for your own expression)
+unless its header states another, `effluent.T [°C]` or `t [h]`, as
 `Solution.to_csv` writes them: a stated unit is converted, and one of another
-quantity is refused, as is a `T` column without one whose values can only be °C:
+quantity is refused, as is a `T` column without one whose values can only be °C.
+The fit also needs each channel's measurement error: `sigma`, one value for all
+or one per channel in the unit of its column, or `estimate_sigma: true`:
 
 ```yaml
 study:

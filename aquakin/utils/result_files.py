@@ -350,7 +350,8 @@ def read_trajectory(
     whose header states a unit is converted into the unit ``units`` gives for
     it (``"t"`` included); a column without one is taken to be in that unit
     already, and one whose header states a unit the unit reader cannot read
-    is refused.
+    is refused, as is one that states a unit where ``units`` gives a blank one
+    (a quantity whose unit is not known).
 
     Parameters
     ----------
@@ -422,6 +423,36 @@ def trajectory_units(path) -> dict[str, str]:
     """
     pairs = (split_unit(h) for h in _raw_header(path))
     return {name: unit for name, unit in pairs if unit is not None}
+
+
+def trajectory_factors(path, units: Mapping[str, str]) -> dict[str, float]:
+    """What each column's measurement error is multiplied by when
+    :func:`read_trajectory` reads the file with ``units``.
+
+    An error given in the unit a column's header states is in the unit the
+    column is read in once multiplied by its factor. A column that is not
+    converted has 1, and so has a temperature read from °C into kelvin: its
+    values shift, and an error of one degree stays one degree.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file.
+    units : mapping of str to str
+        The unit each named column is read in, as :func:`read_trajectory` takes it.
+
+    Returns
+    -------
+    dict of str to float
+        By column name, ``"t"`` included.
+
+    Raises
+    ------
+    ValueError
+        As :func:`read_trajectory`, for a unit that cannot be read or converted.
+    """
+    pairs = (split_unit(h) for h in _raw_header(path))
+    return {name: _unit_factor(path, name, unit, units.get(name)) for name, unit in pairs}
 
 
 #: A header that states its unit: ``name [unit]``.
@@ -502,13 +533,30 @@ def refuse_repeated(path, header: Sequence[str], read=None) -> None:
 def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray:
     """A column's values in the unit ``units`` asks for, from the one its
     header states (a temperature between kelvin and degrees Celsius too); as
-    read when either is missing or blank."""
+    read when either is missing."""
     wanted = (units or {}).get(name)
-    if not declared or not wanted:
-        return values
-    have, want = temperature_scale(declared), temperature_scale(wanted)
+    have, want = temperature_scale(declared or ""), temperature_scale(wanted or "")
     if have is not None and want is not None:  # a temperature: a shift, not a factor
         return from_kelvin(to_kelvin(values, have), want)
+    factor = _unit_factor(path, name, declared, wanted)
+    return values if factor == 1.0 else values * factor
+
+
+def _unit_factor(path, name: str, declared: str | None, wanted: str | None) -> float:
+    """What a difference in a column's values is multiplied by to be in the unit
+    ``wanted``, from the one its header states: 1 when either is missing, and
+    for a temperature, whose degree has one size on both scales. A stated unit
+    is refused where the one wanted is blank, which is one not known."""
+    if not declared or wanted is None:
+        return 1.0
+    if not wanted.strip():
+        raise ValueError(
+            f"{path}: column {name!r} states the unit {declared!r}, but {name!r} has no known "
+            f"unit to convert it into. Give the values as the model holds them, under a "
+            f"header without a unit."
+        )
+    if temperature_scale(declared) is not None and temperature_scale(wanted) is not None:
+        return 1.0
     try:
         factor = conversion_factor(declared, wanted)
     except ValueError:
@@ -518,13 +566,13 @@ def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray
         ) from None
     if factor is None:
         if declared == wanted:  # one spelling, though not one the unit reader knows
-            return values
+            return 1.0
         raise ValueError(
             f"{path}: column {name!r} states the unit {declared!r}, which cannot be "
             f"read, so it cannot be converted into {wanted!r}, the unit it is read in. "
             f"Write the header in a unit aquakin reads, such as 'min', 'h', 'd' or 'umol/L'."
         )
-    return values if factor == 1.0 else values * factor
+    return factor
 
 
 def write_matrix(

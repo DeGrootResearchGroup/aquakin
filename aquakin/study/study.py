@@ -48,9 +48,10 @@ from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
     IndexInputs,
     data_units,
+    flowsheet_plant,
+    measured_units,
     plant_observations,
     plant_units,
-    stream_units,
 )
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
@@ -59,6 +60,7 @@ from aquakin.plant.saved.writer import (
     named_parameters,
 )
 from aquakin.study.analysis import (
+    _data_sigma,
     _fit_options,
     _flattened,
     _read_observations,
@@ -1013,8 +1015,9 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     data = folder / study.data if study.data else None
 
     def observations():
-        units, clock = stream_units(flowsheet, groups)
-        return plant_observations(data, names, data_units(units, clock, study.time_unit))
+        plant = flowsheet_plant(flowsheet)
+        units = {} if plant is None else _data_units(study, plant)
+        return plant_observations(data, names, units)
 
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
@@ -1088,10 +1091,19 @@ def _data_units(study: _Study, plant) -> dict[str, str]:
     """The unit each column of the study's data is read (and fitted) in, by
     ``<stream>.<channel>``, and ``t``'s; see :func:`data_units`."""
     units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
+    for o in study.observables:
+        if o.stream in units:
+            units[o.stream] |= measured_units(plant, o.stream, _channels(o).channels)
     return data_units(units, clock, study.time_unit)
 
 
-def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
+def _observed_sigma(folder: Path, study: _Study, plant, names: list[str]):
+    """The measurement error of what :func:`_observations` gives, in its units."""
+    assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
+    return _data_sigma(study, folder / study.data, names, _data_units(study, plant))
+
+
+def _fit_arguments(study: _Study, t, sigma, params, y0, progress, start=None) -> dict:
     return dict(
         observables=[_channels(o) for o in study.observables],
         t_span=_span(study, t),
@@ -1099,7 +1111,7 @@ def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
         params=params,
         time_unit=study.time_unit,
         progress=progress,
-        **_fit_options(study),
+        **_fit_options(study, sigma, start),
         **fit_arguments(study),
     )
 
@@ -1113,9 +1125,8 @@ def _fit_plant(plant, folder: Path, study: _Study, params, y0, progress, start=N
     from aquakin.plant import calibrate_plant
 
     t, observations, names = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
-    if start is not None:
-        arguments.update(_fit_options(study, start))
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress, start)
     result = calibrate_plant(
         plant,
         observations,
@@ -1165,8 +1176,9 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
     from aquakin.plant import plant_profile_likelihood
 
     assert study.profile is not None, "_check_kind requires profile of a profile study"
-    t, observations, _ = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
+    t, observations, names = _observations(folder, study, plant)
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress)
     prof = plant_profile_likelihood(
         plant,
         observations,
