@@ -1152,7 +1152,8 @@ class DispersedFlowReactor(_AxialFlowReactor):
         return self._dispersion / (self.velocity * self.length)
 
     def _geometry_key(self) -> tuple:
-        return (self.length, self.velocity, self.n_cells)
+        # The grid the fluxes close over, and not ``length``, which can be assigned.
+        return (self.velocity, self.grid.edges.tobytes())
 
 
 def _tanks_fluxes(n_tanks: int, velocity: float) -> Callable:

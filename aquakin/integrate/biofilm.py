@@ -621,8 +621,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         # a CSTR mass balance (dilution_rate = Q/V, 1/d). The steady bulk is then
         # the predicted effluent. ``feed=None`` or dilution_rate=0 -> off.
         self.dilution_rate = float(dilution_rate)
-        self._dilution = self.dilution_rate / days
-        self._has_feed = feed is not None and self.dilution_rate != 0.0
+        self._has_feed = feed is not None
         if feed is None:
             self._feed = jnp.zeros((n,))
         else:
@@ -883,7 +882,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         k_att, attach_mask = self._k_att, self._attach_mask
         has_det, k_det, detach_mask = self._has_det, self._k_det, self._detach_mask
         clamp_bulk = self.clamp_bulk
-        has_feed, feed, dilution = self._has_feed, self._feed, self._dilution
+        has_feed, feed = self._has_feed and self.dilution_rate != 0.0, self._feed
+        dilution = self.dilution_rate / native_units_per_day(model.time_unit)
 
         stoich = model.compute_stoich(params)
         # Phase split: zeroing a reaction's stoichiometry row removes its

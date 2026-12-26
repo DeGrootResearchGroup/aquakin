@@ -137,6 +137,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
         init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
 
         self.n_locations = max(conditions.n_locations, 1)
+        #: The grid as built, for the key of the shared compiled solve: ``length``
+        #: can be assigned afterwards, and the grid does not follow it.
+        self._grid_key = (self.n_locations, self.length)
         if self.n_locations == 1:
             self._x_grid = jnp.asarray([0.0])
         else:
@@ -184,8 +187,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
 
         # Shared across reactor instances: a reactor with the same model,
         # solver settings and geometry (velocity / length / grid) reuses one
-        # compiled solver (see cached_jitted_solver). The geometry is baked into
-        # the closure, so the key carries it; the condition *values* are a
+        # compiled solver (see cached_jitted_solver). The geometry, the condition
+        # grid and whether the conditions are a profile are baked into the
+        # closure, so the key carries them; the condition *values* are a
         # runtime argument. A traced call bypasses the cache (settings is None).
         settings = reactor_settings_key(self)
         cache_key = (
@@ -198,7 +202,8 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
                 self.velocity,
                 self.length,
                 self.n_points,
-                self.n_locations,
+                self._grid_key,
+                self.conditions.n_locations,
                 self.atol_reference_scale,
             )
         )
