@@ -64,7 +64,11 @@ nor concentrating it in a few files makes the whole suite fast.
   recorded debt into progress), a loosened threshold
   constant (`MAX_*`, `*_BUDGET`, `*_ALLOWANCE`, `MIN_*`, an `ALLOWED*` entry), or
   a `pytest_*` hook of a `conftest.py` added, removed or rewritten. It needs only git and the standard library, so it installs nothing
-  and finishes in seconds. When the owner agrees the change is right, the
+  and finishes in seconds. The pre-push hook runs it too, against the merge base
+  with `main` (for a pull request onto another branch it can therefore report
+  that branch's findings), and blocks the push. The approval label needs a pull request to sit on,
+  so `AQUAKIN_ALLOW_TEST_FINDINGS=1 git push` lets one push through with every
+  other check still on; `git push --no-verify` would drop them all. When the owner agrees the change is right, the
   **`test-weakening-approved`** label makes it list the findings and pass. Being
   cheap, it runs on the `labeled` event too, so applying the label re-evaluates
   it and a run skipped on some other label never replaces a failed one. Of the
@@ -234,7 +238,9 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The integration set is now its own 6 shards, and **every worker drops its
   compiled programs after each test module** (`tests/jit_maps.py`, the
-  module-scoped autouse fixture in `tests/conftest.py`), so a worker peaks at
+  module-scoped autouse fixture in `tests/conftest.py`) and has glibc return
+  the freed heap (`malloc_trim`; glibc otherwise keeps it, and a worker's
+  resident memory only grows), so a worker peaks at
   its largest module, not at everything it has run: in a 4-core / 16 GB
   container the worst shard peaks at 6.0 GB with four workers and the release,
   8.7 GB without it (`.claude/notes/test-memory-log.md`). Clearing after every
@@ -301,8 +307,17 @@ nor concentrating it in a few files makes the whole suite fast.
   sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
   persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
   solve. The per-module release (above) unmaps the pages too, so a process
-  holds at most its largest module's mappings (about 6000 for the largest
-  measured), however long it runs.
+  holds at most its largest module's mappings, however long it runs. That
+  bound is a module's own: measured 2026-12-26 over every slow module
+  (each worker releasing between modules, Linux), the largest held 43,000
+  (`test_unit_scale_invariance`, `test_model_swap_invariance`), and
+  `test_species_renaming_invariance`, which compiles a batch and a plant solve
+  per shipped model, reached the limit and aborted (#1867) until it released
+  after each solve test. A module that compiles many distinct plants releases
+  within itself the same way, and the suite now fails a module that ends
+  holding more than three quarters of the machine's `vm.max_map_count`
+  (counted before the release; `jit_maps.module_mapping_problem`), so it is
+  named long before a later compile aborts the whole process.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
@@ -442,10 +457,18 @@ nor concentrating it in a few files makes the whole suite fast.
   OOM-reclaimed mid-suite (~62 min in, SIGTERM / exit 143, before the timeout) —
   first the validation set, then the slow set once enough whole-plant tests
   landed. Sharding across N fresh processes bounds each process's footprint to
-  ~1/N (slow: 8 shards, 3.14; validation: 8 shards, 3.12). The
+  ~1/N (slow on 3.14, validation on 3.12). **The number of shards is not written
+  in the workflow**: the **`shards`** job (**`count the slow and validation
+  shards`**) runs `scripts/smoke_shard.py --all`, which works out, from the
+  collected tests and `.test_durations`, the smallest number at which no shard is
+  predicted to take more than 20 of the 43 min its step is allowed (14 slow and 12
+  validation shards on 25 December 2026). With 8 fixed shards the longest took up
+  to 39 min (slow) and 42 min (validation) on `main`, and a slow runner, which
+  often takes 1.2 to 1.5 times as long, stopped some of them at the limit (#1782,
+  #1942). The
   partition is complete and disjoint, so coverage is unchanged. (pytest-split
   balances by `.test_durations` where recorded — now including the heaviest slow
-  tests — else evenly by count; duration-balancing evens the wall time.) **But
+  tests — and counts any other test as average; duration-balancing evens the wall time.) **But
   sharding alone is loose memory control: more shards or better balancing only
   *relocate* an overweight shard** (a new whole-plant-AD test once walked the OOM
   4/6 → 5/8 across re-shard / re-balance attempts), because the accumulation is
@@ -768,8 +791,9 @@ the command each caller runs.
 
 **Nightly checks (`.github/workflows/nightly.yml`).** The integration and slow
 tiers on the oldest supported Python, 3.12, every night at 05:13 UTC and on
-demand; CI runs them on 3.14. The shards are CI's (the same selection, split,
-workers and timeouts) without coverage, which CI measures on 3.14. A failed
+demand; CI runs them on 3.14. The selection, workers and timeouts are CI's,
+without coverage, which CI measures on 3.14. The slow tier has a fixed 12 shards
+here, with 57 min each (with 8, one took 46 min). A failed
 shard keeps its log, and a final job reports them all to the issue labelled
 `nightly-oldest-python`, which the next clean night closes. Nightly rather than
 weekly because many PRs merge a day, so a failure then points at one day's

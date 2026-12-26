@@ -19,6 +19,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, native_time_factor
+from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
 from aquakin.integrate.calibration.problem import _check_dataset
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -201,10 +202,11 @@ def fit(
     t_obs = t_obs * native_time_factor(model.time_unit, time_unit)
 
     t_span = (0.0, float(t_obs[-1]))
+    solved = on_inlet_clock(reactor, time_unit)
 
     def loss_from_free(free_values):
         p = p0_full.at[free_indices_arr].set(free_values)
-        sol = reactor.solve(C0, params=p, t_span=t_span, t_eval=t_obs)
+        sol = solved.solve(C0, params=p, t_span=t_span, t_eval=t_obs)
         pred = sol.C[:, obs_species_indices]
         return jnp.sum((pred - observations) ** 2)
 

@@ -246,6 +246,15 @@ class Flowsheet:
         self.units[uid] = Unit(kind=kind, settings=dict(settings or {}), position=dict(position))
         return uid
 
+    def _takes(self, uid: str) -> bool:
+        """Whether a unit takes the streams wired into it: one with no outputs (a
+        sensor, a controller) only reads them, as aquakin's wiring rule has it."""
+        return bool(self.ports(uid)[1])
+
+    def _taken(self) -> set[tuple[str, str]]:
+        """The ``(unit, port)`` outputs whose stream some unit takes."""
+        return {(c[0], c[1]) for c in self.connections if self._takes(c[2])}
+
     def connect(self, src: str, src_port: str, dst: str, dst_port: str) -> str | None:
         """Wire an output to an input; returns why not, or ``None`` when wired."""
         if src == dst:
@@ -254,7 +263,7 @@ class Flowsheet:
             return f"{src}.{src_port} -> {dst}.{dst_port} joins ports that do not exist"
         if any(c[2] == dst and c[3] == dst_port for c in self.connections):
             return f"{dst}.{dst_port} is already fed"
-        if any(c[0] == src and c[1] == src_port for c in self.connections):
+        if self._takes(dst) and (src, src_port) in self._taken():
             return f"{src}.{src_port} already feeds a unit: add a splitter to divide a stream"
         self.connections.append((src, src_port, dst, dst_port))
         return None
@@ -361,10 +370,9 @@ class Flowsheet:
     # -- checks and drawing -------------------------------------------------
 
     def port_status(self) -> tuple[dict, dict]:
-        """Per unit, its unfed inputs (errors) and the outputs no unit takes
-        (products; a unit with no outputs, such as a sensor, only reads a stream)."""
+        """Per unit, its unfed inputs (errors) and the outputs no unit takes (products)."""
         fed = {(c[2], c[3]) for c in self.connections}
-        used = {(c[0], c[1]) for c in self.connections if self.ports(c[2])[1]}
+        used = self._taken()
         unfed, dangling = {}, {}
         for uid in self.units:
             ins, outs = self.ports(uid)

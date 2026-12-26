@@ -8,6 +8,8 @@ of the largest biomass) or forms at less than ``GROWTH_TO_DECAY_FLOOR`` of its
 decay; the measurements behind the threshold are on #1851. No number changes.
 """
 
+import copy
+import gc
 import warnings
 
 import jax
@@ -25,6 +27,7 @@ from aquakin.core.methanogens import (
     state_pH,
     warn_not_growing_producers,
 )
+from aquakin.core.tracing import is_traced
 from aquakin.integrate.dispersed_flow import TanksInSeries
 from aquakin.plant import InfluentSeries, Plant
 from aquakin.plant.biogas import digester_unit_name, is_digester
@@ -113,10 +116,11 @@ def _adm1_digester(adm1):
     return plant
 
 
-def _check(plant, state):
+def _check(plant, state, params=None):
+    params = plant.default_parameters() if params is None else params
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        check_returned_state(plant, state, plant.default_parameters(), 0.0, stacklevel=1)
+        check_returned_state(plant, state, params, 0.0, stacklevel=1)
     return [str(w.message) for w in caught if issubclass(w.category, MethanogensNotGrowingWarning)]
 
 
@@ -317,3 +321,92 @@ def test_a_plain_tank_running_adm1_is_checked_through_the_assembly(adm1):
     empty = plant.initial_state(overrides={"tank": jnp.asarray(_reference_state(adm1, X_ac=0.0))})
     (message,) = _check(plant, empty)
     assert "in unit 'tank' (pH 7.26), ac has washed out" in message
+
+
+def _counting_rates(monkeypatch, model):
+    """Record every call of ``model.rates`` from now on: ``True`` for a call on
+    a concrete state (run eagerly), ``False`` for one being traced."""
+    calls = []
+    rates = model.rates
+
+    def counted(C, *args):
+        calls.append(not is_traced(C))
+        return rates(C, *args)
+
+    monkeypatch.setattr(model, "rates", counted)
+    return calls
+
+
+def test_a_repeated_steady_state_checks_its_digester_without_running_the_rates(adm1, monkeypatch):
+    """The check runs one compiled program per model (#1961): a second steady
+    state of the same digester plant neither evaluates the rates eagerly nor
+    traces them again, where the eager check took 40 times the solve. The
+    first steady state is still checked (its rates are traced, not run)."""
+    plant = _adm1_digester(adm1)
+    calls = _counting_rates(monkeypatch, adm1)
+    y0 = plant.steady_state().state
+    assert calls and not any(calls)
+    calls.clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", MethanogensNotGrowingWarning)
+        plant.steady_state(y0=y0)
+    assert calls == []
+
+
+def test_an_edited_digester_is_checked_as_edited(adm1, monkeypatch):
+    """The compiled check takes the state, parameters and conditions as
+    arguments: after the first check compiled it, a digester edited to no
+    acetate consumers, to an acid state, or to a slow acetate uptake in its
+    parameters is named as each, with no new trace."""
+    plant = _adm1_digester(adm1)
+    healthy = plant.initial_state(overrides={"dig": jnp.asarray(_reference_state(adm1))})
+    assert _check(plant, healthy) == []
+    calls = _counting_rates(monkeypatch, adm1)
+    empty = plant.initial_state(overrides={"dig": jnp.asarray(_reference_state(adm1, X_ac=0.0))})
+    (message,) = _check(plant, empty)
+    assert "in unit 'dig' (pH 7.26), ac has washed out" in message
+    acid = plant.initial_state(overrides={"dig": jnp.asarray(_reference_state(adm1, S_an=0.09))})
+    (message,) = _check(plant, acid)
+    assert "in unit 'dig' (pH 4.89), ac is not growing (it forms at 0.00011 of its decay)" in message
+    i = plant.parameter_index("adm1.k_m_ac")
+    slow = plant.default_parameters().at[i].multiply(1e-3)
+    (message,) = _check(plant, healthy, slow)
+    assert "in unit 'dig' (pH 7.26), ac is not growing" in message
+    assert "h2" not in message
+    assert calls == []
+
+
+def test_a_collected_model_leaves_no_compiled_check_behind(adm1, conditions):
+    """The compiled check is kept per model object, and dropped with it: the
+    cache does not keep a model alive, so a model built and thrown away (a
+    study rebuilding its plant) does not accumulate, and a later model at the
+    same address finds no stale check."""
+    from aquakin.core import methanogens
+
+    other = copy.copy(adm1)
+    found = {f.population for f in not_growing_producers(other, _reference_state(other, X_ac=0.0),
+                                                          other.default_parameters(), conditions)}  # fmt: skip
+    assert found == {"ac"}
+    key = id(other)
+    assert key in methanogens._PER_MODEL
+    del other
+    gc.collect()
+    assert key not in methanogens._PER_MODEL
+
+
+def test_a_place_without_methane_producers_is_passed_over(adm1, simple_model, conditions):
+    """A model that declares no populations (the first-order decay fixture)
+    has no methane producers and nothing to check: listed beside a digester
+    whose acetate consumers washed out, it is not named, and alone it is
+    quiet."""
+    decay = ("cell 0", simple_model, np.asarray(simple_model.default_concentrations()),
+             simple_model.default_parameters(), simple_model.default_conditions().fields, 0)  # fmt: skip
+    empty = ("unit 'dig'", adm1, _reference_state(adm1, X_ac=0.0), adm1.default_parameters(), conditions, 0)
+    with pytest.warns(MethanogensNotGrowingWarning) as record:
+        warn_not_growing_producers("plant steady state", [decay, empty])
+    (message,) = [str(w.message) for w in record]
+    assert "in unit 'dig' (pH 7.26), ac has washed out" in message
+    assert "cell 0" not in message
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", MethanogensNotGrowingWarning)
+        warn_not_growing_producers("plant steady state", [decay])

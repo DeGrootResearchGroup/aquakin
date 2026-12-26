@@ -19,10 +19,49 @@ __all__ = [
     "fmt",
     "series_streams",
     "steady_table",
+    "warning_heading",
+    "warning_lines",
 ]
 
 #: What a missing (or not finite) value reads as: an en dash.
 NO_VALUE = "\u2013"
+
+#: What a run from before its warnings were kept says of them.
+NOT_RECORDED = "Warnings were not recorded for this run; run the study again to see them."
+
+
+def warning_lines(warnings: list[dict] | None) -> list[str]:
+    """What a run warned about, a line each.
+
+    Parameters
+    ----------
+    warnings : list of dict or None
+        The worker's ``"warnings"`` of a study: each a ``"message"`` (or, past
+        the messages kept of one kind, how many more were ``"left_out"``) and,
+        in a scenarios study, the ``"scenarios"`` that raised it. ``None``: not
+        recorded, which gives no line.
+
+    Returns
+    -------
+    list of str
+    """
+    lines = []
+    for warning in warnings or []:
+        left_out = warning.get("left_out")
+        line = f"{left_out} more warnings like these" if left_out else warning["message"]
+        names = warning.get("scenarios")
+        if names:
+            which = "scenario" if len(names) == 1 else "scenarios"
+            line = f"In {which} {', '.join(names)}: {line}"
+        lines.append(line)
+    return lines
+
+
+def warning_heading(warnings: list[dict] | None) -> str:
+    """How many different warnings a run raised, those left out included
+    (``""`` for none, or not recorded)."""
+    n = sum(w.get("left_out", 1) for w in warnings or [])
+    return "" if n == 0 else "1 warning" if n == 1 else f"{n} warnings"
 
 
 def fmt(value) -> str:
@@ -220,18 +259,34 @@ def _rank_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     )
 
 
+def _between(bounds) -> str:
+    """An interval as ``low to high``."""
+    low, high = bounds or (None, None)
+    return NO_VALUE if low is None or high is None else f"{fmt(low)} to {fmt(high)}"
+
+
 def _calibrate_view(results: dict, summary: dict, lines: list, tables: list) -> None:
     """A calibration: the fitted parameters, how the fit ended and any estimated
     measurement error (its charts of fit and data come drawn)."""
     fitted = summary.get("fitted") or {}
     std = summary.get("std") or {}
     status = summary.get("std_status") or {}
+    interval = summary.get("interval_95") or {}  # none in an older or uncorrected fit
     if fitted:
         tables.append(
             _table(
                 "Fitted parameters",
-                ["parameter", "value", "standard deviation"],
-                [[n, fmt(v), status.get(n) or fmt(std.get(n))] for n, v in fitted.items()],
+                [
+                    "parameter",
+                    "value",
+                    "standard deviation",
+                    *(["95 % interval"] if interval else []),
+                ],
+                [
+                    [n, fmt(v), status.get(n) or fmt(std.get(n))]
+                    + ([NO_VALUE if n in status else _between(interval.get(n))] if interval else [])
+                    for n, v in fitted.items()
+                ],
             )
         )
     if summary:

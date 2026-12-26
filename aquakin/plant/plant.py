@@ -493,6 +493,8 @@ class Plant:
             raise ValueError(f"Influent '{name}' already added")
         to = self.influent_endpoint if to is None else to
         to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
+        # An edit since it was built (``series.Q = ...``) is the feed's own.
+        series.recheck()
         self._influents_added[name] = series
         self.influents[name] = series.in_time_unit(self._declared_time_unit)
         self._influents_put[name] = self.influents[name]
@@ -1711,7 +1713,13 @@ class Plant:
         # in-cycle unit, if any. Falls back to the zero auto-seed when there are
         # no recycle edges.
         seeded = self._recycle._resolve_recycle_concentrations(
-            t, states, params_full, resolved_flows, signals, recycle_map=recycle_map
+            t,
+            states,
+            params_full,
+            resolved_flows,
+            signals,
+            recycle_map=recycle_map,
+            influent=streams,
         )
         all_outputs = self._sweep_outputs(t, states, streams, seeded, params_full, signals=signals)
         return all_outputs, streams
@@ -1897,8 +1905,8 @@ class Plant:
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
         model = stream_model(self.units[unit], unit, "label a stream")
-        unit = solution.time_unit  # the unit of t, which may not be the model's
-        return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
+        unit = solution.time_unit  # the unit of t, which may not be the plant's
+        return StreamSeries(solution.t, Q, C, model, org, T, unit, self.time_unit)
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.

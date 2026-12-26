@@ -46,8 +46,8 @@ hides the gap from the coverage number.
 - **Do not weaken, skip, `xfail` or delete a failing test to get green.** An
   `xfail` is only for a documented open defect, is `strict=True`, and names the
   defect. A `skip` needs a condition that is actually about the environment.
-  The `test integrity` CI job (`scripts/check_test_integrity.py`; run it locally
-  before pushing) refuses a removed test, fewer checks, an added `skip` / `xfail`,
+  The `test integrity` CI job (`scripts/check_test_integrity.py`, which
+  the pre-push hook also runs) refuses a removed test, fewer checks, an added `skip` / `xfail`,
   a loosened tolerance, a raised `RECORDED` entry (a lowered `RECORDED_FLOOR_*` one,
   or a table switching between the two), a loosened limit constant or a changed
   `conftest.py` hook; only the owner approves one (`test-weakening-approved`).
@@ -114,11 +114,11 @@ Compiling a solve costs far more than running it, so tests share compiled progra
   `simple_model` or `load_model(...)` (cached), and put reactors, plants and
   solves several tests read in module or session fixtures. A test that mutates
   a shared object (sets an attribute, counts or clears a cache) builds its own.
-- **A compiled program does not outlive its module.** Every worker drops its
-  compiled programs after each test module (`tests/jit_maps.py`), so a worker's
-  memory is bounded by its largest module; share a compiled solve through a
-  module fixture, not a session one. A test that asserts nothing recompiles
-  (`xla_compiles`) warms the solve up itself.
+- **A compiled program does not outlive its module.** Every worker drops its compiled
+  programs after each test module (`tests/jit_maps.py`), so a worker's memory is bounded by its
+  largest module; share a compiled solve through a module fixture, not a session one. A test that
+  asserts nothing recompiles (`xla_compiles`) warms the solve up itself. A module ending past 3/4 of
+  `vm.max_map_count` fails: release within it (`_released_after` in `test_species_renaming_invariance.py`).
 - **Use the single-CSTR plant** (`make_cstr_plant`) for any property that does
   not depend on plant size; build BSM1 / BSM2 only to test what needs them.
 - **A test reactor differentiated in forward mode through its solve caps
@@ -239,7 +239,7 @@ test that only executes the line.
 | Change | Test |
 |---|---|
 | bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` or `.fixed.<n>.md` fragment) |
-| new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
+| new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated; a case in `tests/unit_cases.py` (the same answer in another unit system), or a reason there |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |
 | new shipped model | `check_conservation` clean, a validation test against the published data, declared with `@pytest.mark.validates` (`tests/validation_coverage.py`), and an independent right-hand side (form the owner approved on #1739): the paper's matrix, rates and constants transcribed into `tests/published/<model>.py` from the paper *before* reading the YAML, compared by `tests/published_rhs.py`'s `compare` at states with every switch away from 0 and 1, at the paper's temperatures, at the defaults and `scaled`; each deliberate difference named in the `Correspondence`, never a looser tolerance; errors planted in the model file must each fail it; its comparison test declared with `@pytest.mark.verifies` and its scope |

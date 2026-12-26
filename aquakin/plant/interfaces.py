@@ -93,15 +93,26 @@ _ASM1_NITROGEN = {
     "asm_biomass": "i_XB",  # ASM1 biomass (XB_H, XB_A)
     "asm_inert": "i_XP",  # ASM1 particulate inerts (XI, XP)
 }
-#: Translator settings that earlier releases took as fixed nitrogen contents,
-#: and the model parameters the interfaces read in their place. A flowsheet
-#: spec that still names one is refused with this as the remedy.
-NITROGEN_SETTINGS_NOW_PARAMETERS = {
-    "fnaa": "N_aa of ADM1",
-    "fnxc": "N_xc of ADM1",
-    "fnbac": "i_XB of ASM1 and N_bac of ADM1",
-    "fxni": "N_I of ADM1 and i_XP of ASM1",
-    "fsni_adm": "N_I of ADM1",
+#: Translator settings that releases up to 0.6.0 took as fixed nitrogen
+#: contents: for each interface, the content it reads in their place (a field
+#: of _NitrogenContents) and the model parameter that holds it. How a flowsheet
+#: spec that still names one is read: aquakin.plant.former_settings.
+_FORMER_SHARED = {
+    "fnaa": ("protein", "N_aa of ADM1"),
+    "fnxc": ("composite", "N_xc of ADM1"),
+    "fsni_adm": ("adm_inert", "N_I of ADM1"),
+}
+FORMER_NITROGEN_SETTINGS = {
+    "asm1_to_adm1": {
+        **_FORMER_SHARED,
+        "fnbac": ("asm_biomass", "i_XB of ASM1"),
+        "fxni": ("adm_inert", "N_I of ADM1"),
+    },
+    "adm1_to_asm1": {
+        **_FORMER_SHARED,
+        "fnbac": ("adm_biomass", "N_bac of ADM1"),
+        "fxni": ("asm_inert", "i_XP of ASM1"),
+    },
 }
 _ADM1_NITROGEN_UNITS = "kmolN/kgCOD"
 _ASM1_NITROGEN_UNITS = "g_N/g_COD"
@@ -256,6 +267,27 @@ class _NitrogenReader:
         values = {field: adm[i] * factor for field, i, factor in self._adm}
         values.update({field: asm[i] * factor for field, i, factor in self._asm})
         return _NitrogenContents(**values)
+
+
+def nitrogen_contents(kind: str, source: tuple, target: tuple) -> _NitrogenContents:
+    """
+    The nitrogen contents an interface reads from its connected models.
+
+    Parameters
+    ----------
+    kind : str
+        ``"asm1_to_adm1"`` or ``"adm1_to_asm1"``.
+    source, target : tuple
+        ``(model, params)`` of each side: the model and its parameter vector,
+        shape ``(n_params,)``.
+
+    Returns
+    -------
+    _NitrogenContents
+        The contents, in g N per g COD.
+    """
+    asm, adm = (source, target) if kind == "asm1_to_adm1" else (target, source)
+    return _NitrogenReader(asm[0], adm[0], kind)(asm[1], adm[1])
 
 
 @dataclass

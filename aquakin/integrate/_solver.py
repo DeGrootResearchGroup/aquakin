@@ -21,9 +21,11 @@ import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
+import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
@@ -728,6 +730,17 @@ def native_time_factor(model_time_unit, requested_unit) -> float:
     return _TIME_UNIT_SECONDS[requested_unit] / _TIME_UNIT_SECONDS[model_time_unit]
 
 
+def native_units_per_day(time_unit: str | None) -> float:
+    """How many ``time_unit`` there are in a day (24 for hours).
+
+    Dividing a quantity stated per day (a diffusivity in m2/d, a flow in m3/d)
+    by it puts the quantity on ``time_unit``; multiplying a rate per
+    ``time_unit`` by it gives the rate per day. 1 for a model or plant with no
+    time unit, which has no day to convert to.
+    """
+    return 1.0 if time_unit is None else native_time_factor(time_unit, "d")
+
+
 def to_native_time(model_time_unit, requested_unit, t_span, t_eval):
     """Scale ``(t_span, t_eval)`` from ``requested_unit`` into native time.
 
@@ -968,6 +981,50 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.atol_reference_scale = None
 
 
+_Built = TypeVar("_Built", bound=Callable)
+
+
+def names_moved_settings(build: _Built) -> _Built:
+    """Decorate a function that takes ``settings=`` to name it in the error for
+    a solver setting given on its own.
+
+    Up to aquakin 0.4.0 each reactor took ``rtol``, ``atol``, ``integrator``
+    and ``diff`` directly. The ``TypeError`` Python raises for one of them now
+    says only that it is unexpected; this one says where it goes.
+
+    Parameters
+    ----------
+    build : callable
+        A reactor's ``__init__``, or a function that builds one.
+
+    Returns
+    -------
+    callable
+        ``build``, with its signature.
+
+    Raises
+    ------
+    TypeError
+        From the decorated callable, when a field of :class:`SolverSettings` is
+        given as a keyword of its own.
+    """
+    moved = [f.name for f in dataclasses.fields(SolverSettings)]
+
+    @functools.wraps(build)
+    def checked(*args, **kwargs):
+        given = [name for name in moved if name in kwargs]
+        if given:
+            name = type(args[0]).__name__ if build.__name__ == "__init__" else build.__name__
+            example = ", ".join(f"{setting}=..." for setting in given)
+            raise TypeError(
+                f"{name}() takes {', '.join(given)} in settings=SolverSettings(...): "
+                f"pass settings=aquakin.SolverSettings({example})."
+            )
+        return build(*args, **kwargs)
+
+    return checked  # type: ignore[return-value]  # wraps() keeps build's signature
+
+
 def validate_C0_params(model, C0, params):
     """Raise ``ValueError`` if ``C0`` / ``params`` do not match the model.
 
@@ -1005,6 +1062,13 @@ def _check_finite_entries(what: str, values, names) -> None:
 NEWTON_TOL_FACTOR = 10.0
 
 
+def _is_stage_equation(args) -> bool:
+    """Whether ``args`` are those diffrax passes with a Runge--Kutta stage
+    equation, ``(stage index, implicit weight, ...)``: a tuple of eight in slope
+    form and seven in increment form. A root find on anything else has no weight."""
+    return isinstance(args, tuple) and len(args) in (7, 8)
+
+
 class StageChord(diffrax.VeryChord):
     """The stage iteration of every implicit solve: :class:`diffrax.VeryChord`
     with a convergence test that round-off cannot fail.
@@ -1037,10 +1101,62 @@ class StageChord(diffrax.VeryChord):
     converges within two iterations ends the same way with either setting, but
     the further stages that converge change which steps the solve takes.
 
-    Only :meth:`terminate` differs from the parent.
+    It also spares each step the operator diffrax never solves with
+    (:meth:`init`), which leaves the steps unchanged.
     """
 
     persistent: bool = eqx.field(static=True, default=False)
+
+    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
+        """The iteration's start: the stage equation's Jacobian, factorized.
+
+        diffrax asks for it twice per step: once before its stage loop, at a zero
+        implicit weight (``args[1]``, the tableau's diagonal), and once at the
+        first implicit stage. At a zero weight the stage equation is explicit and
+        its Jacobian is the identity, whatever the right-hand side; only the
+        explicit first stage of the first step solves with it. So the Jacobian is
+        formed only where the weight is not zero. The weight is the same for every
+        solve of a ``vmap`` batch, so the ``lax.cond`` stays one.
+
+        A subclass that forms the Jacobian its own way overrides
+        :meth:`linearized`, not this method.
+        """
+        if "init_state" in options:
+            return options["init_state"]
+        if not _is_stage_equation(args):
+            return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+        static: list = []
+
+        def formed():
+            state = self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+            arrays, rest = eqx.partition(state, eqx.is_array)
+            static[:] = [rest]
+            return arrays
+
+        # Traced once: its shapes for the other branch, and its program for this
+        # one, since tracing the Jacobian is a visible share of a first solve.
+        traced, shapes = jax.make_jaxpr(formed, return_shape=True)()
+
+        def replayed():
+            leaves = jex_core.jaxpr_as_fun(traced)()
+            return jax.tree.unflatten(jax.tree.structure(shapes), leaves)
+
+        def identity():
+            # A function operator, not lineax's identity one, which is tagged
+            # diagonal: an automatic solver would then factorize it another way.
+            eye = lx.FunctionLinearOperator(lambda v: v, jax.eval_shape(lambda: y), tags)
+            factor = eqx.filter(self.linear_solver.init(eye, options={}), eqx.is_array)
+            blank = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), shapes)
+            start = (factor, blank.diffsize + jnp.inf, blank.diffsize_prev + 1.0)
+            return eqx.tree_at(
+                lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
+            )
+
+        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+
+    def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
+        """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
+        return super().init(fn, y, args, options, f_struct, aux_struct, tags)
 
     def terminate(self, fn, y, args, options, state, tags):
         """Decide whether the chord iteration stops, and how.

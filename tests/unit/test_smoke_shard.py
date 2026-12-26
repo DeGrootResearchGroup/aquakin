@@ -1,4 +1,4 @@
-"""The choice of the pull request smoke job's shard (``scripts/smoke_shard.py``)."""
+"""The number of shards of CI's long suites (``scripts/smoke_shard.py``)."""
 
 import json
 from pathlib import Path
@@ -92,8 +92,70 @@ def test_the_target_leaves_room_under_the_job_limit(smoke):
     job = workflow["jobs"]["smoke"]
     assert job["timeout-minutes"] * 60 >= 2 * smoke.TARGET + 120
     runs = [step.get("run", "") for step in job["steps"]]
-    assert sum('smoke_shard.py --markers "$SMOKE_MARKERS"' in r for r in runs) == 1
+    assert sum('smoke_shard.py --markers "$SLOW_MARKERS"' in r for r in runs) == 1
     (pytest_run,) = [r for r in runs if r.startswith("pytest ")]
-    assert '-m "$SMOKE_MARKERS"' in pytest_run
+    assert '-m "$SLOW_MARKERS"' in pytest_run
     for name in ("splits", "group"):
         assert f"--{name} ${{{{ steps.shard.outputs.{name} }}}}" in pytest_run
+
+
+def test_all_lists_every_shard_with_tests(smoke, monkeypatch, capsys):
+    """``--all`` prints the matrix of a suite: its shards within ``SUITE_TARGET``,
+    without the empty ones, on which pytest would fail."""
+    ids = [f"t::{i}" for i in range(4)]
+    monkeypatch.setattr(smoke, "collected_ids", lambda *a: ids)
+    monkeypatch.setattr(smoke, "choose_shards", lambda i, d, target: [(3, target), (1, 5.0), (0, 0.0)])
+    assert smoke.main(["--markers", "slow", "--all"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == ["splits=3", "groups=[1, 2]"]
+    assert "the longest 20.0 min" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"), [([], "is required"), (["--all", "--run-number", "3"], "not allowed with")]
+)
+def test_one_shard_or_all_of_them(smoke, capsys, argv, message):
+    with pytest.raises(SystemExit, match="2"):
+        smoke.main(["--markers", "slow", *argv])
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("suite", ["slow", "validation"])
+def test_the_suite_target_leaves_room_for_a_slow_runner(smoke, suite):
+    """A shard that takes twice its predicted time still ends within its step's limit."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    (step,) = [s for s in workflow["jobs"][suite]["steps"] if s.get("run", "").startswith("pytest ")]
+    assert step["timeout-minutes"] * 60 >= 2 * smoke.SUITE_TARGET + 120
+
+
+def test_the_recorded_tests_can_be_split_within_the_suite_target(smoke):
+    """No recorded test is so long that the count fails, which would stop both suites."""
+    recorded = json.loads((ROOT / ".test_durations").read_text())
+    assert max(recorded.values()) <= smoke.SUITE_TARGET
+
+
+def test_tests_without_any_recorded_time_are_an_error(smoke):
+    """Not one shard of them all, which is what pytest-split's 1 s each would give."""
+    with pytest.raises(ValueError, match="none of the collected tests has a time"):
+        smoke.choose_shards(["t::a", "t::b"], {"t::other": 50.0})
+
+
+def test_a_missing_durations_file_fails_the_count(smoke, monkeypatch, tmp_path):
+    monkeypatch.setattr(smoke, "ROOT", tmp_path)
+    monkeypatch.setattr(smoke, "collected_ids", lambda *a: ["t::a"])
+    with pytest.raises(FileNotFoundError, match="test_durations"):
+        smoke.main(["--markers", "slow", "--all"])
+
+
+def test_a_failed_count_fails_its_step(smoke):
+    """The script's output is taken by ``out=$(...)``, whose failure ends the step;
+    in ``script | tee`` a failing script would pass."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    calls = [
+        step for job in workflow["jobs"].values() for step in job["steps"]
+        if "smoke_shard.py" in step.get("run", "")
+    ]  # fmt: skip
+    assert len(calls) == 3
+    for step in calls:
+        assert step["run"].startswith("out=$(python scripts/smoke_shard.py")
+        assert "continue-on-error" not in step

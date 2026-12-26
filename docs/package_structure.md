@@ -298,6 +298,7 @@ aquakin/
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
+│   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)
@@ -318,6 +319,7 @@ aquakin/
 │   │   ├── collapse.py              # collapse_diagnoser: a plant solve's collapsed step,
 │   │   │                            #   ranked over its kinetic units (ProcessRateUnit)
 │   │   ├── colored.py               # ColoredJacobianManager: sparse plant Jacobians
+│   │   ├── switch_constants.py      # the parameters that set when a step() switches, refused by every derivative
 │   │   ├── solution_parameters.py   # the parameter vector a PlantSolution is read at (its own)
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
@@ -420,6 +422,8 @@ aquakin/
 │   │   └── api.py                   # the public API's names, signatures and docstrings
 │   │
 │   ├── utils/
+│   │   ├── blas_threads.py          # limit_scipy_openblas: one thread for SciPy's
+│   │   │                            #   OpenBLAS, set once by aquakin/__init__.py
 │   │   ├── latex.py                 # AST -> LaTeX rate expressions
 │   │   ├── balance.py               # mass / electron (COD) conservation checks
 │   │   ├── units.py                 # currency-aware dimensional check of rate
@@ -433,6 +437,8 @@ aquakin/
 │   │   │                            #   to_base_units, check_time_unit
 │   │   ├── rtd.py                   # RTD analysis (E-curve, Morrill index) and the
 │   │   │                            #   moment fits fit_dispersion / fit_tanks_in_series
+│   │   ├── run_warnings.py          # collect_warnings: what a run warned about, kept
+│   │   │                            #   in its record; raised_in names the scenario
 │   │   ├── result_files.py          # result files keyed by name (YAML / CSV),
 │   │   │                            #   read back bit for bit (studies, saved fits)
 │   │   ├── user_frames.py           # USER_CALL_SKIP: a warning names the user's call

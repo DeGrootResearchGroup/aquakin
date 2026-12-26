@@ -34,6 +34,7 @@ import numpy as np
 
 from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.utils.unit_convert import conversion_factor, temperature_scale
+from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
 __all__ = [
@@ -517,6 +518,7 @@ def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray
             f"{path}: column {name!r} states the unit {declared!r}, which cannot be "
             f"read, so it cannot be converted into {wanted!r}, the unit it is read in. "
             f"Write the header in a unit aquakin reads, such as 'min', 'h', 'd' or 'umol/L'."
+            f"{refusal_hint(declared)}"
         )
     return values if factor == 1.0 else values * factor
 
