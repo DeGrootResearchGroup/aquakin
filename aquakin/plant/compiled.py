@@ -98,6 +98,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
         # A traced setting must not outlive its trace.
         self._compiled = None if _holds_tracer(inputs) else held
     compiled = held[1]
+    self._parameter_layout = compiled._parameter_layout  # the plant's own reads take it
     for name, unit in self.units.items():
         _refuse_lost_attributes(name, unit, compiled.units[name])
     compiled.influent_endpoint = self.influent_endpoint
