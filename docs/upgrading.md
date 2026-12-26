@@ -103,7 +103,7 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | The mean of a flow `Q` from `plant.evaluate`, or a limit on it | It is the average over time. It was weighted by the flow itself: 337.5 for a flow of 300 ± 150. |
 | An SBR that settles, then decants or wastes | Each draw takes what the settling left, so the solids in the decant and the waste, and the sludge age, change. |
 | `adm1.composition()` or `composition_table` of `adm1` | Contents are in grams: nitrogen is 14 times and carbon 12 times what it was. Delete any such factor of your own. |
-| `asm3_2step_anammox` in a tank that returns no sludge | Anammox grows more slowly, at the measured rate, and can wash out. Return the sludge through a clarifier. |
+| `asm3_2step_anammox` in a tank with continuous low aeration, or one that returns no sludge | Anammox grows more slowly, and oxygen inhibits it more strongly, both at measured rates, so it can wash out or stop. Return the sludge through a clarifier, and switch the air on and off (`examples/pna_intermittent_aeration.py`). |
 
 ### BSM1 gives different numbers
 
