@@ -71,7 +71,8 @@ setting as `<unit>.<setting>` (above) and each model parameter as
 Three runs: the design, the blowers turned down to a `kla` of 80 /d, and a
 winter run, 5 °C colder. The temperature alone slows the biology: ASM1 corrects
 its rate constants for `T`, so lowering `asm1.muA` as well would count the cold
-twice. The permit limits the effluent's mean ammonia to 1 g N/m³:
+twice. (If the feed carries a temperature, change
+[that one instead](#when-the-feed-carries-a-temperature).) The permit limits the effluent's mean ammonia to 1 g N/m³:
 
 ```yaml
 # studies/what-if/study.yaml
@@ -128,6 +129,35 @@ Each run's results are in `results/scenarios/<name>/`, laid out as a simulate
 study's. Read them by the scenario's name rather than its folder:
 `study_results(path)["runs"]` holds each steady run's stream values, and
 `read_results(path, table, scenario=name)` reads one run's table.
+
+### When the feed carries a temperature
+
+`aeration.T` acts above because this plant's feed carries no temperature. When
+an influent carries one, each tank runs at the temperature of its inflow
+([Plant temperature](custom_flowsheets.md#plant-temperature)), and setting a
+tank's `T` changes nothing. Shift the feed's temperature instead, with
+`<influent>.T_offset` in kelvin. It is in `plant.parameter_names()` whenever the
+influent carries a temperature. The winter run of such a plant is:
+
+```yaml
+    winter: {feed.T_offset: -5}     # 5 °C colder; aeration.T would have no effect
+```
+
+A heated digester and a sequencing batch reactor are the exceptions: each always
+runs at its own `T`.
+
+% invisible-code-block: python
+%     import numpy as np
+%     warm = aquakin.Plant.from_spec("flowsheet.yaml")
+%     warm.influents["feed"] = InfluentExpression(
+%         model, Q="4000", T=288.15, composition={"SS": 70.0, "XS": 200.0, "SNH": 30.0, "SALK": 7.0})
+%     assert "feed.T_offset" in warm.parameter_names()
+%     assert "feed.T_offset" not in plant.parameter_names()
+%     ends = [np.asarray(warm.steady_state(params=warm.parameter_values(change)).state)
+%             for change in ({}, {"aeration.T": 283.15}, {"feed.T_offset": -5.0})]
+%     ammonia = [end[model.species_index["SNH"]] for end in ends]
+%     assert ammonia[1] == ammonia[0]
+%     assert ammonia[2] > 1.2 * ammonia[0]
 
 ## A sweep
 
