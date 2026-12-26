@@ -12,8 +12,9 @@ A **live** study builds the plant from the project's ``flowsheet.yaml`` and is
 stale once what that simulates has changed since the run
 (:func:`aquakin.plant.spec.spec_inputs` says which input changed). A **frozen**
 study builds it from its snapshot, in which every model is a flattened copy
-(shipped models too), so neither an edit to the project nor an aquakin upgrade
-can change it. A change of aquakin version is noted, never counted as stale.
+(shipped models too), so no edit to the project and no new shipped model
+changes it. A later aquakin still runs it with its own code, and may refuse an
+old snapshot. A change of aquakin version is noted, never counted as stale.
 
 The kinds of study: ``simulate`` (a steady state, or a dynamic run from a
 chosen initial state), ``fisher`` (the Fisher information of a sensor design),
@@ -1461,7 +1462,7 @@ def refuse_replacing_results(folder: Path, replace: bool) -> bool:
     if has_results and not replace:
         raise StudyError(
             f"study {folder.name} already has results; run it with replace=True to replace "
-            f"them (copy the study first to keep them)"
+            f"them, or --replace on the command line (copy the study first to keep them)"
         )
     return has_results
 
@@ -1583,9 +1584,11 @@ def freeze_study(path) -> dict:
     influent table, and every model flattened (its ``extends`` chain merged in,
     shipped models included); that of a reactor study, its model flattened and
     its data tables; that of a posterior study, a frozen copy of the calibrate
-    study it samples, results included (``snapshot/fit/``). Neither an edit to
-    the project nor an aquakin upgrade can then change what the study runs. Results already there stay, and stay fresh
-    only if they were computed on the same plant or reactor.
+    study it samples, results included (``snapshot/fit/``). No edit to the
+    project and no new shipped model then changes what the study runs. A later
+    aquakin still runs it with its own code, and may refuse an old snapshot.
+    Results already there stay, and stay fresh only if they were computed on the
+    same plant or reactor.
 
     Parameters
     ----------

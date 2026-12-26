@@ -166,10 +166,14 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   Rename or remove the column, or say what it is with `column_map=`.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
-- **Frozen studies** from 0.6.0 or earlier open and show their saved results, but
+- **Frozen studies** from 0.6.0 or earlier open and show everything they saved, but
   most cannot be run again, because their models leave out declarations that are
-  needed. (Those on `adm1`, `ozone_bromate` or `uv_h2o2` alone still run.) To run
-  one again, install 0.6.0 in an environment of its own:
+  needed. What is worked out from the plant is refused too: a stream the run did
+  not save, and the mass balance. (Those on `adm1`, `ozone_bromate` or `uv_h2o2`
+  alone still work in full.) There are two ways on. To follow the current model,
+  unfreeze the study and run it: `aquakin study unfreeze --discard-results`, which
+  deletes its results, so copy the study first to keep them. To run it as it was,
+  install 0.6.0 in an environment of its own:
 
   ```bash
   python -m venv aquakin-0.6.0
