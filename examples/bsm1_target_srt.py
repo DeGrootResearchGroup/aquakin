@@ -21,21 +21,18 @@ import aquakin
 from aquakin import size_activated_sludge
 from aquakin.plant.bsm import build_bsm1
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
-from aquakin.plant.influent import InfluentSeries
 
 TARGET_SRT = 10.0  # days
 
 
 def _influent(model):
     """The documented BSM1 average influent (Table 5.1 composition)."""
-    C0 = model.concentrations({
+    # model.influent leaves a species not named here at zero;
+    # model.concentrations would give it the model's default, nitrifiers included.
+    return model.influent({
         "SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
         "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0,
-    })
-    return InfluentSeries(
-        t=jnp.array([0.0, 300.0]), Q=jnp.full((2,), BSM1_Q_AVG),
-        C=jnp.tile(C0, (2, 1)), model=model,
-    )
+    }, Q=BSM1_Q_AVG)
 
 
 def achieved_srt(model, influent, Qw):
@@ -69,7 +66,7 @@ def main() -> None:
 
     # ----- 2-3. Secant iteration on achieved_SRT(Qw) - target. -----
     # SRT decreases monotonically with Qw (waste more -> younger sludge), so the
-    # secant converges quickly. Bracket-ish starting pair around the design Qw.
+    # secant converges quickly. The starting pair gives an older and a younger sludge.
     Qw0, Qw1 = 250.0, 500.0
     f0 = achieved_srt(model, influent, Qw0) - TARGET_SRT
     f1 = achieved_srt(model, influent, Qw1) - TARGET_SRT

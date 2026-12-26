@@ -1970,7 +1970,7 @@ bridges both directions, exported at top level (`aquakin.size_activated_sludge`,
   reaching into the wiring. Worked end-to-end in
   `examples/bsm1_target_srt.py` — a secant iteration on `achieved_SRT(Qw) − target`
   lands the wastage flow that hits a target sludge age (the by-hand iteration the
-  layer replaces; it converges to `Qw ≈ 269` m³/d for a 10-day SRT and shows the
+  layer replaces; it converges to `Qw ≈ 360` m³/d for a 10-day SRT and shows the
   mixed-liquor forward guess `Qw ≈ 599` differs because BSM1 wastes from the
   thickened underflow). Tested in `tests/integration/test_design.py` (fast
   sizing-relation + validation + `solids_mass` tests in the PR gate; slow
