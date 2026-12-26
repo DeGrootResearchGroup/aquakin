@@ -536,6 +536,10 @@ class CompiledModel:
         :func:`~aquakin.sensitivity` / :func:`~aquakin.calibrate` w.r.t. the dose
         (the composition) and the operating conditions (pH, T).
 
+        A pH given as a condition is held. One that comes from a ``speciation:``
+        block moves as minerals form, and the state returned is at equilibrium
+        at its own pH, so projecting it again leaves it as it is.
+
         Parameters
         ----------
         C : jnp.ndarray, optional

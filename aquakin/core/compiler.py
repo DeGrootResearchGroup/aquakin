@@ -263,19 +263,36 @@ def _compose_derived(first, second):
     return composed
 
 
-def _project_after_speciation(speciation_fn, project):
-    """Run the speciation step before an equilibrium projection.
+def _project_with_speciation(speciation_fn, project, plan):
+    """An equilibrium projection whose pH comes from a ``speciation:`` block.
 
-    When the pH (and the ionic strength) come from a ``speciation:`` block they
-    are not declared conditions, so a projection called with the plain
-    conditions would not find them. This wraps ``project(C, conditions,
-    loc_idx)`` to first merge the speciation outputs computed from ``C`` into
-    the conditions, as the rate evaluation does.
+    The pH and the ionic strength are not declared conditions then, and forming
+    a mineral moves them: ``project(C, conditions, loc_idx)`` is solved at the
+    values the *projected* state has
+    (:mod:`aquakin.core.closed_projection`). Fields the minerals do not read are
+    left as the speciation gives them for the state passed in.
     """
+    from aquakin.core.closed_projection import solve_closed_ph
+
+    pH_field = plan.pH_field
+    I_field = plan.ionic_strength_field if plan.activity_model != "none" else None
 
     def projected(C, conditions, loc_idx):
-        merged = _merge_derived(conditions, speciation_fn(C, None, conditions, loc_idx))
-        return project(C, merged, loc_idx)
+        given = speciation_fn(C, None, conditions, loc_idx)
+        if pH_field not in given:  # the minerals read a pH that is a condition
+            return project(C, _merge_derived(conditions, given), loc_idx)
+
+        def at(pH, I):
+            trial = {**given, pH_field: pH, **({I_field: I} if I_field in given else {})}
+            return project(C, _merge_derived(conditions, trial), loc_idx)
+
+        def respond(pH, I):
+            out = speciation_fn(at(pH, I), None, conditions, loc_idx)
+            return out[pH_field], out.get(I_field, no_I)
+
+        # Without a shared ionic strength the second unknown is a constant 0.
+        pH0, no_I = given[pH_field], jnp.zeros_like(given[pH_field])
+        return at(*solve_closed_ph(respond, pH0, given.get(I_field, no_I)))
 
     return projected
 
@@ -349,7 +366,7 @@ def _compile_precipitation(spec, species_index, condition_fields, derived_fields
         eq_fn, eq_produced, eq_required, equilibrium_project = eq
         _add(eq_fn, eq_produced, eq_required, "equilibrium")
         if speciation_fn is not None:
-            equilibrium_project = _project_after_speciation(speciation_fn, equilibrium_project)
+            equilibrium_project = _project_with_speciation(speciation_fn, equilibrium_project, plan)
 
     return fn, new_fields, cond, equilibrium_project
 

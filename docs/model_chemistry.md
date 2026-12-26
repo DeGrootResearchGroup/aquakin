@@ -166,7 +166,9 @@ saturation index is the true `log10(IAP/Ksp)` in activities. When the pH comes
 from a `speciation:` block, give both blocks the same `activity_model`: the
 pH is the hydrogen-ion activity with one and its concentration without, and a
 `SpeciationUnitsWarning` says when the two differ. `mode: equilibrium` solves the
-precipitate to its solubility limit algebraically instead, and
+precipitate to its solubility limit algebraically instead
+(`model.precipitation_equilibrium(C)`; with a `speciation:` block, at the pH the
+water has once the mineral has formed), and
 `supersaturation_form: bounded` keeps a very insoluble mineral's kinetics
 well-conditioned while its ions stay well above their solve tolerance. Its rate
 Jacobian is about `k·X/(2ν·S)` for an ion at concentration `S`, so where the

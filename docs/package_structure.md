@@ -92,6 +92,7 @@ aquakin/
 │   │   ├── precipitation.py         # precipitation block -> derived SI_/R_ condition fn
 │   │   │                            #   (Kazadi Mbamba 2015; kinetic power-law OR bounded driver;
 │   │   │                            #   reuses ph_solver constants/activities)
+│   │   ├── closed_projection.py     # the equilibrium projection at the projected state's own pH
 │   │   ├── precipitation_equilibrium.py # mode: equilibrium -> algebraic equilibrium solve
 │   │   │                            #   (MINEQL/PHREEQC: log-free-ion + phase amounts, smoothed-FB
 │   │   │                            #   complementarity; IFT-differentiable; -> Xeq_/projection)

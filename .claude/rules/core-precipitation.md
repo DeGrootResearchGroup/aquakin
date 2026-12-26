@@ -3,6 +3,7 @@ paths:
   - "aquakin/core/precipitation.py"
   - "aquakin/core/precipitation_equilibrium.py"
   - "aquakin/core/precipitation_plan.py"
+  - "aquakin/core/closed_projection.py"
   - "aquakin/core/ion_pairs.py"
   - "aquakin/core/mineral_seeds.py"
 ---
@@ -120,8 +121,10 @@ Both modes build `I` the same way: kinetic minerals from the current state
 (`mineral_ionic_strength`), equilibrium minerals from the *equilibrium*
 dissolved ions inside the Newton residual, and both read `ionic_strength_field`
 when set. When the pH comes from `speciation:`,
-`CompiledModel.precipitation_equilibrium()` runs the speciation step first
-(`_project_after_speciation`).
+`CompiledModel.precipitation_equilibrium()` solves at the pH and ionic strength
+of the *projected* state (`core/closed_projection.py`): never at the ones before
+precipitation, nor by applying the projection to its own result, which swings
+for ever. Bracket that search by the sign of the pH mismatch only.
 
 An ion's `fraction` selects how its free
 activity is obtained: an acid/base system key — `carbonate`, `phosphate`,
@@ -211,9 +214,6 @@ absent one undersaturated, coupled across the shared ions).
   conditions themselves (mass, `SI <= _SI_TOL`, present minerals on solubility,
   `X >= 0`, finite) at activity coefficients consistent with it; a failure
   returns NaN. Never clip or replace a refused answer with a plausible one.
-  `tests/unit/test_precipitation_equilibrium_solver.py` (closed form, each
-  refusal) and the random-state test in
-  `tests/integration/test_precipitation_equilibrium.py` guard this.
 - **The gradient is the implicit function theorem's**, from the derivative only
   of one undamped Newton step on the active-set conditions at the accepted
   point (the forward solve under `stop_gradient`, the value unchanged). A
