@@ -20,6 +20,7 @@ from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
+from aquakin.integrate.calibration.multistart import _coordinate_scale
 from aquakin.integrate.calibration.problem import _check_dataset
 from aquakin.integrate.reactor_parameters import parameter_model
 
@@ -222,10 +223,13 @@ def fit(
     data_sum_square = mean_square * observations.size
     loss_scale = _objective_scale(data_sum_square, start_loss)
 
-    def _np_loss_and_grad(x_np):
-        x = jnp.asarray(x_np)
-        val, grad = loss_value_and_grad(x)
-        return float(val) / loss_scale, np.asarray(grad) / loss_scale
+    # Every parameter is fitted as it is (no transform), so one far from 1 is
+    # scaled to its start, as calibrate() does.
+    scale = _coordinate_scale(np.ones(x0_np.shape, dtype=bool), x0_np)
+
+    def _np_loss_and_grad(z):
+        val, grad = loss_value_and_grad(jnp.asarray(z * scale))
+        return float(val) / loss_scale, np.asarray(grad) * scale / loss_scale
 
     # Per-parameter bounds: each free parameter keeps its declared box bounds;
     # a parameter without declared bounds is left unbounded as (-inf, +inf)
@@ -251,16 +255,19 @@ def fit(
 
     result = minimize(
         _np_loss_and_grad,
-        x0_np,
+        x0_np / scale,
         jac=True,
         method="L-BFGS-B",
-        bounds=bounds_list if use_bounds else None,
+        bounds=[(lo / s, hi / s) for (lo, hi), s in zip(bounds_list, scale, strict=True)]
+        if use_bounds
+        else None,
     )
 
-    final_full = p0_full.at[free_indices_arr].set(jnp.asarray(result.x))
+    fitted = result.x * scale
+    final_full = p0_full.at[free_indices_arr].set(jnp.asarray(fitted))
     return FitResult(
         params=final_full,
-        params_named={name: float(v) for name, v in zip(free_params, result.x, strict=True)},
+        params_named={name: float(v) for name, v in zip(free_params, fitted, strict=True)},
         loss=float(result.fun) * loss_scale,
         converged=bool(result.success),
         message=str(result.message),

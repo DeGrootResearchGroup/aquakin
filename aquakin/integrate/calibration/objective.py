@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.integrate._common import check_finite_gradient
 from aquakin.integrate._config import (
@@ -232,6 +233,11 @@ class _ObjectiveBundle:
     # which the finite-difference Laplace Hessian reuses rather than compiling
     # a second gradient of the same loss.
     objective_value_and_grad: Callable | None = None
+    # Which coordinates are a parameter's own value, so carry its unit (True), and
+    # which are a logarithm or a log-odds (False): see
+    # :func:`~aquakin.integrate.calibration.multistart._coordinate_scale`.
+    # ``None``: none does.
+    untransformed: np.ndarray | None = None
 
     @property
     def loss_scale(self) -> float:
@@ -372,6 +378,10 @@ def _build_objective(
         scale_box,
         data_mean_square=problem.data_mean_square,
         objective_value_and_grad=_obj_vg_jit,
+        untransformed=np.array(
+            [t == "none" for t in problem.transforms]
+            + [False] * (problem.m_ic_theta * problem.n_datasets)
+        ),
     )
 
 

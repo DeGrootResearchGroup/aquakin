@@ -47,6 +47,44 @@ def _scale_objective(bundle: _ObjectiveBundle, x_start) -> None:
     bundle.scale_box[0] = _objective_scale(bundle.data_mean_square, start_loss)
 
 
+# A coordinate this far from 1 either way is scaled (see _coordinate_scale).
+_ORDINARY_SIZE = (1e-3, 1e3)
+
+
+def _coordinate_scale(untransformed, x_start) -> np.ndarray:
+    """What each coordinate is divided by for the optimizer, from its size at the start.
+
+    SciPy's gradient tests are absolute: L-BFGS-B and least squares stop when no
+    entry of the gradient, in the loss per unit of the coordinate, is above a
+    tolerance. That gradient falls as the parameter's size grows, so a rate constant
+    near 1e9 1/(M s) with no transform passed at any start, which came back as
+    converged; and the first step is one unit, which for a constant near 1e-6 is far
+    out of range. In coordinates of order 1 both are relative to the parameter.
+
+    Parameters
+    ----------
+    untransformed : np.ndarray or None
+        Which coordinates are a parameter's own value, shape ``(n_theta,)``; the
+        others (a logarithm, a log-odds) have no unit. ``None``: none is.
+    x_start : np.ndarray
+        The start, shape ``(n_theta,)``.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(n_theta,)``: 1 for a coordinate with no unit, at zero, or of a size
+        within ``_ORDINARY_SIZE``, where the tests work, and otherwise the power of 2
+        nearest its size, so that scaling and unscaling are exact.
+    """
+    x = np.abs(np.asarray(x_start, dtype=float))
+    scale = np.ones_like(x)
+    if untransformed is not None:
+        low, high = _ORDINARY_SIZE
+        far = np.asarray(untransformed) & (x > 0.0) & ((x < low) | (x > high))
+        scale[far] = 2.0 ** np.round(np.log2(x[far]))
+    return scale
+
+
 # Outer iterations of the Gauss-Newton noise re-estimation (``sigma="estimate"``);
 # each is a warm-started least-squares solve, and the noise level typically
 # settles in a handful.
@@ -215,48 +253,57 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
 
 
 def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_start) -> _OptOut:
-    """One L-BFGS-B run from ``x_start``; ``tick`` is called per evaluation."""
+    """One L-BFGS-B run from ``x_start``, in the coordinates of
+    :func:`_coordinate_scale`; ``tick`` is called per evaluation."""
+    scale = _coordinate_scale(bundle.untransformed, x_start)
+    if bounds is not None:
+        bounds = [
+            tuple(None if edge is None else edge / s for edge in pair)
+            for pair, s in zip(bounds, scale, strict=True)
+        ]
 
-    def _np_loss_and_grad(x_np):
+    def _np_loss_and_grad(z):
         tick()
-        x = jnp.asarray(x_np)
-        val, grad = bundle.value_and_grad(x)
-        return float(val), np.asarray(grad)
+        val, grad = bundle.value_and_grad(jnp.asarray(z * scale))
+        return float(val), np.asarray(grad) * scale
 
     r = minimize(
         _np_loss_and_grad,
-        np.asarray(x_start),
+        np.asarray(x_start) / scale,
         jac=True,
         method="L-BFGS-B",
         bounds=bounds,
         options={"maxiter": cfg.max_iter, "gtol": cfg.tol},
     )
-    return _OptOut(np.asarray(r.x), float(r.fun), bool(r.success), str(r.message), int(r.nit))
+    x = np.asarray(r.x) * scale
+    return _OptOut(x, float(r.fun), bool(r.success), str(r.message), int(r.nit))
 
 
 def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
-    """One trust-region least-squares run from ``x0``; ``tick`` is called per
-    residual evaluation.
+    """One trust-region least-squares run from ``x0``, in the coordinates of
+    :func:`_coordinate_scale`; ``tick`` is called per residual evaluation.
 
     Returns
     -------
     tuple
-        scipy's result and the iteration count.
+        The solution, scipy's result (its ``x`` in the scaled coordinates) and the
+        iteration count.
     """
+    scale = _coordinate_scale(bundle.untransformed, x0)
 
     res_j, jac_j = bundle.res_j, bundle.jac_j
     assert res_j is not None and jac_j is not None, "built for the gauss_newton optimizer"
 
-    def _residual(x):
+    def _residual(z):
         tick()
-        return np.asarray(res_j(jnp.asarray(x)), dtype=float)
+        return np.asarray(res_j(jnp.asarray(z * scale)), dtype=float)
 
     r = least_squares(
         _residual,
-        np.asarray(x0),
-        jac=lambda x: np.asarray(jac_j(jnp.asarray(x)), dtype=float),  # pyright: ignore[reportArgumentType] -- the stubs list only the string choices; least_squares documents a callable jac too
+        np.asarray(x0) / scale,
+        jac=lambda z: np.asarray(jac_j(jnp.asarray(z * scale)), dtype=float) * scale,  # pyright: ignore[reportArgumentType] -- the stubs list only the string choices; least_squares documents a callable jac too
         method="trf",
-        bounds=ls_bounds,
+        bounds=tuple(np.asarray(edge) / scale for edge in ls_bounds),
         max_nfev=cfg.max_iter,
         xtol=cfg.tol,
         ftol=cfg.tol,
@@ -264,7 +311,8 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
     # ``n_iter`` reports optimiser ITERATIONS, consistent with L-BFGS-B's
     # ``nit``. scipy.least_squares exposes no iteration count, so use the
     # Jacobian-evaluation count ``njev`` (~one per trust-region iteration).
-    return r, int(r.njev) if r.njev is not None else int(r.nfev)
+    n_iter = int(r.njev) if r.njev is not None else int(r.nfev)
+    return np.asarray(r.x) * scale, r, n_iter
 
 
 def _concentrated_from(
@@ -284,9 +332,8 @@ def _concentrated_from(
     n_iter_total, converged = 0, False
     for _ in range(_IRLS_MAX_ITER):
         set_sigma_hat(sig)
-        r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
+        x, r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
         n_iter_total += n_it
-        x = np.asarray(r.x)
         sig_new = np.asarray(sigma_hat_of(x))
         converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
         sig = sig_new
@@ -305,8 +352,8 @@ def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, 
     if cfg.optimizer == "lbfgsb":
         return _lbfgsb_from(cfg, bundle, bounds, tick, x_start)
     if bundle.sigma_hat_of is None:
-        r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start)
-        return _OptOut(np.asarray(r.x), float(r.cost), bool(r.success), str(r.message), n_iter_ls)
+        x, r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start)
+        return _OptOut(x, float(r.cost), bool(r.success), str(r.message), n_iter_ls)
     return _concentrated_from(cfg, bundle, ls_bounds, tick, x_start)
 
 
