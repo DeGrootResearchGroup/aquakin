@@ -47,6 +47,7 @@ from aquakin.study.simulate import (
     study_plant,
 )
 from aquakin.utils.result_files import read_table, write_table, write_yaml
+from aquakin.utils.run_warnings import raised_in
 from aquakin.utils.yaml_text import load_yaml
 
 __all__ = [
@@ -255,15 +256,17 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
         sub = out / SCENARIOS_DIR / name
         sub.mkdir(parents=True)
         try:
-            y0 = _initial_state(plant, folder, study, params)
-            files = _run_simulate(plant, folder, study, params, y0, sub, progress)
+            with raised_in("scenarios", name):
+                y0 = _initial_state(plant, folder, study, params)
+                files = _run_simulate(plant, folder, study, params, y0, sub, progress)
         except (StudyError, RuntimeError) as exc:
             # A steady state that does not converge, or a solve that stops:
             # this scenario's results are dropped and the others still run.
             shutil.rmtree(sub)
             record[name] = {**given, "outcome": "failed", "error": str(exc)}
             continue
-        evaluation = _evaluate(sub, target, study, name, settings)
+        with raised_in("scenarios", name):
+            evaluation = _evaluate(sub, target, study, name, settings)
         figures, figure_units = evaluation_figures(evaluation)
         rows[name] |= figures
         units |= figure_units
