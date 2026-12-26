@@ -184,7 +184,8 @@ def test_a_digester_fed_only_its_own_sludge_has_no_other_feed_temperature(adm1, 
     def temperature(y):
         return plant.outputs_at(0.0, y)[("reject", "out")].scalars["T"]
 
-    assert np.all(np.isfinite(np.asarray(jax.grad(temperature)(plant.initial_state()))))
+    # The digester is held at its temperature, so the loop's does not move with the state.
+    np.testing.assert_allclose(jax.grad(temperature)(plant.initial_state()), 0.0, atol=1e-12)
 
 
 def test_the_derivative_of_the_rejects_alkalinity_behind_a_mixer(adm1, asm1):
@@ -205,13 +206,58 @@ def test_the_derivative_of_the_rejects_alkalinity_behind_a_mixer(adm1, asm1):
     assert float(jax.grad(alkalinity)(0.01)) == pytest.approx(float(difference), rel=1e-6)
 
 
-def test_no_flow_through_the_mixer_gives_finite_values_and_derivatives(adm1, asm1):
-    """Digesters fed nothing (sludge not yet wasted) leave the mixed stream empty."""
+def test_no_flow_through_the_mixer_gives_an_empty_reject(adm1, asm1):
+    """Digesters fed nothing (sludge not yet wasted) leave the mixed stream empty,
+    whatever they hold: zero, with zero derivatives, rather than NaN."""
     plant = _plant(adm1, asm1, feeds=((0.0, 285.0), (0.0, 295.0)))
     y = plant.initial_state()
 
     def reject(y):
         return plant.outputs_at(0.0, y)[("reject", "out")].C
 
-    assert np.all(np.isfinite(np.asarray(reject(y))))
-    assert np.all(np.isfinite(np.asarray(jax.jacfwd(reject)(y))))
+    np.testing.assert_array_equal(reject(y), 0.0)
+    np.testing.assert_allclose(jax.jacfwd(reject)(y), 0.0, atol=1e-12)
+
+
+def test_sludge_without_a_temperature_takes_its_pH_at_the_models_default(adm1, asm1):
+    """An influent that gives no temperature reaches the interface through a mixer
+    with none; its alkalinity is that of the same sludge given the model's default."""
+
+    def alkalinity(T):
+        plant = Plant("stored", time_unit="d")
+        plant.add_unit(MixerUnit("join", ["in"], adm1))
+        plant.add_unit(MixerUnit("reject", ["in"], asm1))
+        sludge = adm1.influent({"S_cat": 0.06}, Q=Q, base="defaults", T=T)
+        plant.add_influent("sludge", sludge, to="join.in")
+        plant.connect("join", "reject.in", translator=ADM1toASM1(adm1, asm1))
+        out = plant.outputs_at(0.0, plant.initial_state())
+        assert ("T" in out[("join", "out")].scalars) == (T is not None)
+        return float(out[("reject", "out")].C[asm1.species_index["SALK"]])
+
+    default = float(adm1.default_conditions().fields["T"][0])
+    assert alkalinity(None) == pytest.approx(alkalinity(default), rel=1e-12)
+    assert alkalinity(None) != pytest.approx(alkalinity(default + 20.0), rel=1e-6)
+
+
+def test_a_translator_from_a_model_without_pH_is_given_none(asm1):
+    """ASM1 computes no pH, so a source-pH translator behind its mixer gets
+    ``None`` and uses its own fallback."""
+    given = []
+
+    class Recording:
+        source_model = asm1
+        target_model = asm1
+        needs_src_pH = True
+
+        def translate(self, C, digester_pH=None):
+            given.append(digester_pH)
+            return C
+
+    plant = Plant("no_pH", time_unit="d")
+    plant.add_unit(MixerUnit("join", ["in"], asm1))
+    plant.add_unit(MixerUnit("reject", ["in"], asm1))
+    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=Q), to="join.in")
+    plant.connect("join", "reject.in", translator=Recording())
+    out = plant.outputs_at(0.0, plant.initial_state())[("reject", "out")]
+    assert float(out.C[asm1.species_index["SS"]]) == pytest.approx(60.0)
+    assert given and all(pH is None for pH in given)
