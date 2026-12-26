@@ -37,7 +37,7 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import influent_stream
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit
+from aquakin.plant.units import FlowContext, ScheduledSetpointUnit, SignalFlowUnit, unit_model
 
 if TYPE_CHECKING:
     from aquakin.plant.compiled import CompiledPlant
@@ -359,7 +359,9 @@ class RecycleResolver:
                 if conn.initial_value is not None
                 else self.plant._recycle_seeds[key]
             )
-            seed_net[key] = iv.model
+            # The edge carries its source's stream, whichever end's model a seed
+            # was given in (a flowsheet file's is in the destination's).
+            seed_net[key] = unit_model(self.plant.units[conn.from_unit]) or iv.model
         nsp = {k: seed_net[k].n_species for k in keys}
         # Temperature propagates only when an influent carries it (the mixer
         # T-gate needs every inlet to have T); otherwise the whole plant is
