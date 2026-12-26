@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from aquakin.plant import CSTRUnit, InfluentSeries, MixerUnit, Plant, evaluate_plant
-from aquakin.plant.biogas import digester_feed_flow
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.performance import EvaluationSettings
 from tests.validation.bsm2_digester_reference import INFLUENT, Q_FEED, T_OP, V_LIQ
@@ -78,15 +77,3 @@ def test_a_second_digester_takes_the_first_ones_temperature(adm1, asm1):
     assert len(heating) == 2
     assert heating[0].startswith("digester heating: the influent 'sludge' that feeds 'digester'")
     assert heating[1].endswith("taken as the 35 °C of the digester 'digester', whose effluent it is")
-
-
-def test_a_digester_with_two_feeds_is_still_refused(adm1):
-    plant = Plant("sludge", time_unit="d")
-    plant.add_unit(ADM1DigesterUnit("digester", adm1, V_LIQ, input_port_names=["a", "b"],
-                                    conditions={"T": T_OP}))
-    for port in ("a", "b"):
-        plant.add_influent(port, InfluentSeries.constant(adm1, Q=Q_FEED / 2, **INFLUENT),
-                           to=f"digester.{port}")
-    sol = plant.solve(t_span=(0.0, 0.1), t_eval=jnp.array([0.0, 0.1]))
-    with pytest.raises(ValueError, match="must be fed by one unit's outlet"):
-        digester_feed_flow(plant, sol, plant.default_parameters())

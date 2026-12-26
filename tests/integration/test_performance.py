@@ -506,11 +506,14 @@ def test_the_heating_brings_the_feed_to_the_digesters_own_temperature(digesting)
     assert ev.digester["heating"] == pytest.approx(24.0 * 40.0 * q_waste * 1000.0 * 4.186 / 86400.0, rel=1e-12)
 
 
-def test_a_digester_fed_other_than_by_one_unit_is_refused(asm1, adm1):
+def test_a_digester_with_two_feeds_is_refused(asm1, adm1):
+    """Its heating is worked out from one feed; one influent alone is a feed too."""
     plant = Plant("raw digester", time_unit="d")
-    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0))
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=500.0, input_port_names=["a", "b"]))
     to_adm1 = ASM1toADM1(source_model=asm1, target_model=adm1)
-    plant.add_influent("sludge", InfluentSeries.constant(asm1, Q=100.0, XS=1000.0), to="digester", translator=to_adm1)
+    for port in ("a", "b"):
+        sludge = InfluentSeries.constant(asm1, Q=50.0, XS=1000.0)
+        plant.add_influent(f"sludge_{port}", sludge, to=f"digester.{port}", translator=to_adm1)
     with pytest.raises(ValueError, match="must be fed by one unit's outlet to evaluate its heating"):
         evaluate_plant(plant, _held(plant))
 
