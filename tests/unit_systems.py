@@ -26,7 +26,8 @@ from functools import cache
 
 import numpy as np
 
-from aquakin import SpatialConditions
+from aquakin import SpatialConditions, load_model
+from aquakin.schema.loader import shipped_model_data
 from tests.model_variants import compiled, with_rates_on_another_clock
 
 TWO_STAGE = {
@@ -83,11 +84,20 @@ class UnitSystem:
         The ``time_unit=`` a call is given; ``None`` for a native one.
     model_unit : str
         The time unit the model's rates are written in.
+    plant_unit : str or None
+        The clock of a plant on the model; ``None`` for the model's own.
     """
 
     name: str
     call_unit: str | None = None
     model_unit: str = "d"
+    plant_unit: str | None = None
+
+    @property
+    def written(self) -> UnitSystem:
+        """This system without its call's unit: what a reactor or plant is built
+        in, so systems that differ only in the call share one."""
+        return UnitSystem("written", model_unit=self.model_unit, plant_unit=self.clock)
 
     # --- the model ---
 
@@ -96,12 +106,17 @@ class UnitSystem:
         return _model_on(self.model_unit)
 
     @property
+    def asm1(self):
+        """The shipped ASM1, written in this system."""
+        return _asm1_on(self.model_unit)
+
+    @property
     def conditions(self):
         return SpatialConditions.uniform(1, T=T_RUN)
 
     def params(self, mu=TRUE[0], b=TRUE[1]):
         """The parameter vector at ``mu`` and ``b`` given per day."""
-        return self.model.parameter_values(dict(zip(FREE, (self.rate(mu), self.rate(b)))))
+        return self.model.parameter_values(dict(zip(FREE, (self.rate(mu), self.rate(b)), strict=True)))
 
     # --- time ---
 
@@ -137,6 +152,30 @@ class UnitSystem:
         return np.asarray(native) * self.native_per_day
 
 
+    # --- a plant's clock ---
+
+    @property
+    def clock(self) -> str:
+        return self.plant_unit or self.model_unit
+
+    @property
+    def plant_per_day(self) -> float:
+        """Units of the plant's own time in a day."""
+        return _PER_DAY[self.clock]
+
+    def plant_times(self, days) -> np.ndarray:
+        """``days`` as a plant's call with :attr:`in_unit` takes them."""
+        return np.asarray(days, dtype=float) * _PER_DAY[self.call_unit or self.clock]
+
+    def plant_native(self, days):
+        """``days`` on the plant's own clock."""
+        return np.asarray(days, dtype=float) * self.plant_per_day
+
+    def plant_rate(self, per_day):
+        """A unit setting per day (a flow, a kLa) on the plant's clock."""
+        return per_day / self.plant_per_day
+
+
 _PER_DAY = {"d": 1.0, "h": 24.0}
 
 #: The problem as written above.
@@ -145,8 +184,17 @@ DAY = UnitSystem("day")
 HOUR_CALL = UnitSystem("hour_call", call_unit="h")
 #: The model written per hour, given native times.
 HOUR_MODEL = UnitSystem("hour_model", model_unit="h")
+#: The model per day in a plant on an hour clock.
+HOUR_PLANT = UnitSystem("hour_plant", plant_unit="h")
 
 
 @cache
 def _model_on(unit: str):
     return compiled(TWO_STAGE if unit == "d" else with_rates_on_another_clock(TWO_STAGE, unit))
+
+
+@cache
+def _asm1_on(unit: str):
+    if unit == "d":
+        return load_model("asm1")
+    return compiled(with_rates_on_another_clock(shipped_model_data("asm1"), unit))
