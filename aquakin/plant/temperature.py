@@ -31,6 +31,7 @@ the tracked-unit list, the initial temperatures, and the state derivative.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
 
 import jax.numpy as jnp
 
@@ -123,10 +124,25 @@ def tank_inlet(unit, state, inputs: dict[str, Stream], params):
     return (stored, T_in), volume
 
 
-def feed_ports(unit) -> frozenset[str]:
-    """The outlets of ``unit`` that leave at its feed's temperature, not at its
-    own (:class:`~aquakin.plant.units.BufferTankUnit`)."""
-    return unit.bypass_ports if isinstance(unit, BufferTankUnit) else frozenset()
+def with_own_temperature(unit, outputs: dict, own_T, state, inputs: dict[str, Stream], params):
+    """``outputs`` of a unit at its own temperature ``own_T`` (``None``: as they
+    are). An outlet that can carry feed past the unit
+    (:class:`~aquakin.plant.units.BufferTankUnit`) has it only for the part the
+    unit held, and the feed's for the rest; with a feed that carries no
+    temperature, neither does that outlet."""
+    if own_T is None:
+        return outputs
+    mixed = unit.held_shares(state, inputs, params) if isinstance(unit, BufferTankUnit) else {}
+    warmed = {}
+    for port, stream in outputs.items():
+        T = own_T
+        if port in mixed:
+            if "T" not in stream.scalars:
+                warmed[port] = stream
+                continue
+            T = stream.scalars["T"] + mixed[port] * (own_T - stream.scalars["T"])
+        warmed[port] = replace(stream, scalars={**stream.scalars, "T": T})
+    return warmed
 
 
 class TemperatureModel(ABC):

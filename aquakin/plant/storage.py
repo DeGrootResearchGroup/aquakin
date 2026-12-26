@@ -19,7 +19,8 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 - full and filling (``V`` at ``full_frac*Vmax`` and ``Q_in > Q_out``): divert the
   whole inflow to the bypass outlet (do not overfill). The feed turns to the
   bypass over the band of :data:`STORAGE_BAND` of ``Vmax`` below the full level,
-  so the tank settles at that level, and one started above it runs down to it;
+  so the tank settles at that level. One started above it spills the excess over
+  the bypass;
 - full and draining (``Q_in <= Q_out``): behave normally (the tank is emptying);
 - empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
   (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
@@ -95,6 +96,12 @@ def limited_release(level, cut_out, band, demand, supply):
     pumping = jnp.clip((level - cut_out) / band, -1.0, 1.0)
     held = jnp.minimum(demand, supply)
     return jnp.maximum(held + pumping * (demand - held), 0.0)
+
+
+def _share(part: jnp.ndarray, whole: jnp.ndarray) -> jnp.ndarray:
+    """``part / whole``, 0 where nothing flows."""
+    flows = whole > 0.0
+    return jnp.where(flows, part / jnp.where(flows, whole, 1.0), 0.0)
 
 
 @dataclass
@@ -177,7 +184,6 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     #: The outlet that carries feed the tank never held
     #: (:class:`~aquakin.plant.units.BufferTankUnit`).
-    bypass_ports = frozenset({"bypass"})
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
@@ -205,8 +211,15 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     def held_water(self, state: jnp.ndarray, inputs: dict[str, Stream], params):
         """The liquid volume held (m³) and the inflow stored, the bypass left out."""
         V = state[self.model.n_species]
-        _, _, Q_in_stored = self._flow_split(V, inputs[self.input_port].Q, params)
+        _, _, Q_in_stored, _ = self._flow_split(V, inputs[self.input_port].Q, params)
         return jnp.maximum(V, _EPS_V), Q_in_stored
+
+    def held_shares(self, state: jnp.ndarray, inputs: dict[str, Stream], params) -> dict:
+        """The part of the bypass that the tank held: what a level above full
+        spills over it."""
+        V = state[self.model.n_species]
+        _, Q_bypass, _, Q_spill = self._flow_split(V, inputs[self.input_port].Q, params)
+        return {"bypass": _share(Q_spill, Q_bypass)}
 
     @property
     def input_ports(self) -> list[str]:
@@ -236,13 +249,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         return jnp.clip(Q, 0.0, self.output_flow_max)
 
     def _flow_split(self, V: jnp.ndarray, Q_in: jnp.ndarray, params):
-        """Return ``(Q_out, Q_bypass, Q_in_stored)`` from the level and inflow."""
+        """Return ``(Q_out, Q_bypass, Q_in_stored, Q_spill)`` from the level and
+        inflow; ``Q_bypass`` includes the spill, the tank's own water."""
         Vmax = self._size("volume", params)
         Q_req = self._release_request(V, params)
         band = STORAGE_BAND * Vmax
         full = self.full_fraction * Vmax
         # While it fills, the feed turns to the bypass over the band below full, and
-        # a level above full runs down to it, so that full is where the tank settles.
+        # a level above full spills over it, so that full is where the tank settles.
         # The spill keeps growing with the excess, a slope a steady solve that stepped
         # past full returns by. At full itself the derivatives are the spilling side's,
         # where the contents stand still (``jnp.maximum`` would average the two sides).
@@ -252,14 +266,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         # The ramp spans the band below empty, and stays above the tank's bottom.
         cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
         Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
-        Q_bypass = (1.0 - storing) * Q_in
-        Q_out = storing * Q_release + spilling * (Q_in - Q_release)
-        Q_in_stored = storing * Q_in
-        return Q_out, Q_bypass, Q_in_stored
+        Q_spill = spilling * (Q_in - Q_release)
+        Q_bypass = (1.0 - storing) * Q_in + Q_spill
+        return storing * Q_release, Q_bypass, storing * Q_in, Q_spill
 
     def sensed_species(self, port: str) -> frozenset[str]:
         """Every species on the released ``out`` stream (the tank's contents);
-        none on ``bypass``, which carries the feed (:class:`SensedUnit`)."""
+        none on ``bypass``, which carries the feed but for what a level above full
+        spills (:class:`SensedUnit`)."""
         return frozenset(self.model.species) if port == "out" else frozenset()
 
     def compute_outputs(
@@ -273,12 +287,14 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, Q_bypass, _ = self._flow_split(V, s_in.Q, params)
+        Q_out, Q_bypass, _, Q_spill = self._flow_split(V, s_in.Q, params)
+        C_bypass = s_in.C + _share(Q_spill, Q_bypass) * (C_tank - s_in.C)
         return {
             # Released stream carries the (well-mixed) tank concentration.
             "out": Stream(Q=Q_out, C=C_tank, model=self.model, scalars=s_in.scalars),
-            # Bypassed inflow passes straight through at its inlet concentration.
-            "bypass": Stream(Q=Q_bypass, C=s_in.C, model=self.model, scalars=s_in.scalars),
+            # Bypassed inflow passes straight through at its inlet concentration,
+            # with what the tank spills.
+            "bypass": Stream(Q=Q_bypass, C=C_bypass, model=self.model, scalars=s_in.scalars),
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
@@ -288,7 +304,7 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         the liquid level, so this reads the unit's own state from ``ctx``.
         """
         V = context_state(ctx, self.name)[-1]
-        Q_out, Q_bypass, _ = self._flow_split(V, input_flows[self.input_port], params)
+        Q_out, Q_bypass, _, _ = self._flow_split(V, input_flows[self.input_port], params)
         return {"out": Q_out, "bypass": Q_bypass}
 
     def rhs(
@@ -302,8 +318,8 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         s_in = inputs[self.input_port]
         C_tank = state[: self.model.n_species]
         V = state[-1]
-        Q_out, _, Q_in_stored = self._flow_split(V, s_in.Q, params)
+        Q_out, _, Q_in_stored, Q_spill = self._flow_split(V, s_in.Q, params)
         V_safe = jnp.maximum(V, _EPS_V)
         dC = Q_in_stored / V_safe * (s_in.C - C_tank)
-        dV = jnp.reshape(Q_in_stored - Q_out, (1,))
+        dV = jnp.reshape(Q_in_stored - Q_out - Q_spill, (1,))
         return jnp.concatenate([dC, dV])

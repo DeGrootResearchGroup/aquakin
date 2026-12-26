@@ -171,6 +171,25 @@ def test_feed_a_full_storage_tank_bypasses_keeps_its_temperature(asm1):
     np.testing.assert_allclose(out.T, 293.15, rtol=1e-12)
 
 
+def test_what_a_tank_above_full_spills_leaves_over_the_bypass(asm1):
+    """The excess over the full level leaves with the feed that passes by, at the
+    tank's concentration and temperature: water, substrate and heat balance, and
+    the closed release stays at exactly zero."""
+    plant, y0 = _storage(asm1, inflow=2000.0, release=0.0, level=0.98, T_in=283.15)
+    SS = asm1.species_index["SS"]
+    t = jnp.linspace(0.0, 0.1, 401)
+    sol = plant.solve((0.0, 0.1), y0=y0, t_eval=t, rtol=1e-9)
+    bypass, held = sol.stream("store.bypass"), float(y0[SS])
+    assert float(jnp.max(jnp.abs(sol.stream("store.out").Q))) == 0.0
+    np.testing.assert_allclose(sol.unit_state("store")[-1, -1], 900.0, rtol=1e-6)
+    spilled = jnp.trapezoid(bypass.Q - 2000.0, t)
+    np.testing.assert_allclose(spilled, 80.0, rtol=1e-3)
+    np.testing.assert_allclose(
+        jnp.trapezoid(bypass.Q * bypass.C[:, SS] - 2000.0 * 60.0, t), 80.0 * held, rtol=1e-3)
+    np.testing.assert_allclose(
+        jnp.trapezoid(bypass.Q * bypass.T - 2000.0 * 283.15, t), 80.0 * 293.15, rtol=1e-3)
+
+
 def test_constant_influent_temperature_is_the_fixed_point():
     """At the influent temperature, every tracked unit's dT/dt is ~0 -- so the
     heat-balance steady temperature is the influent T, reproducing the algebraic

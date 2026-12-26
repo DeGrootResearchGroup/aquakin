@@ -111,8 +111,8 @@ from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    feed_ports,
     tank_inlet,
+    with_own_temperature,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
@@ -2306,10 +2306,10 @@ class Plant:
                 inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
                 params_unit = self._params_for_unit(name, params_full)
                 outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-                override_T = temp_by_unit.get(name)
+                outputs = with_own_temperature(
+                    unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+                )
                 for port, stream in outputs.items():
-                    if override_T is not None and port not in feed_ports(unit):
-                        stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                     all_outputs[(name, port)] = stream
                     streams[(name, port)] = stream
         return all_outputs
