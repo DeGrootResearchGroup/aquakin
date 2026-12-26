@@ -23,8 +23,8 @@ def plant(feed, noisy=False):
     else: q = p.parameter_values({f"asm1.{k}": v for k, v in (B.items() if True else zip(m.parameters, m.default_parameters()))})
     return p, q
 p, q = plant(m.influent(F, Q=BSM1_Q_AVG)); ss = p.steady_state(q)
-pd, q = plant(load_bsm1_influent("dry", m), True); y = pd.solve((0., 14.), jnp.asarray([14.]), params=q, y0=ss.state).final_state
-pw, q = plant(load_bsm1_influent(prof, m), True); s = pw.solve((0., 14.), jnp.linspace(7., 14., 673), params=q, y0=y)
+pd, q = plant(load_bsm1_influent("dry", m), True); y = pd.solve((0., 14.), jnp.asarray([14.]), params=q, y0=ss.state, integrator=aquakin.IntegratorConfig(max_steps=1_000_000)).final_state
+pw, q = plant(load_bsm1_influent(prof, m), True); s = pw.solve((0., 14.), jnp.linspace(7., 14., 673), params=q, y0=y, integrator=aquakin.IntegratorConfig(max_steps=1_000_000))
 e = evaluate_bsm1(pw, s, q); st = pw.stream(s, pw.effluent_endpoint, q); C = np.asarray(st.C); Q = np.asarray(st.Q).ravel(); t = np.asarray(s.t)
 P = dict(zip([n.split(".")[-1] for n in pw.parameter_names() if n.startswith("asm1.")], [float(v) for n, v in zip(pw.parameter_names(), q) if n.startswith("asm1.")]))
 c = lambda n: C[:, x[n]]
