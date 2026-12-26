@@ -34,13 +34,12 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._config import (
     FORWARD_DIFF,
     FORWARD_REACTOR_REMEDY,
-    PERSISTENT_NEWTON_PLANT_INTEGRATOR,
-    PERSISTENT_NEWTON_REACTOR_SETTINGS,
     IntegratorConfig,
     SolverAttributes,
     SolverSettings,
 )
 from aquakin.integrate.collapse import CollapseDiagnosis
+from aquakin.integrate.solve_advice import INTEGRATOR_ADVICE, SolveAdvice
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -404,9 +403,10 @@ def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
     return eqx.tree_at(lambda s: s.controller_state, saveat, True)
 
 
-def step_budget_message(max_steps, what: str) -> str:
+def step_budget_message(max_steps, what: str, advice: SolveAdvice = INTEGRATOR_ADVICE) -> str:
     """The error raised when a solve runs out of integrator steps, naming the
-    remedies (raised by :func:`check_solve_result`)."""
+    remedies (raised by :func:`check_solve_result`); ``advice`` holds those that
+    depend on the call."""
     return (
         f"The {what} hit its integrator step budget (max_steps={max_steps}) "
         "before completing. This is almost always a stiff transient, not a "
@@ -414,11 +414,9 @@ def step_budget_message(max_steps, what: str) -> str:
         "plant, pass y0 from plant.run_to_steady_state (or a previous run); "
         "(2) loosen rtol (the default atol already auto-scales to the state "
         "magnitudes); or (3) raise max_steps. If the step size collapsed where "
-        "a rate turns sharply (an ion driven onto its solubility, say), let "
-        "each implicit stage keep iterating while it converges: build a "
-        f"reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
-        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve. If none help, "
-        "the model may be genuinely unstable at these parameters/inputs."
+        "a rate turns sharply (an ion driven onto its solubility, say), "
+        f"{advice.sharp_turn}. If none help, the model may be genuinely "
+        "unstable at these parameters/inputs."
     )
 
 
@@ -428,6 +426,7 @@ def step_collapse_message(
     where: str = "",
     early: bool = False,
     diagnosis: CollapseDiagnosis | None = None,
+    advice: SolveAdvice = INTEGRATOR_ADVICE,
 ) -> str:
     """The error raised when a solve stopped advancing because its step size
     collapsed (:class:`StepCollapseError`), naming what to try.
@@ -438,8 +437,9 @@ def step_collapse_message(
     instead of using up its budget on a step of a few spacings of t.
     ``diagnosis`` (:func:`aquakin.integrate.collapse.diagnose_collapse`) names
     the process whose rate turns most sharply there; when that rate changes by
-    more than itself within the solve's tolerance, the advice to let the stage
-    solve keep iterating is left out, since it cannot help."""
+    more than itself within the solve's tolerance, ``advice.collapse`` is left
+    out, since it cannot help. ``advice`` holds what the call that ran the solve
+    can try."""
     if not early:
         stopped = (
             f"its step size fell to the floating-point spacing of t{where}, and it "
@@ -458,23 +458,14 @@ def step_collapse_message(
             "sharply (an ion driven onto its solubility, say), or where the solution "
             "grows without bound in finite time."
         )
-    named = "" if diagnosis is None else f" {diagnosis.text}"
-    iterate = (
-        ""
-        if diagnosis is not None and diagnosis.unresolvable
-        else (
-            " If the stage root finder is giving up there, "
-            f"build a reactor with {PERSISTENT_NEWTON_REACTOR_SETTINGS}, or pass "
-            f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR} to Plant.solve."
-        )
-    )
-    return (
-        f"The {what} stopped advancing: {stopped}{named}{iterate} If the solve is "
-        "a sensitivity or a gradient and the plain solve completes, the "
-        "derivative itself jumps faster than the solve can follow: take a "
-        "central finite difference of solve instead. See 'Derivatives across a "
-        "sharp kink' in the sensitivity analysis guide."
-    )
+    unresolvable = diagnosis is not None and diagnosis.unresolvable
+    parts = [
+        f"The {what} stopped advancing: {stopped}",
+        "" if diagnosis is None else diagnosis.text,
+        "" if unresolvable else advice.collapse,
+        advice.derivative,
+    ]
+    return " ".join(part for part in parts if part)
 
 
 def _collapsed(last_step: LastStep):
@@ -508,6 +499,7 @@ def check_solve_result(
     max_steps,
     what: str,
     diagnose: Callable[[float, Any], CollapseDiagnosis | None] | None = None,
+    advice: SolveAdvice = INTEGRATOR_ADVICE,
 ) -> _T:
     """Raise if a solve run with ``throw=False`` did not finish; else return ``outputs``.
 
@@ -544,6 +536,10 @@ def check_solve_result(
         state the collapsed step started from
         (:func:`aquakin.integrate.collapse.diagnose_collapse`), or ``None``. Read
         on the host only, when the step size collapsed.
+    advice : SolveAdvice, optional
+        What the error advises, for the call that ran the solve: name only
+        settings that call accepts. The default suits a solve that takes an
+        ``IntegratorConfig``.
 
     Returns
     -------
@@ -572,13 +568,15 @@ def check_solve_result(
     if is_traced(failed):
         # The budget and an early stop get the same messages as on the host; any
         # other failure keeps Diffrax's own reason.
-        outputs = eqx.error_if(outputs, collapsed, step_collapse_message(max_steps, what))
+        outputs = eqx.error_if(
+            outputs, collapsed, step_collapse_message(max_steps, what, advice=advice)
+        )
         if status.stops_on_collapse:
             outputs = eqx.error_if(
-                outputs, stopped, step_collapse_message(max_steps, what, early=True)
+                outputs, stopped, step_collapse_message(max_steps, what, early=True, advice=advice)
             )
         outputs = eqx.error_if(
-            outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
+            outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what, advice)
         )
         return result.error_if(outputs, failed)
     failed = np.asarray(failed)
@@ -596,7 +594,9 @@ def check_solve_result(
         state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
         diagnosis = None if diagnose is None else diagnose(t, state)
         raise StepCollapseError(
-            step_collapse_message(max_steps, what, where, diagnosis=diagnosis), t=t, state=state
+            step_collapse_message(max_steps, what, where, diagnosis=diagnosis, advice=advice),
+            t=t,
+            state=state,
         )
     stopped = np.asarray(stopped)
     if stopped.any():
@@ -608,12 +608,14 @@ def check_solve_result(
         state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
         diagnosis = None if diagnose is None else diagnose(t, state)
         raise StepCollapseError(
-            step_collapse_message(max_steps, what, where, early=True, diagnosis=diagnosis),
+            step_collapse_message(
+                max_steps, what, where, early=True, diagnosis=diagnosis, advice=advice
+            ),
             t=t,
             state=state,
         )
     if np.asarray(out_of_steps).any():
-        raise StepBudgetError(step_budget_message(max_steps, what))
+        raise StepBudgetError(step_budget_message(max_steps, what, advice))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.

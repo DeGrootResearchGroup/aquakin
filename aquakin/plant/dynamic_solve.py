@@ -69,7 +69,7 @@ from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
-from aquakin.plant.collapse import collapse_diagnoser
+from aquakin.plant.collapse import FORWARD_FAST_ADVICE, collapse_diagnoser
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
 from aquakin.plant.influent import (
     InfluentExpression,
@@ -1169,6 +1169,7 @@ def _solve_forward_fast(
                 max_steps=max_steps,
                 what="plant forward_fast solve",
                 diagnose=collapse_diagnoser(self, params, rtol),
+                advice=FORWARD_FAST_ADVICE,
             )
         return self._finalize_solution(
             ts, ys, params=params, time_factor=time_factor, time_unit=time_unit

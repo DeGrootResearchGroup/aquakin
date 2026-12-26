@@ -202,7 +202,11 @@ there within about 1e-15 d. With `persistent_newton=True`
   It is finite, but on this model it is a few per cent off the finite
   difference and does not converge as `rtol` is tightened.
 
-Take a central finite difference of `solve` there instead. Here it gives the
+A plant is the same: where `plant.solve_sensitivity` stops on such a kink, a
+looser `rtol` sometimes gets through, but `corrector="simultaneous"` does not.
+
+Take a central finite difference of `solve` there instead (for a plant, with
+`forward_fast=True`). Here it gives the
 same value for relative steps from 1e-3 to 1e-5 and for `rtol` from 1e-6 to
 1e-11:
 

@@ -1,4 +1,4 @@
-"""What made a plant solve's step size collapse.
+"""What made a plant solve's step size collapse, and what may get it through.
 
 :func:`collapse_diagnoser` builds the ``diagnose`` that a plant solve hands
 :func:`~aquakin.integrate._solver.check_solve_result`: at the state the
@@ -6,13 +6,64 @@ collapsed step started from, it evaluates each kinetic unit's process rates
 where the unit's ``rhs`` evaluates them (:class:`~aquakin.plant.units.ProcessRateUnit`,
 fed the inputs and signals the plant's assembly hands it) and names the one
 that turns most sharply (:func:`aquakin.integrate.collapse.diagnose_collapse`).
+
+:data:`FORWARD_FAST_ADVICE` and :data:`SENSITIVITY_ADVICE` are what the errors of
+the fast loop and of :meth:`Plant.solve_sensitivity` advise. Neither call takes
+``persistent_newton``, so the default advice names a setting they refuse.
 """
 
 from __future__ import annotations
 
+from aquakin.integrate._config import PERSISTENT_NEWTON_PLANT_INTEGRATOR
 from aquakin.integrate.collapse import diagnose_collapse, process_sensitivity
+from aquakin.integrate.solve_advice import SolveAdvice
 from aquakin.plant.balance import reaction_point_term, unit_terms_at
 from aquakin.plant.units import ProcessRateUnit
+
+#: ``Plant.solve(forward_fast=True)``, which carries no derivative.
+FORWARD_FAST_ADVICE = SolveAdvice(
+    sharp_turn=(
+        "run the default solve, which can let each implicit stage keep iterating "
+        "while it converges: drop forward_fast=True and pass "
+        f"{PERSISTENT_NEWTON_PLANT_INTEGRATOR}"
+    ),
+    collapse=(
+        "A looser rtol may get past it, or the default solve with its stages iterated "
+        f"further: drop forward_fast=True and pass {PERSISTENT_NEWTON_PLANT_INTEGRATOR}."
+    ),
+)
+
+_DIFFERENCE = (
+    "take a central finite difference of Plant.solve instead (with forward_fast=True, or "
+    f"with {PERSISTENT_NEWTON_PLANT_INTEGRATOR})"
+)
+_DERIVATIVE = (
+    "If Plant.solve completes there, the derivative itself jumps faster than the solve "
+    f"can follow: {_DIFFERENCE}. See 'Derivatives across a sharp kink' in the "
+    "sensitivity analysis guide."
+)
+_DEFAULT_CORRECTOR = (
+    'drop corrector="simultaneous", as the default corrector gets past more of them'
+)
+
+#: ``Plant.solve_sensitivity`` by its ``corrector``. The staggered one does not
+#: name the other: in 108 one-tank solves of dosed iron the simultaneous corrector
+#: completed none that the staggered one did not.
+SENSITIVITY_ADVICE = {
+    "staggered": SolveAdvice(
+        sharp_turn=_DIFFERENCE,
+        collapse="A looser rtol may get past it.",
+        derivative=_DERIVATIVE,
+    ),
+    "simultaneous": SolveAdvice(
+        sharp_turn=f"{_DEFAULT_CORRECTOR}, or {_DIFFERENCE}",
+        collapse=(
+            'The default corrector gets past more such points: drop corrector="simultaneous", '
+            "unless the sensitivity is differentiated again."
+        ),
+        derivative=_DERIVATIVE,
+    ),
+}
 
 
 def collapse_diagnoser(plant, params, rtol: float):

@@ -337,17 +337,17 @@ def test_a_dosed_metal_does_not_stall_the_fast_loop(name, dose, pH, phosphate):
     assert values[0] == pytest.approx(values[1], rel=1e-6, abs=0)
 
 
-def _dosed_tank(time_unit):
-    """A 1000 m3 tank of the bounded model at pH 6, fed 50 m3/d of its own dosed
-    start, on a clock of ``time_unit``."""
+def _dosed_tank(time_unit, dose=None, pH=6.0):
+    """A 1000 m3 tank of the bounded model, fed 50 m3/d of its own dosed start
+    (default 5 mol/m3 of iron on 2 of phosphate), on a clock of ``time_unit``."""
     from aquakin.plant import CSTRUnit, Plant
     from aquakin.plant.influent import InfluentSeries
 
     model = aquakin.load_model(_BOUNDED)
-    C0 = model.concentrations({"S_Fe3": 5.0, "S_PO4": 2.0})
+    C0 = model.concentrations(dose or {"S_Fe3": 5.0, "S_PO4": 2.0})
     plant = Plant("dosed", time_unit=time_unit)
     plant.add_unit(CSTRUnit("tank", model=model, volume=1000.0, input_port_names=["inlet"],
-                            conditions={"pH": 6.0, "T": 298.15}))
+                            conditions={"pH": pH, "T": 298.15}))
     # An influent's flow is written per day whatever the plant's clock.
     feed = InfluentSeries.constant(
         model, {n: float(C0[i]) for n, i in model.species_index.items()}, Q=50.0
@@ -393,3 +393,93 @@ def test_the_fast_plant_solve_passes_the_iron_kink():
     fast = np.asarray(plant.solve((0.0, 5.0), forward_fast=True, **kw).state)
     default = np.asarray(plant.solve((0.0, 5.0), **kw).state)
     np.testing.assert_allclose(fast, default, rtol=1e-5, atol=1e-8)
+
+
+# --------------------------------------------------------------------------
+# What a failed fast loop advises: only what that call accepts, and what works.
+# --------------------------------------------------------------------------
+
+_PERSISTENT = "integrator=aquakin.IntegratorConfig(persistent_newton=True)"
+
+
+def test_a_collapsed_forward_fast_solve_names_what_that_call_takes():
+    """Six mol/m3 of iron on four of phosphate at pH 8 collapses the fast loop at
+    every ``rtol`` from 1e-2 to 1e-8. Its error names what ``forward_fast`` leaves
+    open: a looser ``rtol``, and the default solve with ``persistent_newton``,
+    which ``forward_fast`` itself refuses. It says nothing of a derivative,
+    which this solve does not carry."""
+    from aquakin.integrate import StepCollapseError
+
+    plant, C0 = _dosed_tank("d", {"S_Fe3": 6.0, "S_PO4": 4.0, "S_Al": 0.0}, 8.0)
+    with pytest.raises(StepCollapseError) as info:
+        plant.solve((0.0, 5.0), y0=C0, rtol=1e-5, forward_fast=True,
+                    integrator=aquakin.IntegratorConfig(max_steps=20_000))
+    message = str(info.value)
+    assert "in unit 'tank'" in message
+    assert "A looser rtol may get past it" in message
+    assert f"drop forward_fast=True and pass {_PERSISTENT}" in message
+    assert "derivative" not in message and "build a reactor" not in message
+
+
+def test_a_collapsed_plant_sensitivity_names_what_gets_it_through():
+    """At pH 7 and ``rtol=1e-8`` both correctors collapse on the iron kink (at 1e-4
+    neither does). Each error names what works there: a looser ``rtol`` for the default corrector,
+    the default corrector for the simultaneous one, and a finite difference of
+    ``Plant.solve`` for both, which agrees with the looser solve. Neither names
+    ``persistent_newton`` as a setting of the sensitivity solve, nor the
+    simultaneous corrector as a way out."""
+    from aquakin.integrate import StepCollapseError
+    from aquakin.plant import PlantSensitivitySettings
+
+    plant, C0 = _dosed_tank("d", {"S_Fe3": 6.0, "S_PO4": 4.0, "S_Al": 0.0}, 7.0)
+    params = plant.default_parameters()
+    name = f"{_BOUNDED}.k_FePO4"
+    kw = dict(t_span=(0.0, 1.0), t_eval=jnp.asarray([1.0]), y0=C0)
+
+    def sensitivity(rtol, corrector="staggered"):
+        settings = PlantSensitivitySettings(rtol=rtol, max_steps=8_000, corrector=corrector)
+        return np.asarray(plant.solve_sensitivity(params, [name], settings=settings, **kw)[2])
+
+    messages = {}
+    for corrector in ("staggered", "simultaneous"):
+        with pytest.raises(StepCollapseError) as info:
+            sensitivity(1e-8, corrector)
+        messages[corrector] = message = str(info.value)
+        assert "in unit 'tank'" in message
+        assert "take a central finite difference of Plant.solve instead" in message
+        assert "build a reactor" not in message and "root finder" not in message
+    assert "A looser rtol may get past it" in messages["staggered"]
+    assert "corrector" not in messages["staggered"]
+    assert 'drop corrector="simultaneous"' in messages["simultaneous"]
+
+    # The advice, followed.
+    S = sensitivity(1e-4)[-1, :, 0]
+    j = plant._plant_param_index()[name]
+    h = 1e-3 * float(params[j])
+    ends = [np.asarray(plant.solve(params=params.at[j].add(s * h), rtol=1e-8, forward_fast=True,
+                                   **kw).state[-1]) for s in (1.0, -1.0)]
+    difference = (ends[0] - ends[1]) / (2.0 * h)
+    assert np.abs(difference).max() > 1e-9
+    np.testing.assert_allclose(S, difference, atol=1e-3 * np.abs(difference).max(), rtol=0)
+
+
+def test_a_fast_solve_out_of_steps_names_only_what_the_call_takes(cstr_plant):
+    """The step-budget errors of the same calls, which never reach a collapse."""
+    from aquakin.integrate import StepBudgetError
+    from aquakin.plant import PlantSensitivitySettings
+
+    plant, params = cstr_plant, cstr_plant.default_parameters()
+    with pytest.raises(StepBudgetError) as info:
+        plant.solve((0.0, 1.0), params=params, y0=_Y0, forward_fast=True,
+                    integrator=aquakin.IntegratorConfig(max_steps=3))
+    assert f"drop forward_fast=True and pass {_PERSISTENT}" in str(info.value)
+    assert "build a reactor" not in str(info.value)
+    for corrector in ("staggered", "simultaneous"):
+        with pytest.raises(StepBudgetError) as info:
+            plant.solve_sensitivity(
+                params, [0], t_span=(0.0, 1.0), y0=_Y0,
+                settings=PlantSensitivitySettings(max_steps=3, corrector=corrector))
+        message = str(info.value)
+        assert "take a central finite difference of Plant.solve instead" in message
+        assert "build a reactor" not in message
+        assert ('drop corrector="simultaneous"' in message) == (corrector == "simultaneous")

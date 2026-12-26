@@ -55,6 +55,7 @@ from aquakin.integrate.seam import (
 )
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
+from aquakin.plant.collapse import SENSITIVITY_ADVICE, collapse_diagnoser
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
@@ -1137,32 +1138,7 @@ def solve_sensitivity(
         if corrector == "staggered"
         else None
     )
-    key = (
-        "solve_sensitivity",
-        corrector,
-        columns,
-        tuple(te.shape),
-        root_finder is not None,
-        plant._recycle._recycle_map_constant,
-        plant._recycle._flow_map_constant,
-        settings.factormax,
-        settings.dtmax,
-        settings.max_steps,
-        settings.sens_error_control,
-    )
-    jitted = plant._solve_cache.get("jit", key)
-    if jitted is None:
-        jitted = _build_sensitivity_solve(
-            plant,
-            corrector,
-            columns,
-            root_finder,
-            factormax=settings.factormax,
-            dtmax=settings.dtmax,
-            max_steps=settings.max_steps,
-            sens_error_control=settings.sens_error_control,
-        )
-        plant._solve_cache.put("jit", key, jitted)
+    jitted = _compiled_sensitivity_solve(plant, settings, columns, root_finder, tuple(te.shape))
     with friendly_solve_errors(what="plant sensitivity solve"):
         ys, S, stats, result = jitted(
             y0,
@@ -1175,13 +1151,64 @@ def solve_sensitivity(
             jnp.asarray(rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float),
         )
         ys, S, stats = check_solve_result(
-            result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
+            result,
+            (ys, S, stats),
+            max_steps=settings.max_steps,
+            what="plant sensitivity solve",
+            diagnose=_sensitivity_diagnoser(plant, params_full, rtol),
+            advice=SENSITIVITY_ADVICE[corrector],
         )
     S = columns.initial_state_columns(S)
     ts = te if time_factor == 1.0 else te / time_factor
     if return_stats:
         return ts, ys, S, stats
     return ts, ys, S
+
+
+def _compiled_sensitivity_solve(plant, settings, columns, root_finder, save_shape):
+    """The compiled solve of one static structure, from the plant's cache or built
+    into it. The key holds every setting that changes the trace; the tolerances
+    and the save times' values are runtime arguments."""
+    key = (
+        "solve_sensitivity",
+        settings.corrector,
+        columns,
+        save_shape,
+        root_finder is not None,
+        plant._recycle._recycle_map_constant,
+        plant._recycle._flow_map_constant,
+        settings.factormax,
+        settings.dtmax,
+        settings.max_steps,
+        settings.sens_error_control,
+    )
+    jitted = plant._solve_cache.get("jit", key)
+    if jitted is None:
+        jitted = _build_sensitivity_solve(
+            plant,
+            settings.corrector,
+            columns,
+            root_finder,
+            factormax=settings.factormax,
+            dtmax=settings.dtmax,
+            max_steps=settings.max_steps,
+            sens_error_control=settings.sens_error_control,
+        )
+        plant._solve_cache.put("jit", key, jitted)
+    return jitted
+
+
+def _sensitivity_diagnoser(plant, params, rtol):
+    """:func:`~aquakin.plant.collapse.collapse_diagnoser` for a solve that carries
+    the sensitivities beside the state: the pair ``(y, S)`` of the staggered
+    corrector, or the simultaneous one's flat vector, which starts with ``y``."""
+    diagnose = collapse_diagnoser(plant, params, rtol)
+
+    def on_state(t, carried):
+        y = carried[0] if isinstance(carried, tuple) else carried[: plant._total_state_size]
+        return diagnose(t, y)
+
+    return on_state
 
 
 @dataclass(frozen=True)
