@@ -441,7 +441,7 @@ saved results alike and gives a `ChartSpec`, a plain description of the chart;
 from aquakin.core.charts import draw, to_svg
 from aquakin.plant import stream_chart
 
-spec = stream_chart(week, ["influent", "effluent"], "SNH")   # one line per stream
+spec = stream_chart(week, ["feed", "effluent"], "SNH")   # one line per stream
 svg = to_svg(spec)
 ax = draw(stream_chart(saved, "effluent", ["TN"]))
 ```
