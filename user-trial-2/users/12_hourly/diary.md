@@ -47,3 +47,19 @@ Note PI default kla_max is 360/d, below my existing blowers: set kla_max explici
 [GOOD] The cascade: no "NH4 trims DO setpoint" recipe in the docs, but ExpressionController publishing "[SO] - target" and a PIController with measured_signal and setpoint 0 worked first time.
 [MISLEADING] auto DO loop signal is '_aer_basin_kla' (only found by printing signals_at).
 Limit(basis="max", period=1) = worst flow-weighted DAY; without period = highest instant. Documented; for a US "daily maximum" on a 24-h composite period=1 is right, on a grab it is not. The page says "a daily maximum" but its example uses no period. I report both.
+
+## 10. Sensitivity runs (s5.py; muA 0.8->0.5 /d, bA 0.05->0.15 /d, ideal clarifier, COD ratio 2.4, no clarifier hold-up, longer start-up)
+Process note: I briefly had two solves running at once (both went to background past 2 min); killed my own two and reran one at a time with logs in this folder.
+Big finding: with slower nitrifiers (muA 0.5 at 20 C AND bA 0.15, both inside the model's own bounds) constant air already gives mean 3.4, peak 5.5. So the "ammonia < 1" answer rests on textbook kinetics I have not checked against our own effluent.
+[GOOD] load_model(parameter_set="bsm") prints source, temperature and "a starting point for calibration" - honest.
+[MISSING DOC] nothing I met says how uncertain an ASM1 default ammonia prediction is on an uncalibrated plant, except vv_asm1's "the ammonium over time misses".
+
+## 11. Sensitivity results and wrap-up
+Ammonia for DO 1.5: 0.6 mean (base) to 5.4 (slow growth + high decay). Start-up length no effect. Clarifier hold-up off: peak 2 pm instead of 4 pm, 1.08 vs 1.00.
+[SILENT] So the package default (soluble_holdup=False) moves the clock time of the peak by 2 h; no page of the guide says so, only the class reference.
+Doubted: the base ammonia (textbook kinetics), effluent TSS (default settling). Trusted: oxygen, the relative energy saving.
+[GOOD] final.py ran clean; one table for three strategies.
+
+## 12. Re-check of the degF message, T unit alone
+influent: the influent's T, without units={'T': 'degC'}, is in kelvin, but 60.0 reads as Celsius; pass 333.15 for 60 °C.
+csv: the influent's T, without units={'T': 'degC'}, is in kelvin, but 60.0 reads as Celsius; pass 333.15 for 60 °C.

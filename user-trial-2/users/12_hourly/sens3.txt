@@ -1,0 +1,58 @@
+bsm: a complete parameter set for asm1
+  Source: Alex et al. (2008), Benchmark Simulation Model no. 1 (BSM1), Lund University, LUTEDX/(TEIE-7229), Tables 2 and 3
+  Wastewater: The IWA benchmark plants BSM1 and BSM2 (simulated municipal wastewater)
+  Note: The benchmark says the values correspond approximately to 15 degC.
+  Note: BSM2 (Gernaey et al. 2014) uses the same values for its activated sludge.
+  Note: The benchmark gives no temperature factors here; the model's are kept.
+  Values:
+    muH = 4 at 15 degC
+    KS = 10 at 15 degC
+    KOH = 0.2 at 15 degC
+    KNO = 0.5 at 15 degC
+    etag = 0.8 at 15 degC
+    muA = 0.5 at 15 degC
+    KNH_A = 1 at 15 degC
+    KOA = 0.4 at 15 degC
+    bH = 0.3 at 15 degC
+    bA = 0.05 at 15 degC
+    ka = 0.05 at 15 degC
+    kh = 3 at 15 degC
+    KX = 0.1 at 15 degC
+    etah = 0.8 at 15 degC
+    Y_H = 0.67 at 15 degC
+    Y_A = 0.24 at 15 degC
+    i_XB = 0.08 at 15 degC
+    i_XP = 0.06 at 15 degC
+    f_P = 0.08 at 15 degC
+  Where no theta is shown the paper gives no temperature factor: the model's is used, if it has one.
+  A published parameter set is a starting point for calibration. It records what its authors used for their plant or culture. It does not mean the model has been validated for that wastewater, or for yours.
+===== do bA steady True ptc 23 s
+ eff NH3 min/mean/max (0.48, 1.28, 2.21) flow-wt 1.38 peak h 16.75 basin NH3 (0.37, 1.24, 2.33) pk h 14.5
+ h>4 (hourly samples) 0 dailymax [2.21, 2.0, 2.01, 2.04, 2.1, 1.93, 2.07, 2.2, 2.18, 1.96] hr of daily pk [17, 17, 17, 17, 18, 19, 18, 17, 19, 17] daily mean [1.34, 1.23, 1.29, 1.28, 1.27, 1.23, 1.27, 1.35, 1.29, 1.27]
+ DO (1.44, 1.5, 1.56) SALK (1.16, 1.4, 1.57) NO3 (17.3, 18.34, 19.5) XBA (72.43, 83.1, 96.41) effTSS (15.05, 53.97, 175.75)
+ kLa 173.0 248.0 311.0 sat 9.3 OTR lb/d 6677 blower kWh/d 2462 scfm 2934
+ evaluate energy {'aeration': 2462.5000424619243, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2509.0606074051243, 'per_m3': 0.23597001201674384, 'aerated_tanks': ['basin'], 'air_flow': 119683.43252826022} 
+ [('max', 1.459, True), ('mean', 1.382, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
+/opt/trial/users/12_hourly/common.py:17: UserWarning: Influent TKN fractionation does not close: the organic nitrogen left for XND is negative and clamped to 0 (ammonia, soluble organic N and the biomass / inert nitrogen exceed tkn), so the ASM1 nitrogen states sum to more than tkn.
+  f=fractionate(total_cod=d.bod.values*ratio,tkn=d.nh3.values*tkn,ammonia=d.nh3.values,alkalinity=np.full(len(d),alk))
+===== do cod24 steady True ptc 18 s
+ eff NH3 min/mean/max (0.36, 0.8, 1.33) flow-wt 0.86 peak h 16.25 basin NH3 (0.29, 0.78, 1.41) pk h 14.0
+ h>4 (hourly samples) 0 dailymax [1.33, 1.19, 1.18, 1.2, 1.23, 1.14, 1.22, 1.32, 1.27, 1.15] hr of daily pk [16, 16, 17, 17, 18, 19, 18, 16, 19, 17] daily mean [0.83, 0.77, 0.8, 0.8, 0.79, 0.77, 0.8, 0.84, 0.8, 0.79]
+ DO (1.43, 1.5, 1.56) SALK (1.34, 1.62, 1.83) NO3 (13.32, 14.69, 16.16) XBA (78.78, 90.53, 105.08) effTSS (15.68, 82.01, 283.2)
+ kLa 178.0 257.0 323.0 sat 9.3 OTR lb/d 6907 blower kWh/d 2547 scfm 3035
+ evaluate energy {'aeration': 2547.140000326443, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2593.700565269643, 'per_m3': 0.24393015925887954, 'aerated_tanks': ['basin'], 'air_flow': 123797.13831977172} 
+ [('max', 0.901, True), ('mean', 0.859, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
+===== do nohold steady True ptc 15 s
+ eff NH3 min/mean/max (0.21, 0.6, 1.08) flow-wt 0.67 peak h 182.0 basin NH3 (0.21, 0.6, 1.08) pk h 14.0
+ h>4 (hourly samples) 0 dailymax [1.06, 0.98, 0.97, 0.97, 0.98, 0.92, 1.0, 1.08, 1.0, 0.94] hr of daily pk [14, 14, 15, 13, 17, 18, 16, 14, 17, 15] daily mean [0.62, 0.59, 0.6, 0.61, 0.59, 0.59, 0.6, 0.62, 0.61, 0.59]
+ DO (1.43, 1.5, 1.56) SALK (0.92, 1.32, 1.64) NO3 (16.99, 18.82, 21.1) XBA (106.43, 122.3, 142.19) effTSS (15.07, 54.74, 179.73)
+ kLa 169.0 250.0 318.0 sat 9.3 OTR lb/d 6716 blower kWh/d 2476 scfm 2951
+ evaluate energy {'aeration': 2476.8041951409577, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2523.3647600841578, 'per_m3': 0.23731527688184875, 'aerated_tanks': ['basin'], 'air_flow': 120378.6487973018} 
+ [('max', 0.687, True), ('mean', 0.666, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
+===== do reps3 steady True ptc 39 s
+ eff NH3 min/mean/max (0.27, 0.62, 1.0) flow-wt 0.66 peak h 16.0 basin NH3 (0.22, 0.6, 1.07) pk h 14.0
+ h>4 (hourly samples) 0 dailymax [1.0, 0.92, 0.93, 0.93, 0.96, 0.9, 0.94, 1.0, 0.97, 0.89] hr of daily pk [16, 16, 17, 17, 18, 19, 17, 16, 18, 17] daily mean [0.64, 0.6, 0.63, 0.62, 0.61, 0.6, 0.62, 0.64, 0.62, 0.61]
+ DO (1.43, 1.5, 1.56) SALK (0.99, 1.31, 1.54) NO3 (17.48, 18.89, 20.71) XBA (106.22, 122.12, 142.08) effTSS (15.07, 54.69, 179.29)
+ kLa 170.0 250.0 317.0 sat 9.3 OTR lb/d 6717 blower kWh/d 2477 scfm 2952
+ evaluate energy {'aeration': 2477.46074129793, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2524.02130624113, 'per_m3': 0.23737702318008205, 'aerated_tanks': ['basin'], 'air_flow': 120410.55852169763} 
+ [('max', 0.691, True), ('mean', 0.665, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]

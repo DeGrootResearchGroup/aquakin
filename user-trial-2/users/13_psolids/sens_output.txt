@@ -1,0 +1,20 @@
+[biop/xmeoh] conv=True ptc it=34 res=7.7e-08 7s
+Mass balance over t = [0, 1] (canonical g of component over the window):
+  comp            in           out           gas         accum     imbalance        rel
+  COD       5.04e+06     2.463e+06     2.577e+06     -0.007693     -1.77e-07  -3.51e-14
+  N         4.32e+05      4.32e+05    -5.571e-12    -0.0001701    -1.399e-10  -3.24e-16
+  P          7.2e+04       7.2e+04             0    -8.251e-05     1.339e-09   1.86e-14
+  closed (rtol=1e-2): True
+  fluxes integrated over the saved times (trapezoid rule); solve with balance=True to integrate them with the solve
+[biop/xmeoh] conv=True ptc it=0 res=8.6e-08 7s
+base                           Qw 377 SRTsys 12.0 tanks 10.4 MLSS 3956 waste 2887 effTSS 14.2 PO4 0.18 TP 0.51 NH4 2.35 SLR 106
+[biop/xmeoh] conv=True ptc it=45 res=4.2e-09 8s
+less waste                     Qw 320 SRTsys 14.6 tanks 12.1 MLSS 4515 waste 2810 effTSS 15.3 PO4 0.18 TP 0.54 NH4 1.88 SLR 120
+[biop/xmeoh] conv=True ptc it=43 res=8.3e-09 25s
+ISS 120                        Qw 377 SRTsys 12.5 tanks 10.4 MLSS 4434 waste 3236 effTSS 15.1 PO4 0.18 TP 0.49 NH4 2.34 SLR 118
+[biop/xmeoh] conv=True ptc it=22 res=4.8e-07 7s
+v0,vmax -30%                   Qw 377 SRTsys 12.1 tanks 10.2 MLSS 3910 waste 2852 effTSS 17.8 PO4 0.18 TP 0.59 NH4 2.40 SLR 104
+[biop/xmeoh] conv=True ptc->forward it=None res=3.5e-07 55s
+rh +50%                        Qw 377 SRTsys 13.5 tanks 9.0 MLSS 3509 waste 2548 effTSS 48.4 PO4 0.18 TP 1.27 NH4 3.02 SLR 94
+[biop/xtss] conv=True ptc->forward it=None res=2.2e-07 47s
+XMeOH, kPRE left on            Qw 377 SRTsys 12.0 tanks 10.4 MLSS 3822 waste 2789 effTSS 14.0 PO4 0.10 TP 0.44 NH4 2.73 SLR 102

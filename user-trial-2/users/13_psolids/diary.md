@@ -29,3 +29,8 @@
    The trick (B) is chemistry abuse; nobody told me of it. A plain inert "XISS" would be the right thing.
 10. `final.py` written: feed closes to COD 420/TKN 36/TP 6; clay balance closes 1080.00 = 58.56 + 1021.44; P balance 72.0 closes; XTSS = sum of parts to 2e-7. [GOOD]
     Noticed `sludge_age` SRT counts the clarifier blanket too (documented in its notes). On tanks alone the same plant is 10.4 d, which matters for the 4500 rule - test it.
+11. sens.py: 1-day `mass_balance` closes COD, N, P to 1e-14 [GOOD] but it has no solids/TSS line, so it says nothing about the clay [MISSING]; I did that by hand.
+    XMeOH with kPRE left on (what one would do without thinking): clay precipitates phosphate, ortho-P 0.10 instead of 0.18, MLSS 3822 instead of 3956, no warning [SILENT].
+    At 12 d on tank solids only, MLSS is ~4500, just over the limit. Poorer settling (rh +50%) gives effluent TSS 48. So "yes" is conditional.
+    Background run took ~3 min; two cases fell back `ptc->forward` (47-55 s), still converged.
+12. Number I doubt: ortho-P 0.18 mg/L (uncalibrated ASM2d, steady load, lots of VFA+fermentation). Number I first believed: evaluate's MLSS/production in the XTSS way - wrong by 1.5 g/L and 1000 kg/d.

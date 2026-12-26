@@ -1,0 +1,49 @@
+bsm: a complete parameter set for asm1
+  Source: Alex et al. (2008), Benchmark Simulation Model no. 1 (BSM1), Lund University, LUTEDX/(TEIE-7229), Tables 2 and 3
+  Wastewater: The IWA benchmark plants BSM1 and BSM2 (simulated municipal wastewater)
+  Note: The benchmark says the values correspond approximately to 15 degC.
+  Note: BSM2 (Gernaey et al. 2014) uses the same values for its activated sludge.
+  Note: The benchmark gives no temperature factors here; the model's are kept.
+  Values:
+    muH = 4 at 15 degC
+    KS = 10 at 15 degC
+    KOH = 0.2 at 15 degC
+    KNO = 0.5 at 15 degC
+    etag = 0.8 at 15 degC
+    muA = 0.5 at 15 degC
+    KNH_A = 1 at 15 degC
+    KOA = 0.4 at 15 degC
+    bH = 0.3 at 15 degC
+    bA = 0.05 at 15 degC
+    ka = 0.05 at 15 degC
+    kh = 3 at 15 degC
+    KX = 0.1 at 15 degC
+    etah = 0.8 at 15 degC
+    Y_H = 0.67 at 15 degC
+    Y_A = 0.24 at 15 degC
+    i_XB = 0.08 at 15 degC
+    i_XP = 0.06 at 15 degC
+    f_P = 0.08 at 15 degC
+  Where no theta is shown the paper gives no temperature factor: the model's is used, if it has one.
+  A published parameter set is a starting point for calibration. It records what its authors used for their plant or culture. It does not mean the model has been validated for that wastewater, or for yours.
+===== const ideal steady True ptc 7 s
+ eff NH3 min/mean/max (0.14, 0.31, 0.5) flow-wt 0.34 peak h 181.75 basin NH3 (0.14, 0.31, 0.5) pk h 13.75
+ h>4 (hourly samples) 0 dailymax [0.5, 0.47, 0.45, 0.48, 0.47, 0.44, 0.47, 0.5, 0.48, 0.45] hr of daily pk [14, 14, 15, 13, 16, 11, 15, 14, 13, 15] daily mean [0.32, 0.31, 0.31, 0.31, 0.31, 0.31, 0.31, 0.32, 0.31, 0.31]
+ DO (2.55, 4.03, 5.89) SALK (0.56, 0.93, 1.2) NO3 (22.24, 23.99, 25.77) XBA (174.42, 175.24, 176.14) effTSS (14.31, 16.04, 20.83)
+ kLa 415.0 415.0 415.0 sat 9.3 OTR lb/d 7552 blower kWh/d 4113 scfm 4903
+ evaluate energy {'aeration': 4113.096207913223, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 4159.656772856423, 'per_m3': 0.3912038855416831, 'aerated_tanks': ['basin'], 'air_flow': 199906.3813172043} 
+ [('max', 0.346, True), ('mean', 0.338, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
+===== do ideal steady True ptc 7 s
+ eff NH3 min/mean/max (0.17, 0.37, 0.59) flow-wt 0.4 peak h 181.75 basin NH3 (0.17, 0.37, 0.59) pk h 13.75
+ h>4 (hourly samples) 0 dailymax [0.58, 0.55, 0.53, 0.56, 0.54, 0.52, 0.54, 0.58, 0.56, 0.52] hr of daily pk [14, 14, 11, 13, 14, 11, 15, 14, 13, 12] daily mean [0.38, 0.37, 0.37, 0.37, 0.37, 0.37, 0.37, 0.38, 0.37, 0.37]
+ DO (1.42, 1.5, 1.57) SALK (0.82, 1.22, 1.52) NO3 (18.59, 20.07, 22.07) XBA (174.02, 174.84, 175.74) effTSS (14.31, 16.04, 20.83)
+ kLa 173.0 269.0 348.0 sat 9.3 OTR lb/d 7234 blower kWh/d 2668 scfm 3179
+ evaluate energy {'aeration': 2668.151325801362, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2714.711890744562, 'per_m3': 0.25531093015066375, 'aerated_tanks': ['basin'], 'air_flow': 129678.58017069375} 
+ [('max', 0.41, True), ('mean', 0.4, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
+===== abac ideal steady True ptc 13 s
+ eff NH3 min/mean/max (0.26, 0.64, 1.06) flow-wt 0.7 peak h 181.5 basin NH3 (0.26, 0.64, 1.06) pk h 13.5
+ h>4 (hourly samples) 0 dailymax [1.03, 1.0, 1.01, 1.04, 0.99, 0.99, 0.98, 1.05, 1.03, 0.96] hr of daily pk [13, 14, 11, 13, 14, 11, 16, 14, 13, 12] daily mean [0.66, 0.63, 0.64, 0.65, 0.64, 0.63, 0.65, 0.66, 0.64, 0.63]
+ DO (0.44, 0.5, 0.55) SALK (1.6, 1.98, 2.31) NO3 (8.29, 9.65, 11.54) XBA (172.21, 173.01, 173.87) effTSS (14.31, 16.04, 20.83)
+ kLa 138.0 214.0 283.0 sat 9.3 OTR lb/d 6495 blower kWh/d 2123 scfm 2530
+ evaluate energy {'aeration': 2123.104740111795, 'pumping': 46.560564943200006, 'mixing': 0.0, 'total': 2169.665305054995, 'per_m3': 0.20405084938766224, 'aerated_tanks': ['basin'], 'air_flow': 103188.00346478708} 
+ [('max', 0.716, True), ('mean', 0.699, True), ('time_above', 0.0, True)] ["effluent TP: the model 'asm1' does not give it", "pumping energy: no stream named ['internal_recycle']; counted as no flow"]
