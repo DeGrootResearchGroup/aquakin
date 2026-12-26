@@ -736,10 +736,12 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     return series
 
 
-def _influent_values(series: InfluentSeries) -> dict:
-    """A record's own values by name. The arrays are immutable, so they are kept
-    as they are, not copied."""
-    return {"t": series.t, "Q": series.Q, "C": series.C, "T": series.T}
+def _influent_values(feed: InfluentSeries | InfluentExpression) -> dict:
+    """An influent's own values by name. A record's arrays are immutable, so they
+    are kept as they are; a pattern's composition is copied."""
+    if isinstance(feed, InfluentExpression):
+        return {"composition": dict(feed.composition or {})}
+    return {"t": feed.t, "Q": feed.Q, "C": feed.C, "T": feed.T}
 
 
 def record_lab(feed: InfluentSeries | InfluentExpression, record: LabRecord):
@@ -757,39 +759,38 @@ def record_lab(feed: InfluentSeries | InfluentExpression, record: LabRecord):
         ``feed``.
     """
     feed._aquakin_lab = record
-    if isinstance(feed, InfluentSeries):
-        feed._aquakin_made = _influent_values(feed)
+    feed._aquakin_made = _influent_values(feed)
     return feed
 
 
-def made_as_recorded(series: InfluentSeries, *names: str) -> bool:
-    """Whether ``series`` still holds what its recorded source gave it.
+def made_as_recorded(feed: InfluentSeries | InfluentExpression, *names: str) -> bool:
+    """Whether ``feed`` still holds what its recorded source gave it.
 
-    A record is an ordinary object, so one read from a table or characterized
+    An influent is an ordinary object, so one read from a table or characterized
     from measurements can be edited (``feed.Q = 2 * feed.Q``) and is then no
-    longer what its source describes. A pattern is evaluated as it was built,
-    so it has no such question.
+    longer what its source describes.
 
     Parameters
     ----------
-    series : InfluentSeries
-        A record with a recorded source.
+    feed : InfluentSeries or InfluentExpression
+        An influent with a recorded source.
     *names : str
-        The values to compare (``"t"``, ``"Q"``, ``"C"``, ``"T"``). Default: all.
+        The values to compare: ``"t"``, ``"Q"``, ``"C"``, ``"T"`` of a record,
+        ``"composition"`` of a pattern. Default: all.
 
     Returns
     -------
     bool
     """
-    made, now = series._aquakin_made, _influent_values(series)
-    return made is not None and all(_same_array(made[k], now[k]) for k in names or made)
+    made, now = feed._aquakin_made, _influent_values(feed)
+    return made is not None and all(_same_values(made[k], now[k]) for k in names or made)
 
 
-def _same_array(a, b) -> bool:
+def _same_values(a, b) -> bool:
     if a is b:
         return True
-    if a is None or b is None:
-        return False
+    if a is None or b is None or isinstance(a, dict):
+        return a == b
     return np.array_equal(np.asarray(a), np.asarray(b))
 
 
@@ -1440,6 +1441,8 @@ class InfluentExpression:
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
     # As on InfluentSeries: the time_unit a spec's entry declared.
     _aquakin_clock: str | None = field(default=None, init=False, repr=False, compare=False)
+    # As on InfluentSeries: what the measurements gave it.
+    _aquakin_made: dict | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.composition = dict(self.composition or {})
