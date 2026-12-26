@@ -1,0 +1,94 @@
+--- aquakin/integrate/profile.py	2026-12-26 04:13:44.405477293 +0000
++++ /tmp/claude-0/s/727799585507/scratchpad/rb_fix/aquakin/integrate/profile.py	2026-12-26 08:39:07.297516198 +0000
+@@ -540,12 +540,13 @@
+     best, value = min(good, key=lambda pair: pair[0].loss)
+     problem = best._fit_record.problem
+     N = np.asarray(problem.n_obs_per_output, dtype=float)
+-    if fit_all is not None and (problem.n_observed > 1 or noise.has_any_prior(problem)):
++    if fit_all is not None:
+         full = fit_all(best, float(value))
+-        if name not in full.at_bound:
+-            ratios = full._noise_information.variance_ratio(N)
+-            ratio = ratios[list(full.degrees_of_freedom).index(name)]
+-            return _rise_or_open(full.degrees_of_freedom[name], ratio, name)
++        dof, ratio = noise.profiled_dof(
++            full._noise_information, N, list(full.degrees_of_freedom).index(name)
++        )
++        if np.isfinite(ratio):
++            return _rise_or_open(dof, ratio, name)
+     # The profiled quantity was fitted too, on the grid.
+     used = len(best._fit_record.theta_map) - len(best.at_bound) + 1
+     dof = float(N.sum()) - used
+--- aquakin/integrate/calibration/noise.py	2026-12-26 04:13:44.400506812 +0000
++++ /tmp/claude-0/s/727799585507/scratchpad/rb_fix/aquakin/integrate/calibration/noise.py	2026-12-26 08:43:13.233033627 +0000
+@@ -251,3 +251,23 @@
+     reported = F[:, r, r], P[r, r]
+     before = NoiseInformation(n_observed, *reported, fixed)
+     return _corrected(n_observed, shares, *reported, fixed), before
++
++
++def profiled_dof(info: NoiseInformation, n_observed, i: int) -> tuple[float, float]:
++    """``(dof, variance ratio)`` of coordinate ``i`` once it is free: off the bound
++    it ended on, and with every other coordinate the data do not determine held."""
++    n = np.asarray(n_observed, dtype=float)
++    some = info.output_dof > 0.0
++    F = np.zeros_like(info.information)
++    F[some] = info.information[some] * (n[some] / info.output_dof[some])[:, None, None]
++    fixed = info.fixed.copy()
++    fixed[i] = False
++    on = np.ix_(~fixed, ~fixed)
++    cov, _std, _w = _null_inverse((F.sum(axis=0) + info.prior)[on])
++    shares = np.array([np.sum(cov * Fj[on]) for Fj in F])
++    freed = _corrected(n, np.where(some, shares, n), F, info.prior, fixed)
++    if np.isinf(freed.variances()[1][i]):  # seen only with others: hold those
++        others = np.isinf(freed.variances()[1])
++        others[i] = False
++        freed = NoiseInformation(freed.output_dof, freed.information, freed.prior, fixed | others)
++    return float(freed.degrees_of_freedom()[i]), float(freed.variance_ratio(n)[i])
+--- aquakin/integrate/calibration/sampling.py	2026-12-26 04:13:44.401809106 +0000
++++ /tmp/claude-0/s/727799585507/scratchpad/rb_fix/aquakin/integrate/calibration/sampling.py	2026-12-26 08:54:08.344000452 +0000
+@@ -198,7 +198,7 @@
+ # --- The sampler -------------------------------------------------------
+ 
+ 
+-def _proposal_factor(cov: np.ndarray) -> np.ndarray:
++def _proposal_factor(cov: np.ndarray, hessian=None) -> np.ndarray:
+     """A factor ``L`` with ``L L^T`` the proposal covariance.
+ 
+     The proposal is the Laplace covariance, except along a direction the
+@@ -223,8 +223,12 @@
+         null eigenvalues raised (:func:`~aquakin.integrate._linalg._covariance_eigh`).
+     """
+     std, w, V, null = _covariance_eigh(cov)
+-    std = np.where(std > 0.0, std, std.max())
+-    w = np.where(null, w[-1], w)
++    if hessian is not None:
++        h = np.diag(hessian)
++        own = np.divide(1.0, np.sqrt(np.abs(h)), out=np.zeros_like(std), where=h > 0.0)
++        std = np.where(std > 0.0, std, own)
++    std = np.where(std > 0.0, std, std.max() or 1.0)
++    w = np.where(null, w[-1] if w[-1] > 0.0 else 1.0, w)
+     return std[:, None] * V * np.sqrt(w)[None, :]
+ 
+ 
+@@ -533,7 +537,8 @@
+     cov = result.joint_cov if problem.m_ic else result.posterior_cov
+     _bounds, lb, ub, _ls, _has = _optimizer_bounds(problem, problem.rate_theta0())
+     density = _BatchDensity(_log_density(problem, fm, prior_space), lb, ub)
+-    L = _proposal_factor(np.asarray(cov, dtype=float))
++    H = result.joint_hessian if problem.m_ic else result.hessian_unconstrained
++    L = _proposal_factor(np.asarray(cov, dtype=float), None if H is None else np.asarray(H))
+     chains, acceptance = _metropolis(density, theta_map, L, config, progress)
+     return _samples_result(problem, result.params, chains, acceptance)
+ 
+--- aquakin/integrate/calibration/laplace.py	2026-12-26 04:13:20.126862416 +0000
++++ /tmp/claude-0/s/727799585507/scratchpad/rb_fix/aquakin/integrate/calibration/laplace.py	2026-12-26 09:05:38.333592733 +0000
+@@ -362,7 +362,7 @@
+         How many leading coordinates the Hessian covers.
+     """
+     n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
+-    if H is not None and _one_output_alone(problem):
++    if H is not None and _one_output_alone(problem) and cfg.laplace_method == "gauss_newton":
+         info = noise.one_output(float(n_observed[0]), H, fixed_all, n_reported)
+         return info.total(), info
+     J = _residual_jacobian(problem, fm, cfg, theta)

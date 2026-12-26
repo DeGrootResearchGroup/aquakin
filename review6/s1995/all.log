@@ -1,0 +1,400 @@
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+f_issue 1.0 D base 15 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+f_issue 1.0 D pr 17 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+c_monod3 1.0 D base 38 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+c_monod3 1.0 D pr 39 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+e_abc3 1.0 D base 42 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+e_abc3 1.0 D pr 47 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+e_abc4 1.0 D base 51 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+e_abc4 1.0 D pr 46 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+b_decay_ic 1.0 D base 0 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+b_decay_ic 1.0 D pr 0 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+d_reversible3 1.0 D base 28 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+d_reversible3 1.0 D pr 23 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+h_abc6 1.0 D base 79 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+h_abc6 1.0 D pr 89 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+f_issue 86400.0 D base 18 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+f_issue 86400.0 D pr 15 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+c_monod3 86400.0 D base 38 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+c_monod3 86400.0 D pr 43 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+e_abc3 86400.0 D base 38 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+e_abc3 86400.0 D pr 36 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+e_abc4 86400.0 D base 61 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+FAILED pr e_abc4 86400 D pr
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+b_decay_ic 86400.0 D base 0 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+b_decay_ic 86400.0 D pr 0 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+d_reversible3 86400.0 D base 19 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+d_reversible3 86400.0 D pr 14 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+FAILED base h_abc6 86400 D base
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+FAILED pr h_abc6 86400 D pr
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+a_abc2 86400.0 D base 30 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+a_abc2 86400.0 D pr 33 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/base/aquakin/__init__.py
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+a_abc2 1.0 E base 36 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/pr/aquakin/__init__.py
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: saveat.ts must be increasing or decreasing.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+a_abc2 1.0 E pr 34 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+a_abc2 1.0 D step0.1 31 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+a_abc2 1.0 D step0.3 29 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+f_issue 1.0 D step0.1 16 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+f_issue 1.0 D step0.3 17 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+c_monod3 1.0 D step0.1 31 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+c_monod3 1.0 D step0.3 32 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+e_abc3 1.0 D step0.1 37 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+e_abc3 1.0 D step0.3 37 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+e_abc4 1.0 D step0.1 46 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+e_abc4 1.0 D step0.3 44 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+d_reversible3 1.0 D step0.1 18 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+d_reversible3 1.0 D step0.3 20 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+h_abc6 1.0 D step0.1 111 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+h_abc6 1.0 D step0.3 96 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+b_decay_ic 1.0 D step0.1 11 s
+/tmp/claude-0/s/727799585507/scratchpad/s1995/fix/aquakin/__init__.py
+b_decay_ic 1.0 D step0.3 11 s

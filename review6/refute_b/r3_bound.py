@@ -37,7 +37,7 @@ def run(tag,ahat,free,who,grid,bounds,lo):
     print(f"{tag:34s} delta {pr.delta:.3f} ci {tuple(None if c is None else round(c,4) for c in pr.ci)}  RIGHT {ref(Yo,lo)}",sorted({str(x.message)[:150] for x in w}))
 if __name__=="__main__":
     run("a inside",.1,["a","b"],"a",np.linspace(-.3,.5,25),None,None)
-    run("a on its bound 0",-.03,["a","b"],"a",np.linspace(0,.4,21),{"a":(0.,None)},0.)
-    run("a on its bound 0, further",-.08,["a","b"],"a",np.linspace(0,.4,21),{"a":(0.,None)},0.)
+    run("a on its bound .05",.02,["a","b"],"a",np.linspace(.05,.45,21),{"a":(.05,None)},.05)
+    run("a on its bound .05, further",-.03,["a","b"],"a",np.linspace(.05,.45,21),{"a":(.05,None)},.05)
     # a*q seen only: q in 0.9..1.1. Best a*q is .5, so a's right interval is lower/1.1 .. upper/.9
     run("a*q, q in .9..1.1 (scale the RIGHT)",.5,["a","q","b"],"a",np.linspace(.2,.9,29),{"q":(.9,1.1)},None)
