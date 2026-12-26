@@ -502,9 +502,12 @@ frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
-#2063 and #2066.
+#2063, #2066 and #2071.
 Their fixes need no entry of their own, except where 0.6.0 had the fault too
 (the pH part of #2037) or a new warning is added (#2057).
+
+A limit that 0.6.0 has too, to state in the notes unless it is cured first: #2070
+(organisms can grow back from round-off).
 
 ## The owner's steps
 
