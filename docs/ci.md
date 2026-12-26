@@ -238,7 +238,9 @@ nor concentrating it in a few files makes the whole suite fast.
 
   The integration set is now its own 6 shards, and **every worker drops its
   compiled programs after each test module** (`tests/jit_maps.py`, the
-  module-scoped autouse fixture in `tests/conftest.py`), so a worker peaks at
+  module-scoped autouse fixture in `tests/conftest.py`) and has glibc return
+  the freed heap (`malloc_trim`; glibc otherwise keeps it, and a worker's
+  resident memory only grows), so a worker peaks at
   its largest module, not at everything it has run: in a 4-core / 16 GB
   container the worst shard peaks at 6.0 GB with four workers and the release,
   8.7 GB without it (`.claude/notes/test-memory-log.md`). Clearing after every

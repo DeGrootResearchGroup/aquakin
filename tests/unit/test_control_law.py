@@ -661,3 +661,19 @@ def test_a_step_of_a_name_read_before_it_is_still_of_the_state(asm1, law):
     law is still a step of the state: no time is located (and none is read
     from a stream the law has not been given)."""
     assert compile_law(law, {}, asm1, what="c").switch_times().shape == (0,)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("gain*step(t - tc)", {"tc"}),
+        # A level the measurement crosses sets when the law switches too.
+        ("gain*step([A] - level) + tc", {"level"}),
+        ("gain*tc + level", set()),
+    ],
+)
+def test_a_law_knows_the_constants_its_steps_read(simple_model, text, expected):
+    """The constants a ``step`` argument reads, whatever else it reads: those a
+    derivative of a solve is refused by."""
+    law = compile_law(text, {"gain": 2.0, "level": 0.4, "tc": 2.0}, simple_model, what="law")
+    assert law.step_constants == expected

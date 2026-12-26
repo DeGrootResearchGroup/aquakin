@@ -18,8 +18,8 @@ full-scale design, not of the lab reactor).
 
 | | NH4-N | NO2-N | NO3-N | AOB | NOB |
 |---|---|---|---|---|---|
-| 35 C | 400.8 | 569.0 | 0 | 82.2 | 0 |
-| 20 C | 979.6 | 18.1 | 0 | 2.7 (washing out) | 0 |
+| 35 C | 400.4 | 569.0 | 0 | 82.2 | 0 |
+| 20 C | 979.5 | 18.1 | 0 | 2.7 (washing out) | 0 |
 
 ## Why this is an example, not a test
 

@@ -6,13 +6,15 @@ rules committed before its first run on either (``plantwide_full_scale``, where
 they are written out):
 
 - Hardenberg: 3 of 9 measured quantities pass (6 needed). Too little nitrate is
-  denitrified (effluent 7.2 against 3.2 +/- 0.5 g N/m3), and the phosphorus
+  denitrified (effluent 7.2 against 3.2 +/- 0.5 g N/m3, and 7.0 as the level is now), and the phosphorus
   conditions hold in the main case but not at every range end.
 - Holten: 0 of 7 pass (5 needed). The plant does not nitrify: aerated phosphate
   falls to 0.004 g P/m3, below the 0.01 that halves the nitrifiers' growth.
 
 Every run is recorded in ``plantwide_full_scale_results``. These tests rerun the
-main case from the first start and hold it to its record, misses included, so a
+main case from the first start and hold it to its rerun at the level's present
+inert nitrogen content (``RERUN_INERT_N``; the verdicts rest on ``RECORDED``, at the
+content before), misses included, so a
 change that moves a result, for better or worse, is seen and the record updated.
 They carry no ``validates`` mark: this is a finding, not a validation. The
 discussion is in ``.claude/notes/plantwide-model-design.md``.
@@ -24,7 +26,7 @@ import pytest
 
 from tests.validation import plantwide_full_scale as fs
 from tests.validation.plant_steady import ImplicitEuler
-from tests.validation.plantwide_full_scale_results import recorded
+from tests.validation.plantwide_full_scale_results import RERUN_INERT_N, recorded
 
 pytestmark = pytest.mark.validation
 
@@ -50,7 +52,7 @@ def test_the_main_case_is_at_its_recorded_values(main_case):
     """Every counted quantity and the final phosphate, to 1 % or 0.002 g/m3, on
     the same side of their bands as the record."""
     name, model, _, _, found, _ = main_case
-    record = recorded(name, "main, nitrifying")
+    record = recorded(name, "main, nitrifying", RERUN_INERT_N)
     values = fs.quantities(name, model, found.streams)
     values = {key: values[key] for key in record}
     assert values == pytest.approx(record, rel=0.01, abs=2e-3)
