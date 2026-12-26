@@ -79,6 +79,12 @@ def conditioned(request):
     against="benchmark",
     scope="full",
 )
+@pytest.mark.validates(
+    "asm1",
+    source="Alex et al. 2008, BSM1 dynamic results in dry, rain and storm weather",
+    against="benchmark",
+    parameters="published",
+)
 @pytest.mark.parametrize("weather", ["dry", "rain", "storm"])
 def test_the_scored_week_is_the_published_one(conditioned, weather):
     loop, asm1, state = conditioned
