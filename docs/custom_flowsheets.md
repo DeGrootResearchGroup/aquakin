@@ -474,12 +474,13 @@ print(waster.output_ports)
 
 ### Disinfection
 
-`UVUnit` and `ChlorineContactUnit` pass the process stream through unchanged and
-reduce an indicator-organism density carried on the stream (read back as
-`StreamSeries.org`). The UV dose is the fluence rate times the exposure time
-`V/Q` in seconds. The chlorine credit is CT, the residual times the contact time
-T10 (the time by which 10% of the water has passed through,
-`T10 = baffling_factor × V/Q`), with the residual a state that decays.
+`UVUnit` and `ChlorineContactUnit` pass the stream through unchanged and reduce
+an indicator-organism density carried on it (`StreamSeries.org`). The UV dose is
+the fluence rate times the exposure time `V/Q` in seconds. The chlorine credit is
+CT, the residual (a state that decays) times the contact time T10, by which 10%
+of the water has passed through: `T10 = baffling_factor × V/Q`. **Untreated water
+mixed back is left out of the count**, with no message, as it carries no density:
+pass a bypass through a `UVUnit` of `intensity=0` with the same `inlet_density`.
 
 ```python
 from aquakin.plant import UVUnit, ChlorineContactUnit
@@ -499,10 +500,9 @@ print(f"{float(removal):.1f} log")
 # 8.0 log
 ```
 
-T10 and CT are in the **plant's** time unit, so convert a CT table given in
-mg·min/L (divide by 1440 for a plant in days). `uv_dose`, `uv_log_inactivation`,
-`ct_value`, `ct_log_removal`, `t10_from_baffling` and `t10_from_rtd` compute
-the same credits standalone, for sizing a contactor.
+T10 and CT are in the **plant's** time unit: on a plant in days, divide a CT in
+mg·min/L by 1440. To size a contactor alone, use `uv_dose`, `uv_log_inactivation`,
+`ct_value`, `ct_log_removal`, `t10_from_baffling` and `t10_from_rtd`.
 
 ### Control loops
 
