@@ -415,13 +415,11 @@ print(eff.units_named("SNH"), eff_table.shape)
   the closest one.
 - **Tanks.** `C_named`, `C_named_many`, `final_named`, `to_dataframe(unit)`,
   `to_csv(path, unit=...)` and `plot(unit, species)` read a unit whose state is
-  its concentrations: the reactors, the digester and the other well-mixed
-  tanks. They take `units=` to return species in another unit, as a reactor
-  solution does ([Reading results](getting_started.md#reading-results)).
-  `final_named` returns plain floats; inside a function you differentiate, use
-  `C_named(unit, species)[-1]`. For another unit with a model, such as the
-  layered clarifier, `to_dataframe` and `to_csv` head each column with the state
-  it holds (`layer1.TSS`), and take no `units=`.
+  its concentrations: the reactors, the digester and the other well-mixed tanks.
+  They take `units=`, as a reactor solution does
+  ([Reading results](getting_started.md#reading-results)). `final_named` returns
+  plain floats; to differentiate, use `C_named(unit, species)[-1]`. A table of
+  another unit is headed with its states (`layer1.TSS`) and takes no `units=`.
 - **Streams.** `sol.stream(endpoint)`, the same as `plant.stream(sol,
   endpoint)`, gives a stream's flow `Q` (m³ per plant time unit), its
   concentrations, and its temperature `T` (`None` when it carries none), with
