@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/home/user/aquakin/review6/b_uncertainty/sweep_plant.py", line 31, in <module>
+    print(list(pl.parameter_index)[:4])
+          ~~~~^^^^^^^^^^^^^^^^^^^^
+TypeError: 'method' object is not iterable

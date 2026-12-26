@@ -21,7 +21,7 @@ Run scripts from any directory; `common.py` holds a three-species chain (f, k1, 
   and column order. Two flagged cases were not bugs: seed 26 (f and A0 seen only as a product: inf std is right) and
   seed 208 (an output fitted exactly, sigma ~ 1e-15).
 - `--save` (seeds 200-239): save / load / save / load gives bit-identical fields, intervals, draws, criteria.
-- Real solves: 6 cases, same tolerances.
+- Real solves: 5 cases (seeds 0, 500-503), same tolerances.
 - `sweep_plant.py`: 20 Plant.calibrate cases on one CSTR against a matrix exponential (loss to 5e-5, solver tolerance;
   optimum): batches, t_span not starting at 0, time_unit, units, NaN, sigma lists, pools, split, priors, two observables,
   a measure expression.
