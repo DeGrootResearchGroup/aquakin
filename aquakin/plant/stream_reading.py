@@ -163,8 +163,8 @@ def stream(
     T = temperatures.get((unit, port))
     org = organisms.get((unit, port))
     model = stream_model(self.units[unit], unit, "label a stream")
-    unit = solution.time_unit  # the unit of t, which may not be the model's
-    return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
+    unit = solution.time_unit  # the unit of t, which may not be the plant's
+    return StreamSeries(solution.t, Q, C, model, org, T, unit, self.time_unit)
 
 
 def effluent_stream(
