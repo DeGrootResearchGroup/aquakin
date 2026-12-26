@@ -23,7 +23,7 @@ from aquakin.plant.influent import InfluentExpression, InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import FlowContext
-from tests.conftest import SMALL_SBR_FILL_ONLY_Q
+from tests.conftest import SMALL_SBR_CONTINUOUS_Q, SMALL_SBR_FILL_ONLY_Q
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 
@@ -259,13 +259,46 @@ def _volume_closed_form(sbr, t):
     return V
 
 
-def test_small_sbr_volume_follows_fill_and_decant(sbr_model, make_small_sbr_plant):
+#: The save grid every shared small-SBR run is solved on (one grid, so runs of
+#: one plant share its compiled solve): two 27 s cycles every 0.01 s.
+_FEED_GRID = np.linspace(0.0, 54.0, 5401)
+
+
+def _every(sol, step, t_end=54.0):
+    """``sol``, saved on ``_FEED_GRID``, at every ``step`` seconds up to ``t_end``."""
+    rows = np.arange(0, round(t_end / 0.01) + 1, round(step / 0.01))
+    return dataclasses.replace(sol, t=sol.t[rows], state=sol.state[rows])
+
+
+def _solve_on_feed_grid(plant, y0=None, t_eval=_FEED_GRID):
+    return plant.solve(t_span=(0.0, float(t_eval[-1])), t_eval=jnp.asarray(t_eval), y0=y0,
+                       rtol=1e-8, atol=1e-10)
+
+
+@pytest.fixture(scope="module")
+def feed_mode_run(make_small_sbr_plant):
+    """``run(feed) -> (plant, solution)``: the small SBR over two cycles in that
+    feed mode, on ``_FEED_GRID``, solved once for the module when first asked
+    for. The tests read the solution, or solve the plant again (which reuses its
+    compiled solve); none changes either."""
+    runs = {}
+
+    def run(feed):
+        if feed not in runs:
+            p = make_small_sbr_plant(feed)
+            runs[feed] = p, _solve_on_feed_grid(p)
+        return runs[feed]
+
+    return run
+
+
+def test_small_sbr_volume_follows_fill_and_decant(sbr_model, feed_mode_run):
     """Over one cycle the small SBR's volume equals its piecewise-linear closed
     form at every save point, the phase boundaries included; the decant is
     clarified (B, the particulate, well below the bulk) while A passes through."""
-    p = make_small_sbr_plant()
-    t = np.linspace(0.0, 27.0, 55)                # 0.5 s grid, on every boundary
-    sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray(t), rtol=1e-8)
+    p, run = feed_mode_run("batch")
+    sol = _every(run, 0.5, t_end=27.0)            # on every boundary
+    t = np.asarray(sol.t)
     V = np.asarray(sol.state[:, sbr_model.n_species])
     # dV/dt is piecewise constant between located events; the implicit solve
     # reproduces the closed form to within its tolerance (rtol 1e-8).
@@ -282,10 +315,11 @@ def test_small_sbr_volume_follows_fill_and_decant(sbr_model, make_small_sbr_plan
     np.testing.assert_allclose(C_eff[decant, a], C[decant, a], rtol=1e-12)
 
 
-def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(sbr_model, make_small_sbr_plant):
-    """d(A + 2B at the end of the decant)/dk from a full tank through the settle
-    and decant phases (two located-event segments, the settling state and the
-    clarified draw) matches a central finite difference."""
+@pytest.fixture(scope="module")
+def settle_decant_loss(sbr_model, make_small_sbr_plant):
+    """``(loss, k0, fd)``: A + 2B at the end of the decant as a function of the
+    rate constant, from a full tank through the settle and decant phases, the
+    rate constant's value, and the loss's central finite difference there."""
     p = make_small_sbr_plant()
     base = p.default_parameters()
     a, b = sbr_model.species_index["A"], sbr_model.species_index["B"]
@@ -299,8 +333,15 @@ def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(sbr_
 
     k0 = float(base[0])
     h = 1e-4 * k0
+    return loss, k0, (float(loss(k0 + h)) - float(loss(k0 - h))) / (2.0 * h)
+
+
+def test_small_sbr_grad_through_settle_and_decant_matches_finite_difference(settle_decant_loss):
+    """d(A + 2B at the end of the decant)/dk from a full tank through the settle
+    and decant phases (two located-event segments, the settling state and the
+    clarified draw) matches a central finite difference."""
+    loss, k0, fd = settle_decant_loss
     g = float(jax.grad(loss)(k0))
-    fd = (float(loss(k0 + h)) - float(loss(k0 - h))) / (2.0 * h)
     # Central difference: O(h^2) ~ 1e-8 relative truncation, plus the solver's
     # 1e-10 tolerance over a 1e-4 step, ~1e-6.
     assert g == pytest.approx(fd, rel=1e-5)
@@ -329,26 +370,13 @@ def test_small_sbr_solve_traces_under_jit_and_matches_eager(sbr_model, make_smal
                                rtol=1e-4)
 
 
-def test_small_sbr_jitted_gradient_matches_finite_difference(sbr_model, make_small_sbr_plant):
+def test_small_sbr_jitted_gradient_matches_finite_difference(settle_decant_loss):
     """``jax.jit(jax.grad(...))`` of the settle + decant loss of the
     finite-difference test above (a save grid built inside the trace) matches a
     central finite difference of the eager loss. (About 15 s, like that test:
     the cost is compiling the reverse pass through the stiff solve, and this is
     the fast tier's only check that a jitted SBR gradient traces.)"""
-    p = make_small_sbr_plant()
-    base = p.default_parameters()
-    a, b = sbr_model.species_index["A"], sbr_model.species_index["B"]
-    full = p.units["sbr"].initial_state().at[sbr_model.n_species].set(p.units["sbr"].full_volume)
-    y0 = p.initial_state(overrides={"sbr": full})
-
-    def loss(k):
-        sol = p.solve(t_span=(15.0, 25.0), t_eval=jnp.array([25.0]),
-                      params=base.at[0].set(k), y0=y0, rtol=1e-10, atol=1e-12)
-        return sol.state[-1, a] + 2.0 * sol.state[-1, b]
-
-    k0 = float(base[0])
-    h = 1e-4 * k0
-    fd = (float(loss(k0 + h)) - float(loss(k0 - h))) / (2.0 * h)
+    loss, k0, fd = settle_decant_loss
     # As in the finite-difference test above: O(h^2) truncation plus the
     # solver's 1e-10 tolerance over a 1e-4 step, ~1e-6.
     assert float(jax.jit(jax.grad(loss))(k0)) == pytest.approx(fd, rel=1e-5)
@@ -428,20 +456,8 @@ def test_a_storage_feed_needs_its_state_for_the_overflow(sbr_model, ctx):
     assert float(flows["overflow"]) == float(expected)
 
 
-@pytest.fixture(scope="module")
-def feed_mode_runs(make_small_sbr_plant):
-    """The small SBR solved over two cycles in each feed mode, on a 0.05 s grid:
-    ``{feed: (plant, solution)}``."""
-    t = jnp.linspace(0.0, 54.0, 1081)
-    runs = {}
-    for feed in ("batch", "continuous", "storage"):
-        p = make_small_sbr_plant(feed)
-        runs[feed] = p, p.solve(t_span=(0.0, 54.0), t_eval=t, rtol=1e-8, atol=1e-10)
-    return runs
-
-
 @pytest.mark.parametrize("feed", ["batch", "continuous", "storage"])
-def test_each_feed_mode_conserves_mass(feed_mode_runs, feed):
+def test_each_feed_mode_conserves_mass(feed_mode_run, feed):
     """What the influent brings in leaves through the decant (and overflow) or
     is held in the tank and the holding volume: the COD balance closes. The
     reaction conserves COD, so no gas term enters. The flow integrals are
@@ -449,18 +465,19 @@ def test_each_feed_mode_conserves_mass(feed_mode_runs, feed):
     the closure is set by the sampling (1e-3 to 2e-3 here, ten times smaller on
     a ten times finer grid); before the feed modes the discarded inflow left an
     imbalance of order one."""
-    p, sol = feed_mode_runs[feed]
+    p, sol = feed_mode_run(feed)
+    sol = _every(sol, 0.05)
     mb = p.mass_balance(sol, components=("COD",))
     assert mb["COD"].inflow == pytest.approx(100.0, rel=1e-9)   # 50 m3 of A = 1 per cycle
     assert abs(mb["COD"].relative_imbalance) < 3e-3
 
 
 def test_a_continuous_feed_fills_the_tank_with_the_inflow_minus_the_decant(
-    sbr_model, feed_mode_runs
+    sbr_model, feed_mode_run
 ):
     """With feed='continuous' the volume follows V0 + Q_in t - decant_flow x
     (time spent decanting), whatever the phase (the fill pump does not apply)."""
-    p, sol = feed_mode_runs["continuous"]
+    _, sol = feed_mode_run("continuous")
     t = np.asarray(sol.t)
     V = np.asarray(sol.state[:, sbr_model.n_species])
     expected = 50.0 + (50.0 / 27.0) * t - 10.0 * _fill_time(t, 20.0, 5.0, 27.0)
@@ -469,15 +486,20 @@ def test_a_continuous_feed_fills_the_tank_with_the_inflow_minus_the_decant(
     np.testing.assert_allclose(V, expected, rtol=1e-6)
 
 
-def test_a_holding_volume_level_follows_the_inflow_minus_the_draw(make_small_sbr_plant):
+def test_a_holding_volume_level_follows_the_inflow_minus_the_draw(
+    make_small_sbr_plant, feed_mode_run
+):
     """Started at 90 % (54 m3), the holding volume neither runs empty nor
     overflows: its level is 54 + Q_in t - feed_flow x (time spent filling), and
     the report says nothing overflowed and nothing was short."""
     from aquakin.plant import storage_report
 
-    p = make_small_sbr_plant("storage", storage_initial_fraction=0.9)
-    t = np.linspace(0.0, 54.0, 217)
-    sol = p.solve(t_span=(0.0, 54.0), t_eval=jnp.asarray(t), rtol=1e-8, atol=1e-10)
+    # The fraction sets only where the solve starts, so the start is put on the
+    # shared storage-fed plant, whose solve is already compiled.
+    y0 = make_small_sbr_plant("storage", storage_initial_fraction=0.9).initial_state()
+    p, _ = feed_mode_run("storage")
+    t = _FEED_GRID
+    sol = _solve_on_feed_grid(p, y0=y0)
     report = storage_report(p, sol, "sbr")
     expected = 54.0 + (50.0 / 27.0) * t - 10.0 * _fill_time(t, 0.0, 5.0, 27.0)
     np.testing.assert_allclose(report.level, expected, rtol=1e-6)
@@ -517,18 +539,16 @@ def test_a_full_holding_volume_overflows_through_its_port(sbr_model, make_small_
     assert "overflowed: 1" in report.summary()
 
 
-def test_an_empty_holding_volume_limits_the_draw_and_reports_it(
-    sbr_model, make_small_sbr_plant
-):
+def test_an_empty_holding_volume_limits_the_draw_and_reports_it(sbr_model, feed_mode_run):
     """Half full (30 m3) and fed 9.3 m3 during the 50 m3 fill, the holding
     volume runs empty: it stops at its pump's dead volume (1 % of 60 m3), the
     draw falls to the inflow, the tank fills short of full, and the shortfall
     reported over the cycle is what the tank did not receive."""
     from aquakin.plant import storage_report
 
-    p = make_small_sbr_plant("storage")
-    t = np.linspace(0.0, 27.0, 2701)
-    sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray(t), rtol=1e-8, atol=1e-10)
+    p, run = feed_mode_run("storage")
+    sol = _every(run, 0.01, t_end=27.0)
+    t = np.asarray(sol.t)
     report = storage_report(p, sol, "sbr")
     assert report.level.min() == pytest.approx(0.6, rel=1e-6)
     # By the end of the fill the draw has fallen to the inflow (the level decays
@@ -610,7 +630,7 @@ def test_a_batch_feed_is_checked_against_a_sampled_influent(sbr_model, make_smal
 
 
 def test_a_batch_feed_refuses_a_continuous_influent_and_its_advice_runs(
-    sbr_model, make_small_sbr_plant
+    sbr_model, make_small_sbr_plant, feed_mode_run
 ):
     """A continuous influent into a batch-fed SBR is refused before the solve;
     following the message (feed='continuous') solves, with the tank's volume
@@ -619,8 +639,8 @@ def test_a_batch_feed_refuses_a_continuous_influent_and_its_advice_runs(
     with pytest.raises(ValueError, match=r"has feed='batch', but its inlet delivers Q=1\.85185 "
                                          r"at t=5e-06, in a fill phase.*use feed='continuous'"):
         p.solve(t_span=(0.0, 27.0))
-    p = make_small_sbr_plant("continuous", Q=50.0 / 27.0)
-    sol = p.solve(t_span=(0.0, 27.0), t_eval=jnp.asarray([27.0]), rtol=1e-8)
+    assert SMALL_SBR_CONTINUOUS_Q == 50.0 / 27.0  # the refused influent, fed continuously
+    sol = _every(feed_mode_run("continuous")[1], 0.01, t_end=27.0)
     assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(50.0, rel=1e-6)
 
 
@@ -1194,11 +1214,15 @@ def test_a_decant_that_empties_the_tank_is_refused_before_the_solve(make_small_s
         p.solve(t_span=(0.0, 135.0))
 
 
-def test_lowering_the_decant_as_the_refusal_says_solves(sbr_model, make_small_sbr_plant):
+def test_lowering_the_decant_as_the_refusal_says_solves(
+    sbr_model, make_small_sbr_plant, feed_mode_run
+):
     """Following the runs-dry advice (decant_flow 12 -> 10 m3/s) balances the
     batch cycle, and the tank is back at its 50 m3 heel after five cycles."""
-    p = make_small_sbr_plant("batch", decant_flow=10.0)
-    sol = p.solve(t_span=(0.0, 135.0), t_eval=jnp.asarray([135.0]), rtol=1e-8)
+    p, _ = feed_mode_run("batch")
+    assert p.units["sbr"].decant_flow == 10.0
+    # Five cycles on as many save times as the shared run: its compiled solve.
+    sol = _solve_on_feed_grid(p, t_eval=np.linspace(0.0, 135.0, _FEED_GRID.size))
     assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(50.0, rel=1e-5)
 
 
@@ -1226,7 +1250,7 @@ def test_an_influent_fed_continuous_tank_is_refused_when_it_overfills(make_small
 
 
 def test_an_influent_fed_continuous_tank_is_refused_when_it_runs_dry(
-    sbr_model, make_small_sbr_plant
+    sbr_model, make_small_sbr_plant, feed_mode_run
 ):
     """Decanting 20 m3/s for 5 s draws 100 m3 a cycle against 50 m3 of
     influent: the tank empties in the first decant. The balanced 10 m3/s
@@ -1236,8 +1260,8 @@ def test_an_influent_fed_continuous_tank_is_refused_when_it_runs_dry(
                                          r"to .* m³ at t=2[0-9]\.[0-9]*, empty or below\. "
                                          r"Each cycle draws off 100 m³"):
         p.solve(t_span=(0.0, 54.0))
-    sol = make_small_sbr_plant("continuous").solve(
-        t_span=(0.0, 54.0), t_eval=jnp.asarray([54.0]), rtol=1e-8)
+    balanced, sol = feed_mode_run("continuous")
+    assert balanced.units["sbr"].decant_flow == 10.0
     assert float(sol.state[-1, sbr_model.n_species]) == pytest.approx(50.0, rel=1e-6)
 
 
