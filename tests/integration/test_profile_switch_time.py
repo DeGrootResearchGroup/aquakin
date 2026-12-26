@@ -45,11 +45,18 @@ def stepped(simple_model):
     return plant, params, exact + rng.normal(size=exact.shape) * [0.01, 0.03]
 
 
-@pytest.mark.parametrize("case", ["two channels", "a prior"])
+PRIORS = {
+    "two channels": None,
+    "a prior": {RATE: (0.05, 0.02)},
+    "a prior on the switch time": {"feed.t_on": (7.0, 0.5)},
+}
+
+
+@pytest.mark.parametrize("case", PRIORS)
 def test_a_switch_time_profile_has_an_interval_with_estimated_noise(stepped, case):
     plant, params, data = stepped
     n = 2 if case == "two channels" else 1
-    priors = None if n == 2 else PriorConfig(extra={RATE: (0.05, 0.02)})
+    priors = None if PRIORS[case] is None else PriorConfig(extra=PRIORS[case])
     profile = plant_profile_likelihood(
         plant,
         data[:, :n],
