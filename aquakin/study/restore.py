@@ -130,6 +130,7 @@ def saved_stream_series(plant, out: Path, streams, boundaries: bool, time_unit: 
             model=model,
             T=None if T is None else jnp.asarray(T),
             _requested_time_unit=time_unit or plant.time_unit,
+            _flow_time_unit=plant.time_unit,
         )
     return t, series, params
 
