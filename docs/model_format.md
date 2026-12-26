@@ -137,9 +137,9 @@ unit. `t_span` and `t_eval` are read in whatever unit the rate constants are
 written in, so the same `t_span=(0, 600)` is 600 seconds for a model whose rate
 constants are in `1/s` and 600 days for one in `1/d`. aquakin reads that unit
 from the parameter units and reports it as `model.time_unit` (`"s"`, `"min"`,
-`"h"` or `"d"`); `model.summary()` prints it. It is `None` when no parameter
-declares a time unit, or when two rate constants disagree, which is almost
-always a mistake. Declare a unit on every rate constant, and write them all on
+`"h"` or `"d"`); `model.summary()` prints it. It is `None` when no rate constant
+declares a time unit, or when two of them disagree, which is almost always a
+mistake. Declare a unit on every rate constant, and write them all on
 the same time unit.
 
 **They let `check_units` find dimensional mistakes**, as described in
