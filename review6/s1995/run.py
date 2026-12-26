@@ -5,7 +5,7 @@ import numpy as np, jax.numpy as jnp, aquakin
 import aquakin.integrate.experiment_design as ed
 from problems import P, Ref, starts, yaml
 name, clock, crit, tag = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4]
-print(aquakin.__file__); assert "s1995/" in aquakin.__file__
+print(aquakin.__file__); assert aquakin.__file__.startswith(os.environ["PYTHONPATH"].split(":")[0])
 p = P[name]; f = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False); f.write(yaml(p, clock, "d" if clock == 1 else "s")); f.close()
 m = aquakin.load_model_from_file(f.name); R = aquakin.BatchReactor(m, m.default_conditions()); ref = Ref(p)
 ENS = os.environ.get("ENS")   # each start on its own problem: rate parameters times exp(U(-ln 3, ln 3))
@@ -14,8 +14,10 @@ last = {}; mini = ed.minimize
 def spy(*a, **k): r = mini(*a, **k); last.update(nfev=int(r.nfev)); return r
 ed.minimize = spy
 q = p["th"]; C0 = jnp.array(p["y0"](q)); kw = {"free_ic": aquakin.FreeICConfig([p["ic"]])} if "ic" in p else {}
-t0 = time.time(); fo = open(f"out/{'ens_' if ENS else ''}{name}_{clock:g}_{crit}_{tag}.jsonl", "w")
+t0 = time.time(); fo = open(f"out/{'ens_' if ENS else ''}{name}_{clock:g}_{crit}_{tag}.jsonl", "w" if os.environ.get("ROWS", "0:").startswith("0:") else "a")
+lo_, hi_ = map(int, os.environ.get("ROWS", "0:60").split(":"))   # a slice of the starts, appended when it is not the first
 for i, st in enumerate(starts(p, name)):
+    if not lo_ <= i < hi_: continue
     d = dict(i=i, start=st.tolist())
     if ENS:
         th = np.array(rows[i]["th"]); ref = Ref(p, th=th); d["vref"] = rows[i]["v"]; dp = m.default_parameters()
