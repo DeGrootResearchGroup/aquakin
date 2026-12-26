@@ -84,15 +84,18 @@ average influent is tabulated and the result flips with the wastage flow.
 :alt: phosphate and filtered COD in the anaerobic phase, shipped defaults and two fits against measured
 :width: 100%
 
-Rieger et al.'s anaerobic batch. Fitting qPHA alone (2.98 ± 0.08 /d, ASM2d's
+Rieger et al.'s anaerobic batch. Fitting qPHA alone (2.98 ± 0.13 /d, ASM2d's
 value) reaches the filtered COD but leaves the phosphate 3.9 g P/m³ high at
 0.25 d. Three constants together reach both only with KSS_PAO on its bound.
 The levelling-off by 0.25 d points to a state the paper does not give, or a
 process the model lacks. The batch temperature is not reported.
 ```
 
+The ± is one standard deviation, widened by the misfit where the model misses by more
+than the measurements scatter.
+
 On Smolders' cycles, YPO4 and qPHA fitted to the anaerobic acetate and
-phosphate go beyond their published ranges (0.443 ± 0.007 and 9.4 ± 0.2 /d,
+phosphate go beyond their published ranges (0.443 ± 0.017 and 9.4 ± 0.6 /d,
 against 0.35–0.40 and 3–6 /d), and 1.2–3.4 times the plateau scatter still
 remains: constants within their ranges cannot reach those data.
 

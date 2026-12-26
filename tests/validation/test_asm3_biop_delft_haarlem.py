@@ -61,8 +61,8 @@ A. **Smolders' anaerobic/aerobic cycles** (Smolders et al. 1995a, replotted
    and phosphate, within the wider bounds of the Rieger calibration check
    (his Table 4's ASM2d and Rieger values, halved and doubled), so the fit
    can show where they would have to go. It takes values beyond the
-   published ranges, YPO4 0.443 +/- 0.007 and qPHA 9.4 +/- 0.2 /d against
-   0.35-0.40 and 3-6 /d (asserted: both exceed their published maximum), and
+   published ranges, YPO4 0.443 +/- 0.017 and qPHA 9.4 +/- 0.6 /d against
+   0.35-0.40 and 3-6 /d (one standard deviation, widened by the misfit; asserted: both exceed their published maximum), and
    even then 1.2-3.4 times the plateau scatter (5 %) remains, the most at
    8 d (recorded, ``CALIBRATED``). Adding ``KSS_PAO`` sends it to its bound.
 
@@ -108,6 +108,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.validation.fit_uncertainty import assert_recorded
 from tests.validation.test_asm2d_tud_lab_sbr import (
     ACETATE_FED,
     ALKALINITY,
@@ -224,11 +225,11 @@ def test_phosphate_released_per_acetate_lies_in_haarlem_s_range(asm3_biop):
 
 
 #: The calibration check's constants and what it gives (recorded): value and
-#: Laplace standard deviation, and the RMS misfit of (acetate, phosphate) per
+#: standard deviation widened by the misfit (``fit_uncertainty``), and the RMS misfit of (acetate, phosphate) per
 #: sludge age in units of ``CALIBRATION_SIGMA``.
 CALIBRATION_FREE = ("YPO4", "qPHA")
 CALIBRATED = {
-    "YPO4": (0.443, 0.007), "qPHA": (9.37, 0.24),
+    "YPO4": (0.443, 0.017), "qPHA": (9.37, 0.61),
     "rms": {5: (1.8, 2.6), 8: (2.7, 3.4), 20: (1.2, 2.2)},
 }
 #: The anaerobic plateaus scatter by up to +-5 % (test_asm2d_tud_lab_sbr.py):
@@ -274,5 +275,6 @@ def test_calibration_check_anaerobic_phase_needs_ypo4_and_qpha_beyond_their_publ
     that remains are ``CALIBRATED``."""
     result = calibrate_anaerobic(asm3_biop)
     assert not result.at_bound, result.at_bound
+    assert_recorded(result, {name: CALIBRATED[name] for name in CALIBRATION_FREE})
     fitted = {name: float(result.params[asm3_biop.param_index[name]]) for name in CALIBRATION_FREE}
     assert all(fitted[name] > PUBLISHED_MAX[name] for name in CALIBRATION_FREE), fitted
