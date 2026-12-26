@@ -125,3 +125,21 @@ def test_the_client_keeps_the_type_off_the_message(tmp_path, real_worker):
     with pytest.raises(WorkerError, match="unknown command 'nope'") as info:
         real_worker.request("nope")
     assert info.value.type is None
+
+
+def test_the_editor_knows_the_settings_that_list_a_units_solids():
+    """It moves them to another model itself; aquakin adds a new species to them."""
+    from aquakin.plant.catalog import catalog
+    from aquakin.plant.species_references import SOLIDS_SETTINGS, TSS_FACTORS_SETTING
+    from aquakin_ui.forms import _FACTORS, _FACTORS_PER_UNIT, _SOLIDS_SETTINGS
+
+    assert SOLIDS_SETTINGS == _SOLIDS_SETTINGS and TSS_FACTORS_SETTING == _FACTORS
+    named = {s["name"] for kind in catalog()["kinds"] for s in kind["settings"]}
+    assert {*SOLIDS_SETTINGS, _FACTORS, _FACTORS_PER_UNIT} <= named
+
+
+def test_the_model_dialog_reports_every_action_saving_can_take():
+    from aquakin.plant.species_references import ACTIONS
+    from aquakin_ui.model_page import _REPORT
+
+    assert sorted(action for action, _, _ in _REPORT) == sorted(ACTIONS)

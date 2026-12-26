@@ -239,6 +239,7 @@ class Editor:
                     suggested = forms.suggest_species(s, None, info["species"])
                     if suggested is not None:
                         settings[s["name"]] = suggested
+                settings |= forms.settler_factors(settings, self.catalog.settings(kind), info)
         self._remember()
         uid = self.doc.add(kind, d["position"], settings)
         self.state.selected = uid

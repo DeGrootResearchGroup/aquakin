@@ -30,6 +30,7 @@ pre-solve.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
@@ -160,6 +161,10 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
     def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
         """The clarifier's liquid volume (m³), its ``volume`` setting."""
         return {"liquid": self.volume_at(params)}
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "settling_species", self.settling_species
 
     @property
     def input_ports(self) -> list[str]:

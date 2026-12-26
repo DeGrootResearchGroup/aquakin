@@ -48,6 +48,7 @@ for secondary settling tanks in wastewater treatment. Water Research, 45(6),
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -476,7 +477,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     def _tss_factors_per_model_unit(self) -> tuple[list[float], list[str]]:
         """The TSS (g) per model unit of each particulate species, and the
         species whose declared unit could not be put on the ``g/m3`` basis."""
-        factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
+        factors = [self._tss_factor(sp) for sp in self.particulate_species]
         if self.settling_params != _BSM1_TAKACS_DEFAULTS or self.tss_factors_per_model_unit:
             return factors, []
         # The default settling parameters are per g/m3 of solids, so the TSS
@@ -637,6 +638,18 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     def _layer_volume(self, params_unit):
         """The volume of one layer (m³), ``area × height / n_layers``."""
         return self._size("area", params_unit) * self._size("height", params_unit) / self.n_layers
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The TSS factors as given (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+        return "tss_factors", {sp: self._tss_factor(sp) for sp in self.particulate_species}
+
+    def _tss_factor(self, species: str) -> float:
+        """The factor given for ``species``; one not listed counts 1."""
+        return self.tss_factors.get(species, 1.0)
 
     @property
     def input_ports(self) -> list[str]:

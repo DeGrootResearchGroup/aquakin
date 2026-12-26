@@ -22,6 +22,7 @@ carries the true split.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -160,6 +161,14 @@ class IdealThickener(StatelessUnit, FlowParameterized):
     @property
     def _unconverted_tss(self) -> list:
         return self._masks.unconverted
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "settling_species", self.settling_species
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The species that make up the TSS (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+        return "tss_species", dict.fromkeys(self.tss_species, self.tss_factor)
 
     @property
     def input_ports(self) -> list[str]:

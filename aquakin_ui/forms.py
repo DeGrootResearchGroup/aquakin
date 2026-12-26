@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 
 from aquakin_ui.catalog import applies
 from aquakin_ui.document import Flowsheet
@@ -45,6 +46,8 @@ def _text(value) -> str:
 
 #: Species-list settings that name what settles; their defaults are ASM1's.
 _SOLIDS_SETTINGS = ("particulate_species", "settling_species")
+#: The settings that weigh each of them as suspended solids, and whether per model unit.
+_FACTORS, _FACTORS_PER_UNIT = "tss_factors", "tss_factors_per_model_unit"
 
 
 def needs_python(kind: dict) -> bool:
@@ -70,6 +73,85 @@ def suggest_species(setting: dict, value, species: list[dict]) -> list[str] | No
     return [sp["name"] for sp in species if sp.get("phase") == "particulate"]
 
 
+def move_solids(setting: dict, value, old: list[dict], new: list[dict]) -> list[str] | None:
+    """A unit's list of solids on another model, or ``None`` when it stays.
+
+    It keeps the solids the new model has and gains the particulates the old
+    model did not have; one both have that the user took out stays out.
+
+    Parameters
+    ----------
+    setting : dict
+        The catalogue's setting; one that does not list solids stays.
+    value : list of str or None
+        The unit's list on the old model (``None``: the setting's default). An
+        empty one stays.
+    old, new : list of dict
+        The two models' species records.
+
+    Returns
+    -------
+    list of str or None
+        In the new model's order.
+    """
+    if setting["name"] not in _SOLIDS_SETTINGS:
+        return None
+    current = list(setting.get("default") or []) if value is None else list(value)
+    had = {sp["name"] for sp in old if sp.get("phase") == "particulate"}
+    moved = [
+        sp["name"]
+        for sp in new
+        if sp["name"] in current or (sp.get("phase") == "particulate" and sp["name"] not in had)
+    ]
+    return moved if current and set(moved) != set(current) else None
+
+
+def settler_factors(
+    settings: dict, kind_settings: Iterable[dict], info: dict, old: dict | None = None
+) -> dict:
+    """The TSS factors of a unit's solids on the model ``info`` describes.
+
+    A settler counts a solid with no factor as 1, so a model's own
+    suspended-solids state would be added to the particulates it holds. Each
+    solid gets the factor aquakin gives for the model; one the user changed from
+    that of the ``old`` model is kept.
+
+    Parameters
+    ----------
+    settings : dict
+        The unit's settings, its list of solids already that of the model.
+    kind_settings : iterable of dict
+        The catalogue's settings of its kind.
+    info, old : dict
+        The descriptions of its model and of the one it had (``None``: it is new).
+
+    Returns
+    -------
+    dict
+        The settings to change; empty for a unit without TSS factors, a model
+        that does not determine them, and one whose factors are the defaults.
+    """
+    by_name = {s["name"]: s for s in kind_settings}
+    own = info["settler_tss"]
+    if _FACTORS not in by_name or own is None:
+        return {}
+
+    def given(name):
+        value = settings.get(name)
+        return by_name[name]["default"] if value is None else value
+
+    current = given(_FACTORS)
+    before = ((old or {}).get("settler_tss") or {}).get("factors") or {}
+    changed = {
+        sp: f for sp, f in current.items() if sp in before and not math.isclose(f, before[sp])
+    }
+    [solids] = [given(name) for name in _SOLIDS_SETTINGS if name in by_name]
+    factors = {sp: changed.get(sp, own["factors"].get(sp, 0.0)) for sp in solids}
+    if factors == current and own["per_model_unit"] == given(_FACTORS_PER_UNIT):
+        return {}
+    return {_FACTORS: factors, _FACTORS_PER_UNIT: own["per_model_unit"]}
+
+
 def _oxygen(species: list[str]) -> str | None:
     """The model's dissolved-oxygen species, by its usual names, or ``None``."""
     for name in ("SO", "SO2", "S_O2", "S_O", "DO", "O2"):
@@ -87,11 +169,20 @@ _UNIT = re.compile(
 _PER_DAY = {"d": "{}", "1/d": "1/{}", "m³/d": "m³/{}", "m/d": "m/{}"}
 
 
-def with_model(settings: dict, model: str, info: dict | None) -> dict:
+def with_model(
+    settings: dict,
+    model: str,
+    info: dict | None,
+    kind_settings: Iterable[dict] = (),
+    old: dict | None = None,
+) -> dict:
     """A unit's ``settings`` moved to ``model`` (described by ``info``, or
     ``None``): an aerated species the model lacks becomes its oxygen, as the
-    form suggests for the unit on show. Of its conditions it keeps those the new
-    model has, and gets the default of each it lacked, as a unit just placed does."""
+    form suggests for the unit on show, and the lists of solids among its
+    ``kind_settings``, with their TSS factors, follow from the model ``old``
+    describes (:func:`move_solids`, :func:`settler_factors`). Of its conditions
+    it keeps those the new model has, and gets the default of each it lacked,
+    as a unit just placed does."""
     out = {**settings, "model": model}
     aeration = out.get("aeration")
     species = [sp["name"] for sp in info["species"]] if info else []
@@ -102,6 +193,12 @@ def with_model(settings: dict, model: str, info: dict | None) -> dict:
         declared = {c["name"] for c in info["conditions"]}
         given = {k: v for k, v in out["conditions"].items() if k in declared}
         out["conditions"] = default_conditions(info) | given
+    if info and old:
+        for s in kind_settings:
+            solids = move_solids(s, out.get(s["name"]), old["species"], info["species"])
+            if solids is not None:
+                out[s["name"]] = solids
+        out |= settler_factors(out, kind_settings, info, old)
     return out
 
 
