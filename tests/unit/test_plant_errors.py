@@ -49,19 +49,15 @@ def test_biogas_cod_swallows_only_no_digester_error(monkeypatch):
     ``digester_gas`` -- that would hide a real bug as 'no biogas'."""
     from aquakin.plant import balance
 
-    # A NoDigesterError means the plant simply has no digester -> informational
-    # None (the biogas term is omitted).
-    def _no_digester(*args, **kwargs):
-        raise NoDigesterError("this plant has no anaerobic digester")
-
-    monkeypatch.setattr("aquakin.plant.biogas.digester_gas", _no_digester)
-    assert balance._biogas_cod(object(), object(), None) is None
+    # A plant with no digester -> informational None (the biogas term is omitted).
+    assert balance._biogas_cod(aquakin.plant.Plant("empty"), object(), None) is None
 
     # Any other ValueError is a genuine failure inside digester_gas and must
     # propagate, not be relabelled "no biogas".
     def _real_bug(*args, **kwargs):
         raise ValueError("genuine bug inside digester_gas")
 
+    monkeypatch.setattr("aquakin.plant.biogas.digester_names", lambda plant: ["dig"])
     monkeypatch.setattr("aquakin.plant.biogas.digester_gas", _real_bug)
     with pytest.raises(ValueError, match="genuine bug inside digester_gas"):
         balance._biogas_cod(object(), object(), None)

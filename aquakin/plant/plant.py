@@ -1945,18 +1945,17 @@ class Plant:
             )
         return self.stream(solution, self.effluent_endpoint, params)
 
-    def digester_gas(self, solution: PlantSolution, params: jnp.ndarray | None = None):
-        """The anaerobic digester's biogas trajectory.
-
-        A :class:`~aquakin.plant.biogas.DigesterGas` with the biogas flow
-        ``Q`` (m³/d), the CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow
-        ``ch4`` (kg/d), plus ``.methane_production()`` (time-averaged kg CH₄/d).
-        Unlike :meth:`stream`, derived from the headspace state of an ADM1 or a
-        :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit` digester; raises if none.
+    def digester_gas(self, solution: PlantSolution, params=None, *, digester: str | None = None):
+        """An anaerobic digester's biogas over a solution, a
+        :class:`~aquakin.plant.biogas.DigesterGas`: its flow ``Q`` (m³/d), the
+        CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow ``ch4`` (kg/d), whose
+        average is ``.methane_production()``, derived from its headspace state (not a
+        :meth:`stream`). Name the ``digester`` on a plant with several.
+        See :func:`aquakin.plant.biogas.digester_gas`.
         """
         from aquakin.plant.biogas import digester_gas
 
-        return digester_gas(self, solution, params)
+        return digester_gas(self, solution, params, digester=digester)
 
     def mass_balance(
         self,

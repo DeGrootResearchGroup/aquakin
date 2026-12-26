@@ -41,14 +41,14 @@ from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
     digester_gas,
+    digester_names,
     digester_temperature_C,
-    digester_unit_name,
+    upstream_digester,
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
 from aquakin.plant.design import main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
-from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
 from aquakin.plant.measures import channel_name, measure_map
@@ -69,7 +69,7 @@ from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
-from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
+from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -295,9 +295,10 @@ class EvaluationSettings:
         correlation.
     digester_feed_T_C : float
         The digester feed's temperature (°C) for its heating, used when the
-        plant's streams carry no temperature. Default 15.
+        plant's streams carry no temperature. Default 15. The second of two
+        digesters in series is then fed at the temperature of the first.
     digester_T_C : float or None
-        The temperature the digester is heated to (°C). Default ``None``: the
+        The temperature every digester is heated to (°C). Default ``None``: each
         digester's own temperature (its ``T`` parameter at the run's
         parameters), else 35 °C, BSM2's, for a digester without one.
     """
@@ -350,7 +351,9 @@ class PlantEvaluation:
         (g/m³).
     digester : dict
         When the plant has an anaerobic digester: ``methane`` (kg CH₄/d) and
-        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``).
+        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``), each
+        the sum over its digesters. A digester cooler than its feed counts as
+        negative heating.
     dosing : dict
         ``carbon`` (kg COD/d): the COD the plant's dosing units add, when it
         has any.
@@ -500,7 +503,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     ValueError
         If the ``window`` holds no saved time, a channel named in
         ``settings.channels`` or a limit cannot be measured on its stream,
-        ``settings.roles`` names an unknown role, or the digester is fed by
+        ``settings.roles`` names an unknown role, or a digester is fed by
         other than one unit's outlet.
     KeyError
         If a limit's stream is not one of the plant's.
@@ -918,7 +921,7 @@ def _role_flow(run: _Run, role: str):
 
 
 def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """Aeration, pumping and mixing energy (kWh/d), and a digester's heating."""
+    """Aeration, pumping and mixing energy (kWh/d)."""
     plant, notes = run.plant, run.ev.notes
     reactors = mixed_reactors(plant)
     if not reactors:
@@ -957,20 +960,41 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
 
 
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
-    brings its feed to its temperature, when there is one."""
-    feed = digester_feed(run.plant)
-    if feed is None:
+    """The methane production (kg CH₄/d) of the plant's digesters and the heat
+    (kWh/d) that brings each one's feed to its temperature, when it has any."""
+    names = digester_names(run.plant)
+    if not names:
         return {}
+    return {
+        "methane": sum(
+            digester_gas(run.plant, run.solution, run.params, digester=name).methane_production()
+            for name in names
+        ),
+        "heating": sum(_digester_heating(run, settings, name) for name in names),
+    }
+
+
+def _digester_heating(run: _SolvedRun, settings: EvaluationSettings, name: str) -> float:
+    """The heat (kWh/d) that brings one digester's feed to its temperature."""
     plant, solution, params = run.plant, run.solution, run.params
-    methane = digester_gas(plant, solution, params).methane_production()
-    Q = plant.stream(solution, feed, params).Q
-    T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
-    T_target = settings.digester_T_C
-    if T_target is None:
-        T_target = digester_temperature_C(plant, params)
-    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
-    return {"methane": methane, "heating": heating}
+
+    def temperature(digester):
+        if settings.digester_T_C is not None:
+            return settings.digester_T_C
+        return digester_temperature_C(plant, params, digester)
+
+    feed = plant.stream(solution, digester_feed(plant, name), params)
+    first = upstream_digester(plant, name) if feed.T is None else None
+    if first is not None:
+        default = temperature(first)
+        run.ev.notes.append(
+            f"digester heating: no stream temperature for the feed of {name!r}; taken as the "
+            f"{default:g} °C of the digester {first!r}, whose effluent it is"
+        )
+    else:
+        default = settings.digester_feed_T_C
+    T = digester_feed_temperature(plant, solution, params, default, name)
+    return heating_energy(solution.t, feed.Q, T, T_target_C=temperature(name))
 
 
 def _dosing(run: _SolvedRun) -> dict:
@@ -986,12 +1010,11 @@ def _dosing(run: _SolvedRun) -> dict:
 
 
 def _digester_volume(plant, params) -> float:
-    """The anaerobic digester's volume at ``params``, which is always mixed (0
-    without one)."""
-    try:
-        return float(unit_volume(plant, digester_unit_name(plant), params))
-    except NoDigesterError:
-        return 0.0
+    """The volume of the plant's anaerobic digesters at ``params``, which are
+    always mixed (0 without one). An SBR digester has no fixed volume: it is
+    mixed in the phases it stirs, as one of the plant's reactors."""
+    fixed = [n for n in digester_names(plant) if isinstance(plant.units[n], FixedVolumeUnit)]
+    return float(sum(unit_volume(plant, name, params) for name in fixed))
 
 
 def _influent_flow(run: _SolvedRun) -> float:

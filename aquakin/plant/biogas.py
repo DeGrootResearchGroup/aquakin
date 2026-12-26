@@ -19,7 +19,7 @@ from aquakin.core.temperature import ZERO_CELSIUS
 from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
-from aquakin.plant.errors import NoDigesterError
+from aquakin.plant.errors import NoDigesterError, UnknownUnitError, WiringError
 from aquakin.plant.metrics import time_average
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -88,17 +88,40 @@ def is_digester(unit) -> bool:
     return isinstance(unit, ProcessRateUnit) and has_methane_gas_phase(unit.model)
 
 
-def digester_unit_name(plant) -> str:
-    """The name of the anaerobic digester.
+def digester_names(plant) -> list[str]:
+    """The names of the plant's anaerobic digesters, in the order it lists them.
 
-    It is the first digester (:func:`is_digester`) in the plant whose biogas
+    Each unit that is a digester (:func:`is_digester`) and whose biogas
     :func:`digester_gas` can read: from its own headspace, or from ADM1's
-    headspace states, by name.
+    headspace states, by name. A figure for the whole plant is the sum over
+    these.
+
+    Parameters
+    ----------
+    plant : Plant
+
+    Returns
+    -------
+    list of str
+        Empty for a plant without a digester.
+    """
+    return [
+        name
+        for name in plant.list_units()
+        if is_digester(unit := plant.units[name])
+        and (isinstance(unit, BiogasHeadspaceUnit) or "S_gas_ch4" in unit.model.species_index)
+    ]
+
+
+def digester_unit_name(plant, digester: str | None = None) -> str:
+    """The name of the anaerobic digester a figure of one digester is for.
 
     Parameters
     ----------
     plant : Plant
         The plant.
+    digester : str, optional
+        The digester's unit name. It may be left out on a plant with one.
 
     Returns
     -------
@@ -108,22 +131,36 @@ def digester_unit_name(plant) -> str:
     Raises
     ------
     NoDigesterError
-        If the plant has no such unit.
+        If the plant has no digester.
+    UnknownUnitError
+        If the plant has no unit ``digester``.
+    WiringError
+        If that unit is no digester, or none is named on a plant with several.
     """
-    for name in plant.list_units():
-        unit = plant.units[name]
-        if is_digester(unit) and (
-            isinstance(unit, BiogasHeadspaceUnit) or "S_gas_ch4" in unit.model.species_index
-        ):
-            return name
-    raise NoDigesterError(
-        "This plant has no anaerobic digester (no unit with a gas headspace), so "
-        "it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a "
-        "build_bsm2 plant) or a HeadspaceDigesterUnit."
-    )
+    names = digester_names(plant)
+    if digester is not None and digester not in plant.units:
+        raise UnknownUnitError(
+            f"no unit {digester!r} in plant '{plant.name}'; its digesters are {names}"
+        )
+    if not names:
+        raise NoDigesterError(
+            "This plant has no anaerobic digester (no unit with a gas headspace), so "
+            "it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a "
+            "build_bsm2 plant) or a HeadspaceDigesterUnit."
+        )
+    if digester is None:
+        if len(names) > 1:
+            raise WiringError(
+                f"plant '{plant.name}' has several digesters, {names}: name one, as in "
+                f"digester_gas(solution, digester={names[0]!r})"
+            )
+        return names[0]
+    if digester not in names:
+        raise WiringError(f"unit {digester!r} is not a digester; the plant's are {names}")
+    return digester
 
 
-def digester_gas(plant, solution, params=None) -> DigesterGas:
+def digester_gas(plant, solution, params=None, *, digester: str | None = None) -> DigesterGas:
     """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
 
     For an ADM1 digester, from its headspace states and gas parameters: the
@@ -134,8 +171,26 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit`), the same quantities
     from the unit's :class:`~aquakin.plant.units.Biogas`, per day whatever the
     plant's time unit. Reached as ``plant.digester_gas(solution)``.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+    params : array-like, optional
+        The parameters the solve used. Default: the solution's own.
+    digester : str, optional
+        The digester's unit name, needed on a plant with several.
+
+    Returns
+    -------
+    DigesterGas
+
+    Raises
+    ------
+    NoDigesterError, UnknownUnitError, WiringError
+        As :func:`digester_unit_name` raises.
     """
-    name = digester_unit_name(plant)
+    name = digester_unit_name(plant, digester)
     plant = solved_plant(plant, solution)
     params_full = solution_parameters(plant, solution, params)
     plant._build_parameter_layout()
@@ -258,8 +313,8 @@ def per_day_factor(plant) -> float:
 BSM2_DIGESTER_T_C = 35.0
 
 
-def digester_temperature_C(plant, params) -> float:
-    """The temperature (°C) the anaerobic digester is held at.
+def digester_temperature_C(plant, params, digester: str | None = None) -> float:
+    """The temperature (°C) an anaerobic digester is held at.
 
     Its static temperature (its ``T`` parameter) at ``params``; 35 °C, BSM2's,
     for a digester whose model has no temperature.
@@ -270,6 +325,8 @@ def digester_temperature_C(plant, params) -> float:
         The plant.
     params : jnp.ndarray
         The plant's full parameter vector.
+    digester : str, optional
+        The digester's unit name, needed on a plant with several.
 
     Returns
     -------
@@ -277,10 +334,10 @@ def digester_temperature_C(plant, params) -> float:
 
     Raises
     ------
-    NoDigesterError
-        If the plant has no digester (:func:`digester_unit_name`).
+    NoDigesterError, UnknownUnitError, WiringError
+        As :func:`digester_unit_name` raises.
     """
-    name = digester_unit_name(plant)
+    name = digester_unit_name(plant, digester)
     unit = plant.units[name]
     plant._build_parameter_layout()
     p = plant._params_for_unit(name, params)
@@ -288,38 +345,73 @@ def digester_temperature_C(plant, params) -> float:
     return BSM2_DIGESTER_T_C if T is None else float(T) - ZERO_CELSIUS
 
 
-def digester_feed(plant) -> str | None:
-    """The ``"unit.port"`` that feeds the anaerobic digester.
+def digester_feed(plant, digester: str | None = None) -> str:
+    """The ``"unit.port"`` that feeds an anaerobic digester.
 
     Parameters
     ----------
     plant : Plant
+    digester : str, optional
+        The digester's unit name, needed on a plant with several.
 
     Returns
     -------
-    str or None
-        ``None`` when the plant has no digester (:func:`digester_unit_name`).
+    str
 
     Raises
     ------
+    NoDigesterError, UnknownUnitError, WiringError
+        As :func:`digester_unit_name` raises.
     ValueError
         If the digester is fed by other than one unit's outlet.
     """
-    try:
-        name = digester_unit_name(plant)
-    except NoDigesterError:
-        return None
-    feeds = [c for c in plant.connections if c.to_unit == name]
-    if len(feeds) != 1 or feeds[0].from_unit is None:
+    name = digester_unit_name(plant, digester)
+    feed = _sole_feed(plant, name)
+    if feed is None:
         raise ValueError(
             f"the digester {name!r} must be fed by one unit's outlet to evaluate its heating; "
             f"mix its feeds in a unit first"
         )
-    return f"{feeds[0].from_unit}.{feeds[0].from_port}"
+    return f"{feed.from_unit}.{feed.from_port}"
 
 
-def digester_feed_temperature(plant, solution, params, default_C: float):
-    """The digester feed's temperature (°C) at each saved time.
+def _sole_feed(plant, name: str):
+    """The connection that feeds the unit ``name``, ``None`` when it is fed by
+    several or by an influent."""
+    feeds = [c for c in plant.connections if c.to_unit == name]
+    return feeds[0] if len(feeds) == 1 and feeds[0].from_unit is not None else None
+
+
+def upstream_digester(plant, name: str) -> str | None:
+    """The digester whose effluent alone feeds the digester ``name``.
+
+    Parameters
+    ----------
+    plant : Plant
+    name : str
+        The fed digester's unit name.
+
+    Returns
+    -------
+    str or None
+        The first digester met going upstream from ``name`` through units with
+        one feed each, or ``None`` when the feed is mixed from several or comes
+        from outside.
+    """
+    digesters, seen = digester_names(plant), {name}
+    feed = _sole_feed(plant, name)
+    while feed is not None and feed.from_unit not in seen:
+        if feed.from_unit in digesters:
+            return feed.from_unit
+        seen.add(feed.from_unit)
+        feed = _sole_feed(plant, feed.from_unit)
+    return None
+
+
+def digester_feed_temperature(
+    plant, solution, params, default_C: float, digester: str | None = None
+):
+    """A digester feed's temperature (°C) at each saved time.
 
     Parameters
     ----------
@@ -330,11 +422,13 @@ def digester_feed_temperature(plant, solution, params, default_C: float):
         The plant parameter vector the solve used.
     default_C : float
         The temperature (°C) returned when the plant's streams carry none.
+    digester : str, optional
+        The digester's unit name, needed on a plant with several.
 
     Returns
     -------
     jnp.ndarray or float
         ``(n_t,)``, or ``default_C`` when the streams carry no temperature.
     """
-    feed = plant.stream(solution, digester_feed(plant), params)
+    feed = plant.stream(solution, digester_feed(plant, digester), params)
     return default_C if feed.T is None else jnp.asarray(feed.T) - ZERO_CELSIUS  # K -> °C

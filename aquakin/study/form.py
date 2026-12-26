@@ -472,7 +472,7 @@ _FIELDS = {
     "digester_T_C": (
         "number",
         "Digester temperature",
-        "The temperature the digester is heated to (°C). Empty: the digester's own.",
+        "The temperature every digester is heated to (°C). Empty: each digester's own.",
         None,
     ),
     "n_chains": ("integer", "Chains", "Independent chains (at least 2, for R-hat).", 4),
