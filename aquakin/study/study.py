@@ -712,8 +712,7 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where} has no 'study:' section")
     settings = data["study"]
     if isinstance(settings, dict) and "use_priors" not in settings and takes_use_priors(settings):
-        # Written when the setting defaulted to on: it keeps the meaning it had.
-        settings = {**settings, "use_priors": LEGACY_USE_PRIORS}
+        settings = {**settings, "use_priors": _unstated_use_priors(folder)}
     try:
         study = _Study.model_validate(settings)
     except ValidationError as exc:
@@ -724,6 +723,23 @@ def load_study(path) -> _Study:
         raise StudyError(f"{where}:\n  " + "\n  ".join(lines)) from None
     _check_kind(study, where)
     return study
+
+
+def _unstated_use_priors(folder: Path) -> bool:
+    """What a fitting study's file means when it has no ``use_priors``.
+
+    Off, unless the study was already run when the setting defaulted to on: it
+    then keeps the meaning its results have. Every run since records the value it
+    used, so a run record without one is from before, and a study run again keeps
+    what it had. A record that cannot be read was cut short by an older aquakin.
+    """
+    try:
+        run = _read_yaml(folder / RUN_FILE)
+    except StudyError:
+        return LEGACY_USE_PRIORS
+    if run is None:
+        return False
+    return bool(run.get("use_priors", LEGACY_USE_PRIORS))
 
 
 def _folder(path) -> Path:
@@ -1492,6 +1508,7 @@ def _run_held(folder: Path, replace: bool, progress) -> None:
         "spec_fingerprint": fingerprint,
         "spec_inputs": inputs,
         "study": _study_fingerprint(folder, study),
+        **({"use_priors": study.use_priors} if takes_use_priors(vars(study)) else {}),
     }
     # The run writes beside the results it would replace, which stay until it
     # succeeds: a run that fails, is cancelled or is killed loses nothing.
