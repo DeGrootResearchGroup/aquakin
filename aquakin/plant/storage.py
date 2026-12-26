@@ -168,6 +168,10 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     parameter_settings = ("output_flow", "level_setpoint", "level_gain", "output_flow_bias")
 
+    #: The outlet that carries feed the tank never held
+    #: (:class:`~aquakin.plant.units.BufferTankUnit`).
+    bypass_ports = frozenset({"bypass"})
+
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
 
@@ -190,6 +194,12 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
         """The tank's liquid volume (m³), its ``V`` state."""
         return {"liquid": state[self.model.n_species]}
+
+    def held_water(self, state: jnp.ndarray, inputs: dict[str, Stream], params):
+        """The liquid volume held (m³) and the inflow stored, the bypass left out."""
+        V = state[self.model.n_species]
+        _, _, Q_in_stored = self._flow_split(V, inputs[self.input_port].Q, params)
+        return jnp.maximum(V, _EPS_V), Q_in_stored
 
     @property
     def input_ports(self) -> list[str]:

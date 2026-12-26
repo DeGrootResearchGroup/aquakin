@@ -111,7 +111,8 @@ from aquakin.plant.streams import Stream, StreamSeries
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    inlet_flow_temperature,
+    feed_ports,
+    tank_inlet,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
@@ -2120,23 +2121,22 @@ class Plant:
         inputs_by_unit, signals_by_unit, temp_by_unit = self._unit_inputs_and_signals(
             t, states, params_full, design=design, recycle_map=recycle_map, flow_map=flow_map
         )
-        # Every unit's rhs has the same signature; an uncontrolled unit ignores
-        # its signals. Under a heat-balance temperature model the flow-weighted
-        # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-        inlet_by_unit: dict = {}
+        # An uncontrolled unit ignores its signals. Under a heat-balance temperature
+        # model each tracked unit's inlet (Q, T) drives the temperature derivative.
+        inlet_by_unit, volumes = {}, {}
         dstates: list[jnp.ndarray] = []
         for name in self._unit_order:
-            inputs = inputs_by_unit[name]
-            if name in temp_by_unit:
-                inlet_by_unit[name] = inlet_flow_temperature(inputs)
+            unit, state, inputs = self.units[name], states[name], inputs_by_unit[name]
             params_unit = self._params_for_unit(name, params_full)
-            unit_signals = signals_by_unit[name]
-            dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
+            if name in temp_by_unit:
+                inlet_by_unit[name], held = tank_inlet(unit, state, inputs, params_unit)
+                if held is not None:
+                    volumes[name] = held
+            dstates.append(unit.rhs(t, state, inputs, params_unit, signals_by_unit[name]))
         if self._temperature_block[1]:
+            T, kw = states[_TEMPERATURE_KEY], {"volumes": volumes} if volumes else {}
             dstates.append(
-                self.temperature_model.state_rhs(
-                    self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
-                )
+                self.temperature_model.state_rhs(self, T, inlet_by_unit, params_full, **kw)
             )
         return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
 
@@ -2309,7 +2309,7 @@ class Plant:
                 outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
                 override_T = temp_by_unit.get(name)
                 for port, stream in outputs.items():
-                    if override_T is not None:
+                    if override_T is not None and port not in feed_ports(unit):
                         stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                     all_outputs[(name, port)] = stream
                     streams[(name, port)] = stream

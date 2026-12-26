@@ -36,7 +36,7 @@ import jax.numpy as jnp
 
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.streams import Stream, mixed_scalars, total_flow
-from aquakin.plant.units import FixedVolumeUnit, StaticTemperatureUnit
+from aquakin.plant.units import BufferTankUnit, FixedVolumeUnit, StaticTemperatureUnit
 
 # Reserved control-signal key under which the plant threads a unit's operating
 # temperature (its lagged tank state, under a heat-balance model) into the unit's
@@ -93,6 +93,42 @@ def inlet_flow_temperature(inputs: dict[str, Stream]):
     return (Q_in, T_in)
 
 
+def tank_inlet(unit, state, inputs: dict[str, Stream], params):
+    """What a tracked unit's heat balance reads: the flow that enters its water,
+    that flow's temperature, and the water it holds.
+
+    Parameters
+    ----------
+    unit : Unit
+    state : jnp.ndarray
+        The unit's state.
+    inputs : dict[str, Stream]
+        Its inlet streams by port.
+    params : jnp.ndarray
+        Its parameter vector.
+
+    Returns
+    -------
+    inlet : tuple
+        ``(Q_in, T_in)`` as :func:`inlet_flow_temperature` gives them, ``Q_in``
+        less what a :class:`~aquakin.plant.units.BufferTankUnit` sends past itself.
+    volume : jnp.ndarray or None
+        The liquid volume (m³) such a tank holds; ``None`` for a unit that holds
+        its fixed volume.
+    """
+    Q_in, T_in = inlet_flow_temperature(inputs)
+    if not isinstance(unit, BufferTankUnit):
+        return (Q_in, T_in), None
+    volume, stored = unit.held_water(state, inputs, params)
+    return (stored, T_in), volume
+
+
+def feed_ports(unit) -> frozenset[str]:
+    """The outlets of ``unit`` that leave at its feed's temperature, not at its
+    own (:class:`~aquakin.plant.units.BufferTankUnit`)."""
+    return unit.bypass_ports if isinstance(unit, BufferTankUnit) else frozenset()
+
+
 class TemperatureModel(ABC):
     """Strategy for how a plant resolves unit temperatures.
 
@@ -114,7 +150,9 @@ class TemperatureModel(ABC):
         """Initial temperatures (K) for the tracked units, shape ``(state_size,)``."""
 
     @abstractmethod
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
+    def state_rhs(
+        self, plant, temp_state, inlet_by_unit: dict, params=None, volumes: dict | None = None
+    ) -> jnp.ndarray:
         """``dT/dt`` for the temperature block, shape ``(state_size,)``.
 
         Parameters
@@ -124,12 +162,16 @@ class TemperatureModel(ABC):
         inlet_by_unit : dict
             ``{unit_name: (Q_in, T_in)}`` -- the flow and flow-weighted
             temperature of the inlets of each tracked unit that carry a
-            temperature (a temperature-agnostic inlet is left out). ``T_in`` is
+            temperature (a temperature-agnostic inlet is left out), less the
+            flow a buffer tank sends past itself. ``T_in`` is
             ``None`` when no inlet carries one (the model then holds that state
             fixed).
         params : jnp.ndarray, optional
             The plant's parameter vector, from which a unit whose volume is a
             parameter is read (the built volumes when ``None``).
+        volumes : dict, optional
+            ``{unit_name: volume}`` (m³), the liquid held now by each tracked
+            unit whose level varies. Passed only for a plant that has one.
         """
 
 
@@ -147,7 +189,9 @@ class AlgebraicTemperature(TemperatureModel):
     def initial_state(self, plant) -> jnp.ndarray:
         return jnp.zeros((0,))
 
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
+    def state_rhs(
+        self, plant, temp_state, inlet_by_unit: dict, params=None, volumes: dict | None = None
+    ) -> jnp.ndarray:
         return jnp.zeros((0,))
 
 
@@ -158,7 +202,9 @@ class HeatBalanceTemperature(TemperatureModel):
     not temperature-fixed (the heated digester sets ``temperature_fixed = True``)
     carries its temperature as a state with ``V dT/dt = Q_in (T_in - T)``. The
     unit's reactor kinetics then run at this lagged tank temperature rather than
-    the instantaneous inlet temperature, and its outlet stream leaves at it.
+    the instantaneous inlet temperature, and its outlet stream leaves at it. In a
+    storage tank ``V`` is the water it holds and ``Q_in`` the feed it takes in;
+    the feed it bypasses leaves as warm as it came.
     """
 
     def tracked_units(self, plant) -> list[str]:
@@ -179,13 +225,15 @@ class HeatBalanceTemperature(TemperatureModel):
             return jnp.zeros((0,))
         return jnp.stack([_unit_reference_T(plant.units[n]) for n in names])
 
-    def state_rhs(self, plant, temp_state, inlet_by_unit: dict, params=None) -> jnp.ndarray:
+    def state_rhs(
+        self, plant, temp_state, inlet_by_unit: dict, params=None, volumes: dict | None = None
+    ) -> jnp.ndarray:
         # The tracked-unit list is fixed for the plant's lifetime, so read the
         # one the plant built at layout time rather than rebuilding it here.
         names = plant._temperature_units
         if not names:
             return jnp.zeros((0,))
-        volumes = [unit_volume(plant, name, params) for name in names]
+        held = volumes or {}
         deriv = []
         for i, name in enumerate(names):
             Q_in, T_in = inlet_by_unit.get(name, (None, None))
@@ -194,5 +242,6 @@ class HeatBalanceTemperature(TemperatureModel):
                 # No inlet carries a temperature: hold the state fixed.
                 deriv.append(jnp.zeros(()))
                 continue
-            deriv.append((Q_in / volumes[i]) * (T_in - T))
+            volume = held[name] if name in held else unit_volume(plant, name, params)
+            deriv.append((Q_in / volume) * (T_in - T))
         return jnp.stack(deriv)

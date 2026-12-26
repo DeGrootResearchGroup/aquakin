@@ -38,6 +38,7 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.plant import _TEMPERATURE_KEY
 from aquakin.plant.separators import IdealThickener
+from aquakin.plant.storage import StorageTank
 
 
 def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
@@ -131,6 +132,43 @@ def test_heatbalance_ignores_a_temperature_agnostic_inlet():
     d = plant.derivative(y0, params=plant.default_parameters())
     assert float(d[ts]) == pytest.approx((Q / V) * (T_in - float(y0[ts])), rel=1e-9)
     assert float(d[ts]) < -1.0
+
+
+def _storage(model, *, inflow, release, level, T_in):
+    """A 1000 m³ storage tank ``level`` full at 293.15 K, fed at ``T_in``."""
+    plant = aquakin.Plant("store", time_unit="d")
+    plant.set_temperature_model(aquakin.HeatBalanceTemperature())
+    plant.add_unit(StorageTank("store", model, 1000.0, output_flow=release, initial_fraction=level))
+    plant.add_influent("feed", InfluentSeries.constant(model, {"SS": 60.0}, Q=inflow, T=T_in), to="store.in")
+    y0 = plant.initial_state()
+    y0 = y0.at[plant._temperature_block[0]].set(293.15)
+    return plant, y0
+
+
+@pytest.mark.parametrize("inflow, release", [(200.0, 100.0), (100.0, 200.0)], ids=["filling", "draining"])
+def test_a_storage_tanks_heat_balance_is_of_the_water_it_holds(asm1, inflow, release):
+    """``V dT/dt = Q_in (T_in - T)`` with ``V = V0 + (Q_in - Q_out) t`` gives
+    ``T = T_in + (T0 - T_in) (V0 / V)^(Q_in / (Q_in - Q_out))``. The tank's
+    capacity stood in for ``V``: a nearly empty tank answered far too slowly."""
+    T_in, V0 = 283.15, 400.0
+    plant, y0 = _storage(asm1, inflow=inflow, release=release, level=0.4, T_in=T_in)
+    t = jnp.linspace(0.0, 2.0, 5)
+    sol = plant.solve((0.0, 2.0), y0=y0, t_eval=t, rtol=1e-9)
+    V = V0 + (inflow - release) * np.asarray(t)
+    np.testing.assert_allclose(sol.unit_state("store")[:, -1], V, rtol=1e-6)
+    expected = T_in + (293.15 - T_in) * (V0 / V) ** (inflow / (inflow - release))
+    np.testing.assert_allclose(sol.stream("store.out").T, expected, atol=1e-4)
+
+
+def test_feed_a_full_storage_tank_bypasses_keeps_its_temperature(asm1):
+    """A full tank sends its whole feed past itself: that leaves at the feed's
+    temperature, and the water held is not warmed or cooled by it."""
+    plant, y0 = _storage(asm1, inflow=2000.0, release=100.0, level=0.95, T_in=283.15)
+    sol = plant.solve((0.0, 1.0), y0=y0, t_eval=jnp.asarray([0.0, 1.0]))
+    bypass, out = sol.stream("store.bypass"), sol.stream("store.out")
+    np.testing.assert_allclose(bypass.Q, 2000.0, rtol=1e-12)
+    np.testing.assert_allclose(bypass.T, 283.15, rtol=1e-12)
+    np.testing.assert_allclose(out.T, 293.15, rtol=1e-12)
 
 
 def test_constant_influent_temperature_is_the_fixed_point():
