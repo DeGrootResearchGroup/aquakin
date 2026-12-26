@@ -42,6 +42,7 @@ from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.config import LaplaceConfig, PriorConfig, _SweepPoint
 from aquakin.integrate.calibration.coords import _resolve_ic_coords
 from aquakin.integrate.calibration.driver import _check_start_args
+from aquakin.integrate.calibration.laplace import _profiled_dof
 from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.calibration.problem import _active_priors
@@ -303,10 +304,11 @@ def profile_likelihood(
         :func:`aquakin.calibrate`) it is larger for a small data set, by the
         degrees of freedom the noise estimate has: ``(N / 2) log(1 + t^2 / (N -
         p))`` with one output, the rise ``(N / 2) log(SSE / SSE_min)`` at which
-        the interval is the exact one of a linear model. With several outputs or
-        a prior the degrees of freedom come from one more fit, at the best grid
-        point (not for a pool beside a ``fixed_total`` split, which no fit can
-        free as well: there the fitted quantities are counted).
+        the interval is the exact one of a linear model. ``p`` leaves out a fitted
+        quantity that the data do not see. The degrees of freedom come from one
+        more fit, at the best grid point (not for a pool beside a ``fixed_total``
+        split, which no fit can free as well: there every fitted quantity is
+        counted).
     sweep : SweepConfig, optional
         How the grid is swept: by default a cold fit at the grid midpoint, a
         warm-started continuation outward from it, and up to two polish passes
@@ -607,10 +609,9 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str, prior
         The grid points and their fits (``None`` for a gap).
     fit_all : callable or None
         ``fit_all(best, value) -> CalibrationResult``: the fit with the profiled
-        quantity free as well, started from the best grid point's fit and value,
-        with a Laplace posterior.
-        Only called when counting the fitted quantities is not enough; ``None``
-        where no such fit can be made, and then they are counted.
+        quantity free as well, started from the best grid point's fit and value. It
+        shows which fitted quantities use up degrees of freedom. ``None`` where no
+        such fit can be made, and then every one is counted.
     name : str
         The profiled quantity as a fit names it.
     prior : _ProfiledPrior, optional
@@ -633,13 +634,12 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str, prior
     best, value = fits[lowest], grid[lowest]
     problem = best._fit_record.problem
     N = np.asarray(problem.n_obs_per_output, dtype=float)
-    any_prior = prior is not None or noise.has_any_prior(problem)
-    if fit_all is not None and (problem.n_observed > 1 or any_prior):
-        full = fit_all(best, float(value))
-        if name not in full.at_bound:
-            ratios = full._noise_information.variance_ratio(N)
-            ratio = ratios[list(full.degrees_of_freedom).index(name)]
-            return _rise_or_open(full.degrees_of_freedom[name], ratio, name)
+    if fit_all is not None:
+        with warnings.catch_warnings():
+            # The profile reports no standard deviation, so none that is infinite.
+            warnings.filterwarnings("ignore", "The Laplace Hessian has an exactly null")
+            full = fit_all(best, float(value))
+        return _rise_or_open(*_profiled_dof(full, name), name)
     # The profiled quantity was fitted too, on the grid.
     used = len(best._fit_record.theta_map) - len(best.at_bound) + 1
     dof = float(N.sum()) - used

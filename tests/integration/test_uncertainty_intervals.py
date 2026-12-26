@@ -12,7 +12,7 @@ import json
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.optimize import curve_fit
+from scipy.optimize import brentq, curve_fit, minimize_scalar
 from scipy.stats import t as student_t
 
 import aquakin
@@ -24,6 +24,7 @@ from aquakin.integrate.profile import _threshold
 from aquakin.plant import Plant, plant_profile_likelihood
 from aquakin.plant.cstr import CSTRUnit
 from aquakin_ui.results import analysis_view
+from tests.conftest import FIXTURES
 
 K = "A_to_B.k"
 T_OBS = np.array([0.0, 3.0, 6.0, 10.0, 15.0, 20.0, 27.0])
@@ -254,6 +255,136 @@ def test_a_best_point_on_a_bound_falls_back_to_counting(shared_decay_reactor):
     dof = 14 - 2
     expected = 0.5 * 14 * np.log1p(student_t.ppf(0.975, dof) ** 2 / dof)
     assert prof.delta == pytest.approx(expected)
+
+
+# --- Fitted quantities that the data do not see --------------------------------
+
+CHAIN_T = np.array([2.0, 5.0, 9.0, 14.0, 20.0])
+CHAIN_A = np.exp(-0.1 * CHAIN_T) + np.array([0.02, -0.03, 0.02, 0.01, -0.02])
+
+
+@pytest.fixture(scope="module")
+def chain():
+    """A batch reactor on ``A -> B -> C -> D``."""
+    model = aquakin.load_model_from_file(FIXTURES / "decay_chain.yaml")
+    return aquakin.BatchReactor(model, model.default_conditions())
+
+
+@pytest.fixture(scope="module")
+def two_rates():
+    """A batch reactor on ``A -> B`` at the rate ``(k1 + k2) [A]``."""
+    model = aquakin.load_model_from_file(FIXTURES / "two_rate_decay.yaml")
+    return aquakin.BatchReactor(model, model.default_conditions())
+
+
+def _chain_profile(chain, obs, free, species, param="k1", grid=None, **kw):
+    options = {**ESTIMATE, "optimizer": OptimizerConfig(n_starts=1), **kw}
+    return aquakin.profile_likelihood(
+        chain, chain.model.default_concentrations(), obs, CHAIN_T[: len(obs)], free,
+        grid=np.linspace(0.07, 0.14, 15) if grid is None else grid,
+        profile_param=param, observed_species=species, **options,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(("n", "unseen"), [(5, ["k2"]), (3, ["k2", "k3"])])
+def test_unseen_parameters_use_up_no_degrees_of_freedom(chain, n, unseen):
+    """A depends on k1 alone, so k1's interval is that of a fit of k1 alone, from the
+    closed form. Counting the others widens it, and with three points and two of them
+    leaves it open. The Laplace interval agrees."""
+    t, y = CHAIN_T[:n], CHAIN_A[:n]
+
+    def sse(k):
+        return np.sum((np.exp(-k * t) - y) ** 2)
+
+    best = minimize_scalar(sse, bounds=(0.05, 0.2), method="bounded", options={"xatol": 1e-12}).x
+    rise = _one_output_threshold(n, 1)
+
+    def excess(k):
+        return 0.5 * n * np.log(sse(k) / sse(best)) - rise
+
+    grid = np.linspace(0.05, 0.2, 61)
+    prof = _chain_profile(chain, y[:, None], ["k1", *unseen], ["A"], grid=grid)
+    assert prof.delta == pytest.approx(rise)
+    right = brentq(excess, 0.01, best), brentq(excess, best, 0.5)
+    assert prof.ci == pytest.approx(right, rel=2e-3)
+
+    fit = aquakin.calibrate(
+        chain, chain.model.default_concentrations(), y[:, None], t, ["k1", *unseen],
+        observed_species=["A"], laplace=LaplaceConfig(method="gauss_newton"), **ESTIMATE,
+    )  # fmt: skip
+    assert fit.degrees_of_freedom["k1"] == pytest.approx(n - 1)
+    assert prof.ci == pytest.approx(fit.intervals()["k1"], rel=0.03)
+
+
+def test_an_unseen_parameter_changes_nothing_with_several_outputs(chain):
+    """A and B do not depend on k3, but changing it changes the solver's steps, which
+    finite differences of the solve would take for an effect."""
+    k1, k2 = 0.1, 0.05
+    B = k1 / (k2 - k1) * (np.exp(-k1 * CHAIN_T) - np.exp(-k2 * CHAIN_T))
+    obs = np.column_stack([CHAIN_A, B + np.array([-0.02, 0.01, 0.03, -0.02, 0.01])])
+    profiles, fits = [], []
+    for free in (["k1", "k2"], ["k1", "k2", "k3"]):
+        profiles.append(_chain_profile(chain, obs, free, ["A", "B"]))
+        fits.append(
+            aquakin.calibrate(
+                chain, chain.model.default_concentrations(), obs, CHAIN_T, free,
+                observed_species=["A", "B"], laplace=LaplaceConfig(method="fd"), **ESTIMATE,
+            )
+        )  # fmt: skip
+    assert profiles[1].delta == pytest.approx(profiles[0].delta, rel=1e-4)
+    assert profiles[1].ci == pytest.approx(profiles[0].ci, rel=1e-3)
+    for name in ("k1", "k2"):
+        without, beside = (f.degrees_of_freedom[name] for f in fits)
+        assert beside == pytest.approx(without, rel=1e-3)
+    assert np.isnan(fits[1].degrees_of_freedom["k3"])
+
+
+def test_a_quantity_seen_only_in_a_sum_has_the_interval_its_partners_bounds_give(two_rates):
+    """Only ``k1 + k2`` is seen, with k2 between 0.4 and 0.6, so k1 has no standard
+    deviation. Its interval is the sum's, whose noise is that of a fit of k1 alone, less
+    0.6 at the lower end and 0.4 at the upper one."""
+    t = np.array([0.3, 0.7, 1.2, 1.8, 2.5])
+    wiggle = np.array([0.02, -0.03, 0.02, 0.01, -0.02])
+    A, B = np.exp(-t) + wiggle, 1.0 - np.exp(-t) + 0.7 * wiggle[::-1]
+    C0, obs = two_rates.model.default_concentrations(), np.column_stack([A, B])
+    options = {**ESTIMATE, "observed_species": ["A", "B"]}
+    alone = aquakin.calibrate(
+        two_rates, C0, obs, t, ["A_to_B.k1"], laplace=LaplaceConfig(method="gauss_newton"), **options
+    )
+    ratio = alone._noise_information.variance_ratio([5, 5])[0]
+    rise = noise.profile_rise_95(alone.degrees_of_freedom["A_to_B.k1"], ratio)
+
+    def loss(total):
+        x = np.exp(-total * t)
+        return 2.5 * (np.log(np.mean((x - A) ** 2)) + np.log(np.mean((1.0 - x - B) ** 2)))
+
+    best = minimize_scalar(loss, bounds=(0.7, 1.4), method="bounded", options={"xatol": 1e-10}).x
+    low = brentq(lambda total: loss(total) - loss(best) - rise, 0.5, best)
+    high = brentq(lambda total: loss(total) - loss(best) - rise, best, 2.0)
+
+    free = ["A_to_B.k1", "A_to_B.k2"]
+    prof = aquakin.profile_likelihood(
+        two_rates, C0, obs, t, free, grid=np.linspace(0.2, 0.9, 71), profile_param=free[0],
+        transforms=dict.fromkeys(free, "none"),
+        optimizer=OptimizerConfig(n_starts=1, bounds={free[1]: (0.4, 0.6)}), **options,
+    )  # fmt: skip
+    assert prof.delta == pytest.approx(rise, rel=2e-3)
+    assert prof.ci == pytest.approx((low - 0.6, high - 0.4), abs=3e-3)
+
+
+def test_the_noise_of_a_profiled_quantity_on_a_bound_or_seen_by_a_spent_output():
+    """From the record alone. On a bound, all observations together less the
+    directions seen; undetermined when the only output that sees it is spent."""
+    F = np.array([[[4.0, 0.0], [0.0, 0.0]]])
+    on_bound = np.array([True, False])
+    rms = noise.NoiseInformation(np.array([6.0]), F, np.zeros((2, 2)), on_bound)
+    assert noise.profiled_dof(rms, 0) == pytest.approx((5.0, 6.0 / 5.0))
+
+    J = np.vstack([[1.0, 0.0], np.column_stack([np.zeros(6), np.ones(6)])])
+    rows = np.array([0, *[1] * 6])
+    _, rms = noise.several_outputs([1, 6], J, rows, [0.1, 0.1], np.zeros(2, dtype=bool), 2)
+    assert not noise.profiled_dof(rms, 0)[0] > 0.0
+    assert noise.profiled_dof(rms, 1)[0] == pytest.approx(5.0)
 
 
 def test_no_degrees_of_freedom_leave_the_interval_open(shared_decay_reactor):
