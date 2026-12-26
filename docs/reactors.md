@@ -529,12 +529,12 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   every one, and forms it again when a step's iteration slows or fails.
   - **Use it** for a long forward run of a plant, or for many repeated solves
     (a fit, a sweep of scenarios). What it saves depends on the
-    plant: once compiled, a solve took about half of the default's time on BSM1's
-    tanks and on a plant-wide model of 518 states, and 60 to 80 % on BSM2. A
+    plant: once compiled, a solve took 36 to 78 % of the
+    default's time in 15 plant benchmarks, on one core. A
     first solve, which is mostly compiling, takes as long as before.
   - **Leave it off** where accuracy matters more than time: the results differ
-    from the default's within the tolerances, but were 15 to 30 % further from a
-    tight solve on those three plants. Leave it off under `jax.vmap` too, which
+    from the default's within the tolerances, but were up to two thirds further from a
+    tight solve in those benchmarks. Leave it off under `jax.vmap` too, which
     forms the Jacobian at every step whatever the setting.
   - It works in a reactor's `solve` and in `plant.solve`, with `events=` and
     with every gradient taken of them. It needs `order=3`, and cannot be combined
