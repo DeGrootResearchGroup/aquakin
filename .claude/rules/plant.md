@@ -149,8 +149,8 @@ optional hooks); these are the invariants around it.
 - **A result built from a solution (a `StreamSeries`, a restored `PlantSolution`) takes that solution's `time_unit`;
   never let it fall back to the model's**: pass `_requested_time_unit` (`tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
-  `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
-  guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
+  `effluent_endpoint`), never a unit's name (owner's decision, #1036); dosing by Protocol, and digesters by
+  `biogas.digester_names`, summed over all (#1991). What is undeclared is left out and noted, never guessed (`missing_roles`).
 - **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`Plant.evaluate`): a shared figure is computed
   once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`. A stream is read through
   `_Run.stream`, never `plant.stream`, so `evaluate_streams` (no states) shares it; one needing states takes a `_SolvedRun`.
