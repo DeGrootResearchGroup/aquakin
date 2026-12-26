@@ -165,8 +165,10 @@ def design_criterion(
     subset : list of str, optional
         Score only the information about these quantities, treating the others
         as nuisance parameters (the Schur complement). A nuisance the data do
-        not determine takes nothing from them. Needs names: from the
-        ``FisherInformation``, or ``names=`` for a bare matrix.
+        not determine takes nothing from them, and a scored quantity left with
+        at most 1e-10 of its own information once the others are unknown has
+        none. Needs names: from the ``FisherInformation``, or ``names=`` for a
+        bare matrix.
     names : list of str, optional
         Row names of a bare matrix, for ``subset``.
 

@@ -203,6 +203,18 @@ def test_a_subset_confounded_with_a_nuisance_is_singular(ratio):
     assert aquakin.design_criterion(J.T @ J, "E", **kw) == 0.0
 
 
+@pytest.mark.parametrize("unit", [1.0, 1e-9, 1e6])
+@pytest.mark.parametrize("left, determined", [(1e-8, True), (1e-9, True), (1e-12, False)])
+def test_a_weakly_separate_quantity_keeps_its_score_in_any_unit(left, determined, unit):
+    """A scored column all but ``left`` of whose information is shared with the
+    nuisance is scored on what is left down to 1e-10, whatever its unit."""
+    shared, own = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    scored = unit * (np.sqrt(1.0 - left) * shared + np.sqrt(left) * own)
+    J = np.stack([scored, shared], axis=1)
+    got = aquakin.design_criterion(J.T @ J, "D", subset=["s"], names=["s", "n"])
+    assert got == (pytest.approx(np.log(left * unit**2), rel=1e-6) if determined else -np.inf)
+
+
 @pytest.mark.parametrize("ratio", [0.0, 1.0, 3.0])
 def test_the_subset_criterion_is_differentiated_beside_an_undetermined_nuisance(ratio):
     """Along a change of the sampling times the confounded pair's undetermined
