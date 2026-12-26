@@ -245,3 +245,78 @@ def test_the_periods_add_up_to_the_whole_window():
     whole = check_limit(t, q, y, Limit("effluent", "TN", 1e9, basis="load")).value
     assert by_period.periods == 3
     assert np.mean(means) == pytest.approx(whole, rel=1e-12)
+
+
+# --- only what is discharged is judged (#2083) -------------------------------
+
+
+def test_a_maximum_ignores_the_outlet_while_it_does_not_flow():
+    """An SBR's outlet reads its mixed liquor (2211 g/m³) between decants and
+    its clarified supernatant (0.1) while it decants: the largest TSS
+    discharged is 0.1, not 2211."""
+    t = np.linspace(0.0, 1.0, 25)
+    decanting = (t >= 0.5) & (t <= 0.75)
+    q = np.where(decanting, 500.0, 0.0)
+    tss = np.where(decanting, 0.1, 2211.0)
+    result = check_limit(t, q, tss, Limit("effluent", "TSS", 30.0, basis="max"))
+    assert result.value == pytest.approx(0.1, rel=1e-12) and result.passed
+    assert 0.5 <= result.worst_start <= 0.75
+
+
+def test_a_percentile_of_period_means_leaves_out_the_periods_without_flow():
+    """A bypass at 100 g/m³ that flows on 2 days in 10: the 70th percentile of
+    its daily means is 100 over the days it flows, exceeded, where the eight
+    dry days once counted as means of 0 and the limit read as met."""
+    t = np.linspace(0.0, 10.0, 241)
+    q = np.where((t > 3.0) & (t < 5.0), 2000.0, 0.0)
+    result = check_limit(t, q, np.full(t.shape, 100.0),
+                         Limit("bypass", "TSS", 50.0, basis="percentile", q=70.0, period=1.0))  # fmt: skip
+    assert result.value == pytest.approx(100.0, rel=1e-12)
+    assert not result.passed
+
+
+def test_a_percentile_of_samples_weighs_only_the_discharge():
+    """Without a period, a percentile is over the time the stream flows: half
+    the discharge is at 2 and half at 8, so the median is between them, the
+    100 read while dry left out."""
+    t = np.linspace(0.0, 4.0, 401)
+    q = np.where(t < 2.0, 100.0, 0.0)
+    c = np.where(t < 1.0, 2.0, np.where(t < 2.0, 8.0, 100.0))
+    result = check_limit(t, q, c, Limit("effluent", "TN", 50.0, basis="percentile", q=50.0))
+    assert 2.0 <= result.value <= 8.0
+    assert result.passed
+
+
+def test_time_above_is_a_share_of_the_discharge_time():
+    """Over 10 days a stream flows for the first 4, over its limit for the
+    first 1 of those: a quarter of the discharge time, where it is over for
+    the whole of the 6 dry days too."""
+    t = np.linspace(0.0, 10.0, 1001)
+    q = np.where(t <= 4.0, 100.0, 0.0)
+    c = np.where((t <= 1.0) | (t > 4.0), 20.0, 5.0)
+    result = check_limit(t, q, c, Limit("effluent", "TN", 10.0, basis="time_above", allowed=0.3))
+    # The trapezoid splits the steps at 1 and 4 between their neighbouring
+    # samples, 0.01 apart: a share of 1/4 to within that.
+    assert result.value == pytest.approx(0.25, abs=0.01 / 4.0 + 1e-12)
+    assert result.passed and result.time_over == result.value
+
+
+def test_each_period_says_whether_the_stream_flows_in_it():
+    """Two days of flow and two dry ones: the periods know which flowed, and a
+    load limit's worst period is a flowing day's, 10,000 g/d."""
+    t = np.linspace(0.0, 4.0, 97)
+    q = np.where(t < 2.0, 1000.0, 0.0)
+    c = np.full(t.shape, 10.0)
+    daily = limit_periods(t, q, c, Limit("effluent", "TN", 1e9, basis="load", period=1.0))
+    assert daily.flowing.tolist() == [True, True, False, False]
+    load = check_limit(t, q, c, Limit("effluent", "TN", 1e9, basis="load", period=1.0))
+    assert load.periods == 4 and load.value == pytest.approx(1e4, rel=1e-12)
+    assert load.worst_start in (0.0, 1.0)
+
+
+def test_a_stream_that_never_flows_is_judged_on_every_time_as_before():
+    """With no discharge at all nothing is left to judge; until the owner
+    decides how to report it (#2083, step 2), every time counts."""
+    t = np.linspace(0.0, 1.0, 11)
+    result = check_limit(t, np.zeros(t.shape), np.full(t.shape, 5.0), Limit("effluent", "TN", 1.0, basis="max"))
+    assert result.value == 5.0 and not result.passed

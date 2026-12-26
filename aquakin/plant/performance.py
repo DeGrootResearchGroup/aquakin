@@ -1194,12 +1194,17 @@ class LimitPeriods:
     means : numpy.ndarray
         Each period's mean over the whole period, its edges included:
         flow-weighted for a concentration, plain for a load.
+    flowing : numpy.ndarray
+        Whether the stream flows in each period (its mean flow is above the
+        division guard): a concentration's mean over a period without flow
+        means nothing, and :func:`check_limit` leaves it out.
     """
 
     series: np.ndarray
     bounds: np.ndarray
     whole: bool
     means: np.ndarray
+    flowing: np.ndarray
 
 
 def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods:
@@ -1221,10 +1226,11 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     if limit.basis == "load":
         series = Q * series * load_scale
     bounds, whole = _periods(t, limit.period)
-    means = _period_means(
-        t, Q, series, bounds, limit, by_period=limit.period is not None and not whole
-    )
-    return LimitPeriods(series, bounds, whole, means)
+    by_period = limit.period is not None and not whole
+    weighted = limit.basis != "load"
+    means = _period_means(t, Q, series, bounds, flow_weighted=weighted, by_period=by_period)
+    flow = _period_means(t, Q, Q, bounds, flow_weighted=False, by_period=by_period)
+    return LimitPeriods(series, bounds, whole, means, flow > EPS_Q)
 
 
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
@@ -1251,21 +1257,32 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     t = np.asarray(t, dtype=float)
     periods = limit_periods(t, Q, values, limit, load_scale=load_scale)
     series, bounds, whole = periods.series, periods.bounds, periods.whole
+    # Only what is discharged is judged (#2083): a sample at no flow (an SBR's
+    # outlet between decants, a closed bypass) reads a stream that is not
+    # leaving, and a period without flow has no mean concentration (and a load
+    # of 0, never the worst). A stream that never flows is judged on every
+    # time, as before.
+    discharging = np.asarray(Q, dtype=float) > EPS_Q
+    if not discharging.any():
+        discharging = np.ones(t.shape, dtype=bool)
+    counted = np.flatnonzero(periods.flowing)
+    if counted.size == 0:
+        counted = np.arange(len(periods.means))
     if limit.basis == "time_above":
-        value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
+        value, worst, unit = _fraction_over(t, series, limit.max, discharging), None, "fraction"
     elif limit.basis == "percentile":
         q = cast(float, limit.q)  # Limit refuses a percentile without q
         # Period means each stand for one equal period; samples for their spacing.
         if limit.period is None:
-            value = _time_percentile(t, series, q)
+            value = _time_percentile(t, series, q, discharging)
         else:
-            value = float(np.percentile(periods.means, q))
+            value = float(np.percentile(periods.means[counted], q))
         worst = None
     elif limit.basis == "max" and limit.period is None:
-        i = int(np.argmax(series))
+        i = int(np.argmax(np.where(discharging, series, -np.inf)))
         value, worst = float(series[i]), float(t[i])
     else:
-        i = int(np.argmax(periods.means))
+        i = int(counted[np.argmax(periods.means[counted])])
         value, worst = float(periods.means[i]), float(bounds[i, 0])
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return LimitResult(
@@ -1276,7 +1293,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         margin=bound - value,
         worst_start=worst,
         periods=0 if whole else len(bounds),
-        time_over=_fraction_over(t, series, limit.max),
+        time_over=_fraction_over(t, series, limit.max, discharging),
     )
 
 
@@ -1295,9 +1312,9 @@ def _periods(t, period) -> tuple[np.ndarray, bool]:
     return np.column_stack([starts, starts + period]), False
 
 
-def _period_means(t, Q, series, bounds, limit: Limit, *, by_period: bool) -> np.ndarray:
-    """Each period's mean: flow-weighted for a concentration, plain for a load
-    (already a mass flow).
+def _period_means(t, Q, series, bounds, *, flow_weighted: bool, by_period: bool) -> np.ndarray:
+    """Each period's mean: flow-weighted (a concentration), or plain (a load,
+    already a mass flow, or the flow itself).
 
     The whole window (``by_period`` false) is the trapezoid average of every
     save. A period is the same average over the period alone: the integral,
@@ -1306,7 +1323,7 @@ def _period_means(t, Q, series, bounds, limit: Limit, *, by_period: bool) -> np.
     add up to the whole window.
     """
     if not by_period:
-        if limit.basis == "load":
+        if not flow_weighted:
             return np.asarray([float(time_average(series, t))])
         flow, mass = float(time_average(Q, t)), float(time_average(Q * series, t))
         return np.asarray([mass / (flow + EPS_Q)])
@@ -1316,7 +1333,7 @@ def _period_means(t, Q, series, bounds, limit: Limit, *, by_period: bool) -> np.
     def mean(y):
         return (_trapezoid_integral_to(t, y, ends) - _trapezoid_integral_to(t, y, starts)) / span
 
-    if limit.basis == "load":
+    if not flow_weighted:
         return mean(series)
     return mean(Q * series) / (mean(Q) + EPS_Q)
 
@@ -1332,8 +1349,9 @@ def _trapezoid_integral_to(t, y, x) -> np.ndarray:
     return to_save[i] + (x - t[i]) * (y[i] + at_x) / 2.0
 
 
-def _time_percentile(t, series, q: float) -> float:
-    """The ``q``-th percentile of ``series`` over time.
+def _time_percentile(t, series, q: float, counted=None) -> float:
+    """The ``q``-th percentile of ``series`` over time, of the samples
+    ``counted`` (all by default).
 
     Each sample is weighted by the time it stands for (half the gap to each
     neighbour, the whole gap at either end), and the percentile interpolates
@@ -1350,6 +1368,10 @@ def _time_percentile(t, series, q: float) -> float:
     weights = np.empty(series.size)
     weights[0], weights[-1] = gaps[0], gaps[-1]
     weights[1:-1] = 0.5 * (gaps[:-1] + gaps[1:])
+    if counted is not None:
+        series, weights = series[counted], weights[counted]
+        if series.size == 1:
+            return float(series[0])
     order = np.argsort(series, kind="stable")
     values, w = series[order], weights[order]
     cumulative = np.cumsum(w)
@@ -1357,6 +1379,10 @@ def _time_percentile(t, series, q: float) -> float:
     return float(np.interp(q / 100.0, positions, values))
 
 
-def _fraction_over(t, series, bound: float) -> float:
-    """The fraction of the time ``series`` is over ``bound``."""
-    return float(time_average((series > bound).astype(float), t))
+def _fraction_over(t, series, bound: float, counted) -> float:
+    """The fraction of the time ``counted`` (the discharge, as a mask of the
+    samples) that ``series`` is over ``bound``."""
+    over = (series > bound) & counted
+    return float(time_average(over.astype(float), t)) / float(
+        time_average(counted.astype(float), t)
+    )
