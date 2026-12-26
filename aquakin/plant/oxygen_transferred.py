@@ -13,7 +13,7 @@ import jax.numpy as jnp
 
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.biogas import per_day_factor
-from aquakin.plant.units import OxygenTransferUnit, ReactionBalanceUnit
+from aquakin.plant.units import OxygenTransferUnit, ReactionBalanceUnit, stream_model
 from aquakin.utils.composition import canonical_content
 from aquakin.utils.unit_convert import conversion_factor
 
@@ -64,7 +64,8 @@ def oxygen_transferred(plant: Plant, solution: PlantSolution, params=None) -> di
         if not bool(jnp.any(aerated)):
             continue
         species = int(jnp.argmax(aerated))
-        grams = _grams_of_oxygen(plant.units[name].model, species)
+        model = stream_model(plant.units[name], name, "convert the oxygen it transfers")
+        grams = _grams_of_oxygen(model, species)
         out[name] = rates[:, species] * grams * days / 1000.0
     return out
 
