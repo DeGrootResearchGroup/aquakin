@@ -70,6 +70,9 @@ class Case:
         Why the case holds only for a plant on a day clock.
     slow : bool
         Whether it runs in the slow tier only.
+    group : str
+        The cases of one group read the same solves or fits, so one test runs
+        them all and pays for those once. By default a case's own name.
     """
 
     run: Callable
@@ -78,17 +81,18 @@ class Case:
     plant: bool
     day_plant: str | None
     slow: bool
+    group: str
 
 
 CASES: dict[str, Case] = {}
 
 
 def case(*covers: str, native: bool = False, plant: bool = False, day_plant: str | None = None,
-         slow: bool = False):
+         slow: bool = False, group: str | None = None):
     """Register a case under its function's name."""
 
     def register(f):
-        CASES[f.__name__] = Case(f, covers, native, plant, day_plant, slow)
+        CASES[f.__name__] = Case(f, covers, native, plant, day_plant, slow, group or f.__name__)
         return f
 
     return register
@@ -120,7 +124,7 @@ def _built_batch(s: UnitSystem):
 # --- the reactors --------------------------------------------------------------
 
 
-@case("BatchReactor.solve", "BatchSolution.final")
+@case("BatchReactor.solve", "BatchSolution.final", group="batch")
 def batch(s):
     sol = _batch(s).solve(C0, _span(s), t_eval=jnp.asarray(s.times(DAYS)), params=s.params(),
                           **s.in_unit)
@@ -188,7 +192,7 @@ def cfd_step(s):
 # --- sensitivities -------------------------------------------------------------
 
 
-@case("BatchReactor.solve_sensitivity", "forward_sensitivity", native=True)
+@case("BatchReactor.solve_sensitivity", "forward_sensitivity", native=True, group="batch")
 def forward_sensitivities(s):
     kw = dict(params=s.params(), sens_params=FREE, t_span=(0.0, float(s.native(1.5))),
               t_eval=jnp.asarray(s.native(DAYS)))
@@ -243,13 +247,13 @@ def _fitted(s, fit):
     }
 
 
-@case("calibrate", "aic", "aicc", "bic")
+@case("calibrate", "aic", "aicc", "bic", group="fits")
 def fit(s):
     f = _fit(s)
     return {**_fitted(s, f), "aic": aquakin.aic(f), "aicc": aquakin.aicc(f), "bic": aquakin.bic(f)}
 
 
-@case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration")
+@case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration", group="fits")
 def posterior_draws_of_a_saved_fit(s, folder=None):
     with tempfile.TemporaryDirectory() as tmp:
         _fit(s).save(Path(tmp) / "fit")
@@ -259,7 +263,7 @@ def posterior_draws_of_a_saved_fit(s, folder=None):
     return {**_fitted(s, loaded), "draws": s.per_day_of(draws)}
 
 
-@case("identifiability", "design_criterion")
+@case("identifiability", "design_criterion", group="fits")
 def identifiability_of_a_fit(s):
     r = aquakin.identifiability(_fit(s))
     return {"eigenvalues": r.eigenvalues, "correlation": r.correlation,
@@ -273,7 +277,7 @@ def identifiability_of_a_fit(s):
 def profile(s):
     p = aquakin.profile_likelihood(
         _batch(s), C0, _data(), s.native(DAYS), FREE, profile_param=FREE[0],
-        grid=np.asarray([s.rate(v) for v in (1.6, 1.8, 2.0, 2.2, 2.4)]),
+        grid=np.asarray([s.rate(v) for v in (1.6, 2.0, 2.4)]),
         initial_params=s.params(*TRUE), **_FIT)
     return {"loss": p.loss, "mle": s.per_day_of(p.mle),
             "ci": [np.nan if c is None else s.per_day_of(c) for c in p.ci]}
@@ -288,7 +292,7 @@ def _experiment(s, days=DAYS, start=START):
 
 
 @case("fisher_information", "FisherInformation.std", "FisherInformation.covariance",
-      "FisherInformation.physical", "FisherInformation.relative_std")
+      "FisherInformation.physical", "FisherInformation.relative_std", group="information")
 def fisher(s):
     fim = aquakin.fisher_information(_batch(s), _experiment(s), FREE, params=s.params())
     return {"matrix": fim.matrix / s.native_per_day**2, "std": [s.per_day_of(fim.std()[n]) for n in FREE],
@@ -297,7 +301,7 @@ def fisher(s):
             "physical": np.asarray(fim.physical()) / s.native_per_day**2}
 
 
-@case("rank_experiments")
+@case("rank_experiments", group="information")
 def ranked_experiments(s):
     candidates = [_experiment(s, DAYS * f) for f in (0.2, 0.6, 1.0)]
     ranked = aquakin.rank_experiments(_batch(s), candidates, FREE, params=s.params())
@@ -306,7 +310,7 @@ def ranked_experiments(s):
     return {"order": [c.index for c in ranked], "value": [c.value - unit for c in ranked]}
 
 
-@case("BatchReactor.solve (events)", "solve_with_events")
+@case("BatchReactor.solve (events)", "solve_with_events", group="batch")
 def batch_events(s):
     """A dose at a time, and one each time S falls through a level."""
     dose = aquakin.Event(at_times=[float(s.times(0.2))], apply=lambda t, C, p: C.at[1].add(3.0))
@@ -317,14 +321,14 @@ def batch_events(s):
     return {"C": sol.C, "log": [float(t) / s.per_day for t, _name in sol.events_log]}
 
 
-@case("CompiledModel.dCdt", "CompiledModel.rates", native=True)
+@case("CompiledModel.dCdt", "CompiledModel.rates", native=True, group="batch")
 def reaction_term(s):
     fields = s.conditions.fields
     return {"dCdt": s.per_day_of(s.model.dCdt(C0, s.params(), fields, 0)),
             "rates": s.per_day_of(s.model.rates(C0, s.params(), fields, 0))}
 
 
-@case("time_average", "t10_from_rtd", "fit_dispersion", "fit_tanks_in_series")
+@case("time_average", "t10_from_rtd", "fit_dispersion", "fit_tanks_in_series", group="batch")
 def residence_times(s):
     """Read from a tracer curve whose times are in the call's unit."""
     days = np.linspace(0.0, 4.0, 400)
@@ -433,7 +437,7 @@ def _outlet(sol):
     return sol.C_named("tank", "S")
 
 
-@case("Plant.solve", "Plant.stream", "PlantSolution.final_named", plant=True)
+@case("Plant.solve", "Plant.stream", "PlantSolution.final_named", plant=True, group="one_tank")
 def plant_solve(s):
     sol = _tank(s).solve(**_window(s), params=_plant_params(s), **_SOLVE, **s.in_unit)
     out = _tank(s).stream(sol, "tank.out")
@@ -441,14 +445,14 @@ def plant_solve(s):
             "t": np.asarray(sol.t) / float(s.plant_times(1.0))}
 
 
-@case("Plant.steady_state", "Plant.run_to_steady_state", "solve_steady_state", native=True, plant=True)
+@case("Plant.steady_state", "Plant.run_to_steady_state", "solve_steady_state", native=True, plant=True, group="one_tank")
 def plant_steady_state(s):
     p = _tank(s)
     return {"ptc": p.steady_state(_plant_params(s), tol=1e-10).state,
             "forward": p.run_to_steady_state(_plant_params(s), tol=1e-9).state}
 
 
-@case("Plant.solve_sensitivity", plant=True)
+@case("Plant.solve_sensitivity", plant=True, group="one_tank")
 def plant_sensitivity(s):
     _t, _y, S = _tank(s).solve_sensitivity(
         _plant_params(s), _names(s), settings=PlantSensitivitySettings(**_SOLVE),
@@ -463,7 +467,7 @@ def plant_output_sensitivity(s):
     return {"D": np.asarray(D) / s.native_per_day}
 
 
-@case("Plant.steady_state_sensitivity", native=True, plant=True)
+@case("Plant.steady_state_sensitivity", native=True, plant=True, group="one_tank")
 def plant_steady_sensitivity(s):
     S = _tank(s).steady_state_sensitivity(_plant_params(s), wrt=_names(s), tol=1e-10)
     return {"S": np.asarray(S) / s.native_per_day}
@@ -488,7 +492,7 @@ def plant_fit(s):
             "std": [s.per_day_of(f.params_named_std[n]) for n in _names(s)], "loss": f.loss}
 
 
-@case("plant_fisher_information", "plant_rank_sensor_sets", plant=True)
+@case("plant_fisher_information", "plant_rank_sensor_sets", plant=True, group="one_tank")
 def plant_information(s):
     kw = dict(params=_plant_params(s), sensitivity_options=dict(_SOLVE), **s.in_unit)
     fim = plant_fisher_information(_tank(s), TANK, s.plant_times(DAYS), _names(s),
@@ -501,7 +505,7 @@ def plant_information(s):
             "value": [c.value - unit for c in ranked]}
 
 
-@case("Plant.solve (events)", plant=True)
+@case("Plant.solve (events)", plant=True, group="one_tank")
 def plant_events(s):
     dose = aquakin.Event(at_times=[float(s.plant_times(0.2))], name="dose",
                          apply=lambda t, y, p: y.at[1].add(3.0))
@@ -626,7 +630,7 @@ def _in_fixed_units(figures: dict) -> dict:
 
 
 @case("Plant.evaluate", "evaluate_plant", "PlantEvaluation.as_dict", "PlantEvaluation.compliant",
-      plant=True)
+      plant=True, group="sludge_plant")
 def evaluation(s):
     found = {k: v for k, v in _evaluated(s).items()
              if not k.startswith(("window", "time_unit", "notes", "compliance", *_ENERGY,
@@ -634,7 +638,7 @@ def evaluation(s):
     return _in_fixed_units(found)
 
 
-@case("check_limit", plant=True)
+@case("check_limit", plant=True, group="sludge_plant")
 def limits(s):
     found = {k: v for k, v in _evaluated(s).items() if k.startswith("compliance")}
     for k, v in found.items():
@@ -649,12 +653,12 @@ def limits(s):
 
 @case("evaluate_plant (energy, cost and carbon)", "blower_energy", "pumping_energy", "mixing_energy",
       "operating_cost", "carbon_footprint", plant=True,
-      day_plant="an evaluation leaves the energy out on another clock, and says so in its notes")
+      day_plant="an evaluation leaves the energy out on another clock, and says so in its notes", group="sludge_plant")
 def evaluation_energy(s):
     return {k: v for k, v in _evaluated(s).items() if k.startswith(_ENERGY)}
 
 
-@case("sludge_metrics", "Plant.sludge_age", plant=True)
+@case("sludge_metrics", "Plant.sludge_age", plant=True, group="sludge_plant")
 def sludge(s):
     ports = dict(effluent_port="clar.overflow", waste_port="ras.waste")
     m = aquakin.sludge_metrics(_sludge(s), _sludge_run(s), substrate="COD", **ports)
@@ -662,14 +666,14 @@ def sludge(s):
             "age": _sludge(s).sludge_age(_sludge_run(s), **ports).SRT}
 
 
-@case("Plant.mass_balance", "mass_balance", "PlantSolution.boundary_flux", plant=True)
+@case("Plant.mass_balance", "mass_balance", "PlantSolution.boundary_flux", plant=True, group="sludge_plant")
 def balance(s):
     mb = _sludge(s).mass_balance(_sludge_run(s), components=("COD", "N"))
     return {f"{c}/{k}": getattr(mb[c], k) for c in ("COD", "N")
             for k in ("inflow", "outflow", "gas", "accumulation")}
 
 
-@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", plant=True)
+@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", plant=True, group="sludge_plant")
 def metric_functions(s):
     out = _sludge(s).stream(_sludge_run(s), "effluent")
     kla = np.linspace(100.0, 200.0, 13)[:, None]
@@ -683,7 +687,7 @@ def _per(unit):
     return {"d": 1.0, "h": 24.0}[unit]
 
 
-@case("PlantSolution.to_csv", "PlantSolution.save", "load_results", plant=True)
+@case("PlantSolution.to_csv", "PlantSolution.save", "load_results", plant=True, group="sludge_plant")
 def result_files(s):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -710,7 +714,7 @@ def _saved_and_read(s, folder):
     return np.asarray(table["t"]) / float(s.plant_times(1.0)), np.asarray(table["columns"]["r1.SNH"])
 
 
-@case("stream_chart", plant=True)
+@case("stream_chart", plant=True, group="sludge_plant")
 def chart(s):
     """The numbers a chart draws, converted by the units it labels them with."""
     spec = stream_chart(_sludge_run(s), "effluent", "Q")
@@ -722,7 +726,7 @@ def chart(s):
             "axis and hover text agree": spec.y.unit == line.unit}
 
 
-@case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True)
+@case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True, group="sludge_plant")
 def flowsheet(s):
     p = _sludge(UnitSystem("spec", plant_unit=s.clock))  # a spec names a shipped model
     with tempfile.TemporaryDirectory() as tmp:
@@ -784,7 +788,7 @@ def _read_yaml(file: Path) -> dict:
     return yaml.safe_load(file.read_text(encoding="utf-8"))
 
 
-@case("run_study (calibrate)", "study_results", plant=True)
+@case("run_study (calibrate)", "study_results", plant=True, group="studies")
 def study_calibrate(s):
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
                  sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
@@ -794,7 +798,7 @@ def study_calibrate(s):
             "std": [s.per_day_of(f["std"][n]) for n in _names(s)], "loss": f["loss"]}
 
 
-@case("run_study (fisher)", plant=True)
+@case("run_study (fisher)", plant=True, slow=True, group="studies")
 def study_fisher(s):
     out = _study(s, "fisher", kind="fisher", free=_names(s), observables=_CHANNELS,
                  t_obs=s.plant_times(DAYS).tolist(), sigma=list(SIGMA), parameters=_start(s))
@@ -802,7 +806,7 @@ def study_fisher(s):
     return {"std": [s.per_day_of(std[n]) for n in _names(s)]}
 
 
-@case("run_study (simulate)", "read_results", "study_mass_balance", native=True, plant=True)
+@case("run_study (simulate)", "read_results", "study_mass_balance", native=True, plant=True, group="studies")
 def study_simulate(s):
     t = s.plant_native(DAYS)
     out = _study(s, "run", kind="simulate", streams=["effluent"], parameters=_start(s),

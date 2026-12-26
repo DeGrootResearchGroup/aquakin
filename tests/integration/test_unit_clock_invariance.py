@@ -145,37 +145,57 @@ CASE_RTOL = 1e-7
 
 
 def _hour_systems(case):
-    """The systems on an hour clock that write the case another way than days do."""
-    systems = [HOUR_CALL] if not case.native else []
-    systems += [HOUR_MODEL] + ([HOUR_PLANT] if case.plant else [])
-    return [s for s in systems if case.day_plant is None or s.clock == "d"]
+    """The systems on an hour clock that write the case another way than days do,
+    those of the fast tier and those of the slow one. A plant's third (its model
+    written per hour too) compiles a second plant for much the same comparison."""
+    systems = [] if case.native else [HOUR_CALL]
+    systems += [HOUR_PLANT, HOUR_MODEL] if case.plant else [HOUR_MODEL]
+    systems = [s for s in systems if case.day_plant is None or s.clock == "d"]
+    slow = [s for s in systems if case.slow or (case.plant and s is HOUR_MODEL)]
+    return [s for s in systems if s not in slow], slow
 
 
-def _marks(case, system):
-    """A plant's third system (its model written per hour too) compiles a second
-    plant for much the same comparison, so it runs in the slow tier."""
-    return [pytest.mark.slow] if case.slow or (case.plant and system is HOUR_MODEL) else []
+def _groups():
+    """Each group of cases with its ``(case, system)`` pairs, by tier."""
+    params = []
+    for tier, marks in ((0, []), (1, [pytest.mark.slow])):
+        found = {}
+        for name, case in unit_cases.CASES.items():
+            pairs = [(name, s) for s in _hour_systems(case)[tier]]
+            if pairs:
+                found.setdefault(case.group, []).extend(pairs)
+        params += [pytest.param(pairs, id=g + "-slow" * tier, marks=marks) for g, pairs in found.items()]
+    return params
 
 
-@pytest.mark.parametrize(
-    ("name", "system"),
-    [
-        pytest.param(name, s, id=f"{name}-{s.name}", marks=_marks(case, s))
-        for name, case in unit_cases.CASES.items()
-        for s in _hour_systems(case)
-    ],
-)
-def test_a_calculation_gives_the_same_answer_on_an_hour_clock(name, system):
-    day, hour = unit_cases.answer(name, DAY), unit_cases.answer(name, system)
-    assert hour.keys() == day.keys()
+def _differences(day, hour):
+    """What the two answers to a case disagree on, in words."""
+    if hour.keys() != day.keys():
+        return [f"figures {sorted(set(day) ^ set(hour))} are in one answer only"]
+    found = []
     for figure, expected in day.items():
+        got = hour[figure]
         if isinstance(expected, (str, bool, type(None))):
-            assert hour[figure] == expected, figure
-            continue
-        size = np.max(np.abs(np.nan_to_num(np.asarray(expected, dtype=float))), initial=0.0)
-        np.testing.assert_allclose(
-            np.asarray(hour[figure], dtype=float), np.asarray(expected, dtype=float), rtol=0,
-            atol=CASE_RTOL * size, err_msg=f"{name}: {figure}")
+            same = got == expected
+        else:
+            expected, got = np.asarray(expected, dtype=float), np.asarray(got, dtype=float)
+            size = np.max(np.abs(np.nan_to_num(expected)), initial=0.0)
+            same = got.shape == expected.shape and np.allclose(
+                got, expected, rtol=0, atol=CASE_RTOL * size, equal_nan=True)
+        if not same:
+            found.append(f"{figure}: {expected} by day, {got} by hour")
+    return found
+
+
+@pytest.mark.parametrize("pairs", _groups())
+def test_a_calculation_gives_the_same_answer_on_an_hour_clock(pairs):
+    found = [
+        f"{name} on {system.name}: {difference}"
+        for name, system in pairs
+        for difference in _differences(
+            unit_cases.answer(name, DAY), unit_cases.answer(name, system))
+    ]
+    assert found == []
 
 
 def test_every_public_calculation_has_a_case_or_a_reason():
