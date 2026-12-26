@@ -8,6 +8,7 @@ numbers.
 
 import math
 import warnings
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
@@ -29,8 +30,8 @@ from aquakin.schema.parameter_sets import (
 )
 from tests.helpers import published_set
 
-SETS = [(s.model, s.name) for m in shipped_model_names() for s in aquakin.parameter_sets(m)
-        if s.model == m]
+SHIPPED = [s for m in shipped_model_names() for s in aquakin.parameter_sets(m) if s.model == m]
+SETS = [(s.model, s.name) for s in SHIPPED]
 
 
 def _set(**fields):
@@ -450,3 +451,30 @@ def test_every_set_folder_is_a_shipped_model_s():
     folders = {p.name for p in parameter_sets._folder("").iterdir() if p.is_dir()}
     assert folders <= set(shipped_model_names())
     assert folders == {model for model, _ in SETS}
+
+
+def test_the_documentation_page_lists_every_shipped_set():
+    """Its table: each set with its model, temperature and wastewater, whether it
+    is complete, and whether a test runs it, as the set's own file says."""
+    page = (Path(__file__).parents[2] / "docs" / "parameter_sets.md").read_text(encoding="utf-8")
+    listed = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in page.splitlines()
+        if line.startswith("| `")
+    ]
+    shipped = []
+    for s in SHIPPED:
+        held = "not stated" if s.temperature is None else f"{s.temperature:g} °C"
+        complete = " (*complete*)" if s.covers == "complete" else ""
+        tested = "no" if any("No test of aquakin runs" in n for n in s.notes) else "yes"
+        shipped.append([f"`{s.model}`", f"`{s.name}`", held, s.wastewater + complete, tested])
+    assert sorted(listed) == sorted(shipped)
+
+
+def test_a_set_of_unstated_temperature_is_read_at_20_degrees_as_the_page_says():
+    for s in SHIPPED:
+        if s.temperature is None:
+            model = aquakin.load_model(s.model)
+            for index, _, ref_T, _ in model.temperature_corrections:
+                if model.parameters[index] in s.values:
+                    assert ref_T == pytest.approx(293.15), (s.name, model.parameters[index])
