@@ -8,14 +8,28 @@ only ``k`` estimated, one sample at time ``t`` carries information
 """
 
 import gc
+import shutil
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+import yaml
+from scipy.optimize import OptimizeResult
 
 import aquakin
 from aquakin import Experiment, FreeICConfig
+from aquakin.integrate.experiment_design import (
+    _HALVINGS,
+    _DesignLayout,
+    _DesignWindow,
+    _gaps_from_times,
+    _moved_samples,
+    _slsqp_design,
+    _times_from_gaps,
+)
+from aquakin.study import create_study, run_study
+from tests.conftest import EXAMPLES
 from tests.decay_fits import A0, SIGMA, K
 
 
@@ -438,3 +452,154 @@ def test_a_d_optimal_design_does_not_depend_on_the_models_time_unit(tmp_path, st
     np.testing.assert_allclose(times[0], times[1], rtol=1e-3)
     assert values[0] == pytest.approx(values[1], abs=1e-5)
     assert values[0] > 13.7  # the poorer optimum is at 13.65
+
+
+# ---------- sampling times stay in order whatever the search proposes ----------
+
+
+@pytest.mark.parametrize("n", [1, 2, 6])
+def test_any_gaps_give_times_in_order_in_the_window(n):
+    """Random proposals, most of them negative somewhere or longer than the window
+    in all: SLSQP's inexact steps send such points, which used to reach the solve."""
+    span, gap = 40.0, 3.0
+    rng = np.random.default_rng(5)
+    for x in rng.normal(0.1, 0.4, (200, n)):
+        t = np.asarray(_times_from_gaps(jnp.asarray(x), span, gap))
+        assert t[0] >= 0.0 and t[-1] <= span
+        assert np.all(np.diff(t) >= gap * (1 - 1e-12))
+
+
+def test_the_gradient_of_the_times_at_the_edges_of_the_window():
+    """Samples at the minimum spacing have a gap of exactly 0, and one at the end
+    uses the whole window: there each time still moves one for one with the gaps
+    before it. (The derivative of a plain ``maximum(x, 0)`` is a half at 0.)"""
+    span, gap = 40.0, 3.0
+    lower = span * np.tril(np.ones((3, 3)))
+    jacobian = jax.jacfwd(_times_from_gaps)
+    for x in ([0.2, 0.0, 0.0], [0.0, 0.0, 0.0], [0.5, 0.0, 1.0 - 2 * gap / span - 0.5]):
+        np.testing.assert_allclose(jacobian(jnp.asarray(x), span, gap), lower, rtol=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("window", "start", "spacing", "criterion", "least"),
+    [
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "D", 12.88),
+        ((0.0, 7200.0), (60.0, 600.0, 6), 10.0, "D", 12.69),
+        ((1.0, 86400.0), (600.0, 7200.0, 8), 60.0, "D", 12.83),
+        ((1.0, 1800.0), (5.0, 900.0, 8), 5.0, "E", 28.2),
+    ],
+)
+def test_a_design_with_a_wide_window_converges(
+    ozone_demand_model, window, start, spacing, criterion, least
+):
+    """Early samples carry the information about the fast reaction, so the search has
+    long steps to take; several of these sent times out of order or stopped before
+    the optimum. For D, ``least`` is just under the best value found by any of the ways
+    of posing the search that were tried; for E, whose criterion is not smooth, it is
+    what a search over the times themselves reached."""
+    model = ozone_demand_model
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    C0 = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
+    experiment = Experiment(C0, np.linspace(*start), sigma=1.0, observed_species=["O3"])
+    best = aquakin.optimize_experiment(
+        reactor, experiment, ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=window,
+        min_spacing=spacing,
+        initial_bounds={"O3": (20.0, 150.0)},
+    )  # fmt: skip
+    assert best.success, best.message
+    assert best.value > least
+    times = np.asarray(best.experiments[0].t_obs)
+    assert np.all(np.diff(times) >= spacing - 1e-6)
+    assert times[0] >= window[0] and times[-1] <= window[1]
+
+
+def _wide_window_design(model, times, ozone=50.0):
+    """The six-sample case of the test above from other ``times``."""
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    C0 = model.concentrations({"O3": ozone, "D": 15.0, "M": 1000.0})
+    return aquakin.optimize_experiment(
+        reactor, Experiment(C0, times, sigma=1.0, observed_species=["O3"]),
+        ["fast.k1", "slow.k2"], time_bounds=(0.0, 7200.0), min_spacing=10.0,
+        initial_bounds={"O3": (20.0, 150.0)},
+    )  # fmt: skip
+
+
+def test_a_sample_that_tells_nothing_is_moved(ozone_demand_model):
+    """The state at time 0 does not depend on the rates, and a small step away from it
+    costs more than it tells, so a search that lands there (value 7.27) stops. Started
+    there, it always did."""
+    trapped = np.array([0.0, 10.0, 484.86, 494.86, 504.86, 514.86])
+    best = _wide_window_design(ozone_demand_model, trapped, ozone=36.2)
+    assert best.initial_value == pytest.approx(7.268, abs=0.001)
+    assert best.success, best.message
+    assert best.value > 12.69
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_rounding_does_not_choose_the_design(ozone_demand_model, seed):
+    """A start changed by one part in 10^13, as another processor's rounding would. About
+    a quarter of such starts ended in the poor design above."""
+    change = 1e-13 * np.random.default_rng(seed).uniform(-1.0, 1.0, 6)
+    best = _wide_window_design(ozone_demand_model, np.linspace(60.0, 600.0, 6) * (1.0 + change))
+    assert best.success, best.message
+    assert best.value > 12.69
+
+
+def test_moved_samples_keep_to_the_window_and_the_spacing():
+    """Every sample of a design without runs is moved, and only the ends of a run at
+    the minimum spacing; a design whose times are fixed has nothing to move."""
+    window = _DesignWindow(ib={}, time_bounds=(5.0, 45.0), lo=5.0, span=40.0, gap=3.0, t_end=45.0)
+    layout = _DesignLayout(n_base=0, time_slices=((0, 4),), conc=())
+    for t, movable in (([0.0, 10.0, 20.0, 40.0], 4), ([1.0, 4.0, 7.0, 10.0], 2)):
+        x = np.append(_gaps_from_times(np.array(t), 40.0, 3.0), 0.7)
+        moves = list(_moved_samples(x, layout, window))
+        assert len(moves) == movable * (_HALVINGS + 1)
+        for design in moves:
+            assert design[-1] == 0.7
+            times = np.asarray(_times_from_gaps(jnp.asarray(design[:4]), 40.0, 3.0))
+            assert times[0] >= 0.0 and times[-1] <= 40.0
+            assert np.all(np.diff(times) >= 3.0 - 1e-9)
+    fixed = _DesignLayout(n_base=0, time_slices=(), conc=((0, 0),))
+    assert list(_moved_samples(np.array([0.5]), fixed, window)) == []
+
+
+def test_a_search_that_ends_worse_than_its_start_keeps_the_start(monkeypatch):
+    """One sample, best a quarter into the window. The first search stops at its half;
+    the one from the moved sample ends at the far end, which is worse than its start."""
+    ends = iter([0.5, 1.0])
+
+    def value_and_grad(x):
+        return -((x[0] - 0.25) ** 2), np.array([-2.0 * (x[0] - 0.25)])
+
+    def search(objective, x0, **options):
+        x = np.array([next(ends)])
+        return OptimizeResult(x=x, fun=objective(x)[0], success=True)
+
+    monkeypatch.setattr("aquakin.integrate.experiment_design.minimize", search)
+    window = _DesignWindow(ib={}, time_bounds=(0.0, 8.0), lo=0.0, span=8.0, gap=1.0, t_end=8.0)
+    layout = _DesignLayout(n_base=0, time_slices=((0, 1),), conc=())
+    x, _res = _slsqp_design(value_and_grad, np.array([0.6]), (1.0,), -1.0, layout, window, 9, 1e-9)
+    assert x == pytest.approx([0.25])
+
+
+def test_a_design_study_with_a_wide_window_runs(tmp_path):
+    """The study that stopped with "saveat.ts must be increasing or decreasing"."""
+    (tmp_path / "models").mkdir()
+    shutil.copy(EXAMPLES / "ozone_demand.yaml", tmp_path / "models")
+    create_study(
+        tmp_path, "wide",
+        {
+            "kind": "design",
+            "reactor": {"model": "models/ozone_demand.yaml", "conditions": {"T": 293.15}},
+            "experiments": [
+                {"initial": {"O3": 50.0, "D": 15.0, "M": 1000.0}, "t_obs": np.linspace(60, 600, 6).tolist()}
+            ],
+            "observed": ["O3"], "free": ["fast.k1", "slow.k2"], "sigma": 1.0, "criterion": "D",
+            "time_bounds": [0, 7200], "min_spacing": 10, "initial_bounds": {"O3": [20, 150]},
+        },
+    )  # fmt: skip
+    folder = tmp_path / "studies" / "wide"
+    status = run_study(folder)
+    assert status.state == "fresh", status
+    times = yaml.safe_load((folder / "results" / "design.yaml").read_text())["experiments"][0]["t_obs"]
+    assert np.all(np.diff(times) >= 10 - 1e-6)
