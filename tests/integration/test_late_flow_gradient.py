@@ -123,7 +123,7 @@ def _misses(plant, t, seed=0):
     """Dense Jacobian entries the plant's structural pattern lacks, at random
     states at time ``t``: ``(count, largest share of its row)``."""
     params, y0 = plant.default_parameters(), np.asarray(plant.initial_state())
-    pattern = plant._colored._structural_plant_pattern(np.zeros((y0.size, y0.size), dtype=bool))
+    pattern = plant._colored._structural_plant_pattern()
     rng = np.random.default_rng(seed)
     base = np.maximum(np.abs(y0), 1e-2)
     states = [base * 10.0 ** rng.uniform(-0.5, 0.5, y0.size) for _ in range(4)]
