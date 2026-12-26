@@ -82,16 +82,22 @@ def check_memory(item):
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _release_compiled_programs_after_each_module():
+def _release_compiled_programs_after_each_module(request):
     """After each test module, drop JAX's compiled programs (see
-    ``tests/jit_maps.py``).
+    ``tests/jit_maps.py``), and fail the module if it ended holding most of
+    the memory mappings a process may have.
 
     A worker otherwise keeps every program it has compiled, so its memory
     follows everything it has run and a shard of four workers outgrows a
     runner; released per module, a worker is bounded by its largest module.
+    The mappings are counted before the release, so the check sees what the
+    module itself built up (``jit_maps.module_mapping_problem``).
     """
     yield
+    problem = jit_maps.module_mapping_problem(request.node.nodeid)
     jit_maps.release_compiled_programs()
+    if problem is not None:
+        pytest.fail(problem, pytrace=False)
 
 
 # The duration event JAX records for every XLA compilation.

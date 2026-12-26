@@ -314,7 +314,10 @@ nor concentrating it in a few files makes the whole suite fast.
   `test_species_renaming_invariance`, which compiles a batch and a plant solve
   per shipped model, reached the limit and aborted (#1867) until it released
   after each solve test. A module that compiles many distinct plants releases
-  within itself the same way.
+  within itself the same way, and the suite now fails a module that ends
+  holding more than three quarters of the machine's `vm.max_map_count`
+  (counted before the release; `jit_maps.module_mapping_problem`), so it is
+  named long before a later compile aborts the whole process.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
