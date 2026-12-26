@@ -312,6 +312,7 @@ def _observation_unit_factors(columns, units, what: str = "observation_units") -
         model's (another quantity, or a model unit that is blank or
         unreadable).
     """
+    from aquakin.utils.unit_parse import refusal_hint
     from aquakin.utils.units import conversion_factor
 
     if not units:
@@ -338,7 +339,7 @@ def _observation_unit_factors(columns, units, what: str = "observation_units") -
             raise ValueError(
                 f"{what}['{name}'] is '{unit}', and the model declares "
                 f"'{model_unit}'; one of the two cannot be read, so the "
-                f"values cannot be converted."
+                f"values cannot be converted.{refusal_hint(f'{unit} {model_unit}')}"
             )
         factors[i] = factor
     return None if np.all(factors == 1.0) else factors
