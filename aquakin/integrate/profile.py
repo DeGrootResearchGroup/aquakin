@@ -129,6 +129,10 @@ class ProfileResult:
     delta: float
 
 
+#: Fewest grid points below the threshold that place the interval's bounds.
+_MIN_LOW_POINTS = 3
+
+
 def _lin_cross(x0, y0, x1, y1, yt):
     """Linear interpolation: the ``x`` where the segment crosses level ``yt``."""
     if y1 == y0:
@@ -883,6 +887,27 @@ def _profile_sweep(grid, fit_point, sweep: SweepConfig):
     return fits
 
 
+def _warn_coarse_grid(profiled: str, grid: np.ndarray, delta_loss, delta: float, ci) -> None:
+    """Warn when an interval was found from too few grid points to be right.
+
+    Each bound is interpolated on a parabola through grid points, which needs three of
+    them where the profile is low. With three below the threshold a bound is off by at
+    most about 2 % of the interval's width for profiles of ordinary shape; with one or
+    two, by 10 to 60 % in the worst case.
+    """
+    low = np.flatnonzero(delta_loss < delta)
+    if len(low) >= _MIN_LOW_POINTS or ci == (None, None):
+        return
+    start, end = grid[max(low[0] - 1, 0)], grid[min(low[-1] + 1, len(grid) - 1)]
+    warnings.warn(
+        f"The grid is too coarse for the interval of {profiled}: only {len(low)} of its points "
+        f"lie below the threshold, and fewer than {_MIN_LOW_POINTS} cannot place the bounds "
+        f"{ci} well. Run the profile again on a grid between {start:.6g} and {end:.6g}.",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+
+
 def _profile_result(
     profiled: str, grid: np.ndarray, fits: list, delta: float, prior: _ProfiledPrior | None = None
 ) -> ProfileResult:
@@ -906,6 +931,7 @@ def _profile_result(
     delta_loss = loss - np.nanmin(loss)
     mle = float(grid[int(np.nanargmin(loss))])
     ci = _interp_ci(grid, delta_loss, delta)
+    _warn_coarse_grid(profiled, grid, delta_loss, delta, ci)
     return ProfileResult(
         profiled=profiled,
         grid=grid,

@@ -29,7 +29,7 @@ from aquakin.integrate.experiment_design import (
     _times_from_gaps,
 )
 from aquakin.study import create_study, run_study
-from tests.conftest import EXAMPLES, FIXTURES
+from tests.conftest import EXAMPLES
 from tests.decay_fits import A0, SIGMA, K
 
 
@@ -171,12 +171,6 @@ def _pool_information(times):
     y = np.exp(-t) / SIGMA  # k1 + k2 = 1, A0 = 1
     pool, rate = y, -t * y
     return pool @ pool - (pool @ rate) ** 2 / (rate @ rate)
-
-
-@pytest.fixture(scope="module")
-def two_rate_reactor():
-    model = aquakin.load_model_from_file(FIXTURES / "two_rate_decay.yaml")
-    return aquakin.BatchReactor(model, model.default_conditions())
 
 
 _POOL = dict(free_ic=FreeICConfig(["A"]), subset=["ic[0].A"])
