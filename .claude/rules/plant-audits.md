@@ -3,6 +3,7 @@ paths:
   - "aquakin/plant/units_check.py"
   - "aquakin/plant/balance.py"
   - "aquakin/plant/metrics.py"
+  - "aquakin/plant/readings.py"
 ---
 
 # Rules — plant audits (unit audit, mass balance)
@@ -46,12 +47,13 @@ paths:
   volume (moles; the schema default `mol/L` of a toy model) gets factor 1 and
   is returned by the unit's `assumed_units` (its `_unconverted_tss`), so the
   audit reports it instead of the unit refusing to build. `assumed_units` is
-  for what cannot be converted. **A plant metric that weighs `g/m3`** (the
-  EQI weights) or turns `g` into `kg` reads the stream through
-  `_constants.grams_per_m3(C, model)` first (EQI, `sludge_metrics`, sludge
-  production, the N2O flux, the dosed COD), never a bare `1e-3` on the
-  model's values; a sum across species in different units (TKN) is taken on
-  that basis too. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
+  for what cannot be converted. **A reported TSS, COD, BOD, TKN, NOx, TN or TP is
+  `stream.reading(name)` / `readings.reading(C, model, name)`** (`plant/readings.py`):
+  `g/m3`, from raw concentrations *and the model they belong to* (a stream's own,
+  never the first reactor's, #1915). The weights carry the units, so no caller
+  converts first; callers that had to did not (#1988). Any other figure per `g/m3`
+  or in `kg` (the N2O flux) goes through `_constants.grams_per_m3(C, model)`,
+  never a bare `1e-3` on the model's values. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
   takes its flows through `_constants.per_day(rate, plant.time_unit)`: a
   stream's `Q` is per the plant's clock, so an hourly plant's figures were
   once per hour; a helper that integrates a rate takes `time_unit=`.
@@ -201,10 +203,12 @@ paths:
   `BoundaryTerms`, `flux_rates` and both readers, never in one path only. The flux states never change the solved
   states: keep them out of the step (`integration.md`), and a solve route that cannot carry them refuses `balance=True`.
   A solution cut to fewer saved times cuts its `boundary_flux` the same way (`BoundaryFlux.rows`).
-- **`derived_COD` / `derived_BOD` (`metrics.py`) read the model, never a list
+- **A COD or BOD is read from the model, never a list
   of species names**: COD content from `_constants.cod_content` (the
   composition, else the declared units), each species' biodegradable share from
-  the stoichiometry (`metrics._biodegradable_weights`). What the model does not
+  the stoichiometry (`reading_weights(model, "BODu")`). What the model does not
   determine raises, naming `substrate="COD"`; a skipped species silently
-  under-counts the ASM2d F:M load. ASM1 keeps the Copp expression's
-  evaluation order, so BSM1 / BSM2 stay bit-identical.
+  under-counts the ASM2d F:M load. `weighted_sum` keeps the Copp expression's
+  evaluation order, so BSM1 / BSM2 stay bit-identical. The benchmark metrics
+  (EQI, `effluent_averages`, `derived_TKN`) stay restricted to ASM1's species:
+  `asmn_n2o`'s `SNO` is nitric oxide.
