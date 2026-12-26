@@ -14,7 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone
+from aquakin.plant import ActivatedSludgeTank, Aeration, MBRUnit, TankZone, evaluate_plant
 from aquakin.plant.derived import settings
 from aquakin.plant.errors import WiringError
 from aquakin.plant.plant import Plant
@@ -281,19 +281,56 @@ def test_one_tank_object_changed_between_plants_builds_each_of_them(asm1):
         assert plant.to_spec()["units"]["basin"]["internal_recycle"] == recycle
     tank.internal_recycle = 500.0
     for plant in plants:
-        with pytest.raises(WiringError, match=r"'basin' was changed after.*give it a tank of its own"):
+        with pytest.raises(WiringError, match=r"'basin' was changed after.*give it a tank .*of its own"):
             plant.solve((0.0, 0.05))
     Plant("next", time_unit="d").add_unit(tank)  # the change was meant for this one
     plants[0].solve((0.0, 0.05))
 
 
+def test_a_conditions_dict_changed_between_plants_builds_each_of_them(asm1):
+    """As with one tank object, though each plant has a tank of its own. A dict
+    that is only equal to another tank's is not the same one, and a new dict given
+    to a tank already added is a change of that tank."""
+    shared = {"T": 293.15}
+    (cool, _), warm_dict = _basin(asm1, conditions=shared), dict(shared)
+    shared["T"] = 283.15
+    with pytest.raises(WiringError, match=r"'basin' was changed after.*\(conditions\)"):
+        cool.solve((0.0, 0.05))
+    cold, tank = _basin(asm1, conditions=shared)
+    for plant, T in ((cool, 293.15), (cold, 283.15)):
+        own, _ = _basin(asm1, conditions={"T": T})
+        ends = [np.asarray(p.solve((0.0, 0.05)).state[-1]) for p in (plant, own)]
+        np.testing.assert_allclose(*ends, rtol=1e-9)
+        assert plant.to_spec()["units"]["basin"]["conditions"] == {"T": T}
+    tank.conditions = warm_dict
+    _basin(asm1, conditions=warm_dict)
+    with pytest.raises(WiringError, match=r"'basin' was changed after.*\(conditions\)"):
+        cold.solve((0.0, 0.05))
+
+
+@pytest.mark.parametrize(("setting", "value"), [("Kp", 30.0), ("out_max", 100.0), ("use_antiwindup", False)])
+def test_the_refusal_of_a_controller_edit_names_only_what_exists(asm1, setting, value):
+    """A parameter is offered only for a setting that is one."""
+    plant, _ = _basin(asm1, aeration=Aeration(do_setpoint=2.0))
+    names = plant.parameter_names()
+    setattr(plant.units["basin_aer1_aeration"], setting, value)
+    with pytest.raises(WiringError, match=f"its {setting} would be undone") as caught:
+        plant.initial_state()
+    offered = re.findall(r"parameter_values\(\{'([^']+)'", str(caught.value))
+    assert offered == (["basin_aer1_aeration.Kp"] if setting == "Kp" else [])
+    assert set(offered) <= set(names)
+
+
 def test_a_solution_reads_the_same_after_the_tank_object_is_changed(asm1):
     """It keeps the plant it was solved on, which the change is no part of."""
     plant, tank = _basin(asm1)
-    solution = plant.solve((0.0, 0.05))
+    solution = plant.solve((0.0, 0.05), t_eval=np.linspace(0.0, 0.05, 5))
     before = np.asarray(solution.stream("basin.out").C)
     tank.internal_recycle = 9000.0
     np.testing.assert_array_equal(np.asarray(solution.stream("basin.out").C), before)
+    evaluate_plant(plant, solution)
+    plant.mass_balance(solution)
+    solution.plant.solve((0.0, 0.05))
     assert solution.plant.to_spec()["units"]["basin"]["internal_recycle"] == 4000.0
 
 

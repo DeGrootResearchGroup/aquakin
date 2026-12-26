@@ -10,6 +10,7 @@ unit (:func:`spec_endpoint`, :func:`is_internal`).
 
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -22,51 +23,70 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Connection, Plant
 
 
-#: Where a group's object keeps the settings it was last added to a plant with.
-_ADDED_AS = "_added_as"
-
-
 def _records(group: UnitGroup) -> dict[str, object]:
     """Each setting of ``group`` in the form edits are compared in."""
     return {name: setting_record(value) for name, value in settings(group).items()}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PlacedGroup:
     """A group added to a plant, with the layout it added.
 
     ``group`` is a copy made when it was added: the plant runs the members, so
     what is done to the caller's own object (``given``) later is no part of it.
+    A sweep changes that object, or a dict it was given, between plants, and the
+    change is in the plant built next: ``taken`` holds what a later plant was
+    built with, and ``values`` the setting objects to know a shared dict by.
     """
 
     group: UnitGroup
     layout: GroupLayout
     given: UnitGroup
+    values: dict[str, object]
+    taken: dict[str, object]
 
     @classmethod
     def of(cls, group: UnitGroup, layout: GroupLayout) -> PlacedGroup:
-        """``group`` as it is now, noting on it what it was added as."""
-        vars(group)[_ADDED_AS] = _records(group)
-        return cls(detach(group), layout, group)
+        """``group`` as it is now, told to the groups added earlier."""
+        placed = cls(detach(group), layout, group, settings(group), {})
+        records = _records(group)
+        for earlier in list(_PLACED):
+            earlier.taken.update({k: r for k, r in records.items() if earlier.shares(placed, k)})
+        _PLACED.add(placed)
+        return placed
+
+    def shares(self, later: PlacedGroup, name: str) -> bool:
+        """Whether ``later`` was added with this group's object, or with the dict or
+        list this group still holds as its setting ``name``."""
+        if self.given is later.given:
+            return True
+        value = self.values.get(name)
+        return (
+            isinstance(value, (dict, list))
+            and value is later.values.get(name)
+            and value is settings(self.given).get(name)
+        )
 
     def on_its_own(self) -> PlacedGroup:
         """The same group with no tie to the caller's object, for a solution's plant."""
         return replace(self, given=self.group)
 
     def edited(self) -> list[str]:
-        """The settings of the caller's object changed since it was added, here or
-        to a plant built after this one: a sweep changes one object between plants,
-        and each change is in the plant built next."""
+        """The settings of the caller's object changed since it was added, but for
+        those a plant built later has taken."""
         if self.given is self.group:
             return []
         here, now = _records(self.group), _records(self.given)
-        last = vars(self.given)[_ADDED_AS]
-        return [k for k in here if now[k] != here[k] and now[k] != last[k]]
+        return [k for k in here if now[k] != here[k] and now[k] != self.taken.get(k, here[k])]
 
     @property
     def members(self) -> tuple[str, ...]:
         """The names of the member units."""
         return tuple(u.name for u in self.layout.units)
+
+
+#: The groups on the plants now alive (a solution's copy of its plant has none).
+_PLACED: weakref.WeakSet[PlacedGroup] = weakref.WeakSet()
 
 
 def add_unit_group(plant: Plant, group: UnitGroup) -> None:
@@ -166,7 +186,7 @@ def refuse_lost_group_edits(plant: Plant) -> None:
             f"'{name}' was changed after it was added to the plant ({', '.join(edited)}), which "
             f"solves and saves the units it was added as: {', '.join(placed.members)}. Change "
             f"those (plant.units['{placed.members[0]}']) and undo the change of '{name}', or build "
-            "the plant with the changed tank. To prepare another plant, give it a tank of its own."
+            "the plant with the changed tank. To prepare another plant, give it a tank (and a conditions dict) of its own."
         )
 
 

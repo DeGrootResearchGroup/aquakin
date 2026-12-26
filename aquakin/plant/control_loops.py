@@ -244,13 +244,19 @@ def refuse_lost_controller_edits(plant: Plant, wanted=None) -> None:
             continue
         now = settings(w.controller)
         changed = [k for k, v in settings(held).items() if snapshot(v) != snapshot(now.get(k))]
+        parameters = [k for k in changed if k in w.controller.flow_param_local_names()]
+        by_parameter = (
+            f", give plant.parameter_values({{'{name}.{parameters[0]}': ...}}) to the solve"
+            if parameters
+            else ""
+        )
         raise WiringError(
             f"'{name}' is the controller the plant makes for "
             f"{', '.join(repr(n) for n in serves)}, so an edit of its "
             f"{', '.join(changed) or 'settings'} would be undone. Change the loop where it is "
-            f"set, on plant.units['{serves[0]}'] (an aeration's do_setpoint and tuning, a "
-            f"dosing unit's setpoint), or give plant.parameter_values({{'{name}."
-            f"{changed[0] if changed else 'setpoint'}': ...}}) to the solve."
+            f"set, on plant.units['{serves[0]}'] (an aeration's do_setpoint, tuning and kLa "
+            f"limits, a dosing unit's setpoint, tuning and flow limits){by_parameter}, or add a "
+            f"PIController of your own."
         )
 
 
