@@ -48,6 +48,8 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     "plant/clock_defaults.py": frozenset({"_unit_groups"}),
     # A collapsed solve's diagnosis ranks the kinetic units in plant order.
     "plant/collapse.py": frozenset({"_unit_order"}),
+    # The report of an unconverged steady state names a flat state index.
+    "plant/steady_report.py": frozenset({"_describe_state_index"}),
     # The absent-mineral check perturbs every entry of a solid in the plant's RHS.
     "plant/mineral_check.py": frozenset({"_rhs", "_solve_cache", "_state_layout", "_unit_order"}),
     # Audits: the mass balance and the units check walk units in order and

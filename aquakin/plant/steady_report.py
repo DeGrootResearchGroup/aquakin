@@ -16,6 +16,7 @@ import numpy as np
 
 from aquakin.core.phases import particulate_species
 from aquakin.plant.units import SteadyStateAdvisor, unit_model
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 #: States named by a report: those within this factor of the fastest one, relative
 #: to their size (two solids that build up together change at the same relative
@@ -54,8 +55,9 @@ def still_changing(plant, state, rate, floor) -> str:
     Returns
     -------
     str
-        One or more sentences, such as ``"Still changing: tank.film4.XS (at
-        4.57e+05, rising by 460 per d)."``. A state that is not finite is named
+        One or more sentences, such as ``"Still changing, by up to 0.001 of its
+        own value per d: tank.film4.XS (at 4.57e+05, rising by 460 per d)."``.
+        A state that is not finite is named
         instead, since it has no rate to compare.
     """
     state, rate = np.asarray(state, dtype=float), np.asarray(rate, dtype=float)
@@ -73,7 +75,9 @@ def still_changing(plant, state, rate, floor) -> str:
         f"{'rising' if rate[i] > 0 else 'falling'} by {abs(rate[i]):.3g}{per})"
         for i in chosen
     )
-    sentences = [f"Still changing: {listed}."]
+    sentences = [
+        f"Still changing, by up to {relative[order[0]]:.3g} of its own value{per}: {listed}."
+    ]
     for i in chosen:
         unit, _, entry = names[i].partition(".")
         advisor = plant.units.get(unit)
@@ -121,7 +125,7 @@ def _refused_root(plant, state, rate, start) -> str:
 
 
 def warn_not_converged(
-    plant, result, rate, floor, *, solver: str, stacklevel: int, start=None, tol: float = 0.0
+    plant, result, rate, floor, *, solver: str, start=None, tol: float = 0.0
 ) -> None:
     """Warn (:class:`SteadyStateWarning`) if ``result`` is not a steady state.
 
@@ -137,8 +141,6 @@ def warn_not_converged(
         As for :func:`still_changing`.
     solver : str
         The method, as the warning names it.
-    stacklevel : int
-        The ``warnings.warn`` stack level, counted from the caller.
     start : jax.typing.ArrayLike, optional
         The state an algebraic solve started from; with ``tol`` its tolerance on
         the scaled residual. A result within it that was still refused is not
@@ -163,7 +165,7 @@ def warn_not_converged(
         SteadyStateWarning(
             f"{text} The result is the last state reached, not a steady state.", detail
         ),
-        stacklevel=stacklevel + 1,
+        skip_file_prefixes=USER_CALL_SKIP,
     )
 
 

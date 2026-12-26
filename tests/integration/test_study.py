@@ -1162,7 +1162,7 @@ def test_an_unconverged_study_names_the_states_still_changing(project, monkeypat
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         with pytest.raises(
-            StudyError, match=r"the steady state did not converge\. Still changing: tank\.\w+ \(at "
+            StudyError, match=r"the steady state did not converge\. Still changing, by up to [\d.e+]+ of its own value per d: tank\.\w+ \(at "
         ):
             run_study(folder)
     assert check_study(folder).state == "failed"

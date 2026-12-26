@@ -219,7 +219,6 @@ def run_to_steady_state(
         lambda: self.derivative(state, params, t=t_final),
         floor,
         solver="Plant.run_to_steady_state",
-        stacklevel=2,
     )
     return result
 
@@ -1102,6 +1101,11 @@ def steady_state(
         nonneg=_clamped_states(self, int(y0.size), nonneg),
     )
 
+    def report(result):
+        at = jax.lax.stop_gradient((result.state, theta))
+        said = {"solver": "Plant.steady_state", "start": y0, "tol": tol}
+        warn_not_converged(self, result, lambda: rhs(*at), scale_floor, **said)
+
     def finish(state, converged, iterations, residual):
         # A concrete PTC result. A non-converged one escalates through the
         # fallback ladder; when no rung is configured or converges (``None``),
@@ -1127,9 +1131,7 @@ def steady_state(
         if result is None:
             result = _ptc_result(state, converged, iterations, residual)
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
-        fixed = jax.lax.stop_gradient((result.state, theta))
-        said = {"solver": "Plant.steady_state", "stacklevel": 3, "start": y0, "tol": tol}
-        warn_not_converged(self, result, lambda: rhs(*fixed), scale_floor, **said)
+        report(result)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
@@ -1158,5 +1160,11 @@ def steady_state(
     # (un-jittable) fallback.
     diagnostics = _concrete_diagnostics(res)
     if diagnostics is None:
-        return _ptc_result(res.state, res.converged, res.iterations, res.residual)
+        # Under ``jax.grad`` alone the values can be read outside the derivative,
+        # so an unconverged root is still reported; under ``jit`` they cannot.
+        values = (res.state, res.converged, res.iterations, res.residual)
+        read = _ptc_result(*jax.lax.stop_gradient(values))
+        if not is_traced(read.converged) and not is_traced(read.state):
+            report(read)
+        return _ptc_result(*values)
     return finish(res.state, *diagnostics)

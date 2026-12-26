@@ -60,6 +60,7 @@ from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.steady_report import SteadyStateWarning, quiet_steady_state
 from aquakin.plant.switch_constants import refuse_switch_parameters
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ def _warn_unconverged_samples(methods, converged):
             f"did not converge. Their sensitivities, taken at a state that is not steady, "
             f"are in the bounds (see the result's converged and residual).",
             SteadyStateWarning,
-            stacklevel=3,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
 
 

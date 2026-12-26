@@ -1597,7 +1597,8 @@ def test_plant_steady_state_of_a_tank_with_no_flow_keeps_its_mass(simple_model):
     once reported ``(8e-6, 999)`` as converged; it is now not converged, and the
     forward fallback runs the batch to ``A -> 0`` with ``A + B = 1``."""
     plant = _zero_flow_cstr(simple_model)
-    direct = plant.steady_state(fallback=False)
+    with pytest.warns(RuntimeWarning, match="not determined .a tank with no flow through it"):
+        direct = plant.steady_state(fallback=False)
     assert not direct.converged
     res = plant.steady_state()
     assert res.method == "ptc->forward"
@@ -1730,7 +1731,7 @@ def test_a_held_film_that_never_settles_names_its_deepest_layer():
     assert not result.converged
     assert len(caught) == 1  # one for the solve, not one per fallback
     text = str(caught[0].message)
-    assert text.startswith("Plant.steady_state did not converge. Still changing: tank.film2.X")
+    assert text.startswith("Plant.steady_state did not converge. Still changing, by up to 0.00")
     assert "tank.film2.XS" in text and "rising by" in text and "per d" in text
     assert "use more than 2 layers (n_layers), or give the film's own solids as biofilm_initial" in text
     assert caught[0].filename == __file__  # points at the caller's line
@@ -1741,8 +1742,9 @@ def test_run_to_steady_state_names_what_is_still_changing():
     result, caught = _steady_warnings(
         lambda: plant.run_to_steady_state(max_time=200.0, criterion="scaled_residual"))
     assert not result.converged
-    assert [str(w.message).split(" (at")[0].rsplit(".", 1)[0] for w in caught] == [
-        "Plant.run_to_steady_state did not converge. Still changing: tank.film2"]
+    assert len(caught) == 1
+    assert str(caught[0].message).startswith("Plant.run_to_steady_state did not converge. Still changing")
+    assert "tank.film2.XS" in str(caught[0].message)
     assert caught[0].filename == __file__
 
 
@@ -1766,16 +1768,20 @@ def test_a_past_fold_result_says_there_is_no_steady_state(substrate_inhibition):
     assert "Still changing" not in str(caught[0].message)
 
 
-def test_a_gradient_through_an_unconverged_steady_state_still_runs():
-    plant = _held_film_plant()
-    y0, params = plant.initial_state(), plant.default_parameters()
+def test_a_gradient_through_an_unconverged_steady_state_still_runs(make_cstr_plant):
+    """The warning reads the state outside the derivative, which stays the
+    implicit one at the returned state: dA/dk = -A / (Q/V + k) there."""
+    plant = make_cstr_plant()
+    params = plant.default_parameters()
 
-    def bulk(p):
-        return plant.steady_state(p, y0=y0, max_iter=2, fallback=False).state[0]
+    def outlet(p):
+        return plant.steady_state(p, y0=jnp.array([3.0, 1.0]), max_iter=1, fallback=False).state[0]
 
-    grad, caught = _steady_warnings(lambda: jax.grad(bulk)(params))
-    assert grad.shape == params.shape
-    assert len(caught) <= 1
+    (a, grad), caught = _steady_warnings(lambda: jax.value_and_grad(outlet)(params))
+    k = float(params[0])
+    assert abs(float(a) - 0.1 / (0.1 + k)) > 1e-3  # not the steady state
+    assert float(grad[0]) == pytest.approx(-float(a) / (0.1 + k), rel=1e-9)
+    assert len(caught) == 1
 
 
 def test_the_states_named_are_those_changing_fastest_for_their_size(substrate_inhibition):
@@ -1789,7 +1795,7 @@ def test_the_states_named_are_those_changing_fastest_for_their_size(substrate_in
     rate[names.index("tank.SS")] = -2.0
     rate[names.index("tank.SNH")] = 0.5  # a quarter of the fastest: not named
     text = still_changing(plant, state, rate, 1e-6)
-    assert text == "Still changing: tank.SS (at 1, falling by 2 per d)."
+    assert text == "Still changing, by up to 2 of its own value per d: tank.SS (at 1, falling by 2 per d)."
     state[names.index("tank.SNO")] = np.nan
     assert still_changing(plant, state, rate, 1e-6) == (
         "Not finite, or changing at a rate that is not: tank.SNO.")
@@ -1807,3 +1813,13 @@ def test_a_held_film_advises_only_on_solids_that_build_up_in_it(film, entry, rat
         film["biofilm_initial"] = aquakin.load_model("asm1").default_concentrations()
     said = _held_film_plant(**film).units["tank"].steady_state_advice(entry, rate)
     assert said is None if advice is None else advice in said
+
+
+def test_only_a_biomass_is_named_as_washed_out():
+    """Nitrate gone with the nitrifiers is not a population, and a plant state that
+    belongs to no unit has none."""
+    from aquakin.plant.steady_report import _is_population
+
+    plant = _held_film_plant()
+    names = ["tank.XB_A", "tank.film2.XB_H", "tank.SNO", "elsewhere.XB_A"]
+    assert [_is_population(plant, n) for n in names] == [True, True, False, False]
