@@ -18,6 +18,11 @@ loaders read the benchmark load files (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
+Each concentration is in the model's own unit for that species
+(`model.units_of("SALK")`). The unit of alkalinity differs between models: a feed
+with `"SALK": 7.0` (mol/m³) on ASM1 is `"SALK": 0.007` (kmol/m³) on ASM2d and
+ASM3. Given 7.0, those models take a thousand times too much and never run short.
+
 ## A measured record
 
 An `InfluentSeries` is a feed sampled at times `t`: the flow `Q` (m³ per the
