@@ -10,7 +10,7 @@ unit (:func:`spec_endpoint`, :func:`is_internal`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from aquakin.plant.clock_defaults import setting_record
@@ -22,22 +22,46 @@ if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Connection, Plant
 
 
+#: Where a group's object keeps the settings it was last added to a plant with.
+_ADDED_AS = "_added_as"
+
+
+def _records(group: UnitGroup) -> dict[str, object]:
+    """Each setting of ``group`` in the form edits are compared in."""
+    return {name: setting_record(value) for name, value in settings(group).items()}
+
+
 @dataclass(frozen=True)
 class PlacedGroup:
     """A group added to a plant, with the layout it added.
 
     ``group`` is a copy made when it was added: the plant runs the members, so
-    what is done to the caller's own object later is no part of it.
+    what is done to the caller's own object (``given``) later is no part of it.
     """
 
     group: UnitGroup
     layout: GroupLayout
     given: UnitGroup
 
+    @classmethod
+    def of(cls, group: UnitGroup, layout: GroupLayout) -> PlacedGroup:
+        """``group`` as it is now, noting on it what it was added as."""
+        vars(group)[_ADDED_AS] = _records(group)
+        return cls(detach(group), layout, group)
+
+    def on_its_own(self) -> PlacedGroup:
+        """The same group with no tie to the caller's object, for a solution's plant."""
+        return replace(self, given=self.group)
+
     def edited(self) -> list[str]:
-        """The settings of the caller's own object changed since it was added."""
-        then, now = settings(self.group), settings(self.given)
-        return [k for k in then if setting_record(then[k]) != setting_record(now[k])]
+        """The settings of the caller's object changed since it was added, here or
+        to a plant built after this one: a sweep changes one object between plants,
+        and each change is in the plant built next."""
+        if self.given is self.group:
+            return []
+        here, now = _records(self.group), _records(self.given)
+        last = vars(self.given)[_ADDED_AS]
+        return [k for k in here if now[k] != here[k] and now[k] != last[k]]
 
     @property
     def members(self) -> tuple[str, ...]:
@@ -76,7 +100,7 @@ def add_unit_group(plant: Plant, group: UnitGroup) -> None:
         plant.add_unit(unit)
     for source, dest in layout.connections:
         plant.connect(source, dest)
-    plant._unit_groups[group.name] = PlacedGroup(detach(group), layout, group)
+    plant._unit_groups[group.name] = PlacedGroup.of(group, layout)
 
 
 def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:

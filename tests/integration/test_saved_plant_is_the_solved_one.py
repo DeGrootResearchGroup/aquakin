@@ -262,6 +262,39 @@ def test_an_edit_of_the_tank_object_is_refused_unless_the_zones_have_it(asm1, us
     assert plant.to_spec()["units"]["basin"]["internal_recycle"] == 9000.0
 
 
+def test_one_tank_object_changed_between_plants_builds_each_of_them(asm1):
+    """A sweep that changes the tank and adds it to a new plant each time: every
+    plant runs and saves the tank as it was added. A change made after the last of
+    them is in none, so each refuses it."""
+    tank, plants = _basin(asm1)[1], []
+    recycles = (1000.0, 4000.0, 9000.0)
+    for recycle in recycles:
+        tank.internal_recycle = recycle
+        plant = Plant("works", time_unit="d")
+        plant.add_unit(tank)
+        plant.add_influent("feed", asm1.influent(FEED, Q=2000.0), to="basin.in")
+        plants.append(plant)
+    for plant, recycle in zip(plants, recycles, strict=True):
+        own, _ = _basin(asm1, internal_recycle=recycle)
+        ends = [np.asarray(p.solve((0.0, 0.05)).state[-1]) for p in (plant, own)]
+        np.testing.assert_allclose(*ends, rtol=1e-9)
+        assert plant.to_spec()["units"]["basin"]["internal_recycle"] == recycle
+    tank.internal_recycle = 500.0
+    for plant in plants:
+        with pytest.raises(WiringError, match="'basin' was changed after"):
+            plant.solve((0.0, 0.05))
+
+
+def test_a_solution_reads_the_same_after_the_tank_object_is_changed(asm1):
+    """It keeps the plant it was solved on, which the change is no part of."""
+    plant, tank = _basin(asm1)
+    solution = plant.solve((0.0, 0.05))
+    before = np.asarray(solution.stream("basin.out").C)
+    tank.internal_recycle = 9000.0
+    np.testing.assert_array_equal(np.asarray(solution.stream("basin.out").C), before)
+    assert solution.plant.to_spec()["units"]["basin"]["internal_recycle"] == 4000.0
+
+
 def test_a_zone_replaced_by_another_kind_of_unit_is_refused(asm1):
     """A tank's zones are plain tanks: a membrane reactor put in place of one is
     named, since the tank's entry in a file cannot hold it."""
