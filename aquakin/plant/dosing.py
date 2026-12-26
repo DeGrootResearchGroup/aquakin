@@ -73,7 +73,7 @@ class Reagent:
         A model that tracks its suspended solids as a state (``XTSS`` in ASM2d)
         needs that state named too when the reagent carries particulates: give it
         their TSS (for ASM2d's ``XMeOH``, already in g TSS/m³, the same value),
-        or the plant's TSS leaves them out.
+        or the plant's TSS leaves them out (``plant.check()`` names it).
 
         Parameters
         ----------

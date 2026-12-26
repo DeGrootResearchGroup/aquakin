@@ -151,7 +151,9 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. This plant nitrifies, so its ammonia is well within its limits, but it
+window. A concentration whose mean is negative meets no limit, and the `notes`
+say so: the figure is wrong, often because
+[a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed). This plant nitrifies, so its ammonia is well within its limits, but it
 has no anoxic zone to denitrify, so its nitrate, and with it the total nitrogen,
 is nearly three times the limit: the evaluation says what to change, not only
 that something fails. [An activated-sludge line](custom_flowsheets.md#an-activated-sludge-line)
