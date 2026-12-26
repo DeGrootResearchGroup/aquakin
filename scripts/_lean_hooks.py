@@ -61,8 +61,8 @@ def observe_attempts(observer: Callable) -> None:
         bound = signature.bind(*args, **kwargs)
         attempt = bound.arguments["attempt"]
 
-        def observed(t, z, h):
-            a = attempt(t, z, h)
+        def observed(t, z, h, *rest):
+            a = attempt(t, z, h, *rest)
             observer(t, h, a)
             return a
 

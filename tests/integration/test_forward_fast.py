@@ -157,7 +157,7 @@ def test_stalled_solve_raises():
                                rtol=1e-6, atol=1e-9,
                                control=StepControl(max_steps=100_000))
     assert bool(result.result == diffrax.RESULTS.dt_min_reached)
-    with pytest.raises(StepCollapseError, match="fell below the solver's fixed floor of 1e-13 at t ~ 1 "):
+    with pytest.raises(StepCollapseError, match="fell below the floating-point spacing of t at t ~ 1 "):
         check_solve_result(result, ys, max_steps=100_000, what="test solve")
 
 
@@ -282,3 +282,114 @@ def test_forward_fast_matches_diffrax_bsm2():
     assert np.allclose(a[0], b[0])
     rel = np.max(np.abs(a - b) / (np.abs(b) + 1e-3))
     assert rel < 1.5e-2
+
+
+# --------------------------------------------------------------------------
+# Nearly exhausted ions (#1868): a dosed metal falls onto its solubility, where
+# the rate Jacobian is ~1e13 per day.
+# --------------------------------------------------------------------------
+
+_BOUNDED = "precipitation_metal_phosphate_bounded"
+_CHEMP_DOSE = {"S_Fe3": 6.0, "SPO4": 124.0, "SALK": 0.1, "X_FePO4": 1e-6, "X_FeOH3": 1e-6}
+
+
+@pytest.mark.parametrize(
+    "name, dose, pH, phosphate",
+    [
+        (_BOUNDED, {"S_Fe3": 5.0, "S_PO4": 2.0}, 6.0, "S_PO4"),
+        (_BOUNDED, {"S_Fe3": 6.0, "S_PO4": 4.0, "S_Al": 0.0}, 7.0, "S_PO4"),
+        ("asm2d_chemp", _CHEMP_DOSE, 7.0, "SPO4"),
+    ],
+    ids=["bounded pH 6", "bounded pH 7", "asm2d_chemp pH 7"],
+)
+def test_a_dosed_metal_does_not_stall_the_fast_loop(name, dose, pH, phosphate):
+    """Three batches whose ferric falls far below its solve tolerance. The loop
+    used to stop on its 1e-13 step floor, or spend any budget on steps near 1e-10
+    d; at both tolerances it now finishes, on one phosphate, fixed by the two
+    iron solids together and so independent of the steps taken."""
+    model = aquakin.load_model(name)
+    base = "zero" if name == "asm2d_chemp" else "defaults"
+    C0 = model.concentrations(dose, base=base)
+    reactor = aquakin.BatchReactor(model, model.default_conditions().with_(pH=pH, T=298.15))
+    fields = reactor._active_conditions(None).fields
+
+    def rhs(t, y, p):
+        return model.dCdt(y, p, fields, 0)
+
+    def jac(t, y, p):
+        return jax.jacfwd(lambda z: rhs(t, z, p))(y)
+
+    @jax.jit
+    def left(rtol):
+        ys, status = forward_solve(
+            rhs, jac, C0, model.default_parameters(), 0.0, 5.0, jnp.asarray([5.0]),
+            rtol=rtol, atol=reactor.atol * (rtol / reactor.rtol),
+            control=StepControl(max_steps=5_000),
+        )
+        return ys[-1, model.species_index[phosphate]], status.result
+
+    values = []
+    for rtol in (1e-5, 1e-6):
+        value, result = left(rtol)
+        assert result == diffrax.RESULTS.successful
+        values.append(float(value))
+    assert values[0] > 0.0
+    assert values[0] == pytest.approx(values[1], rel=1e-6, abs=0)
+
+
+def _dosed_tank(time_unit):
+    """A 1000 m3 tank of the bounded model at pH 6, fed 50 m3/d of its own dosed
+    start, on a clock of ``time_unit``."""
+    from aquakin.plant import CSTRUnit, Plant
+    from aquakin.plant.influent import InfluentSeries
+
+    model = aquakin.load_model(_BOUNDED)
+    C0 = model.concentrations({"S_Fe3": 5.0, "S_PO4": 2.0})
+    plant = Plant("dosed", time_unit=time_unit)
+    plant.add_unit(CSTRUnit("tank", model=model, volume=1000.0, input_port_names=["inlet"],
+                            conditions={"pH": 6.0, "T": 298.15}))
+    # An influent's flow is written per day whatever the plant's clock.
+    feed = InfluentSeries.constant(
+        model, {n: float(C0[i]) for n, i in model.species_index.items()}, Q=50.0
+    )
+    plant.add_influent("feed", feed, to="tank.inlet")
+    return plant, C0
+
+
+def test_the_default_plant_sensitivity_passes_the_iron_kink_on_any_clock():
+    """``Plant.solve_sensitivity`` with its default corrector on a dosed tank,
+    where the plain solve completes and it used to stop at 0.05 d. It matches the
+    simultaneous corrector, and takes the same steps on a day, an hour and a
+    second clock: its first step and its limits are set in days."""
+    from aquakin.plant import PlantSensitivitySettings
+
+    k = f"{_BOUNDED}.k_FePO4"
+
+    def sensitivity(time_unit, per_day, corrector="staggered"):
+        plant, C0 = _dosed_tank(time_unit)
+        _, ys, S, stats = plant.solve_sensitivity(
+            plant.default_parameters(), [k], t_span=(0.0, 5.0 * per_day),
+            t_eval=jnp.asarray([1.0, 5.0]) * per_day, y0=C0, return_stats=True,
+            settings=PlantSensitivitySettings(max_steps=20_000, corrector=corrector),
+        )
+        return np.asarray(ys), np.asarray(S), stats
+
+    ys, S, stats = sensitivity("d", 1.0)
+    _, S_simultaneous, _ = sensitivity("d", 1.0, "simultaneous")
+    assert np.abs(S_simultaneous).max() > 1e-9
+    np.testing.assert_allclose(S, S_simultaneous, rtol=1e-4, atol=1e-12)
+    for unit, per_day in (("h", 24.0), ("s", 86400.0)):
+        ys_u, S_u, stats_u = sensitivity(unit, per_day)
+        assert [int(n) for n in stats_u] == [int(n) for n in stats]
+        np.testing.assert_allclose(ys_u, ys, rtol=1e-8, atol=1e-12)
+
+
+def test_the_fast_plant_solve_passes_the_iron_kink():
+    """``forward_fast=True`` on the dosed tank completes and matches the default
+    solve; it used to run out of any budget."""
+    plant, C0 = _dosed_tank("d")
+    kw = dict(t_eval=jnp.asarray([1.0, 5.0]), y0=C0, params=plant.default_parameters(),
+              integrator=aquakin.IntegratorConfig(max_steps=20_000))
+    fast = np.asarray(plant.solve((0.0, 5.0), forward_fast=True, **kw).state)
+    default = np.asarray(plant.solve((0.0, 5.0), **kw).state)
+    np.testing.assert_allclose(fast, default, rtol=1e-5, atol=1e-8)
