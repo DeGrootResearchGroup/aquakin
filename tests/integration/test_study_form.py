@@ -599,6 +599,12 @@ def test_a_calibrations_temperature_is_fitted_in_kelvin_and_shown_in_celsius(pro
     _, observed, names = _observations(fit, study, plant)
     assert names == ["effluent.T", "effluent.SNH"]
     np.testing.assert_allclose(observed[:, 0], [288.15, 289.15], rtol=1e-12)
+    data = fit / study.data  # the study's own copy, which a run reads
+    # Without the unit, 15 can only be °C, and it is refused rather than read as 15 K.
+    data.write_text("t,effluent.T,effluent.SNH\n0.5,15.0,1.0\n1.0,16.0,1.2\n")
+    with pytest.raises(StudyError, match=r"column effluent\.T is in kelvin, but 15\.0 reads as "
+                       r"Celsius; pass 288\.15 for 15 °C\. Or head the column 'effluent\.T \[°C\]'"):
+        _observations(fit, study, plant)
     # A column without a unit is on the plant's kelvin, like the files.
     data.write_text("t,effluent.T,effluent.SNH\n0.5,288.15,1.0\n1.0,289.15,1.2\n")
     (fit / "results").mkdir()
@@ -609,6 +615,7 @@ def test_a_calibrations_temperature_is_fitted_in_kelvin_and_shown_in_celsius(pro
     fitted = read_results(fit, "fitted")
     assert fitted["units"]["effluent.T"] == "°C"
     assert fitted["columns"]["effluent.T"] == pytest.approx([15.5, 16.5], rel=1e-12)
+    np.testing.assert_array_equal(_observations(fit, study, plant)[1][:, 0], [288.15, 289.15])
 
 
 def test_a_reactor_study_is_created_with_its_data_and_model_where_a_run_reads_them(
