@@ -843,8 +843,10 @@ class CompiledModel:
         parameter, and condition ``units:`` declarations.
 
         The check is **advisory**: a blank or unparseable unit is treated as
-        unknown and skipped, so an empty result is "no inconsistency among the
-        declared, parseable units", not a proof of correctness. Of the
+        unknown and skipped without a finding, so an empty result is "no
+        inconsistency among the declared, parseable units", not a proof of
+        correctness. :func:`aquakin.units_coverage` reports the units that were
+        skipped, and :meth:`Plant.check` names a rate constant's. Of the
         stoichiometry, only the species with a ``+1`` or ``-1`` coefficient are
         checked (against the rate); the balance of the full stoichiometry is a
         conservation question -- use :func:`aquakin.check_conservation` for that.

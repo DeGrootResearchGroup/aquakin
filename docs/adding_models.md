@@ -135,9 +135,11 @@ print(model.check_units())   # [] when every rate is dimensionally consistent
 `check_units` reads the `units:` strings and checks each rate: that it is a
 concentration per time, that terms added together have the same units, and
 that a rate matches the species it changes one for one. An empty list means
-no problems were found. It can only check what has units, so give every
-species and parameter one; `aquakin.units_coverage(model)` lists any reaction
-it could not check in full, and the unit that stopped it.
+no problems were found in the units it could read. It says nothing about a unit
+that is missing or that aquakin cannot read, so give every species and parameter
+one and look at `aquakin.units_coverage(model)`, which lists any reaction not
+checked in full and the unit that stopped it. In a plant, `plant.check()` names a
+rate constant whose unit cannot be read.
 
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and
