@@ -12,10 +12,9 @@ import numpy as np
 import pytest
 import yaml
 
-from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant import CSTRUnit, Plant, translators
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
-from aquakin.plant.translators import _parameters_as, feed_model
 from aquakin.schema.loader import load_model_from_file, shipped_model_data
 
 SLUDGE = {"SI": 30.0, "SS": 50.0, "XI": 1500.0, "XS": 300.0, "XP": 900.0, "XB_H": 2000.0,
@@ -121,11 +120,11 @@ def test_a_content_the_copy_does_not_have_keeps_the_interface_s_own(asm1, adm1):
     own = asm1.default_parameters()
     run = copy.default_parameters().at[copy.param_index["i_XB"]].set(EDITED)
     want = own.at[asm1.param_index["i_XB"]].set(EDITED)
-    np.testing.assert_array_equal(_parameters_as(asm1, copy, run), want)
+    np.testing.assert_array_equal(translators._parameters_as(asm1, copy, run), want)
     # So does one the copy gives in a unit that measures something else.
     molar = dataclasses.replace(asm1, parameter_units={**asm1.parameter_units, "i_XP": "mol/m3"})
     run = molar.default_parameters().at[molar.param_index["i_XP"]].set(5.0)
-    np.testing.assert_array_equal(_parameters_as(asm1, molar, run), own)
+    np.testing.assert_array_equal(translators._parameters_as(asm1, molar, run), own)
 
 
 @pytest.mark.parametrize("case", ["edited copy", "renamed", "in another order"])
@@ -152,10 +151,10 @@ def test_a_feed_that_crosses_a_translator_keeps_its_own_model(asm1, asm1_kg):
     plant.add_unit(CSTRUnit("tank", asm1_kg, 100.0, ["in"], conditions={"T": 293.15}))
     plant.add_influent("grams", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
     plant.add_influent("scaled", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
-    assert feed_model(plant, "grams") is asm1 and feed_model(plant, "scaled") is asm1
+    assert translators.feed_model(plant, "grams") is asm1 and translators.feed_model(plant, "scaled") is asm1
     plant.units["first"].model = dataclasses.replace(asm1, name="copy")
-    assert feed_model(plant, "grams") is plant.units["first"].model
-    assert feed_model(plant, "scaled") is asm1
+    assert translators.feed_model(plant, "grams") is plant.units["first"].model
+    assert translators.feed_model(plant, "scaled") is asm1
 
 
 def test_the_gradient_reaches_the_copy_s_nitrogen_content(tmp_path, asm1, adm1):
