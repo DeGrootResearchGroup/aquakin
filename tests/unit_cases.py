@@ -695,12 +695,15 @@ def balance(s):
             for k in ("inflow", "outflow", "gas", "accumulation")}
 
 
-@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", plant=True, group="sludge_plant")
+@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", "StreamSeries.reading",
+      "StreamSeries.load", plant=True, group="sludge_plant")
 def metric_functions(s):
     out = _sludge(s).stream(_sludge_run(s), "effluent")
     kla = np.linspace(100.0, 200.0, 13)[:, None]
     clock = {"time_unit": s.call_unit or s.clock}
-    return {**aquakin.effluent_averages(out), "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
+    return {**aquakin.effluent_averages(out),
+            **{f"reading/{n}": out.reading(n) for n in ("TSS", "COD", "BOD", "TKN", "NOx", "TN")},
+            **{f"load/{n}": out.load(n) for n in ("TSS", "TKN")}, "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
             "aeration": aquakin.aeration_energy(out.t, kla / _per(clock["time_unit"]),
                                                 np.array([300.0]), 9.0, **clock)}
 
