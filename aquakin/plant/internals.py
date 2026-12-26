@@ -78,9 +78,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The BSM evaluation reads the activated-sludge model's composition for its
     # effluent averages.
     "plant/bsm/evaluation.py": frozenset({"_params_for_unit"}),
-    # Calibration and identifiability address units and endpoints by name.
     # A fit is sampled on the compiled plant it was made on.
     "plant/posterior.py": frozenset({"_copied_from"}),
+    # Calibration and identifiability address units and endpoints by name.
     "plant/calibrate.py": frozenset(
         {
             "_build_state_layout",
