@@ -46,6 +46,32 @@ def _decayed(conditions, length=5.0):
     return np.exp(-0.1 / 0.5 * np.trapezoid(f, np.linspace(0.0, length, f.size)))
 
 
+def _sensitivity(reactor, *args):
+    names = [reactor.model.parameters[0]]
+    _, S = reactor.solve_sensitivity(
+        jnp.array([1.0, 0.0]), *args, params=reactor.model.default_parameters(), sens_params=names)
+    return np.asarray(S)
+
+
+@pytest.mark.parametrize(
+    "name, value", [("length", 8.0), ("velocity", 0.25), ("conditions", PROFILE), ("conditions", UNIFORM)])
+def test_an_edit_of_a_plug_flow_reactor_is_used(decay, name, value):
+    """After a solve and a sensitivity solve at the old value."""
+    built = {"conditions": LAMP, "length": 5.0, "velocity": 0.5}
+
+    def reactor(**given):
+        given = built | given
+        return aquakin.PlugFlowReactor(
+            decay, given["conditions"], 3, given["length"], given["velocity"], settings=SETTINGS)
+
+    edited = reactor()
+    before = _outlet(edited), _sensitivity(edited)
+    setattr(edited, name, value)
+    new = reactor(**{name: value})
+    assert _outlet(edited) == _outlet(new) != before[0]
+    np.testing.assert_array_equal(_sensitivity(edited), _sensitivity(new))
+
+
 def test_an_edited_length_does_not_reach_a_new_plug_flow_reactor(decay):
     edited = _pfr(decay, LAMP)
     _outlet(edited)
@@ -63,25 +89,93 @@ def test_assigned_uniform_conditions_do_not_reach_a_new_plug_flow_reactor(decay)
     assert _outlet(_pfr(decay, PROFILE)) == pytest.approx(_decayed(PROFILE), rel=1e-6)
 
 
-@pytest.mark.parametrize("solve", ["steady_state", "solve"])
-def test_an_edited_length_does_not_reach_a_new_dispersed_flow_reactor(decay, solve, monkeypatch):
-    def reactor(length):
-        return aquakin.DispersedFlowReactor(
-            decay, UNIFORM, aquakin.AxialGeometry(length, 20), 0.5, dispersion=0.2,
-            inlet={"A": 1.0}, settings=SETTINGS)
+def _dispersed(model, conditions=UNIFORM):
+    return aquakin.DispersedFlowReactor(
+        model, conditions, aquakin.AxialGeometry(5.0, 20), 0.5, dispersion=0.2, inlet={"A": 1.0},
+        settings=SETTINGS)
+
+
+def _tanks(model, conditions=UNIFORM):
+    return aquakin.TanksInSeries(model, conditions, 4, 10.0, inlet={"A": 1.0}, settings=SETTINGS)
+
+
+def _biofilm(model, **given):
+    return aquakin.BiofilmReactor(
+        model, UNIFORM, **{"n_layers": 3, "thickness": 1e-3, "area_per_volume": 100.0,
+                           "diffusivity": 2e-2, "boundary_layer": 1e-4, "feed": jnp.array([1.0, 0.0]),
+                           "dilution_rate": 1.0, **given}, settings=SETTINGS)
+
+
+@pytest.mark.parametrize(
+    "build, name, value",
+    [(_dispersed, name, value) for name, value in (
+        ("length", 8.0), ("velocity", 1.0), ("geometry", aquakin.AxialGeometry(8.0, 20)), ("grid", None))]
+    + [(_tanks, "grid", None)]
+    + [(_biofilm, name, value) for name, value in (
+        ("n_layers", 4), ("thickness", 2e-3), ("boundary_layer", 2e-4), ("soluble_mask", None),
+        ("fixed_mask", None))],
+)
+def test_an_edit_the_grid_would_not_follow_is_refused(decay, build, name, value):
+    reactor = build(decay)
+    old = getattr(reactor, name)
+    with pytest.raises(AttributeError, match=rf"{type(reactor).__name__}\.{name} is fixed when the "
+                       rf"reactor is built.*Build a new reactor with the {name} you want"):
+        setattr(reactor, name, value)
+    assert getattr(reactor, name) is old
+
+
+@pytest.mark.parametrize("build, n", [(_dispersed, 20), (_tanks, 4)])
+def test_conditions_assigned_are_checked_as_those_given_to_the_constructor(decay, build, n):
+    """One location or one per cell, and both are used."""
+    three = aquakin.SpatialConditions(fields={"f": jnp.asarray([1.0, 4.0, 4.0])})
+    each = aquakin.SpatialConditions(fields={"f": jnp.linspace(1.0, 4.0, n)})
+    message = rf"conditions must have 1 location or one per cell \({n}\), got 3"
+    with pytest.raises(ValueError, match=message):
+        build(decay, three)
+    edited = build(decay)
 
     def outlet(r):
-        if solve == "steady_state":
-            return float(r.steady_state().C[0, 0])
-        return float(r.solve(jnp.zeros(2), (0.0, 15.0)).C[-1, 0])
+        return float(r.steady_state().C[0, 0])
 
-    right = outlet(reactor(8.0))
-    monkeypatch.setattr(_cache, "_SOLVER_CACHE", {})
-    edited = reactor(5.0)
-    assert abs(outlet(edited) / right - 1.0) > 0.1
-    edited.length = 8.0
-    outlet(edited)
-    assert outlet(reactor(8.0)) == right
+    before = outlet(edited)
+    with pytest.raises(ValueError, match=message):
+        edited.conditions = three
+    assert outlet(edited) == before
+    edited.conditions = each
+    assert outlet(edited) == outlet(build(decay, each)) < before
+
+
+def test_an_edited_residence_time_is_used(decay):
+    def outlets(r):
+        span = (0.0, 15.0)
+        return float(r.solve(jnp.zeros(2), span).C[-1, 0]), _sensitivity(r, span)
+
+    edited, new = _tanks(decay), aquakin.TanksInSeries(
+        decay, UNIFORM, 4, 20.0, inlet={"A": 1.0}, settings=SETTINGS)
+    before = outlets(edited)
+    edited.residence_time = 20.0
+    after, right = outlets(edited), outlets(new)
+    assert after[0] == right[0] != before[0]
+    np.testing.assert_array_equal(after[1], right[1])
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("area_per_volume", 1000.0), ("dilution_rate", 0.5), ("clamp_bulk", True), ("packing_fraction", 0.1)])
+def test_an_edit_of_a_biofilm_reactor_after_a_solve_is_used(decay, name, value):
+    """``packing_fraction`` caps the solids a layer forms, here the product."""
+    given = {"max_density": 5.0} if name == "packing_fraction" else {}
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return float(r.solve(jnp.array([1.0, 0.0]), span).C[-1, 1]), _sensitivity(r, span)
+
+    edited = _biofilm(decay, **given)
+    before = answers(edited)
+    setattr(edited, name, value)
+    after, right = answers(edited), answers(_biofilm(decay, **{**given, name: value}))
+    assert after[0] == right[0] != before[0]
+    np.testing.assert_array_equal(after[1], right[1])
 
 
 def test_a_dilution_rate_assigned_before_the_first_solve_is_used(simple_model):
