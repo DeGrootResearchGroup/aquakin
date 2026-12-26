@@ -314,6 +314,7 @@ def _published_settler(C, C_in, factors, Q_in, Q_under, rule, area=1500.0, heigh
 _PROFILES = {
     "settled": [6400.0, 356.0, 356.0, 356.0, 356.0, 356.0, 69.0, 29.5, 18.1, 12.5],
     "upset": [2500.0, 9000.0, 600.0, 4200.0, 1500.0, 5200.0, 3900.0, 4600.0, 40.0, 700.0],
+    "dilute feed layer": [2500.0, 9000.0, 600.0, 4200.0, 1500.0, 40.0, 2500.0, 3100.0, 1500.0, 700.0],
 }
 
 
@@ -354,6 +355,56 @@ def test_the_right_hand_side_is_the_published_settler(asm1, rule, profile):
     got = np.asarray(lumped.rhs(0.0, state, inlet, None))
     np.testing.assert_allclose(got[:10], expected @ factors, **close)
     np.testing.assert_allclose(got[10:].reshape(held.shape), dissolved, rtol=1e-9, atol=1e-6)
+
+
+def test_each_outlet_takes_its_own_end_of_the_settler(asm1):
+    """The overflow is the top layer and the underflow the bottom one, each
+    species of each its own; the feed's temperature goes to both. The volume is
+    the area times the height."""
+    unit = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0, underflow_Q=18831.0,
+                           soluble_holdup=True)
+    assert unit.volume == 6000.0
+    names = unit.state_names()
+    state = jnp.arange(1.0, len(names) + 1.0)
+    feed = Stream(Q=jnp.asarray(36892.0), C=asm1.default_concentrations(), model=asm1,
+                  scalars={"T": jnp.asarray(285.0)})
+    out = unit.compute_outputs(0.0, state, {"inlet": feed}, None)
+    held = {name: float(v) for name, v in zip(names, state, strict=True)}
+    for port, layer, flow in (("overflow", 10, 18061.0), ("underflow", 1, 18831.0)):
+        assert float(out[port].Q) == pytest.approx(flow, rel=1e-12)
+        assert float(out[port].scalars["T"]) == 285.0
+        for species, c in zip(asm1.species, np.asarray(out[port].C), strict=True):
+            assert c == held[f"layer{layer}.{species}"], (port, species)
+
+
+def test_the_default_velocities_are_per_day_on_any_clock(asm1):
+    """On an hourly plant the default settler, fed an hour's flow, changes in an
+    hour by a 24th of what the daily one does in a day."""
+    def rate(clock, per_day):
+        unit = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0,
+                               underflow_Q=18831.0 / per_day, composition_mode="lumped_tss")
+        unit.set_time_unit(clock)
+        feed = Stream(Q=jnp.asarray(36892.0 / per_day), C=asm1.default_concentrations(), model=asm1)
+        return np.asarray(unit.rhs(0.0, jnp.asarray(_PROFILES["upset"]), {"inlet": feed}, None))
+
+    np.testing.assert_allclose(rate("h", 24.0), rate("d", 1.0) / 24.0, rtol=1e-9)
+
+
+def test_the_settled_start_thickens_the_feed_by_the_flow_ratio(asm1):
+    """For a feed of 3000 g/m3 split 300 over and 100 under, a solids balance
+    with a clear overflow gives an underflow of 3000 x 400 / 100 = 12 000. The
+    layers up to the feed hold the feed and those above it 0.228 % of it."""
+    unit = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0, overflow_Q=300.0,
+                           composition_mode="lumped_tss", init_underflow_Q=100.0, init_feed_tss=3000.0)
+    expected = [12000.0] + [3000.0] * 5 + [0.00228 * 3000.0] * 4
+    np.testing.assert_allclose(unit.initial_state(), expected, rtol=1e-12)
+
+
+def test_a_feed_layer_outside_the_settler_is_refused(asm1):
+    with pytest.raises(ValueError, match="feed_layer"):
+        TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0, underflow_Q=1.0, feed_layer=10)
+    top = TakacsClarifier(name="clar", model=asm1, area=1500.0, height=4.0, underflow_Q=1.0, feed_layer=9)
+    assert top.feed_layer == 9
 
 
 def test_flux_peak_is_the_maximum_of_the_settling_flux(asm1):
