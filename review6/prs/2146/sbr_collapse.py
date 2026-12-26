@@ -10,7 +10,7 @@ def go(mod,clock,Q,cap,ff,f0,T=1.,rt=1e-6,osc=0.):
     p.add_influent("f",InfluentSeries(t=jnp.asarray(tt*u),Q=jnp.asarray(Q*(1+osc*np.sin(2*np.pi*tt*3))/u),C=jnp.asarray(C),model=mod),to="r.feed")
     s=p.solve((0,T*k),t_eval=jnp.asarray(np.linspace(0,T*k,41)),rtol=rt,integrator=aquakin.IntegratorConfig(max_steps=20000)); return np.asarray(s.unit_state("r"))
 bad=0
-for mod,Q,cap,ff,f0,osc in itertools.product((m,a),(0.,40.,100.),(12.,),(300.,),(.5,.01,.004),(0.,.9)):
+for mod,Q,cap,ff,f0,osc in itertools.product((m,a),(40.,100.,250.),(12.,),(300.,),(.5,.01,.004),(0.,.9)):
     r=[]
     for c in "dh":
         try: r.append(go(mod,c,Q,cap,ff,f0,osc=osc))

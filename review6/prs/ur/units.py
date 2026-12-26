@@ -34,7 +34,7 @@ def figures(p,u):
     ev=p.evaluate(s,settings=aquakin.EvaluationSettings(indices=True)); 
     for part in ('effluent','influent','sludge','energy','indices','oxygen'):
         v=getattr(ev,part,None); out.update(flat(v if isinstance(v,dict) else {},part+'.')) if v is not None else None
-    out['units']={a:b for a,b in flatu(getattr(ev,'units',{})).items()}
+    out['units']={a:b for a,b in flatu(ev.units()).items()}
     out['notes']=[n[:140] for n in ev.notes]
     for lab,f in (('sludge_age',lambda:p.sludge_age(s)),('balance',lambda:p.mass_balance(s))):
         try:
