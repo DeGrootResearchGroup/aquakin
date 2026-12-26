@@ -62,6 +62,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.n2o import counted_n2o
 from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
@@ -288,8 +289,10 @@ class EvaluationSettings:
         methane at its value. With a ``ghg_price`` and a ``grid_factor`` it
         includes the charge on the carbon footprint.
     grid_factor : float, optional
-        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint of
-        the energy is reported.
+        Grid carbon intensity (kg CO₂e/kWh); with it the carbon footprint is
+        reported: the energy's, and that of the N₂O the tanks strip where their
+        ``Aeration`` strips it (``direct_n2o`` is ``None``, with a note, where
+        none is counted).
     do_saturation : float
         The dissolved-oxygen saturation of the aeration energy (g O₂/m³).
     roles : dict, optional
@@ -611,7 +614,7 @@ def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluati
     """The indices, when asked for, and the cost and carbon; the evaluation."""
     if settings.indices:
         run.ev.indices = _indices(run)
-    _money_and_carbon(run.ev, settings)
+    _money_and_carbon(run, settings)
     return run.ev
 
 
@@ -1117,16 +1120,30 @@ def _oci(ev: PlantEvaluation) -> float:
     )
 
 
-def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
+def _direct_n2o(run: _Run) -> float | None:
+    """The N₂O the plant's tanks strip (kg N₂O-N/d), ``None`` when none is counted."""
+    if not isinstance(run, _SolvedRun):
+        return None
+    aerated = run.ev.energy["aerated_tanks"]
+    emission, notes = counted_n2o(run.plant, run.solution, run.params, aerated)
+    run.ev.notes.extend(notes)
+    return emission
+
+
+def _money_and_carbon(run: _Run, settings: EvaluationSettings) -> None:
     """The operating cost (the energy, the dosed carbon and the sludge, less
-    the digester's methane) and the energy's carbon footprint, when asked for."""
+    the digester's methane) and the carbon footprint of the energy and of the N₂O
+    stripped, when asked for."""
+    ev = run.ev
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
         return
     sludge = ev.sludge.get("production", 0.0)
     if settings.grid_factor is not None:
-        ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
+        ev.carbon = carbon_footprint(
+            ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=_direct_n2o(run)
+        )
     if settings.cost_factors is not None:
         if settings.cost_factors.ghg_price and ev.carbon is None:
             ev.notes.append(

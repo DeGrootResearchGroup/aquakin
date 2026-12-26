@@ -101,6 +101,52 @@ def direct_n2o_emission(
     return per_time_unit * per_day_factor(plant)
 
 
+def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[str]]:
+    """The N₂O a footprint counts: what the solve stripped, and why any is left out.
+
+    Only a tank whose ``Aeration`` strips the gas counts, so the figure is N₂O that
+    left the water in the solve. A tank that makes N₂O and does not strip it kept
+    the gas in the water, and it is named rather than estimated.
+
+    Parameters
+    ----------
+    plant : Plant
+    solution : PlantSolution
+        A solution of ``plant``, split at an SBR's phase switches where it has them.
+    params : array-like
+        The plant parameter vector the solve used.
+    aerated : sequence of str
+        The tanks aerated at some time in ``solution``.
+
+    Returns
+    -------
+    emission : float or None
+        kg N₂O-N/d, ``None`` when no tank strips the gas.
+    notes : list of str
+        What is not counted, and why.
+    """
+    making = [
+        n for n in mixed_reactors(plant) if _N2O_SPECIES in plant.units[n].model.species_index
+    ]
+    if not making:
+        return None, [
+            f"carbon: direct N2O not counted: the model has no dissolved N2O "
+            f"(a species named {_N2O_SPECIES})"
+        ]
+    stripping = [n for n in making if _N2O_SPECIES in plant.units[n].stripped_gases]
+    held = [n for n in making if n in aerated and n not in stripping]
+    notes = []
+    if held:
+        notes.append(
+            f"carbon: direct N2O of {held} not counted: their Aeration does not strip it "
+            f"(stripped=); direct_n2o_emission estimates it"
+        )
+    if not stripping:
+        return None, notes or ["carbon: direct N2O not counted: no tank strips it"]
+    total = _solved_n2o_emission(plant, solution, params, stripping, _N2O_SPECIES)
+    return total * per_day_factor(plant), notes
+
+
 def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
     """Time-averaged N₂O-N (kg per plant time unit) the solve stripped from ``tanks``: minus each
     tank's in-solve transfer of ``n2o_species`` times its volume."""

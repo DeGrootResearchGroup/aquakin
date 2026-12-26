@@ -444,7 +444,8 @@ _FIELDS = {
     "grid_factor": (
         "number",
         "Grid carbon intensity",
-        "kg CO2e per kWh; with it the energy's carbon footprint is reported.",
+        "kg CO2e per kWh; with it the carbon footprint of the energy and of the N2O the "
+        "tanks strip is reported.",
         None,
     ),
     "aeration_system": (

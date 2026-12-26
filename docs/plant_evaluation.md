@@ -187,7 +187,7 @@ svg = to_svg(spec)
 With prices, the evaluation also gives the operating cost (the energy, the
 dosed carbon and the sludge at their prices, less the digester's methane at
 its value); with the grid's carbon intensity (kg CO₂e per kWh), the carbon
-footprint of the energy:
+footprint of the energy and of the N₂O the tanks strip:
 
 ```python
 settings = aquakin.EvaluationSettings(
@@ -201,6 +201,12 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 
 % invisible-code-block: python
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
+
+The N₂O counts where the model holds it (`SN2O`) and the tank's `Aeration` strips
+it (`stripped={"SN2O": 1.0}`), as kg N₂O-N/d in `ev.carbon.direct_n2o`; its CO₂
+equivalent is for the gas, 44/28 of that. Otherwise, as on this ASM1 plant,
+`direct_n2o` is `None`, and a note says why. N₂O that leaves dissolved in the
+effluent is not counted.
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
