@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import warnings
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
 from aquakin.plant import (
+    InfluentExpression,
+    InfluentSeries,
     Plant,
     PrimaryClarifier,
     UnitsError,
@@ -22,6 +26,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.takacs import TakacsClarifier
 from tests.helpers import cstr
+from tests.tracer_leaks import held_tracers
 
 
 def _tank_plant(model, time_unit, Q, volume=1000.0, **feed):
@@ -339,3 +344,51 @@ def test_digester_reaction_term_follows_the_clock():
     term_h = np.asarray(_reaction_terms_at(hours, 0.0, y0, params, ["digester"])["digester"])
     assert np.any(term_d != 0.0)
     np.testing.assert_allclose(term_h, term_d / 24.0, rtol=1e-12)
+
+
+# ----- a plant whose first solve is inside a trace (#1992) --------------------
+
+
+@pytest.mark.parametrize("pattern", [False, True], ids=["series", "expression"])
+def test_a_first_solve_inside_jit_leaves_no_traced_influent(asm1, pattern):
+    """The first solve puts the influents on the plant's clock, and the plant keeps
+    them. Inside ``jax.jit`` they used to be kept as values of that trace, so the
+    next solve failed."""
+
+    def plant():
+        p = Plant("tank", time_unit="h")
+        p.add_unit(cstr("tank", asm1))
+        feed = asm1.influent({"SS": 60.0, "SNH": 25.0}, Q=2000.0)
+        if pattern:
+            feed = InfluentExpression(asm1, Q="2000 + 0*t", composition={"SS": 60.0, "SNH": 25.0})
+        p.add_influent("feed", feed, to="tank")
+        return p
+
+    def ammonia(p, scale):
+        sol = p.solve(t_span=(0.0, 12.0), t_eval=jnp.array([12.0]))
+        return scale * sol.C_named("tank", "SNH")[-1]
+
+    traced = plant()
+    inside = jax.jit(lambda scale: ammonia(traced, scale))(1.0)
+    assert held_tracers(traced.influents) == []
+    expected = float(ammonia(plant(), 1.0))
+    assert float(inside) == pytest.approx(expected, rel=1e-9)
+    assert float(ammonia(traced, 1.0)) == pytest.approx(expected, rel=1e-9)
+
+
+def test_a_traced_feed_keeps_its_derivative_on_another_clock(asm1):
+    """A feed built from the value differentiated is converted within the trace:
+    the derivative of the ammonia by its flow is a central difference's."""
+
+    def ammonia(Q):
+        feed = InfluentSeries(model=asm1, t=jnp.array([0.0, 10.0]), Q=jnp.full(2, Q),
+                              C=jnp.tile(asm1.concentrations({"SNH": 25.0}), (2, 1)))
+        p = Plant("tank", time_unit="h")
+        p.add_unit(cstr("tank", asm1))
+        p.add_influent("feed", feed, to="tank")
+        sol = p.solve(t_span=(0.0, 12.0), t_eval=jnp.array([12.0]), rtol=1e-9, atol=1e-10)
+        return sol.C_named("tank", "SNH")[-1]
+
+    difference = (float(ammonia(2010.0)) - float(ammonia(1990.0))) / 20.0
+    assert abs(difference) > 1e-4
+    assert float(jax.grad(ammonia)(2000.0)) == pytest.approx(difference, rel=1e-4)
