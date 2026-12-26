@@ -68,6 +68,7 @@ from aquakin.core.nodes import (
 )
 from aquakin.core.param_expressions import ParamExpression
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.per_model import per_model
 from aquakin.utils.unit_convert import (
     _TO_BASE,
     CELSIUS_SPELLINGS,
@@ -137,6 +138,8 @@ class _Ctx:
     # What left a dimension undetermined (a leaf with no readable unit, a rate
     # function that declares no dimension), each named once, in the order met.
     unknown: list = field(default_factory=list)
+    # Each parameter read, by its namespaced name, with its dimension.
+    params: dict = field(default_factory=dict)
 
     def warn(self, location: str, detail: str) -> None:
         self.warnings.append(UnitWarning(self.reaction, location, detail))
@@ -150,7 +153,10 @@ def _param_dim(ctx: _Ctx, local_name: str) -> Dimension | None:
     """Resolve a (local) parameter name to its declared dimension, through
     :func:`~aquakin.core.context.resolve_param_key`."""
     key = resolve_param_key(local_name, ctx.reaction, ctx.param_dim)
-    return None if key is None else ctx.param_dim[key]
+    if key is None:
+        return None
+    ctx.params[key] = ctx.param_dim[key]
+    return ctx.params[key]
 
 
 def _additive_terms(node: ASTNode):
@@ -615,6 +621,64 @@ def _reaction_contexts(model) -> list[tuple[_Ctx, Dimension | None]]:
     return out
 
 
+def _inverse_times(dim: Dimension) -> set[str]:
+    """The time units ``dim`` is per: ``{"d"}`` for ``g/m3/d``."""
+    return {token for token, power in dim.tokens if token in TIME_TOKENS and power < 0}
+
+
+# Every solve asks, several times, and a large model takes 20 ms.
+# Read through :func:`~aquakin.core.per_model.per_model`.
+_CLOCKS: dict = {}
+
+
+def rate_clocks(model) -> tuple[frozenset[str], tuple[str, ...]]:
+    """The time units a model's rates are per, and the parameters that hide one.
+
+    Each reaction's rate gives its unit, worked out from what it reads, so a
+    parameter that is per time without being a rate constant (a light
+    half-saturation in ``umol/m2/s``, a diffusivity) cancels as it does in the
+    rate. A rate whose unit cannot be worked out gives those of its parameters, or
+    none when one of them cannot be read.
+
+    Parameters
+    ----------
+    model : CompiledModel
+
+    Returns
+    -------
+    clocks : frozenset of str
+        More than one when the rates disagree, none when no unit says.
+    unreadable : tuple of str
+        ``"k in 'per fortnight'"`` for each parameter whose declared unit cannot be
+        read, in a rate whose unit is therefore unknown: its clock may be another.
+    """
+    units = (model.species_units, model.parameter_units, model.condition_units)
+    declared = tuple(tuple(names.items()) for names in units)
+    known = per_model(_CLOCKS, model, dict)
+    if declared not in known:  # the first read, or a model whose units were edited
+        known.clear()
+        known[declared] = _find_rate_clocks(model)
+    return known[declared]
+
+
+def _find_rate_clocks(model) -> tuple[frozenset[str], tuple[str, ...]]:
+    """:func:`rate_clocks`, worked out."""
+    clocks: set[str] = set()
+    unreadable: dict[str, None] = {}
+    for ctx, root in _reaction_contexts(model):
+        found = set() if root is None else _inverse_times(root)
+        hidden = [
+            f"{name} in {model.parameter_units[name]!r}"
+            for name, dim in ctx.params.items()
+            if root is None and dim is None and model.parameter_units.get(name, "").strip()
+        ]
+        if len(found) != 1 and not hidden:
+            found = found.union(*(_inverse_times(d) for d in ctx.params.values() if d is not None))
+        clocks |= found
+        unreadable.update(dict.fromkeys(hidden))
+    return frozenset(clocks), tuple(unreadable)
+
+
 def _time_unit_finding(roots: dict) -> UnitWarning | None:
     """The cross-reaction time-unit check over ``{reaction: rate dimension}``.
 
@@ -626,9 +690,9 @@ def _time_unit_finding(roots: dict) -> UnitWarning | None:
     """
     inv_time = {}
     for name, root in roots.items():
-        inv = [k for k, v in root.as_dict().items() if k in TIME_TOKENS and v < 0]
+        inv = _inverse_times(root)
         if len(inv) == 1:
-            inv_time[name] = inv[0]
+            (inv_time[name],) = inv
     if len(set(inv_time.values())) <= 1:
         return None
     detail = (

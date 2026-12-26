@@ -100,6 +100,7 @@ aquakin/
 │   │   │                            #   the units that own a gas phase
 │   │   ├── methanogens.py           # a digester's methane producers (inferred from the
 │   │   │                            #   composition and stoichiometry) and whether they grow
+│   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations

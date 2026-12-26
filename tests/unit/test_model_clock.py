@@ -1,0 +1,116 @@
+"""A model's time unit is that of its rates, and what hides it is named."""
+
+import warnings
+import weakref
+
+import numpy as np
+import pytest
+
+import aquakin
+from aquakin.core.per_model import per_model
+from aquakin.plant import CSTRUnit, Plant
+
+LIGHT = """model: {{name: algae, version: "1.0", description: x}}
+species: [{{name: X, units: g/m3, default_concentration: 100.0, description: x}}]
+conditions: [{{name: I, units: "umol/m2/s", default: 200.0}}]
+parameters:
+  mu: {{value: 1.6, units: "{mu}"}}
+  KI: {{value: 100.0, units: "{KI}"}}
+reactions:
+  - {{name: growth, description: x, rate: "mu * monod({{I}}, KI) * [X]", stoichiometry: {{X: 1}}}}
+"""
+
+
+def _light(tmp_path, mu="1/d", KI="umol/m2/s"):
+    path = tmp_path / "algae.yaml"
+    path.write_text(LIGHT.format(mu=mu, KI=KI))
+    return aquakin.load_model_from_file(path)
+
+
+def _tank(model, clock):
+    plant = Plant("p", time_unit=clock)
+    plant.add_unit(CSTRUnit("tank", model, volume=100.0, input_port_names=["in"],
+                            conditions={"I": 200.0}))
+    plant.add_influent("feed", model.influent({"X": 0.0}, Q=50.0, units={"Q": "m3/d"}), to="tank.in")
+    return plant
+
+
+@pytest.mark.parametrize("KI", ["umol/m2/s", "umol/(m2*s)", "1/s", "m2/s"])
+def test_a_parameter_per_time_that_is_no_rate_constant_hides_no_clock(tmp_path, KI):
+    """The model said it had no time unit, so an hourly plant ran its rates 24
+    times too fast."""
+    model = _light(tmp_path, KI="umol/m2/s")
+    assert _light(tmp_path, KI=KI).time_unit == "d"
+    solution = _tank(model, "h").solve(t_span=(0.0, 24.0), t_eval=[24.0], rtol=1e-8, atol=1e-10)
+    # Washed out at 0.5/d and growing at 1.6 * 2/3 per day, for a day.
+    right = 100.0 * np.exp(1.6 * 200.0 / 300.0 - 0.5)
+    assert float(solution.state[-1, 0]) == pytest.approx(right, rel=1e-6)
+    assert not [i for i in _tank(model, "h").check_units().issues if "time unit" in i.detail]
+
+
+def test_a_rate_constant_whose_unit_cannot_be_read_is_named(tmp_path):
+    """The advice was to declare a unit, which was declared."""
+    model = _light(tmp_path, mu="per fortnight")
+    assert model.time_unit is None
+    (issue,) = [i for i in _tank(model, "d").check().unit_issues if "mu" in i.detail]
+    assert "the unit of mu in 'per fortnight' cannot be read" in issue.detail
+    assert "taken to be per the plant's time unit" in issue.detail
+    assert "declare" not in issue.detail
+
+
+def test_an_unreadable_rate_constant_beside_readable_ones_is_named(tmp_path):
+    """It was skipped without a word, and the other rate's clock taken for it."""
+    path = tmp_path / "two.yaml"
+    path.write_text(LIGHT.format(mu="1/d", KI="umol/m2/s").replace(
+        "reactions:", "  k: {value: 0.1, units: per fortnight}\nreactions:"
+    ) + '  - {name: decay, description: x, rate: "k * [X]", stoichiometry: {X: -1}}\n')
+    model = aquakin.load_model_from_file(path)
+    assert model.time_unit == "d"
+    (issue,) = [i for i in _tank(model, "h").check().unit_issues if "cannot be read" in i.detail]
+    assert "k in 'per fortnight'" in issue.detail
+    assert "taken to be per d, as its other rates are" in issue.detail
+
+
+def test_rates_on_two_clocks_are_told_so_and_not_to_declare_units(tmp_path):
+    path = tmp_path / "mixed.yaml"
+    path.write_text(LIGHT.format(mu="1/d", KI="umol/m2/s").replace(
+        "reactions:", "  k: {value: 0.1, units: 1/h}\nreactions:"
+    ) + '  - {name: decay, description: x, rate: "k * [X]", stoichiometry: {X: -1}}\n')
+    details = [i.detail for i in _tank(aquakin.load_model_from_file(path), "d").check_units().issues]
+    assert any("its rate constants are on different time units (d, h)" in d for d in details)
+    assert not any("declare units" in d for d in details)
+
+
+def test_a_model_without_units_is_told_to_declare_them(tmp_path):
+    issues = _tank(_light(tmp_path, mu="", KI=""), "d").check_units().issues
+    assert any("declare units: on its rate constants" in i.detail for i in issues)
+
+
+@pytest.mark.parametrize("units", ["deg C", "oC", "degF", "g/m3"])
+def test_a_temperature_in_an_unknown_unit_is_warned_of_at_load(tmp_path, units):
+    """arrhenius() read it in kelvin: at T = 20 the reaction stopped, unnoticed."""
+    path = tmp_path / "warm.yaml"
+    path.write_text(f"""model: {{name: warm, version: "1.0", description: x}}
+species: [{{name: A, units: g/m3, default_concentration: 1.0, description: x}}]
+conditions: [{{name: T, units: "{units}", default: 20.0}}]
+parameters: {{A0: {{value: 8.0e+8, units: 1/d}}, Ea: {{value: 50000.0, units: J/mol}}}}
+reactions:
+  - {{name: r, description: x, rate: "arrhenius(A0, Ea) * [A]", stoichiometry: {{A: -1}}}}
+""")
+    with pytest.warns(UserWarning, match=f"'{units}', which is not a temperature.*Write 'units: K'"):
+        aquakin.load_model_from_file(path)
+
+
+def test_what_is_kept_per_model_is_built_once_and_dropped_with_it(tmp_path):
+    store, built = {}, []
+    model = _light(tmp_path)
+    for _ in range(2):
+        assert per_model(store, model, lambda: built.append(1) or len(built)) == 1
+    alive = weakref.ref(model)
+    del model
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        import gc
+
+        gc.collect()
+    assert alive() is None and store == {}

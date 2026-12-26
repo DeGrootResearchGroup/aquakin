@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 
 from aquakin.plant.units import AssumedUnits, UnitsAdvisoryUnit, unit_model
 from aquakin.utils.unit_convert import temperature_scale
-from aquakin.utils.units import units_match
+from aquakin.utils.units import rate_clocks, units_match
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -138,18 +138,34 @@ def time_unit_errors(plant: Plant) -> list:
     ]
 
 
-def _model_time_warnings(model_units: dict) -> list:
-    return [
-        PlantUnitIssue(
-            "warning",
-            f"model '{name}'",
-            "its time unit cannot be inferred from its parameter units, so its "
-            "rates are taken to be per the plant's time unit; declare units: on "
-            "its rate constants.",
-        )
-        for name, u in model_units.items()
-        if u is None
-    ]
+def _model_time_warnings(plant: Plant) -> list:
+    """What keeps a kinetic model's time unit from being known, or from being
+    known for every rate."""
+    issues = []
+    for net in plant._ordered_models():
+        clocks, unreadable = rate_clocks(net)
+        if unreadable:
+            taken = "the plant's time unit"
+            if len(clocks) == 1:
+                taken = f"{next(iter(clocks))}, as its other rates are"
+            detail = (
+                f"the unit of {', '.join(unreadable)} cannot be read, so the rates that use it "
+                f"are taken to be per {taken}; write the unit another way, such as '1/d'."
+            )
+        elif len(clocks) > 1:
+            detail = (
+                f"its rate constants are on different time units ({', '.join(sorted(clocks))}), so "
+                "its rates are taken to be per the plant's time unit; write them all on one."
+            )
+        elif not clocks:
+            detail = (
+                "its time unit cannot be inferred from its parameter units, so its rates are "
+                "taken to be per the plant's time unit; declare units: on its rate constants."
+            )
+        else:
+            continue
+        issues.append(PlantUnitIssue("warning", f"model '{net.name}'", detail))
+    return issues
 
 
 def _model_temperature_warnings(plant: Plant) -> list:
@@ -255,10 +271,9 @@ def check_plant_units(plant: Plant, *, include_models: bool = True) -> PlantUnit
     >>> report = plant.check_units()
     >>> print(report.summary())
     """
-    model_units = _model_time_units(plant)
     plant_time = plant.time_unit
     issues = time_unit_errors(plant)
-    issues += _model_time_warnings(model_units)
+    issues += _model_time_warnings(plant)
     issues += _model_temperature_warnings(plant)
     issues += _unit_species_issues(plant)
     issues += _unit_advisories(plant)
