@@ -350,9 +350,9 @@ class PlantEvaluation:
     oxygen : dict
         ``transferred``: the oxygen aeration transfers into the plant's tanks
         (kg O₂/d), and ``by_tank``, the same for each aerated tank
-        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Empty
-        for a plant with no aerated tank; a note names an aerated tank that is
-        left out.
+        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Zero
+        for a plant that aerates no tank; a note names an aerated tank that is
+        left out, and the dict is empty when they all are.
     sludge : dict
         ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
         plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
@@ -986,7 +986,9 @@ def _oxygen(run: _SolvedRun) -> dict:
     rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
     run.ev.notes.extend(notes)
     by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
-    return {"transferred": sum(by_tank.values()), "by_tank": by_tank} if by_tank else {}
+    if notes and not by_tank:  # every aerated tank was left out, so the total is not known
+        return {}
+    return {"transferred": sum(by_tank.values(), 0.0), "by_tank": by_tank}
 
 
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:

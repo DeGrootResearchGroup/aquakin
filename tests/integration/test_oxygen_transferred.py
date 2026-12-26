@@ -196,10 +196,14 @@ species:
         "oxygen 'SO'"]
 
 
-def test_a_plant_without_aeration_reports_no_oxygen(asm1):
-    plant = tanks(asm1, [None])
+@pytest.mark.parametrize("aeration", [None, Aeration(kla=0.0)])
+def test_a_plant_that_aerates_nothing_transfers_zero(asm1, aeration):
+    """Zero, as its aeration energy is: a scenario that turns the air off compares."""
+    plant = tanks(asm1, [aeration])
     ev = plant.evaluate(plant.solve(t_span=(0.0, 0.1), t_eval=jnp.linspace(0.0, 0.1, 3)))
-    assert ev.oxygen == {} and "oxygen" not in ev.units()
+    assert ev.oxygen == {"transferred": 0.0, "by_tank": {}}
+    assert ev.energy["aeration"] == 0.0
+    assert evaluation_figures(ev)[0]["oxygen.transferred"] == 0.0
 
 
 def test_a_study_lists_the_plants_figure_with_its_unit(asm1):
