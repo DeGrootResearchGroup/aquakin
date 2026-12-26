@@ -352,16 +352,54 @@ def compile_composition_table(
     )
 
 
-def warn_undeclared_nitrogen_forms(declared: DeclaredComposition, params) -> None:
-    """Warn of the species that look like oxidized nitrogen but say nothing of it.
+#: Species names that aquakin 0.6.0 knew, before a model file declared what its
+#: species are: the oxidized nitrogen and the nitrogen gases of a nitrogen
+#: measurement or balance, and the gases left out of a measured COD.
+#: They only word the load warning for an older file: nothing classifies by name.
+OXIDIZED_NITROGEN_NAMES = frozenset(
+    ("SNO", "SNO2", "SNO3", "SNOX", "S_NO", "S_NO3", "S_NOX"),
+)
+NITROGEN_GAS_NAMES = frozenset(("SN2", "SN2O", "S_N2", "N2"))
+COD_GAS_NAMES = frozenset(("S_h2", "S_ch4", "SH2", "SCH4"))
 
-    A species that carries nitrogen and a negative COD at ``params`` is an
-    electron acceptor: nitrate, nitrite or a nitrogen gas. A nitrogen
-    measurement reads a species' ``nitrogen_form`` to tell those from Kjeldahl
-    nitrogen, and counts one that declares none in TKN.
+
+def nitrogen_form_by_name(name: str, species) -> str | None:
+    """The ``nitrogen_form`` that aquakin 0.6.0 took from a species' name.
+
+    ``SNO`` is nitrate, but nitric oxide in a model that names nitrate
+    ``SNO3`` (and ``S_NO`` likewise beside ``S_NO3``).
 
     Parameters
     ----------
+    name : str
+        The species.
+    species : collection of str
+        Every species of its model.
+
+    Returns
+    -------
+    str or None
+        ``"oxidized"``, ``"gas"``, or ``None`` for a name it did not know.
+    """
+    if name in NITROGEN_GAS_NAMES or (name in ("SNO", "S_NO") and f"{name}3" in species):
+        return "gas"
+    return "oxidized" if name in OXIDIZED_NITROGEN_NAMES else None
+
+
+def warn_undeclared_forms(species, declared: DeclaredComposition, params) -> None:
+    """Warn of the species that look like nitrate or a dissolved gas but do not say so.
+
+    A measurement and a nitrogen balance read what a species is from its
+    ``nitrogen_form`` and ``dissolved_gas``, and count one that declares neither
+    as Kjeldahl nitrogen and as measured COD. Two things give one away: nitrogen
+    with a negative COD at ``params``, as an electron acceptor carries (nitrate,
+    nitrite, a nitrogen gas); or a name that aquakin 0.6.0 knew, when a file
+    could not declare either.
+
+    Parameters
+    ----------
+    species : list of SpeciesSpec
+        The model's species.
     declared : DeclaredComposition
     params : array-like
         The model's parameter vector (its defaults, at load).
@@ -369,22 +407,42 @@ def warn_undeclared_nitrogen_forms(declared: DeclaredComposition, params) -> Non
     Warns
     -----
     UserWarning
-        Naming the species and the three forms it can declare.
+        Naming the species and what each can declare.
     """
     table = declared.evaluate(params)
-    undeclared = sorted(
-        sp
-        for sp, content in table.items()
-        if content.get("N", 0.0) != 0.0
-        and content.get("COD", 0.0) < 0.0
-        and sp not in declared.nitrogen_forms
-    )
-    if undeclared:
-        warnings.warn(
-            f"species {undeclared} carry nitrogen and a negative COD, as oxidized nitrogen "
+    acceptors, by_name, gases = [], [], []
+    for sp in species:
+        content = table.get(sp.name, {})
+        nitrogen, cod = content.get("N", 0.0), content.get("COD", 0.0)
+        if sp.phase == "gas":
+            continue  # a headspace state is in no measurement of the liquid
+        if nitrogen != 0.0 and sp.nitrogen_form is None:
+            form = nitrogen_form_by_name(sp.name, table)
+            if cod < 0.0:
+                acceptors.append(sp.name)
+            elif form is not None:
+                by_name.append(f"{sp.name} (`nitrogen_form: {form}`)")
+        if cod != 0.0 and sp.name in COD_GAS_NAMES and "dissolved_gas" not in sp.model_fields_set:
+            gases.append(sp.name)
+    said = []
+    if acceptors:
+        said.append(
+            f"species {sorted(acceptors)} carry nitrogen and a negative COD, as oxidized nitrogen "
             "does, but declare no nitrogen_form, so TKN counts them as Kjeldahl nitrogen. "
             "Give each `nitrogen_form: oxidized` (nitrate, nitrite), `gas` (dissolved N2, "
-            "N2O, NO) or `kjeldahl` (Kjeldahl nitrogen, such as hydroxylamine).",
-            UserWarning,
-            stacklevel=2,
+            "N2O, NO) or `kjeldahl` (Kjeldahl nitrogen, such as hydroxylamine)."
         )
+    if by_name:
+        said.append(
+            "aquakin 0.6.0 knew these species as oxidized nitrogen or a nitrogen gas by their "
+            "names; they declare no nitrogen_form, so TKN now counts them as Kjeldahl nitrogen. "
+            f"Give each the form it had: {', '.join(by_name)}; or `nitrogen_form: kjeldahl`."
+        )
+    if gases:
+        said.append(
+            f"aquakin 0.6.0 knew species {sorted(gases)} as dissolved gases by their names and "
+            "left them out of a measured COD, which now counts them. Give each "
+            "`dissolved_gas: true`, or `dissolved_gas: false` if it is no gas."
+        )
+    if said:
+        warnings.warn(" Also, ".join(said), UserWarning, stacklevel=2)
