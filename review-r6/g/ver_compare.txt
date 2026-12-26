@@ -1,0 +1,60 @@
+('asm1', 'setpoint') same  
+('asm1', 'mbr') [('XS', np.float64(0.018), np.float64(12.594)), ('XB_H', np.float64(1.4237), np.float64(607.3456)), ('XB_A', np.float64(0.2377), np.float64(99.1423)), ('XP', np.float64(0.1591), np.float64(62.0748))]  
+('asm1', 'ifas') [('SNO', np.float64(2.454), np.float64(6.7321)), ('SO', np.float64(3.1409), np.float64(4.6582)), ('SNH', np.float64(0.0503), np.float64(0.0388)), ('SALK', np.float64(3.4712), np.float64(3.1648))]  
+('asm1', 'sbr') [('XB_H', np.float64(0.0004), np.float64(0.0006)), ('XS', np.float64(0.0001), np.float64(0.0002))]  
+('asm1', 'takacs') same  
+('asm1', 'primary') same  
+('asmn_n2o', 'setpoint') [('SN2', np.float64(0.0564), np.float64(0.0083)), ('SNH', np.float64(0.1554), np.float64(2.6559)), ('SNH2OH', np.float64(0.0733), np.float64(0.0391)), ('SS', np.float64(4.2724), np.float64(2.5282))]  
+('asmn_n2o', 'mbr') [('XS', np.float64(0.0921), np.float64(59.4396)), ('XB_H', np.float64(1.3797), np.float64(578.3088)), ('XB_AOB', np.float64(0.1165), np.float64(48.698)), ('XP', np.float64(0.1448), np.float64(57.6093))]  
+('asmn_n2o', 'ifas') [('SN2', np.float64(4.5257), np.float64(0.6637)), ('SNH', np.float64(0.1313), np.float64(2.1279)), ('SS', np.float64(3.9687), np.float64(2.3859)), ('SNO2', np.float64(0.0345), np.float64(0.0181))]  
+('asmn_n2o', 'sbr') [('SS', np.float64(8.0756), np.float64(2.2365)), ('SNH', np.float64(0.1952), np.float64(3.7511)), ('SNH2OH', np.float64(0.0175), np.float64(0.0492)), ('SN2', np.float64(12.2738), np.float64(8.3184))]  
+('asmn_n2o', 'takacs') same  
+('asmn_n2o', 'primary') same  
+('asm2d', 'setpoint') same  
+('asm2d', 'mbr') [('SPO4', np.float64(27.3172), np.float64(9.6788)), ('SN2', np.float64(19.5339), np.float64(8.3013)), ('XPAO', np.float64(1.9817), np.float64(845.1991)), ('XPP', np.float64(0.5731), np.float64(246.2873))]  
+('asm2d', 'ifas') [('SPO4', np.float64(13.3483), np.float64(10.9973)), ('SN2', np.float64(10.5222), np.float64(9.0746)), ('SO2', np.float64(2.659), np.float64(3.0681)), ('SNO3', np.float64(13.5379), np.float64(13.8751))]  
+('asm2d', 'sbr') [('XTSS', np.float64(0.0025), np.float64(0.0039)), ('XI', np.float64(0.001), np.float64(0.0015)), ('XH', np.float64(0.0008), np.float64(0.0013)), ('XPAO', np.float64(0.0005), np.float64(0.0008))]  
+('asm2d', 'takacs') same  
+('asm2d', 'primary') same  
+('asm2d_chemp', 'setpoint') no 0.6.0 run ok
+('asm2d_chemp', 'mbr') no 0.6.0 run ok
+('asm2d_chemp', 'ifas') no 0.6.0 run ok
+('asm2d_chemp', 'sbr') no 0.6.0 run ok
+('asm2d_chemp', 'takacs') no 0.6.0 run ok
+('asm2d_chemp', 'primary') no 0.6.0 run ok
+('asm2d_tud', 'setpoint') [('SPO', np.float64(0.0529), np.float64(0.0008)), ('SNH', np.float64(0.095), np.float64(5.4227)), ('SF', np.float64(0.4098), np.float64(8.9794)), ('SA', np.float64(0.0122), np.float64(0.2817))]  
+('asm2d_tud', 'mbr') [('SPO', np.float64(0.0354), np.float64(0.0007)), ('SN2', np.float64(19.3313), np.float64(7.4797)), ('XPHA', np.float64(0.0039), np.float64(12.962)), ('XGLY', np.float64(0.4482), np.float64(200.5184))]  
+('asm2d_tud', 'ifas') [('SPO', np.float64(0.0496), np.float64(0.0007)), ('SNH', np.float64(0.0806), np.float64(5.4811)), ('SF', np.float64(0.4384), np.float64(14.1203)), ('SA', np.float64(0.0162), np.float64(0.3614))]  
+('asm2d_tud', 'sbr') [('SPO', np.float64(65.7183), np.float64(86.0352)), ('XTSS', np.float64(0.0027), np.float64(0.0043)), ('XI', np.float64(0.001), np.float64(0.0016)), ('XH', np.float64(0.0008), np.float64(0.0013))]  
+('asm2d_tud', 'takacs') same  
+('asm2d_tud', 'primary') same  
+('asm3', 'setpoint') same  
+('asm3', 'mbr') [('SN2', np.float64(3.684), np.float64(1.651)), ('XS', np.float64(0.1585), np.float64(92.7622)), ('XSS', np.float64(1.6751), np.float64(715.5954)), ('XH', np.float64(1.2137), np.float64(504.1466))]  
+('asm3', 'ifas') [('SN2', np.float64(11.1639), np.float64(2.0335)), ('SNOX', np.float64(12.6037), np.float64(18.7003)), ('SO2', np.float64(2.9712), np.float64(4.2489)), ('SNH4', np.float64(0.1005), np.float64(0.112))]  
+('asm3', 'sbr') [('XSS', np.float64(0.0005), np.float64(0.0008)), ('XH', np.float64(0.0004), np.float64(0.0006))]  
+('asm3', 'takacs') same  
+('asm3', 'primary') same  
+('asm3_2step', 'setpoint') no 0.6.0 run ok
+('asm3_2step', 'mbr') no 0.6.0 run ok
+('asm3_2step', 'ifas') no 0.6.0 run ok
+('asm3_2step', 'sbr') no 0.6.0 run ok
+('asm3_2step', 'takacs') no 0.6.0 run ok
+('asm3_2step', 'primary') no 0.6.0 run ok
+('asm3_2step_n2o', 'setpoint') same  
+('asm3_2step_n2o', 'mbr') [('SN2', np.float64(0.7651), np.float64(0.1752)), ('XS', np.float64(0.0223), np.float64(18.4894)), ('XSS', np.float64(2.1308), np.float64(910.5508)), ('XH', np.float64(2.2484), np.float64(956.9586))]  
+('asm3_2step_n2o', 'ifas') [('SN2', np.float64(5.115), np.float64(0.252)), ('SN2O', np.float64(0.0055), np.float64(0.0013)), ('SO2', np.float64(2.4017), np.float64(3.6723)), ('SNH4', np.float64(2.3368), np.float64(1.8473))]  
+('asm3_2step_n2o', 'sbr') [('XH', np.float64(0.0007), np.float64(0.0012)), ('XSS', np.float64(0.0007), np.float64(0.0011))]  
+('asm3_2step_n2o', 'takacs') same  
+('asm3_2step_n2o', 'primary') same  
+('asm3_biop', 'setpoint') [('SPO4', np.float64(0.3559), np.float64(0.6533)), ('XPHA', np.float64(4.1263), np.float64(3.3583)), ('SNO', np.float64(17.8616), np.float64(18.5719)), ('SNH4', np.float64(0.1513), np.float64(0.1551))]  
+('asm3_biop', 'mbr') [('SN2', np.float64(30.0444), np.float64(12.4901)), ('XS', np.float64(0.0177), np.float64(14.6867)), ('XTSS', np.float64(9.9651), np.float64(4144.5579)), ('XI', np.float64(3.7105), np.float64(1542.9134))]  
+('asm3_biop', 'ifas') [('SPO4', np.float64(0.4782), np.float64(0.719)), ('SNO', np.float64(9.5287), np.float64(12.8124)), ('SN2', np.float64(17.9678), np.float64(14.7474)), ('XPHA', np.float64(3.9828), np.float64(3.3666))]  
+('asm3_biop', 'sbr') [('SNH4', np.float64(0.7727), np.float64(1.0025)), ('XTSS', np.float64(0.003), np.float64(0.0049)), ('XI', np.float64(0.0011), np.float64(0.0017)), ('XH', np.float64(0.001), np.float64(0.0017))]  
+('asm3_biop', 'takacs') same  
+('asm3_biop', 'primary') same  
+('wats_sewer', 'setpoint') [('S_B', np.float64(0.2487), np.float64(0.1813)), ('S_VFA', np.float64(0.0547), np.float64(0.04)), ('X_BH', np.float64(117.7819), np.float64(116.6311)), ('S_CO2', np.float64(53.3095), np.float64(53.5924))]  
+('wats_sewer', 'mbr') [('X_S1', np.float64(0.0957), np.float64(51.9633)), ('X_BH', np.float64(0.2739), np.float64(115.9922)), ('X_S2', np.float64(0.1986), np.float64(84.8496)), ('X_I', np.float64(0.0481), np.float64(20.0))]  
+('wats_sewer', 'ifas') [('S_B', np.float64(0.2289), np.float64(0.1395)), ('S_VFA', np.float64(0.0481), np.float64(0.0302)), ('S_O', np.float64(2.8511), np.float64(4.8987)), ('S_CO2', np.float64(76.0503), np.float64(55.1422))]  
+('wats_sewer', 'sbr') [('S_B', np.float64(1.666), np.float64(0.8679)), ('S_VFA', np.float64(8.3142), np.float64(9.2945)), ('sumS', np.float64(3.7443), np.float64(3.8134)), ('S_CO2', np.float64(46.6085), np.float64(47.1197))]  
+('wats_sewer', 'takacs') same  
+('wats_sewer', 'primary') same  
