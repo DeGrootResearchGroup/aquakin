@@ -419,7 +419,9 @@ print(eff.units_named("SNH"), eff_table.shape)
   tanks. They take `units=` to return species in another unit, as a reactor
   solution does ([Reading results](getting_started.md#reading-results)).
   `final_named` returns plain floats; inside a function you differentiate, use
-  `C_named(unit, species)[-1]`.
+  `C_named(unit, species)[-1]`. For another unit with a model, such as the
+  layered clarifier, `to_dataframe` and `to_csv` head each column with the state
+  it holds (`layer1.TSS`), and take no `units=`.
 - **Streams.** `sol.stream(endpoint)`, the same as `plant.stream(sol,
   endpoint)`, gives a stream's flow `Q` (m³ per plant time unit), its
   concentrations, and its temperature `T` (`None` when it carries none), with

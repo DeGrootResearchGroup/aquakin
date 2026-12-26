@@ -144,6 +144,7 @@ def _fake_plant(net):
         units={"tank": kinetic, "mixer": passive},
         _state_layout={"tank": (0, 2), "mixer": (2, 1)},
         time_unit="d",
+        _is_concentration_unit=lambda unit: unit is kinetic,
     )
 
 
