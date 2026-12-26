@@ -34,6 +34,7 @@ import jax
 import numpy as np
 
 from aquakin.plant._constants import per_day
+from aquakin.plant.derived import settings, snapshot
 from aquakin.plant.units import PlantTimeUnitAware
 
 #: The field metadata key: ``(value per day, power of time in its unit)``.
@@ -160,6 +161,34 @@ def with_clock_defaults(obj, time_unit: str | None):
     """
     changes = _unfilled(obj, time_unit)
     return dataclasses.replace(obj, **changes) if changes else obj
+
+
+def without_clock_defaults(obj):
+    """``obj`` with each per-day default a plant filled in unset again: the
+    setting as the user gave it, the same on every clock.
+
+    Parameters
+    ----------
+    obj : dataclass instance
+        A setting (:func:`with_clock_defaults`).
+
+    Returns
+    -------
+    dataclass instance
+        A copy with those fields ``None``, or ``obj`` itself when it has none.
+    """
+    filled = [
+        f.name for f in _per_day_fields(obj) if isinstance(getattr(obj, f.name), FilledDefault)
+    ]
+    return dataclasses.replace(obj, **dict.fromkeys(filled)) if filled else obj
+
+
+def setting_record(value) -> object:
+    """The :func:`~aquakin.plant.derived.snapshot` of a setting, a per-day default a
+    plant filled in counted as unset, so filling one in is not an edit."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type) and _per_day_fields(value):
+        return type(value), snapshot(settings(without_clock_defaults(value)))
+    return snapshot(value)
 
 
 def fill_mapping(cls, mapping: dict, time_unit: str | None) -> dict:

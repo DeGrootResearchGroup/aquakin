@@ -10,27 +10,83 @@ unit (:func:`spec_endpoint`, :func:`is_internal`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import weakref
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from aquakin.plant.clock_defaults import setting_record
+from aquakin.plant.derived import detach, settings
 from aquakin.plant.errors import UnknownPortError, WiringError, check_name
-from aquakin.plant.units import GroupLayout, UnitGroup
+from aquakin.plant.units import GroupLayout, ReadBackUnitGroup, UnitGroup
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Connection, Plant
 
 
-@dataclass(frozen=True)
+def _records(group: UnitGroup) -> dict[str, object]:
+    """Each setting of ``group`` in the form edits are compared in."""
+    return {name: setting_record(value) for name, value in settings(group).items()}
+
+
+@dataclass(frozen=True, eq=False)
 class PlacedGroup:
-    """A group added to a plant, with the layout it added."""
+    """A group added to a plant, with the layout it added.
+
+    ``group`` is a copy made when it was added: the plant runs the members, so
+    what is done to the caller's own object (``given``) later is no part of it.
+    A sweep changes that object, or a dict it was given, between plants, and the
+    change is in the plant built next: ``taken`` holds what a later plant was
+    built with, and ``values`` the setting objects to know a shared dict by.
+    """
 
     group: UnitGroup
     layout: GroupLayout
+    given: UnitGroup
+    values: dict[str, object]
+    taken: dict[str, object]
+
+    @classmethod
+    def of(cls, group: UnitGroup, layout: GroupLayout) -> PlacedGroup:
+        """``group`` as it is now, told to the groups added earlier."""
+        placed = cls(detach(group), layout, group, settings(group), {})
+        records = _records(group)
+        for earlier in list(_PLACED):
+            earlier.taken.update({k: r for k, r in records.items() if earlier.shares(placed, k)})
+        _PLACED.add(placed)
+        return placed
+
+    def shares(self, later: PlacedGroup, name: str) -> bool:
+        """Whether ``later`` was added with this group's object, or with the dict or
+        list this group still holds as its setting ``name``."""
+        if self.given is later.given:
+            return True
+        value = self.values.get(name)
+        return (
+            isinstance(value, (dict, list))
+            and value is later.values.get(name)
+            and value is settings(self.given).get(name)
+        )
+
+    def on_its_own(self) -> PlacedGroup:
+        """The same group with no tie to the caller's object, for a solution's plant."""
+        return replace(self, given=self.group)
+
+    def edited(self) -> list[str]:
+        """The settings of the caller's object changed since it was added, but for
+        those a plant built later has taken."""
+        if self.given is self.group:
+            return []
+        here, now = _records(self.group), _records(self.given)
+        return [k for k in here if now[k] != here[k] and now[k] != self.taken.get(k, here[k])]
 
     @property
     def members(self) -> tuple[str, ...]:
         """The names of the member units."""
         return tuple(u.name for u in self.layout.units)
+
+
+#: The groups on the plants now alive (a solution's copy of its plant has none).
+_PLACED: weakref.WeakSet[PlacedGroup] = weakref.WeakSet()
 
 
 def add_unit_group(plant: Plant, group: UnitGroup) -> None:
@@ -64,7 +120,7 @@ def add_unit_group(plant: Plant, group: UnitGroup) -> None:
         plant.add_unit(unit)
     for source, dest in layout.connections:
         plant.connect(source, dest)
-    plant._unit_groups[group.name] = PlacedGroup(group, layout)
+    plant._unit_groups[group.name] = PlacedGroup.of(group, layout)
 
 
 def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
@@ -102,6 +158,46 @@ def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
             f"Unit '{name}' has no {role} port '{port}'; available: {list(ports)}."
         )
     return ports[port]
+
+
+def refuse_lost_group_edits(plant: Plant) -> None:
+    """Refuse an edit of a group's own object made after it was added.
+
+    The plant solves and saves the member units, which such an edit
+    (``tank.internal_recycle = 20000.0``) does not reach. One that says what the
+    members already hold is let through.
+
+    Raises
+    ------
+    WiringError
+        Naming the group, the settings edited and the units to edit instead.
+    """
+    for name, placed in plant._unit_groups.items():
+        edited = placed.edited()
+        if not edited:
+            continue
+        now, _ = group_as_solved(plant, name)
+        if all(
+            setting_record(getattr(now, k)) == setting_record(getattr(placed.given, k))
+            for k in edited
+        ):
+            continue
+        raise WiringError(
+            f"'{name}' was changed after it was added to the plant ({', '.join(edited)}), which "
+            f"solves and saves the units it was added as: {', '.join(placed.members)}. Change "
+            f"those (plant.units['{placed.members[0]}']) and undo the change of '{name}', or build "
+            "the plant with the changed tank. To prepare another plant, give it a tank (and a conditions dict) of its own."
+        )
+
+
+def group_as_solved(plant: Plant, name: str) -> tuple[UnitGroup, list[str]]:
+    """The group ``name`` as the plant solves it, read back from its member
+    units (:class:`~aquakin.plant.units.ReadBackUnitGroup`), and each
+    ``"<member>.<setting>"`` it cannot say; a group of another kind as it was added."""
+    group = plant._unit_groups[name].group
+    if not isinstance(group, ReadBackUnitGroup):
+        return group, []
+    return group.read_back(plant.units)
 
 
 def group_of(plant: Plant) -> dict[str, str]:

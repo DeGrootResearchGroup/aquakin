@@ -182,6 +182,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_clock_inputs",
             "_colored",
             "_copied_from",
+            "_derived_settings",
             "_derived_units",
             "_influents_added",
             "_influents_put",
@@ -199,6 +200,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # they were added, which fixes the derived controllers' parameter blocks.
     "plant/control_loops.py": frozenset(
         {
+            "_derived_settings",
             "_derived_units",
             "_insertion_order",
             "_parse_endpoint",
@@ -215,7 +217,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parameter_defaults",
             "_parse_endpoint",
             "_solve_cache",
-            "_unit_groups",
         }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before
