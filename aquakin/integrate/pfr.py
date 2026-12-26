@@ -31,6 +31,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     interpolated_conditions,
+    names_moved_settings,
     solve_status,
     state_scaled_atol,
 )
@@ -109,6 +110,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
         reverse-mode differentiation of a stiff model.
     """
 
+    @names_moved_settings
     def __init__(
         self,
         model: CompiledModel,
