@@ -27,12 +27,13 @@ if "--closed" in sys.argv:
 def case(seed):
     g = np.random.default_rng(seed)
     truth = np.array([.5, .3, .1]) * g.uniform(.7, 1.3, 3)
-    free = list(g.permutation(["f", "k1", "k2"])[:g.integers(1, 4)])
+    free = list(map(str, g.permutation(["f", "k1", "k2"]))) 
+    free = list(free[:g.integers(1, 4)])
     tr = {n: str(g.choice(["none", "positive_log"] + (["logit"] if n == "f" else []))) for n in free}
     nb = int(g.integers(1, 4))
     loss = str(g.choice(["mse", "wmse", "nll", "nll", "est"]))
     obsmode = str(g.choice(["species", "fn", "tfn", "units"]))
-    sp = list(g.permutation(["A", "B", "D"])[:g.integers(1, 4)]) if obsmode in ("species", "units") else None
+    sp = list(map(str, g.permutation(["A", "B", "D"])))[:g.integers(1, 4)] if obsmode in ("species", "units") else None
     if set(free) - {"k1"} and sp == ["A"]: sp = ["A", "B"]
     tu = g.choice([None, "h", "d"]); tf = 24. if tu == "h" else 1.
     def meas(C, p, tuser):
@@ -46,7 +47,7 @@ def case(seed):
     C0, T, Y, S = [], [], [], []
     ic = None
     if g.random() < .4:
-        ic = dict(species=list(g.permutation(["A", "B"])[:g.integers(1, 3)]))
+        ic = dict(species=list(map(str, g.permutation(["A", "B"])))[:g.integers(1, 3)])
         if len(ic["species"]) == 2 and g.random() < .5: ic["fixed_total"] = True
         if g.random() < .5: ic["prior_log_std"] = float(g.uniform(.05, .5))
         if not ic.get("fixed_total") and g.random() < .5: ic["bounds"] = {ic["species"][0]: (.5, 9.)}
@@ -198,7 +199,27 @@ def case(seed):
                 v = res.params_named[nn]; jac = {"none": 1, "positive_log": v, "logit": v*(1-v)}[tr[nn]]
                 right = jac*np.sqrt(cov[list(kk).index(i), list(kk).index(i)])
                 if not abs(got/right-1) < 5e-3: out.append(f"STD {nn} got {got} right {right}")
+    if "--save" in sys.argv: out += roundtrip(res)
     return desc, out
+def cmp(a, b, path):
+    if a is None or b is None: return [] if a is None and b is None else [f"{path}: {a} vs {b}"]
+    if isinstance(a, dict): return [f"{path} keys {list(a)} {list(b)}"] if list(a) != list(b) else sum((cmp(a[k], b[k], f"{path}.{k}") for k in a), [])
+    if isinstance(a, (list, tuple)): return [f"{path} len"] if len(a) != len(b) else sum((cmp(x, y, f"{path}[{i}]") for i, (x, y) in enumerate(zip(a, b))), [])
+    if isinstance(a, (str, bool)): return [] if a == b else [f"{path}: {a} vs {b}"]
+    x, y = np.asarray(a, float), np.asarray(b, float)
+    return [] if x.shape == y.shape and np.array_equal(x, y, equal_nan=True) else [f"{path}: {a} vs {b}"]
+def roundtrip(res):
+    import dataclasses
+    d = tempfile.mkdtemp(); res.save(d+"/a"); l = aquakin.load_calibration(d+"/a"); l.save(d+"/b"); l2 = aquakin.load_calibration(d+"/b"); o = []
+    for q, w in ((l, "load"), (l2, "reload")):
+        for fl in dataclasses.fields(res):
+            if fl.name in ("_fit_record", "_model_record", "_noise_information"): continue
+            o += cmp(getattr(res, fl.name), getattr(q, fl.name), w+"."+fl.name)
+        if res.degrees_of_freedom: o += cmp(res.intervals(), q.intervals(), w+".intervals")
+        if res.posterior_cov is not None and np.any(np.diag(np.asarray(res.posterior_cov)) > 0): o += cmp(res.posterior_draws(m, 20), q.posterior_draws(m, 20), w+".draws")
+    if res.log_likelihood is not None:
+        c = aquakin.compare_models({"a": res, "b": l}); o += cmp(c.values["a"], c.values["b"], "compare")
+    return o
 if __name__ == "__main__":
     bad = 0
     for s in range(int(sys.argv[1]), int(sys.argv[2])):

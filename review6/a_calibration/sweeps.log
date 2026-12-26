@@ -1,0 +1,47 @@
+fit 1 done 200 bad 0 1s
+fit 1 done 201 bad 0 1s
+fit 0 done 202 bad 0 0s
+fit 1 done 203 bad 0 2s
+fit 1 done 204 bad 0 1s
+fit 1 done 205 bad 0 1s
+fit 1 done 206 bad 0 1s
+fit 1 done 207 bad 0 1s
+fit 2 {'seed': 208, 'free': ['f', 'k1', 'k2'], 'tr': {'f': 'logit', 'k1': 'positive_log', 'k2': 'positive_log'}, 'nb': 3, 'loss': 'est', 'obs': 'tfn', 'sp': None, 'tu': 'd', 'ic': {'species': ['A']}, 'sig': 'full', 'pri': ['f', 'k1', 'k2'], 'bnd': ['f', 'k2'], 'opt': 'gauss_newton', 'dm': 'through', 'lap': 'gauss_newton', 'incl': False, 'tfit': 2}
+   LOSS got -165.2281672240785 right -164.93518309377376
+   LL got 152.91668640752349 right 152.62370227721874
+   aic got -289.83337281504697 right -289.2474045544375
+   bic got -284.72091417812493 right -284.13494591751544
+   aicc got -261.03337281504696 right -260.44740455443747
+   SIG got [4.17261177e-01 4.20362751e-15] right [4.17261177e-01 5.02429587e-15]
+done 208 bad 1 2s
+fit 1 done 209 bad 1 1s
+fit 0 done 210 bad 1 0s
+fit 1 done 211 bad 1 1s
+fit 0 done 212 bad 1 0s
+fit 0 done 213 bad 1 0s
+fit 1 done 214 bad 1 1s
+fit 0 done 215 bad 1 0s
+fit 1 done 216 bad 1 1s
+fit 1 done 217 bad 1 1s
+fit 1 done 218 bad 1 1s
+fit 0 done 219 bad 1 0s
+fit 0 done 220 bad 1 0s
+fit 1 done 221 bad 1 1s
+fit 0 done 222 bad 1 0s
+fit 0 done 223 bad 1 0s
+fit 0 done 224 bad 1 0s
+fit 0 done 225 bad 1 0s
+fit 0 done 226 bad 1 0s
+fit 0 done 227 bad 1 0s
+fit 1 done 228 bad 1 1s
+fit 0 done 229 bad 1 0s
+fit 1 done 230 bad 1 1s
+fit 0 done 231 bad 1 1s
+fit 0 done 232 bad 1 0s
+fit 0 done 233 bad 1 0s
+fit 0 done 234 bad 1 0s
+fit 0 done 235 bad 1 0s
+fit 0 done 236 bad 1 0s
+fit 0 done 237 bad 1 0s
+fit 1 done 238 bad 1 1s
+fit 2 done 239 bad 1 2s

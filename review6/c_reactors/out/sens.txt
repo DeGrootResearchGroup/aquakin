@@ -1,0 +1,4 @@
+['r1.k1', 'r2.k2', 'r3.vm', 'r3.K']
+disp max 2.26e-06 {}
+tanks max 7.81e-06 {'S13': '7.8e-06', 'S15': '7.8e-06'}
+biofilm max 3.82e-08 {}

@@ -1,0 +1,33 @@
+pfr 3 1 2.9e-09
+   after velocity set 3.5e-09
+pfr 3 2 4.1e-09
+   after velocity set 3.5e-09
+pfr 3 7 2.4e-09
+   after velocity set 2.7e-09
+track 3 2 1.3e-09
+track 3 5 3.1e-09
+track 3 40 1.8e-08
+cfd 3 0.001 2.8e-11 small cell 9.4e-15 sum of 10 substeps 1.3e-12
+cfd 3 1.0 3.0e-09 small cell 4.8e-05 sum of 10 substeps 3.0e-09
+cfd 3 50.0 2.2e-09 small cell 3.3e-07 sum of 10 substeps 1.7e-09
+pfr 5 1 5.5e-09
+   after velocity set 4.5e-09
+pfr 5 2 1.4e-08
+   after velocity set 3.7e-09
+pfr 5 7 2.2e-08
+   after velocity set 1.6e-08
+track 5 2 5.9e-08
+track 5 5 2.9e-08
+track 5 40 1.5e-08
+cfd 5 0.001 1.1e-12 small cell 1.9e-16 sum of 10 substeps 1.1e-12
+cfd 5 1.0 4.9e-10 small cell 1.1e-07 sum of 10 substeps 8.2e-11
+cfd 5 50.0 1.0e-09 small cell 1.9e-07 sum of 10 substeps 4.8e-10
+tanks 3 True 1.8e-08 1.8e-08
+tanks 3 False 1.8e-08 1.8e-08
+tanks 5 True 1.4e-07 1.4e-07
+tanks 5 False 1.4e-07 1.4e-07
+phi 9.2951600308978
+biofilm 10 2.2538117602444174e-05 2.2538117602444174e-05
+biofilm 20 6.000073338618961e-06 6.000073338618961e-06
+biofilm 40 1.5254287688559742e-06 1.5254287688559742e-06
+biofilm 80 3.8299094917704224e-07 3.8299094917704224e-07

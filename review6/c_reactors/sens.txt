@@ -1,4 +1,0 @@
-['r1.k1', 'r2.k2', 'r3.vm', 'r3.K']
-batch max 4.21e-09 {}
-pfr max 1.03e-08 {}
-track max 9.40e-09 {}

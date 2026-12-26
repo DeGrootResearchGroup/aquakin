@@ -1,0 +1,33 @@
+
+ ['k1', 'k2'] ['positive_log', 'positive_log'] known prior {} transformed ic None bounds {} acc [0.23 0.27 0.31 0.27] []
+  k1  mean z=+1.10 sd ratio 0.980 q got [-0.8839 -0.6903 -0.5013] right [-0.8871 -0.6929 -0.4965] ess 1486 rhat 1.002 laplace sd/right 1.101
+  k2  mean z=-0.68 sd ratio 1.022 q got [-2.4032 -1.9257 -1.5258] right [-2.3836 -1.9256 -1.5273] ess 1233 rhat 1.003 laplace sd/right 0.987
+
+ ['k1', 'k2'] ['positive_log', 'positive_log'] known prior {} physical ic None bounds {} acc [0.23 0.24 0.3  0.25] []
+  k1  mean z=+0.93 sd ratio 0.991 q got [-0.8647 -0.6789 -0.4878] right [-0.8747 -0.6808 -0.4844] ess 1294 rhat 1.003 laplace sd/right 1.102
+  k2  mean z=+0.12 sd ratio 0.994 q got [-2.316  -1.8826 -1.4719] right [-2.3202 -1.8787 -1.4859] ess 1153 rhat 1.004 laplace sd/right 1.013
+
+ ['k1', 'k2'] ['none', 'none'] estimate prior {} transformed ic None bounds {'k1': (0.0001, 5.0), 'k2': (0.0001, 5.0)} acc [0.18 0.32 0.19 0.17] []
+  k1  mean z=+0.74 sd ratio 0.973 q got [0.3722 0.5406 0.7909] right [0.3775 0.5364 0.7851] ess 1220 rhat 1.004 laplace sd/right 0.745
+  k2  mean z=+0.66 sd ratio 1.129 q got [0.0636 0.2223 4.2911] right [0.0593 0.2094 4.2939] ess 15 rhat 1.199 laplace sd/right 0.059
+
+ ['k2', 'f'] ['positive_log', 'logit'] known prior {} physical ic None bounds {} acc [0.24 0.24 0.31 0.26] []
+  k2  mean z=+0.10 sd ratio 0.974 q got [-3.31   -2.0536 -1.4049] right [-3.3035 -2.0396 -1.3967] ess 1184 rhat 1.006 laplace sd/right 0.990
+  f   mean z=+0.55 sd ratio 0.987 q got [-0.4351  0.2011  1.0993] right [-0.4536  0.1973  1.0816] ess 1142 rhat 1.006 laplace sd/right 1.007
+
+ ['k2', 'f'] ['positive_log', 'logit'] estimate prior {'f': (0.5, 0.1)} transformed ic None bounds {'k2': (0.01, 2.0)} acc [0.23 0.28 0.29 0.23] []
+  k2  mean z=-0.81 sd ratio 0.980 q got [-4.4233 -2.5615 -1.0243] right [-4.4321 -2.5041 -0.9638] ess 1123 rhat 1.005 laplace sd/right 0.778
+  f   mean z=-1.11 sd ratio 1.018 q got [-0.717  -0.0571  0.6895] right [-0.7025 -0.0457  0.7087] ess 1007 rhat 1.010 laplace sd/right 0.991
+
+ ['k2', 'f'] ['none', 'logit'] known prior {'k2': (0.3, 0.05)} physical ic None bounds {'k2': (0.001, 0.24)} acc [0.25 0.27 0.24 0.21] []
+  k2  mean z=+0.79 sd ratio 0.979 q got [0.1447 0.2103 0.2382] right [0.1435 0.2084 0.2384] ess 1061 rhat 1.003 laplace sd/right 1.611
+  f   mean z=+1.38 sd ratio 1.005 q got [0.0724 0.6349 1.3563] right [0.0433 0.6193 1.3329] ess 950 rhat 1.003 laplace sd/right 1.240
+
+ ['k1'] ['positive_log'] known prior {} transformed ic 0.05 bounds {} acc [0.24 0.24 0.27 0.23] []
+  k1  mean z=-0.89 sd ratio 0.982 q got [-0.8556 -0.6607 -0.4715] right [-0.8547 -0.6589 -0.4644] ess 1254 rhat 1.005 laplace sd/right 1.115
+  A0  mean z=+0.20 sd ratio 1.001 q got [-0.0419  0.0341  0.113 ] right [-0.0446  0.0341  0.1108] ess 1224 rhat 1.004 laplace sd/right 0.995
+
+ ['k1', 'k2'] ['positive_log', 'none'] known prior {'k1': (0.6, 0.05)} physical ic 0.1 bounds {'k2': (0.001, 3)} acc [0.25 0.24 0.25 0.26] []
+  k1  mean z=-0.12 sd ratio 0.980 q got [-0.7129 -0.5713 -0.4543] right [-0.7134 -0.5734 -0.4446] ess 1081 rhat 1.006 laplace sd/right 1.031
+  k2  mean z=+1.61 sd ratio 0.999 q got [0.1129 0.1735 0.2627] right [0.1073 0.1721 0.2568] ess 824 rhat 1.005 laplace sd/right 0.957
+  A0  mean z=-0.31 sd ratio 1.046 q got [-0.0694  0.0536  0.1697] right [-0.0626  0.0545  0.1656] ess 846 rhat 1.003 laplace sd/right 0.999
