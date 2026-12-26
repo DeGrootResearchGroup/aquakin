@@ -106,8 +106,8 @@ def test_a_study_is_created_updated_run_and_read(project):
 
     # Results are not replaced unless asked; following the advice replaces them.
     assert error("run_study", path=path).endswith(
-        "study new already has results; run it with replace=True to replace them "
-        "(copy the study first to keep them)"
+        "study new already has results; run it with replace=True to replace them, "
+        "or --replace on the command line (copy the study first to keep them)"
     )
     value("run_study", path=path, replace=True)
     assert _finished(path)["state"] == "fresh"

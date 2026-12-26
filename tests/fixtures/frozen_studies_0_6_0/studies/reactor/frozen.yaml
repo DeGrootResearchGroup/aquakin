@@ -1,0 +1,6 @@
+frozen: '2026-12-25T05:49:44+00:00'
+aquakin: 0.6.0
+from: asm1
+spec_fingerprint: f5d54f38c42bcf99c1ae051903b4e0f886851f3d39ef305fc8644ac3f52124b2
+spec_inputs:
+  model:asm1: 7e6c821830e5c3891d173726709b1cff5255486264fcfe9cd78898afd884a47d
