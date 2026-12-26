@@ -47,6 +47,7 @@ import numpy as np
 from scipy.special import ndtri
 from scipy.stats import rankdata
 
+from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
@@ -71,9 +72,6 @@ __all__ = ["sample_posterior"]
 # Robbins-Monro exponent of the warm-up scale adaptation: steps (t + 1)**-0.6
 # shrink fast enough to settle and slowly enough to keep adapting.
 _ADAPT_EXPONENT = 0.6
-# A Laplace eigenvalue below this fraction of the largest is a direction the
-# Hessian does not see (null, or held on a bound); see _proposal_factor.
-_NULL_EIG_RTOL = 1e-12
 # The spaces the sampled density can be a density in; see the module docstring.
 _PRIOR_SPACES = ("transformed", "physical")
 
@@ -206,8 +204,11 @@ def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     The proposal is the Laplace covariance, except along a direction the
     Laplace Hessian does not see (an exactly null direction, or a parameter
     held on a bound, both of which have zero variance there): such a direction
-    gets the largest Laplace variance instead, so the chains still move along
-    it and the bounds and the data decide how far.
+    gets the largest variance instead, so the chains still move along it and
+    the bounds and the data decide how far. Directions are compared on the
+    correlation matrix, where that is the largest variance relative to the
+    parameters' own; a parameter with no variance of its own takes the largest
+    standard deviation of the others.
 
     Parameters
     ----------
@@ -217,14 +218,14 @@ def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        ``Q diag(sqrt(s))``, shape ``(d, d)``, from the eigendecomposition
-        ``Q diag(s) Q^T`` of ``cov`` with its small eigenvalues raised.
+        ``diag(std) R``, shape ``(d, d)``, ``R`` the symmetric square root of the
+        correlation matrix with its null eigenvalues raised
+        (:func:`~aquakin.integrate._linalg._covariance_eigh`).
     """
-    cov = 0.5 * (cov + cov.T)
-    s, Q = np.linalg.eigh(cov)
-    s_max = float(s.max())
-    s = np.where(s > _NULL_EIG_RTOL * s_max, s, s_max)
-    return Q * np.sqrt(s)[None, :]
+    std, w, V, null = _covariance_eigh(cov)
+    std = np.where(std > 0.0, std, std.max())
+    w = np.where(null, w[-1], w)
+    return std[:, None] * _symmetric_root(w, V)
 
 
 def _start_points(density, theta_map, L, config: SamplerConfig, rng):
