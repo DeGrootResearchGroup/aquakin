@@ -179,6 +179,19 @@ def test_strict_raises_on_excess_acceptor_demand(nets):
         strict.translate(C_bad)
 
 
+def test_strict_accepts_a_demand_the_last_pool_just_covers(nets):
+    """505 g COD/m3 of nitrate and oxygen demand against 510 degradable: the
+    autotrophs, the last pool drawn on, cover the end of it, so nothing is
+    dropped and the result is the ordinary one."""
+    asm1, adm1 = nets
+    C = _asm_vec(asm1, SS=60.0, XS=380.0, XB_H=50.0, XB_A=20.0, SNH=35.0, SND=4.0, XND=16.0,
+                 SALK=7.0, SNO=175.0, SO=5.0)
+    models = dict(source_model=asm1, target_model=adm1)
+    strict = ASM1toADM1(**models, strict=True).translate(C)
+    np.testing.assert_array_equal(strict, ASM1toADM1(**models).translate(C))
+    assert _adm_cod(adm1, strict) == pytest.approx(5.0, rel=1e-9)
+
+
 # --- the partition itself, not only its totals ------------------------------
 #
 # Conservation holds whatever pool the COD goes to, so these compare every
@@ -274,10 +287,13 @@ _FEEDS = {
     "nitrate takes SS and part of XS": ({"SNO": 40.0, "SO": 3.0}, {}),
     "nitrate reaches the heterotrophs": ({"SNO": 160.0, "SO": 5.0}, {}),
     "nitrate reaches the autotrophs": ({"SNO": 168.0, "SO": 5.0}, {}),
+    "nitrate outruns every pool": ({"SNO": 250.0}, {}),
     "organic nitrogen to spare": ({"SND": 9.0, "XND": 60.0}, {}),
     "biomass richer than protein": ({"XND": 36.0}, {"i_XB": 0.15}),
-    "biomass draws part of the XND": ({"XND": 37.0, "XB_H": 400.0}, {}),
-    "inerts draw on XND": ({"SI": 60.0, "XND": 45.0}, {}),
+    # Below about 0.0858 g N/g COD the biomass is short of N for its protein.
+    "biomass draws all the XND left": ({"XND": 37.0, "XB_H": 400.0}, {"i_XB": 0.08}),
+    "biomass draws part of the XND left": ({"XND": 45.0, "XB_H": 400.0}, {"i_XB": 0.08}),
+    "inerts exhaust the SND": ({"SI": 60.0, "SND": 7.0, "XND": 45.0}, {}),
     "inerts exhaust the ammonia": ({"SI": 300.0, "SNH": 5.0}, {}),
     "more ammonia than alkalinity": ({"SNH": 90.0, "SALK": 1.0}, {}),
 }
