@@ -206,7 +206,7 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   declare, never by probing more times (a `step` lands between any samples). A
   `PiecewiseConstantSchedule` on the Takács clarifier is not declared and keeps
   the cache: it is an absolute flow into a stateful unit, whose outlets reach
-  neither map. **A pump on a control signal (`SetpointSplitter.flow_signals`)
+  neither map. **A pump or a dose on a control signal (`SetpointSplitter`, `DosingUnit`)
   is declared too**: the signal moves with the state, and the guards' three
   states can all leave a controller saturated, so they cannot be trusted to see it.
 - **Under an influent whose flow varies (`flow_varies()`), `M` and `MT` are cached only if zero for every flow**
@@ -216,8 +216,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   solve then computes the bus from the states (`RecycleResolver.flow_reads_signals`)
   and passes it in `FlowContext.signals`, held fixed across the probe like the
   states. A caller that already has the bus passes it (`signals=`) rather than
-  computing it twice. A pumped flow does not depend on its splitter's inflow, so
-  it moves only `b`, never `A`, and the flow solve stays exact.
+  computing it twice. Give the solve the flow the outlet carries, never a nominal one (the
+  refinement's cap can leave a rest). A pumped flow moves only `b`, never `A`, so it stays exact.
 - **The maps are built from the runtime `params`**, so the gradient flows
   through them and a parameter sweep stays correct. `_compute_flow_map` coerces
   `params` first so the flow-setpoint block is present, matching the hot path.
