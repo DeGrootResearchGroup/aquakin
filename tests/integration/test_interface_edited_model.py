@@ -15,7 +15,7 @@ import yaml
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
-from aquakin.plant.translators import _parameters_as
+from aquakin.plant.translators import _parameters_as, feed_model
 from aquakin.schema.loader import load_model_from_file, shipped_model_data
 
 SLUDGE = {"SI": 30.0, "SS": 50.0, "XI": 1500.0, "XS": 300.0, "XP": 900.0, "XB_H": 2000.0,
@@ -142,6 +142,20 @@ def test_the_balance_counts_the_feed_with_the_copy_s_contents(tmp_path, asm1, ca
     by_hand = 2200.0 * EDITED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
     assert nitrogen.inflow == pytest.approx(170.0 * by_hand, rel=1e-9)
     assert abs(nitrogen.relative_imbalance) < 1e-8
+
+
+def test_a_feed_that_crosses_a_translator_keeps_its_own_model(asm1, asm1_kg):
+    """A feed in g into a tank in kg is weighed in g: only one that enters a
+    unit as it is takes the unit's model."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("first", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(CSTRUnit("tank", asm1_kg, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("grams", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="first.in")
+    plant.add_influent("scaled", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    assert feed_model(plant, "grams") is asm1 and feed_model(plant, "scaled") is asm1
+    plant.units["first"].model = dataclasses.replace(asm1, name="copy")
+    assert feed_model(plant, "grams") is plant.units["first"].model
+    assert feed_model(plant, "scaled") is asm1
 
 
 def test_the_gradient_reaches_the_copy_s_nitrogen_content(tmp_path, asm1, adm1):

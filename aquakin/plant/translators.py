@@ -227,8 +227,8 @@ def apply_translator(
 
     def parameters(own, run):
         run = own if run is None else run
-        block = None if params_full is None else blocks.get(run.name)
-        if block is None:
+        block = blocks.get(run.name)
+        if params_full is None or block is None:
             return None if run is own else _parameters_as(own, run, run.default_parameters())
         start, size = block
         return _parameters_as(own, run, params_full[start : start + size])
