@@ -214,9 +214,8 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 
 ### Changing it after a solve
 
-Edit a plant at any time: assign a unit's setting or an influent's `Q`, `C` or
-`T`, or add a unit. The next solve uses the plant as it then is. A solution keeps
-the plant it was solved on, so it reads the same after the edit:
+Assign a unit's setting or an influent's `Q`, `C` or `T`, or add a unit, at any time: the
+next solve uses it. A solution keeps the plant it was solved on, so it reads the same:
 
 ```python
 before = line.sludge_age(line_sol).SRT
@@ -231,7 +230,8 @@ line.units["aerobic"].volume /= 2
 
 An influent's arrays are read-only: assign a new one (`series.Q = 2 * series.Q`).
 An edit of the controller made from a tank's `aeration`, or of an `ActivatedSludgeTank`
-after `add_unit`, is refused, saying where to make it. Two edits are not seen:
+after `add_unit`, is refused, saying where to make it. But if a later plant takes the tank
+first, the edit is lost to the earlier one: use a tank per plant. Two more are not seen:
 
 - **A change inside a model, or an object of your own class,** that a unit holds.
   Assign a changed copy of it to the unit instead: the next solve sees that.
