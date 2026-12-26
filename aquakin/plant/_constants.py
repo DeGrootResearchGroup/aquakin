@@ -208,22 +208,25 @@ def fill_solids_state(model: CompiledModel, C):
     return C.at[..., model.species_index[_declared_tss_state(model)]].set(C @ w)
 
 
-def fill_unnamed_solids_state(model: CompiledModel, named, C):
-    """:func:`fill_solids_state` when ``named`` holds a particulate and not the
-    state; ``C`` itself otherwise, or where the weights are not determined."""
+def leaves_out_solids_state(model: CompiledModel, named) -> bool:
+    """Whether ``named`` holds a particulate and not the model's solids state,
+    and the state can be worked out from it."""
+    import jax
+
     state = lumped_tss_state(model)
     if state is None or state in named or not set(particulate_species(model)) & set(named):
-        return C
+        return False
     try:
-        filled = fill_solids_state(model, C)
-    except ValueError:
-        return C
-    import os
+        with jax.ensure_compile_time_eval():
+            lumped_tss_weights(model)
+    except ValueError:  # the stoichiometry does not fix the weights
+        return False
+    return True
 
-    if os.environ.get("FILL_LOG"):
-        with open(os.environ["FILL_LOG"], "a") as f:
-            f.write(f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}\t{model.name}\n")
-    return filled
+
+def fill_unnamed_solids_state(model: CompiledModel, named, C):
+    """:func:`fill_solids_state` where :func:`leaves_out_solids_state`, else ``C``."""
+    return fill_solids_state(model, C) if leaves_out_solids_state(model, named) else C
 
 
 def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ...]]:

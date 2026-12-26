@@ -36,7 +36,11 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
-from aquakin.plant._constants import fill_unnamed_solids_state
+from aquakin.plant._constants import (
+    fill_solids_state,
+    fill_unnamed_solids_state,
+    leaves_out_solids_state,
+)
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
@@ -1244,7 +1248,7 @@ def _influent_from_column_map(
             C[:, model.species_index[sp]] = np.asarray(produced[sp])
         # otherwise left at zero (zero-based influent)
 
-    return InfluentSeries(
+    series = InfluentSeries(
         t=jnp.asarray(t),
         Q=jnp.asarray(Q),
         C=jnp.asarray(C),
@@ -1252,6 +1256,10 @@ def _influent_from_column_map(
         T=None if T is None else jnp.asarray(T),
         units=units,
     )
+    # Filled once in the model's units.
+    named = {sp for sp in model.species if sp in column_map or sp in produced}
+    series.C = fill_unnamed_solids_state(model, named, series.C)
+    return series
 
 
 def _in_lab_unit(role: str, values, unit: str | None, source: str):
@@ -1594,6 +1602,9 @@ class InfluentExpression:
             # ``read`` appended the expression as written, before its unit factor.
             self._T_written = self._expressions[-1]
 
+        # A formula feed that names particulates and not the solids state gets it
+        # at each time, from the concentrations in the model's units.
+        self._fills_solids = leaves_out_solids_state(self.model, self.composition or {})
         self._C_fns = []
         assert self.composition is not None, "__post_init__ makes it a dict"
         for species, value in self.composition.items():
@@ -1669,6 +1680,8 @@ class InfluentExpression:
         C = jnp.zeros(self.model.n_species)
         for index, fn in self._C_fns:
             C = C.at[index].set(jnp.asarray(fn(t, values), dtype=float))
+        if self._fills_solids:
+            C = fill_solids_state(self.model, C)
         T = None if self._T_fn is None else jnp.asarray(self._T_fn(t, values), dtype=float)
         return Stream(
             Q=jnp.asarray(self._Q_fn(t, values), dtype=float),
