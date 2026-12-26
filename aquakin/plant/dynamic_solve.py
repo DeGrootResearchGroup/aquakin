@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import diffrax
@@ -76,9 +76,11 @@ from aquakin.plant.influent import (
     _varies_in_time,
     warn_if_outside_records,
 )
+from aquakin.plant.mineral_check import check_plant_minerals
 from aquakin.plant.results import (
     PlantSolution,
 )
+from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.units import (
     CycleEventSource,
     InletFlowCheckedUnit,
@@ -980,12 +982,13 @@ def _finalize_solution(self, ts, ys, *, params, time_factor, time_unit, events_l
     if flux is not None:  # the integrated boundary fluxes follow the states
         ys, values = split_quadrature(ys, flux.size)
         boundary_flux = BoundaryFlux(values, flux)
+    check_plant_minerals(self, "plant solve", ts, ys, params)
     if time_factor != 1.0:
         ts = ts / time_factor  # native -> requested unit
     return PlantSolution(
         t=ts,
         state=ys,
-        plant=self,
+        plant=solved_copy(self),
         events_log=events_log,
         _requested_time_unit=time_unit,
         params=params,
@@ -1381,7 +1384,7 @@ def _solve_with_events(
     log = res.log
     if report.time_factor != 1.0:  # native -> requested unit
         log = [(t / report.time_factor, name) for t, name in log]
-    return self._finalize_solution(
+    solution = self._finalize_solution(
         res.ts,
         res.ys,
         params=params,
@@ -1390,6 +1393,7 @@ def _solve_with_events(
         events_log=log,
         flux=report.flux,
     )
+    return replace(solution, switch_states=res.ends)
 
 
 def _event_segment_solver(self, settings, events, *, has_t_eval, flux=None):

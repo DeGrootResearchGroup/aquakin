@@ -159,6 +159,7 @@ from aquakin.plant.cstr import oxygen_saturation
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.settling import InterfaceSettling
+from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -233,8 +234,8 @@ KUBA_X_PAO = {8: 1152.0, 14: 2160.0}
 #: kGLY 5.83) have forms the shipped model does not, so the set is used only
 #: for the anaerobic phase, which neither touches.
 LAB_SET = {
-    "A/O": {"qAc": 9.67, "Kac": 32.0, "KNO_PAO": 1.4},
-    "A2": {"qAc": 4.3, "Kac": 32.0, "KNO_PAO": 1.4},
+    "A/O": published_values("asm2d_tud", "meijer_2004_lab_ao"),
+    "A2": published_values("asm2d_tud", "meijer_2004_lab_a2"),
 }
 
 #: The cases: (data, sludge age).

@@ -97,15 +97,14 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   does identically before compiling (the time-unit resolution). Keys that name
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
-- **A unit setting or an influent edited in place is caught by
-  `check_settings`** (`solve_cache.py`, every solve): a field reassigned or a dict
-  / list item set (not an array changed in place) drops the programs, the coloured
-  builders and the recycle verdicts (`plant_edited`) and ends sharing. Keep state derived from a setting in private fields read through
-  `derived.derived`, never set once in `__post_init__`, so an edit reaches it;
-  `materialize_control_loops` re-derives the loops' PI controllers. **Read `_influents_added` only after
-  `adopt_replaced_influents`**, which takes an entry of `plant.influents` that is not the plant's copy
-  (`_influents_put`) as the one given and refuses a deleted one (owner's decision, #1412: a feed is
-  removed with `Plant.remove_influent`, `plant/wiring.py`); else a replacement is lost before the first solve.
+- **Every solve finds the edits made since the last one**: `check_structure` (connections, temperature
+  model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
+  `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them. Keep state
+  derived from a setting in private fields read through `derived.derived`, never set once in `__post_init__`.
+  **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
+- **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
+  solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
+  `detach` must copy. A new mutable `Plant` attribute is copied in `_copy_plant` or stated to be shared.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key
@@ -118,6 +117,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ## What a converged steady state is
 
+- **A returned steady state is checked in one place**, `state_checks.check_returned_state`,
+  which both plant steady solvers call once; a new check of the answer joins it.
 - **Arclength must not jump branches**: `arclength_continuation_solve` rejects
   (and retries shorter) a corrector step farther than `max_correction * dsigma`
   from its predictor; near a fold it lands on the other branch, hiding the fold.
@@ -189,14 +190,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 
 ### Cached recycle and flow maps
 
-- **`M` (concentration), `MT` (temperature) and `A` (flow) are cached once per
-  solve only when verified state-invariant.** `_check_recycle_map_constant` and
-  `_check_flow_map_constant` compare each map at three materially different
-  states (concrete only, once per plant); a map that varies is re-probed every
-  RHS. `MT` is constant in heat-balance mode and when no temperature is carried,
-  but not in algebraic mode, where temperature passes through reactors on the
-  concentration-dependent flows. Do not cache a map without this check: there is
-  no mid-solve re-guard.
+- **`M` (concentration), `MT` (temperature) and `A` (flow) are cached once per solve only when verified
+  state-invariant.** `_check_recycle_map_constant` and `_check_flow_map_constant` compare each map at three
+  materially different states (concrete only, once per plant); a map that varies is re-probed every RHS. `MT` is
+  constant in heat-balance mode and when no temperature is carried, but not in algebraic mode, where temperature
+  passes through reactors. Do not cache a map without this check: there is no mid-solve re-guard.
 - **A plant with a flow setpoint written as an expression that reads `t` caches
   none of the maps** (`RecycleResolver.has_scheduled_setpoints`, read from the units'
   `ScheduledSetpointUnit.scheduled_setpoints`, checked before any probe). One over
@@ -211,6 +209,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   neither map. **A pump on a control signal (`SetpointSplitter.flow_signals`)
   is declared too**: the signal moves with the state, and the guards' three
   states can all leave a controller saturated, so they cannot be trusted to see it.
+- **Under an influent whose flow varies (`flow_varies()`), `M` and `MT` are cached only if zero for every flow**
+  (`RecycleResolver._passes_through`): the flow sets the mixing weights of a loop of stateless units. The zero is proved
+  from the sweep's structure (`jacobian_pattern`), not probed; a loop through a tank (every BSM recycle) keeps `M`.
 - **A flow rule that reads the signal bus is a `SignalFlowUnit`**; the flow
   solve then computes the bus from the states (`RecycleResolver.flow_reads_signals`)
   and passes it in `FlowContext.signals`, held fixed across the probe like the

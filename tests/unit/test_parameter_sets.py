@@ -15,11 +15,11 @@ import pytest
 import yaml
 
 import aquakin
-from aquakin.plant import Plant
+from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1
 from aquakin.plant.bsm.bsm2 import BSM2_ASM1_PARAMETERS, bsm2_asm1_parameter_vector
-from aquakin.plant.spec import SpecError
+from aquakin.plant.catalog import unit_settings
 from aquakin.schema import loader, parameter_sets
 from aquakin.schema.loader import shipped_model_data, shipped_model_names
 from aquakin.schema.parameter_sets import (
@@ -27,6 +27,7 @@ from aquakin.schema.parameter_sets import (
     apply_parameter_set,
     parameter_set_cautions,
 )
+from tests.helpers import published_set
 
 SETS = [(s.model, s.name) for m in shipped_model_names() for s in aquakin.parameter_sets(m)
         if s.model == m]
@@ -51,14 +52,15 @@ def _defaults(model):
     return {name: float(values[model.param_index[name]]) for name in model.parameters}
 
 
+def _summary_lines(model):
+    """The summary's line for each parameter."""
+    lines = model.summary().splitlines()
+    return {x.split(" = ")[0].strip(): x for x in lines if " = " in x}
+
+
 def _rates(model, params, kelvin):
     arrays = {"T": jnp.asarray([kelvin])}
     return np.asarray(model.rates(model.default_concentrations(), params, arrays, 0))
-
-
-@pytest.fixture(scope="module")
-def koch():
-    return aquakin.load_model("asm3", parameter_set="koch_2000")
 
 
 @pytest.fixture(scope="module")
@@ -85,7 +87,7 @@ def test_a_shipped_set_s_values_are_the_loaded_model_s_defaults(model, name):
 
 def test_the_benchmark_set_is_the_report_s_tables():
     """Alex et al. (2008), Tables 2 and 3, transcribed here apart from the file."""
-    (bsm_set,) = aquakin.parameter_sets("asm1")
+    bsm_set = published_set("asm1", "bsm")
     assert {k: v.value for k, v in bsm_set.values.items()} == {
         "Y_A": 0.24, "Y_H": 0.67, "f_P": 0.08, "i_XB": 0.08, "i_XP": 0.06,
         "muH": 4.0, "KS": 10.0, "KOH": 0.2, "KNO": 0.5, "bH": 0.3, "etag": 0.8, "etah": 0.8,
@@ -95,13 +97,13 @@ def test_the_benchmark_set_is_the_report_s_tables():
 
 
 @pytest.mark.parametrize("celsius", [10.0, 15.0, 20.0])
-def test_koch_s_rates_follow_the_paper_s_temperature_dependence(koch, celsius):
+def test_koch_s_rates_follow_the_paper_s_temperature_dependence(asm3_koch, celsius):
     """Hydrolysis, storage and nitrifier growth: the ratio to the shipped model
     at 20 degC is the ratio of the constants at the paper's exp(b (T - 20)),
     with the terms of each rate that Koch's affinities change worked by hand."""
     asm3 = aquakin.load_model("asm3")
     shipped = _rates(asm3, asm3.default_parameters(), 293.15)
-    rates = _rates(koch, koch.default_parameters(), 273.15 + celsius)
+    rates = _rates(asm3_koch, asm3_koch.default_parameters(), 273.15 + celsius)
     C = dict(zip(asm3.species, np.asarray(asm3.default_concentrations()), strict=True))
 
     def monod(s, k):
@@ -165,7 +167,7 @@ def test_an_override_on_a_15_degC_set_is_read_at_15_degC(bsm):
     at_15 = _rates(bsm, params, 288.15)[i] / _rates(bsm, bsm.default_parameters(), 288.15)[i]
     assert at_15 == pytest.approx(2.0, rel=1e-12)
     line = next(x for x in bsm.summary().splitlines() if x.startswith("    muA = "))
-    assert line.startswith("    muA = 0.5 [bsm, at 15 degC]")
+    assert line.startswith("    muA = 0.5 [bsm, at 15 degC, theta from the model's]")
 
 
 def test_the_summary_tells_the_set_s_values_from_the_model_s():
@@ -175,20 +177,34 @@ def test_the_summary_tells_the_set_s_values_from_the_model_s():
     )
     model = loader.compile_model(loader.ModelSpec.model_validate(data))
     assert "[" not in next(x for x in model.summary().splitlines() if x.startswith("    muA"))
-    model._parameter_set = _set(values={"muA": 0.7, "KS": 5.0}, temperature="not stated")
-    lines = {x.split(" = ")[0].strip(): x for x in model.summary().splitlines() if " = " in x}
-    assert "[mine, at 15 degC]" in lines["muA"]  # referenced to the 288.15 K applied above
-    assert "[mine]" in lines["KS"]
+    model._parameter_set = _set(
+        values={"muA": 0.7, "KS": 5.0}, temperature={"value": 288.15, "units": "K"}
+    )
+    lines = _summary_lines(model)
+    assert "[mine, at 15 degC, theta from the model's]" in lines["muA"]
+    assert "[mine, at 15 degC, not temperature-corrected]" in lines["KS"]
     assert "[model default, at 20 degC]" in lines["muH"]
     assert "[model default]" in lines["KNOX"]
 
 
-def test_printing_a_set_gives_its_source_its_values_and_what_it_is_not(koch):
-    text = str(koch.parameter_set)
+def test_the_summary_says_when_the_paper_states_no_temperature():
+    """A corrected constant is then read at the model's own reference, which is
+    not the paper's statement; one the model does not correct is read at none."""
+    pset = _set(values={"muA": 0.7, "KS": 5.0}, temperature="not stated")
+    data = apply_parameter_set(shipped_model_data("asm3"), pset)
+    model = loader.compile_model(loader.ModelSpec.model_validate(data))
+    model._parameter_set = pset
+    lines = _summary_lines(model)
+    assert "muA = 0.7 [mine, at an unstated temperature, read at 20 degC, theta from the model's]" in lines["muA"]
+    assert "KS = 5 [mine, at an unstated temperature, not temperature-corrected]" in lines["KS"]
+
+
+def test_printing_a_set_gives_its_source_its_values_and_what_it_is_not(asm3_koch):
+    text = str(asm3_koch.parameter_set)
     assert "Koch et al. (2000)" in text
     assert "bH_NOX = 0.1 at 20 degC, theta=1.07251  (from batch tests; 0.15" in text
     assert "It does not mean the model has been validated for that wastewater" in text
-    assert repr(koch.parameter_set).startswith("ParameterSet('koch_2000', model='asm3', partial")
+    assert repr(asm3_koch.parameter_set).startswith("ParameterSet('koch_2000', model='asm3', partial")
 
 
 def test_printing_a_set_shows_what_it_builds_on_and_the_other_rate_law():
@@ -202,27 +218,30 @@ def test_printing_a_set_shows_what_it_builds_on_and_the_other_rate_law():
 # --- loading: caches, fingerprints, variants ---------------------------------
 
 
-def test_a_model_with_a_set_is_cached_and_the_plain_one_untouched(koch):
+def test_a_model_with_a_set_is_cached_and_the_plain_one_untouched(asm3_koch):
     asm3 = aquakin.load_model("asm3")
-    assert aquakin.load_model("asm3", parameter_set="koch_2000") is koch
-    assert asm3 is not koch
+    assert aquakin.load_model("asm3", parameter_set="koch_2000") is asm3_koch
+    assert asm3 is not asm3_koch
     assert asm3.parameter_set is None
     assert asm3._aquakin_source.fingerprint == loader.model_fingerprint(
         loader.shipped_model_text("asm3"), "asm3"
     )
 
 
-def test_a_flowsheet_file_does_not_drop_the_set(koch):
-    """A flowsheet cannot name a set, so writing one is refused rather than
-    written as the plain shipped model."""
+def test_a_flowsheet_file_does_not_drop_the_set(asm3_koch):
+    """A flowsheet names the set beside the model, rather than being written as
+    the plain shipped model; a unit's settings alone, which could not name it,
+    are refused."""
     plant = Plant("p", time_unit="d")
-    plant.add_influent("feed", koch.influent({"SS": 60.0}, Q=100.0))
-    with pytest.raises(SpecError, match="'asm3' is neither a shipped model"):
-        plant.to_spec()
+    plant.add_influent("feed", asm3_koch.influent({"SS": 60.0}, Q=100.0))
+    assert plant.to_spec()["models"]["asm3"]["parameter_set"] == "koch_2000"
+    tank = CSTRUnit("tank", asm3_koch, 1000.0, ["in"], conditions={"T": 293.15})
+    with pytest.raises(ValueError, match=r"'asm3' is not a shipped model.* with a parameter set"):
+        unit_settings(tank)
 
 
 def test_a_variant_takes_its_base_s_sets_and_warns_of_a_changed_rate():
-    assert [s.name for s in aquakin.parameter_sets("asm1_ammonia_limitation")] == ["bsm"]
+    assert aquakin.parameter_sets("asm1_ammonia_limitation") == aquakin.parameter_sets("asm1")
     # Heterotroph growth has an ammonia term there; decay, hydrolysis and the
     # nitrifiers are asm1's.
     message = r"'asm1_ammonia_limitation' changes a rate that uses muH, KS, KOH, KNO, etag\.$"
@@ -291,19 +310,19 @@ def test_an_activity_model_and_a_set_are_both_applied(monkeypatch, restored_mode
 
 
 def test_an_unknown_set_lists_those_there_are():
-    with pytest.raises(ValueError, match=r"Did you mean: koch_2000\? Available: \['koch_2000'\]"):
+    with pytest.raises(ValueError, match=r"Did you mean: koch_2000\? Available: \['koch_2000', "):
         aquakin.load_model("asm3", parameter_set="koch")
 
 
 def test_a_set_of_another_model_is_refused_by_name():
     with pytest.raises(ValueError, match=r"published for 'asm3'\. Available: none"):
-        aquakin.load_model("asm2d", parameter_set="koch_2000")
+        aquakin.load_model("adm1", parameter_set="koch_2000")
 
 
 def test_the_sets_of_an_unknown_model():
     with pytest.raises(FileNotFoundError, match=r"'asm9' not found\. Available: "):
         aquakin.parameter_sets("asm9")
-    assert aquakin.parameter_sets("asm2d") == []
+    assert aquakin.parameter_sets("adm1") == []
 
 
 # --- the file format -----------------------------------------------------------
@@ -358,6 +377,33 @@ def test_a_set_starts_from_the_one_it_is_based_on():
     assert pset.values["kH"].source.startswith("Koch et al.")
 
 
+def test_a_changed_constant_keeps_the_base_set_s_temperature_factor():
+    """The paper changed the number, not how it depends on temperature."""
+    pset = _set(
+        based_on="koch_2000",
+        temperature={"value": 12, "units": "degC"},
+        values={"qSTO": 6.0, "muH": {"value": 2.0, "theta": 1.1}},
+    )
+    assert (pset.values["qSTO"].theta, pset.values["qSTO"].exp) == (math.exp(0.07), 0.07)
+    assert pset.values["qSTO"].temperature == 12.0
+    # A listing says whose factor each is.
+    assert "qSTO = 6 at 12 degC, theta=1.07251 from koch_2000" in str(pset)
+    assert "muH = 2 at 12 degC, theta=1.1\n" in str(pset)
+    assert (pset.values["muH"].theta, pset.values["muH"].exp) == (1.1, None)
+
+
+def test_a_value_may_hold_at_another_temperature_than_the_set():
+    """It is then referenced there, and it alone; a factor on it needs no
+    temperature of the set's."""
+    at_12 = {"value": 1.5, "exp": 0.07, "temperature": {"value": 12, "units": "degC"}}
+    pset = _set(values={"muH": at_12, "qSTO": 9.0})
+    assert (pset.values["muH"].temperature, pset.values["qSTO"].temperature) == (12.0, 20.0)
+    after = apply_parameter_set(shipped_model_data("asm3"), pset)["parameters"]
+    assert after["muH"]["temperature"]["ref_T"] == 285.15
+    assert after["qSTO"]["temperature"]["ref_T"] == 293.15
+    assert _set(values={"muH": at_12}, temperature="not stated").values["muH"].exp == 0.07
+
+
 def test_a_constant_fitted_with_another_rate_law_is_a_caution():
     data = shipped_model_data("asm3")
     pset = _set(other_rate_law={"KS": "fitted with a Tessier law"})
@@ -377,6 +423,10 @@ def test_a_set_that_says_it_is_complete_must_be():
         ({"values": {"KS": {"value": 1.0, "theta": 1.1, "exp": 0.1}}}, "as 'exp', not both"),
         ({"values": {"KS": {"value": 1.0, "theta": 0.0}}}, "theta must be > 0; got 0.0"),
         ({"values": 3}, "valid dictionary"),
+        (
+            {"values": {"KS": {"value": 1.0, "temperature": {"value": 12, "units": "degC"}}}},
+            "a value with a temperature of its own needs its temperature factor",
+        ),
         ({"temperature": {"value": 20, "units": "g"}}, "'g' is not a temperature"),
         ({"temperature": {"value": 20, "units": "K"}}, "20 does not read as a temperature in K"),
         (

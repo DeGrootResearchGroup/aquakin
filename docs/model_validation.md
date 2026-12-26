@@ -4,7 +4,7 @@ Two questions are kept apart for every shipped model:
 
 | | Question | What counts |
 |---|---|---|
-| **Verification** | Is the published model implemented and solved correctly? | rate-by-rate checks against the paper's equations; closed forms; conservation checks; agreement with a published simulation (a benchmark such as BSM1 or BSM2, or the authors' own run) |
+| **Verification** | Is the published model implemented and solved correctly? | rate-by-rate checks against the paper's equations; closed forms; conservation checks; agreement with a published simulation (a benchmark such as BSM1 or BSM2, or the authors' own run) or with an independent simulator |
 | **Validation** | Does the model describe reality, for its intended use? | comparison with measurements, only; each says whether the data are independent of the model's constants or the data they were fitted to |
 | **Calibration check** | Can the model reach the data with constants in their published ranges? | neither; it explains a miss |
 
@@ -18,8 +18,9 @@ here is not untested: it carries the published model's record.
 ## In short
 
 - **Verified** rate by rate against the published equations, except `asm1`
-  and `adm1` (against the BSM benchmarks) and `asm1_ammonia_limitation`
-  (against `asm1`). In part only: `adm1` (the benchmark's steady state),
+  and `adm1` (against the BSM benchmarks, and rate by rate against another
+  simulator) and `asm1_ammonia_limitation`
+  (against `asm1`). In part only: `adm1` (35 °C),
   `uv_h2o2`'s radical chemistry, `ozone_bromate`'s lumped reactions,
   `wats_sewer` without its pH, the precipitation rate law (25 °C) and the
   anammox and comammox additions; the N₂O models with named departures.
@@ -57,7 +58,9 @@ intended purpose … with respect to the available data" (Gernaey et al. 2004).
 Each model's page says what was compared.
 
 The comparisons are the tests under `tests/validation/` (validation) and
-`tests/unit/test_*_published_rhs.py` (rate-by-rate verification). Each figure
+`tests/unit/test_*_published_rhs.py` (rate-by-rate verification), with
+`tests/unit/test_qsdsan_rates.py` for the recorded results of the independent
+simulator QSDsan. Each figure
 is drawn from the same test, with the same digitized data and the same set-up,
 so a figure cannot show a case the tests do not run. Every shipped model that
 declares its species' composition is also checked to conserve that COD,
@@ -86,7 +89,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 
 | Model | Use it for | Verification | Validation |
 |---|---|---|---|
-| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2 | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: compared with one (Zele), partial: sludge production and mean ammonium match with the defaults, solids and effluent COD only with the authors' constants; ammonium over time misses |
+| [`asm1`](vv_asm1.md) | COD and nitrogen removal; not phosphorus | **benchmark**: BSM1, BSM2; rate by rate against another simulator | in the literature: three full-scale calibrations judged fit for purpose (Gernaey et al. 2004); here: compared with one (Zele), partial: sludge production and mean ammonium match with the defaults, solids and effluent COD only with the authors' constants; ammonium over time misses |
 | [`asm1_ammonia_limitation`](vv_asm1_ammonia_limitation.md) | ammonium-limited heterotrophs | against `asm1` on BSM1 | in the literature: none for its switch; here: no measured comparison |
 | [`asm2d`](vv_asm2d.md) | nitrogen and biological phosphorus removal | rate by rate; **benchmark**: BSM1-P, ammonium up to 13 % off | in the literature: none found of ASM2d's own structure; here: no measured comparison |
 | [`asm2d_tud`](vv_asm2d_tud.md) | metabolic bio-P (PHA, glycogen); check nitrification | rate by rate | in the literature: full-scale, Hardenberg (Meijer et al. 2001); here: **own source**, laboratory SBR cycles and Hardenberg with the authors' constants (8 of 9); defaults 2 of 9; does not nitrify at Holten |
@@ -98,7 +101,7 @@ Each model links to its page. "Here" is aquakin's own comparison.
 | [`asm3_2step_comammox`](vv_asm3_2step_comammox.md) | comammox ammonium affinity; not rates at 37 °C | inherited processes rate by rate; affinity | in the literature: its structure in a laboratory reactor (Mehrani et al. 2021); here: **own source**, Kits's culture, rate 5.6 times high |
 | [`asm3_2step_n2o`, `_n2o_nhx`](vv_asm3_2step_n2o.md) | N₂O near the calibration conditions | rate by rate (the AOB processes) | in the literature: the authors' own SBR; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
 | [`asmn_n2o`](vv_asmn_n2o.md) | N₂O with ASMN | rate by rate | in the literature: its parts, not the combination; here: **own source**, Pocquet's batches; independent data and Pocquet's SBR missed |
-| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester steady state | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here, in two laboratory digesters, fitted at longer retention times: methane and alkalinity met at 10 and 7 days, effluent COD (at 7 days), fatty acids and pH missed; gas and acetate met at 5.3 days, propionate missed |
+| [`adm1`](vv_adm1.md) | anaerobic digestion | **benchmark**: BSM2 digester steady state; rate by rate against another simulator | in the literature: two full-scale digesters, default constants (Shang et al. 2005); here, in two laboratory digesters, fitted at longer retention times: methane and alkalinity met at 10 and 7 days, effluent COD (at 7 days), fatty acids and pH missed; gas and acetate met at 5.3 days, propionate missed |
 | [`precipitation_struvite_calcite`](vv_precipitation_struvite_calcite.md) | calcite and struvite | rate law at 25 °C; MINTEQA2 | in the literature: the framework's own titrations and aeration tests; here: **own source**, calcite titrations |
 | [`precipitation_metal_phosphate`](vv_precipitation_metal_phosphate.md) (all three) | iron phosphate thermodynamics; not residual phosphate at neutral pH | rate law at 25 °C; closed form | in the literature: none found of this structure; here: compared, misses Szabó's jar tests |
 | [`uv_h2o2`](vv_uv_h2o2.md) | OH-radical removal in UV/H₂O₂ | rate by rate (radical chemistry); the authors' simulation | in the literature: the authors' laboratory reactor; here: **independent** (Wols) and own source (Liao & Gurol); at full scale (Audenaert) its H₂O₂ consumption misses, radical chemistry untested |

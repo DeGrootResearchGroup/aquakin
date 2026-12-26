@@ -11,7 +11,9 @@ per line on standard input, one reply per line on standard output::
 Commands: ``ping``, ``catalog``, ``models`` (the shipped kinetic models),
 ``model`` (``name``, optional ``path`` of a model file: one model's species
 and conditions), ``model_document`` (``name``, optional ``path``: its reactions
-and parameters as text, for editing), ``check_expression`` (``expression``,
+and parameters as text, for editing, and the published ``parameter_sets`` it can
+be loaded with), ``parameter_set`` (``model``, optional ``path``,
+``parameter_set``: what one of them says and gives), ``check_expression`` (``expression``,
 ``model``, optional ``path``, ``kind`` ``rate``, ``stoichiometry`` or ``composition``,
 ``reaction``, ``parameters`` and ``species`` the edit adds, ``removed_species``: ``ok``, ``error`` and its
 ``position``, the names it ``references`` and the ``unknown`` ones),
@@ -129,6 +131,12 @@ def _save_model_edits(req: dict) -> dict:
     return model_edit.write_model_save(plan, dry_run=bool(req.get("dry_run")))
 
 
+def _describe_parameter_set(req: dict) -> dict:
+    from aquakin.plant.model_sets import describe_parameter_set
+
+    return describe_parameter_set(req["model"], req.get("path"), req["parameter_set"])
+
+
 def _model_check(name, path):
     from aquakin.plant.model_check import check_model
 
@@ -157,6 +165,7 @@ def _handlers():
             species=req.get("species", ()),
             removed_species=req.get("removed_species", ()),
         ),
+        "parameter_set": _describe_parameter_set,
         "new_species": lambda req: _model_edit().new_species(
             req["model"], req.get("path"), req.get("name", "")
         ),

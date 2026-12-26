@@ -118,7 +118,7 @@ def test_bounded_batch_solve_completes_through_the_iron_kink_with_persistent_new
     """Above pH 7.3 the dosed Fe3+ falls from ~1e-3 to its Fe(OH)3 solubility
     (below 1e-12 mol/m3) at the rate ceiling, and the Fe rate turns there with a
     Jacobian ~1e15. At the golden-number tolerances the default solve stalls
-    there (diffrax's two-iteration stage test rejects every representable
+    there (the default two-iteration stage solve rejects every representable
     step), and its error names ``persistent_newton``. Following that advice the
     solve gets through, agrees with a looser solve and conserves Fe and P."""
     net = aquakin.load_model(_BD)
@@ -155,6 +155,71 @@ def test_bounded_batch_solve_completes_through_the_iron_kink_with_persistent_new
         assert total(tight, ion, solids) == pytest.approx(
             float(total(np.asarray(C0), ion, solids)), rel=1e-12, abs=0
         )
+
+
+def test_bounded_solves_get_past_their_equilibrium_with_the_default_settings():
+    """Issue #1687: once the dosed iron and phosphate have settled onto their
+    solubilities the stage corrections are round-off, and a stage test that reads
+    a growing round-off correction as divergence rejects every step: this solve
+    and its forward sensitivity then use up any step budget before 5 d. With the
+    default settings both finish within 10,000 steps, and the state is the
+    algebraic equilibrium of the same dose."""
+    net = aquakin.load_model(_BD)
+    dose = {"S_Fe3": 6.0, "S_PO4": 4.0, "S_Al": 0.0}
+    C0, params, cond = net.concentrations(dose), net.default_parameters(), _ph_T(6.0, 298.15)
+    settings = aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=10_000))
+    reactor = aquakin.BatchReactor(net, cond, settings=settings)
+    kw = dict(params=params, t_span=(0.0, 5.0), t_eval=jnp.asarray([5.0]))
+
+    end = np.asarray(reactor.solve(C0, **kw).C)[-1]
+    eq_net = aquakin.load_model(_EQ)
+    eq = np.asarray(eq_net.precipitation_equilibrium(
+        eq_net.concentrations(dose), cond))
+    for name in ("S_Fe3", "S_PO4", "X_FePO4", "X_FeOH3"):
+        assert end[net.species_index[name]] == pytest.approx(
+            eq[eq_net.species_index[name]], rel=1e-4, abs=0), name
+
+    # At equilibrium the state no longer depends on how fast the solid formed.
+    sol, S = reactor.solve_sensitivity(C0, sens_params=["k_FePO4"], **kw)
+    np.testing.assert_allclose(np.asarray(sol.C)[-1], end, rtol=1e-5, atol=1e-9)
+    assert np.abs(np.asarray(S)[-1]).max() < 1e-8
+
+
+@pytest.mark.parametrize(
+    "model, dose, rtol, phosphate, molar_mass",
+    [
+        (_BD, {"S_Fe3": 5.0, "S_PO4": 2.0}, 1e-6, "S_PO4", 1.0),
+        (
+            "asm2d_chemp",
+            {"S_Fe3": 6.0, "SPO4": 124.0, "SALK": 0.1, "X_FePO4": 1e-6, "X_FeOH3": 1e-6},
+            1e-5, "SPO4", 31.0,
+        ),
+    ],
+    ids=["bounded", "asm2d_chemp"],
+)
+def test_a_dosed_batch_reaches_the_coexistence_line_without_stalling(
+    model, dose, rtol, phosphate, molar_mass
+):
+    """Issue #1660: a ferric dose in excess of the phosphate stopped with a
+    ``StepBudgetError`` after both minerals had settled. The phosphate left is
+    fixed by the two minerals together, so it does not depend on the dose: in both
+    models, which share the two solubilities, it is what the algebraic
+    equilibrium leaves (mol/m3; ``asm2d_chemp`` counts g P/m3)."""
+    net = aquakin.load_model(model)
+    base = net.concentrations(dose) if model == _BD else net.concentrations(dose, base="zero")
+    settings = aquakin.SolverSettings(
+        rtol=rtol, integrator=aquakin.IntegratorConfig(max_steps=20_000)
+    )
+    cond = net.default_conditions().with_(pH=6.0, T=298.15)
+    reactor = aquakin.BatchReactor(net, cond, settings=settings)
+    sol = reactor.solve(base, t_span=(0.0, 5.0), t_eval=jnp.asarray([5.0]),
+                        params=net.default_parameters())
+    eq_net = aquakin.load_model(_EQ)
+    eq = eq_net.precipitation_equilibrium(
+        eq_net.concentrations({"S_Fe3": 5.0, "S_PO4": 2.0, "S_Al": 0.0}), _ph_T(6.0, 298.15)
+    )
+    left = molar_mass * float(eq[eq_net.species_index["S_PO4"]])
+    assert float(sol.C_named(phosphate)[-1]) == pytest.approx(left, rel=1e-4, abs=0)
 
 
 def test_bounded_sensitivity_across_the_iron_kink_reports_a_collapsed_step_size():

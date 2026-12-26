@@ -160,8 +160,8 @@ _FIELDS = {
         "reactor",
         "Reactor",
         "A batch reactor to study in place of the flowsheet: its model (a model file, "
-        "or a shipped model's name), its conditions by name, and optionally its "
-        "integrator settings (rtol, atol, order, dtmax, max_steps).",
+        "or a shipped model's name), its conditions by name, and optionally a published "
+        "parameter set to load the model with (parameter_set) and its integrator settings (rtol, atol, order, dtmax, max_steps).",
         None,
     ),
     "experiments": (
@@ -873,9 +873,23 @@ def _read_rank(folder: Path, study, out: Path) -> dict:
 
 
 def _read_calibrate(folder: Path, study, out: Path) -> dict:
-    """The fit's summary; the fitted channels and the observations are the
+    """The fit's summary, with ``std_status`` saying why when a parameter has no
+    finite standard deviation; the fitted channels and the observations are the
     tables ``fitted`` and ``data`` of :func:`~aquakin.study.read_results`."""
-    return {"summary": _yaml_file(out / FIT_FILE)}
+    path = out / FIT_FILE
+    if not path.is_file():
+        return {"summary": None}
+    raw = load_yaml(path.read_text(encoding="utf-8"))
+    # An infinite or absent standard deviation has no JSON number: say what it was.
+    std = raw.get("std") or {}
+    status = {n: _std_status(v) for n, v in std.items() if not math.isfinite(v)}
+    summary = {k: _finite_tree(v) for k, v in raw.items()}
+    return {"summary": summary | ({"std_status": status} if status else {})}
+
+
+def _std_status(std: float) -> str:
+    """Why a fitted parameter has no finite standard deviation."""
+    return "on a bound" if math.isnan(std) else "not determined"
 
 
 def _read_profile(folder: Path, study, out: Path) -> dict:

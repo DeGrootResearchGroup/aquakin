@@ -61,6 +61,7 @@ dependencies = [
     "pyyaml>=6.0.1",  # 6.0 has no Python 3.12 wheel and no longer builds from source
     "numpy>=1.24",
     "scipy>=1.15",  # rng= in scipy.stats.qmc (_qmc.py), which 1.15 introduced
+    "threadpoolctl>=3.5",  # 3.4 and older do not find the OpenBLAS in SciPy's wheels
 ]
 
 [project.scripts]

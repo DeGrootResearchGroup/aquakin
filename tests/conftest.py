@@ -142,6 +142,13 @@ def reference_one_model():
 
 
 @pytest.fixture(scope="session")
+def bounded_model():
+    """The metal-phosphate minerals with the bounded driver, once per session.
+    Do not mutate it."""
+    return aquakin.load_model("precipitation_metal_phosphate_bounded")
+
+
+@pytest.fixture(scope="session")
 def temperature_decay_model():
     """A -> B at ``k [A] T / 293.15``: a model whose rate reads its condition,
     once per session (``T`` doubles as a rate multiplier along a track or axis)."""
@@ -296,6 +303,12 @@ def metal_phosphate():
 def asm3():
     """The shipped ASM3."""
     return aquakin.load_model("asm3")
+
+
+@pytest.fixture(scope="session")
+def asm3_koch():
+    """ASM3 loaded with Koch et al.'s (2000) published parameter set."""
+    return aquakin.load_model("asm3", parameter_set="koch_2000")
 
 
 @pytest.fixture(scope="session")

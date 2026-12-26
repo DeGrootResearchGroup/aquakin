@@ -180,10 +180,12 @@ paths:
   `_phase_index`), so the balance integrates the term the solve did. **This is
   the tool that found the ADM1 nitrogen transcription error** (see the `adm1`
   model note).
-  **Integrate across a phase switch on both sides of it** (`balance._split_at_switches`):
+  **Integrate across a phase switch on both sides of it** (`phase_switches.split_at_switches`; an average that
+  reports a figure rather than a balance, as `evaluate_plant` does, uses `split_if_resolved`):
   a `CycleEventSource` unit's flows and aeration step at its switches, and a trapezoid across a step is
   first order in the save spacing; every per-time term runs over the saved times plus a point either side
-  of each switch, so a new per-time term reads `t` and the states from the solution `mass_balance` passes it.
+  of each switch, at the state the solve stopped with there (`PlantSolution.switch_states`), never one
+  interpolated across a phase that holds no save. So a new per-time term reads `t` and the states from the solution `mass_balance` passes it.
   **A liquid outlet carries no headspace state** (the ADM1 digester zeroes its gas states in the effluent,
   as the headspace digester's outlet has none), and `balance._flux` counts no gas-phase species at a
   boundary, in or out: no unit takes gas from its feed.

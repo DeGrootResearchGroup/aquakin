@@ -36,9 +36,9 @@ ions, and `aᵢ` the free-ion **activities** at the system pH. `sign(σ)` makes 
 same law dissolve an undersaturated phase (`σ < 0`). **With no `X_cryst` nothing
 forms**: a state built from zero adds back `seeded_solids(model)`
 (`core/mineral_seeds.py`), and a metal reagent carries a trace (`ferric_reagent`),
-since a seed can dissolve before the dose. The kinetic `power` form requires
-**`order >= 1`** (validated at load): below 1 its gradient `order·|σ|^(order-1)`
-is infinite at `SI = 0`, where a sensitivity is non-finite; `bounded` is exempt.
+since a seed can dissolve first. **A new solve path checks its result**
+(`mineral_check.py`, reactor and plant). The kinetic `power` form requires
+**`order >= 1`** (validated at load; its gradient is infinite at `SI = 0` below 1).
 
 The aqueous chemistry (dissociation constants, Davies / Debye-Hückel
 coefficients) is **shared with the pH solver** (`core/ph_solver.py`). **Every

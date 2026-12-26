@@ -225,12 +225,13 @@ def _calibrate_view(results: dict, summary: dict, lines: list, tables: list) -> 
     measurement error (its charts of fit and data come drawn)."""
     fitted = summary.get("fitted") or {}
     std = summary.get("std") or {}
+    status = summary.get("std_status") or {}
     if fitted:
         tables.append(
             _table(
                 "Fitted parameters",
                 ["parameter", "value", "standard deviation"],
-                [[n, fmt(v), fmt(std.get(n))] for n, v in fitted.items()],
+                [[n, fmt(v), status.get(n) or fmt(std.get(n))] for n, v in fitted.items()],
             )
         )
     if summary:

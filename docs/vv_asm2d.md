@@ -39,6 +39,18 @@ lower than the paper's simulation. The ammonium sits near the nitrifiers'
 washout, where a 3 % change in their growth rate moves it by 9 %, so a small
 difference between the two implementations is amplified there.
 
+### Against another simulator
+
+QSDsan (Li et al. 2022) is an independent open-source simulator that also
+implements this model. With the same constants and states, all 21 process rates
+agree to round-off. The coefficients differ by less than 0.4 %, by conventions:
+QSDsan uses exact atomic weights and the printed 3.45 and 4.87 for the metal
+salts, where aquakin has the published 12, 14, 31 and 64 and the ratios of the
+molar masses. With those made equal, the coefficients and an aerated tank's
+steady state agree to round-off. This compares two implementations, so it is
+verification, not validation. The comparison is not repeated in the tests,
+which already hold the model to the published tables.
+
 ```{figure} images/validation/asm2d_bsm1p.png
 :alt: effluent suspended solids, ammonium and phosphate against waste sludge flow, model against the paper's simulation
 :width: 100%
@@ -82,6 +94,11 @@ None.
   Models ASM1, ASM2, ASM2d and ASM3.* IWA Scientific and Technical Report No.
   9.
 - Hauduc, H. et al. (2010). *Water Sci. Technol.* 61(4), 825–839.
+- Li, Y., Zhang, X., Morgan, V.L., Lohman, H.A.C., Rowles, L.S., Mittal, S.,
+  Kogler, A., Cusick, R.D., Tarpeh, W.A. & Guest, J.S. (2022). QSDsan: an
+  integrated platform for quantitative sustainable design of sanitation and
+  resource recovery systems. *Environ. Sci.: Water Res. Technol.* 8,
+  2289–2303. Compared: QSDsan 1.5.5.
 - Brun, R., Kühni, M., Siegrist, H., Gujer, W. & Reichert, P. (2002). Practical
   identifiability of ASM2d parameters – systematic selection and tuning of
   parameter subsets. *Water Res.* 36(16), 4113–4127.

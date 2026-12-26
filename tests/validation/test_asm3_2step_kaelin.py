@@ -54,6 +54,7 @@ from scipy.optimize import minimize_scalar
 import aquakin
 from aquakin.plant import Aeration, CSTRUnit, Plant, oxygen_saturation
 from aquakin.plant.influent import InfluentSeries
+from tests.helpers import published_values
 
 pytestmark = pytest.mark.validation
 
@@ -229,6 +230,9 @@ FIG_4 = {
     },
 }
 
+#: The paper's batch fit of the reduction factors (the set ``kaelin_2009_batch``).
+_BATCH_FIT = published_values("asm3_2step", "kaelin_2009_batch")
+
 #: Per panel: the readily biodegradable COD dosed (Section 3.3: acetate to
 #: 200-250 g COD/m3, the midpoint; none in the endogenous test, where "Ss, Xs
 #: or XSTO were very low", Section 4.4), the run length, and the paper's batch
@@ -237,12 +241,12 @@ PANELS = {
     "with_acetate": {
         "SS": 225.0,
         "t_end": 0.1,
-        "eta": {"etaH_NO3": 0.16, "etaH_NO2": 0.16},
+        "eta": {k: _BATCH_FIT[k] for k in ("etaH_NO3", "etaH_NO2")},
     },
     "without_substrate": {
         "SS": 0.0,
         "t_end": 0.3,
-        "eta": {"etaH_end_NO3": 0.48, "etaH_end_NO2": 0.68},
+        "eta": {k: _BATCH_FIT[k] for k in ("etaH_end_NO3", "etaH_end_NO2")},
     },
 }
 

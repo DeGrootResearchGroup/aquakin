@@ -299,6 +299,9 @@ class _ModelRef(BaseModel):
     # The plant's defaults for some of the model's parameters, in place of the
     # model's own (BSM1 runs ASM1 with the benchmark's set).
     parameters: dict[str, float] = {}
+    # A published parameter set the model is loaded with; ``parameters`` go on
+    # top of it. ``sha256`` is then of the model with the set's values.
+    parameter_set: str | None = None
 
     @field_validator("parameters", mode="before")
     @classmethod
@@ -408,20 +411,34 @@ def _parse_connection(entry, where: str) -> _Connection:
 # ---------------------------------------------------------------------------
 
 
-def _model_fingerprint(path: Path) -> str:
-    from aquakin.schema.loader import model_fingerprint
+def _model_fingerprint(path: Path, parameter_set: str | None = None) -> str:
+    """The fingerprint of a model file as it is now, with a parameter set's
+    values in it when the spec names one."""
+    from aquakin.schema.loader import data_fingerprint, model_file_data
 
+    if not path.is_file():
+        raise SpecError(f"model file {path} does not exist")
+    return data_fingerprint(model_file_data(path, parameter_set))
+
+
+def _shipped_fingerprint(name: str, parameter_set: str | None = None) -> str:
+    from aquakin.schema.loader import data_fingerprint, shipped_model_data
+
+    return data_fingerprint(shipped_model_data(name, parameter_set))
+
+
+def _ref_fingerprint(name: str, ref: _ModelRef, base_dir: Path | None) -> str:
+    """The current fingerprint of the model a spec's ``models`` entry names."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        raise SpecError(f"model file {path} does not exist") from None
-    return model_fingerprint(text, str(path), path.parent)
-
-
-def _shipped_fingerprint(name: str) -> str:
-    from aquakin.schema.loader import model_fingerprint, shipped_model_text
-
-    return model_fingerprint(shipped_model_text(name), name)
+        if ref.source == "shipped":
+            return _shipped_fingerprint(name, ref.parameter_set)
+        return _model_fingerprint(
+            _located(ref.source, base_dir, f"models.{name}"), ref.parameter_set
+        )
+    except SpecError:
+        raise
+    except ValueError as exc:
+        raise SpecError(f"models.{name}: {exc}") from None
 
 
 def _shipped_names() -> set[str]:
@@ -470,10 +487,10 @@ def _load_models(doc: _Document, base_dir: Path | None) -> tuple[dict, dict]:
         where = f"models.{name}"
         try:
             if ref.source == "shipped":
-                model = load_model(name)
+                model = load_model(name, parameter_set=ref.parameter_set)
             else:
                 path = _located(ref.source, base_dir, where)
-                model = load_model_from_file(path)
+                model = load_model_from_file(path, parameter_set=ref.parameter_set)
                 model_files[name] = path.resolve()
         except SpecError:
             raise
@@ -823,6 +840,7 @@ class _ModelRefs:
             return name
         source = model._aquakin_source
         from_file = source is not None and source.kind == "file"
+        pset = model.parameter_set.name if model.parameter_set is not None else None
         if from_file or name in self._files:
             if name in _shipped_names():
                 raise SpecError(
@@ -831,7 +849,7 @@ class _ModelRefs:
                 )
             path = Path(source.location) if source is not None and from_file else self._files[name]
             loaded = source.fingerprint if source is not None and from_file else None
-            current = _model_fingerprint(path)
+            current = _model_fingerprint(path, pset)
             if loaded is not None and current != loaded:
                 raise SpecError(
                     f"model file {path} has changed since model '{name}' was loaded from it; "
@@ -846,6 +864,8 @@ class _ModelRefs:
                 f"returns it nor read from a model file (a modified copy, say); write it as a "
                 f"model file and load it with aquakin.load_model_from_file"
             )
+        if pset is not None:
+            self.used[name]["parameter_set"] = pset
         return name
 
 
@@ -888,7 +908,10 @@ class _TableRefs:
 def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     """An influent's unit entry (:func:`_feed_entry`); one characterized from
     laboratory measurements is written as them (``lab``, ``fractions``), which
-    ``catalog._influent`` characterizes again, rather than as its states."""
+    ``catalog._influent`` characterizes again, rather than as its states, unless
+    its states were edited since."""
+    from aquakin.plant.influent import InfluentSeries, made_as_recorded
+
     entry, files = _feed_entry(name, added, clock, refs)
     # Every influent's entry holds the setting, as a spec written to a file
     # fills it: a pattern's constants, none for a sampled feed. At its default
@@ -896,6 +919,11 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     entry.setdefault("constants", {})
     record = added._aquakin_lab
     if record is None:
+        return entry, files
+    if isinstance(added, InfluentSeries) and (
+        # The measurements stand for a composition; a record in time has none.
+        "_series_object" in entry or not made_as_recorded(added, "C")
+    ):
         return entry, files
     lab = {"lab": dict(record.lab), "composition": {}}
     return entry | lab | ({"fractions": dict(record.fractions)} if record.fractions else {}), files
@@ -914,7 +942,7 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
     """
     import numpy as np
 
-    from aquakin.plant.influent import InfluentExpression, written_clock
+    from aquakin.plant.influent import InfluentExpression, made_as_recorded, written_clock
 
     own = written_clock(added)
     # The feed's own clock is written when it is not the plant's, or when the
@@ -963,7 +991,8 @@ def _feed_entry(name, added, clock, refs) -> tuple[dict, dict]:
             "units": None,
         }, {}
     source = added._aquakin_source
-    if source is not None and source.kind == "file":
+    # A record edited since it was read is written as it is now, not as its file.
+    if source is not None and source.kind == "file" and made_as_recorded(added):
         path = Path(source.location)
         if _file_digest(path) != source.fingerprint:
             raise SpecError(
@@ -1445,16 +1474,16 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
     models = {}
     for name, ref in (spec.get("models") or {}).items():
         _check_identifier_or_error("model name", name)
-        source = ref.get("source", "shipped")
-        if source == "shipped":
-            models[name] = {"source": "shipped", "sha256": _shipped_fingerprint(name)}
-            continue
-        src = _located(source, base, f"models.{name}")
-        relative = _plan_model(name, src, folder, writes)
-        models[name] = {"source": relative, "sha256": _model_fingerprint(src)}
-        if ref.get("copy_of") is not None:
-            models[name]["copy_of"] = ref["copy_of"]
-    for name, ref in (spec.get("models") or {}).items():
+        source, pset = ref.get("source", "shipped"), ref.get("parameter_set")
+        relative = "shipped"
+        if source != "shipped":
+            src = _located(source, base, f"models.{name}")
+            relative = _plan_model(name, src, folder, writes)
+        digest = _ref_fingerprint(name, _ModelRef(source=source, parameter_set=pset), base)
+        models[name] = {"source": relative, "sha256": digest}
+        for key in ("copy_of", "parameter_set"):
+            if ref.get(key) is not None:
+                models[name][key] = ref[key]
         if ref.get("parameters"):
             models[name]["parameters"] = _canonical_parameters(ref["parameters"], name)
 
@@ -1581,9 +1610,7 @@ def spec_inputs(spec, *, base_dir=None) -> dict[str, str]:
     spec, base_dir = _resolve(spec, base_dir)
 
     def model_digest(name, ref):
-        if ref.source == "shipped":
-            return _shipped_fingerprint(name)
-        return _model_fingerprint(_located(ref.source, base_dir, name))
+        return _ref_fingerprint(name, ref, base_dir)
 
     def table_digest(key, source):
         return _file_digest(_located(source, base_dir, f"units.{key}"))
@@ -1757,11 +1784,7 @@ def spec_changes(spec, *, base_dir=None) -> list[str]:
     for name, ref in doc.models.items():
         if ref.sha256 is None:
             continue
-        if ref.source == "shipped":
-            current = _shipped_fingerprint(name)
-        else:
-            current = _model_fingerprint(_located(ref.source, base_dir, name))
-        if current != ref.sha256:
+        if _ref_fingerprint(name, ref, base_dir) != ref.sha256:
             changed.append(f"model '{name}' ({ref.source}) has changed")
     for source, recorded in doc.files.items():
         path = _located(source, base_dir, source)
