@@ -541,6 +541,43 @@ def test_a_plant_compiled_under_a_trace_keeps_no_tracer(simple_model):
         assert float(plant.compile().derivative(jnp.zeros(2))[0]) == pytest.approx(0.1, rel=1e-12)
 
 
+@dataclasses.dataclass
+class _Times(_OnePort):
+    """A user's unit that multiplies by a setting."""
+
+    name: str
+    model: object
+    factor: float
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["in"]
+        return {"out": dataclasses.replace(s, C=s.C * self.factor)}
+
+
+@pytest.mark.parametrize("traced", ["unit setting", "translator's factor"])
+def test_a_traced_setting_is_differentiated_and_not_kept(simple_model, traced):
+    """dA/dt of the tank at A = 0 is u f Q A_in / V, for a unit that multiplies by
+    u = 2 and a translator by f = 0.5, with Q = 10, A_in = 1 and V = 100."""
+    plant = Plant("traced", time_unit="s")
+    times = _Times("times", simple_model, 2.0)
+    scale = _Scale(simple_model, 0.5)
+    plant.add_unit(times)
+    plant.add_unit(_tank(simple_model))
+    plant.connect("times", "a")
+    plant.add_influent("feed", _feed(simple_model), to="times.in", translator=scale)
+
+    def rate(x):
+        if traced == "unit setting":
+            times.factor = x
+        else:
+            scale.factors["all"] = x
+        return plant.compile().derivative(jnp.zeros(2))[0]
+
+    at, slope = {"unit setting": (2.0, 0.05), "translator's factor": (0.5, 0.2)}[traced]
+    assert float(jax.grad(rate)(at)) == pytest.approx(slope, rel=1e-12)
+    assert float(rate(at)) == pytest.approx(0.1, rel=1e-12)
+
+
 @pytest.mark.parametrize("kind", sorted(CASES))
 def test_a_plant_first_compiled_inside_jit_keeps_no_tracer(kind):
     """Under ``jax.jit`` every operation is traced, on constants too, so what a

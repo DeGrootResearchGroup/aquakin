@@ -113,7 +113,7 @@ def is_plain_object(value: Any) -> bool:
     code (a jitted function), none of which is edited by its attributes; nor an
     array.
     """
-    if not hasattr(value, "__dict__") or dataclasses.is_dataclass(value):
+    if not type(value).__dictoffset__ or dataclasses.is_dataclass(value):  # no ``__dict__``
         return False
     if isinstance(value, (type, types.ModuleType, CompiledModel, jax.Array, np.ndarray)):
         return False
