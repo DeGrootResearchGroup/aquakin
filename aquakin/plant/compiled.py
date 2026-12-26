@@ -28,6 +28,8 @@ import warnings
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+import jax
+
 from aquakin.core.tracing import is_traced
 from aquakin.plant import addressing as _addressing
 from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
@@ -310,7 +312,20 @@ def _holds_tracer(record) -> bool:
 
 
 def _rebuilt_unit(name: str, unit):
-    """A compiled plant's own copy of a unit (see the module docstring)."""
+    """A compiled plant's own copy of a unit (see the module docstring).
+
+    A plant first compiled inside ``jax.jit`` outlives that trace, so what the
+    unit derives from its settings is computed at once, not traced. A unit with
+    a traced setting is built within the trace, and not kept after it.
+    """
+    if _holds_tracer(unit_snapshot(unit)):
+        return _build_again(name, unit)
+    with jax.ensure_compile_time_eval():
+        return _build_again(name, unit)
+
+
+def _build_again(name: str, unit):
+    """The unit built from its own settings, or copied when it is not a dataclass."""
     if not dataclasses.is_dataclass(unit) or isinstance(unit, type):
         return deep_copy_unit(name, unit)
     init = {f.name for f in dataclasses.fields(unit) if f.init}
