@@ -39,6 +39,8 @@ from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.plant import _TEMPERATURE_KEY
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.storage import StorageTank
+from aquakin.plant.streams import Stream
+from aquakin.plant.temperature import with_own_temperature
 
 
 def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
@@ -169,6 +171,18 @@ def test_feed_a_full_storage_tank_bypasses_keeps_its_temperature(asm1):
     np.testing.assert_allclose(bypass.Q, 2000.0, rtol=1e-12)
     np.testing.assert_allclose(bypass.T, 283.15, rtol=1e-12)
     np.testing.assert_allclose(out.T, 293.15, rtol=1e-12)
+
+
+def test_a_bypassed_feed_without_a_temperature_still_has_none(asm1):
+    """What passes a full tank by keeps what its feed carries: with no temperature
+    on the feed the tank warms its own outlet only."""
+    tank = StorageTank("store", asm1, 1000.0, output_flow=100.0)
+    state = jnp.append(asm1.default_concentrations(), 900.0)
+    feed = {"in": Stream(Q=jnp.asarray(2000.0), C=asm1.default_concentrations(), model=asm1)}
+    outputs = with_own_temperature(
+        tank, tank.compute_outputs(0.0, state, feed, None), 293.15, state, feed, None)
+    assert outputs["out"].scalars == {"T": 293.15}
+    assert outputs["bypass"].scalars == {}
 
 
 def test_what_a_tank_above_full_spills_leaves_over_the_bypass(asm1):
