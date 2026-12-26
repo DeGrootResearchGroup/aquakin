@@ -1534,7 +1534,7 @@ label="methanol")`, base zero, so the neat reagent contains only what you name) 
 covering metal salts, acid/base, and external carbon. The dose flow is either
 **fixed** (`DosingUnit(name, reagent, flow=2.0)`) or **feedback-controlled**
 (`DosingUnit(name, reagent, setpoint=1.0, measured_species="SNO", sensor="anoxic",
-flow_max=...)`): a feedback dose declares a sensed reactor + species + setpoint,
+Kp=-0.5, Ti=0.5, flow_max=...)`, `Kp` negative as carbon lowers nitrate): a feedback dose declares a sensed reactor + species + setpoint,
 and the plant auto-wires a `PIController` (`Plant._materialize_dosing`, the dosing
 analogue of `_materialize_aeration`, reusing the same controller) that
 manipulates the dose flow to hold the setpoint, publishing a `_dose_<id>_flow`
