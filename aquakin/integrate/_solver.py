@@ -212,9 +212,10 @@ class StepCollapseError(StepBudgetError):
     controller proposed was at most :data:`COLLAPSED_STEP_SPACINGS` spacings of
     ``t`` (``jnp.spacing(t)``), and in place of Diffrax's generic minimum-step
     error when a solve that stops by itself on a collapsed step
-    (:attr:`SolveStatus.stops_on_collapse`) did so. A subclass, so ``except StepBudgetError`` still catches it.
-    Raising the budget does not help such a solve: the step controller kept
-    shrinking the step without satisfying the error test.
+    (:attr:`SolveStatus.stops_on_collapse`) did so. A subclass, so
+    ``except StepBudgetError`` still catches it. Raising the budget does not
+    help such a solve: the step controller kept shrinking the step without
+    satisfying the error test.
 
     Parameters
     ----------
