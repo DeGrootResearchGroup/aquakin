@@ -107,7 +107,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
-from aquakin.plant.switch_constants import refuse_switch_parameters
+from aquakin.plant.switch_constants import refuse_switch_parameters, switch_parameters
 from aquakin.plant.units import stream_model
 from aquakin.progress import report
 
@@ -1147,7 +1147,10 @@ def plant_profile_likelihood(
         :func:`aquakin.profile_likelihood` takes it: 1.92 with a given
         ``sigma``, larger with ``sigma="estimate"`` and few data. With several
         channels or a prior, and ``sigma="estimate"``, finding it costs one more
-        fit.
+        fit. A constant that sets when an expression switches (``t_on`` in
+        ``step(t - t_on)``) cannot be fitted, so there the fitted quantities are
+        counted over every channel, which is approximate; give ``sigma`` where the
+        noise is known.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
@@ -1260,7 +1263,11 @@ def plant_profile_likelihood(
         )
 
     fits = _profile_sweep(grid, _guarded(_fit_point, profile_param), sweep)
-    threshold = _threshold(delta, sigma, grid, fits, _fit_all, profile_param, prior)
+    # No fit can free a constant that sets when an expression switches, so the
+    # threshold then counts the fitted quantities instead. The list is the one the
+    # fit refuses by, so whatever is added to the refusal is exempted here.
+    fit_all = None if profile_param in switch_parameters(plant) else _fit_all
+    threshold = _threshold(delta, sigma, grid, fits, fit_all, profile_param, prior)
     return _profile_result(profile_param, grid, fits, threshold, prior)
 
 
