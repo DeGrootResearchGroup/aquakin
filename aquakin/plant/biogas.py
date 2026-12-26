@@ -20,6 +20,7 @@ from aquakin.integrate._common import native_time_factor
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError, UnknownUnitError, WiringError
+from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import time_average
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -408,6 +409,43 @@ def upstream_digester(plant, name: str) -> str | None:
     return None
 
 
+def digester_feed_flow(plant, solution, params, digester: str | None = None):
+    """A digester feed's flow and temperature at each saved time.
+
+    Parameters
+    ----------
+    plant : Plant
+        A plant whose digester has one feed: a unit's outlet
+        (:func:`digester_feed`) or an influent.
+    solution : PlantSolution
+    params : array-like
+        The plant parameter vector the solve used.
+    digester : str, optional
+        The digester's unit name, needed on a plant with several.
+
+    Returns
+    -------
+    Q : jnp.ndarray
+        The flow, ``(n_t,)``, per the plant's time unit.
+    T : jnp.ndarray or None
+        The temperature (K), ``(n_t,)``, or ``None`` when the feed carries none.
+
+    Raises
+    ------
+    NoDigesterError, UnknownUnitError, WiringError
+        As :func:`digester_unit_name` raises.
+    ValueError
+        If the digester has more than one feed.
+    """
+    name = digester_unit_name(plant, digester)
+    feeds = [c for c in plant.connections if c.to_unit == name]
+    if len(feeds) == 1 and feeds[0].from_unit is None:
+        Q, _, T = plant_influent_over_times(plant, feeds[0].from_port, solution.t_native, params)
+        return Q, T
+    feed = plant.stream(solution, digester_feed(plant, name), params)
+    return feed.Q, feed.T
+
+
 def digester_feed_temperature(
     plant, solution, params, default_C: float, digester: str | None = None
 ):
@@ -416,19 +454,19 @@ def digester_feed_temperature(
     Parameters
     ----------
     plant : Plant
-        A plant with a digester fed by one unit (:func:`digester_feed`).
+        A plant whose digester has one feed (:func:`digester_feed_flow`).
     solution : PlantSolution
     params : array-like
         The plant parameter vector the solve used.
     default_C : float
-        The temperature (°C) returned when the plant's streams carry none.
+        The temperature (°C) returned when the feed carries none.
     digester : str, optional
         The digester's unit name, needed on a plant with several.
 
     Returns
     -------
     jnp.ndarray or float
-        ``(n_t,)``, or ``default_C`` when the streams carry no temperature.
+        ``(n_t,)``, or ``default_C`` when the feed carries no temperature.
     """
-    feed = plant.stream(solution, digester_feed(plant, digester), params)
-    return default_C if feed.T is None else jnp.asarray(feed.T) - ZERO_CELSIUS  # K -> °C
+    _, T = digester_feed_flow(plant, solution, params, digester)
+    return default_C if T is None else jnp.asarray(T) - ZERO_CELSIUS  # K -> °C

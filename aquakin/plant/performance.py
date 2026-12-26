@@ -38,7 +38,7 @@ from aquakin.plant.aeration_history import (
     plant_aeration_energy,
 )
 from aquakin.plant.biogas import (
-    digester_feed,
+    digester_feed_flow,
     digester_feed_temperature,
     digester_gas,
     digester_names,
@@ -983,18 +983,20 @@ def _digester_heating(run: _SolvedRun, settings: EvaluationSettings, name: str) 
             return settings.digester_T_C
         return digester_temperature_C(plant, params, digester)
 
-    feed = plant.stream(solution, digester_feed(plant, name), params)
-    first = upstream_digester(plant, name) if feed.T is None else None
-    if first is not None:
-        default = temperature(first)
+    Q, T = digester_feed_flow(plant, solution, params, name)
+    default = settings.digester_feed_T_C
+    if T is None:
+        first = upstream_digester(plant, name)
+        if first is not None:
+            default = temperature(first)
+            source = f"taken as the {default:g} °C of the digester {first!r}, whose effluent it is"
+        else:
+            source = f"taken as {default:g} °C (digester_feed_T_C)"
         run.ev.notes.append(
-            f"digester heating: no stream temperature for the feed of {name!r}; taken as the "
-            f"{default:g} °C of the digester {first!r}, whose effluent it is"
+            f"digester heating: no stream temperature for the feed of {name!r}; {source}"
         )
-    else:
-        default = settings.digester_feed_T_C
-    T = digester_feed_temperature(plant, solution, params, default, name)
-    return heating_energy(solution.t, feed.Q, T, T_target_C=temperature(name))
+    T_C = digester_feed_temperature(plant, solution, params, default, name)
+    return heating_energy(solution.t, Q, T_C, T_target_C=temperature(name))
 
 
 def _dosing(run: _SolvedRun) -> dict:
