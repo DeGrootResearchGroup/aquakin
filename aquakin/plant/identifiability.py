@@ -65,7 +65,6 @@ from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
 from aquakin.integrate.seam import (
     _FULL_LAPLACE,
-    _LARGER_IS_BETTER,
     _check_criterion,
     _check_frees_something,
     _check_profile_args,
@@ -80,6 +79,7 @@ from aquakin.integrate.seam import (
     _PointProgress,
     _profile_result,
     _profile_sweep,
+    _ranked_scores,
     _rate_prior,
     _resolve_ic_coords,
     _resolve_transforms,
@@ -1085,16 +1085,7 @@ def plant_rank_sensor_sets(
 
     mean = values.mean(axis=0)
     base_value = float(base_values.mean()) if base is not None else None
-    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
-    scores = [
-        CandidateScore(
-            index=i,
-            value=float(v),
-            improvement=None if base_value is None else sign * (float(v) - base_value),
-        )
-        for i, v in enumerate(mean)
-    ]
-    return sorted(scores, key=lambda c: -sign * c.value)
+    return _ranked_scores(mean, base_value, criterion)
 
 
 # --- Profile likelihood --------------------------------------------------

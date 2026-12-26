@@ -59,6 +59,30 @@ def _subset_indices(names, subset):
     )
 
 
+def _subset_information(F, sub, nui, rtol):
+    """The information on the ``sub`` quantities with the ``nui`` ones unknown:
+    the Schur complement ``F_ss - F_sn F_nn^{-1} F_ns``.
+
+    A nuisance quantity the design does not see, or a combination of them it
+    does not see, says nothing about the others, so ``F_nn`` is inverted over
+    its non-null directions only (the rule of :func:`_criterion`, ``rtol``).
+    The projector ``P`` onto the null ones is added to it, scaled to unit
+    diagonal, and leaves the answer alone: with ``x = (F_nn + P)^{-1} F_ns``,
+    ``F_ns`` and so ``x`` have no component along a null direction, since the
+    information is positive semi-definite. For the same reason ``x^T dP x = 0``,
+    so the scaling and ``P`` are constants to a derivative, which avoids the
+    eigenvectors' own, undefined where eigenvalues repeat."""
+    Fss = F[jnp.ix_(sub, sub)]
+    if not nui.shape[0]:
+        return Fss
+    Fnn, Fsn = F[jnp.ix_(nui, nui)], F[jnp.ix_(sub, nui)]
+    s, w, V = _scaled_eigh(jax.lax.stop_gradient(Fnn), xp=jnp)
+    P = (V * _null_directions(w, rtol)) @ V.T
+    b = Fsn * s
+    Fss = Fss - b @ jnp.linalg.solve(Fnn * s[:, None] * s[None, :] + P, b.T)
+    return 0.5 * (Fss + Fss.T)
+
+
 def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     """Natural criterion value of ``F`` (on the ``sub`` block, with ``nui`` as
     nuisance). A singular matrix gives the worst value (``-inf`` / ``+inf``, and
@@ -76,11 +100,7 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     F = 0.5 * (F + F.T)
     if sub is not None:
         assert nui is not None, "sub and nui come as a pair (_subset_indices)"
-        Fss = F[jnp.ix_(sub, sub)]
-        if nui.shape[0]:
-            Fsn = F[jnp.ix_(sub, nui)]
-            Fss = Fss - Fsn @ jnp.linalg.solve(F[jnp.ix_(nui, nui)], Fsn.T)
-        F = 0.5 * (Fss + Fss.T)
+        F = _subset_information(F, sub, nui, rtol)
     s, ws, _V = _scaled_eigh(F, xp=jnp)
     ok = ~jnp.any(_null_directions(ws, rtol))
     safe_s = jnp.where(ok, s, 1.0)
@@ -122,7 +142,8 @@ def design_criterion(
         ``"modified_E"`` (condition number, smaller is better).
     subset : list of str, optional
         Score only the information about these quantities, treating the others
-        as nuisance parameters (the Schur complement). Needs names: from the
+        as nuisance parameters (the Schur complement). A nuisance the data do
+        not determine takes nothing from them. Needs names: from the
         ``FisherInformation``, or ``names=`` for a bare matrix.
     names : list of str, optional
         Row names of a bare matrix, for ``subset``.
@@ -209,6 +230,21 @@ class CandidateScore:
     index: int
     value: float
     improvement: float | None
+
+
+def _ranked_scores(values, base_value: float | None, criterion: str) -> list[CandidateScore]:
+    """The candidates' criterion ``values`` as scores, best first. A ``NaN``
+    compares as neither better nor worse than any other value, so sorting on it
+    would misplace the rest: such a candidate goes last."""
+    values = [float(v) for v in values]
+    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
+    scores = [
+        CandidateScore(
+            index=i, value=v, improvement=None if base_value is None else sign * (v - base_value)
+        )
+        for i, v in enumerate(values)
+    ]
+    return sorted(scores, key=lambda c: (np.isnan(c.value), -sign * c.value))
 
 
 def rank_experiments(
@@ -307,15 +343,7 @@ def rank_experiments(
         for i in idxs:
             values[i] = float(evaluate(checked[i].tobs[-1], checked[i].C0[-1]))
 
-    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
-    base_value = _score(base) if base else None
-    scores = [
-        CandidateScore(
-            index=i, value=v, improvement=None if base_value is None else sign * (v - base_value)
-        )
-        for i, v in enumerate(values)
-    ]
-    return sorted(scores, key=lambda c: -sign * c.value)
+    return _ranked_scores(values, _score(base) if base else None, criterion)
 
 
 @dataclass

@@ -20,7 +20,7 @@ import aquakin
 from aquakin import Experiment, FreeICConfig
 from aquakin.integrate.experiment_design import _times_from_gaps
 from aquakin.study import create_study, run_study
-from tests.conftest import EXAMPLES
+from tests.conftest import EXAMPLES, FIXTURES
 from tests.decay_fits import A0, SIGMA, K
 
 
@@ -152,6 +152,52 @@ def test_rank_experiments_scores_each_candidate_in_its_sigma_units(
     value = {cands[c.index] is b: c.value for c in ranked}
     assert value[False] == pytest.approx(np.log(_info(4.0)), rel=1e-6)
     assert value[True] == pytest.approx(np.log(_info(4.0) * 1e6), rel=1e-6)
+
+
+def _pool_information(times):
+    """Information about ``log A0`` with ``A = A0 exp(-(k1 + k2) t)`` sampled at
+    ``times`` and both rates unknown: only their sum is seen, so they take from
+    ``A0`` what one rate would."""
+    t = np.asarray(times)
+    y = np.exp(-t) / SIGMA  # k1 + k2 = 1, A0 = 1
+    pool, rate = y, -t * y
+    return pool @ pool - (pool @ rate) ** 2 / (rate @ rate)
+
+
+@pytest.fixture(scope="module")
+def two_rate_reactor():
+    model = aquakin.load_model_from_file(FIXTURES / "two_rate_decay.yaml")
+    return aquakin.BatchReactor(model, model.default_conditions())
+
+
+_POOL = dict(free_ic=FreeICConfig(["A"]), subset=["ic[0].A"])
+_RATES = ["A_to_B.k1", "A_to_B.k2"]
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 0, 1), (1, 2, 0)])
+def test_rank_experiments_scores_a_subset_beside_rates_only_seen_as_a_sum(two_rate_reactor, order):
+    """The two rates are nuisances only their sum of which is seen. Each score
+    is the closed form, and the order does not depend on the candidates' (#2079)."""
+    times = [[1.0, 2.0], [0.1, 2.0], [0.5, 1.5]]
+    cands = [_exp(times[i], a0=1.0) for i in order]
+    ranked = aquakin.rank_experiments(two_rate_reactor, cands, _RATES, **_POOL)
+    expected = [np.log(_pool_information(t)) for t in times]
+    assert [order[c.index] for c in ranked] == list(np.argsort(expected)[::-1])
+    for c in ranked:
+        assert c.value == pytest.approx(expected[order[c.index]], rel=1e-6)
+
+
+def test_optimize_experiment_for_a_subset_beside_rates_only_seen_as_a_sum(two_rate_reactor):
+    """The search starts and climbs where the nuisances are not determined: for
+    the pool the best first sample is the earliest one allowed."""
+    res = aquakin.optimize_experiment(
+        two_rate_reactor, _exp([1.0, 2.0], a0=1.0), _RATES, time_bounds=(0.1, 5.0), **_POOL
+    )
+    best = max(
+        (np.log(_pool_information([0.1, t])), t) for t in np.linspace(0.2, 5.0, 4801)
+    )
+    assert res.value == pytest.approx(best[0], abs=1e-4)
+    assert float(res.experiments[0].t_obs[0]) == pytest.approx(0.1, abs=1e-6)
 
 
 def test_rank_experiments_draws_and_subset(decay_reactor, decay_params, simple_model):
