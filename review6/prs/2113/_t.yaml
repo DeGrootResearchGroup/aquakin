@@ -1,0 +1,27 @@
+# contactor.yaml
+model:
+  name: contactor
+  version: "1.0"
+  description: "First-order free-chlorine decay, and an inert tracer."
+  references: []
+
+species:
+  - name: HOCl
+    description: "Free chlorine"
+    units: mg/L
+    default_concentration: 0.0
+  - name: Tracer
+    description: "Inert tracer"
+    units: mg/L
+    default_concentration: 0.0
+
+reactions:
+  - name: decay
+    description: "First-order chlorine decay."
+    rate: "k * [HOCl]"
+    parameters:
+      k:
+        value: 0.02
+        units: 1/min
+    stoichiometry:
+      HOCl: -1
