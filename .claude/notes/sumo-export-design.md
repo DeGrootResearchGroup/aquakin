@@ -95,7 +95,7 @@ limits us to the description.
 | conditions (T, a **given** pH, light) | parameters `cond_<name>` |
 | `monod`, `safe_div` and the rest | written out; 0/0 is ~0 in SUMO, exactly 0 here |
 | positivity limiter | calculated variables, for both directions where a rate can change sign |
-| clipping of negative states | no; noted on the `Help` sheet. Identity at any state >= 0 |
+| clipping of negative states | calculated variables `pos_<species>` = max(C, 0), read by the rates |
 | rates per second | multiplied by 86400 |
 | `auto` coefficients | as the resolved number |
 | pH from the charge balance, mineral saturation, precipitation equilibrium | **refused**: solved from the state. SUMO has its own pH sheet, which is a different calculation, so exporting to it would not be a check |
@@ -125,6 +125,34 @@ None of it is exported from `aquakin`: the interface is the owner's decision.
 
 The reader shares our reading of the documentation, so it finds an exporter that
 writes something else, never a misreading of the format. Only SUMO can find that.
+
+## Known legitimate differences
+
+From reading the 14 exported models line by line, and running each as a one-day batch
+from its text beside aquakin.
+
+| Difference | Size | What to do |
+|---|---|---|
+| **Quotients.** SUMO adds a "very small number" (size not published) to every denominator; aquakin divides exactly, and gives 0 for 0/0 in a guarded ratio | With 1e-10 or less, under 5e-7 of any rate; with 1e-6, up to 7e-4 (`asmn_n2o` 4e-3). With each species in turn at exactly zero the limits agree, `XPP / XPAO` at no biomass included | nothing, unless every model is off by the same 1e-4 |
+| **Inhibition terms** `K / (K + S)` | as quotients; no other difference | |
+| **Storage limits** `(Kmax - f) / (Ki + Kmax - f)` (`asm2d`, `asm2d_tud`, `asm3_biop`) have a pole in both programs just above the maximum content | none at a given state; the two solvers may step across it differently | start the stores below their maximum |
+| **Negative states.** The rates read `max(C, 0)`, as aquakin does. Transport and the saved state are not clipped in either | none in the rates. SUMO's own handling of a state below its low limit is undocumented | |
+| **Negative states, hand-written ASM1**: no clip, on purpose, to keep it plain | none unless a state goes negative | the instructions' batch keeps every state above 0.02 |
+| **Temperature.** Corrected constants are `k * theta^(cond_T - ref)`, `theta` to 16 figures. `cond_T` is a parameter of the tank, in the model's unit (kelvin in all of them) | none | SUMO's own temperature and influent temperature do not act; set `cond_T` in each tank. An influent table with a temperature is refused |
+| **pH** in `asm3_2step_n2o`, `_nhx`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2` is a fixed `cond_pH` | none | SUMO's pH calculation does not act |
+| **Coefficients that are expressions** are carried as such and follow a constant changed in SUMO. They use the constant uncorrected for temperature, as aquakin does | none | |
+| **`auto` and numeric coefficients** are fixed numbers | none at the exported constants | export again after changing a composition |
+| **Positivity limiter** (`asm2d`): which species count as reactants is fixed by the signs of the coefficients at the exported constants | none unless a changed constant flips a sign | export again |
+| **Parameter limits** are aquakin's calibration bounds | SUMO may refuse a value outside them | widen them in the sheet |
+| **Unit labels** of rates read `g.m-3.d-1` in every model | label only | |
+| **Solver tolerance** near depletion: `SNO` in the N2O models, radicals in mol/L | relative error is large where the value is ~0 | compare absolute values there |
+
+The clip was first left out as a legitimate difference; it is not one. In
+`asm2d_tud`, when glycogen ran out the solver stepped past the pole of
+`XGLY / (KGLY + XGLY)` at -0.01 g/m3: anaerobic storage ran backward and SA came out
+as 0.25, 415 or 419 g/m3 by solver and tolerance, against aquakin's 63.4. With the clip
+the workbook gives 63.4. The other thirteen gave aquakin's answer either way in that
+batch, but for noise in species at zero.
 
 ## Limits to expect in the comparison
 

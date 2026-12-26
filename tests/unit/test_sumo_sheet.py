@@ -1,6 +1,7 @@
 """A plant's SUMO setup sheet and influent tables, read back."""
 
 import csv
+import dataclasses
 
 import jax.numpy as jnp
 import numpy as np
@@ -132,6 +133,14 @@ def test_a_model_in_seconds_is_written_per_day(tmp_path):
 def test_a_step_in_the_series_is_refused(asm1, tmp_path):
     with pytest.raises(SumoExportError, match="two of its samples share a time"):
         write_sumo_influent(series(asm1, [0.0, 0.5, 0.5]), tmp_path / "feed.tsv")
+
+
+def test_an_influent_temperature_is_refused_with_what_to_do(asm1, tmp_path):
+    warm = dataclasses.replace(series(asm1, [0.0, 0.5, 1.0]), T=jnp.full(3, 288.0))
+    with pytest.raises(SumoExportError, match="it carries a temperature"):
+        write_sumo_influent(warm, tmp_path / "feed.tsv")
+    write_sumo_influent(dataclasses.replace(warm, T=None), tmp_path / "feed.tsv")
+    assert len(read_tsv(tmp_path / "feed.tsv")) == 5
 
 
 def test_the_average_of_one_instant_and_of_no_flow(asm1):

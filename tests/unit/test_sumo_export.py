@@ -97,6 +97,32 @@ def test_the_workbook_gives_the_models_rates_and_balance(name, tmp_path):
     np.testing.assert_allclose(written, stoich, rtol=1e-12)
 
 
+@pytest.mark.parametrize("name", EXPORTED)
+def test_a_negative_state_gives_the_clipped_rates(name, tmp_path):
+    """Every shipped model evaluates its rates with a negative concentration read
+    as zero. Without that, a step just past zero can cross a Monod term's pole at
+    minus its half-saturation, and the process runs backward without bound."""
+    model = aquakin.load_model(name)
+    _, plant = export(model, tmp_path)
+    params, fields = model.default_parameters(), model.default_conditions().fields
+    stoich = model.compute_stoich(params)
+    per_day = 86400.0 if name in SECONDS else 1.0
+    below = states(model, 1)[0]
+    for i in range(model.n_species):
+        state = below.copy()
+        state[i] *= -0.01
+        rates = limited_rates(model, model.rates(state, params, fields, 0), stoich, state)
+        look = plant.values(state)
+        found = [look("Tank", f"r{j + 1}") for j in range(model.n_reactions)]
+        np.testing.assert_allclose(found, per_day * np.asarray(rates), rtol=1e-12)
+
+
+def test_a_model_that_does_not_clip_is_exported_as_it_is(tmp_path):
+    sheet = sumo_model(small_model(tmp_path))
+    assert sheet.processes[0].rate == "k * A"
+    assert not [v for v in sheet.variables if v.symbol.startswith("pos_")]
+
+
 @pytest.mark.parametrize("name", sorted(REFUSED))
 def test_a_model_solved_from_the_state_is_refused(name):
     with pytest.raises(SumoExportError) as raised:

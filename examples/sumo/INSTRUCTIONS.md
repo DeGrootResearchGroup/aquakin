@@ -49,7 +49,12 @@ A match is three significant figures. These differences are legitimate:
 
 - the third or fourth figure, or a value near zero (SNH after 6 h): SUMO's solver
   tolerance. Tighten it and the gap should shrink;
-- batch values at 4 h, where ammonia runs out and everything changes fast.
+- batch values at 4 h, where ammonia runs out and everything changes fast;
+- a concentration that goes negative (none should here): `asm1_exported` reads it as
+  zero in the rates, as aquakin does, and `asm1_by_hand` does not.
+
+Set the temperature at the tank (`cond_T`, in kelvin), for `asm1_exported` only: SUMO's
+own temperature does not reach these models, and `asm1_by_hand` is at 20 °C.
 
 | What you see | What it means |
 |---|---|

@@ -89,7 +89,7 @@ class _Symbols:
         self._taken[symbol] = name
         if species:
             # Symbols the process units build from a component's.
-            forms = ("{}_0", "{}_inf", "{}_sat", "rate_{}", "d{}_dt", "lim_{}")
+            forms = ("{}_0", "{}_inf", "{}_sat", "rate_{}", "d{}_dt", "lim_{}", "pos_{}")
             self._derived |= {form.format(symbol) for form in forms}
         return symbol
 
@@ -248,8 +248,8 @@ class SumoModel:
     parameters : tuple of SumoParameter
         The constants, the conditions the rates read among them.
     variables : tuple of SumoVariable
-        The equations the rates use: temperature-corrected constants and the
-        positivity limiter's factors.
+        The equations the rates use: temperature-corrected constants,
+        concentrations clipped at zero and the positivity limiter's factors.
     processes : tuple of SumoProcess
         The processes, in the model's reaction order.
     notes : tuple of str
@@ -353,6 +353,7 @@ class _Exporter:
         self.condition = {c: self.symbols.add(f"cond_{c}") for c in self.read}
         self.variables: list[SumoVariable] = []
         self.corrected = self._temperature_corrections()
+        self.clipped = self._clipped_concentrations()
 
     def _rates_per_day(self) -> float:
         unit = self.model.time_unit
@@ -410,13 +411,30 @@ class _Exporter:
             corrected[name] = symbol
         return corrected
 
+    def _clipped_concentrations(self) -> dict[str, str]:
+        """The calculated variable each rate reads a species by, ``max(C, 0)``,
+        for a model that clips negative states; empty for one that does not."""
+        model = self.model
+        if not model.clip_negative_states:
+            return {}
+        read = set().union(*(tree.species() for tree in model.rate_asts))
+        clipped = {}
+        for species in filter(read.__contains__, model.species):
+            c, symbol = self.species[species], f"pos_{self.species[species]}"
+            name = f"{species}, no less than zero"
+            unit = _unit_text(model.species_units.get(species, ""))
+            self.variables.append(SumoVariable(symbol, name, f"If({c} > 0.0; {c}; 0.0)", unit))
+            clipped[species] = symbol
+        return clipped
+
     def _leaf(self, reaction: str, *, in_rate: bool) -> Callable[[ASTNode], str]:
         """The symbol of each leaf in an expression of ``reaction``. A rate reads
-        a constant corrected for temperature, the stoichiometry the raw one."""
+        a constant corrected for temperature and a clipped concentration, the
+        stoichiometry the raw constant."""
 
         def symbol(node: ASTNode) -> str:
             if isinstance(node, nodes.SpeciesNode):
-                return self.species[node.name]
+                return self.clipped.get(node.name, self.species[node.name])
             if isinstance(node, nodes.ConditionNode):
                 return self.condition[node.field_name]
             assert isinstance(node, nodes.ParamNode)
@@ -574,11 +592,14 @@ class _Exporter:
         ]
         if self.conditions:
             fields = ", ".join(f"{self.condition[c]} ({c})" for c in self.conditions)
-            notes.append(f"The reactor's conditions are parameters here: {fields}.")
-        if model.clip_negative_states:
             notes.append(
-                "aquakin evaluates the rates with a negative concentration read as 0; this "
-                "workbook does not, which matters only at a state below zero."
+                f"The reactor's conditions are parameters here: {fields}. SUMO's own temperature "
+                "and pH do not reach them."
+            )
+        if self.clipped:
+            notes.append(
+                "The rates read each concentration as its pos_ calculated variable, which is 0 "
+                "where the concentration is negative, as aquakin does."
             )
         if model.positivity_threshold is not None:
             notes.append(

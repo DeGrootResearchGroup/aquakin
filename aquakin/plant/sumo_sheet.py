@@ -235,8 +235,15 @@ def write_sumo_influent(
     ------
     SumoExportError
         If the model cannot be exported, as :func:`~aquakin.utils.sumo_model.sumo_model`,
-        or two samples share a time, which SUMO's table cannot hold.
+        the series carries a temperature, or two samples share a time, which
+        SUMO's table cannot hold.
     """
+    if series.T is not None:
+        raise SumoExportError(
+            "Cannot write this influent for SUMO: it carries a temperature, which the exported "
+            "units do not pass on. Set cond_T at the tank, and write the series without it "
+            "(dataclasses.replace(series, T=None))."
+        )
     components = (sheet or sumo_model(series.model)).components
     per_day = conversion_factor(f"1/{series.model.time_unit}", "1/d")
     assert per_day is not None, "an exported model has a time unit"
