@@ -15,11 +15,6 @@ from tests.sumoslang_reader import read_xlsx
 
 
 @pytest.fixture(scope="module")
-def asm1():
-    return aquakin.load_model("asm1")
-
-
-@pytest.fixture(scope="module")
 def sheets(asm1, tmp_path_factory):
     plant = build_bsm1(model=asm1)
     plant.add_influent("feed", load_bsm1_influent("dry", asm1), to="inlet_mix.fresh")

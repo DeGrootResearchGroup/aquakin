@@ -22,7 +22,6 @@ _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PACKAGE = "http://schemas.openxmlformats.org/package/2006"
 _TYPES = "application/vnd.openxmlformats-officedocument.spreadsheetml"
-_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 
 # Excel's own limits: a longer text is cut, or the file is reported as damaged.
 MAX_CELL_TEXT = 32767
@@ -83,7 +82,7 @@ class _Strings:
     def xml(self) -> str:
         items = "".join(f"<si>{item}</si>" for item in self._index)
         return (
-            f'{_DECLARATION}<sst xmlns="{_MAIN}" count="{self.uses}" '
+            f'<sst xmlns="{_MAIN}" count="{self.uses}" '
             f'uniqueCount="{len(self._index)}">{items}</sst>'
         )
 
@@ -153,7 +152,7 @@ def _sheet_xml(name: str, rows: Rows, strings: _Strings) -> str:
         if cells:
             body.append(f'<row r="{number}">{cells}</row>')
     return (
-        f'{_DECLARATION}<worksheet xmlns="{_MAIN}">{_widths(rows)}'
+        f'<worksheet xmlns="{_MAIN}">{_widths(rows)}'
         f"<sheetData>{''.join(body)}</sheetData></worksheet>"
     )
 
@@ -172,7 +171,7 @@ def _check_sheet_names(names: Sequence[str]) -> None:
 def _styles_xml() -> str:
     font = '<sz val="11"/><name val="Calibri"/><family val="2"/>'
     return (
-        f'{_DECLARATION}<styleSheet xmlns="{_MAIN}">'
+        f'<styleSheet xmlns="{_MAIN}">'
         f'<fonts count="2"><font>{font}</font><font><b/>{font}</font></fonts>'
         '<fills count="3"><fill><patternFill patternType="none"/></fill>'
         '<fill><patternFill patternType="gray125"/></fill>'
@@ -208,7 +207,7 @@ def _package_parts(names: Sequence[str]) -> dict[str, str]:
     )
     return {
         "[Content_Types].xml": (
-            f'{_DECLARATION}<Types xmlns="{_PACKAGE}/content-types">'
+            f'<Types xmlns="{_PACKAGE}/content-types">'
             '<Default Extension="rels" '
             'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             '<Default Extension="xml" ContentType="application/xml"/>'
@@ -219,18 +218,23 @@ def _package_parts(names: Sequence[str]) -> dict[str, str]:
             f'ContentType="{_TYPES}.sharedStrings+xml"/></Types>'
         ),
         "_rels/.rels": (
-            f'{_DECLARATION}<Relationships xmlns="{_PACKAGE}/relationships">'
+            f'<Relationships xmlns="{_PACKAGE}/relationships">'
             f'<Relationship Id="rId1" Type="{_REL}/officeDocument" Target="xl/workbook.xml"/>'
             "</Relationships>"
         ),
         "xl/workbook.xml": (
-            f'{_DECLARATION}<workbook xmlns="{_MAIN}" xmlns:r="{_REL}">'
-            f"<sheets>{sheets}</sheets></workbook>"
+            f'<workbook xmlns="{_MAIN}" xmlns:r="{_REL}"><sheets>{sheets}</sheets></workbook>'
         ),
         "xl/_rels/workbook.xml.rels": (
-            f'{_DECLARATION}<Relationships xmlns="{_PACKAGE}/relationships">{links}</Relationships>'
+            f'<Relationships xmlns="{_PACKAGE}/relationships">{links}</Relationships>'
         ),
     }
+
+
+def _document(content: str) -> bytes:
+    """An XML part as a file: its declaration, then its one element."""
+    declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    return f"{declaration}\n{content}".encode()
 
 
 def write_xlsx(path: str | PathLike, sheets: Mapping[str, Rows]) -> None:
@@ -274,4 +278,4 @@ def write_xlsx(path: str | PathLike, sheets: Mapping[str, Rows]) -> None:
         for part, content in parts.items():
             info = zipfile.ZipInfo(part, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, content.encode("utf-8"))
+            archive.writestr(info, _document(content))
