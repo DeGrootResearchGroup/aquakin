@@ -96,7 +96,7 @@ from aquakin.plant.clock_defaults import fill_plant, on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.solve_cache import adopt_replaced_influents
-from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
+from aquakin.plant.unit_group import group_as_solved, group_of, is_internal, spec_endpoint
 from aquakin.utils.result_files import write_text_atomic
 from aquakin.utils.yaml_text import dump_yaml, load_yaml
 
@@ -1136,7 +1136,16 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         written = groups.get(member, member)
         if written in units:
             continue
-        unit = plant._unit_groups[written].group if member in groups else plant.units[member]
+        if member in groups:
+            unit, lost = group_as_solved(plant, written)
+            if lost:
+                raise SpecError(
+                    f"unit '{written}' is written to a file as one tank, which cannot say "
+                    f"{', '.join(lost)}: set it alike in every zone, or build the zones as "
+                    "separate units"
+                )
+        else:
+            unit = plant.units[member]
         try:
             kind, settings = unit_settings(unit, full=True, model_ref=refs, table_ref=tables)
         except ValueError as exc:

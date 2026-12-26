@@ -13,8 +13,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from aquakin.plant.derived import detach
 from aquakin.plant.errors import UnknownPortError, WiringError, check_name
-from aquakin.plant.units import GroupLayout, UnitGroup
+from aquakin.plant.units import GroupLayout, ReadBackUnitGroup, UnitGroup
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.plant.plant import Connection, Plant
@@ -22,7 +23,11 @@ if TYPE_CHECKING:  # pragma: no cover
 
 @dataclass(frozen=True)
 class PlacedGroup:
-    """A group added to a plant, with the layout it added."""
+    """A group added to a plant, with the layout it added.
+
+    ``group`` is a copy made when it was added: the plant runs the members, so
+    what is done to the caller's own object later is no part of it.
+    """
 
     group: UnitGroup
     layout: GroupLayout
@@ -64,7 +69,7 @@ def add_unit_group(plant: Plant, group: UnitGroup) -> None:
         plant.add_unit(unit)
     for source, dest in layout.connections:
         plant.connect(source, dest)
-    plant._unit_groups[group.name] = PlacedGroup(group, layout)
+    plant._unit_groups[group.name] = PlacedGroup(detach(group), layout)
 
 
 def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
@@ -102,6 +107,16 @@ def member_endpoint(plant: Plant, endpoint: str, role: str) -> str:
             f"Unit '{name}' has no {role} port '{port}'; available: {list(ports)}."
         )
     return ports[port]
+
+
+def group_as_solved(plant: Plant, name: str) -> tuple[UnitGroup, list[str]]:
+    """The group ``name`` as the plant solves it, read back from its member
+    units (:class:`~aquakin.plant.units.ReadBackUnitGroup`), and each
+    ``"<member>.<setting>"`` it cannot say; a group of another kind as it was added."""
+    group = plant._unit_groups[name].group
+    if not isinstance(group, ReadBackUnitGroup):
+        return group, []
+    return group.read_back(plant.units)
 
 
 def group_of(plant: Plant) -> dict[str, str]:

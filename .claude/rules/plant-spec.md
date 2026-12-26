@@ -154,7 +154,9 @@ parameters `"<tank>_<zone>.kla"`) knows about groups: keep it that way rather th
 analysis about a group. The catalogue reads a group's class like a unit's (`check_unit` accepts
 a `UnitGroup`); `to_spec` writes the group's entry where its first member was added, skips its
 internal connections (`is_internal`) and writes a member endpoint as the group port it is
-(`spec_endpoint`), refusing one that is no group port. Members are named `"<group>_<part>"`.
+(`spec_endpoint`), refusing one that is no group port. The members are what the plant solves, so
+the entry is the group read back from them (`ReadBackUnitGroup.read_back`, #2040), never the object the user
+gave (`PlacedGroup` holds a copy); a member setting the group cannot say is a `SpecError` that names it. Members are named `"<group>_<part>"`.
 
 **Flowsheet spec (`plant/spec.py`, `Plant.to_spec` / `Plant.from_spec`).** A
 plant as a file (format 2), built on the catalogue. Units are keyed by their

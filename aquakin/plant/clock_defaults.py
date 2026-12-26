@@ -162,6 +162,26 @@ def with_clock_defaults(obj, time_unit: str | None):
     return dataclasses.replace(obj, **changes) if changes else obj
 
 
+def without_clock_defaults(obj):
+    """``obj`` with each per-day default a plant filled in unset again: the
+    setting as the user gave it, the same on every clock.
+
+    Parameters
+    ----------
+    obj : dataclass instance
+        A setting (:func:`with_clock_defaults`).
+
+    Returns
+    -------
+    dataclass instance
+        A copy with those fields ``None``, or ``obj`` itself when it has none.
+    """
+    filled = [
+        f.name for f in _per_day_fields(obj) if isinstance(getattr(obj, f.name), FilledDefault)
+    ]
+    return dataclasses.replace(obj, **dict.fromkeys(filled)) if filled else obj
+
+
 def fill_mapping(cls, mapping: dict, time_unit: str | None) -> dict:
     """A dataclass's plain arguments with each unset per-day one given on ``time_unit``.
 

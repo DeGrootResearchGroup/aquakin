@@ -12,13 +12,15 @@ results and parameters are those of the CSTR it is.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from aquakin.plant._constants import check_positive
+from aquakin.plant.clock_defaults import without_clock_defaults
 from aquakin.plant.cstr import Aeration, CSTRUnit
+from aquakin.plant.derived import settings, snapshot
 from aquakin.plant.errors import check_name
 from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.units import GroupLayout
@@ -76,7 +78,10 @@ class ActivatedSludgeTank:
 
     Each zone is a completely mixed tank (a :class:`CSTRUnit` named
     ``"<tank>_<zone>"``), aerated or not; the flow passes through them in
-    order. Wire the tank by its own ports (``"<tank>.in"``, ``"<tank>.out"``);
+    order. Once the tank is on a plant, change a zone through the plant's unit
+    (``plant.units["basin_aer2"].volume = 900.0``), not through this object: the
+    zones are what the plant solves and saves.
+    Wire the tank by its own ports (``"<tank>.in"``, ``"<tank>.out"``);
     read results, parameters and sensors by zone (``"basin_aer2"``,
     ``"basin_aer2.kla"``).
 
@@ -251,3 +256,105 @@ class ActivatedSludgeTank:
             inputs={p: f"{members[0]}.{p}" for p in self.input_port_names},
             outputs={self.output_port: outlet},
         )
+
+    def read_back(self, units: Mapping[str, object]) -> tuple[ActivatedSludgeTank, list[str]]:
+        """The tank its zones and pump now are, and what a tank cannot say of them.
+
+        The zones and the pump are units of the plant, and each may have been
+        edited since the tank was added (:class:`~aquakin.plant.units.ReadBackUnitGroup`).
+
+        Parameters
+        ----------
+        units : Mapping[str, object]
+            The plant's units by name, the tank's members among them.
+
+        Returns
+        -------
+        tank : ActivatedSludgeTank
+            A tank with the members' volumes, aeration, conditions and recycle flow.
+        lost : list of str
+            ``"<member>.<setting>"`` of each setting the members hold and the
+            tank does not give them, such as one zone's own temperature: empty
+            when the tank describes its members exactly.
+        """
+        built = {u.name: u for u in self.layout().units}
+        changed = [name for name, unit in built.items() if type(units[name]) is not type(unit)]
+        if changed:
+            return self, changed
+        zones = [cast("CSTRUnit", units[name]) for name in self._member_names()]
+        base, forms = self._aeration_forms([unit.aeration for unit in zones])
+        recycle = self.internal_recycle
+        if recycle is not None:
+            pump = cast("SetpointSplitter", units[f"{self.name}_recycle"])
+            recycle = pump.output_port_flows[RECYCLE_PORT]
+        tank = replace(
+            self,
+            model=zones[0].model,
+            zones=[
+                TankZone(zone.name, unit.volume, **form)
+                for zone, unit, form in zip(self.zones, zones, forms, strict=True)
+            ],
+            conditions=dict(zones[0].conditions),
+            aeration=base,
+            internal_recycle=recycle,
+            size_parameters=zones[0].size_parameters,
+        )
+        return tank, [
+            f"{unit.name}.{setting}"
+            for unit in tank.layout().units
+            for setting, value in settings(unit).items()
+            if _record(value) != _record(getattr(units[unit.name], setting))
+        ]
+
+    def _aeration_forms(self, aerations) -> tuple[Aeration | None, list[dict]]:
+        """How a tank says each zone's aeration: its own ``aeration`` and, per
+        zone, the ``aerated`` / ``kla`` / ``do_setpoint`` of its :class:`TankZone`.
+
+        The tank's own aeration is kept where the zones' can be said with it,
+        else one of theirs is taken. Where none serves every zone, the forms are
+        those of the first and differ from the zones' (:meth:`read_back` finds how).
+        """
+        aerated = [a for a in aerations if a is not None]
+        best = None
+        for base in [self.aeration, *aerated]:
+            forms = [
+                _zone_form(zone, a, base) for zone, a in zip(self.zones, aerations, strict=True)
+            ]
+            if all(exact for _, exact in forms):
+                return base, [form for form, _ in forms]
+            if best is None and (base is not None or not aerated):
+                best = base, [form for form, _ in forms]
+        assert best is not None, "a zone's own aeration is a base when there is one"
+        return best
+
+
+def _record(value) -> object:
+    """A comparable record of a setting, a default filled in on the plant's clock
+    counted as unset (:func:`~aquakin.plant.clock_defaults.without_clock_defaults`)."""
+    return (
+        snapshot(settings(without_clock_defaults(value)))
+        if isinstance(value, Aeration)
+        else snapshot(value)
+    )
+
+
+def _zone_form(zone: TankZone, aeration: Aeration | None, base: Aeration | None):
+    """``(form, exact)``: the :class:`TankZone` arguments that say ``aeration``
+    in a tank whose own is ``base``, and whether they say all of it."""
+    if aeration is None:
+        return {}, True
+    own = {"aerated": True, "kla": aeration.kla, "do_setpoint": aeration.do_setpoint}
+    if aeration.kla_signal is None:
+        said = (
+            Aeration(kla=aeration.kla, do_setpoint=aeration.do_setpoint)
+            if base is None
+            else replace(base, kla=aeration.kla, do_setpoint=aeration.do_setpoint, kla_signal=None)
+        )
+        own_exact = _record(said) == _record(aeration)
+    else:
+        own_exact = False
+    if own_exact and (zone.kla is not None or zone.do_setpoint is not None):
+        return own, True  # written as the zone was given
+    if base is not None and _record(base) == _record(aeration):
+        return {"aerated": True}, True
+    return (own, own_exact) if aeration.kla_signal is None else ({"aerated": True}, False)
