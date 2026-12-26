@@ -60,6 +60,7 @@ from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
+from aquakin.plant.translators import feed_model
 from aquakin.plant.units import (
     ReagentDosingUnit,
     unit_model,
@@ -252,8 +253,9 @@ def _models_and_params(plant, params):
         net = unit_model(u)
         if net is not None:
             models[net.name] = net
-    for s in plant.influents.values():
-        models[s.model.name] = s.model
+    for name in plant.influents:
+        net = feed_model(plant, name)
+        models.setdefault(net.name, net)  # the units' model of that name is the one run
     net_params = {}
     for uname, u in plant.units.items():
         net = unit_model(u)
@@ -350,7 +352,7 @@ def _inflow_terms(plant, terms, t, comps, in_names, content_by_model):
     ``{influent: {component: g}}``, from the boundary terms at the saved times."""
     inflow = {}
     for name in in_names:
-        net = plant.influents[name].model
+        net = feed_model(plant, name)
         cvec = content_by_model[net.name]
         Q, C = terms.influents[name]
         inflow[name] = {q: float(np.trapezoid(_flux(Q, C, cvec[q], net), t)) for q in comps}
@@ -518,7 +520,7 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
         return {q: float(moved @ weights[q]) for q in comps}
 
     influents = {
-        name: grams("influent", name, plant.influents[name].model, liquid=True) for name in in_names
+        name: grams("influent", name, feed_model(plant, name), liquid=True) for name in in_names
     }
     dosing = {
         name: grams("dose", name, plant.units[name].model, liquid=True)

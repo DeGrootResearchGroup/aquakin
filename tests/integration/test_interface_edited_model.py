@@ -1,0 +1,162 @@
+"""An interface reads its nitrogen contents from the models the plant runs (#2103).
+
+The docs' way to change a model in a plant is to assign a changed copy to its
+units; the interface was built with the model as it was before.
+"""
+
+import dataclasses
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+import yaml
+
+from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant.digester import ADM1DigesterUnit
+from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
+from aquakin.plant.translators import _parameters_as
+from aquakin.schema.loader import load_model_from_file, shipped_model_data
+
+SLUDGE = {"SI": 30.0, "SS": 50.0, "XI": 1500.0, "XS": 300.0, "XP": 900.0, "XB_H": 2000.0,
+          "XB_A": 200.0, "SNH": 30.0, "SND": 5.0, "XND": 20.0, "SALK": 7.0}  # fmt: skip
+#: g N/g COD of ASM1's biomass, as shipped and in the edited copies.
+SHIPPED, EDITED = 0.086, 0.06
+
+
+def _copy(tmp_path, base, name=None, *, values=None, units=None, reverse=False, drop=()):
+    """``base`` as another file would give it: renamed, with parameters given
+    other values or units, listed in the reverse order, or left out."""
+    data = shipped_model_data(base)
+    parameters = dict(data["parameters"])
+    for key, unit in (units or {}).items():
+        kept = {k: v for k, v in parameters[key].items() if k not in ("bounds", "prior", "transform")}
+        parameters[key] = {**kept, "units": unit}  # those are in the old unit
+    for key, value in (values or {}).items():
+        parameters[key] = {**parameters[key], "value": value}
+    for key in drop:
+        del parameters[key]
+    if reverse:
+        parameters = dict(reversed(parameters.items()))
+    data = {**data, "parameters": parameters, "model": {**data["model"], "name": name or base}}
+    path = tmp_path / f"{name or base}.yaml"
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return load_model_from_file(path)
+
+
+def _line(asm1, adm1):
+    """A sludge tank feeding a digester, whose digestate enters a second tank."""
+    plant = Plant("line", time_unit="d")
+    plant.add_unit(CSTRUnit("sludge", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(
+            name="digester", model=adm1, volume=3400.0, conditions={"T": 308.15},
+            input_port_names=["feed"],
+        )
+    )  # fmt: skip
+    plant.add_unit(CSTRUnit("back", asm1, 10.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="sludge.in")
+    plant.connect("sludge", "digester.feed", translator=ASM1toADM1(asm1, adm1))
+    plant.connect("digester", "back.in", translator=ADM1toASM1(adm1, asm1))
+    return plant
+
+
+def _received(plant, params=None):
+    """What the digester and the second tank are fed, ``(n_species,)`` each,
+    with the sludge tank holding :data:`SLUDGE`."""
+    plant.check()
+    tank = plant.units["sludge"].model.concentrations(SLUDGE, base="zero")
+    y0 = plant.initial_state(overrides={"sludge": tank})
+    params = plant.default_parameters() if params is None else params
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, plant._split_state(y0), params)
+    return inputs["digester"]["feed"].C, inputs["back"]["in"].C
+
+
+def _assign(plant, asm1=None, adm1=None):
+    for name in ("sludge", "back"):
+        plant.units[name].model = asm1 or plant.units[name].model
+    plant.units["digester"].model = adm1 or plant.units["digester"].model
+    return plant
+
+
+CASES = {
+    "edited copy": {"values": {"i_XB": EDITED}},
+    "renamed": {"name": "mine", "values": {"i_XB": EDITED}},
+    "in another order": {"values": {"i_XB": EDITED}, "reverse": True},
+    "in another unit": {"values": {"i_XB": 1000.0 * EDITED}, "units": {"i_XB": "g_N/kg_COD"}},
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_copy_assigned_to_the_units_is_what_the_interface_reads(tmp_path, asm1, adm1, case):
+    """As the plant built with the copy from the start."""
+    copy = _copy(tmp_path, "asm1", **CASES[case])
+    got = _received(_assign(_line(asm1, adm1), asm1=copy))
+    want = _received(_line(copy, adm1))
+    for a, b in zip(got, want, strict=True):
+        assert a == pytest.approx(b, rel=1e-12)
+    protein = adm1.species_index["X_pr"]
+    assert got[0][protein] < 0.9 * _received(_line(asm1, adm1))[0][protein]  # the case bites
+
+
+def test_the_digester_s_copy_is_read_too(tmp_path, asm1, adm1):
+    copy = _copy(tmp_path, "adm1", "digester_model", values={"N_aa": 0.008}, reverse=True)
+    got = _received(_assign(_line(asm1, adm1), adm1=copy))
+    want = _received(_line(asm1, copy))
+    for a, b in zip(got, want, strict=True):
+        assert a == pytest.approx(b, rel=1e-12)
+
+
+def test_a_content_the_copy_does_not_have_keeps_the_interface_s_own(asm1, adm1):
+    """``i_XP`` left out of the units' model (and so of the reactions that read
+    it): the other contents are the copy's, that one the model's the interface
+    was built with."""
+    kept = [p for p in asm1.parameters if p != "i_XP"]
+    copy = dataclasses.replace(
+        asm1, parameters=kept, param_index={p: i for i, p in enumerate(kept)},
+        _default_parameters=jnp.asarray(
+            [asm1.default_parameters()[asm1.param_index[p]] for p in kept]
+        ),
+    )  # fmt: skip
+    own = asm1.default_parameters()
+    run = copy.default_parameters().at[copy.param_index["i_XB"]].set(EDITED)
+    want = own.at[asm1.param_index["i_XB"]].set(EDITED)
+    np.testing.assert_array_equal(_parameters_as(asm1, copy, run), want)
+    # So does one the copy gives in a unit that measures something else.
+    molar = dataclasses.replace(asm1, parameter_units={**asm1.parameter_units, "i_XP": "mol/m3"})
+    run = molar.default_parameters().at[molar.param_index["i_XP"]].set(5.0)
+    np.testing.assert_array_equal(_parameters_as(asm1, molar, run), own)
+
+
+@pytest.mark.parametrize("case", ["edited copy", "renamed", "in another order"])
+def test_the_balance_counts_the_feed_with_the_copy_s_contents(tmp_path, asm1, case):
+    """A tank whose model is replaced by the copy: the feed's nitrogen by hand
+    (biomass at the copy's content, inerts at 0.06), and a balance that closes."""
+    copy = _copy(tmp_path, "asm1", **CASES[case])
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    plant.units["tank"].model = copy
+    solution = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 5), balance=True)
+    nitrogen = plant.mass_balance(solution)["N"]
+    by_hand = 2200.0 * EDITED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    assert nitrogen.inflow == pytest.approx(170.0 * by_hand, rel=1e-9)
+    assert abs(nitrogen.relative_imbalance) < 1e-8
+
+
+def test_the_gradient_reaches_the_copy_s_nitrogen_content(tmp_path, asm1, adm1):
+    """d(feed)/d(i_XB) through a renamed, reordered copy, against a difference."""
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED}, reverse=True)
+    plant = _assign(_line(asm1, adm1), asm1=copy)
+    plant.check()
+    params = plant.default_parameters()
+    i = plant.parameter_index("mine.i_XB")
+    protein = adm1.species_index["X_pr"]
+
+    def fed(value):
+        return _received(plant, params.at[i].set(value))[0][protein]
+
+    step = 1e-4
+    difference = (fed(EDITED + step) - fed(EDITED - step)) / (2.0 * step)
+    assert float(jax.grad(fed)(EDITED)) == pytest.approx(float(difference), rel=1e-6)
+    assert float(difference) > 1.0

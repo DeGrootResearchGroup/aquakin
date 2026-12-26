@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import jax.numpy as jnp
 
+from aquakin.plant.units import unit_model
+from aquakin.utils.units import conversion_factor
+
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
 
@@ -109,11 +112,91 @@ def translated_scalars(translator, scalars) -> dict:
     return scalars
 
 
+def end_models(plant, conn) -> tuple:
+    """The models at the two ends of a connection, as the plant runs them now.
+
+    A translator holds the models it was built with. The plant's can have been
+    replaced since: a model is edited by assigning a changed copy to its units.
+
+    Parameters
+    ----------
+    plant : Plant
+    conn : Connection
+
+    Returns
+    -------
+    tuple of (CompiledModel or None, CompiledModel or None)
+        The source's (an influent's own, for a connection from one) and the
+        destination unit's.
+    """
+    if conn.from_unit is None:
+        source = plant.influents[conn.from_port].model
+    else:
+        source = unit_model(plant.units[conn.from_unit])
+    return source, unit_model(plant.units[conn.to_unit])
+
+
+def feed_model(plant, name: str) -> CompiledModel:
+    """The model an influent's concentrations are in, as the plant runs it now.
+
+    An influent keeps the model it was made with. Where its stream enters a unit
+    as it is, with no translator, that unit's model is the one it is read by, so
+    a changed copy assigned to the units is the feed's too: its nitrogen, say, is
+    counted with the same contents on both sides of the inlet.
+
+    Parameters
+    ----------
+    plant : Plant
+    name : str
+        The influent.
+
+    Returns
+    -------
+    CompiledModel
+    """
+    own = plant.influents[name].model
+    for conn in plant.connections:
+        if conn.from_unit is None and conn.from_port == name:
+            entered = unit_model(plant.units[conn.to_unit])
+            as_it_is = isinstance(conn.translator, IdentityTranslator)
+            if as_it_is and entered is not None and list(entered.species) == list(own.species):
+                return entered
+    return own
+
+
+def _parameters_as(own: CompiledModel, run: CompiledModel, params) -> jnp.ndarray:
+    """The parameters of ``run`` in the order and units of ``own``, by name.
+
+    A parameter that ``run`` does not have keeps ``own``'s default, and so does
+    one whose units in the two models measure different things.
+    """
+    if own is run:
+        return params
+    values = own.default_parameters()
+    for name, i in own.param_index.items():
+        j = run.param_index.get(name)
+        if j is None:
+            continue
+        try:
+            factor = conversion_factor(
+                run.parameter_units.get(name, ""), own.parameter_units.get(name, "")
+            )
+        except ValueError:
+            continue
+        values = values.at[i].set(params[j] * (1.0 if factor is None else factor))
+    return values
+
+
 def apply_translator(
-    translator, C_source: jnp.ndarray, digester_pH=None, params_full=None, model_blocks=None
+    translator,
+    C_source: jnp.ndarray,
+    digester_pH=None,
+    params_full=None,
+    model_blocks=None,
+    ends: tuple = (None, None),
 ) -> jnp.ndarray:
     """Translate ``C_source``, giving a :class:`ParameterizedTranslator` the
-    parameters of its two models.
+    parameters of the models it connects.
 
     Parameters
     ----------
@@ -125,31 +208,35 @@ def apply_translator(
         Passed through to the translator.
     params_full : jax.Array, optional
         The run's parameter vector. ``None`` (no run, as in the control-signal
-        sweep) gives a parameterized translator its models' defaults.
+        sweep) gives a parameterized translator the models' defaults.
     model_blocks : dict of str to (int, int), optional
         Each model's ``(start, size)`` block of ``params_full``, by model name; a
         model with no block gets its defaults.
+    ends : tuple of CompiledModel, optional
+        The models the connection runs between (:func:`end_models`), whose
+        parameters are read by name; ``None`` for the translator's own.
 
     Returns
     -------
     jax.Array, shape (n_target_species,)
         The concentrations in the target model's ordering.
     """
-    if params_full is None or not isinstance(translator, ParameterizedTranslator):
+    if not isinstance(translator, ParameterizedTranslator):
         return translator.translate(C_source, digester_pH=digester_pH)
     blocks = model_blocks or {}
 
-    def block(model):
-        found = blocks.get(model.name)
-        if found is None:
-            return None
-        start, size = found
-        return params_full[start : start + size]
+    def parameters(own, run):
+        run = own if run is None else run
+        block = None if params_full is None else blocks.get(run.name)
+        if block is None:
+            return None if run is own else _parameters_as(own, run, run.default_parameters())
+        start, size = block
+        return _parameters_as(own, run, params_full[start : start + size])
 
     return translator.translate_with_parameters(
         C_source,
-        block(translator.source_model),
-        block(translator.target_model),
+        parameters(translator.source_model, ends[0]),
+        parameters(translator.target_model, ends[1]),
         digester_pH=digester_pH,
     )
 

@@ -25,6 +25,7 @@ from aquakin.plant.streams import Stream
 from aquakin.plant.temperature import TEMPERATURE_KEY
 from aquakin.plant.translators import (
     apply_translator,
+    end_models,
     translated_scalars,
 )
 from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
@@ -532,6 +533,7 @@ def _collect_inputs(
             digester_pH,
             params_full,
             self._parameter_layout.model_param_blocks,
+            end_models(self, conn),
         )
         inputs[conn.to_port] = replace(
             src, C=C, scalars=translated_scalars(conn.translator, src.scalars)
