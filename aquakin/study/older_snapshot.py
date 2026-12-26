@@ -35,6 +35,15 @@ def _frozen_by_older(folder: Path) -> str | None:
     return release.group()
 
 
+def _study_name(folder: Path) -> str:
+    """The study a user knows that holds the snapshot in ``folder``. A posterior
+    or evaluate study's snapshot has another study, frozen itself, inside it."""
+    study = folder.parent
+    while study.parent.name == SNAPSHOT:
+        study = study.parent.parent
+    return study.name
+
+
 @contextmanager
 def explaining_older_snapshot(folder: Path):
     """Say how to run a study frozen by an earlier aquakin when its models are
@@ -58,7 +67,7 @@ def explaining_older_snapshot(folder: Path):
         if version is None:
             raise
         raise StudyError(
-            f"study {folder.parent.name} was frozen by aquakin {version}, whose models leave out "
+            f"study {_study_name(folder)} was frozen by aquakin {version}, whose models leave out "
             "declarations this version needs, so it cannot run again here. Its saved results can "
             f"still be read. To run it, install aquakin {version} in an environment of its own; "
             "do not edit the snapshot. See "

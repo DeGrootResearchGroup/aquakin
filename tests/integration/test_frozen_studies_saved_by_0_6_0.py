@@ -61,6 +61,14 @@ def test_a_stream_the_run_did_not_save_points_to_0_6_0(project):
         read_results(project / "studies" / "steady", "stream:tank.out")
 
 
+def test_a_study_inside_a_snapshot_is_named_by_the_one_that_holds_it(project):
+    """A posterior study's snapshot holds the study it samples, frozen itself."""
+    inner = project / "studies" / "post" / "snapshot" / "fit"
+    shutil.copytree(project / "studies" / "steady", inner)
+    with pytest.raises(StudyError, match=r"^study post was frozen by aquakin 0\.6\.0,"):
+        run_study(inner, replace=True)
+
+
 @pytest.mark.parametrize("version", [None, "unknown", "0.7.0"])
 @pytest.mark.parametrize("name", STUDIES)
 def test_another_snapshot_keeps_the_loaders_error(project, name, version):
