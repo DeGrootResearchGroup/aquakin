@@ -37,6 +37,7 @@ passing one or the other; new models slot in by implementing :class:`SettlingMod
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -83,6 +84,22 @@ class SettlingModel(ABC):
     @abstractmethod
     def extra_state_names(self) -> tuple[str, ...]:
         """Names of the settling-state entries, ``extra_state_size()`` of them."""
+
+    def missing_state(self, entries: Mapping[str, float]) -> dict[str, float]:
+        """The settling states a saved state leaves out, worked out from those it
+        gives, for a state written before the model had them.
+
+        Parameters
+        ----------
+        entries : Mapping
+            ``{state name: value}`` of the unit, as saved.
+
+        Returns
+        -------
+        dict
+            ``{state name: value}`` to add; empty (the default) when none can be.
+        """
+        return {}
 
     def extra_state_layout(self) -> tuple[StateEntry, ...]:
         """The settling-state entries of the SBR's state layout: ratios to the
@@ -211,6 +228,14 @@ class InterfaceSettling(SettlingModel):
 
     def initial_extra_state(self) -> jnp.ndarray:
         return jnp.asarray([0.0, 1.0])  # start fully mixed
+
+    def missing_state(self, entries: Mapping[str, float]) -> dict[str, float]:
+        """The clarified zone's ratio, ``1 - clarity``, for a state that gives the
+        clarity alone (aquakin 0.6.0 had no ratio). That is what a tank settled
+        from mixed holds; part-way through a decant it is an approximation."""
+        if "clarity" not in entries or "supernatant.ratio" in entries:
+            return {}
+        return {"supernatant.ratio": 1.0 - min(max(float(entries["clarity"]), 0.0), 1.0)}
 
     def extra_rhs(self, C, V, extra, settling_active, mixing_active) -> jnp.ndarray:
         c, r = extra[0], extra[1]
