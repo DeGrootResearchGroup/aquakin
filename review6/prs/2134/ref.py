@@ -14,6 +14,7 @@ def crit(S,c):
     F=np.einsum("...ni,...nj->...ij",S,S); a,b,d=F[...,0,0],F[...,0,1],F[...,1,1]; det=a*d-b*b
     return np.log(np.maximum(det,1e-300)) if c=="D" else (a+d)/2-np.sqrt((a-d)**2/4+b*b)
 CASES={"w0":((1.,1800.),(5.,900.,8),5.,"D",12.88),"w1":((0.,7200.),(60.,600.,6),10.,"D",12.69),"w2":((1.,86400.),(600.,7200.,8),60.,"D",12.83),"w3":((1.,1800.),(5.,900.,8),5.,"E",28.2)}
+CASES.update({"z1":((0.,3600.),(60.,600.,5),10.,"D",0.),"z2":((0.,1800.),(30.,900.,6),5.,"D",0.),"z3":((0.,7200.),(60.,3000.,4),0.,"D",0.)})
 def local(ts,dose,win,gap,c,steps=(1e-4,1e-3,1e-2),bounds=(20.,150.)):
     """Largest gain within a feasible small move of one sample, of a block of neighbours, or of the dose."""
     ts=np.asarray(ts,float); v=crit(sens(dose,ts),c); n=len(ts); C=[]
@@ -30,8 +31,10 @@ def local(ts,dose,win,gap,c,steps=(1e-4,1e-3,1e-2),bounds=(20.,150.)):
             d=np.clip(dose*(1+sg*h),*bounds); g=max(g,crit(sens(d,ts),c)-v)
     return v,g
 if __name__=="__main__":
-    out={}
+    import sys
+    out=dict(np.load("ref.npz")) if len(sys.argv)>1 else {}
     for nm,(win,st,gap,c,least) in CASES.items():
+        if (len(sys.argv)>1 and nm not in sys.argv[1:]): continue
         n=st[2]; tg=np.unique(np.r_[win[0]+np.geomspace(1e-2,win[1]-win[0],500),np.linspace(win[0],min(win[1],3000),500),win[0]]); best=(-1e9,)
         rng=np.random.default_rng(0)
         for dose in np.r_[20:151:10.]:

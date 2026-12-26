@@ -1,0 +1,1 @@
+. ../env.sh; tree=$1; shift; for isa in AVX2 AVX SSE4_2; do export XLA_FLAGS=--xla_cpu_max_isa=$isa JAX_COMPILATION_CACHE_DIR=$S/r6/prs/2134/cache_$isa; for c in "$@"; do on $tree pert.py 50 $c 100; done; done
