@@ -16,6 +16,7 @@ from aquakin.integrate._common import native_time_factor, with_dtmax
 from aquakin.integrate._config import on_inlet_clock, stable_adjoint_step_budget
 from aquakin.integrate._solver import _check_finite_entries, state_scaled_atol
 from aquakin.integrate._transforms import from_unconstrained, stack_scalars, to_unconstrained
+from aquakin.integrate.biofilm import BiofilmReactor
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.calibration.coords import (
     _resolve_ic_coords,
@@ -33,6 +34,7 @@ from aquakin.integrate.calibration.loss import (
     _sigma_per_dataset,
 )
 from aquakin.integrate.calibration.observation import observation_size, observe
+from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
 from aquakin.integrate.reactor_parameters import parameter_vector
 
 if TYPE_CHECKING:
@@ -63,6 +65,9 @@ class _ForwardModel(Protocol):
 
     def forward_capable(self) -> bool: ...
 
+    @property
+    def takes_stable_adjoint(self) -> bool: ...
+
     def with_dtmax(self, dtmax) -> _ForwardModel: ...
 
 
@@ -76,6 +81,13 @@ class _ParameterModel(Protocol):
 
     @property
     def species_index(self) -> Mapping[str, int]: ...
+
+
+def leaves_out_transport(reactor) -> bool:
+    """Whether the stable adjoint, which integrates a reactor's reaction alone, would
+    leave out a part of what ``reactor`` solves: a biofilm and its feed, or a flow along
+    the reactor. A class of the caller's own is taken for a batch."""
+    return isinstance(reactor, (BiofilmReactor, DispersedFlowReactor, TanksInSeries))
 
 
 @dataclass
@@ -141,6 +153,11 @@ class _ReactorForwardModel:
                 low_memory=self.stable_adjoint_low_memory,
             )
         return self._solved.solve(C0_k, params=p, t_span=tspan, t_eval=tobs).C
+
+    @property
+    def takes_stable_adjoint(self) -> bool:
+        """Whether ``calibrate`` takes ``method="stable"`` for this reactor."""
+        return not leaves_out_transport(self.reactor)
 
     def forward_capable(self) -> bool:
         """Whether the reactor's adjoint supports forward-mode AD (jacfwd)."""

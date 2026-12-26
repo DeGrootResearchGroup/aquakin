@@ -36,6 +36,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import jax.numpy as jnp
+import numpy as np
 from jax.typing import ArrayLike
 
 from aquakin.integrate._common import (
@@ -48,6 +49,7 @@ from aquakin.integrate._config import (
     DTMAX_REACTOR_SETTINGS,
     FORWARD_THROUGH_SOLVE_DIFF,
     STABLE_REVERSE_DIFF,
+    THROUGH_SOLVE_DIFF,
     refuse_stable_dtmax,
 )
 from aquakin.integrate.calibration.config import (
@@ -71,9 +73,13 @@ from aquakin.integrate.calibration.loss import (
     _observation_unit_factors,
 )
 from aquakin.integrate.calibration.objective import _FitConfig
-from aquakin.integrate.calibration.problem import _ReactorForwardModel, _resolve_problem
+from aquakin.integrate.calibration.problem import (
+    _ReactorForwardModel,
+    _resolve_problem,
+    leaves_out_transport,
+)
 from aquakin.integrate.calibration.result import CalibrationResult, PredictiveBand
-from aquakin.integrate.dispersed_flow import DispersedFlowReactor, TanksInSeries
+from aquakin.integrate.pfr import PlugFlowReactor
 from aquakin.integrate.reactor_parameters import parameter_model
 
 # ``calibrate`` and the configs and results it takes and returns. Names defined
@@ -92,6 +98,33 @@ __all__ = [
 
 
 # --- Main entry point --------------------------------------------------
+
+
+def _refuse_plug_flow(reactor: PlugFlowReactor, *, stable: bool) -> None:
+    """Refuse a plug-flow reactor unless its fit is that of a batch in residence time.
+
+    Its solve gives a steady profile over position, so there are no samples in time to
+    fit through it. The stable method integrates the reaction in time at the conditions
+    of the inlet, which is the same reactor only where they hold all along it.
+    """
+    loss_of_your_own = "differentiate PlugFlowReactor.solve in a loss of your own."
+    if not stable:
+        raise ValueError(
+            "calibrate fits a reactor to samples in time, and a PlugFlowReactor has none: its "
+            "solve gives a steady profile over position. With the same conditions all along it, "
+            "it is a batch in residence time: fit a BatchReactor, with t_obs = position / "
+            f"velocity. With conditions that change along it, {loss_of_your_own}"
+        )
+    varying = [
+        name
+        for name, along in reactor.conditions.fields.items()
+        if not np.allclose(along, along[0], rtol=1e-9, atol=0.0)
+    ]
+    if varying:
+        raise ValueError(
+            f"{STABLE_REVERSE_DIFF} integrates the reaction at the conditions of the inlet, and "
+            f"{varying} change along this PlugFlowReactor. To fit it, {loss_of_your_own}"
+        )
 
 
 def calibrate(
@@ -141,7 +174,8 @@ def calibrate(
         Observation times, shape ``(n_t,)``. ``C0`` is taken at ``t=0``;
         the solver integrates from ``0`` to ``t_obs[-1]``. In multi-batch mode,
         a list of time grids, one per dataset. In the model's native time unit
-        unless ``time_unit`` is given.
+        unless ``time_unit`` is given. For a :class:`~aquakin.PlugFlowReactor`
+        (``method="stable"`` only) they are residence times, position / velocity.
     free_params : list[str]
         Namespaced parameter names to calibrate. Others held fixed. May be
         empty with ``free_ic``, which then fits the initial pools alone.
@@ -289,7 +323,9 @@ def calibrate(
         (:func:`~aquakin.esdirk_adjoint_solve`) -- a robust adaptive ESDIRK forward
         (the reactor's own integrator ``order`` or ``solver``: Kvaerno3 by
         default) whose backward is finite with no cap (batch reactors only; its gradient
-        agrees with the capped ``through_solve`` path to the optimiser tolerance).
+        agrees with the capped ``through_solve`` path to the optimiser tolerance;
+        a biofilm, dispersed-flow or tanks-in-series reactor is refused, since its
+        transport would be left out).
         It controls its own steps, so a reactor carrying a ``dtmax`` cap is
         refused with ``method="stable"``.
         ``mode="forward"`` uses ``jacfwd`` and builds a forward-capable reactor
@@ -310,6 +346,15 @@ def calibrate(
     Returns
     -------
     CalibrationResult
+
+    Raises
+    ------
+    ValueError
+        For ``method="stable"`` with a reactor whose transport it would leave out (a
+        :class:`~aquakin.BiofilmReactor`, :class:`~aquakin.DispersedFlowReactor` or
+        :class:`~aquakin.TanksInSeries`); for a :class:`~aquakin.PlugFlowReactor`
+        with any other method, since it has no samples in time, or with conditions
+        that change along it; among the other argument checks.
     """
     # Resolve the public DifferentiationConfig into the internal AD selectors
     # (diff.mode is the AD direction, and diff.gradient_backend() maps method ->
@@ -333,11 +378,13 @@ def calibrate(
             "(those exposing a single-location `conditions`); got a reactor "
             f"without one ({type(reactor).__name__})."
         )
-    if gradient == "stable_adjoint" and isinstance(reactor, (DispersedFlowReactor, TanksInSeries)):
+    if isinstance(reactor, PlugFlowReactor):
+        _refuse_plug_flow(reactor, stable=gradient == "stable_adjoint")
+    if gradient == "stable_adjoint" and leaves_out_transport(reactor):
         raise ValueError(
             f"{STABLE_REVERSE_DIFF} integrates the reaction alone, without the "
-            f"transport of a {type(reactor).__name__}; use the default reverse mode "
-            f"or {FORWARD_THROUGH_SOLVE_DIFF}."
+            f"transport of a {type(reactor).__name__}; leave diff out, which is "
+            f"{THROUGH_SOLVE_DIFF}, or use {FORWARD_THROUGH_SOLVE_DIFF}."
         )
     if gradient == "stable_adjoint":
         refuse_stable_dtmax(reactor.dtmax, DTMAX_REACTOR_SETTINGS)
