@@ -107,7 +107,7 @@ such as `number`, `port_name`, `aeration`, `records`, `tagged`, `unsupported`), 
 factories, and the docstring's `Parameters` section for help. A setting listed
 under the docstring's `Other Parameters` (or naming a port) is `advanced`, which
 a form folds away; to hide a setting, move its entry there, never list it in
-code. A setting's `label` is `label_of(name)` (abbreviations in `_LABEL_WORDS`),
+code. A number states its unit in its annotation (`utils/quantity.py`: `Volume`, `InUnit`, `NoUnit`, ...), sent as `unit`; `test_declared_units.py` refuses one without. A setting's `label` is `label_of(name)` (abbreviations in `_LABEL_WORDS`),
 sent with `to_json`; front ends never make their own. Only what the
 signature cannot say is declared per kind in `_build_kinds`: label, category,
 port rules beyond the naming convention (`input_port`/`input_port_names` are
