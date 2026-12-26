@@ -148,6 +148,9 @@ class MassBalance:
     window: tuple[float, float]  # (t0, t1) in the solution's time unit
     influent_ports: list[str] = field(default_factory=list)
     effluent_ports: list[str] = field(default_factory=list)
+    #: The parts of the gas terms (g over the window). ``"aeration_O2"`` is the
+    #: oxygen aeration transferred; the COD ``gas`` is not, being net of the
+    #: nitrogen oxidized and reduced (lab COD counts no nitrogen).
     gas_detail: dict[str, float] = field(default_factory=dict)
     #: How the flows in and out and the gas terms were integrated: ``"solve"``
     #: (``Plant.solve(balance=True)``, on the solver's own steps, independent of

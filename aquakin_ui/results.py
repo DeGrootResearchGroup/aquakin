@@ -433,6 +433,7 @@ def _design_view(results: dict, summary: dict, lines: list, tables: list) -> Non
 #: The sections of an evaluation shown as tables of figures, with their titles.
 _FIGURE_SECTIONS = (
     ("energy", "Energy"),
+    ("oxygen", "Oxygen"),
     ("sludge", "Sludge"),
     ("digester", "Digester"),
     ("dosing", "Dosing"),

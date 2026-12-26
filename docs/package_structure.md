@@ -297,6 +297,7 @@ aquakin/
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
+│   │   ├── oxygen_transferred.py    # the oxygen aeration transfers into each tank
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec

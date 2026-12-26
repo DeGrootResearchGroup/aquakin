@@ -63,11 +63,13 @@ ev = plant.evaluate(sol, settings=aquakin.EvaluationSettings(window=(7.0, 14.0))
 tn = ev.effluent["TN"]
 print(f"effluent TN {tn['mean']:.1f} {tn['unit']}, {tn['load']:.0f} {tn['load_unit']}")
 print(f"energy {ev.energy['total']:.0f} kWh/d, {ev.energy['per_m3']:.2f} kWh/m³")
+print(f"oxygen transferred {ev.oxygen['transferred']:.0f} kg O2/d")
 print(f"sludge {ev.sludge['production']:.0f} kg TSS/d, SRT {ev.sludge['SRT']:.1f} d")
 for note in ev.notes:
     print(note)
 # effluent TN 41.6 g_N/m³, 162 kg_N/d
 # energy 2704 kWh/d, 0.68 kWh/m³
+# oxygen transferred 1538 kg O2/d
 # sludge 423 kg TSS/d, SRT 14.2 d
 # effluent TP: the model 'asm1' does not give it
 # pumping energy: no stream named ['internal_recycle']; counted as no flow
@@ -76,6 +78,7 @@ for note in ev.notes:
 % invisible-code-block: python
 %     assert f"{tn['mean']:.1f} {tn['load']:.0f}" == "41.6 162"
 %     assert f"{ev.energy['total']:.0f} {ev.energy['per_m3']:.2f}" == "2704 0.68"
+%     assert f"{ev.oxygen['transferred']:.0f}" == "1538"
 %     assert f"{ev.sludge['production']:.0f} {ev.sludge['SRT']:.1f}" == "423 14.2"
 %     assert ev.notes == [
 %         "effluent TP: the model 'asm1' does not give it",
@@ -94,7 +97,10 @@ definitions; an SBR's come from each phase's kLa and the tank's volume over
 time, and it counts as mixed only in the phases it stirs. The averages follow
 an SBR through each phase switch however far apart the saved times are; a
 solution read back from files does so only when it was saved at least twice in
-every phase, and a note says when it was not. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
+every phase, and a note says when it was not. `ev.oxygen` holds the oxygen the
+aeration transfers into the tanks, in all (`transferred`) and for each aerated tank
+(`by_tank`): kLa·(saturation − oxygen)·volume at the kLa the tank receives, its
+`alpha` and temperature correction included. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).

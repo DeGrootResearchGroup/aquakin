@@ -569,11 +569,11 @@ In brief, the conversions are:
 
 ### Mass balance
 
-`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus
-over a solved window: what came in, what left in the streams, what left as gas
-(oxygen transferred by aeration, digester biogas, nitrogen gas from
-denitrification, stripped gases) and what accumulated, all on one gram basis
-across models. The imbalance is computed independently, so it is a real check:
+`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus over a solved
+window, on one gram basis across models: what came in, left in the streams, left as gas and
+accumulated. The COD "gas" is the COD oxidized, with digester biogas, and is **not the oxygen
+transferred**, which also oxidizes ammonia ([`ev.oxygen`](plant_evaluation.md#what-it-reports)).
+The imbalance is computed independently, so it is a real check:
 
 ```python
 mb = dyn.mass_balance(dyn_sol)
