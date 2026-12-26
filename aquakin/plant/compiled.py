@@ -16,8 +16,9 @@ patterns and the recycle maps' verdicts, reached by its first solve.
 How a unit is copied
 --------------------
 A dataclass unit is built again from its settings, so everything it derives from
-them is fresh. An attribute that is not a setting would be lost, so a unit holding
-one is refused. Any other unit is copied deeply
+them is fresh. A unit is refused when that would change it: a setting that building
+again converts a second time, or an attribute that is not a setting and would be lost
+or go back to what the settings give. Any other unit is copied deeply
 (:func:`~aquakin.plant.solved_plant.deep_copy_unit`). The models are shared.
 """
 
@@ -45,7 +46,7 @@ from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.derived import Same, detach, settings, snapshot, unit_snapshot
+from aquakin.plant.derived import Same, detach, same_value, settings, unit_snapshot
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import parameter_owners
 from aquakin.plant.recycle import RecycleResolver
@@ -79,8 +80,9 @@ def compile_plant(self: Plant) -> CompiledPlant:
     Raises
     ------
     WiringError
-        If a unit holds an attribute that is not one of its settings (it would be
-        lost), does not build again to the same settings, or cannot be copied.
+        If a unit holds an attribute that is not one of its settings and would be
+        lost or changed, does not build again to the same settings, or cannot be
+        copied.
 
     Examples
     --------
@@ -335,7 +337,7 @@ def _build_again(name: str, unit):
         built = dataclasses.replace(unit, **{k: detach(getattr(unit, k)) for k in init})
     before, after = settings(unit), settings(built)
     for key, value in before.items():
-        if isinstance(value, (bool, int, float, str)) and snapshot(value) != snapshot(after[key]):
+        if not same_value(value, after[key]):
             raise WiringError(
                 f"unit '{name}' ({type(unit).__name__}) does not build again from its own "
                 f"settings: '{key}' is {value!r} and becomes {after[key]!r}. Its __post_init__ "
@@ -345,13 +347,31 @@ def _build_again(name: str, unit):
 
 
 def _refuse_lost_attributes(name: str, unit, built) -> None:
-    """Refuse a unit holding an attribute its compiled copy ``built`` does not."""
-    lost = sorted(k for k in vars(unit) if k not in vars(built) and not _is_library_state(k))
+    """Refuse a unit holding an attribute that its compiled copy ``built`` does not,
+    or, for a public one that is no setting, holds with another value.
+
+    A dataclass unit's copy derives such an attribute from the settings again, so a
+    value it was given since would be silently replaced.
+    """
+    own = {k: v for k, v in vars(unit).items() if not _is_library_state(k)}
+    kind = type(unit).__name__
+    lost = sorted(k for k in own if k not in vars(built))
     if lost:
         raise WiringError(
-            f"unit '{name}' ({type(unit).__name__}) has the attribute '{lost[0]}', which is not "
-            f"one of its settings, so compiling the plant would lose it: declare it as a field "
-            f"of {type(unit).__name__}"
+            f"unit '{name}' ({kind}) has the attribute '{lost[0]}', which is not one of its "
+            f"settings, so compiling the plant would lose it: declare it as a field of {kind}"
+        )
+    if not dataclasses.is_dataclass(unit):
+        return
+    given = settings(unit)
+    for key, value in own.items():
+        if key.startswith("_") or key in given or same_value(value, getattr(built, key)):
+            continue
+        raise WiringError(
+            f"unit '{name}' ({kind}) has the attribute '{key}', which is not one of its "
+            f"settings, with another value than its settings give it: {value!r}, not "
+            f"{getattr(built, key)!r}. It, or a setting it comes from, was changed after the "
+            f"unit was built. Declare it as a field of {kind}, or work it out where it is used"
         )
 
 

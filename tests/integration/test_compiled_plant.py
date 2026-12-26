@@ -304,6 +304,42 @@ def test_a_shared_influent_edited_through_its_series_does_not_reach_it(simple_mo
     assert not np.array_equal(_states(plant.compile()), before)
 
 
+class _Scale:
+    """A user's own translator, a plain class that multiplies by ``factors["all"]``."""
+
+    def __init__(self, model, factor):
+        self.source_model = self.target_model = model
+        self.factors = {"all": factor}
+        self.owner = self  # an object may refer back to itself
+
+    def translate(self, C, digester_pH=None):
+        return C * self.factors["all"]
+
+
+def test_a_users_own_translator_edited_in_place_does_not_reach_it(simple_model):
+    """Steady A = f A_in Q / (Q + k V), with k = 0.1 1/s, Q = 10 m3/s and V = 100 m3:
+    f / 2. The compiled plant keeps f = 0.5; the plant compiled again takes 0.9."""
+    plant = Plant("scaled", time_unit="s")
+    plant.add_unit(_tank(simple_model))
+    scale = _Scale(simple_model, 0.5)
+    plant.add_influent("feed", _feed(simple_model), to="a", translator=scale)
+    k = float(simple_model.default_parameters()[0])
+
+    def steady(p):
+        return float(p.steady_state(tol=1e-10).state[0])
+
+    compiled = plant.compile()
+    assert plant.compile() is compiled
+    scale.factors["all"] = 0.9
+    share = 10.0 / (10.0 + k * 100.0)
+    assert steady(compiled) == pytest.approx(0.5 * share, rel=1e-6)
+    again = plant.compile()
+    assert again is not compiled
+    assert steady(again) == pytest.approx(0.9 * share, rel=1e-6)
+    assert steady(plant) == pytest.approx(0.9 * share, rel=1e-6)
+    assert compiled.connections[0].translator.source_model is simple_model
+
+
 # --- it is never changed --------------------------------------------------------
 
 
@@ -353,6 +389,81 @@ def test_a_unit_that_does_not_build_again_to_itself_is_refused(asm1):
     plant = Plant("odd", time_unit="d")
     plant.add_unit(_Doubling("c", asm1, underflow_Q=10.0))
     with pytest.raises(WiringError, match=r"'gain' is 2\.0 and becomes 4\.0"):
+        plant.compile()
+
+
+class _OnePort(StatelessUnit):
+    input_ports = ("in",)
+    output_ports = ("out",)
+
+    def flow_outputs(self, input_flows, params, ctx=None):
+        return {"out": input_flows["in"]}
+
+
+@dataclasses.dataclass
+class _Percent(_OnePort):
+    """A user's unit whose construction converts percentages held in ``share``."""
+
+    name: str
+    model: object
+    share: object
+
+    def __post_init__(self):
+        if isinstance(self.share, dict):
+            self.share = {k: v / 100.0 for k, v in self.share.items()}
+        elif isinstance(self.share, list):
+            self.share = [v / 100.0 for v in self.share]
+        else:
+            self.share = self.share / 100.0
+
+
+@pytest.mark.parametrize(
+    "share", [{"A": 50.0}, [50.0], np.array([50.0]), jnp.array([50.0])],
+    ids=["dict", "list", "numpy", "jax"],
+)
+def test_a_setting_converted_at_each_construction_is_refused(simple_model, share):
+    """Whatever holds it: built again, 50 % would become 0.5 %."""
+    plant = Plant("odd", time_unit="s")
+    plant.add_unit(_Percent("p", simple_model, share))
+    with pytest.raises(WiringError, match=r"does not build again from its own settings: 'share' is"):
+        plant.compile()
+
+
+@dataclasses.dataclass
+class _Fraction(_OnePort):
+    """A user's unit that derives public attributes from its setting once."""
+
+    name: str
+    model: object
+    percent: float = 50.0
+
+    def __post_init__(self):
+        self.fraction = self.percent / 100.0
+        self.weights = np.array([self.fraction, 1.0])
+        self.law = lambda t: self.fraction * t
+
+
+@pytest.mark.parametrize("when", ["before compiling", "after compiling"])
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda u: setattr(u, "fraction", 0.8),
+        lambda u: u.weights.__setitem__(0, 0.8),
+        lambda u: setattr(u, "law", lambda t: 0.8 * t),
+        lambda u: setattr(u, "percent", 80.0),
+    ],
+    ids=["number", "array in place", "function", "the setting it comes from"],
+)
+def test_a_derived_attribute_out_of_step_with_its_settings_is_refused(simple_model, edit, when):
+    """Building the unit again would give another answer than the plant's own unit;
+    unedited, it compiles."""
+    plant = Plant("odd", time_unit="s")
+    unit = _Fraction("f", simple_model)
+    plant.add_unit(unit)
+    if when == "after compiling":
+        assert plant.compile().units["f"].fraction == 0.5
+    edit(unit)
+    with pytest.raises(WiringError, match=r"unit 'f' \(_Fraction\) has the attribute .* another value"):
         plant.compile()
 
 
