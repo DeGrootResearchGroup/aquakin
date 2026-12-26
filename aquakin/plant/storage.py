@@ -16,11 +16,11 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 
 - normal (``empty_frac < V/Vmax < full_frac``): store the inflow, release the
   requested output flow ``Q_out``;
-- full and filling (``V`` at ``full_frac*Vmax`` and ``Q_in > Q_out``): divert the
-  whole inflow to the bypass outlet (do not overfill). The feed turns to the
-  bypass over the band of :data:`STORAGE_BAND` of ``Vmax`` below the full level,
-  so the tank settles at that level. One started above it spills the excess over
-  the bypass;
+- full and filling (``V`` at ``full_frac*Vmax`` and ``Q_in`` above the ``Q_out`` it
+  asks for at that level): divert the whole inflow to the bypass outlet (do not
+  overfill). The feed turns to the bypass over the band of :data:`STORAGE_BAND` of
+  ``Vmax`` below the full level, so the tank settles at that level. One started
+  above it spills the excess over the bypass;
 - full and draining (``Q_in <= Q_out``): behave normally (the tank is emptying);
 - empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
   (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
@@ -255,18 +255,21 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         Q_req = self._release_request(V, params)
         band = STORAGE_BAND * Vmax
         full = self.full_fraction * Vmax
-        # While it fills, the feed turns to the bypass over the band below full, and
-        # a level above full spills over it, so that full is where the tank settles.
+        # A tank fills when it is fed more than it would release at full: a level
+        # control that holds the level short of full releases the feed there. While it
+        # fills, the feed turns to the bypass over the band below full, and a level
+        # above full spills over it, so that full is where the tank settles.
         # The spill keeps growing with the excess, a slope a steady solve that stepped
         # past full returns by. At full itself the derivatives are the spilling side's,
         # where the contents stand still (``jnp.maximum`` would average the two sides).
-        room = jnp.where(Q_in > Q_req, jnp.minimum((full - V) / band, 1.0), 1.0)
+        surplus = Q_in - self._release_request(full, params)
+        room = jnp.where(surplus > 0.0, jnp.minimum((full - V) / band, 1.0), 1.0)
         storing = jnp.where(room > 0.0, room, 0.0)
         spilling = jnp.where(room > 0.0, 0.0, -room)
         # The ramp spans the band below empty, and stays above the tank's bottom.
         cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
         Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
-        Q_spill = spilling * (Q_in - Q_release)
+        Q_spill = spilling * surplus
         Q_bypass = (1.0 - storing) * Q_in + Q_spill
         return storing * Q_release, Q_bypass, storing * Q_in, Q_spill
 

@@ -187,6 +187,37 @@ def test_a_tanks_steady_level_is_the_one_a_long_run_reaches(simple_model, releas
     assert float(sol.unit_state("store")[-1, -1]) == pytest.approx(level, rel=1e-6)
 
 
+@pytest.mark.parametrize("setpoint", [44.55, 44.75, 44.95])
+def test_a_level_held_just_below_full_bypasses_nothing(simple_model, setpoint):
+    """A control that holds the level in the last 1 % below full (45 m³) never lets the
+    tank fill, so the whole feed goes through it: by balance, 600 m³ in 60 d less what
+    raises the level. The feed turned to the bypass there, 5 of 10 m³/d for good."""
+    plant = _lone_tank(simple_model, level_setpoint=setpoint, level_gain=2.0, output_flow_bias=10.0)
+    t = jnp.linspace(0.0, 60.0, 1201)
+    sol = plant.solve((0.0, 60.0), t_eval=t)
+    assert float(jnp.max(sol.stream("store.bypass").Q)) == 0.0
+    np.testing.assert_allclose(
+        jnp.trapezoid(sol.stream("store.out").Q, t), 600.0 - (setpoint - 25.0), rtol=1e-4)
+    state = plant.steady_state().state
+    outlets = plant.outputs_at(0.0, state)
+    np.testing.assert_allclose(state[-1], setpoint, rtol=1e-6)
+    np.testing.assert_allclose(
+        [outlets["store", "out"].Q, outlets["store", "bypass"].Q], [10.0, 0.0], rtol=1e-5)
+
+
+@pytest.mark.parametrize("start", [0.5, 0.95, 0.99], ids=["half full", "at its setpoint", "above it"])
+def test_a_level_setpoint_above_full_gives_way_to_the_full_level(simple_model, start):
+    """The full level is the tank's limit: with a setpoint above it (47.5 of 45 m³) the
+    tank settles at full and bypasses its feed, from wherever it starts, in a long run
+    and in the steady solve, which stayed at 47.5."""
+    plant = _lone_tank(simple_model, level_setpoint=47.5, level_gain=2.0, output_flow_bias=10.0,
+                       initial_fraction=start)
+    sol = plant.solve((0.0, 60.0), t_eval=jnp.asarray([0.0, 60.0]))
+    for state in (sol.state[-1], plant.steady_state().state):
+        assert float(state[-1]) == pytest.approx(45.0, rel=1e-6)
+        assert float(plant.outputs_at(0.0, state)["store", "bypass"].Q) == pytest.approx(10.0, rel=1e-4)
+
+
 def test_a_full_tanks_slopes_lead_the_steady_solve_to_its_level(simple_model):
     """A steady solve steps past full: the level must fall faster the higher it is
     (6 m³/d of excess feed per 0.5 m³ band), or the step back misses too. At full
