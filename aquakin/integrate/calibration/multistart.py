@@ -361,6 +361,17 @@ def _run_scaled(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_s
 _NO_PROGRESS = 1e-3
 
 
+def _unless_unsolved(run):
+    """``(run(), None)``, or ``(None, error)`` when its forward solve failed
+    (:func:`_is_solve_failure`); any other error propagates."""
+    try:
+        return run(), None
+    except Exception as exc:
+        if not _is_solve_failure(exc):
+            raise
+        return None, exc
+
+
 def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start):
     """One optimizer run from ``x_start``, in the coordinates of :func:`_coordinate_scale`.
 
@@ -376,13 +387,9 @@ def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, 
     start_loss = float(bundle.value_and_grad(jnp.asarray(x_start))[0])
     if start_loss - out.fun > _NO_PROGRESS * max(abs(start_loss), 1.0):
         return out
-    try:
-        own = _run_scaled(cfg, bundle, opt_bounds, tick, x_start, np.ones_like(scale))
-    except Exception as exc:
-        if not _is_solve_failure(exc):
-            raise
-        return out
-    return own if own.fun < out.fun else out
+    ones = np.ones_like(scale)
+    own, _exc = _unless_unsolved(lambda: _run_scaled(cfg, bundle, opt_bounds, tick, x_start, ones))
+    return own if own is not None and own.fun < out.fun else out
 
 
 def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
@@ -475,12 +482,13 @@ def _run_multistart(
 
     def _try_from(s, x_start):
         current[0] = s
-        try:
+
+        def run():
             _scale_objective(bundle, x_start)
-            out = _optimize_from(cfg, bundle, opt_bounds, _tick, x_start)
-        except Exception as exc:
-            if not _is_solve_failure(exc):
-                raise
+            return _optimize_from(cfg, bundle, opt_bounds, _tick, x_start)
+
+        out, exc = _unless_unsolved(run)
+        if out is None:
             failures.append((s, exc))
             return None
         # Starts may run at different scales: compare them on the loss itself.
