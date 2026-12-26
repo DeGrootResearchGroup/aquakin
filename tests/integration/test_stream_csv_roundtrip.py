@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import StreamSeries
+from aquakin.plant import CSTRUnit, Plant, StreamSeries
 from aquakin.plant.influent import read_influent_csv
 from aquakin.schema.loader import load_model, shipped_model_names
 
@@ -115,3 +115,33 @@ def test_a_streams_temperature_reads_back_from_its_csv(units_in_columns, tmp_pat
     assert warm.to_dataframe().attrs["units"]["T"] == "K"
     plain.to_csv(path)
     assert read_influent_csv(path, model).T is None
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+@pytest.mark.parametrize("asked", [None, "d", "h"])
+def test_a_solved_streams_flow_reads_back_whatever_clocks_the_plant_and_the_solve_have(
+    clock, asked, tmp_path
+):
+    """A solve's ``time_unit`` moves the times, not the flow, which stays per the
+    plant's clock: a flow with no unit beside ``t [h]`` was read as per hour, 24
+    times too large. The header states both now, and a frame lists the flow's unit
+    beside the species'. 480 m3/d for a day, into a model per day."""
+    model = load_model("asm1")
+    plant = Plant("tank", time_unit=clock)
+    plant.add_unit(
+        CSTRUnit("tank", model, volume=300.0, input_port_names=["in"], conditions=model.condition_defaults())
+    )
+    plant.add_influent("feed", model.influent({"SS": 60.0}, Q=480.0), to="tank.in")
+    end = SECONDS["d"] / SECONDS[asked or clock]
+    solution = plant.solve((0.0, end), t_eval=jnp.asarray([0.0, end]), time_unit=asked)
+    stream = plant.stream(solution, "tank.out")
+    path = tmp_path / "effluent.csv"
+    stream.to_csv(path)
+    header = path.read_text(encoding="utf-8").splitlines()[0].split(",")
+    assert header[:2] == [f"t [{asked or clock}]", f"Q [m3/{clock}]"]
+    back = read_influent_csv(path, model)
+    np.testing.assert_allclose(back.t, [0.0, 1.0], rtol=1e-12)
+    np.testing.assert_allclose(back.Q, 480.0, rtol=1e-12)
+    np.testing.assert_allclose(back.C, stream.C, rtol=RTOL, atol=0)
+    frame = stream.to_dataframe()
+    assert "Q" in frame.columns and frame.attrs["units"]["Q"] == f"m3/{clock}"
