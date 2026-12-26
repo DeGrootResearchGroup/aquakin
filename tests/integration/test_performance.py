@@ -545,12 +545,13 @@ def test_the_influent_and_the_dose_are_evaluated_once_over_many_save_times(asm1,
     minutes on a long run saved every 15 min). They are still the energy over
     the time-averaged interpolated influent flow and the time-averaged dose
     rebuilt at each saved state times the reagent's COD."""
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.metrics import derived_COD
     from tests.helpers import count_calls, dosed_tank_plant, held_solution
 
     plant, ts, Q, _ = dosed_tank_plant(asm1)
     counted = [count_calls(monkeypatch, InfluentSeries, "at"),
-               count_calls(monkeypatch, Plant, "signals_at")]
+               count_calls(monkeypatch, CompiledPlant, "signals_at")]
     settings = EvaluationSettings(channels=())
     evaluate_plant(plant, held_solution(plant, 20), settings=settings)
     short = [len(calls) for calls in counted]
