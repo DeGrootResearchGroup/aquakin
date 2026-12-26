@@ -1,0 +1,5 @@
+model: {name: ext, extends: asm1, description: x}
+species:
+- {name: XN2, units: g_COD/m3, default_concentration: 0.0, composition: {COD: 1.0, N: i_XB}, phase: particulate}
+reactions:
+- {name: dec, rate: "0.1*[XN2]", stoichiometry: {XN2: -1.0, XS: "1.0 - f_P", XP: f_P, XND: "i_XB - f_P*i_XP"}}
