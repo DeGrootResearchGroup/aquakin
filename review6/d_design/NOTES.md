@@ -20,3 +20,25 @@ derivatives, Gauss quadrature, or enumeration; none uses aquakin)
 - `sweep_cand.py`: design_from_candidates vs enumeration, 120 pools: see findings 1 and 2.
 
 Findings: f_ridge_units.py, f_subset_nuisance.py, f_optimize_design_scale.py, sweep_disc.py (crash)
+- `sweep_plant_dgsm.py`: steady and dynamic (both modes) DGSM bounds, uniform and Gaussian
+  inputs, against the closed form at the same Sobol points: 8e-7 or better.
+- `sweep_ident.py`: identifiability(bound="full") equals the exact rational-arithmetic bound for
+  collinearity down to 1e-10 (7e-7).
+
+Findings, ranked (AQ_ROOT=<export of v0.6.0> runs the same script on the release)
+1. f_null_units.py: a non-identifiable quantity gets a tiny finite std when untransformed values
+   differ in size. v0.6.0: same.
+2. f_ridge_units.py, sweep_ridge.py: design_from_candidates picks by a ridge that depends on units.
+   v0.6.0: same.
+3. f_subset_nuisance.py, nuisance.py: subset= with an undetermined nuisance: NaN or right by
+   round-off; rankings out of order. v0.6.0: -inf instead of NaN (so NaN is new), also wrong.
+4. f_optimize_design_scale.py: optimize_design's absolute tolerances. v0.6.0: same.
+5. sweep_opt.py: optimize_experiment local optima (documentation). Same driver in v0.6.0, not run.
+6. f_order_crash.py: loud crash "saveat.ts must be increasing". v0.6.0: same, more often.
+
+Not covered: structural identifiability (the package has no such module); Morris, PRCC/SRC,
+second-order Sobol, correlated or truncated inputs, max/min spacing other than min_spacing
+(not offered by the package); designs on PFR / biofilm / axial reactors; param_draws with a
+fit's posterior; folded steady states and cond_factor in steady_state_dgsm; plant_profile_likelihood;
+compare_scenarios / kpi_comparison (read only); stiff shipped models (all references are linear
+systems); the study-file route to these functions.

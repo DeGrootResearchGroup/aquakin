@@ -3,7 +3,8 @@ from base import *
 print(aquakin.__version__)
 m = model(); r = aquakin.BatchReactor(m, m.default_conditions()); t = np.linspace(.3, 6, 16); g = np.random.default_rng(5)
 full = exact(t, .6, .2, 20.) + np.array([.2, .4])*g.normal(size=(16, 2))
-for nB in (1, 2, 3):
+import sys
+for nB in [int(x) for x in sys.argv[1:]] or (1, 2, 3):
     y = full.copy(); keep = np.linspace(4, 12, nB).astype(int); y[~np.isin(np.arange(16), keep), 1] = np.nan
     for lap in (True, False):
         for meth in ("lbfgsb", "gauss_newton"):

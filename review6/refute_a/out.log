@@ -77,3 +77,62 @@ given sigma in memory None loaded None aic same True
     band width same: True
 ##### r5_aic HEAD
 ##### r5_aic v0.6.0
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: The batch reactor solve hit its integrator step budget (max_steps=100000) before completing. This is almost always a stiff transient, not a bug. Try, in order: (1) warm-start from a settled state -- for a plant, pass y0 from plant.run_to_steady_state (or a previous run); (2) loosen rtol (the default atol already auto-scales to the state magnitudes); or (3) raise max_steps. If none help, the model may be genuinely unstable at these parameters/inputs.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+B x1 laplace True  lbfgsb       sigma None conv None aic delta AttributeError("'NoneType' object has no attribute '_observations_key'") aicc AttributeError("'NoneType' object has no attribute '_observations_key'") | fit warns RuntimeError: Calibration failed: the forward solve failed in the optimiser run, at a parameter point the optimiser reached. This usually means the optimiser stepped into a s | compare warns 0
+B x1 laplace True  gauss_newton sigma [1.57673225e-01 4.97379915e-14] conv True aic delta {'k+q': 0.0, 'k': 58.30876911986239} aicc {'k+q': 0.0, 'k': 56.8215896326829} | fit warns ["RuntimeWarning: The Laplace Hessian has an exactly null direction, so the data do not identify ['k', 'q']; their standard devi"] | compare warns 0
+jax.pure_callback failed
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 99, in pure_callback_impl
+    return tree_util.tree_map(np.asarray, callback(*args))
+                                          ~~~~~~~~^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/jax/_src/callback.py", line 72, in __call__
+    return tree_util.tree_leaves(self.callback_func(*args, **kwargs))
+                                 ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/site-packages/equinox/_errors.py", line 88, in raises
+    raise _EquinoxRuntimeError(
+    ...<9 lines>...
+    )
+equinox._errors._EquinoxRuntimeError: The batch reactor solve hit its integrator step budget (max_steps=100000) before completing. This is almost always a stiff transient, not a bug. Try, in order: (1) warm-start from a settled state -- for a plant, pass y0 from plant.run_to_steady_state (or a previous run); (2) loosen rtol (the default atol already auto-scales to the state magnitudes); or (3) raise max_steps. If none help, the model may be genuinely unstable at these parameters/inputs.
+
+
+--------------------
+An error occurred during the runtime of your JAX program! Unfortunately you do not appear to be using `equinox.filter_jit` (perhaps you are using `jax.jit` instead?) and so further information about the error cannot be displayed. (Probably you are seeing a very large but uninformative error message right now.) Please wrap your program with `equinox.filter_jit`.
+--------------------
+
+B x1 laplace False lbfgsb       sigma None conv None aic delta AttributeError("'NoneType' object has no attribute '_observations_key'") aicc AttributeError("'NoneType' object has no attribute '_observations_key'") | fit warns RuntimeError: Calibration failed: the forward solve failed in the optimiser run, at a parameter point the optimiser reached. This usually means the optimiser stepped into a s | compare warns 0
+B x1 laplace False gauss_newton sigma [1.57673225e-01 4.97379915e-14] conv True aic delta {'k+q': 0.0, 'k': 58.30876911986239} aicc {'k+q': 0.0, 'k': 56.8215896326829} | fit warns [] | compare warns 0
+B x2 laplace True  lbfgsb       sigma [0.15782402 0.33199158] conv True aic delta {'k': 0.0, 'k+q': 0.4146962838674284} aicc {'k': 0.0, 'k+q': 1.777333646504791} | fit warns [] | compare warns 0
+B x2 laplace True  gauss_newton sigma [0.15782402 0.33199158] conv True aic delta {'k': 0.0, 'k+q': 0.4146962838680892} aicc {'k': 0.0, 'k+q': 1.777333646505452} | fit warns [] | compare warns 0
+B x2 laplace False lbfgsb       sigma [0.15782402 0.33199158] conv True aic delta {'k': 0.0, 'k+q': 0.4146962838674284} aicc {'k': 0.0, 'k+q': 1.777333646504791} | fit warns [] | compare warns 0
+B x2 laplace False gauss_newton sigma [0.15782402 0.33199158] conv True aic delta {'k': 0.0, 'k+q': 0.4146962838680892} aicc {'k': 0.0, 'k+q': 1.777333646505452} | fit warns [] | compare warns 0
+B x3 laplace True  lbfgsb       sigma [0.15769082 0.48382992] conv True aic delta {'k': 0.0, 'k+q': 1.905309837379825} aicc {'k': 0.0, 'k+q': 3.162452694522682} | fit warns [] | compare warns 0
+B x3 laplace True  gauss_newton sigma [0.15769083 0.48382987] conv True aic delta {'k': 0.0, 'k+q': 1.9053098373494848} aicc {'k': 0.0, 'k+q': 3.162452694492342} | fit warns [] | compare warns 0
+B x3 laplace False lbfgsb       sigma [0.15769082 0.48382992] conv True aic delta {'k': 0.0, 'k+q': 1.905309837379825} aicc {'k': 0.0, 'k+q': 3.162452694522682} | fit warns [] | compare warns 0
+B x3 laplace False gauss_newton sigma [0.15769083 0.48382987] conv True aic delta {'k': 0.0, 'k+q': 1.9053098373494848} aicc {'k': 0.0, 'k+q': 3.162452694492342} | fit warns [] | compare warns 0
+##### r6_split HEAD
+0.6.0
+scan: sum of means 0.5682100000000001  pooled 0.60696 std about 0.02337979215251379
+mse None {'k': 0.5682056796905559} loss 2.2256798719453004 sum of means there 2.2256805260360752 []
+wmse 1.0 {'k': 0.5682056796905559} loss 2.2256798719453004 sum of means there 2.2256805260360752 []
+nll 1.0 {'k': 0.6069580610618756} loss 16.591851404137902 sum of means there 2.518029531126052 []
+nll estimate {'k': 0.6069580611856475} loss 15.715493592343961 sum of means there 2.51802953292885 []
+##### r6_split v0.6.0
+0.6.0
+scan: sum of means 0.5682100000000001  pooled 0.60696 std about 0.02337979215251379
+mse None {'k': 0.568205679690555} loss 2.2256798719453017 sum of means there 2.225680526036077 []
+wmse 1.0 {'k': 0.568205679690555} loss 2.2256798719453017 sum of means there 2.225680526036077 []
+nll 1.0 {'k': 0.6069580610618748} loss 16.591851404137916 sum of means there 2.5180295311260377 []
+nll estimate {'k': 0.606958061185647} loss 15.715493592343954 sum of means there 2.5180295329288445 []

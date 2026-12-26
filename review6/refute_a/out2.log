@@ -1,0 +1,25 @@
+### r2b_film.py HEAD
+0.6.0 /home/user/aquakin/aquakin/__init__.py
+aquakin solve against mine 1.1676773596924761e-05 [18.86 17.3  15.74 14.19 12.66 11.14  9.63  8.15  6.69]
+through_solve ({'k': 39.99996424940922}, {'k': 0.3339225606928726}, True, -14.484941211890682) right 40 []
+stable ({'k': 39.99997545957306}, {'k': 0.33392282898153647}, True, -14.48494121182278) right 40 []
+DifferentiationConfig(check_finite=False) {'k': 39.99997545957306}
+### r5b_total.py HEAD
+0.6.0
+laplace False {'true structure': (array([0.15768136, 0.54563796]), True), 'B0 fitted': (array([1.57673217e-01, 8.88178420e-16]), True)} best: B0 fitted {'B0 fitted': 0.0, 'true structure': 64.61759201680725} {'B0 fitted': 0.9999999999999907, 'true structure': 9.299683678414572e-15} fit warnings {'true structure': [], 'B0 fitted': []} compare warnings 0
+laplace True {'true structure': (array([0.15768136, 0.54563796]), True), 'B0 fitted': (array([1.57673217e-01, 8.88178420e-16]), True)} best: B0 fitted {'B0 fitted': 0.0, 'true structure': 64.61759201680725} {'B0 fitted': 0.9999999999999907, 'true structure': 9.299683678414572e-15} fit warnings {'true structure': [], 'B0 fitted': ["UserWarning: The initial pools ['B'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]} compare warnings 0
+### r2b_film.py /tmp/claude-0/s/727799585507/scratchpad/v060
+0.6.0 /tmp/claude-0/s/727799585507/scratchpad/v060/aquakin/__init__.py
+aquakin solve against mine 1.1676773596924761e-05 [18.86 17.3  15.74 14.19 12.66 11.14  9.63  8.15  6.69]
+through_solve ({'k': 39.99996424940922}, {'k': 0.3339215406592219}, True, -14.484941211890682) right 40 []
+stable ({'k': 39.99997545957306}, {'k': 0.33392181059763343}, True, -14.48494121182278) right 40 []
+DifferentiationConfig(check_finite=False) {'k': 39.99997545957306}
+### r5b_total.py /tmp/claude-0/s/727799585507/scratchpad/v060
+0.6.0
+laplace False {'true structure': (array([0.15768136, 0.54563796]), True), 'B0 fitted': (array([1.57673217e-01, 8.88178420e-16]), True)} best: B0 fitted {'B0 fitted': 0.0, 'true structure': 64.61759201680725} {'B0 fitted': 0.9999999999999907, 'true structure': 9.299683678414572e-15} fit warnings {'true structure': [], 'B0 fitted': []} compare warnings 0
+laplace True {'true structure': (array([0.15768136, 0.54563796]), True), 'B0 fitted': (array([1.57673217e-01, 8.88178420e-16]), True)} best: B0 fitted {'B0 fitted': 0.0, 'true structure': 64.61759201680725} {'B0 fitted': 0.9999999999999907, 'true structure': 9.299683678414572e-15} fit warnings {'true structure': [], 'B0 fitted': []} compare warnings 0
+### r5 HEAD
+B x1 laplace True  lbfgsb       sigma None conv None aic delta AttributeError("'NoneType' object has no attribute '_observations_key'") aicc AttributeError("'NoneType' object has no attribute '_observations_key'") | fit warns RuntimeError: Calibration failed: the forward solve failed in the optimiser run, at a parameter point the optimiser reached. This usually means the optimiser stepped into a s | compare warns 0
+B x1 laplace True  gauss_newton sigma None conv None aic delta AttributeError("'NoneType' object has no attribute '_observations_key'") aicc AttributeError("'NoneType' object has no attribute '_observations_key'") | fit warns ValueError: Laplace Hessian is not finite / positive-definite; cannot form a posterior covariance (check the fit converged and the model output is finite). | compare warns 0
+B x1 laplace False lbfgsb       sigma None conv None aic delta AttributeError("'NoneType' object has no attribute '_observations_key'") aicc AttributeError("'NoneType' object has no attribute '_observations_key'") | fit warns RuntimeError: Calibration failed: the forward solve failed in the optimiser run, at a parameter point the optimiser reached. This usually means the optimiser stepped into a s | compare warns 0
+B x1 laplace False gauss_newton sigma [1.57673225e-01 4.97379915e-14] conv True aic delta {'k+q': 0.0, 'k': 58.30876911986239} aicc {'k+q': 0.0, 'k': 56.8215896326829} | fit warns [] | compare warns 0
