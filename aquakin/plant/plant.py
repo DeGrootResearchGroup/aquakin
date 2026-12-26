@@ -1877,7 +1877,8 @@ class Plant:
         StreamSeries
             ``t``, ``Q``, ``C`` (shape ``(n_t, n_species)``), ``model`` and the
             temperature ``T`` (``None`` for a stream that carries none), with a
-            ``C_named(species)`` accessor.
+            ``C_named(species)`` accessor. A digester's headspace gas (``S_gas_*``)
+            is 0 in its effluent: read it with ``solution.C_named(unit, species)``.
 
         Raises
         ------
