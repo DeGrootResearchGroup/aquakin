@@ -20,6 +20,9 @@ from aquakin.plant.bsm import (
     bsm2_warm_start,
     build_bsm2,
 )
+from aquakin.plant.cstr import Aeration, CSTRUnit
+from aquakin.plant.ifas import IFASUnit
+from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.storage import StorageTank
 from aquakin.plant.units import FlowContext
 from tests.helpers import constant_feed, inlet_stream
@@ -199,6 +202,31 @@ def test_a_full_tanks_slopes_lead_the_steady_solve_to_its_level(simple_model):
     np.testing.assert_array_equal(slopes(45.0)[:2], 0.0)
     for level in (44.8, 45.0, 45.2, 80.0):
         assert float(slopes(level)[2, 2]) == pytest.approx(-12.0)
+
+
+def test_a_tank_at_its_lower_limit_does_not_hold_up_the_plant():
+    """A tank that is not fed drains to its lower limit at day 2.5 and rests there. The
+    release had a kink at that level, and with a biofilm tank in the plant the solve
+    then used up its steps."""
+    asm1 = aquakin.load_model("asm1")
+    warm = {"T": 293.15}
+    plant = aquakin.plant.Plant("p", time_unit="d")
+    plant.add_unit(SetpointSplitter("pump", asm1, {"on": 0.0}, remainder_port="rest"))
+    plant.add_unit(StorageTank("store", asm1, volume=189.3, output_flow=44.82, initial_fraction=0.6709))
+    plant.add_unit(CSTRUnit("bin", asm1, 50.0, ["overflow", "release"], conditions=warm))
+    plant.add_unit(IFASUnit("ifas", asm1, volume=555.4, conditions=warm, input_port_names=["in"],
+                            aeration=Aeration(kla=151.8), specific_surface_area=500.0,
+                            fill_fraction=0.4, biofilm_thickness=2e-4, n_layers=2))
+    feed = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.3, "XB_H": 28.17, "SNH": 31.56,
+            "SND": 6.95, "XND": 10.59, "SALK": 7.0}
+    plant.add_influent("feed", asm1.influent(feed, Q=1000.0), to="pump")
+    plant.connect("pump.on", "store.in")
+    plant.connect("pump.rest", "ifas.in")
+    plant.connect("store.bypass", "bin.overflow")
+    plant.connect("store.out", "bin.release")
+    sol = plant.solve((0.0, 4.0), t_eval=jnp.asarray([0.0, 4.0]),
+                      integrator=aquakin.IntegratorConfig(max_steps=2000))
+    assert float(sol.unit_state("store")[-1, -1]) == pytest.approx(0.09 * 189.3, rel=1e-6)
 
 
 @pytest.mark.parametrize("derivative", [jax.jacrev, jax.jacfwd], ids=["reverse", "forward"])
