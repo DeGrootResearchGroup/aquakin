@@ -121,6 +121,18 @@ class Run:
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
 
+    def _refuse(self, *args, **kwargs):
+        """What converting a :class:`Run` to an array does, so that a function that takes
+        a plain initial state refuses one instead of leaving its conditions and doses out."""
+        raise TypeError(
+            "this takes a plain initial state, not a Run, whose conditions and doses it would "
+            "leave out. calibrate, profile_likelihood, Plant.calibrate, "
+            "plant_profile_likelihood and predictive_band take a Run; a solve takes the "
+            "parts: solve(run.start, ..., events=run.events), and conditions= for a reactor."
+        )
+
+    __array__ = __jax_array__ = __float__ = _refuse
+
 
 def as_events(events, index: Mapping[str, int]) -> list[Event]:
     """``events`` with each :class:`Dose` as the :class:`~aquakin.Event` it makes."""

@@ -4,6 +4,7 @@ the resolved static problem (:class:`_CalibrationProblem`) and its resolver."""
 from __future__ import annotations
 
 import hashlib
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -91,6 +92,33 @@ class FitRun:
     events: tuple = ()
 
 
+def _check_event_times(ev, span, time_factor: float, where: str) -> None:
+    """Refuse an event with a time before its batch starts, or with none that reaches a
+    sample; warn of single times at or after the last sample, which reach none."""
+    t0, t1 = span
+    times = np.asarray(ev.at_times, dtype=float)
+    shown = f"{t0 / time_factor:g} to {t1 / time_factor:g}"
+    clock = "Give times in the unit of t_obs, on this batch's own clock."
+    if times.min() < t0:
+        raise ValueError(
+            f"{where}: '{ev.name}' has a time of {times.min() / time_factor:g}, before the batch "
+            f"starts: it runs from {shown}. {clock}"
+        )
+    late = times[times >= t1]
+    if late.size == times.size:
+        raise ValueError(
+            f"{where}: no time of '{ev.name}' is within the run, from {shown}, before its last "
+            f"sample, so it changes no prediction. {clock}"
+        )
+    if late.size:
+        warnings.warn(
+            f"{where}: {late.size} of the {times.size} times of '{ev.name}' are at or after the "
+            f"last sample ({t1 / time_factor:g}) and change no prediction. {clock}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+
 def resolve_fit_runs(given, spans, index, time_factor: float, what: str):
     """The runs of a fit, and the key of the program that bakes them in.
 
@@ -119,7 +147,7 @@ def resolve_fit_runs(given, spans, index, time_factor: float, what: str):
     Raises
     ------
     ValueError
-        For an event a fit cannot take, or one with no time in the data set's window.
+        For an event a fit cannot take, or one whose times do not fit the batch.
     """
     if given is None:
         return (), ()
@@ -129,11 +157,7 @@ def resolve_fit_runs(given, spans, index, time_factor: float, what: str):
         refuse_undifferentiable_events(events, what)
         events = tuple(events_to_native_time(events, time_factor))
         for ev in events:
-            if not any(t0 <= t <= t1 for t in ev.at_times or ()):
-                raise ValueError(
-                    f"{what}: dataset {k}: no time of '{ev.name}' is within the run, which ends "
-                    f"at {t1 / time_factor:g}. Give event times in the unit of t_obs."
-                )
+            _check_event_times(ev, (t0, t1), time_factor, f"{what}: dataset {k}")
         runs.append(FitRun(one.conditions, events))
     return tuple(runs), (float(time_factor), tuple(run_key(run) for run in given))
 

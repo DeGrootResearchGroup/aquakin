@@ -23,6 +23,7 @@ from aquakin import (
     SolverSettings,
     VaryingConditions,
 )
+from aquakin.integrate.batch_run import split_runs
 from aquakin.integrate.segmented_adjoint import segmented_adjoint_solve
 from tests.helpers import single_cstr_plant
 
@@ -319,13 +320,67 @@ def _fit(reactor, start, **kw):
     [
         (Event(cond_fn=lambda t, y, p: y[0] - 0.5, name="low A"), "state event 'low A'"),
         (Event(at_times=[5.0], terminal=True, name="stop"), "terminal event 'stop'"),
-        (Dose({"A": 1.0}, at=500.0), "no time of 'dose A' is within the run"),
+        (Dose({"A": 1.0}, at=500.0), "no time of 'dose A' is within the run, from 0 to 20"),
     ],
     ids=["state", "terminal", "outside"],
 )
 def test_a_fit_refuses_an_event_it_cannot_follow(reactor, event, message):
     with pytest.raises(ValueError, match=message):
         _fit(reactor, Run(C0, events=[event]))
+
+
+@pytest.mark.parametrize("at", [-1.0, [-1.0, 5.0]], ids=["only", "one of two"])
+def test_a_dose_before_the_batch_starts_is_refused(reactor, at):
+    with pytest.raises(ValueError, match="'dose A' has a time of -1, before the batch starts"):
+        _fit(reactor, Run(C0, events=[Dose({"A": 1.0}, at=at)]))
+
+
+def test_a_dose_at_the_last_sample_alone_is_refused(reactor):
+    """A sample is taken before a dose made at its time, so this one is never seen."""
+    with pytest.raises(ValueError, match="changes no prediction"):
+        _fit(reactor, Run(C0, events=[Dose({"A": 1.0}, at=20.0)]))
+
+
+def test_a_dose_partly_after_the_last_sample_warns(reactor):
+    run = Run(C0, events=[Dose({"A": 0.4}, at=[5.0, 30.0])])
+    with pytest.warns(RuntimeWarning, match="1 of the 2 times of 'dose A' are at or after"):
+        _fit(reactor, run, diff=STABLE, laplace=False, optimizer=OptimizerConfig(max_iter=1))
+
+
+def _other_takers(reactor, plant):
+    """Every other public function that takes an initial state, each given a ``Run``."""
+    run = Run(C0, events=[Dose({"A": 1.0}, at=1.0)])
+    tank = Run(plant.initial_state(), events=[Dose({"tank.A": 1.0}, at=1.0)])
+    p, q, span, name = jnp.array([K]), plant.default_parameters(), (0.0, 2.0), "simple_decay.A_to_B.k"
+    design = [aquakin.Experiment(run, jnp.array([1.0, 2.0]), 0.1)]
+    return {
+        "solve": lambda: reactor.solve(run, span),
+        "solve_sensitivity": lambda: reactor.solve_sensitivity(run, span, params=p, sens_params=[K_NAME]),
+        "sensitivity": lambda: aquakin.sensitivity(reactor, run, p, lambda s: s.C[-1, 0], t_span=span),
+        "fisher_information": lambda: aquakin.fisher_information(reactor, design, [K_NAME]),
+        "optimize_experiment": lambda: aquakin.optimize_experiment(reactor, design, [K_NAME]),
+        "Plant.solve": lambda: plant.solve(span, y0=tank),
+        "Plant.solve_sensitivity": lambda: plant.solve_sensitivity(q, [name], t_span=span, y0=tank),
+        "plant_fisher_information": lambda: aquakin.plant.plant_fisher_information(
+            plant, [("tank", ["A"])], [1.0, 2.0], [name], sigma=0.1, y0=tank
+        ),
+    }
+
+
+def test_a_function_that_makes_no_doses_refuses_a_run(temperature_decay_model, simple_model):
+    """Never read as its plain state, which would drop the doses without a word."""
+    reactor = BatchReactor(temperature_decay_model, aquakin.OperatingConditions(T=293.15))
+    for name, call in _other_takers(reactor, single_cstr_plant(simple_model)).items():
+        with pytest.raises(TypeError, match="takes a plain initial state, not a Run"):
+            call()
+            pytest.fail(f"{name} accepted a Run")
+
+
+def test_only_a_run_is_read_as_one():
+    """Arrays, lists of arrays and dicts pass through untouched, the same objects."""
+    for start in (C0, [C0, C0], np.ones(2), [1.0, 0.0], {"start": C0, "events": []}, None):
+        plain, runs = split_runs(start)
+        assert plain is start and runs is None
 
 
 def test_a_dose_of_an_unknown_species_is_refused(reactor):

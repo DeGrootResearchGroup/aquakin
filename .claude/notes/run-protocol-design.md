@@ -129,7 +129,7 @@ raises both recorded limits.
 | `Dose` or `Event(at_times=)`, any reset | taken | the times are fixed, so the gradient is exact |
 | `Event(cond_fn=)`, a dose at a threshold | refused | when and how often it fires depends on the parameters |
 | `terminal=True` | refused | later samples have no prediction; end `t_obs` there |
-| a dose with no time inside the run | refused | almost always a wrong time unit |
+| a dose outside the batch's own times | refused or warned of, below | usually a wrong time unit or clock |
 | a dose's time as a fitted quantity | refused | no derivative is available; it raises, it is never zero |
 
 A threshold-dosed run can still be fitted: run `plant.solve` with the state event, read
@@ -139,6 +139,37 @@ every 15-30 min (p. 15), so their tests are time events.
 A dose raises a concentration at once and leaves the volume unchanged. A long or large
 addition is a feed: a dosing unit or an influent expression, which a plant fit already
 takes.
+
+## What a user sees when a dose falls outside the data
+
+Each batch has its own clock: it starts at 0 (a plant's, at its `t_span`) and ends at
+its last sample. Nothing carries over from one batch to the next, so there is no "between
+batches". Two batches logged on one continuous clock must each be shifted to start at 0;
+a dose left on the shared clock shows up as one of these cases.
+
+| The dose's times | What happens |
+|---|---|
+| Any before the batch starts | `ValueError`: "dataset 1: 'dose A' has a time of -1, before the batch starts: it runs from 0 to 20" |
+| All at or after the last sample | `ValueError`: "... so it changes no prediction. Give times in the unit of t_obs, on this batch's own clock." |
+| Some at or after the last sample | `RuntimeWarning` with the count; the fit goes on, since those doses affect no sample |
+| At the start exactly | made before the run; a sample at the start is the state before it |
+
+A sample is taken before a dose made at the same time. In a plain `solve`, an event
+outside the window is still ignored without a message, as today.
+
+## Can a `Run` be misread?
+
+- **By a function that makes no doses: no.** Converting a `Run` to an array raises a
+  `TypeError` that names the functions that take one and how to solve with its parts.
+  Tested on `BatchReactor.solve`, `solve_sensitivity`, `sensitivity`,
+  `fisher_information`, `optimize_experiment`, `Plant.solve`,
+  `Plant.solve_sensitivity` and `plant_fisher_information`. The refusal is in `Run`
+  itself, so a function written later refuses it too, if it reads its start as an array.
+- **By a tool that wraps a fit:** `predictive_band` refuses a plain state from a fit made
+  with `Run`s, since the band would leave the doses out.
+- **The other way round: no.** Only an actual `Run` object is read as one, never a dict
+  or a list with matching contents. Arrays and lists of arrays pass through untouched. A
+  dict was never accepted as `C0` and still is not.
 
 ## Studies and saved fits (designed, not built)
 
@@ -151,10 +182,40 @@ experiments:
 ```
 
 - A plant study takes the same `doses:` with `unit.species` names.
-- A saved fit records each batch's run in `fit.yaml`, so that a reader knows what was
-  fitted. An `Event` with a Python `apply` cannot be written; the file says so by name.
+- A saved fit records each batch's run, in one of the ways below.
 - Record tables join the study's fingerprint, as data tables do.
 - `profile` over several experiments drops the study's one-experiment check.
+
+### How a saved fit would record the runs (the stored format is the owner's decision)
+
+**A. A `runs.yaml` beside the other files (recommended)**, records as tables:
+
+```yaml
+# runs.yaml: one entry per batch, in the order of initial_states.csv
+time_unit: h
+runs:
+  - conditions: {T: 298.15, pH: {record: runs/batch_0_pH.csv}}
+    events: [{dose: {X_struvite: 0.41}, at: [2.17], name: dose X_struvite}]
+  - {}                      # a plain initial state
+```
+
+- The same words as a study's `experiments:`, so one reader and one writer serve both.
+- An older fit has no such file and still loads. By the rule for saved fits an added part
+  does not raise the format number, but an older aquakin would then load a dosed fit
+  without mentioning its doses. Raising the format from 2 to 3 for fits with runs makes
+  it refuse instead. Recommended: raise it for those fits only.
+- An `Event` whose `apply` is Python cannot be stored. It is written as
+  `{event: name, at: [...], not_saved: a Python function}`. The fit loads and its numbers
+  can be read; anything that solves from it refuses and names the event.
+- A saved fit does not hold a batch's starting state today unless pools were fitted.
+  Recording the runs without the starts would leave half the experiment out, so
+  `initial_states.csv` should then be written for every fit with runs.
+
+**B. Inside `fit.yaml`.** One file fewer, but a 60-point pH record in the middle of the
+summary a person reads.
+
+**C. Not at all, only a note that the fit had runs.** The least work, but the fit cannot
+be repeated or sampled from its folder.
 
 ## How the gradient works
 
@@ -251,5 +312,7 @@ the seed, interpolated to the samples, and a scalar search over k.
    record does (prototyped). The alternative is to refuse it.
 7. **`Plant.solve` under `jax.grad` with time events** moves to the segmented adjoint by
    default. The gradient changes within solver tolerance; forward solves do not change.
-8. **What ships first.** Recommended order: reactor and plant fits, then saved fits and
+8. **How a saved fit records its runs.** `runs.yaml` (recommended), with the format raised
+   to 3 for those fits only.
+9. **What ships first.** Recommended order: reactor and plant fits, then saved fits and
    studies, then the information matrices.
