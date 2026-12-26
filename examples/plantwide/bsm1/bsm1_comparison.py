@@ -22,7 +22,8 @@ Two comparisons:
 
 - *aligned*: the core's own anaerobic processes switched off (``q_FE`` 0,
   ``eta_b_AN``, ``eta_b_AN_AUT`` and ``eta_b_NOX_AUT`` 1, ``kH_AN`` 0), and ASM2d's fermentation (``qfe`` 0); both
-  then hydrolyze at ASM2d's ``etafe``. The two then share every process, and their
+  then hydrolyze at ASM2d's ``etafe``. ASM2d's inert solids get the core's N
+  content (``with_inert_n``). The two then share every process, and their
   steady states should agree;
 - *as shipped*: each model with its defaults, to measure what the core's
   choices change on a nitrifying-denitrifying plant.
@@ -36,6 +37,7 @@ NOB oxygen half-saturation (about 15 minutes).
 from __future__ import annotations
 
 import dataclasses
+import tempfile
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -134,6 +136,33 @@ def carry_over(model, values):
     organic_n = sum(comp.get(s, {}).get("N", 0.0) * v for s, v in out.items() if s not in oxidized)
     out["SNH4"] = asm1_total_n(values) - organic_n - values["SNO"]
     return out
+
+
+def with_inert_n(asm2d, content):
+    """``asm2d`` whose particulate inerts hold ``content`` g N/g COD, for the
+    aligned comparison: the two models then have the same contents.
+
+    Parameters
+    ----------
+    asm2d : CompiledModel
+        The shipped model, for its positivity threshold.
+    content : float
+        The N content of ``XI``, g N/g COD.
+
+    Returns
+    -------
+    CompiledModel
+        The variant.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "asm2d_inert_n.yaml"
+        path.write_text(
+            "model: {name: asm2d, extends: asm2d}\n"
+            f"parameters:\n  iN_XI: {{value: {content!r}}}\n",
+            encoding="utf-8",
+        )
+        variant = aquakin.load_model_from_file(path)
+    return dataclasses.replace(variant, positivity_threshold=asm2d.positivity_threshold)
 
 
 def aligned_parameters(plant, model):
@@ -303,11 +332,12 @@ def against_asm2d(core, asm2d):
     dict
         Label to tank 5's concentrations.
     """
-    without_limiter = dataclasses.replace(asm2d, positivity_threshold=None)
+    same_n = with_inert_n(asm2d, core.composition()["XI"]["N"])
+    without_limiter = dataclasses.replace(same_n, positivity_threshold=None)
     cases = (
         ("core, aligned", core, True),
         ("ASM2d, aligned, without its positivity limiter", without_limiter, True),
-        ("ASM2d, aligned, with its limiter", asm2d, True),
+        ("ASM2d, aligned, with its limiter", same_n, True),
         ("core, as shipped", core, False),
         ("ASM2d, as shipped", asm2d, False),
     )

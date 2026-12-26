@@ -67,6 +67,7 @@ GUIDE_PAGES = [
     "docs/model_chemistry.md",
     "docs/adding_models.md",
     "docs/model_catalog.md",
+    "docs/parameter_sets.md",
     "docs/model_validation.md",
     "docs/vv_asm1.md",
     "docs/vv_asm1_ammonia_limitation.md",

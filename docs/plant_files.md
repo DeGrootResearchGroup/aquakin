@@ -62,10 +62,10 @@ A time-varying influent is kept as a table file beside the flowsheet (columns
 from a table inside the flowsheet's folder.
 
 An influent's times and flows are on the plant's clock (`options: time_unit`),
-like every other setting: on a plant running on hours, `Q: 100` is 100 m³/h and
-the `t` of an expression or a table is in hours. An influent written on another
-clock says so with its own `time_unit`, and one whose values are in other units
-lists them under `units` (`{Q: m3/h, T: degC, SNH: mg/L}`; not for a table,
+like every other setting but a biofilm's diffusivities (m²/d): on hours, `Q: 100`
+is 100 m³/h and the `t` of an expression or a table is in hours. An influent
+written on another clock says so with its own `time_unit`, and one whose values
+are in other units lists them under `units` (`{Q: m3/h, T: degC, SNH: mg/L}`; not for a table,
 whose columns are in the model's units). `to_spec` writes both whenever it needs
 them, so a feed read from a table of daily data, or a pattern written per day,
 keeps its meaning on an hourly plant:
@@ -270,6 +270,7 @@ study:
   data: data.csv          # columns t, effluent.SNH, effluent.TSS
   sigma: [0.2, 2.0]       # each channel's measurement error
   laplace: true
+  use_priors: false       # true adds the priors the model declares
 ```
 
 A `posterior` study draws from the posterior of a `calibrate` study's fit by
@@ -290,9 +291,8 @@ It writes every draw (`draws.csv`) and, per parameter, the optimum, mean,
 standard deviation, 5 / 50 / 95 % quantiles, R-hat and effective sample size
 (`posterior.yaml`). Check that every R-hat is below about 1.01 and the
 effective sample sizes are large enough before using the draws; the editor
-flags those that are not. The study goes stale when its calibrate study is run
-again or changed, and freezing it keeps a frozen copy of the calibrate study,
-results included.
+flags those that are not. The study goes stale when its calibrate study changes
+or is run again; freezing it keeps a copy of that study, results included.
 
 An `evaluate` study judges a simulation's plant the way `Plant.evaluate` does:
 the effluent's flow-weighted averages and loads, the energy, the sludge, the
