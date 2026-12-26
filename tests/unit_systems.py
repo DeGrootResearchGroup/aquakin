@@ -106,6 +106,11 @@ class UnitSystem:
         return _model_on(self.model_unit)
 
     @property
+    def model_data(self) -> dict:
+        """The model's file, as data."""
+        return _data_on(self.model_unit)
+
+    @property
     def asm1(self):
         """The shipped ASM1, written in this system."""
         return _asm1_on(self.model_unit)
@@ -188,9 +193,13 @@ HOUR_MODEL = UnitSystem("hour_model", model_unit="h")
 HOUR_PLANT = UnitSystem("hour_plant", plant_unit="h")
 
 
+def _data_on(unit: str) -> dict:
+    return TWO_STAGE if unit == "d" else with_rates_on_another_clock(TWO_STAGE, unit)
+
+
 @cache
 def _model_on(unit: str):
-    return compiled(TWO_STAGE if unit == "d" else with_rates_on_another_clock(TWO_STAGE, unit))
+    return compiled(_data_on(unit))
 
 
 @cache

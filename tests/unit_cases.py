@@ -10,12 +10,15 @@ compare. A case names the public calculations it covers, so
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
+import yaml
 
 import aquakin
 from aquakin.core.phases import particulate_species
@@ -30,6 +33,7 @@ from aquakin.plant import (
     plant_fisher_information,
     plant_rank_sensor_sets,
 )
+from aquakin.study import read_results, run_study
 from aquakin.utils.unit_convert import conversion_factor
 from tests.unit_systems import DAYS, FREE, START, T_RUN, TRUE, UnitSystem
 
@@ -226,9 +230,6 @@ def fit(s):
 
 @case("CalibrationResult.posterior_draws", "CalibrationResult.save", "load_calibration")
 def posterior_draws_of_a_saved_fit(s, folder=None):
-    import tempfile
-    from pathlib import Path
-
     with tempfile.TemporaryDirectory() as tmp:
         _fit(s).save(Path(tmp) / "fit")
         loaded = aquakin.load_calibration(Path(tmp) / "fit")
@@ -541,9 +542,6 @@ def _per(unit):
 @case("PlantSolution.to_csv", "PlantSolution.save", "load_results", "StreamSeries.to_csv",
       plant=True)
 def result_files(s):
-    import tempfile
-    from pathlib import Path
-
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         out = _sludge(s).stream(_sludge_run(s), "effluent")
@@ -564,19 +562,94 @@ def _saved_and_read(s, folder):
     """The saved run's times and its tank's ammonia, read back from its folder."""
     _sludge_run(s).save(folder / "saved")
     table = aquakin.load_results(folder / "saved").read("states/r1")
-    return np.asarray(table["t"]) / float(s.plant_times(1.0)), np.asarray(table["SNH"])
+    return np.asarray(table["t"]) / float(s.plant_times(1.0)), np.asarray(table["columns"]["r1.SNH"])
 
 
 @case("Plant.to_spec", "Plant.from_spec", plant=True, native=True)
 def flowsheet(s):
-    import tempfile
-    from pathlib import Path
-
     p = _sludge(UnitSystem("spec", plant_unit=s.clock))  # a spec names a shipped model
     with tempfile.TemporaryDirectory() as tmp:
         p.to_spec(Path(tmp) / "f.yaml")
         q = Plant.from_spec(Path(tmp) / "f.yaml")
         t = float(s.plant_native(0.7))
         # Read back, and as built: the file states every number's clock.
-        return {name: np.asarray(x.derivative(x.initial_state(), x.default_parameters(), t))
+        return {name: np.asarray(x.derivative(x.initial_state(), t=t))
                 * s.plant_per_day for name, x in (("read", q), ("built", p))}
+
+
+# --- studies of a project -------------------------------------------------------
+
+_PROJECTS = tempfile.TemporaryDirectory(prefix="unit_cases_")
+
+
+@cache
+def _project(s: UnitSystem) -> Path:
+    """A project of the one-tank plant, its model a file of the project."""
+    folder = Path(_PROJECTS.name) / s.name
+    (folder / "studies").mkdir(parents=True)
+    file = folder / "model.yaml"
+    file.write_text(yaml.safe_dump(s.model_data, sort_keys=False), encoding="utf-8")
+    model = aquakin.load_model_from_file(file)
+    p = Plant("one_tank", time_unit=s.clock)
+    p.add_unit(CSTRUnit("tank", model, volume=40.0, input_port_names=["inlet"],
+                        conditions={"T": T_RUN}))
+    _feed_to(s, p, model, "tank.inlet", 100.0, {"S": 60.0, "NH": 8.0, "X": 2.0})
+    p.register_stream("effluent", "tank.out")
+    p.to_spec(folder / "flowsheet.yaml")
+    return folder
+
+
+def _study(s, name, /, **settings) -> Path:
+    """Run a study of the project; its results folder."""
+    folder = _project(s) / "studies" / name
+    folder.mkdir()
+    data = settings.pop("table", None)
+    if data is not None:
+        head, t = data
+        rows = np.column_stack([t, _data()])
+        np.savetxt(folder / "data.csv", rows, delimiter=",", header=head, comments="")
+    if s.call_unit is not None and settings["kind"] != "simulate":
+        settings["time_unit"] = s.call_unit
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}), encoding="utf-8")
+    assert run_study(folder).state == "fresh"
+    return folder / "results"
+
+
+_CHANNELS = [{"stream": "effluent", "channels": OBSERVED}]
+
+
+def _start(s) -> dict:
+    return {n: float(s.rate(v)) for n, v in zip(_names(s), (1.5, 0.3), strict=True)}
+
+
+def _read_yaml(file: Path) -> dict:
+    return yaml.safe_load(file.read_text(encoding="utf-8"))
+
+
+@case("run_study (calibrate)", "study_results", plant=True)
+def study_calibrate(s):
+    out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
+                 sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
+                 table=("t,effluent.S,effluent.NH", s.plant_times(DAYS)))
+    f = _read_yaml(out / "fit.yaml")
+    return {"rates": [s.per_day_of(f["fitted"][n]) for n in _names(s)],
+            "std": [s.per_day_of(f["std"][n]) for n in _names(s)], "loss": f["loss"]}
+
+
+@case("run_study (fisher)", plant=True)
+def study_fisher(s):
+    out = _study(s, "fisher", kind="fisher", free=_names(s), observables=_CHANNELS,
+                 t_obs=s.plant_times(DAYS).tolist(), sigma=list(SIGMA), parameters=_start(s))
+    std = _read_yaml(out / "summary.yaml")["std"]
+    return {"std": [s.per_day_of(std[n]) for n in _names(s)]}
+
+
+@case("run_study (simulate)", "read_results", "study_mass_balance", native=True, plant=True)
+def study_simulate(s):
+    t = s.plant_native(DAYS)
+    out = _study(s, "run", kind="simulate", streams=["effluent"], parameters=_start(s),
+                 time={"t_span": [0.0, float(t[-1])], "t_eval": t.tolist()})
+    table = read_results(out.parent, "streams")
+    cols = {k.rpartition(".")[2]: np.asarray(v) for k, v in table["columns"].items()}
+    cols["Q"] = cols["Q"] * s.plant_per_day
+    return {"t": np.asarray(table["t"]) / s.plant_per_day, **cols}
