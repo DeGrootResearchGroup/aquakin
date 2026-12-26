@@ -48,13 +48,14 @@ def store_line():
     p.connect("m","t0"); [p.connect(f"t{i}",f"t{i+1}") for i in range(3)]; return p,11.,"t3","SNH",1
 C["storage_line"]=store_line
 def dose():
-    p=Plant("p",time_unit="d"); p.add_influent("f",ser([0,8,9,60],Q=[1000,1000,1500,1500],C=[lo,lo,vec(SNH=45.),vec(SNH=45.)]),to="d.in")
+    p=Plant("p",time_unit="d"); pass
     p.add_unit(DosingUnit("d",Reagent.from_species(a,SS=4e5),setpoint=3.0,measured_species="SNO",sensor="t3",flow_max=3.,Kp=-.1,Ti=.5) if 0 else DosingUnit("d",Reagent.from_species(a,SS=4e5),setpoint=8.0,measured_species="SNO",sensor="t1",flow_max=5.,flow_offset=.2,Kp=.02,Ti=1.))
+    p.add_influent("f",ser([0,8,9,60],Q=[1000,1000,1500,1500],C=[lo,lo,vec(SNH=45.),vec(SNH=45.)]),to="d.in")
     for i in range(4): p.add_unit(CSTRUnit(f"t{i}",a,volume=400.,input_port_names=["in"],conditions={"T":293.15},aeration=Aeration(kla=150. if i!=1 else 5.)))
     p.connect("d","t0"); [p.connect(f"t{i}",f"t{i+1}") for i in range(3)]; return p,11.,"t3","SNO",1
 C["dosing_loop"]=dose
 def sbr():
-    from aquakin.plant.sbr import InterfaceSettling
+    from aquakin.plant import InterfaceSettling
     p=Plant("p",time_unit="d")
     ph=[SBRPhase("fill",.1,feed=True),SBRPhase("react",.25,kla=150.),SBRPhase("settle",.05,settle=True),SBRPhase("decant",.1,decant=True)]
     for i in range(3): p.add_unit(CSTRUnit(f"t{i}",a,volume=200.,input_port_names=["in"],conditions={"T":293.15},aeration=Aeration(kla=120.)))
@@ -69,6 +70,12 @@ def bsm2():
     p.add_influent("feed",InfluentSeries(t=np.array([0,12,12.5,60.]),Q=q*np.array([1,1,1.4,1.4]),C=np.array([c,c,c2,c2]),model=m,T=None))
     return p,14.,"tank5","SNH",dict(y0=jnp.asarray(bsm2_warm_start(p)),params=bsm2_parameters(m,d))
 C["bsm2"]=bsm2
+def bsm1(tak=True):
+    from aquakin.plant.bsm import build_bsm1,bsm1_warm_start
+    from aquakin.plant.influent import load_bsm1_influent
+    p=build_bsm1(a,use_takacs=tak); b=load_bsm1_influent("dry",a); q=float(b.Q.mean()); c=np.asarray(b.C.mean(axis=0)); c2=c.copy(); c2[a.species_index["SNH"]]*=1.4
+    p.add_influent("feed",InfluentSeries(t=np.array([0,12,12.3,60.]),Q=q*np.array([1,1,1.4,1.4]),C=np.array([c,c,c2,c2]),model=a)); return p,13.,"tank5","SNH",dict(y0=bsm1_warm_start(p,a))
+C["bsm1"]=bsm1; C["bsm1ideal"]=lambda:bsm1(False)
 if __name__=="__main__":
     print(aquakin.__file__)
     for case in sys.argv[1:] or [k for k in C if k!="bsm2"]:

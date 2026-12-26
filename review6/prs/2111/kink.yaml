@@ -1,0 +1,10 @@
+model: {name: kk, version: "1.0", description: "kink", references: []}
+species:
+  - {name: A, description: a, units: g/m3, default_concentration: 0.0}
+  - {name: P, description: a, units: g/m3, default_concentration: 0.0}
+  - {name: Z, description: a, units: g/m3, default_concentration: 1.0}
+conditions:
+  - {name: T, description: t, units: K, default: 293.15}
+reactions:
+  - {name: r1, description: d, rate: "k0*[Z]", parameters: {k0: {value: 2.0, units: d-1, bounds: [1.0e-20, 1.0e20]}}, stoichiometry: {A: +1}}
+  - {name: r2, description: d, rate: "V*[A]/(Ks+[A])", parameters: {V: {value: 2.0, units: g/m3/d, bounds: [1.0e-20, 1.0e20]}, Ks: {value: 2.0, units: g/m3, bounds: [1.0e-30, 1.0e20]}}, stoichiometry: {A: -1, P: +1}}

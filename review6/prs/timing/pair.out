@@ -1,0 +1,12 @@
+solve        main   first   57.4 again min   2.09 median   2.94  sum 289550.0210651681
+solve        1983   first   47.2 again min   2.15 median   3.05  sum 289550.0210651681
+solve        2123   first   46.7 again min   2.13 median   3.10  sum 289550.0210651681
+solve_tak    main   first   67.8 again min   7.41 median   9.10  sum 374438.2565534109
+solve_tak    1983   first   46.8 again min   8.00 median   9.70  sum 374438.2565534109
+solve_tak    2123   first   71.8 again min   7.40 median   9.74  sum 374438.2565534109
+forward_fast main   first   13.5 again min   2.20 median   2.57  sum 289550.0210729572
+forward_fast 1983   first   15.8 again min   1.74 median   2.52  sum 289550.0210743072
+forward_fast 2123   first   17.2 again min   1.99 median   2.34  sum 289550.0210729572
+sens         main   first   33.8 again min   3.16 median   3.86  sum 313.14756875112084
+sens         1983   first   40.4 again min   3.30 median   3.68  sum 313.14757034890243
+sens         2123   first   34.6 again min   4.02 median   4.36  sum 313.14756875112084

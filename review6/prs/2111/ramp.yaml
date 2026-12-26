@@ -1,0 +1,11 @@
+model: {name: ramp, version: "1.0", description: "A follows a rising B", references: []}
+species:
+  - {name: A, description: a, units: g/m3, default_concentration: 0.0}
+  - {name: B, description: a, units: g/m3, default_concentration: 0.0}
+  - {name: E, description: a, units: g/m3, default_concentration: 0.0}
+conditions:
+  - {name: T, description: t, units: K, default: 293.15}
+reactions:
+  - {name: r1, description: d, rate: "c0", parameters: {c0: {value: 2.0, units: g/m3/d, bounds: [1.0e-20, 1.0e20]}}, stoichiometry: {B: +1}}
+  - {name: r2, description: d, rate: "k*([B]-[A])", parameters: {k: {value: 2.0, units: d-1, bounds: [1.0e-20, 1.0e20]}}, stoichiometry: {A: +1}}
+  - {name: r3, description: d, rate: "q*([A]-[E]*[E])", parameters: {q: {value: 2.0, units: d-1, bounds: [0.0, 1.0e20]}}, stoichiometry: {E: +1}}

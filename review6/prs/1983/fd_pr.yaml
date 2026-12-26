@@ -1,0 +1,9 @@
+
+model: {name: fd, version: "1.0", description: "fast decay", references: []}
+species:
+  - {name: A, description: a, units: g/m3, default_concentration: 1.0}
+  - {name: B, description: a, units: g/m3, default_concentration: 0.0}
+conditions:
+  - {name: T, description: t, units: K, default: 293.15}
+reactions:
+  - {name: r1, description: d, rate: "k*[A]", parameters: {k: {value: 86400000000.0, units: d-1, bounds: [1.0e-20, 1.0e20]}}, stoichiometry: {A: -1, B: +1}}

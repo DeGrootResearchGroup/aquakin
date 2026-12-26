@@ -14,3 +14,7 @@ for u in("d",):
             try: _,_,s=P.solve_sensitivity(p,nm,t_span=(0.,T),t_eval=jnp.asarray([T]),y0=y,settings=PS(rtol=rt,atol=rt*1e-3,max_steps=200000))[:3]; jax.effects_barrier(); r=f"{STEPS[0]} S rel err {abs(float(s[-1,0,0])*d/dA-1):.1e}"
             except Exception as e: r=type(e).__name__
             print(f"tau={tau:g}s k={k:g}/s {u} rtol={rt:g}: {r}  {time.time()-t0:.1f}s",flush=True)
+from mix import fbrecycle
+P,y=fbrecycle("d",True); p=P.default_parameters()
+for lab,kw in {"atol0":dict(atol=0.),"atol1e-12":dict(atol=1e-12)}.items():
+    run("recycle S "+lab,lambda:P.solve_sensitivity(p,P.parameter_names()[:2],t_span=(0.,1.),t_eval=jnp.asarray([1.]),y0=y,settings=PS(**kw))[2],rep=False)
