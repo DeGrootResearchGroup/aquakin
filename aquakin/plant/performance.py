@@ -43,6 +43,7 @@ from aquakin.plant.biogas import (
     digester_gas,
     digester_names,
     digester_temperature_C,
+    feeding_influent,
     upstream_digester,
 )
 from aquakin.plant.calibrate import PlantObservable
@@ -503,8 +504,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     ValueError
         If the ``window`` holds no saved time, a channel named in
         ``settings.channels`` or a limit cannot be measured on its stream,
-        ``settings.roles`` names an unknown role, or a digester is fed by
-        other than one unit's outlet.
+        ``settings.roles`` names an unknown role, or a digester has more
+        than one feed.
     KeyError
         If a limit's stream is not one of the plant's.
 
@@ -985,15 +986,18 @@ def _digester_heating(run: _SolvedRun, settings: EvaluationSettings, name: str) 
 
     Q, T = digester_feed_flow(plant, solution, params, name)
     default = settings.digester_feed_T_C
-    if T is None:
-        first = upstream_digester(plant, name)
-        if first is not None:
-            default = temperature(first)
-            source = f"taken as the {default:g} °C of the digester {first!r}, whose effluent it is"
-        else:
-            source = f"taken as {default:g} °C (digester_feed_T_C)"
+    first = upstream_digester(plant, name) if T is None else None
+    influent = feeding_influent(plant, name) if T is None else None
+    if first is not None:
+        default = temperature(first)
         run.ev.notes.append(
-            f"digester heating: no stream temperature for the feed of {name!r}; {source}"
+            f"digester heating: no stream temperature for the feed of {name!r}; taken as the "
+            f"{default:g} °C of the digester {first!r}, whose effluent it is"
+        )
+    elif influent is not None:
+        run.ev.notes.append(
+            f"digester heating: the influent {influent!r} that feeds {name!r} carries no "
+            f"temperature; taken as {default:g} °C"
         )
     T_C = digester_feed_temperature(plant, solution, params, default, name)
     return heating_energy(solution.t, Q, T_C, T_target_C=temperature(name))

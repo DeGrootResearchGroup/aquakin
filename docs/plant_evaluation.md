@@ -98,8 +98,9 @@ retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed needs
-no heating, and the heat it gives off is not credited. A plant with dosing units
-gets the carbon they add (`ev.dosing`).
+no heating, and the heat it gives off is not credited. The feed is taken at its
+own temperature, or at `digester_feed_T_C` (15 °C) when it carries none. A plant
+with dosing units gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
 

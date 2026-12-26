@@ -409,6 +409,13 @@ def upstream_digester(plant, name: str) -> str | None:
     return None
 
 
+def feeding_influent(plant, name: str) -> str | None:
+    """The influent that alone feeds the unit ``name``, ``None`` when its feed
+    is a unit's outlet or it has several."""
+    feeds = [c for c in plant.connections if c.to_unit == name]
+    return feeds[0].from_port if len(feeds) == 1 and feeds[0].from_unit is None else None
+
+
 def digester_feed_flow(plant, solution, params, digester: str | None = None):
     """A digester feed's flow and temperature at each saved time.
 
@@ -438,9 +445,9 @@ def digester_feed_flow(plant, solution, params, digester: str | None = None):
         If the digester has more than one feed.
     """
     name = digester_unit_name(plant, digester)
-    feeds = [c for c in plant.connections if c.to_unit == name]
-    if len(feeds) == 1 and feeds[0].from_unit is None:
-        Q, _, T = plant_influent_over_times(plant, feeds[0].from_port, solution.t_native, params)
+    influent = feeding_influent(plant, name)
+    if influent is not None:
+        Q, _, T = plant_influent_over_times(plant, influent, solution.t_native, params)
         return Q, T
     feed = plant.stream(solution, digester_feed(plant, name), params)
     return feed.Q, feed.T

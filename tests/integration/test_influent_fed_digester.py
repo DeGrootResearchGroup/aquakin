@@ -58,10 +58,26 @@ def test_a_feed_without_a_temperature_is_taken_at_the_setting_and_said_so(adm1, 
     Q = Q_FEED * np.interp(t, [0.0, 0.5, 1.0], [1.0, 1.5, 0.8])
     by_hand = np.trapezoid((T_OP - 273.15 - 12.0) * Q * 1000.0 * 4.186 / 3600.0, t)
     assert ev.digester["heating"] == pytest.approx(by_hand, rel=1e-12)
-    assert (
-        "digester heating: no stream temperature for the feed of 'digester'; "
-        "taken as 12 °C (digester_feed_T_C)"
-    ) in ev.notes
+    note = (
+        "digester heating: the influent 'sludge' that feeds 'digester' carries no temperature; "
+        "taken as 12 °C"
+    )
+    assert (note in ev.notes) is not mixer
+
+
+def test_a_second_digester_takes_the_first_ones_temperature(adm1, asm1):
+    """In series with no temperature on the streams, the first fed by the
+    influent: only the first is heated, from the setting's temperature."""
+    plant, _ = solved(adm1, asm1, mixer=False)
+    plant.add_unit(ADM1DigesterUnit("second", adm1, V_LIQ, conditions={"T": T_OP}))
+    plant.connect("digester.effluent", "second")
+    ev = evaluate_plant(plant, plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, 9)))
+    alone = evaluate_plant(*solved(adm1, asm1, mixer=False))
+    assert ev.digester["heating"] == pytest.approx(alone.digester["heating"], rel=1e-9)
+    heating = [n for n in ev.notes if n.startswith("digester heating")]
+    assert len(heating) == 2
+    assert heating[0].startswith("digester heating: the influent 'sludge' that feeds 'digester'")
+    assert heating[1].endswith("taken as the 35 °C of the digester 'digester', whose effluent it is")
 
 
 def test_a_digester_with_two_feeds_is_still_refused(adm1):
