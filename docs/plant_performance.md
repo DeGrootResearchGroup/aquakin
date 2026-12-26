@@ -1542,9 +1542,8 @@ signal the unit consumes. The unit is **stateless** — a fixed dose needs no
 state, a feedback dose's PI integral lives in the controller — and reads its
 dose-flow signal in `compute_outputs` (the dose changes the *output stream*),
 which is why the signal bus is computed before the sweep (above); `flow_outputs`
-seeds the recycle-flow solve with the nominal `flow_offset` for a feedback dose
-(the exact, concentration-dependent flow is applied in `compute_outputs`, the
-same convention the separators' concentration-dependent flows use). `build_bsm2`
+reads the same signal, so the recycle-flow solve has the dose the outlet carries.
+`build_bsm2`
 now expresses its external-carbon feed as a fixed `DosingUnit` on the
 `as_mix → tank1` line (the former hard-coded carbon influent is gone); the
 validated steady state is unchanged (same carbon mass, same tank-1 inlet). The
