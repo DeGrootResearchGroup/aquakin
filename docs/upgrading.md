@@ -97,9 +97,9 @@ stopped working. BSM1, the other models and fits have their own sections below.
 |---|---|
 | An `MBRUnit` or `SBRUnit` without `particulate_species`, in code or in a saved flowsheet | It holds back every particulate of its model. Before, it held back nothing: mixed liquor left with the permeate or the decant, and the nitrifiers washed out. One MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14. |
 | A plant whose clock is not days | SRT, HRT, F:M, sludge production and EQI are per day, as their labels say. On an hourly plant they were 24 times too large or too small. Delete any factor of 24 of your own. |
-| A script that changes a unit's setting between solves, such as `plant.units["tank"].volume = 400` | Each solve uses the new value. Before, a plant that had been solved ignored it. |
+| A script that changes a tank's volume or aeration, or a clarifier's flow, between solves, such as `plant.units["tank"].volume = 400` | The next solve uses the new value. Before, a plant that had been solved ignored it. |
 | Digester gas read from the effluent stream | It is 0: the liquid carries no headspace gas. Read `sol.C_named("digester", "S_gas_ch4")`. In a fit, observe `("digester", ["S_gas_ch4"])`. |
-| An influent made from laboratory measurements | It carries the TKN you measured. It carried about 11% more. |
+| An influent made from laboratory measurements | It carries the TKN you measured. It carried more: 44.3 for a measured 40 in one case. |
 | The mean of a flow `Q` from `plant.evaluate`, or a limit on it | It is the average over time. It was weighted by the flow itself: 337.5 for a flow of 300 ± 150. |
 | An SBR that settles, then decants or wastes | Each draw takes what the settling left, so the solids in the decant and the waste, and the sludge age, change. |
 | `adm1.composition()` or `composition_table` of `adm1` | Contents are in grams: nitrogen is 14 times and carbon 12 times what it was. Delete any such factor of your own. |
