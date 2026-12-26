@@ -210,6 +210,38 @@ def test_fixed_total_multi_dataset_uses_each_total(two_pool):
     assert r.ic_named[1]["S"] + r.ic_named[1]["X"] == pytest.approx(2.0, rel=1e-12)
 
 
+@pytest.mark.parametrize("fixed_total", [True, False])
+def test_each_datasets_pools_have_their_own_standard_deviation(two_pool, fixed_total):
+    """Two datasets of three pools: each pool's standard deviation comes from its
+    own dataset's coordinates. With a fixed total those are ``z_j = log(C_j /
+    C_S)``, and ``dC_i/dz_j = C_i (delta_ij - f_j)``; without one they are
+    ``log C_i``, and ``dC_i/dz_i = C_i``."""
+    _, reactor = two_pool
+    pools = ["S", "X", "P"]
+    truth = [np.array([0.3, 0.7, 0.5]), np.array([1.5, 0.5, 0.2])]
+    r = aquakin.calibrate(
+        reactor,
+        [jnp.full(3, C.sum() / 3.0) for C in truth],
+        [reactor.solve(jnp.asarray(C), t_span=(0.0, 20.0), t_eval=T_OBS).C_named("P") for C in truth],
+        **{**_COMMON, "t_obs": [T_OBS, T_OBS]},
+        free_ic=FreeICConfig(pools, fixed_total=fixed_total),
+        laplace=LaplaceConfig(method="gauss_newton", include_ic=True),
+    )
+    names = list(r.joint_names)
+    for k, C in enumerate(truth):
+        if fixed_total:
+            at = [names.index(f"ic[{k}].{s}:S") for s in pools[1:]]
+            slope = C[:, None] * (np.eye(3) - C / C.sum())[:, 1:]
+        else:
+            at = [names.index(f"ic[{k}].{s}") for s in pools]
+            slope = np.diag(C)
+        cov = slope @ np.asarray(r.joint_cov)[np.ix_(at, at)] @ slope.T
+        expected = dict(zip(pools, np.sqrt(np.diag(cov)), strict=True))
+        assert r.ic_named_std[k] == pytest.approx(expected, rel=5e-3)
+    # The datasets differ by far more than the tolerance above, so a mix-up shows.
+    assert r.ic_named_std[0]["S"] != pytest.approx(r.ic_named_std[1]["S"], rel=0.02)
+
+
 def test_per_species_bounds(two_pool):
     """A per-species bound applies to its pool only: S0 (truth 0.3) is capped
     at 0.2, while X keeps the default box and absorbs what it can."""
