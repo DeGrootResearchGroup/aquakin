@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -597,6 +598,54 @@ class FixedVolumeUnit(Protocol):
 
 
 @runtime_checkable
+class SavedStateUnit(Protocol):
+    """A unit whose state has gained entries since a release that wrote it.
+    :meth:`Plant.state_from_named` adds what ``missing_state`` works out from the
+    saved entries, with a warning, rather than leave those at the unit's initial
+    state, which the rest of the saved state does not go with."""
+
+    def missing_state(self, entries: Mapping[str, float]) -> dict[str, float]: ...
+
+
+def completed_entries(plant, name: str, entries: Mapping[str, float], base=None):
+    """A unit's saved state entries, with those an earlier release did not write.
+
+    Parameters
+    ----------
+    plant : Plant
+    name : str
+        The unit whose state it is.
+    entries : Mapping
+        ``{state name: value}``, as saved.
+    base : array-like, optional
+        A plant state that gives the entries left out, so that none is added.
+
+    Returns
+    -------
+    Mapping
+        ``entries``, or a copy with what :class:`SavedStateUnit` works out.
+
+    Warns
+    -----
+    UserWarning
+        Naming the entries added and their values.
+    """
+    unit = plant.units.get(name)
+    if base is not None or not isinstance(unit, SavedStateUnit):
+        return entries
+    added = unit.missing_state(entries)
+    if not added:
+        return entries
+    values = ", ".join(f"{k!r} = {v:.4g}" for k, v in added.items())
+    warnings.warn(
+        f"the state given for unit {name!r} leaves out what an earlier aquakin did not save; "
+        f"it is worked out from the rest: {values}. Give it in the state to set it yourself.",
+        stacklevel=3,
+    )
+    return {**entries, **added}
+
+
+@runtime_checkable
 class GasExportUnit(Protocol):
     """A unit whose own gas phase carries material out of the plant (a digester
     headspace venting biogas), outside the model's reaction term. The mass
@@ -745,7 +794,8 @@ class SwitchingSetpointUnit(Protocol):
 
 @runtime_checkable
 class SwitchConstantUnit(Protocol):
-    """A unit with named constants that set when a ``step`` call switches.
+    """A unit with named constants that set when a ``step`` call switches, or
+    where a ``floor`` or ``mod`` call makes a value jump.
 
     ``switch_constants()`` names them. The derivative of a solve by such a
     constant would need the jump that moves with the switch, which no

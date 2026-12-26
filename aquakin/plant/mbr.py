@@ -293,8 +293,19 @@ class MBRUnit(
         }
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
-        q_perm, q_waste = self._flows(input_flows[self.input_port], params)
-        return {self.permeate_port: q_perm, self.waste_port: q_waste}
+        """The pumped waste and the exact affine permeate ``Q_in - waste_flow``.
+
+        The recycle solve needs a rule linear in the inflow. It reads this one at
+        zero recycle, where an MBR whose drawn sludge is recirculated is fed less
+        than ``waste_flow``; the limit :meth:`_flows` puts on the streams there
+        would send the whole feed round the loop. The two agree whenever
+        ``Q_in >= waste_flow``.
+        """
+        q_waste = self._setting("waste_flow", params)
+        return {
+            self.permeate_port: input_flows[self.input_port] - q_waste,
+            self.waste_port: q_waste,
+        }
 
     def rhs(
         self,
