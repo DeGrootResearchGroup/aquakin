@@ -451,7 +451,7 @@ def dose_flow_series(plant, name: str, t, solution, params) -> np.ndarray:
     )
 
 
-def dosed_cod(plant, solution, t, params) -> float:
+def dosed_cod(plant, solution, t, params, *, time_unit: str | None = None) -> float:
     """The COD the plant's dosing units add (kg COD/d), time-averaged.
 
     Each :class:`~aquakin.plant.units.ReagentDosingUnit`'s dose flow
@@ -468,6 +468,8 @@ def dosed_cod(plant, solution, t, params) -> float:
         The saved times, ``(n_t,)``.
     params : jnp.ndarray or None
         The plant parameter vector the solve used.
+    time_unit : str, optional
+        The time unit of the plant's flows; ``None`` (default) for days.
 
     Returns
     -------
@@ -484,5 +486,6 @@ def dosed_cod(plant, solution, t, params) -> float:
         if isinstance(unit, ReagentDosingUnit):
             # carbon_mass takes the source's COD in g/m3.
             cod = float(reading(unit.reagent.composition, unit.model, "COD"))
-            total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
+            flow = dose_flow_series(plant, name, t, solution, params)
+            total = total + carbon_mass(t, flow, cod, time_unit=time_unit)
     return total

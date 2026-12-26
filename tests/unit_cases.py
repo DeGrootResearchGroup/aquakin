@@ -652,8 +652,7 @@ def limits(s):
 
 
 @case("evaluate_plant (energy, cost and carbon)", "blower_energy", "pumping_energy", "mixing_energy",
-      "operating_cost", "carbon_footprint", plant=True,
-      day_plant="an evaluation leaves the energy out on another clock, and says so in its notes", group="sludge_plant")
+      "operating_cost", "carbon_footprint", plant=True, group="sludge_plant")
 def evaluation_energy(s):
     return {k: v for k, v in _evaluated(s).items() if k.startswith(_ENERGY)}
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
+from aquakin.plant._constants import per_day
 from aquakin.plant.aeration_system import blower_airflow_total, blower_energy
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.metrics import aeration_energy
@@ -238,7 +239,9 @@ def mixed_volumes(plant, solution, params, tanks) -> jnp.ndarray:
     return volumes * mixed
 
 
-def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system, do_saturation):
+def plant_aeration_energy(
+    plant, solution, params, t, reactors, aeration_system, do_saturation, *, time_unit=None
+):
     """The aeration energy of ``reactors`` (kWh/d), the total air flow (m³/d,
     ``None`` without an ``aeration_system``), and their clean-water kLa history.
 
@@ -260,28 +263,31 @@ def plant_aeration_energy(plant, solution, params, t, reactors, aeration_system,
     params : array_like or None
         The run's parameter vector; ``None`` for the plant's defaults.
     t : jnp.ndarray
-        The solution's times, in days, shape ``(n_t,)``.
+        The solution's times, shape ``(n_t,)``.
     reactors : sequence of str
         The tanks, by unit name (:func:`tank_volumes` reads their volumes).
     aeration_system : AerationSystem or None
         The blowers; ``None`` for the benchmark correlation.
     do_saturation : float
         The dissolved-oxygen saturation of the correlation (g O₂/m³).
+    time_unit : str, optional
+        The time unit of the plant's kLa; ``None`` (default) for days.
 
     Returns
     -------
     tuple
         ``(energy, air_flow, kla)``: the time-averaged energy (kWh/d), the
         time-averaged air flow (m³/d, ``None`` without an
-        ``aeration_system``) and :func:`kla_history`'s clean-water kLa.
+        ``aeration_system``) and :func:`kla_history`'s clean-water kLa, per day.
     """
     kla_hist = kla_history(plant, solution, params, reactors)
+    kla_hist = jnp.asarray(per_day(kla_hist, time_unit))
     volumes = tank_volumes(plant, solution, params, reactors)
     if aeration_system is not None:
         AE = blower_energy(t, kla_hist, volumes, aeration_system)
         air_flow = blower_airflow_total(t, kla_hist, volumes, aeration_system)
     else:
         delivered = delivered_kla_history(plant, solution, params, reactors)
-        AE = aeration_energy(t, delivered, volumes, saturation=do_saturation)
+        AE = aeration_energy(t, delivered, volumes, saturation=do_saturation, time_unit=time_unit)
         air_flow = None
     return AE, air_flow, kla_hist

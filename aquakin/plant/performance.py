@@ -528,13 +528,9 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     lookup = _solution_streams(plant, solution, params)
     run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
     _effluent_and_limits(run, settings)
-    if plant.time_unit in (None, "d"):
-        ev.energy = _energy(run, settings)
-        ev.digester = _digester(run, settings)
-        ev.dosing = _dosing(run)
-    else:
-        # The digester and dosing figures are per day too, so they go with it.
-        ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+    ev.energy = _energy(run, settings)
+    ev.digester = _digester(run, settings)
+    ev.dosing = _dosing(run)
     ev.sludge = _sludge(run)
     return _indices_and_money(run, settings)
 
@@ -946,16 +942,17 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
         reactors,
         settings.aeration_system,
         settings.do_saturation,
+        time_unit=plant.time_unit,
     )
     pumped = {key: _role_flow(run, role) for role, key in _PUMPED.items() if role in run.ev.roles}
-    pe = pumping_energy_bsm2(t, pumped)
+    pe = pumping_energy_bsm2(t, pumped, time_unit=plant.time_unit)
     missing = [r for r in ("internal_recycle", "ras", "wastage") if r not in run.ev.roles]
     if missing:
         notes.append(f"pumping energy: no stream named {missing}; counted as no flow")
     volumes = mixed_volumes(plant, run.solution, run.params, reactors)
     me = mixing_energy(t, kla, volumes, _digester_volume(plant, run.params))
     total = ae + pe + me
-    influent = _influent_flow(run)
+    influent = float(jnp.asarray(per_day(_influent_flow(run), plant.time_unit)))
     out = {
         "aeration": ae,
         "pumping": pe,
@@ -982,7 +979,7 @@ def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     T_target = settings.digester_T_C
     if T_target is None:
         T_target = digester_temperature_C(plant, params)
-    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
+    heating = heating_energy(solution.t, Q, T, T_target_C=T_target, time_unit=plant.time_unit)
     return {"methane": methane, "heating": heating}
 
 
@@ -992,7 +989,9 @@ def _dosing(run: _SolvedRun) -> dict:
     if not any(isinstance(u, ReagentDosingUnit) for u in plant.units.values()):
         return {}
     try:
-        return {"carbon": dosed_cod(plant, run.solution, run.solution.t, run.params)}
+        return {
+            "carbon": dosed_cod(plant, run.solution, run.t, run.params, time_unit=plant.time_unit)
+        }
     except ValueError as err:
         run.ev.notes.append(f"dosing: {err}")
         return {}

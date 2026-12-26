@@ -314,8 +314,8 @@ def test_the_roles_an_activated_sludge_plant_lacks_are_listed(held_bsm1, two_tan
 
 
 def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
-    """An hour clock (the energy formulas are per day), no wastage stream and a
-    model without ASM1's states: each part left out is noted, nothing guessed."""
+    """No wastage stream and a model without ASM1's states: each part left out is
+    noted, nothing guessed. The energy is reported on an hour clock too."""
     plant = Plant("hourly", time_unit="h")
     plant.add_unit(CSTRUnit("tank", asm2d, 100.0, ["in"], conditions={"T": 293.15}))
     plant.add_influent("feed", InfluentSeries.constant(asm2d, Q=40.0), to="tank.in")
@@ -323,13 +323,16 @@ def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
     settings = EvaluationSettings(indices=True, cost_factors=CostFactors())
     ev = evaluate_plant(plant, _held(plant), settings=settings)
     assert ev.roles == {"effluent": "tank.out"}
-    assert ev.energy == {} and ev.sludge == {} and ev.indices == {} and ev.cost is None
+    # The tank is stirred: 0.005 kW/m3 * 100 m3 * 24 h/d, over the feed's 40 m3/d (asm2d's clock).
+    assert ev.energy["mixing"] == ev.energy["total"] == pytest.approx(12.0)
+    assert ev.energy["per_m3"] == pytest.approx(12.0 / 40.0)
+    assert ev.sludge == {} and ev.indices == {}
+    assert ev.cost.energy_cost == pytest.approx(12.0 * CostFactors().energy_price)
     assert ev.notes == [
-        "energy: the plant's clock is 'h'; it needs days",
+        "pumping energy: no stream named ['internal_recycle', 'ras', 'wastage']; counted as no flow",
         "sludge: name the streams 'wastage' and 'effluent' to report it",
         "EQI: it is defined on ASM1's states, which 'asm2d' lacks",
         "OCI: it needs the energy and the sludge production",
-        "cost and carbon: they need the energy",
     ]
     assert list(ev.effluent) == ["COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP"]
     assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/h"
