@@ -54,7 +54,9 @@ class OptimizerConfig:
     tol : float
         Optimiser convergence tolerance. With ``loss="mse"`` it is relative to
         the loss at the start when that is below 1, so it does not depend on
-        the unit of the observations.
+        the unit of the observations. A parameter without a transform that
+        starts below 1e-3 or above 1e3 is searched in steps of its own size, so
+        the test does not depend on its unit either.
     bounds : dict[str, tuple[float | None, float | None]], optional
         Absolute bounds on free rate parameters in physical units, as
         ``{name: (lo, hi)}`` (``None`` on a side leaves it open). An entry

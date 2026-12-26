@@ -50,23 +50,21 @@ paths:
 
 ### The optimizer's objective scale
 
-- SciPy's stopping tests are absolute once the objective is below 1, so an
-  `"mse"` fit on mol/L data (loss ~1e-13) used to stop at its start.
-  **The optimizer sees the objective divided by `_ObjectiveBundle.loss_scale`**,
-  set by `_scale_objective` in the multistart runner from the loss at each start via
-  `_objective_scale` (`min(1, start loss)`, floored at `_SCALE_FLOOR` times
-  `_CalibrationProblem.data_mean_square`; `"mse"` only, `data_mean_square` is
-  `None` for the other losses). Both resolvers set `data_mean_square` with
-  `_data_mean_square`. **`fit()` (deprecated; removed later) reuses the same two helpers** (its floor is
-  the data's sum of squares, its loss being a sum); do not write another scale.
-- **Only the optimizer sees the scaled objective.** The reported `loss`
-  (multiplied back in `_fit_result`), the Laplace Hessian and the profile use
-  the unscaled loss: do not fold the scale into `_data_term`,
-  `_residual_parts` or the compiled programs (it is applied outside them, so
-  it is not in `struct_key`). **Each start is scaled by its own starting loss,
-  and starts are compared on the unscaled loss** (`fun * loss_scale`): a start
-  then runs exactly as it would alone, so a start list returns the best of
-  separate fits from its starts, whatever their order.
+- SciPy's stopping tests are absolute once the objective is below 1, so an `"mse"` fit on
+  mol/L data (loss ~1e-13) used to stop at its start. **The optimizer sees the objective
+  divided by `_ObjectiveBundle.loss_scale`**, set by `_scale_objective` from the loss at each
+  start via `_objective_scale` (`min(1, start loss)`, floored at `_SCALE_FLOOR` times
+  `data_mean_square`, which is `None` for the losses other than `"mse"`). **`fit()` (deprecated)
+  reuses `_data_mean_square` and `_objective_scale`**; do not write another scale.
+- **Only the optimizer sees the scaled objective.** The reported `loss` (multiplied back in
+  `_fit_result`), the Laplace Hessian and the profile use the unscaled loss: do not fold the
+  scale into `_data_term`, `_residual_parts` or the compiled programs. **Each start is scaled by
+  its own starting loss, and starts are compared on the unscaled loss**, so a start list returns
+  the best of separate fits from its starts, whatever their order.
+- **An untransformed parameter carries its unit into SciPy's gradient tests** (#2026):
+  `_coordinate_scale` divides one that starts outside 1e-3 to 1e3 by its size (a power of 2, so
+  bounds and starts stay exact), for both optimizers and `fit()`; every other fit is bit for bit
+  as before. A new optimizer goes through `_run_scaled`.
 
 ### Information criteria (`calibration/criteria.py`)
 

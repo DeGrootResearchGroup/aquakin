@@ -252,10 +252,11 @@ def _resolve_starts(problem: _CalibrationProblem, starts) -> list:
     return out
 
 
-def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_start) -> _OptOut:
-    """One L-BFGS-B run from ``x_start``, in the coordinates of
-    :func:`_coordinate_scale`; ``tick`` is called per evaluation."""
-    scale = _coordinate_scale(bundle.untransformed, x_start)
+def _lbfgsb_from(
+    cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_start, scale
+) -> _OptOut:
+    """One L-BFGS-B run from ``x_start``, in coordinates divided by ``scale``;
+    ``tick`` is called per evaluation."""
     if bounds is not None:
         bounds = [
             tuple(None if edge is None else edge / s for edge in pair)
@@ -279,9 +280,9 @@ def _lbfgsb_from(cfg: _FitConfig, bundle: _ObjectiveBundle, bounds, tick, x_star
     return _OptOut(x, float(r.fun), bool(r.success), str(r.message), int(r.nit))
 
 
-def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
-    """One trust-region least-squares run from ``x0``, in the coordinates of
-    :func:`_coordinate_scale`; ``tick`` is called per residual evaluation.
+def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0, scale):
+    """One trust-region least-squares run from ``x0``, in coordinates divided by
+    ``scale``; ``tick`` is called per residual evaluation.
 
     Returns
     -------
@@ -289,7 +290,6 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
         The solution, scipy's result (its ``x`` in the scaled coordinates) and the
         iteration count.
     """
-    scale = _coordinate_scale(bundle.untransformed, x0)
 
     res_j, jac_j = bundle.res_j, bundle.jac_j
     assert res_j is not None and jac_j is not None, "built for the gauss_newton optimizer"
@@ -316,9 +316,9 @@ def _lsq_from(cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x0):
 
 
 def _concentrated_from(
-    cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x_start
+    cfg: _FitConfig, bundle: _ObjectiveBundle, ls_bounds, tick, x_start, scale
 ) -> _OptOut:
-    """The concentrated-likelihood fit from ``x_start``.
+    """The concentrated-likelihood fit from ``x_start``, in coordinates divided by ``scale``.
 
     Alternates a least-squares solve at a fixed noise level with re-estimating
     it from the residuals. At the fixed point the weighted-least-squares
@@ -332,7 +332,7 @@ def _concentrated_from(
     n_iter_total, converged = 0, False
     for _ in range(_IRLS_MAX_ITER):
         set_sigma_hat(sig)
-        x, r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x)
+        x, r, n_it = _lsq_from(cfg, bundle, ls_bounds, tick, x, scale)
         n_iter_total += n_it
         sig_new = np.asarray(sigma_hat_of(x))
         converged = bool(np.max(np.abs(sig_new / sig - 1.0)) <= max(cfg.tol, 1e-12))
@@ -345,16 +345,44 @@ def _concentrated_from(
     return _OptOut(x, fun, bool(r.success) and converged, message, n_iter_total)
 
 
-def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start):
-    """One optimizer run from ``x_start``, by ``cfg.optimizer`` and, for least
-    squares, by whether the noise level is estimated."""
+def _run_scaled(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start, scale):
+    """One optimizer run from ``x_start`` in coordinates divided by ``scale``, by
+    ``cfg.optimizer`` and, for least squares, by whether the noise level is estimated."""
     bounds, _lb, _ub, ls_bounds, _has = opt_bounds
     if cfg.optimizer == "lbfgsb":
-        return _lbfgsb_from(cfg, bundle, bounds, tick, x_start)
+        return _lbfgsb_from(cfg, bundle, bounds, tick, x_start, scale)
     if bundle.sigma_hat_of is None:
-        x, r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start)
+        x, r, n_iter_ls = _lsq_from(cfg, bundle, ls_bounds, tick, x_start, scale)
         return _OptOut(x, float(r.cost), bool(r.success), str(r.message), n_iter_ls)
-    return _concentrated_from(cfg, bundle, ls_bounds, tick, x_start)
+    return _concentrated_from(cfg, bundle, ls_bounds, tick, x_start, scale)
+
+
+# A scaled run that lowers the loss by less than this part of it has gone nowhere.
+_NO_PROGRESS = 1e-3
+
+
+def _optimize_from(cfg: _FitConfig, bundle: _ObjectiveBundle, opt_bounds, tick, x_start):
+    """One optimizer run from ``x_start``, in the coordinates of :func:`_coordinate_scale`.
+
+    From a start millions of times too small the loss hardly changes within a step of
+    the parameter's own size, so a scaled run stops there. One that has gone nowhere
+    is therefore repeated in the parameters' own units, whose first step is longer,
+    and the lower loss of the two is kept. A fit that starts at its optimum pays for
+    that second run with a few evaluations."""
+    scale = _coordinate_scale(bundle.untransformed, x_start)
+    out = _run_scaled(cfg, bundle, opt_bounds, tick, x_start, scale)
+    if np.all(scale == 1.0):
+        return out
+    start_loss = float(bundle.value_and_grad(jnp.asarray(x_start))[0])
+    if start_loss - out.fun > _NO_PROGRESS * max(abs(start_loss), 1.0):
+        return out
+    try:
+        own = _run_scaled(cfg, bundle, opt_bounds, tick, x_start, np.ones_like(scale))
+    except Exception as exc:
+        if not _is_solve_failure(exc):
+            raise
+        return out
+    return own if own.fun < out.fun else out
 
 
 def _jittered_starts(cfg: _FitConfig, theta0, opt_bounds):
