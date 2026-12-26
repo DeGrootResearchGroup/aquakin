@@ -514,6 +514,8 @@ Limits that 0.6.0 has too, to state prominently in the notes unless they are cur
 first:
 
 - #2070: organisms can grow back from round-off.
+- #2095: the sludge production of BSM1 and BSM2 leaves out the change in the solids
+  held in the plant, so the OCI is 5.6% off in rain. The owner decides.
 - A solve steps over short pulses written with `mod()`, such as
   `step(on*P - mod(t, P))`, without a message. The remedy is a `dtmax` below the
   pulse's length. `examples/pna_intermittent_aeration.py` shows 5% nitrogen removal
