@@ -23,14 +23,15 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   (`refuse_lost_group_edits`, `refuse_lost_controller_edits`).
 - **Keep state derived from a setting in private fields read through `derived.derived`**, never set once in
   `__post_init__`. A slot is named `_<what>_memo`: `compiled._is_library_state` tells it by that from an
-  attribute a user added, which compiling refuses.
+  attribute a user added, which compiling copies along.
 - **A setting object's private field is not compared** (`derived.settings`): an SBR writes its settling
   model's mask at every use, and comparing it recompiled the plant at every solve.
 - **A plain object of a user's class** (a translator) is compared by its public attributes and copied like a
   mutable dataclass (`derived.is_plain_object`).
 - **A plant that solves must compile**: a unit that building again would change is copied as it stands
-  (`compiled._build_again`), and an edit that then does nothing is warned of, never passed over
-  (`_warn_of_kept_values`). `derived.same_value` counts what it cannot compare as different.
+  (`compiled._build_again`), an attribute a user added is copied along, and an edit that then does nothing
+  is warned of, never passed over (`_warn_of_kept_values`). `derived.same_value` counts what it cannot
+  compare as different.
 - **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
 - **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
   solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,

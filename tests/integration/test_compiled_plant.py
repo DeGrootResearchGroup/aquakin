@@ -7,6 +7,7 @@ plant itself is refused.
 
 import copy
 import dataclasses
+import functools
 import threading
 import warnings
 from pathlib import Path
@@ -422,17 +423,6 @@ def test_an_edit_of_the_compiled_plant_is_refused(simple_model):
 # --- the units it refuses ---------------------------------------------------------
 
 
-def test_an_attribute_that_is_not_a_setting_is_refused(simple_model):
-    """Compiling would lose it; the caches the library keeps on a unit are not
-    such attributes, before or after a solve."""
-    plant = _pair(simple_model)
-    _states(plant)
-    plant.compile()
-    plant.units["a"].note = "calibrated in June"
-    with pytest.raises(WiringError, match=r"unit 'a' \(CSTRUnit\) has the attribute 'note'"):
-        plant.compile()
-
-
 class _OnePort(StatelessUnit):
     input_ports = ("in",)
     output_ports = ("out",)
@@ -585,8 +575,107 @@ def test_a_private_value_that_an_edit_leaves_behind_is_said(simple_model, compil
             warnings.simplefilter("error")  # nothing was edited
             assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
     unit.share = 0.4
-    with pytest.warns(UserWarning, match=r"unit 'h' .*a setting was changed .* but '_factor' as it was"):
+    with pytest.warns(UserWarning, match=r"unit 'h' .*a setting was changed, but '_factor', which it keeps from before, was not"):
         assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+
+
+@dataclasses.dataclass
+class _Late(_OnePort):
+    """A user's unit that works out what it multiplies by at its first use, and keeps it."""
+
+    name: str
+    model: object
+    percent: float = 50.0
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        if "_factor" not in vars(self):
+            self._factor = self.percent / 100.0
+        s = inputs["in"]
+        return {"out": dataclasses.replace(s, C=s.C * self._factor)}
+
+
+@dataclasses.dataclass
+class _Cached(_Late):
+    """And one that keeps it in a ``cached_property``, which is worked out again."""
+
+    @functools.cached_property
+    def factor(self):
+        return self.percent / 100.0
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        s = inputs["in"]
+        return {"out": dataclasses.replace(s, C=s.C * self.factor)}
+
+
+def test_an_attribute_added_to_a_unit_is_copied_along(simple_model):
+    """The compiled unit has its own copy; an edit of a setting is still followed,
+    and nothing is said."""
+    plant = _pair(simple_model)
+    before = _states(plant)
+    first = plant.compile()
+    unit = plant.units["a"]
+    unit.note = {"by": ["June"]}
+    unit._mark = 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        compiled = plant.compile()
+    assert compiled is not first
+    assert plant.compile() is compiled
+    np.testing.assert_array_equal(_states(compiled), before)
+    unit.note["by"].append("July")
+    assert compiled.units["a"].note == {"by": ["June"]}
+    assert compiled.units["a"]._mark == 1
+    assert plant.compile().units["a"].note == {"by": ["June", "July"]}
+
+
+def test_a_private_attribute_added_after_compiling_is_copied_along(simple_model):
+    plant = _pair(simple_model)
+    first = plant.compile()
+    plant.units["a"]._mark = "x"
+    compiled = plant.compile()
+    assert compiled is not first
+    assert plant.compile() is compiled
+    assert compiled.units["a"]._mark == "x"
+
+
+def test_a_value_kept_from_the_first_use_is_said_when_a_setting_is_edited(simple_model):
+    """The plant's own unit keeps 0.5 after ``percent`` is edited, so its compiled copy
+    does too, with a warning; kept in a ``cached_property`` it is worked out again."""
+    unit = _Late("u", simple_model)
+    plant = _through(unit, simple_model)
+    plant.derivative(jnp.zeros(2))
+    assert unit._factor == 0.5
+    plant.compile()
+    unit.percent = 80.0
+    with pytest.warns(UserWarning, match=r"unit 'u' \(_Late\): a setting was changed, but '_factor'"):
+        assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit = _Cached("u", simple_model)
+    plant = _through(unit, simple_model)
+    plant.derivative(jnp.zeros(2))
+    assert unit.factor == 0.5
+    compiled = plant.compile()
+    plant.derivative(jnp.zeros(2))
+    assert plant.compile() is compiled
+    unit.percent = 80.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _factor(plant) == pytest.approx(0.8, rel=1e-12)
+
+
+def test_a_value_kept_from_a_trace_is_not_copied_along(simple_model):
+    """A private value worked out inside ``jax.jit`` would fail at its next use."""
+    unit = _Late("u", simple_model)
+    plant = _through(unit, simple_model)
+
+    @jax.jit
+    def f(x):
+        unit._factor = 0.5 * x
+        plant.compile()
+        return x
+
+    f(1.0)
+    assert "_factor" not in vars(plant.compile().units["u"])
+    assert float(plant.compile().derivative(jnp.zeros(2))[0]) == pytest.approx(0.05, rel=1e-12)
 
 
 class _Gain(StatelessUnit):

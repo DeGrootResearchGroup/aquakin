@@ -21,9 +21,9 @@ that building again converts a second time, a public attribute that no longer ha
 the value the settings give), it is copied as it stands instead, and keeps what it
 derived when it was built; a warning says so where an edit may be without effect
 (:func:`_warn_of_kept_values`). A unit that is not a dataclass is copied deeply too
-(:func:`~aquakin.plant.solved_plant.deep_copy_unit`). A unit is refused when it cannot
-be copied, or holds an attribute that building it again would lose. The models are
-shared.
+(:func:`~aquakin.plant.solved_plant.deep_copy_unit`), and refused when it cannot be
+copied. An attribute a unit was given after it was built (``unit.note = "x"``) is copied
+along. The models are shared.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import copy
 import dataclasses
 import warnings
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 
@@ -54,9 +54,11 @@ from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
     detach,
+    is_cached_property,
     public_attributes,
     same_value,
     settings,
+    snapshot,
     unit_snapshot,
 )
 from aquakin.plant.errors import WiringError
@@ -94,8 +96,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
     Raises
     ------
     WiringError
-        If a unit holds an attribute that is not one of its settings and would be
-        lost, or cannot be copied.
+        If a unit cannot be copied.
 
     Warns
     -----
@@ -113,16 +114,14 @@ def compile_plant(self: Plant) -> CompiledPlant:
     self._build_state_layout()  # settles the controllers and the clock's defaults
     inputs = plant_inputs(self)
     held = self._compiled
-    if held is None or held[0] != inputs:
+    if held is None or held[0] != inputs or _was_added_to(self, held[1]):
         held = (inputs, CompiledPlant(self))
-        for name, values in held[1]._copied_units.items():
-            _warn_of_kept_values(name, self.units[name], values, self._units_as_built.get(name))
+        for name, kept in held[1]._copied_units.items():
+            _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
         self._units_as_built = {n: s for n, s in inputs.units if not _holds_tracer(s)}
         # A traced setting must not outlive its trace.
         self._compiled = None if _holds_tracer(inputs) else held
     compiled = held[1]
-    for name, unit in self.units.items():
-        _refuse_lost_attributes(name, unit, compiled.units[name])
     compiled.influent_endpoint = self.influent_endpoint
     compiled.effluent_endpoint = self.effluent_endpoint
     return compiled
@@ -148,8 +147,8 @@ class CompiledPlant:
     """
 
     def __init__(self, plant: Plant) -> None:
-        # The units copied as they stand, with the values their settings do not give.
-        self._copied_units: dict[str, dict] = {}
+        # The units that keep a value their settings do not give.
+        self._copied_units: dict[str, _Kept] = {}
         work = copy_plant(plant, partial(_rebuilt_unit, self._copied_units))
         # The structure, derived once on the private copy.
         work._structure_changed()
@@ -349,9 +348,18 @@ def _holds_tracer(record) -> bool:
     return isinstance(record, tuple) and any(_holds_tracer(item) for item in record)
 
 
-def _rebuilt_unit(copied: dict[str, dict], name: str, unit):
-    """A compiled plant's own copy of a unit (see the module docstring), entered in
-    ``copied`` where it is copied as it stands instead of built again.
+class _Kept(NamedTuple):
+    """What a compiled plant's copy of a unit holds that its settings do not give:
+    ``{public attribute: what they give}``, and the attributes that cannot be told
+    from them."""
+
+    given: dict[str, object]
+    names: list[str]
+
+
+def _rebuilt_unit(copied: dict[str, _Kept], name: str, unit):
+    """A compiled plant's own copy of a unit (see the module docstring), with
+    what it keeps that its settings do not give in ``copied``.
 
     A plant first compiled inside ``jax.jit`` outlives that trace, so what the
     unit derives from its settings is computed at once, not traced. A unit with
@@ -363,12 +371,11 @@ def _rebuilt_unit(copied: dict[str, dict], name: str, unit):
         return _build_again(copied, name, unit)
 
 
-def _build_again(copied: dict[str, dict], name: str, unit):
+def _build_again(copied: dict[str, _Kept], name: str, unit):
     """The unit built from its own settings, or copied where that gives another unit.
 
-    ``copied[name]`` is then ``{attribute: value its settings give}`` for the public
-    attributes that differ; empty when a setting itself is converted again, since
-    what is built from that says nothing.
+    ``copied[name]`` is what the copy keeps. When a setting itself is converted again,
+    what is built from it says nothing, so every other attribute is named there.
     """
     if not dataclasses.is_dataclass(unit) or isinstance(unit, type):
         return deep_copy_unit(name, unit)
@@ -378,7 +385,8 @@ def _build_again(copied: dict[str, dict], name: str, unit):
         warnings.simplefilter("ignore")
         built = dataclasses.replace(unit, **{k: detach(getattr(unit, k)) for k in init})
     if not same_value(settings(unit), settings(built)):
-        copied[name] = {}
+        held = [k for k in vars(unit) if k not in settings(unit) and not _is_library_state(k)]
+        copied[name] = _Kept({}, sorted(held))
         return deep_copy_unit(name, unit)
     fresh = public_attributes(built)
     other = {
@@ -387,59 +395,73 @@ def _build_again(copied: dict[str, dict], name: str, unit):
         if k in fresh and not same_value(v, fresh[k])
     }
     if not other:
+        added = _added_attributes(unit, built)
+        vars(built).update(detach(added))
+        copied[name] = _Kept({}, sorted(k for k in added if k.startswith("_")))
         return built
-    copied[name] = other
+    copied[name] = _Kept(other, [])
     return deep_copy_unit(name, unit)
 
 
-def _warn_of_kept_values(name: str, unit, given: dict, before: tuple | None) -> None:
-    """Say which value the solves use where an edit of a copied unit may do nothing.
+def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> None:
+    """Say which value the solves use where an edit of a unit may do nothing.
 
     Parameters
     ----------
     name : str
         The unit's name.
     unit : object
-        The plant's own unit, which was copied as it stands.
-    given : dict
-        What its settings give for the public attributes that differ.
+        The plant's own unit.
+    kept : _Kept
+        What its compiled copy holds that its settings do not give.
     before : tuple or None
         The unit's snapshot when it was added or last compiled.
     """
     kind = type(unit).__name__
-    if given:
-        key, value = next(iter(given.items()))
-        warnings.warn(
-            f"unit '{name}' ({kind}): '{key}' is {getattr(unit, key)!r}, but its settings now "
-            f"give {value!r}. The solve uses the former: if you changed a setting it comes "
-            f"from, that change has no effect on it. Set '{key}' too, or let {kind} work it out "
-            f"where it is used",
-            UserWarning,
-            skip_file_prefixes=USER_CALL_SKIP,
-        )
-        return
-    derived = sorted(k for k in vars(unit) if k not in settings(unit) and not _is_library_state(k))
     now = unit_snapshot(unit)
-    if derived and before is not None and before[0] == now[0] and before[1] != now[1]:
-        warnings.warn(
-            f"unit '{name}' ({kind}): a setting was changed after it was built, and it cannot be "
-            f"built again from its settings, since its __post_init__ converts one of them. The "
-            f"solve uses the changed setting, but '{derived[0]}' as it was: work it out where it "
-            f"is used, or keep what __post_init__ converts under another name",
-            UserWarning,
-            skip_file_prefixes=USER_CALL_SKIP,
+    if kept.given:
+        key, value = next(iter(kept.given.items()))
+        message = (
+            f"'{key}' is {getattr(unit, key)!r}, but its settings now give {value!r}. The solve "
+            f"uses the former: if you changed a setting it comes from, that change has no effect "
+            f"on it. Set '{key}' too, or let {kind} work it out where it is used"
         )
+    elif kept.names and before is not None and before[0] == now[0] and before[1] != now[1]:
+        message = (
+            f"a setting was changed, but '{kept.names[0]}', which it keeps from before, was not. "
+            f"If that comes from the setting, the change has no effect on it: let {kind} work it "
+            f"out where it is used"
+        )
+    else:
+        return
+    warnings.warn(
+        f"unit '{name}' ({kind}): {message}", UserWarning, skip_file_prefixes=USER_CALL_SKIP
+    )
 
 
-def _refuse_lost_attributes(name: str, unit, built) -> None:
-    """Refuse a unit holding an attribute that its compiled copy ``built`` does not."""
-    lost = sorted(k for k in vars(unit) if k not in vars(built) and not _is_library_state(k))
-    if lost:
-        kind = type(unit).__name__
-        raise WiringError(
-            f"unit '{name}' ({kind}) has the attribute '{lost[0]}', which is not one of its "
-            f"settings, so compiling the plant would lose it: declare it as a field of {kind}"
-        )
+def _was_added_to(plant: Plant, compiled: CompiledPlant) -> bool:
+    """Whether a unit was given a private attribute, which no record holds, since."""
+    return any(
+        dataclasses.is_dataclass(u) and _added_attributes(u, compiled.units[n])
+        for n, u in plant.units.items()
+    )
+
+
+def _added_attributes(unit, built) -> dict:
+    """The attributes ``unit`` holds and ``built``, a copy built again, does not.
+
+    One a unit was given after it was built (``unit.note = "x"``), or keeps from its
+    first use. A private one worked out inside a trace is left out: it would outlive
+    the trace, and is worked out again.
+    """
+    return {
+        k: v
+        for k, v in vars(unit).items()
+        if k not in vars(built)
+        and not _is_library_state(k)
+        and not is_cached_property(unit, k)
+        and not (k.startswith("_") and _holds_tracer(snapshot(v)))
+    }
 
 
 def _is_library_state(attribute: str) -> bool:

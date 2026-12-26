@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import hashlib
+import inspect
 import types
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -259,6 +261,7 @@ def fields_snapshot(unit) -> object:
 def public_attributes(unit) -> dict:
     """The public attributes a dataclass unit holds besides its :func:`settings`:
     what its class works out from them when it is built, or what was added since.
+    A ``functools.cached_property`` is left out: it is worked out again.
 
     Parameters
     ----------
@@ -272,7 +275,16 @@ def public_attributes(unit) -> dict:
         attributes are all settings.
     """
     given = settings(unit)
-    return {k: v for k, v in vars(unit).items() if not k.startswith("_") and k not in given}
+    return {
+        k: v
+        for k, v in vars(unit).items()
+        if not k.startswith("_") and k not in given and not is_cached_property(unit, k)
+    }
+
+
+def is_cached_property(unit, name: str) -> bool:
+    """Whether ``unit.name`` is the kept value of a ``functools.cached_property``."""
+    return isinstance(inspect.getattr_static(type(unit), name, None), functools.cached_property)
 
 
 def unit_snapshot(unit) -> tuple:
