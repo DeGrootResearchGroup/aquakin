@@ -101,6 +101,12 @@ less ammonia is oxidized. Every other BSM1 result moves with it.
   it again. For the benchmark's, start a new project from the `bsm1` template, or
   copy the `parameters:` of its `asm1` entry into your file.
 
+### Sludge production and the OCI count stored solids
+
+`plant.evaluate`, `evaluate_bsm1` and `evaluate_bsm2` add the change in the solids
+the plant holds to the solids wasted, as the benchmark does. A steady state gives
+the same figures; a week of rain or storm does not (BSM1's OCI by up to 6 %).
+
 ### Other models give different numbers
 
 At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,

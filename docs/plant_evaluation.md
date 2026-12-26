@@ -96,7 +96,10 @@ an SBR through each phase switch however far apart the saved times are; a
 solution read back from files does so only when it was saved at least twice in
 every phase, and a note says when it was not. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with a digester also gets its methane and heating
+solids. The production is the benchmark's: the solids `wasted` plus
+`storage_change`, the rate at which the solids held in the plant grow over the
+evaluated time. It is negative in a week of rain that washes solids out, and
+zero at a steady state. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.

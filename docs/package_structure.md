@@ -332,6 +332,8 @@ aquakin/
 │   │   │                            #   and carried species, declared by every unit
 │   │   ├── temperature_check.py     # refuses a temperature a parameter vector sets on the
 │   │   │                            #   wrong scale ("<unit>.T", an influent's T constants)
+│   │   ├── solids_held.py           # the suspended solids a plant holds, and their change
+│   │   │                            #   over a solution (sludge production counts it)
 │   │   ├── sized.py                 # SizedUnit: unit sizes as opt-in plant parameters,
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its

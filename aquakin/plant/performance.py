@@ -67,6 +67,7 @@ from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solids_held import solids_storage_change
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
@@ -115,7 +116,15 @@ FIGURE_UNITS = {
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
-    "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
+    "sludge": {
+        "production": "kg_TSS/d",
+        "wasted": "kg_TSS/d",
+        "storage_change": "kg_TSS/d",
+        "SRT": "d",
+        "HRT": "d",
+        "FM_COD": "1/d",
+        "MLSS": "g/m³",
+    },
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
     "indices": {"EQI": "kg/d", "OCI": ""},
@@ -346,8 +355,11 @@ class PlantEvaluation:
         kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
         ``aeration_system``, ``air_flow`` (m³/d).
     sludge : dict
-        ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
-        plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
+        ``production`` (kg TSS/d), the sum of ``wasted`` (the solids in the
+        ``disposal_sludge`` stream when the plant names one, else in the
+        ``wastage``) and ``storage_change`` (the mean rate at which the solids
+        held in the plant's units grow; negative when it loses solids, zero at
+        a steady state), as the benchmark defines it; ``SRT`` and ``HRT`` (d),
         ``FM_COD`` (the influent COD load per kg of reactor solids, 1/d; COD
         rather than BOD, which not every model determines) and ``MLSS``
         (g/m³).
@@ -1026,7 +1038,14 @@ def _sludge(run: _SolvedRun) -> dict:
     if source is None:
         run.ev.notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
         return {}
-    return {"production": _solids_flow(run, source), **_sludge_age(run)}
+    wasted = _solids_flow(run, source)
+    change = solids_storage_change(run.plant, run.solution, run.params)
+    return {
+        "production": wasted + change,
+        "wasted": wasted,
+        "storage_change": change,
+        **_sludge_age(run),
+    }
 
 
 def _sludge_age(run: _SolvedRun) -> dict:
