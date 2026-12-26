@@ -13,7 +13,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import Aeration, NoiseRecord, Plant
-from aquakin.plant.bsm import bsm1_do_aeration, build_bsm1_closed_loop
+from aquakin.plant.bsm import bsm1_do_aeration, build_bsm1, build_bsm1_closed_loop
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG, _loop_nitrate
 from aquakin.plant.mixer import SetpointSplitter
 
@@ -185,6 +185,11 @@ def test_the_default_on_asm1_is_the_loop_on_sno(asm1, sensors):
     assert default.to_spec() == named.to_spec()
     y = named.initial_state()
     np.testing.assert_array_equal(np.asarray(default.derivative(y)), np.asarray(named.derivative(y)))
+
+
+def test_a_bsm1_built_without_a_model_runs_asm1():
+    for build in (build_bsm1, build_bsm1_closed_loop):
+        assert build(use_takacs=False).units["tank1"].model.name == "asm1"
 
 
 def test_a_nitrogen_gas_is_refused_as_the_nitrate(asmn_n2o):
