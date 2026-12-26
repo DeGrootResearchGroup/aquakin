@@ -144,7 +144,8 @@ _SPELLINGS = {
     "L": ("l",),
     "mL": ("ml",),
     "uL": ("ul",),
-    **{symbol: (symbol,) for symbol in ("dL", "hL")},
+    "dL": ("dL", "dl"),
+    "hL": ("hL", "hl"),
     **{symbol: (symbol,) for symbol in ("hPa", "kPa", "MPa", "mbar", "J", "mJ", "kJ", "MJ")},
 }
 _WORDS: dict[str, dict[str, int]] = {

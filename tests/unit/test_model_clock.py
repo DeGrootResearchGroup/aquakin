@@ -132,6 +132,11 @@ reactions:
     assert aquakin.conversion_factor("atm", "kPa") == 101.325
 
 
+def test_a_litre_is_read_in_lower_case_with_any_prefix():
+    for upper, lower in (("mg/dL", "mg/dl"), ("g/hL", "g/hl"), ("mg/mL", "mg/ml")):
+        assert aquakin.conversion_factor(lower, upper) == 1.0
+
+
 def test_an_influents_temperature_unit_that_cannot_be_read_is_named(asm1):
     """60 °F was answered with "60.0 reads as Celsius; pass 333.15"."""
     with pytest.raises(ValueError, match="give T in 'degF', which is not a temperature unit"):
