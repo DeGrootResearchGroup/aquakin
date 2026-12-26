@@ -130,6 +130,7 @@ from aquakin.plant.units import (
     Unit,
     UnitGroup,
     check_state_layout,
+    completed_entries,
     stream_model,
     unit_as,
     unit_model,
@@ -1559,7 +1560,7 @@ class Plant:
         """A flat plant vector from ``{unit: {state name: value}}``.
 
         The inverse of :meth:`named_state`. Entries not given keep their value in
-        ``base``.
+        ``base``; without one, a state from an earlier release is completed, with a warning.
 
         Parameters
         ----------
@@ -1575,10 +1576,8 @@ class Plant:
 
         Raises
         ------
-        UnknownUnitError
-            If a unit is not in the plant or has no state.
-        KeyError
-            If a state name is not one of the unit's.
+        UnknownUnitError, KeyError
+            If a unit is not in the plant or has no state, or a name is not one of its states.
         """
         import numpy as np
 
@@ -1588,6 +1587,7 @@ class Plant:
             if unit not in positions:
                 hint = did_you_mean(unit, list(positions))
                 raise UnknownUnitError(f"no unit with a state named '{unit}'.{hint}")
+            entries = completed_entries(self, unit, entries, base)
             for n, v in entries.items():
                 if n not in positions[unit]:
                     hint = did_you_mean(n, list(positions[unit]))
