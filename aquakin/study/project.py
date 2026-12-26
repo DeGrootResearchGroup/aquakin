@@ -23,7 +23,7 @@ from pathlib import Path
 
 from aquakin.study.common import StudyError
 from aquakin.utils.result_files import CSV_STYLES, write_text_atomic
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, dump_yaml, load_yaml, read_yaml_text
 
 __all__ = ["PROJECT_FILE", "project_settings", "set_csv_style"]
 
@@ -38,7 +38,10 @@ def _read(project: Path) -> dict:
     file = project / PROJECT_FILE
     if not file.is_file():
         return {}
-    data = load_yaml(file.read_text(encoding="utf-8"))
+    try:
+        data = load_yaml(read_yaml_text(file))
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     if data is None:
         return {}
     if not isinstance(data, dict):

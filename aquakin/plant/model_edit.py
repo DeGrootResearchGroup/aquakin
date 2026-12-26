@@ -80,7 +80,7 @@ from aquakin.schema.loader import (
     resolve_extends,
     resolve_model_data,
 )
-from aquakin.utils.yaml_text import dump_yaml
+from aquakin.utils.yaml_text import dump_yaml, read_yaml_text
 
 #: The fields of a parameter an edit may set.
 PARAMETER_FIELDS = ("value", "units", "description")
@@ -158,7 +158,7 @@ def _model_text(model: str, path) -> tuple[str, str, Path | None]:
     p = Path(path)
     if not p.is_file():
         raise SpecError(f"model file {p} does not exist")
-    return p.read_text(encoding="utf-8"), str(p), p.parent
+    return read_yaml_text(p), str(p), p.parent
 
 
 def _compiled(model: str, path):
@@ -1047,7 +1047,7 @@ def _edited_text(
     if path is None:
         data: dict = {"model": {"name": name, "extends": model}}
     else:
-        data = parse_model_yaml(Path(path).read_text(encoding="utf-8"))
+        data = parse_model_yaml(read_yaml_text(path))
     merged = _merge_edits(data, edits, errors, _inheritance(model, path), expressions)
     return dump_yaml(merged)
 
@@ -1361,7 +1361,7 @@ def plan_model_save(
     )
     references += derived_references(spec, derived, folder, base)
     warning = None
-    if original is not None and has_comments(original.read_text(encoding="utf-8")):
+    if original is not None and has_comments(read_yaml_text(original)):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
     pset = ref.get("parameter_set")

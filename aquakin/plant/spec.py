@@ -105,7 +105,7 @@ from aquakin.plant.unit_group import (
     spec_endpoint,
 )
 from aquakin.utils.result_files import write_text_atomic
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, dump_yaml, load_yaml, read_yaml_text
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -214,9 +214,11 @@ def load_spec_file(path) -> dict:
         If the file is not valid YAML (or JSON), repeats a key, or its top
         level is not a mapping.
     """
-    text = Path(path).read_text(encoding="utf-8")
     try:
+        text = read_yaml_text(path)
         data = json.loads(text) if Path(path).suffix == ".json" else load_yaml(text)
+    except NotUTF8Error as exc:
+        raise SpecError(str(exc)) from None
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SpecError(f"{path} is not a readable spec file: {exc}") from None
     if not isinstance(data, dict):
@@ -1260,7 +1262,7 @@ def _model_chain(src: Path, where: str) -> list[Path]:
         raise SpecError(f"{where}: model file {src} does not exist")
     chain = [src.resolve()]
     while True:
-        base = _extends_of(chain[-1].read_text(encoding="utf-8"), str(chain[-1]))
+        base = _extends_of(read_yaml_text(chain[-1]), str(chain[-1]))
         if base is None or not _is_file_base(base):
             return chain
         nxt = Path(base)
@@ -1311,7 +1313,7 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
         used.add(candidate)
         dests.append(folder / "models" / candidate)
     for i, (p, dest) in enumerate(zip(chain, dests, strict=True)):
-        text = p.read_text(encoding="utf-8")
+        text = read_yaml_text(p)
         if i + 1 < len(chain):
             text = _rewrite_extends(text, dests[i + 1].name, str(p))
         writes.append((dest, text.encode(), f"model '{name}'", p))

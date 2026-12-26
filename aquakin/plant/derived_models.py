@@ -23,6 +23,7 @@ from aquakin.plant.model_errors import _compiled_text, _error, _solid_factors
 from aquakin.plant.spec import SpecError, _located, _model_chain, _within
 from aquakin.plant.species_references import _ref, species_references
 from aquakin.schema.loader import resolve_model_data
+from aquakin.utils.yaml_text import read_yaml_text
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,7 @@ def _loaded(
 ) -> tuple[dict[str, str] | None, list[dict], CompiledModel | None]:
     """``(species, problems, model)`` of a model file, each species with its phase
     (``None`` when its ``extends:`` chain does not merge), and the model when it loads."""
-    text = file.read_text(encoding="utf-8")
+    text = read_yaml_text(file)
     try:
         data = resolve_model_data(text, str(file), file.parent, texts=texts)
     except (ValueError, FileNotFoundError) as exc:  # e.g. it removes what its base lost
