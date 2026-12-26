@@ -65,16 +65,16 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
 estimation — memory-efficient for the long integration times of reactors.
 
-**The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a
-stage on its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every
-stage with `r ≥ 1`, so near rest it reads round-off as divergence (#1687). Never
-accept on a small `d` alone: slow contraction or growth passes with a large error.
-The lean loop has its own test, which accepts a small first correction.
-`persistent_newton=True` makes the chord iterate on while it contracts, not only
-twice. Keep it opt-in: it moves golden numbers. It travels as the solver
-`configured_solver(integrator)` gives, through every path that honours
-`IntegratorConfig.solver` and the reactor forward sensitivity;
-`build_implicit_solver` carries it into the coloured and discrete-adjoint root
+**The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a stage on
+its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every stage with `r ≥ 1`,
+so near rest it reads round-off as divergence (#1687). Never accept on a small `d` alone:
+slow contraction or growth passes with a large error. The lean loop has its own test, which
+accepts a small first correction. A subclass forms its Jacobian in `linearized`, never
+`init`, which skips the one diffrax asks for at a zero implicit weight each step.
+`persistent_newton=True` makes the chord iterate on while it contracts, not only twice. Keep
+it opt-in: it moves golden numbers. It travels as the solver `configured_solver(integrator)`
+gives, through every path that honours `IntegratorConfig.solver` and the reactor forward
+sensitivity; `build_implicit_solver` carries it into the coloured and discrete-adjoint root
 finders, so do not thread a separate flag. The plant's lean loop, both sensitivity
 correctors and PTC steady solve do not take it yet.
 
@@ -175,18 +175,15 @@ integration over one transport timestep at a fixed spatial location.
 ### Located events (`integrate/events.py`)
 
 `aquakin.Event` + `solve_with_events` locate a discontinuity (a pump switch, an
-SBR phase, a relay, a level limit) exactly and apply a reset there, instead of
-smoothing it or snapping it to a grid. `BatchReactor.solve` and `Plant.solve`
-take `events=`; the solution carries `events_log` of `(time, name)`.
+SBR phase, a level limit) exactly and apply a reset there. `BatchReactor.solve`
+and `Plant.solve` take `events=`; the solution carries `events_log` of `(time, name)`.
 
 - **The event path reuses the plain solve's two pieces**: the RHS
   (`make_chemistry_rhs` for a reactor, `self._rhs` for the plant) and
-  `_run_diffeqsolve` per segment, through one driver (`_drive`) for both kinds
-  of event. Do not give it its own RHS or integrator: an
-  identity reset must reproduce `solve()` (`tests/integration/test_events.py`).
-- **An `Event` has exactly one trigger**: `at_times=` (time event) or `cond_fn`
-  (state event, root-found, filtered by `direction`), plus an optional `apply`
-  reset and `terminal`.
+  `_run_diffeqsolve` per segment, through one driver (`_drive`). Do not give it its
+  own RHS or integrator: an identity reset must reproduce `solve()` (`test_events.py`).
+- **An `Event` has exactly one trigger**: `at_times=` (time event) or `cond_fn` (state
+  event, root-found, filtered by `direction`), plus optional `apply` and `terminal`.
 - **A reported point at a firing is pre-reset**, for `t_eval` points and for the
   single final point with `t_eval=None` alike, so the two agree; a time event at
   exactly `t0` is applied to `y0` and logged.
@@ -201,6 +198,9 @@ take `events=`; the solution carries `events_log` of `(time, name)`.
 - **Any state event: the loop is an eager forward simulation**, not
   differentiable through the switch (use a smoothed `cond_fn` for that);
   `max_segments` refuses a reset that re-fires without advancing.
+- **One crossing, one firing**: a segment restarts a round-off either side of the
+  root, so a fired event its reset did not move is judged from just past it
+  (`_Thresholds`, a runtime shift; `_crossed` too), except `direction=0` (#1909).
 - **The plant's `events=` cannot be differentiated through the stable discrete
   adjoint** (it has no segmented form) and refuses `colored_jacobian=True`
   (no coloured Jacobian); it takes `integrator.solver` and `persistent_newton`

@@ -41,7 +41,12 @@ from aquakin.plant._builder_support import (
     recycle_pump_flows,
     register_recycle_streams,
 )
-from aquakin.plant._constants import lumped_tss_settler_factors, solids_species, with_lumped_tss
+from aquakin.plant._constants import (
+    lumped_tss_settler_factors,
+    lumped_tss_state,
+    solids_species,
+    with_lumped_tss,
+)
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.dosing import DosingUnit, Reagent
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
@@ -156,7 +161,8 @@ def ferric_reagent(model: CompiledModel, ferric: FerricDose) -> Reagent:
     Reagent
         Metal hydroxide ``XMeOH`` where the model has it; otherwise the same
         moles of dissolved iron ``S_Fe3`` with :data:`FERRIC_TRACE` of it as
-        each mineral that iron precipitates to.
+        each mineral that iron precipitates to. The dose carries the TSS of its
+        solids in the model's TSS state, where it has one.
 
     Raises
     ------
@@ -164,7 +170,8 @@ def ferric_reagent(model: CompiledModel, ferric: FerricDose) -> Reagent:
         If the model has neither ``XMeOH`` nor ``S_Fe3`` in mol/m3.
     """
     if "XMeOH" in model.species_index:
-        return Reagent.from_species(model, {"XMeOH": ferric.xmeoh_conc}, label="ferric")
+        dose = {"XMeOH": ferric.xmeoh_conc}
+        return Reagent.from_species(model, with_lumped_tss(model, dose), label="ferric")
     if not units_match(model.species_units.get("S_Fe3", ""), "mol/m3"):
         raise ValueError(
             f"FerricDose doses metal hydroxide (XMeOH) or dissolved iron (S_Fe3 in mol/m3), "
@@ -173,7 +180,10 @@ def ferric_reagent(model: CompiledModel, ferric: FerricDose) -> Reagent:
         )
     iron = ferric.xmeoh_conc / FE_OH3_MOLAR_MASS
     trace = dict.fromkeys(seeded_solids(model, consuming="S_Fe3"), FERRIC_TRACE * iron)
-    return Reagent.from_species(model, {"S_Fe3": iron, **trace}, label="ferric")
+    dose = {"S_Fe3": iron, **trace}
+    if lumped_tss_state(model) is not None:
+        dose = with_lumped_tss(model, dose)
+    return Reagent.from_species(model, dose, label="ferric")
 
 
 def a2o_influent(

@@ -31,6 +31,12 @@ if not jax.config.jax_enable_x64:
         )
     jax.config.update("jax_enable_x64", True)
 
+# The second process-wide setting: one thread for the linear algebra of the
+# implicit solves, unless the user set a thread count (aquakin/utils/blas_threads.py).
+from aquakin.utils.blas_threads import limit_scipy_openblas as _limit_scipy_openblas
+
+_limit_scipy_openblas()
+
 import logging as _logging
 
 # Library logging hygiene: attach a NullHandler to the package's root logger so
@@ -49,6 +55,7 @@ from aquakin.core.model import CompiledModel
 from aquakin.core.parameter_set import ParameterSet
 from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.parser import parse_rate_expression
+from aquakin.core.absent_minerals import AbsentMineralWarning
 from aquakin.core.methanogens import MethanogensNotGrowingWarning
 from aquakin.core.populations import StoreLimitWarning
 from aquakin.core.registry import register_rate_function, registered_rate_functions
@@ -272,6 +279,7 @@ from aquakin.utils import (
 
 __all__ = [
     "ASTNode",
+    "AbsentMineralWarning",
     "ActivatedSludgeSizing",
     "AdjointTrajectory",
     "Aeration",

@@ -69,8 +69,9 @@ setting as `<unit>.<setting>` (above) and each model parameter as
 ## Named scenarios
 
 Three runs: the design, the blowers turned down to a `kla` of 80 /d, and a
-winter run, 5 °C colder with the slower nitrifiers that come with it. The
-permit limits the effluent's mean ammonia to 1 g N/m³:
+winter run, 5 °C colder. The temperature alone slows the biology: ASM1 corrects
+its rate constants for `T`, so lowering `asm1.muA` as well would count the cold
+twice. The permit limits the effluent's mean ammonia to 1 g N/m³:
 
 ```yaml
 # studies/what-if/study.yaml
@@ -79,7 +80,7 @@ study:
   scenarios:
     design: {}
     less-air: {aeration.kla: 80}
-    winter: {aeration.T: 283.15, asm1.muA: 0.5}
+    winter: {aeration.T: 283.15}
   streams: [effluent]
   limits:
     - {stream: effluent, channel: SNH, max: 1, basis: mean}
@@ -95,17 +96,17 @@ for i, name in enumerate(table["scenario"]):
           f"  aeration {table['energy.aeration'][i]:.0f} kWh/d")
 # design    SNH 0.29 true   aeration 2667 kWh/d
 # less-air  SNH 0.33 true   aeration 1067 kWh/d
-# winter    SNH 1.10 false  aeration 2667 kWh/d
+# winter    SNH 0.49 true   aeration 2667 kWh/d
 ```
 
 % invisible-code-block: python
 %     assert table["scenario"] == ["design", "less-air", "winter"]
-%     assert [f"{v:.2f}" for v in table["limit_1"]] == ["0.29", "0.33", "1.10"]
-%     assert table["limit_1.passed"] == ["true", "true", "false"]
+%     assert [f"{v:.2f}" for v in table["limit_1"]] == ["0.29", "0.33", "0.49"]
+%     assert table["limit_1.passed"] == ["true", "true", "true"]
 %     assert [f"{v:.0f}" for v in table["energy.aeration"]] == ["2667", "1067", "2667"]
 
 Turning the air down saves 60 % of the aeration energy and still meets the
-limit; the winter run does not. A scenario's name is a folder name (letters,
+limit; so does the winter run, with less to spare. A scenario's name is a folder name (letters,
 digits, `_`, `-` and `.`), and its values are applied on top of the study's
 own `parameters:`, which every run shares. The steady state is computed unless
 the study has a `time:` block ([below](#runs-in-time)).
@@ -139,7 +140,7 @@ not return) and the `kla`, at the winter temperature:
 # studies/wasting/study.yaml
 study:
   kind: scenarios
-  parameters: {aeration.T: 283.15, asm1.muA: 0.5}
+  parameters: {aeration.T: 283.15}
   sweep:
     clarifier.underflow_Q: [4040, 4060, 4100, 4200]
     aeration.kla: [120, 240]
@@ -154,27 +155,27 @@ table = read_table("studies/wasting/results/comparison.csv")
 for i, name in enumerate(table["scenario"]):
     print(f"{name:12}  SRT {table['sludge.SRT'][i]:4.1f} d"
           f"  SNH {table['limit_1'][i]:.2f} {table['limit_1.passed'][i]}")
-# 4040.0,120.0  SRT 31.6 d  SNH 0.44 true
-# 4040.0,240.0  SRT 31.6 d  SNH 0.42 true
-# 4060.0,120.0  SRT 22.4 d  SNH 0.62 true
-# 4060.0,240.0  SRT 22.4 d  SNH 0.59 true
-# 4100.0,120.0  SRT 14.2 d  SNH 1.15 false
-# 4100.0,240.0  SRT 14.2 d  SNH 1.09 false
-# 4200.0,120.0  SRT  7.6 d  SNH 8.94 false
-# 4200.0,240.0  SRT  7.6 d  SNH 7.70 false
+# 4040.0,120.0  SRT 31.6 d  SNH 0.24 true
+# 4040.0,240.0  SRT 31.6 d  SNH 0.23 true
+# 4060.0,120.0  SRT 22.4 d  SNH 0.31 true
+# 4060.0,240.0  SRT 22.4 d  SNH 0.30 true
+# 4100.0,120.0  SRT 14.2 d  SNH 0.50 true
+# 4100.0,240.0  SRT 14.2 d  SNH 0.48 true
+# 4200.0,120.0  SRT  7.6 d  SNH 1.30 false
+# 4200.0,240.0  SRT  7.6 d  SNH 1.24 false
 ```
 
 % invisible-code-block: python
 %     assert table["scenario"][:2] == ["4040.0,120.0", "4040.0,240.0"]
 %     assert [f"{v:.1f}" for v in table["sludge.SRT"][::2]] == ["31.6", "22.4", "14.2", "7.6"]
 %     assert [f"{v:.2f}" for v in table["limit_1"]] == [
-%         "0.44", "0.42", "0.62", "0.59", "1.15", "1.09", "8.94", "7.70"]
-%     assert table["limit_1.passed"] == ["true"] * 4 + ["false"] * 4
+%         "0.24", "0.23", "0.31", "0.30", "0.50", "0.48", "1.30", "1.24"]
+%     assert table["limit_1.passed"] == ["true"] * 6 + ["false"] * 2
 
 Each run is named by its values, in the sweep's order. A sweep's values are
 either a list or a range, `{start: 4040, stop: 4200, num: 9}`. At 10 °C the
-plant needs an SRT near 20 days; doubling the air barely moves the ammonia,
-because the nitrifiers are short of time in the plant, not of oxygen.
+plant meets the limit at an SRT of 14 days and misses it at 8; doubling the air
+barely moves the ammonia, because the nitrifiers are short of time in the plant, not of oxygen.
 
 A sweep charts its figures against the first swept parameter, with a line per
 value of the second. By default it charts the effluent means and each limit,

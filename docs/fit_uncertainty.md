@@ -73,8 +73,8 @@ corrected in `params_named_std` and `posterior_cov` (for one output, the factor 
 `sqrt(N / (N - p))` for `N` observations and `p` fitted quantities, as in
 `scipy.optimize.curve_fit`). For the second,
 `result.degrees_of_freedom` gives each standard deviation's degrees of freedom,
-and an interval takes Student's t quantile there instead of 1.96, as in
-[Reporting the estimates](#reporting-the-estimates). `posterior_draws` and
+and [`result.intervals()`](#reporting-the-estimates) takes Student's t quantile
+there instead of 1.96. `posterior_draws` and
 `predictive_band` draw the noise level too. With a `sigma` you give, neither
 applies: the degrees of freedom are `inf` and the quantile is 1.96.
 
@@ -220,41 +220,41 @@ for a parameter fitted in log space, usually finds both crossings. The bounds
 are interpolated between grid points, and `prof.mle` is the best grid point,
 so use enough points to resolve them; each costs one fit.
 
-The default `delta`, 1.92, gives a 95 % interval. With `sigma` known, the
-profile is the `"nll"` loss itself.
-With `sigma="estimate"` and one output, the rise is `(N / 2) log(SSE /
-SSE_min)`, so the interval is where the sum of squares grows by a factor
-`exp(2 * 1.92 / N)`.
+The default `delta` is the 95 % threshold of the fit, and `prof.delta` is the
+value used. With `sigma` known, the profile is the `"nll"` loss itself and the
+threshold is 1.92. With `sigma="estimate"` it is larger for a
+[small data set](#small-data-sets): with one output the rise is `(N / 2) log(SSE /
+SSE_min)`, and the threshold `(N / 2) log(1 + t² / (N - p))`, with `t` Student's
+quantile at the `N - p` degrees of freedom, is 3.2 for 6 points and 2 fitted
+quantities. In simulations it covers 95 % where 1.92 covers 86 %. With several
+outputs it uses the profiled quantity's own degrees of freedom, found by one more
+fit, and is approximate in the same cases as the Laplace interval. Pass a number
+to set the threshold yourself.
 
 ## Reporting the estimates
 
-A table of estimates with their standard deviations and 95 % intervals comes
-straight from a result. For a parameter fitted in log space, build the
-interval in that space, from the diagonal of `posterior_cov`: it follows a
-skewed posterior far better than `p ± 1.96 * params_named_std`, the same
-uncertainty mapped linearly to physical units, and it never reaches zero. The
-multiplier is Student's t quantile at the parameter's degrees of freedom, which
-is 1.96 with a given `sigma`, as here.
+`result.intervals()` gives the 95 % interval of every fitted quantity, and
+`intervals(0.9)` a 90 % one. A parameter fitted in log space gets an interval
+formed there and mapped back: it follows a skewed posterior far better than `p ±
+1.96 * params_named_std`, and it never reaches zero. The multiplier is Student's t
+quantile at the parameter's degrees of freedom, which is 1.96 with a given
+`sigma`, as here.
 
 ```python
-from scipy.stats import t as student_t
-
-sd_fit = np.sqrt(np.diag(joint.posterior_cov))       # in the fit's coordinates
-for name, transform, sd in zip(joint.parameter_names, joint.transforms, sd_fit):
-    p = joint.params_named[name]
-    half = student_t.ppf(0.975, joint.degrees_of_freedom[name]) * sd
-    if transform == "positive_log":
-        lo, hi = p * np.exp(-half), p * np.exp(half)
-    else:                                             # "none"
-        lo, hi = p - half, p + half
-    print(f"{name:18s} {p:9.4g} ± {joint.params_named_std[name]:.2g}"
-          f"   95 %: {lo:.4g} to {hi:.4g}")
+for name, (lo, hi) in joint.intervals().items():
+    print(f"{name:18s} 95 %: {lo:.4g} to {hi:.4g}")
 ```
 
 % invisible-code-block: python
 %     assert joint.transforms == ["positive_log", "positive_log"]
-%     assert np.isclose(half, 1.96 * sd_fit[-1], rtol=1e-4)
-%     assert lo < p < hi
+%     k1, (lo, hi) = joint.params_named["O3_Br_direct.k1"], joint.intervals()["O3_Br_direct.k1"]
+%     assert np.isclose(np.log(hi / k1), 1.96 * np.sqrt(joint.posterior_cov[0, 0]), rtol=1e-4)
+%     assert np.isclose(lo * hi, k1**2)
+
+Fitted pools are among them when the posterior includes them
+(`include_ic=True`, as in `joint`). A parameter on a bound has no interval
+(`nan`), and one the data do not determine has the whole range its transform
+allows.
 
 The profile interval is `prof.ci`, and the MCMC interval the percentiles of the
 draws, `np.percentile(samples.params_named[name], [2.5, 97.5])`.

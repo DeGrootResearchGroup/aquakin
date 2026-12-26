@@ -1,0 +1,21 @@
+study:
+  kind: design
+  reactor:
+    model: ../../decay.yaml
+  observed:
+  - A
+  free:
+  - decay.k
+  t_obs:
+  - 0.25
+  - 0.5
+  - 1.0
+  - 2.0
+  sigma: 0.1
+  time_bounds:
+  - 0
+  - 3
+  max_iter: 5
+  experiments:
+  - initial:
+      A: 4.0

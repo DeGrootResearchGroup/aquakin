@@ -8,7 +8,7 @@ name: Nightly
 # is the integration and slow tests there. It runs every night, not weekly, so a
 # failure points at one day's merges.
 #
-# No coverage: CI measures it on 3.14. The shards are CI's (same selection,
+# No coverage: CI measures it on 3.14. The tests are CI's (same selection,
 # workers, timeouts and memory settings), so a test that fails here and passes
 # there fails because of the Python version. A failure opens the issue labelled
 # nightly-oldest-python, or comments on it while it is open, and the next clean
@@ -37,7 +37,8 @@ jobs:
       fail-fast: false
       matrix:
         # CI's integration shards (split even by count, two workers) and slow
-        # shards (balanced by .test_durations, one worker); see ci.yml.
+        # shards (balanced by .test_durations, one worker; CI counts its own on each
+        # run, here the number is fixed); see ci.yml.
         include:
           - {tier: integration, group: 1}
           - {tier: integration, group: 2}
@@ -53,6 +54,10 @@ jobs:
           - {tier: slow, group: 6}
           - {tier: slow, group: 7}
           - {tier: slow, group: 8}
+          - {tier: slow, group: 9}
+          - {tier: slow, group: 10}
+          - {tier: slow, group: 11}
+          - {tier: slow, group: 12}
     steps:
       - uses: actions/checkout@v7
 
@@ -86,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           pytest -m "slow and not validation and not heavy" -v -rfE -n 1 \
-            --splits 8 --group ${{ matrix.group }} \
+            --splits 12 --group ${{ matrix.group }} \
             --timeout=900 --timeout-method=thread --max-worker-restart=0 \
             2>&1 | tee pytest.log
 

@@ -505,6 +505,31 @@ def with_dtmax(reactor, dtmax):
     return _clone_reactor(reactor, dtmax=dtmax)
 
 
+@runtime_checkable
+class InletClockReactor(Protocol):
+    """A reactor that carries an inlet written as an expression of time.
+
+    ``with_inlet_clock(time_unit)`` gives a copy that reads ``t`` in its own
+    inlet's expressions in ``time_unit`` when a solve names no unit itself.
+    """
+
+    def with_inlet_clock(self, time_unit: str) -> Any: ...
+
+
+def on_inlet_clock(reactor, time_unit: str | None):
+    """``reactor`` with its own inlet read on the clock of a call in ``time_unit``.
+
+    ``reactor.solve(time_unit=...)`` reads ``t`` in the inlet's expressions in
+    that unit. A caller that converts its times itself and solves in native time
+    (a fit, a Fisher information) solves this copy instead, so the inlet means
+    what it does in the solve the times came from. A reactor with no such inlet,
+    or a call with no unit, gives ``reactor`` itself.
+    """
+    if time_unit is None or not isinstance(reactor, InletClockReactor):
+        return reactor
+    return reactor.with_inlet_clock(time_unit)
+
+
 def _clone_reactor(reactor, **attributes):
     """A shallow copy of ``reactor`` with ``attributes`` set and empty compile caches.
 
