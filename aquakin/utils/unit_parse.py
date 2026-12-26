@@ -22,6 +22,7 @@ dimensional audit of rate expressions in :mod:`aquakin.utils.units`.
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from fractions import Fraction
@@ -393,6 +394,7 @@ def parse_units(text: str) -> Dimension | None:
     return None if parsed is None else parsed[0]
 
 
+@functools.lru_cache(maxsize=4096)
 def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     """Parse a unit string into its dimension and the number it carries.
 
@@ -400,6 +402,10 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     cubic metres a day, ``"1/(2 d)"`` half a per-day. :func:`parse_units` gives
     only the dimension (``m^3/d``); a conversion needs the number too, which is
     what this returns.
+
+    The result of each text is kept: a model's unit strings are read again on
+    many calls (:attr:`CompiledModel.time_unit`, the checks after a solve), and
+    the reading depends on the text alone.
 
     Parameters
     ----------

@@ -1,9 +1,12 @@
 """CompiledModel unit tests."""
 
+import dataclasses
+
 import jax.numpy as jnp
 import pytest
 
 import aquakin
+from aquakin.utils.unit_parse import parse_scaled_units
 
 
 def test_stoich_matrix_shape(simple_model):
@@ -187,6 +190,23 @@ def test_time_unit_ambiguous_returns_none(tmp_path):
 
 def test_time_unit_none_when_undeclared(tmp_path):
     assert _net_from_yaml(_NO_UNITS_YAML, tmp_path).time_unit is None
+
+
+def test_time_unit_parses_each_unit_string_once(simple_model):
+    """A solve reads it several times, so a second read parses nothing (#1948)."""
+    assert simple_model.time_unit == "s"
+    parsed = parse_scaled_units.cache_info().misses
+    assert simple_model.time_unit == "s"
+    assert parse_scaled_units.cache_info().misses == parsed
+
+
+def test_time_unit_follows_a_models_units(simple_model):
+    """A copy with other units, and a model whose units are edited, give their own."""
+    assert simple_model.time_unit == "s"
+    copy = dataclasses.replace(simple_model, parameter_units={"A_to_B.k": "1/d"})
+    assert (copy.time_unit, simple_model.time_unit) == ("d", "s")
+    copy.parameter_units["A_to_B.k"] = "1/h"
+    assert copy.time_unit == "h"
 
 
 def test_summary_time_unit_unknown(tmp_path):
