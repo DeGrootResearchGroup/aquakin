@@ -96,7 +96,7 @@ from aquakin.plant.clock_defaults import fill_plant, on_clock
 from aquakin.plant.control_loops import refuse_lost_controller_edits
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
-from aquakin.plant.solve_cache import adopt_replaced_influents
+from aquakin.plant.solve_cache import adopt_replaced_influents, refuse_impossible_settings
 from aquakin.plant.unit_group import (
     group_as_solved,
     group_of,
@@ -1145,6 +1145,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     fill_plant(plant)  # a per-day default is written as the number the plant runs with
     refuse_lost_controller_edits(plant)
     refuse_lost_group_edits(plant)
+    refuse_impossible_settings(plant)
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)

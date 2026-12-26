@@ -87,6 +87,7 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
+from aquakin.plant.flow_setpoint import check_setting_overrides
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
@@ -561,6 +562,30 @@ def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
     return resolved_transforms, p0_full, free_indices
 
 
+def _check_bounds_within_limits(plant: Plant, free_params, bounds) -> None:
+    """Refuse a fit bound at which a unit cannot run, before the first solve.
+
+    The fit moves a parameter anywhere in its bounds through the flat vector,
+    which nothing checks, so each end given for a free unit setting is held to
+    the limits a value given by name meets
+    (:func:`~aquakin.plant.flow_setpoint.check_setting_overrides`).
+
+    Raises
+    ------
+    ValueError
+        Naming the parameter and the end of its bounds that is refused.
+    """
+    owners = plant._parameter_owners()
+    for name, pair in (bounds or {}).items():
+        for end in pair if name in free_params else ():
+            if end is None:
+                continue
+            try:
+                check_setting_overrides(owners, {name: end})
+            except ValueError as exc:
+                raise ValueError(f"the bound {end:g} of '{name}' cannot be reached: {exc}") from exc
+
+
 def _split_datasets(observations, t_obs):
     """One plant run's observations, or several sharing the parameter vector.
 
@@ -864,6 +889,8 @@ def _resolve_plant_problem(
     resolved_transforms, p0_full, free_indices = _free_parameter_start(
         plant, ns, free_params, transforms, params
     )
+
+    _check_bounds_within_limits(plant, free_params, bounds)
 
     # --- Datasets: one plant run, or several sharing the parameter vector ---
     multi, obs_list, tobs_list = _split_datasets(observations, t_obs)

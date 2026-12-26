@@ -119,6 +119,7 @@ def _copy_plant(plant: Plant) -> Plant:
     # Its own programs and patterns, and the verdicts the solve reached, which
     # say whether a reconstruction may reuse the recycle maps.
     out._solve_cache = SolveCache()
+    out._solve_cache.accepted = dict(plant._solve_cache.accepted)
     out._colored = ColoredJacobianManager(out)
     out._recycle = RecycleResolver(out)
     out._recycle.take_verdicts(plant._recycle)

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream
@@ -170,6 +170,15 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_not_negative(
+            self.name,
+            output_flow=self.output_flow,
+            output_flow_max=self.output_flow_max,
+            level_setpoint=self.level_setpoint,
+            initial_fraction=self.initial_fraction,
+            empty_fraction=self.empty_fraction,
+            full_fraction=self.full_fraction,
+        )
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The release settings of the tank's mode: ``output_flow`` for a fixed

@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
@@ -125,7 +126,6 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
         only ever change together), or if no weights reproduce the TSS
         state's stoichiometry.
     """
-    import numpy as np
 
     from aquakin.utils.units import units_match
 
@@ -642,6 +642,30 @@ def tss_concentration(C: jnp.ndarray, tss_vec: jnp.ndarray) -> jnp.ndarray:
     per-layer hot loop -- the same weighted sum, restricted to the nonzero terms.)
     """
     return jnp.sum(tss_vec * C, axis=-1)
+
+
+def check_not_negative(owner: str, **values) -> None:
+    """Refuse a negative physical quantity (a flow, an area, a rate constant).
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    **values
+        Each quantity by its setting's name: a number or an array of them. One
+        not given (``None``) or written as an expression of time (whose value is
+        clipped where it is read) is passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting.
+    """
+    for name, value in values.items():
+        if value is None or isinstance(value, str):
+            continue
+        if np.any(np.asarray(value) < 0.0):
+            raise ValueError(f"{owner}: {name} must be >= 0; got {value!r}")
 
 
 def check_positive(unit: str, name: str, value) -> None:

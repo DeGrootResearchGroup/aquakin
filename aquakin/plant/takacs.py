@@ -61,6 +61,7 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
+    check_not_negative,
     check_positive,
     grams_per_m3_factors,
     species_indices,
@@ -421,6 +422,12 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         """Validate the configuration that does not depend on resolved indices."""
         check_positive(self.name, "area", self.area)
         check_positive(self.name, "height", self.height)
+        owner = f"TakacsClarifier '{self.name}'"
+        check_not_negative(
+            owner, init_feed_tss=self.init_feed_tss, init_underflow_Q=self.init_underflow_Q
+        )
+        check_not_negative(owner, **self.settling_params)
+        check_not_negative(owner, **{f"tss_factors[{sp}]": f for sp, f in self.tss_factors.items()})
         if self.composition_mode not in ("per_species", "lumped_tss"):
             raise ValueError(
                 f"TakacsClarifier '{self.name}': composition_mode must be "
@@ -516,6 +523,13 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             rp=self._setting("rp", params),
             fns=self._setting("fns", params),
         )
+
+    def settings_at(self, values) -> dict[str, object]:
+        """The settling coefficients (``v0``, ``rh``, ...) put in
+        ``settling_params``, with the unit's own settings."""
+        inside = {k: v for k, v in values.items() if k in _SETTLING_PARAMETERS}
+        changed = {"settling_params": {**self.settling_params, **inside}} if inside else {}
+        return {**super().settings_at(values), **changed}
 
     @property
     def _v0(self) -> float:

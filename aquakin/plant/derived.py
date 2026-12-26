@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import hashlib
+import warnings
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -171,6 +172,41 @@ def fields_snapshot(unit) -> object:
         Equal to the snapshot of a unit with the same settings.
     """
     return snapshot(settings(unit))
+
+
+def check_constructible(unit: Any, changes: Callable[[], dict] = dict) -> None:
+    """Refuse settings ``unit``'s constructor refuses, by building it with them.
+
+    A setting assigned on a unit, or given as a plant parameter, skips the checks
+    the constructor makes. This makes them again: it builds a copy, which is
+    dropped. A unit that is not a dataclass is not checked, its constructor being
+    unknown.
+
+    Parameters
+    ----------
+    unit : Any
+        The unit, with its settings as they now are. It is not changed.
+    changes : callable, optional
+        Gives the settings to check in place of the unit's own, by field name; a
+        setting object it builds is checked by its own constructor.
+
+    Raises
+    ------
+    ValueError
+        With the constructor's message, and the unit's name when it lacks it.
+    """
+    name = unit.name
+    if not dataclasses.is_dataclass(unit):
+        return
+    try:
+        # Concrete also when the caller is inside a traced solve.
+        with jax.ensure_compile_time_eval(), warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the unit itself warned, or will when it is read
+            dataclasses.replace(unit, **changes())  # type: ignore[type-var]  # an instance, not a class
+    except ValueError as exc:
+        if type(exc) is not ValueError or name in str(exc):
+            raise
+        raise ValueError(f"unit '{name}': {exc}") from exc
 
 
 def unit_snapshot(unit) -> tuple:

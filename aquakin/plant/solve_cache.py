@@ -57,7 +57,13 @@ from typing import TYPE_CHECKING
 
 import jax
 
-from aquakin.plant.derived import Same, snapshot, unit_snapshot
+from aquakin.plant.derived import (
+    Same,
+    check_constructible,
+    fields_snapshot,
+    snapshot,
+    unit_snapshot,
+)
 from aquakin.plant.errors import WiringError
 from aquakin.plant.unit_group import refuse_lost_group_edits
 
@@ -138,6 +144,12 @@ class SolveCache:
         # influents' snapshot taken at the last solve.
         self.unit_settings: dict = {}
         self.influent_settings = None
+        # ``{unit name: (class, settings snapshot)}`` of each unit as its
+        # constructor last accepted it (``refuse_impossible_settings``).
+        self.accepted: dict = {}
+        # The operating parameters last accepted (``flow_setpoint.checked_settings``),
+        # until a unit changes: its limits can depend on its other settings.
+        self.accepted_parameters: bytes | None = None
         # The connections, temperature model and options, as of the last
         # structure change (``check_structure``).
         self.structure = None
@@ -369,6 +381,36 @@ def record_influent(plant, name: str) -> None:
     )
 
 
+def refuse_impossible_settings(plant) -> None:
+    """Refuse a unit edited to settings its constructor refuses.
+
+    A setting assigned on a unit (``clarifier.capture_efficiency = 1.25``) skips
+    the checks its constructor makes, and the plant would solve it and make or
+    lose material. So a unit whose settings are not those its constructor last
+    accepted is checked again (:func:`~aquakin.plant.derived.check_constructible`),
+    and an unchanged unit costs a comparison. A refused edit is refused at every
+    solve and save until it is changed.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant about to be solved or saved.
+
+    Raises
+    ------
+    ValueError
+        If a unit's constructor refuses its settings.
+    """
+    accepted = plant._solve_cache.accepted
+    for name, unit in plant.units.items():
+        settings = (type(unit), fields_snapshot(unit))
+        if accepted.get(name) == settings:
+            continue
+        check_constructible(unit)
+        accepted[name] = settings
+        plant._solve_cache.accepted_parameters = None
+
+
 def check_settings(plant) -> None:
     """Drop the compiled programs if a unit or influent was edited in place.
 
@@ -396,6 +438,7 @@ def check_settings(plant) -> None:
         The plant about to be solved, its clock resolved.
     """
     refuse_lost_group_edits(plant)
+    refuse_impossible_settings(plant)
     cache = plant._solve_cache
     units = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
     influents = snapshot(plant.influents)

@@ -97,11 +97,11 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   does identically before compiling (the time-unit resolution). Keys that name
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
-- **Every solve finds the edits made since the last one**: `check_structure` (connections, temperature
-  model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
-  `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them. Keep state
-  derived from a setting in private fields read through `derived.derived`, never set once in `__post_init__`.
-  An edit the plant cannot take is refused by the solve and `to_spec` alike (`refuse_lost_group_edits`).
+- **Every solve finds the edits made since the last one**: `check_structure`, `adopt_replaced_influents` and
+  `check_settings` compare `derived.snapshot`s. A program input not in `params` or a key goes in one of them. Keep
+  state derived from a setting in private fields read through `derived.derived`, never set once in `__post_init__`,
+  but **a unit's limits live there alone**: `check_constructible` reruns it for an edit or a given parameter
+  (#2046). An edit the plant cannot take is refused by solve and `to_spec` alike (`refuse_lost_group_edits`).
   **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
 - **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
   solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
