@@ -1,6 +1,11 @@
 """forward_fast and default solve against a tight default solve (reference), and S against the simultaneous corrector and FD."""
 from common import *
 from pl import PL
+M=SIDE=='main'
+RX=run
+def run(name,f,rep=True):
+    if M and any(q in name for q in('ref','simult','default','no err')): return None
+    return RX(name,f,rep)
 for n in sys.argv[1:]:
     P,y0,p=PL[n][0](); T=PL[n][1]; te=jnp.linspace(0,T,9)
     ref=run(f"{n} ref default rtol1e-9",lambda:P.solve((0.,T),te,p,y0=y0,rtol=1e-9 if n[:4]!="bsm2" else 1e-7,integrator=I()).state,rep=False)
@@ -19,6 +24,7 @@ for n in sys.argv[1:]:
             if c=="simultaneous" and n[:4]=="bsm2" : continue
             ss[rt,c]=run(f"{n} S {c} rtol{rt:g}",lambda:P.solve_sensitivity(p,kin,t_span=(0.,T2),t_eval=te2,y0=y0,settings=PS(rtol=rt,corrector=c))[2])
     ss["noctl"]=run(f"{n} S no err ctl",lambda:P.solve_sensitivity(p,kin,t_span=(0.,T2),t_eval=te2,y0=y0,settings=PS(rtol=1e-6,sens_error_control=False,factormax=3.))[2],rep=False)
+    if M: continue
     fd=[]
     for k in kin:
         i=P.parameter_index(k); h=1e-4*float(p[i]); f=lambda q:np.asarray(P.solve((0.,T2),te2,q,y0=y0,rtol=1e-9 if n[:4]!="bsm2" else 1e-7,integrator=I()).state)

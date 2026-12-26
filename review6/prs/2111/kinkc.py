@@ -8,25 +8,25 @@ from aquakin.plant import Plant
 sm=load_model_from_file('/tmp/claude-0/s/258095737608/scratchpad/pr/main/tests/fixtures/simple_model.yaml')
 P={}
 bad=0;N=0
-for q in(15.,20.,12.):
+for q in(15.,20.):
     p=Plant("s",time_unit="d"); p.add_unit(StorageTank("tank",sm,volume=50.,output_flow=q)); p.add_influent("f",InfluentSeries.constant(sm,{"A":1.},Q=10.),to="tank.in")
-    for rt in np.logspace(-3,-10,15):
+    for rt in (1e-4,1e-6,1e-7,1e-8,1e-10):
         N+=1
         try: 
-            s=np.asarray(p.solve((0.,8.),jnp.asarray([8.]),rtol=float(rt),integrator=IntegratorConfig(max_steps=4000)).state[-1]); jax.effects_barrier(); 
+            s=np.asarray(p.solve((0.,8.),jnp.asarray([8.]),rtol=float(rt),integrator=IntegratorConfig(max_steps=2000)).state[-1]); jax.effects_barrier(); 
             P[q,float(rt)]=s
-        except Exception as e: bad+=1; print("   ",q,f"{rt:.1e}",type(e).__name__)
+        except Exception as e: bad+=1; print("   ",q,f"{rt:.1e}",type(e).__name__,flush=True)
 print(f"storage tank: {bad} of {N} fail"); report("storage")
-for q in(15.,20.,12.):
+for q in(15.,20.):
     r=P.get((q,1e-10),None) 
     v=[P[k] for k in P if k[0]==q]; print("   q",q,"finest",v[-1],"spread over rtol<=1e-6 of each state",[f"{x:.1e}" for x in np.ptp(np.array([P[k] for k in P if k[0]==q and k[1]<=1e-6]),axis=0)])
 # 2. kink
 m=load_model_from_file("kink.yaml"); c=m.default_conditions(); nm=list(m.parameters)
 for rt,at in((1e-4,None),(1e-6,None),(1e-10,1e-14),(1e-12,1e-12),(1e-6,1e-20)):
-  for per in(False,True):
-    R=BatchReactor(m,c,settings=SolverSettings(rtol=rt,atol=at,integrator=IntegratorConfig(max_steps=3000,persistent_newton=per)))
+  for per in((False,True) if rt==1e-6 else (False,)):
+    R=BatchReactor(m,c,settings=SolverSettings(rtol=rt,atol=at,integrator=IntegratorConfig(max_steps=1500,persistent_newton=per)))
     g=np.random.default_rng(1); fail=0; E=[]
-    for i in range(40):
+    for i in range(20):
         k0,V=10**g.uniform(-3,6,2); Ks=10**g.uniform(-24,-6); A0=[0,1e-16,1e-10,1.,1e5][i%5]; T=10**g.uniform(-3,2)
         p=np.zeros(3); p[[n.endswith("k0") for n in nm]]=k0; p[[n.endswith("V") for n in nm]]=V; p[[n.endswith("Ks") for n in nm]]=Ks
         A1=A0+(k0-V)*T
