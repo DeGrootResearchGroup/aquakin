@@ -25,7 +25,8 @@ import csv
 import math
 import os
 import re
-import tempfile
+import shutil
+import uuid
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -34,7 +35,7 @@ import numpy as np
 
 from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.utils.unit_convert import conversion_factor, temperature_scale
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml, read_yaml_text
 
 __all__ = [
     "CSV_STYLES",
@@ -179,7 +180,9 @@ def write_text_atomic(path, text: str) -> Path:
 
     The text goes to a temporary file in the same folder, which is then renamed
     over ``path``, so a reader (or a later run) sees the old file or the new
-    one, never a file cut short by a crash or a full disk.
+    one, never a file cut short by a crash or a full disk. A file that is
+    replaced keeps its permissions, and a new one gets those any new file gets
+    (the umask's), so a folder a group shares stays readable to it.
 
     Parameters
     ----------
@@ -195,13 +198,16 @@ def write_text_atomic(path, text: str) -> Path:
     path = Path(path)
     folder = path.parent
     folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = folder / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    # Not tempfile.mkstemp, whose file only its owner can read.
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with open(tmp, "x", encoding="utf-8") as handle:
             handle.write(text)
+        if path.exists():
+            shutil.copymode(path, tmp)
         os.replace(tmp, path)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         raise
     return path
 
@@ -261,7 +267,7 @@ def read_named_values(path) -> dict:
     dict
         The same (nested) mapping of names to floats.
     """
-    data = load_yaml(Path(path).read_text(encoding="utf-8"))
+    data = load_yaml(read_yaml_text(path))
     if not isinstance(data, dict):
         raise ValueError(f"{path} holds no named values")
     return data

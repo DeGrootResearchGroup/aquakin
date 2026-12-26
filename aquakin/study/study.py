@@ -171,7 +171,7 @@ from aquakin.utils.result_files import (
     write_yaml,
 )
 from aquakin.utils.run_warnings import collect_warnings, warning_text
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, load_yaml, read_yaml_text
 
 __all__ = [
     "StudyError",
@@ -704,9 +704,11 @@ def load_study(path) -> _Study:
     folder = _folder(path)
     where = str(folder / STUDY_FILE)
     try:
-        data = load_yaml((folder / STUDY_FILE).read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(folder / STUDY_FILE))
     except FileNotFoundError:
         raise StudyError(f"{where} does not exist") from None
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{where} is not valid YAML: {exc}") from None
     if not isinstance(data, dict) or "study" not in data:
@@ -793,7 +795,9 @@ def _read_yaml(path: Path) -> dict | None:
     if not path.is_file():
         return None
     try:
-        data = load_yaml(path.read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(path))
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{path} is not readable YAML: {exc}") from None
     return data if isinstance(data, dict) else None
@@ -1673,7 +1677,9 @@ def freeze_study(path) -> dict:
     """
     from aquakin.plant.spec import aquakin_version, spec_fingerprint, spec_inputs
 
-    folder = _folder(path)
+    # The snapshot's flowsheet is written with paths relative to itself, which
+    # are worked out from where it is, not from the folder this runs in.
+    folder = _folder(path).resolve()
     refuse_while_running(folder, "freeze")
     study = load_study(folder)
     if (folder / FROZEN_FILE).exists():

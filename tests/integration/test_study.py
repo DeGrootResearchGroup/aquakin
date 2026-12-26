@@ -1001,6 +1001,18 @@ def test_missing_files_and_misuse_of_freeze_unfreeze_and_copy(project):
         copy_study(folder, "nodata")
 
 
+def test_a_study_is_frozen_by_a_relative_path_from_anywhere(project, monkeypatch):
+    """The snapshot's models were looked for in the folder it was run in, twice
+    over, unless that was the project's (#2067)."""
+    folder = _study(project, "relative", {"kind": "simulate", "streams": ["effluent"]})
+    monkeypatch.chdir(folder.parent)
+    freeze_study("relative")
+    assert (folder / "snapshot" / "models" / "asm1_local.yaml").is_file()
+    assert "models/asm1_local.yaml" in (folder / "snapshot" / "flowsheet.yaml").read_text()
+    run_study("relative")
+    assert check_study(folder).state == "fresh"
+
+
 def test_a_failed_freeze_leaves_no_snapshot(project):
     folder = _study(project, "freeze_fail", DYNAMIC)
     (folder / "snapshot").mkdir()  # left over from before
