@@ -372,6 +372,55 @@ before it writes the file.
 %     assert saved["lab"] == {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0, "alkalinity": 330.0}
 %     assert saved["composition"] == {}
 
+## Suspended solids in a feed
+
+Some models carry their total suspended solids as a state of their own: `XTSS`
+in `asm2d`, `asm2d_tud`, `asm2d_chemp` and `asm3_biop`, `XSS` in `asm3` and the
+`asm3_2step` family. The effluent TSS is read from that state, so a feed that
+names particulates **must name the state too**. Left out, it starts at zero
+while the reactions take solids from it, and the effluent TSS comes out too low,
+even negative. `plant.check()` compares every influent and every dosed reagent
+with its particulates and prints the value the state should have:
+
+```python
+asm3 = aquakin.load_model("asm3")
+feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 7.0, "XI": 30.0, "XS": 120.0, "XH": 10.0}
+
+def one_tank(feed):
+    plant = aquakin.Plant("one_tank", time_unit="d")
+    plant.add_unit(aquakin.CSTRUnit("tank", asm3, volume=1000.0, input_port_names=["in"],
+                                    conditions={"T": 293.15}))
+    plant.add_influent("feed", asm3.influent(feed, Q=3000.0), to="tank.in")
+    return plant
+
+for message in one_tank(feed).check().warnings:
+    print(message)
+# influent 'feed': XSS, the suspended solids of model 'asm3', is 0 g_TSS/m³ but its
+# particulates make 121.5, so the effluent TSS reads too low and can go negative. Set XSS to
+# 0.75*XI + 0.75*XS + 0.9*XH, plus any inorganic solids.
+
+feed["XSS"] = 0.75*30.0 + 0.75*120.0 + 0.9*10.0    # 121.5
+print(one_tank(feed).check().warnings)
+# []
+```
+
+% invisible-code-block: python
+%     without = {k: v for k, v in feed.items() if k != "XSS"}
+%     (message,) = one_tank(without).check().warnings
+%     assert "its particulates make 121.5," in message
+%     assert "Set XSS to 0.75*XI + 0.75*XS + 0.9*XH, plus any inorganic solids." in message
+%     assert one_tank(feed).check().warnings == []
+
+The factors are the model's own (g TSS per unit of each particulate). A state
+above that sum is not an error: the rest is inorganic solids. The effluent TSS
+counts them; the sludge figures (MLSS, sludge production and age) weigh the
+particulates and do not, so an evaluation's `notes` give both values where they
+differ by more than 5 %. `a2o_influent` sets the state for you.
+
+A model without such a state, such as `asm1`, estimates TSS from the
+particulates that carry COD. If you add an inorganic particulate to one, no TSS
+figure counts it, and `plant.check()` and the `notes` name it.
+
 ## Influent units
 
 Influent data in other units are converted. Declare the units with `units=` on
