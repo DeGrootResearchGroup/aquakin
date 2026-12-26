@@ -335,7 +335,7 @@ def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
         "OCI: it needs the energy and the sludge production",
     ]
     assert list(ev.effluent) == ["COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP"]
-    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/h"
+    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/d"
 
 
 def test_a_plant_without_an_effluent_reports_none(two_tanks):
@@ -674,3 +674,44 @@ def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
         assert hours.sludge[figure] == pytest.approx(days.sludge[figure], rel=1e-9), figure
     assert hours.indices["EQI"] == pytest.approx(days.indices["EQI"], rel=1e-9)
     assert hours.units()["sludge"]["SRT"] == "d"
+
+
+@pytest.fixture(scope="module")
+def on_two_clocks(asm1):
+    """One tank fed 40 m3/d, on a day and on an hour clock, held for two days."""
+    out = {}
+    for clock, per_day in (("d", 1.0), ("h", 24.0)):
+        plant = Plant("p", time_unit=clock)
+        plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.add_influent("feed", InfluentSeries.constant(asm1, Q=40.0), to="tank.in")
+        plant.effluent_endpoint = "tank.out"
+        out[clock] = plant, _held(plant, np.linspace(0.0, 2.0 * per_day, 9)), per_day
+    return out
+
+
+@pytest.mark.parametrize("period", [None, 1.0])
+def test_a_load_and_its_limit_are_per_day_on_any_clock(on_two_clocks, asm1, period):
+    """An hourly plant's load was per hour, so a limit of 20 kg/d was met at 38.6."""
+    C = dict(zip(asm1.species, map(float, asm1.default_concentrations()), strict=True))
+    cod = 40.0 * sum(C[s] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")) * 1e-3
+    summed = 40.0 * 0.65 * (C["SS"] + C["XS"]) * 1e-3
+    for plant, solution, per_day in on_two_clocks.values():
+        own = None if period is None else period * per_day  # a period is on the clock
+        limits = tuple(Limit("tank.out", channel, 5.0, basis="load", period=own)
+                       for channel in ("COD", "mine = 0.65*[SS] + 0.65*[XS]"))
+        settings = EvaluationSettings(channels=("COD", "mine = 0.65*[SS] + 0.65*[XS]"), limits=limits)
+        ev = evaluate_plant(plant, solution, settings=settings)
+        for name, right in (("COD", cod), ("mine", summed)):
+            assert ev.effluent[name]["load"] == pytest.approx(right, rel=1e-12)
+            assert ev.effluent[name]["load_unit"] == "kg_COD/d"
+        assert [r.value for r in ev.compliance] == [pytest.approx(cod), pytest.approx(summed)]
+        assert [r.passed for r in ev.compliance] == [False, False]
+        assert {r.unit for r in ev.compliance} == {"kg_COD/d"}
+        assert {r.periods for r in ev.compliance} == {1 if period is None else 2}
+
+
+def test_a_sum_of_different_units_has_no_load(on_two_clocks):
+    plant, solution, _ = on_two_clocks["h"]
+    limit = Limit("tank.out", "both = [SS] + [SO]", 1.0, basis="load")
+    with pytest.raises(ValueError, match="a load limit needs a concentration; both is in ''"):
+        evaluate_plant(plant, solution, settings=EvaluationSettings(limits=(limit,)))

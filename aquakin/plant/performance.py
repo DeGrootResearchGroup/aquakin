@@ -31,6 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.units import prettify_units
+from aquakin.integrate._common import native_units_per_day
 from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
@@ -52,7 +53,7 @@ from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, measure_map
+from aquakin.plant.measures import channel_name, channel_unit, measure_map
 from aquakin.plant.metrics import (
     BENCHMARK_NITROGEN,
     aeration_energy,
@@ -168,8 +169,8 @@ class Limit:
         What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
         (``"SNH"``), ``"BOD"``, or a measure expression.
     max : float
-        The limit, in the channel's unit (a load's in kg per the plant's clock;
-        for ``time_above``, the value the channel must stay under).
+        The limit, in the channel's unit (a load's in kg per day, whatever the
+        plant's clock; for ``time_above``, the value the channel must stay under).
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted; the flow ``Q``'s is its
@@ -831,10 +832,24 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
         values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
-    units = {c: known.get(c, "") for c in values}
+    units = {
+        channel_name(c): known.get(channel_name(c)) or _sum_unit(s.model, c, clock)
+        for c in channels
+    }
     if _BOD in values:
         units[_BOD] = "g/m³"
     return np.asarray(s.Q, dtype=float), values, units
+
+
+def _sum_unit(model, channel, clock: str | None) -> str:
+    """The unit of a measure or measure expression, that its terms share; ``""``
+    when they share none or it is not known."""
+    if channel == _BOD:
+        return ""
+    try:
+        return prettify_units(channel_unit(model, channel, clock))
+    except (KeyError, ValueError):
+        return ""
 
 
 def source_unit(plant, stream: str) -> str:
@@ -909,13 +924,15 @@ def _mean_of(channel: str, t, Q, values) -> float:
 
 
 def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
-    """The scale from ``Q·C`` to a load, and the load's unit: a concentration
-    in ``g…/m³`` gives ``kg…/<clock>``; anything else is left unscaled."""
-    per = f"/{clock}" if clock else ""
-    if unit.endswith("/m³") and unit.startswith("g"):
-        return 1e-3, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+    """The scale from ``Q·C``, with ``Q`` per the plant's ``clock``, to a load per
+    day, and the load's unit: a concentration in ``g…/m³`` gives ``kg…/d``;
+    anything else is left unscaled."""
     if unit.endswith("/m³"):
-        return 1.0, f"{unit.removesuffix('/m³')}{per}"
+        a_day = native_units_per_day(clock)
+        per = "/d" if clock else ""
+        if unit.startswith("g"):
+            return 1e-3 * a_day, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+        return a_day, f"{unit.removesuffix('/m³')}{per}"
     return 1.0, ""
 
 
