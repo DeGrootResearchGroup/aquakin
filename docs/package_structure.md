@@ -300,6 +300,7 @@ aquakin/
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
 │   │   ├── posterior.py             # Plant.sample_posterior
+│   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
 │   │   ├── model_edit.py            # a model's species / reactions / parameters edited
 │   │   │                            #   from the editor: read, check, save (with the flowsheet)

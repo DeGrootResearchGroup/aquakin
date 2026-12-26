@@ -59,6 +59,10 @@ way round.
 Usage::
 
     python scripts/check_test_integrity.py [--base origin/main] [--report-only] [--numbers-approved]
+
+Exits 0 when there is nothing to refuse, 1 on a finding, and 2 when ``--base``
+and ``--head`` have no merge base here (``main`` was never fetched). The pre-push
+hook runs it too, and skips it on 2.
 """
 
 from __future__ import annotations
@@ -68,6 +72,7 @@ import ast
 import difflib
 import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 
@@ -813,6 +818,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     args.base = args.base or default_base()
+    try:
+        merge_base(args.base, args.head)
+    except subprocess.CalledProcessError:
+        print(f"Cannot compare the tests: {args.head} has no merge base with {args.base} here (run `git fetch`).")
+        return 2
     weakened = _report_weakened(integrity_findings(args.base, args.head), args.report_only)
     numbers = _report_numbers(golden_findings(args.base, args.head), args.numbers_approved)
     return 1 if weakened or numbers else 0

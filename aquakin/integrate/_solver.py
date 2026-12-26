@@ -21,9 +21,11 @@ import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
+import lineax as lx
 import numpy as np
 import optimistix as optx
 from diffrax._root_finder._verychord import _small as _chord_small
+from jax.extend import core as jex_core
 from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
@@ -1005,6 +1007,13 @@ def _check_finite_entries(what: str, values, names) -> None:
 NEWTON_TOL_FACTOR = 10.0
 
 
+def _is_stage_equation(args) -> bool:
+    """Whether ``args`` are those diffrax passes with a Runge--Kutta stage
+    equation, ``(stage index, implicit weight, ...)``: a tuple of eight in slope
+    form and seven in increment form. A root find on anything else has no weight."""
+    return isinstance(args, tuple) and len(args) in (7, 8)
+
+
 class StageChord(diffrax.VeryChord):
     """The stage iteration of every implicit solve: :class:`diffrax.VeryChord`
     with a convergence test that round-off cannot fail.
@@ -1037,10 +1046,62 @@ class StageChord(diffrax.VeryChord):
     converges within two iterations ends the same way with either setting, but
     the further stages that converge change which steps the solve takes.
 
-    Only :meth:`terminate` differs from the parent.
+    It also spares each step the operator diffrax never solves with
+    (:meth:`init`), which leaves the steps unchanged.
     """
 
     persistent: bool = eqx.field(static=True, default=False)
+
+    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
+        """The iteration's start: the stage equation's Jacobian, factorized.
+
+        diffrax asks for it twice per step: once before its stage loop, at a zero
+        implicit weight (``args[1]``, the tableau's diagonal), and once at the
+        first implicit stage. At a zero weight the stage equation is explicit and
+        its Jacobian is the identity, whatever the right-hand side; only the
+        explicit first stage of the first step solves with it. So the Jacobian is
+        formed only where the weight is not zero. The weight is the same for every
+        solve of a ``vmap`` batch, so the ``lax.cond`` stays one.
+
+        A subclass that forms the Jacobian its own way overrides
+        :meth:`linearized`, not this method.
+        """
+        if "init_state" in options:
+            return options["init_state"]
+        if not _is_stage_equation(args):
+            return self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+        static: list = []
+
+        def formed():
+            state = self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
+            arrays, rest = eqx.partition(state, eqx.is_array)
+            static[:] = [rest]
+            return arrays
+
+        # Traced once: its shapes for the other branch, and its program for this
+        # one, since tracing the Jacobian is a visible share of a first solve.
+        traced, shapes = jax.make_jaxpr(formed, return_shape=True)()
+
+        def replayed():
+            leaves = jex_core.jaxpr_as_fun(traced)()
+            return jax.tree.unflatten(jax.tree.structure(shapes), leaves)
+
+        def identity():
+            # A function operator, not lineax's identity one, which is tagged
+            # diagonal: an automatic solver would then factorize it another way.
+            eye = lx.FunctionLinearOperator(lambda v: v, jax.eval_shape(lambda: y), tags)
+            factor = eqx.filter(self.linear_solver.init(eye, options={}), eqx.is_array)
+            blank = jax.tree.map(lambda a: jnp.zeros(a.shape, a.dtype), shapes)
+            start = (factor, blank.diffsize + jnp.inf, blank.diffsize_prev + 1.0)
+            return eqx.tree_at(
+                lambda s: (s.linear_state[1], s.diffsize, s.diffsize_prev), blank, start
+            )
+
+        return eqx.combine(jax.lax.cond(args[1] == 0, identity, replayed), static[0])
+
+    def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
+        """The iteration's start with the Jacobian of ``fn`` at ``y`` formed."""
+        return super().init(fn, y, args, options, f_struct, aux_struct, tags)
 
     def terminate(self, fn, y, args, options, state, tags):
         """Decide whether the chord iteration stops, and how.

@@ -65,16 +65,16 @@ needs the reactor to carry its own inputs (the axial reactors' `inlet=`).
 sensitivity (`diffrax.RecursiveCheckpointAdjoint`) is the default for parameter
 estimation — memory-efficient for the long integration times of reactors.
 
-**The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a
-stage on its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every
-stage with `r ≥ 1`, so near rest it reads round-off as divergence (#1687). Never
-accept on a small `d` alone: slow contraction or growth passes with a large error.
-The lean loop has its own test, which accepts a small first correction.
-`persistent_newton=True` makes the chord iterate on while it contracts, not only
-twice. Keep it opt-in: it moves golden numbers. It travels as the solver
-`configured_solver(integrator)` gives, through every path that honours
-`IntegratorConfig.solver` and the reactor forward sensitivity;
-`build_implicit_solver` carries it into the coloured and discrete-adjoint root
+**The stage root finder is `StageChord` (`integrate/_solver.py`), which accepts a stage on
+its remaining error `d·r/|1−r| < κ`.** diffrax's `VeryChord` fails every stage with `r ≥ 1`,
+so near rest it reads round-off as divergence (#1687). Never accept on a small `d` alone:
+slow contraction or growth passes with a large error. The lean loop has its own test, which
+accepts a small first correction. A subclass forms its Jacobian in `linearized`, never
+`init`, which skips the one diffrax asks for at a zero implicit weight each step.
+`persistent_newton=True` makes the chord iterate on while it contracts, not only twice. Keep
+it opt-in: it moves golden numbers. It travels as the solver `configured_solver(integrator)`
+gives, through every path that honours `IntegratorConfig.solver` and the reactor forward
+sensitivity; `build_implicit_solver` carries it into the coloured and discrete-adjoint root
 finders, so do not thread a separate flag. The plant's lean loop, both sensitivity
 correctors and PTC steady solve do not take it yet.
 

@@ -77,6 +77,10 @@ env:
   # records its durations: the two must select the same tests, or the recorded
   # file balances a set the fast shards never run.
   FAST_MARKERS: "not validation and not slow"
+  # The slow and validation suites', shared by the job that counts their shards,
+  # the jobs that run them, and the smoke job.
+  SLOW_MARKERS: "slow and not validation and not heavy"
+  VALIDATION_MARKERS: "validation and not heavy"
 
 jobs:
   # ---- Lint gate: ruff (fast, always-on) --------------------------------------
@@ -1031,6 +1035,57 @@ jobs:
           RUN: ${{ github.run_id }}
         run: python scripts/check_push_run.py --repo "$REPO" --sha "$SHA" --run-id "$RUN"
 
+  # ---- How many shards the slow and validation suites need -------------------
+  # Worked out on each run from the collected tests and `.test_durations`
+  # (scripts/smoke_shard.py), so that no shard is predicted to take more than
+  # 20 of the 43 min its step is allowed. A number written here went out of date
+  # as tests were added: with 8 shards the longest ones took 39 and 42 min on
+  # `main`, and an ordinary slow runner stopped them (#1782, #1817, #1942).
+  shards:
+    name: count the slow and validation shards
+    if: >-
+      github.event_name == 'push'
+      || (github.event_name == 'pull_request'
+          && contains(github.event.pull_request.labels.*.name, 'full-ci')
+          && github.event.action != 'opened'
+          && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      slow-splits: ${{ steps.slow.outputs.splits }}
+      slow-groups: ${{ steps.slow.outputs.groups }}
+      validation-splits: ${{ steps.validation.outputs.splits }}
+      validation-groups: ${{ steps.validation.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints.txt
+
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]" -c constraints.txt
+
+      # `out=$(...)` first: in `script | tee`, a failing script would pass.
+      - name: Count the slow shards
+        id: slow
+        run: |
+          out=$(python scripts/smoke_shard.py --all --markers "$SLOW_MARKERS")
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Count the validation shards
+        id: validation
+        run: |
+          out=$(python scripts/smoke_shard.py --all --markers "$VALIDATION_MARKERS")
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
+
   # ---- Full slow integration suite: merge-to-main + opt-in on a PR ------------
   # The multi-minute stiff/plant solves. Runs on every push to main so a
   # regression the PR's fast gate could not catch surfaces within minutes of
@@ -1050,7 +1105,8 @@ jobs:
   # and cuts wall time by running the shards in parallel. Every test runs in
   # exactly one shard (a complete, disjoint partition), so coverage is unchanged.
   slow:
-    name: slow suite (py${{ matrix.python-version }} shard ${{ matrix.group }}/8)
+    name: slow suite (py${{ matrix.python-version }} shard ${{ matrix.group }}/${{ needs.shards.outputs.slow-splits }})
+    needs: shards
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
@@ -1058,11 +1114,9 @@ jobs:
           && github.event.action != 'opened'
           && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     runs-on: ubuntu-latest
-    # Each shard is ~1/8 of the serial run; the step's 43 min is a safety ceiling with
-    # headroom. Merge-only, so off the PR critical path. (Raised from 6 to 8
-    # shards when the differentiable-plant sensitivity tests landed: more
-    # whole-plant solves pushed the heaviest shard's accumulated XLA cache +
-    # JAX buffers past the 16 GB runner, so a smaller 1/N slice is needed.)
+    # Each shard is predicted to take at most 20 min (the `shards` job); the
+    # step's 43 min leaves room for a slow runner (up to 1.5 times) and for tests
+    # with no recorded time yet. Merge-only, so off the PR critical path.
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -1070,7 +1124,7 @@ jobs:
         # 3.14 only, like `integration` and for the same reason (coverage costs
         # almost nothing there); `nightly.yml` runs the slow suite on 3.12.
         python-version: ["3.14"]
-        group: [1, 2, 3, 4, 5, 6, 7, 8]
+        group: ${{ fromJSON(needs.shards.outputs.slow-groups) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1097,9 +1151,9 @@ jobs:
         # `-n 1` (serial within the shard), NOT `-n auto`/`-n 2`: a single heavy
         # whole-plant test (the BSM2 family, the profile-likelihood and
         # calibration grids) peaks at ~4-5.5 GB resident, so two concurrent ones
-        # OOM-kill the runner. pytest-split partitions the marked set across the 8
-        # shards (by recorded duration where available in `.test_durations`, else
-        # evenly by count), so this shard runs only its ~1/8 slice in a fresh
+        # OOM-kill the runner. pytest-split partitions the marked set across the
+        # shards (by recorded duration in `.test_durations`; a test without one
+        # counts as average), so this shard runs only its slice in a fresh
         # process -- bounding the accumulated memory.
         #
         # Exclude `heavy`: the whole-plant stable-adjoint gradient tests (the
@@ -1110,8 +1164,8 @@ jobs:
         # (`pytest -m heavy`), matching the validation suite's `not heavy`.
         timeout-minutes: 43
         run: >-
-          pytest -m "slow and not validation and not heavy" -v -n 1
-          --splits 8 --group ${{ matrix.group }}
+          pytest -m "$SLOW_MARKERS" -v -n 1
+          --splits ${{ needs.shards.outputs.slow-splits }} --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread
           --max-worker-restart=0
@@ -1348,7 +1402,8 @@ jobs:
   # parallel. Every test runs in exactly one shard (a complete, disjoint
   # partition), so coverage is unchanged.
   validation:
-    name: validation suite (shard ${{ matrix.group }}/8)
+    name: validation suite (shard ${{ matrix.group }}/${{ needs.shards.outputs.validation-splits }})
+    needs: shards
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
@@ -1359,12 +1414,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7, 8]
-    # The whole set is about 2 h of tests (December 2026), so 10 to 20 min a
-    # shard when `.test_durations` holds every test. The rest of the limit is for
-    # a slow runner (up to 1.5 times) and for tests added since the last refresh,
-    # which the split takes as average: at 4 shards the longest took 36 min on a
-    # good runner and was cut off on others (#1817).
+        group: ${{ fromJSON(needs.shards.outputs.validation-groups) }}
+    # Each shard is predicted to take at most 20 min (the `shards` job). The rest
+    # of the limit is for a slow runner (1.5 times is common) and for tests added
+    # since the last refresh, which the split takes as average.
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
@@ -1392,7 +1445,7 @@ jobs:
       - name: Run validation suite shard
         # `-n 1` (serial within the shard): the validation tests are the most
         # memory-heavy in the repo (~4-5.5 GB each); even two concurrent OOM-kill
-        # the runner. pytest-split partitions the marked set across the 8 shards
+        # the runner. pytest-split partitions the marked set across the shards
         # by recorded duration (`.test_durations`), so this shard runs only its
         # slice in a fresh process -- bounding the accumulated memory. The
         # `heavy` validation tests (the whole-plant stable-adjoint gradients) are
@@ -1404,8 +1457,8 @@ jobs:
         # jax_adjoint_and_fd`.
         timeout-minutes: 43
         run: >-
-          pytest -m "validation and not heavy" -v -n 1
-          --splits 8 --group ${{ matrix.group }}
+          pytest -m "$VALIDATION_MARKERS" -v -n 1
+          --splits ${{ needs.shards.outputs.validation-splits }} --group ${{ matrix.group }}
           --cov --cov-report=xml
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
@@ -1446,8 +1499,6 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      SMOKE_MARKERS: slow and not validation and not heavy
     steps:
       - uses: actions/checkout@v7
 
@@ -1471,7 +1522,7 @@ jobs:
       - name: Choose the shard
         id: shard
         run: |
-          out=$(python scripts/smoke_shard.py --markers "$SMOKE_MARKERS" \
+          out=$(python scripts/smoke_shard.py --markers "$SLOW_MARKERS" \
             --run-number "${{ github.run_number }}")
           echo "$out" | tee -a "$GITHUB_OUTPUT"
 
@@ -1481,14 +1532,14 @@ jobs:
         # at the limit shows which test it was in. The stack is no failure (some
         # slow tests take longer than that); `--timeout` fails a test, at 900 s.
         run: >-
-          pytest -m "$SMOKE_MARKERS" -v -rs -n 1
+          pytest -m "$SLOW_MARKERS" -v -rs -n 1
           -o faulthandler_timeout=120
           --splits ${{ steps.shard.outputs.splits }}
           --group ${{ steps.shard.outputs.group }}
           --durations=15 --timeout=900 --timeout-method=thread --max-worker-restart=0
 
   # ---- Weekly refresh of .test_durations (schedule only) ----------------------
-  # The slow (8) and validation (8) jobs pytest-split-shard by `.test_durations`;
+  # The slow and validation jobs pytest-split-shard by `.test_durations`;
   # as tests are added the file drifts (a test with no recorded duration gets the
   # fallback average), so the shards lose their duration balance. This weekly job
   # re-records every slow/validation test's duration and commits the result back.

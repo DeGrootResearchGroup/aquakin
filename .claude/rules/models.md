@@ -57,7 +57,8 @@ When adding or editing a shipped model:
   `verifies` mark): `@pytest.mark.verifies("<model>", source=..., against=...,
   scope=...)` on the test that checks it, `against` being
   `published_equations` (a `tests/unit/test_*_published_rhs.py`, each of which
-  must carry one), `benchmark` or `another_model`, and `scope` either `full` or
+  must carry one), `benchmark`, `another_model` or `another_simulator` (recorded
+  results of an independent program: `tests/unit/test_qsdsan_rates.py`), and `scope` either `full` or
   `partial: <what is not checked>`. A closed form alone does not count. The
   scope must agree with the model's page: a model with only partial marks has a
   page that opens with **Verified in part** (`tests/unit/test_validation_page.py`).

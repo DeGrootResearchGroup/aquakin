@@ -19,6 +19,7 @@ the one a task needs. A new note gets a row here.
 | `.claude/notes/plant-log.md` | plant measurements moved out of `plant.md`: the vectorized stream reconstruction and the primary-clarifier inflow filter against the BSM2 benchmark |
 | `.claude/notes/differentiation-log.md` | the reverse-mode overflow investigation, per-model `dtmax` thresholds, the reactor forward-sensitivity and `shared_factor` measurements, the discrete-adjoint accuracy figures |
 | `.claude/notes/plant-sensitivity-log.md` | `Plant.solve_sensitivity` corrector measurements (#654), the lean loop's stage-Newton drift diagnostic and its Anderson acceleration |
+| `.claude/notes/qsdsan-comparison.md` | aquakin against QSDsan on ASM1, ASM2d, ADM1, BSM1 and BSM2: the plan, the results and the cause of every difference |
 | `.claude/notes/test-memory-log.md` | the per-module release of compiled programs in the tests and the integration job's `-n 4`: memory and wall time per shard, with and without it |
 | `.claude/notes/axial-colored-jacobian-log.md` | the axial-flow reactors' coloured, banded implicit step: dense vs coloured timings at 10–400 cells, the per-operation costs behind the block-tridiagonal solve and the `"auto"` gate |
 | `.claude/notes/full-scale-data-survey.md` | full-scale data for `asm1` and `adm1` (#1742): each plant checked, what it lacks and what to ask its authors for; why gas from a stable digester cannot test `adm1` |
