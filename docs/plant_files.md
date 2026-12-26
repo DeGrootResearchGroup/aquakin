@@ -560,7 +560,7 @@ deviations, design criteria and information matrix, a ranking of sensor sets, a
 calibration's fitted parameters with the data against the fit, or a profile's curve and
 interval. What the run warned about is on the study's card and at the top of its
 results. Running a study first saves the flowsheet's unsaved edits, so it runs what you
-see (a frozen study runs its snapshot). Replacing results, unfreezing, or deleting a
+see (a frozen study runs its snapshot); a flowsheet that **Checks** reports as unable to build, such as one with a required setting missing, is not run. Replacing results, unfreezing, or deleting a
 study with results asks first and offers to keep a copy. Tick **Don't ask again** to
 replace results without the question from then on; the **Ask before replacing results**
 switch at the top of the tab brings it back (the choice is kept in `aquakin/ui.json` in
@@ -570,7 +570,7 @@ next project you set up a study in.
 
 **New study** sets one up in a dialog: pick its kind, and the fields that kind uses
 appear, with the plant's own streams, parameters and measurable channels to choose from;
-**Edit** opens a study's settings in the same dialog. The dialog writes the same
+**Edit** opens a study's settings in the same dialog. A row that gives a name twice, or only half of what it needs, is refused by name. The dialog writes the same
 `study.yaml` you would write by hand, and a data table or saved state chosen from
 elsewhere is copied into the study folder. A study set up in the editor follows the
 flowsheet file that is open.

@@ -571,6 +571,8 @@ def _merge_edits(
         out["species"] = [*(out.get("species") or []), _new_species(name, fields, errors)]
     for name, fields in (edits.get("reactions") or {}).items():
         _merge_reaction(out, name, fields, base.reactions.get(name, {}), errors)
+    listed = (out.get("remove") or {}).get("species") or []
+    _blank_inherited(out, [s for s in edits.get("species") or {} if s in listed], base, errors)
     remove = edits.get("remove") or {}
     if remove.get("reactions"):
         _remove(out, "reactions", remove["reactions"], base.reactions)
@@ -643,6 +645,22 @@ def _merge_reaction(out: dict, name: str, fields: dict, inherited: dict, errors:
         entry["parameters"] = local
     if set(entry) == {"name"}:  # an override left with nothing to override
         reactions.remove(entry)
+
+
+def _blank_inherited(out: dict, names: list[str], base: _Base, errors: list) -> None:
+    """Take the base's coefficients of species ``names`` out of its reactions.
+
+    They are species the file's ``remove:`` block lists and the edits add again.
+    Declared afresh, such a species keeps the coefficients the base gives that
+    name, which the user never saw: each one the file gives no value of its own
+    is written as ``null``."""
+    own = {r["name"]: r.get("stoichiometry") or {} for r in out.get("reactions") or []}
+    for reaction, inherited in base.reactions.items():
+        blank = [s for s in names if s in inherited and s not in own.get(reaction, {})]
+        if blank:
+            _merge_reaction(
+                out, reaction, {"stoichiometry": dict.fromkeys(blank)}, inherited, errors
+            )
 
 
 def _remove(out: dict, block: str, names: list[str], inherited) -> None:

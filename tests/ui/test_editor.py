@@ -771,6 +771,95 @@ def test_a_flowsheet_without_a_file_asks_where_to_keep_it(tmp_path):
         ed.worker.stop()
 
 
+def test_a_plant_with_a_required_setting_missing_is_not_run(tmp_path, in_process_runs):
+    """Checks reports a new splitter's missing split; Simulate and Run say so and
+    run nothing, and saving does not fill the split in."""
+    project = _study_project(tmp_path)
+    server = get_server(name="aquakin-ui-missing-test", client_type="vue3")
+    ed = Editor(
+        server,
+        worker=InProcessWorker(),
+        path=project / "flowsheet.yaml",
+        start_run=in_process_runs.start,
+    )
+    missing = "units.splitter1: 'output_port_ratios' is required"
+    try:
+        before = (project / "flowsheet.yaml").read_text()
+        ed.on_dropped({"kind": "splitter", "position": {"x": 0, "y": 0}})
+        assert ed._check_plant()["error"] == missing  # as the Checks tab says
+        assert ed._check_unit("splitter1") is None  # the unit alone builds, but its form says:
+        assert ed.unit_status("splitter1") == ("error", "'output_port_ratios' is required")
+        ed.refresh_selection()
+        row = next(r for r in ed.state.sel_rows if r["key"] == "output_port_ratios")
+        assert row["label"] == "Output port ratios *"
+        assert row["placeholder"] == "required, such as out1: 0.5, out2: 0.5"
+        ed.simulate()
+        assert ed.state.message == (
+            f"simulation was not run, as the plant does not build: {missing}"
+        )
+        ed.run_study("short")
+        assert ed.state.message == f"short was not run, as the plant does not build: {missing}"
+        assert not ed._runs and not (project / "studies" / "simulation").exists()
+        assert (project / "flowsheet.yaml").read_text() == before
+
+        ed.save()
+        assert "output_port_ratios" not in ed.doc.units["splitter1"].settings
+        assert ed.doc.ports("splitter1") == (["in"], ["out1", "out2"])  # still drawn
+        assert ed._check_plant()["error"] == missing
+        ed.simulate()
+        assert missing in ed.state.message and not ed._runs
+        rows = _rows_with(ed, "output_port_ratios", "out1: 0.3, out2: 0.7")
+        ed.apply_properties(rows)
+        assert ed._check_unit("splitter1") is None
+        assert ed.unit_status("splitter1") == ("ok", None)
+
+        # A unit that does not build is refused too, until it does.
+        ed.on_remove({"nodes": ["splitter1"], "edges": []})
+        tank = dict(ed.doc.units["tank"].settings)
+        ed.doc.apply("tank", {**tank, "volume": None}, None)
+        assert "'volume' is required" in ed._check_unit("tank")
+        ed.run_study("short")
+        assert "'volume' is required" in ed.state.message and not ed._runs
+        ed.doc.apply("tank", tank, None)
+        ed.run_study("short")  # the error is of the settings before
+        assert ed._runs["short"].wait(300)["event"] == "done"
+
+        # A frozen study runs its own snapshot, whatever the drawing lacks.
+        ed.set_ask_replace(False)
+        ed.freeze_study("short")
+        ed.on_dropped({"kind": "splitter", "position": {"x": 0, "y": 0}})
+        assert ed._check_plant()["error"] == missing
+        ed.run_study("short")
+        assert ed._runs["short"].wait(300)["event"] == "done"
+    finally:
+        ed.stop_runs()
+        ed.worker.stop()
+
+
+def test_tanks_moved_to_a_model_that_needs_a_ph_build(tmp_path):
+    """The one whose form chose the model, and those that follow it; back again too."""
+    tank = {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 288.15}}
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}},
+            "units": {"one": tank, "two": tank}, "connections": ["one.out -> two.in"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-moved-conditions-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    try:
+        for old, new in (("asm1", "asmn_n2o"), ("asmn_n2o", "asm1")):
+            ed.on_select({"nodes": ["one"], "edges": []})
+            rows = ed.state.sel_rows
+            ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), new)
+            ed.use_model(old, new)
+            for unit in ("one", "two"):
+                assert ed.doc.units[unit].settings["model"] == new
+                assert ed.doc.units[unit].settings["conditions"]["T"] == 288.15
+                assert ed._check_unit(unit) is None
+    finally:
+        ed.worker.stop()
+
+
 def test_toolbar_actions_apply_the_forms_edits_and_aeration_suits_the_model(
     tmp_path, in_process_runs
 ):

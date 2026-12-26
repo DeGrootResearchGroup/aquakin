@@ -423,6 +423,7 @@ class UnitKind:
             "settings": [s.to_json() for s in self.settings],
             "ports": [r.to_json() for r in self.ports],
             "exactly_one_of": [list(g) for g in self.exactly_one_of],
+            "spec_required": [list(g) for g in self.spec_required],
         }
 
 
