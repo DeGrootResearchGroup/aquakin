@@ -340,6 +340,35 @@ def test_a_users_own_translator_edited_in_place_does_not_reach_it(simple_model):
     assert compiled.connections[0].translator.source_model is simple_model
 
 
+# --- a deep copy ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", sorted(CASES))
+def test_a_deep_copy_evaluates_as_what_it_was_made_of(kind):
+    """Of a plant whose layout is built, and of its compiled plant, which still
+    refuses an edit of the copy."""
+    plant = one_unit_plant(kind).plant
+    y = plant.initial_state()
+    expected = np.asarray(plant.derivative(y))
+    for made in (plant, plant.compile()):
+        copied = copy.deepcopy(made)
+        np.testing.assert_array_equal(np.asarray(copied.derivative(y)), expected)
+    copied.recycle_tol = 1e-3
+    with pytest.raises(WiringError, match="changed on a compiled plant"):
+        copied.initial_state()
+
+
+def test_a_deep_copy_of_a_solution_is_read_as_the_solution(simple_model):
+    """Also after an edit of the plant, which reaches neither."""
+    plant = _pair(simple_model)
+    for sol in (p.solve((0.0, 20.0), t_eval=T_EVAL) for p in (plant, plant.compile())):
+        expected = np.asarray(sol.stream("b.out").C)
+        copied = copy.deepcopy(sol)
+        plant.units["b"].volume = 30.0
+        np.testing.assert_array_equal(np.asarray(copied.stream("b.out").C), expected)
+        plant.units["b"].volume = 300.0
+
+
 # --- it is never changed --------------------------------------------------------
 
 

@@ -24,9 +24,9 @@ or go back to what the settings give. Any other unit is copied deeply
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import warnings
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import jax
@@ -133,15 +133,15 @@ class CompiledPlant:
         self._copied_from = plant
 
         self.name = work.name
-        self.units = MappingProxyType(work.units)
+        self.units = _layout.ReadOnlyMapping(work.units)
         self.connections = tuple(work.connections)
-        self.influents = MappingProxyType(work.influents)
+        self.influents = _layout.ReadOnlyMapping(work.influents)
         self.temperature_model = work.temperature_model
         self.recycle_passes = work.recycle_passes
         self.recycle_tol = work.recycle_tol
         self.recycle_max_passes = work.recycle_max_passes
         self._declared_time_unit = work._declared_time_unit
-        self._parameter_defaults = MappingProxyType(work._parameter_defaults)
+        self._parameter_defaults = _layout.ReadOnlyMapping(work._parameter_defaults)
         self._COLORED_MIN_STATES = work._COLORED_MIN_STATES
 
         self.named_streams = plant.named_streams
@@ -151,10 +151,10 @@ class CompiledPlant:
 
         self._insertion_order = tuple(work._insertion_order)
         self._unit_order = tuple(work._unit_order)
-        self._unit_groups = MappingProxyType(work._unit_groups)
+        self._unit_groups = _layout.ReadOnlyMapping(work._unit_groups)
         self._derived_units = frozenset(work._derived_units)
-        self._influents_added = MappingProxyType(work._influents_added)
-        self._influents_put = MappingProxyType(work._influents_put)
+        self._influents_added = _layout.ReadOnlyMapping(work._influents_added)
+        self._influents_put = _layout.ReadOnlyMapping(work._influents_put)
         self._topology = work._topology
         self._state_map = work._state_map
         self._parameter_layout = work._parameter_layout
@@ -168,6 +168,16 @@ class CompiledPlant:
         self._flow_affinity_checked = False
         self._recycle_convergence_checked = False
         self._built_from = plant_inputs(self)
+
+    def __deepcopy__(self, memo: dict) -> CompiledPlant:
+        """A copy with a record of its own: a copied array is another object, and one
+        that could not be written to can be, so the record copied would not match."""
+        self._refuse_edits()
+        out = object.__new__(type(self))
+        memo[id(self)] = out
+        out.__dict__.update({k: copy.deepcopy(v, memo) for k, v in vars(self).items()})
+        out._built_from = plant_inputs(out)
+        return out
 
     def _refuse_edits(self) -> None:
         """Refuse a compiled plant one of whose parts was changed in place.
