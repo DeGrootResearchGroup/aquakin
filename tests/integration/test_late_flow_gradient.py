@@ -16,7 +16,17 @@ import pytest
 
 from aquakin import IntegratorConfig
 from aquakin.integrate.colored_jacobian import pattern_coverage_misses
-from aquakin.plant import CSTRUnit, HydraulicDelayUnit, MixerUnit, Plant, StorageTank
+from aquakin.plant import (
+    ADM1DigesterUnit,
+    Aeration,
+    ASM1toADM1,
+    CSTRUnit,
+    ExpressionController,
+    HydraulicDelayUnit,
+    MixerUnit,
+    Plant,
+    StorageTank,
+)
 from aquakin.plant.catalog import build_unit, load_model_file
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import SetpointSplitter
@@ -107,6 +117,54 @@ def test_the_pattern_covers_a_flow_that_starts_late(kind):
     # A chlorine contact tank's one state, the residual, reads the flow alone.
     assert pattern[late : late + n, tank : tank + m].any() == (kind != "chlorine_contact")
     assert not pattern[tank : tank + m, late : late + n].any()  # nothing flows back
+
+
+def _misses(plant, t, seed=0):
+    """Dense Jacobian entries the plant's structural pattern lacks, at random
+    states at time ``t``: ``(count, largest share of its row)``."""
+    params, y0 = plant.default_parameters(), np.asarray(plant.initial_state())
+    pattern = plant._colored._structural_plant_pattern(np.zeros((y0.size, y0.size), dtype=bool))
+    rng = np.random.default_rng(seed)
+    base = np.maximum(np.abs(y0), 1e-2)
+    states = [base * 10.0 ** rng.uniform(-0.5, 0.5, y0.size) for _ in range(4)]
+    return pattern_coverage_misses(
+        lambda y: plant._rhs(jnp.asarray(t), y, params), states, pattern
+    )
+
+
+def test_a_digester_fed_late_reads_its_own_ph(asm1, adm1):
+    """The interface into a digester reads the digester's pH, so the digester's
+    states reach its own inlet: no unit can declare that of itself."""
+    plant = Plant("late", time_unit="d")
+    plant.add_unit(_tank("tank", asm1))
+    plant.add_unit(
+        SetpointSplitter("pump", asm1, {"on": f"100*step(t-{START})"}, remainder_port="out")
+    )
+    plant.add_unit(ADM1DigesterUnit("late", adm1, volume=3400.0, conditions={"T": 308.15}))
+    feed = {"SI": 30.0, "SS": 69.5, "XS": 202.0, "XB_H": 28.0, "SNH": 31.0, "SALK": 7.0}
+    plant.add_influent("feed", InfluentSeries.constant(asm1, feed, Q=1000.0), to="tank.in")
+    plant.connect("tank", "pump")
+    plant.connect("pump.on", "late", translator=ASM1toADM1(asm1, adm1))
+    assert _misses(plant, START + 1.0) == (0, 0.0)
+
+
+def test_a_controller_that_measures_the_tank_it_acts_on(asm1):
+    """A law on a species the tank's oxygen balance does not read otherwise: the
+    entry runs from the tank to itself through the signal."""
+    plant = Plant("loop", time_unit="d")
+    tank = CSTRUnit("tank", asm1, volume=500.0, input_port_names=["in"],
+                    conditions={"T": 293.15}, aeration=Aeration(kla_signal="kla"))
+    plant.add_unit(tank)
+    plant.add_unit(
+        ExpressionController("law", model=asm1, signal_name="kla", law="clip(2*[SI], 0, 300)")
+    )
+    feed = InfluentSeries.constant(asm1, {"SI": 30.0, "SS": 69.5}, Q=1000.0)
+    plant.add_influent("feed", feed, to="tank.in")
+    plant.connect("tank", "law.measured")
+    entry = asm1.species_index["SO"], asm1.species_index["SI"]
+    assert wiring_pattern(plant)[entry]
+    assert not tank.coupling_pattern().self_pattern[entry]
+    assert _misses(plant, 0.0) == (0, 0.0)
 
 
 def _tiny_plant(model, kind):

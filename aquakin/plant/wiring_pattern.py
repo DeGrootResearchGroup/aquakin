@@ -44,28 +44,35 @@ def wiring_pattern(plant: Plant) -> np.ndarray:
     -------
     np.ndarray
         Boolean ``(n, n)``: entry ``(i, j)`` is true when the derivative of state
-        ``i`` can depend on state ``j`` through another unit, a recycle or a
-        signal. The block of a unit's own states holds only what returns to it
-        through a recycle, unless the unit declares no pattern of its own
-        (:class:`~aquakin.plant.coupling.CouplingAware`): then it is all there.
+        ``i`` can depend on state ``j`` through a stream or a signal, whether
+        ``j`` is another unit's or the unit's own (its recycle, a controller that
+        measures it, an interface that reads its pH). What a unit's ``rhs`` reads
+        of its state directly is left to the unit to declare
+        (:class:`~aquakin.plant.coupling.CouplingAware`), and is in the pattern
+        when it declares none.
     """
     params = plant._coerce_params(plant.default_parameters())  # builds the layout
     y = plant.initial_state()
     recycles, models, influents = _stream_shapes(plant, y, params)
 
-    def sweep(state_and_recycles, influents, params, t):
-        y, recycles = state_and_recycles
-        return _one_sweep(plant, t, y, recycles, models, influents, params)
+    def sweep(given, influents, params, t):
+        own, y, recycles = given
+        return _one_sweep(plant, t, own, y, recycles, models, influents, params)
 
-    traced = jacobian_pattern(sweep, (y, recycles), influents, params, jnp.asarray(0.0)).pattern
+    t = jnp.asarray(0.0)
+    traced = jacobian_pattern(sweep, (y, y, recycles), influents, params, t).pattern
     n = y.shape[0]
-    direct, from_recycle = traced[:n, :n].copy(), traced[:n, n:]
-    to_recycle, round_again = traced[n:, :n], traced[n:, n:]
+    own, via_streams, from_recycle = (
+        traced[:n, :n].copy(),
+        traced[:n, n : 2 * n],
+        traced[:n, 2 * n :],
+    )
+    to_recycle, round_again = traced[n:, n : 2 * n], traced[n:, 2 * n :]
     for name, unit in plant.units.items():
         if isinstance(unit, CouplingAware):
             offset, size = plant._state_layout.get(name, (0, 0))
-            direct[offset : offset + size, offset : offset + size] = False
-    return direct | _through(from_recycle, _reach(round_again), to_recycle)
+            own[offset : offset + size, offset : offset + size] = False
+    return own | via_streams | _through(from_recycle, _reach(round_again), to_recycle)
 
 
 def _stream_shapes(plant: Plant, y, params) -> tuple[list, list, dict]:
@@ -92,9 +99,11 @@ def _arrays(stream: Stream) -> tuple:
     return stream.Q, stream.C, stream.scalars.get("T")
 
 
-def _one_sweep(plant: Plant, t, y, recycles, models, influents, params) -> tuple:
+def _one_sweep(plant: Plant, t, own, y, recycles, models, influents, params) -> tuple:
     """The plant's state derivative with its recycle streams given, and the same
-    streams as this sweep leaves them."""
+    streams as this sweep leaves them. Each unit's ``rhs`` is given its state from
+    ``own``; every stream and signal is computed from ``y``, the same state, so the
+    trace tells the two apart."""
 
     def stream(arrays, model):
         Q, C, T = arrays
@@ -113,7 +122,7 @@ def _one_sweep(plant: Plant, t, y, recycles, models, influents, params) -> tuple
     # A unit reads the recycle it was given, which the loop below traces back.
     inputs = collect_sweep(plant, {**outputs, **given}, feeds, signals, states, params)
     left = [_arrays(outputs[key]) for key in plant._recycle_keys]
-    return state_derivatives(plant, t, states, inputs, params), left
+    return state_derivatives(plant, t, plant._split_state(own), inputs, params), left
 
 
 def _reach(step: np.ndarray) -> np.ndarray:
