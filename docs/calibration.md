@@ -77,6 +77,10 @@ batches. `result.converged` is not checked for you: see
   or one per observed output). This is the one to use: with it, the Laplace
   standard deviations and profile-likelihood intervals have their proper scale.
 
+In a fit of several batches, `"mse"` and `"wmse"` add up each batch's own mean, so every
+batch counts the same and a point in a short batch counts for more than one in a long
+batch. `"nll"` counts every point by its `sigma`.
+
 ```{note}
 `"mse"` is in the square of the data's unit, so on concentrations near
 1e-6 mol/L it is of order 1e-12. The optimizer's stopping tolerance
