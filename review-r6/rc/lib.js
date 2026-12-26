@@ -1,0 +1,22 @@
+const {chromium}=require('playwright'); const cp=require('child_process'),fs=require('fs'),path=require('path');
+const C='/tmp/claude-0/s/454775769116/scratchpad/rc';
+exports.C=C;
+exports.start=async(tpl,name)=>{
+  const d=`${C}/work/${name}`; fs.rmSync(d,{recursive:true,force:true}); fs.cpSync(tpl,d,{recursive:true});
+  const p=cp.spawn('python',['-m','aquakin_ui',d+'/flowsheet.yaml','--no-browser','--port','0'],{env:{...process.env,PYTHONUNBUFFERED:'1',AQUAKIN_UI_CONFIG:d+'_ui.json'}});
+  const url=await new Promise((ok,no)=>{let s='';const f=x=>{s+=x;const m=s.match(/(http:\/\/127\.0\.0\.1:\d+\/\?secret=[\w-]+)/);if(m)ok(m[1])};p.stdout.on('data',f);p.stderr.on('data',f);p.on('exit',()=>no(s))});
+  const b=await chromium.launch(); const pg=await b.newPage({viewport:{width:1500,height:950}});
+  pg.setDefaultTimeout(15000); await pg.goto(url); await pg.waitForSelector('.vue-flow__node',{timeout:60000});
+  const h={d,pg,p,b,url};
+  h.st=k=>pg.evaluate(k=>window.trame.state.get(k),k);
+  h.idle=async()=>{await pg.waitForTimeout(500); await pg.waitForFunction(()=>window.trame.state.get('checked')&&!window.trame.state.get('checking')&&!window.trame.state.get('busy'),null,{timeout:90000}); await pg.waitForTimeout(200)};
+  h.unit=async u=>{await pg.locator(`.vue-flow__node[data-id="${u}"]`).click(); await pg.waitForFunction(u=>window.trame.state.get('selected')===u,u); await h.tab('Unit'); await pg.waitForTimeout(500)};
+  h.tab=n=>pg.getByRole('tab',{name:new RegExp('^'+n)}).click();
+  h.btn=n=>pg.getByRole('button',{name:n,exact:true}).first();
+  h.file=()=>fs.readFileSync(d+'/flowsheet.yaml','utf8');
+  h.msg=()=>h.st('message');
+  h.shot=n=>pg.screenshot({path:`${C}/${n}.png`});
+  h.sim=async()=>{await h.btn('Simulate').click(); await pg.waitForTimeout(1500); if(await h.st('study_confirm_open')) await h.btn('Replace results').click(); await pg.waitForFunction(()=>window.trame.state.get('results_open'),null,{timeout:200000}); const r=[(await h.st('results_measured')).rows.map(r=>r.channel+'='+r.values.join('/')+' '+r.unit).join('; '), await h.st('results_note')]; await pg.keyboard.press('Escape'); await pg.waitForTimeout(500); return r};
+  h.stop=async()=>{await b.close(); p.kill('SIGTERM'); };
+  await h.idle(); return h;
+};
