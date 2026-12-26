@@ -97,8 +97,8 @@ every phase, and a note says when it was not. `ev.sludge` holds the sludge produ
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
-digester="name")` gives the biogas of one. A digester cooler than its feed counts
-as negative heating, as if that heat were recovered. A plant with dosing units
+digester="name")` gives the biogas of one. A digester cooler than its feed needs
+no heating, and the heat it gives off is not credited. A plant with dosing units
 gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.

@@ -352,8 +352,8 @@ class PlantEvaluation:
     digester : dict
         When the plant has an anaerobic digester: ``methane`` (kg CH₄/d) and
         ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``), each
-        the sum over its digesters. A digester cooler than its feed counts as
-        negative heating.
+        the sum over its digesters. A digester cooler than its feed needs no
+        heating, and none is credited.
     dosing : dict
         ``carbon`` (kg COD/d): the COD the plant's dosing units add, when it
         has any.

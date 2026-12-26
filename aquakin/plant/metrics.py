@@ -788,13 +788,13 @@ def heating_energy(
 
     Energy to raise the digester feed from ``T_feed_C`` to ``T_target_C``::
 
-        Heatpower [kW] = (T_target − T_feed) × Q_feed × rho × cp / 86400
+        Heatpower [kW] = max(0, T_target − T_feed) × Q_feed × rho × cp / 86400
         HE [kWh/d]     = 24 × time-average(Heatpower)
 
     with water density ``rho`` (kg/m³) and specific heat ``cp`` (kJ/kg·°C).
-    Temperatures are in **Celsius**. A feed already above the target contributes
-    negative heating (no cooling credit is taken here; the OCI applies the
-    methane offset separately).
+    Temperatures are in **Celsius**. A feed above the target needs no heat, and
+    none is credited while it is: the heat it gives off is not taken to be
+    recovered. (The OCI applies the methane offset separately.)
 
     Parameters
     ----------
@@ -810,7 +810,7 @@ def heating_energy(
         Digester sludge-heating energy in kWh/d, time-averaged over ``t``.
     """
     heatpower = (
-        (float(T_target_C) - jnp.asarray(T_feed_C))
+        jnp.maximum(float(T_target_C) - jnp.asarray(T_feed_C), 0.0)
         * jnp.asarray(per_day(Q_feed, time_unit))
         * rho
         * cp
