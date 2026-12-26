@@ -59,9 +59,10 @@ def _subset_indices(names, subset):
     )
 
 
-def _subset_information(F, sub, nui, rtol):
-    """The information on the ``sub`` quantities with the ``nui`` ones unknown:
-    the Schur complement ``F_ss - F_sn F_nn^{-1} F_ns``.
+def _subset_information(F, sub, nui, rtol, xp=jnp):
+    """The information on the ``sub`` quantities with the ``nui`` ones unknown,
+    the Schur complement ``F_ss - F_sn F_nn^{-1} F_ns``, and the ``x = F_nn^{-1}
+    F_ns`` it is formed with.
 
     A nuisance quantity the design does not see, or a combination of them it
     does not see, says nothing about the others, so ``F_nn`` is inverted over
@@ -71,16 +72,37 @@ def _subset_information(F, sub, nui, rtol):
     ``F_ns`` and so ``x`` have no component along a null direction, since the
     information is positive semi-definite. For the same reason ``x^T dP x = 0``,
     so the scaling and ``P`` are constants to a derivative, which avoids the
-    eigenvectors' own, undefined where eigenvalues repeat."""
-    Fss = F[jnp.ix_(sub, sub)]
+    eigenvectors' own, undefined where eigenvalues repeat.
+
+    A quantity seen only together with the nuisances is left with the round-off
+    of the subtraction: at most ``rtol`` of its own information counts as none.
+
+    Parameters
+    ----------
+    F : array-like, shape (n, n)
+        The information.
+    sub, nui : array-like of int
+        The scored quantities and the others.
+    rtol : float
+        As in :func:`_criterion`.
+    xp : module
+        ``jax.numpy``, or ``numpy`` where no derivative is taken.
+
+    Returns
+    -------
+    information : array, shape (n_sub, n_sub)
+    x : array, shape (n_nui, n_sub)
+    """
+    Fss = F[xp.ix_(sub, sub)]
+    Fnn, Fns = F[xp.ix_(nui, nui)], F[xp.ix_(nui, sub)]
     if not nui.shape[0]:
-        return Fss
-    Fnn, Fsn = F[jnp.ix_(nui, nui)], F[jnp.ix_(sub, nui)]
-    s, w, V = _scaled_eigh(jax.lax.stop_gradient(Fnn), xp=jnp)
+        return Fss, Fns
+    s, w, V = _scaled_eigh(jax.lax.stop_gradient(Fnn) if xp is jnp else Fnn, xp=xp)
     P = (V * _null_directions(w, rtol)) @ V.T
-    b = Fsn * s
-    Fss = Fss - b @ jnp.linalg.solve(Fnn * s[:, None] * s[None, :] + P, b.T)
-    return 0.5 * (Fss + Fss.T)
+    x = s[:, None] * xp.linalg.solve(Fnn * s[:, None] * s[None, :] + P, s[:, None] * Fns)
+    left = Fss - Fns.T @ x
+    some = xp.diagonal(left) > rtol * xp.diagonal(Fss)
+    return 0.5 * (left + left.T) * some[:, None] * some[None, :], x
 
 
 def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
@@ -100,7 +122,7 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     F = 0.5 * (F + F.T)
     if sub is not None:
         assert nui is not None, "sub and nui come as a pair (_subset_indices)"
-        F = _subset_information(F, sub, nui, rtol)
+        F, _x = _subset_information(F, sub, nui, rtol)
     s, ws, _V = _scaled_eigh(F, xp=jnp)
     ok = ~jnp.any(_null_directions(ws, rtol))
     safe_s = jnp.where(ok, s, 1.0)

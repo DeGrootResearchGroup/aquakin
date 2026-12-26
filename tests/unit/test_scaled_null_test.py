@@ -192,12 +192,15 @@ def test_a_subset_is_scored_beside_nuisances_the_data_do_not_determine(nuisance,
     assert got == pytest.approx(expected, rel=1e-8)
 
 
-def test_a_subset_confounded_with_a_nuisance_is_singular():
-    """The scored quantity's column is the nuisance's: nothing is left of it."""
-    J = np.stack([_NUISANCE, 2.0 * _NUISANCE, 0.0 * _TIMES], axis=1)
-    names = ["scored", "seen", "unseen"]
-    assert aquakin.design_criterion(J.T @ J, "D", subset=["scored"], names=names) == -np.inf
-    assert aquakin.design_criterion(J.T @ J, "A", subset=["scored"], names=names) == np.inf
+@pytest.mark.parametrize("ratio", [2.0, 0.1, 0.3, 7.0])
+def test_a_subset_confounded_with_a_nuisance_is_singular(ratio):
+    """The scored quantity's column is a multiple of the nuisance's: nothing is
+    left of it but the round-off of the subtraction, which is no information."""
+    J = np.stack([ratio * _NUISANCE, _NUISANCE, 0.0 * _TIMES], axis=1)
+    kw = dict(subset=["scored"], names=["scored", "seen", "unseen"])
+    assert aquakin.design_criterion(J.T @ J, "D", **kw) == -np.inf
+    assert aquakin.design_criterion(J.T @ J, "A", **kw) == np.inf
+    assert aquakin.design_criterion(J.T @ J, "E", **kw) == 0.0
 
 
 @pytest.mark.parametrize("ratio", [0.0, 1.0, 3.0])
