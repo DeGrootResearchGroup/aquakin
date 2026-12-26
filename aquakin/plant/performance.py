@@ -595,6 +595,11 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    clock = run.plant.time_unit
+    if clock not in (None, "d") and any(limit.basis == "load" for limit in settings.limits):
+        run.ev.notes.append(
+            f"limits: a load limit is read per day, not per the plant's clock ({clock!r})"
+        )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:

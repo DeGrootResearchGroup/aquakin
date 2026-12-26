@@ -586,3 +586,5 @@ def test_loads_and_limits_in_studies_are_per_day_on_any_clock(tmp_path):
         (load,) = table["effluent.TN.load"]
         assert float(load) == fed
         assert named["effluent.TN.load"] == "kg_N/d"
+    assert not any("load limit is read per day" in n for n in day["notes"])
+    assert any("load limit is read per day" in n for n in hour["notes"])
