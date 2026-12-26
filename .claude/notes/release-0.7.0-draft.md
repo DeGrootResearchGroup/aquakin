@@ -30,13 +30,15 @@ steps. The main causes, and what to do:
   saved earlier keeps the old numbers, rerun or not: start a new project, or give
   its `asm1` entry the benchmark's `parameters:`.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
-  1% in the digester), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
+  1% in the digester; its EQI, OCI and methane move by less than 0.03%), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
   `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
   `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
   `asm2d` are unchanged at 20 °C.
 - **Fitted values**: `calibrate`, `profile_likelihood` and new studies no longer
   apply a model's priors. Pass `priors=aquakin.PriorConfig()` (`use_priors: true`
   in a study) to keep them.
+- **Plant fits** start at `t = 0`, not at the first sample. Fits to data that start
+  later were up to 30% off in tests.
 - **Uncertainty of fits with `sigma="estimate"`**: standard errors and intervals
   are larger, by 22% for 6 points and 2 parameters and 3% for 40 and 2. The old
   ones were too small. Refit to get the corrected ones; fitted values do not move.
