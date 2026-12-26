@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._config import on_inlet_clock
+from aquakin.integrate._solver import native_time_factor
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.noise import interval_quantile
@@ -97,7 +98,7 @@ class PredictiveBand:
     Attributes
     ----------
     t : np.ndarray
-        Output time grid, shape ``(n_t,)`` (the ``t_eval`` passed in).
+        Output time grid, shape ``(n_t,)`` (the ``t_eval`` passed in, in its unit).
     median : np.ndarray
         Pointwise median over the posterior draws, shape ``(n_t, n_species)``
         (or ``(n_t, n_observed)`` if ``observed_species`` was given).
@@ -583,10 +584,12 @@ class CalibrationResult:
         C0 : jnp.ndarray
             Initial state to propagate.
         t_eval : jnp.ndarray
-            Output times, in the model's time unit whatever unit the fit's times
-            were in; the band is reported at these points. An inlet expression
-            the reactor carries is read in the unit of the fit's times, as the
-            fit read it.
+            Output times, in the unit the fit's times were given in (its
+            ``time_unit``), so the fit's own times can be passed as they are; the
+            band is reported at these points. For a fit given no ``time_unit``,
+            or one saved before the unit was recorded, they are in the model's
+            time unit. An inlet expression the reactor carries is read in the
+            same unit, as the fit read it.
         n_draw : int
             Number of posterior draws.
         percentiles : tuple[float, float]
@@ -628,10 +631,12 @@ class CalibrationResult:
                 f"{model.n_params} parameters (pass full parameter vectors, "
                 "such as PosteriorSamples.draws)."
             )
-        reactor = on_inlet_clock(reactor, self._time_unit)
+        unit = self._time_unit
+        factor = native_time_factor(model.time_unit, unit)
+        reactor = on_inlet_clock(reactor, unit)
         C0_j = jnp.asarray(C0)
-        t_eval_j = jnp.asarray(t_eval)
-        t_end = float(np.asarray(t_eval)[-1])
+        t_eval_j = jnp.asarray(t_eval) * factor
+        t_end = float(t_eval_j[-1])
         curves = []
         first_error = None
         for p in draws:
