@@ -18,6 +18,7 @@ from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
     stack_scalars,
+    untransformed_values,
 )
 from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.coords import (
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 # --- Laplace covariance -----------------------------------------------
 
 
-def _laplace_covariance(H, ridge: float):
+def _laplace_covariance(H, ridge: float, values=None):
     """Laplace covariance and marginal std devs from an unconstrained-space Hessian.
 
     Symmetrize ``H`` and invert it in full: every direction with information
@@ -57,10 +58,10 @@ def _laplace_covariance(H, ridge: float):
     (a rate constant of 1 and one of 1e9 under ``transform: none``) are not
     mistaken for a null direction, and the test does not depend on the
     Hessian's absolute scale either. Each null direction is then mapped back
-    to the fitted coordinates, where a parameter's loading on it decides
-    whether it is involved, and the covariance is the inverse on the
-    complement of the null directions there (see
-    :func:`aquakin.integrate._linalg._null_inverse`).
+    to the fitted coordinates, an untransformed one relative to its value,
+    where a parameter's loading on it decides whether it is involved, and the
+    covariance is the inverse on the complement of the null directions there
+    (see :func:`aquakin.integrate._linalg._null_inverse`).
 
     This one covariance backs ``calibrate``'s ``posterior_cov`` /
     ``params_named_std`` and :meth:`CalibrationResult.posterior_draws`, so the
@@ -73,6 +74,9 @@ def _laplace_covariance(H, ridge: float):
     ridge : float
         Ridge relative to each parameter's own curvature: the inverse is of
         ``H + ridge * diag(H)`` (``LaplaceConfig.ridge``).
+    values : array-like, shape (d,), optional
+        :func:`~aquakin.integrate._transforms.untransformed_values` of the
+        coordinates; ``None`` compares them as they are.
 
     Returns
     -------
@@ -86,7 +90,7 @@ def _laplace_covariance(H, ridge: float):
     H = np.asarray(H, dtype=float)
     # A non-finite Hessian is replaced by zeros, which have no positive
     # eigenvalue, so both failures take the one error below.
-    cov, std, w = _null_inverse(np.where(np.all(np.isfinite(H)), H, 0.0), ridge)
+    cov, std, w = _null_inverse(np.where(np.all(np.isfinite(H)), H, 0.0), ridge, values=values)
     if not float(w[-1]) > 0.0:
         raise ValueError(
             "Laplace Hessian is not finite / positive-definite; cannot form a "
@@ -363,11 +367,15 @@ def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_al
     """
     n_observed = np.asarray(problem.n_obs_per_output, dtype=float)
     if H is not None and _one_output_alone(problem):
-        info = noise.one_output(float(n_observed[0]), H, fixed_all, n_reported)
+        info = noise.one_output(
+            float(n_observed[0]), H, fixed_all, n_reported, _fitted_values(problem, theta)
+        )
         return info.total(), info
     J = _residual_jacobian(problem, fm, cfg, theta)
     rows = noise.residual_outputs(problem, J.shape[0])
-    info, before = noise.several_outputs(n_observed, J, rows, sigma_hat, fixed_all, n_reported)
+    info, before = noise.several_outputs(
+        n_observed, J, rows, sigma_hat, fixed_all, n_reported, _fitted_values(problem, theta)
+    )
     if cfg.laplace_method == "gauss_newton":
         return info.total(), info
     # The finite-difference Hessian has no part per output. Rescale each
@@ -377,6 +385,14 @@ def _correct_for_estimated_noise(problem, fm, cfg, theta, H, sigma_hat, fixed_al
         shrink = np.sqrt(before.variances()[1] / info.variances()[1])
     shrink = np.where(info.fixed | np.isnan(shrink), 1.0, shrink)
     return H * np.outer(shrink, shrink), info
+
+
+def _fitted_values(problem: _CalibrationProblem, theta) -> np.ndarray:
+    """:func:`untransformed_values` of every fitted coordinate in ``theta``
+    (rates, then the pools, which are fitted in log space)."""
+    return untransformed_values(
+        np.asarray(theta), [*problem.transforms, *["positive_log"] * (len(theta) - problem.n_rate)]
+    )
 
 
 def _one_output_alone(problem: _CalibrationProblem) -> bool:
@@ -483,10 +499,11 @@ def _gauss_newton_hessian(problem: _CalibrationProblem, fm, cfg, split, theta, j
     return J.T @ J
 
 
-def _free_covariance(H: np.ndarray, fixed: np.ndarray, ridge: float, info):
+def _free_covariance(H: np.ndarray, fixed: np.ndarray, ridge: float, info, values):
     """``(cov, std)`` over every coordinate of ``H``: its inverse over the ones not
     ``fixed`` on a bound, whose std is ``nan`` and whose variance is zero. All are
-    infinite when no output leaves an estimate of its noise (``info``)."""
+    infinite when no output leaves an estimate of its noise (``info``).
+    ``values`` is as :func:`_laplace_covariance` takes it."""
     n = H.shape[0]
     cov, std = np.zeros((n, n)), np.full(n, np.nan)
     keep = ~fixed
@@ -496,7 +513,7 @@ def _free_covariance(H: np.ndarray, fixed: np.ndarray, ridge: float, info):
     if info is not None and not info.output_dof.any() and not H[on].any():
         std[keep] = np.inf
     else:
-        cov[on], std[keep] = _laplace_covariance(H[on], ridge)
+        cov[on], std[keep] = _laplace_covariance(H[on], ridge, values[keep])
     return cov, std
 
 
@@ -596,7 +613,9 @@ def _laplace_posterior(
     H = 0.5 * (H + H.T)  # symmetrise away asymmetry / FD noise
 
     fixed = fixed_all[:n_h]
-    cov_np, std_np = _free_covariance(np.asarray(H), fixed, cfg.laplace_ridge, info)
+    cov_np, std_np = _free_covariance(
+        np.asarray(H), fixed, cfg.laplace_ridge, info, _fitted_values(problem, theta_at)
+    )
     names = _joint_names(problem) if joint else list(problem.free_params)
     unidentified = [n for n, sd in zip(names, std_np, strict=True) if np.isposinf(sd)]
     if unidentified:

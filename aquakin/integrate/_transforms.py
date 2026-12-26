@@ -22,6 +22,7 @@ DGSM sampling loop. The results are identical to machine precision either way.
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
 
 VALID_TRANSFORMS = ("none", "positive_log", "logit")
 
@@ -55,6 +56,15 @@ def from_unconstrained(u, transform: str, xp=jnp):
     if transform == "logit":
         return 1.0 / (1.0 + xp.exp(-u))
     return u  # none
+
+
+def untransformed_values(values, transforms) -> np.ndarray:
+    """``values`` of the untransformed quantities, ``NaN`` for the transformed
+    ones, whose fitted coordinate is a pure number: what
+    :func:`aquakin.integrate._linalg._null_inverse` compares the coordinates by."""
+    return np.asarray(
+        [float(v) if t == "none" else np.nan for v, t in zip(values, transforms, strict=True)]
+    )
 
 
 def dphysical_dunconstrained(physical, transform: str, xp=jnp):

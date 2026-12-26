@@ -58,12 +58,17 @@ class NoiseInformation:
         The priors' information.
     fixed : np.ndarray of bool, shape (d,)
         Coordinates held on an optimizer bound.
+    values : np.ndarray, shape (d,), optional
+        :func:`~aquakin.integrate._transforms.untransformed_values` of the
+        coordinates, by which a combination the data do not determine is
+        attributed to them as in the reported standard deviations.
     """
 
     output_dof: np.ndarray
     information: np.ndarray
     prior: np.ndarray
     fixed: np.ndarray
+    values: np.ndarray | None = None
 
     def total(self, weights=None) -> np.ndarray:
         """The information of every source, the outputs' times ``weights``."""
@@ -79,7 +84,10 @@ class NoiseInformation:
         keep = ~self.fixed
         if keep.any():
             on = np.ix_(keep, keep)
-            cov[on], std, _w = _null_inverse(self.total(weights)[on])
+            cov[on], std, _w = _null_inverse(
+                self.total(weights)[on],
+                values=None if self.values is None else self.values[keep],
+            )
             var[keep] = std**2
         return cov, var
 
@@ -175,16 +183,18 @@ def residual_outputs(problem: _CalibrationProblem, n_rows: int) -> np.ndarray:
     return np.concatenate([data, np.full(n_rows - data.size, -1)])
 
 
-def _corrected(n_observed, shares, information, prior, fixed) -> NoiseInformation:
+def _corrected(n_observed, shares, information, prior, fixed, values) -> NoiseInformation:
     """The record with each output's information taken from its RMS noise to its
     corrected one, ``(N_j - p_j) / N_j`` of it."""
     dof = np.asarray(n_observed, dtype=float) - shares
     dof = np.where(dof > _NO_DOF, dof, 0.0)
     scale = dof / n_observed
-    return NoiseInformation(dof, information * scale[:, None, None], prior, fixed)
+    return NoiseInformation(dof, information * scale[:, None, None], prior, fixed, values)
 
 
-def one_output(n_observed: float, H: np.ndarray, fixed_all, n_reported: int) -> NoiseInformation:
+def one_output(
+    n_observed: float, H: np.ndarray, fixed_all, n_reported: int, values=None
+) -> NoiseInformation:
     """The correction with one output and no prior, where the whole Hessian is
     that output's information and its share is the number of fitted quantities.
 
@@ -200,17 +210,22 @@ def one_output(n_observed: float, H: np.ndarray, fixed_all, n_reported: int) -> 
         How many of them ``H`` covers. The rest, pools held at their fitted
         values, are not in ``H`` but were fitted to the same data, so they still
         use up degrees of freedom.
+    values : np.ndarray, optional
+        :attr:`NoiseInformation.values` of every fitted coordinate.
     """
     fixed = np.asarray(fixed_all[:n_reported], dtype=bool)
+    values = None if values is None else values[:n_reported]
     used = float(np.sum(~np.asarray(fixed_all, dtype=bool)))
     if not fixed.all():
         _s, w, _V = _scaled_eigh(H[np.ix_(~fixed, ~fixed)])
         used -= float(np.sum(_null_directions(w)))  # a combination the data do not see
-    return _corrected(np.array([n_observed]), np.array([used]), H[None], np.zeros_like(H), fixed)
+    return _corrected(
+        np.array([n_observed]), np.array([used]), H[None], np.zeros_like(H), fixed, values
+    )
 
 
 def several_outputs(
-    n_observed, J: np.ndarray, rows: np.ndarray, sigma_hat, fixed_all, n_reported: int
+    n_observed, J: np.ndarray, rows: np.ndarray, sigma_hat, fixed_all, n_reported: int, values=None
 ) -> tuple[NoiseInformation, NoiseInformation]:
     """The correction from the residual Jacobian, with several outputs or priors.
 
@@ -229,6 +244,8 @@ def several_outputs(
         Which coordinates are on a bound.
     n_reported : int
         How many leading coordinates are reported.
+    values : np.ndarray, optional
+        :attr:`NoiseInformation.values` of every fitted coordinate.
 
     Returns
     -------
@@ -249,5 +266,6 @@ def several_outputs(
     r = slice(n_reported)
     fixed = ~free[r]
     reported = F[:, r, r], P[r, r]
-    before = NoiseInformation(n_observed, *reported, fixed)
-    return _corrected(n_observed, shares, *reported, fixed), before
+    values = None if values is None else values[r]
+    before = NoiseInformation(n_observed, *reported, fixed, values)
+    return _corrected(n_observed, shares, *reported, fixed, values), before

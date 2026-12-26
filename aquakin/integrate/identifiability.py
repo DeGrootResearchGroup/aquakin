@@ -43,13 +43,14 @@ import numpy as np
 from aquakin.integrate._linalg import (
     _NULL_LOADING_TOL,
     _NULL_RTOL,
-    _directions_in_parameter_coordinates,
+    _coordinate_sizes,
     _null_directions,
     _null_inverse,
+    _null_loadings,
     _scaled_eigh,
     _unit_diagonal_scale,
 )
-from aquakin.integrate._transforms import dphysical_dunconstrained
+from aquakin.integrate._transforms import dphysical_dunconstrained, untransformed_values
 from aquakin.integrate.calibration.result import CalibrationResult, warn_unscaled_posterior
 from aquakin.integrate.fisher import FisherInformation
 
@@ -314,7 +315,10 @@ def identifiability(
         Smallest loading on an exactly non-identifiable direction (eigenvalue
         of the unit-diagonal information at or below 1e-10 of the largest,
         the direction mapped back to the matrix's coordinates) that counts as
-        involvement. Such a
+        involvement. An untransformed quantity's loading is taken relative to its
+        value, and a direction that moves one is also read on the unit-diagonal
+        axes, so that the answer does not depend on its unit (a bare matrix without ``values`` is read as it
+        is). Such a
         direction's eigenvector is only determined to about the accuracy of the
         sensitivities, so a quantity the design does determine can show a tiny
         spurious loading on it. Quantities with larger loadings get an infinite
@@ -409,25 +413,30 @@ def identifiability(
             )
         )
 
+    untransformed = None
+    if vals is not None:
+        tr = list(tr) if tr is not None else ["none"] * len(nm)
+        untransformed = untransformed_values([vals[n] for n in nm], tr)
+
     condition_number = None
     if bound == "full":
         J = _reduced_jacobian(np.asarray(source.jacobian, dtype=float))
-        cov, _sd, U, condition_number = _jacobian_inverse(J, null_loading_tol)
+        cov, _sd, null, condition_number = _jacobian_inverse(J, null_loading_tol, untransformed)
     else:
-        # Exactly non-identifiable directions in the matrix's own coordinates,
-        # where involvement is read (as _null_inverse does).
-        U = _directions_in_parameter_coordinates(scale, V[:, _null_directions(w)])
-        cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol)
-    correlation = _correlation(cov, U, null_loading_tol)
+        cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol, values=untransformed)
+        Vn = V[:, _null_directions(w)]
+        size = _coordinate_sizes(untransformed, scale)
+        null = scale, Vn, _null_loadings(scale / size, Vn, null_loading_tol, untransformed)[1]
+    correlation = _correlation(cov, *null)
 
     std = relative_std = None
     if vals is not None:
-        tr = list(tr) if tr is not None else ["none"] * len(nm)
+        assert tr is not None, "set above, with untransformed"
         fixed = np.asarray([n in at_bound for n in nm], dtype=bool)
         if bound == "full":
-            sd = _jacobian_std_holding_fixed(J, fixed, null_loading_tol)
+            sd = _jacobian_std_holding_fixed(J, fixed, null_loading_tol, untransformed)
         else:
-            sd = _std_holding_fixed(F, fixed, null_loading_tol)
+            sd = _std_holding_fixed(F, fixed, null_loading_tol, untransformed)
         dphys = np.asarray(
             [
                 float(dphysical_dunconstrained(vals[n], t, xp=np))
@@ -454,13 +463,19 @@ def identifiability(
     )
 
 
-def _correlation(cov, U, null_loading_tol) -> np.ndarray:
+def _correlation(cov, scale, V, involved) -> np.ndarray:
     """Correlation of ``cov`` (the inverse over the non-null directions) with a
-    variance along each null direction ``U`` (columns, in the parameters'
-    coordinates) that dwarfs every other, so an exactly non-identifiable pair
-    reads as +/-1. Round-off loadings (at or below ``null_loading_tol``) are
-    cleared first, so an uninvolved quantity is not correlated with the pair."""
-    V_null = np.where(np.abs(U) > null_loading_tol, U, 0.0)
+    variance along each null direction that dwarfs every other, so an exactly
+    non-identifiable pair reads as +/-1.
+
+    It is formed on the unit-diagonal axes, where ``V`` holds the directions
+    (columns) and no quantity's unit or size enters: a correlation is the same
+    on any. The loadings of quantities not ``involved`` in a direction
+    (:func:`~aquakin.integrate._linalg._null_loadings`) are cleared first, so
+    such a quantity is not correlated with the pair."""
+    s = np.where(scale > 0.0, scale, 1.0)
+    cov = cov / np.outer(s, s)
+    V_null = np.where(involved, V, 0.0)
     big = max(float(np.max(np.diag(cov))), np.finfo(float).tiny) / _NULL_RTOL
     cov_reg = cov + big * (V_null @ V_null.T)
     sd_reg = np.sqrt(np.diag(cov_reg))
@@ -480,7 +495,7 @@ def _reduced_jacobian(J) -> np.ndarray:
     return np.linalg.qr(J, mode="r") if m > n else J
 
 
-def _jacobian_inverse(J, loading_tol):
+def _jacobian_inverse(J, loading_tol, values=None):
     """Full Cramer-Rao covariance from a noise-scaled Jacobian ``J``.
 
     ``J`` is scaled to unit columns (which no unit of a parameter changes) and
@@ -493,15 +508,17 @@ def _jacobian_inverse(J, loading_tol):
     resolved); a quantity loading on one, in the
     parameters' coordinates, by more than ``loading_tol`` gets an infinite std,
     and the covariance is the inverse on the complement of the null
-    directions, as in :func:`~aquakin.integrate._linalg._null_inverse`.
+    directions, as in :func:`~aquakin.integrate._linalg._null_inverse`, which
+    says what ``values`` are.
 
     Returns
     -------
     cov : np.ndarray, shape (n, n)
     std : np.ndarray, shape (n,)
         ``sqrt(diag(cov))``, ``inf`` for a quantity involved in a null direction.
-    U : np.ndarray, shape (n, k)
-        The null directions in the parameters' coordinates.
+    null : tuple of np.ndarray
+        The scale of the unit-diagonal axes ``(n,)``, the null directions on them
+        ``(n, k)`` and which quantities are involved in each ``(n, k)``.
     condition_number : float
         Of the unit-column Jacobian over its non-null directions (``inf`` when
         it carries no information).
@@ -513,10 +530,13 @@ def _jacobian_inverse(J, loading_tol):
     sig = np.zeros(n)
     sig[: len(sv)] = sv[:n]
     null = sig <= n * np.finfo(float).eps * sig[0]
-    U = _directions_in_parameter_coordinates(s, Vt.T[:, null])
+    size = _coordinate_sizes(values if null.any() else None, s)
+    J = J * size
+    Vn = Vt.T[:, null]
+    U, loads = _null_loadings(s / size, Vn, loading_tol, values)
     if null.all():
-        return np.zeros((n, n)), np.full(n, np.inf), U, float("inf")
-    involved = (np.abs(U) > loading_tol).any(axis=1)
+        return np.zeros((n, n)), np.full(n, np.inf), (s, Vn, loads), float("inf")
+    involved = loads.any(axis=1)
     Q = np.eye(n)
     if null.any():
         left, su, _ = np.linalg.svd(U, full_matrices=True)
@@ -525,22 +545,22 @@ def _jacobian_inverse(J, loading_tol):
     b = 1.0 / np.linalg.norm(B, axis=0)
     _, sb, Wt = np.linalg.svd(B * b, full_matrices=False)
     Qb = Q * b
-    cov = (Qb @ (Wt.T / sb**2)) @ (Qb @ Wt.T).T
+    cov = (Qb @ (Wt.T / sb**2)) @ (Qb @ Wt.T).T * np.outer(size, size)
     std = np.where(involved, np.inf, np.sqrt(np.diag(cov)))
-    return cov, std, U, float(sb[0] / sb[-1])
+    return cov, std, (s, Vn, loads), float(sb[0] / sb[-1])
 
 
-def _jacobian_std_holding_fixed(J, fixed, null_loading_tol) -> np.ndarray:
+def _jacobian_std_holding_fixed(J, fixed, null_loading_tol, values) -> np.ndarray:
     """Full Cramer-Rao std from the Jacobian with the ``fixed`` quantities held
     at their values (their columns dropped), and ``nan`` for the fixed ones."""
     sd = np.full(J.shape[1], np.nan)
     keep = ~fixed
     if keep.any():
-        sd[keep] = _jacobian_inverse(J[:, keep], null_loading_tol)[1]
+        sd[keep] = _jacobian_inverse(J[:, keep], null_loading_tol, values[keep])[1]
     return sd
 
 
-def _std_holding_fixed(F, fixed, null_loading_tol) -> np.ndarray:
+def _std_holding_fixed(F, fixed, null_loading_tol, values) -> np.ndarray:
     """Cramer-Rao std with the ``fixed`` quantities held at their values: the
     full-inverse std of the information over the others (infinite on an
     exactly null direction of that block), and ``nan`` for the fixed ones.
@@ -549,6 +569,8 @@ def _std_holding_fixed(F, fixed, null_loading_tol) -> np.ndarray:
     keep = ~fixed
     if not keep.any():
         return sd
-    _cov, sd_keep, w = _null_inverse(F[np.ix_(keep, keep)], loading_tol=null_loading_tol)
+    _cov, sd_keep, w = _null_inverse(
+        F[np.ix_(keep, keep)], loading_tol=null_loading_tol, values=values[keep]
+    )
     sd[keep] = sd_keep if w[-1] > 0.0 else np.inf
     return sd

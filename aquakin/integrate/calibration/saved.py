@@ -439,6 +439,9 @@ def _write_noise_information(path: Path, result: CalibrationResult, outputs) -> 
 
 
 def _read_noise_information(folder: Path, s: dict, names) -> NoiseInformation:
+    fitted = {
+        n: float(v) if s["transforms"][n] == "none" else np.nan for n, v in s["fitted"].items()
+    }
     dof = s["output_degrees_of_freedom"]
     path = _listed(folder, NOISE_INFORMATION_FILE)
     m, rows, columns = read_matrix(path)
@@ -450,6 +453,7 @@ def _read_noise_information(folder: Path, s: dict, names) -> NoiseInformation:
         information=blocks[:-1],
         prior=blocks[-1],
         fixed=np.asarray([n in s["at_bound"] for n in names], dtype=bool),
+        values=np.asarray([fitted.get(n, np.nan) for n in names]),  # pools: fitted in log space
     )
 
 

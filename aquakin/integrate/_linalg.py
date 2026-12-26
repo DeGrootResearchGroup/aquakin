@@ -113,7 +113,67 @@ def _directions_in_parameter_coordinates(s, V):
     return U / np.linalg.norm(U, axis=0)
 
 
-def _null_inverse(F: np.ndarray, ridge: float = 0.0, loading_tol: float = _NULL_LOADING_TOL):
+def _coordinate_sizes(values, s) -> np.ndarray:
+    """The size of each fitted coordinate, to compare them as pure numbers: 1
+    for a transformed one (``NaN`` in ``values``), which is one already, and
+    ``|value|`` for an untransformed one. A value of exactly 0 has no size; the
+    coordinate's own standard deviation with the others known, ``s``, stands in.
+    Without ``values`` the coordinates are compared as they are: 1 for each."""
+    if values is None:
+        return np.ones(len(s))
+    v = np.abs(np.asarray(values, dtype=float))
+    sizes = np.where(np.isnan(v), 1.0, np.where(v > 0.0, v, s))
+    return np.where(sizes > 0.0, sizes, 1.0)
+
+
+def _null_loadings(s, V, loading_tol: float, values=None):
+    """The null directions and which quantities are involved in each.
+
+    A loading compares how far a direction moves one quantity with how far it
+    moves another, so it means something only between pure numbers. With
+    ``values`` (:func:`_null_inverse`) the coordinates are the fitted ones over
+    their sizes, and a quantity counts as involved in two cases:
+
+    - it loads on the direction there. Seen only as ``k X``, a ``k`` of 1e-3 and
+      an ``X`` of 100 move by the same fraction;
+    - it loads on the direction on the unit-diagonal axes, where a loading is its
+      share of what the data see, and so does an untransformed quantity. Seen
+      only as ``k1 + k2``, a ``k2`` of 1 moves by 1e-4 of itself while a ``k1`` of
+      1e-4 doubles, yet nothing keeps ``k1`` near 1e-4. Where every quantity
+      that moves is fitted in log coordinates only the first case counts: such
+      a ``k2`` holds unless ``k1`` changes by orders of magnitude.
+
+    Parameters
+    ----------
+    s : np.ndarray, shape (n,)
+        :func:`_unit_diagonal_scale` of the matrix, in the coordinates the
+        directions are wanted in.
+    V : np.ndarray, shape (n, m)
+        Null eigenvectors of the unit-diagonal matrix, as columns.
+    loading_tol : float
+        Smallest loading that counts.
+    values : array-like, shape (n,), optional
+        See :func:`_null_inverse`.
+
+    Returns
+    -------
+    U : np.ndarray, shape (n, m)
+        The directions in the coordinates of ``s``.
+    involved : np.ndarray of bool, shape (n, m)
+        Which quantities are involved in each.
+    """
+    U = _directions_in_parameter_coordinates(s, V)
+    involved = np.abs(U) > loading_tol
+    if values is not None:
+        untransformed = ~np.isnan(np.asarray(values, dtype=float))
+        moves = np.abs(V) > loading_tol
+        involved |= moves & (moves & untransformed[:, None]).any(axis=0)
+    return U, involved
+
+
+def _null_inverse(
+    F: np.ndarray, ridge: float = 0.0, loading_tol: float = _NULL_LOADING_TOL, values=None
+):
     """Inverse of an information matrix over its non-null directions.
 
     The null test is taken on the unit-diagonal matrix (:func:`_scaled_eigh`),
@@ -137,6 +197,11 @@ def _null_inverse(F: np.ndarray, ridge: float = 0.0, loading_tol: float = _NULL_
         is ``inv(F + ridge * diag(F))`` when no direction is null.
     loading_tol : float
         Smallest loading on a null direction that counts as involvement.
+    values : array-like, shape (n,), optional
+        The physical value of each untransformed quantity and ``NaN`` for each
+        transformed one, so that involvement (:func:`_null_loadings`) and the
+        complement do not depend on the untransformed ones' units. ``None``
+        compares the coordinates as they are.
 
     Returns
     -------
@@ -153,8 +218,11 @@ def _null_inverse(F: np.ndarray, ridge: float = 0.0, loading_tol: float = _NULL_
     n = F.shape[0]
     s, w, V = _scaled_eigh(F)
     null = _null_directions(w)
-    U = _directions_in_parameter_coordinates(s, V[:, null])
-    involved = (np.abs(U) > loading_tol).any(axis=1)
+    # Without a null direction nothing below depends on the coordinates.
+    size = _coordinate_sizes(values if null.any() else None, s)
+    F, s = F * np.outer(size, size), s / size
+    U, loads = _null_loadings(s, V[:, null], loading_tol, values)
+    involved = loads.any(axis=1)
     if null.all():
         return np.zeros((n, n)), np.full(n, np.inf), w
     # F without its null components, and an orthonormal basis Q of the
@@ -170,5 +238,5 @@ def _null_inverse(F: np.ndarray, ridge: float = 0.0, loading_tol: float = _NULL_
     m = _unit_diagonal_scale(M)
     inner = np.linalg.inv(M * np.outer(m, m) + ridge * np.eye(M.shape[0]))
     Qm = Q * m[None, :]
-    cov = Qm @ inner @ Qm.T
+    cov = (Qm @ inner @ Qm.T) * np.outer(size, size)
     return cov, np.where(involved, np.inf, np.sqrt(np.diag(cov))), w
