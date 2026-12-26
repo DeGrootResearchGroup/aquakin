@@ -535,6 +535,17 @@ fragments:
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
 
+Required before the release (26 December):
+
+- #2142, the speed part: with #2139 a design search takes many times as long (two
+  ordinary cases 23 and 80 times).
+- #2070: the owner wants the fix in 0.7.0. Take it off the limits below when it
+  merges.
+- Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
+  correction to `2052.changed.md` (after #2121).
+- A warning when a plant is solved with a model whose rates are on two clocks
+  (after #2126).
+
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
 #2063, #2066, #2071, #2072, #2073 (item 2, second half), #2079, #2088, #2089
