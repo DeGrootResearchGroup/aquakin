@@ -139,9 +139,9 @@ def test_a_day_and_an_hour_clock_give_the_same_outlets(kind):
 # --- what surrounds a solve -----------------------------------------------------
 
 #: Agreement of a case on two clocks, relative to each figure's largest value:
-#: three decades above the ``rtol`` of ``1e-9`` its solves are given (two for
-#: the activated-sludge plant's ``1e-8``).
-CASE_RTOL = 1e-6
+#: two decades above the ``rtol`` of ``1e-9`` its solves are given (one for the
+#: activated-sludge plant's ``1e-8``).
+CASE_RTOL = 1e-7
 
 
 def _hour_systems(case):

@@ -4,8 +4,10 @@
 A **case** is a function of a :class:`~tests.unit_systems.UnitSystem` that writes
 the problem in it, calls the library, and returns the answers in fixed units
 (days, g/m3, K), by name. The invariance tests run each case on two systems and
-compare. A case names the public calculations it covers, so
-:func:`uncovered` can say which public name has neither a case nor a reason.
+compare. A case names the public calculations it covers; :data:`ELSEWHERE`,
+:data:`REASONS` and :data:`OPEN` say of the other public names which test covers
+them, why none is needed, or which open issue they wait for. A name in none of
+these fails ``test_every_public_calculation_has_a_case_or_a_reason``.
 """
 
 from __future__ import annotations
@@ -39,14 +41,14 @@ from aquakin.plant import (
     SensorSet,
     StreamSeries,
     plant_fisher_information,
-    plant_profile_likelihood,
     plant_rank_sensor_sets,
     storage_report,
+    stream_chart,
 )
 from aquakin.study import read_results, run_study
 from aquakin.utils.unit_convert import conversion_factor
 from tests.model_variants import compiled
-from tests.unit_systems import DAYS, FREE, START, T_RUN, TRUE, UnitSystem
+from tests.unit_systems import DAY, DAYS, FREE, START, T_RUN, TRUE, UnitSystem
 
 
 @dataclass(frozen=True)
@@ -218,8 +220,6 @@ OBSERVED = ["S", "NH"]
 def _data():
     """S and NH of the run at the true rates, with a fixed error: the data of
     every fit, computed once on the problem as written."""
-    from tests.unit_systems import DAY
-
     clean = np.asarray(batch(DAY)["C"])[:, :2]
     return clean + np.random.default_rng(3).normal(size=clean.shape) * SIGMA
 
@@ -509,16 +509,6 @@ def plant_events(s):
     return {"C": sol.state}
 
 
-@case("plant_profile_likelihood", native=True, plant=True, slow=True)
-def plant_profile(s):
-    mu, _b = _names(s)
-    p = plant_profile_likelihood(
-        _tank(s), _data(), s.plant_native(DAYS), _names(s), profile_param=mu,
-        grid=np.asarray([s.rate(v) for v in (1.5, 1.8, 2.1)]), observables=TANK, sigma=np.array(SIGMA),
-        t_span=(0.0, float(s.plant_native(DAYS[-1]))), params=_plant_params(s), y0=jnp.asarray(START))
-    return {"loss": p.loss, "mle": s.per_day_of(p.mle)}
-
-
 def _ranges(s):
     return jnp.asarray([[s.rate(0.8 * v), s.rate(1.2 * v)] for v in TRUE])
 
@@ -720,6 +710,16 @@ def _saved_and_read(s, folder):
     return np.asarray(table["t"]) / float(s.plant_times(1.0)), np.asarray(table["columns"]["r1.SNH"])
 
 
+@case("stream_chart", plant=True)
+def chart(s):
+    """The numbers a chart draws, converted by the units it labels them with."""
+    spec = stream_chart(_sludge_run(s), "effluent", "Q")
+    line = spec.series[0]
+    return {"t": np.asarray(line.x) * conversion_factor(spec.x.unit, "d"),
+            "Q": np.asarray(line.y) * conversion_factor(line.unit, "m3/d"),
+            "axis and hover text agree": spec.y.unit == line.unit}
+
+
 @case("Plant.to_spec", "Plant.from_spec", "Plant.derivative", plant=True, native=True)
 def flowsheet(s):
     p = _sludge(UnitSystem("spec", plant_unit=s.clock))  # a spec names a shipped model
@@ -809,6 +809,38 @@ def study_simulate(s):
             if k.startswith("effluent.")}  # the table holds the feed's too
     cols["Q"] = cols["Q"] * s.plant_per_day
     return {"t": np.asarray(table["t"]) / s.plant_per_day, **cols}
+
+
+@case("run_study (rank)", plant=True, slow=True)
+def study_rank(s):
+    out = _study(s, "rank", kind="rank", free=_names(s), t_obs=s.plant_times(DAYS).tolist(),
+                 parameters=_start(s),
+                 candidates=[{"name": sp, "sigma": v, "observables": [{"stream": "effluent", "channels": [sp]}]}
+                             for sp, v in zip(OBSERVED, SIGMA, strict=True)])
+    rows = [line.split(",") for line in (out / "ranking.csv").read_text(encoding="utf-8").splitlines()]
+    at = rows[0].index("D")
+    # log det F for rates per day.
+    unit = 2.0 * len(FREE) * np.log(s.native_per_day)
+    return {"order": ",".join(r[rows[0].index("candidate")] for r in rows[1:]),
+            "value": [float(r[at]) - unit for r in rows[1:]]}
+
+
+@case("run_study (reactor)", slow=True)
+def study_reactor(s):
+    folder = _project(s) / "studies" / "bench"
+    folder.mkdir()
+    np.savetxt(folder / "run.csv", np.column_stack([s.times(DAYS), _data()]), delimiter=",",
+               header="t,S,NH", comments="")
+    settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": T_RUN}},
+                    experiments=[{"data": "run.csv", "initial": dict(zip(s.model.species, START, strict=True))}],
+                    observed=OBSERVED, free=FREE, sigma=list(SIGMA), laplace=True, use_priors=False,
+                    parameters=dict(zip(FREE, (float(s.rate(1.5)), float(s.rate(0.3))), strict=True)),
+                    **s.in_unit)
+    (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}), encoding="utf-8")
+    assert run_study(folder).state == "fresh"
+    f = _read_yaml(folder / "results" / "fit.yaml")
+    return {"rates": [s.per_day_of(f["fitted"][n]) for n in FREE],
+            "std": [s.per_day_of(f["std"][n]) for n in FREE]}
 
 
 @case("run_study (profile)", plant=True, slow=True)
@@ -924,7 +956,7 @@ REASONS = {
         operational_cost_index_bsm2 stripped_n2o ct_value""",
     "draws; tests/unit/test_plant_charts.py checks its labels": """
         BatchSolution.plot PlantSolution.plot StreamSeries.plot comparison_chart compliance_chart
-        stream_chart study_charts""",
+        study_charts""",
     "manages files of a project, or writes what it is given": """
         cancel_study check_spec check_study copy_study create_study delete_study estimate_results
         freeze_study list_studies load_spec_file load_study new_project plant_choices preview_table
@@ -944,4 +976,5 @@ OPEN = {
     "BiofilmReactor.solve_sensitivity": 1917,
     "BiofilmReactor.steady_state": 1917,
     "CalibrationResult.predictive_band": 1971,
+    "plant_profile_likelihood": 1992,
 }

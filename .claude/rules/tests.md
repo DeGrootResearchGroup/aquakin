@@ -239,7 +239,7 @@ test that only executes the line.
 | Change | Test |
 |---|---|
 | bug fix | a regression test that fails on the old code (the `bug fix test` CI job runs it on the old code when the PR adds a `.fixed.md` or `.fixed.<n>.md` fragment) |
-| new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated |
+| new public function or option | a value test of the behaviour, each error branch by message, an AD test if it is differentiated; a case in `tests/unit_cases.py` (the same answer in another unit system), or a reason there |
 | new AST node / rate function | `tests/unit/test_nodes.py` (value, gradient at the edge of the domain), parser round trip, kernel-vs-scalar equality in `test_vector_kernel.py` |
 | new plant unit | mass balance across the unit, steady state against a hand calculation, spec round trip, catalogue entry |
 | new shipped model | `check_conservation` clean, a validation test against the published data, declared with `@pytest.mark.validates` (`tests/validation_coverage.py`), and an independent right-hand side (form the owner approved on #1739): the paper's matrix, rates and constants transcribed into `tests/published/<model>.py` from the paper *before* reading the YAML, compared by `tests/published_rhs.py`'s `compare` at states with every switch away from 0 and 1, at the paper's temperatures, at the defaults and `scaled`; each deliberate difference named in the `Correspondence`, never a looser tolerance; errors planted in the model file must each fail it; its comparison test declared with `@pytest.mark.verifies` and its scope |
