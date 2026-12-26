@@ -39,7 +39,8 @@ steps. The main causes, and what to do:
   in a study) to keep them.
 - **Fits, profiles and reverse-mode sensitivities of a plant with 50 or more
   states** could be wrong, sometimes with `converged=True` and no warning, when the
-  feed or a pump was constant at first and changed days after the start. 0.6.0 has
+  feed, a pump or the aeration was constant at first and changed days after the
+  start. 0.6.0 has
   this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
 - **MBRs and SBRs without `particulate_species`** now hold back solids: one MBR's
@@ -65,8 +66,9 @@ steps. The main causes, and what to do:
   (`K` or `degC`), and `uv_h2o2` now needs a `pH` condition.
   One with nitrate, N₂, or dissolved hydrogen or methane must declare
   `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong.
-  Its COD, TKN, TN and TP channels are in g/m³ even for species in kg, so data in
-  kg must be converted. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
+  With species in kg and a `composition:` of its own, its COD, TKN, TN and TP
+  channels are now in g/m³, so data in kg must be converted. `adm1` and models that
+  extend it were in g/m³ already. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
   on its suspended-solids species, or its TSS is estimated from the COD.
 - **Your own plant units** must declare `state_layout()` and
   `compartment_volumes()` (see Removed), and be dataclasses or copyable.
@@ -407,8 +409,8 @@ steps. The main causes, and what to do:
 **Gradients**
 
 - The default reverse-mode gradient of a plant with 50 or more states was wrong,
-  without a warning, when the feed or a pump first changed days after the
-  start. ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097))
+  without a warning, when the feed, a pump or the aeration first changed days
+  after the start. ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097))
 - Forward-mode `dynamic_sensitivity` and `dynamic_dgsm` left out what an output
   reads of a parameter directly. The effect of a pump flow or a split on an
   effluent load was wrong, sometimes exactly 0. ([#1905](https://github.com/DeGrootResearchGroup/aquakin/issues/1905))
