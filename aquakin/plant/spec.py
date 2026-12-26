@@ -952,10 +952,9 @@ def _influent_entry(name, added, clock, refs) -> tuple[dict, dict]:
     record = added._aquakin_lab
     if record is None:
         return entry, files
-    if isinstance(added, InfluentSeries) and (
-        # The measurements stand for a composition; a record in time has none.
-        "_series_object" in entry or not made_as_recorded(added, "C")
-    ):
+    states = "C" if isinstance(added, InfluentSeries) else "composition"
+    # The measurements stand for a composition; a record in time has none.
+    if "_series_object" in entry or not made_as_recorded(added, states):
         return entry, files
     lab = {"lab": dict(record.lab), "composition": {}}
     return entry | lab | ({"fractions": dict(record.fractions)} if record.fractions else {}), files

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from aquakin.utils.unit_parse import UNIT_SYMBOLS
+from aquakin.utils.unit_parse import UNIT_SYMBOLS, UNIT_WORDS
 
 _SUPERSCRIPT = str.maketrans(
     {
@@ -32,11 +32,11 @@ _SUPERSCRIPT = str.maketrans(
     }
 )
 
-# The unit symbols that may carry an exponent are the parser's own list, longest
+# The unit symbols and words that may carry an exponent are the parser's own, longest
 # first, so the alternation prefers ``mol`` over ``m``, ``min`` over ``m`` and
 # ``dm`` (decimetre) over ``d`` (day), as :func:`aquakin.utils.unit_parse.parse_units`
 # reads them.
-_SYMBOL_ALTERNATION = "(?:" + "|".join(map(re.escape, UNIT_SYMBOLS)) + ")"
+_SYMBOL_ALTERNATION = "(?:" + "|".join(map(re.escape, [*UNIT_WORDS, *UNIT_SYMBOLS])) + ")"
 
 # A unit symbol at a token boundary -- not preceded by a letter, digit, or
 # underscore, so the ``O2`` inside ``g_O2`` (preceded by ``_``) is never matched

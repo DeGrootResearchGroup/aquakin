@@ -730,6 +730,17 @@ def native_time_factor(model_time_unit, requested_unit) -> float:
     return _TIME_UNIT_SECONDS[requested_unit] / _TIME_UNIT_SECONDS[model_time_unit]
 
 
+def native_units_per_day(time_unit: str | None) -> float:
+    """How many ``time_unit`` there are in a day (24 for hours).
+
+    Dividing a quantity stated per day (a diffusivity in m2/d, a flow in m3/d)
+    by it puts the quantity on ``time_unit``; multiplying a rate per
+    ``time_unit`` by it gives the rate per day. 1 for a model or plant with no
+    time unit, which has no day to convert to.
+    """
+    return 1.0 if time_unit is None else native_time_factor(time_unit, "d")
+
+
 def to_native_time(model_time_unit, requested_unit, t_span, t_eval):
     """Scale ``(t_span, t_eval)`` from ``requested_unit`` into native time.
 
