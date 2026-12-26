@@ -54,7 +54,7 @@ def fit_chart(group: str, channel: str, fit, data=None) -> ChartSpec:
     )
 
 
-def profile_chart(parameter: str, grid, rise, threshold: float) -> ChartSpec:
+def profile_chart(parameter: str, grid, rise, threshold: float | None) -> ChartSpec:
     """A likelihood profile: the rise of the loss from its best over the grid
     of one parameter, with the threshold that bounds its interval.
 
@@ -65,8 +65,9 @@ def profile_chart(parameter: str, grid, rise, threshold: float) -> ChartSpec:
     grid, rise : sequence of float
         The parameter's values and the loss's rise from the best at each (as
         many pairs as the shorter holds).
-    threshold : float
-        The rise that bounds the confidence interval.
+    threshold : float or None
+        The rise that bounds the confidence interval; ``None`` draws none (the data
+        leave no estimate of the noise).
 
     Returns
     -------
@@ -78,7 +79,7 @@ def profile_chart(parameter: str, grid, rise, threshold: float) -> ChartSpec:
         kind="xy",
         title=f"Profile of {parameter}",
         description=f"likelihood profile of {parameter}",
-        references=[Reference(threshold, "threshold")],
+        references=[] if threshold is None else [Reference(threshold, "threshold")],
     )
 
 

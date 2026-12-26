@@ -119,8 +119,10 @@ def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
         ``fitted`` and ``std`` (by parameter name; ``std`` is ``None`` without
         a Laplace posterior), ``loss``, ``converged``, ``message``,
         ``iterations``, ``at_bound``, ``sigma_estimate`` (by output name, or
-        ``None``) and ``degrees_of_freedom`` (of each standard deviation, or
-        ``None``), as plain Python values.
+        ``None``), ``degrees_of_freedom`` (of each standard deviation, or
+        ``None``) and ``interval_95`` (``[low, high]`` by name, or ``None``
+        where :meth:`CalibrationResult.intervals` has none), as plain Python
+        values.
 
     Raises
     ------
@@ -145,6 +147,9 @@ def fit_summary(result: CalibrationResult, outputs: Sequence[str]) -> dict:
         "at_bound": dict(result.at_bound),
         "sigma_estimate": sigma,
         "degrees_of_freedom": _floats(result.degrees_of_freedom),
+        "interval_95": None
+        if result.degrees_of_freedom is None
+        else {n: list(v) for n, v in result.intervals().items()},
     }
 
 
