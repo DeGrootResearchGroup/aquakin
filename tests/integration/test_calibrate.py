@@ -3,6 +3,7 @@
 import sys
 from dataclasses import replace
 
+import diffrax
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -96,6 +97,41 @@ def forward_reactor(simple_model):
 
 
 @pytest.fixture(scope="module")
+def explicit_reactor(simple_model):
+    """``setup``'s reactor on an explicit solver, whose fit compiles in about two
+    thirds of the time, for the tests that count or compare the programs a
+    compiled cache holds: they build several, and the cache does not look at the
+    reactor. The decay is not stiff, so the solver changes no answer."""
+    return aquakin.BatchReactor(
+        simple_model,
+        aquakin.SpatialConditions.uniform(1, T=293.15),
+        settings=aquakin.SolverSettings(
+            integrator=aquakin.IntegratorConfig(solver=diffrax.Tsit5())
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
+def shared_calibrate():
+    """``aquakin.calibrate``, sharing its compiled objectives over the module.
+
+    Most fits here are the same problem from another start, bound or optimizer
+    setting, none of which the compiled objective holds, and compiling it is
+    nearly all a fit costs. The compiled cache is keyed on everything the
+    objective bakes in but the reactor, so there is one per reactor
+    (``test_compiled_cache_rebuilds_on_every_baked_in_change`` checks the key). A
+    test about what a fit compiles, or one that replaces the forward model,
+    calls ``aquakin.calibrate`` itself."""
+    caches = {}  # reactor id -> (the reactor, kept so its id is not reused, its cache)
+
+    def fit(reactor, *args, **kwargs):
+        _, cache = caches.setdefault(id(reactor), (reactor, {}))
+        return aquakin.calibrate(reactor, *args, _sweep_point=_SweepPoint(cache), **kwargs)
+
+    return fit
+
+
+@pytest.fixture(scope="module")
 def band_fit(setup):
     """The NLL + Laplace fit of the clean ``setup`` data (sigma = 0.02), shared
     by the tests that read its posterior. ``CalibrationResult`` methods do not
@@ -117,9 +153,9 @@ def band_fit(setup):
     return reactor, C0, t_obs, obs_clean, result
 
 
-def test_recovers_known_parameter_mse(setup):
+def test_recovers_known_parameter_mse(setup, shared_calibrate):
     reactor, C0, t_obs, obs_clean, true_k = setup
-    result = aquakin.calibrate(
+    result = shared_calibrate(
         reactor,
         C0,
         observations=obs_clean,
@@ -135,7 +171,7 @@ def test_recovers_known_parameter_mse(setup):
     assert result.posterior_cov is None
 
 
-def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup):
+def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup, shared_calibrate):
     """A reactor fit reports every objective evaluation, numbered from one, and a
     Cancelled raised from the progress callable ends it (it is not mistaken for
     a failed start)."""
@@ -149,7 +185,7 @@ def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup):
         optimizer=OptimizerConfig(n_starts=2, max_iter=40),
     )
     seen = []
-    aquakin.calibrate(reactor, C0, progress=seen.append, **kw)
+    shared_calibrate(reactor, C0, progress=seen.append, **kw)
     assert [p.done for p in seen] == list(range(1, len(seen) + 1))
     assert {p.stage for p in seen} == {"fit"} and seen[0].total is None
     assert seen[0].message.startswith("start 1 of 2") and seen[-1].message.startswith("start 2")
@@ -159,7 +195,7 @@ def test_progress_reports_each_evaluation_and_cancel_stops_the_fit(setup):
             raise aquakin.Cancelled()
 
     with pytest.raises(aquakin.Cancelled, match=r"^$"):  # Cancelled carries no message
-        aquakin.calibrate(reactor, C0, progress=stop_at_third, **kw)
+        shared_calibrate(reactor, C0, progress=stop_at_third, **kw)
 
 
 @pytest.fixture(scope="module")
@@ -182,14 +218,14 @@ def ozone_mol_per_litre():
 
 
 @pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
-def test_mse_fit_on_mol_per_litre_data_recovers_the_truth(ozone_mol_per_litre, method):
+def test_mse_fit_on_mol_per_litre_data_recovers_the_truth(ozone_mol_per_litre, method, shared_calibrate):
     """On data of order 1e-6 the mse loss and its gradient lie below SciPy's
     absolute stopping tolerances at any start; the fit used to return the start
     unchanged with converged=True. It must reach the true rates of the
     noise-free data. The tolerance is the optimizer's: its stopping tests are
     1e-6 relative to the starting misfit, far looser than the solver's rtol."""
     reactor, C0, obs, t_obs, free, observed, truth, start = ozone_mol_per_litre
-    result = aquakin.calibrate(
+    result = shared_calibrate(
         reactor,
         C0,
         obs,
@@ -205,12 +241,12 @@ def test_mse_fit_on_mol_per_litre_data_recovers_the_truth(ozone_mol_per_litre, m
         assert result.params_named[name] == pytest.approx(value, rel=1e-3)
 
 
-def test_mse_start_grid_on_mol_per_litre_data_recovers_the_truth(ozone_mol_per_litre):
+def test_mse_start_grid_on_mol_per_litre_data_recovers_the_truth(ozone_mol_per_litre, shared_calibrate):
     """A starts= grid on mol/L data used to return each start unchanged (so the
     best start, not the optimum, was kept); every start must now be fitted."""
     reactor, C0, obs, t_obs, free, observed, truth, start = ozone_mol_per_litre
     k1, k_dec = free
-    result = aquakin.calibrate(
+    result = shared_calibrate(
         reactor,
         C0,
         obs,
@@ -418,7 +454,7 @@ def test_ad_mode_forward_incompatible_with_stable_adjoint(setup):
 # a silently 3600x-compressed time axis.
 
 
-def test_calibrate_time_unit_converts_t_obs(setup):
+def test_calibrate_time_unit_converts_t_obs(setup, shared_calibrate):
     reactor, C0, t_obs, obs_clean, true_k = setup
     common = dict(
         observations=obs_clean,
@@ -428,17 +464,17 @@ def test_calibrate_time_unit_converts_t_obs(setup):
         loss="mse",
         laplace=False,
     )
-    native = aquakin.calibrate(reactor, C0, t_obs=t_obs, **common)
+    native = shared_calibrate(reactor, C0, t_obs=t_obs, **common)
     # Same observations, t_obs expressed in hours -- conversion must reproduce the
     # native-axis fit (the seconds native unit -> hours factor is 3600).
-    in_hours = aquakin.calibrate(reactor, C0, t_obs=t_obs / 3600.0, time_unit="h", **common)
+    in_hours = shared_calibrate(reactor, C0, t_obs=t_obs / 3600.0, time_unit="h", **common)
     assert in_hours.params_named["A_to_B.k"] == pytest.approx(
         native.params_named["A_to_B.k"], rel=1e-6
     )
     assert in_hours.params_named["A_to_B.k"] == pytest.approx(true_k, rel=1e-3)
     # And without time_unit the hour-valued axis is the silent footgun: a
     # different (wrong) optimum, not the native fit.
-    wrong = aquakin.calibrate(reactor, C0, t_obs=t_obs / 3600.0, **common)
+    wrong = shared_calibrate(reactor, C0, t_obs=t_obs / 3600.0, **common)
     assert wrong.params_named["A_to_B.k"] != pytest.approx(
         native.params_named["A_to_B.k"], rel=1e-2
     )
@@ -710,7 +746,7 @@ def test_priorspec_rejects_both_and_neither():
         PriorSpec(mean=1.0, std=-1.0)  # std must be > 0
 
 
-def test_prior_pulls_estimate_toward_prior_mean(setup):
+def test_prior_pulls_estimate_toward_prior_mean(setup, shared_calibrate):
     """A Gaussian prior centred above the data optimum pulls the MAP up; a
     ``priors=`` dict is refused with the ``PriorConfig`` that replaces it."""
     reactor, C0, t_obs, obs_clean, true_k = setup
@@ -723,9 +759,9 @@ def test_prior_pulls_estimate_toward_prior_mean(setup):
         loss="mse",
         laplace=False,
     )
-    no_prior = aquakin.calibrate(reactor, C0, **common)
+    no_prior = shared_calibrate(reactor, C0, **common)
     # Prior mean well above the data-optimal true_k (~0.25), moderately tight.
-    with_prior = aquakin.calibrate(
+    with_prior = shared_calibrate(
         reactor, C0, priors=aquakin.PriorConfig(extra={"A_to_B.k": (2.0, 0.05)}), **common
     )
     k_no = no_prior.params_named["A_to_B.k"]
@@ -736,7 +772,7 @@ def test_prior_pulls_estimate_toward_prior_mean(setup):
     # A dict, the spelling before PriorConfig, is refused naming the PriorConfig
     # to write instead, which is the call above.
     with pytest.raises(TypeError, match=r"pass priors=aquakin\.PriorConfig\(extra="):
-        aquakin.calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
+        shared_calibrate(reactor, C0, priors={"A_to_B.k": (2.0, 0.05)}, **common)
 
 
 def test_a_declared_prior_applies_only_when_asked(decay_with_prior):
@@ -791,7 +827,7 @@ def test_priors_ignored_when_not_free(zero_order_pair):
 # ---------- multistart ----------
 
 
-def test_multistart_reproducible(setup):
+def test_multistart_reproducible(setup, shared_calibrate):
     """Same seed -> identical multistart result (deterministic restarts)."""
     reactor, C0, t_obs, obs_clean, _ = setup
     common = dict(
@@ -804,16 +840,17 @@ def test_multistart_reproducible(setup):
         laplace=False,
         optimizer=OptimizerConfig(n_starts=6, jitter=0.8, seed=3),
     )
-    r1 = aquakin.calibrate(reactor, C0, **common)
+    # The second call compiles its own program, so the fits agree across compiles.
+    r1 = shared_calibrate(reactor, C0, **common)
     r2 = aquakin.calibrate(reactor, C0, **common)
     assert r1.params_named["A_to_B.k"] == r2.params_named["A_to_B.k"]
 
 
-def test_multistart_recovers_from_bad_initial(setup):
+def test_multistart_recovers_from_bad_initial(setup, shared_calibrate):
     """A start far from the truth still recovers k with several restarts."""
     reactor, C0, t_obs, obs_clean, true_k = setup
     bad = reactor.model.default_parameters().at[0].set(40.0)
-    result = aquakin.calibrate(
+    result = shared_calibrate(
         reactor,
         C0,
         observations=obs_clean,
@@ -829,7 +866,7 @@ def test_multistart_recovers_from_bad_initial(setup):
     assert result.params_named["A_to_B.k"] == pytest.approx(true_k, rel=1e-2)
 
 
-def test_multistart_default_is_single_start(setup):
+def test_multistart_default_is_single_start(setup, shared_calibrate):
     """n_starts defaults to 1, reproducing the single-start result exactly."""
     reactor, C0, t_obs, obs_clean, _ = setup
     common = dict(
@@ -841,12 +878,12 @@ def test_multistart_default_is_single_start(setup):
         loss="mse",
         laplace=False,
     )
-    default = aquakin.calibrate(reactor, C0, **common)
-    one = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(n_starts=1), **common)
+    default = shared_calibrate(reactor, C0, **common)
+    one = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(n_starts=1), **common)
     assert default.params_named["A_to_B.k"] == one.params_named["A_to_B.k"]
 
 
-def test_multistart_keeps_best_loss(setup):
+def test_multistart_keeps_best_loss(setup, shared_calibrate):
     """The reported loss is no worse than the unperturbed single start (start 0
     is always included), so multistart never degrades the fit."""
     reactor, C0, t_obs, obs_clean, _ = setup
@@ -859,14 +896,14 @@ def test_multistart_keeps_best_loss(setup):
         loss="mse",
         laplace=False,
     )
-    single = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(n_starts=1), **common)
-    multi = aquakin.calibrate(
+    single = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(n_starts=1), **common)
+    multi = shared_calibrate(
         reactor, C0, optimizer=OptimizerConfig(n_starts=5, jitter=1.0, seed=1), **common
     )
     assert multi.loss <= single.loss + 1e-9
 
 
-def test_a_start_ending_at_nan_does_not_outrank_a_finite_one(setup):
+def test_a_start_ending_at_nan_does_not_outrank_a_finite_one(setup, shared_calibrate):
     """A start list whose first start ends with a NaN loss (here an observation
     function undefined on a band of k around it) returns the best finite
     start, exactly as a fit from that start alone does: nothing compares below
@@ -888,8 +925,8 @@ def test_a_start_ending_at_nan_does_not_outrank_a_finite_one(setup):
         laplace=False,
     )
     good = {"A_to_B.k": 0.2}
-    alone = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(starts=[good]), **kw)
-    both = aquakin.calibrate(
+    alone = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(starts=[good]), **kw)
+    both = shared_calibrate(
         reactor,
         C0,
         optimizer=OptimizerConfig(starts=[{"A_to_B.k": 3.0}, good]),
@@ -900,7 +937,7 @@ def test_a_start_ending_at_nan_does_not_outrank_a_finite_one(setup):
     assert both.params_named["A_to_B.k"] == alone.params_named["A_to_B.k"]
 
 
-def test_param_halfwidth_bounds_the_rate(setup):
+def test_param_halfwidth_bounds_the_rate(setup, shared_calibrate):
     """param_halfwidth box-bounds the rate in log space around the start, so a
     tight halfwidth keeps the fit from reaching a far-away true value, while the
     default (None) lets it reach it."""
@@ -915,10 +952,10 @@ def test_param_halfwidth_bounds_the_rate(setup):
         loss="mse",
         laplace=False,
     )
-    bounded = aquakin.calibrate(
+    bounded = shared_calibrate(
         reactor, C0, optimizer=OptimizerConfig(param_halfwidth=0.2), **common
     )
-    unbounded = aquakin.calibrate(reactor, C0, **common)
+    unbounded = shared_calibrate(reactor, C0, **common)
     kb = bounded.params_named["A_to_B.k"]
     # Within the log-space box around the start, and short of the true value.
     assert abs(np.log(kb) - np.log(k_start)) <= 0.2 + 1e-6
@@ -943,32 +980,27 @@ def _decay_kw(obs_clean, t_obs, **extra):
 
 
 @pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
-def test_start_list_matches_best_of_separate_calls(setup, method):
+def test_start_list_matches_best_of_separate_calls(setup, method, shared_calibrate):
     """A start list keeps the best optimum, the same as running each start in
     its own calibrate call and taking the lowest loss. Starts may be full
     vectors or dicts."""
     reactor, C0, t_obs, obs_clean, true_k = setup
     p0 = reactor.model.default_parameters()
     ks = [0.01, 0.8, 3.0]
-    # The fits differ only in their starts, which the compiled objective takes
-    # as arguments, so they share one compiled program.
-    cache = {}
     separate = [
-        aquakin.calibrate(
+        shared_calibrate(
             reactor,
             C0,
             initial_params=p0.at[0].set(k),
-            _sweep_point=_SweepPoint(cache),
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(method=method)),
         )
         for k in ks
     ]
     best = min(separate, key=lambda r: r.loss)
     starts = [p0.at[0].set(ks[0]), {"A_to_B.k": ks[1]}, {"A_to_B.k": ks[2]}]
-    listed = aquakin.calibrate(
+    listed = shared_calibrate(
         reactor,
         C0,
-        _sweep_point=_SweepPoint(cache),
         **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(method=method, starts=starts)),
     )
     assert listed.loss == pytest.approx(best.loss, rel=1e-6, abs=1e-14)
@@ -1006,12 +1038,13 @@ def test_start_list_compiles_once(setup):
     assert many == one
 
 
-def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup):
+def test_compiled_cache_shared_across_datasets_does_not_mis_hit(setup, explicit_reactor):
     """A compiled cache shared by fits on different data rebuilds the
     objective instead of reusing the one compiled for the first data (which
     used to return the first data's optimum). Fits that differ only in the
     starting parameters still share the compiled program."""
-    reactor, C0, t_obs, _obs, _ = setup
+    _, C0, t_obs, _obs, _ = setup
+    reactor = explicit_reactor
     model = reactor.model
 
     def data(k):
@@ -1086,21 +1119,19 @@ def test_start_list_validation_edge_cases(setup):
         )
 
 
-def test_single_start_list_matches_initial_params(setup):
+def test_single_start_list_matches_initial_params(setup, shared_calibrate):
     """A one-entry list is the same fit as passing that start as
     initial_params, whether it is given as a dict, a full vector, a tuple or a
     2-D array of vectors."""
     reactor, C0, t_obs, obs_clean, _ = setup
     p = reactor.model.default_parameters().at[0].set(0.8)
-    cache = {}  # the fits differ only in how the start is given: one program
-    ref = aquakin.calibrate(
-        reactor, C0, initial_params=p, _sweep_point=_SweepPoint(cache), **_decay_kw(obs_clean, t_obs)
+    ref = shared_calibrate(
+        reactor, C0, initial_params=p, **_decay_kw(obs_clean, t_obs)
     )
     for starts in ([{"A_to_B.k": 0.8}], (p,), np.asarray(p)[None, :]):
-        r = aquakin.calibrate(
+        r = shared_calibrate(
             reactor,
             C0,
-            _sweep_point=_SweepPoint(cache),
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(starts=starts)),
         )
         assert r.loss == pytest.approx(ref.loss, rel=1e-12, abs=1e-18)
@@ -1138,7 +1169,7 @@ def test_start_list_reproducible_order_and_duplicates(setup):
     assert fit(starts[:1] * 3).params_named == one.params_named
 
 
-def test_start_list_without_bounds(setup):
+def test_start_list_without_bounds(setup, shared_calibrate):
     """With the declared bounds switched off the optimiser is unbounded, and a
     start list still runs every start as given (a start far outside the old
     bounds is not moved) and keeps the best."""
@@ -1147,7 +1178,7 @@ def test_start_list_without_bounds(setup):
     reactor, C0, t_obs, obs_clean, true_k = setup
     with _w.catch_warnings():
         _w.simplefilter("error", RuntimeWarning)  # nothing is moved or at a bound
-        r = aquakin.calibrate(
+        r = shared_calibrate(
             reactor,
             C0,
             **_decay_kw(
@@ -1162,7 +1193,7 @@ def test_start_list_without_bounds(setup):
 
 
 @pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
-def test_start_list_outside_bounds_moved_inside(setup, method):
+def test_start_list_outside_bounds_moved_inside(setup, method, shared_calibrate):
     """A start outside the declared bounds (k in [1e-3, 10]) is moved to the
     nearest bound with the same warning initial_params gets, once per such
     start, and the fit still recovers the truth."""
@@ -1172,7 +1203,7 @@ def test_start_list_outside_bounds_moved_inside(setup, method):
     starts = [{"A_to_B.k": 50.0}, {"A_to_B.k": 0.3}, {"A_to_B.k": 1e-5}]
     with _w.catch_warnings(record=True) as caught:
         _w.simplefilter("always")
-        r = aquakin.calibrate(
+        r = shared_calibrate(
             reactor,
             C0,
             **_decay_kw(obs_clean, t_obs, optimizer=OptimizerConfig(method=method, starts=starts)),
@@ -1203,12 +1234,13 @@ def test_start_list_with_free_ic(setup):
     assert r.ic_named[0]["A"] == pytest.approx(1.0, rel=1e-3)
 
 
-def test_compiled_cache_rebuilds_on_every_baked_in_change(setup):
+def test_compiled_cache_rebuilds_on_every_baked_in_change(setup, explicit_reactor):
     """A shared cache compiles a fresh program for each change the objective
     bakes in (same-shape t_obs values, sigma, transform, observed species) and
     gives the same answer as a fit with its own cache; a repeat of identical
     inputs, rebuilt from fresh arrays, compiles nothing."""
-    reactor, C0, t_obs, obs_clean, _ = setup
+    _, C0, t_obs, obs_clean, _ = setup
+    reactor = explicit_reactor
     base = dict(
         observations=obs_clean,
         t_obs=t_obs,
@@ -1298,71 +1330,66 @@ def bounded_setup(tmp_path_factory):
 
 
 @pytest.mark.parametrize("method", ["lbfgsb", "gauss_newton"])
-def test_declared_bound_stops_the_fit(bounded_setup, method):
+def test_declared_bound_stops_the_fit(bounded_setup, method, shared_calibrate):
     """The optimum (k = 0.25) lies beyond the declared upper bound 0.2, so the
     fit stops on the bound, from every start of a multistart and from separate
     calls with different starting values: the bound is absolute and does not
     move with the start."""
     reactor, C0, common = bounded_setup
     model = reactor.model
-    # The bounds and starts are not baked into the compiled objective, so every
-    # fit here shares one compiled program.
-    cache = {}
-    multi = aquakin.calibrate(
+    multi = shared_calibrate(
         reactor,
         C0,
         optimizer=OptimizerConfig(method=method, n_starts=5, jitter=1.0, seed=0),
-        _sweep_point=_SweepPoint(cache),
         **common,
     )
     assert multi.params_named["A_to_B.k"] == pytest.approx(0.2, rel=1e-6)
     for k_start in (0.01, 0.05, 0.19):
-        r = aquakin.calibrate(
+        r = shared_calibrate(
             reactor,
             C0,
             initial_params=model.default_parameters().at[0].set(k_start),
             optimizer=OptimizerConfig(method=method),
-            _sweep_point=_SweepPoint(cache),
             **common,
         )
         assert r.params_named["A_to_B.k"] == pytest.approx(0.2, rel=1e-6)
 
 
-def test_use_model_bounds_false_restores_unbounded_fit(bounded_setup):
+def test_use_model_bounds_false_restores_unbounded_fit(bounded_setup, shared_calibrate):
     reactor, C0, common = bounded_setup
-    r = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(use_model_bounds=False), **common)
+    r = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(use_model_bounds=False), **common)
     assert r.params_named["A_to_B.k"] == pytest.approx(0.25, rel=1e-3)
 
 
-def test_explicit_bounds_override_declared_bounds(bounded_setup):
+def test_explicit_bounds_override_declared_bounds(bounded_setup, shared_calibrate):
     """An explicit bound replaces the declared one: a tighter upper bound stops
     the fit there, and an open upper side lets it reach the true value."""
     reactor, C0, common = bounded_setup
-    tight = aquakin.calibrate(
+    tight = shared_calibrate(
         reactor, C0, optimizer=OptimizerConfig(bounds={"A_to_B.k": (0.01, 0.15)}), **common
     )
     assert tight.params_named["A_to_B.k"] == pytest.approx(0.15, rel=1e-6)
-    loose = aquakin.calibrate(
+    loose = shared_calibrate(
         reactor, C0, optimizer=OptimizerConfig(bounds={"A_to_B.k": (0.01, None)}), **common
     )
     assert loose.params_named["A_to_B.k"] == pytest.approx(0.25, rel=1e-3)
 
 
-def test_halfwidth_is_intersected_with_declared_bounds(bounded_setup):
+def test_halfwidth_is_intersected_with_declared_bounds(bounded_setup, shared_calibrate):
     """A wide halfwidth box does not loosen the declared bound."""
     reactor, C0, common = bounded_setup
-    r = aquakin.calibrate(
+    r = shared_calibrate(
         reactor, C0, optimizer=OptimizerConfig(param_halfwidth=float(np.log(100.0))), **common
     )
     assert r.params_named["A_to_B.k"] == pytest.approx(0.2, rel=1e-6)
 
 
-def test_start_outside_bounds_is_moved_inside_with_warning(bounded_setup):
+def test_start_outside_bounds_is_moved_inside_with_warning(bounded_setup, shared_calibrate):
     reactor, C0, common = bounded_setup
     p0 = reactor.model.default_parameters().at[0].set(5.0)
     for method in ("lbfgsb", "gauss_newton"):
         with pytest.warns(RuntimeWarning, match=r"starting value of \['A_to_B.k'\]"):
-            r = aquakin.calibrate(
+            r = shared_calibrate(
                 reactor,
                 C0,
                 initial_params=p0,
@@ -1440,10 +1467,10 @@ def test_at_bound_is_flagged_and_std_is_nan(bounded_setup):
         assert np.isnan(rep.std["A_to_B.k"])
 
 
-def test_at_bound_without_laplace_still_flags(bounded_setup):
+def test_at_bound_without_laplace_still_flags(bounded_setup, shared_calibrate):
     reactor, C0, common = bounded_setup
     with pytest.warns(RuntimeWarning, match="not valid for them"):
-        r = aquakin.calibrate(reactor, C0, **common)
+        r = shared_calibrate(reactor, C0, **common)
     assert r.at_bound == {"A_to_B.k": "upper"}
     assert r.params_named_std is None
 
@@ -1565,7 +1592,7 @@ def test_free_ic_pool_on_its_bound_is_flagged(setup):
     assert np.isfinite(r.params_named_std["A_to_B.k"])
 
 
-def test_jitter_schedule_reproducible(setup):
+def test_jitter_schedule_reproducible(setup, shared_calibrate):
     """Cyclic jitter_schedule with a fixed seed is reproducible."""
     reactor, C0, t_obs, obs_clean, _ = setup
     common = dict(
@@ -1578,7 +1605,8 @@ def test_jitter_schedule_reproducible(setup):
         laplace=False,
         optimizer=OptimizerConfig(n_starts=4, jitter_schedule=(0.3, 0.5, 0.8), seed=2),
     )
-    r1 = aquakin.calibrate(reactor, C0, **common)
+    # The second call compiles its own program, so the fits agree across compiles.
+    r1 = shared_calibrate(reactor, C0, **common)
     r2 = aquakin.calibrate(reactor, C0, **common)
     assert r1.params_named["A_to_B.k"] == r2.params_named["A_to_B.k"]
 
@@ -1945,9 +1973,9 @@ def test_band_and_std_share_the_truncation(band_fit):
 # ---------- Gauss-Newton optimiser ----------
 
 
-def test_gauss_newton_recovers_known_parameter(setup):
+def test_gauss_newton_recovers_known_parameter(setup, shared_calibrate):
     reactor, C0, t_obs, obs_clean, true_k = setup
-    result = aquakin.calibrate(
+    result = shared_calibrate(
         reactor,
         C0,
         observations=obs_clean,
@@ -1965,7 +1993,7 @@ def test_gauss_newton_recovers_known_parameter(setup):
     assert isinstance(result.n_iter, int) and result.n_iter >= 1
 
 
-def test_gauss_newton_matches_lbfgsb_on_easy_fit(setup):
+def test_gauss_newton_matches_lbfgsb_on_easy_fit(setup, shared_calibrate):
     """On a convex (single-minimum) fit both optimisers reach the same optimum."""
     reactor, C0, t_obs, obs_clean, _ = setup
     common = dict(
@@ -1977,12 +2005,12 @@ def test_gauss_newton_matches_lbfgsb_on_easy_fit(setup):
         loss="mse",
         laplace=False,
     )
-    lb = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(), **common)
-    gn = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(method="gauss_newton"), **common)
+    lb = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(), **common)
+    gn = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(method="gauss_newton"), **common)
     assert gn.params_named["A_to_B.k"] == pytest.approx(lb.params_named["A_to_B.k"], rel=1e-3)
 
 
-def test_nll_loss_is_comparable_across_optimizers(setup):
+def test_nll_loss_is_comparable_across_optimizers(setup, shared_calibrate):
     """CalibrationResult.loss must be the same scalar objective regardless of
     optimizer. The Gauss-Newton path minimises 0.5*||residual||^2, which for
     loss='nll' drops the sum(log(sigma)) normaliser the L-BFGS-B objective
@@ -1999,8 +2027,8 @@ def test_nll_loss_is_comparable_across_optimizers(setup):
         sigma=sigma,
         laplace=False,
     )
-    lb = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(), **common)
-    gn = aquakin.calibrate(reactor, C0, optimizer=OptimizerConfig(method="gauss_newton"), **common)
+    lb = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(), **common)
+    gn = shared_calibrate(reactor, C0, optimizer=OptimizerConfig(method="gauss_newton"), **common)
     # Same optimum -> same reported objective (the full NLL, not 0.5||r||^2).
     assert gn.loss == pytest.approx(lb.loss, rel=1e-4)
     # And it is the full NLL: well above the GN 0.5||r||^2, which here is ~0
