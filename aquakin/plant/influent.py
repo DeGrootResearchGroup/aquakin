@@ -36,6 +36,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.plant._constants import fill_unnamed_solids_state
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
@@ -453,7 +454,11 @@ class InfluentSeries:
         Q_arr = jnp.full((2,), float(Q))
         C_arr = jnp.tile(C, (2, 1))
         T_arr = None if T is None else jnp.full((2,), float(T))
-        return cls(t=t, Q=Q_arr, C=C_arr, model=model, T=T_arr, units=units)
+        series = cls(t=t, Q=Q_arr, C=C_arr, model=model, T=T_arr, units=units)
+        if base == "zero":
+            named = {**(overrides or {}), **species}
+            series.C = fill_unnamed_solids_state(model, named, series.C)
+        return series
 
     def flow_varies(self) -> bool:
         """Whether the flow differs between samples. A traced flow cannot be
@@ -723,7 +728,7 @@ def read_influent_table(path: str | Path, model: CompiledModel) -> InfluentSerie
     series = InfluentSeries(
         t=jnp.asarray(data[:, pos["t"]]),
         Q=jnp.asarray(data[:, pos["Q"]]),
-        C=jnp.asarray(C),
+        C=jnp.asarray(fill_unnamed_solids_state(model, header, C)),
         model=model,
         T=jnp.asarray(data[:, pos["T"]]) if "T" in pos else None,
     )

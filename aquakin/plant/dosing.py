@@ -95,7 +95,10 @@ class Reagent:
             A reagent whose composition contains only the named species (every
             other species is 0).
         """
+        from aquakin.plant._constants import fill_unnamed_solids_state
+
         comp = model.concentrations(overrides, base="zero", **species)
+        comp = fill_unnamed_solids_state(model, {**(overrides or {}), **species}, comp)
         return cls(model=model, composition=comp, label=label)
 
 

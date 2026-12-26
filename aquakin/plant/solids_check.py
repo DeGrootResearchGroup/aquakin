@@ -34,7 +34,6 @@ from aquakin.plant._constants import (
     grams_per_m3_factors,
     lumped_tss_state,
     lumped_tss_weights,
-    model_tss_grams,
     tss_weights,
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
@@ -83,7 +82,7 @@ def left_out_particulates(model: CompiledModel) -> tuple[str, ...]:
     tuple of str
     """
     try:
-        weights = tss_weights(model)
+        weights = lumped_tss_weights(model) if model.lumped_tss else tss_weights(model)
     except ValueError:  # no TSS, or weights the stoichiometry does not fix
         return ()
     state = lumped_tss_state(model)
@@ -254,7 +253,8 @@ def _two_readings_note(model: CompiledModel, places) -> list[str]:
     for place, C in places:
         held = float(C[model.species_index[state]]) * factor
         try:
-            counted = float(model_tss_grams(C, model))
+            parts = lumped_tss_weights(model)
+            counted = factor * sum(w * float(C[model.species_index[s]]) for s, w in parts.items())
         except ValueError:  # the sludge figures, which need the weights, are refused as well
             return []
         larger = max(abs(held), abs(counted))

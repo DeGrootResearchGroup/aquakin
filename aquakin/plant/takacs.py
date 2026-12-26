@@ -64,6 +64,7 @@ from aquakin.plant._constants import (
     check_positive,
     grams_per_m3_factors,
     species_indices,
+    tss_weights,
 )
 from aquakin.plant._flow_split import (
     split_controlled_flows,
@@ -298,7 +299,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     init_feed_tss: float | None = None
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
-    tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
+    tss_factors: dict[str, float] | None = None
     tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
@@ -347,6 +348,8 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             self.particulate_species,
             what=f"TakacsClarifier '{self.name}': particulate species",
         )
+        if self.tss_factors is None:
+            self._own_tss_factors()
         self._part_tss_factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
         self._unconverted_tss: list = []
         if self.settling_params == _BSM1_TAKACS_DEFAULTS and not self.tss_factors_per_model_unit:
@@ -373,6 +376,14 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             i for i in range(self.model.n_species) if i not in self._part_indices
         ]
         self._n_sol = len(self._soluble_indices)
+
+    def _own_tss_factors(self) -> None:
+        """The model's own TSS, for a settler given no factors."""
+        try:
+            weights = tss_weights(self.model)
+        except ValueError:  # a model with no TSS: every listed solid counts alike
+            weights = dict.fromkeys(self.particulate_species, 1.0)
+        self.tss_factors = {s: weights.get(s, 0.0) for s in self.particulate_species}
 
     def _equal_solids_per_tss(self) -> np.ndarray:
         """Per-species concentration share per unit TSS when defaults hold no solids."""

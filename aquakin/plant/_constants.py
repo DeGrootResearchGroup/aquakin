@@ -23,7 +23,7 @@ import jax.numpy as jnp
 from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
-from aquakin.utils.unit_convert import cod_per_unit
+from aquakin.utils.unit_convert import cod_per_unit, states_currency
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -164,12 +164,9 @@ def lumped_tss_settler_factors(model: CompiledModel, params=None) -> dict[str, f
     :class:`~aquakin.plant.takacs.TakacsClarifier` given these factors takes
     ``tss_factors_per_model_unit=True`` and applies no conversion of its own.
     """
-    weights = lumped_tss_weights(model, params=params)
     tss = _declared_tss_state(model)
     (tss_factor,), _ = grams_per_m3_factors(model, [tss])
-    if tss_factor == 1.0:
-        return weights
-    return {sp: w * tss_factor for sp, w in weights.items()}
+    return {s: (tss_factor if s == tss else 0.0) for s in particulate_species(model)}
 
 
 def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict[str, float]:
@@ -197,6 +194,36 @@ def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict
     out = dict(composition)
     out.setdefault(tss, sum(w * composition.get(s, 0.0) for s, w in weights.items()))
     return out
+
+
+def fill_solids_state(model: CompiledModel, C):
+    """``C``, ``(..., n_species)``, with the solids state set from its particulates."""
+    import jax
+    import numpy as np
+
+    with jax.ensure_compile_time_eval():
+        weights = lumped_tss_weights(model)
+    w = np.asarray([weights.get(s, 0.0) for s in model.species])
+    C = jnp.asarray(C)
+    return C.at[..., model.species_index[_declared_tss_state(model)]].set(C @ w)
+
+
+def fill_unnamed_solids_state(model: CompiledModel, named, C):
+    """:func:`fill_solids_state` when ``named`` holds a particulate and not the
+    state; ``C`` itself otherwise, or where the weights are not determined."""
+    state = lumped_tss_state(model)
+    if state is None or state in named or not set(particulate_species(model)) & set(named):
+        return C
+    try:
+        filled = fill_solids_state(model, C)
+    except ValueError:
+        return C
+    import os
+
+    if os.environ.get("FILL_LOG"):
+        with open(os.environ["FILL_LOG"], "a") as f:
+            f.write(f"{os.environ.get('PYTEST_CURRENT_TEST', '?')}\t{model.name}\n")
+    return filled
 
 
 def solids_species(model: CompiledModel) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -323,9 +350,24 @@ def tss_weights(model: CompiledModel) -> dict[str, float]:
         or if its TSS state's weights are not determined
         (:func:`lumped_tss_weights`).
     """
-    if lumped_tss_state(model) is not None:
-        return lumped_tss_weights(model)
-    return dict.fromkeys(_cod_tss_species(model), ASM1_TSS_FACTOR)
+    state = lumped_tss_state(model)
+    if state is not None:
+        return {state: 1.0}
+    weights = dict.fromkeys(_cod_tss_species(model), ASM1_TSS_FACTOR)
+    counted = {s: 1.0 for s in _tss_unit_species(model) if s not in weights}
+    if not counted:
+        return weights
+    weights |= counted
+    return {s: weights[s] for s in model.species if s in weights}
+
+
+def _tss_unit_species(model: CompiledModel) -> tuple[str, ...]:
+    """The particulates of ``model`` declared as suspended solids (g TSS/m3)."""
+    return tuple(
+        s
+        for s in particulate_species(model)
+        if states_currency(model.species_units.get(s, ""), "TSS")
+    )
 
 
 def model_tss(C, model: CompiledModel) -> jnp.ndarray:
@@ -348,7 +390,7 @@ def model_tss(C, model: CompiledModel) -> jnp.ndarray:
     ValueError
         As :func:`tss_weights`.
     """
-    if lumped_tss_state(model) is None:
+    if lumped_tss_state(model) is None and not _tss_unit_species(model):
         # One factor for every TSS species, applied to their sum: the Copp
         # (2002) expression's evaluation order, so BSM1 / BSM2 stay bit-identical.
         idx = jnp.asarray([model.species_index[s] for s in _cod_tss_species(model)])
