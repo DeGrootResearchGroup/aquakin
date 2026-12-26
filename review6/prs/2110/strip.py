@@ -10,6 +10,6 @@ def run(tag,m,sp,**feed):
     print(tag,"GOT",ev.oxygen,"RIGHT",round(np.trapezoid(60*(8-np.asarray(s.C_named("a","SO"))),t),3),[n for n in ev.notes if "oxygen t" in n])
 run("ammonia stripped",a1,"SNH")
 for u in ("g/m3","mol/m3","gCH4/m3"):
-    f=f"{d}/{u[:2]}.yaml"; open(f,"w").write(f'model: {{name: g, extends: asm1}}\nspecies:\n  - {{name: SG, units: "{u}", default_concentration: 0.0, phase: soluble, description: a gas, composition: {{}}}}\n')
+    f=f"{d}/{len(u)}.yaml"; open(f,"w").write(f'model: {{name: g, extends: asm1}}\nspecies:\n  - {{name: SG, units: "{u}", default_concentration: 0.0, phase: soluble, description: a gas, composition: {{}}}}\n')
     try: run("gas in "+u,aquakin.load_model_from_file(f),"SG",SG=20.)
     except Exception as e: print(u,type(e).__name__,str(e)[:300])
