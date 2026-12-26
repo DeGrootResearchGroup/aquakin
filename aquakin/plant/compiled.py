@@ -52,6 +52,7 @@ from aquakin.plant.flow_setpoint import parameter_owners
 from aquakin.plant.recycle import RecycleResolver
 from aquakin.plant.solve_cache import SolveCache, adopt_replaced_influents, plant_inputs
 from aquakin.plant.solved_plant import copy_plant, deep_copy_unit
+from aquakin.plant.unit_group import refuse_lost_group_edits
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -90,6 +91,7 @@ def compile_plant(self: Plant) -> CompiledPlant:
     >>> sol = compiled.solve(t_span=(0.0, 10.0))  # doctest: +SKIP
     """
     adopt_replaced_influents(self)
+    refuse_lost_group_edits(self)  # its copy of a group has no tie to the caller's
     self._build_state_layout()  # settles the controllers and the clock's defaults
     inputs = plant_inputs(self)
     held = self._compiled
@@ -153,6 +155,7 @@ class CompiledPlant:
         self._unit_order = tuple(work._unit_order)
         self._unit_groups = _layout.ReadOnlyMapping(work._unit_groups)
         self._derived_units = frozenset(work._derived_units)
+        self._derived_settings = _layout.ReadOnlyMapping(work._derived_settings)
         self._influents_added = _layout.ReadOnlyMapping(work._influents_added)
         self._influents_put = _layout.ReadOnlyMapping(work._influents_put)
         self._topology = work._topology

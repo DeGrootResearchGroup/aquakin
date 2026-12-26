@@ -37,12 +37,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.hints import did_you_mean
+from aquakin.core.jumps import jump_constants
 from aquakin.core.lexer import Token, located, prefixed
 from aquakin.core.time_expr import (
     RESERVED,
     ClosureParser,
     affine_steps,
     check_constant_names,
+    held_parse,
     read,
     step_switch_times,
 )
@@ -164,6 +166,15 @@ class ControlLaw:
     #: The named constants a ``step`` argument reads, of the clock or of a
     #: measurement: those that set when the law switches.
     step_constants: frozenset[str] = frozenset()
+    #: Those a ``floor`` or ``mod`` call reads, where the law jumps when the call
+    #: does (:func:`~aquakin.core.jumps.jump_constants`).
+    jump_constants: frozenset[str] = frozenset()
+
+    @property
+    def switch_constants(self) -> frozenset[str]:
+        """The named constants the law has no right derivative by: those that set
+        when a ``step`` switches, or where the law jumps."""
+        return self.step_constants | self.jump_constants
 
     @property
     def reads_stream(self) -> bool:
@@ -304,7 +315,8 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         error=ControlLawError,
     )
     try:
-        parser = _LawParser(text, constants, model.species_index if model is not None else {})
+        species = model.species_index if model is not None else {}
+        parser = _LawParser(text, constants, species)
         fn = parser.parse()
     except ControlLawError as exc:
         raise prefixed(exc, what) from None
@@ -328,6 +340,17 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         dict(constants),
         steps,
         frozenset(parser.step_constants),
+        jump_constants(
+            parser.jump_calls,
+            lambda *held: held_parse(_LawParser(text, constants, species), held),
+            lambda draws: _Inputs(
+                draws.times(),
+                [draws.around() for _ in species],
+                [draws.around() for _ in parser.channels],
+                {name: draws.around() for name in parser.signals},
+                {name: draws.around(v) for name, v in constants.items()},
+            ),
+        ),
     )
 
 

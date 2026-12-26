@@ -34,6 +34,7 @@ import jax
 import numpy as np
 
 from aquakin.plant._constants import per_day
+from aquakin.plant.derived import settings, snapshot
 from aquakin.plant.units import PlantTimeUnitAware
 
 #: The field metadata key: ``(value per day, power of time in its unit)``.
@@ -162,6 +163,34 @@ def with_clock_defaults(obj, time_unit: str | None):
     return dataclasses.replace(obj, **changes) if changes else obj
 
 
+def without_clock_defaults(obj):
+    """``obj`` with each per-day default a plant filled in unset again: the
+    setting as the user gave it, the same on every clock.
+
+    Parameters
+    ----------
+    obj : dataclass instance
+        A setting (:func:`with_clock_defaults`).
+
+    Returns
+    -------
+    dataclass instance
+        A copy with those fields ``None``, or ``obj`` itself when it has none.
+    """
+    filled = [
+        f.name for f in _per_day_fields(obj) if isinstance(getattr(obj, f.name), FilledDefault)
+    ]
+    return dataclasses.replace(obj, **dict.fromkeys(filled)) if filled else obj
+
+
+def setting_record(value) -> object:
+    """The :func:`~aquakin.plant.derived.snapshot` of a setting, a per-day default a
+    plant filled in counted as unset, so filling one in is not an edit."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type) and _per_day_fields(value):
+        return type(value), snapshot(settings(without_clock_defaults(value)))
+    return snapshot(value)
+
+
 def fill_mapping(cls, mapping: dict, time_unit: str | None) -> dict:
     """A dataclass's plain arguments with each unset per-day one given on ``time_unit``.
 
@@ -194,20 +223,29 @@ def fill_unit(unit, time_unit: str | None) -> None:
     """Fill a unit's unset per-day fields, and those of the settings it holds, in place.
 
     A field another plant filled on another clock is filled again.
-    A field of the unit itself is set; a setting that is itself a dataclass
-    with such fields (an aeration, a settling model) is replaced by its filled
-    copy (:func:`with_clock_defaults`). A unit that is not a dataclass has none.
+    A field of the unit itself is set, and so is one of a setting it holds that is
+    a dataclass with such fields (a settling model): the user may hold that object
+    and edit it later, as they may the unit. A frozen setting (an aeration), which
+    no one can edit, is replaced by its filled copy (:func:`with_clock_defaults`).
+    A unit that is not a dataclass has none.
     """
     if not dataclasses.is_dataclass(unit):
         return
-    for name, default in _unfilled(unit, time_unit).items():
-        setattr(unit, name, default)
+    _fill(unit, time_unit)
     for f in dataclasses.fields(unit):
         value = getattr(unit, f.name)
-        if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            filled = with_clock_defaults(value, time_unit)
-            if filled is not value:
-                setattr(unit, f.name, filled)
+        if not dataclasses.is_dataclass(value) or isinstance(value, type):
+            continue
+        if not type(value).__dataclass_params__.frozen:  # pyright: ignore[reportAttributeAccessIssue]  # set by @dataclass, not declared
+            _fill(value, time_unit)
+        elif (filled := with_clock_defaults(value, time_unit)) is not value:
+            setattr(unit, f.name, filled)
+
+
+def _fill(obj, time_unit: str | None) -> None:
+    """Set each unset per-day field of ``obj`` to its default on ``time_unit``."""
+    for name, default in _unfilled(obj, time_unit).items():
+        setattr(obj, name, default)
 
 
 def fill_plant(plant) -> None:

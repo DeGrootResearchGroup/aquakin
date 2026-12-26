@@ -89,7 +89,7 @@ from aquakin.plant.solve_cache import (
     check_settings,
     check_structure,
     plant_edited,
-    record_influent,
+    put_influent,
     settle_structure,
     structure_changed,
 )
@@ -303,10 +303,10 @@ class Plant:
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
         self._structure_settled: bool = False  # see solve_cache.settle_structure
-        # Units the plant derived itself (the PI controllers a closed-loop
-        # Aeration or a feedback DosingUnit requires). They follow from other
-        # units' settings, so a flowsheet spec leaves them out.
+        # The PI controllers the plant derived from its units' loops, which a
+        # flowsheet spec leaves out, and the settings each was made with.
         self._derived_units: set[str] = set()
+        self._derived_settings: dict[str, object] = {}
         self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
@@ -448,9 +448,7 @@ class Plant:
         # An edit since it was built (``series.Q = ...``) is the feed's own.
         series.recheck()
         self._influents_added[name] = series
-        self.influents[name] = series.in_time_unit(self._declared_time_unit)
-        self._influents_put[name] = self.influents[name]
-        record_influent(self, name)
+        put_influent(self, name, self._declared_time_unit)
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -831,19 +829,20 @@ class Plant:
                 self._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        for name, series in self._influents_added.items():
-            self.influents[name] = series.in_time_unit(time_unit)
-            self._influents_put[name] = self.influents[name]
-            record_influent(self, name)
+        for name in self._influents_added:
+            put_influent(self, name, time_unit)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
 
     def _settle_inputs(self) -> None:
         """Take in the influents edited since the last read, and fill the per-day
-        defaults, so a spec is written with what the plant runs with."""
+        defaults, so a spec is written with what the plant runs with. An edit it
+        would not solve is refused."""
         adopt_replaced_influents(self)
         fill_plant(self)
+        _control_loops.refuse_lost_controller_edits(self)
+        _unit_group.refuse_lost_group_edits(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths

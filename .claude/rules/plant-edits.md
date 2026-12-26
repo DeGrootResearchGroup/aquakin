@@ -19,6 +19,8 @@ follow. The caches themselves: `.claude/rules/plant-solve.md`.
   model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
   `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them **and in
   `solve_cache.plant_inputs`**, the one record `Plant.compile` compares.
+  An edit the plant cannot take is refused by the solve, `compile` and `to_spec` alike
+  (`refuse_lost_group_edits`, `refuse_lost_controller_edits`).
 - **Keep state derived from a setting in private fields read through `derived.derived`**, never set once in
   `__post_init__`. A slot is named `_<what>_memo`: `compiled._is_library_state` tells it by that from an
   attribute a user added, which compiling refuses.

@@ -55,8 +55,11 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, NamedTuple
 
+import jax
+
 from aquakin.plant.derived import Same, snapshot, unit_snapshot
 from aquakin.plant.errors import WiringError
+from aquakin.plant.unit_group import refuse_lost_group_edits
 
 if TYPE_CHECKING:
     from aquakin.plant.plant import Plant
@@ -379,6 +382,28 @@ def check_structure(plant) -> None:
         structure_changed(plant)
 
 
+def put_influent(plant, name: str, time_unit: str | None) -> None:
+    """Put the influent ``name``, as given, on ``time_unit`` in ``plant.influents``.
+
+    The plant keeps the converted series, and its first solve may be inside a
+    caller's ``jax.jit``: converted eagerly, the series holds no value of that
+    trace. A feed that is itself traced (a gradient by it) stays so.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with the influent in ``plant._influents_added``.
+    name : str
+        The influent's name.
+    time_unit : str or None
+        The clock to put it on; ``None`` for the series' own.
+    """
+    with jax.ensure_compile_time_eval():
+        put = plant._influents_added[name].in_time_unit(time_unit)
+    plant.influents[name] = plant._influents_put[name] = put
+    record_influent(plant, name)
+
+
 def record_influent(plant, name: str) -> None:
     """Record an influent as given and as put on the plant's clock, so an edit of
     either is found by :func:`adopt_replaced_influents`."""
@@ -414,6 +439,7 @@ def check_settings(plant) -> None:
     plant : Plant
         The plant about to be solved, its clock resolved.
     """
+    refuse_lost_group_edits(plant)
     cache = plant._solve_cache
     units = {name: unit_snapshot(unit) for name, unit in plant.units.items()}
     influents = snapshot(plant.influents)

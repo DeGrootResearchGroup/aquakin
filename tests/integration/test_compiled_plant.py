@@ -17,6 +17,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import (
+    ActivatedSludgeTank,
     Aeration,
     CSTRUnit,
     HeatBalanceTemperature,
@@ -26,6 +27,7 @@ from aquakin.plant import (
     MixerUnit,
     Plant,
     SetpointSplitter,
+    TankZone,
 )
 from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.errors import WiringError
@@ -198,6 +200,32 @@ def test_the_spec_of_a_compiled_plant_is_of_the_plant_as_compiled(tmp_path):
     plant.recycle_tol = 1e-4
     assert _written(compiled, tmp_path / "after") == before
     assert _written(plant, tmp_path / "plant") != before
+
+
+def test_compiling_refuses_an_edit_that_a_solve_refuses(asm1):
+    """An edit of a tank of zones after it was added, or of a controller the plant
+    made, reaches no unit: compiling says so, as solving does, and a plant compiled
+    before the edit is not affected."""
+    plant = Plant("works", time_unit="d")
+    tank = ActivatedSludgeTank(
+        "basin", asm1, zones=[TankZone("anox", 500.0), TankZone("aer", 1000.0, aerated=True)],
+        conditions={"T": 293.15}, aeration=Aeration(do_setpoint=2.0), internal_recycle=4000.0,
+    )
+    plant.add_unit(tank)
+    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=2000.0), to="basin.in")
+    compiled = plant.compile()
+    y = compiled.initial_state()
+    before, written = np.asarray(compiled.derivative(y)), compiled.to_spec()
+    controller = plant.units["basin_aer_aeration"]
+    controller.setpoint = 1.0
+    with pytest.raises(WiringError, match="setpoint would be undone"):
+        plant.compile()
+    controller.setpoint = 2.0
+    tank.internal_recycle = 9000.0
+    with pytest.raises(WiringError, match=r"'basin' was changed after.*\(internal_recycle\)"):
+        plant.compile()
+    np.testing.assert_array_equal(np.asarray(compiled.derivative(y)), before)
+    assert compiled.to_spec() == written
 
 
 # --- compiling again ---------------------------------------------------------
