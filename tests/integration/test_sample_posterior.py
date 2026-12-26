@@ -27,7 +27,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.stats import multivariate_t, norm
+from scipy.stats import multivariate_t, norm, truncnorm
 
 import aquakin
 from aquakin.integrate.calibration.result import CalibrationResult
@@ -251,6 +251,51 @@ def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(shared_decay_
     k = samples.params_named[K]
     assert k.min() >= lower
     assert abs(k.mean() - expected) < _mean_tol(tau, samples)
+
+
+def _pair_fit(reactor, free, species, slopes, sds, bounds):
+    """A fit of the zero-order rates ``k1`` / ``k2`` to data whose least-squares slopes
+    are ``slopes``, with standard deviations ``sds``."""
+    t = np.array([1.0, 2.0, 3.0, 4.0])
+    return aquakin.calibrate(
+        reactor, reactor.model.default_concentrations(), t[:, None] * np.asarray(slopes), t, free,
+        observed_species=species, loss="nll", sigma=np.asarray(sds) * np.sqrt(t @ t),
+        transforms=dict.fromkeys(free, "none"), laplace=True,
+        optimizer=aquakin.OptimizerConfig(bounds=bounds),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("beside", [None, 10.0], ids=["alone", "beside one 1000 times its size"])
+def test_a_rate_on_its_bound_is_sampled_at_its_own_scale(zero_order_pair, beside):
+    """k1 is best at 0.49, below its bound of 0.5: the posterior is N(0.49, 0.01) cut
+    there, and that of k2 is independent of it. The Laplace posterior gives k1 no
+    variance, which stopped the sampler when it was the only rate, and gave it the step
+    of k2 otherwise, so that the chains did not mix."""
+    _model, reactor = zero_order_pair
+    free, species, slopes, sds = ["r1.k1"], ["B"], [0.49], [0.01]
+    if beside is not None:
+        free, species, slopes, sds = [*free, "r2.k2"], ["B", "D"], [0.49, 200.0], [0.01, beside]
+    fit = _pair_fit(reactor, free, species, slopes, sds, {"r1.k1": (0.5, None)})
+    assert fit.at_bound == {"r1.k1": "lower"}
+    samples = aquakin.sample_posterior(fit, reactor, config=CONFIG)
+
+    assert max(samples.r_hat.values()) < 1.05
+    exact = {"r1.k1": truncnorm(1.0, np.inf, loc=0.49, scale=0.01)}
+    if beside is not None:
+        exact["r2.k2"] = norm(200.0, beside)
+    for j, name in enumerate(free):
+        for q in (0.5, 0.975):
+            low, high = _quantile_band(samples.chains[:, :, j], q)
+            assert low <= exact[name].ppf(q) <= high
+
+
+def test_refuses_a_fit_whose_data_set_no_step(zero_order_pair):
+    """B does not depend on k2, which stays on the bound it starts on, and nothing says
+    how far a step in it should go. The error names the rate and the bound."""
+    _model, reactor = zero_order_pair
+    fit = _pair_fit(reactor, ["r2.k2"], ["B"], [1.0], [0.1], {"r2.k2": (2.0, 3.0)})
+    with pytest.raises(ValueError, match=r"size of a step for r2\.k2 \(on its lower bound"):
+        aquakin.sample_posterior(fit, reactor, config=CONFIG)
 
 
 def test_estimated_sigma_samples_the_jeffreys_marginal(shared_decay_reactor):

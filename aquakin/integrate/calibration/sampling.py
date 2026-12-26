@@ -198,12 +198,54 @@ class _BatchDensity:
 # --- The sampler -------------------------------------------------------
 
 
+def _proposal_covariance(result: CalibrationResult) -> np.ndarray:
+    """The covariance :func:`_proposal_factor` takes: the Laplace one, with a variance
+    for each coordinate that the fit left on a bound.
+
+    The Laplace covariance holds such a coordinate, with no variance. The posterior
+    there is cut by the bound but has a width on the open side, for which the inverse of
+    the coordinate's own curvature is a scale in its own unit.
+
+    Parameters
+    ----------
+    result : CalibrationResult
+        The fit, with its Laplace posterior.
+
+    Returns
+    -------
+    np.ndarray, shape (d, d)
+        In the unconstrained coordinates.
+
+    Raises
+    ------
+    ValueError
+        If no coordinate has a variance, so nothing sets the size of a step.
+    """
+    record = result._fit_record
+    assert record is not None, "_check_sampling_result has accepted the result"
+    problem = record.problem
+    joint = bool(problem.m_ic)
+    cov = np.array(result.joint_cov if joint else result.posterior_cov, dtype=float)
+    H = np.asarray(result.joint_hessian if joint else result.hessian_unconstrained, dtype=float)
+    curvature = np.diagonal(H)
+    held = np.flatnonzero((np.diagonal(cov) == 0.0) & (curvature != 0.0))
+    cov[held, held] = 1.0 / np.abs(curvature[held])
+    if not np.any(np.diagonal(cov) > 0.0):
+        # A fit without a determined quantity off its bounds has no posterior.
+        names = ", ".join(f"{n} (on its {side} bound)" for n, side in result.at_bound.items())
+        raise ValueError(
+            f"sample_posterior cannot choose the size of a step for {names}: the data do not "
+            "change the likelihood there. Fit a parameter that the data determine."
+        )
+    return cov
+
+
 def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     """A factor ``L`` with ``L L^T`` the proposal covariance.
 
     The proposal is the Laplace covariance, except along a direction the
-    Laplace Hessian does not see (an exactly null direction, or a parameter
-    held on a bound, both of which have zero variance there): such a direction
+    Laplace Hessian does not see (an exactly null direction, with zero
+    variance there): such a direction
     gets the largest variance instead, so the chains still move along it and
     the bounds and the data decide how far. Directions are compared on the
     correlation matrix, where that is the largest variance relative to the
@@ -213,7 +255,7 @@ def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     cov : np.ndarray
-        The Laplace covariance in the unconstrained coordinates, ``(d, d)``.
+        :func:`_proposal_covariance`, ``(d, d)``.
 
     Returns
     -------
@@ -523,17 +565,17 @@ def _run_sampler(
     Raises
     ------
     ValueError
-        If ``prior_space`` is not ``"transformed"`` or ``"physical"``.
+        If ``prior_space`` is not ``"transformed"`` or ``"physical"``, or nothing
+        sets the size of a step (:func:`_proposal_covariance`).
     """
     _check_prior_space(prior_space)
     record = result._fit_record
     assert record is not None, "_check_sampling_result has accepted the result"
     problem = record.problem
     theta_map = np.asarray(record.theta_map, dtype=float)
-    cov = result.joint_cov if problem.m_ic else result.posterior_cov
     _bounds, lb, ub, _ls, _has = _optimizer_bounds(problem, problem.rate_theta0())
     density = _BatchDensity(_log_density(problem, fm, prior_space), lb, ub)
-    L = _proposal_factor(np.asarray(cov, dtype=float))
+    L = _proposal_factor(_proposal_covariance(result))
     chains, acceptance = _metropolis(density, theta_map, L, config, progress)
     return _samples_result(problem, result.params, chains, acceptance)
 
@@ -621,8 +663,9 @@ def sample_posterior(
     ValueError
         If ``result`` did not come from a reactor fit with ``loss="nll"`` and a
         Laplace posterior, ``reactor`` is on another model or is not the
-        reactor the result was calibrated on, or ``prior_space`` is not
-        ``"transformed"`` or ``"physical"``.
+        reactor the result was calibrated on, ``prior_space`` is not
+        ``"transformed"`` or ``"physical"``, or the data determine none of the
+        fitted quantities, so nothing sets the size of a step.
     """
     record = _check_sampling_result(result)
     problem = record.problem
