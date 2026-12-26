@@ -157,10 +157,10 @@ whose controller bounds `S`, with the primal uncapped.
   stopped converging solves as "diverged". Newton-Krylov (GMRES) stage updates were
   measured slower than Anderson and deleted; do not reintroduce them without new
   measurements.
-- **The stage test reads the stage-value increment `γh·Δk`** (`_stage_weight`,
-  the same in any time unit) at `_KAPPA = 0.01`. Do not go back to the slope
-  increment `Δk`, which is unit-dependent. Retune κ only on a multi-day BSM2 run
-  and the settler-layer error, not on a 1-day window (the plant-sensitivity note).
+- **The stage test reads `γh·Δk`** (`_stage_weight`, `_KAPPA = 0.01`) and, below ~200 s
+  steps, `Δk` per *day* (`StepControl.day`). Keep both, the reuse of the last stage's
+  slope and the stop at the spacing of `t`, or an exhausted ion stalls the loop (#1868).
+  Retune κ only on a multi-day BSM2 run and the settler-layer error.
 - **A stage accepts its first correction on its size** (`η = 1`, rate reported 0).
   Do not remove it: without it a solve started at a steady state stalls, because
   the round-off corrections after a converged guess read as divergence and feed the

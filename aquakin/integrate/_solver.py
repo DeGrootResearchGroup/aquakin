@@ -213,8 +213,8 @@ class StepCollapseError(StepBudgetError):
     :class:`StepBudgetError` when the budget ran out and the last step the
     controller proposed was at most :data:`COLLAPSED_STEP_SPACINGS` spacings of
     ``t`` (``jnp.spacing(t)``), and in place of Diffrax's generic minimum-step
-    error when a solve with a fixed step floor (:attr:`SolveStatus.step_floor`)
-    stopped on it. A subclass, so ``except StepBudgetError`` still catches it.
+    error when a solve that stops by itself on a collapsed step
+    (:attr:`SolveStatus.stops_on_collapse`) did so. A subclass, so ``except StepBudgetError`` still catches it.
     Raising the budget does not help such a solve: the step controller kept
     shrinking the step without satisfying the error test.
 
@@ -363,15 +363,16 @@ class SolveStatus(eqx.Module):
 
     What a compiled solve returns beside its outputs for
     :func:`check_solve_result` (built by :func:`solve_status`). ``last_step``
-    is ``None`` for a solve whose controller recorded none. ``step_floor`` is
-    the fixed step size below which the solve stops with ``dt_min_reached``,
-    for a solve that has one (the lean ESDIRK loop of ``forward_solve``), so
+    is ``None`` for a solve whose controller recorded none. ``stops_on_collapse``
+    says that the solve stops with ``dt_min_reached`` once its step falls below
+    the floating-point spacing of ``t`` (the lean ESDIRK loop of
+    ``forward_solve``), rather than spending its budget there, so
     :func:`check_solve_result` can report that stop as a collapse.
     """
 
     result: diffrax.RESULTS
     last_step: LastStep | None = None
-    step_floor: float | None = eqx.field(static=True, default=None)
+    stops_on_collapse: bool = eqx.field(static=True, default=False)
 
 
 def solve_status(sol: diffrax.Solution) -> SolveStatus:
@@ -425,21 +426,21 @@ def step_collapse_message(
     max_steps,
     what: str,
     where: str = "",
-    floor: float | None = None,
+    early: bool = False,
     diagnosis: CollapseDiagnosis | None = None,
 ) -> str:
     """The error raised when a solve stopped advancing because its step size
     collapsed (:class:`StepCollapseError`), naming what to try.
 
     ``where`` describes the time and step size the solve stopped at; it is
-    empty under tracing, where they cannot be read. ``floor`` is the solve's
-    fixed step floor when it stopped on that (:attr:`SolveStatus.step_floor`);
-    ``None`` when it used up its budget on a step of a few spacings of t.
+    empty under tracing, where they cannot be read. ``early`` says
+    that the solve stopped by itself there (:attr:`SolveStatus.stops_on_collapse`)
+    instead of using up its budget on a step of a few spacings of t.
     ``diagnosis`` (:func:`aquakin.integrate.collapse.diagnose_collapse`) names
     the process whose rate turns most sharply there; when that rate changes by
     more than itself within the solve's tolerance, the advice to let the stage
     solve keep iterating is left out, since it cannot help."""
-    if floor is None:
+    if not early:
         stopped = (
             f"its step size fell to the floating-point spacing of t{where}, and it "
             f"then used up its step budget (max_steps={max_steps}) without getting "
@@ -450,7 +451,7 @@ def step_collapse_message(
         )
     else:
         stopped = (
-            f"its step size fell below the solver's fixed floor of {floor:g}{where}, "
+            f"its step size fell below the floating-point spacing of t{where}, "
             f"so it stopped there, within its step budget (max_steps={max_steps}). A "
             "larger max_steps will not help: the step controller kept shrinking the "
             "step without satisfying the error test. This happens where a rate turns "
@@ -489,13 +490,13 @@ def _collapsed(last_step: LastStep):
     return last_step.finite & (jnp.abs(dt) <= COLLAPSED_STEP_SPACINGS * jnp.spacing(jnp.abs(t)))
 
 
-def _stopped_on_floor(status: SolveStatus):
-    """Whether a solve with a fixed step floor stopped on it (``dt_min_reached``)
-    after a step that ended at a finite state; all false for a solve without
-    one. A non-finite state drives the step to the floor too, and stays an
-    ordinary failure, as in :func:`_collapsed`."""
+def _stopped_early(status: SolveStatus):
+    """Whether a solve that stops by itself on a collapsed step did so
+    (``dt_min_reached``) after a step that ended at a finite state; all false
+    for any other solve. A non-finite state shrinks the step as far, and stays
+    an ordinary failure, as in :func:`_collapsed`."""
     stopped = status.result == diffrax.RESULTS.dt_min_reached
-    if status.step_floor is None or status.last_step is None:
+    if not status.stops_on_collapse or status.last_step is None:
         return jnp.zeros_like(stopped)
     return stopped & status.last_step.finite
 
@@ -518,7 +519,7 @@ def check_solve_result(
     A concrete result that is not okay raises: a :class:`StepCollapseError`
     (:func:`step_collapse_message`) when the budget ran out because the step
     size had collapsed, which a :class:`SolveStatus` with a recorded last step
-    can tell, or when a solve with a fixed step floor stopped on it; a
+    can tell, or when a solve that stops by itself there did so; a
     :class:`StepBudgetError` with the step-budget message
     (:func:`step_budget_message`) when the budget ran out otherwise; else an
     ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised) with
@@ -553,8 +554,8 @@ def check_solve_result(
     ------
     RuntimeError
         If a concrete ``result`` reports a failed solve: a
-        :class:`StepCollapseError` when the step size had collapsed (or fell
-        below the solve's fixed floor), a
+        :class:`StepCollapseError` when the step size had collapsed (whether
+        the solve then stopped by itself or used up its budget), a
         :class:`StepBudgetError` when the budget ran out otherwise, else an
         ``equinox.EquinoxRuntimeError`` (all subclasses).
     """
@@ -567,14 +568,14 @@ def check_solve_result(
         if status.last_step is None
         else out_of_steps & _collapsed(status.last_step)
     )
-    floored = _stopped_on_floor(status)
+    stopped = _stopped_early(status)
     if is_traced(failed):
-        # The budget and the floor get the same messages as on the host; any
+        # The budget and an early stop get the same messages as on the host; any
         # other failure keeps Diffrax's own reason.
         outputs = eqx.error_if(outputs, collapsed, step_collapse_message(max_steps, what))
-        if status.step_floor is not None:
+        if status.stops_on_collapse:
             outputs = eqx.error_if(
-                outputs, floored, step_collapse_message(max_steps, what, floor=status.step_floor)
+                outputs, stopped, step_collapse_message(max_steps, what, early=True)
             )
         outputs = eqx.error_if(
             outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
@@ -597,19 +598,17 @@ def check_solve_result(
         raise StepCollapseError(
             step_collapse_message(max_steps, what, where, diagnosis=diagnosis), t=t, state=state
         )
-    floored = np.asarray(floored)
-    if floored.any():
-        assert status.last_step is not None and status.step_floor is not None, (
-            "a stop on the floor is read from a recorded step"
-        )
-        i = np.unravel_index(np.argmax(floored), floored.shape)
+    stopped = np.asarray(stopped)
+    if stopped.any():
+        assert status.last_step is not None, "an early stop is read from a recorded step"
+        i = np.unravel_index(np.argmax(stopped), stopped.shape)
         t = float(np.asarray(status.last_step.t)[i])
         dt = float(np.asarray(status.last_step.dt)[i])
         where = f" at t ~ {t:.6g} (a proposed step of {dt:.2g})"
         state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
         diagnosis = None if diagnose is None else diagnose(t, state)
         raise StepCollapseError(
-            step_collapse_message(max_steps, what, where, status.step_floor, diagnosis),
+            step_collapse_message(max_steps, what, where, early=True, diagnosis=diagnosis),
             t=t,
             state=state,
         )
