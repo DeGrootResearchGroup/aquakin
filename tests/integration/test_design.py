@@ -7,16 +7,22 @@ is checked against hand computations on solutions built at known states, with
 real BSM1 / BSM2 solves (``slow``) only where the plant's response is the point.
 """
 
+import dataclasses
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
 from aquakin import SludgeMetrics, size_activated_sludge, sludge_metrics
+from aquakin.plant import Aeration, CSTRUnit, Plant
 from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
 from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.mixer import RatioSplitter
+from aquakin.plant.takacs import TakacsClarifier
 from tests.conftest import TSS_FACTOR_PARAMS
+from tests.helpers import held_solution
 
 # ----- Forward sizing (fast, no solve) ------------------------------------
 
@@ -64,6 +70,20 @@ def test_recycle_flows_from_ratios():
     )
     assert s.internal_recycle_flow == pytest.approx(3.0 * 18446.0)
     assert s.ras_flow == pytest.approx(18446.0)
+
+
+def test_a_sizing_carries_its_targets_and_its_summary_the_hours():
+    """8 h of 18 000 m3/d is 6000 m3, wasted at 600 m3/d for 10 d: the target
+    age is kept, a ratio not given is 1, and the summary's hours are hours."""
+    s = size_activated_sludge(SRT=10.0, HRT_h=8.0, Q=18000.0)
+    assert (s.SRT, s.thickening_ratio, s.tank_volumes) == (10.0, 1.0, (6000.0,))
+    under = size_activated_sludge(SRT=10.0, HRT_h=8.0, Q=18000.0, wastage_from="underflow")
+    assert under.wastage_flow == pytest.approx(600.0, rel=1e-12)
+    two = size_activated_sludge(SRT=0.5, HRT_h=8.0, Q=0.5, n_tanks=2)
+    assert two.tank_volumes == pytest.approx((1.0 / 12.0, 1.0 / 12.0), rel=1e-12)
+    text = s.summary()
+    assert "HRT               =       8.00  h  (0.333 d)" in text
+    assert "tank volumes" not in text and "tank volumes" in two.summary()
 
 
 def test_sizing_summary_is_a_string():
@@ -418,6 +438,43 @@ def test_sludge_metrics_match_hand_computed_srt(ideal_warm, asm1):
     assert "SRT" in m.summary()
 
 
+@pytest.mark.parametrize("substrate", ["BOD", "COD"])
+def test_the_food_to_microorganism_ratio_is_the_influents_load_over_the_reactors_solids(asm1, substrate):
+    """Load over solids with the feed's flow, its strength and the reactors'
+    solids all changing over the window. The influent's BOD5 is raw sewage's,
+    0.65 of its biodegradable COD, at the inert fraction ``f_P`` of the run."""
+    feed = _influent(asm1)
+    plant = build_bsm1(model=asm1, wastage_flow=385.0, use_takacs=False)
+    flow, strength = np.array([15000.0, 25000.0]), np.array([1.0, 1.5])
+    plant.add_influent(
+        "feed",
+        dataclasses.replace(feed, t=jnp.asarray([0.0, 1.0]), Q=jnp.asarray(flow),
+                            C=feed.C * jnp.asarray(strength)[:, None], units=None),
+        to="inlet_mix.fresh",
+    )
+    held = _warm_solution(plant)
+    params = plant.default_parameters().at[plant.parameter_index("asm1.f_P")].set(0.2)
+    sol = dataclasses.replace(held, params=params)
+    m = sludge_metrics(plant, sol, substrate=substrate)
+
+    c = {name: float(feed.C[0, asm1.species_index[name]]) for name in asm1.species}
+    biomass = c["XB_H"] + c["XB_A"]
+    if substrate == "BOD":
+        per_m3 = 0.65 * (c["SS"] + c["XS"] + (1.0 - 0.2) * biomass)
+    else:
+        per_m3 = c["SI"] + c["SS"] + c["XI"] + c["XS"] + biomass + c["XP"]
+    load = np.mean(flow * strength * per_m3) * 1e-3  # kg/d, over the two times
+    solids = sum(
+        float(plant.units[n].volume) * _tss_by_hand(sol.unit_state(n), asm1) for n in _REACTORS
+    )
+    assert m.influent_bod_load == pytest.approx(load, rel=1e-12)
+    assert pytest.approx(load / (np.mean(solids) * 1e-3), rel=1e-9) == m.FM
+    assert m.influent_flow == pytest.approx(20000.0, rel=1e-12)
+    volume = sum(float(plant.units[n].volume) for n in _REACTORS)
+    hours = 24.0 * volume / 20000.0
+    assert f"HRT              = {hours:10.2f}  h" in m.summary()
+
+
 @pytest.mark.parametrize("bad", ["BOD5", "bod ", "tss", ""])
 def test_sludge_metrics_rejects_unknown_substrate(bad):
     """An unrecognized ``substrate`` must raise, not silently fall back to COD
@@ -536,6 +593,27 @@ def test_takacs_clarifier_blanket_counts_in_srt(asm1):
     assert m.solids_inventory == pytest.approx(inventory * 1e-3, rel=1e-9)
     reactor_only = m.mlss * m.reactor_volume / (wasted + effluent)
     assert 1.05 * reactor_only < m.SRT
+
+
+def test_every_settlers_blanket_counts_in_the_inventory(asm1):
+    """Two parallel trains, each a tank and its own Takács settler of another
+    size: the inventory is both tanks' solids and both blankets'."""
+    plant = Plant("two_trains", time_unit="d")
+    plant.add_unit(RatioSplitter(name="split", model=asm1, output_port_ratios={"a": 0.5, "b": 0.5}))
+    areas = {"a": 300.0, "b": 700.0}
+    for train, area in areas.items():
+        plant.add_unit(CSTRUnit(f"tank_{train}", asm1, 1000.0, ["in"], conditions={"T": 293.15},
+                                aeration=Aeration(kla=100.0)))
+        plant.add_unit(TakacsClarifier(name=f"settler_{train}", model=asm1, area=area, height=4.0,
+                                       underflow_Q=500.0))
+        plant.connect(f"split.{train}", f"tank_{train}.in")
+        plant.connect(f"tank_{train}.out", f"settler_{train}.inlet")
+    plant.add_influent("feed", _influent(asm1), to="split.in")
+    sol = held_solution(plant, 2)
+    m = sludge_metrics(plant, sol, effluent_port="settler_a.overflow", waste_port="settler_b.underflow")
+    # Each layer starts at the model's default solids, as each tank does.
+    tss = float(_tss_by_hand(asm1.default_concentrations(), asm1))
+    assert m.solids_inventory == pytest.approx(tss * (2000.0 + 4.0 * 1000.0) * 1e-3, rel=1e-9)
 
 
 def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
