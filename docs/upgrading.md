@@ -157,10 +157,11 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 - **Model files**: give a temperature condition its unit, `units: K` or
   `units: degC`. Rename a species called `Q` or `T`.
 - **Model files with nitrate or a dissolved gas**: say so on the species. aquakin
-  used to know them by their names. Without the declaration, TKN counts nitrate,
-  nitrite and N₂, and a measured COD counts dissolved hydrogen and methane. Only
-  nitrate or nitrite with a negative `COD` content gets a warning. A file that
-  `extends:` a shipped model already has them.
+  used to know them by their names. Give nitrate and nitrite `nitrogen_form:
+  oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
+  and methane `dissolved_gas: true`. Otherwise TKN counts the first two groups, and
+  a measured COD the third. Only nitrate or nitrite with a negative `COD` content
+  gets a warning. A file that `extends:` a shipped model already has them.
 
   ```yaml
   - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
