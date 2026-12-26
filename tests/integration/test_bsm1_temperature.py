@@ -143,6 +143,18 @@ def test_the_warning_names_the_constants_their_temperature_and_the_set(build):
     assert 'aquakin.load_model("asm1", parameter_set="bsm")' in message
 
 
+def test_the_set_a_model_was_loaded_with_runs_as_the_warning_says():
+    """BSM1 runs the benchmark's values in the place of a loaded set's, read at
+    that set's temperature. The message says how to run the set itself."""
+    model = aquakin.load_model("asm1", parameter_set="petersen_2002_zele")
+    plant = build_bsm1(model, use_takacs=False)
+    plant.add_influent("feed", model.influent(FEED, Q=Q, T=288.15))
+    (warning,) = _temperature_warnings(lambda: _short(plant))
+    assert "pass params=model.default_parameters() to the solve" in str(warning.message)
+    own = model.default_parameters()
+    assert _temperature_warnings(lambda: _short(plant, params=own)) == []
+
+
 def test_an_influent_of_expressions_counts_too():
     model = aquakin.load_model("asm1")
     plant = build_bsm1(model, use_takacs=False)

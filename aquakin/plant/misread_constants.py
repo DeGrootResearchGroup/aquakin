@@ -145,7 +145,8 @@ def misread_constants(plant, params) -> str | None:
                 f"values at {_degrees(read_at)} °C, so the rates are wrong. Load the model with "
                 f"the set that records their temperature, as in "
                 f'aquakin.load_model("asm1", parameter_set="bsm"), and make the plant and the '
-                f"influent from it."
+                f"influent from it. To run the constants of the model you loaded in place of the "
+                f"benchmark's, pass params=model.default_parameters() to the solve."
             )
     return None
 
