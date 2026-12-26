@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 
 import aquakin
+from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.per_model import per_model
+from aquakin.core.registry import register_rate_function, unregister_rate_function
 from aquakin.plant import CSTRUnit, Plant
 
 LIGHT = """model: {{name: algae, version: "1.0", description: x}}
@@ -119,6 +121,47 @@ def test_an_hourly_plant_runs_a_temperature_corrected_rate_per_day(tmp_path):
     out, loss = 10.0 / 120.0, 10.0 / 120.0 + 2.0  # per day
     right = out / loss + (1.0 - out / loss) * np.exp(-loss * 0.5)
     assert float(solution.state[-1, 0]) == pytest.approx(right, rel=1e-6)
+
+
+def _hourly_findings(model):
+    plant = Plant("p", time_unit="h")
+    plant.add_unit(CSTRUnit("tank", model, volume=120.0, input_port_names=["in"],
+                            conditions={"I": 1.0, "T": 293.15}))
+    plant.add_influent("feed", model.influent({"X": 1.0}, Q=10.0, units={"Q": "m3/d"}), to="tank.in")
+    return [i.detail for i in plant.check().unit_issues]
+
+
+def test_an_unreadable_rate_constant_is_named_though_another_parameter_gives_a_clock(tmp_path):
+    model = _factor(tmp_path, "k * f * exp(-KI * {I}) * [X]", f="1/s", k="per day")
+    assert any("k in 'per day' cannot be read" in d for d in _hourly_findings(model))
+
+
+def test_a_condition_on_another_clock_than_the_rate_constants_is_named(tmp_path):
+    path = tmp_path / "exchange.yaml"
+    path.write_text(FACTOR.format(rate="k * [X]", f="m3", k="1/d", X="g/m3")
+                    .replace("umol/m2/s", "m3/h")
+                    + '  - {name: q, description: x, rate: "{I} / f * [X]", stoichiometry: {X: -1}}\n')
+    model = aquakin.load_model_from_file(path)
+    assert model.time_unit is None
+    assert any("on different time units (d, h)" in d for d in _hourly_findings(model))
+
+
+def test_a_rate_function_that_declares_no_dimension_hides_no_clock(tmp_path):
+    @dataclasses.dataclass(frozen=True)
+    class Shape(RateFunction):
+        x: ASTNode
+
+        KIND = FUNCTION_NAME = "clock_test_shape"
+
+        @staticmethod
+        def op(o):
+            return o[0]
+
+    register_rate_function(Shape)
+    try:
+        assert _factor(tmp_path, "k * clock_test_shape([X])", k="1/d").time_unit == "d"
+    finally:
+        unregister_rate_function("clock_test_shape")
 
 
 def test_a_species_without_a_unit_hides_no_clock(tmp_path):

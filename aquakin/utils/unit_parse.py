@@ -386,9 +386,9 @@ def parse_units(text: str) -> Dimension | None:
     -------
     Dimension or None
         The parsed dimension. ``"-"`` (or ``"1"``, ``"dimensionless"``,
-        ``"unitless"``, ``"none"``) is the dimensionless ``Dimension()``. A blank string, or any string this tolerant parser
-        cannot fully consume, returns ``None`` (treated as *unknown* / skipped by
-        the check) rather than raising.
+        ``"unitless"``, ``"none"``) is the dimensionless ``Dimension()``. A blank
+        string, or any string this tolerant parser cannot fully consume, returns
+        ``None`` (treated as *unknown* / skipped by the check) rather than raising.
     """
     parsed = parse_scaled_units(text)
     return None if parsed is None else parsed[0]
