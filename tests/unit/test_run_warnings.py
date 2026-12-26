@@ -90,7 +90,7 @@ def test_a_filter_that_raises_still_raises_where_the_warning_is():
 def test_one_that_the_block_silences_itself_is_not_collected():
     with collect_warnings() as collected:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", OddWarning)
+            warnings.simplefilter("ignore", OddWarning)  # the block silencing its own
             _warn()
         with warnings.catch_warnings(record=True):
             _warn()
@@ -133,7 +133,7 @@ def test_a_warning_from_another_thread_is_collected():
 def test_past_a_number_of_messages_a_class_is_counted_and_others_are_still_kept():
     """A sweep's warning quoting its numbers differs in every run."""
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+        warnings.simplefilter("ignore")  # only what is collected matters here
         with collect_warnings() as collected:
             for i in [*range(KEPT_PER_CLASS + 3), 0, KEPT_PER_CLASS]:  # the last two are repeats
                 _warn(f"pH {i}")
@@ -160,7 +160,7 @@ def test_a_warning_placed_in_a_file_not_running_is_filtered_by_that_files_name(m
 
 def test_a_named_part_of_the_run_is_on_what_it_raised_the_left_out_included():
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+        warnings.simplefilter("ignore")  # only what is collected matters here
         with collect_warnings() as collected:
             _warn("before")
             for name in ("dry", "wet", "dry"):

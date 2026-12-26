@@ -17,7 +17,7 @@ from aquakin.mcp.projects import study_status
 from aquakin.plant import CSTRUnit, InfluentRangeWarning, InfluentSeries, MixerUnit, Plant
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.schema.model_spec import ModelFileWarning
-from aquakin.study import StudyError, check_study, list_studies, run_study, study_results
+from aquakin.study import check_study, list_studies, run_study, study_results
 from aquakin.utils.result_files import write_yaml
 from aquakin.utils.run_warnings import KEPT_PER_CLASS
 from tests.conftest import FIXTURES
@@ -95,7 +95,7 @@ def test_a_warning_the_user_ignores_is_not_shown_but_kept(project):
     folder = write_study(project, "past", WARNS)
     with warnings.catch_warnings(record=True) as shown:
         warnings.simplefilter("always")
-        warnings.simplefilter("ignore", InfluentRangeWarning)
+        warnings.simplefilter("ignore", InfluentRangeWarning)  # the user's own choice
         status = run_study(folder)
     assert not [w for w in shown if issubclass(w.category, InfluentRangeWarning)]
     assert _is_range_warning(status.warnings)
@@ -105,7 +105,7 @@ def test_a_run_that_fails_reports_what_it_warned_about_first(project):
     """Alone, and beside the results of an earlier run, which keep their own."""
     broken = {**WARNS, "observables": [{"stream": "effluent", "channels": ["nothing"]}]}
     first = write_study(project, "first", broken)
-    with pytest.warns(InfluentRangeWarning), pytest.raises((StudyError, ValueError, KeyError)):
+    with pytest.warns(InfluentRangeWarning), pytest.raises(KeyError, match="nothing"):
         run_study(first)
     status = check_study(first)
     assert status.state == "failed" and _is_range_warning(status.warnings)
@@ -114,7 +114,7 @@ def test_a_run_that_fails_reports_what_it_warned_about_first(project):
     run_study(folder)
     with (
         warnings.catch_warnings(),
-        pytest.raises(InfluentRangeWarning),
+        pytest.raises(InfluentRangeWarning, match="'feed' is a record over"),
     ):  # the user's own filter turns the warning into the failure
         warnings.simplefilter("error", InfluentRangeWarning)
         (folder / "study.yaml").write_text(yaml.safe_dump({"study": WARNS}))

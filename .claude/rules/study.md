@@ -35,7 +35,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
 | file | written by | holds |
 |---|---|---|
 | `study.yaml` | the user / the editor, **never rewritten by the runner** | `study:` inputs, validated strictly (`_Study`, Pydantic, `allow_inf_nan=False`) |
-| `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}` |
+| `run.yaml` | `run_study` | the run record: times, aquakin version, `spec_fingerprint`, `spec_inputs`, the study's own fingerprint (`_study_fingerprint`: settings + any file they read), outcome / error, `results: {path: sha256}`, and `warnings` (owner's decision on #1900): `class` + `message`, at most `KEPT_PER_CLASS` a class then one entry with `left_out`, each with `scenarios` in a scenarios study; `[]` is none, no entry is "not recorded", never "none"; in no fingerprint; collected for every kind by `_run_held` (`utils/run_warnings.py`), never by a runner |
 | `results/` | `run_study` | result files (`aquakin/utils/result_files.py`), every value keyed by name, `index.yaml` and `statistics.yaml` (`plant/saved/`) |
 | `results.partial/` | `run_study` | where a run writes; renamed to `results/` only on success (a killed run leaves it; the next run deletes it, copies leave it out) |
 | `running.yaml` | `run_study` (`RunLock`) | present while a run is in progress, **held under an OS lock** (`flock` / `msvcrt.locking`): when it started, its pid, its latest progress; removed at the end; one nobody holds (a killed run) is ignored |
@@ -56,12 +56,6 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   inputs changed; live: `spec_inputs` differ, with the changed key named;
   frozen: the run's fingerprint differs from the snapshot's) / `fresh`. A
   different aquakin version is a **note**, never stale (owner's decision).
-- **A run's warnings** (owner's decision on #1900) are the `warnings` entry of `run.yaml`
-  (`last_attempt.yaml` for a failed run beside older results), a list of `class` and
-  `message`, at most `KEPT_PER_CLASS` per class, then one entry with `left_out`; in a
-  scenarios study each entry has `scenarios`. `[]` is none; no entry is "not recorded",
-  never "none". It is in no fingerprint. `_run_held` collects them for every kind
-  (`utils/run_warnings.py`): never collect in a runner.
 - **A run replaces results only when it succeeds** (owner's decision after a
   cancelled run left a study unrunnable): it writes into `results.partial/`,
   and only a finished run removes the old `results/` and renames. Without
