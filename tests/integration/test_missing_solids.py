@@ -309,12 +309,13 @@ ASM3_NAMES = {
     "expression_controller": {"law": "clip(offset + Kp*([SNH4] - sp), 0, 240)"},
     "dosing": {"reagent": {"model": "asm3", "label": "carbon", "composition": {"SS": 4e5}}},
 }
-#: The catalogue kinds an ASM3 plant can hold, and those that are reactors.
-ASM3_KINDS = [k for k in catalogue_kinds() if CASES[k].get("model", "asm1") == "asm1"]
+#: The catalogue kinds an activated-sludge plant can hold (evaluate refuses the
+#: digesters here, which an influent feeds), and those that are reactors.
+SLUDGE_KINDS = [k for k in catalogue_kinds() if CASES[k].get("model", "asm1") == "asm1"]
 REACTORS = {"activated_sludge_tank", "cstr", "ifas", "mbr", "sbr"}
 
 
-@pytest.mark.parametrize("kind", ASM3_KINDS)
+@pytest.mark.parametrize("kind", SLUDGE_KINDS)
 def test_every_unit_kind_is_evaluated_and_a_reactor_is_read_by_its_liquid(kind):
     """A unit's state may hold more than its liquid (a membrane's fouling, a
     biofilm, a volume and a settler). Every liquid here holds 1000 g/m³ of XI
@@ -338,6 +339,15 @@ def test_every_unit_kind_is_evaluated_and_a_reactor_is_read_by_its_liquid(kind):
     if overrides:
         (note,) = notes
         assert re.search(r"-800 and 750 g/m³ in unit '(u|buffer|sink_)", note), note
+
+
+@pytest.mark.parametrize("kind", SLUDGE_KINDS)
+def test_every_unit_kind_without_a_solids_state_is_evaluated_with_no_solids_note(kind):
+    """ASM1 has one reading of its solids, so there is nothing to compare."""
+    plant = one_unit_plant(kind).plant
+    plant.check()
+    evaluation = plant.evaluate(held_solution(plant, 3))
+    assert evaluation.window == (0.0, 1.0) and _solids_notes(evaluation) == []
 
 
 T = np.linspace(0.0, 2.0, 5)
