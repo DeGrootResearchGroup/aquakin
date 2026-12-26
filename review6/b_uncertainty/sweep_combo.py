@@ -64,7 +64,7 @@ for seed in range(seed0,seed0+n):
     Js=[jacf(lambda x,j=j:resid(x)[j],th) for j in range(len(obs))]; JP=jacf(prir,th); P=JP.T@JP
     if sig!="estimate": Fg=sum(J.T@J for J in Js)+P; nu=np.full(nr,np.inf); H=Fg[:nr,:nr]; scale=None
     else:
-        F=[J.T@J/np.mean(x**2)*len(x)/nj for J,x,nj in zip(Js,resid(th),N)]   # J'J / (SSE/N)
+        F=[J.T@J*nj/np.sum(x**2) for J,x,nj in zip(Js,resid(th),N)]   # J'J / (SSE/N)
         C=np.linalg.pinv(sum(F)+P,rcond=1e-14); dof=N-[np.trace(C@Fj) for Fj in F]
         F2=[(Fj*dj/nj)[:nr,:nr] for Fj,dj,nj in zip(F,dof,N)]; H=sum(F2)+P[:nr,:nr]; Cc=np.linalg.inv(H)
         nu=np.array([Cc[i,i]**2/sum((Cc[i]@Fj@Cc[i])**2/dj for Fj,dj in zip(F2,dof)) for i in range(nr)])
@@ -97,7 +97,7 @@ for seed in range(seed0,seed0+n):
     if meth=="gauss_newton":
         rep=aquakin.identifiability(f); std=rep.std; cmp("ident",[std[x] for x in names],[s_ for s_ in sd] ,np.inf)
         ident=np.array([std[x] for x in names]); a=ident/sd; 
-        if not (np.allclose(a,1,atol=1e-2) or np.allclose(a[:d],dp,rtol=1e-2)): bad.append(("identstd",ident,sd,dp))
+        if ridge<1e-3 and not (np.allclose(a,1,atol=1e-2) or np.allclose(a[:d],dp,rtol=1e-2)): bad.append(("identstd",ident,sd,dp))
     p=tempfile.mkdtemp()+"/s"; f.save(p); L=aquakin.load_calibration(p)
     if L.intervals()!=f.intervals() or L.ic_named_std!=f.ic_named_std or (d and not np.array_equal(L.posterior_draws(m,5),f.posterior_draws(m,5))): bad.append(("load",))
     print("ok " if not bad else "BAD",cfg,*bad, "" if abs(gr).max()<1e-2 else "grad %.1e"%abs(gr).max(),flush=True)

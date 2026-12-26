@@ -28,7 +28,7 @@ S=solve_ivp(lambda s,y:[.1*(1-y[0])-.2*y[0],.2*y[0]-.4*y[1]],(0,12),C0,t_eval=t,
 Y=S+sg*rng.standard_normal(S.shape); Y[2,1]=np.nan
 integ=aquakin.IntegratorConfig(rtol=1e-9,atol=1e-12)
 N=["chain.k1","chain.k2"]
-print(list(pl.parameter_index)[:4])
+
 for sig,pri,ic,tr in (("known",{},None,"positive_log"),("estimate",{},None,"none"),("estimate",{"k2":(.35,.03)},.1,"positive_log"),("known",{"k2":(.35,.03)},.1,"none")):
     opt=aquakin.OptimizerConfig(method="gauss_newton",tol=1e-11)
     P=lambda pre:aquakin.PriorConfig(extra={pre+k:v for k,v in pri.items()}) if pri else None

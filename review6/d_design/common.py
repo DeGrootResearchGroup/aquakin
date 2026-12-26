@@ -1,7 +1,7 @@
 import os, sys
 os.environ.setdefault("OMP_NUM_THREADS","1"); os.environ.setdefault("XLA_FLAGS","--xla_cpu_multi_thread_eigen=false")
 os.environ.setdefault("JAX_PLATFORMS","cpu")
-sys.path.insert(0,"/home/user/aquakin")
+sys.path.insert(0,os.environ.get("AQ_ROOT","/home/user/aquakin"))  # AQ_ROOT: another checkout, e.g. v0.6.0
 import tempfile, numpy as np, scipy.linalg as sl
 import aquakin, jax, jax.numpy as jnp
 def load(txt):

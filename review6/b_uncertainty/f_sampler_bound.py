@@ -16,7 +16,7 @@ for free,bnd in ((["k1"],{"k1":(.01,.45)}),(["k1","k2"],{"k1":(.01,.45),"k2":(.3
     for i,n in enumerate(free):
         c=np.cumsum(W.sum(tuple(j for j in range(len(free)) if j!=i)))
         print("  ",n,"2.5/50/97.5 % got",np.quantile(s.params_named[n],[.025,.5,.975]).round(4),"right",np.exp(np.interp([.025,.5,.975],c,gs[i])).round(4))
-# a parameter on its bound beside one of a very different size, both untransformed
+# --- a parameter on its bound beside one of a very different size, both untransformed
 ml=load(LINEAR); rl=reactor(ml); tt=np.linspace(.5,4,8); rng=np.random.default_rng(1)
 for scale in (1.,1e3,1e5):
     YY=np.stack([np.zeros(8),scale*tt],1); w_true=1e-3

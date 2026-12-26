@@ -1,0 +1,79 @@
+##### r2_transport HEAD
+0.6.0
+biofilm None k {'k': 0.6000000934496251} right 0.6 (True, 3.42823350575682e-13, {}) []
+biofilm through_solve k {'k': 0.6000000934496251} right 0.6 (True, 3.42823350575682e-13, {}) []
+biofilm stable k {'k': 3.6365643615540557e-09} right 0.6 (True, 48.73148543001756, {}) []
+biofilm stable k {'k': 3.6365643615540557e-09} right 0.6 (True, 48.73148543001756, {}) []
+biofilm no feed through_solve {'k': 0.6000000008585658} right 0.6 1.6440706976824802e-18 []
+biofilm no feed stable {'k': 0.6000000081594354} right 0.6 5.177166657831632e-16 []
+pfr through_solve None TypeError: PlugFlowReactor.solve() got an unexpected keyword argument 't_span'
+pfr stable {'k': 0.5999998374132569} []
+##### r2_transport v0.6.0
+0.6.0
+biofilm None k {'k': 0.6000000934496251} right 0.6 (True, 3.42823350575682e-13, {}) []
+biofilm through_solve k {'k': 0.6000000934496251} right 0.6 (True, 3.42823350575682e-13, {}) []
+biofilm stable k {'k': 3.6365643615540557e-09} right 0.6 (True, 48.73148543001756, {}) []
+biofilm stable k {'k': 3.6365643615540557e-09} right 0.6 (True, 48.73148543001756, {}) []
+biofilm no feed through_solve {'k': 0.6000000008585658} right 0.6 1.6440706976824802e-18 []
+biofilm no feed stable {'k': 0.6000000081594354} right 0.6 5.177166657831632e-16 []
+pfr through_solve None TypeError: PlugFlowReactor.solve() got an unexpected keyword argument 't_span'
+pfr stable {'k': 0.5999998280662476} []
+##### r3_int HEAD
+0.6.0
+right k, A0 (np.float64(0.6047), np.float64(13.420708676069353))
+float                            lbfgsb       ({'k': 0.6046920581786426}, [{'A': 13.420702766345885}], 'C0_fitted', [Array([13.42070277,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.002096257349589077}) ["UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+float                            gauss_newton ({'k': 0.6046920566201737}, [{'A': 13.420702775530323}], 'C0_fitted', [Array([13.42070278,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.002096257340407854}) ["UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+np int                           lbfgsb       ({'k': 0.5858407189274679}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002581461574157219}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+np int                           gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025821815232866785}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+list of ints                     lbfgsb       ({'k': 0.5858407189274679}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002581461574157219}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+list of ints                     gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025821815232866785}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+jnp int                          lbfgsb       ({'k': 0.5858407189274679}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002581461574157219}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+jnp int                          gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025821815232866785}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', "UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+model.concentrations({'A': 9})   lbfgsb       ({'k': 0.6046920581786426}, [{'A': 13.420702766345885}], 'C0_fitted', [Array([13.42070277,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.002096257349589077}) ["UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+model.concentrations({'A': 9})   gauss_newton ({'k': 0.6046920566201737}, [{'A': 13.420702775530323}], 'C0_fitted', [Array([13.42070278,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.002096257340407854}) ["UserWarning: The initial pools ['A'] were fitted, but the standard deviations of the rate parameters hold them at their fit"]
+initial_params array([1., 1.]) ({'k': 0.6043296220419814, 'q': 0.19924727583321983}, True) []
+initial_params array([1, 1]) None ValueError: Laplace Hessian is not finite / positive-definite; cannot form a posterior covariance (check the fit converged and the model output is finite).
+initial_params [1, 1] None ValueError: Laplace Hessian is not finite / positive-definite; cannot form a posterior covariance (check the fit converged and the model output is finite).
+solve int C0 err 1.3030873560471168e-06
+##### r3_int v0.6.0
+0.6.0
+right k, A0 (np.float64(0.6047), np.float64(13.420708676069353))
+float                            lbfgsb       ({'k': 0.6046920560729532}, [{'A': 13.420702718413004}], 'C0_fitted', [Array([13.42070272,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.0020962583182442675}) []
+float                            gauss_newton ({'k': 0.6046920545144949}, [{'A': 13.420702727597295}], 'C0_fitted', [Array([13.42070273,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.0020962583090631606}) []
+np int                           lbfgsb       ({'k': 0.5858407193596825}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025814628608056573}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+np int                           gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002582182806623311}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+list of ints                     lbfgsb       ({'k': 0.5858407193596825}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025814628608056573}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+list of ints                     gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002582182806623311}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+jnp int                          lbfgsb       ({'k': 0.5858407193596825}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.0025814628608056573}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+jnp int                          gauss_newton ({'k': 0.5859578840093246}, [{'A': 9.000000000000002}], 'C0_fitted', [Array([9, 0, 0], dtype=int64)], 'conv', True, 'loss', 16748.8, 'std', {'k': 0.002582182806623311}) ['FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu', 'FutureWarning: scatter inputs have incompatible types: cannot safely cast value from dtype=float64 to dtype=int64 with jax_nu']
+model.concentrations({'A': 9})   lbfgsb       ({'k': 0.6046920560729532}, [{'A': 13.420702718413004}], 'C0_fitted', [Array([13.42070272,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.0020962583182442675}) []
+model.concentrations({'A': 9})   gauss_newton ({'k': 0.6046920545144949}, [{'A': 13.420702727597295}], 'C0_fitted', [Array([13.42070273,  0.        ,  0.        ], dtype=float64)], 'conv', True, 'loss', -61.5, 'std', {'k': 0.0020962583090631606}) []
+initial_params array([1., 1.]) ({'k': 0.6043296213547134, 'q': 0.19924727912367096}, True) []
+initial_params array([1, 1]) None ValueError: Laplace Hessian is not finite / positive-definite; cannot form a posterior covariance (check the fit converged and the model output is finite).
+initial_params [1, 1] None ValueError: Laplace Hessian is not finite / positive-definite; cannot form a posterior covariance (check the fit converged and the model output is finite).
+solve int C0 err 1.4162168840980982e-06
+##### r4_save HEAD
+0.6.0
+fit {'k': 0.5995379950100188} [0.16779032 1.65546486] []
+A, A laplace=True save/load raised _Damaged /tmp/tmpeg8s4bbw/fit/noise_information.csv is damaged: its rows or columns are not the ones fit.yaml names
+fit {'k': 0.5995379950100188} [0.16779032 1.65546486] []
+A, A laplace=False in memory [0.16779032 1.65546486] loaded [1.65546486] aic same True
+    band ValueError predictive_band requires a Laplace posterior; call calibrate(..., laplace=True).
+observation_fn in memory [0.16779032 1.65546486] loaded [0.16779032 1.65546486] aic same True
+    band width same: True
+given sigma in memory None loaded None aic same True
+    band width same: True
+##### r4_save v0.6.0
+0.6.0
+fit {'k': 0.5995379950100188} [0.16779032 1.65546486] []
+A, A laplace=True in memory [0.16779032 1.65546486] loaded [1.65546486] aic same True
+    band width same: True
+fit {'k': 0.5995379950100188} [0.16779032 1.65546486] []
+A, A laplace=False in memory [0.16779032 1.65546486] loaded [1.65546486] aic same True
+    band ValueError predictive_band requires a Laplace posterior; call calibrate(..., laplace=True).
+observation_fn in memory [0.16779032 1.65546486] loaded [0.16779032 1.65546486] aic same True
+    band width same: True
+given sigma in memory None loaded None aic same True
+    band width same: True
+##### r5_aic HEAD
+##### r5_aic v0.6.0
