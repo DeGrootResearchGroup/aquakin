@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple
 import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.plant.streams import FEED_T_SCALAR
 from aquakin.utils.unit_convert import states_currency
@@ -595,7 +596,7 @@ class ASM1toADM1:
         ut_XND = ut_XND - xpr1 * fnaa
         return saa, ut_SS, ut_SND, xpr1, xli1, xch1, ut_XND
 
-    def _biomass_to_proteins(self, n, biomass, ut_XND, extra_N=0.0):
+    def _biomass_to_proteins(self, n, biomass, ut_XND, extra_N: ArrayLike = 0.0):
         """Map the residual biomass (``XB_H + XB_A``) to proteins, inerts, lipids
         and carbohydrates.
 

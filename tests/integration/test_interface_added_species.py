@@ -1,7 +1,9 @@
 """An ASM1/ADM1 interface keeps the COD and nitrogen of a species a model gained
 (#2078): it refuses one it has no equation for, or counts it with one it reads."""
 
+import dataclasses
 import re
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -100,6 +102,17 @@ def test_an_added_organism_is_refused_and_the_advice_builds(tmp_path, adm1):
         ASM1toADM1(model, adm1)
     name = re.search(r"carried_as=\{'(\w+)': <species>\}", str(refused.value)).group(1)
     ASM1toADM1(model, adm1, carried_as={name: "XB_H"})
+
+
+def test_without_a_composition_the_unit_says_what_a_species_holds(tmp_path, asm1, adm1):
+    """A model that declares no contents: g COD is refused, g TSS is not."""
+    for units, lost in (("g_COD/m3", True), ("g_TSS/m3", False)):
+        model = dataclasses.replace(
+            _with_species(tmp_path, "asm1", units, "{COD: 1.0}"), declared_composition=None
+        )
+        assert model.composition() == {}
+        with pytest.raises(ValueError, match="XNEW") if lost else nullcontext():
+            ASM1toADM1(model, adm1)
 
 
 def test_a_species_with_no_cod_or_nitrogen_is_not_refused(tmp_path, adm1):
