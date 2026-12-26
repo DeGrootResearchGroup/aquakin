@@ -1,0 +1,21 @@
+study:
+  kind: scenarios
+  initial_state: steady
+  parameters: {aeration.kla: 50, clarifier.underflow_Q: 2445}
+  scenarios:
+    base: {}
+    kla-down10pct: {aeration.kla: 45}
+    kla-up10pct: {aeration.kla: 55}
+    flow-up10pct: {feed.Q0: 2640}
+    KOA-0.8: {asm1.KOA: 0.8}
+    bA-0.1: {asm1.bA: 0.1}
+    cold-bA-0.1: {asm1.bA: 0.1, feed.T_offset: -5}
+  time:
+    t_span: [0, 14]
+    t_eval: {start: 0, stop: 14, num: 1345}
+  streams: [effluent]
+  window: [7, 14]
+  limits:
+    - {stream: effluent, channel: SNH, max: 5, basis: max}
+    - {stream: effluent, channel: SNH, max: 2, basis: mean}
+    - {stream: effluent, channel: TN, max: 18, basis: mean}

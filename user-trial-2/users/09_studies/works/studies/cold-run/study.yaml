@@ -1,0 +1,10 @@
+study:
+  kind: simulate
+  parameters: {aeration.kla: 50, clarifier.underflow_Q: 2445, feed.T_offset: -5}
+  initial_state: steady
+  time:
+    t_span: [0, 14]
+    t_eval: {start: 0, stop: 14, num: 1345}   # every 15 min
+  streams: [effluent, wastage, ras]
+  observables:
+    - {stream: effluent, channels: [COD, TKN, NOx, TN, TSS]}

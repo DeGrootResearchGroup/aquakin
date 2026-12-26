@@ -1,0 +1,26 @@
+study:
+  kind: simulate
+  description: 'The plant at steady state: the streams that leave it.'
+  streams:
+  - effluent
+  - wastage
+  observables:
+  - stream: effluent
+    channels:
+    - Q
+    - T
+    - COD
+    - TKN
+    - NOx
+    - TN
+    - TSS
+  - stream: wastage
+    channels:
+    - Q
+    - T
+    - COD
+    - TKN
+    - NOx
+    - TN
+    - TSS
+  flowsheet: ../../check_small_clarifier_winter.yaml

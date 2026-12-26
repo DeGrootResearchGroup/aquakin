@@ -1,0 +1,18 @@
+started: '2026-12-26T04:52:50+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 7e655dd965e0e1ed36c9a2bc2cb9596651e5d221bb8b8ef778d182df849a431b
+spec_inputs:
+  flowsheet: 6906f426e44621b81531aaee216e26f5925248c9c9940b49b6234616dc59802c
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: bd8fc4d30a681f75ca56793bf5e70df739de85de95852b9c153eebfd4c698d59
+finished: '2026-12-26T04:53:02+00:00'
+outcome: finished
+warnings: []
+results:
+  results/parameters.yaml: edae2536fff021097d318e0491ce2593eac458e6b36a04636b17f04069627615
+  results/streams.csv: fa5df5637d0c0c26cd6e8fbcae39a1e7d1bf15fce487af79fa0c40ec00c647db
+  results/measured.csv: 839ec4f18b60105fefec076ac883e59c4d94ac1fb0d56031a059e8964b479f4b
+  results/states/aeration.csv: 99ce1c80d5fd351ab6f8504349e5284ec9795c952ee9d1f71b63690d852c581a
+  results/final_state.yaml: 51e75bf5e434c6cb37290f6d4d5ef0de329b56490add9c4167aa85ae5b14da32
+  results/statistics.yaml: 335b8482b77f1af1ed49decd1ed7c503f0cd61b6b3c4048b0abd9e43288befb2
+  results/index.yaml: 8a1e5d133efa93c4d84f886e52896991329228dfb0dbf0d37bf90088886ff151

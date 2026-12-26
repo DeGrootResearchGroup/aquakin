@@ -1,0 +1,37 @@
+study:
+  kind: scenarios
+  scenarios:
+    waste_80:
+      clarifier1.underflow_Q: 5080.0
+    waste_110:
+      clarifier1.underflow_Q: 5110.0
+    waste_160:
+      clarifier1.underflow_Q: 5160.0
+    winter_9C_waste_80:
+      influent1.T_offset: -5.0
+      clarifier1.underflow_Q: 5080.0
+    winter_9C_waste_110:
+      influent1.T_offset: -5.0
+      clarifier1.underflow_Q: 5110.0
+    winter_9C_waste_160:
+      influent1.T_offset: -5.0
+      clarifier1.underflow_Q: 5160.0
+  observables:
+  - stream: activated_sludge_tank1_aerobic.out
+    channels:
+    - TSS
+  channels:
+  - SNH
+  - NOx
+  - TN
+  - TSS
+  - COD
+  - T
+  limits:
+  - stream: effluent
+    channel: SNH
+    max: 3.0
+  - stream: effluent
+    channel: TN
+    max: 15.0
+  flowsheet: ../../my_plant.yaml

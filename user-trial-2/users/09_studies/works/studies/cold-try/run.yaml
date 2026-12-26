@@ -1,0 +1,29 @@
+started: '2026-12-26T04:47:02+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 7e655dd965e0e1ed36c9a2bc2cb9596651e5d221bb8b8ef778d182df849a431b
+spec_inputs:
+  flowsheet: 6906f426e44621b81531aaee216e26f5925248c9c9940b49b6234616dc59802c
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: 34a1689e47bee2e2e5deb48763433becef14f88ec875f93c51dcbc7f31c60d9e
+finished: '2026-12-26T04:47:14+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/design/parameters.yaml: 8bfe160556fede33b5da197ff550f3df26ddc4984cc0809da4165b326aa25111
+  results/scenarios/design/streams.yaml: 17be90b2a52f43236ee40c174d2136ad8ab92ef9d970c41a7a1ea8a4079a0e05
+  results/scenarios/design/final_state.yaml: 80ef75f2a561af676c18a257e4cdfc41e938838afd651723de38920a115b1015
+  results/scenarios/design/evaluation.yaml: c28ed13df8e66b770b047218dfeb6891c858b51d0a90468941ad341b215d2021
+  results/scenarios/design/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios/tankT8/parameters.yaml: 91b9ffc78fe92ef2549788333f8ab20cfadad0deff45aeda335ddc090d4864f1
+  results/scenarios/tankT8/streams.yaml: 17be90b2a52f43236ee40c174d2136ad8ab92ef9d970c41a7a1ea8a4079a0e05
+  results/scenarios/tankT8/final_state.yaml: 80ef75f2a561af676c18a257e4cdfc41e938838afd651723de38920a115b1015
+  results/scenarios/tankT8/evaluation.yaml: c28ed13df8e66b770b047218dfeb6891c858b51d0a90468941ad341b215d2021
+  results/scenarios/tankT8/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios/feedT8/parameters.yaml: f1c4643398fb178fe98af71eaac59ec7ca01281cde88b6148bdf929ab0b8d81a
+  results/scenarios/feedT8/streams.yaml: c6ad3e1d453eaf0cdf9a907c5635934acd3903d7bfcdc14f8790ce8cc044bf18
+  results/scenarios/feedT8/final_state.yaml: 552cfe48d6fe8abb3fee9f42627772f789bdc299c1e8e41cb3fda233c970f70f
+  results/scenarios/feedT8/evaluation.yaml: 6c5abd40ac3a4161e3e998d0fe09fa4a293ae32a8032792cc9acfed4e856ccee
+  results/scenarios/feedT8/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios.yaml: 1917e11c9d3c7c3b212887b67e9674f44f099a41a5358c125b060cf9b0ce1dcf
+  results/comparison.csv: 7dac643eac4ebbd9459db34bf8d82b4a2a53a7eb93d115b6f88c01c2c1f6a9be
+  results/index.yaml: 3af13ed79fb727a6ed2a1d62071cc65b73abe1e5fb983bd5e93530ceca482405

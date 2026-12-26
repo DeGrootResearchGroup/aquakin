@@ -1,0 +1,24 @@
+started: '2026-12-26T04:57:03+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 7e655dd965e0e1ed36c9a2bc2cb9596651e5d221bb8b8ef778d182df849a431b
+spec_inputs:
+  flowsheet: 6906f426e44621b81531aaee216e26f5925248c9c9940b49b6234616dc59802c
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: 9ae0b5b6469eb52fa3b376adfb884332b265b79e7a181388787369634d5a6d64
+finished: '2026-12-26T04:57:16+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/alpha1/parameters.yaml: edae2536fff021097d318e0491ce2593eac458e6b36a04636b17f04069627615
+  results/scenarios/alpha1/streams.yaml: 4925eb29fbda216e14364040214b0e78e188312267cc37dce575a0e009a9fcc2
+  results/scenarios/alpha1/final_state.yaml: 60e4cb90891ca45149f06461e8f6322ba6f2e07b95538ffbc2e7b06208749e9a
+  results/scenarios/alpha1/evaluation.yaml: 7cb309e81593f44040c27a15249cb14fb276765d00975c62cfc1fa5c2dc3f196
+  results/scenarios/alpha1/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios/alpha06/parameters.yaml: f11d08f819855d4baf411e73f8a85bb2319122540063ffe03ea202e8f05bef79
+  results/scenarios/alpha06/streams.yaml: f360eddd21f92bd872662af3a98122da81e53564a7726f7a1ecc9d439c9b0929
+  results/scenarios/alpha06/final_state.yaml: e22639a181b26fe717edf1a016c589a4927b129a9dbf9f85b617d7a86a81fc19
+  results/scenarios/alpha06/evaluation.yaml: e30af09a191190dad3c445de7c9b572a57a76e547c45df65b8e6b8ae0f757fb6
+  results/scenarios/alpha06/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios.yaml: a723e8eb104e121de6048b958663a925c48f28a5be33697e3f22a56e07e98b41
+  results/comparison.csv: ac787800d1200fd52ec6cdf06bd9ee9931134a607a09cdff0680ed19af6ad53c
+  results/index.yaml: ac3e2ab52271b70a0ea46fe80ba5a455a95b0f2f6c51af1a8c8f328ea5a95200

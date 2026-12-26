@@ -1,0 +1,46 @@
+/opt/trial/env/lib/python3.13/site-packages/aquakin/schema/model_spec.py:1233: ModelFileWarning: species ['XISS'] are particulates in a TSS unit, but no species sets lumped_tss: the model's TSS is then estimated as 0.75 g TSS per g COD of its particulates, not read from a state. Set `lumped_tss: true` on the state that holds the model's suspended solids, if it has one.
+  _check_lumped_tss(self.species)
+COD back, max error: 5.684341886080802e-14  TKN back, max error: 7.105427357601002e-15
+days with XND clipped: [30] worst shift g N/m3 0.1027799999999992
+day 1: {'SS': 82.79, 'SI': 29.22, 'XI': 68.18, 'XB_H': 14.61, 'XS': 292.2, 'SNH': 30.66, 'XND': 0.566, 'SND': 7.227, 'SNO': 0.0, 'SALK': 5.4, 'XISS': 45.0}
+Plant check: OK
+  unconsumed outputs (info): ['clarifier.overflow', 'was_split.was']
+  recycle edges: ['ir_split.nitrate', 'was_split.ras']
+start: steady state at the mean load: True ptc 2.315323684800849e-10
+tank1 {'SI': 27.14, 'SS': 4.32, 'XI': 1718.33, 'XS': 68.07, 'XB_H': 1797.23, 'XB_A': 121.51, 'XP': 1019.0, 'SO': 0.01, 'SNO': 1.57, 'SNH': 5.81, 'SND': 0.66, 'XND': 2.18, 'SALK': 3.62, 'XISS': 1221.16}
+tank2 {'SI': 27.14, 'SS': 2.9, 'XI': 1718.33, 'XS': 29.61, 'XB_H': 1809.38, 'XB_A': 122.39, 'XP': 1022.08, 'SO': 2.0, 'SNO': 5.43, 'SNH': 0.72, 'SND': 0.66, 'XND': 1.52, 'SALK': 2.98, 'XISS': 1221.16}
+tank3 {'SI': 27.14, 'SS': 1.83, 'XI': 1718.33, 'XS': 16.39, 'XB_H': 1804.42, 'XB_A': 122.49, 'XP': 1025.15, 'SO': 2.0, 'SNO': 6.25, 'SNH': 0.13, 'SND': 0.61, 'XND': 1.17, 'SALK': 2.88, 'XISS': 1221.16}
+
+flow-weighted means, days 7-35 (mg/L)
+  NH3-N    0.129   range 0.10-0.17
+  NO3-N    6.216   range 4.33-8.77
+  TKN      3.896   range 2.19-28.00
+  COD     73.543   range 47.94-410.00
+  TSS     45.082   range 20.82-389.58
+  SALK     2.900   range 2.61-3.39
+  TN      10.112   range 7.01-34.74
+highest daily NH3-N from day 1: 0.161 on day 3 (peak instant 0.170 at t=13.02)
+highest daily NH3-N from day 8: 0.150 on day 13 (peak instant 0.170 at t=13.02)
+daily NH3: [0.13 0.14 0.16 0.12 0.12 0.14 0.12 0.12 0.12 0.11 0.14 0.12 0.15 0.15
+ 0.11 0.12 0.15 0.14 0.13 0.12 0.11 0.14 0.14 0.14 0.13 0.13 0.13 0.14
+ 0.13 0.1  0.14 0.12 0.12 0.14 0.13]
+daily TSS: [ 37.6  55.2  71.8  50.4  35.4  24.5  22.5  23.7  34.9  62.1  54.6  32.3
+ 235.3 100.8  26.   23.3  24.4  24.1  22.7  21.   21.7  24.3  28.3  32.7
+  30.1  24.   23.1  23.3  34.7  56.2  63.1  40.3  31.5  29.4  32.9]
+MLSS tank3 mean d7-35 4706 mg/L (d0 4736, d35 4807)
+WAS 4677 lb TSS/d at 9340 mg/L; effluent solids 1599 lb/d
+signals ['_aer_tank2_kla', '_aer_tank3_kla']
+  tank2: kLa mean 156 max 165 1/d, DO 2.00-2.00, OTR 7813 lb O2/d, peak 8265
+  tank3: kLa mean 72 max 76 1/d, DO 2.00-2.00, OTR 3608 lb O2/d, peak 3787
+oxygen transferred 11421 lb O2/d
+{'COD': (73.543, 'g_COD/m³'), 'BOD': (4.716, 'g/m³'), 'TSS': (33.417, 'g/m³'), 'TKN': (3.896, 'g_N/m³'), 'NOx': (6.216, 'g_N/m³'), 'TN': (10.112, 'g_N/m³')}
+{'production': 1572.56697053618, 'SRT': 23.00476260066502, 'HRT': 0.5799923358155623, 'FM_COD': 0.22320856853174528, 'MLSS': 3499.0277205192606} {'aeration': 3838.0069040151216, 'pumping': 329.330825208, 'mixing': 227.12470704, 'total': 4394.462436263122, 'per_m3': 0.2693238863824486, 'aerated_tanks': ['tank2', 'tank3']}
+["effluent TP: the model 'asm1_iss' does not give it"]
+Mass balance over t = [0, 35] (canonical g of component over the window):
+  comp            in           out           gas         accum     imbalance        rel
+  COD      2.568e+08     1.135e+08     1.433e+08    -2.281e+04          1978   7.70e-06
+  N        2.361e+07     1.099e+07     1.262e+07        -756.5           145   6.14e-06
+  P                0             0             0             0             0   0.00e+00
+  closed (rtol=1e-2): True
+  fluxes integrated over the saved times (trapezoid rule); solve with balance=True to integrate them with the solve
+oxygen by COD/N balance over days 0-35: 11428 lb O2/d

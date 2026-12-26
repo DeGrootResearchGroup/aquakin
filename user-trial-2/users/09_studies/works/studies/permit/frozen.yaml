@@ -1,0 +1,9 @@
+frozen: '2026-12-26T04:57:59+00:00'
+aquakin: 0.6.0
+from: permit-run
+spec_fingerprint: fcea0100befd7367055322a3ae2449781b6ff21ecdb6af7565de4153974b1b19
+spec_inputs:
+  simulation/flowsheet: 6906f426e44621b81531aaee216e26f5925248c9c9940b49b6234616dc59802c
+  simulation/model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+  simulation/settings: bd8fc4d30a681f75ca56793bf5e70df739de85de95852b9c153eebfd4c698d59
+  simulation/results: 1ebc8c20158babc94b343ad711791d6cae1c32ecdb4301cd061b58855e79f0f0

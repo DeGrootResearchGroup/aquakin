@@ -1,0 +1,86 @@
+started: '2026-12-26T04:56:38+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 2ded91988ec4b980bd25b927493215a7d9aaa4a0718ff40172b9f00971ee88aa
+spec_inputs:
+  flowsheet: e7f9afae312f82a0ba939b80db624b294509f19ad6da2b6f296b2cb20db3ac38
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: a53940fd4d4fae5409e607a8c802e5051f24744024696282f8c9c8a50ca68933
+finished: '2026-12-26T04:57:20+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/5080.0,0.0/parameters.yaml: 7d2006d02465cc287dbbeeff4492fa2c8d426b0561d747aa6a162e4477900feb
+  results/scenarios/5080.0,0.0/streams.yaml: b9c5921cd7fb837779ccbbe7ebd1281a2720db4c2ac25b2928f874b452fc34d1
+  results/scenarios/5080.0,0.0/final_state.yaml: 4e38e186db040bea526b23dfe26718cbacd2e487f5e6f7f5d435f7102a073645
+  results/scenarios/5080.0,0.0/evaluation.yaml: 029586c153713c31118239c4cd043de281c77daa068353fbf18f9d5a52b6ec6d
+  results/scenarios/5080.0,0.0/compliance.csv: ac062c11ca298bd5b509bd8c4a33a9780cc4e98734a44e87c1777516b11cc379
+  results/scenarios/5080.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5080.0,-5.0/parameters.yaml: 2d81f9ce0ce432f6ff8d88a62ecbcbaad3890ea6fdf5d47ca5b3abdb4c27030b
+  results/scenarios/5080.0,-5.0/streams.yaml: 37a394d351b611dff3ac7c69282b117ebcc67077093c3da2bd57310b206c765d
+  results/scenarios/5080.0,-5.0/final_state.yaml: c193586b96472b2216f4c6ddfc94b00570cda649d23bcb82b45463759ffac6f5
+  results/scenarios/5080.0,-5.0/evaluation.yaml: 46eeb456d54644f483f85ee3218a471d5f37ec711f0d1255fca12e50c65be7dd
+  results/scenarios/5080.0,-5.0/compliance.csv: 2b05230a239b1a174c936dd27d7b27e5f2caf4b64aa1ce85c3a53a562bf9fdb8
+  results/scenarios/5080.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5095.0,0.0/parameters.yaml: c0f18790e61d1f28183c602b6dd969ca2a2ae6a792e8f22ad79ff8c04d0b53e8
+  results/scenarios/5095.0,0.0/streams.yaml: c6aab0ded771f8eb8b3b020ee53ad10a461854084b40199b84a3e4e9d2c1dfc6
+  results/scenarios/5095.0,0.0/final_state.yaml: b8883ab8f1c1433d71f7466a8a5657a4d1dd19ef0d5b09f846ffeed9bd62a4ba
+  results/scenarios/5095.0,0.0/evaluation.yaml: 8eb476ba435fe102dd51455cc52e823b07972d724afdb7090bccd4ffdce0d65b
+  results/scenarios/5095.0,0.0/compliance.csv: d5d5c0cfb8fcc072d6561248ecb204a4d04a1fb4a70dcad429bb44852c31072b
+  results/scenarios/5095.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5095.0,-5.0/parameters.yaml: f35373f7d0796e5c9be6a7583551d3b7b8ea71e2bc7021b9d8db5bcc81de845e
+  results/scenarios/5095.0,-5.0/streams.yaml: 9be8fbc8450a415309cd0df919d0bbd819632a4df2b1d869f62e8d12d8cf5997
+  results/scenarios/5095.0,-5.0/final_state.yaml: 5a2ebb0e03f589d6994de394d4ca7c244394bbae7e454375858dc950fbcde1df
+  results/scenarios/5095.0,-5.0/evaluation.yaml: 20027553e7d05ac645b5e3158248d1d73eeec667e9e7049c1d2407db70aaf4a3
+  results/scenarios/5095.0,-5.0/compliance.csv: 84e24cf2f369dcbf99c0ce9dd3b77e6545b96e913b1496dba110ab88d2a04231
+  results/scenarios/5095.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5110.0,0.0/parameters.yaml: 572cb8375377c1932aa7a00c79fbdbca8413cb79b2fbbb6e1469e7593f18c78a
+  results/scenarios/5110.0,0.0/streams.yaml: 9f6796e80126d8e8cc50d853970b2ce74a232f00121701f7108e1d4fdf36da65
+  results/scenarios/5110.0,0.0/final_state.yaml: af7b893ff9c1df96a9ade3bf90e46f41fd4a702dc4cc38dcec99833d98003147
+  results/scenarios/5110.0,0.0/evaluation.yaml: ec82689c05e4bb3169660cc011e9246e5eb154f0fe3b0a65270b00473a84d539
+  results/scenarios/5110.0,0.0/compliance.csv: 0af428bcb9a03f2293f053da8c64de0077b9ec9d53c4184e14b177f2b19443bc
+  results/scenarios/5110.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5110.0,-5.0/parameters.yaml: 35915eb940bbabb01b63e8db20d143aac413cb6c50c839c6079758606daa9d0b
+  results/scenarios/5110.0,-5.0/streams.yaml: 22b8d0d7bdd0564c667c5896480365e8e3efdd335680ee834ff1288768e857ca
+  results/scenarios/5110.0,-5.0/final_state.yaml: 17a460d3bced729f2769931c9a3cc45efc5a5d0ddf44bffde4d7b04d1c7e30de
+  results/scenarios/5110.0,-5.0/evaluation.yaml: a656e5b849e2008349ddd19a7540815f03b5be9c21b8ff6515d5a8341ef86215
+  results/scenarios/5110.0,-5.0/compliance.csv: 4e36e6a7bdfad197a8d52d45475a2656cac37aa9f06fd6a87439b82fbfd7d000
+  results/scenarios/5110.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5125.0,0.0/parameters.yaml: 616da474782dfaf954c9881230c14e1adc2db2699c64dd07706bce7e655234df
+  results/scenarios/5125.0,0.0/streams.yaml: e1ded924087516f5cf9af3fecb602b08e0b35e9057a4b5531ff286a229715f32
+  results/scenarios/5125.0,0.0/final_state.yaml: a5ba387c3d9f3b11468eaaf5c6821ad1a22716b04311707df060d7f230a0f53b
+  results/scenarios/5125.0,0.0/evaluation.yaml: 814be3abfb540fa96cb704ae06036743c6deedcf1a4f1b818c4dfe1c05a4920b
+  results/scenarios/5125.0,0.0/compliance.csv: 28cc5a80b8099d75716db858ee48b6ea5469ee71be498a6faf6e7eed84178a23
+  results/scenarios/5125.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5125.0,-5.0/parameters.yaml: 0466054268e964bf8de88bc3ed1e653ca7acdb43bb2bc170c610a1f115bce558
+  results/scenarios/5125.0,-5.0/streams.yaml: 318d98068012a9cc4f946fe460acc572b4b6d56b010a49d3386d4faeabae6d19
+  results/scenarios/5125.0,-5.0/final_state.yaml: 76f3019fc742825bbc60a86b233f436c9c2e28af1276f9c2507debad8677b399
+  results/scenarios/5125.0,-5.0/evaluation.yaml: a9378e733295650d4d1523a260ef68c6aaf48eb338366c9bc4d0dd313bb49386
+  results/scenarios/5125.0,-5.0/compliance.csv: eff5543f9b049223aeb8c7b65198ec653a0d2d89e180cf3ded9b82f0ce0111ad
+  results/scenarios/5125.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5140.0,0.0/parameters.yaml: 5be043435ebff5c5f1e16af14bfd7b6c8868b1ee199effb4c9e0e4951c5a6e11
+  results/scenarios/5140.0,0.0/streams.yaml: 5c6ea2b8397d8785d080c66d2ebe0ecb54076a9baf2ef823b903573b8d04cf6b
+  results/scenarios/5140.0,0.0/final_state.yaml: 75c5b9d8f78a201b7a6be0426172e460b6a10f041d0338e13fe152fabcf14271
+  results/scenarios/5140.0,0.0/evaluation.yaml: adb13d47651b9952a892bc6d97dde927bbdc8b233c96276aa15f6ea8023a4524
+  results/scenarios/5140.0,0.0/compliance.csv: a2776fb13d31f5d33484d07002ac477f31128d3e989929a5a5ee3c1034f088de
+  results/scenarios/5140.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5140.0,-5.0/parameters.yaml: d0c59be01115a7fc99c991782165f2a56301ba4e5bfab50104110204be91ef9a
+  results/scenarios/5140.0,-5.0/streams.yaml: a9890afcf89c15ca353917123ceb0f6798e25e32275fd19bf731327c818994e7
+  results/scenarios/5140.0,-5.0/final_state.yaml: 567cf2db0604bbb59887f76c01a01be36268c445f16db9de780b9bf7929d3d0e
+  results/scenarios/5140.0,-5.0/evaluation.yaml: e84d17a2c690963ff8ab68743ae09617949a835a11237b230afff975ad9ea33e
+  results/scenarios/5140.0,-5.0/compliance.csv: 786e96f4cad4e69058d7347316b6be50f02a58dddd6ff331844ef1b48bb98205
+  results/scenarios/5140.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5160.0,0.0/parameters.yaml: 505b538769a95457f1ff97ea328fbad76713f61b210e524bebd0015a04cd3c7a
+  results/scenarios/5160.0,0.0/streams.yaml: eb0f2783ed9d00ab577479fae6c6d94fa637d25e4706853d41c751724ce06bce
+  results/scenarios/5160.0,0.0/final_state.yaml: 1eaea26cc34bdcb0c0811aa3c9218fc7a05e12399b024a398febab14ca43eb7e
+  results/scenarios/5160.0,0.0/evaluation.yaml: c5ab0a3c47e0f4a066dea0504f112cb169eb2042cb03cd13b420ffc927da3582
+  results/scenarios/5160.0,0.0/compliance.csv: dead689320148a1daa9101cc713a986c2122985404a11f47d096b85f7bb80f03
+  results/scenarios/5160.0,0.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios/5160.0,-5.0/parameters.yaml: 7b2942f7561ea16a520c47de3e85411ba54ac13f39111d1ff53e2eb9a2bd295c
+  results/scenarios/5160.0,-5.0/streams.yaml: ead5473ca4649a9d0c8f06a0a2025a8fa01e9a0e0673e86f552fd536399d4e58
+  results/scenarios/5160.0,-5.0/final_state.yaml: 986e0e9914aa8e568bbe9e858aa9294a73c33a416cd862baa723e04cd532ff92
+  results/scenarios/5160.0,-5.0/evaluation.yaml: e2fafae9e158ab092511675edb5a76fe2d934ccc2d09475969ada9bcbb4c0beb
+  results/scenarios/5160.0,-5.0/compliance.csv: 8d782157fead6c0b0993cf4da1d18563067a781fdd7a3ecf20ea754f5811548f
+  results/scenarios/5160.0,-5.0/index.yaml: 3ac729982eecb2f2912197a35421bc8d6f0723fdaae671cb960035ae8d9d15ca
+  results/scenarios.yaml: 9fd0b7ba56bd273aa85a0abd066364c3bf92883083aa1abd971d804638fb2b06
+  results/comparison.csv: 3670b68ffc85900c20d7b4048961c645ddcc1a786a07401e641f1e47eb2911e8
+  results/index.yaml: 1a1e63b34618b7228d25b10b273601a9c442f4fc7a9f1ec158178730abc1fb8d

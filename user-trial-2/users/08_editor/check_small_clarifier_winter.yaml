@@ -1,0 +1,130 @@
+format: 2
+aquakin: 0.6.0
+name: plant
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm1:
+    source: shipped
+    sha256: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+files: {}
+units:
+  influent1:
+    kind: influent
+    label: Influent
+    model: asm1
+    Q: 5000.0
+    T: 282.15
+    composition: {}
+    constants: {}
+    lab:
+      total_cod: 400.0
+      tkn: 38.0
+      ammonia: 26.0
+      alkalinity: 250.0
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  activated_sludge_tank1:
+    kind: activated_sludge_tank
+    label: Aeration basin
+    model: asm1
+    zones:
+    - name: anoxic
+      volume: 600.0
+      aerated: false
+      kla: null
+      do_setpoint: null
+    - name: aerobic
+      volume: 1800.0
+      aerated: true
+      kla: null
+      do_setpoint: 2.0
+    input_port_names:
+    - feed
+    - ras
+    conditions:
+      T: 293.15
+    aeration: null
+    internal_recycle: 15000.0
+    internal_recycle_to: null
+    output_port: out
+    size_parameters: false
+  clarifier1:
+    kind: clarifier
+    label: Final clarifier
+    model: asm1
+    area: 350.0
+    height: 4.0
+    overflow_Q: null
+    underflow_Q: 5110.0
+    n_layers: 10
+    feed_layer: 5
+    init_underflow_Q: null
+    init_feed_tss: null
+    particulate_species:
+    - XS
+    - XI
+    - XB_H
+    - XB_A
+    - XP
+    - XND
+    settling_params:
+      v0: 474.0
+      vmax: 250.0
+      rh: 0.000576
+      rp: 0.00286
+      fns: 0.00228
+      X_threshold: 3000.0
+    tss_factors:
+      XS: 0.75
+      XI: 0.75
+      XB_H: 0.75
+      XB_A: 0.75
+      XP: 0.75
+      XND: 0.0
+    tss_factors_per_model_unit: false
+    composition_mode: per_species
+    soluble_holdup: false
+    interface_flux: godunov
+    input_port: inlet
+    overflow_port: overflow
+    underflow_port: underflow
+    size_parameters: false
+    constants: {}
+  setpoint_splitter1:
+    kind: setpoint_splitter
+    label: RAS / WAS split
+    model: asm1
+    output_port_flows:
+      ras: 5000.0
+    remainder_port: was
+    constants: {}
+    flow_signals: {}
+connections:
+- influent1.out -> activated_sludge_tank1.feed
+- activated_sludge_tank1.out -> clarifier1.inlet
+- clarifier1.underflow -> setpoint_splitter1.in
+- setpoint_splitter1.ras -> activated_sludge_tank1.ras
+streams:
+  ras: setpoint_splitter1.ras
+  wastage: setpoint_splitter1.was
+  effluent: clarifier1.overflow
+layout:
+  influent1:
+  - -280
+  - -120
+  activated_sludge_tank1:
+  - -30
+  - -140
+  clarifier1:
+  - 390
+  - -120
+  setpoint_splitter1:
+  - 370
+  - 100

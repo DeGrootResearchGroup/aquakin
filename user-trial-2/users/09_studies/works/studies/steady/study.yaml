@@ -1,0 +1,6 @@
+study:
+  kind: simulate
+  initial_state: steady
+  streams: [effluent, wastage, ras]
+  observables:
+    - {stream: effluent, channels: [COD, TKN, NOx, TN, TSS]}

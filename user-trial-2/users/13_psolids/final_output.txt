@@ -1,0 +1,37 @@
+feed check: COD 420.0 TKN 36.00 TP 6.00 TSS 292.5  factors N 0.667 P 0.355
+[biop/xmeoh] conv=True ptc it=73 res=3.9e-07 6s
+[biop/xmeoh] conv=True ptc it=28 res=2.6e-08 6s
+clay in  0.00 = effluent 0.00 + waste 0.00 = 0.00 kg/d
+P in 72.00 kg/d; effluent 7.09 + waste 64.91; effluent TP by hand 0.609
+[biop/xmeoh] conv=True ptc it=36 res=4.2e-09 6s
+[biop/xmeoh] conv=True ptc it=26 res=3.2e-08 6s
+clay in  1080.00 = effluent 58.56 + waste 1021.44 = 1080.00 kg/d
+P in 72.00 kg/d; effluent 5.90 + waste 66.10; effluent TP by hand 0.508
+[biop/xmeoh] conv=True ptc it=33 res=3.4e-08 7s
+clay in  1080.00 = effluent 60.47 + waste 1019.53 = 1080.00 kg/d
+P in 72.00 kg/d; effluent 6.02 + waste 65.98; effluent TP by hand 0.517
+                                    no clay  with clay clay,same Qw
+Qw m3/d                               356.5        377        356.5
+SRT system d                          11.99         12        12.72
+SRT tanks only d                      10.73      10.35        10.91
+MLSS aerobic                           2631       3956         4139
+MLSS anaerobic                         2617       3942         4125
+MLSS anoxic                            2617       3942         4125
+MLSS mean (evaluate)                   2626       3951         4134
+  of it clay                      4.892e-83       1400         1475
+  of it polyP salts                   157.2      149.9        160.5
+waste conc g/m3                        5100       7658         8025
+sludge wasted kgTSS/d                  1818       2887         2861
+  evaluate                             1818       2887         2861
+  of it clay kg/d                 3.399e-83       1021         1020
+effluent TSS                          11.97      14.24        14.57
+  evaluate                            11.97      14.24        14.57
+  of it clay                      2.259e-85      5.038        5.194
+effluent TP                          0.6086     0.5076       0.5174
+effluent ortho-P                     0.1797     0.1798       0.1796
+effluent NH4-N                        2.216      2.348        2.164
+effluent NO3-N                        4.865      4.812        4.887
+solids loading kg/m2/d                70.17      105.5        110.4
+clarifier inventory kg                 2462       5029         5491
+max |XTSS - sum of parts|/XTSS    1.577e-07  2.149e-07    2.543e-07
+effluent TSS <= 20: True  MLSS <= 4500: True

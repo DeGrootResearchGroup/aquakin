@@ -1,0 +1,26 @@
+model:
+  name: my_water
+  extends: ozone_bromate
+  description: "ozone_bromate with the bench-measured first-order ozone decay, an OH yield that sets Rct, and DOC as a carbonate-radical sink."
+
+parameters:
+  k_O3: {value: 1.2836e-3, units: 1/s, description: "Measured first-order ozone decay (half-life 9 min)"}
+  k_make: {value: 1.0e-3, units: 1/s, description: "OH formed per ozone per second = Rct * total OH sink"}
+  k_CO3_sink: {value: 76.0, units: 1/s, description: "Carbonate radical + DOC, 40 L/mgC/s * 1.9 mg/L"}
+
+remove:
+  reactions: [O3_decay_OH]
+
+reactions:
+  - name: O3_decay_measured
+    description: "Measured first-order ozone decay."
+    rate: "k_O3 * [O3]"
+    stoichiometry: {O3: -1}
+  - name: OH_formation
+    description: "OH made as ozone decays."
+    rate: "k_make * [O3]"
+    stoichiometry: {OH: 1}
+  - name: CO3_DOC
+    description: "Carbonate radical lost to organic matter."
+    rate: "k_CO3_sink * [CO3rad]"
+    stoichiometry: {CO3rad: -1}

@@ -1,0 +1,19 @@
+started: '2026-12-26T05:04:42+00:00'
+aquakin: 0.6.0
+spec_fingerprint: e9af9bed62b7a956e6982ff46f249e7e7ed2b057a50943d1c2aa8bec4258bc79
+spec_inputs:
+  flowsheet: f3df999ebb3c0b6bcefcd5c503e5050deaaf51b184ed41fab0ca8cfdbd221b3d
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: a9eb891a9a47b1bb52e86c62dfd4474cead3bf8dd9afc81f0100469a93ecce28
+finished: '2026-12-26T05:04:43+00:00'
+outcome: finished
+warnings:
+- class: SpecWarning
+  message: model 'asm1' (shipped) has changed since this spec was written (aquakin
+    0.2.0+gbdcf2db); the plant is built with the current model
+results:
+  results/parameters.yaml: aaec227cbb44e6084b00a40c48af22042755a951234122c890e47f9e9ba35e29
+  results/streams.yaml: 859b7c9114d01b23e88afded93e8ac899371bf39f571bcc8461da51228d1394d
+  results/measured.yaml: a7bc74cea0f99e60b5c14f78ae0020df380ca69c2b6fb335668b8f104dadbf88
+  results/final_state.yaml: 575f77fab2715792b7832baef37ffc19ec33e8260ec8d8a6c2f161c964bd6111
+  results/index.yaml: f10bd69cc751cace5960134b5045bf9782ee95d6f9a2413c4b22d9cd989cd656

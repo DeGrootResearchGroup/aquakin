@@ -1,0 +1,57 @@
+model:
+  name: iron_oxidation
+  version: "1.0"
+  description: >
+    Oxidation of Fe(II) by dissolved oxygen in an aeration basin,
+    4 Fe2+ + O2 + 10 H2O -> 4 Fe(OH)3(s) + 8 H+.
+    pH is carried as a constant (inert) species so that jar tests at
+    different pH can be fitted together.
+  references:
+    - "Stumm, W., Lee, G.F. (1961) Oxygenation of ferrous iron. Ind. Eng. Chem. 53, 143-146."
+    - "Harned, H.S., Owen, B.B. (1958) The Physical Chemistry of Electrolytic Solutions (pKw(T))."
+
+# Contents per mg: Fe in mg; COD = electrons as mg O2 (8 g O2 per mol e-); charge in meq
+species:
+  - {name: FeII, description: "Ferrous iron", phase: soluble, units: mg/L, default_concentration: 4.0,
+     composition: {Fe: 1.0, COD: 0.143254, charge: 0.0358134}}
+  - {name: O2, description: "Dissolved oxygen", phase: soluble, units: mg/L, default_concentration: 9.0,
+     composition: {COD: -1.0}}
+  - {name: FeOH3, description: "Ferric hydroxide solids, as Fe(OH)3", phase: particulate, units: mg/L, default_concentration: 0.0,
+     composition: {Fe: 0.522565}}
+  - {name: Alk, description: "Alkalinity as CaCO3", phase: soluble, units: mg/L, default_concentration: 100.0,
+     composition: {charge: -0.0199820}}
+  - {name: O2_supplied, description: "Oxygen transferred from the air since the start", phase: soluble, units: mg/L, composition: {}}
+  - {name: pH, description: "pH, constant", phase: soluble, units: "-", default_concentration: 7.0, composition: {}}
+
+conditions:
+  - {name: T, description: "Water temperature", units: K, default: 293.15}
+
+parameters:
+  k: {value: 1.0e14, units: "L3/mol3/s", bounds: [1.0e11, 1.0e17], transform: positive_log, description: "Rate constant at 20 C, on molar O2 and OH-"}
+  Ea_R: {value: 11546.8, units: K, description: "Activation energy / gas constant at constant [OH-]: 96000 J/mol / 8.314 J/mol/K"}
+  T_ref: {value: 293.15, units: K}
+  M_O2: {value: 31998, units: mg/mol}
+  c_ref: {value: 1.0, units: mol/L, description: "Standard concentration"}
+  pKw_a: {value: 4470.99, units: K}
+  pKw_b: {value: 6.0875, units: "-"}
+  pKw_c: {value: 0.01706, units: 1/K}
+  kLa: {value: 1.0, units: 1/s, description: "Large, to hold DO at DO_set"}
+  DO_set: {value: 9.0, units: mg/L}
+
+expressions:
+  pKw: "pKw_a / {T} - pKw_b + pKw_c * {T}"
+  OH: "c_ref * 10 ** ([pH] - pKw)"
+  k_T: "k * exp(-Ea_R * (1 / {T} - 1 / T_ref))"
+
+clip_negative_states: true
+conserved_for: [Fe, COD, charge]
+
+reactions:
+  - name: oxidation
+    reference: "Stumm and Lee (1961)"
+    rate: "k_T * [FeII] * [O2] / M_O2 * OH ** 2"
+    stoichiometry: {FeII: -1, O2: auto, FeOH3: auto, Alk: auto}
+  - name: aeration
+    rate: "kLa * (DO_set - [O2])"
+    stoichiometry: {O2: 1, O2_supplied: 1}
+    conservation_acknowledged: {COD: "oxygen enters from the air"}

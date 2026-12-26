@@ -1,0 +1,297 @@
+format: 2
+aquakin: 0.6.0+g4095000
+name: A2O
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm2d:
+    source: shipped
+    sha256: 8aab6271119940c62fc9d95af3f26ba5e454cc703a24102e6dab1bd9dc221bd4
+files: {}
+units:
+  feed:
+    kind: influent
+    model: asm2d
+    Q: 18446.0
+    T: 293.15
+    composition:
+      SF: 40.0
+      SA: 50.0
+      SNH4: 25.0
+      SPO4: 8.0
+      SI: 30.0
+      SALK: 0.007
+      XI: 30.0
+      XS: 180.0
+      XH: 40.0
+      XTSS: 193.50000000000017
+    constants: {}
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  front_mix:
+    kind: mixer
+    input_port_names:
+    - fresh
+    - ras
+    model: asm2d
+  anaer1:
+    kind: cstr
+    model: asm2d
+    volume: 750.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  anaer2:
+    kind: cstr
+    model: asm2d
+    volume: 750.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  anoxic_mix:
+    kind: mixer
+    input_port_names:
+    - upstream
+    - internal_recycle
+    model: asm2d
+  anox1:
+    kind: cstr
+    model: asm2d
+    volume: 750.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  anox2:
+    kind: cstr
+    model: asm2d
+    volume: 750.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  aer1:
+    kind: cstr
+    model: asm2d
+    volume: 1333.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration:
+      kla: 360.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO2
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+    output_port: out
+    size_parameters: false
+  aer2:
+    kind: cstr
+    model: asm2d
+    volume: 1333.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration:
+      kla: 360.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO2
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+    output_port: out
+    size_parameters: false
+  aer3:
+    kind: cstr
+    model: asm2d
+    volume: 1333.0
+    input_port_names:
+    - inlet
+    conditions:
+      T: 293.15
+    aeration:
+      kla: 240.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO2
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+    output_port: out
+    size_parameters: false
+  aer_split:
+    kind: setpoint_splitter
+    model: asm2d
+    output_port_flows:
+      internal_recycle: 18446.0
+    remainder_port: to_clarifier
+    constants: {}
+    flow_signals: {}
+  clarifier:
+    kind: clarifier
+    model: asm2d
+    area: 1500.0
+    height: 4.0
+    overflow_Q: null
+    underflow_Q: 14084.5
+    n_layers: 10
+    feed_layer: 5
+    init_underflow_Q: 14084.5
+    init_feed_tss: null
+    particulate_species:
+    - XI
+    - XS
+    - XH
+    - XPAO
+    - XPP
+    - XPHA
+    - XAUT
+    - XTSS
+    - XMeOH
+    - XMeP
+    settling_params:
+      v0: 474.0
+      vmax: 250.0
+      rh: 0.000576
+      rp: 0.00286
+      fns: 0.00228
+      X_threshold: 3000.0
+    tss_factors:
+      XI: 0.7500000000000077
+      XS: 0.7499999999999998
+      XH: 0.8999999999999995
+      XPAO: 0.9000000000000021
+      XPP: 3.229999999999998
+      XPHA: 0.5999999999999999
+      XAUT: 0.9000000000000009
+      XTSS: 0.0
+      XMeOH: 1.0
+      XMeP: 1.0
+    tss_factors_per_model_unit: true
+    composition_mode: per_species
+    soluble_holdup: false
+    interface_flux: godunov
+    input_port: inlet
+    overflow_port: overflow
+    underflow_port: underflow
+    size_parameters: false
+    constants: {}
+  underflow_split:
+    kind: setpoint_splitter
+    model: asm2d
+    output_port_flows:
+      ras: 13834.5
+    remainder_port: waste
+    constants: {}
+    flow_signals: {}
+  ferric_dose:
+    kind: dosing
+    reagent:
+      model: asm2d
+      label: ferric
+      composition:
+        XTSS: 100000.0
+        XMeOH: 100000.0
+    flow: 1.0
+    setpoint: null
+    flow_signal: null
+    measured_species: null
+    sensor: null
+    controller: null
+    gain: 1.0
+    Kp: 1.0
+    Ti: 0.05
+    Tt: 0.02
+    flow_offset: 0.0
+    flow_min: 0.0
+    flow_max: 1000000.0
+    input_port: in
+    output_port: out
+connections:
+- front_mix.out -> anaer1.inlet
+- anaer1.out -> anaer2.inlet
+- anaer2.out -> anoxic_mix.upstream
+- anoxic_mix.out -> anox1.inlet
+- anox1.out -> anox2.inlet
+- anox2.out -> ferric_dose.in
+- ferric_dose.out -> aer1.inlet
+- aer1.out -> aer2.inlet
+- aer2.out -> aer3.inlet
+- aer3.out -> aer_split.in
+- aer_split.to_clarifier -> clarifier.inlet
+- clarifier.underflow -> underflow_split.in
+- aer_split.internal_recycle -> anoxic_mix.internal_recycle
+- underflow_split.ras -> front_mix.ras
+- feed.out -> front_mix.fresh
+streams:
+  effluent: clarifier.overflow
+  internal_recycle: aer_split.internal_recycle
+  ras: underflow_split.ras
+  wastage: underflow_split.waste
+influent_endpoint: front_mix.fresh
+effluent_endpoint: clarifier.overflow

@@ -1,0 +1,8 @@
+study:
+  kind: scenarios
+  parameters: {aeration.kla: 50, clarifier.underflow_Q: 2445}
+  scenarios:
+    alpha1: {}
+    alpha06: {aeration.alpha: 0.6, aeration.kla: 83.3333333}
+  streams: [effluent]
+  aeration_system: {depth: 4.5}

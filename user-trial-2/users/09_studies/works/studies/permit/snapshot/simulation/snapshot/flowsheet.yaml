@@ -1,0 +1,102 @@
+format: 2
+aquakin: 0.6.0
+name: Extended aeration works
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm1:
+    source: models/asm1.yaml
+    sha256: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+    copy_of: shipped
+files: {}
+units:
+  feed:
+    kind: influent
+    model: asm1
+    Q: Q0*(1 + A*sin(2*pi*t))
+    T: 13.0
+    composition: {}
+    constants:
+      Q0: 2400.0
+      A: 0.35
+    lab:
+      total_cod: 450.0
+      tkn: 45.0
+      ammonia: 30.0
+      alkalinity: 280.0
+    fractions: null
+    series: null
+    time_unit: null
+    units:
+      T: degC
+  aeration:
+    kind: cstr
+    label: Aeration tank
+    model: asm1
+    volume: 2000.0
+    input_port_names:
+    - feed
+    - ras
+    conditions:
+      T: 286.15
+    aeration:
+      kla: 120.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+    output_port: out
+    size_parameters: false
+  clarifier:
+    kind: ideal_clarifier
+    model: asm1
+    overflow_Q: null
+    underflow_Q: 2445.0
+    capture_efficiency: 0.998
+    particulate_species:
+    - XS
+    - XI
+    - XB_H
+    - XB_A
+    - XP
+    - XND
+    input_port: inlet
+    overflow_port: overflow
+    underflow_port: underflow
+    constants: {}
+  sludge_split:
+    kind: setpoint_splitter
+    model: asm1
+    output_port_flows:
+      ras: 2400.0
+    remainder_port: was
+    constants: {}
+    flow_signals: {}
+connections:
+- feed.out -> aeration.feed
+- aeration.out -> clarifier.inlet
+- clarifier.underflow -> sludge_split.in
+- sludge_split.ras -> aeration.ras
+streams:
+  effluent: clarifier.overflow
+  wastage: sludge_split.was
+  ras: sludge_split.ras

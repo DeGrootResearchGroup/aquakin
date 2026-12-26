@@ -1,0 +1,3 @@
+{const b=await page.locator('text=activated_sludge_tank1 · Activated').first().boundingBox();await page.mouse.move(b.x+15,b.y+6);await page.mouse.down();await page.mouse.move(b.x+75,b.y+6,{steps:10});await page.mouse.up();await W(800)}
+await page.getByRole('tab',{name:'Model'}).click();await W(4000);const t=await page.locator('body').innerText();console.log(t.slice(t.indexOf('Spec'),t.indexOf('Spec')+1500));await page.screenshot({path:'shots/24_model.png'});
+await page.getByPlaceholder('path/to/flowsheet.yaml').fill('my_plant.yaml');await page.getByRole('button',{name:'Save'}).click();await W(2500);

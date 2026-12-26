@@ -1,0 +1,24 @@
+PlantCheck(unfed_ports=[], dangling_outputs=['clarifier.overflow', 'underflow_split.waste'], recycles=['aer_split.internal_recycle', 'underflow_split.ras'], unit_issues=[], wiring_errors=[], schedule_errors=[], inlet_flow_errors=[])
+60.435776233673096 <class 'aquakin.plant.results.SteadyStateResult'> ['converged', 'iterations', 'method', 'operating_point_exists', 'residual', 'solution', 'state', 'time']
+{'SO2': 2.0, 'SF': 0.304, 'SA': 0.016, 'SNH4': 0.813, 'SNO3': 7.029, 'SPO4': 4.681, 'SI': 25.0, 'SALK': 0.002, 'SN2': 24.815, 'XI': 7.11, 'XS': 0.136, 'XH': 5.991, 'XPAO': 0.041, 'XPP': 0.012, 'XPHA': 0.0, 'XAUT': 0.382, 'XTSS': 11.247, 'XMeOH': 0.0, 'XMeP': 0.0}
+{'SO2': 1.9999999999999876, 'SF': 0.3035656505006642, 'SA': 0.015580560554845871, 'SNH4': 0.8131734302039206, 'SNO3': 7.028946764026902, 'SPO4': 4.681147676237143, 'SI': 24.99999999999999, 'SALK': 0.0021200501440595014, 'SN2': 24.815047069420647, 'XI': 1370.7353466331622, 'XS': 26.143941958703135, 'XH': 1155.0138358147487, 'XPAO': 7.950834040503381, 'XPP': 2.3828877896548075, 'XPHA': 0.010836022202642244, 'XAUT': 73.57438205133467, 'XTSS': 2168.2479936500654, 'XMeOH': 2.2490603465052506e-103, 'XMeP': 1.4227510954481649e-103}
+{'SO2': 0.00010400405143369976, 'SF': 1.9813570677123027, 'SA': 35.9998817999264, 'SNH4': 16.26720485740634, 'SNO3': 0.0048648767871315056, 'SPO4': 4.9676295681989355, 'SI': 24.999999999999993, 'SALK': 0.003159486546628786, 'SN2': 15.942903026514847, 'XI': 1361.970106821092, 'XS': 74.0748148387788, 'XH': 1137.8786933756041, 'XPAO': 7.742863666697847, 'XPP': 2.073705735453978, 'XPHA': 0.6291874378732136, 'XAUT': 71.63079002703522, 'XTSS': 2179.636534663344, 'XMeOH': 2.1617317327557196e-103, 'XMeP': 1.4226961231645404e-103}
+{'COD': {'mean': 38.97885764481102, 'unit': 'g_COD/m³', 'load': 763.9856098382961, 'load_unit': 'kg_COD/d'}, 'BOD': {'mean': 1.5568489341672187, 'unit': 'g/m³', 'load': 30.51423910967749, 'load_unit': 'kg/d'}, 'TSS': {'mean': 11.246796448838795, 'unit': 'g_TSS/m³', 'load': 220.4372103972404, 'load_unit': 'kg_TSS/d'}, 'TKN': {'mean': 1.6688847859919738, 'unit': 'g_N/m³', 'load': 32.71014180544269, 'load_unit': 'kg_N/d'}, 'NOx': {'mean': 7.0289467640269025, 'unit': 'g_N/m³', 'load': 137.76735657492728, 'load_unit': 'kg_N/d'}, 'TN': {'mean': 8.697831550018876, 'unit': 'g_N/m³', 'load': 170.47749838036998, 'load_unit': 'kg_N/d'}, 'TP': {'mean': 4.897279844732163, 'unit': 'g_P/m³', 'load': 95.98668495675038, 'load_unit': 'kg_P/d'}}
+{'production': 1696.2642450468204, 'SRT': 13.15410143045194, 'HRT': 0.5, 'FM_COD': 0.257509822141249, 'MLSS': 2174.6743302584755}
+{'aeration': 3184.555448697195, 'pumping': 420.0, 'mixing': 480.0, 'total': 4084.555448697195, 'per_m3': 0.20422777243485976, 'aerated_tanks': ['aer1', 'aer2', 'aer3']}
+[]
+Traceback (most recent call last):
+  File "/opt/trial/users/05_dosing/s3.py", line 10, in <module>
+    print(p.mass_balance(sol)); print(p.sludge_age(sol))
+          ~~~~~~~~~~~~~~^^^^^
+  File "/opt/trial/env/lib/python3.13/site-packages/aquakin/plant/plant.py", line 2037, in mass_balance
+    return mass_balance(
+        self,
+    ...<4 lines>...
+        params=params,
+    )
+  File "/opt/trial/env/lib/python3.13/site-packages/aquakin/plant/balance.py", line 573, in mass_balance
+    raise ValueError(
+    ...<5 lines>...
+    )
+ValueError: mass_balance needs a solution over a window of time; this one has 1 saved time(s) spanning t = 0 to 0, over which every term is zero and the balance shows nothing (a run_to_steady_state result is one point). Solve over a window from it, e.g. plant.solve(t_span=(0, 1), y0=solution.state[-1]), and balance that.

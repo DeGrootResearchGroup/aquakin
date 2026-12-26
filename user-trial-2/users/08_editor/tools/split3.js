@@ -1,0 +1,12 @@
+const f=async(l,v,n=0)=>{const e=page.getByLabel(l,{exact:true}).nth(n);await e.fill(String(v));await e.blur();await W(250)};
+await f('Label','RAS / WAS split');await f('Output port flows','5000');
+await page.getByText('Apply changes').click();await W(2000);await page.screenshot({path:'shots/19_plain5000.png'});
+await f('Output port flows','ras: 5000');await f('Remainder port','was');
+await page.getByText('Apply changes').click();await W(2500);
+const pick=async(n,v)=>{await page.getByRole('combobox',{name:n}).click({force:true});await W(600);await page.getByRole('option',{name:v,exact:true}).click();await W(500)};
+await pick('Name of the was stream','wastage');await pick('Name of the ras stream','ras');
+await page.getByText('Apply changes').click();await W(2000);await page.screenshot({path:'shots/20_split.png'});
+await page.getByText('Final clarifier',{exact:true}).first().click();await W(2000);
+await pick('Name of the overflow stream','effluent');
+await page.getByText('Apply changes').click();await W(2000);
+await page.getByText('Aeration basin',{exact:true}).first().click();await W(2000);

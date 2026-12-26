@@ -1,0 +1,8 @@
+Results of the scripts with aquakin 0.6.0 (used in the 2025 report)
+== 01
+{'SNH': 0.468, 'SNO': 11.625, 'SS': 2.391, 'SALK': 3.949}
+== 02
+{'bulk.k_bulk': 0.016983096525762974} {'bulk.k_bulk': 0.0010639744866528854}
+== 03
+conditions: ['fluence_rate', 'OH_scavenging']
+{'H2O2': 7.215533564915626e-05, 'OH': 2.777769661617672e-12, 'target': 7.60086557471796e-10, 'products': 2.364484968314332e-06}

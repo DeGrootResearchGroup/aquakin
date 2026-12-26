@@ -1,0 +1,40 @@
+format: 2
+name: Extended aeration works
+models:
+  asm1: {source: shipped}
+options: {time_unit: d}
+units:
+  feed:
+    kind: influent
+    model: asm1
+    Q: "Q0*(1 + A*sin(2*pi*t))"        # m3/d, daily cycle of +/- 35 %
+    constants: {Q0: 2400.0, A: 0.35}
+    T: 13.0
+    units: {T: degC}
+    lab: {total_cod: 450.0, tkn: 45.0, ammonia: 30.0, alkalinity: 280.0}
+  aeration:
+    kind: cstr
+    label: Aeration tank
+    model: asm1
+    volume: 2000.0
+    input_port_names: [feed, ras]
+    conditions: {T: 286.15}            # 13 C
+    aeration: {kla: 120.0}             # 1/d
+  clarifier:
+    kind: ideal_clarifier
+    model: asm1
+    underflow_Q: 2445.0                # RAS 2400 + WAS 45
+  sludge_split:
+    kind: setpoint_splitter
+    model: asm1
+    output_port_flows: {ras: 2400.0}
+    remainder_port: was
+connections:
+  - feed.out -> aeration.feed
+  - aeration.out -> clarifier.inlet
+  - clarifier.underflow -> sludge_split.in
+  - sludge_split.ras -> aeration.ras
+streams:
+  effluent: clarifier.overflow
+  wastage: sludge_split.was
+  ras: sludge_split.ras

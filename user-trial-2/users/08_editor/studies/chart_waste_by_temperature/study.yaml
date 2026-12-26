@@ -1,0 +1,21 @@
+study:
+  kind: scenarios
+  sweep:
+    clarifier1.underflow_Q:
+    - 5080.0
+    - 5095.0
+    - 5110.0
+    - 5125.0
+    - 5140.0
+    - 5160.0
+    influent1.T_offset:
+    - 0.0
+    - -5.0
+  limits:
+  - stream: effluent
+    channel: SNH
+    max: 3.0
+  - stream: effluent
+    channel: TN
+    max: 15.0
+  flowsheet: ../../my_plant.yaml

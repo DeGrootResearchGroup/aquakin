@@ -1,0 +1,16 @@
+started: '2026-12-26T04:59:29+00:00'
+aquakin: 0.6.0
+spec_fingerprint: ded4e0bf86f79b1fef46aaf6808b5142ac0c8e77a7c71cf80679c2133b0e23ef
+spec_inputs:
+  flowsheet: 0c3e169131df0c387d01f389b884bbe5385d102eeb9715a7778bbcf3bfc9d1cf
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: 3908af7d6e9bde6949f1aa94ff0b65683b45275ec79efef1d3f74a77b441dee1
+finished: '2026-12-26T04:59:42+00:00'
+outcome: finished
+warnings: []
+results:
+  results/parameters.yaml: 572cb8375377c1932aa7a00c79fbdbca8413cb79b2fbbb6e1469e7593f18c78a
+  results/streams.yaml: 837385af6b9618ce5b06ab033fe874196c8c037532f7e9aa71ebd5c5da5baee3
+  results/measured.yaml: 608a868f4cd1c0fad742ffafbad3016a047da04228a00cd4e419c1369efcf879
+  results/final_state.yaml: 823847cfa179f2765bb2de525d7fa49c3ff06c7215120198173d4d03204ad4f4
+  results/index.yaml: f10bd69cc751cace5960134b5045bf9782ee95d6f9a2413c4b22d9cd989cd656

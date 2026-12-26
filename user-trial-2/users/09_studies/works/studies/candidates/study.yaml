@@ -1,0 +1,21 @@
+study:
+  kind: scenarios
+  initial_state: steady
+  scenarios:
+    k60-w30: {aeration.kla: 60, clarifier.underflow_Q: 2430}
+    k60-w45: {aeration.kla: 60, clarifier.underflow_Q: 2445}
+    k55-w30: {aeration.kla: 55, clarifier.underflow_Q: 2430}
+    k55-w45: {aeration.kla: 55, clarifier.underflow_Q: 2445}
+    k50-w30: {aeration.kla: 50, clarifier.underflow_Q: 2430}
+    k50-w45: {aeration.kla: 50, clarifier.underflow_Q: 2445}
+    k50-w70: {aeration.kla: 50, clarifier.underflow_Q: 2470}
+  time:
+    t_span: [0, 14]
+    t_eval: {start: 0, stop: 14, num: 1345}
+  streams: [effluent]
+  window: [7, 14]
+  limits:
+    - {stream: effluent, channel: SNH, max: 5, basis: max}
+    - {stream: effluent, channel: SNH, max: 2, basis: mean}
+    - {stream: effluent, channel: TN, max: 18, basis: mean}
+    - {stream: effluent, channel: SNH, max: 5, basis: max, period: 1}

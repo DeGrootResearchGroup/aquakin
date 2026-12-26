@@ -1,0 +1,12 @@
+unit problems: [] | conservation problems: []
+2 of 2 reactions checked in full
+k20 = 2.071e+14 +/- 7.3e+12 L3/mol3/s, 95% 1.92e+14-2.23e+14; noise 0.072 mg/L; C0 [{'FeII': 4.052683519258016}, {'FeII': 4.02800813771353}]
+literature 8e13 /atm/min = 9.66e+14 L3/mol3/s; fitted/literature = 0.21; fitted in literature units = 1.71e+13 L2/mol2/atm/min
+--- 20 C  pKw 14.165  first-order rate 1.633e-02 1/min, half-life 42.4 min
+plug: 158.6 min = 2.64 h (95% 147-171 min; hand calc 158.6); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L
+1: 755.3 min = 12.59 h (95% 700-814 min; hand calc 755.3); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L
+3: 251.9 min = 4.20 h (95% 234-272 min; hand calc 251.9); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L
+--- 10 C  pKw 14.533  first-order rate 7.460e-04 1/min, half-life 929.1 min
+plug: 3472.0 min = 57.87 h (95% 3220-3744 min; hand calc 3472.0); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L
+1: 16531.7 min = 275.53 h (95% 15332-17826 min; hand calc 16531.7); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L
+3: 5514.2 min = 91.90 h (95% 5114-5946 min; hand calc 5514.2); Fe 0.3000 O2 used 0.530, Alk used 6.631 mg CaCO3/L, Fe(OH)3 7.08 mg/L

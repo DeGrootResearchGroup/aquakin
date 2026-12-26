@@ -1,0 +1,14 @@
+kg Fe/L 0.19556078914919853 kg COD/L 0.9123064113238969 feed {'SF': 75.0, 'SA': 20.0, 'SI': 25.0, 'XI': 40.0, 'XS': 110.0, 'XH': 10.0, 'SALK': 0.0044, 'SNH4': 29.6, 'SPO4': 4.05}
+ Qw=350 fe=0 ac=0 conv=True TP=4.688 PO4=4.428 TN=8.836 NH4=0.6552 TSS=11.67 sludge=1650 SRT=14.85 MLSS=2410 alk=104.5 XPAO=36.55 aer=3254 [24s]
+=> a none: FeCl3 0 L/d = 0 kg Fe/d; acetic 0 L/d = 0 kg COD/d; extra sludge 0 kg/d; chem $0 + sludge $271,015 = $271,015/yr
+ Qw=350 fe=2700 ac=0 conv=True TP=0.8394 PO4=0.2362 TN=9.251 NH4=1.576 TSS=14.33 sludge=2708 SRT=16.04 MLSS=3944 alk=48.55 XPAO=61.74 aer=3227 [7s]
+ Qw=350 fe=3000 ac=0 conv=True TP=0.8007 PO4=0.2048 TN=9.289 NH4=1.927 TSS=14.59 sludge=2810 SRT=16.16 MLSS=4091 alk=43.25 XPAO=51.5 aer=3207 [7s]
+ Qw=350 fe=3000 ac=0 conv=True TP=0.8007 PO4=0.2048 TN=9.289 NH4=1.927 TSS=14.59 sludge=2810 SRT=16.16 MLSS=4091 alk=43.25 XPAO=51.5 aer=3207 [6s]
+=> b ferric: FeCl3 3000 L/d = 587 kg Fe/d; acetic 0 L/d = 0 kg COD/d; extra sludge 1160 kg/d; chem $383,250 + sludge $461,614 = $844,864/yr
+ Qw=350 fe=0 ac=1000 conv=True TP=0.9048 PO4=0.2244 TN=7.843 NH4=0.6747 TSS=12.88 sludge=2134 SRT=15.03 MLSS=3106 alk=112.1 XPAO=414.4 aer=3647 [7s]
+ Qw=350 fe=0 ac=1200 conv=True TP=0.7728 PO4=0.08663 TN=7.778 NH4=0.7895 TSS=13.02 sludge=2191 SRT=15.05 MLSS=3187 alk=113.4 XPAO=491.9 aer=3720 [7s]
+ Qw=350 fe=0 ac=1158.81 conv=True TP=0.7855 PO4=0.09897 TN=7.787 NH4=0.7635 TSS=12.99 sludge=2180 SRT=15.05 MLSS=3172 alk=113.1 XPAO=476.2 aer=3705 [7s]
+ Qw=350 fe=0 ac=1111.81 conv=True TP=0.805 PO4=0.1186 TN=7.8 NH4=0.7348 TSS=12.96 sludge=2167 SRT=15.04 MLSS=3154 alk=112.8 XPAO=458.1 aer=3688 [10s]
+ Qw=350 fe=0 ac=1123.96 conv=True TP=0.7993 PO4=0.1128 TN=7.797 NH4=0.7421 TSS=12.97 sludge=2171 SRT=15.04 MLSS=3159 alk=112.9 XPAO=462.8 aer=3692 [8s]
+ Qw=350 fe=0 ac=1150 conv=True TP=0.7887 PO4=0.1021 TN=7.79 NH4=0.758 TSS=12.99 sludge=2178 SRT=15.05 MLSS=3169 alk=113 XPAO=472.8 aer=3702 [8s]
+=> c acetic: FeCl3 0 L/d = 0 kg Fe/d; acetic 1150 L/d = 1049 kg COD/d; extra sludge 528 kg/d; chem $398,762 + sludge $357,679 = $756,441/yr

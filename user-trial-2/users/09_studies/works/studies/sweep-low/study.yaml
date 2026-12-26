@@ -1,0 +1,10 @@
+study:
+  kind: scenarios
+  sweep:
+    aeration.kla: [30, 35, 40, 45, 50, 55]
+    clarifier.underflow_Q: [2430, 2445, 2470]   # RAS 2400 + WAS 30, 45, 70
+  streams: [effluent]
+  limits:
+    - {stream: effluent, channel: SNH, max: 2, basis: mean}
+    - {stream: effluent, channel: TN, max: 18, basis: mean}
+  costs: {energy_price: 0.13}

@@ -1,0 +1,9 @@
+study:
+  kind: evaluate
+  simulation: permit-run
+  window: [7, 14]
+  limits:
+    - {stream: effluent, channel: SNH, max: 5, basis: max}     # permit: daily peak (no period = largest value)
+    - {stream: effluent, channel: SNH, max: 2, basis: mean}
+    - {stream: effluent, channel: TN, max: 18, basis: mean}
+  costs: {energy_price: 0.13, currency: USD}

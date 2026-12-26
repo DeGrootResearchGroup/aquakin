@@ -1,0 +1,18 @@
+study:
+  kind: scenarios
+  initial_state: steady
+  parameters: {aeration.kla: 50, clarifier.underflow_Q: 2445}
+  scenarios:
+    alpha1: {}
+    alpha06: {aeration.alpha: 0.6, aeration.kla: 83.3333333}
+  time:
+    t_span: [0, 60]
+    t_eval: {start: 0, stop: 60, num: 2881}
+  streams: [effluent]
+  states: none
+  window: [53, 60]
+  aeration_system: {depth: 4.5}
+  limits:
+    - {stream: effluent, channel: SNH, max: 5, basis: max}
+    - {stream: effluent, channel: SNH, max: 2, basis: mean}
+    - {stream: effluent, channel: TN, max: 18, basis: mean}

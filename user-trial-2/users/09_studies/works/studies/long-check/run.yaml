@@ -1,0 +1,28 @@
+started: '2026-12-26T04:56:03+00:00'
+aquakin: 0.6.0
+spec_fingerprint: 7e655dd965e0e1ed36c9a2bc2cb9596651e5d221bb8b8ef778d182df849a431b
+spec_inputs:
+  flowsheet: 6906f426e44621b81531aaee216e26f5925248c9c9940b49b6234616dc59802c
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: 207d26aa1d5edec59631bb295e555a884415d9b5f2ec2194ed1b1736d50b27db
+finished: '2026-12-26T04:56:53+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/alpha1/parameters.yaml: edae2536fff021097d318e0491ce2593eac458e6b36a04636b17f04069627615
+  results/scenarios/alpha1/streams.csv: 55a2f69a7ed7ebaf8a8447d400bceec30d89c0a3368f12feb4f011b45e322600
+  results/scenarios/alpha1/final_state.yaml: ad3cf684775126ea4d4aea8b540fee7ea75464f4e680753ddc3fce41766920a4
+  results/scenarios/alpha1/evaluation.yaml: ccbffab9165a3f5dc76300f94db5089c0d8aee2da49459751a0d0ee7ae95be25
+  results/scenarios/alpha1/compliance.csv: b695e73781b1d5305355de942f0a6d6228c2b72ba3b03db4393bb3093c07a334
+  results/scenarios/alpha1/statistics.yaml: e1fc73eddb1276495bd6b1f52ca2af4f93f9e952069711e5214cc715b66feef2
+  results/scenarios/alpha1/index.yaml: 741bf744d8fcaaa6a3ffd8f853c725807a28453543f4d155ddcecb61256e7073
+  results/scenarios/alpha06/parameters.yaml: f11d08f819855d4baf411e73f8a85bb2319122540063ffe03ea202e8f05bef79
+  results/scenarios/alpha06/streams.csv: 9d868a8835b8decf46a90db2b3511dc4c5d8c02f41daf5b735dfbe541a19e21d
+  results/scenarios/alpha06/final_state.yaml: 3ba940e8f1b40b4159b76d712723c7020bf6e70291bfeb638df9f1118de32dba
+  results/scenarios/alpha06/evaluation.yaml: 67ce7c17b3ad169a78c7c837eb1147e758ceff0c926f98723b008e0502ae432b
+  results/scenarios/alpha06/compliance.csv: aec795bbee6080391052259c57d2fcec810c0e29ad1ba84afbb6efe6be586fce
+  results/scenarios/alpha06/statistics.yaml: 290d1c085f82cab8b4bbfd8502236f33173ac2a2955a3805e5c49119cf95e1fc
+  results/scenarios/alpha06/index.yaml: 741bf744d8fcaaa6a3ffd8f853c725807a28453543f4d155ddcecb61256e7073
+  results/scenarios.yaml: 10c17a86d1c9066d5c0e9337ce1b1a1bb0625b56c0a2f9181c1f5570ec750667
+  results/comparison.csv: 204eaf8a28bc7f5b2228e419b9ea7d41df44ba212cdb25c947ce8d91cb3c3556
+  results/index.yaml: e8f994707a99a8cbd936e30b7415a19f7906cef564cd78e55199acdb1d2917ef

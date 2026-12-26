@@ -1,0 +1,6 @@
+model:
+  name: asm1_iss
+  extends: asm1
+  description: "ASM1 plus an inert inorganic suspended solid (influent ISS), carried and settled but not reacting."
+species:
+  - {name: XISS, units: g_TSS/m3, default_concentration: 0.0, phase: particulate, composition: {}, description: "Influent inorganic suspended solids"}

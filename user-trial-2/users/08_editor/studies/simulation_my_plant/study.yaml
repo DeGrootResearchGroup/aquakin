@@ -1,0 +1,34 @@
+study:
+  kind: simulate
+  description: 'The plant at steady state: the streams that leave it.'
+  streams:
+  - effluent
+  - wastage
+  observables:
+  - stream: effluent
+    channels:
+    - Q
+    - T
+    - COD
+    - TKN
+    - NOx
+    - TN
+    - TSS
+    - SNH
+    - SALK
+  - stream: wastage
+    channels:
+    - Q
+    - T
+    - COD
+    - TKN
+    - NOx
+    - TN
+    - TSS
+  - stream: activated_sludge_tank1_aerobic.out
+    channels:
+    - TSS
+    - SNH
+    - SNO
+    - SO
+  flowsheet: ../../my_plant.yaml

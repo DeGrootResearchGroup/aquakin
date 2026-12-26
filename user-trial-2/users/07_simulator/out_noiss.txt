@@ -1,0 +1,44 @@
+COD back, max error: 5.684341886080802e-14  TKN back, max error: 7.105427357601002e-15
+days with XND clipped: [30] worst shift g N/m3 0.1027799999999992
+day 1: {'SS': 82.79, 'SI': 29.22, 'XI': 68.18, 'XB_H': 14.61, 'XS': 292.2, 'SNH': 30.66, 'XND': 0.566, 'SND': 7.227, 'SNO': 0.0, 'SALK': 5.4}
+Plant check: OK
+  unconsumed outputs (info): ['clarifier.overflow', 'was_split.was']
+  recycle edges: ['ir_split.nitrate', 'was_split.ras']
+start: steady state at the mean load: True ptc 9.165584822916734e-11
+tank1 {'SI': 27.14, 'SS': 4.23, 'XI': 1952.08, 'XS': 68.71, 'XB_H': 1859.52, 'XB_A': 134.14, 'XP': 1198.53, 'SO': 0.01, 'SNO': 1.56, 'SNH': 5.8, 'SND': 0.65, 'XND': 2.24, 'SALK': 3.62}
+tank2 {'SI': 27.14, 'SS': 2.86, 'XI': 1952.08, 'XS': 29.99, 'XB_H': 1871.32, 'XB_A': 135.03, 'XP': 1201.71, 'SO': 2.0, 'SNO': 5.52, 'SNH': 0.63, 'SND': 0.66, 'XND': 1.56, 'SALK': 2.97}
+tank3 {'SI': 27.14, 'SS': 1.81, 'XI': 1952.08, 'XS': 16.76, 'XB_H': 1865.87, 'XB_A': 135.1, 'XP': 1204.89, 'SO': 2.0, 'SNO': 6.31, 'SNH': 0.11, 'SND': 0.61, 'XND': 1.21, 'SALK': 2.88}
+
+flow-weighted means, days 7-35 (mg/L)
+  NH3-N    0.112   range 0.09-0.14
+  NO3-N    6.276   range 4.42-8.79
+  TKN      2.436   range 2.28-2.76
+  COD     53.360   range 46.80-57.18
+  TSS     18.297   range 16.91-21.60
+  SALK     2.895   range 2.60-3.37
+  TN       8.712   range 6.88-11.20
+highest daily NH3-N from day 1: 0.137 on day 3 (peak instant 0.139 at t=2.19)
+highest daily NH3-N from day 8: 0.126 on day 17 (peak instant 0.139 at t=2.19)
+daily NH3: [0.11 0.12 0.14 0.11 0.11 0.12 0.11 0.11 0.11 0.1  0.12 0.11 0.13 0.12
+ 0.09 0.1  0.13 0.12 0.11 0.11 0.09 0.12 0.12 0.12 0.11 0.11 0.11 0.12
+ 0.11 0.09 0.12 0.11 0.1  0.12 0.12]
+daily TSS: [18.  18.3 18.7 18.4 17.9 17.2 16.9 17.5 18.1 18.6 18.3 17.5 21.2 21.4
+ 18.  18.2 18.5 18.3 17.6 16.9 17.2 18.2 18.4 18.3 18.  17.5 17.3 17.4
+ 18.4 18.7 18.7 18.3 17.7 17.6 17.9]
+MLSS tank3 mean d7-35 3865 mg/L (d0 3881, d35 3917)
+WAS 3853 lb TSS/d at 7696 mg/L; effluent solids 649 lb/d
+signals ['_aer_tank2_kla', '_aer_tank3_kla']
+  tank2: kLa mean 159 max 169 1/d, DO 2.00-2.00, OTR 7983 lb O2/d, peak 8454
+  tank3: kLa mean 73 max 77 1/d, DO 2.00-2.00, OTR 3656 lb O2/d, peak 3842
+oxygen transferred 11640 lb O2/d
+{'COD': (53.36, 'g_COD/m³'), 'BOD': (2.648, 'g/m³'), 'TSS': (18.297, 'g/m³'), 'TKN': (2.436, 'g_N/m³'), 'NOx': (6.276, 'g_N/m³'), 'TN': (8.712, 'g_N/m³')}
+{'production': 1747.8942838279982, 'SRT': 20.68241337084548, 'HRT': 0.5799923358155623, 'FM_COD': 0.20154302552199485, 'MLSS': 3875.167432498259} {'aeration': 3911.376352937132, 'pumping': 329.330825208, 'mixing': 227.12470704, 'total': 4467.831885185133, 'per_m3': 0.2738204875963658, 'aerated_tanks': ['tank2', 'tank3']}
+["effluent TP: the model 'asm1' does not give it"]
+Mass balance over t = [0, 35] (canonical g of component over the window):
+  comp            in           out           gas         accum     imbalance        rel
+  COD      2.568e+08     1.104e+08     1.461e+08     3.233e+05        -370.3  -1.44e-06
+  N        2.361e+07     1.073e+07     1.286e+07     2.392e+04        -25.78  -1.09e-06
+  P                0             0             0             0             0   0.00e+00
+  closed (rtol=1e-2): True
+  fluxes integrated over the saved times (trapezoid rule); solve with balance=True to integrate them with the solve
+oxygen by COD/N balance over days 0-35: 11639 lb O2/d

@@ -1,0 +1,90 @@
+A 165 m3/d, 35 C                   base gas 1803 CH4 1115 (61.8%) VFA 195 alk 3897 TAN 1020 pH 7.16
+                                    new gas 2235 CH4 1383 (61.8%) VFA 247 alk 3688 TAN 965 pH 7.13 (True, True, 'ptc')
+      d    0 gas   1803 CH4   1115 VFA    195 pH 7.16
+      d    1 gas   1872 CH4   1159 VFA    207 pH 7.15
+      d    2 gas   1968 CH4   1217 VFA    223 pH 7.15
+      d    3 gas   2040 CH4   1261 VFA    235 pH 7.14
+      d    5 gas   2131 CH4   1317 VFA    250 pH 7.14
+      d    7 gas   2179 CH4   1348 VFA    257 pH 7.13
+      d   10 gas   2213 CH4   1369 VFA    259 pH 7.13
+      d   14 gas   2228 CH4   1378 VFA    258 pH 7.13
+      d   21 gas   2234 CH4   1382 VFA    253 pH 7.13
+      d   30 gas   2235 CH4   1382 VFA    250 pH 7.13
+      d   45 gas   2235 CH4   1383 VFA    248 pH 7.13
+      d   60 gas   2235 CH4   1383 VFA    247 pH 7.13
+      d   90 gas   2235 CH4   1383 VFA    247 pH 7.13
+      d  120 gas   2235 CH4   1383 VFA    247 pH 7.13
+      d  200 gas   2235 CH4   1383 VFA    247 pH 7.13
+      share of final CH4 gain at each day: d0 0%, d1 16%, d2 38%, d3 54%, d5 76%, d7 87%, d10 95%, d14 98%, d21 100%, d30 100%, d45 100% | peak VFA 259 lowest pH 7.13
+A cautious (slow methanogens)      base gas 1802 CH4 1114 (61.8%) VFA 196 alk 3894 TAN 1020 pH 7.16
+                                    new gas 2175 CH4 1345 (61.9%) VFA 280 alk 3610 TAN 945 pH 7.12 (True, True, 'ptc')
+      d    0 gas   1802 CH4   1114 VFA    196 pH 7.16
+      d    1 gas   1831 CH4   1134 VFA    205 pH 7.15
+      d    2 gas   1893 CH4   1171 VFA    222 pH 7.15
+      d    3 gas   1947 CH4   1203 VFA    238 pH 7.14
+      d    5 gas   2025 CH4   1251 VFA    264 pH 7.13
+      d    7 gas   2077 CH4   1283 VFA    281 pH 7.13
+      d   10 gas   2123 CH4   1313 VFA    294 pH 7.12
+      d   14 gas   2153 CH4   1331 VFA    298 pH 7.12
+      d   21 gas   2170 CH4   1342 VFA    294 pH 7.12
+      d   30 gas   2174 CH4   1345 VFA    287 pH 7.12
+      d   45 gas   2175 CH4   1345 VFA    282 pH 7.12
+      d   60 gas   2175 CH4   1345 VFA    280 pH 7.12
+      d   90 gas   2175 CH4   1345 VFA    280 pH 7.12
+      d  120 gas   2175 CH4   1345 VFA    280 pH 7.12
+      d  200 gas   2175 CH4   1345 VFA    280 pH 7.12
+      share of final CH4 gain at each day: d0 0%, d1 9%, d2 25%, d3 38%, d5 59%, d7 73%, d10 86%, d14 94%, d21 99%, d30 100%, d45 100% | peak VFA 298 lowest pH 7.12
+B 165 m3/d, 31 C                   base gas 1803 CH4 1115 (61.8%) VFA 195 alk 3897 TAN 1020 pH 7.16
+                                    new gas 2144 CH4 1329 (62.0%) VFA 289 alk 3561 TAN 932 pH 7.06 (True, True, 'ptc')
+      d    0 gas    746 CH4    461 VFA    195 pH 7.16
+      d    1 gas   1607 CH4   1013 VFA    220 pH 7.11
+      d    2 gas   1748 CH4   1087 VFA    244 pH 7.09
+      d    3 gas   1847 CH4   1144 VFA    264 pH 7.08
+      d    5 gas   1975 CH4   1222 VFA    292 pH 7.07
+      d    7 gas   2048 CH4   1268 VFA    306 pH 7.07
+      d   10 gas   2103 CH4   1303 VFA    313 pH 7.06
+      d   14 gas   2130 CH4   1320 VFA    311 pH 7.06
+      d   21 gas   2142 CH4   1328 VFA    303 pH 7.06
+      d   30 gas   2144 CH4   1329 VFA    296 pH 7.06
+      d   45 gas   2144 CH4   1329 VFA    291 pH 7.06
+      d   60 gas   2144 CH4   1329 VFA    289 pH 7.06
+      d   90 gas   2144 CH4   1329 VFA    289 pH 7.06
+      d  120 gas   2144 CH4   1329 VFA    289 pH 7.06
+      d  200 gas   2144 CH4   1329 VFA    289 pH 7.06
+      share of final CH4 gain at each day: d0 -305%, d1 -48%, d2 -13%, d3 13%, d5 50%, d7 71%, d10 88%, d14 96%, d21 99%, d30 100%, d45 100% | peak VFA 313 lowest pH 7.06
+B cautious                         base gas 1803 CH4 1115 (61.8%) VFA 196 alk 3896 TAN 1020 pH 7.16
+                                    new gas 2139 CH4 1323 (61.9%) VFA 384 alk 3542 TAN 932 pH 7.05 (True, True, 'ptc')
+      d    0 gas    746 CH4    461 VFA    196 pH 7.16
+      d    1 gas   1593 CH4   1002 VFA    226 pH 7.11
+      d    2 gas   1729 CH4   1071 VFA    266 pH 7.09
+      d    3 gas   1826 CH4   1124 VFA    304 pH 7.08
+      d    5 gas   1954 CH4   1201 VFA    371 pH 7.06
+      d    7 gas   2029 CH4   1249 VFA    418 pH 7.05
+      d   10 gas   2090 CH4   1290 VFA    453 pH 7.05
+      d   14 gas   2123 CH4   1313 VFA    456 pH 7.04
+      d   21 gas   2137 CH4   1322 VFA    430 pH 7.05
+      d   30 gas   2138 CH4   1323 VFA    405 pH 7.05
+      d   45 gas   2139 CH4   1323 VFA    390 pH 7.05
+      d   60 gas   2139 CH4   1323 VFA    386 pH 7.05
+      d   90 gas   2139 CH4   1323 VFA    384 pH 7.05
+      d  120 gas   2139 CH4   1323 VFA    384 pH 7.05
+      d  200 gas   2139 CH4   1323 VFA    384 pH 7.05
+      share of final CH4 gain at each day: d0 -314%, d1 -54%, d2 -21%, d3 5%, d5 41%, d7 64%, d10 84%, d14 95%, d21 100%, d30 100%, d45 100% | peak VFA 456 lowest pH 7.04
+B worst                            base gas 1802 CH4 1114 (61.8%) VFA 196 alk 3894 TAN 1020 pH 7.16
+                                    new gas 1922 CH4 1182 (61.5%) VFA 813 alk 3221 TAN 868 pH 6.96 (True, True, 'ptc')
+      d    0 gas    744 CH4    460 VFA    196 pH 7.16
+      d    1 gas   1304 CH4    807 VFA    313 pH 7.09
+      d    2 gas   1427 CH4    873 VFA    383 pH 7.07
+      d    3 gas   1507 CH4    920 VFA    443 pH 7.05
+      d    5 gas   1621 CH4    987 VFA    552 pH 7.03
+      d    7 gas   1702 CH4   1036 VFA    649 pH 7.01
+      d   10 gas   1784 CH4   1087 VFA    770 pH 6.98
+      d   14 gas   1849 CH4   1129 VFA    874 pH 6.96
+      d   21 gas   1900 CH4   1165 VFA    931 pH 6.95
+      d   30 gas   1919 CH4   1180 VFA    896 pH 6.95
+      d   45 gas   1922 CH4   1182 VFA    839 pH 6.96
+      d   60 gas   1922 CH4   1182 VFA    821 pH 6.96
+      d   90 gas   1922 CH4   1182 VFA    814 pH 6.96
+      d  120 gas   1922 CH4   1182 VFA    813 pH 6.96
+      d  200 gas   1922 CH4   1182 VFA    813 pH 6.96
+      share of final CH4 gain at each day: d0 -963%, d1 -451%, d2 -354%, d3 -286%, d5 -187%, d7 -115%, d10 -40%, d14 22%, d21 76%, d30 97%, d45 100% | peak VFA 931 lowest pH 6.95

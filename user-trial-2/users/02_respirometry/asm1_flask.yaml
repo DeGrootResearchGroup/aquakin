@@ -1,0 +1,11 @@
+model:
+  name: asm1_flask
+  extends: asm1
+  description: "ASM1 with dissolved oxygen held at SO_sat (7 mg/L) by a very large kLa"
+parameters:
+  kLa: {value: 1.0e5, units: "1/d"}
+  SO_sat: {value: 7.0, units: "g_O2/m3"}
+reactions:
+  - name: aeration
+    rate: "kLa * (SO_sat - [SO])"
+    stoichiometry: {SO: 1}

@@ -1,0 +1,4 @@
+ 0.,      0.,      0.,
+            0.,      0.,      0.,      0.,      0.,      0.,      0.,
+            0.,      0.,      0.,      0.,      0.], dtype=float64), label='reagent')
+<class 'ValueError'> characterizing an influent needs the ASM1 state variables; model 'asm2d' is missing ['SS', 'XB_H', 'XB_A', 'XP', 'SO', 'SNO', 'SNH', 'SND', 'XND']. The fractionation targets the ASM1 13-state vector.

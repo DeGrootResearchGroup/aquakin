@@ -1,0 +1,7 @@
+2026-11-22 1999.00/1867.78    61.00/  61.78   213.00/ 203.13  3845.00/3903.70  1081.00/1022.75     7.19/   7.16
+biogas_Nm3_per_d                         bias    -3.89 rmse   74.57 lab sd   95.53 corr 0.61
+biogas_CH4_pct                           bias     0.00 rmse    0.59 lab sd    0.62 corr 0.23
+digester_VFA_mg_per_L_as_acetic          bias     0.14 rmse   15.83 lab sd   16.26 corr 0.17
+digester_alkalinity_mg_per_L_as_CaCO3    bias    -7.85 rmse  126.83 lab sd  126.58 corr -0.17
+digester_ammonia_mgN_per_L               bias    -2.19 rmse   39.61 lab sd   42.10 corr 0.31
+digester_pH                              bias     0.01 rmse    0.06 lab sd    0.06 corr -0.01

@@ -1,0 +1,7 @@
+study:
+  kind: scenarios
+  scenarios:
+    design: {}
+    tankT8: {aeration.T: 281.15}
+    feedT8: {feed.T_offset: -5}
+  streams: [effluent]

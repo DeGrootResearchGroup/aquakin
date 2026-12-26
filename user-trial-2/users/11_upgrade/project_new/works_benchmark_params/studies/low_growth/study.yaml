@@ -1,0 +1,7 @@
+study:
+  kind: simulate
+  description: Slow nitrifiers, for the permit discussion
+  parameters: {asm1.muA: 0.6}
+  streams: [effluent]
+  observables:
+    - {stream: effluent, channels: [COD, TSS, TKN, NOx, TN]}
