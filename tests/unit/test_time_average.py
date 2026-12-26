@@ -7,12 +7,13 @@ signature). These fast tests pin the value, the canonical argument order, the
 one-point steady-state convention, the ``axis`` reduction, and the public export.
 """
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant.metrics import time_average
+from aquakin.plant.metrics import effluent_averages, time_average
 
 
 def test_trapezoidal_average_matches_numpy():
@@ -57,3 +58,25 @@ def test_public_export_is_the_same_object():
     # so callers reuse the one kernel instead of re-wrapping it.
     assert aquakin.time_average is time_average
     assert aquakin.plant.time_average is time_average
+
+
+def test_samples_all_at_one_time_average_to_the_last():
+    """The two sides of a step, cut out by a narrow window, span no time: the
+    value is the one that holds from there, for each column and under a trace."""
+    t = jnp.array([1.0, 1.0])
+    values = jnp.array([[2.0, 20.0], [6.0, 60.0]])
+    np.testing.assert_array_equal(time_average(values, t), [6.0, 60.0])
+    np.testing.assert_array_equal(time_average(values, t, axis=1), [20.0, 60.0])
+    assert float(jax.jit(time_average)(values[:, 0], t)) == 6.0
+    grad = jax.grad(lambda v: time_average(v, t))(values[:, 0])
+    np.testing.assert_array_equal(grad, [0.0, 1.0])
+
+
+def test_the_effluent_averages_at_one_time_are_its_last_sample():
+    """As ``time_average``; the flow-weighted sum over no time would read 0."""
+    m = aquakin.load_model("asm1")
+    C = jnp.stack([m.default_concentrations(), 2.0 * m.default_concentrations()])
+    got = effluent_averages(jnp.array([1.0, 1.0]), C, jnp.array([100.0, 300.0]), m)
+    last = effluent_averages(jnp.array([1.0]), C[1:], jnp.array([300.0]), m)
+    assert last["COD"] > 0.0
+    assert got == last

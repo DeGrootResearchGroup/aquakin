@@ -17,11 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aquakin_ui.results import (
+    NOT_RECORDED,
     SIMULATE,
     analysis_view,
     channels_of,
     series_streams,
     steady_table,
+    warning_heading,
+    warning_lines,
 )
 from aquakin_ui.study_form import draft_for, fields_for, missing, study_from
 from aquakin_ui.worker import WorkerError
@@ -245,6 +248,30 @@ def _run_simulation(self: Editor, spec: Path) -> None:
     self._off_page(work, done)
 
 
+def _init_results(self: Editor) -> None:
+    """The results dialog's state, closed and empty."""
+    s = self.state
+    s.results_open = False
+    s.results_title = ""
+    s.results_folder = ""
+    s.results_files = []
+    s.results_note = ""
+    s.results_warnings = []
+    s.results_warned_heading = ""
+    s.results_unrecorded = ""
+    s.results_mode = "steady"
+    s.results_measured = {"columns": [], "rows": []}
+    s.results_streams = {"columns": [], "rows": []}
+    s.results_stream = ""
+    s.results_stream_choices = []
+    s.results_channel_choices = []
+    s.results_channels = []
+    s.results_charts = []
+    s.results_view_charts = []
+    s.results_lines = []
+    s.results_tables = []
+
+
 def show_results(self: Editor, name: str) -> None:
     """Open a study's results: a simulation at steady state as tables, a run
     in time as a chart per channel, any other kind as its own view
@@ -278,6 +305,9 @@ def show_results(self: Editor, name: str) -> None:
         s.results_note = (
             f"Run the study again for up-to-date results: {'; '.join(reasons)}." if reasons else ""
         )
+        s.results_warnings = warning_lines(results["warnings"])
+        s.results_warned_heading = warning_heading(results["warnings"])
+        s.results_unrecorded = NOT_RECORDED if results["warnings"] is None else ""
         units = results.get("units") or {}
         if results["kind"] != SIMULATE:
             s.results_mode = "analysis"
@@ -668,7 +698,13 @@ def _list(self: Editor, studies: list[dict]) -> None:
 
 def _mark_running(self: Editor) -> None:
     self.state.studies = [
-        {**st, "run": st["running"], "running": st["name"] in self._runs or bool(st["running"])}
+        {
+            **st,
+            "run": st["running"],
+            "running": st["name"] in self._runs or bool(st["running"]),
+            "warned": warning_lines(st["warnings"]),
+            "warned_heading": warning_heading(st["warnings"]),
+        }
         for st in self._listed
     ]
     self.state.simulating = self._simulation() in self._runs

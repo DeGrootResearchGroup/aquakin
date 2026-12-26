@@ -180,6 +180,31 @@ def test_a_series_edited_on_another_clock_is_read_on_the_plants(simple_model):
     assert flow(plant) == pytest.approx(18000.0)
 
 
+@pytest.mark.parametrize("kind", ["expression", "series"])
+def test_an_influent_edited_before_it_is_added_runs_and_saves_as_edited(simple_model, kind):
+    """An expression kept what it was built with, so the plant ran at Q = 10 and
+    A = 1 while its spec said 20 and 3; and a bad edit was found by neither."""
+    def feed():
+        if kind == "expression":
+            return InfluentExpression(simple_model, Q="10*(1 + 0*t)", composition={"A": 1.0}, T=293.15)
+        return _feed(simple_model, Q=10.0)
+
+    edited = feed()
+    if kind == "expression":
+        edited.Q, edited.composition["A"] = "20*(1 + 0*t)", 3.0
+    else:
+        edited.Q, edited.C = np.full(3, 20.0), np.tile([3.0, 0.0], (3, 1))
+    plant = _train(simple_model, edited)
+    for held in (plant, Plant.from_spec(plant.to_spec())) if kind == "expression" else (plant,):
+        got = held.influents["feed"].at(0.5)
+        assert float(got.Q) == 20.0 and float(got.C[0]) == 3.0
+
+    bad = feed()
+    bad.Q = "10 + undefined" if kind == "expression" else np.full(2, 20.0)
+    with pytest.raises(ValueError, match=r"undefined|Q shape"):
+        _train(simple_model, bad)
+
+
 def test_an_influent_expression_assigned_is_compiled_again(simple_model):
     """The flow follows a new expression, and a bad one is refused at the solve."""
     feed = InfluentExpression(simple_model, Q="10", composition={"A": 1.0}, T=293.15)
