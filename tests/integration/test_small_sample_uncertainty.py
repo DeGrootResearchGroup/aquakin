@@ -217,6 +217,24 @@ def test_identifiability_agrees_with_the_fit(shared_decay_reactor, method):
     assert 4.0 < fit.degrees_of_freedom[K] < 10.0
 
 
+def test_the_finite_difference_std_is_corrected_with_a_prior_too(shared_decay_reactor):
+    """A prior on the initial pool about as tight as the data, so between one and
+    two of the six degrees of freedom are spent and the correction is 10 to 20 %
+    of the rate's standard deviation: the finite-difference route, which has no
+    part of its Hessian per output, gives the Gauss-Newton route's figure to the
+    few percent of the model's own curvature."""
+    pool = FreeICConfig(["A"], bounds=(0.1, 10.0), prior_log_std=0.02)
+    fd, gn = (
+        _fit(shared_decay_reactor, free_ic=pool, laplace=LaplaceConfig(method=m, include_ic=True))
+        for m in ("fd", "gauss_newton")
+    )
+    spent = 6.0 - gn._noise_information.output_dof[0]
+    assert 1.2 < spent < 1.8
+    assert np.sqrt(gn._noise_information.variance_ratio([6])[0]) > 1.1
+    assert fd.degrees_of_freedom[K] == pytest.approx(gn.degrees_of_freedom[K], rel=1e-3)
+    assert fd.params_named_std[K] == pytest.approx(gn.params_named_std[K], rel=0.05)
+
+
 def test_a_parameter_on_a_bound_is_not_counted(shared_decay_reactor):
     """Held on its bound the rate followed no noise, so only the pool uses up a
     degree of freedom."""
