@@ -522,6 +522,19 @@ Not in it yet: #1947, #1949, #1951, #1964, #1966, and the bug fixes of
 26 December (#1915, #1988, #1991, #1993, #1994, #2000, #2001). The entry on
 frozen studies comes from the branch `name-priors-in-use-priors-error`.
 
+Also to come, agreed by the owner on 26 December: #2108, after the fix of #2050. If
+both merge, add under **Fixed** and **Added**, with the wording checked against the
+fragments:
+
+- *Fixed:* Default reverse-mode gradients of a plant were wrong when a flow between
+  two units, or an input, first changed days after the start (#2050, #2097). Forward
+  mode and plain solves were right.
+- *Added:* A reverse-mode gradient of a plant checks, at every backward step, the
+  sparsity pattern it builds the Jacobian from. If the pattern misses a coupling, it
+  warns and recomputes the gradient without it (#2108).
+
+#2135 (derive the pattern instead of probing for it) is for after 0.7.0.
+
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
 #2063, #2066, #2071, #2072, #2073 (item 2, second half), #2079, #2088, #2089
