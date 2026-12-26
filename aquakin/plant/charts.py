@@ -26,6 +26,7 @@ from aquakin.plant.performance import (
     check_limit,
     limit_inputs,
     limit_periods,
+    negative_mean,
 )
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.saved.common import time_window
@@ -480,7 +481,10 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
         series.append(Series("period means", xs, ys, unit=unit))
         if result.worst_start is not None:
             spans.append(Span(result.worst_start, result.worst_start + period, "worst period"))
-    verdict = "met" if result.passed else "exceeded"
+    if negative_mean(periods, limit) is not None:
+        verdict = "not counted as met: the concentration is negative"
+    else:
+        verdict = "met" if result.passed else "exceeded"
     value = f"{result.value:.4g} {result.unit}".rstrip()
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return ChartSpec(
