@@ -71,7 +71,8 @@ setting as `<unit>.<setting>` (above) and each model parameter as
 Three runs: the design, the blowers turned down to a `kla` of 80 /d, and a
 winter run, 5 °C colder. The temperature alone slows the biology: ASM1 corrects
 its rate constants for `T`, so lowering `asm1.muA` as well would count the cold
-twice. The permit limits the effluent's mean ammonia to 1 g N/m³:
+twice. (If the feed carries a temperature, change
+[that one instead](#when-the-feed-carries-a-temperature).) The permit limits the effluent's mean ammonia to 1 g N/m³:
 
 ```yaml
 # studies/what-if/study.yaml
@@ -128,6 +129,35 @@ Each run's results are in `results/scenarios/<name>/`, laid out as a simulate
 study's. Read them by the scenario's name rather than its folder:
 `study_results(path)["runs"]` holds each steady run's stream values, and
 `read_results(path, table, scenario=name)` reads one run's table.
+
+### When the feed carries a temperature
+
+`aeration.T` acts above because this plant's feed carries no temperature. When
+an influent carries one, each tank runs at the temperature of its inflow
+([Plant temperature](custom_flowsheets.md#plant-temperature)), and setting a
+tank's `T` changes nothing. Shift the feed's temperature instead, with
+`<influent>.T_offset` in kelvin. It is in `plant.parameter_names()` whenever the
+influent carries a temperature. The winter run of such a plant is:
+
+```yaml
+    winter: {feed.T_offset: -5}     # 5 °C colder; aeration.T would have no effect
+```
+
+A heated digester and a sequencing batch reactor are the exceptions: each always
+runs at its own `T`.
+
+% invisible-code-block: python
+%     import numpy as np
+%     warm = aquakin.Plant.from_spec("flowsheet.yaml")
+%     warm.influents["feed"] = InfluentExpression(
+%         model, Q="4000", T=288.15, composition={"SS": 70.0, "XS": 200.0, "SNH": 30.0, "SALK": 7.0})
+%     assert "feed.T_offset" in warm.parameter_names()
+%     assert "feed.T_offset" not in plant.parameter_names()
+%     ends = [np.asarray(warm.steady_state(params=warm.parameter_values(change)).state)
+%             for change in ({}, {"aeration.T": 283.15}, {"feed.T_offset": -5.0})]
+%     ammonia = [end[model.species_index["SNH"]] for end in ends]
+%     assert ammonia[1] == ammonia[0]
+%     assert ammonia[2] > 1.2 * ammonia[0]
 
 ## A sweep
 
@@ -256,23 +286,64 @@ scenario maps an influent unit to its table, beside the parameter values. It
 takes the place of the study's [`influents:` table](plant_files.md#studies) for
 that unit, and of the flowsheet's feed when the study has none; units the
 scenario does not name keep the study's. Here the design is run in dry weather
-and in a storm, the storm also with more air:
+and in a storm that triples the flow for three days, the storm also with twice
+the air. First the two tables:
+
+```python
+import numpy as np
+from pathlib import Path
+
+t = np.arange(337) / 24                            # d, hourly for two weeks
+dry = 4000 + 1200 * np.sin(2 * np.pi * t)          # m³/d
+storm = np.where((t >= 5) & (t < 8), 3 * dry, dry)
+folder = Path("studies/storm")
+folder.mkdir(parents=True)
+for name, flow in {"dry_weather": dry, "storm": storm}.items():
+    rows = [f"{a},{q},30,70,50,200,30,30,7,10,7" for a, q in zip(t, flow)]
+    header = "t,Q,SI,SS,XI,XS,XB_H,SNH,SND,XND,SALK"
+    (folder / f"{name}.csv").write_text("\n".join([header, *rows]) + "\n")
+```
 
 ```yaml
+# studies/storm/study.yaml
 study:
   kind: scenarios
+  initial_state: steady
   influents: {feed: dry_weather.csv}
   scenarios:
     dry: {}
     storm:
       influents: {feed: storm.csv}
     storm-aerated:
-      aeration.kla: 200
+      aeration.kla: 400
       influents: {feed: storm.csv}
   time:
     t_span: [0, 14]
+    t_eval: {start: 0, stop: 14, num: 337}
   streams: [effluent]
+  limits:
+    - {stream: effluent, channel: SNH, max: 2, basis: max}
 ```
+
+```python
+run_study("studies/storm")
+table = read_table("studies/storm/results/comparison.csv")
+for i, name in enumerate(table["scenario"]):
+    print(f"{name:13}  peak SNH {table['limit_1'][i]:.1f} {table['limit_1.passed'][i]}")
+# dry            peak SNH 0.4 true
+# storm          peak SNH 2.6 false
+# storm-aerated  peak SNH 1.9 true
+```
+
+% invisible-code-block: python
+%     assert table["scenario"] == ["dry", "storm", "storm-aerated"]
+%     assert [f"{v:.1f}" for v in table["limit_1"]] == ["0.4", "2.6", "1.9"]
+%     assert table["limit_1.passed"] == ["true", "false", "true"]
+
+Always give a run in time its `t_eval`, close enough together to follow the
+storm. Every mean, maximum and limit is taken over the saved times, and without
+`t_eval` only the last instant is saved: the storm would be judged on day 14,
+long after it passed, and would meet the limit.
 
 The tables are copied into the study when it is created, and a changed table
 makes the study stale. `results/scenarios.yaml` records each scenario's tables
