@@ -130,12 +130,11 @@ Some have [published parameter sets](parameter_sets.md) besides their defaults.
 
 `asm1`
 : Activated Sludge Model No. 1, the reference model for carbon oxidation,
-  nitrification, and denitrification (Henze et al. 1987). This is the
-  textbook Gujer matrix the IWA benchmark simulation plants use, with the
-  textbook 20 °C parameter values as its defaults. The benchmarks define their
-  own parameter set: `build_bsm1` runs it by default, `bsm2_parameters`
-  (`aquakin.plant.bsm`) gives it for BSM2, and with it the model reproduces the
-  published BSM1 and BSM2 results. *(13 species, 8 reactions.)*
+  nitrification, and denitrification (Henze et al. 1987): the matrix the IWA
+  benchmark plants use, with the textbook 20 °C parameter values as its
+  defaults. The benchmarks have a parameter set of their own (`"bsm"`), which
+  reproduces their published results: `build_bsm1` runs it by default, and
+  `bsm2_parameters` gives it for BSM2. *(13 species, 8 reactions.)*
 
 `asm1_ammonia_limitation`
 : `asm1` plus a nutrient-availability switch: both heterotrophic growth rates
