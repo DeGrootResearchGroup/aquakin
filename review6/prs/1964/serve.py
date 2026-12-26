@@ -17,7 +17,7 @@ for t in ("bsm1","bsm2"):
     if t=="bsm1":
         g=w.request("create_study",project=e,name="mine",study={"kind":"simulate","time":{"t_span":[0,1],"t_eval":{"start":0,"stop":1,"num":5}},"streams":["effluent"]})
         r("estimate_results",path=g)
-        x=subprocess.run([sys.executable,"-m","aquakin","study","run","--json",g],capture_output=True,text=True); print([l for l in x.stdout.splitlines() if "done" in l][-1:])
+        x=subprocess.run([sys.executable,"-m","aquakin","study","run","--json",g],capture_output=True,text=True); print(x.returncode,x.stdout[-300:],x.stderr[-600:])
         r("study_results",path=g); r("read_results",path=g,table="streams"); r("study_charts",path=g,stream="effluent",channels=["SNH"])
         for l in sorted(os.listdir(g+"/results")): 
             if l.endswith((".csv",)): print(l,open(g+"/results/"+l).read()[:300])
