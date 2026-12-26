@@ -49,6 +49,7 @@ from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
+    names_moved_settings,
     saved_steps,
     solve_status,
     state_scaled_atol,

@@ -34,6 +34,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
+    names_moved_settings,
     state_scaled_atol,
     warn_if_dtmax_not_rescaled,
 )

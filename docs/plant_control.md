@@ -280,8 +280,21 @@ print(gains)
 % invisible-code-block: python
 %     assert gains == {"nitrate_control.Kp": 10000.0, "tank5_aeration.Kp": 25.0}
 
-Run with the benchmark's kinetic parameters (the 15 °C ASM1 set, which
-`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS` holds), its steady state is the
+To change the oxygen setpoint, pass the tank's aeration:
+
+```python
+from aquakin.plant.bsm import bsm1_do_aeration
+
+low_do = build_bsm1_closed_loop(model, aeration={"tank5": bsm1_do_aeration(do_setpoint=1.0)})
+print(float(low_do.parameter_values()[low_do.parameter_index("tank5_aeration.setpoint")]))
+# 1.0
+```
+
+% invisible-code-block: python
+%     assert float(low_do.parameter_values()[low_do.parameter_index("tank5_aeration.setpoint")]) == 1.0
+
+By default it runs the benchmark's kinetic parameters (the 15 °C ASM1 set, which
+`aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS` holds). Its steady state is the
 closed-loop one the BSM1 report tabulates, to five significant figures, with
 the internal recycle at 16 486 m³/d (`bsm1.signals_at(0.0, state, params)["bsm1_Qa"]`).
 For a model whose oxygen is not `SO`, pass the aeration and what the nitrate

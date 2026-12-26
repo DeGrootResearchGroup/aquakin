@@ -64,6 +64,7 @@ from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
+    names_moved_settings,
     solve_status,
     to_native_time,
     warn_if_dtmax_not_rescaled,

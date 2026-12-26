@@ -78,6 +78,7 @@ from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     jitted_span_solve,
+    names_moved_settings,
     warn_if_dtmax_not_rescaled,
 )
 from aquakin.integrate.finite_volume import (

@@ -12,8 +12,10 @@ al. 2000). Part of [Verification and validation](model_validation.md).
 Nitrogen and biological phosphorus removal with chemical precipitation in
 activated sludge plants. For a metabolic description of the
 phosphorus-accumulating organisms (PHA, glycogen), see
-[`asm2d_tud`](vv_asm2d_tud.md); for iron dosing, see
-[`asm2d_chemp`](vv_asm2d_chemp.md).
+[`asm2d_tud`](vv_asm2d_tud.md). Metal dosing here is a lumped precipitation
+rate (`kPRE`, `kRED`) to calibrate to the plant;
+[`asm2d_chemp`](vv_asm2d_chemp.md) computes the iron minerals from their
+solubility, but leaves too much phosphate at neutral pH (see its limits).
 
 ## Verification
 
