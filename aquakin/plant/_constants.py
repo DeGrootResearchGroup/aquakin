@@ -17,6 +17,7 @@ model. The two species sets are deliberately different:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -599,6 +600,34 @@ def grams_per_m3_factors(model: CompiledModel, names) -> tuple[list, list]:
             unconverted.append(name)
         factors.append(1.0 if factor is None else float(factor))
     return factors, unconverted
+
+
+def weights_in_grams(
+    model: CompiledModel, weights: Mapping[str, float]
+) -> tuple[dict[str, float], list[str]]:
+    """``weights`` per ``g/m3`` of each species, turned into weights per unit of the
+    species as ``model`` declares it.
+
+    A unit that weighs its solids (a separator's TSS vector, a settler's TSS
+    factors, a biofilm's density) multiplies concentrations as they are by these.
+
+    Parameters
+    ----------
+    model : CompiledModel
+    weights : mapping of str to float
+        Weight per species. A species of weight 0 is not converted.
+
+    Returns
+    -------
+    weights : dict of str to float
+        In the order given; a species already in ``g/m3`` keeps its weight exactly.
+    unconverted : list of str
+        As :func:`grams_per_m3_factors`.
+    """
+    counted = [name for name, weight in weights.items() if weight != 0.0]
+    factors, unconverted = grams_per_m3_factors(model, counted)
+    to_g = dict(zip(counted, factors, strict=True))
+    return {name: w * to_g.get(name, 1.0) for name, w in weights.items()}, unconverted
 
 
 def grams_per_m3(C: jnp.ndarray, model: CompiledModel) -> jnp.ndarray:

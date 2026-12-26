@@ -52,8 +52,8 @@ from aquakin.integrate.seam import _default_soluble_mask
 from aquakin.plant._constants import (
     check_positive,
     cod_carrying_species,
-    grams_per_m3_factors,
     lumped_tss_state,
+    weights_in_grams,
 )
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import (
@@ -472,7 +472,7 @@ class IFASUnit(
         solids that make up the density (``density_mask``) sum to
         ``biofilm_density`` in the model's units, or, when that is unset, to
         :data:`DEFAULT_BIOFILM_DENSITY` g/m3 with each species converted from
-        its declared unit (:func:`~aquakin.plant._constants.grams_per_m3_factors`),
+        its declared unit (:func:`~aquakin.plant._constants.weights_in_grams`),
         and the film keeps the model's default composition. A model
         whose defaults hold none of those solids has nothing to scale, and
         keeps its defaults.
@@ -488,8 +488,8 @@ class IFASUnit(
         if self.biofilm_density is None:
             # The default is in g/m3, so the total it scales is weighed in g/m3.
             density = DEFAULT_BIOFILM_DENSITY
-            factors, _ = grams_per_m3_factors(self.model, self.model.species)
-            weights = density_mask * jnp.asarray(factors)
+            per_gram = dict(zip(self.model.species, map(float, density_mask), strict=True))
+            weights = jnp.asarray(list(weights_in_grams(self.model, per_gram)[0].values()))
         else:
             density = self.biofilm_density
             weights = density_mask

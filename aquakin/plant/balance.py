@@ -418,6 +418,13 @@ def _component_rows(rows, content, comps):
     return {q: rows @ content[q] for q in comps}
 
 
+def _oxygen_supplied(rows, content):
+    """The oxygen demand an aeration transfer ``rows`` (``(..., n_species)``, on the
+    aerated oxygen species only) meets, in g: the negative of the COD it carries, in
+    whatever unit the model declares its oxygen. Zero when COD is not balanced."""
+    return -(rows @ content["COD"]) if "COD" in content else np.zeros(rows.shape[:-1])
+
+
 def _accumulation_terms(plant, solution, comps, content_by_model, params):
     """Change in each unit's component inventory, ``inventory(t1) − inventory(t0)``,
     ``{unit: {component: g}}`` over the units with a state (a stateless unit
@@ -538,7 +545,8 @@ def _integrated_flux_terms(plant, flux, comps, in_names, effluent_ports, content
             if q in unit.reaction_gas_components:
                 R[q] += reacted[q]
     for name in flux.layout.named("oxygen"):
-        o2_transfer += float(np.sum(flux.over_window("oxygen", name)))
+        content_here = content[plant.units[name].model.name]
+        o2_transfer += float(_oxygen_supplied(flux.over_window("oxygen", name), content_here))
         for q, g in grams("stripped", name, plant.units[name].model).items():
             stripped[q] += g
     for name in flux.layout.named("gas_export"):
@@ -831,7 +839,7 @@ def _reaction_and_aeration_gas(plant, terms, t, content_by_model, comps):
         if name in terms.transfers:
             oxygen, stripped = (np.asarray(x) * vols for x in terms.transfers[name])
             # Aeration O2 source: transfer per volume times the volume.
-            o2_rows += oxygen.sum(axis=1)
+            o2_rows += _oxygen_supplied(oxygen, cvec)
             # Co-stripped gases (N2O, NO, ...) leaving to the air: their
             # component content is a gas loss (transfer is negative), in
             # every component the gas carries (CO2 is carbon).
