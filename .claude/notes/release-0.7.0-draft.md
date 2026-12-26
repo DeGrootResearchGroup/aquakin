@@ -558,6 +558,9 @@ Limits that 0.6.0 has too, to state prominently in the notes unless they are cur
 first:
 
 - #2070: organisms can grow back from round-off.
+- #2150: a solve of an SBR can stop with an error when a decant uses up the clear
+  water and the effluent jumps to mixed liquor (3 of 24 variations of one case on
+  `main`). Whether 0.6.0 does it, and what helps, is being asked.
 - #2148: the default solver can hold a used-up substrate at zero after its supply
   returns. It takes a user's own model with a half-saturation far below `atol`, or
   loosened tolerances. No shipped model gave a wrong result at the default settings
