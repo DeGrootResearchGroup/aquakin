@@ -287,6 +287,16 @@ def test_a_percentile_of_samples_weighs_only_the_discharge():
     assert result.passed
 
 
+def test_a_percentile_of_one_discharged_sample_is_that_sample():
+    """A stream that flows at one saved time only: every percentile of its
+    discharge is the value then."""
+    t = np.linspace(0.0, 1.0, 11)
+    q = np.where(np.isclose(t, 0.5), 10.0, 0.0)
+    c = np.where(np.isclose(t, 0.5), 3.0, 99.0)
+    result = check_limit(t, q, c, Limit("effluent", "TN", 5.0, basis="percentile", q=95.0))
+    assert result.value == 3.0 and result.passed
+
+
 def test_time_above_is_a_share_of_the_discharge_time():
     """Over 10 days a stream flows for the first 4, over its limit for the
     first 1 of those: a quarter of the discharge time, where it is over for
@@ -314,9 +324,36 @@ def test_each_period_says_whether_the_stream_flows_in_it():
     assert load.worst_start in (0.0, 1.0)
 
 
-def test_a_stream_that_never_flows_is_judged_on_every_time_as_before():
-    """With no discharge at all nothing is left to judge; until the owner
-    decides how to report it (#2083, step 2), every time counts."""
+def test_a_stream_that_never_flows_is_neither_met_nor_exceeded():
+    """With no discharge in the window there is nothing to judge (#2083): no
+    value, no verdict, no margin, and it does not count against the plant's
+    compliance, where it once read the dry outlet and reported exceeded."""
+    from aquakin.plant.performance import PlantEvaluation
+
     t = np.linspace(0.0, 1.0, 11)
-    result = check_limit(t, np.zeros(t.shape), np.full(t.shape, 5.0), Limit("effluent", "TN", 1.0, basis="max"))
-    assert result.value == 5.0 and not result.passed
+    dry = check_limit(t, np.zeros(t.shape), np.full(t.shape, 5.0), Limit("bypass", "TN", 1.0, basis="max"), "g/m³")
+    assert (dry.value, dry.passed, dry.margin, dry.time_over) == (None, None, None, None)
+    assert not dry.discharged and dry.unit == "g/m³"
+    met = check_limit(t, np.full(t.shape, 10.0), np.full(t.shape, 0.5), Limit("effluent", "TN", 1.0, basis="max"))
+    exceeded = check_limit(t, np.full(t.shape, 10.0), np.full(t.shape, 5.0), Limit("effluent", "TN", 1.0))
+    assert met.discharged and met.passed and not exceeded.passed
+    assert PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit="d", compliance=[met, dry]).compliant
+    assert not PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit="d", compliance=[exceeded, dry]).compliant
+
+
+def test_a_dry_limit_is_written_and_drawn_as_no_discharge():
+    """The study writes the verdict ``no discharge`` (the editor reads it) and
+    the compliance chart says so, with no value."""
+    from aquakin.plant.charts import limit_chart
+    from aquakin.plant.performance import PlantEvaluation
+    from aquakin.study.common import NO_DISCHARGE
+    from aquakin.study.evaluation import evaluation_figures
+
+    t = np.linspace(0.0, 1.0, 11)
+    limit = Limit("bypass", "TN", 1.0, basis="max")
+    dry = check_limit(t, np.zeros(t.shape), np.full(t.shape, 5.0), limit, "g/m³")
+    values, _ = evaluation_figures(PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit="d", compliance=[dry]))
+    assert values["limit_1.passed"] == NO_DISCHARGE and values["limit_1"] is None
+    assert values["compliant"] == "true"
+    spec = limit_chart(t, np.zeros(t.shape), np.full(t.shape, 5.0), "g/m³", 1.0, limit, "d")
+    assert spec.description.endswith("nothing discharged against 1, no discharge")

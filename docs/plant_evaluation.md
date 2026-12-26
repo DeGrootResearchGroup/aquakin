@@ -151,7 +151,12 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. This plant nitrifies, so its ammonia is well within its limits, but it
+window. Only what the stream discharges is judged: the times it does not flow
+(an SBR's outlet between decants, a bypass that is closed) are left out, and the
+time over a limit is a share of the time it flows. A limit on a stream that
+discharged nothing in the window is neither met nor exceeded: its `passed`,
+`value` and `margin` are `None`, a note says so, and `compliant` does not count
+it. This plant nitrifies, so its ammonia is well within its limits, but it
 has no anoxic zone to denitrify, so its nitrate, and with it the total nitrogen,
 is nearly three times the limit: the evaluation says what to change, not only
 that something fails. [An activated-sludge line](custom_flowsheets.md#an-activated-sludge-line)

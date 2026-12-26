@@ -611,3 +611,19 @@ def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
         assert hours.sludge[figure] == pytest.approx(days.sludge[figure], rel=1e-9), figure
     assert hours.indices["EQI"] == pytest.approx(days.indices["EQI"], rel=1e-9)
     assert hours.units()["sludge"]["SRT"] == "d"
+
+
+def test_a_limit_on_a_stream_that_never_flows_is_noted_and_not_judged(held_bsm1):
+    """An effluent that discharged nothing in the window (its flow held at 0)
+    has no limit to meet or exceed (#2083): the result has no verdict, the
+    plant is not non-compliant for it, and a note says why."""
+    import dataclasses
+
+    plant, sol, _ = held_bsm1
+    effluent = sol.stream("effluent")
+    dry = dataclasses.replace(effluent, Q=jnp.zeros_like(effluent.Q))
+    limit = Limit("effluent", "TN", 1.0)
+    ev = evaluate_streams(plant, sol.t, {"effluent": dry}, settings=EvaluationSettings(limits=(limit,)))
+    (result,) = ev.compliance
+    assert result.passed is None and result.value is None and ev.compliant
+    assert "limit on effluent TN: the stream did not flow in the window, so nothing was discharged to judge" in ev.notes

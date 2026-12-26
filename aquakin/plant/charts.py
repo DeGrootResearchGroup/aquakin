@@ -480,8 +480,11 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
         series.append(Series("period means", xs, ys, unit=unit))
         if result.worst_start is not None:
             spans.append(Span(result.worst_start, result.worst_start + period, "worst period"))
-    verdict = "met" if result.passed else "exceeded"
-    value = f"{result.value:.4g} {result.unit}".rstrip()
+    if result.value is None:
+        verdict, value = "no discharge", "nothing discharged"
+    else:
+        verdict = "met" if result.passed else "exceeded"
+        value = f"{result.value:.4g} {result.unit}".rstrip()
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return ChartSpec(
         series,

@@ -227,35 +227,43 @@ class LimitResult:
     Attributes
     ----------
     limit : Limit
-    value : float
+    value : float or None
         The statistic the limit states: the worst period's mean or load, the
-        maximum, the percentile, or the fraction of time over the limit.
+        maximum, the percentile, or the fraction of the discharge time over
+        the limit. ``None`` when the stream never flows in the window: it
+        discharged nothing to judge (#2083).
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
-    passed : bool
-        Whether ``value`` is within the limit.
-    margin : float
+    passed : bool or None
+        Whether ``value`` is within the limit; ``None``, neither met nor
+        exceeded, when nothing was discharged.
+    margin : float or None
         How far within it: the limit (``allowed`` for ``time_above``) minus
-        ``value``; negative when it is exceeded.
+        ``value``; negative when it is exceeded, ``None`` with no discharge.
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
     periods : int
         The number of whole periods counted; 0 when the window is shorter than
         one period and was taken whole, 1 without a period.
-    time_over : float
-        The fraction of the time the channel (the mass flow, for a load) is
-        over ``max``.
+    time_over : float or None
+        The fraction of the discharge time the channel (the mass flow, for a
+        load) is over ``max``; ``None`` with no discharge.
     """
 
     limit: Limit
-    value: float
+    value: float | None
     unit: str
-    passed: bool
-    margin: float
+    passed: bool | None
+    margin: float | None
     worst_start: float | None
     periods: int
-    time_over: float
+    time_over: float | None
+
+    @property
+    def discharged(self) -> bool:
+        """Whether the stream flowed in the window, so the limit was judged."""
+        return self.passed is not None
 
 
 @dataclass(frozen=True)
@@ -380,8 +388,10 @@ class PlantEvaluation:
 
     @property
     def compliant(self) -> bool:
-        """Whether every limit was met (``True`` with none)."""
-        return all(r.passed for r in self.compliance)
+        """Whether every limit was met (``True`` with none). A limit on a
+        stream that discharged nothing is neither met nor exceeded, and is
+        not counted (:attr:`LimitResult.discharged`)."""
+        return all(r.passed for r in self.compliance if r.discharged)
 
     def as_dict(self) -> dict:
         """The evaluation as plain data (floats, strings, lists, dicts), with
@@ -594,6 +604,12 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    for result in run.ev.compliance:
+        if not result.discharged:
+            run.ev.notes.append(
+                f"limit on {result.limit.stream} {channel_name(result.limit.channel)}: the "
+                "stream did not flow in the window, so nothing was discharged to judge"
+            )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
@@ -1260,14 +1276,21 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     # Only what is discharged is judged (#2083): a sample at no flow (an SBR's
     # outlet between decants, a closed bypass) reads a stream that is not
     # leaving, and a period without flow has no mean concentration (and a load
-    # of 0, never the worst). A stream that never flows is judged on every
-    # time, as before.
+    # of 0, never the worst). A stream that never flows discharged nothing:
+    # its limit is neither met nor exceeded.
     discharging = np.asarray(Q, dtype=float) > EPS_Q
     if not discharging.any():
-        discharging = np.ones(t.shape, dtype=bool)
+        return LimitResult(
+            limit=limit,
+            value=None,
+            unit="fraction" if limit.basis == "time_above" else unit,
+            passed=None,
+            margin=None,
+            worst_start=None,
+            periods=0 if whole else len(bounds),
+            time_over=None,
+        )
     counted = np.flatnonzero(periods.flowing)
-    if counted.size == 0:
-        counted = np.arange(len(periods.means))
     if limit.basis == "time_above":
         value, worst, unit = _fraction_over(t, series, limit.max, discharging), None, "fraction"
     elif limit.basis == "percentile":
@@ -1349,9 +1372,9 @@ def _trapezoid_integral_to(t, y, x) -> np.ndarray:
     return to_save[i] + (x - t[i]) * (y[i] + at_x) / 2.0
 
 
-def _time_percentile(t, series, q: float, counted=None) -> float:
+def _time_percentile(t, series, q: float, counted) -> float:
     """The ``q``-th percentile of ``series`` over time, of the samples
-    ``counted`` (all by default).
+    ``counted`` (a mask: those discharged).
 
     Each sample is weighted by the time it stands for (half the gap to each
     neighbour, the whole gap at either end), and the percentile interpolates
@@ -1368,10 +1391,9 @@ def _time_percentile(t, series, q: float, counted=None) -> float:
     weights = np.empty(series.size)
     weights[0], weights[-1] = gaps[0], gaps[-1]
     weights[1:-1] = 0.5 * (gaps[:-1] + gaps[1:])
-    if counted is not None:
-        series, weights = series[counted], weights[counted]
-        if series.size == 1:
-            return float(series[0])
+    series, weights = series[counted], weights[counted]
+    if series.size == 1:
+        return float(series[0])
     order = np.argsort(series, kind="stable")
     values, w = series[order], weights[order]
     cumulative = np.cumsum(w)
