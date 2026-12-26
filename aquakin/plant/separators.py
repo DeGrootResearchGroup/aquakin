@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax.numpy as jnp
 
 from aquakin.plant._constants import (
+    ASM1_TSS_FACTOR,
     EPS_Q,
     grams_per_m3_factors,
     solids_species,
@@ -121,13 +122,6 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
-        if self.settling_species is None:
-            self.settling_species = solids_species(self.model)[0]
-        own = tss_weights(self.model) if self.tss_species is None or self.tss_factor is None else {}
-        if self.tss_species is None:
-            self.tss_species = tuple(s for s in own if own[s] and s in self.settling_species)
-        if self.tss_factor is None:  # one factor: that of the solids given
-            self.tss_factor = max((own.get(s, 0.0) for s in self.tss_species), default=0.0)
         _ = self._masks  # built now, so an unknown species is refused here
 
     @property
@@ -137,18 +131,38 @@ class IdealThickener(StatelessUnit, FlowParameterized):
         source = (self.model, self.settling_species, self.tss_species, self.tss_factor)
         return derived(self, "_masks_memo", source, self._build_masks)
 
+    def _solids(self) -> tuple[tuple[str, ...], dict[str, float]]:
+        """The species separated, and the TSS each counted one holds per unit:
+        the settings given, and the model's own TSS for those that are not."""
+        settling = self.settling_species
+        if settling is None:
+            settling = solids_species(self.model)[0]
+        try:
+            own = tss_weights(self.model)
+        except ValueError:  # a model with no TSS of its own counts as ASM1 does
+            if self.tss_species is None:
+                raise
+            own = {}
+        counted = self.tss_species
+        if counted is None:
+            counted = tuple(s for s in own if s in settling)
+        if self.tss_factor is not None:
+            return tuple(settling), dict.fromkeys(counted, self.tss_factor)
+        return tuple(settling), {s: own.get(s, ASM1_TSS_FACTOR) for s in counted}
+
     def _build_masks(self) -> _ThickenerMasks:
         """Build :attr:`_masks` from the settings."""
+        settling, weights = self._solids()
         # Mask of separated particulates (1.0 where concentrated/thinned).
-        settle = species_mask(self.model, self.settling_species, what="settling species")
-        # TSS contribution vector (factor on the tss_species, 0 elsewhere), in
-        # g/m3 of TSS whatever units the model declares for those species: the
-        # target underflow TSS below is in g/m3.
-        tss = species_mask(self.model, self.tss_species, weight=self.tss_factor, what="TSS species")
-        to_g, unconverted = grams_per_m3_factors(self.model, self.tss_species)
-        if any(f != 1.0 for f in to_g):
-            idx = species_indices(self.model, self.tss_species, what="TSS species")
-            tss = tss.at[jnp.asarray(idx, dtype=int)].multiply(jnp.asarray(to_g))
+        settle = species_mask(self.model, settling, what="settling species")
+        # TSS contribution vector, in g/m3 of TSS whatever units the model
+        # declares for those species: the target underflow TSS is in g/m3.
+        counted = tuple(weights)
+        idx = species_indices(self.model, counted, what="TSS species")
+        to_g, unconverted = grams_per_m3_factors(self.model, counted)
+        tss = jnp.zeros(self.model.n_species)
+        for i, w, g in zip(idx, weights.values(), to_g, strict=True):
+            tss = tss.at[i].set(w if g == 1.0 else w * g)
         return _ThickenerMasks(settle, 1.0 - settle, tss, unconverted)
 
     @property
