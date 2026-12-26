@@ -29,13 +29,14 @@ from aquakin.plant import (
     StorageTank,
 )
 from aquakin.plant.catalog import build_unit, load_model_file
+from aquakin.plant.colored import _times_inputs_change
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.units import Unit, unit_model
-from aquakin.plant.wiring_pattern import wiring_pattern
+from aquakin.plant.wiring_pattern import _reach, wiring_pattern
 from tests.catalog_cases import BUILDABLE, MODEL_FILES
 from tests.finite_difference import central_fd
-from tests.integration.test_late_input_gradient import _changing_plant
+from tests.integration.test_late_input_gradient import CHANGE, _changing_plant
 
 #: ``step`` rises smoothly, so a flow due within about ten time units of the
 #: start is tiny there, not zero, and a probe sees it.
@@ -265,3 +266,19 @@ def test_the_guard_looks_past_the_start(asm1, monkeypatch, change):
     plant.initial_state()
     with pytest.warns(RuntimeWarning, match=needed):
         assert plant._colored.adjoint_jacobian_builder(0.0, 1e-6, 1e-6) is None
+
+
+def test_no_later_time_is_checked_past_the_last_change(asm1):
+    """The feed's last sample is at day 60: nothing changes after it."""
+    plant = _changing_plant(asm1, "flow")
+    params = plant.default_parameters()
+    inside = _times_inputs_change(plant, params, 0.0)
+    assert any(CHANGE < t < CHANGE + 1.0 for t in inside)
+    assert _times_inputs_change(plant, params, 60.0) == []
+
+
+def test_a_coupling_is_followed_through_every_recycle():
+    """Five recycles, each entering the next: the first reaches them all, and none
+    reaches back."""
+    step = np.eye(5, k=1, dtype=bool)
+    np.testing.assert_array_equal(_reach(step), np.triu(np.ones((5, 5), dtype=bool)))
