@@ -274,6 +274,15 @@ def test_a_negative_effluent_tss_meets_no_limit_and_both_readings_are_given(asm3
     assert "-800 and 750 g/m³ in unit 'tank'" in note
 
 
+def test_a_complete_feed_leaves_the_starting_state_as_the_cause(asm3):
+    """The feed holds its solids, so check() has nothing to name; the tank was
+    started 10 % below them (675 of 750), and the note gives that cause."""
+    plant = _plant(asm3, asm3.influent({**SOLIDS, "XSS": 121.5}, Q=3000.0))
+    (note,) = _solids_notes(plant.evaluate(_held(plant, XI=1000.0, XSS=675.0)))
+    assert plant.check().warnings == [] and "675 and 750 g/m³ in unit 'tank'" in note
+    assert "or the run started with too little of it" in note
+
+
 def test_each_place_is_read_only_where_it_is_known(asm3):
     """From the streams alone, only the effluent; without an effluent, only the
     tank."""

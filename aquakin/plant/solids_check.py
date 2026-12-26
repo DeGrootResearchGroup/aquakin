@@ -273,5 +273,6 @@ def _two_readings_note(model: CompiledModel, places) -> list[str]:
         f"suspended solids: {state} and the TSS of the particulates of model '{model.name}' "
         f"differ, {', '.join(shown)}. The effluent TSS and a limit on it read {state}; MLSS, "
         "sludge production, sludge age and F:M read the particulates. Below them, a feed or "
-        f"reagent left {state} out (plant.check() names it); above them, it also holds inorganic solids"
+        f"reagent left {state} out (plant.check() names it) or the run started with too little of "
+        "it; above them, it also holds inorganic solids"
     ]
