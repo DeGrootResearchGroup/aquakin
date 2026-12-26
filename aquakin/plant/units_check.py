@@ -147,10 +147,11 @@ def _model_time_warnings(plant: Plant) -> list:
         if unreadable:
             taken = "the plant's time unit"
             if len(clocks) == 1:
-                taken = f"{next(iter(clocks))}, as its other rates are"
+                taken = f"{next(iter(clocks))}, which is what the units that can be read say"
             detail = (
                 f"the unit of {', '.join(unreadable)} cannot be read, so the rates that use it "
-                f"are taken to be per {taken}; write the unit another way, such as '1/d'."
+                f"are taken to be per {taken}; write the unit another way, such as '1/d' for "
+                "a rate constant or '-' for a pure number."
             )
         elif len(clocks) > 1:
             detail = (

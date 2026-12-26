@@ -60,6 +60,91 @@ def test_a_rate_constant_whose_unit_cannot_be_read_is_named(tmp_path):
     assert "declare" not in issue.detail
 
 
+FACTOR = """model: {{name: t, version: "1.0", description: x}}
+species: [{{name: X, units: "{X}", default_concentration: 1.0, description: x}}]
+conditions:
+  - {{name: T, units: K, default: 293.15}}
+  - {{name: I, units: "umol/m2/s", default: 1.0}}
+parameters:
+  k: {{value: 2.0, units: "{k}"}}
+  f: {{value: 1.0, units: "{f}"}}
+  KI: {{value: 1.0, units: "umol/m2/s"}}
+reactions:
+  - {{name: r, description: x, rate: "{rate}", stoichiometry: {{X: -1}}}}
+"""
+
+
+def _factor(tmp_path, rate, f="gVSS/gCOD", k="1/d", X="g/m3"):
+    path = tmp_path / "factor.yaml"
+    path.write_text(FACTOR.format(rate=rate, f=f, k=k, X=X))
+    return aquakin.load_model_from_file(path)
+
+
+@pytest.mark.parametrize("rate", [
+    "k * f**({T} - 293.15) * [X]",
+    "k * f * [X]",
+    "(f + k) * [X]",
+    "(k + f) * [X]",
+    "k * f * monod({I}, KI) * [X]",
+    "k * f * [X]**f",
+    "k * {I} * [X]",
+    "k * f * {I} * [X]",
+    "k * {I} / (f + {I}) * [X]",
+    "k * {I} / (KI + {I}) * f * [X]",
+])
+def test_a_factor_whose_unit_cannot_be_read_hides_no_clock(tmp_path, rate):
+    """The rate constant says 1/d; the model had no clock, and an hourly plant
+    ran its rates 24 times too fast."""
+    model = _factor(tmp_path, rate)
+    assert model.time_unit == "d"
+    plant = Plant("p", time_unit="h")
+    plant.add_unit(CSTRUnit("tank", model, volume=120.0, input_port_names=["in"],
+                            conditions={"I": 0.0, "T": 293.15}))
+    plant.add_influent("feed", model.influent({"X": 1.0}, Q=10.0, units={"Q": "m3/d"}), to="tank.in")
+    details = [i.detail for i in plant.check_units().issues if "cannot be read" in i.detail]
+    if "(f +" in rate or "+ f)" in rate:  # the other term gives the sum its unit
+        assert not details
+    elif "f" in rate:
+        (detail,) = details
+        assert "f in 'gVSS/gCOD'" in detail and "'-' for a pure number" in detail
+
+
+def test_an_hourly_plant_runs_a_temperature_corrected_rate_per_day(tmp_path):
+    model = _factor(tmp_path, "k * f**({T} - 293.15) * [X]")
+    plant = Plant("p", time_unit="h")
+    plant.add_unit(CSTRUnit("tank", model, volume=120.0, input_port_names=["in"],
+                            conditions={"I": 0.0, "T": 293.15}))
+    plant.add_influent("feed", model.influent({"X": 1.0}, Q=10.0, units={"Q": "m3/d"}), to="tank.in")
+    solution = plant.solve(t_span=(0.0, 12.0), t_eval=[12.0], rtol=1e-9, atol=1e-12)
+    out, loss = 10.0 / 120.0, 10.0 / 120.0 + 2.0  # per day
+    right = out / loss + (1.0 - out / loss) * np.exp(-loss * 0.5)
+    assert float(solution.state[-1, 0]) == pytest.approx(right, rel=1e-6)
+
+
+def test_a_species_without_a_unit_hides_no_clock(tmp_path):
+    assert _factor(tmp_path, "k * monod({I}, KI) * [X]", X="").time_unit == "d"
+
+
+def test_a_time_constant_beside_an_unreadable_factor_gives_the_clock(tmp_path):
+    assert _factor(tmp_path, "f / k * [X]", k="d").time_unit == "d"
+
+
+@pytest.mark.parametrize("rate", [
+    "k * monod({I}, KI) * [X]",
+    "k * f * monod({I}, KI) * [X]",
+    "k * {I} / (KI + {I}) * [X]",
+    "k * {I} * [X]",
+])
+def test_a_light_term_gives_no_clock_to_an_unreadable_rate_constant(tmp_path, rate):
+    assert _factor(tmp_path, rate, k="per fortnight").time_unit is None
+
+
+@pytest.mark.parametrize("none", ["dimensionless", "unitless", "none"])
+def test_a_word_for_no_unit_is_read_as_a_pure_number(tmp_path, none):
+    model = _factor(tmp_path, "k * f * [X]", f=none)
+    assert aquakin.units_coverage(model).complete and model.check_units() == []
+
+
 def test_an_unreadable_rate_constant_beside_readable_ones_is_named(tmp_path):
     """It was skipped without a word, and the other rate's clock taken for it."""
     path = tmp_path / "two.yaml"
@@ -70,7 +155,7 @@ def test_an_unreadable_rate_constant_beside_readable_ones_is_named(tmp_path):
     assert model.time_unit == "d"
     (issue,) = [i for i in _tank(model, "h").check().unit_issues if "cannot be read" in i.detail]
     assert "k in 'per fortnight'" in issue.detail
-    assert "taken to be per d, as its other rates are" in issue.detail
+    assert "taken to be per d, which is what the units that can be read say" in issue.detail
 
 
 def test_rates_on_two_clocks_are_told_so_and_not_to_declare_units(tmp_path):

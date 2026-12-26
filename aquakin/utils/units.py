@@ -140,6 +140,9 @@ class _Ctx:
     unknown: list = field(default_factory=list)
     # Each parameter read, by its namespaced name, with its dimension.
     params: dict = field(default_factory=dict)
+    # Take a leaf or a power of unknown unit for a pure number, so what the
+    # other factors say of the result is not lost with it.
+    assume_numbers: bool = False
 
     def warn(self, location: str, detail: str) -> None:
         self.warnings.append(UnitWarning(self.reaction, location, detail))
@@ -227,6 +230,7 @@ def _infer_leaf(node: ASTNode, ctx: _Ctx) -> Dimension | None:
         dim, what = ctx.condition_dim.get(node.field_name), f"condition '{node.field_name}'"
     if dim is None:
         ctx.unknown_because(what)
+        return DIMENSIONLESS if ctx.assume_numbers else None
     return dim
 
 
@@ -258,6 +262,8 @@ def _infer_same_units(node: ASTNode, ctx: _Ctx) -> Dimension | None:
     if detail is not None:
         ctx.warn(location, f"{what} differ in units: {detail}")
     # Prefer a known side, so the rest of the expression can still be checked.
+    if ctx.assume_numbers and lo is not None and lo.is_dimensionless:
+        return ro if ro is not None else lo
     return lo if lo is not None else ro
 
 
@@ -308,7 +314,7 @@ def _infer_power(node: PowerNode, ctx: _Ctx) -> Dimension | None:
             f"depend on the exponent's value: found {base}",
         )
         ctx.unknown_because("a computed exponent of a dimensioned base")
-        return None
+        return DIMENSIONLESS if ctx.assume_numbers else None
     return DIMENSIONLESS
 
 
@@ -610,13 +616,15 @@ def expression_dimension(
     return _infer(tree, _Ctx("", {}, param_dim, {}, []))
 
 
-def _reaction_contexts(model) -> list[tuple[_Ctx, Dimension | None]]:
+def _reaction_contexts(
+    model, *, assume_numbers: bool = False
+) -> list[tuple[_Ctx, Dimension | None]]:
     """Each reaction's rate audited once: its context (findings, and what was
     left undetermined) and its rate's dimension, in reaction order."""
     dims = _model_dims(model)
     out = []
     for name, ast in zip(model.reaction_names, model.rate_asts, strict=True):
-        ctx = _Ctx(name, *dims, [])
+        ctx = _Ctx(name, *dims, [], assume_numbers=assume_numbers)
         out.append((ctx, _infer(ast, ctx)))
     return out
 
@@ -637,8 +645,10 @@ def rate_clocks(model) -> tuple[frozenset[str], tuple[str, ...]]:
     Each reaction's rate gives its unit, worked out from what it reads, so a
     parameter that is per time without being a rate constant (a light
     half-saturation in ``umol/m2/s``, a diffusivity) cancels as it does in the
-    rate. A rate whose unit cannot be worked out gives those of its parameters, or
-    none when one of them cannot be read.
+    rate. In a rate with a unit that is missing or cannot be read, that unit is
+    taken for a pure number, as a correction factor's is, and only a time unit that
+    a parameter states counts. There may then be none: the time may be in the unit
+    that cannot be read.
 
     Parameters
     ----------
@@ -650,7 +660,7 @@ def rate_clocks(model) -> tuple[frozenset[str], tuple[str, ...]]:
         More than one when the rates disagree, none when no unit says.
     unreadable : tuple of str
         ``"k in 'per fortnight'"`` for each parameter whose declared unit cannot be
-        read, in a rate whose unit is therefore unknown: its clock may be another.
+        read, in a rate whose unit is therefore not certain.
     """
     units = (model.species_units, model.parameter_units, model.condition_units)
     declared = tuple(tuple(names.items()) for names in units)
@@ -665,15 +675,28 @@ def _find_rate_clocks(model) -> tuple[frozenset[str], tuple[str, ...]]:
     """:func:`rate_clocks`, worked out."""
     clocks: set[str] = set()
     unreadable: dict[str, None] = {}
-    for ctx, root in _reaction_contexts(model):
-        found = set() if root is None else _inverse_times(root)
+    filled = _reaction_contexts(model, assume_numbers=True)
+    for (ctx, root), (_, rate) in zip(_reaction_contexts(model), filled, strict=True):
+        known = [dim for dim in ctx.params.values() if dim is not None]
+        stated = set().union(*map(_inverse_times, known))
         hidden = [
             f"{name} in {model.parameter_units[name]!r}"
             for name, dim in ctx.params.items()
             if root is None and dim is None and model.parameter_units.get(name, "").strip()
         ]
-        if len(found) != 1 and not hidden:
-            found = found.union(*(_inverse_times(d) for d in ctx.params.values() if d is not None))
+        if root is not None:
+            found = _inverse_times(root)
+            if len(found) != 1:
+                found = stated or found
+        elif rate is None:
+            found = stated
+        else:
+            # Only a time a parameter states counts: a condition's (a light, a
+            # shear) may stand beside a rate constant that cannot be read.
+            timed = {t for dim in known for t, _ in dim.tokens if t in TIME_TOKENS}
+            found = _inverse_times(rate) & timed
+            if not found and not hidden:
+                found = stated
         clocks |= found
         unreadable.update(dict.fromkeys(hidden))
     return frozenset(clocks), tuple(unreadable)

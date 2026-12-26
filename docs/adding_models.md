@@ -139,7 +139,8 @@ no problems were found in the units it could read. It says nothing about a unit
 that is missing or that aquakin cannot read, so give every species and parameter
 one and look at `aquakin.units_coverage(model)`, which lists any reaction not
 checked in full and the unit that stopped it. In a plant, `plant.check()` names a
-rate constant whose unit cannot be read.
+parameter whose unit cannot be read in a rate. Write a pure number's unit as
+`"-"` (`dimensionless`, `unitless` and `none` are read too).
 
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and

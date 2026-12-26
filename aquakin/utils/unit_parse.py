@@ -385,13 +385,17 @@ def parse_units(text: str) -> Dimension | None:
     Returns
     -------
     Dimension or None
-        The parsed dimension. ``"-"`` (or ``"1"``) is the dimensionless
-        ``Dimension()``. A blank string, or any string this tolerant parser
+        The parsed dimension. ``"-"`` (or ``"1"``, ``"dimensionless"``,
+        ``"unitless"``, ``"none"``) is the dimensionless ``Dimension()``. A blank string, or any string this tolerant parser
         cannot fully consume, returns ``None`` (treated as *unknown* / skipped by
         the check) rather than raising.
     """
     parsed = parse_scaled_units(text)
     return None if parsed is None else parsed[0]
+
+
+# What a modeller writes for "no unit", besides a number.
+_PURE_NUMBER = {"-", "dimensionless", "unitless", "none"}
 
 
 @functools.lru_cache(maxsize=4096)
@@ -433,7 +437,7 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     s = s.replace("·", "*").replace("⋅", "*").strip()
     if s == "":
         return None
-    if s == "-":
+    if s in _PURE_NUMBER:
         return DIMENSIONLESS, 1.0
     parsed = _parse_scaled_product(s)
     if parsed is None:
