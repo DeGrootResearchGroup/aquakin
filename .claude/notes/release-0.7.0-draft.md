@@ -537,8 +537,9 @@ fragments:
 
 Required before the release (26 December):
 
-- #2142, the speed part: with #2139 a design search takes many times as long (two
-  ordinary cases 23 and 80 times).
+- #2142: with #2139 a design search takes many times as long (two ordinary cases 23
+  and 80 times), and criteria A and modified_E can report success at a very poor
+  design when all samples start late in the window. The second fault is older.
 - #2070: the owner wants the fix in 0.7.0. Take it off the limits below when it
   merges.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
