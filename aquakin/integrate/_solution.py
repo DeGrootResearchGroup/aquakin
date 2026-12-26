@@ -105,7 +105,7 @@ def build_dataframe(
         Append ``" [unit]"`` to each column label.
     extra : list of (str, array), optional
         Additional non-species columns to place before the value columns (e.g.
-        a flow ``Q`` or a ``depth`` column). Never relabelled with units.
+        a ``depth`` column). Never relabelled with units.
     index_units : dict, optional
         ``{index_name: unit}`` for the index (a level of a ``MultiIndex``):
         the time unit of ``t``, the length unit of ``x``. Stored in
