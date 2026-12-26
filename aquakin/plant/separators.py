@@ -28,14 +28,13 @@ from typing import TYPE_CHECKING, NamedTuple
 import jax.numpy as jnp
 
 from aquakin.plant._constants import (
-    ASM1_SETTLING_SPECIES,
-    ASM1_TSS_FACTOR,
-    ASM1_TSS_SPECIES,
     EPS_Q,
     grams_per_m3_factors,
+    solids_species,
     species_indices,
     species_mask,
     tss_concentration,
+    tss_weights,
 )
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -99,9 +98,9 @@ class IdealThickener(StatelessUnit, FlowParameterized):
     model: CompiledModel
     target_tss_percent: float
     tss_removal_percent: float = 98.0
-    settling_species: tuple[str, ...] = ASM1_SETTLING_SPECIES
-    tss_species: tuple[str, ...] = ASM1_TSS_SPECIES
-    tss_factor: float = ASM1_TSS_FACTOR
+    settling_species: tuple[str, ...] | None = None
+    tss_species: tuple[str, ...] | None = None
+    tss_factor: float | None = None
     nominal_underflow_fraction: float = 0.02
     input_port: str = "inlet"
     overflow_port: str = "overflow"
@@ -122,6 +121,13 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
+        if self.settling_species is None:
+            self.settling_species = solids_species(self.model)[0]
+        own = tss_weights(self.model) if self.tss_species is None or self.tss_factor is None else {}
+        if self.tss_species is None:
+            self.tss_species = tuple(s for s in own if own[s] and s in self.settling_species)
+        if self.tss_factor is None:  # one factor: that of the solids given
+            self.tss_factor = max((own.get(s, 0.0) for s in self.tss_species), default=0.0)
         _ = self._masks  # built now, so an unknown species is refused here
 
     @property
