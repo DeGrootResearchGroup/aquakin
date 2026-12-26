@@ -22,11 +22,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
-from aquakin.plant.metrics import carbon_mass, derived_COD
+from aquakin.plant.metrics import carbon_mass
+from aquakin.plant.readings import reading
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit, StatelessUnit
 
@@ -451,7 +452,7 @@ def dosed_cod(plant, solution, t, params) -> float:
 
     Each :class:`~aquakin.plant.units.ReagentDosingUnit`'s dose flow
     (:func:`dose_flow_series`) times its reagent's COD
-    (:func:`~aquakin.plant.metrics.derived_COD`): an external-carbon dose
+    (:func:`~aquakin.plant.readings.reading`): an external-carbon dose
     counts, a metal salt adds nothing.
 
     Parameters
@@ -478,6 +479,6 @@ def dosed_cod(plant, solution, t, params) -> float:
     for name, unit in plant.units.items():
         if isinstance(unit, ReagentDosingUnit):
             # carbon_mass takes the source's COD in g/m3.
-            cod = float(derived_COD(grams_per_m3(unit.reagent.composition, unit.model), unit.model))
+            cod = float(reading(unit.reagent.composition, unit.model, "COD"))
             total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
     return total

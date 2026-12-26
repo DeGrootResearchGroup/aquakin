@@ -321,7 +321,7 @@ def canonical_content(
     vec = np.zeros(model.n_species)
     for sp, content in comp.items():
         if sp in model.species_index and component in content:
-            scale = _unit_scale(model, sp, stated.get(sp), bool(content[component]))
+            scale = unit_scale(model, sp, stated.get(sp), bool(content[component]))
             value = content[component]
             vec[model.species_index[sp]] = value if scale == 1.0 else value * scale
     return vec
@@ -334,7 +334,9 @@ def _content_units(base: str | None) -> dict:
     return {} if base is None else dict(load_model(base).species_units)
 
 
-def _unit_scale(model: CompiledModel, species: str, stated: str | None, carries: bool) -> float:
+def unit_scale(
+    model: CompiledModel, species: str, stated: str | None = None, carries: bool = True
+) -> float:
     """How many ``g/m3`` (or ``mol/m3``, for an amount of substance) make one of
     the unit ``model`` declares ``species`` in.
 

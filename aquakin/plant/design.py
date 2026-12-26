@@ -32,21 +32,15 @@ import jax.numpy as jnp
 
 from aquakin.plant._constants import (
     EPS_Q,
-    grams_per_m3,
     model_tss,
-    model_tss_grams,
     per_day,
     tss_weights,
 )
 from aquakin.plant.flow_setpoint import plant_influent_over_times
-from aquakin.plant.metrics import (
-    BOD5_RAW_FACTOR,
-    derived_BOD,
-    derived_COD,
-    time_average,
-)
+from aquakin.plant.metrics import time_average
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import BOD5_RAW_FACTOR, reading
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -477,13 +471,16 @@ def tss_of(model):
     return lambda C: model_tss(C, model)
 
 
-def _solids_reactors(plant, reactor_units):
-    """The reactors whose solids make the inventory, and the model they are read with."""
-    reactors = _reactor_units(plant, reactor_units)
-    model = unit_model(plant.units[reactors[0]])
-    if model is None:
-        raise ValueError(f"Reactor unit {reactors[0]!r} has no model to read its solids from.")
-    return reactors, model
+def _solids_reactors(plant, reactor_units) -> dict:
+    """The reactors whose solids make the inventory, with the model of each."""
+    reactors = {}
+    for name in _reactor_units(plant, reactor_units):
+        model = unit_model(plant.units[name])
+        if model is None:
+            raise ValueError(f"Reactor unit {name!r} has no model to read its solids from.")
+        tss_weights(model)  # refuses a model with no TSS species
+        reactors[name] = model
+    return reactors
 
 
 def sludge_metrics(
@@ -528,7 +525,7 @@ def sludge_metrics(
         Substrate measure for the F:M load -- ``"BOD"`` (default) or ``"COD"``,
         each read from the reactors' model (:func:`derived_BOD`,
         :func:`derived_COD`). The influent's BOD₅ is that of raw sewage, 0.65
-        of its biodegradable COD (:data:`~aquakin.plant.metrics.BOD5_RAW_FACTOR`),
+        of its biodegradable COD (:data:`~aquakin.plant.readings.BOD5_RAW_FACTOR`),
         not an effluent's 0.25. A model whose stoichiometry does not determine
         its biodegradable COD raises with ``"BOD"``; use ``"COD"`` for it.
 
@@ -559,20 +556,18 @@ def sludge_metrics(
 
     _solids_reactors(plant, reactor_units)  # refuse a bad request before reading the solution
     plant = solved_plant(plant, solution)
-    reactors, model = _solids_reactors(plant, reactor_units)
+    reactors = _solids_reactors(plant, reactor_units)
     params_full = solution_parameters(plant, solution, params)
     solution, _ = split_if_resolved(plant, solution)
     t = solution.t
-    # On a g/m3 basis, the clarifiers' solids_mass basis, whatever the model declares.
-    tss_of(model)
 
     # ----- System solids inventory (g): reactors + secondary clarifier. -----
     volumes = {n: float(unit_volume(plant, n, params_full)) for n in reactors}
     reactor_volume = sum(volumes.values())
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
-    for name in reactors:
+    for name, model in reactors.items():
         X = solution.unit_state(name)  # (n_t, n_species)
-        reactor_solids = reactor_solids + model_tss_grams(X, model) * volumes[name]
+        reactor_solids = reactor_solids + reading(X, model, "TSS") * volumes[name]
 
     clarifier_solids = jnp.zeros_like(t)
     for name, unit in plant.units.items():
@@ -594,8 +589,8 @@ def sludge_metrics(
     waste = plant.stream(solution, w_port, params_full)
     # The flows are per the plant's clock; every rate below is per day.
     clock = plant.time_unit
-    eff_solids_rate = per_day(eff.Q, clock) * model_tss_grams(eff.C, model)  # (n_t,) g/d
-    waste_solids_rate = per_day(waste.Q, clock) * model_tss_grams(waste.C, model)
+    eff_solids_rate = per_day(eff.Q, clock) * eff.reading("TSS")  # (n_t,) g/d
+    waste_solids_rate = per_day(waste.Q, clock) * waste.reading("TSS")
     loss_mean = float(time_average(eff_solids_rate + waste_solids_rate, t))  # g/d
 
     SRT = inventory_mean / (loss_mean + EPS_Q)  # days
@@ -616,15 +611,16 @@ def sludge_metrics(
     Q_mean = float(time_average(inf_Q, t))
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
 
-    if substrate_key == "BOD":
-        load = derived_BOD(
-            grams_per_m3(inf_C, model),
-            model,
-            params=plant._params_for_unit(reactors[0], params_full),
-            factor=BOD5_RAW_FACTOR,  # an influent is raw sewage
-        )
-    else:
-        load = derived_COD(grams_per_m3(inf_C, model), model)
+    feed_model = plant.influents[influent_name].model
+    # The run's parameters are the reactors'; a feed of another model has its defaults.
+    same = next((name for name, model in reactors.items() if model is feed_model), None)
+    load = reading(
+        inf_C,
+        feed_model,
+        substrate_key,
+        params=None if same is None else plant._params_for_unit(same, params_full),
+        bod_factor=BOD5_RAW_FACTOR,  # an influent is raw sewage
+    )
     bod_load_rate = inf_Q * load  # (n_t,) g/d
     bod_load_mean = float(time_average(bod_load_rate, t))  # g/d
     # F:M is the substrate load over the reactor (aeration-basin) solids mass.
@@ -642,5 +638,5 @@ def sludge_metrics(
         solids_effluent=float(time_average(eff_solids_rate, t)) * 1e-3,
         influent_flow=Q_mean,
         influent_bod_load=bod_load_mean * 1e-3,
-        reactor_units=reactors,
+        reactor_units=list(reactors),
     )

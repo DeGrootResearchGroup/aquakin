@@ -52,16 +52,15 @@ from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.metrics import (
     _EQI_WEIGHTS,
-    BOD5_EFFLUENT_FACTOR,
-    BOD5_RAW_FACTOR,
     _composition,
     bsm2_oci_terms,
-    derived_BOD,
     effluent_averages,
     time_average,
+    with_f_P,
 )
 from aquakin.plant.performance import EvaluationSettings, evaluate_plant
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import BOD5_EFFLUENT_FACTOR, BOD5_RAW_FACTOR, reading
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 
@@ -274,12 +273,14 @@ def _bypass_bod_correction(t, eqi_flat, Qt, Ct, Qb, Cb, model, f_P):
     BOD5/BODu coefficient rather than the 0.25 used for treated effluent. Given
     the treated (``Qt``, ``Ct``) and bypassed (``Qb``, ``Cb``) component streams
     and the flat-weight EQI, return the corrected ``(eqi, bod_average)``.
-    ``derived_BOD`` is linear, so the flat-weight EQI already carries
+    The BOD reading is linear, so the flat-weight EQI already carries
     ``0.25·(base_t·Qt + base_b·Qb)``; this adds the extra ``(0.65 − 0.25)`` weight
     on the bypass BOD load. No solve -- exercised directly in the fast tests.
     """
-    base_t = derived_BOD(Ct, model, f_P=f_P, factor=1.0)  # SS+XS+(1-fP)(XBH+XBA)
-    base_b = derived_BOD(Cb, model, f_P=f_P, factor=1.0)
+    params = with_f_P(model, f_P)
+    # The biodegradable COD, SS+XS+(1-fP)(XBH+XBA), in g/m3 as the weights are.
+    base_t = reading(Ct, model, "BOD", params=params, bod_factor=1.0)
+    base_b = reading(Cb, model, "BOD", params=params, bod_factor=1.0)
     bod_load = time_average(BOD5_EFFLUENT_FACTOR * base_t * Qt, t) + time_average(
         BOD5_RAW_FACTOR * base_b * Qb, t
     )

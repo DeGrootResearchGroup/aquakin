@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3, model_tss_grams, per_day
+from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -53,7 +53,7 @@ from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
 from aquakin.plant.measures import channel_name, measure_map
 from aquakin.plant.metrics import (
-    derived_BOD,
+    BENCHMARK_NITROGEN,
     effluent_quality_index,
     heating_energy,
     mixing_energy,
@@ -63,6 +63,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import reading_weights
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
@@ -829,14 +830,11 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
         }
     if _BOD in channels:
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
-        # In g/m³ whatever the model's units (ADM1's kg COD), as the COD
-        # channel is, so the label borrowed from COD below is the value's.
-        bod = derived_BOD(grams_per_m3(s.C, s.model), s.model, params=unit_params)
-        values[_BOD] = np.asarray(bod)
+        values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
     units = {c: known.get(c, "") for c in values}
     if _BOD in values:
-        units[_BOD] = known.get("COD", "").replace("_COD", "")
+        units[_BOD] = "g/m³"
     return np.asarray(s.Q, dtype=float), values, units
 
 
@@ -862,7 +860,7 @@ def _available(model, channels, notes) -> list:
     for channel in channels:
         try:
             if channel == _BOD:
-                derived_BOD(jnp.zeros((1, len(model.species))), model)
+                reading_weights(model, "BODu")
             else:
                 measure_map(model, [channel])
             ok = True
@@ -1046,9 +1044,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    tss = model_tss_grams(s.C, s.model)  # g/m3, as sludge_metrics reads it
     flow = per_day(s.Q, run.plant.time_unit)  # m3/d
-    return float(time_average(tss * flow * 1e-3, run.t))
+    return float(time_average(s.reading("TSS") * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1057,7 +1054,7 @@ def _indices(run: _Run) -> dict:
     notes = run.ev.notes
     if "effluent" in run.ev.roles:
         stream = run.stream(run.ev.roles["effluent"])
-        if {"SNH", "SNO"} <= set(stream.model.species_index):
+        if set(stream.model.species_index) >= BENCHMARK_NITROGEN:
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(

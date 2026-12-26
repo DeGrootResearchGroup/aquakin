@@ -45,12 +45,21 @@ from aquakin.plant._constants import (
     HOURS_PER_DAY,
     SECONDS_PER_DAY,
     cod_content,
-    grams_per_m3,
-    grams_per_m3_factors,
     model_tss,
-    model_tss_grams,
     per_day,
 )
+from aquakin.plant.readings import (
+    ASM1_NITROGEN,
+    BOD5_EFFLUENT_FACTOR,
+    cod_weights,
+    reading,
+    reading_weights,
+    weighted_sum,
+)
+from aquakin.plant.readings import (
+    BOD5_RAW_FACTOR as BOD5_RAW_FACTOR,
+)
+from aquakin.utils.composition import unit_scale
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -66,11 +75,6 @@ _EQI_WEIGHTS = {
     "TKN": 30.0,  # total Kjeldahl nitrogen
     "SNO": 10.0,  # nitrate-nitrogen (the SNO species column)
 }
-
-
-def _species_idx(model: CompiledModel, names) -> jnp.ndarray:
-    """Index array for the named species that exist in the model."""
-    return jnp.asarray([model.species_index[s] for s in names if s in model.species_index])
 
 
 def _is_stream(x) -> bool:
@@ -228,65 +232,7 @@ def derived_COD(C, model: CompiledModel | None = None) -> jnp.ndarray:
         If the model does not say which of its species carry COD.
     """
     C, model = _conc_model(C, model)
-    cod = cod_content(model)
-    w = jnp.asarray(list(cod.values()))
-    return jnp.sum(C[..., _species_idx(model, cod)] * w, axis=-1)
-
-
-def _biodegradable_weights(model: CompiledModel, params=None) -> list[tuple[float, list[int]]]:
-    """The biodegradable COD of each species, grouped by weight.
-
-    A COD-bearing species that no reaction consumes is inert (``SI``, ``XI``,
-    ``XP``). Every other one is biodegradable, less the share of its COD that
-    the reactions consuming it turn into inert COD -- the inert fraction a
-    decaying biomass leaves (``f_P`` in ASM1, ``fXI`` in ASM2d and ASM3) or
-    that hydrolysis releases (``fSI``) -- read from the stoichiometry at
-    ``params``. This is the generalization of the Copp (2002) BOD weights
-    ``SS + XS + (1 - f_P)(XB_H + XB_A)``.
-
-    Returns
-    -------
-    list of (float, list of int)
-        ``(weight, species indices)`` per distinct weight, in model
-        order of first appearance, so ASM1 sums ``SS + XS`` and
-        ``XB_H + XB_A`` before weighting, as the Copp expression does.
-
-    Raises
-    ------
-    ValueError
-        If the reactions consuming a species leave different inert fractions,
-        so its biodegradable share is not one number.
-    """
-    import numpy as np
-
-    cod = cod_content(model, params)
-    S = np.asarray(model.compute_stoich(model.default_parameters() if params is None else params))
-    col = model.species_index
-    inert = [s for s in cod if not np.any(S[:, col[s]] < 0.0)]
-    degradable = [s for s in cod if s not in inert]
-    groups: dict[float, list[int]] = {}
-    for s in degradable:
-        ratios = []
-        for r in np.flatnonzero(S[:, col[s]] < 0.0):
-            consumed = sum(-cod[d] * float(S[r, col[d]]) for d in degradable if S[r, col[d]] < 0.0)
-            produced = sum(cod[i] * float(S[r, col[i]]) for i in inert)
-            ratios.append(produced / consumed)
-        if max(ratios) - min(ratios) > 1e-9:
-            raise ValueError(
-                f"model '{model.name}': the reactions consuming {s} leave different inert "
-                'fractions, so its BOD cannot be determined; use substrate="COD" '
-                "(derived_COD) instead."
-            )
-        groups.setdefault((1.0 - ratios[0]) * cod[s], []).append(col[s])
-    return list(groups.items())
-
-
-#: BOD₅ as a fraction of the biodegradable COD of a treated effluent (Copp 2002).
-BOD5_EFFLUENT_FACTOR = 0.25
-
-#: BOD₅ as a fraction of the biodegradable COD of raw sewage: the BSM2 bypass's
-#: and an influent load's.
-BOD5_RAW_FACTOR = 0.65
+    return _in_own_unit(weighted_sum(C, cod_weights(model)), model, cod_content(model))
 
 
 def derived_BOD(
@@ -338,23 +284,21 @@ def derived_BOD(
     """
     C, model = _conc_model(C, model)
     if f_P is not None:
-        if "f_P" not in model.param_index:
-            raise ValueError(
-                f"model '{model.name}' has no f_P parameter; its inert fractions come from "
-                "its stoichiometry, so pass params= instead of f_P=."
-            )
-        base = model.default_parameters() if params is None else jnp.asarray(params)
-        params = base.at[model.param_index["f_P"]].set(f_P)
-    # Sum each weight's species before weighting them, adding in model order,
-    # so ASM1 evaluates exactly the Copp expression.
-    total = jnp.zeros(jnp.shape(C)[:-1])
-    for k, (weight, cols) in enumerate(_biodegradable_weights(model, params)):
-        group = C[..., cols[0]]
-        for c in cols[1:]:
-            group = group + C[..., c]
-        term = group if weight == 1.0 else weight * group
-        total = term if k == 0 else total + term
-    return factor * total
+        params = with_f_P(model, f_P, params)
+    total = weighted_sum(C, reading_weights(model, "BODu", params))
+    return factor * _in_own_unit(total, model, cod_content(model, params))
+
+
+def with_f_P(model: CompiledModel, f_P: float, params=None) -> jnp.ndarray:
+    """``params`` (the defaults if omitted) with the inert fraction of decayed
+    ASM1 biomass set; ``ValueError`` for a model without one."""
+    if "f_P" not in model.param_index:
+        raise ValueError(
+            f"model '{model.name}' has no f_P parameter; its inert fractions come from "
+            "its stoichiometry, so pass params= instead of f_P=."
+        )
+    base = model.default_parameters() if params is None else jnp.asarray(params)
+    return base.at[model.param_index["f_P"]].set(f_P)
 
 
 def derived_TKN(
@@ -368,31 +312,67 @@ def derived_TKN(
     ``i_XB = 0.08``. ``C`` may be a concentration array (with ``model``) or a
     ``StreamSeries``.
 
-    The N-fractions are per gram of COD, so the sum is taken on a ``g/m3``
-    basis (:func:`~aquakin.plant._constants.grams_per_m3`) and returned in
-    ``SNH``'s unit: a model declaring its biomass in ``kgCOD/m3`` and its
-    nitrogen in ``gN/m3`` adds the two correctly.
+    ``i_XB`` and ``i_XP`` given here are per gram of COD. The sum is taken in
+    ``g/m3`` (:func:`~aquakin.plant.readings.reading`) and returned in ``SNH``'s
+    unit: a model declaring its biomass in ``kgCOD/m3`` and its nitrogen in
+    ``gN/m3`` adds the two correctly.
+
+    Raises
+    ------
+    KeyError
+        If the model has not ASM1's nitrogen species; use
+        :meth:`StreamSeries.reading <aquakin.plant.streams.StreamSeries.reading>`.
     """
     C, model = _conc_model(C, model)
-    if i_XB is None or i_XP is None:
-        d_XB, d_XP, _ = _composition(model)
-        i_XB = d_XB if i_XB is None else i_XB
-        i_XP = d_XP if i_XP is None else i_XP
-    tkn = _tkn_grams(grams_per_m3(C, model), model, i_XB, i_XP)
-    (snh_factor,), _ = grams_per_m3_factors(model, ["SNH"])
-    return tkn if snh_factor == 1.0 else tkn / snh_factor
+    _require_asm1_nitrogen(model, "derived_TKN")
+    weights = reading_weights(model, "TKN")
+    for content, species in ((i_XB, ("XB_H", "XB_A")), (i_XP, ("XP", "XI"))):
+        if content is not None:
+            for name in species:
+                weights[model.species_index[name]] = content * unit_scale(model, name)
+    return _in_own_unit(weighted_sum(C, weights), model, ["SNH"])
 
 
-def _tkn_grams(grams: jnp.ndarray, model: CompiledModel, i_XB: float, i_XP: float):
-    """TKN (g N/m3) of concentrations already on a ``g/m3`` basis."""
-    i = model.species_index
-    return (
-        grams[..., i["SNH"]]
-        + grams[..., i["SND"]]
-        + grams[..., i["XND"]]
-        + i_XB * (grams[..., i["XB_H"]] + grams[..., i["XB_A"]])
-        + i_XP * (grams[..., i["XP"]] + grams[..., i["XI"]])
-    )
+#: The species the benchmarks' effluent metrics are defined on, besides the solids.
+BENCHMARK_NITROGEN = frozenset({*ASM1_NITROGEN, "SNO"})
+
+
+def _require_asm1_nitrogen(model: CompiledModel, what: str, species=ASM1_NITROGEN) -> None:
+    """Refuse a model without ASM1's nitrogen species. Another model may use one of
+    the names for something else: ``asmn_n2o``'s ``SNO`` is nitric oxide."""
+    missing = sorted(set(species) - set(model.species))
+    if missing:
+        raise KeyError(
+            f"{what} is defined on ASM1's nitrogen species, and model '{model.name}' has no "
+            f"{missing}; stream.reading('TKN') reads any model with a composition"
+        )
+
+
+def _in_own_unit(grams: jnp.ndarray, model: CompiledModel, species) -> jnp.ndarray:
+    """A ``g/m3`` quantity in the unit ``species`` share, or as it is when they
+    share none."""
+    factors = {unit_scale(model, s) for s in species}
+    return grams if factors in (set(), {1.0}) or len(factors) > 1 else grams / factors.pop()
+
+
+def _effluent_readings(C, model: CompiledModel, params) -> dict[str, jnp.ndarray]:
+    """What the benchmarks report of an effluent, each in ``g/m3``."""
+    solids = reading(C, model, "TSS")
+    _require_asm1_nitrogen(model, "the benchmark effluent quality", BENCHMARK_NITROGEN)
+
+    def nitrogen(species):
+        value = C[:, model.species_index[species]]
+        scale = unit_scale(model, species)
+        return value if scale == 1.0 else value * scale
+
+    return {
+        "TSS": solids,
+        "COD": reading(C, model, "COD"),
+        "BOD": reading(C, model, "BOD", params=params),
+        "TKN": reading(C, model, "TKN", params=params),
+        "SNH": nitrogen("SNH"),
+        "SNO": nitrogen("SNO"),
+    }
 
 
 def effluent_averages(
@@ -433,7 +413,6 @@ def effluent_averages(
         ``model`` is missing.
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
-    i_XB, i_XP, _ = _composition(model, params)
     t = jnp.asarray(t)
     single_point = t.shape[0] <= 1
     # Use trapezoidal integration over time.
@@ -450,14 +429,8 @@ def effluent_averages(
         v_mid = 0.5 * (values[:-1] + values[1:])
         return float(jnp.sum(v_mid * weight) / (total_w + EPS_Q))
 
-    return {
-        "TSS": time_avg(derived_TSS(C_traj, model)),
-        "COD": time_avg(derived_COD(C_traj, model)),
-        "BOD": time_avg(derived_BOD(C_traj, model, params=params)),
-        "TKN": time_avg(derived_TKN(C_traj, model, i_XB=i_XB, i_XP=i_XP)),
-        "SNH": time_avg(C_traj[:, model.species_index["SNH"]]),
-        "SNO": time_avg(C_traj[:, model.species_index["SNO"]]),
-    }
+    readings = _effluent_readings(C_traj, model, params)
+    return {name: time_avg(values) for name, values in readings.items()}
 
 
 def effluent_quality_index(
@@ -509,21 +482,13 @@ def effluent_quality_index(
         If ``time_unit`` is not a unit of time.
     """
     t, C_traj, Q_traj, model = _effluent_args(stream_or_t, C_traj, Q_traj, model)
-    i_XB, i_XP, _ = _composition(model, params)
-    # The weights are per g/m3, so read every quantity on that basis.
-    C_grams = grams_per_m3(C_traj, model)
-    TSS_t = model_tss_grams(C_traj, model)
-    COD_t = derived_COD(C_grams, model)
-    BOD_t = derived_BOD(C_grams, model, params=params)
-    TKN_t = _tkn_grams(C_grams, model, i_XB, i_XP)
-    SNO_t = C_grams[:, model.species_index["SNO"]]
-
+    readings = _effluent_readings(C_traj, model, params)
     integrand = Q_traj * (
-        _EQI_WEIGHTS["TSS"] * TSS_t
-        + _EQI_WEIGHTS["COD"] * COD_t
-        + _EQI_WEIGHTS["BOD"] * BOD_t
-        + _EQI_WEIGHTS["TKN"] * TKN_t
-        + _EQI_WEIGHTS["SNO"] * SNO_t
+        _EQI_WEIGHTS["TSS"] * readings["TSS"]
+        + _EQI_WEIGHTS["COD"] * readings["COD"]
+        + _EQI_WEIGHTS["BOD"] * readings["BOD"]
+        + _EQI_WEIGHTS["TKN"] * readings["TKN"]
+        + _EQI_WEIGHTS["SNO"] * readings["SNO"]
     )
     return float(time_average(per_day(integrand, time_unit), t) * 1e-3)
 

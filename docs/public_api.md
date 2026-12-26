@@ -215,7 +215,7 @@ results have gone stale.
 | Evaluate any plant: effluent, energy, sludge, limits | `evaluate_plant` → `PlantEvaluation` (`EvaluationSettings`, `Limit`; `aquakin.plant`: `LimitResult`, `check_limit`, `plant_roles`) |
 | Effluent quality / operating-cost indices | `effluent_quality_index`, `operational_cost_index`, `operational_cost_index_bsm2` |
 | Sludge and effluent statistics | `sludge_metrics` → `SludgeMetrics`, `effluent_averages`, `time_average` |
-| Lumped measurements from model states | `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |
+| Lumped measurements from model states | `StreamSeries.reading` (g/m³) and `.load` (kg/d); `derived_COD`, `derived_BOD`, `derived_TKN`, `derived_TSS` |
 | Greenhouse-gas footprint | `carbon_footprint` → `CarbonFootprint`, `direct_n2o_emission`, `stripped_n2o`, `n2o_n_to_co2e`, `methane_to_co2e`, `co2e_from_energy`, `carbon_mass` |
 | Monetized operating cost | `operating_cost` → `OperatingCost`, `CostFactors` |
 | Compare KPIs across scenarios | `kpi_comparison` → `KPIComparison` |

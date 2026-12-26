@@ -420,12 +420,12 @@ print(eff.units_named("SNH"), eff_table.shape)
   solution does ([Reading results](getting_started.md#reading-results)).
   `final_named` returns plain floats; inside a function you differentiate, use
   `C_named(unit, species)[-1]`.
-- **Streams.** `sol.stream(endpoint)`, the same as `plant.stream(sol,
-  endpoint)`, gives a stream's flow `Q` (m³ per plant time unit), its
-  concentrations, and its temperature `T` (`None` when it carries none), with
-  the same by-name readers. This is how to read a unit that is not a tank of
-  concentrations, such as the layered clarifier or a splitter; `C_named` on one
-  raises an error that says so.
+- **Streams.** `sol.stream(endpoint)`, or `plant.stream(sol, endpoint)`, gives a
+  stream's flow `Q` (m³ per plant time unit), concentrations and temperature `T`
+  (`None` when it carries none), with the same by-name readers. Its `reading("TKN")`
+  is g/m³ and `load("TKN")` kg/d whatever the model's units (also `TSS`, `COD`,
+  `BOD`, `NOx`, `TN`, `TP`). Read a unit that is not a tank of concentrations, such
+  as the layered clarifier or a splitter, this way: `C_named` on one raises.
 - **Raw states.** `sol.unit_state(unit)` is one unit's state over time, and
   `plant.state_names()[unit]` names its entries (`layer1.TSS`, ... for the
   clarifier).
