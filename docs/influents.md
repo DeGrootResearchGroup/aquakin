@@ -112,8 +112,10 @@ in `aquakin.core.time_expr.FUNCTIONS` (`sin`, `cos`, `tan`, `exp`, `log`,
 evaluated inside the solve, so a run driven by one still differentiates.
 
 There is no `if`: a value that switches uses `step` or `clip`. A solve driven by
-one still differentiates by the plant's other parameters, but not by a constant
-that sets when a `step` switches (`t_on` in `step(t - t_on)`): moving a switch
+one that switches at set times still differentiates by the plant's other
+parameters. A control law that switches on a *measured* state does not: every
+derivative then lacks what comes from the switch moving, with no message. Nor does
+a solve differentiate by a constant that sets when a `step` switches (`t_on` in `step(t - t_on)`): moving a switch
 moves a jump, which the gradient leaves out. Fits, Fisher information and
 sensitivities refuse such a parameter by name; a `jax.grad` of your own over
 `params` reads 0 for it. Profile it (`aquakin.plant.plant_profile_likelihood`),

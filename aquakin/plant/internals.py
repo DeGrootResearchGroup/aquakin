@@ -146,6 +146,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_coerce_params",
             "_colored",
             "_default_atol",
+            "_named_positions",
             "_parse_operating",
             "_recycle",
             "_rhs",

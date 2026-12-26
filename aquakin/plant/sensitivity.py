@@ -37,7 +37,7 @@ import numpy as np
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import DifferentiationConfig, IntegratorConfig
-from aquakin.integrate._solver import check_solve_result, validate_t_eval
+from aquakin.integrate._solver import check_solve_result, validate_t_eval, with_sample_times
 from aquakin.integrate.screen_inputs import (
     InputDistribution,
     draw_screen_inputs,
@@ -53,9 +53,11 @@ from aquakin.integrate.seam import (
     _dgsm_aggregate,
     _validate_dgsm_ranges,
 )
+from aquakin.integrate.steady import release_held_states
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
 from aquakin.plant.influent import warn_if_outside_records
+from aquakin.plant.phase_switches import switches_in
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
 from aquakin.plant.switch_constants import refuse_switch_parameters
@@ -585,6 +587,7 @@ def steady_state_sensitivity(
         If ``True`` also return the steady-state Jacobian ``dF/dy`` (so a
         caller can assess its conditioning without recomputing it, as
         :meth:`steady_state_dgsm` does to flag near-singular operating points).
+        The row of a held state (see *Notes*) is an identity row in it.
     **steady_kwargs
         Forwarded to :meth:`steady_state` (e.g. ``max_iter``).
 
@@ -606,6 +609,11 @@ def steady_state_sensitivity(
     -----
     Exact when the steady Jacobian ``dF/dy`` is full rank (true for the shipped
     models at their operating point; see :func:`solve_steady_state`).
+
+    A state whose rate is zero whatever the others do, such as each state of a
+    storage tank that is full and bypassing, is held at the value the solve
+    started from. Its own sensitivity is 0, and an output that reads one is
+    named in a warning.
     """
     params, wrt_list = _params_and_wrt(plant, params, wrt)
     if state is not None:
@@ -642,10 +650,36 @@ def steady_state_sensitivity(
         plant._build_parameter_layout()
 
     kernel = _steady_sensitivity_kernel(plant, chosen, op_meta, bool(elasticity))
-    dgdth, J_y = kernel(y_star, params, G, g0, wrt_idx)
+    dgdth, J_y, held = kernel(y_star, params, G, g0, wrt_idx)
+    _warn_outputs_read_held_states(plant, G, held)
     if return_jacobian:
         return dgdth, J_y
     return dgdth
+
+
+def _warn_outputs_read_held_states(plant, G, held) -> None:
+    """Name the held states the outputs read, whose part in the result is 0
+    because nothing at the steady state sets them. Silent under a trace, where
+    neither the outputs' Jacobian ``G`` nor the mask ``held`` has a value."""
+    if is_traced(G) or is_traced(held):
+        return
+    read = np.flatnonzero(np.asarray(held) & (np.asarray(G) != 0.0).any(axis=0))
+    if not read.size:
+        return
+    where = {
+        i: f"'{unit}.{name}'"
+        for unit, entries in plant._named_positions().items()
+        for name, i in entries.items()
+    }
+    names = ", ".join(where[int(i)] for i in read[:5])
+    more = f" and {read.size - 5} more" if read.size > 5 else ""
+    warnings.warn(
+        f"steady_state_sensitivity: the outputs read {names}{more}, held at the value the "
+        "solve started from (a full storage tank, say): nothing at the steady state "
+        "sets it, so its part of the sensitivity is 0.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _steady_sensitivity_kernel(plant, chosen: str, op_meta: tuple, elasticity: bool):
@@ -674,8 +708,9 @@ def _steady_sensitivity_kernel(plant, chosen: str, op_meta: tuple, elasticity: b
     Returns
     -------
     callable
-        ``kernel(y_star, params, G, g0, wrt_idx) -> (dgdth, J_y)``: the
-        ``(m, k)`` sensitivity and the steady-state Jacobian ``dF/dy``.
+        ``kernel(y_star, params, G, g0, wrt_idx) -> (dgdth, J_y, held)``: the
+        ``(m, k)`` sensitivity, the steady-state Jacobian ``dF/dy`` and the
+        mask of held states, both of :func:`release_held_states`.
     """
     key = ("steady_state_sensitivity", chosen, op_meta, elasticity, plant._recycle.cache_flags())
     kernel = plant._solve_cache.get("jit", key)
@@ -702,7 +737,7 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
     Returns
     -------
     callable
-        ``ift(y_star, params, G, g0, wrt_idx) -> (dgdth, J_y)``, see
+        ``ift(y_star, params, G, g0, wrt_idx) -> (dgdth, J_y, held)``, see
         :func:`_steady_sensitivity_kernel`.
     """
     n_op = len(op_meta)
@@ -711,7 +746,18 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
         return plant.derivative(y, params=p)
 
     def ift(y_star, params, G, g0, wrt_idx):
+        # A held state keeps its value whatever the parameters are, as in the
+        # gradient of ``steady_state``: its row says ``dy_i = 0``. Left alone, its
+        # zero row makes the whole solve NaN.
         J_y = jax.jacfwd(lambda y: F(y, params))(y_star)
+        J_y, held = release_held_states(J_y, F(y_star, params))
+
+        def solved(dF):  # dy for the forcing dF, shape (n, k)
+            return jnp.linalg.solve(J_y, -jnp.where(held[:, None], 0.0, dF))
+
+        def adjoint(g_i):
+            return jnp.where(held, 0.0, jnp.linalg.solve(J_y.T, -g_i))
+
         if chosen == "forward":
             # Differentiate only the selected parameters: k forward passes, not
             # n_params. (k == n_params when wrt is None.)
@@ -719,17 +765,14 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
                 return F(y_star, params.at[wrt_idx].set(theta_sub))
 
             J_theta = jax.jacfwd(F_sub)(params[wrt_idx])  # (n, n_wrt)
-            S = jnp.linalg.solve(J_y, -J_theta)  # (n, n_wrt)
-            dgdth = G @ S  # (m, n_wrt)
+            dgdth = G @ solved(J_theta)  # (m, n_wrt)
         else:
             # Each output's adjoint returns the sensitivity to every parameter;
             # select the requested subset afterwards.
-            J_yT = J_y.T
             _, vjp_F = jax.vjp(lambda p: F(y_star, p), params)
 
             def _row(g_i):
-                lam = jnp.linalg.solve(J_yT, -g_i)  # adjoint
-                return vjp_F(lam)[0][wrt_idx]  # (n_wrt,)
+                return vjp_F(adjoint(g_i))[0][wrt_idx]  # (n_wrt,)
 
             dgdth = jax.vmap(_row)(G)  # (m, n_wrt)
 
@@ -746,17 +789,17 @@ def _steady_sensitivity_ift(plant, chosen: str, op_meta: tuple, elasticity: bool
 
             if chosen == "forward":
                 J_op = jax.jacfwd(F_op)(op0)  # (n, n_op)
-                dg_op = G @ jnp.linalg.solve(J_y, -J_op)  # (m, n_op)
+                dg_op = G @ solved(J_op)  # (m, n_op)
             else:
                 _, vjp_op = jax.vjp(F_op, op0)
-                dg_op = jax.vmap(lambda g_i: vjp_op(jnp.linalg.solve(J_y.T, -g_i))[0])(G)
+                dg_op = jax.vmap(lambda g_i: vjp_op(adjoint(g_i))[0])(G)
             dgdth = jnp.concatenate([dgdth, dg_op], axis=1)  # (m, n_wrt+n_op)
 
         if elasticity:
             theta = params[wrt_idx]
             theta_all = jnp.concatenate([theta, jnp.ones(n_op)]) if n_op else theta
             dgdth = dgdth * (theta_all[None, :] / g0[:, None])
-        return dgdth, J_y
+        return dgdth, J_y, held
 
     return ift
 
@@ -1166,9 +1209,9 @@ def solve_sensitivity(
         ys, S, stats, result = jitted(
             y0,
             theta_aug,
-            t0a,
-            jnp.asarray(t1),
+            (t0a, jnp.asarray(t1)),
             te,
+            jnp.asarray(switches_in(plant, t0, t1), dtype=float),
             jnp.asarray(rtol, dtype=float),
             atol_arr,
             jnp.asarray(rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float),
@@ -1256,8 +1299,8 @@ def _build_sensitivity_solve(
 ):
     """Build the jit-compiled sensitivity solve for one static structure.
 
-    The returned function takes ``(y0, theta, t0, t1, t_eval, rtol, atol,
-    sens_rtol)`` -- all runtime arguments -- and returns ``(ys, S, stats,
+    The returned function takes ``(y0, theta, (t0, t1), t_eval, phase_times,
+    rtol, atol, sens_rtol)`` -- all runtime arguments -- and returns ``(ys, S, stats,
     result)``, the diffrax ``result`` for ``check_solve_result``, with
     ``S`` shape ``(n_t, ndof, k)`` and ``stats`` ``None`` for the simultaneous
     corrector. ``theta`` is laid out, and its sensitivity columns chosen, by
@@ -1270,7 +1313,7 @@ def _build_sensitivity_solve(
     free_arr = jnp.asarray(columns.free, dtype=int)
     n_params = columns.n_params
 
-    def make_rhs(y0, theta, t0):
+    def make_rhs(y0, theta, t0, phase_times):
         # The recycle / flow maps are built once per solve from the runtime
         # parameters and closed over, so the sensitivity linearization w.r.t. the
         # wrt parameters drops ``dM/dtheta`` -- exact for kinetic parameters (M
@@ -1282,8 +1325,11 @@ def _build_sensitivity_solve(
             design = operating_design(columns.op_meta, op) if columns.op_meta else None
             return cached(t, columns.shifted(y, th), th[:n_params], design=design)
 
-        # Steps land on the influent records' samples, as in ``plant.solve``.
-        return sampled_rhs(plant, rhs, theta[:n_params])
+        # Steps land on the influent records' samples and on the units' phase
+        # switches, as in ``plant.solve``: a long quiet phase would otherwise let
+        # one step pass over the phases after it.
+        rhs = sampled_rhs(plant, rhs, theta[:n_params])
+        return with_sample_times(rhs, phase_times) if phase_times.shape[0] else rhs
 
     if corrector == "staggered":
         control = StepControl(
@@ -1293,8 +1339,9 @@ def _build_sensitivity_solve(
         )
 
         @jax.jit
-        def _solve(y0, theta, t0, t1, t_eval, rtol, atol, sens_rtol):
-            rhs = make_rhs(y0, theta, t0)
+        def _solve(y0, theta, span, t_eval, phase_times, rtol, atol, sens_rtol):
+            t0, t1 = span
+            rhs = make_rhs(y0, theta, t0, phase_times)
             res = staggered_sensitivity_solve(
                 rhs,
                 state_jacobian(rhs, root_finder),
@@ -1315,9 +1362,10 @@ def _build_sensitivity_solve(
         return _solve
 
     @jax.jit
-    def _solve(y0, theta, t0, t1, t_eval, rtol, atol, sens_rtol):
+    def _solve(y0, theta, span, t_eval, phase_times, rtol, atol, sens_rtol):
+        t0, t1 = span
         _, ys, S, result = augmented_forward_sensitivity(
-            make_rhs(y0, theta, t0),
+            make_rhs(y0, theta, t0, phase_times),
             y0,
             theta,
             free_arr,

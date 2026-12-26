@@ -73,7 +73,9 @@ class PlantAdjointTrajectory:
         ``(n_states,)`` or ``(m, n_states)``.
     params_grad : jnp.ndarray
         The derivative of the output with respect to the flat parameter vector,
-        shape ``(n_params,)`` or ``(m, n_params)``.
+        shape ``(n_params,)`` or ``(m, n_params)``. It is 0 for a constant that
+        sets when a ``step`` switches, though the output may depend on it: the
+        moving jump is left out (``docs/influents.md``).
     plant : Plant
         The plant, whose state layout :meth:`by_unit` reads.
     """
