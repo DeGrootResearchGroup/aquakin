@@ -630,6 +630,27 @@ class IFASUnit(
         layer = volume * (self._area_per_volume_at(params) * thickness / self.n_layers)
         return {"liquid": volume, **{f"film{k}": layer for k in range(1, self.n_layers + 1)}}
 
+    def steady_state_advice(self, state_name: str, rate: float) -> str | None:
+        """What to change when a layer's state keeps rising
+        (:class:`~aquakin.plant.units.SteadyStateAdvisor`).
+
+        In a held film the biomass neither grows nor leaves, so solids that its
+        reactions cannot use up (in a deep layer without oxygen) build up
+        without limit. A growing film carries them out instead.
+        """
+        if self.dynamic_thickness or rate <= 0 or not state_name.startswith("film"):
+            return None
+        seed = (
+            "give the film's own solids as biofilm_initial"
+            if self.biofilm_initial is None
+            else "check the solids in biofilm_initial"
+        )
+        return (
+            f"The attached biomass of {self.name!r} is held fixed, so solids it cannot use "
+            f"up, as in a deep layer short of oxygen, build up without limit: use more than "
+            f"{self.n_layers} layers (n_layers), or {seed}."
+        )
+
     @property
     def input_ports(self) -> list[str]:
         return list(self.input_port_names)

@@ -14,6 +14,8 @@ The tank is ``dA/dt = 0.1 (1 - A) - k A`` with ``A(0) = 1``, so
 - at time ``t``, ``A(t) = A* + (1 - A*) exp(-(0.1 + k) t)``.
 """
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -86,6 +88,31 @@ def test_steady_state_dgsm_matches_the_closed_form(make_cstr_plant):
     for n, b in zip([4, 8, 16], np.asarray(bound)[:, 0, 0], strict=True):
         assert b == pytest.approx(_reference(_steady_A, n), rel=1e-4), n
     assert np.all(np.asarray(std_error) > 0)
+
+
+@pytest.mark.parametrize("converges", [False, True])
+def test_a_screen_counts_its_unconverged_samples_in_one_warning(make_cstr_plant, converges):
+    """One warning for the screen, not one per sample, and none when all converge."""
+    from aquakin.plant.steady_report import SteadyStateWarning
+
+    plant = make_cstr_plant()
+    stop_short = {} if converges else {"max_iter": 1, "fallback": False, "continuation": False}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        res = plant.steady_state_dgsm(
+            RANGES,
+            output_fn=lambda y: jnp.array([plant.states_by_unit(y)["tank"][0]]),
+            wrt=[K],
+            n_samples=4,
+            seed=0,
+            **stop_short,
+        )
+    said = [w for w in caught if issubclass(w.category, SteadyStateWarning)]
+    assert np.all(np.asarray(res.converged) == converges)
+    assert len(said) == (0 if converges else 1)
+    if said:
+        assert "the steady state of 4 of 4 samples did not converge" in str(said[0].message)
+        assert said[0].filename == __file__
 
 
 @pytest.mark.parametrize("mode", ["forward", "reverse"])

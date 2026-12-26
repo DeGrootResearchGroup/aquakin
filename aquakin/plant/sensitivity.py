@@ -58,6 +58,7 @@ from aquakin.plant.dynamic_solve import _native_window, check_start_finite, samp
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.steady_report import SteadyStateWarning, quiet_steady_state
 from aquakin.plant.switch_constants import refuse_switch_parameters
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,20 @@ def _log_dgsm_progress(label, progress, done, total, extra=""):
     """
     if progress and done % progress == 0:
         logger.info("[%s] %d/%d samples%s", label, done, total, extra)
+
+
+def _warn_unconverged_samples(methods, converged):
+    """Warn once, with a count, of the screened samples that are not steady
+    states. Past-fold samples are not counted: the screen leaves them out."""
+    unsteady = sum(m != "past_fold" and not ok for m, ok in zip(methods, converged, strict=True))
+    if unsteady:
+        warnings.warn(
+            f"steady_state_dgsm: the steady state of {unsteady} of {len(converged)} samples "
+            f"did not converge. Their sensitivities, taken at a state that is not steady, "
+            f"are in the bounds (see the result's converged and residual).",
+            SteadyStateWarning,
+            stacklevel=3,
+        )
 
 
 def _cond_mask(cond, cond_factor):
@@ -882,7 +897,8 @@ def steady_state_dgsm(
     outs, grads, conds, resids, smethods, sconv, sexist = ([], [], [], [], [], [], [])
     for i in range(n_drawn):
         p = base.at[wrt_j].set(jnp.asarray(Z[i]))
-        ssr = plant.steady_state(p, y0=y0, continuation_from=known, **steady_kwargs)
+        with quiet_steady_state():
+            ssr = plant.steady_state(p, y0=y0, continuation_from=known, **steady_kwargs)
         o, S, c = _sens_at(p, ssr.state)
         S = np.asarray(S)
         if poincare_const is not None:
@@ -895,6 +911,7 @@ def steady_state_dgsm(
         sconv.append(bool(ssr.converged))
         sexist.append(ssr.operating_point_exists)  # True / False / None
         _log_dgsm_progress("steady_state_dgsm", progress, i + 1, n_drawn, f" (last: {ssr.method})")
+    _warn_unconverged_samples(smethods, sconv)
 
     outputs = np.stack(outs)  # (N, m)
     grad_sq = np.stack(grads) ** 2  # (N, m, k)

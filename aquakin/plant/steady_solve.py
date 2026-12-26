@@ -33,6 +33,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state
+from aquakin.plant.steady_report import warn_not_converged
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
 # temperature-state block in the per-unit state map (not a real unit, so it is
@@ -212,6 +213,14 @@ def run_to_steady_state(
         solution=sol,
     )
     check_returned_state(self, state, sol.params, t_final, 2, minerals=False)
+    warn_not_converged(
+        self,
+        result,
+        lambda: self.derivative(state, params, t=t_final),
+        floor,
+        solver="Plant.run_to_steady_state",
+        stacklevel=2,
+    )
     return result
 
 
@@ -223,6 +232,17 @@ def _concrete_diagnostics(res) -> tuple[bool, int, float] | None:
         return bool(res.converged), int(res.iterations), float(res.residual)
     except jax.errors.ConcretizationTypeError:
         return None
+
+
+def _ptc_result(state, converged, iterations, residual) -> SteadyStateResult:
+    """A pseudo-transient solve's result, concrete or traced."""
+    return SteadyStateResult(
+        state=state,
+        converged=converged,
+        method="ptc",
+        iterations=iterations,
+        residual=residual,
+    )
 
 
 def _warn_if_norm_test_overstates(self, state, F, floor, residual, ss_rtol) -> None:
@@ -1105,14 +1125,17 @@ def steady_state(
                 **ptc,
             )
         if result is None:
-            result = SteadyStateResult(
-                state=state,
-                converged=converged,
-                method="ptc",
-                iterations=iterations,
-                residual=residual,
-            )
+            result = _ptc_result(state, converged, iterations, residual)
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
+        fixed = jax.lax.stop_gradient((result.state, theta))
+        warn_not_converged(
+            self,
+            result,
+            lambda: rhs(*fixed),
+            scale_floor,
+            solver="Plant.steady_state",
+            stacklevel=3,
+        )
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
@@ -1141,11 +1164,5 @@ def steady_state(
     # (un-jittable) fallback.
     diagnostics = _concrete_diagnostics(res)
     if diagnostics is None:
-        return SteadyStateResult(
-            state=res.state,
-            converged=res.converged,
-            method="ptc",
-            iterations=res.iterations,
-            residual=res.residual,
-        )
+        return _ptc_result(res.state, res.converged, res.iterations, res.residual)
     return finish(res.state, *diagnostics)

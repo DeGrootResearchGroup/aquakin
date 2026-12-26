@@ -6,6 +6,7 @@ a model file so an edit to it can be made.
 """
 
 import shutil
+import warnings
 
 import numpy as np
 import pytest
@@ -1147,6 +1148,24 @@ def test_a_steady_state_that_does_not_converge_fails_the_run(project, monkeypatc
     with pytest.raises(StudyError, match="the steady state did not converge"):
         run_study(steady)
     assert check_study(steady).state == "failed"
+
+
+def test_an_unconverged_study_names_the_states_still_changing(project, monkeypatch):
+    """The reason is in the study's error, and is not also given as a warning."""
+    solve = Plant.steady_state
+    monkeypatch.setattr(
+        Plant,
+        "steady_state",
+        lambda self, *a, **k: solve(self, *a, **k, max_iter=1, fallback=False),
+    )
+    folder = _study(project, "unsteady", {"kind": "simulate", "streams": ["effluent"]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with pytest.raises(
+            StudyError, match=r"the steady state did not converge\. Still changing: tank\.\w+ \(at "
+        ):
+            run_study(folder)
+    assert check_study(folder).state == "failed"
 
 
 def test_simulations_that_save_only_streams_or_only_channels(project):

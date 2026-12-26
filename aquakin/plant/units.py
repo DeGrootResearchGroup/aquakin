@@ -420,6 +420,16 @@ class Unit(Protocol):
 
 
 @runtime_checkable
+class SteadyStateAdvisor(Protocol):
+    """A unit that can say what to change when one of its states keeps the plant
+    from a steady state. ``steady_state_advice`` takes the state's name within the
+    unit (as in :meth:`Unit.state_names`) and its rate of change, and returns a
+    sentence, or ``None`` when it has nothing to say about that state."""
+
+    def steady_state_advice(self, state_name: str, rate: float) -> str | None: ...
+
+
+@runtime_checkable
 class SignalProducer(Protocol):
     """A unit that *produces* control signals for the shared signal bus (a PI
     controller). ``signal_outputs`` returns a ``{signal name: scalar}`` map the

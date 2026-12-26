@@ -6,6 +6,8 @@ implicit-function-theorem parameter gradient. The slow tests run the full
 ``Plant.steady_state`` against the forward integrate-to-steady-state reference on
 the BSM plants (including the stiff BSM2 digester).
 """
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -1689,3 +1691,119 @@ def test_arclength_state_is_differentiable_through_the_call():
     np.testing.assert_allclose(
         forward, np.asarray(jax.jacfwd(natural)(target)), rtol=1e-5, atol=1e-5
     )
+
+
+# --- What an unconverged steady state says ------------------------------------
+
+
+def _held_film_plant(n_layers=2, **film):
+    """One asm1 tank with a held film too coarse to stay aerobic: its deepest
+    layer's hydrolysable solids build up without limit."""
+    from aquakin import Aeration
+    from aquakin.plant.ifas import IFASUnit
+
+    model = aquakin.load_model("asm1")
+    plant = aquakin.Plant("film", time_unit="d")
+    plant.add_unit(IFASUnit(
+        "tank", model, volume=1000.0, input_port_names=["in"], conditions={"T": 293.15},
+        aeration=Aeration(do_setpoint=2.0), specific_surface_area=500.0, fill_fraction=0.4,
+        biofilm_thickness=5e-4, n_layers=n_layers, **film,
+    ))
+    feed = {"SI": 30.0, "SS": 69.5, "XS": 202.0, "XB_H": 28.0, "SNH": 31.0, "SALK": 7.0}
+    plant.add_influent("f", model.influent(feed, Q=2000.0), to="tank.in")
+    return plant
+
+
+def _steady_warnings(run):
+    """``run()`` and the text of each steady-state warning it gives."""
+    from aquakin.plant.steady_report import SteadyStateWarning
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = run()
+    return result, [w for w in caught if issubclass(w.category, SteadyStateWarning)]
+
+
+def test_a_held_film_that_never_settles_names_its_deepest_layer():
+    plant = _held_film_plant()
+    result, caught = _steady_warnings(lambda: plant.steady_state(fallback_kwargs={"max_time": 200.0}))
+    assert not result.converged
+    assert len(caught) == 1  # one for the solve, not one per fallback
+    text = str(caught[0].message)
+    assert text.startswith("Plant.steady_state did not converge. Still changing: tank.film2.X")
+    assert "tank.film2.XS" in text and "rising by" in text and "per d" in text
+    assert "use more than 2 layers (n_layers), or give the film's own solids as biofilm_initial" in text
+    assert caught[0].filename == __file__  # points at the caller's line
+
+
+def test_run_to_steady_state_names_what_is_still_changing():
+    plant = _held_film_plant()
+    result, caught = _steady_warnings(
+        lambda: plant.run_to_steady_state(max_time=200.0, criterion="scaled_residual"))
+    assert not result.converged
+    assert [str(w.message).split(" (at")[0].rsplit(".", 1)[0] for w in caught] == [
+        "Plant.run_to_steady_state did not converge. Still changing: tank.film2"]
+    assert caught[0].filename == __file__
+
+
+def test_a_converged_steady_state_says_nothing():
+    result, caught = _steady_warnings(lambda: _held_film_plant(8).steady_state())
+    assert result.converged and not caught
+
+
+def test_a_past_fold_result_says_there_is_no_steady_state(substrate_inhibition):
+    from scipy.optimize import brentq
+
+    plant = _fold_cstr_plant(substrate_inhibition)
+    known = plant.default_parameters()
+    a_known = brentq(lambda a: 0.1 * (10.0 - a) - 2.0 * a / (1.0 + a * a), 4.79, 10.0)
+    result, caught = _steady_warnings(lambda: plant.steady_state(
+        known.at[0].set(3.0), y0=jnp.asarray([1.0e4]), max_iter=8, dt0=1.0, scale_floor=1.0,
+        fallback=False, continuation_from=(known, jnp.asarray([a_known])),
+        continuation_kwargs={"max_continuation_steps": 1}))
+    assert result.method == "past_fold"
+    assert len(caught) == 1 and "turns back before it reaches them" in str(caught[0].message)
+    assert "Still changing" not in str(caught[0].message)
+
+
+def test_a_gradient_through_an_unconverged_steady_state_still_runs():
+    plant = _held_film_plant()
+    y0, params = plant.initial_state(), plant.default_parameters()
+
+    def bulk(p):
+        return plant.steady_state(p, y0=y0, max_iter=2, fallback=False).state[0]
+
+    grad, caught = _steady_warnings(lambda: jax.grad(bulk)(params))
+    assert grad.shape == params.shape
+    assert len(caught) <= 1
+
+
+def test_the_states_named_are_those_changing_fastest_for_their_size(substrate_inhibition):
+    from aquakin.plant.steady_report import still_changing
+
+    plant = _held_film_plant()
+    names = [f"tank.{n}" for n in plant.state_names()["tank"]]
+    state, rate = np.ones(len(names)), np.zeros(len(names))
+    state[names.index("tank.SI")] = 1e6
+    rate[names.index("tank.SI")] = 100.0  # the largest rate, the smallest change for its size
+    rate[names.index("tank.SS")] = -2.0
+    rate[names.index("tank.SNH")] = 0.5  # a quarter of the fastest: not named
+    text = still_changing(plant, state, rate, 1e-6)
+    assert text == "Still changing: tank.SS (at 1, falling by 2 per d)."
+    state[names.index("tank.SNO")] = np.nan
+    assert still_changing(plant, state, rate, 1e-6) == (
+        "Not finite, or changing at a rate that is not: tank.SNO.")
+
+
+@pytest.mark.parametrize("film, entry, rate, advice", [
+    ({}, "film2.XS", 1.0, "give the film's own solids as biofilm_initial"),
+    ({"seeded": True}, "film2.XS", 1.0, "check the solids in biofilm_initial"),
+    ({}, "film2.XS", -1.0, None),
+    ({}, "XS", 1.0, None),
+    ({"dynamic_thickness": True, "biofilm_density": 1e4}, "film2.XS", 1.0, None),
+])
+def test_a_held_film_advises_only_on_solids_that_build_up_in_it(film, entry, rate, advice):
+    if film.pop("seeded", False):
+        film["biofilm_initial"] = aquakin.load_model("asm1").default_concentrations()
+    said = _held_film_plant(**film).units["tank"].steady_state_advice(entry, rate)
+    assert said is None if advice is None else advice in said

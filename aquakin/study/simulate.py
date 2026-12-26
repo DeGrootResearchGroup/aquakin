@@ -10,6 +10,7 @@ kinds that simulate the plant. ``study`` arguments are a study's settings
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 from aquakin.plant.saved.common import ResultsError
@@ -21,6 +22,7 @@ from aquakin.plant.saved.writer import (
     saved_streams,
     write_solution,
 )
+from aquakin.plant.steady_report import SteadyStateWarning
 from aquakin.study.common import (
     FINAL_STATE_FILE,
     FROZEN_FILE,
@@ -76,14 +78,28 @@ def _channels(observable):
     return PlantObservable(observable.stream, channels)
 
 
+def _steady_state(plant, params, y0, what: str):
+    """The plant's steady state, refused with the states still changing when it
+    did not converge (``what`` names it in the error)."""
+    with warnings.catch_warnings():
+        # The study stops with the text of the solve's warning.
+        warnings.simplefilter("error", SteadyStateWarning)
+        try:
+            result = plant.steady_state(params, y0=y0)
+        except SteadyStateWarning as unsteady:
+            raise StudyError(f"{what} did not converge. {unsteady.detail}") from None
+    if not bool(result.converged):
+        raise StudyError(f"{what} did not converge")
+    return result
+
+
 def _initial_state(plant, folder: Path, study, params):
     if study.initial_state == "default":
         return plant.initial_state()
     if study.initial_state == "steady":
-        result = plant.steady_state(params)
-        if not bool(result.converged):
-            raise StudyError("the steady state used as the initial state did not converge")
-        return result.state
+        return _steady_state(
+            plant, params, None, "the steady state used as the initial state"
+        ).state
     path = folder / study.initial_state
     if not path.is_file():
         raise StudyError(f"initial_state: {path} does not exist")
@@ -102,9 +118,7 @@ def _run_simulate(plant, folder: Path, study, params, y0, out: Path, progress) -
         resolved = _resolve_observable_columns(plant, observables)[0] if observables else ()
         saved = saved_streams(plant, study.streams, study.boundaries)
         report(progress, "simulate", 0, 1, "finding the steady state")
-        result = plant.steady_state(params, y0=y0)
-        if not bool(result.converged):
-            raise StudyError("the steady state did not converge")
+        result = _steady_state(plant, params, y0, "the steady state")
         state = result.state
         outputs = plant.outputs_at(0.0, state, params)
         streams = {}
