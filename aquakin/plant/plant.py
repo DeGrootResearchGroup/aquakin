@@ -101,7 +101,7 @@ from aquakin.plant.solve_cache import (
     check_settings,
     check_structure,
     plant_edited,
-    record_influent,
+    put_influent,
     settle_structure,
     structure_changed,
 )
@@ -494,9 +494,7 @@ class Plant:
         to = self.influent_endpoint if to is None else to
         to_unit, to_port = _wiring.feed_endpoint(self, to) if to is not None else ("", "")
         self._influents_added[name] = series
-        self.influents[name] = series.in_time_unit(self._declared_time_unit)
-        self._influents_put[name] = self.influents[name]
-        record_influent(self, name)
+        put_influent(self, name, self._declared_time_unit)
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -960,14 +958,8 @@ class Plant:
                 self._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        # The plant keeps the converted influents, and its first solve may be inside
-        # a caller's jit: converted eagerly, they hold no value of that trace. A
-        # feed that is itself traced (a gradient by it) stays so.
-        with jax.ensure_compile_time_eval():
-            for name, series in self._influents_added.items():
-                self.influents[name] = series.in_time_unit(time_unit)
-                self._influents_put[name] = self.influents[name]
-                record_influent(self, name)
+        for name in self._influents_added:
+            put_influent(self, name, time_unit)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
