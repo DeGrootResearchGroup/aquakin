@@ -37,8 +37,8 @@ paths:
   `source_model` / `target_model` species list differs from the endpoint's
   (`WiringError`; a different instance with the same species is accepted).
   When a new unit's internals hard-code a concentration basis (a `g/m3`
-  constant), prefer converting: fold `_constants.grams_per_m3_factors(model,
-  species)` into the species' weights at construction, as `IdealThickener`
+  constant), prefer converting: build the species' weights with
+  `_constants.weights_in_grams(model, weights)` at construction, as `IdealThickener`
   (its `_tss_vec`) and `TakacsClarifier` (its `_part_tss_factors`, only
   while `settling_params` are the BSM defaults and only for species with a
   nonzero TSS factor) do — the per-species flux split and the lumped-TSS
@@ -53,7 +53,10 @@ paths:
   never the first reactor's, #1915). The weights carry the units, so no caller
   converts first; callers that had to did not (#1988). Any other figure per `g/m3`
   or in `kg` (the N2O flux) goes through `_constants.grams_per_m3(C, model)`,
-  never a bare `1e-3` on the model's values. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
+  never a bare `1e-3` on the model's values. A function handed an array takes the
+  weights of the array's own model (`balance.py`: `canonical_content` per model,
+  the aeration's oxygen by its COD content); `tests/unit/test_raw_concentrations.py`
+  counts the raw `.C` reads per file, which may only go down. **A figure labelled per day** (kg/d, kWh/d, an SRT in d)
   takes its flows through `_constants.per_day(rate, plant.time_unit)`: a
   stream's `Q` is per the plant's clock, so an hourly plant's figures were
   once per hour; a helper that integrates a rate takes `time_unit=`.
