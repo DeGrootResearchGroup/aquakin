@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from aquakin_ui.parameter_sets import parameter_set_choice, set_value
+from aquakin_ui.parameter_sets import parameter_set_choice, value_in_force
 from aquakin_ui.repeated import add_button, bound, redraw
 
 if TYPE_CHECKING:
@@ -125,7 +125,7 @@ def _model_panel(self: Editor) -> None:
         _offers(self)
         _species(self, send)
         _reactions(self, send)
-        _parameters(send)
+        _parameters(self, send)
         with v3.VSheet(rounded=True, border=True, classes="pa-2 mt-2 text-caption"):
             html.Div("Names an expression may use", classes="font-weight-medium mb-1")
             with html.Div(v_for="(names, what) in model_names", key="what"):
@@ -676,7 +676,7 @@ def _reactions(self: Editor, send: str) -> None:
     )
 
 
-def _parameters(send: str) -> None:
+def _parameters(self: Editor, send: str) -> None:
     html.Div("Parameters", classes="text-overline")
     with html.Div(v_for="(p, pi) in model_draft.parameters", key="pi", classes="mb-2 ak-parameter"):
         with html.Div(v_if="!p.new", classes="text-body-2"):
@@ -705,7 +705,7 @@ def _parameters(send: str) -> None:
                     style=f"flex: {flex};",
                     **bound(f"p.{name}", "model_draft", _DIRTY),
                 )
-        set_value()
+        value_in_force(self)
         v3.VTextField(
             label="description",
             error_messages=("model_errors['param.' + pi] || []",),
