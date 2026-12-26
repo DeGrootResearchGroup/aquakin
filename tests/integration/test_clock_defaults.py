@@ -375,12 +375,10 @@ def test_a_benchmark_loop_takes_an_aeration_filled_on_another_clock(asm1):
     assert bounds(filled) == bounds(aeration) == (DAY_LOOP, 360.0)
 
 
-def _layered_sbr_decant(asm1, clock):
-    """The mean TSS (g/m³) an asm1 SBR decants over its last hour, built on
-    ``clock`` with the layered settler's default settling velocity: an hour's
-    fill, an hour's reaction, an hour's settling and an hour's decant."""
-    from aquakin.plant import LayeredSettling, Plant, SBRPhase, SBRUnit
-    from aquakin.plant.metrics import derived_TSS
+def _layered_sbr(asm1, clock, settling):
+    """An asm1 SBR on ``clock`` with ``settling``, and its hour in clock units: an
+    hour's fill, an hour's reaction, an hour's settling and an hour's decant."""
+    from aquakin.plant import Plant, SBRPhase, SBRUnit
 
     per_day = {"d": 1.0, "h": 24.0, "s": 86400.0}[clock]  # clock units in a day
     hour = per_day / 24.0
@@ -392,12 +390,19 @@ def _layered_sbr_decant(asm1, clock):
     ]
     sbr = SBRUnit("sbr", asm1, phases=phases, full_volume=1000.0, feed_flow=7200.0 / per_day,
                   decant_flow=7200.0 / per_day, feed="storage", storage_volume=1500.0,
-                  settling=LayeredSettling(area=250.0),
+                  settling=settling,
                   conditions={"T": 288.15})  # fmt: skip
     plant = Plant("layered", time_unit=clock)
     plant.add_unit(sbr)
     feed = dict(SI=30.0, SS=70.0, XI=50.0, XS=200.0, XB_H=1500.0, SNH=30.0, SND=7.0, XND=10.0, SALK=7.0)
     plant.add_influent("feed", asm1.influent(feed, Q=3600.0), to="sbr.feed")
+    return plant, hour
+
+
+def _decanted_tss(asm1, plant, hour):
+    """The mean TSS (g/m³) the SBR of :func:`_layered_sbr` decants."""
+    from aquakin.plant.metrics import derived_TSS
+
     t = jnp.linspace(3.0 * hour, 4.0 * hour, 21)
     sol = plant.solve((0.0, 4.0 * hour), t_eval=jnp.concatenate([jnp.zeros(1), t]))
     out = sol.stream("sbr.effluent")
@@ -411,9 +416,41 @@ def test_a_layered_settlers_default_velocity_is_on_the_plant_clock(asm1):
     days, hours or seconds. On hours it once settled 24 times too fast. The
     three are adaptive solves of one system on scaled time axes, so they agree
     to a decade above the solver's tolerance."""
-    decants = {clock: _layered_sbr_decant(asm1, clock) for clock in ("d", "h", "s")}
+    from aquakin.plant import LayeredSettling
+
+    decants = {clock: _decanted_tss(asm1, *_layered_sbr(asm1, clock, LayeredSettling(area=250.0)))
+               for clock in ("d", "h", "s")}
     assert decants["h"] == pytest.approx(decants["d"], rel=1e-5)
     assert decants["s"] == pytest.approx(decants["d"], rel=1e-5)
+
+
+def test_a_settler_edited_after_a_solve_is_the_one_the_plant_uses(asm1):
+    """The plant fills the settler's unset defaults in the object it was given, not
+    in a copy: an edit of that object after a solve was ignored, with no message.
+    It now gives what a plant built with the edited value does."""
+    from aquakin.plant import LayeredSettling
+
+    settler = LayeredSettling(area=250.0)
+    plant, hour = _layered_sbr(asm1, "h", settler)
+    before = _decanted_tss(asm1, plant, hour)
+    assert plant.units["sbr"].settling is settler
+    settler.v_settle = 200.0
+    edited = _decanted_tss(asm1, plant, hour)
+    built = _decanted_tss(asm1, *_layered_sbr(asm1, "h", LayeredSettling(area=250.0, v_settle=200.0)))
+    assert edited == pytest.approx(built, rel=1e-9)
+    assert abs(edited - before) > 1e-3 * before
+
+
+def test_a_settler_on_two_plants_reads_the_clock_of_the_one_solved(asm1):
+    """One settler object on a daily and an hourly plant: each solve puts its
+    defaults on that plant's clock, so both decant the same."""
+    from aquakin.plant import LayeredSettling
+
+    settler = LayeredSettling(area=250.0)
+    daily, hourly = _layered_sbr(asm1, "d", settler), _layered_sbr(asm1, "h", settler)
+    first = _decanted_tss(asm1, *daily)
+    assert _decanted_tss(asm1, *hourly) == pytest.approx(first, rel=1e-5)
+    assert _decanted_tss(asm1, *daily) == pytest.approx(first, rel=1e-9)
 
 
 #: Defaults with a time in their unit that are not on the plant's clock, each
