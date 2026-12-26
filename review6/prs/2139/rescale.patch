@@ -1,0 +1,17 @@
+diff --git a/aquakin/integrate/experiment_design.py b/aquakin/integrate/experiment_design.py
+index 34d49942..96b06df9 100644
+--- a/aquakin/integrate/experiment_design.py
++++ b/aquakin/integrate/experiment_design.py
+@@ -841,9 +841,11 @@ def _slsqp_design(value_and_grad, x0, scales, sign, layout, window, max_iter, to
+         x = np.clip(res.x, 0.0, 1.0)
+         moves = [(_cost(moved), moved) for moved in _moved_samples(x, layout, window)]
+         cost, start = min(moves, key=lambda move: move[0], default=(np.inf, x))
+-        worthwhile = max(tol, _WORTHWHILE * min(1.0, abs(least) / scales[0])) * scales[0]
++        logarithmic = scales[0] == 1.0
++        worthwhile = max(tol, _WORTHWHILE) * (1.0 if logarithmic else abs(least))
+         if not cost < least - worthwhile:
+             return x, res
++        scales = _design_scales(value_and_grad, start, sign * cost, logarithmic=logarithmic)
+         least, res = _best_from(start)
+         if least > cost:
+             least, res.x = cost, start

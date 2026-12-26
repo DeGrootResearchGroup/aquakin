@@ -34,8 +34,8 @@ def f():
     if case=='3x10': return aquakin.optimize_experiment(r,[E(C*jnp.array([s,1.,1.]),np.linspace(60.,600.,10),**ob) for s in (.6,1.,2.)],fr,**kw)
     if case=='draws20': g=np.random.default_rng(0); p=np.asarray(m.default_parameters())*np.exp(.3*g.normal(size=(20,2))); return aquakin.optimize_experiment(r,E(C,np.linspace(60.,600.,8),**ob),fr,param_draws=p,**kw)
     if case=='base': return aquakin.optimize_experiment(r,E(C,np.linspace(60.,600.,8),**ob),fr,base=[E(C,np.linspace(100.,900.,8),**ob)],**kw)
-    if case=='asm1': return aquakin.optimize_experiment(R1,E(C1,np.linspace(.01,.3,8),sigma=.5,observed_species=['SO','SNH']),['muH','muA','KNH_A'],time_bounds=(0.,1.),min_spacing=.005)
-    if case=='bromate': return aquakin.optimize_experiment(R2,E(C2,np.linspace(30.,600.,8),sigma=1e-7,observed_species=['O3','BrO3-']),[n for n in M2.parameters][1:3],time_bounds=(0.,3600.),min_spacing=10.)
+    if case=='asm1': return aquakin.optimize_experiment(R1,E(C1,np.linspace(.01,.3,8),sigma=.5,observed_species=['SS','SO','XB_H']),['muH','bH'],time_bounds=(0.,1.),min_spacing=.005)
+    if case=='bromate': return aquakin.optimize_experiment(R2,E(C2,np.linspace(30.,600.,8),sigma=1e-7,observed_species=['O3','BrO3-']),['O3_Br_direct.k1','O3_OBr_oxidation.k2'],time_bounds=(0.,3600.),min_spacing=10.)
     if case=='study':
         from aquakin.study import run_study; import yaml,shutil; g=d/'studies/s'; shutil.rmtree(g,ignore_errors=True); g.mkdir(parents=True); (g/'study.yaml').write_text(yaml.safe_dump({'study':dict(kind='design',reactor={'model':'../../oz.yaml'},observed=['O3'],free=fr,sigma=1.,time_bounds=[0.,7200.],min_spacing=10.,initial_bounds={'O3':[20.,150.]},experiments=[{'initial':{'O3':50.},'t_obs':np.linspace(60,600,8).tolist()}])})); run_study(g); return yaml.safe_load((g/'results/design.yaml').read_text())
     if case=='discr': return aquakin.optimize_discrimination((r,F1),(rb,F2),E(C,np.linspace(60.,600.,8),**ob),design=aquakin.DesignConfig(time_bounds=(0.,7200.),min_spacing=10.,initial_bounds={'O3':(20.,150.)}))
