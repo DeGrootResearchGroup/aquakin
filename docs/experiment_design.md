@@ -71,6 +71,12 @@ fim.physical()   # with respect to the physical values
 fim.std()        # Cramér-Rao lower bound on each standard deviation, physical units
 ```
 
+% invisible-code-block: python
+%     assert fim.names == ["O3_Br_direct.k1", "O3_decay_OH.k_dec", "ic[0].Br-", "ic[1].Br-"]
+%     in_umol = aquakin.Experiment(C0, t_obs, sigma=2.0, sigma_units={"O3": "umol/L"}, observed_species=["O3"])
+%     in_mol = aquakin.Experiment(C0, t_obs, sigma=2e-6, observed_species=["O3"])
+%     assert np.allclose(*(aquakin.fisher_information(reactor, e, free_params).matrix for e in (in_umol, in_mol)))
+
 The information of independent experiments adds, so an experiment that
 sharpens a poorly determined parameter shows up as a large drop in its
 `std()`. When some combination of the quantities cannot be determined from the
@@ -83,8 +89,9 @@ calibration's optimum, with `loss="nll"` and no prior, the matrix equals the
 fit's Gauss-Newton Laplace Hessian (`joint_hessian` with `include_ic=True`).
 
 An experiment's `sigma` is in the model's units. For noise given in another
-unit, name it per species: `Experiment(..., sigma=20.0, sigma_units={"O3":
-"ug/L"})` converts it, and a unit of another quantity is refused. An
+unit, name it per species: `Experiment(..., sigma=2.0, sigma_units={"O3":
+"umol/L"})` converts it, and a unit of another quantity is refused (`"ug/L"`, a mass,
+on this model, whose ozone is in mol/L). An
 `observation_fn`'s outputs have no declared unit, so their `sigma` is given in
 their own unit.
 
@@ -202,11 +209,14 @@ posterior, and the criterion is averaged over them. A calibration with its
 Laplace posterior (the default) provides the draws directly:
 
 ```python
-draws = result.posterior_draws(model, n_draw=20, seed=0)   # (20, 7)
+draws = result.posterior_draws(model, n_draw=20, seed=0)   # (20, 15)
 robust = aquakin.optimize_experiment(reactor, design[0], free_params,
                                      param_draws=draws, time_bounds=(30.0, 600.0),
                                      min_spacing=20.0)
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and draws.shape == (20, 15)
 
 Draws from `aquakin.sample_posterior` (its `draws`) serve the same purpose when
 the Laplace posterior is a poor description
@@ -246,8 +256,12 @@ _, pool = aquakin.fisher_information_from_fn(
 )
 choice = aquakin.design_from_candidates(pool, budget=6)
 choice.selected      # the six samples to take
-choice.efficiency    # 0.9997 of the bound from the relaxed problem
+choice.efficiency    # 1.0000 of the bound from the relaxed problem
 ```
+
+% invisible-code-block: python
+%     assert len(choice.selected) == 6 and samples_of(params[idx]).shape == (10, 3)
+%     assert f"{choice.efficiency:.4f}" == "1.0000"
 
 The candidates can also be a stack of `(p, p)` matrices or a list of
 `FisherInformation` objects. The main options are:

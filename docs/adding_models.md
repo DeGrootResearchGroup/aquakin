@@ -132,6 +132,9 @@ writes the table for a paper.
 print(model.check_units())   # [] when every rate is dimensionally consistent
 ```
 
+% invisible-code-block: python
+%     assert model.check_units() == []
+
 `check_units` reads the `units:` strings and checks each rate: that it is a
 concentration per time, that terms added together have the same units, and
 that a rate matches the species it changes one for one. An empty list means
@@ -155,6 +158,9 @@ sol = reactor.solve(
 )
 print(sol.final_named(["HOCl"]))       # about 0.44 mg/L after 24 h
 ```
+
+% invisible-code-block: python
+%     assert round(float(sol.final_named(["HOCl"])["HOCl"]), 2) == 0.44
 
 To solve at another temperature, change only that condition:
 

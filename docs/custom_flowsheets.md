@@ -66,10 +66,9 @@ flows, and the constants built into the unit operations (the UV reactor's
 exposure time in seconds, the primary clarifier's removal correlation in
 minutes, the default BSM settling velocities in m/d).
 
-The BSM1, BSM2 and A²O builders use days. A plant created without `time_unit`
-still works: it takes the time unit its models share with a `FutureWarning`,
-and raises `UnitsError` if the models disagree. `time_unit` will be required in
-a future release.
+The BSM1, BSM2 and A²O builders use days. A plant created without `time_unit` still
+works, with a `FutureWarning`: it takes the time unit its models share, and raises
+`UnitsError` if they disagree. A future release will require `time_unit`.
 
 ### Pumps, doses and switches: events
 
@@ -92,9 +91,12 @@ print(sol_ev.events_log)
 # [(5.0, 'slug')]
 ```
 
-This flattening holds while every unit's states are contiguous; under the
-heat-balance temperature model (below) the temperatures sit at the end of the
-flat vector instead.
+% invisible-code-block: python
+%     assert round(float(plant.stream(sol, "aerobic.out").C_named("SNH")[-1]), 1) == 32.4
+%     assert sol_ev.events_log == [(5.0, "slug")]
+
+This flattening holds while every unit's states are contiguous; under the heat-balance
+temperature model (below) the temperatures sit at the end of the flat vector instead.
 
 ## An activated-sludge line
 
@@ -137,9 +139,8 @@ with a `WiringError` naming its units when the plant is solved.
 
 The clarifier's `underflow_Q` is the pumped underflow, the RAS plus the WAS
 flow; the overflow is whatever is left of its inflow. The `sludge_split`
-splitter returns a fixed RAS flow and wastes the rest of the underflow, here
-400 m³/d. The nitrate recycle is a pumped flow of the `aerobic_split` splitter
-in the same way:
+splitter returns a fixed RAS flow and wastes the rest of the underflow, here 400 m³/d.
+The nitrate recycle is a pumped flow of the `aerobic_split` splitter in the same way:
 
 ```python
 from aquakin.plant import SetpointSplitter, TakacsClarifier
@@ -189,8 +190,7 @@ for: `plant.stream(sol, "effluent")`, `plant.effluent_stream(sol)` and
 
 ### Solving it
 
-Find the steady state, then run a day from it and read the effluent and the
-sludge age:
+Find the steady state, then run a day from it and read the effluent and the sludge age:
 
 ```python
 line_ss = line.steady_state()
@@ -215,9 +215,8 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 ### Changing it after a solve
 
 A plant can be edited at any time: assign a unit's setting, assign an
-influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then
-is. A solution keeps the plant it was solved on, so it reads the same after the
-edit:
+influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then is. A
+solution keeps the plant it was solved on, so it reads the same after the edit:
 
 ```python
 before = line.sludge_age(line_sol).SRT
@@ -538,6 +537,7 @@ for label, plant_, state in (("15 °C", line, line_ss.state), ("10 °C", cold, c
 ```
 
 % invisible-code-block: python
+%     assert f"{float(removal):.1f}" == "8.0"   # the disinfection credit above
 %     assert round(line.named_state(line_ss.state)["aerobic"]["SNH"], 1) == 1.5
 %     assert round(cold.named_state(cold_ss.state)["aerobic"]["SNH"], 1) == 8.8
 

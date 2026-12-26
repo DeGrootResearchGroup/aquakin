@@ -60,6 +60,9 @@ result.params_named_std   # Laplace standard deviations
 result.converged          # True
 ```
 
+% invisible-code-block: python
+%     assert result.converged
+
 `observations` has shape `(n_t,)` for one observed output or `(n_t,
 n_observed)` for several, its columns in the order of `observed_species`.
 `t_obs` is in the model's time unit unless you pass `time_unit=`. Pass
@@ -101,6 +104,9 @@ result_est = aquakin.calibrate(reactor, C0, observations, t_obs, free_params,
 result_est.sigma_estimate     # (2,) estimated noise std of each observed output
 result_est.params_named_std   # Laplace std at the estimated noise level
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and result_est.sigma_estimate.shape == (2,)
 
 This is the
 [concentrated likelihood](analysis_concepts.md#fitting-likelihood-posterior-and-the-laplace-approximation):
@@ -364,6 +370,9 @@ joint.params_named_std   # rate std devs, now marginal over the pools
 joint.ic_named_std       # [{'Br-': ...}] pool std devs in mol/L, per dataset
 ```
 
+% invisible-code-block: python
+%     assert joint.joint_names == ["O3_Br_direct.k1", "O3_decay_OH.k_dec", "ic[0].Br-"]
+
 Strong correlation between a rate and a pool in `joint_cov` is a sign that the
 experiment cannot separate them; the
 [identifiability report](fit_uncertainty.md#identifiability-report) says which
@@ -394,8 +403,13 @@ split = aquakin.calibrate(
 )
 split.ic_named           # [{'Br-': ..., 'HOBr': ...}], summing to the total
 split.ic_fractions       # [{'Br-': 0.83, 'HOBr': 0.17}] (to two decimals)
-split.ic_fractions_std   # [{'Br-': 0.07, 'HOBr': 0.07}]
+split.ic_fractions_std   # [{'Br-': 0.06, 'HOBr': 0.06}]
 ```
+
+% invisible-code-block: python
+%     assert np.isclose(sum(split.ic_named[0].values()), total)
+%     assert [{k: round(float(v), 2) for k, v in d.items()} for d in split.ic_fractions + split.ic_fractions_std] == [
+%         {"Br-": 0.83, "HOBr": 0.17}, {"Br-": 0.06, "HOBr": 0.06}]
 
 The split is fitted through the log-ratios `log(c_j / c_0)` of the pools to the
 first listed one, which keep every pool positive and the sum exact; these are

@@ -158,10 +158,9 @@ A project can start from a template, a benchmark plant that runs at once:
 studies into the folder (`"bsm2"`: BSM2, with its sludge line and its 15 °C model
 file): `steady`, the plant under its constant average influent, and
 `dry_weather`, two weeks of the benchmark's dry-weather influent from that steady
-state, fed from the study's own table (`influents:`, below). The table is
-synthesized to follow the benchmark's dry-weather profile; for figures to compare
-with published ones, replace it with the IWA file. `project_templates()` lists
-the templates. `new_project` never writes over a file that is already there.
+state, fed from the study's own table (`influents:`, below). BSM1's table is the IWA
+file; BSM2's is synthesized to resemble the benchmark's, so replace it for figures to
+compare with published ones. `project_templates()` lists the templates. `new_project` never writes over a file that is already there.
 
 ## Studies
 

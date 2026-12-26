@@ -79,6 +79,8 @@ print(plant.list_units())
 
 % invisible-code-block: python
 %     assert plant.check().ok
+%     assert plant.list_units() == ["basin_anox1", "basin_anox2", "basin_aer1", "basin_aer2", "basin_aer3",
+%                                   "basin_recycle", "clarifier", "sludge_split"]
 
 Each zone is a CSTR of the plant named `<tank>_<zone>`, and the internal
 recycle is the pump `<tank>_recycle`. Read results, sensors and parameters by

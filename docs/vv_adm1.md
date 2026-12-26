@@ -133,18 +133,14 @@ None beyond the fit above.
   feed built from measured primary sludge, with about a third of the COD
   inert, it can assign nearly all the organic nitrogen to the inerts and leave
   almost none for protein. The ammonium and alkalinity then come out too low
-  and the model digester acidifies, to about pH 4 with no methane, without a
-  warning. Baquerizo et al. (2021) use 0.038 for primary sludge. Check that
-  the feed's protein is positive and that the predicted ammonium is near the
-  measured one.
-- A steady state whose acetate or hydrogen consumers are not growing is a
-  digester that has failed, and the steady solvers warn with a
-  `MethanogensNotGrowingWarning` naming them and the pH. A feed built by hand
-  from measured sludge is the usual cause: at the default inert nitrogen content
-  `N_I` (0.06 g N/g COD, the benchmark's), a third of the COD inert can take all
-  the organic nitrogen, leaving too little protein, ammonium and alkalinity, and
-  the digester sours (#1851). Set `N_I` from the sludge, then check the starting
-  state.
+  and the model digester acidifies, to about pH 4 with no methane (#1851).
+  Baquerizo et al. (2021) use 0.038 for primary sludge. Check that the feed's
+  protein is positive and that the predicted ammonium is near the measured one.
+- **A failed digester gives a warning at steady state only.** When the acetate or
+  hydrogen consumers are not growing, the steady solvers warn with a
+  `MethanogensNotGrowingWarning` naming them and the pH; a dynamic run does not.
+  A feed as above is the usual cause: set `N_I` from the sludge, then check the
+  starting state.
 - Verified at 35 °C only.
 - **Carbonate in the pH balance is an addition.** The charge balance that sets
   the pH counts carbonate (CO₃²⁻) as well as bicarbonate; Batstone et al. (2002)

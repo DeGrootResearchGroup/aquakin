@@ -140,6 +140,10 @@ sol.x        # (n_points,) axial positions, 0 to 10 m
 sol.C        # (n_points, n_species) profile
 ```
 
+% invisible-code-block: python
+%     assert (float(sol.x[0]), float(sol.x[-1])) == (0.0, 10.0)
+%     assert sol.C.shape == (len(sol.x), model.n_species)
+
 The conditions passed here are the pH gradient built above: a
 `SpatialConditions` with `n_points` locations describes a temperature or pH
 that changes down the channel.
@@ -228,6 +232,9 @@ dose = basin.solve(
 dose.C_named("Tracer")         # the outlet response, one value per time in t
 dose.profile.shape             # (241, 40, 2): every cell at every time
 ```
+
+% invisible-code-block: python
+%     assert dose.profile.shape == (241, 40, 2) and steady.profile_named("HOCl").shape == (1, 40)
 
 `sol.C` and the by-name readers give the **outlet**, which is what a tracer
 test measures; `sol.profile` holds every cell, and `sol.x` the cell centres.
@@ -386,6 +393,11 @@ sol.depth                # (n_layers,) layer mid-depths from the surface
 sol.profile_named("SNO") # (n_t, n_layers+1) one species' depth profile over time
 ```
 
+% invisible-code-block: python
+%     n = asm1.n_species
+%     assert sol.C.shape == (11, n) and sol.profile.shape == (11, 7, n) and sol.depth.shape == (6,)
+%     assert sol.profile_named("SNO").shape == (11, 7)
+
 `solve` also takes `time_unit=`, as the batch reactor does. The reactor
 supports attachment/detachment, a bulk feed (CSTR-style) and biomass-density
 limits, and `reactor.steady_state(...)` matures a multispecies biofilm to its
@@ -470,6 +482,9 @@ sol = reactor.solve(C0_anoxic, t_span=(0.0, 0.5),
                     t_eval=jnp.linspace(0.0, 0.5, 101), events=events)
 sol.events_log     # audit trail: [(0.1, 'event0'), (0.208..., 'denitrified')]
 ```
+
+% invisible-code-block: python
+%     assert [(round(t, 3), name) for t, name in sol.events_log] == [(0.1, "event0"), (0.208, "denitrified")]
 
 After a terminal event, the remaining `t_eval` points repeat the state the
 solve stopped in, so `sol.t` still runs to 0.5 here. With `t_eval=None` the

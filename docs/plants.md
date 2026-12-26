@@ -30,8 +30,7 @@ takes several minutes, and the BSM2 blocks are marked because they take longer.
 
 ### BSM1
 
-Load the biological model, build the plant, wire an influent, and drive it to
-steady state:
+Load the biological model, build the plant, wire an influent, and drive it to steady state:
 
 ```python
 import aquakin
@@ -117,8 +116,8 @@ print(bsm2_eval)
 
 `do_control=True` closes the dissolved-oxygen (DO) loop: a PI controller
 senses the DO in reactor 4 and sets the aeration of reactors 3 to 5. The
-benchmark's dynamic load files are read with `load_bsm2_influent(profile,
-asm1_bsm2)`, with `profile` one of `"dry"`, `"rain"` or `"storm"`.
+dynamic loads of `load_bsm2_influent(profile, asm1_bsm2)` (`"dry"`, `"rain"`, `"storm"`)
+are synthesized to resemble the benchmark's; use the IWA file to compare with published figures.
 
 ### The secondary clarifier and the benchmark
 
@@ -292,6 +291,7 @@ y_bench = bsm1_warm_start(bsm1)
 ```
 
 % invisible-code-block: python
+%     assert root.method == "ptc" and max(fwd.residual, root.residual) <= 1e-7
 %     assert round(named["tank5"]["SNH"], 2) == 1.73
 %     assert bsm1.named_state(y_edit)["tank1"]["XB_A"] == 150.0
 %     assert y_seed.shape == y_bench.shape == root.state.shape
@@ -477,9 +477,8 @@ ev_blower = evaluate_bsm1(dyn, dyn_sol, aeration_system=AerationSystem(depth=4.0
 print(round(ev_blower.aeration_energy), "kWh/d,", round(ev_blower.air_flow), "m³ air/d")
 ```
 
-Passed as `aeration_system=` to `evaluate_bsm1` or `evaluate_bsm2`, it replaces
-the benchmark's fixed aeration-energy formula in the OCI and adds the air flow
-to the report.
+Passed as `aeration_system=` to `evaluate_bsm1` or `evaluate_bsm2`, it replaces the
+benchmark's fixed aeration-energy formula in the OCI and adds the air flow to the report.
 
 ### Sizing and achieved sludge age
 
@@ -583,6 +582,7 @@ print(mb.closed(rtol=1e-2), round(mb["N"].relative_imbalance, 4))
 ```
 
 % invisible-code-block: python
+%     assert bsm1.check_units().summary() == "Plant units: OK (time unit: d)"
 %     assert mb.closed(rtol=1e-2) and round(mb["N"].relative_imbalance, 4) == 0.0003
 
 The flows and gas terms are integrated over the saved points, so save them finely enough

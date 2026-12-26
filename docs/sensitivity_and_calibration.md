@@ -73,7 +73,7 @@ def final_bromate(p):
     sol = reactor.solve(C0, t_span=(0.0, 600.0), t_eval=t_obs, params=p)
     return sol.C_named("BrO3-")[-1]
 
-g = jax.grad(final_bromate)(params)   # d[BrO3-]_final / d params, shape (7,)
+g = jax.grad(final_bromate)(params)   # d[BrO3-]_final / d params, shape (15,)
 ```
 
 A reactor solve is differentiated in reverse mode (`jax.grad`, `jax.jacrev`).
@@ -117,16 +117,20 @@ sens = aquakin.sensitivity(
     output_fn=lambda sol: sol.C_named("BrO3-")[-1],
     t_span=(0.0, 600.0), t_eval=t_obs,
 )
-sens.doutput_dparams              # (7,) gradient with respect to each parameter
+sens.doutput_dparams              # (15,) gradient with respect to each parameter
 sens.doutput_dconditions["pH"]    # (1,) sensitivity to a condition field
 sens.ranked_params()              # [(name, |elasticity|), ...] most influential first
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and g.shape == sens.doutput_dparams.shape == (15,)
+%     assert sens.doutput_dconditions["pH"].shape == (1,)
 
 `ranked_params()` ranks by the **elasticity** `(dy/dp)·p/y`, the percentage
 change in the output per percentage change in a parameter
 (`sens.elasticities()` returns them). The raw gradients in `doutput_dparams`
 depend on each parameter's units: this model's rate constants span from about
-10 to 10⁹, so a large gradient can belong to a parameter that barely matters.
+60 to 5×10⁹, so a large gradient can belong to a parameter that barely matters.
 `ranked_params(elasticity=False)` ranks by the raw gradient instead.
 
 ### Forward sensitivity (cap-free stiff gradients)
@@ -158,11 +162,14 @@ res = aquakin.forward_sensitivity(
 res.dC_dparam("target", "H2O2_photolysis.k_photo").shape   # (6,)
 ```
 
+% invisible-code-block: python
+%     assert S.shape == (6, 7, 2) and res.dC_dparam("target", "H2O2_photolysis.k_photo").shape == (6,)
+
 `solve_sensitivity` is available on `BatchReactor`, `PlugFlowReactor` and
 `BiofilmReactor`. The plant version is
 `plant.solve_sensitivity(params, wrt, t_span=..., t_eval=..., y0=...)`, which
 returns `(ts, ys, S)` with `S` of shape `(n_t, n_states, k)` for the `k`
-parameters named in `wrt`. `wrt_initial=["tank3.XBA", ...]` adds a column
+parameters named in `wrt`. `wrt_initial=["tank3.XB_A", ...]` adds a column
 `dy/dy0` for each initial state named, after the parameters'. Repeated calls
 reuse one compiled solve.
 `time_unit=` gives `t_span` / `t_eval` in another unit, as for `plant.solve`.
@@ -247,6 +254,9 @@ res = aquakin.dgsm(bromate_umol, [(80.0, 320.0), (35.0, 140.0)],
 res.sobol_total_bound     # (2,) upper bound on the Sobol total index per input
 res.ranked()              # [(name, bound), ...] most influential first
 ```
+
+% invisible-code-block: python
+%     assert res.sobol_total_bound.shape == (2,)
 
 `diff=aquakin.DifferentiationConfig(mode="forward")` forms the per-sample
 derivatives in forward mode. The result is the same; forward mode is faster
@@ -412,6 +422,9 @@ S_dyn = plant.dynamic_sensitivity(
     wrt=["asm1.muA", "asm1.KNH_A"], mode="forward", y0=y_ss)
 ```
 
+% invisible-code-block: python
+%     assert S_ss.shape == (2, 2) and "XB_A" in plant.state_names()["tank3"]
+
 - `steady_state_sensitivity` uses the implicit function theorem: no time
   integration, and one factorization serves every output and parameter. Pass
   `state=` to reuse a steady state you already have, and `elasticity=True` for
@@ -489,6 +502,10 @@ scen = aquakin.compare_scenarios(
 scen.output_named("output")           # one value per scenario
 ```
 
+% invisible-code-block: python
+%     assert mc.percentiles((2.5, 50.0, 97.5)).shape == (3, 1)
+%     assert scen.output_named("output").shape == (2,)
+
 `optimize_design` takes the objective and each constraint as functions of the
 design variables. Here the design variable is the ozone dose in µmol/L, and
 the largest dose is sought that keeps bromate at 600 s below 0.1 µmol/L:
@@ -504,8 +521,11 @@ opt = aquakin.optimize_design(
     bounds=[(20.0, 200.0)], input_names=["O3_dose"],
     constraints=[aquakin.Constraint(fn=bromate_at_dose, upper=0.1, name="BrO3-")],
     x0=[50.0])
-opt.x_named, opt.feasible     # about 42.7 µmol/L, True
+opt.x_named, opt.feasible     # about 46.2 µmol/L, True
 ```
+
+% invisible-code-block: python
+%     assert opt.feasible and round(opt.x_named["O3_dose"], 1) == 46.2
 
 ## Differentiation options
 

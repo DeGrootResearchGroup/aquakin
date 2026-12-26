@@ -5,9 +5,9 @@
 measured channels of one or more streams or units. It uses the same
 transforms, [priors](calibration.md#priors), multistart and Laplace posterior,
 behind the plant's cap-free adjoint, so the gradient is finite for a stiff
-plant with no `dtmax` to tune. Two defaults differ from `aquakin.calibrate`:
-the loss is `"mse"` and `laplace=False`, so pass `loss="nll"`, `sigma=` and
-`laplace=True` for uncertainties.
+plant with no `dtmax` to tune. One default differs from `aquakin.calibrate`:
+`laplace=False`. For uncertainties pass `laplace=True`, with `loss="nll"` and
+`sigma=`, since the default loss is `"mse"` here too.
 
 ```{warning}
 The shipped `asm1` and `adm1` models declare priors on their calibration

@@ -155,6 +155,10 @@ before choosing an integration window:
 model.time_unit          # "d" for asm1; "s" for ozone_bromate / uv_h2o2
 ```
 
+% invisible-code-block: python
+%     assert model.time_unit == "d"
+%     assert {aquakin.load_model(n).time_unit for n in ("ozone_bromate", "uv_h2o2")} == {"s"}
+
 If you would rather work in another unit, pass `time_unit=` to `solve`: the
 input times are converted to the model's native unit for the integration, and
 `solution.t` comes back in the unit you asked for (with `solution.time_unit`
@@ -165,6 +169,9 @@ sol = reactor.solve(C0, t_span=(0.0, 48.0),
                     t_eval=jnp.linspace(0.0, 48.0, 49), time_unit="h")
 sol.time_unit            # "h"
 ```
+
+% invisible-code-block: python
+%     assert sol.time_unit == "h"
 
 ## Reading results
 
@@ -187,6 +194,10 @@ sol.units_named("SNH")             # "g_N/m³"
 model.units_of("SNH")              # the same, from the model
 model.description_of("SNH")        # "Ammonia + ammonium nitrogen"
 ```
+
+% invisible-code-block: python
+%     assert sol.units_named("SNH") == model.units_of("SNH") == "g_N/m³"
+%     assert model.description_of("SNH") == "Ammonia + ammonium nitrogen"
 
 To read results in another unit, pass `units=`. It takes one unit for every
 species read, or a `{species: unit}` dict for some of them; the rest stay in
@@ -234,6 +245,9 @@ model.parameters            # ordered parameter names (the entries of params)
 model.conditions_required   # condition fields the model needs: ["T"] for asm1
 model.references            # literature the model is built from
 ```
+
+% invisible-code-block: python
+%     assert list(model.conditions_required) == ["T"]
 
 Two **opt-in, advisory** checks help validate a model. Each returns a list of
 findings rather than raising on one:

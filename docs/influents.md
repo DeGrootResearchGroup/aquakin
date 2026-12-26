@@ -14,7 +14,8 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
@@ -298,6 +299,9 @@ print(scada_feed.t, scada_feed.Q)
 # [0.   0.25 0.5  1.  ] [16800. 21600. 19200. 16800.]
 ```
 
+% invisible-code-block: python
+%     assert f"{scada_feed.t} {scada_feed.Q}" == "[0.   0.25 0.5  1.  ] [16800. 21600. 19200. 16800.]"
+
 Either is an influent like any other. A builder's plant takes it at its inlet,
 and a plant of your own names the input port with `to=`:
 
@@ -373,6 +377,9 @@ feed = model.influent({"SS": 0.06}, Q=760.0, T=15.0,
 print(feed.Q[0], feed.T[0], feed.C[0, model.species_index["SS"]])
 # 18240.0 288.15 60.0
 ```
+
+% invisible-code-block: python
+%     assert (float(feed.Q[0]), float(feed.T[0]), float(feed.C[0, model.species_index["SS"]])) == (18240.0, 288.15, 60.0)
 
 Time goes to the model's time unit, flow to m³ per that unit, temperature to
 kelvin, and each species to the unit the model declares for it; `feed.units`
