@@ -126,6 +126,12 @@ def simple_model():
 
 
 @pytest.fixture(scope="session")
+def ozone_demand_model():
+    """The worked example's model: a fast, limited ozone demand and a slow one."""
+    return aquakin.load_model_from_file(EXAMPLES / "ozone_demand.yaml")
+
+
+@pytest.fixture(scope="session")
 def decay_with_prior():
     """The A -> B model with a declared prior far from its rate constant, once
     per session: the reactor and plant tests of when a declared prior applies."""

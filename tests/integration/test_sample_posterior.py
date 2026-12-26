@@ -32,7 +32,7 @@ from scipy.stats import multivariate_t, norm, truncnorm
 import aquakin
 from aquakin.integrate.calibration.result import CalibrationResult
 from aquakin.integrate.calibration.sampling import _ess, _split_chains
-from tests.conftest import EXAMPLES, FIXTURES
+from tests.conftest import FIXTURES
 
 K = "A_to_B.k"
 # A short observation grid: the linear-Gaussian tests observe a parameter
@@ -42,12 +42,6 @@ CONFIG = aquakin.SamplerConfig(n_chains=4, n_draws=1000, n_warmup=300, seed=0)
 # Fewer draws where each costs a stiff solve over the whole decay (about 2.5 ms):
 # the agreement checks need an ESS of a few hundred, not a thousand.
 DECAY_CONFIG = aquakin.SamplerConfig(n_chains=4, n_draws=500, n_warmup=150, seed=0)
-
-
-@pytest.fixture(scope="module")
-def ozone_demand_model():
-    """The ozone-demand example model, once per module."""
-    return aquakin.load_model_from_file(EXAMPLES / "ozone_demand.yaml")
 
 
 def _observe_k(model):
