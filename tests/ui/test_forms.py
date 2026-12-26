@@ -893,6 +893,23 @@ def test_another_model_moves_a_units_settings_and_its_aerated_species():
     assert forms.with_model(aerated, "mine", None) == {**aerated, "model": "mine"}
 
 
+def test_another_model_brings_the_conditions_it_declares():
+    """The default of each the old model lacked, as a placed unit gets; what the
+    user gave stays, and one the new model does not declare is refused by it."""
+    asm1, n2o = _info("asm1"), _info("asmn_n2o")
+    [ph] = [c["default"] for c in n2o["conditions"] if c["name"] == "pH"]
+
+    def moved(conditions, new, old):
+        unit = {"model": old["name"], "conditions": conditions}
+        return forms.with_model(unit, new["name"], new)["conditions"]
+
+    assert moved({"T": 285.0}, n2o, asm1) == {"T": 285.0, "pH": ph}
+    assert moved({"T": 285.0, "pH": 6.9}, _info("asm3_2step_n2o"), n2o)["pH"] == 6.9
+    assert moved({"T": 285.0, "pH": 6.9}, asm1, n2o) == {"T": 285.0}
+    # a unit with no conditions gets none
+    assert "conditions" not in forms.with_model({"model": "asm1"}, "asmn_n2o", n2o)
+
+
 def test_the_other_models_are_counted_most_used_first(ui_catalog, bsm1_flowsheet):
     doc = Flowsheet.from_spec(ui_catalog, bsm1_flowsheet.to_spec())
     assert doc.other_models("tank1") == []

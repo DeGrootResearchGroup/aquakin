@@ -90,13 +90,24 @@ _PER_DAY = {"d": "{}", "1/d": "1/{}", "m³/d": "m³/{}", "m/d": "m/{}"}
 def with_model(settings: dict, model: str, info: dict | None) -> dict:
     """A unit's ``settings`` moved to ``model`` (described by ``info``, or
     ``None``): an aerated species the model lacks becomes its oxygen, as the
-    form suggests for the unit on show."""
+    form suggests for the unit on show. Of its conditions it keeps those the new
+    model has, and gets the default of each it lacked, as a unit just placed does."""
     out = {**settings, "model": model}
     aeration = out.get("aeration")
     species = [sp["name"] for sp in info["species"]] if info else []
     if aeration and species and aeration.get("species") not in species:
         out["aeration"] = {**aeration, "species": _oxygen(species) or aeration.get("species")}
+    if info and out.get("conditions") is not None:
+        # aquakin refuses a condition the model does not declare.
+        declared = {c["name"] for c in info["conditions"]}
+        given = {k: v for k, v in out["conditions"].items() if k in declared}
+        out["conditions"] = default_conditions(info) | given
     return out
+
+
+def default_conditions(info: dict) -> dict:
+    """The value of each condition the model ``info`` describes has a default for."""
+    return {c["name"]: c["default"] for c in info["conditions"] if c["default"] is not None}
 
 
 def unit_in(help_text: str, clock: str = "d") -> str:

@@ -233,8 +233,7 @@ class Editor:
             settings["model"] = "adm1" if kind == "digester" else self.doc.default_model()
             info = self.model_info(settings["model"])
             if "conditions" in names and info:
-                defaults = {c["name"]: c["default"] for c in info["conditions"]}
-                settings["conditions"] = {k: v for k, v in defaults.items() if v is not None}
+                settings["conditions"] = forms.default_conditions(info)
             if info:
                 for s in self.catalog.settings(kind):
                     suggested = forms.suggest_species(s, None, info["species"])

@@ -279,6 +279,7 @@ def test_a_caret_marks_the_position_and_uses_are_one_line():
 )
 def test_the_new_model_name_proposed_follows_the_flowsheet(flowsheet, name):
     assert model_form.proposed_name("asm1", flowsheet) == name
+    assert model_form.proposed_name("asm1", flowsheet, {name, f"{name}_2"}) == f"{name}_3"
 
 
 # -- the editor --------------------------------------------------------------
@@ -528,6 +529,17 @@ def test_undo_after_saving_into_another_folder_still_finds_the_files(tmp_path):
     ed.undo()
     assert ed.doc.model_files()["asm1_bsm2"] == str(project / "own" / "asm1_bsm2.yaml")
     assert ed.model_info("asm1_bsm2") is not None
+
+
+def test_the_name_proposed_is_free_when_an_undone_models_file_stays(bsm1):
+    ed, _, path = bsm1
+    (path.parent / "models").mkdir()
+    (path.parent / "models" / "asm1_bsm1.yaml").write_text("model: {name: asm1_bsm1, extends: asm1}\n")
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    draft["reactions"][_reaction(draft, "decay_heterotrophs")]["rate"] = "2 * bH * [XB_H]"
+    ed.apply_model(draft)
+    assert ed.state.model_new_name == "asm1_bsm1_2" and ed.state.model_dialog_error == ""
 
 
 def test_the_matrix_shows_the_model_as_saved(bsm1):

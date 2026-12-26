@@ -29,7 +29,9 @@ error: ``reactions.<reaction>.rate``, ``reactions.<reaction>.stoichiometry.<spec
 from __future__ import annotations
 
 import copy
+import itertools
 import re
+from collections.abc import Container
 
 #: The parameter fields the panel edits, in the order it shows them.
 PARAMETER_FIELDS = ("value", "units", "description")
@@ -360,8 +362,11 @@ def field_errors(errors: list[dict], draft: dict) -> tuple[dict, list[str]]:
     return shown, general
 
 
-def proposed_name(model: str, flowsheet: str) -> str:
+def proposed_name(model: str, flowsheet: str, taken: Container[str] = ()) -> str:
     """The name offered for a model made from shipped ``model`` in the
-    flowsheet named ``flowsheet``: ``asm1_bsm1`` for ``asm1`` in ``BSM1``."""
+    flowsheet named ``flowsheet``: ``asm1_bsm1`` for ``asm1`` in ``BSM1``, or
+    the first of ``asm1_bsm1_2``, ``asm1_bsm1_3``, ... that is not ``taken``."""
     tail = re.sub(r"[^0-9A-Za-z_]+", "_", flowsheet).strip("_").lower()
-    return f"{model}_{tail or 'edited'}"
+    name = f"{model}_{tail or 'edited'}"
+    numbered = (f"{name}_{i}" for i in itertools.count(2))
+    return name if name not in taken else next(n for n in numbered if n not in taken)

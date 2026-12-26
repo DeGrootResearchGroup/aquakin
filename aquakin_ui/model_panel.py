@@ -426,7 +426,11 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
     }
     if shipped:
         request["name"] = model_form.proposed_name(
-            document["name"], self.doc.meta.get("name", "plant")
+            document["name"],
+            self.doc.meta.get("name", "plant"),
+            # A model's file outlives its flowsheet's use of it (an Undo leaves it).
+            {f.stem for f in (path.parent / "models").glob("*.yaml")}
+            | set(self.doc.meta.get("models") or {}),
         )
 
     def work():

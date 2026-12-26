@@ -836,6 +836,30 @@ def test_a_plant_with_a_required_setting_missing_is_not_run(tmp_path, in_process
         ed.worker.stop()
 
 
+def test_tanks_moved_to_a_model_that_needs_a_ph_build(tmp_path):
+    """The one whose form chose the model, and those that follow it; back again too."""
+    tank = {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 288.15}}
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}},
+            "units": {"one": tank, "two": tank}, "connections": ["one.out -> two.in"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-moved-conditions-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    try:
+        for old, new in (("asm1", "asmn_n2o"), ("asmn_n2o", "asm1")):
+            ed.on_select({"nodes": ["one"], "edges": []})
+            rows = ed.state.sel_rows
+            ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), new)
+            ed.use_model(old, new)
+            for unit in ("one", "two"):
+                assert ed.doc.units[unit].settings["model"] == new
+                assert ed.doc.units[unit].settings["conditions"]["T"] == 288.15
+                assert ed._check_unit(unit) is None
+    finally:
+        ed.worker.stop()
+
+
 def test_toolbar_actions_apply_the_forms_edits_and_aeration_suits_the_model(
     tmp_path, in_process_runs
 ):

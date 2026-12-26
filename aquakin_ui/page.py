@@ -85,6 +85,7 @@ PAGE_CSS = """
 .ak-pointer { font-family: var(--ak-mono); white-space: pre; overflow-x: auto; margin: 0; }
 .ak-unit-status { height: 2.6em; line-height: 1.3em; overflow: hidden; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ak-plant { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A table wider than the dialog: a bar that is always drawn, a shadow at each edge
    it goes on beyond (covered at an end by the first two layers), its names kept. */
 .ak-wide > .v-table__wrapper { overflow-x: auto; background:
@@ -147,12 +148,13 @@ def _build(self: Editor) -> None:
         self.server, theme=("dark ? 'dark' : 'light'",), vuetify_config=VUETIFY_CONFIG
     ) as layout:
         layout.title.set_text("")
+        layout.title.style = "min-width: 200px;"  # in a narrow window the file's field shrinks
         with layout.title:
             with html.Div(classes="ak-brand"):
                 html.Img(src=APP_ICON_URL, alt="")
                 html.Span("aquakin")
                 html.Span("/", classes="ak-sep")
-                html.Span("{{ plant_name }}", classes="ak-plant")
+                html.Span("{{ plant_name }}", classes="ak-plant", title=("plant_name",))
         layout.footer.hide()
         self._toolbar(layout)
         self._palette(layout)
@@ -214,8 +216,7 @@ def _toolbar(self: Editor, layout) -> None:
     layout.toolbar.color = "appbar"
     layout.toolbar.flat = True
     layout.toolbar.classes = "ak-appbar"
-    with layout.toolbar:
-        v3.VSpacer()
+    with layout.toolbar:  # the title takes the room left over, for the plant's name
         v3.VTextField(
             v_model=("spec_path",),
             placeholder="path/to/flowsheet.yaml",
@@ -225,7 +226,7 @@ def _toolbar(self: Editor, layout) -> None:
             hide_details=True,
             prepend_inner_icon="mdi-file-outline",
             style="max-width: 300px;",
-            classes="mr-2",
+            classes="ml-3 mr-2",
         )
         v3.VBtn(
             icon="mdi-undo",
