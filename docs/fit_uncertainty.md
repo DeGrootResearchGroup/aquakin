@@ -232,8 +232,11 @@ SSE_min)`, and the threshold `(N / 2) log(1 + t² / (N - p))`, with `t` Student'
 quantile at the `N - p` degrees of freedom, is 3.2 for 6 points and 2 fitted
 quantities. In simulations it covers 95 % where 1.92 covers 86 %. With several
 outputs it uses the profiled quantity's own degrees of freedom, found by one more
-fit, and is approximate in the same cases as the Laplace interval. Pass a number
-to set the threshold yourself.
+fit, and is approximate in the same cases as the Laplace interval. That fit is not
+possible for a constant that sets when an expression switches (`t_on` in
+`step(t - t_on)`, over a plant), so there the fitted quantities are counted over all
+outputs. In simulations with two outputs that covered 89 to 95 % at 6 to 10 points
+each. Pass a number to set the threshold yourself.
 
 ## Reporting the estimates
 
