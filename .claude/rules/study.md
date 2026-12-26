@@ -56,6 +56,12 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   inputs changed; live: `spec_inputs` differ, with the changed key named;
   frozen: the run's fingerprint differs from the snapshot's) / `fresh`. A
   different aquakin version is a **note**, never stale (owner's decision).
+- **A run's warnings** (owner's decision on #1900) are the `warnings` entry of `run.yaml`
+  (`last_attempt.yaml` for a failed run beside older results), a list of `class` and
+  `message`, at most `KEPT_PER_CLASS` per class, then one entry with `left_out`; in a
+  scenarios study each entry has `scenarios`. `[]` is none; no entry is "not recorded",
+  never "none". It is in no fingerprint. `_run_held` collects them for every kind
+  (`utils/run_warnings.py`): never collect in a runner.
 - **A run replaces results only when it succeeds** (owner's decision after a
   cancelled run left a study unrunnable): it writes into `results.partial/`,
   and only a finished run removes the old `results/` and renames. Without

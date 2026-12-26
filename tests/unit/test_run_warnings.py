@@ -5,7 +5,7 @@ import warnings
 
 import pytest
 
-from aquakin.utils.run_warnings import KEPT_PER_CLASS, collect_warnings, warning_text
+from aquakin.utils.run_warnings import KEPT_PER_CLASS, collect_warnings, raised_in, warning_text
 
 
 class OddWarning(UserWarning):
@@ -145,7 +145,7 @@ def test_past_a_number_of_messages_a_class_is_counted_and_others_are_still_kept(
         {"class": "RuntimeWarning", "message": "other"},
     ]
     assert warning_text(collected[0]) == "OddWarning: pH 0"
-    assert warning_text(collected[-2]) == "OddWarning: 3 more like these, not kept"
+    assert warning_text(collected[-2]) == "OddWarning: 3 more with other messages, not kept"
 
 
 @pytest.mark.parametrize(("module", "n_shown"), [("elsewhere$", 0), ("another", 1)])
@@ -156,3 +156,23 @@ def test_a_warning_placed_in_a_file_not_running_is_filtered_by_that_files_name(m
     without, with_collecting, collected = _seen("ignore", raise_it, module=module)
     assert with_collecting == without and len(without) == n_shown
     assert collected == [{"class": "OddWarning", "message": "odd"}]
+
+
+def test_a_named_part_of_the_run_is_on_what_it_raised_the_left_out_included():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with collect_warnings() as collected:
+            _warn("before")
+            for name in ("dry", "wet", "dry"):
+                with raised_in("scenarios", name):
+                    _warn("same")
+            for i in range(KEPT_PER_CLASS):
+                with raised_in("scenarios", f"s{i}"):
+                    _warn(f"pH {i}")
+    assert collected[0] == {"class": "OddWarning", "message": "before"}
+    assert collected[1] == {"class": "OddWarning", "message": "same", "scenarios": ["dry", "wet"]}
+    assert collected[-1] == {
+        "class": "OddWarning", "left_out": 2,
+        "scenarios": [f"s{KEPT_PER_CLASS - 2}", f"s{KEPT_PER_CLASS - 1}"],
+    }  # fmt: skip
+    assert warning_text(collected[1]) == "OddWarning: same (scenarios: dry, wet)"

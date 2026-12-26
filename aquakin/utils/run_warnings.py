@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import sys
 import warnings
 from collections.abc import Iterator
@@ -15,6 +16,11 @@ HIDDEN = (DeprecationWarning, PendingDeprecationWarning, ImportWarning, Resource
 #: numbers it found has a new message in every run of a sweep.
 KEPT_PER_CLASS = 10
 
+#: The key and the name :func:`raised_in` gives the entries of its block.
+_WITHIN: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar(
+    "raised_in", default=None
+)
+
 
 class _Collected:
     """The distinct warnings of a block, the first :data:`KEPT_PER_CLASS` of each
@@ -22,21 +28,30 @@ class _Collected:
 
     def __init__(self):
         self.entries: list[dict] = []
-        self._messages: dict[str, set[str]] = {}
+        # Per class, each message seen and the entry that stands for it.
+        self._seen: dict[str, dict[str, dict]] = {}
         self._rest: dict[str, dict] = {}
 
     def add(self, name: str, message: str) -> None:
-        messages = self._messages.setdefault(name, set())
-        if message in messages:
-            return
-        messages.add(message)
-        if len(messages) <= KEPT_PER_CLASS:
+        seen = self._seen.setdefault(name, {})
+        if message not in seen:
+            seen[message] = self._entry(name, message, len(seen))
+        within = _WITHIN.get()
+        if within is not None:
+            key, where = within
+            names = seen[message].setdefault(key, [])
+            if where not in names:
+                names.append(where)
+
+    def _entry(self, name: str, message: str, before: int) -> dict:
+        if before < KEPT_PER_CLASS:
             self.entries.append({"class": name, "message": message})
-            return
+            return self.entries[-1]
         if name not in self._rest:
             self._rest[name] = {"class": name, "left_out": 0}
             self.entries.append(self._rest[name])
         self._rest[name]["left_out"] += 1
+        return self._rest[name]
 
 
 def _action(filters, message: Warning, module: str, lineno: int) -> str:
@@ -79,7 +94,8 @@ def collect_warnings() -> Iterator[list[dict]]:
         Filled while the block runs, in the order raised: ``"class"`` (the
         warning's class name) and ``"message"``. After :data:`KEPT_PER_CLASS`
         different messages of a class, one more entry of it counts the further
-        ones: ``"class"`` and ``"left_out"``.
+        ones: ``"class"`` and ``"left_out"``. An entry raised within
+        :func:`raised_in` also names where.
 
     Examples
     --------
@@ -117,6 +133,24 @@ def collect_warnings() -> Iterator[list[dict]]:
             warnings.showwarning = show
 
 
+@contextlib.contextmanager
+def raised_in(key: str, name: str) -> Iterator[None]:
+    """Name the part of a run the warnings of this block come from.
+
+    Parameters
+    ----------
+    key : str
+        The key of :func:`collect_warnings`' entries that lists the names.
+    name : str
+        This part's name, added once to each warning raised in the block.
+    """
+    token = _WITHIN.set((key, name))
+    try:
+        yield
+    finally:
+        _WITHIN.reset(token)
+
+
 def warning_text(entry: dict) -> str:
     """One collected warning as a line of text.
 
@@ -128,8 +162,13 @@ def warning_text(entry: dict) -> str:
     Returns
     -------
     str
-        The class and its message, or how many more of the class there were.
+        The class and its message, or how many more of the class there were,
+        and the scenarios that raised it when the entry names them.
     """
-    if "left_out" in entry:
-        return f"{entry['class']}: {entry['left_out']} more like these, not kept"
-    return f"{entry['class']}: {entry['message']}"
+    what = (
+        f"{entry['left_out']} more with other messages, not kept"
+        if "left_out" in entry
+        else entry["message"]
+    )
+    where = f" (scenarios: {', '.join(entry['scenarios'])})" if "scenarios" in entry else ""
+    return f"{entry['class']}: {what}{where}"

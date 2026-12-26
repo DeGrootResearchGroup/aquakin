@@ -12,10 +12,14 @@ import yaml
 
 import aquakin
 from aquakin.__main__ import main, study_events
+from aquakin.core.methanogens import MethanogensNotGrowingWarning
 from aquakin.mcp.projects import study_status
-from aquakin.plant import CSTRUnit, InfluentRangeWarning, InfluentSeries, Plant
+from aquakin.plant import CSTRUnit, InfluentRangeWarning, InfluentSeries, MixerUnit, Plant
+from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.schema.model_spec import ModelFileWarning
 from aquakin.study import StudyError, check_study, list_studies, run_study, study_results
+from aquakin.utils.result_files import write_yaml
+from aquakin.utils.run_warnings import KEPT_PER_CLASS
 from tests.conftest import FIXTURES
 from tests.helpers import write_study
 
@@ -142,7 +146,9 @@ def test_a_sweep_keeps_a_warning_every_run_raised_once(project):
          "scenarios": {"base": {}, "fast": {"asm1.muH": 6.0}}},
     )  # fmt: skip
     with pytest.warns(InfluentRangeWarning):
-        assert _is_range_warning(run_study(folder).warnings)
+        kept = run_study(folder).warnings
+    assert _is_range_warning(kept)
+    assert kept[0]["scenarios"] == ["base", "fast"]
 
 
 def test_a_reactor_study_keeps_its_warnings(tmp_path):
@@ -168,3 +174,41 @@ def test_a_reactor_study_keeps_its_warnings(tmp_path):
         (entry,) = run_study(folder).warnings
     assert entry["class"] == "ModelFileWarning"
     assert "the default threshold 0.001 is above" in entry["message"]
+
+
+@pytest.mark.slow
+def test_a_sweep_of_steady_states_counts_the_messages_past_the_kept_ones(tmp_path):
+    """A digester with no methane producers, at twelve hydrolysis rates: each
+    steady state's warning quotes its own pH."""
+    adm1 = aquakin.load_model("adm1")
+    plant = Plant("digester", time_unit="d")
+    plant.add_unit(ADM1DigesterUnit(name="digester", model=adm1, volume=2000.0))
+    plant.add_unit(MixerUnit("feed", ["sludge"], adm1))
+    plant.connect("feed", "digester")
+    sludge = dict(S_ac=2.25, S_IN=0.0174, S_IC=0.0129, S_cat=0.0107, X_I=15.3, X_li=13.7, X_ch=11.2)
+    plant.add_influent(
+        "sludge", InfluentSeries.constant(adm1, Q=100.0, **sludge), to="feed.sludge"
+    )
+    plant.register_stream("digestate", "digester.effluent")
+    plant.to_spec(tmp_path / "flowsheet.yaml")
+    rates = {f"k{i:02d}": 0.002 * 1.8**i for i in range(12)}
+    folder = write_study(
+        tmp_path,
+        "sweep",
+        {
+            "kind": "scenarios",
+            "streams": ["digestate"],
+            "initial_state": "../../start.yaml",
+            "scenarios": {n: {"adm1.k_hyd_ch": k, "adm1.k_hyd_li": k} for n, k in rates.items()},
+        },
+    )
+    start = {name: float(v) for name, v in zip(adm1.species, adm1.default_concentrations(), strict=True)}
+    write_yaml(tmp_path / "start.yaml", {"digester": start | {"X_ac": 0.0, "X_h2": 0.0}})
+    with pytest.warns(MethanogensNotGrowingWarning):
+        kept = run_study(folder).warnings
+    assert {w["class"] for w in kept} == {"MethanogensNotGrowingWarning"}
+    assert len(kept) == KEPT_PER_CLASS + 1
+    assert kept[-1] == {
+        "class": "MethanogensNotGrowingWarning", "left_out": 2, "scenarios": ["k10", "k11"]
+    }  # fmt: skip
+    assert [w["scenarios"] for w in kept[:-1]] == [[f"k{i:02d}"] for i in range(KEPT_PER_CLASS)]
