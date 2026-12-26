@@ -1,0 +1,20 @@
+== f_profile_null
+["The Laplace Hessian has an exactly null direction, so the data do not identify ['k2', 'f']; their standard deviation is inf."] None
+delta got 1.92 right (5 data, 1 fitted quantity the data see) 2.685083258998718  ci (0.43549871357764436, 0.6685176839561148) laplace interval None
+right ci 0.41203534785567325 0.7079716972032507
+== f_profile_null3
+["The Laplace Hessian has an exactly null direction, so the data do not identify ['k2', 'f']; their standard deviation is inf."] None
+delta got 1.92 right (3 data, 1 fitted quantity the data see) 3.4918543514675022  ci (0.4771783453695413, 0.5436912507740287) laplace interval None
+== f_profile_bound
+lower bound 0.12 at_bound {'a': 'lower'} {'a': 0.12000000000000001, 'b': 0.9990645434786983} None delta 1.92 ci (None, 0.20125469519194986) []
+lower bound None at_bound {} {'a': 0.06586288869219387, 'b': 0.9991075631753369} None delta 1.92 ci (-0.039447316908978666, 0.17070771822304265) []
+right delta for 4 points, 1 fitted: 2.9522647198136878
+== f_sampler_bound2
+at_bound {'a': 'lower'} 
+right  a [0.02000254 0.02006949 0.02036702] b [ 97.25365445  99.99815299 102.74265152]
+1000 draws a [0.02       0.02010367 0.02049378] b [ 96.23320941  99.24933002 101.07392382] 
+   r_hat {'a': 1.2, 'b': 4.01} ess {'a': 14.7, 'b': 4.3} acc [0.013 0.01  0.013 0.009] warnings []
+4000 draws a [0.02000178 0.02006567 0.02034279] b [ 96.21942443  99.24538064 101.08720628] 
+   r_hat {'a': 1.0, 'b': 3.54} ess {'a': 1171.6, 'b': 4.4} acc [0.204   0.198   0.21775 0.15825] warnings []
+== f_sampler_bound
+['k1'] {'k1': 'upper'} RAISES ZeroDivisionError float division by zero

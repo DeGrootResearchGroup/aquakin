@@ -1,0 +1,2 @@
+["The Laplace Hessian has an exactly null direction, so the data do not identify ['k2', 'f']; their standard deviation is inf."] {'k1': 2.000000000000001, 'k2': nan, 'f': nan}
+delta got inf right (3 data, 1 fitted quantity the data see) 3.4918543514675022  ci (None, None) laplace interval (0.47925746494484606, 0.5389299041750092)

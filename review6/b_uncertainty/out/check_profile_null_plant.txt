@@ -1,0 +1,1 @@
+["The Laplace Hessian has an exactly null direction, so the data do not identify ['chain.k2']; their standard deviation is inf."] {'chain.k1': 5.000000000000002, 'chain.k2': nan} delta 3.222099910798462 right 2.526741632287438 ci (0.15558745611262798, 0.24193237159546593) laplace (0.16405667123383544, 0.232216551203171)
