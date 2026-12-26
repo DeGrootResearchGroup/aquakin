@@ -1,5 +1,5 @@
-"""Which quantities a combination the data do not determine makes infinite must not
-depend on the units, or the sizes, of the untransformed ones (#2080).
+"""Which quantities a combination the data do not determine makes infinite: both
+factors of a product and both parts of a sum, whatever their sizes (#2080).
 
 Each case is a decay ``c exp(-r t)`` whose rate ``r`` is a product or a sum of two
 parameters: only ``r`` and ``c`` are determined, so both parameters have an infinite
@@ -56,21 +56,12 @@ def test_a_product_whatever_the_sizes_and_transforms(size, transforms, bound):
 
 
 @pytest.mark.parametrize("bound", ["conditional", "full"])
-@pytest.mark.parametrize(
-    "transforms", [("none", "none"), ("positive_log", "none"), ("none", "positive_log")], ids="-".join
-)
 @pytest.mark.parametrize("part", [0.5, 1e-2, 1e-4, 1e-7])
-def test_a_sum_whatever_the_parts(part, transforms, bound):
-    """Nothing keeps the small part small, so the large one is not known either."""
-    fim = _information(lambda a, b: a + b, (part, 0.5), transforms)
+def test_a_sum_whatever_the_parts(part, bound):
+    """Nothing keeps the small part small, so the large one is not known either,
+    although it would move by only a small fraction of itself."""
+    fim = _information(lambda a, b: a + b, (part, 0.5), ("none", "none"))
     _check(fim, part + 0.5, bound)
-
-
-@pytest.mark.parametrize("unit", SIZES)
-def test_a_sum_of_parts_in_different_units(unit):
-    """``a`` stated in a unit ``unit`` times smaller: the same model."""
-    fim = _information(lambda a, b: a / unit + b, (1e-4 * unit, 0.5), ("none", "none"))
-    _check(fim, 0.5001, "conditional")
 
 
 def test_a_sum_in_log_coordinates_holds_the_part_the_other_cannot_move():

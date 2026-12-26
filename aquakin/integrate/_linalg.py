@@ -129,25 +129,20 @@ def _coordinate_sizes(values, s) -> np.ndarray:
 def _null_loadings(s, V, loading_tol: float, values=None):
     """The null directions and which quantities are involved in each.
 
-    A loading compares how far a direction moves one quantity with how far it
-    moves another, so it means something only between pure numbers. With
-    ``values`` (:func:`_null_inverse`) the coordinates are the fitted ones over
-    their sizes, and a quantity counts as involved in two cases:
+    With ``values`` (:func:`_null_inverse`) a quantity counts as involved in a
+    direction it loads on by more than ``loading_tol`` in either of two readings:
 
-    - it loads on the direction there. Seen only as ``k X``, a ``k`` of 1e-3 and
-      an ``X`` of 100 move by the same fraction;
-    - it loads on the direction on the unit-diagonal axes, where a loading is its
-      share of what the data see, and so does an untransformed quantity. Seen
-      only as ``k1 + k2``, a ``k2`` of 1 moves by 1e-4 of itself while a ``k1`` of
-      1e-4 doubles, yet nothing keeps ``k1`` near 1e-4. Where every quantity
-      that moves is fitted in log coordinates only the first case counts: such
-      a ``k2`` holds unless ``k1`` changes by orders of magnitude.
+    - relative to the quantities' sizes (:func:`_coordinate_sizes`). Seen only
+      as ``k X``, a ``k`` of 1e-3 and an ``X`` of 100 move by the same fraction,
+      though ``X`` moves 1e5 times as far;
+    - in the fitted coordinates as they are. Seen only as ``k1 + k2``, a ``k1``
+      of 1e-4 and a ``k2`` of 1 move equally far, though ``k2`` moves by 1e-4 of
+      itself.
 
     Parameters
     ----------
     s : np.ndarray, shape (n,)
-        :func:`_unit_diagonal_scale` of the matrix, in the coordinates the
-        directions are wanted in.
+        :func:`_unit_diagonal_scale` of the matrix.
     V : np.ndarray, shape (n, m)
         Null eigenvectors of the unit-diagonal matrix, as columns.
     loading_tol : float
@@ -158,17 +153,13 @@ def _null_loadings(s, V, loading_tol: float, values=None):
     Returns
     -------
     U : np.ndarray, shape (n, m)
-        The directions in the coordinates of ``s``.
+        The directions in the fitted coordinates over their sizes.
     involved : np.ndarray of bool, shape (n, m)
         Which quantities are involved in each.
     """
-    U = _directions_in_parameter_coordinates(s, V)
-    involved = np.abs(U) > loading_tol
-    if values is not None:
-        untransformed = ~np.isnan(np.asarray(values, dtype=float))
-        moves = np.abs(V) > loading_tol
-        involved |= moves & (moves & untransformed[:, None]).any(axis=0)
-    return U, involved
+    as_fitted = _directions_in_parameter_coordinates(s, V)
+    U = _directions_in_parameter_coordinates(s / _coordinate_sizes(values, s), V)
+    return U, (np.abs(U) > loading_tol) | (np.abs(as_fitted) > loading_tol)
 
 
 def _null_inverse(
@@ -219,9 +210,10 @@ def _null_inverse(
     s, w, V = _scaled_eigh(F)
     null = _null_directions(w)
     # Without a null direction nothing below depends on the coordinates.
+    U, loads = _null_loadings(s, V[:, null], loading_tol, values)
+    # Without a null direction nothing below depends on the coordinates.
     size = _coordinate_sizes(values if null.any() else None, s)
     F, s = F * np.outer(size, size), s / size
-    U, loads = _null_loadings(s, V[:, null], loading_tol, values)
     involved = loads.any(axis=1)
     if null.all():
         return np.zeros((n, n)), np.full(n, np.inf), w

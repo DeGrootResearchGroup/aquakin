@@ -315,10 +315,10 @@ def identifiability(
         Smallest loading on an exactly non-identifiable direction (eigenvalue
         of the unit-diagonal information at or below 1e-10 of the largest,
         the direction mapped back to the matrix's coordinates) that counts as
-        involvement. An untransformed quantity's loading is taken relative to its
-        value, and a direction that moves one is also read on the unit-diagonal
-        axes, so that the answer does not depend on its unit (a bare matrix without ``values`` is read as it
-        is). Such a
+        involvement. An untransformed quantity's loading is read both as it is
+        and relative to its value, and the larger counts, so that a product of
+        a small and a large one involves both (a bare matrix without
+        ``values`` is read as it is). Such a
         direction's eigenvector is only determined to about the accuracy of the
         sensitivities, so a quantity the design does determine can show a tiny
         spurious loading on it. Quantities with larger loadings get an infinite
@@ -425,8 +425,7 @@ def identifiability(
     else:
         cov, _sd, _w = _null_inverse(finite, loading_tol=null_loading_tol, values=untransformed)
         Vn = V[:, _null_directions(w)]
-        size = _coordinate_sizes(untransformed, scale)
-        null = scale, Vn, _null_loadings(scale / size, Vn, null_loading_tol, untransformed)[1]
+        null = scale, Vn, _null_loadings(scale, Vn, null_loading_tol, untransformed)[1]
     correlation = _correlation(cov, *null)
 
     std = relative_std = None
@@ -533,7 +532,7 @@ def _jacobian_inverse(J, loading_tol, values=None):
     size = _coordinate_sizes(values if null.any() else None, s)
     J = J * size
     Vn = Vt.T[:, null]
-    U, loads = _null_loadings(s / size, Vn, loading_tol, values)
+    U, loads = _null_loadings(s, Vn, loading_tol, values)
     if null.all():
         return np.zeros((n, n)), np.full(n, np.inf), (s, Vn, loads), float("inf")
     involved = loads.any(axis=1)

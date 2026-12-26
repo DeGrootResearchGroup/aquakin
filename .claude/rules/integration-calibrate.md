@@ -167,9 +167,9 @@ convention** (`integrate/_linalg.py`) serves `_laplace_covariance`,
 `FisherInformation.covariance`, `_criterion` and `identifiability`: a direction
 whose eigenvalue **of the matrix scaled to unit diagonal** (`_scaled_eigh`; raw
 eigenvalues compare units) is at most `_NULL_RTOL` of the largest is null; a
-quantity loading on it above `null_loading_tol`, read in the fitted coordinates
-(`_directions_in_parameter_coordinates`, never on the scaled axes, which
-stretch a weakly informed parameter), gets an infinite std (calibrate warns),
+quantity loading on it above `null_loading_tol`, in the fitted coordinates or in
+them over the untransformed values (`_null_loadings`: a product needs the second,
+a sum the first; never on the scaled axes), gets an infinite std (calibrate warns),
 and `std()` raises `LinAlgError` itself (`np.linalg.inv` raises only on a zero
 pivot). Only `bound="full"` differs: it inverts the unit-column Jacobian by
 SVD, never `F` (condition squared), null at `n * eps` (`_jacobian_inverse`).
