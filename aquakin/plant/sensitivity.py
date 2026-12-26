@@ -1241,9 +1241,9 @@ class _SensitivityColumns:
         """The columns of one call, and its ``theta`` at the nominal point.
 
         Operating inputs reach the right-hand side through the ``design``
-        influent override, the path the steady-state IFT uses, so the cached
-        recycle / flow maps, which do not depend on the influent, stay exact;
-        the spec and design are the shared ``_parse_operating`` /
+        influent override, the path the steady-state IFT uses. A cached recycle
+        map can depend on the influent's flow, so the right-hand side does not
+        rely on one under an override (``RecycleResolver.rhs_with_maps``); the spec and design are the shared ``_parse_operating`` /
         :func:`operating_design`."""
         n_params = int(params_full.shape[0])
         op_meta = tuple(plant._parse_operating(operating))
