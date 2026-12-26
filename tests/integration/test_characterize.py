@@ -267,6 +267,25 @@ def test_column_map_fractionates_each_row(asm1):
     assert float(inf.C[0, si["SNO"]]) == 0.0
 
 
+def test_a_measured_file_is_split_with_the_fractions_given(asm1, tmp_path):
+    """``fractions=`` reaches the split of every row of a file: 30 % of the
+    400 and 500 g COD/m3 unbiodegradable particulate, instead of 14 %, moves
+    the difference from ``XS`` to ``XI`` and nothing else of the COD."""
+    path = tmp_path / "lab.csv"
+    path.write_text("day,flow,COD,TKN\n0,1000,400,60\n1,1200,500,70\n")
+    columns = {"t": "day", "Q": "flow", "total_cod": "COD", "tkn": "TKN"}
+    default = aquakin.read_influent_csv(path, asm1, column_map=columns)
+    given = aquakin.read_influent_csv(
+        path, asm1, column_map=columns, fractions=InfluentFractions(f_xu=0.30)
+    )
+    moved = np.asarray(given.C - default.C)
+    col = asm1.species_index
+    np.testing.assert_allclose(moved[:, col["XI"]], [0.16 * 400.0, 0.16 * 500.0], rtol=1e-9)
+    np.testing.assert_allclose(moved[:, col["XS"]], [-64.0, -80.0], rtol=1e-9)
+    for name in ("SI", "SS", "XB_H", "XP"):
+        np.testing.assert_allclose(moved[:, col[name]], 0.0, atol=1e-10)
+
+
 def test_column_map_requires_total_cod_and_tkn(asm1):
     bad = {"t": "day", "Q": "flow_m3d", "ammonia": "NH4-N"}   # aggregate, no COD/TKN
     with pytest.raises(ValueError, match="total_cod"):
