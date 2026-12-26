@@ -184,6 +184,23 @@ def test_a_tanks_steady_level_is_the_one_a_long_run_reaches(simple_model, releas
     assert float(sol.unit_state("store")[-1, -1]) == pytest.approx(level, rel=1e-6)
 
 
+def test_a_full_tanks_slopes_lead_the_steady_solve_to_its_level(simple_model):
+    """A steady solve steps past full: the level must fall faster the higher it is
+    (6 m³/d of excess feed per 0.5 m³ band), or the step back misses too. At full
+    the contents stand still, so their rows are zero, which the solve tells from a
+    drifting state; BSM2's reject tank failed on both and fell back to a long run."""
+    tank = StorageTank("store", simple_model, volume=50.0, output_flow=4.0)
+    feed = inlet_stream(simple_model, 10.0)
+
+    def slopes(level):
+        state = jnp.asarray([7.0, 0.3, level])
+        return jax.jacfwd(lambda y: tank.rhs(0.0, y, feed, None))(state)
+
+    np.testing.assert_array_equal(slopes(45.0)[:2], 0.0)
+    for level in (44.8, 45.0, 45.2, 80.0):
+        assert float(slopes(level)[2, 2]) == pytest.approx(-12.0)
+
+
 @pytest.mark.parametrize("derivative", [jax.jacrev, jax.jacfwd], ids=["reverse", "forward"])
 def test_a_tank_that_filled_has_the_right_derivatives(simple_model, derivative):
     """It holds 90 % of its volume whatever it releases, so the level's derivative

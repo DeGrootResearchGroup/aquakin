@@ -243,8 +243,12 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         full = self.full_fraction * Vmax
         # While it fills, the feed turns to the bypass over the band below full, and
         # a level above full runs down to it, so that full is where the tank settles.
-        room = jnp.where(Q_in > Q_req, jnp.clip((full - V) / band, -1.0, 1.0), 1.0)
-        storing, spilling = jnp.maximum(room, 0.0), jnp.maximum(-room, 0.0)
+        # The spill keeps growing with the excess, a slope a steady solve that stepped
+        # past full returns by. At full itself the derivatives are the spilling side's,
+        # where the contents stand still (``jnp.maximum`` would average the two sides).
+        room = jnp.where(Q_in > Q_req, jnp.minimum((full - V) / band, 1.0), 1.0)
+        storing = jnp.where(room > 0.0, room, 0.0)
+        spilling = jnp.where(room > 0.0, 0.0, -room)
         # The ramp spans the band below empty, and stays above the tank's bottom.
         cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
         Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
