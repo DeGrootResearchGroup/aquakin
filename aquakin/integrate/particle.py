@@ -42,6 +42,7 @@ from aquakin.integrate._solver import (
     solve_status,
     state_scaled_atol,
 )
+from aquakin.integrate.mineral_check import check_local
 
 
 @dataclass
@@ -189,6 +190,7 @@ class ParticleTrackReactor(GradientCheckMixin):
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="particle-track solve"
             )
+        check_local("particle-track solve", self.model, ts, ys, params, t_grid, self.track.fields)
         return TrackSolution(t=ts, C=ys, model=self.model)
 
     def _build_jitted_solve(self):

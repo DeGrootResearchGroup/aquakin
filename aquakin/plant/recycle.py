@@ -33,6 +33,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 
+from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.plant.errors import WiringError
 from aquakin.plant.flow_setpoint import influent_stream
 from aquakin.plant.streams import Stream, make_scalars
@@ -86,6 +87,7 @@ class RecycleResolver:
         resolved_flows: dict[tuple[str | None, str], jnp.ndarray],
         signals: dict | None = None,
         recycle_map: tuple | None = None,
+        influent: dict[tuple[str | None, str], Stream] | None = None,
     ) -> dict[tuple[str, str], Stream]:
         """Pre-solve the recycle back-edge concentrations exactly, as a seed.
 
@@ -128,11 +130,15 @@ class RecycleResolver:
         flows, so ``MT`` is **not** state-invariant; it is always re-probed here
         (a cheap scalar T-only sweep -- the per-species part is CSE-shared with
         ``d``), keeping the temperature exact.
+
+        ``influent`` is the influent streams of this evaluation, a ``design``'s
+        overrides applied (:meth:`_recycle_context`): the recycle belongs to the
+        feed the sweep after it uses.
         """
         keys = self.plant._recycle_keys
         if not keys:
             return {}
-        ctx = self._recycle_context(t, states, params_full, resolved_flows, signals)
+        ctx = self._recycle_context(t, states, params_full, resolved_flows, signals, influent)
         seed_net, group_lists, forward, zeroC, zeroT, forward_full = ctx
 
         dC, dT_all = forward(zeroC, zeroT)  # constant part d
@@ -323,7 +329,15 @@ class RecycleResolver:
         Qr, Cr = xr
         return Qr, Cr, seed_T
 
-    def _recycle_context(self, t, states, params_full, resolved_flows, signals):
+    def _recycle_context(
+        self,
+        t,
+        states,
+        params_full,
+        resolved_flows,
+        signals,
+        influent: dict[tuple[str | None, str], Stream] | None = None,
+    ):
         """Shared setup for the recycle affine solve.
 
         Returns ``(seed_net, group_lists, forward, zeroC, zeroT, forward_full)``:
@@ -332,7 +346,8 @@ class RecycleResolver:
         sweep closure (Q held at ``resolved_flows`` -- the affine probe), the zero
         seeds, and ``forward_full(q, c, T) -> (C, T, Q)`` (Q varying -- the
         adaptive solver's true fixed-point map). Used by the live solve and
-        :meth:`_compute_recycle_map`.
+        :meth:`_compute_recycle_map`. ``influent`` maps ``(None, name)`` to each
+        influent's stream; ``None`` reads the plant's own at ``t``.
         """
         keys = self.plant._recycle_keys
         seed_net: dict = {}
@@ -349,17 +364,16 @@ class RecycleResolver:
         # T-gate needs every inlet to have T); otherwise the whole plant is
         # T=None regardless of the nominal recycle-seed T. So resolve a T channel
         # only in that case -- a number around the loop ignites the gate.
-        # influents are InfluentSeries (their own T trajectory field), not Streams.
-        carries_T = any(s.T is not None for s in self.plant.influents.values())
-        t_seed = jnp.zeros(()) if carries_T else None
-
         # The influent streams are independent of the probe trial values, so
-        # interpolate them once rather than on every one of the ``n_edges + 1``
+        # they are read once rather than on every one of the ``n_edges + 1``
         # forward probe passes.
-        influent: dict[tuple[str | None, str], Stream] = {
-            (None, pn): influent_stream(self.plant, pn, t, params_full, None)
-            for pn in self.plant.influents
-        }
+        if influent is None:
+            influent = {
+                (None, pn): influent_stream(self.plant, pn, t, params_full, None)
+                for pn in self.plant.influents
+            }
+        carries_T = any(s.scalars.get("T") is not None for s in influent.values())
+        t_seed = jnp.zeros(()) if carries_T else None
 
         def forward(c_by_key, T_by_key):
             seeded = {
@@ -674,6 +688,11 @@ class RecycleResolver:
         of whichever is constant; a varying map is re-probed every RHS. Concrete-
         only (the comparison is data-dependent); runs once per plant. No recycle
         edges -> trivially constant.
+
+        The comparison is at one time, so it cannot see a map that moves with
+        the influent. The influent's flow sets the mixing weights of a loop of
+        stateless units, so when it varies a map is reused only if it is zero
+        for every flow (:meth:`_passes_through`).
         """
         if not self.plant._recycle_conns:
             self._recycle_map_constant = True
@@ -682,6 +701,11 @@ class RecycleResolver:
         if self.has_scheduled_setpoints():
             self._recycle_map_constant = False
             self._recycle_T_map_constant = False
+            return
+        if any(influent.flow_varies() for influent in self.plant.influents.values()):
+            through_C, through_T = self._passes_through(t, y0, params_full)
+            self._recycle_map_constant = not through_C
+            self._recycle_T_map_constant = not through_T
             return
 
         keys = self.plant._recycle_keys
@@ -729,6 +753,34 @@ class RecycleResolver:
             self._recycle_T_map_constant = True  # no T carried
         else:
             self._recycle_T_map_constant = bool(_max_dev(1) <= rtol)
+
+    def _passes_through(self, t, y0, params_full) -> tuple[bool, bool]:
+        """Whether a recycle's concentrations, and its temperature, can reach a
+        recycle again within one sweep: whether ``M``, and ``MT``, can be nonzero.
+
+        A tank breaks the loop, since its outlet is its state; a loop of
+        stateless units (a mixer and a splitter, a thickener's return) does not.
+        Read from the structure of the sweep
+        (:func:`~aquakin.core.jacobian_pattern.jacobian_pattern`), with the
+        flows, states, parameters and time as unknowns, so ``False`` holds for
+        all of them. A probe could not say that: it sees one flow at a time.
+        """
+        keys = self.plant._recycle_keys
+        states = self.plant._split_state(y0)
+        signals = self.plant._compute_signals(t, states, params_full)
+        flows = self._resolve_flows(t, params_full, states, signals=signals)
+        _, _, _, zeroC, zeroT, _ = self._recycle_context(t, states, params_full, flows, signals)
+
+        def sweep(seeds, t, y, params, flows, signals):
+            states = self.plant._split_state(y)
+            _, _, forward, _, _, _ = self._recycle_context(t, states, params, flows, signals)
+            return forward(*seeds)
+
+        pattern = jacobian_pattern(
+            sweep, (zeroC, zeroT), t, y0, params_full, {k: flows[k] for k in keys}, signals
+        ).pattern
+        n = sum(c.shape[0] for c in zeroC.values())
+        return bool(pattern[:n, :n].any()), bool(pattern[n:, n:].any())
 
     def flow_reads_signals(self) -> bool:
         """Whether any unit's flow rule reads the control-signal bus
@@ -930,8 +982,18 @@ class RecycleResolver:
         plant = self.plant
 
         def rhs(t, y, params, design=None):
+            # The recycle map is the plant's own influent's, and in a loop of
+            # stateless units it moves with the influent's flow. The adaptive
+            # refinement starts from it and carries the derivative; the fixed
+            # passes do not, so they get the map of the overridden influent.
+            reused = design is None or plant.recycle_tol is not None
             return plant._rhs(
-                t, y, params, design=design, recycle_map=recycle_map, flow_map=flow_map
+                t,
+                y,
+                params,
+                design=design,
+                recycle_map=recycle_map if reused else None,
+                flow_map=flow_map,
             )
 
         return rhs

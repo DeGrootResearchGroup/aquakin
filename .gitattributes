@@ -2,3 +2,5 @@
 installers/*.bat text eol=crlf
 # The snapshots and results are recorded by sha256: keep every byte.
 tests/fixtures/frozen_studies_0_6_0/** -text
+# The result files' sha256 are recorded in each run.yaml: keep every byte.
+tests/fixtures/studies_0_6_0/** -text

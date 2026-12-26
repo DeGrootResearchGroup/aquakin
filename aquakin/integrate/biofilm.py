@@ -90,6 +90,7 @@ from aquakin.integrate.forward_sensitivity import (
     SensitivityConfig,
     sensitivity_request,
 )
+from aquakin.integrate.mineral_check import check_profile
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
 
 
@@ -635,6 +636,34 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             raise ValueError(f"params has shape {params.shape}, expected ({self.model.n_params},)")
         return params
 
+    def _place_names(self) -> list[str]:
+        """The compartments, bulk first, as a message names them."""
+        return ["the bulk liquid", *(f"biofilm layer {k + 1}" for k in range(self.n_layers))]
+
+    def _check_minerals(self, what, ts, profiles, params, condition_arrays) -> None:
+        """Warn of a mineral absent from the ``profiles`` that would grow."""
+
+        def rhs(t, y, args):
+            p, fields = args
+            return self._make_rhs(fields, p)(t, y, p)
+
+        def cached(build):
+            # The probe is compiled for this reactor's geometry, as its solves are.
+            if "absent_minerals" not in self._jit_cache:
+                self._jit_cache["absent_minerals"] = build()
+            return self._jit_cache["absent_minerals"]
+
+        check_profile(
+            what,
+            self.model,
+            ts,
+            profiles,
+            (params, condition_arrays),
+            rhs,
+            self._place_names(),
+            cached,
+        )
+
     def _coerce_y0(self, C0: jnp.ndarray) -> jnp.ndarray:
         """Validate and broadcast the initial state to ``(n_layers+1, n_species)``.
 
@@ -733,6 +762,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="biofilm reactor solve"
             )
+        self._check_minerals("biofilm reactor solve", ts, ys, params, condition_arrays)
         # ys: (n_t, n_comp, n_species). Bulk is compartment 0.
         if _time_factor != 1.0:
             ts = ts / _time_factor  # native -> requested unit
@@ -1056,15 +1086,10 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         )
         warn_past_store_limits(
             "biofilm steady state",
-            [
-                (
-                    "the bulk liquid" if k == 0 else f"biofilm layer {k}",
-                    self.model,
-                    y_star[k],
-                    params,
-                )
-                for k in range(n_comp)
-            ],
+            [(where, self.model, y_star[k], params) for k, where in enumerate(self._place_names())],
+        )
+        self._check_minerals(
+            "biofilm steady state", [jnp.inf], y_star[None], params, condition_arrays
         )
         return BiofilmSolution(
             t=jnp.asarray([jnp.inf]),

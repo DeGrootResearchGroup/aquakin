@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 import aquakin
+from aquakin.core.introspect import published_values
 from aquakin.core.lexer import tokenize
 from aquakin.core.parser import ParseError, parse_rate_expression
 from aquakin.plant import Plant
@@ -1229,3 +1230,102 @@ def test_each_translator_names_the_species_of_the_models_it_joins():
     assert set(ASM1toADM1.SOURCE_SPECIES) == set(asm1) and set(ASM1toADM1.TARGET_SPECIES) < set(adm1)
     assert ADM1toASM1.SOURCE_SPECIES == ASM1toADM1.TARGET_SPECIES
     assert ADM1toASM1.TARGET_SPECIES == ASM1toADM1.SOURCE_SPECIES
+
+
+# ---------------------------------------------------------------------------
+# Published parameter sets, for the editor's model panel
+# ---------------------------------------------------------------------------
+
+
+def test_a_document_lists_the_sets_of_its_model_and_of_the_shipped_model_it_extends(tmp_path):
+    shipped = model_document("asm3")["parameter_sets"]
+    assert [s["name"] for s in shipped] == [s.name for s in aquakin.parameter_sets("asm3")]
+    assert shipped[0]["temperature"] == "at 20 degC"
+    child = tmp_path / "mine.yaml"
+    child.write_text("model: {name: mine, extends: asm3}\n")
+    assert model_document("mine", child)["parameter_sets"] == shipped
+    own = tmp_path / "own.yaml"
+    own.write_bytes((Path(__file__).parents[1] / "fixtures" / "simple_model.yaml").read_bytes())
+    assert model_document("own", own)["parameter_sets"] == []
+
+
+def test_the_worker_describes_a_set_as_the_model_loaded_with_it(tmp_path):
+    child = tmp_path / "mine.yaml"
+    child.write_text(
+        "model: {name: mine, extends: asm3}\n"
+        "reactions:\n  - {name: Hydrolysis, rate: 'kH * [XS]'}\n"
+    )
+    request = {"command": "parameter_set", "model": "asm3"}
+    replies = serve_lines(
+        {"id": 1, **request, "parameter_set": "koch_2000"},
+        {"id": 2, **request, "parameter_set": "koch"},
+        {"id": 3, **request, "path": str(child), "parameter_set": "koch_2000"},
+    )
+    info = replies[0]["result"]
+    assert info["model"] == "asm3" and info["covers"] == "partial"
+    assert info["values"]["kH"] == "9 [koch_2000, at 20 degC, theta from koch_2000]"
+    assert info["values"]["KSTO"] == "0.1 [koch_2000, at 20 degC, not temperature-corrected]"
+    assert info["values"]["KALK"].endswith("(0.1 mol/m3)")
+    assert not replies[1]["ok"] and "no parameter set 'koch'" in replies[1]["error"]
+    changed = replies[2]["result"]
+    assert info["cautions"] == [] and len(changed["cautions"]) == 1
+    assert "changes a rate that uses kH" in changed["cautions"][0]
+
+
+def test_a_model_loaded_without_a_set_has_no_published_values():
+    assert published_values(aquakin.load_model("asm3")) == {}
+
+
+# ---------------------------------------------------------------------------
+# An edited value the flowsheet has its own value for
+# ---------------------------------------------------------------------------
+
+
+def _plant_value(path, name):
+    """The value the plant of ``path`` runs ``name`` with, by default."""
+    plant = Plant.from_spec(path)
+    return float(plant.default_parameters()[plant.parameter_index(name)])
+
+
+def test_an_edited_value_is_the_one_the_plant_runs(bsm1_project):
+    """BSM1's flowsheet has its own muA; an edit of the model's muA replaces it,
+    and the flowsheet's other values stay (#1904)."""
+    spec = load_spec_file(bsm1_project)
+    own = dict(spec["models"]["asm1"]["parameters"])
+    assert own["muA"] == 0.5
+    out = save_model_edits(
+        spec, bsm1_project, model="asm1", name="mine",
+        edits={"parameters": {"muA": {"value": " 0.40"}, "KNH_A": {"description": "half saturation"}}},
+    )
+    assert out["warning"] is None
+    assert spec["models"]["asm1"]["parameters"] == own  # the caller's spec is left alone
+    saved = yaml.safe_load(bsm1_project.read_text())["models"]["mine"]["parameters"]
+    assert saved == {**own, "muA": 0.4}
+    assert _plant_value(bsm1_project, "mine.muA") == 0.4
+    assert _plant_value(bsm1_project, "mine.KNH_A") == own["KNH_A"]
+
+
+def test_an_edited_value_of_a_reactions_own_parameter_is_the_one_the_plant_runs(decay_project):
+    spec = load_spec_file(decay_project)
+    spec["models"]["simple_decay"]["parameters"] = {"A_to_B.k": 0.3}
+    save_model_edits(
+        spec, decay_project, model="simple_decay",
+        edits={"reactions": {"A_to_B": {"parameters": {"k": {"value": "0.2"}}}}},
+    )
+    assert _plant_value(decay_project, "simple_decay.A_to_B.k") == 0.2
+
+
+def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_project):
+    """The flowsheet's own values go on top of a set's, so an edit of one takes
+    effect; an edit of a value only the set gives does not, and that is said."""
+    spec = load_spec_file(bsm1_project)
+    ref = spec["models"]["asm1"]
+    ref["parameter_set"], ref["sha256"] = "bsm", None
+    del ref["parameters"]["muH"]
+    out = save_model_edits(
+        spec, bsm1_project, model="asm1", name="mine",
+        edits={"parameters": {"muA": {"value": "0.4"}, "muH": {"value": "5"}}},
+    )
+    assert _plant_value(bsm1_project, "mine.muA") == 0.4
+    assert "gives muH its own value" in out["warning"]
+    assert _plant_value(bsm1_project, "mine.muH") == 4.0

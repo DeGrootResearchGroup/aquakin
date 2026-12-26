@@ -41,6 +41,7 @@ from aquakin.integrate.forward_sensitivity import (
     prepare_sensitivity,
     sensitivity_request,
 )
+from aquakin.integrate.mineral_check import check_local
 
 
 @dataclass
@@ -207,6 +208,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
             ts, ys = check_solve_result(
                 result, (ts, ys), max_steps=self.max_steps, what="plug-flow reactor solve"
             )
+        check_local(
+            "plug-flow reactor solve", self.model, ts, ys, params, self._x_grid, fields, axis="x"
+        )
         return PFRSolution(x=ts, C=ys, model=self.model)
 
     def solve_sensitivity(

@@ -400,5 +400,6 @@ def calibrate(
         cfg.stable_adjoint_max_steps,
         cfg.stable_adjoint_low_memory,
         fitted_reactor=reactor,
+        time_unit=time_unit,
     )
     return _run_fit(problem, fm, cfg, optimizer, point.ic_start, progress)

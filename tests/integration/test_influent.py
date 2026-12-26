@@ -1,6 +1,9 @@
 """Tests for influent CSV / text parsing."""
 
+import re
+
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from aquakin.plant.influent import (
@@ -520,8 +523,6 @@ def _comma_decimal(text: str) -> str:
 def test_an_influent_saved_with_decimal_commas_reads_as_the_same_feed(asm1, tmp_path):
     """The positional reader, the headered table and a column map each read the
     ``;``-separated, decimal-comma form to exactly the standard form's values."""
-    import numpy as np
-
     from aquakin.plant.influent import read_influent_table, write_influent_table
 
     text = _csv_text(asm1).replace("0.25", "0.125")  # a fractional time
@@ -557,8 +558,6 @@ def test_a_steady_state_read_outside_the_record_warns_at_its_time(simple_model):
     time it is read at; following the advice (a time inside the record) is
     silent and gives the closed-form steady state of the feed read there."""
     import warnings
-
-    import numpy as np
 
     from aquakin.plant import InfluentRangeWarning
 
@@ -610,8 +609,6 @@ def test_read_influent_csv_reads_back_write_influent_table(asm1, tmp_path, decim
     ``read_influent_csv`` gives back exactly the written ``t``, ``Q``, ``T`` and
     concentrations: the header names the columns, not the BSM1 position order.
     The ``;``-separated, decimal-comma form a spreadsheet saves reads the same."""
-    import numpy as np
-
     from aquakin.plant.influent import write_influent_table
 
     feed = _distinct_feed(asm1)
@@ -626,8 +623,6 @@ def test_read_influent_csv_reads_back_write_influent_table(asm1, tmp_path, decim
 def test_read_influent_csv_maps_a_model_header_in_any_order(asm1, tmp_path):
     """A whitespace-separated file whose header names ``Q``, the species in
     reverse and ``t`` last is read by those names."""
-    import numpy as np
-
     names = ["Q", *reversed(asm1.species), "t"]
     values = {"Q": 500.0, "t": 2.0, **{sp: 1.0 + i for i, sp in enumerate(asm1.species)}}
     path = tmp_path / "inf.txt"
@@ -642,8 +637,6 @@ def test_read_influent_csv_reads_headerless_and_foreign_header_files_by_position
     """With no header, or a header of names that are not the model's, the
     columns are read by position in the BSM1 order (``t``, the species, ``Q``
     last), as before."""
-    import numpy as np
-
     from aquakin.plant.influent import _BSM1_COLUMN_ORDER
 
     row = ",".join(str(float(i)) for i in range(len(_BSM1_COLUMN_ORDER)))
@@ -683,8 +676,6 @@ def _mixed_header_table(asm1, tmp_path):
 
 
 def _same_feed(series, feed):
-    import numpy as np
-
     for field in ("t", "Q", "C"):
         np.testing.assert_array_equal(getattr(series, field), getattr(feed, field))
 
@@ -713,8 +704,6 @@ def test_a_header_of_species_without_t_or_q_is_refused(asm1, tmp_path, missing):
     ``Q`` the temperature used to be read as the flow (and without ``t`` the
     flow as the time). The missing column is named; adding it, or giving a
     ``column_order`` for a header that is wrong, reads the feed as written."""
-    import numpy as np
-
     from aquakin.plant.influent import write_influent_table
 
     feed = _distinct_feed(asm1)
@@ -838,8 +827,6 @@ def test_the_bsm_files_load_for_a_model_with_some_of_their_species(asm1):
     values."""
     import types
 
-    import numpy as np
-
     kept = ["SS", "SNH"]
     small = types.SimpleNamespace(
         name="small",
@@ -872,8 +859,6 @@ def test_a_stream_written_by_to_csv_reads_back_by_name(asm1, tmp_path):
     column with its unit, ``SI [g_COD/m3]``) reads back column for column
     (issue #1641). The header used to fall back to the BSM1 order, which also
     has 15 columns, so Q read as the SALK column and SI as the flow."""
-    import numpy as np
-
     stream = _distinct_stream(asm1)
     path = tmp_path / "stream.csv"
     stream.to_csv(path)
@@ -887,8 +872,6 @@ def test_a_stream_csv_in_other_units_is_converted_from_its_header(asm1, tmp_path
     in: a stream on an hourly clock, with ``SI`` in kg_COD/m3, reads back on
     the model's daily clock (``t / 24``, the flow, unlabelled, in m3/h, so
     ``Q * 24``) and with ``SI`` in g_COD/m3 (``* 1000``)."""
-    import numpy as np
-
     stream = _distinct_stream(asm1, time_unit="h")
     path = tmp_path / "stream.csv"
     stream.to_csv(path, units={"SI": "kg_COD/m3"})
@@ -903,8 +886,6 @@ def test_units_that_contradict_a_csv_header_are_refused(asm1, tmp_path):
     """``units`` that give a column another unit than the file's header
     states are refused rather than one silently winning; the same unit, or
     one for a column the header leaves bare, is accepted."""
-    import numpy as np
-
     path = tmp_path / "stream.csv"
     _distinct_stream(asm1).to_csv(path, units={"SI": "kg_COD/m3"})
     with pytest.raises(ValueError, match=r"states SI in 'kg_COD/m3' in its header, but units"):
@@ -929,8 +910,6 @@ def test_column_map_keeps_a_blank_column_in_place(asm1, tmp_path, blank):
     """An unmapped column left blank (or holding text) does not shift the
     columns after it: the feed equals the one read from the file without it,
     and the ammonia column gives SNH = 25 exactly."""
-    import numpy as np
-
     plain = tmp_path / "plain.csv"
     plain.write_text("time,flow,COD,TKN,NH4\n0,100,300,40,25\n1,100,300,40,25\n")
     path = tmp_path / "blank.csv"
@@ -966,3 +945,137 @@ def test_tokenize_keeps_blank_fields():
     assert _tokenize("0,100,,300", None) == ["0", "100", "", "300"]
     assert _tokenize("0;;1", ";") == ["0", "", "1"]
     assert _tokenize("0  1   2", " ") == ["0", "1", "2"]
+
+
+#: Each column of a feed in units other than asm1's, and what it holds there.
+_KG_FEED = {"t": ("h", [0.0, 24.0]), "Q": ("m3/h", [750.0, 800.0]), "T": ("degC", [12.0, 13.0]),
+            "SNH": ("kg_N/m3", [0.030, 0.032])}
+
+
+def _kg_csv(model, names, stated=True, extra=()):
+    """The feed :data:`_KG_FEED` (species it does not name at 0.007 of the
+    model's unit) under the header names ``names``, and the column roles."""
+    roles = ["t", "Q", "T", *model.species]
+    cells = {r: _KG_FEED.get(r, (None, [0.007, 0.007])) for r in roles}
+    heads = [names.get(r, r) + (f" [{cells[r][0]}]" if stated and cells[r][0] else "") for r in roles]
+    rows = [[cells[r][1][k] for r in roles] + [9.0] * len(extra) for k in (0, 1)]
+    text = "\n".join(",".join(map(str, row)) for row in ([*heads, *extra], *rows)) + "\n"
+    return text, [*roles, *extra], dict(zip(roles, heads, strict=True))
+
+
+def _assert_kg_feed(series, model):
+    np.testing.assert_allclose(series.t, [0.0, 1.0], rtol=1e-14)
+    np.testing.assert_allclose(series.Q, [18000.0, 19200.0], rtol=1e-14)
+    np.testing.assert_allclose(series.T, [285.15, 286.15], rtol=1e-14)
+    np.testing.assert_allclose(series.C[:, model.species_index["SNH"]], [30.0, 32.0], rtol=1e-14)
+    np.testing.assert_allclose(series.C[:, model.species_index["SS"]], 0.007, rtol=1e-14)
+
+
+@pytest.mark.parametrize("names, extra", [({"t": "time"}, ()), ({}, ("pH",)), ({}, ())])
+def test_a_headers_units_are_read_whichever_way_its_columns_are_named(asm1, tmp_path, names, extra):
+    """A header may state units and still need ``column_order=`` or
+    ``column_map=`` (it says ``time``, or has a pH column). The units were then
+    dropped: 1 d read as 24 d, 18000 m3/d as 750 and 30 g_N/m3 as 0.030."""
+    text, order, heads = _kg_csv(asm1, names, extra=extra)
+    path = tmp_path / "feed.csv"
+    path.write_text(text)
+    _assert_kg_feed(read_influent_csv(path, asm1, column_order=order), asm1)
+    _assert_kg_feed(read_influent_csv(path, asm1, column_map=heads), asm1)
+    # A flow stating no unit is per the time unit stated beside it.
+    path.write_text(text.replace("Q [m3/h]", "Q"))
+    _assert_kg_feed(read_influent_csv(path, asm1, column_order=order), asm1)
+
+
+def test_the_units_of_a_header_in_the_standard_order_are_read(asm1, tmp_path):
+    """A header with none of the model's species is read in the BSM1 order; its
+    units are those of the columns at those places."""
+    path = tmp_path / "feed.csv"
+    heads = ["time [h]", *(f"c{i}" for i in range(13)), "flow [m3/h]"]
+    path.write_text(",".join(heads) + "\n" + ",".join(["24", *["1"] * 13, "750"]) + "\n")
+    series = read_influent_csv(path, asm1)
+    assert float(series.t[0]) == pytest.approx(1.0) and float(series.Q[0]) == pytest.approx(18000.0)
+
+
+def test_units_given_beside_a_named_header_agree_with_it_or_are_refused(asm1, tmp_path):
+    """``units=`` may repeat what the header states, in any spelling, and wins
+    where the header's unit cannot be read; a contradiction is refused."""
+    text, order, heads = _kg_csv(asm1, {"t": "time"})
+    path = tmp_path / "feed.csv"
+    path.write_text(text)
+    same = {"Q": "m^3/h", "T": "°C", "SNH": "g_N/L"}
+    _assert_kg_feed(read_influent_csv(path, asm1, column_order=order, units=same), asm1)
+    for named in ({"column_order": order}, {"column_map": heads}):
+        with pytest.raises(ValueError, match=r"states Q in 'm3/h' in its header, but units"):
+            read_influent_csv(path, asm1, units={"Q": "m3/d"}, **named)
+    path.write_text(text.replace("m3/h", "cubic metres an hour"))
+    given = read_influent_csv(path, asm1, column_order=order, units={"Q": "m3/h"})
+    _assert_kg_feed(given, asm1)
+    with pytest.raises(ValueError, match="'cubic metres an hour' of the column 'Q "):
+        read_influent_csv(path, asm1, column_order=order)
+
+
+@pytest.mark.parametrize("column, header, wrong, given, right", [
+    ("Q", "Q [MLD]", 18.0, {"Q": "ML/d"}, 18000.0),
+    ("SNH", "NH4 [mg NH4/L]", 30.0, None, None),
+])
+def test_a_named_column_in_a_unit_that_cannot_be_read_is_refused(
+    asm1, tmp_path, column, header, wrong, given, right
+):
+    """It was read as the model's unit: 18 ML/d as 18 m3/d, a thousand times too
+    small, and 30 mg NH4/L as 30 mg N/L, 29 % too high. ``units=`` names the unit;
+    another quantity has to be converted."""
+    order = ["t", "Q", *asm1.species]
+    heads = [header if r == column else "time" if r == "t" else r for r in order]
+    row = [wrong if r == column else 1.0 for r in order]
+    path = tmp_path / "feed.csv"
+    path.write_text("\n".join(",".join(map(str, x)) for x in (heads, row, [2.0, *row[1:]])) + "\n")
+    for named in ({"column_order": order}, {"column_map": dict(zip(order, heads, strict=True))}):
+        with pytest.raises(ValueError, match=re.escape(f"of the column {header!r}")):
+            read_influent_csv(path, asm1, **named)
+        if given:
+            assert float(read_influent_csv(path, asm1, units=given, **named).Q[0]) == right
+    # Also where the header names every column itself.
+    if column == "Q":
+        path.write_text(path.read_text().replace("time,", "t,", 1))
+        with pytest.raises(ValueError, match=re.escape(f"of the column {header!r}")):
+            read_influent_csv(path, asm1)
+        assert float(read_influent_csv(path, asm1, units=given).Q[0]) == right
+
+
+def test_a_unit_that_cannot_be_read_is_refused_in_the_standard_order_too(asm1, tmp_path):
+    """A header naming none of the model's species is read in the BSM1 order; its
+    ``flow [MLD]`` was read as m3/d. ``units=`` settles it."""
+    path = tmp_path / "feed.csv"
+    heads = ["time", *(f"c{i}" for i in range(13)), "flow [MLD]"]
+    row = ",".join(["1"] * 14 + ["18"])
+    path.write_text(",".join(heads) + f"\n{row}\n")
+    message = re.escape("'MLD' of the column 'flow [MLD]'") + ".*" + re.escape("units={'Q': 'm3/d'}")
+    with pytest.raises(ValueError, match=message):
+        read_influent_csv(path, asm1)
+    assert float(read_influent_csv(path, asm1, units={"Q": "ML/d"}).Q[0]) == 18000.0
+    assert float(read_influent_csv(path, asm1, units={"Q": "m3/d"}).Q[0]) == 18.0
+
+
+def test_a_title_line_states_no_unit(asm1, tmp_path):
+    """A first line with another number of columns than the data heads none of
+    them, so what looks like a unit in it is not one."""
+    path = tmp_path / "feed.csv"
+    row = ",".join(["1"] * 14 + ["750"])
+    for title in ("Dry weather [14 days]", "Plant A [MLD],dry weather [?]"):
+        path.write_text(f"{title}\n{row}\n")
+        assert float(read_influent_csv(path, asm1).Q[0]) == 750.0
+
+
+def test_a_title_padded_to_the_width_of_the_data_states_no_unit(asm1, tmp_path):
+    """A spreadsheet pads a title line with empty cells: text in one cell alone is
+    a title. Two named cells are a header, and one that reads as a unit is one."""
+    path = tmp_path / "feed.csv"
+    row = ",".join(["24"] * 14 + ["750"])
+    path.write_text("Dry weather [IWA]" + "," * 14 + f"\n{row}\n")
+    feed = read_influent_csv(path, asm1)
+    assert float(feed.t[0]) == 24.0 and float(feed.Q[0]) == 750.0
+    path.write_text("Dry weather [IWA]" + "," * 14 + f"flow\n{row}\n")
+    with pytest.raises(ValueError, match=re.escape("'IWA' of the column 'Dry weather [IWA]'")):
+        read_influent_csv(path, asm1)
+    path.write_text("time [h]" + "," * 14 + f"\n{row}\n")
+    assert float(read_influent_csv(path, asm1).t[0]) == pytest.approx(1.0)

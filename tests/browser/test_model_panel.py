@@ -169,3 +169,45 @@ def test_species_are_added_and_removed_and_apply_reports_what_the_flowsheet_lose
         "study 'dry_weather': its file dry_weather.csv names XND"
     )
     expect(dialog.get_by_role("button", name="Save new model")).to_be_disabled()
+
+
+def test_a_published_parameter_set_is_chosen_and_its_values_taken(page):
+    page.get_by_role("tab", name="Model").click()
+    choice = page.locator(".ak-parameter-set")
+    choice.locator(".v-select").click()
+    page.get_by_role("option", name=re.compile("petersen_2002_zele")).click()
+    expect(choice.locator(".ak-parameter-set-info")).to_contain_text("Petersen et al. (2002)")
+    muH = page.locator(".ak-parameter").filter(has_text=re.compile(r"^\s*muH")).first
+    expect(muH.locator(".ak-set-value")).to_contain_text("[petersen_2002_zele, at ")
+
+    # The BSM1 project gives its own values, which go on top of a set's.
+    replaced = choice.locator(".ak-parameter-set-replaced")
+    expect(replaced).to_contain_text("The flowsheet has its own values for")
+    replaced.get_by_role("button", name="Use the set's values").click()
+    expect(replaced).to_be_hidden()
+
+    page.get_by_role("tab", name="Spec").click()
+    expect(page.locator("#app pre")).to_contain_text("parameter_set: petersen_2002_zele")
+
+
+def test_a_value_the_flowsheet_replaces_is_shown_and_an_edit_of_it_takes_effect(page, tmp_path):
+    """The field holds asm1's muA (0.8) and the BSM1 flowsheet runs 0.5: the
+    page says so, and a value typed in the field is the one saved for both."""
+    page.get_by_role("tab", name="Model").click()
+    notes = page.locator(".ak-own-value")
+    expect(notes).to_have_count(19)
+    row = page.locator(".ak-parameter").filter(has=page.get_by_text("muA", exact=True))
+    expect(row.locator(".ak-own-value")).to_contain_text("The plant uses 0.5, the flowsheet's own")
+    row.get_by_label("value").fill("0.4")
+    row.get_by_label("value").press("Tab")
+    page.get_by_role("button", name="Apply", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Save new model").click()
+    expect(dialog).to_be_hidden()
+    expect(row.locator(".ak-own-value")).to_contain_text("The plant uses 0.4")
+    spec = yaml.safe_load((tmp_path / "bsm1" / "flowsheet.yaml").read_text())
+    assert spec["models"]["asm1_bsm1"]["parameters"]["muA"] == 0.4
+
+    row.get_by_role("button", name="Drop it").click()
+    expect(row.locator(".ak-own-value")).to_have_count(0)
+    expect(notes).to_have_count(18)

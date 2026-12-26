@@ -59,6 +59,7 @@ from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
 from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
 from aquakin.plant.model_errors import _error, _load_errors
+from aquakin.plant.model_sets import available_sets, load_with_set, petersen_document
 from aquakin.plant.spec import (
     SpecError,
     _check_identifier_or_error,
@@ -75,7 +76,6 @@ from aquakin.plant.species_references import drop_references, species_references
 from aquakin.schema.inheritance import pop_inheritance_keys
 from aquakin.schema.loader import (
     load_model,
-    load_model_from_file,
     parse_model_yaml,
     resolve_extends,
     resolve_model_data,
@@ -212,8 +212,10 @@ def model_document(model: str, path=None) -> dict:
         each as text); ``elements``, the composition's elements, in the order
         the species name them (``None`` for a model without ``composition:``,
         whose species then take none); ``phases``, those a species may be
-        in; and ``matrix``, the model as a Petersen
-        matrix (:func:`_matrix`).
+        in; ``matrix``, the model as a Petersen matrix
+        (:func:`~aquakin.plant.model_sets.petersen_document`); and
+        ``parameter_sets``, the published sets it can be loaded with
+        (:func:`~aquakin.plant.model_sets.available_sets`).
     """
     import hashlib
 
@@ -251,7 +253,8 @@ def model_document(model: str, path=None) -> dict:
         "species_details": _species_details(data, context["species"]),
         "elements": context["elements"],
         "phases": list(PHASES),
-        "matrix": _matrix(_compiled(model, path)),
+        "matrix": petersen_document(_compiled(model, path)),
+        "parameter_sets": available_sets(model, path),
     }
 
 
@@ -285,34 +288,6 @@ def _elements(data: dict) -> list[str] | None:
     for e in entries:
         elements += [k for k in e.get("composition") or {} if k not in elements]
     return elements
-
-
-def _matrix(compiled) -> dict:
-    """The model's Petersen matrix as plain data for a front end.
-
-    ``species`` (``name``, ``units``) are the columns; each of ``reactions``
-    (``name``, ``rate`` as written) has one cell per species, ``text`` the
-    coefficient as written (``""`` where the reaction does not name the
-    species) and ``value`` its number at the default parameters, to four
-    significant figures (``""`` likewise).
-    """
-    m = compiled.petersen_matrix()
-    return {
-        "species": [{"name": s, "units": u} for s, u in zip(m.species, m.units, strict=True)],
-        "reactions": [
-            {
-                "name": name,
-                "rate": rate,
-                "cells": [
-                    {"text": text, "value": f"{float(value):.4g}" if text else ""}
-                    for text, value in zip(written, values, strict=True)
-                ],
-            }
-            for name, rate, written, values in zip(
-                m.reactions, m.rates, m.written, m.coefficients, strict=True
-            )
-        ],
-    }
 
 
 def _context(model: str, path) -> dict:
@@ -1169,6 +1144,9 @@ def save_model_edits(
     checked, so nothing is written unless all of it can be; the flowsheet is
     then written with :func:`~aquakin.plant.spec.write_spec` (the model's new
     sha256 recorded), and the model file is put back as it was if that fails.
+    An edited value of a parameter the flowsheet has its own value for
+    (``parameters`` on its ``models:`` entry) becomes that value too, so the
+    plant runs the edit.
 
     Every place the flowsheet names a species the edits remove, or is affected
     by one they add, is reported (:mod:`aquakin.plant.species_references`): a
@@ -1249,7 +1227,8 @@ class ModelSave:
     writes : list
         The planned writes (:func:`~aquakin.plant.spec._check_writes`'s form).
     parameters : dict or None
-        The plant's defaults for the model, which follow it to its new name.
+        The plant's defaults for the model, which follow it to its new name,
+        with the edited value of each parameter an edit gives one.
     parameter_set : str or None
         The published parameter set the flowsheet loads the model with, which
         follows it likewise: the edited model extends the one it was for.
@@ -1362,7 +1341,9 @@ def plan_model_save(
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
     pset = ref.get("parameter_set")
-    replaced = _values_a_set_replaces(model, model_path, edits, pset)
+    own = ref.get("parameters") or {}
+    values = _edited_values(edits)
+    replaced = _values_a_set_replaces(model, model_path, [n for n in values if n not in own], pset)
     if replaced:
         lost = (
             f"The flowsheet loads the model with the parameter set '{pset}', which gives "
@@ -1377,7 +1358,7 @@ def plan_model_save(
         name,
         dest,
         writes,
-        ref.get("parameters"),
+        {name: values.get(name, value) for name, value in own.items()} or None,
         pset,
         warning,
         references,
@@ -1385,16 +1366,26 @@ def plan_model_save(
     )
 
 
-def _values_a_set_replaces(model: str, path, edits: dict, pset: str | None) -> list[str]:
-    """The parameters whose edited value the published set ``pset`` replaces."""
-    edited = [name for name, fields in (edits.get("parameters") or {}).items() if "value" in fields]
+def _edited_values(edits: dict) -> dict[str, float]:
+    """The parameter values a checked edit set gives, by the parameter's name in
+    the compiled model (``reaction.name`` for a reaction's own)."""
+    blocks = {"": edits.get("parameters") or {}} | {
+        f"{name}.": (fields or {}).get("parameters") or {}
+        for name, fields in (edits.get("reactions") or {}).items()
+    }
+    return {
+        prefix + name: float(str(fields["value"]).strip())
+        for prefix, block in blocks.items()
+        for name, fields in block.items()
+        if "value" in fields
+    }
+
+
+def _values_a_set_replaces(model: str, path, edited: list[str], pset: str | None) -> list[str]:
+    """The parameters of ``edited`` whose value the published set ``pset`` replaces."""
     if pset is None or not edited:
         return []
-    loaded = (
-        load_model(model, parameter_set=pset)
-        if path is None
-        else load_model_from_file(path, parameter_set=pset)
-    )
+    loaded = load_with_set(model, path, pset)
     assert loaded.parameter_set is not None, "it was loaded with one"
     return [name for name in edited if name in loaded.parameter_set.values]
 
