@@ -398,8 +398,13 @@ split = aquakin.calibrate(
 )
 split.ic_named           # [{'Br-': ..., 'HOBr': ...}], summing to the total
 split.ic_fractions       # [{'Br-': 0.83, 'HOBr': 0.17}] (to two decimals)
-split.ic_fractions_std   # [{'Br-': 0.07, 'HOBr': 0.07}]
+split.ic_fractions_std   # [{'Br-': 0.06, 'HOBr': 0.06}]
 ```
+
+% invisible-code-block: python
+%     assert np.isclose(sum(split.ic_named[0].values()), total)
+%     assert [{k: round(float(v), 2) for k, v in d.items()} for d in split.ic_fractions + split.ic_fractions_std] == [
+%         {"Br-": 0.83, "HOBr": 0.17}, {"Br-": 0.06, "HOBr": 0.06}]
 
 The split is fitted through the log-ratios `log(c_j / c_0)` of the pools to the
 first listed one, which keep every pool positive and the sum exact; these are
