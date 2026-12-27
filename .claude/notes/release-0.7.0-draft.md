@@ -721,6 +721,9 @@ fragment that is in `main`:
 - Waiting for a click on 27 December: #1964, #2185, #2210, #2196, #2212 (the Upgrading page).
 - Being tested: #2214 (#2158, #2064),
   #2211 (#2062), #2212 (the Upgrading page).
+- Agreed by the owner on 27 December, late: #2218 refuses a negative concentration in a
+  feed (one below zero by more than 1% of the column's peak; #2035); #2219's three tests
+  for JAX 0.12.2 (no entry); #2098's warning, if cleared.
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
 - After #1966: #1980 and #2200.
@@ -979,8 +982,8 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 - Not run by MM: #2095; #2102's model that divides by a store; #2217 (UU ran it on
   `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
-- #2098: a warning is finished on `warn-unresponsive-fit`. The owner agreed on 27 December
-  to have it as a known limit.
+- #2098: the owner wants the warning in 0.7.0 if AF clears it (27 December). Then the entry
+  above changes: such a fit warns and reports `converged=False`, but still ends at its start.
 - #2198 and #2077's new default go to the next version (27 December): the loop's right
   default makes `steady_state()` wash out, and a warning for that also fires on plants that
   really wash out. #2211 holds only #2062.
