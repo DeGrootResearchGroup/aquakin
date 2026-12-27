@@ -97,9 +97,8 @@ def test_a_recycle_carries_none(asm1):
 
 def test_the_gradient_by_the_zero_seed_is_not_zero(asm1):
     """The seed's own derivative has a nonzero right-hand side, so the exact zero of
-    the state does not make it zero: more nitrifiers, less ammonia. The two routes
-    agree. Their shared value is not checked here: the clip at zero halves a rate's
-    derivative at a state of exactly 0 (#2076). The next test checks a known one."""
+    the state does not make it zero: more nitrifiers, less ammonia. Both routes give
+    the slope of the solve itself from a zero seed to a small one (#2076)."""
     plant, y0, i, _ = _tank(asm1)
     ammonia = asm1.species_index["SNH"]
 
@@ -110,8 +109,10 @@ def test_the_gradient_by_the_zero_seed_is_not_zero(asm1):
     reverse = float(jax.grad(outcome)(0.0))
     through = aquakin.DifferentiationConfig(mode="forward", method="through_solve")
     forward = float(jax.jacfwd(lambda s: outcome(s, diff=through))(0.0))
-    assert reverse < -1.0
+    slope = float(outcome(1e-5) - outcome(0.0)) / 1e-5
+    assert slope < -100.0
     assert forward == pytest.approx(reverse, rel=1e-5)
+    assert reverse == pytest.approx(slope, rel=1e-3)
 
 
 _LINEAR = """
