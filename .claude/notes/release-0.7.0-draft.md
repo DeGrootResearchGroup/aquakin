@@ -545,6 +545,12 @@ Required before the release (26 December):
 - From the owner's answers of 27 December: limits read in other units (#2046, two
   branches) and contradictory inputs refused (#2035), with negative quantities, and a
   temperature condition not named `T` where it would be ignored, refused too.
+- #2095, sludge production with the change in the solids held, and #2087, short pulses
+  of a `mod()` schedule, with a warning for switches that cannot be found. The owner
+  agreed to both on 27 December. For #2095 the cost in money counts the solids wasted
+  and the OCI counts the production. Take both off the limits below when they merge.
+- #2059, loads per day on any clock. Saved results of a plant whose clock is not days
+  need a new evaluation.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
   correction to `2052.changed.md` (after #2121).
 - A warning when a plant is solved with a model whose rates are on two clocks
@@ -598,7 +604,7 @@ merges. The first six are in 0.6.0 too.
   - Do: start the stores at a real value (1e-6 g/m3 was enough), or give a smaller
     `atol` (`rtol=1e-8, atol=1e-20` was right).
 - **#2095, the sludge production of BSM1 and BSM2 leaves out the change in the solids
-  held in the plant.** *The owner decides.*
+  held in the plant.** *To be cured in 0.7.0.*
   - Who: anyone who compares an OCI with a published one for a week that is not at
     steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
     storm, and 0.1% in dry weather. `evaluate_bsm2` gives 1.8% too much in rain and
