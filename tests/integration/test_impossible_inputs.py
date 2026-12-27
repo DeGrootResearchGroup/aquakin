@@ -116,8 +116,9 @@ def test_a_model_that_reads_no_temperature_takes_a_feed_that_has_one(tmp_path):
 
 @pytest.mark.parametrize("value", [-60.0, float("nan"), float("inf")])
 def test_an_impossible_concentration_is_refused_by_name(asm1, value):
-    with pytest.raises(ValueError, match="the concentration of SS must be finite and non-negative"):
+    with pytest.raises(ValueError, match="the concentration of SS must be finite and non-negative") as error:
         asm1.influent({**FEED, "SS": value}, Q=1000.0)
+    assert ("clip it first" in str(error.value)) == np.isfinite(value)
 
 
 def test_what_a_solve_leaves_below_zero_feeds_another_plant(asm1):
