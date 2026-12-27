@@ -7,7 +7,7 @@ import yaml
 
 import aquakin
 from aquakin.plant import CSTRUnit, InfluentSeries, Plant
-from aquakin.plant.model_edit import save_model_edits
+from aquakin.plant.model_edit import ModelEditError, save_model_edits
 from aquakin.plant.spec import (
     SpecError,
     load_spec_file,
@@ -187,6 +187,42 @@ def test_an_edit_of_a_value_the_set_does_not_give_stays_in_the_model(flowsheet):
     out = save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", edits=edits, name="mine")
     assert out["warning"] is None
     assert "parameters" not in out["spec"]["models"]["mine"]
+
+
+@pytest.mark.parametrize("value", [{}, {"value": "15"}], ids=["unit", "unit and value"])
+@pytest.mark.parametrize("own_file", [False, True], ids=["a shipped model", "the project's own"])
+def test_a_unit_the_sets_value_does_not_fit_in_is_refused(flowsheet, own_file, value):
+    """The set's value is converted to the new unit, and the bounds are not, so the
+    saved flowsheet would not load (#2200). Nothing on disk changes."""
+    model = "asm3"
+    if own_file:
+        save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", name="mine",
+                         edits={"parameters": {"fSI": {"value": "1.0e-10"}}})  # fmt: skip
+        model = "mine"
+
+    def on_disk():
+        return {p: p.read_bytes() for p in flowsheet.parent.rglob("*") if p.is_file()}
+
+    before = on_disk()
+    edits = {"parameters": {"KS": {"units": "kg_COD/m3", **value}}}
+    name = None if own_file else "mine"
+    for dry_run in (True, False):
+        with pytest.raises(ModelEditError) as refused:
+            save_model_edits(load_spec_file(flowsheet), flowsheet, model=model, name=name,
+                             edits=edits, dry_run=dry_run)  # fmt: skip
+        [error] = refused.value.errors
+        assert error["field"] == "parameters.KS"
+        assert "parameter set 'koch_2000'" in error["error"]
+        assert "KS is 0.01 kg_COD/m3" in error["error"]
+    assert on_disk() == before
+    Plant.from_spec(flowsheet)
+
+
+def test_a_unit_of_the_same_size_is_saved_beside_a_set(flowsheet):
+    edits = {"parameters": {"KS": {"units": "mg_COD/L"}}}
+    save_model_edits(load_spec_file(flowsheet), flowsheet, model="asm3", edits=edits, name="mine")
+    plant = Plant.from_spec(flowsheet)
+    assert float(plant.default_parameters()[plant.parameter_index("mine.KS")]) == 10.0
 
 
 # --- studies -------------------------------------------------------------------

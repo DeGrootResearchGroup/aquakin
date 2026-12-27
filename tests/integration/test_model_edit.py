@@ -1456,6 +1456,17 @@ def test_an_edited_value_replaces_the_flowsheets_own_over_a_parameter_set(bsm1_p
     assert _plant_value(bsm1_project, "mine.muH") == 5.0
 
 
+def test_a_unit_that_breaks_the_benchmarks_set_is_refused(bsm1_project):
+    """A new BSM1 project loads ``asm1`` with the benchmark's set: a rate per hour
+    would take its value out of the bounds, and the flowsheet would not load (#2200)."""
+    before = bsm1_project.read_bytes()
+    with pytest.raises(ModelEditError, match=r"'bsm'.*muH is 0\.1667 1/h.*outside bounds"):
+        save_model_edits(load_spec_file(bsm1_project), bsm1_project, model="asm1", name="mine",
+                         edits={"parameters": {"muH": {"units": "1/h"}}})  # fmt: skip
+    assert bsm1_project.read_bytes() == before
+    assert not (bsm1_project.parent / "models").exists()
+
+
 def test_the_matrix_at_a_flowsheets_values_is_the_one_its_plant_runs(tmp_path):
     """The worker's matrix at a flowsheet's own values, over the model's, over a
     set's, and for a model file."""

@@ -855,6 +855,19 @@ def test_editing_a_constant_the_flowsheets_set_gives_makes_it_the_flowsheets_own
     assert ed.state.model_own_values == {"muH": "5.0"}
 
 
+def test_a_unit_the_flowsheets_set_does_not_fit_is_refused_in_the_dialog(bsm1):
+    """The dialog says which value the plant could not load, and saving is refused (#2200)."""
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    next(p for p in draft["parameters"] if p["name"] == "KS")["units"] = "kg_COD/m3"
+    ed.apply_model(draft)
+    assert "parameter set 'bsm', and with it KS is 0.01 kg_COD/m3" in ed.state.model_dialog_error
+    ed.answer_model_dialog("save", "asm1_bsm1")
+    assert ed.state.model_dialog_open and "KS is 0.01" in ed.state.model_dialog_error
+    assert set(ed.doc.meta["models"]) == {"asm1"}
+
+
 # -- species -------------------------------------------------------------------
 
 

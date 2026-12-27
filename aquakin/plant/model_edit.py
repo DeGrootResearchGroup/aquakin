@@ -58,7 +58,13 @@ from aquakin.core.phases import PHASES, phase_from_name
 from aquakin.core.stoich_resolve import is_auto
 from aquakin.plant.catalog import load_model_file
 from aquakin.plant.derived_models import DerivedModel, derived_models, derived_references
-from aquakin.plant.model_errors import _compiled_text, _error, _load_errors, _solid_factors
+from aquakin.plant.model_errors import (
+    _compiled_text,
+    _error,
+    _load_errors,
+    _solid_factors,
+    parameter_set_errors,
+)
 from aquakin.plant.model_sets import available_sets, load_with_set, petersen_document
 from aquakin.plant.spec import (
     SpecError,
@@ -1212,7 +1218,8 @@ def save_model_edits(
     Raises
     ------
     ModelEditError
-        If the edits do not make a valid model.
+        If the edits do not make a valid model, or not one the flowsheet can load
+        with its parameter set.
     SpeciesReferenceError
         If a reference blocks the save (never on a dry run).
     SpecError
@@ -1337,7 +1344,10 @@ def plan_model_save(
                 f"again to edit what it holds now"
             )
         name, dest, model_path, original = model, src, src, src
+    pset = ref.get("parameter_set")
     text, errors = _edit_errors(model, model_path, edits, name, dest)
+    if not errors and pset is not None:
+        errors = parameter_set_errors(text, str(dest), dest.parent, pset)
     if errors:
         raise ModelEditError(errors)
     content = text.encode()
@@ -1365,7 +1375,6 @@ def plan_model_save(
     if original is not None and has_comments(read_yaml_text(original)):
         shown = _within(original, folder) or original
         warning = f"Comments in {shown.as_posix()} will not be kept when it is saved."
-    pset = ref.get("parameter_set")
     own = ref.get("parameters") or {}
     values = _edited_values(edits)
     given = _values_a_set_gives(model, model_path, [n for n in values if n not in own], pset)
