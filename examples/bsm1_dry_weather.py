@@ -1,16 +1,22 @@
 """BSM1 dry-weather demo.
 
 Builds the canonical BSM1 reference plant (5 ASM1 reactors + secondary
-clarifier, internal + RAS recycles), drives it with the benchmark's
-dry-weather influent, and prints the headline plant state plus simple
-metrics. End-to-end demonstration of the ``aquakin.plant`` sub-package.
+clarifier, internal + RAS recycles), settles it under the average load, drives
+it with the benchmark's 14-day dry-weather influent, and evaluates the last
+seven days, as the benchmark does. End-to-end demonstration of the
+``aquakin.plant`` sub-package.
 """
 
 import jax.numpy as jnp
 
 import aquakin
-from aquakin import effluent_averages, evaluate_bsm1
+from aquakin import evaluate_bsm1
 from aquakin.plant.bsm import build_bsm1, load_bsm1_influent
+from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
+
+# The BSM1 average dry-weather load, which the plant is settled under.
+AVERAGE_FEED = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
+                "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
 
 
 def main() -> None:
@@ -27,11 +33,20 @@ def main() -> None:
           f"{float(inf.t[-1]):.1f} days, avg Q = {float(inf.Q.mean()):.0f} m³/d")
     print()
 
-    print("Solving the 14-day record (open-loop kLa, Takács clarifier) ...")
+    settled = build_bsm1(model=model)
+    settled.add_influent("feed", model.influent(AVERAGE_FEED, Q=BSM1_Q_AVG),
+                         to="inlet_mix.fresh")
+    steady = settled.steady_state()
+
+    print("Solving the 14-day record from the steady state "
+          "(open-loop kLa, Takács clarifier) ...")
+    # The averages below are over the times saved: days 7 to 14, every 15 min as
+    # the influent is given, so that a daily cycle is averaged and not sampled.
     sol = plant.solve(
         t_span=(0.0, 14.0),
-        t_eval=jnp.linspace(0.0, 14.0, 15),
-        rtol=1e-4, atol=1e-3,
+        t_eval=jnp.linspace(7.0, 14.0, 7 * 96 + 1),
+        y0=steady.state, rtol=1e-5, atol=1e-3,
+        integrator=aquakin.IntegratorConfig(max_steps=300_000),
     )
 
     print()
@@ -48,24 +63,6 @@ def main() -> None:
     for name in ("tank1", "tank2", "tank3", "tank4", "tank5"):
         val = float(sol.C_named(name, "XB_H")[-1])
         print(f"  {name}: {val:7.1f}  {model.units_of('XB_H')}")
-
-    # Effluent metrics: reconstruct the effluent stream over the saved states
-    # (the plant integrates unit states, not the inter-unit streams). The
-    # semantic shortcut reads the right port (see plant.list_streams()); the
-    # metric kernels take the reconstructed stream directly.
-    eff = plant.effluent_stream(sol)             # == plant.stream(sol, "effluent")
-    avgs = effluent_averages(eff)
-    print()
-    print("Time-averaged effluent quality:")
-    # Real species (SNH, SNO) get their units from the model; the lumped
-    # aggregate metrics (COD/BOD/TSS/TKN) are not species, so they carry an
-    # explicit label.
-    aggregate_units = {"COD": "g_COD/m3", "BOD": "g_COD/m3",
-                       "TSS": "g_SS/m3", "TKN": "g_N/m3"}
-    for key, val in avgs.items():
-        unit = (model.units_of(key) if key in model.species_index
-                else aggregate_units[key])
-        print(f"  {key:5s} = {val:7.2f}  {unit}")
 
     # Headline BSM1 performance indices (EQI / OCI). The evaluation prints a
     # labeled, units-annotated breakdown -- each OCI term with its value, units

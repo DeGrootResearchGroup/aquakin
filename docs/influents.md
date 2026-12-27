@@ -14,7 +14,8 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
@@ -302,6 +303,11 @@ leaves too little for that, `XND` is set to zero with a warning.
 reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
+
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
 
 ```python
 from pathlib import Path

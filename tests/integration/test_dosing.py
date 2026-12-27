@@ -352,3 +352,23 @@ def test_the_outflow_differentiates_with_respect_to_a_signal_dose_in_a_loop(simp
     value, slope = jax.value_and_grad(outflow)(jnp.asarray(100.0))
     assert float(value) == pytest.approx(1100.0, rel=1e-9)
     assert float(slope) == pytest.approx(1.0, rel=1e-9)
+
+
+@pytest.mark.parametrize("SNO", [0.1, 15.0], ids=["from below", "from above"])
+def test_the_feedback_example_doses_carbon_to_its_nitrate_setpoint(asm1, SNO):
+    """The example of ``DosingUnit``'s docstring in an anoxic tank fed 20 g N/m3
+    of nitrate, more than it removes unaided: ``Kp`` is negative because carbon
+    lowers nitrate. The example left it out, and with the positive default the
+    dose stays at a limit."""
+    p = Plant("post_anoxic", time_unit="d")
+    p.add_unit(DosingUnit("carbon", Reagent.from_species(asm1, SS=4e5), setpoint=1.0,
+                          measured_species="SNO", sensor="anoxic", Kp=-0.5, Ti=0.5, flow_max=5.0))
+    p.add_unit(CSTRUnit("anoxic", asm1, 200.0, ["in"], conditions={"T": 293.15}))
+    p.add_influent("feed", InfluentSeries.constant(
+        asm1, Q=1000.0, SNO=20.0, SNH=2.0, XB_H=1000.0, XI=500.0, SALK=5.0), to="carbon.in")
+    p.connect("carbon.out", "anoxic.in")
+    start = p.initial_state().at[asm1.species_index["SNO"]].set(SNO)
+    sol = p.solve(t_span=(0.0, 6.0), t_eval=jnp.asarray([0.0, 5.0, 6.0]), y0=start)
+    np.testing.assert_allclose(sol.stream("anoxic.out").C_named("SNO")[1:], 1.0, rtol=1e-3)
+    dose = np.asarray(sol.stream("carbon.out").Q)[1:] - 1000.0
+    assert np.all((dose > 0.1) & (dose < 1.0))

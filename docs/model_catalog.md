@@ -118,15 +118,18 @@ mineral-precipitation models in **days**. `model.time_unit` reports it, and `mod
 
 ## Activated sludge (ASM family)
 
-The IWA Activated Sludge Models are the standard framework for biological
-carbon and nutrient removal in wastewater treatment. `aquakin` ships the
-reference models and several literature extensions. Concentrations are in
-`g/m³` of COD, N or P, suspended solids in g TSS/m³, and alkalinity in mol/m³
-for `asm1` (and `asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3
-models. They integrate in **days**. Each model's default concentrations are a
-typical aerated mixed liquor (an established bio-P sludge for the models with
-phosphorus-accumulating organisms), a starting point for trying the model.
-Some have [published parameter sets](parameter_sets.md) besides their defaults.
+The IWA Activated Sludge Models are the standard framework for biological carbon
+and nutrient removal in wastewater treatment. `aquakin` ships the reference
+models and several literature extensions. Concentrations are in `g/m³` of COD, N
+or P, suspended solids in g TSS/m³, and alkalinity in mol/m³ for `asm1` (and
+`asm1_ammonia_limitation`) but kmol/m³ for the ASM2d and ASM3 models. They
+integrate in **days**. Each model's default concentrations are a typical aerated
+mixed liquor (with established bio-P where it has PAOs). Some have [published
+parameter sets](parameter_sets.md) besides their defaults. As published,
+**alkalinity does not limit nitrification** in `asm1`,
+`asm1_ammonia_limitation`, `asmn_n2o`, `asm2d_tud`, `asm3_2step_n2o` and
+`asm3_2step_n2o_nhx`. If it runs out it goes negative, and the low ammonia
+cannot be trusted.
 
 `asm1`
 : Activated Sludge Model No. 1, the reference model for carbon oxidation,
@@ -189,32 +192,29 @@ Some have [published parameter sets](parameter_sets.md) besides their defaults.
   at f_max + K_f (0.36 for poly-P, 0.51 for glycogen) the term has a pole, and
   above it they run forward with no cap. A plant mixing streams from both
   sides of a pole can stop with a `StepCollapseError`; a steady state past a
-  maximum warns (`StoreLimitWarning`). Alkalinity does not limit
-  nitrification, as published, so `SHCO` can go negative while nitrification
-  continues: watch it with a low-alkalinity influent.
-  Validated against the laboratory SBR cycles Meijer (2004, Figs 6.1 and 6.3)
-  replots: Smolders et al.'s (1995a) anaerobic/aerobic cycles at sludge ages
-  of 5, 8 and 20 d, and Kuba et al.'s (1996) anaerobic/anoxic cycles at 8 and
-  14 d, each run as the reactor was operated. The anaerobic phase (PHB formed,
-  phosphate released, glycogen consumed), the anoxic PHB and glycogen, and
-  most of the aerobic PHB and the phosphate uptake match the measurements.
-  Kuba's acetate uptake matches with the lab-scale uptake rate and
-  half-saturation Meijer used for these reactors (RMS deviation 4–5 % of the
-  acetate fed); with the shipped defaults it runs ahead of the measured
-  uptake (15–29 %). Known limitations, with the shipped defaults: after the
-  phosphate is taken up, aerobic PHA consumption slows too early and ammonium
-  rises where the measured ammonium falls; anoxic phosphate uptake at 8 d stops
-  with about 30 g P/m³ left; and the nitrate is used up faster than measured.
-  A calibration check (fitting a few of the model's own rate constants within
-  literature ranges, so not a validation) shows that these misses are
-  parametric: the model matches all five cycles with in-range values.
+  maximum warns (`StoreLimitWarning`). Validated against the laboratory SBR
+  cycles Meijer (2004, Figs 6.1 and 6.3) replots: Smolders et al.'s (1995a)
+  anaerobic/aerobic cycles at sludge ages of 5, 8 and 20 d, and Kuba et al.'s
+  (1996) anaerobic/anoxic cycles at 8 and 14 d, each run as the reactor was
+  operated. The anaerobic phase (PHB formed, phosphate released, glycogen
+  consumed), the anoxic PHB and glycogen, and most of the aerobic PHB and the
+  phosphate uptake match the measurements. Kuba's acetate uptake matches with
+  the lab-scale uptake rate and half-saturation Meijer used for these reactors
+  (RMS deviation 4–5 % of the acetate fed); with the shipped defaults it runs
+  ahead of the measured uptake (15–29 %). Known limitations, with the shipped
+  defaults: after the phosphate is taken up, aerobic PHA consumption slows too
+  early and ammonium rises where the measured ammonium falls; anoxic phosphate
+  uptake at 8 d stops with about 30 g P/m³ left; and the nitrate is used up
+  faster than measured. A calibration check (fitting a few of the model's own
+  rate constants within literature ranges, so not a validation) shows that these
+  misses are parametric: the model matches all five cycles with in-range values.
   At full scale: at Hardenberg (Meijer et al. 2001) the defaults meet 2 of 9
   measured averages, the authors' calibrated constants 8; at Holten (van
-  Veldhuizen et al. 1999) it does not nitrify with either ([why](vv_asm2d_tud.md)).
-  The nitrifiers have their own phosphate affinity, `KP_A` (0.01 g P/m³, as
-  `KP_H`); with aerated phosphate below it they wash out and ammonium goes
-  unnitrified. Meijer et al. (2001) set `KP_A` to 0.001.
-  *(18 species, 22 reactions.)*
+  Veldhuizen et al. 1999) it does not nitrify with either
+  ([why](vv_asm2d_tud.md)). The nitrifiers have their own phosphate affinity,
+  `KP_A` (0.01 g P/m³, as `KP_H`); with aerated phosphate below it they wash out
+  and ammonium goes unnitrified. Meijer et al. (2001) set `KP_A` to 0.001. *(18
+  species, 22 reactions.)*
 
 `asm2d_chemp`
 : ASM2d with **saturation-index-driven** chemical phosphorus precipitation
