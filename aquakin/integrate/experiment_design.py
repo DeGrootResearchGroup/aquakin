@@ -24,8 +24,9 @@ a prior or a calibration posterior -- and averages the criterion over them
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -66,6 +67,52 @@ def _subset_indices(names, subset):
     )
 
 
+def _subset_information(F, sub, nui, rtol, xp=jnp):
+    """The information on the ``sub`` quantities with the ``nui`` ones unknown,
+    the Schur complement ``F_ss - F_sn F_nn^{-1} F_ns``, and the ``x = F_nn^{-1}
+    F_ns`` it is formed with.
+
+    A nuisance quantity the design does not see, or a combination of them it
+    does not see, says nothing about the others, so ``F_nn`` is inverted over
+    its non-null directions only (the rule of :func:`_criterion`, ``rtol``).
+    The projector ``P`` onto the null ones is added to it, scaled to unit
+    diagonal, and leaves the answer alone: with ``x = (F_nn + P)^{-1} F_ns``,
+    ``F_ns`` and so ``x`` have no component along a null direction, since the
+    information is positive semi-definite. For the same reason ``x^T dP x = 0``,
+    so the scaling and ``P`` are constants to a derivative, which avoids the
+    eigenvectors' own, undefined where eigenvalues repeat.
+
+    A quantity seen only together with the nuisances is left with the round-off
+    of the subtraction: at most ``rtol`` of its own information counts as none.
+
+    Parameters
+    ----------
+    F : array-like, shape (n, n)
+        The information.
+    sub, nui : array-like of int
+        The scored quantities and the others.
+    rtol : float
+        As in :func:`_criterion`.
+    xp : module
+        ``jax.numpy``, or ``numpy`` where no derivative is taken.
+
+    Returns
+    -------
+    information : array, shape (n_sub, n_sub)
+    x : array, shape (n_nui, n_sub)
+    """
+    Fss = F[xp.ix_(sub, sub)]
+    Fnn, Fns = F[xp.ix_(nui, nui)], F[xp.ix_(nui, sub)]
+    if not nui.shape[0]:
+        return Fss, Fns
+    s, w, V = _scaled_eigh(jax.lax.stop_gradient(Fnn) if xp is jnp else Fnn, xp=xp)
+    P = (V * _null_directions(w, rtol)) @ V.T
+    x = s[:, None] * xp.linalg.solve(Fnn * s[:, None] * s[None, :] + P, s[:, None] * Fns)
+    left = Fss - Fns.T @ x
+    some = xp.diagonal(left) > rtol * xp.diagonal(Fss)
+    return 0.5 * (left + left.T) * some[:, None] * some[None, :], x
+
+
 def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     """Natural criterion value of ``F`` (on the ``sub`` block, with ``nui`` as
     nuisance). A singular matrix gives the worst value (``-inf`` / ``+inf``, and
@@ -83,11 +130,7 @@ def _criterion(F, criterion, sub=None, nui=None, rtol=_NULL_RTOL):
     F = 0.5 * (F + F.T)
     if sub is not None:
         assert nui is not None, "sub and nui come as a pair (_subset_indices)"
-        Fss = F[jnp.ix_(sub, sub)]
-        if nui.shape[0]:
-            Fsn = F[jnp.ix_(sub, nui)]
-            Fss = Fss - Fsn @ jnp.linalg.solve(F[jnp.ix_(nui, nui)], Fsn.T)
-        F = 0.5 * (Fss + Fss.T)
+        F, _x = _subset_information(F, sub, nui, rtol)
     s, ws, _V = _scaled_eigh(F, xp=jnp)
     ok = ~jnp.any(_null_directions(ws, rtol))
     safe_s = jnp.where(ok, s, 1.0)
@@ -129,8 +172,11 @@ def design_criterion(
         ``"modified_E"`` (condition number, smaller is better).
     subset : list of str, optional
         Score only the information about these quantities, treating the others
-        as nuisance parameters (the Schur complement). Needs names: from the
-        ``FisherInformation``, or ``names=`` for a bare matrix.
+        as nuisance parameters (the Schur complement). A nuisance the data do
+        not determine takes nothing from them, and a scored quantity left with
+        at most 1e-10 of its own information once the others are unknown has
+        none. Needs names: from the ``FisherInformation``, or ``names=`` for a
+        bare matrix.
     names : list of str, optional
         Row names of a bare matrix, for ``subset``.
 
@@ -216,6 +262,21 @@ class CandidateScore:
     index: int
     value: float
     improvement: float | None
+
+
+def _ranked_scores(values, base_value: float | None, criterion: str) -> list[CandidateScore]:
+    """The candidates' criterion ``values`` as scores, best first. A ``NaN``
+    compares as neither better nor worse than any other value, so sorting on it
+    would misplace the rest: such a candidate goes last."""
+    values = [float(v) for v in values]
+    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
+    scores = [
+        CandidateScore(
+            index=i, value=v, improvement=None if base_value is None else sign * (v - base_value)
+        )
+        for i, v in enumerate(values)
+    ]
+    return sorted(scores, key=lambda c: (np.isnan(c.value), -sign * c.value))
 
 
 def rank_experiments(
@@ -314,15 +375,7 @@ def rank_experiments(
         for i in idxs:
             values[i] = float(evaluate(checked[i].tobs[-1], checked[i].C0[-1]))
 
-    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
-    base_value = _score(base) if base else None
-    scores = [
-        CandidateScore(
-            index=i, value=v, improvement=None if base_value is None else sign * (v - base_value)
-        )
-        for i, v in enumerate(values)
-    ]
-    return sorted(scores, key=lambda c: -sign * c.value)
+    return _ranked_scores(values, _score(base) if base else None, criterion)
 
 
 @dataclass
@@ -370,12 +423,25 @@ def _initial_bounds_map(initial_bounds, n_exp, model):
     return out
 
 
+class _DesignBounds(NamedTuple):
+    """What scales a design vector: the lower end ``lo`` and the width ``span`` of the
+    sampling-time window, the bounds ``conc_lo`` and ``conc_hi`` of each optimized initial
+    concentration, and the minimum spacing ``gap`` of the samples. Arguments of the
+    compiled program, as its last ones."""
+
+    lo: float
+    span: float
+    conc_lo: jnp.ndarray
+    conc_hi: jnp.ndarray
+    gap: float = 0.0
+
+
 @dataclass(frozen=True)
 class _DesignLayout:
     """Where the entries of :func:`optimize_experiment`'s design vector go.
 
-    The design vector ``x`` lies in ``[0, 1]``: each optimised experiment's
-    sampling times, then each optimised initial concentration, scaled by its
+    The design vector ``x`` lies in ``[0, 1]``: each optimized experiment's
+    sampling times, then each optimized initial concentration, scaled by its
     bounds. The times are held as gaps, so that every ``x`` the search proposes
     gives times in order: the first sample's distance from the start of the
     window, then how much further than the minimum spacing each sample is from
@@ -386,12 +452,12 @@ class _DesignLayout:
     Attributes
     ----------
     n_base : int
-        Number of fixed base experiments before the optimised ones.
+        Number of fixed base experiments before the optimized ones.
     time_slices : tuple of (int, int)
-        ``(start, stop)`` of each optimised experiment's times in ``x``; empty
-        when the times are not optimised.
+        ``(start, stop)`` of each optimized experiment's times in ``x``; empty
+        when the times are not optimized.
     conc : tuple of (int, int)
-        ``(experiment, species index)`` of each optimised initial
+        ``(experiment, species index)`` of each optimized initial
         concentration, in the order of the last entries of ``x``.
     """
 
@@ -399,36 +465,57 @@ class _DesignLayout:
     time_slices: tuple
     conc: tuple
 
-    def apply(self, x, tobs, C0s, lo, span, conc_lo, conc_hi, gap=0.0):
-        """The design's sampling times and initial states at ``x``.
+    def times(self, x, tobs, bounds: _DesignBounds):
+        """The sampling times at ``x``.
 
         Parameters
         ----------
         x : jnp.ndarray, shape (n_x,)
             The scaled design vector.
-        tobs, C0s : list of jnp.ndarray
-            Every experiment's sampling times and initial state (base first);
-            the optimised entries are replaced.
-        lo, span : float
-            Lower end and width of the sampling-time window.
-        conc_lo, conc_hi : jnp.ndarray, shape (n_conc,)
-            Bounds of each optimised initial concentration.
-        gap : float
-            Minimum spacing between consecutive samples.
+        tobs : list of jnp.ndarray
+            Every experiment's sampling times (base first); the optimized ones are
+            replaced.
+        bounds : _DesignBounds
+            The window and the minimum spacing.
 
         Returns
         -------
-        tobs, C0s : list of jnp.ndarray
-            New lists with the optimised entries set from ``x``.
+        list of jnp.ndarray
         """
-        tobs, C0s = list(tobs), list(C0s)
+        tobs = list(tobs)
         for e, (start, stop) in enumerate(self.time_slices):
-            tobs[self.n_base + e] = lo + _times_from_gaps(x[start:stop], span, gap)
+            gaps = x[start:stop]
+            tobs[self.n_base + e] = bounds.lo + _times_from_gaps(gaps, bounds.span, bounds.gap)
+        return tobs
+
+    def states(self, x, C0s, bounds: _DesignBounds):
+        """The initial states at ``x``.
+
+        Parameters
+        ----------
+        x : jnp.ndarray, shape (n_x,)
+            The scaled design vector.
+        C0s : list of jnp.ndarray
+            Every experiment's initial state (base first); the optimized
+            concentrations are replaced.
+        bounds : _DesignBounds
+            The bounds of each optimized initial concentration.
+
+        Returns
+        -------
+        list of jnp.ndarray
+        """
+        C0s = list(C0s)
+        low, high = bounds.conc_lo, bounds.conc_hi
         for k, (e, j) in enumerate(self.conc):
             i = self.n_base + e
             xk = x[len(x) - len(self.conc) + k]
-            C0s[i] = C0s[i].at[j].set(conc_lo[k] + xk * (conc_hi[k] - conc_lo[k]))
-        return tobs, C0s
+            C0s[i] = C0s[i].at[j].set(low[k] + xk * (high[k] - low[k]))
+        return C0s
+
+    def apply(self, x, tobs, C0s, bounds: _DesignBounds):
+        """``(tobs, C0s)`` at ``x``: :meth:`times` and :meth:`states`."""
+        return self.times(x, tobs, bounds), self.states(x, C0s, bounds)
 
 
 def _times_from_gaps(x, span, gap):
@@ -531,6 +618,45 @@ def _start_design(exps, ib, model, n_base, optimize_times, time_bounds, gap):
     return np.asarray(x0), layout, conc_lo, conc_hi
 
 
+@dataclass(frozen=True)
+class _DesignProgram:
+    """A design criterion compiled twice, each on its first use: at one design vector
+    with its gradient (a call), for the search, and at many vectors that differ in the
+    sampling times only (:attr:`values`), for comparing them. Those share the
+    experiments, so they take one solve between them and not one each."""
+
+    values: Callable
+    value_and_grad: Callable
+
+    @classmethod
+    def of(cls, criterion: Callable) -> _DesignProgram:
+        """The programs of ``criterion(times, x, *args)``, which takes the sampling times
+        from the design vector ``times`` and everything else from ``x``."""
+
+        def value(x, *args):
+            return criterion(x, x, *args)
+
+        def values(designs, *args):
+            # Only the times are mapped over: a mapped initial state would make every
+            # design a solve of its own.
+            return jax.vmap(lambda times: criterion(times, designs[0], *args))(designs)
+
+        return cls(
+            jax.jit(values),
+            jax.jit(lambda x, *args: (value(x, *args), jax.jacfwd(value)(x, *args))),
+        )
+
+    def __call__(self, x, *args):
+        return self.value_and_grad(x, *args)
+
+    def at(self, *args) -> _DesignProgram:
+        """The same as functions of a design vector alone, at the other arguments."""
+        return _DesignProgram(
+            lambda designs: self.values(jnp.asarray(designs), *args),
+            lambda x: self.value_and_grad(jnp.asarray(x), *args),
+        )
+
+
 def _design_program(setup, layout, criterion, sub, nui):
     """The compiled criterion and its design gradient, shared across calls.
 
@@ -554,18 +680,19 @@ def _design_program(setup, layout, criterion, sub, nui):
 
     Returns
     -------
-    callable
+    _DesignProgram
         ``program(x, draws, tobs, C0s, lo, span, conc_lo, conc_hi, gap) ->
         (value, gradient)``, the criterion averaged over the draws and its gradient
         with respect to ``x``.
     """
 
-    def value(x, draws, tobs, C0s, *bounds):
-        tobs, C0s = layout.apply(x, tobs, C0s, *bounds)
+    def value(times, x, draws, tobs, C0s, *bounds):
+        tobs = layout.times(times, tobs, _DesignBounds(*bounds))
+        C0s = layout.states(x, C0s, _DesignBounds(*bounds))
         return _mean_criterion(setup, draws, tobs, C0s, criterion, sub, nui)
 
     def build():
-        return jax.jit(lambda x, *args: (value(x, *args), jax.jacfwd(value)(x, *args)))
+        return _DesignProgram.of(value)
 
     key = (
         "optimize_experiment",
@@ -775,24 +902,26 @@ def _moved_samples(x, layout, window):
                 yield design
 
 
-def _slsqp_design(value_and_grad, x0, scales, sign, layout, window, max_iter, tol):
+def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol):
     """Optimize a design vector by SLSQP within its box and window constraints.
 
     A sample can end where it tells nothing and no small step helps, such as at time 0,
     where the state does not depend on the rates yet. Rounding then decides whether a
-    search ends there. So a search is followed by trying single samples elsewhere
-    (:func:`_moved_samples`) and searching again from the best such design, until none
-    is better.
+    search ends there. So a search is followed by moving single samples elsewhere
+    (:func:`_moved_samples`), the best move first, as long as that makes the design
+    better, and then searching again from there, until no move does.
 
     Parameters
     ----------
-    value_and_grad : callable
-        ``x -> (value, gradient)`` of the criterion at the design vector.
+    program : _DesignProgram
+        The criterion at a design vector (:meth:`_DesignProgram.at`).
     x0 : np.ndarray
         The starting design vector, in ``[0, 1]``.
-    scales : tuple of float
-        The objective is divided by each in turn (:func:`_design_scales`), in a
-        search of its own; the best design found is kept.
+    logarithmic : bool
+        Whether the criterion is a logarithm (D). :func:`_design_scales` gives what the
+        objective is divided by, at the start of each search: a criterion that has
+        grown a thousandfold since the first one is out of SLSQP's reach at its scale.
+        With several scales each has a search of its own, and the best design is kept.
     sign : float
         ``-1`` for a criterion that is better larger, ``+1`` for one better
         smaller (SLSQP minimizes).
@@ -815,7 +944,7 @@ def _slsqp_design(value_and_grad, x0, scales, sign, layout, window, max_iter, to
 
     def _search(start, scale):
         def _objective(x):
-            v, g = value_and_grad(x)
+            v, g = program(x)
             return sign * float(v) / scale, sign * np.asarray(g) / scale
 
         res = minimize(
@@ -829,22 +958,31 @@ def _slsqp_design(value_and_grad, x0, scales, sign, layout, window, max_iter, to
         )
         return res.fun * scale if np.isfinite(res.fun) else np.inf, res
 
-    def _best_from(start):
+    def _best_from(start, value):
+        scales = _design_scales(program, start, value, logarithmic=logarithmic)
         return min((_search(start, scale) for scale in scales), key=lambda found: found[0])
 
-    def _cost(x):
-        cost = sign * float(value_and_grad(x)[0])
-        return cost if np.isfinite(cost) else np.inf
+    def _best_move(x):
+        # Padded with x itself, so that every round is the same compiled program.
+        moves = list(_moved_samples(x, layout, window))
+        n_most = (_HALVINGS + 1) * sum(stop - start for start, stop in layout.time_slices)
+        designs = np.stack(moves + [x] * (n_most - len(moves)))
+        costs = sign * np.asarray(program.values(designs))[: len(moves)]
+        best = int(np.argmin(np.where(np.isfinite(costs), costs, np.inf)))
+        return float(costs[best]), moves[best]
 
-    least, res = _best_from(x0)
+    least, res = _best_from(x0, float(program(x0)[0]))
     while True:
         x = np.clip(res.x, 0.0, 1.0)
-        moves = [(_cost(moved), moved) for moved in _moved_samples(x, layout, window)]
-        cost, start = min(moves, key=lambda move: move[0], default=(np.inf, x))
-        worthwhile = max(tol, _WORTHWHILE * min(1.0, abs(least) / scales[0])) * scales[0]
-        if not cost < least - worthwhile:
+        if not layout.time_slices:
             return x, res
-        least, res = _best_from(start)
+        worthwhile = _WORTHWHILE if logarithmic else _WORTHWHILE * abs(least)
+        cost, start = least, x
+        while (move := _best_move(start))[0] < cost - worthwhile:
+            cost, start = move
+        if start is x:
+            return x, res
+        least, res = _best_from(start, sign * cost)
         if least > cost:
             least, res.x = cost, start
 
@@ -984,13 +1122,11 @@ def optimize_experiment(
     # Everything the design changes is an argument of the compiled program, so
     # a repeat call with the same structure reuses it (see _design_program).
     program = _design_program(setup, layout, criterion, sub, nui)
-    bounds = (window.lo, window.span, conc_lo, conc_hi, window.gap)
+    bounds = _DesignBounds(window.lo, window.span, conc_lo, conc_hi, window.gap)
     args = (_draws(setup, param_draws), setup.tobs, setup.C0, *bounds)
 
-    def value_and_grad(x):
-        return program(jnp.asarray(x), *args)
-
-    v0 = float(value_and_grad(x0)[0])
+    program = program.at(*args)
+    v0 = float(program(x0)[0])
     if not np.isfinite(v0) or (criterion == "E" and v0 <= 0.0):
         raise ValueError(
             f"The starting design's information is singular for criterion {criterion!r}; "
@@ -998,12 +1134,11 @@ def optimize_experiment(
             "aquakin.identifiability)."
         )
     sign = -1.0 if _LARGER_IS_BETTER[criterion] else 1.0
-    scales = _design_scales(value_and_grad, x0, v0, logarithmic=criterion == "D")
-    x, res = _slsqp_design(value_and_grad, x0, scales, sign, layout, window, max_iter, tol)
-    tobs, C0s = layout.apply(jnp.asarray(x), setup.tobs, setup.C0, *bounds)
+    x, res = _slsqp_design(program, x0, criterion == "D", sign, layout, window, max_iter, tol)
+    tobs, C0s = layout.apply(jnp.asarray(x), setup.tobs, setup.C0, bounds)
     return ExperimentDesignResult(
         experiments=_designed_experiments(exps, n_base, tobs, C0s),
-        value=float(value_and_grad(x)[0]),
+        value=float(program(x)[0]),
         initial_value=v0,
         success=bool(res.success),
         message=str(res.message),

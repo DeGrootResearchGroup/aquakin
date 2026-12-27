@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
 
@@ -334,6 +334,9 @@ class Unit(Protocol):
       reads unconverted, which :meth:`Plant.check_units` reports as warnings.
     - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
       settleable solids it holds, which the solids-retention time counts.
+    - :class:`SolidsSeparatingUnit` (``separated_solids``) -- names the
+      particulates it settles or holds back; :meth:`Plant.check` warns about
+      one of its model's that it leaves out.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
       the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`ControlLoopSource` (``control_loop``) -- reads a control signal
@@ -1066,6 +1069,29 @@ class SettledSolidsUnit(Protocol):
     def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
 
 
+@runtime_checkable
+class SolidsSeparatingUnit(Protocol):
+    """A unit that holds back or settles the particulates it names (a clarifier,
+    a thickener, a membrane, an SBR); every other species leaves as if
+    dissolved, so :meth:`Plant.check` warns about a particulate of its model
+    that it leaves out."""
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The setting that names them, and the species it separates."""
+        ...
+
+
+@runtime_checkable
+class SolidsCountingUnit(Protocol):
+    """A unit whose separation depends on the suspended solids it sees (a layered
+    clarifier's settling velocity, a thickener's target solids);
+    :meth:`Plant.check` warns when it counts some of them twice."""
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The setting that decides it, and the weight of each species it counts."""
+        ...
+
+
 @dataclass(frozen=True)
 class PILoopSettings:
     """The settings units sharing one PI controller must agree on: everything
@@ -1179,6 +1205,22 @@ class UnitGroup(Protocol):
     def output_ports(self) -> list[str]: ...
 
     def layout(self) -> GroupLayout: ...
+
+
+@runtime_checkable
+class ReadBackUnitGroup(UnitGroup, Protocol):
+    """A group that can be read back from its member units.
+
+    The members are the plant's units, so an edit reaches them and not the group
+    they came from (``Plant.set_temperature``, a zone's ``volume`` assigned). A
+    flowsheet spec writes the group :meth:`read_back` gives, so the saved plant
+    is the one that is solved.
+    """
+
+    def read_back(self, units: Mapping[str, object]) -> tuple[UnitGroup, list[str]]:
+        """The group its members now are, and each ``"<member>.<setting>"`` it
+        cannot say."""
+        ...
 
 
 @runtime_checkable

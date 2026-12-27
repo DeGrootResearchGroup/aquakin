@@ -145,16 +145,15 @@ results and the study run's error event all use it. Never format
 
 **Unit groups (`units.UnitGroup`, `plant/unit_group.py`).** A unit a user places as one but the
 plant builds as several (`ActivatedSludgeTank`: one `CSTRUnit` per zone, a `SetpointSplitter` for
-its internal recycle) is a `UnitGroup`: its `layout()` gives the member units, their internal
-wiring and which member endpoint each of its ports is. `Plant.add_unit` adds the members (every
-name checked first, so a refusal leaves the plant unchanged) and keeps the group in
-`plant._unit_groups`; `_parse_endpoint` resolves `"<group>.<port>"` through `member_endpoint`. The
-members are ordinary units, so nothing downstream (control loops, energy, balance, results,
-parameters `"<tank>_<zone>.kla"`) knows about groups: keep it that way rather than teaching an
-analysis about a group. The catalogue reads a group's class like a unit's (`check_unit` accepts
-a `UnitGroup`); `to_spec` writes the group's entry where its first member was added, skips its
-internal connections (`is_internal`) and writes a member endpoint as the group port it is
-(`spec_endpoint`), refusing one that is no group port. Members are named `"<group>_<part>"`.
+its internal recycle): its `layout()` gives the member units (`"<group>_<part>"`), their internal
+wiring and the member endpoint each of its ports is. `Plant.add_unit` checks every name, then adds the
+members and keeps a copy of the group in `plant._unit_groups`; `_parse_endpoint` resolves
+`"<group>.<port>"` through `member_endpoint`. The members are ordinary units, so nothing downstream
+(control loops, energy, balance, results, parameters `"<tank>_<zone>.kla"`) knows about groups: keep it
+that way. `check_unit` accepts a `UnitGroup`. `to_spec` writes one entry where the first member was added,
+**read back from the members** (`ReadBackUnitGroup.read_back`: they are what the plant solves, #2040),
+never the object the user gave; a member setting the group cannot say is a `SpecError` naming it. It skips
+the internal connections (`is_internal`) and refuses a member endpoint that is no group port (`spec_endpoint`).
 
 **Flowsheet spec (`plant/spec.py`, `Plant.to_spec` / `Plant.from_spec`).** A
 plant as a file (format 2), built on the catalogue. Units are keyed by their
@@ -227,7 +226,7 @@ derived again. Every refusal is a `SpecError` naming the unit / connection / opt
 reader fills in no setting a constructor requires**: a required setting the
 catalogue gives a placement default (`_kind(defaults=)`, other than a port
 name) is in `UnitKind.spec_required`, and `plant_from_spec` refuses it unset
-(`unset_spec_required`); a stream or endpoint must name a unit and port the
+(`unset_spec_required`), and `write_spec` leaves it out rather than write that default as the user's; a stream or endpoint must name a unit and port the
 plant has (`_check_endpoint`), and a draft-only key (`_DRAFT_KEYS`) is dropped
 by the reader, the writer and the fingerprint alike.
 `check_spec(spec, base_dir=)` builds the plant and returns `Plant.check` (the

@@ -123,3 +123,10 @@ def test_asm1_reads_as_its_published_matrix(asm1):
     np.testing.assert_array_equal(
         m.coefficients, np.asarray(asm1.compute_stoich(asm1.default_parameters()))
     )
+
+
+def test_a_small_resolved_coefficient_is_printed_as_a_power_of_ten():
+    from aquakin.core.petersen import _latex_cell
+
+    assert _latex_cell("auto = 7.143e-05") == r"$\text{auto} = 7.143 \times 10^{-5}$"
+    assert _latex_cell("auto = 0.5") == r"$\text{auto} = 0.5$"

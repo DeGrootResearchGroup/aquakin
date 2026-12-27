@@ -48,9 +48,10 @@ from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
     IndexInputs,
     data_units,
+    flowsheet_plant,
+    measured_units,
     plant_observations,
     plant_units,
-    stream_units,
 )
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
@@ -59,6 +60,7 @@ from aquakin.plant.saved.writer import (
     named_parameters,
 )
 from aquakin.study.analysis import (
+    _data_sigma,
     _fit_options,
     _flattened,
     _read_observations,
@@ -171,7 +173,7 @@ from aquakin.utils.result_files import (
     write_yaml,
 )
 from aquakin.utils.run_warnings import collect_warnings, warning_text
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, load_yaml, read_yaml_text
 
 __all__ = [
     "StudyError",
@@ -704,9 +706,11 @@ def load_study(path) -> _Study:
     folder = _folder(path)
     where = str(folder / STUDY_FILE)
     try:
-        data = load_yaml((folder / STUDY_FILE).read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(folder / STUDY_FILE))
     except FileNotFoundError:
         raise StudyError(f"{where} does not exist") from None
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{where} is not valid YAML: {exc}") from None
     if not isinstance(data, dict) or "study" not in data:
@@ -793,7 +797,9 @@ def _read_yaml(path: Path) -> dict | None:
     if not path.is_file():
         return None
     try:
-        data = load_yaml(path.read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(path))
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{path} is not readable YAML: {exc}") from None
     return data if isinstance(data, dict) else None
@@ -886,6 +892,8 @@ def _describe(key: str) -> str:
         return f"model '{name}'"
     if kind == "data":
         return f"data table '{name}'"
+    if kind == "parameters":  # a model entry's own ``parameters:`` in the flowsheet
+        return f"the flowsheet's parameter list for model '{name}'"
     unit, _, setting = name.partition(".")
     if setting:  # a unit setting held as a table (a sensor's noise)
         return f"the {setting} table of '{unit}'"
@@ -1009,8 +1017,9 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     data = folder / study.data if study.data else None
 
     def observations():
-        units, clock = stream_units(flowsheet, groups)
-        return plant_observations(data, names, data_units(units, clock, study.time_unit))
+        plant = flowsheet_plant(flowsheet)
+        units = {} if plant is None else _data_units(study, plant)
+        return plant_observations(data, names, units)
 
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
@@ -1084,10 +1093,19 @@ def _data_units(study: _Study, plant) -> dict[str, str]:
     """The unit each column of the study's data is read (and fitted) in, by
     ``<stream>.<channel>``, and ``t``'s; see :func:`data_units`."""
     units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
+    for o in study.observables:
+        if o.stream in units:
+            units[o.stream] |= measured_units(plant, o.stream, _channels(o).channels)
     return data_units(units, clock, study.time_unit)
 
 
-def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
+def _observed_sigma(folder: Path, study: _Study, plant, names: list[str]):
+    """The measurement error of what :func:`_observations` gives, in its units."""
+    assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
+    return _data_sigma(study, folder / study.data, names, _data_units(study, plant))
+
+
+def _fit_arguments(study: _Study, t, sigma, params, y0, progress, start=None) -> dict:
     return dict(
         observables=[_channels(o) for o in study.observables],
         t_span=_span(study, t),
@@ -1095,7 +1113,7 @@ def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
         params=params,
         time_unit=study.time_unit,
         progress=progress,
-        **_fit_options(study),
+        **_fit_options(study, sigma, start),
         **fit_arguments(study),
     )
 
@@ -1109,9 +1127,8 @@ def _fit_plant(plant, folder: Path, study: _Study, params, y0, progress, start=N
     from aquakin.plant import calibrate_plant
 
     t, observations, names = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
-    if start is not None:
-        arguments.update(_fit_options(study, start))
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress, start)
     result = calibrate_plant(
         plant,
         observations,
@@ -1161,8 +1178,9 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
     from aquakin.plant import plant_profile_likelihood
 
     assert study.profile is not None, "_check_kind requires profile of a profile study"
-    t, observations, _ = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
+    t, observations, names = _observations(folder, study, plant)
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress)
     prof = plant_profile_likelihood(
         plant,
         observations,
@@ -1673,7 +1691,9 @@ def freeze_study(path) -> dict:
     """
     from aquakin.plant.spec import aquakin_version, spec_fingerprint, spec_inputs
 
-    folder = _folder(path)
+    # The snapshot's flowsheet is written with paths relative to itself, which
+    # are worked out from where it is, not from the folder this runs in.
+    folder = _folder(path).resolve()
     refuse_while_running(folder, "freeze")
     study = load_study(folder)
     if (folder / FROZEN_FILE).exists():

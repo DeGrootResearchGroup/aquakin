@@ -93,12 +93,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant.clock_defaults import fill_plant, on_clock
+from aquakin.plant.control_loops import refuse_lost_controller_edits
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
 from aquakin.plant.solve_cache import adopt_replaced_influents
-from aquakin.plant.unit_group import group_of, is_internal, spec_endpoint
+from aquakin.plant.unit_group import (
+    group_as_solved,
+    group_of,
+    is_internal,
+    refuse_lost_group_edits,
+    spec_endpoint,
+)
 from aquakin.utils.result_files import write_text_atomic
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, dump_yaml, load_yaml, read_yaml_text
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -207,9 +214,11 @@ def load_spec_file(path) -> dict:
         If the file is not valid YAML (or JSON), repeats a key, or its top
         level is not a mapping.
     """
-    text = Path(path).read_text(encoding="utf-8")
     try:
+        text = read_yaml_text(path)
         data = json.loads(text) if Path(path).suffix == ".json" else load_yaml(text)
+    except NotUTF8Error as exc:
+        raise SpecError(str(exc)) from None
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SpecError(f"{path} is not a readable spec file: {exc}") from None
     if not isinstance(data, dict):
@@ -1081,6 +1090,19 @@ def _seed_spec(stream, model, where) -> dict:
     }
 
 
+def _group_to_write(plant, name: str):
+    """The unit group ``name`` as its member units now are, refused where it
+    cannot say what they hold."""
+    group, lost = group_as_solved(plant, name)
+    if lost:
+        raise SpecError(
+            f"unit '{name}' is written to a file as one tank, which cannot say "
+            f"{', '.join(lost)}: set it alike in every zone, or build the zones as "
+            "separate units"
+        )
+    return group
+
+
 def plant_to_spec(plant, path=None, *, models=None) -> dict:
     """The plant as a spec that :meth:`Plant.from_spec` rebuilds.
 
@@ -1123,6 +1145,8 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     units: dict[str, dict] = {}
     adopt_replaced_influents(plant)
     fill_plant(plant)  # a per-day default is written as the number the plant runs with
+    refuse_lost_controller_edits(plant)
+    refuse_lost_group_edits(plant)
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
@@ -1135,7 +1159,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         written = groups.get(member, member)
         if written in units:
             continue
-        unit = plant._unit_groups[written].group if member in groups else plant.units[member]
+        unit = _group_to_write(plant, written) if member in groups else plant.units[member]
         try:
             kind, settings = unit_settings(unit, full=True, model_ref=refs, table_ref=tables)
         except ValueError as exc:
@@ -1238,7 +1262,7 @@ def _model_chain(src: Path, where: str) -> list[Path]:
         raise SpecError(f"{where}: model file {src} does not exist")
     chain = [src.resolve()]
     while True:
-        base = _extends_of(chain[-1].read_text(encoding="utf-8"), str(chain[-1]))
+        base = _extends_of(read_yaml_text(chain[-1]), str(chain[-1]))
         if base is None or not _is_file_base(base):
             return chain
         nxt = Path(base)
@@ -1289,7 +1313,7 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
         used.add(candidate)
         dests.append(folder / "models" / candidate)
     for i, (p, dest) in enumerate(zip(chain, dests, strict=True)):
-        text = p.read_text(encoding="utf-8")
+        text = read_yaml_text(p)
         if i + 1 < len(chain):
             text = _rewrite_extends(text, dests[i + 1].name, str(p))
         writes.append((dest, text.encode(), f"model '{name}'", p))
@@ -1464,7 +1488,8 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
 
     The one writer behind :meth:`Plant.to_spec` and the flowsheet editor's
     Save. It checks every unit's settings (a draft may leave required ones
-    unset), fills them in from the catalogue defaults with every number a float,
+    unset, and they stay so), fills in the optional ones from the catalogue
+    defaults with every number a float,
     records the aquakin version and the current sha256 of every model and
     influent table, copies a model (with its whole ``extends:`` chain) or a
     table from outside the spec's folder into ``models/`` or
@@ -1494,7 +1519,7 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         If a unit kind or setting is unknown or of the wrong type (NaN included),
         a referenced file is missing, or a file to copy would overwrite another.
     """
-    from aquakin.plant.catalog import table_bytes, unit_kind
+    from aquakin.plant.catalog import table_bytes, unit_kind, unset_spec_required
 
     path = Path(path)
     folder = path.parent if str(path.parent) else Path(".")
@@ -1532,7 +1557,11 @@ def write_spec(spec: dict, path, *, base_dir=None) -> dict:
         except KeyError as exc:
             raise SpecError(f"units.{uid}: {exc.args[0]}") from None
         clock = (spec.get("options") or {}).get("time_unit")
-        settings = _canonical_settings(k, {**k.defaults(), **entry}, f"units.{uid}", clock)
+        # The catalogue's placement default for a setting the constructor requires
+        # is not the user's value: it is left out, as the reader refuses it unset.
+        unset = {n for group in unset_spec_required(k, entry) for n in group}
+        filled = {n: v for n, v in {**k.defaults(), **entry}.items() if n not in unset}
+        settings = _canonical_settings(k, filled, f"units.{uid}", clock)
         planned = []  # (setting, file name in data/, content held in memory or None, what)
         if kind == "influent" and (settings.get("series") is not None or series_obj is not None):
             content = None if series_obj is None else _series_bytes(series_obj)
@@ -1856,7 +1885,7 @@ def check_spec(spec, *, base_dir=None) -> dict:
         an ``"error"`` being two declared units that disagree, which makes a
         solve wrong; ``warnings`` name the evaluation roles, ``effluent`` and
         ``wastage``, that a plant with an activated-sludge reactor does not
-        name in its ``streams:``), or
+        name in its ``streams:``, after :attr:`PlantCheck.warnings`), or
         ``{"ok": False, "error": message, "type": class name}`` when it does
         not (see :func:`~aquakin.plant.errors.error_reply`).
     """
@@ -1881,7 +1910,8 @@ def check_spec(spec, *, base_dir=None) -> dict:
             {"severity": i.severity, "where": i.where, "detail": i.detail}
             for i in result.unit_issues
         ],
-        "warnings": [
+        "warnings": list(result.warnings)
+        + [
             f"no stream is named '{role}': name it under streams: for an evaluation "
             f"to report the {_ROLE_FIGURES[role]}"
             for role in missing_roles(plant)

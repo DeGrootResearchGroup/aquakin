@@ -103,7 +103,7 @@ optional hooks); these are the invariants around it.
 - **The layouts are frozen values built in `plant/layout.py`** from the units and connections alone;
   `Plant` replaces each whole. Never change one in place; a new structure-derived layout goes there.
 - `plant.check()` (`plant/plant_check.py`): an unfed port is an error (as `RecycleResolver._refuse_unfed_ports`), an
-  unconsumed output information; a refusal `solve` makes up front goes through the same function (`volume_schedule_errors`, `inlet_flow_errors`).
+  unconsumed output information; a refusal `solve` makes up front goes through the same function (`volume_schedule_errors`, `inlet_flow_errors`). Advice goes in `PlantCheck.warnings`, one module per concern (`solids_check.py`: solids no TSS counts, a particulate a `SolidsSeparatingUnit` leaves out, a `SolidsCountingUnit` that adds the TSS state to its parts).
   **A port takes one stream, an outlet one material inlet** (taps exempt; `plant/wiring.py`, owner's decision): `connect` refuses a second, `check` reports it.
 
 ### The plant clock (`Plant(name, time_unit=...)`)

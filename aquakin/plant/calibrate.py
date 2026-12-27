@@ -715,7 +715,9 @@ def _per_dataset_inputs(y0, t_span, sigma, multi: bool, n_datasets: int):
                 "A multi-batch plant fit needs y0 as a list of initial states, one "
                 f"per dataset; got a single value for {n_datasets} datasets."
             )
-        y0_list = [jnp.asarray(v) for v in per_run(y0, n_datasets, "y0", of="datasets")]
+        y0_list = [
+            jnp.asarray(v, dtype=float) for v in per_run(y0, n_datasets, "y0", of="datasets")
+        ]
     else:
         y0_list = [y0]
 
@@ -754,7 +756,7 @@ def _plant_ic_coords(plant: Plant, ic_labels, ic_flat_idx, ic_bounds, ic_fixed_t
     m_ic = len(ic_labels)
     y0_base = None
     if m_ic:
-        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0)
+        y0_base = plant.initial_state() if y0 is None else jnp.asarray(y0, dtype=float)
     # The pools' starting values (and, for a split, their total) come from it.
     ic_species_idx = jnp.asarray(ic_flat_idx, dtype=int)
     ic_bounds, ic_center_full, ic_fixed_total = _resolve_ic_coords(
@@ -883,7 +885,9 @@ def _resolve_plant_problem(
     # check, so a non-finite start is refused here, before the first solve.
     for y0_r in y0_list:
         check_start_finite(
-            plant, p0_full, plant.initial_state() if y0_r is None else jnp.asarray(y0_r)
+            plant,
+            p0_full,
+            plant.initial_state() if y0_r is None else jnp.asarray(y0_r, dtype=float),
         )
 
     y0_base, ic_species_idx, ic_bounds, ic_center_full, ic_fixed_total = _plant_ic_coords(
@@ -1177,7 +1181,7 @@ def calibrate_plant(
         observables=resolved_observables,
         # The fixed warm-start ``y0`` is only used when ``C0`` is not the state
         # (a plain single fit); multi-batch / free-IC thread the state via ``C0``.
-        y0=None if (use_c0_as_y0 or y0 is None) else jnp.asarray(y0),
+        y0=None if (use_c0_as_y0 or y0 is None) else jnp.asarray(y0, dtype=float),
         integrator=integrator,
         diff=diff,
         time_unit=time_unit,

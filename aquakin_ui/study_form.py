@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import re
 
-__all__ = ["draft_for", "fields_for", "missing", "study_from"]
+__all__ = ["ADDED_TRANSFORM", "draft_for", "fields_for", "missing", "study_from"]
 
 
 def fields_for(form: dict, kind: str) -> list[dict]:
@@ -211,22 +211,38 @@ def _number(label: str, text, *, integer: bool = False):
 
 
 #: One comma between digits, as in ``1,5``: a decimal comma, or two numbers.
-_DECIMAL_COMMA = re.compile(r"^\s*[+-]?\d+,\d+\s*$")
+_DECIMAL_COMMA = re.compile(r"[+-]?\d+,\d+([eE][+-]?\d+)?")
+
+#: Groups of three digits, as in ``1,234.5`` or ``1,000,000``: thousands, or
+#: several numbers. ``100,200,300`` is a list: no group starts with a zero, and
+#: there is no decimal point.
+_THOUSANDS = re.compile(r"(?=.*(?:\.|,0))[+-]?\d{1,3}(,\d{3})+(\.\d+)?")
+
+#: A comma that can only be between two numbers: one with a space beside it.
+_BETWEEN_NUMBERS = re.compile(r"\s+,\s*|,\s+")
 
 
 def _numbers(label: str, text) -> list[float]:
     """The numbers of a list separated by commas or semicolons. An entry
-    ``1,5`` (one comma between digits, no space) is refused: it could be one
-    number written with a decimal comma or two numbers."""
+    ``1,5`` (one comma between digits, no space) is refused, alone or in a list
+    whose other commas have a space (``2,5, 3,8``): it could be one number
+    written with a decimal comma or two numbers. So is ``1,234.5``, which could
+    have a comma between its thousands."""
     parts = []
     for chunk in str(text).split(";"):
-        if _DECIMAL_COMMA.match(chunk):
-            given = chunk.strip()
-            raise ValueError(
-                f"{label}: {given!r} could be one number with a decimal comma or two "
-                f"numbers; write {given.replace(',', '.')!r} for one, or "
-                f"{given.replace(',', ', ')!r} for two"
-            )
+        for given in _BETWEEN_NUMBERS.split(chunk.strip(" \t\n,")):
+            apart = given.replace(",", ", ")
+            if _DECIMAL_COMMA.fullmatch(given):
+                raise ValueError(
+                    f"{label}: {given!r} could be one number with a decimal comma or two "
+                    f"numbers; write {given.replace(',', '.')!r} for one, or {apart!r} for two"
+                )
+            if _THOUSANDS.fullmatch(given):
+                raise ValueError(
+                    f"{label}: {given!r} could be one number with commas between its thousands "
+                    f"or several numbers; write {given.replace(',', '')!r} for one, or "
+                    f"{apart!r} for several"
+                )
         parts += chunk.split(",")
     return [_number(label, p) for p in parts if p.strip()]
 
@@ -247,17 +263,30 @@ def _read_times(label: str, value: dict):
     }
 
 
+def _once(label: str, name: str, given, what: str) -> None:
+    """Refuse ``name`` when an earlier row already gave it: the settings are kept
+    by name, so one of the two rows would be lost."""
+    if name in given:
+        raise ValueError(f"{label}: {name} is given {what}")
+
+
 def _read_observables(label: str, rows) -> list[dict]:
+    """The streams and channels of the dialog's rows; an empty row is left out."""
     out = []
     for row in rows:
         stream = (row.get("stream") or "").strip()
-        if not stream:
-            continue
         measures = row.get("measures") or {}
         channels = [measures.get(c, c) for c in row.get("channels") or []]
+        if not stream:
+            if channels:
+                raise ValueError(f"{label}: choose the stream of each row of channels")
+            continue
         out.append({"stream": stream, **({"channels": channels} if channels else {})})
     return out
 
+
+#: The transform a row holds when the dialog adds it (``study_page``).
+ADDED_TRANSFORM = "positive_log"
 
 #: The words a named setting may hold in place of a number (an integrator's
 #: ``colored_jacobian``, chosen in the dialog).
@@ -265,17 +294,45 @@ _WORDS = {"auto": "auto", "true": True, "false": False}
 
 
 def _read_values(label: str, rows: list, *, words: bool = False) -> dict[str, float]:
-    """Rows of a name and its number, a row without a name left out. With
-    ``words``, a value may also be ``auto``, ``true`` or ``false``."""
+    """Rows of a name and its number, an empty row left out. With ``words``, a
+    value may also be ``auto``, ``true`` or ``false``."""
     out = {}
+    for name, text in _named_rows(label, rows):
+        if words and text.lower() in _WORDS:
+            out[name] = _WORDS[text.lower()]
+        else:
+            out[name] = _number(f"{label} {name}", text)
+    return out
+
+
+def _named_rows(label: str, rows: list) -> list[tuple[str, str]]:
+    """Each row's name and its value's text, an empty row left out; a row with
+    only one of the two, or a name given twice, is refused."""
+    out: dict[str, str] = {}
+    for row in rows:
+        name, text = (str(row.get(k) or "").strip() for k in ("name", "value"))
+        if not name and not text:
+            continue
+        if not name:
+            raise ValueError(f"{label}: choose what the value {text} is for")
+        if not text:
+            raise ValueError(f"{label} {name}: give its value")
+        _once(label, name, out, "two values")
+        out[name] = text
+    return list(out.items())
+
+
+def _read_transforms(label: str, rows: list) -> dict[str, str]:
+    """Each parameter's transform; an added row left as it was is left out."""
+    out: dict[str, str] = {}
     for row in rows:
         name = (row.get("name") or "").strip()
-        if name:
-            text = str(row.get("value", "")).strip()
-            if words and text.lower() in _WORDS:
-                out[name] = _WORDS[text.lower()]
-            else:
-                out[name] = _number(f"{label} {name}", text)
+        if not name and row["transform"] == ADDED_TRANSFORM:
+            continue
+        if not name:
+            raise ValueError(f"{label}: choose the parameter of the {row['transform']} transform")
+        _once(label, name, out, "two transforms")
+        out[name] = row["transform"]
     return out
 
 
@@ -292,6 +349,7 @@ def _read_scenarios(label: str, rows: list) -> dict[str, dict]:
             continue
         if not name:
             raise ValueError(f"{label}: give each scenario a name")
+        _once(label, name, out, "to two scenarios")
         out[name] = {**values, **({"influents": tables} if tables else {})}
     return out
 
@@ -309,6 +367,7 @@ def _read_sweep(label: str, rows: list) -> dict:
             raise ValueError(f"{label}: give each swept parameter's name")
         if values is None:
             raise ValueError(f"{label} {name}: give its values")
+        _once(label, name, out, "two sets of values")
         out[name] = values
     return out
 
@@ -316,7 +375,7 @@ def _read_sweep(label: str, rows: list) -> dict:
 def _read_candidate(label: str, value: dict) -> dict | None:
     name = (value.get("name") or "").strip()
     observables = _read_observables(label, value.get("observables") or [])
-    if not name and not observables:
+    if not name and not observables and not str(value.get("sigma") or "").strip():
         return None
     if not name:
         raise ValueError(f"{label}: give each sensor set a name")
@@ -370,8 +429,7 @@ def _read_influents(label: str, rows: list) -> dict:
             raise ValueError(f"{label}: choose the influent that {path} feeds")
         if not path:
             raise ValueError(f"{label}: give the table that feeds {name}")
-        if name in out:
-            raise ValueError(f"{label}: {name} is given two tables")
+        _once(label, name, out, "two tables")
         out[name] = path
     return out
 
@@ -431,12 +489,7 @@ def _read(field: dict, value):
     if t == "limits":
         return _read_limits(label, value) or None
     if t == "prices":
-        out = {}
-        for row in value:
-            name, text = (str(row.get(k) or "").strip() for k in ("name", "value"))
-            if name and text:
-                out[name] = _price(text)
-        return out or None
+        return {name: _price(text) for name, text in _named_rows(label, value)} or None
     if t in ("parameter_values", "named_values"):
         return _read_values(label, value, words=t == "named_values") or None
     if t == "scenarios":
@@ -444,15 +497,18 @@ def _read(field: dict, value):
     if t == "sweep":
         return _read_sweep(label, value) or None
     if t == "transforms":
-        out = {r["name"].strip(): r["transform"] for r in value if (r.get("name") or "").strip()}
-        return out or None
+        return _read_transforms(label, value) or None
     if t == "influents":
         return _read_influents(label, value) or None
     if t == "observables":
         return _read_observables(label, value) or None
     if t == "candidates":
-        out = [c for c in (_read_candidate(label, v) for v in value) if c is not None]
-        return out or None
+        sets: dict[str, dict] = {}
+        for candidate in (_read_candidate(label, v) for v in value):
+            if candidate is not None:
+                _once(label, candidate["name"], sets, "to two sensor sets")
+                sets[candidate["name"]] = candidate
+        return list(sets.values()) or None
     if t == "candidate":
         return _read_candidate(label, value) if value.get("enabled") else None
     raise ValueError(f"unknown field type {t!r}")
