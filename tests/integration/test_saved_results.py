@@ -6,6 +6,8 @@ That the files are a simulate study's, byte for byte, is
 ``tests/integration/test_study.py::test_a_solution_saved_from_a_script_is_a_studys_results``.
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -66,6 +68,38 @@ def test_a_saved_solution_reads_back_with_its_units(solved, tmp_path):
     stats = saved.read("streams", columns="effluent.SNH", stats=True)  # from statistics.yaml
     assert stats["stats"]["effluent.SNH"]["final"] == _final_snh(plant, sol, params)
     assert stats["streams"]["effluent"]["load_units"] == {"SNH": "g_N/d"}
+
+
+def test_a_window_keeps_the_save_at_its_edge_whatever_the_clocks_rounding(solved, tmp_path):
+    """An hour kept on a day clock comes back as ``7 * (1 / 24) * 24``, a little
+    under 7, so a window from 7 h lost its first save (#2007). The evaluation,
+    a chart and a read of saved results take the same times."""
+    from aquakin.plant import EvaluationSettings, evaluate_plant
+    from aquakin.plant.charts import stream_chart
+
+    plant, sol, params = solved
+    hours = np.arange(6.0, 12.0)
+    times = hours * (1 / 24) * 24
+    assert times[1] < 7.0  # the save a plain comparison drops
+    sol = dataclasses.replace(sol, t=times)
+    evaluated = evaluate_plant(plant, sol, params, settings=EvaluationSettings(window=(7.0, 10.0)))
+    assert evaluated.window == pytest.approx((7.0, 10.0), rel=1e-12)
+    charted = stream_chart(sol, "effluent", ["SNH"], params=params, t=(7.0, 10.0)).series[0].x
+    np.testing.assert_allclose(charted, hours[1:5], rtol=1e-12)
+    folder = sol.save(tmp_path / "run", params=params)
+    read = load_results(folder).read("streams", columns="effluent.SNH", t=(7.0, 10.0))
+    np.testing.assert_allclose(read["t"], hours[1:5], rtol=1e-12)
+
+
+@pytest.mark.parametrize("window", [(7.0, 9.0), (0.0, 1.0), (-2.0, -1.0)])
+def test_a_window_takes_only_a_rounding_beyond_its_edges(window):
+    from aquakin.plant.saved.common import in_window
+
+    start, stop = window
+    times = np.array([start - 1e-9, np.nextafter(start, -9e9), start, stop, np.nextafter(stop, 9e9), stop + 1e-9])
+    kept = in_window(times, window).tolist()
+    at_zero = start == 0.0  # nothing rounds to just below zero
+    assert kept == [False, not at_zero, True, True, True, False]
 
 
 def _final_snh(plant, sol, params):

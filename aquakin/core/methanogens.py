@@ -28,6 +28,10 @@ producers grow at three to seven times their decay; a starved later stage at
 about a tenth (in ADM1-type models decayed biomass returns as substrate, so the
 ratio does not fall further); an inhibited one at 1e-3 or less. The
 measurements are on issue #1851.
+
+**A known false alarm.** Fed acetate alone, a healthy ADM1 digester keeps its
+hydrogen users alive at 0.0006 of its largest biomass, below the size floor:
+nothing in the feed makes the hydrogen they live on. The message says so (#2090).
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.core.per_model import per_model
 from aquakin.core.populations import WASHED_OUT_FRACTION, Population
 from aquakin.core.positivity import limited_rates
 from aquakin.core.rate_inputs import check_rate_inputs
@@ -254,8 +259,7 @@ class _ModelCheck:
     kernel: Callable
 
 
-# ``id(model) -> (weakref to the model, _ModelCheck)``; an entry is dropped
-# when its model is collected, so an ``id`` is never reused for another model.
+# Read through :func:`~aquakin.core.per_model.per_model`.
 _PER_MODEL: dict[int, tuple[weakref.ref, _ModelCheck]] = {}
 
 
@@ -268,14 +272,12 @@ def _per_model(model) -> _ModelCheck:
     an argument of the kernel, so an edited plant is checked as edited without
     a new compile.
     """
-    entry = _PER_MODEL.get(id(model))
-    if entry is not None:
-        return entry[1]
-    producers = _find_producers(model)
-    check = _ModelCheck(producers, jax.jit(_growth_kernel(model, producers)))
-    key = id(model)
-    _PER_MODEL[key] = (weakref.ref(model, lambda _ref: _PER_MODEL.pop(key, None)), check)
-    return check
+
+    def build() -> _ModelCheck:
+        producers = _find_producers(model)
+        return _ModelCheck(producers, jax.jit(_growth_kernel(model, producers)))
+
+    return per_model(_PER_MODEL, model, build)
 
 
 def _growth_kernel(model, producers) -> Callable:
@@ -371,7 +373,9 @@ def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
         "They form little or no methane there, as in a digester that has failed. Check the feed "
         "first (its nitrogen, and the inert nitrogen content N_I if the feed was built from "
         "measurements), then the starting state: a steady solve started without them, and fed "
-        "none, can only find this state.",
+        "none, can only find this state. A feed without sugars, amino acids or fatty acids, such "
+        "as acetate alone, gives hydrogen users little to live on: if only they are named, and "
+        "the gas and the pH are as they should be, the digester is healthy.",
         MethanogensNotGrowingWarning,
         stacklevel=stacklevel + 1,
     )

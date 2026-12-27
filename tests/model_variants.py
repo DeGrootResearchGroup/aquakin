@@ -15,7 +15,10 @@ applies to every model shipped now or later:
 - :func:`with_amounts_in_smaller_units` declares every amount (mass or amount of
   substance), or one currency's, in a unit a thousand times smaller and scales
   every number declared in it, so a result that changes was decided by the unit
-  a model writes its amounts in rather than by the amounts.
+  a model writes its amounts in rather than by the amounts;
+- :func:`with_rates_on_another_clock` writes every rate constant on another clock
+  (per hour for per day), so a result that changes was decided by the time unit
+  a model is written in.
 
 Expressions are rewritten through the expression languages' one tokenizer
 (``core/lexer.py``), never by a regular expression.
@@ -221,6 +224,19 @@ def smaller_amount_unit(unit: str, currency: str | None = None) -> str | None:
     return None if refused else out
 
 
+def _multiply(holder: dict, keys, factor: float) -> None:
+    """Multiply the numbers at ``keys`` of ``holder`` (a value, a list of bounds, a
+    prior's mean and std) by ``factor``, in place."""
+    for key in keys:
+        value = holder.get(key)
+        if isinstance(value, list):
+            holder[key] = [v * factor for v in value]
+        elif isinstance(value, dict):
+            holder[key] = {k: (v * factor if k in ("mean", "std") else v) for k, v in value.items()}
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            holder[key] = value * factor
+
+
 def _scaled(holder: dict, keys, unit: str, currency) -> str | None:
     """Rescale the numbers at ``keys`` of ``holder``, declared in ``unit``, to
     :func:`smaller_amount_unit`; ``None``, or why it cannot be done. With one
@@ -236,14 +252,7 @@ def _scaled(holder: dict, keys, unit: str, currency) -> str | None:
     factor = conversion_factor(unit, new)
     if factor is None:
         return f"'{unit}' cannot be read"
-    for key in keys:
-        value = holder.get(key)
-        if isinstance(value, list):
-            holder[key] = [v * factor for v in value]
-        elif isinstance(value, dict):
-            holder[key] = {k: (v * factor if k in ("mean", "std") else v) for k, v in value.items()}
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            holder[key] = value * factor
+    _multiply(holder, keys, factor)
     holder["units"] = new
     if currency is not None:
         holder.pop("transform", None)
@@ -306,4 +315,39 @@ def with_amounts_in_smaller_units(data: dict, currency: str | None = None) -> di
             raise ValueError(f"model '{data['model']['name']}': {problem}")
     suffix = "smaller" if currency is None else f"smaller_{currency}"
     out["model"] = {**out["model"], "name": f"{data['model']['name']}_{suffix}"}
+    return out
+
+
+# --- rates on another clock ----------------------------------------------------
+
+#: The day in a unit string (``1/d``, ``m3/(g_COD*d)``).
+_DAY = re.compile(r"(?<![A-Za-z_])d(?![A-Za-z_])")
+
+
+def with_rates_on_another_clock(data: dict, unit: str) -> dict:
+    """A model's ``data``, written per day, with every number declared in a unit
+    that names the day written per ``unit`` (``"h"``), and the model renamed.
+
+    The numbers are converted by the library's own unit reader, as
+    :func:`with_amounts_in_smaller_units` converts amounts. The variant describes
+    the same system: over the same span of physical time its solution is the
+    model's.
+
+    Raises
+    ------
+    ValueError
+        If a unit that names the day cannot be converted.
+    """
+    out = copy.deepcopy(data)
+    for name, entry in _parameter_entries(out):
+        old = entry.get("units") or ""
+        new = _DAY.sub(unit, old)
+        if new == old:
+            continue
+        factor = conversion_factor(old, new)
+        if factor is None:
+            raise ValueError(f"parameter '{name}': '{old}' cannot be written per {unit}")
+        _multiply(entry, ("value", "bounds", "prior"), factor)
+        entry["units"] = new
+    out["model"] = {**out["model"], "name": f"{data['model']['name']}_per_{unit}"}
     return out

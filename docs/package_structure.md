@@ -18,6 +18,7 @@ aquakin/
 │   │   │   └── text.py              #   summarize: what a chart shows, in words
 │   │   ├── nodes.py                 # ASTNode base class + all node types
 │   │   ├── parser.py                # recursive descent parser -> AST
+│   │   ├── jumps.py                 # whether an expression jumps where a floor() or mod() does
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
 │   │   │                            #   batch each primitive (bit-identical to the
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
@@ -100,6 +101,7 @@ aquakin/
 │   │   │                            #   the units that own a gas phase
 │   │   ├── methanogens.py           # a digester's methane producers (inferred from the
 │   │   │                            #   composition and stoichiometry) and whether they grow
+│   │   ├── per_model.py             # per_model(): what is worked out once per model object
 │   │   ├── phases.py                # each species' phase (declared, else the X / S_gas_
 │   │   │                            #   name rule) -> CompiledModel.species_phases
 │   │   ├── populations.py           # populations: block -> CompiledModel.populations
@@ -292,6 +294,8 @@ aquakin/
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── misread_constants.py     # a builder's rate constants read at the wrong temperature
+│   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
+│   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
@@ -300,6 +304,7 @@ aquakin/
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
+│   │   ├── oxygen_transferred.py    # the oxygen aeration transfers into each tank
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
@@ -309,6 +314,8 @@ aquakin/
 │   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
 │   │   ├── derived_models.py        # the project's models that extend an edited one, and
 │   │   │                            #   what the edit breaks in them
+│   │   ├── species_hints.py         # what to pass when a species setting names none of the
+│   │   │                            #   model's: its oxygen, solids and TSS factors
 │   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and
@@ -358,6 +365,9 @@ aquakin/
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
+│   │   ├── input_times.py           # when the inputs change: samples of records, switches
+│   │   ├── wiring_pattern.py        # which states move which through the plant's streams
+│   │   │                            #   and signals, for the coloured Jacobian
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
 │   │   ├── aeration_history.py      # each aerated tank's kLa and volume over a
@@ -365,6 +375,8 @@ aquakin/
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
 │   │   │                            #   of each SBR phase switch, for averages over time
+│   │   ├── readings.py              # reading: TSS, COD, BOD, TKN, ... in g/m3 from
+│   │   │                            #   concentrations and their model (reading_weights)
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,

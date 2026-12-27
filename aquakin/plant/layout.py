@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.plant.streams import Stream
@@ -28,6 +28,36 @@ from aquakin.plant.units import Unit, stream_model
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
+
+
+class ReadOnlyMapping(Mapping):
+    """A dict that takes no assignment.
+
+    Unlike ``types.MappingProxyType`` it can be copied, so ``copy.deepcopy`` of a
+    plant or a solution works.
+
+    Parameters
+    ----------
+    items : Mapping
+        What it holds; not copied, so keep no other reference to it.
+    """
+
+    __slots__ = ("_items",)
+
+    def __init__(self, items: Mapping) -> None:
+        self._items = items
+
+    def __getitem__(self, key):
+        return self._items[key]
+
+    def __iter__(self):
+        return iter(self._items)
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __repr__(self) -> str:
+        return f"ReadOnlyMapping({self._items!r})"
 
 
 @dataclass(frozen=True)
@@ -184,16 +214,18 @@ def build_topology(
     forced = [(src, c) for src, c in unit_conns if id(c) in forced_ids]
     auto_cut = [(src, c) for src, c in unit_conns if id(c) in cut_ids]
     seeds = {}
-    for src, c in auto_cut:
-        net = stream_model(units[src], src, "seed its recycle stream")
-        seeds[(src, c.from_port)] = Stream(
-            Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
-        )
+    # Kept by the plant, whose first use may be inside a caller's ``jax.jit``.
+    with jax.ensure_compile_time_eval():
+        for src, c in auto_cut:
+            net = stream_model(units[src], src, "seed its recycle stream")
+            seeds[(src, c.from_port)] = Stream(
+                Q=jnp.asarray(0.0), C=net.default_concentrations(), model=net
+            )
     return Topology(
         unit_order=tuple(order),
         recycle_conns=tuple(c for _src, c in forced + auto_cut),
         recycle_keys=tuple((src, c.from_port) for src, c in forced + auto_cut),
-        recycle_seeds=MappingProxyType(seeds),
+        recycle_seeds=ReadOnlyMapping(seeds),
     )
 
 
@@ -221,7 +253,7 @@ def build_state_map(
         slices[name] = (cursor, size)
         cursor += size
     return StateMap(
-        slices=MappingProxyType(slices),
+        slices=ReadOnlyMapping(slices),
         temperature_units=tuple(temperature_units),
         temperature_block=(cursor, temperature_size),
         total_size=cursor + temperature_size,
@@ -251,7 +283,7 @@ def connections_by_unit(
     inputs_by_unit: dict[str, list[Connection]] = {name: [] for name in unit_order}
     for conn in connections:
         inputs_by_unit.setdefault(conn.to_unit, []).append(conn)
-    return MappingProxyType({name: tuple(conns) for name, conns in inputs_by_unit.items()})
+    return ReadOnlyMapping({name: tuple(conns) for name, conns in inputs_by_unit.items()})
 
 
 def build_parameter_layout(
@@ -284,8 +316,8 @@ def build_parameter_layout(
             flow_blocks[name] = (cursor, size)
             cursor += size
     return ParameterLayout(
-        model_param_blocks=MappingProxyType(blocks),
-        unit_flow_blocks=MappingProxyType(flow_blocks),
+        model_param_blocks=ReadOnlyMapping(blocks),
+        unit_flow_blocks=ReadOnlyMapping(flow_blocks),
         total_size=cursor,
     )
 

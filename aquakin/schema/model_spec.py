@@ -41,6 +41,7 @@ from aquakin.schema.precipitation import _units_measure as _units_measure
 from aquakin.schema.temperature_units import (
     omitted_block_scale_advisories,
     temperature_unit_findings,
+    unread_scale_advisories,
 )
 from aquakin.utils.unit_convert import cod_per_unit, names_element_mass, states_currency
 
@@ -1065,7 +1066,8 @@ def _warn_composition_units(
                     f"species '{sp.name}' (in {sp.units!r}) gives its {quantity} content as "
                     f"{content!r}, {issue}; it is read as written. A content is the grams of "
                     f"{quantity} per gram (or mole) of the species' measure: declare the units "
-                    f"of the parameters in it so it can be converted.",
+                    f"of the parameters in it so it can be converted, a molar mass as a parameter "
+                    f"in g/mol (M * i) included.",
                     ModelFileWarning,
                     stacklevel=2,
                 )
@@ -1274,4 +1276,6 @@ class ModelSpec(BaseModel):
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
         for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
+        for msg in unread_scale_advisories(self):
+            warnings.warn(msg, UserWarning, stacklevel=2)
         return self

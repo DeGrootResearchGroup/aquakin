@@ -22,14 +22,12 @@ from aquakin.plant.signal_bus import (
     producer_inputs,
 )
 from aquakin.plant.streams import Stream
-from aquakin.plant.temperature import (
-    inlet_flow_temperature,
-)
+from aquakin.plant.temperature import TEMPERATURE_KEY, with_own_temperature
 from aquakin.plant.translators import (
     apply_translator,
     translated_scalars,
 )
-from aquakin.plant.unit_sweep import unit_sweep
+from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     DestinationPHTranslator,
     PHOperating,
@@ -38,11 +36,6 @@ from aquakin.plant.units import (
     unit_as,
     unit_model,
 )
-
-# Reserved key under which :meth:`Plant._split_state` exposes the appended
-# temperature-state block in the per-unit state map (not a real unit, so it is
-# never iterated as one -- ``_unit_order`` does not contain it).
-_TEMPERATURE_KEY = "__temperature__"
 
 
 def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
@@ -119,7 +112,7 @@ def _split_state(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
     """Split the flat state vector into a per-unit ``{name: state}`` map.
 
     The appended temperature-state block (if any) is exposed under the
-    reserved :data:`_TEMPERATURE_KEY`, not a real unit name -- ``_unit_order``
+    reserved ``TEMPERATURE_KEY``, not a real unit name -- ``_unit_order``
     does not contain it, so it is never iterated as a unit.
     """
     states: dict[str, jnp.ndarray] = {}
@@ -130,7 +123,7 @@ def _split_state(self, state_full: jnp.ndarray) -> dict[str, jnp.ndarray]:
         states[name] = state_full[start : start + size]
     tstart, tsize = self._temperature_block
     if tsize:
-        states[_TEMPERATURE_KEY] = state_full[tstart : tstart + tsize]
+        states[TEMPERATURE_KEY] = state_full[tstart : tstart + tsize]
     return states
 
 
@@ -144,7 +137,7 @@ def _temperatures_by_unit(self, states: dict[str, jnp.ndarray]) -> dict:
     outlet-temperature override in :meth:`_sweep_outputs` and the operating
     temperature a reactor reads in its ``rhs``.
     """
-    temp_state = states.get(_TEMPERATURE_KEY)
+    temp_state = states.get(TEMPERATURE_KEY)
     if temp_state is None or not self._temperature_units:
         return {}
     carries_T = any(s.T is not None for s in self.influents.values())
@@ -303,28 +296,8 @@ def _rhs(
     flow_map: jnp.ndarray | None = None,
 ) -> jnp.ndarray:
     states = self._split_state(state_full)
-    inputs_by_unit, signals_by_unit, temp_by_unit = self._unit_inputs_and_signals(
-        t, states, params_full, design=design, recycle_map=recycle_map, flow_map=flow_map
-    )
-    # Every unit's rhs has the same signature; an uncontrolled unit ignores
-    # its signals. Under a heat-balance temperature model the flow-weighted
-    # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-    inlet_by_unit: dict = {}
-    dstates: list[jnp.ndarray] = []
-    for name in self._unit_order:
-        inputs = inputs_by_unit[name]
-        if name in temp_by_unit:
-            inlet_by_unit[name] = inlet_flow_temperature(inputs)
-        params_unit = self._params_for_unit(name, params_full)
-        unit_signals = signals_by_unit[name]
-        dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
-    if self._temperature_block[1]:
-        dstates.append(
-            self.temperature_model.state_rhs(
-                self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
-            )
-        )
-    return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
+    sweep = unit_sweep(self, t, states, params_full, design, recycle_map, flow_map)
+    return state_derivatives(self, t, states, sweep, params_full)
 
 
 def _unit_inputs_and_signals(
@@ -470,10 +443,10 @@ def _sweep_outputs(
             inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
             params_unit = self._params_for_unit(name, params_full)
             outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-            override_T = temp_by_unit.get(name)
+            outputs = with_own_temperature(
+                unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+            )
             for port, stream in outputs.items():
-                if override_T is not None:
-                    stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                 all_outputs[(name, port)] = stream
                 streams[(name, port)] = stream
     return all_outputs

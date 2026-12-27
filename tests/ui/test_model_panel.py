@@ -279,6 +279,7 @@ def test_a_caret_marks_the_position_and_uses_are_one_line():
 )
 def test_the_new_model_name_proposed_follows_the_flowsheet(flowsheet, name):
     assert model_form.proposed_name("asm1", flowsheet) == name
+    assert model_form.proposed_name("asm1", flowsheet, {name, f"{name}_2"}) == f"{name}_3"
 
 
 # -- the editor --------------------------------------------------------------
@@ -426,6 +427,119 @@ def test_a_shipped_model_is_saved_as_a_new_model_named_in_a_dialog(bsm1):
     assert ed.state.model_name == "asm1_bsm1" and "Apply writes the edits into" in ed.state.model_source
     assert ed.state.model_draft["reactions"][i]["rate"] == "2 * bH * [XB_H]"
     assert ed.state.message.startswith("saved model asm1_bsm1")
+
+
+def _apply_decay(ed, rate):
+    """Apply an edited decay rate to the model on show."""
+    draft = _draft(ed)
+    draft["reactions"][_reaction(draft, "decay_heterotrophs")]["rate"] = rate
+    ed.apply_model(draft)
+
+
+@pytest.mark.parametrize("edited_before", [False, True])
+def test_one_undo_takes_back_an_applied_model_and_no_other_edit(bsm1, edited_before):
+    ed, _, _ = bsm1
+    first = dict(ed.doc.units["tank1"].position)
+    if edited_before:
+        ed.on_move([{"id": "tank1", "position": {"x": 999.0, "y": 0.0}}])
+    place = dict(ed.doc.units["tank1"].position)
+    models = ed.doc.unit_models()
+    ed.open_model("asm1")
+    _apply_decay(ed, "2 * bH * [XB_H]")
+    ed.answer_model_dialog("save", "asm1_bsm1")
+    assert set(ed.doc.unit_models().values()) == {"asm1_bsm1"} and ed.state.can_undo
+
+    ed.undo()
+    assert ed.doc.unit_models() == models and ed.doc.units["tank1"].position == place
+    assert ed.state.message.startswith("undone: ") and "tank1" in ed.state.message
+    assert ed.state.message.endswith(" on asm1 again")
+    assert ed.state.model_choices == ["asm1"] and ed.state.model_name is None
+    assert ed.state.can_undo == edited_before
+    assert ed._unsaved()  # the file still names the applied model
+    if edited_before:
+        ed.state.message = ""
+        ed.undo()
+        assert ed.doc.units["tank1"].position == first
+        assert ed.state.message == ""  # no unit changed model
+
+
+def test_undoing_an_applied_model_in_its_tab_shows_the_model_the_units_are_on(bsm1):
+    ed, _, _ = bsm1
+    ed.state.panel = "model"
+    ed.open_model("asm1")
+    _apply_decay(ed, "2 * bH * [XB_H]")
+    ed.answer_model_dialog("save", "mine")
+    assert ed.state.model_name == "mine"
+    ed.undo()
+    assert ed.state.model_name == "asm1" and not ed.state.model_dirty
+    assert ed.state.model_source.startswith("asm1 is a shipped model")
+    draft = ed.state.model_draft
+    assert draft["reactions"][_reaction(draft, "decay_heterotrophs")]["rate"] == "rho_hetero_decay"
+    assert ed.state.message.endswith(" on asm1 again")
+
+
+def test_an_edit_of_a_projects_own_model_is_a_step_only_where_the_flowsheet_changes(bsm1):
+    """Undo does not touch a model's file, so an edit of that alone is no step; a
+    species it takes out of the flowsheet is."""
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    _apply_decay(ed, "2 * bH * [XB_H]")
+    ed.answer_model_dialog("save", "mine")
+    steps = len(ed._history)
+    _apply_decay(ed, "3 * bH * [XB_H]")
+    assert ed.state.message.startswith("saved model mine") and len(ed._history) == steps
+
+    composition = dict(ed.doc.units["influent"].settings["composition"])
+    ed.remove_model_species(_draft(ed), "XND")
+    draft = _draft(ed)
+    draft["reactions"].pop(_reaction(draft, "hydrolysis_organic_n"))
+    ed.apply_model(draft)
+    ed.answer_model_dialog("save")
+    assert "XND" not in ed.doc.units["influent"].settings["composition"]
+    assert len(ed._history) == steps + 1
+    ed.undo()
+    assert ed.doc.units["influent"].settings["composition"] == composition
+
+
+def test_edits_made_while_a_model_is_saved_come_back_with_undo(bsm1):
+    ed, _, _ = bsm1
+    ed.open_model("asm1")
+    _apply_decay(ed, "2 * bH * [XB_H]")
+    ed.on_move([{"id": "tank1", "position": {"x": 999.0, "y": 0.0}}])  # the dialog is open
+    ed.answer_model_dialog("save", "mine")
+    assert "Undo brings back edits made to the flowsheet while it saved" in ed.state.message
+    assert ed.doc.units["tank1"].position["x"] != 999.0
+    ed.undo()
+    assert ed.doc.units["tank1"].position["x"] == 999.0
+
+
+def test_undo_after_saving_into_another_folder_still_finds_the_files(tmp_path):
+    """What an undo goes back to names its files from the folder it was in."""
+    import shutil
+
+    project = tmp_path / "bsm2"
+    shutil.copytree(PROJECTS / "bsm2", project)
+    (project / "models").rename(project / "own")
+    path = project / "flowsheet.yaml"
+    path.write_text(path.read_text().replace("models/asm1_bsm2.yaml", "own/asm1_bsm2.yaml"))
+    server = get_server(name=f"aquakin-ui-model-{next(_names)}", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    ed.on_move([{"id": next(iter(ed.doc.units)), "position": {"x": 999.0, "y": 0.0}}])
+    ed.save(path=tmp_path / "other" / "flowsheet.yaml")
+    ed.undo()
+    assert ed.doc.model_files()["asm1_bsm2"] == str(project / "own" / "asm1_bsm2.yaml")
+    assert ed.model_info("asm1_bsm2") is not None
+
+
+def test_the_name_proposed_is_free_when_an_undone_models_file_stays(bsm1):
+    ed, _, path = bsm1
+    (path.parent / "models").mkdir()
+    (path.parent / "models" / "asm1_bsm1.yaml").write_text("model: {name: asm1_bsm1, extends: asm1}\n")
+    ed.open_model("asm1")
+    draft = _draft(ed)
+    draft["reactions"][_reaction(draft, "decay_heterotrophs")]["rate"] = "2 * bH * [XB_H]"
+    ed.apply_model(draft)
+    assert ed.state.model_new_name == "asm1_bsm1_2" and ed.state.model_dialog_error == ""
 
 
 def test_the_matrix_shows_the_model_as_saved(bsm1):

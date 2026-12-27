@@ -214,10 +214,8 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 
 ### Changing it after a solve
 
-A plant can be edited at any time: assign a unit's setting, assign an
-influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then
-is. A solution keeps the plant it was solved on, so it reads the same after the
-edit:
+Assign a unit's setting or an influent's `Q`, `C` or `T`, or add a unit, at any time: the
+next solve uses it. A solution keeps the plant it was solved on, so it reads the same:
 
 ```python
 before = line.sludge_age(line_sol).SRT
@@ -230,8 +228,10 @@ line.units["aerobic"].volume /= 2
 % invisible-code-block: python
 %     assert line.sludge_age(line_sol).SRT == before
 
-An influent's arrays are read-only, so assign a new one (`series.Q = 2 * series.Q`)
-rather than changing one in place. Two edits are not seen:
+An influent's arrays are read-only: assign a new one (`series.Q = 2 * series.Q`).
+An edit of the controller made from a tank's `aeration`, or of an `ActivatedSludgeTank`
+after `add_unit`, is refused, saying where to make it. But if a later plant takes the tank
+first, the edit is lost to the earlier one: use a tank per plant. Two more are not seen:
 
 - **A change inside a model, or an object of your own class,** that a unit holds.
   Assign a changed copy of it to the unit instead: the next solve sees that.
@@ -543,7 +543,8 @@ for label, plant_, state in (("15 °C", line, line_ss.state), ("10 °C", cold, c
 
 `HeatBalanceTemperature` instead gives every tank with a volume (except the
 heated digester) a temperature state, `V dT/dt = Q_in (T_in − T)`, so tanks
-lag and damp a diurnal or seasonal influent temperature:
+lag and damp a diurnal or seasonal influent temperature (in a storage tank `V` is
+the water it holds, and the feed it bypasses keeps its temperature):
 
 ```python
 from aquakin.plant import HeatBalanceTemperature
@@ -559,11 +560,10 @@ print(float(T_out[0]), "->", round(float(T_out[-1]), 2), "K")
 % invisible-code-block: python
 %     assert (float(T_out[0]), round(float(T_out[-1]), 2)) == (293.15, 288.15)
 
-The tanks start at the `T` of their conditions and relax to the influent's.
-The model changes the length of the plant state, so build a new `y0` after
-setting it. It needs an influent that carries a temperature, and
-`build_bsm2(temperature_model=...)` accepts it too. A flowsheet file cannot
-hold it.
+The tanks start at the `T` of their conditions and relax to the influent's, which
+must carry one. The model changes the length of the plant state, so build a new
+`y0` after setting it. `build_bsm2(temperature_model=...)` accepts it too, and a
+flowsheet file as `options: {temperature_model: heat_balance}`.
 
 ## Uncertainty and scenarios
 

@@ -468,8 +468,7 @@ class SBRUnit(
 
         # Bind the settling model's particulate mask; unnamed, the particulates
         # are the model's (as the MBR's are).
-        settling = self.particulate_species or particulate_species(self.model)
-        self.settling.bind(self.model, list(settling))
+        self.settling.bind(self.model, list(self.separated_solids()[1]))
         return _PhaseSchedule(
             period=period,
             interior_breaks=interior_breaks,
@@ -699,6 +698,11 @@ class SBRUnit(
             volumes["storage"] = self._split_storage(state)[1]
         return volumes
 
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle: those named, else every one of the
+        model's (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species or particulate_species(self.model)
+
     @property
     def input_ports(self) -> list[str]:
         return [self.input_port]
@@ -742,6 +746,11 @@ class SBRUnit(
         """``(C, V)`` of the holding volume: the state's tail (``feed="storage"``)."""
         n = self.model.n_species
         return state[-(n + 1) : -1], state[-1]
+
+    def missing_state(self, entries) -> dict[str, float]:
+        """The settling states a saved state leaves out
+        (:meth:`~aquakin.plant.settling.SettlingModel.missing_state`)."""
+        return self.settling.missing_state(entries)
 
     def storage_flows(self, t, state: jnp.ndarray, inflow, params=None) -> dict:
         """The holding volume's flows at ``t`` (``feed="storage"``).

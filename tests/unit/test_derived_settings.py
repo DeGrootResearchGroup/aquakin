@@ -2,6 +2,7 @@
 
 import dataclasses
 import functools
+from collections import deque
 
 import jax
 import jax.numpy as jnp
@@ -39,6 +40,7 @@ SAME = {
     "jax": (jnp.array([1.0]), jnp.array([1.0])),
     "dict": ({"a": [1.0, (2.0,)]}, {"a": [1.0, (2.0,)]}),
     "set": ({1, 2}, {2, 1}),
+    "deque": (deque([np.array([1.0])]), deque([np.array([1.0])])),
     "function": (_closure(2.0), _closure(2.0)),
     "method": (Plain(gain=2.0).law, Plain(gain=2.0).law),
     "object": (Plain(gain=np.array([1.0])), Plain(gain=np.array([1.0]))),
@@ -50,6 +52,8 @@ DIFFERENT = {
     "shape": (np.array([1.0]), np.array([1.0, 1.0])),
     "dtype": (np.array([1.0]), np.array([1.0], dtype=np.float32)),
     "dict key": ({"a": 1.0}, {"b": 1.0}),
+    "set": ({1, 2}, {1, 3}),
+    "deque": (deque([1.0]), deque([2.0])),
     "list length": ([1.0], [1.0, 1.0]),
     "closed-over value": (_closure(2.0), _closure(3.0)),
     "code": (_closure(2.0), _other(2.0)),
@@ -114,3 +118,18 @@ def test_a_jitted_function_is_shared_not_copied():
     f = jax.jit(lambda x: x)
     assert detach(f) is f
     assert snapshot(f) == snapshot(f)
+
+
+def test_a_deque_is_copied_with_its_length_limit_and_what_it_holds():
+    value = deque([[1.0], [2.0]], maxlen=2)
+    out = detach(value)
+    value[0].append(3.0)
+    assert list(out) == [[1.0], [2.0]]
+    assert out.maxlen == 2
+
+
+def test_a_set_is_copied():
+    value = {"SNH"}
+    out = detach(value)
+    value.add("SNO")
+    assert out == {"SNH"}

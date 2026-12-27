@@ -344,6 +344,17 @@ def load_model_file(path):
 N2_COD_PER_N = -24.0 / 14.0
 
 
+def with_solids_state(model, C):
+    """Concentrations ``C``, ``(n_species,)``, with the model's solids state
+    (``XTSS`` / ``XSS``) set to the TSS of its particulates, as a real sludge's
+    is: started at zero beside them, it goes negative as they decay."""
+    from aquakin.plant._constants import lumped_tss_weights
+
+    weights = lumped_tss_weights(model)
+    w = jnp.asarray([weights.get(s, 0.0) for s in model.species])
+    return C.at[model.species_index[model.lumped_tss]].set(C @ w)
+
+
 def published_set(model, name):
     """A shipped published parameter set, by its model and name."""
     return next(s for s in aquakin.parameter_sets(model) if s.name == name)

@@ -70,7 +70,8 @@ __all__ = [
 
 #: The channel names that are measurements rather than species.
 KEYWORDS = ("Q", "T", "COD", "TKN", "NOx", "TN", "TP", "TSS")
-_COMPOSITION = ("COD", "TKN", "NOx", "TN", "TP")
+#: The channels read from a model's composition.
+COMPOSITION_CHANNELS = ("COD", "TKN", "NOx", "TN", "TP")
 
 
 @dataclass(frozen=True)
@@ -484,7 +485,27 @@ def _excluded_species(model, keyword: str) -> set[str]:
     return excluded
 
 
-def _composition_weights(model, keyword: str, params) -> np.ndarray:
+def composition_weights(model, keyword: str, params=None) -> np.ndarray:
+    """A composition channel's weights: g/m³ of it per unit of each species.
+
+    Parameters
+    ----------
+    model : CompiledModel
+    keyword : str
+        One of :data:`COMPOSITION_CHANNELS`.
+    params : array-like, optional
+        The model parameters the contents are read at; the defaults if omitted.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(n_species,)``, each species in the unit the model declares.
+
+    Raises
+    ------
+    KeyError
+        If the model has no composition.
+    """
     from aquakin.utils.composition import canonical_content
 
     try:
@@ -549,8 +570,10 @@ def composition_expression(model, keyword: str, *, phase: str | None = None) -> 
     """
     from aquakin.utils.composition import canonical_content
 
-    if keyword not in _COMPOSITION:
-        raise ValueError(f"'{keyword}' is not a composition channel; one of {_COMPOSITION}.")
+    if keyword not in COMPOSITION_CHANNELS:
+        raise ValueError(
+            f"'{keyword}' is not a composition channel; one of {COMPOSITION_CHANNELS}."
+        )
     if phase is not None and phase not in set(model.species_phases.values()):
         raise ValueError(
             f"'{phase}' is not a phase of model '{model.name}'; its phases are "
@@ -569,7 +592,7 @@ def composition_expression(model, keyword: str, *, phase: str | None = None) -> 
         # The channel's own weights at the defaults, which are zero on the
         # excluded species and clipped to zero on an electron acceptor, decide
         # what COD leaves out, so the expression and the channel agree.
-        weights = _composition_weights(model, keyword, None)
+        weights = composition_weights(model, keyword, None)
         dropped = {model.species[i] for i in np.flatnonzero(weights <= 0.0)}
     else:
         dropped = _excluded_species(model, keyword)
@@ -631,8 +654,8 @@ def _keyword(model, keyword: str, params) -> tuple[np.ndarray, float, float]:
         return zero, 1.0, 0.0
     if keyword == "T":
         return zero, 0.0, 1.0
-    if keyword in _COMPOSITION:
-        w = _composition_weights(model, keyword, params)
+    if keyword in COMPOSITION_CHANNELS:
+        w = composition_weights(model, keyword, params)
         if not np.any(w):
             raise KeyError(f"model '{model.name}' carries nothing measured as {keyword}")
         return w, 0.0, 0.0
@@ -689,8 +712,8 @@ def _channel(model, channel, params) -> tuple[np.ndarray, float, float]:
         return zero, 1.0, 0.0
     if channel == "T":
         return zero, 0.0, 1.0
-    if channel in _COMPOSITION:
-        w = _composition_weights(model, channel, params)
+    if channel in COMPOSITION_CHANNELS:
+        w = composition_weights(model, channel, params)
         if not np.any(w):
             raise KeyError(f"model '{model.name}' carries nothing measured as {channel}")
         return w, 0.0, 0.0
@@ -795,8 +818,8 @@ def _weights(model, channels, params) -> tuple[np.ndarray, np.ndarray, np.ndarra
 def _follows_composition(model, channel) -> bool:
     """Whether a channel's weights move with the model's composition parameters."""
     if isinstance(channel, Measure):
-        return any(k in _COMPOSITION for k, _ in channel.keywords)
-    return channel in _COMPOSITION and channel not in model.species_index
+        return any(k in COMPOSITION_CHANNELS for k, _ in channel.keywords)
+    return channel in COMPOSITION_CHANNELS and channel not in model.species_index
 
 
 def measure_map(model, channels) -> MeasureMap:

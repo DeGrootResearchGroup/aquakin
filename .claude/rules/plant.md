@@ -103,7 +103,7 @@ optional hooks); these are the invariants around it.
 - **The layouts are frozen values built in `plant/layout.py`** from the units and connections alone;
   `Plant` replaces each whole. Never change one in place; a new structure-derived layout goes there.
 - `plant.check()` (`plant/plant_check.py`): an unfed port is an error (as `RecycleResolver._refuse_unfed_ports`), an
-  unconsumed output information; a refusal `solve` makes up front goes through the same function (`volume_schedule_errors`, `inlet_flow_errors`).
+  unconsumed output information; a refusal `solve` makes up front goes through the same function (`volume_schedule_errors`, `inlet_flow_errors`). Advice goes in `PlantCheck.warnings`, one module per concern (`solids_check.py`: solids no TSS counts, a particulate a `SolidsSeparatingUnit` leaves out, a `SolidsCountingUnit` that adds the TSS state to its parts).
   **A port takes one stream, an outlet one material inlet** (taps exempt; `plant/wiring.py`, owner's decision): `connect` refuses a second, `check` reports it.
 
 ### The plant clock (`Plant(name, time_unit=...)`)
@@ -149,8 +149,8 @@ optional hooks); these are the invariants around it.
 - **A result built from a solution takes that solution's `time_unit`, never the model's**: pass `_requested_time_unit`, and to
   a `StreamSeries` also `_flow_time_unit=plant.time_unit`, for its flow (#1990; `tests/unit/test_result_time_unit.py`).
 - **An evaluation finds a stream's role by its registered name** (`performance.ROLES`, effluent falling back to
-  `effluent_endpoint`), never a unit's name (owner's decision, #1036); digester and dosing by Protocol. It never
-  guesses a port: what is undeclared is left out and noted; `check_spec` warns via `missing_roles`.
+  `effluent_endpoint`), never a unit's name (owner's decision, #1036); dosing by Protocol, and digesters by
+  `biogas.digester_names`, summed over all (#1991). What is undeclared is left out and noted, never guessed (`missing_roles`).
 - **`evaluate_bsm1` / `evaluate_bsm2` wrap `evaluate_plant`** (`Plant.evaluate`): a shared figure is computed
   once, in `performance.py`; only the effluent averages and bypass BOD stay in `bsm/`. A stream is read through
   `_Run.stream`, never `plant.stream`, so `evaluate_streams` (no states) shares it; one needing states takes a `_SolvedRun`.

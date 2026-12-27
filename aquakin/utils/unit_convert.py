@@ -7,6 +7,7 @@ to ``g_COD/m3`` by a factor of 1000.
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
 from aquakin.utils.unit_parse import (
@@ -16,6 +17,7 @@ from aquakin.utils.unit_parse import (
     Dimension,
     parse_scaled_units,
     parse_units,
+    spelled_out,
 )
 
 # --- scale-aware comparison ---------------------------------------------------
@@ -60,17 +62,18 @@ def temperature_scale(units: str) -> str | None:
 
 # Each scaled symbol -> (base symbol, base exponent, factor), so that one unit of
 # the symbol equals ``factor * base**exponent``. Unlisted symbols (``g``, ``mol``,
-# ``m``, ``s``, ``Pa``, ``K``) are already base symbols. A factor given as a
-# ``Fraction`` is exact, so an integer power of it is too: ``dm3`` is exactly
-# ``1e-3 m3`` (one litre), where the float ``0.1 ** 3`` is not.
+# ``m``, ``s``, ``Pa``, ``J``, ``K``) are already base symbols. Every factor is an
+# exact fraction, so a conversion rounds once, at its end: ``mg/m3`` to ``ug/m3``
+# is 1000, where a product of floats gives 1000.0000000000001.
 _TO_BASE = {
     "dm": ("m", 1, Fraction(1, 10)),
-    **{sym: (base, 1, factor) for sym, (base, factor) in _PREFIXED_SYMBOLS.items()},
-    "L": ("m", 3, 1.0e-3),
-    "d": ("s", 1, 86400.0),
-    "h": ("s", 1, 3600.0),
-    "min": ("s", 1, 60.0),
-    "bar": ("Pa", 1, 1.0e5),
+    **{sym: (base, 1, Fraction(repr(factor))) for sym, (base, factor) in _PREFIXED_SYMBOLS.items()},
+    "L": ("m", 3, Fraction(1, 1000)),
+    "d": ("s", 1, Fraction(86400)),
+    "h": ("s", 1, Fraction(3600)),
+    "min": ("s", 1, Fraction(60)),
+    "bar": ("Pa", 1, Fraction(10**5)),
+    "atm": ("Pa", 1, Fraction(101325)),
 }
 
 
@@ -78,13 +81,12 @@ def _scaled_row(unit: str, factor: Fraction) -> tuple:
     """The ``_TO_BASE`` row of ``factor`` times ``unit``.
 
     A base unit (``m`` for ``mm``) takes the factor alone; a scaled one (``L``
-    for ``mL``) composes with its own row, its factor read from its decimal
-    spelling so the product stays an exact fraction.
+    for ``mL``) composes with its own row.
     """
     if unit not in _TO_BASE:
         return unit, 1, factor
     base, exponent, unit_factor = _TO_BASE[unit]
-    return base, exponent, factor * Fraction(repr(unit_factor))
+    return base, exponent, factor * unit_factor
 
 
 _TO_BASE.update({sym: _scaled_row(*row) for sym, row in _SCALED_SYMBOLS.items()})
@@ -98,15 +100,19 @@ def to_base_units(dim: Dimension) -> tuple[Dimension, float]:
     Chemical currency tokens (``COD``, ``N``, ...) carry no scale and pass
     through unchanged.
     """
+    base, factor = _to_base(dim)
+    return base, float(factor)
+
+
+def _to_base(dim: Dimension) -> tuple[Dimension, Fraction | float]:
+    """:func:`to_base_units`, its factor an exact fraction unless a scaled
+    symbol has a fractional exponent."""
     out: dict = {}
-    factor = 1.0
+    factor: Fraction | float = Fraction(1)
     for tok, exp in dim.tokens:
-        base, base_exp, f = _TO_BASE.get(tok, (tok, 1, 1.0))
+        base, base_exp, f = _TO_BASE.get(tok, (tok, 1, Fraction(1)))
         out[base] = out.get(base, Fraction(0)) + exp * base_exp
-        if isinstance(f, Fraction) and exp.denominator == 1:
-            factor *= float(f**exp)
-        else:
-            factor *= f ** float(exp)
+        factor *= f**exp
     return Dimension(out), factor
 
 
@@ -221,8 +227,13 @@ def _comparable_dims(pa: tuple[Dimension, float], pb: tuple[Dimension, float]):
     (da, scale_a), (db, scale_b) = pa, pb
     if not (_has_currency(da) and _has_currency(db)):
         da, db = _drop_currency(da), _drop_currency(db)
-    (base_a, fa), (base_b, fb) = to_base_units(da), to_base_units(db)
-    return (base_a, fa * scale_a), (base_b, fb * scale_b)
+    (base_a, fa), (base_b, fb) = _to_base(da), _to_base(db)
+    return (base_a, fa * _exact(scale_a)), (base_b, fb * _exact(scale_b))
+
+
+def _exact(scale: float) -> Fraction:
+    """The number a unit string carries, as it is written (``0.01`` is 1/100)."""
+    return Fraction(repr(scale))
 
 
 def conversion_factor(from_unit: str, to_unit: str) -> float | None:
@@ -264,7 +275,7 @@ def conversion_factor(from_unit: str, to_unit: str) -> float | None:
             f"cannot convert '{from_unit}' to '{to_unit}': they measure different "
             f"quantities ({base_a} vs {base_b})."
         )
-    return fa / fb
+    return float(fa / fb)
 
 
 def conversion_factor_from(dimension: Dimension, to_unit: str) -> float | None:
@@ -297,7 +308,7 @@ def conversion_factor_from(dimension: Dimension, to_unit: str) -> float | None:
             f"cannot convert '{dimension}' to '{to_unit}': they measure different "
             f"quantities ({base_a} vs {base_b})."
         )
-    return fa / fb
+    return float(fa / fb)
 
 
 def concentration_scale(unit: str) -> tuple[str, float] | None:
@@ -329,8 +340,53 @@ def concentration_scale(unit: str) -> tuple[str, float] | None:
     raise ValueError(f"'{unit}' is neither a mass nor an amount of substance per volume.")
 
 
+#: The mass a concentration's unit counts, less its prefix: ``COD`` in ``mg_COD/L``.
+_MASS_COUNTED = re.compile(r"\s*[kmnuµμ]?g([^/]*?)\s*/")
+
+
+def per_cubic_metre(unit: str) -> tuple[float, str]:
+    """A concentration's unit written per m³, for a load ``Q·C`` of a flow in m³.
+
+    Parameters
+    ----------
+    unit : str
+        The unit of ``C``, as :func:`concentration_scale` reads it.
+
+    Returns
+    -------
+    factor : float
+        ``C`` in the unit returned, per ``C`` in ``unit``.
+    unit : str
+        ``g…/m³`` or ``mol/m³`` for a unit on another volume. A unit per m³
+        already, and one that is no mass or amount per volume, comes back as it is.
+
+    Examples
+    --------
+    >>> per_cubic_metre("gCOD/L")
+    (1000.0, 'gCOD/m³')
+    >>> per_cubic_metre("mg_COD/m³")
+    (1.0, 'mg_COD/m³')
+    """
+    if unit.endswith("/m³"):
+        return 1.0, unit
+    try:
+        scale = concentration_scale(unit)
+    except ValueError:  # not a concentration
+        return 1.0, unit
+    if scale is None:
+        return 1.0, unit
+    base, factor = scale
+    if base == "mol/m3":
+        return factor, "mol/m³"
+    counted = _MASS_COUNTED.match(unit)
+    return factor, f"g{counted.group(1) if counted else ''}/m³"
+
+
 def check_time_unit(time_unit: str, what: str = "time_unit") -> None:
     """Refuse ``time_unit`` unless it is a unit of time (``'d'``, ``'h'``, ``'min'``).
+
+    A clock is compared by its symbol, so one spelled out (``'days'``) is refused
+    too, with the symbol to write.
 
     Parameters
     ----------
@@ -342,15 +398,17 @@ def check_time_unit(time_unit: str, what: str = "time_unit") -> None:
     Raises
     ------
     ValueError
-        If ``time_unit`` cannot be read or is not a time.
+        If ``time_unit`` cannot be read, is not a time or is spelled out.
     """
     try:
         to_days = conversion_factor(time_unit, "d")
     except ValueError:
         to_days = None
-    if to_days is None:
+    if to_days is None or spelled_out(time_unit):
+        written = f" Write {str(parse_units(time_unit))!r}." if to_days is not None else ""
         raise ValueError(
             f"{what} must be a unit of time such as 'd', 'h', 'min' or 's'; got {time_unit!r}."
+            f"{written}"
         )
 
 

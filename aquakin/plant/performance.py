@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3, model_tss_grams, per_day
+from aquakin.core.units import prettify_units
+from aquakin.integrate._common import native_units_per_day
+from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -41,19 +43,24 @@ from aquakin.plant.biogas import (
     digester_feed,
     digester_feed_temperature,
     digester_gas,
+    digester_names,
     digester_temperature_C,
-    digester_unit_name,
+    upstream_digester,
 )
 from aquakin.plant.calibrate import PlantObservable
 from aquakin.plant.cost import CostFactors, OperatingCost, operating_cost
 from aquakin.plant.design import main_influent, sludge_metrics
 from aquakin.plant.dosing import dosed_cod
-from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, measure_map
+from aquakin.plant.measures import (
+    channel_name,
+    channel_unit,
+    is_measure_expression,
+    measure_map,
+)
 from aquakin.plant.metrics import (
-    derived_BOD,
+    BENCHMARK_NITROGEN,
     effluent_quality_index,
     heating_energy,
     mixing_energy,
@@ -62,14 +69,19 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import reading_weights
+from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solids_check import solids_notes
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
-from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
+from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
+from aquakin.utils.unit_convert import per_cubic_metre
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -115,6 +127,7 @@ FIGURE_UNITS = {
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
+    "oxygen": {"transferred": "kg_O2/d"},
     "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
@@ -167,8 +180,12 @@ class Limit:
         What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
         (``"SNH"``), ``"BOD"``, or a measure expression.
     max : float
-        The limit, in the channel's unit (a load's in kg per the plant's clock;
-        for ``time_above``, the value the channel must stay under).
+        The limit, in the channel's unit (for ``time_above``, the value the
+        channel must stay under). TSS and a species are in the model's own unit;
+        COD, BOD, TKN, NOx, TN and TP are in ``g/m³`` whatever the model's. A
+        load is per day whatever the plant's clock: in kg for a channel in
+        ``g/m³`` or per litre, otherwise in the channel's own mass unit.
+        :attr:`LimitResult.unit` says which.
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted; the flow ``Q``'s is its
@@ -234,10 +251,13 @@ class LimitResult:
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
     passed : bool
-        Whether ``value`` is within the limit.
+        Whether ``value`` is within the limit. ``False`` for a concentration
+        whose mean over a period is negative (:func:`negative_mean`): the
+        figure is wrong, so it cannot show that the limit is met.
     margin : float
         How far within it: the limit (``allowed`` for ``time_above``) minus
-        ``value``; negative when it is exceeded.
+        ``value``; negative when it is exceeded (positive for a negative
+        concentration, which has not passed).
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
@@ -297,9 +317,10 @@ class EvaluationSettings:
         correlation.
     digester_feed_T_C : float
         The digester feed's temperature (°C) for its heating, used when the
-        plant's streams carry no temperature. Default 15.
+        plant's streams carry no temperature. Default 15. The second of two
+        digesters in series is then fed at the temperature of the first.
     digester_T_C : float or None
-        The temperature the digester is heated to (°C). Default ``None``: the
+        The temperature every digester is heated to (°C). Default ``None``: each
         digester's own temperature (its ``T`` parameter at the run's
         parameters), else 35 °C, BSM2's, for a digester without one.
     """
@@ -345,6 +366,12 @@ class PlantEvaluation:
         ``aeration``, ``pumping``, ``mixing``, ``total`` (the electricity,
         kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
         ``aeration_system``, ``air_flow`` (m³/d).
+    oxygen : dict
+        ``transferred``: the oxygen aeration transfers into the plant's tanks
+        (kg O₂/d), and ``by_tank``, the same for each aerated tank
+        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Zero
+        for a plant that aerates no tank; a note names an aerated tank that is
+        left out, and the dict is empty when they all are.
     sludge : dict
         ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
         plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
@@ -353,7 +380,9 @@ class PlantEvaluation:
         (g/m³).
     digester : dict
         When the plant has an anaerobic digester: ``methane`` (kg CH₄/d) and
-        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``).
+        ``heating`` (kWh/d of heat to bring its feed to ``digester_T_C``), each
+        the sum over its digesters. A digester cooler than its feed counts as
+        negative heating.
     dosing : dict
         ``carbon`` (kg COD/d): the COD the plant's dosing units add, when it
         has any.
@@ -372,6 +401,7 @@ class PlantEvaluation:
     time_unit: str | None
     effluent: dict = field(default_factory=dict)
     energy: dict = field(default_factory=dict)
+    oxygen: dict = field(default_factory=dict)
     sludge: dict = field(default_factory=dict)
     digester: dict = field(default_factory=dict)
     dosing: dict = field(default_factory=dict)
@@ -503,7 +533,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     ValueError
         If the ``window`` holds no saved time, a channel named in
         ``settings.channels`` or a limit cannot be measured on its stream,
-        ``settings.roles`` names an unknown role, or the digester is fed by
+        ``settings.roles`` names an unknown role, or a digester is fed by
         other than one unit's outlet.
     KeyError
         If a limit's stream is not one of the plant's.
@@ -534,6 +564,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     else:
         # The digester and dosing figures are per day too, so they go with it.
         ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+    ev.oxygen = _oxygen(run)
     ev.sludge = _sludge(run)
     return _indices_and_money(run, settings)
 
@@ -597,6 +628,14 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
+    solution = run.solution if isinstance(run, _SolvedRun) else None
+    run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
+    clock = run.plant.time_unit
+    if clock not in (None, "d") and any(limit.basis == "load" for limit in settings.limits):
+        run.ev.notes.append(
+            f"limits: a load limit is read per day, not per the plant's clock ({clock!r})"
+        )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
@@ -734,7 +773,7 @@ def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
     """
     if window is None:
         return np.ones(t.shape, dtype=bool)
-    keep = (t >= float(window[0])) & (t <= float(window[1]))
+    keep = in_window(t, window)
     if not keep.any():
         raise ValueError(
             f"the window {tuple(window)} holds none of the solution's times "
@@ -832,15 +871,26 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
         }
     if _BOD in channels:
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
-        # In g/m³ whatever the model's units (ADM1's kg COD), as the COD
-        # channel is, so the label borrowed from COD below is the value's.
-        bod = derived_BOD(grams_per_m3(s.C, s.model), s.model, params=unit_params)
-        values[_BOD] = np.asarray(bod)
+        values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
-    units = {c: known.get(c, "") for c in values}
+    units = {
+        channel_name(c): known.get(channel_name(c)) or _sum_unit(s.model, c, clock)
+        for c in channels
+    }
     if _BOD in values:
-        units[_BOD] = known.get("COD", "").replace("_COD", "")
+        units[_BOD] = "g/m³"
     return np.asarray(s.Q, dtype=float), values, units
+
+
+def _sum_unit(model, channel, clock: str | None) -> str:
+    """The unit of a measure or measure expression, that its terms share; ``""``
+    when they share none or it is not known."""
+    if channel == _BOD:
+        return ""
+    try:
+        return prettify_units(channel_unit(model, channel, clock))
+    except (KeyError, ValueError):
+        return ""
 
 
 def source_unit(plant, stream: str) -> str:
@@ -865,7 +915,7 @@ def _available(model, channels, notes) -> list:
     for channel in channels:
         try:
             if channel == _BOD:
-                derived_BOD(jnp.zeros((1, len(model.species))), model)
+                reading_weights(model, "BODu")
             else:
                 measure_map(model, [channel])
             ok = True
@@ -915,13 +965,17 @@ def _mean_of(channel: str, t, Q, values) -> float:
 
 
 def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
-    """The scale from ``Q·C`` to a load, and the load's unit: a concentration
-    in ``g…/m³`` gives ``kg…/<clock>``; anything else is left unscaled."""
-    per = f"/{clock}" if clock else ""
-    if unit.endswith("/m³") and unit.startswith("g"):
-        return 1e-3, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+    """The scale from ``Q·C``, with ``Q`` per the plant's ``clock``, to a load per
+    day, and the load's unit: a concentration in ``g…/m³``, or per another volume
+    such as ``mg/L``, gives ``kg…/d``; one that is no concentration is left
+    unscaled, without a unit."""
+    factor, unit = per_cubic_metre(unit)
     if unit.endswith("/m³"):
-        return 1.0, f"{unit.removesuffix('/m³')}{per}"
+        a_day = factor * native_units_per_day(clock)
+        per = "/d" if clock else ""
+        if unit.startswith("g"):
+            return 1e-3 * a_day, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+        return a_day, f"{unit.removesuffix('/m³')}{per}"
     return 1.0, ""
 
 
@@ -933,7 +987,7 @@ def _role_flow(run: _Run, role: str):
 
 
 def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """Aeration, pumping and mixing energy (kWh/d), and a digester's heating."""
+    """Aeration, pumping and mixing energy (kWh/d)."""
     plant, notes = run.plant, run.ev.notes
     reactors = mixed_reactors(plant)
     if not reactors:
@@ -971,21 +1025,52 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     return out
 
 
-def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
-    """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
-    brings its feed to its temperature, when there is one."""
-    feed = digester_feed(run.plant)
-    if feed is None:
+def _oxygen(run: _SolvedRun) -> dict:
+    """The oxygen transferred (kg O₂/d), in all and into each aerated tank."""
+    rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
+    run.ev.notes.extend(notes)
+    by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
+    if notes and not by_tank:  # every aerated tank was left out, so the total is not known
         return {}
+    return {"transferred": sum(by_tank.values(), 0.0), "by_tank": by_tank}
+
+
+def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
+    """The methane production (kg CH₄/d) of the plant's digesters and the heat
+    (kWh/d) that brings each one's feed to its temperature, when it has any."""
+    names = digester_names(run.plant)
+    if not names:
+        return {}
+    return {
+        "methane": sum(
+            digester_gas(run.plant, run.solution, run.params, digester=name).methane_production()
+            for name in names
+        ),
+        "heating": sum(_digester_heating(run, settings, name) for name in names),
+    }
+
+
+def _digester_heating(run: _SolvedRun, settings: EvaluationSettings, name: str) -> float:
+    """The heat (kWh/d) that brings one digester's feed to its temperature."""
     plant, solution, params = run.plant, run.solution, run.params
-    methane = digester_gas(plant, solution, params).methane_production()
-    Q = plant.stream(solution, feed, params).Q
-    T = digester_feed_temperature(plant, solution, params, settings.digester_feed_T_C)
-    T_target = settings.digester_T_C
-    if T_target is None:
-        T_target = digester_temperature_C(plant, params)
-    heating = heating_energy(solution.t, Q, T, T_target_C=T_target)
-    return {"methane": methane, "heating": heating}
+
+    def temperature(digester):
+        if settings.digester_T_C is not None:
+            return settings.digester_T_C
+        return digester_temperature_C(plant, params, digester)
+
+    feed = plant.stream(solution, digester_feed(plant, name), params)
+    first = upstream_digester(plant, name) if feed.T is None else None
+    if first is not None:
+        default = temperature(first)
+        run.ev.notes.append(
+            f"digester heating: no stream temperature for the feed of {name!r}; taken as the "
+            f"{default:g} °C of the digester {first!r}, whose effluent it is"
+        )
+    else:
+        default = settings.digester_feed_T_C
+    T = digester_feed_temperature(plant, solution, params, default, name)
+    return heating_energy(solution.t, feed.Q, T, T_target_C=temperature(name))
 
 
 def _dosing(run: _SolvedRun) -> dict:
@@ -1001,12 +1086,11 @@ def _dosing(run: _SolvedRun) -> dict:
 
 
 def _digester_volume(plant, params) -> float:
-    """The anaerobic digester's volume at ``params``, which is always mixed (0
-    without one)."""
-    try:
-        return float(unit_volume(plant, digester_unit_name(plant), params))
-    except NoDigesterError:
-        return 0.0
+    """The volume of the plant's anaerobic digesters at ``params``, which are
+    always mixed (0 without one). An SBR digester has no fixed volume: it is
+    mixed in the phases it stirs, as one of the plant's reactors."""
+    fixed = [n for n in digester_names(plant) if isinstance(plant.units[n], FixedVolumeUnit)]
+    return float(sum(unit_volume(plant, name, params) for name in fixed))
 
 
 def _influent_flow(run: _SolvedRun) -> float:
@@ -1061,9 +1145,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    tss = model_tss_grams(s.C, s.model)  # g/m3, as sludge_metrics reads it
     flow = per_day(s.Q, run.plant.time_unit)  # m3/d
-    return float(time_average(tss * flow * 1e-3, run.t))
+    return float(time_average(s.reading("TSS") * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1072,7 +1155,7 @@ def _indices(run: _Run) -> dict:
     notes = run.ev.notes
     if "effluent" in run.ev.roles:
         stream = run.stream(run.ev.roles["effluent"])
-        if {"SNH", "SNO"} <= set(stream.model.species_index):
+        if set(stream.model.species_index) >= BENCHMARK_NITROGEN:
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(
@@ -1136,10 +1219,16 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
-    """One limit on the solution."""
+    """One limit on the solution, noted when its concentration is negative."""
     t, Q, values, unit, scale = _limit_series(
         run.plant, run.stream, run.t, run.params, limit, run.states
     )
+    low = negative_mean(limit_periods(t, Q, values, limit, load_scale=scale), limit)
+    if low is not None:
+        run.ev.notes.append(
+            f"limit on {limit.stream} {channel_name(limit.channel)}: not counted as met, because "
+            f"its mean is {f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+        )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -1244,6 +1333,36 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
 
 
+#: How far below zero a concentration's mean may be, as a fraction of its limit
+#: (and at least 1e-6): the round-off of a solve, not a wrong figure.
+_NEGATIVE_TOLERANCE = 1e-3
+
+
+def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
+    """The lowest period mean of a concentration that is below zero.
+
+    ``None`` when no mean is negative beyond a solve's round-off, and for a
+    channel that is not a concentration: the flow, the temperature (in °C), and
+    a measure expression, which can subtract.
+
+    Parameters
+    ----------
+    periods : LimitPeriods
+        The series the limit judges (:func:`limit_periods`).
+    limit : Limit
+
+    Returns
+    -------
+    float or None
+        In the unit of the series: the channel's, or the load's.
+    """
+    channel = limit.channel
+    if not isinstance(channel, str) or is_measure_expression(channel) or channel in ("Q", "T"):
+        return None
+    low = float(np.min(periods.means))
+    return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
+
+
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
     """Check one limit on a series.
 
@@ -1289,7 +1408,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         limit=limit,
         value=value,
         unit=unit,
-        passed=value <= bound,
+        passed=value <= bound and negative_mean(periods, limit) is None,
         margin=bound - value,
         worst_start=worst,
         periods=0 if whole else len(windows),

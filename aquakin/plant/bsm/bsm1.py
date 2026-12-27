@@ -44,10 +44,9 @@ from aquakin.plant._builder_support import (
 )
 from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
-    lumped_tss_settler_factors,
     lumped_tss_state,
+    settler_tss_factors,
     solids_species,
-    tss_weights,
 )
 from aquakin.plant.bsm.bsm1_instruments import (
     BSM1_NITRATE_SENSOR,
@@ -121,12 +120,8 @@ def _settler_tss_factors(model, settling, tss, derived: bool) -> dict[str, float
         no TSS state, and no particulate carrying COD.
     """
     if derived:
-        weights = (
-            lumped_tss_settler_factors(model)
-            if lumped_tss_state(model) is not None
-            else tss_weights(model)
-        )
-        return {sp: weights.get(sp, 0.0) for sp in settling}
+        factors, _ = settler_tss_factors(model)
+        return {sp: factors.get(sp, 0.0) for sp in settling}
     return {sp: (ASM1_TSS_FACTOR if sp in tss else 0.0) for sp in settling}
 
 

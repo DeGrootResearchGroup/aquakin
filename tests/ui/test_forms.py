@@ -194,6 +194,53 @@ def test_settling_species_follow_the_units_model():
     assert forms.suggest_species({"name": "gas_species", "default": ["X"]}, None, asm3) is None
 
 
+def test_a_units_solids_follow_it_to_another_model():
+    """It gains the particulates its old model did not have; one both models
+    have that the user took out stays out."""
+    setting = {"name": "particulate_species",
+               "default": ["XS", "XI", "XB_H", "XB_A", "XP", "XND"]}
+    before, after = _info("asm3_2step")["species"], _info("asm3_2step_anammox")["species"]
+    solids = [sp["name"] for sp in before if sp["phase"] == "particulate"]
+
+    def moved(value, old=before, new=after):
+        return forms.move_solids(setting, value, old, new)
+
+    assert moved(solids) == [*solids, "XAMX"]
+    assert moved([s for s in solids if s != "XI"]) == [s for s in [*solids, "XAMX"] if s != "XI"]
+    assert moved([*solids, "XAMX"], after, before) == solids  # and loses what is gone
+    assert moved(solids, before, before) is None
+    assert moved([]) is None  # nothing settles, or every particulate does
+    asm1, asm3 = _info("asm1")["species"], _info("asm3")["species"]
+    assert moved(None, asm1, asm3) == ["XI", "XS", "XH", "XSTO", "XA", "XSS"]
+    assert moved(None) == [*solids, "XAMX"]  # ASM1's default never fitted the old model
+    assert forms.move_solids({"name": "gas_species", "default": ["X"]}, None, asm1, asm3) is None
+
+
+def test_a_settlers_factors_follow_its_solids_and_keep_what_the_user_changed():
+    before, after = _info("asm3_2step"), _info("asm3_2step_anammox")
+    settings = [{"name": "particulate_species", "default": []},
+                {"name": "tss_factors", "default": {"XS": 0.75}},
+                {"name": "tss_factors_per_model_unit", "default": False}]
+    solids = ["XS", "XNOB", "XAMX", "XSS"]
+
+    def moved(factors, old=before, new=after, kind=settings):
+        unit = {"particulate_species": solids, "tss_factors": factors}
+        return forms.settler_factors(unit, kind, new, old).get("tss_factors")
+
+    own = {"XS": 0.75, "XNOB": 0.9, "XAMX": 0.9, "XSS": 0.0}
+    assert moved(None) == own
+    assert moved({"XS": 0.75, "XNOB": 0.5}) == {**own, "XNOB": 0.5}
+    assert moved({"XS": 0.7500000000000022}) == own  # as a builder writes it
+    assert moved(None, kind=settings[:1]) is None  # a unit that weighs no solids
+    assert moved(None, new={**after, "settler_tss": None}) is None  # a model with no suspended solids
+
+
+def test_a_settler_on_asm1_keeps_its_default_factors_unset(ui_catalog):
+    kind = ui_catalog.settings("clarifier")
+    assert forms.settler_factors({"model": "asm1"}, kind, _info("asm1")) == {}
+
+
+
 def test_units_on_the_plants_clock_follow_it(ui_catalog):
     assert forms.unit_in("Fixed dose flow (m³/d).", "h") == "m³/h"
     assert forms.unit_in("Integral time (d, on the plant's clock).", "min") == "min"
@@ -268,6 +315,8 @@ def test_a_scheduled_value_keeps_a_number_a_number_and_an_expression_text():
     assert _parse(number, " 2000 ") == 2000.0
     assert _parse(number, "1e4") == 1e4
     assert _parse(number, "") is None
+    with pytest.raises(ValueError, match="ras is given two values"):
+        _parse({"type": "scheduled_port_map"}, "ras: 200, waste: 5, ras: 300")
     # Anything that is not a number is kept verbatim for aquakin to read --
     # aquakin_ui cannot read it (the independence rule), so it does not try.
     assert _parse(number, "2000 + 500*sin(2*pi*t)") == "2000 + 500*sin(2*pi*t)"
@@ -629,6 +678,20 @@ def test_an_unedited_sbr_form_gives_back_the_same_settings_and_plant(sbr):
     assert Plant.from_spec(sbr.to_spec()).to_spec() == full
 
 
+@pytest.mark.parametrize("given", [True, False])
+def test_a_true_or_false_argument_of_a_tagged_setting_reads_back_as_written(sbr, given):
+    aeration = {"kind": "phases", "temperature_correction": given, "alpha": 0.6}
+    sbr.apply("sbr", {**sbr.units["sbr"].settings, "aeration": aeration}, None)
+    rows = forms.rows_for(sbr, "sbr", _info)
+    row = next(r for r in rows if r["key"] == "aeration.temperature_correction")
+    assert (row["widget"], row["value"]) == ("select", str(given).lower())
+    assert row["items"] == ["true", "false"]
+    assert forms.read_rows(sbr, "sbr", rows)[1]["aeration"] == aeration
+    row["value"] = "yes"
+    with pytest.raises(forms.FieldError, match="'yes' is neither true nor false"):
+        forms.read_rows(sbr, "sbr", rows)
+
+
 def test_the_feed_mode_is_a_choice_that_shows_only_its_own_settings(sbr):
     """``feed`` is a select of the three modes that redraws the form; the fill
     pump's flow shows with a storage or batch feed, the holding volume's
@@ -875,6 +938,23 @@ def test_another_model_moves_a_units_settings_and_its_aerated_species():
     }
     assert forms.with_model({"model": "asm1"}, "asm3", _info("asm3")) == {"model": "asm3"}
     assert forms.with_model(aerated, "mine", None) == {**aerated, "model": "mine"}
+
+
+def test_another_model_brings_the_conditions_it_declares():
+    """The default of each the old model lacked, as a placed unit gets; what the
+    user gave stays, and one the new model does not declare is refused by it."""
+    asm1, n2o = _info("asm1"), _info("asmn_n2o")
+    [ph] = [c["default"] for c in n2o["conditions"] if c["name"] == "pH"]
+
+    def moved(conditions, new, old):
+        unit = {"model": old["name"], "conditions": conditions}
+        return forms.with_model(unit, new["name"], new)["conditions"]
+
+    assert moved({"T": 285.0}, n2o, asm1) == {"T": 285.0, "pH": ph}
+    assert moved({"T": 285.0, "pH": 6.9}, _info("asm3_2step_n2o"), n2o)["pH"] == 6.9
+    assert moved({"T": 285.0, "pH": 6.9}, asm1, n2o) == {"T": 285.0}
+    # a unit with no conditions gets none
+    assert "conditions" not in forms.with_model({"model": "asm1"}, "asmn_n2o", n2o)
 
 
 def test_the_other_models_are_counted_most_used_first(ui_catalog, bsm1_flowsheet):

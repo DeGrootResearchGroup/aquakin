@@ -32,6 +32,7 @@ from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.units import (
     FixedVolumeUnit,
     Unit,
+    completed_entries,
     stream_model,
     unit_model,
 )
@@ -101,7 +102,7 @@ def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
     keep working unchanged; one on the wrong temperature scale is refused.
     """
     self._build_parameter_layout()
-    params = jnp.asarray(given)
+    params = jnp.asarray(given, dtype=float)
     total = self._parameter_layout.total_size
     kinetic = self._parameter_layout.kinetic_size
     if params.shape == (kinetic,) and total > kinetic:
@@ -567,7 +568,7 @@ def state_from_named(self, named: dict, *, base=None) -> jnp.ndarray:
     """A flat plant vector from ``{unit: {state name: value}}``.
 
     The inverse of :meth:`named_state`. Entries not given keep their value in
-    ``base``.
+    ``base``; without one, a state from an earlier release is completed, with a warning.
 
     Parameters
     ----------
@@ -596,6 +597,7 @@ def state_from_named(self, named: dict, *, base=None) -> jnp.ndarray:
         if unit not in positions:
             hint = did_you_mean(unit, list(positions))
             raise UnknownUnitError(f"no unit with a state named '{unit}'.{hint}")
+        entries = completed_entries(self, unit, entries, base)
         for n, v in entries.items():
             if n not in positions[unit]:
                 hint = did_you_mean(n, list(positions[unit]))

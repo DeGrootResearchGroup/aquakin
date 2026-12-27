@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
 
@@ -321,8 +322,8 @@ class Unit(Protocol):
       liquid volume its schedule fills and draws down, checked before a solve
       to stay within the tank (an SBR).
     - :class:`ScheduledSetpointUnit` (``scheduled_setpoints``) -- names the
-      flow setpoints that change during a solve (expressions of time, pumps on a
-      signal), which keep the plant from caching its recycle maps.
+      flow setpoints that change during a solve (expressions of time, pumps and
+      doses on a signal), which keep the plant from caching its recycle maps.
     - :class:`SignalFlowUnit` (``flow_signal_names``) -- its flow rule reads the
       control-signal bus, so the recycle-flow solve supplies it.
     - :class:`SampledInputUnit` (``input_sample_times``) -- reads a record
@@ -355,6 +356,9 @@ class Unit(Protocol):
       reads unconverted, which :meth:`Plant.check_units` reports as warnings.
     - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
       settleable solids it holds, which the solids-retention time counts.
+    - :class:`SolidsSeparatingUnit` (``separated_solids``) -- names the
+      particulates it settles or holds back; :meth:`Plant.check` warns about
+      one of its model's that it leaves out.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
       the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`ControlLoopSource` (``control_loop``) -- reads a control signal
@@ -618,6 +622,76 @@ class FixedVolumeUnit(Protocol):
 
 
 @runtime_checkable
+class SavedStateUnit(Protocol):
+    """A unit whose state has gained entries since a release that wrote it.
+    :meth:`Plant.state_from_named` adds what ``missing_state`` works out from the
+    saved entries, with a warning, rather than leave those at the unit's initial
+    state, which the rest of the saved state does not go with."""
+
+    def missing_state(self, entries: Mapping[str, float]) -> dict[str, float]: ...
+
+
+def completed_entries(plant, name: str, entries: Mapping[str, float], base=None):
+    """A unit's saved state entries, with those an earlier release did not write.
+
+    Parameters
+    ----------
+    plant : Plant
+    name : str
+        The unit whose state it is.
+    entries : Mapping
+        ``{state name: value}``, as saved.
+    base : array-like, optional
+        A plant state that gives the entries left out, so that none is added.
+
+    Returns
+    -------
+    Mapping
+        ``entries``, or a copy with what :class:`SavedStateUnit` works out.
+
+    Warns
+    -----
+    UserWarning
+        Naming the entries added and their values.
+    """
+    unit = plant.units.get(name)
+    if base is not None or not isinstance(unit, SavedStateUnit):
+        return entries
+    added = unit.missing_state(entries)
+    if not added:
+        return entries
+    values = ", ".join(f"{k!r} = {v:.4g}" for k, v in added.items())
+    warnings.warn(
+        f"the state given for unit {name!r} leaves out what an earlier aquakin did not save; "
+        f"it is worked out from the rest: {values}. Give it in the state to set it yourself.",
+        stacklevel=3,
+    )
+    return {**entries, **added}
+
+
+@runtime_checkable
+class BufferTankUnit(Protocol):
+    """A tank whose liquid volume varies and which can send feed past itself (a
+    storage tank with an overflow bypass). The heat-balance temperature model
+    warms the water the tank holds with the feed it takes in, and gives each
+    outlet the tank's temperature for the part of it the tank held and the feed's
+    for the rest."""
+
+    def held_water(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        """The liquid volume held (m³) and the inflow that enters it."""
+        ...
+
+    def held_shares(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> dict[str, jnp.ndarray]:
+        """For each outlet that can carry feed past the tank, the part of its flow,
+        0 to 1, that the tank held."""
+        ...
+
+
+@runtime_checkable
 class GasExportUnit(Protocol):
     """A unit whose own gas phase carries material out of the plant (a digester
     headspace venting biogas), outside the model's reaction term. The mass
@@ -721,8 +795,8 @@ class VolumeScheduledUnit(Protocol):
 @runtime_checkable
 class ScheduledSetpointUnit(Protocol):
     """A unit whose flow setpoints may change during a solve: expressions of
-    time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump
-    flows that follow a control signal (:class:`SignalFlowUnit`).
+    time (:class:`~aquakin.plant.flow_setpoint.FlowParameterized`), or pump or
+    dose flows that follow a control signal (:class:`SignalFlowUnit`).
 
     ``scheduled_setpoints()`` names the ones that do. The recycle resolver
     caches the recycle flow map ``A`` and concentration map ``M`` once per solve
@@ -766,7 +840,8 @@ class SwitchingSetpointUnit(Protocol):
 
 @runtime_checkable
 class SwitchConstantUnit(Protocol):
-    """A unit with named constants that set when a ``step`` call switches.
+    """A unit with named constants that set when a ``step`` call switches, or
+    where a ``floor`` or ``mod`` call makes a value jump.
 
     ``switch_constants()`` names them. The derivative of a solve by such a
     constant would need the jump that moves with the switch, which no
@@ -780,13 +855,14 @@ class SwitchConstantUnit(Protocol):
 @runtime_checkable
 class SignalFlowUnit(Protocol):
     """A unit whose flow rule reads the control-signal bus: a pump whose flow
-    follows a controller (a recycle pump on a nitrate loop).
+    follows a controller (a recycle pump on a nitrate loop), or a controlled
+    reagent dose.
 
     ``flow_signal_names()`` names the signals its ``flow_outputs`` reads. When a
     plant has such a unit, the recycle-flow solve computes the bus from the
     states it is given and passes it in :class:`FlowContext`, so the flow rule
-    and the material outputs read one value. A pumped flow does not depend on
-    the unit's inflow, so the flow solve stays affine and exact.
+    and the material outputs read one value. A pumped or dosed flow does not
+    depend on the unit's inflow, so the flow solve stays affine and exact.
     """
 
     def flow_signal_names(self) -> tuple[str, ...]: ...
@@ -1036,6 +1112,29 @@ class SettledSolidsUnit(Protocol):
     def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
 
 
+@runtime_checkable
+class SolidsSeparatingUnit(Protocol):
+    """A unit that holds back or settles the particulates it names (a clarifier,
+    a thickener, a membrane, an SBR); every other species leaves as if
+    dissolved, so :meth:`Plant.check` warns about a particulate of its model
+    that it leaves out."""
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The setting that names them, and the species it separates."""
+        ...
+
+
+@runtime_checkable
+class SolidsCountingUnit(Protocol):
+    """A unit whose separation depends on the suspended solids it sees (a layered
+    clarifier's settling velocity, a thickener's target solids);
+    :meth:`Plant.check` warns when it counts some of them twice."""
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The setting that decides it, and the weight of each species it counts."""
+        ...
+
+
 @dataclass(frozen=True)
 class PILoopSettings:
     """The settings units sharing one PI controller must agree on: everything
@@ -1149,6 +1248,22 @@ class UnitGroup(Protocol):
     def output_ports(self) -> list[str]: ...
 
     def layout(self) -> GroupLayout: ...
+
+
+@runtime_checkable
+class ReadBackUnitGroup(UnitGroup, Protocol):
+    """A group that can be read back from its member units.
+
+    The members are the plant's units, so an edit reaches them and not the group
+    they came from (``Plant.set_temperature``, a zone's ``volume`` assigned). A
+    flowsheet spec writes the group :meth:`read_back` gives, so the saved plant
+    is the one that is solved.
+    """
+
+    def read_back(self, units: Mapping[str, object]) -> tuple[UnitGroup, list[str]]:
+        """The group its members now are, and each ``"<member>.<setting>"`` it
+        cannot say."""
+        ...
 
 
 @runtime_checkable

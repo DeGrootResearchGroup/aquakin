@@ -252,14 +252,14 @@ calibration's uncertainty (below). A `calibrate`, `profile`, `fisher` or `design
 study can run a batch reactor instead of the flowsheet
 ([Studies of a batch reactor](reactor_studies.md)).
 A fit reads its observations from a CSV table in the study folder, a `t` column
-and one `<stream>.<channel>` column per measured channel. Because it fits the
-likelihood of the data, it needs each channel's measurement error: `sigma`, one
-value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit. A column is read in the unit the plant gives that
-channel (a species' concentration unit, the plant's flow unit for `Q`, kelvin
-for `T`) unless its header states another, `effluent.T [°C]` or `t [h]`, as
+and one `<stream>.<channel>` column per measured channel. A column is read in
+the unit the plant gives that channel (a species' concentration unit, the flow
+unit for `Q`, kelvin for `T`, the unit its terms share for your own expression)
+unless its header states another, `effluent.T [°C]` or `t [h]`, as
 `Solution.to_csv` writes them: a stated unit is converted, and one of another
-quantity is refused, as is a `T` column without one whose values can only be °C:
+quantity is refused, as is a `T` column without one whose values can only be °C.
+The fit also needs each channel's measurement error: `sigma`, one value for all
+or one per channel in the unit of its column, or `estimate_sigma: true`:
 
 ```yaml
 study:
@@ -341,7 +341,7 @@ study, may give any of `rtol`, `atol`, `order` (3 or 5), `factormax`,
 or `false`), the settings of `IntegratorConfig`. A study that
 differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
 `sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
-gradient's discrete adjoint.
+gradient's discrete adjoint, and no `dtmax`: the adjoint sets its own steps.
 A long run needs a larger step budget than the default 100 000:
 
 ```yaml
@@ -360,9 +360,9 @@ reads. A study of a batch reactor gives its own in its `reactor:` block.
 Changing them makes a study's results stale.
 
 A study follows the flowsheet: once a setting, a connection, a model or an influent
-table it was run on changes, `check` reports it **stale** and names what changed. A
-newer aquakin is noted but does not make a result stale; read the changelog to decide
-whether to run it again. Running a study that has results replaces them only when asked
+table it was run on changes, `check` reports it **stale** and says which of them changed,
+not which setting inside it. A newer aquakin is noted but does not make a result stale;
+read the changelog to decide whether to run it again. Running a study that has results replaces them only when asked
 (`--replace`); `aquakin study copy` keeps a copy first. The new results take the old
 ones' place only when the run succeeds: a run that fails or is cancelled leaves the
 earlier results as they were, and `check` notes the attempt. A run also keeps what it
@@ -560,7 +560,7 @@ deviations, design criteria and information matrix, a ranking of sensor sets, a
 calibration's fitted parameters with the data against the fit, or a profile's curve and
 interval. What the run warned about is on the study's card and at the top of its
 results. Running a study first saves the flowsheet's unsaved edits, so it runs what you
-see (a frozen study runs its snapshot). Replacing results, unfreezing, or deleting a
+see (a frozen study runs its snapshot); a flowsheet that **Checks** reports as unable to build, such as one with a required setting missing, is not run. Replacing results, unfreezing, or deleting a
 study with results asks first and offers to keep a copy. Tick **Don't ask again** to
 replace results without the question from then on; the **Ask before replacing results**
 switch at the top of the tab brings it back (the choice is kept in `aquakin/ui.json` in
@@ -570,7 +570,7 @@ next project you set up a study in.
 
 **New study** sets one up in a dialog: pick its kind, and the fields that kind uses
 appear, with the plant's own streams, parameters and measurable channels to choose from;
-**Edit** opens a study's settings in the same dialog. The dialog writes the same
+**Edit** opens a study's settings in the same dialog. A row that gives a name twice, or only half of what it needs, is refused by name. The dialog writes the same
 `study.yaml` you would write by hand, and a data table or saved state chosen from
 elsewhere is copied into the study folder. A study set up in the editor follows the
 flowsheet file that is open.
