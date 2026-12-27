@@ -1204,6 +1204,22 @@ class UnitGroup(Protocol):
 
 
 @runtime_checkable
+class ReadBackUnitGroup(UnitGroup, Protocol):
+    """A group that can be read back from its member units.
+
+    The members are the plant's units, so an edit reaches them and not the group
+    they came from (``Plant.set_temperature``, a zone's ``volume`` assigned). A
+    flowsheet spec writes the group :meth:`read_back` gives, so the saved plant
+    is the one that is solved.
+    """
+
+    def read_back(self, units: Mapping[str, object]) -> tuple[UnitGroup, list[str]]:
+        """The group its members now are, and each ``"<member>.<setting>"`` it
+        cannot say."""
+        ...
+
+
+@runtime_checkable
 class ReagentDosingUnit(Protocol):
     """A unit that doses a reagent into its through-stream from outside the
     plant (:class:`~aquakin.plant.dosing.DosingUnit`). The mass balance counts

@@ -330,10 +330,10 @@ class Plant:
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
         self._structure_settled: bool = False  # see solve_cache.settle_structure
-        # Units the plant derived itself (the PI controllers a closed-loop
-        # Aeration or a feedback DosingUnit requires). They follow from other
-        # units' settings, so a flowsheet spec leaves them out.
+        # The PI controllers the plant derived from its units' loops, which a
+        # flowsheet spec leaves out, and the settings each was made with.
         self._derived_units: set[str] = set()
+        self._derived_settings: dict[str, object] = {}
         self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
