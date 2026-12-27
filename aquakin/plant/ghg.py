@@ -165,6 +165,8 @@ class CarbonFootprint:
         when the N₂O is not counted.
     total_co2e : float
         Net carbon footprint (kg CO₂e/d).
+    n2o_reason : str
+        Why the N₂O is not counted; empty when it is, or when no reason was given.
     """
 
     direct_n2o: float | None
@@ -186,6 +188,7 @@ class CarbonFootprint:
         "emission of the recovered biogas energy. Defaults are representative -- "
         "override the GWPs / grid factor for a specific standard or grid."
     )
+    n2o_reason: str = ""
 
     def kpis(self) -> dict:
         """Headline GHG KPIs (kg CO₂e/d unless noted) for a comparison table.
@@ -218,7 +221,8 @@ class CarbonFootprint:
         ]
         for lbl, val, unit, co2e in terms:
             if val is None or co2e is None:
-                lines.append(f"  {lbl:<{width}}  {'not counted':>12}  {unit}")
+                why = f": {self.n2o_reason}" if self.n2o_reason else ""
+                lines.append(f"  {lbl:<{width}}  not counted{why}")
                 continue
             lines.append(f"  {lbl:<{width}}  {val:12.3f}  {unit:<9}  {co2e:12.1f}")
         lines.append("")
@@ -236,6 +240,7 @@ def carbon_footprint(
     *,
     grid_factor: float = DEFAULT_GRID_FACTOR,
     n2o_emission: float | None = 0.0,
+    n2o_reason: str = "",
     methane_production: float = 0.0,
     ch4_fugitive_fraction: float = 0.0,
     biogas_recovered_kwh: float = 0.0,
@@ -255,6 +260,8 @@ def carbon_footprint(
         Direct N₂O emission as an **N₂O-N** mass flow (kg N/d), e.g. from
         :func:`aquakin.plant.bsm.direct_n2o_emission`. ``None`` when it is not
         known: the footprint says "not counted" and its total leaves it out.
+    n2o_reason : str
+        Why ``n2o_emission`` is ``None``, printed after "not counted".
     methane_production : float
         Digester methane production (kg CH₄/d).
     ch4_fugitive_fraction : float
@@ -291,4 +298,5 @@ def carbon_footprint(
         ch4_fugitive_co2e=ch4_fugitive_co2e,
         biogas_credit_co2e=biogas_credit_co2e,
         total_co2e=total,
+        n2o_reason=n2o_reason if n2o_emission is None else "",
     )

@@ -109,6 +109,7 @@ def test_a_plant_that_strips_none_says_so_and_never_zero(toy, aeration, reason):
     _, ev = evaluate(tanks(toy, [aeration]))
     assert ev.carbon.direct_n2o is None and ev.carbon.direct_n2o_co2e is None
     assert carbon_notes(ev) == [f"carbon: direct N2O {reason}"]
+    assert "  Direct N2O     not counted: no tank strips it\n" in str(ev.carbon)
     assert ev.carbon.total_co2e == pytest.approx(GRID * ev.energy["total"], rel=1e-12)
 
 
@@ -121,7 +122,7 @@ def test_a_model_without_n2o_is_not_counted(asm1):
     assert direct_n2o_emission(plant, sol) == 0.0
     assert ev.carbon.direct_n2o is None
     assert carbon_notes(ev) == []  # the report says it; there is no N2O to leave out
-    assert "Direct N2O" in str(ev.carbon) and "not counted" in str(ev.carbon)
+    assert "  Direct N2O     not counted: the model makes no N2O\n" in str(ev.carbon)
     assert "N2O direct (kgCO2e/d)" not in ev.carbon.kpis()
     assert "carbon.direct_n2o" not in evaluation_figures(ev)[0]
 

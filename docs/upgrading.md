@@ -109,6 +109,12 @@ At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,
 models built on them also respond to temperature, so they move away from 20 °C.
 The changelog says what was corrected in each, and against which source.
 
+`plant.evaluate(...)` with a `grid_factor` counts the N₂O that the tanks strip, so
+the footprint, and a cost with a `ghg_price`, rise on a plant whose `Aeration` strips
+`SN2O`. On any other plant they are as before, but `ev.carbon.direct_n2o` is `None`
+where it was 0, and a study's figures no longer list `carbon.direct_n2o` and
+`carbon.direct_n2o_co2e` ([what counts](plant_evaluation.md#cost-and-carbon)).
+
 ### Change in your code
 
 | If you use… | Do this |

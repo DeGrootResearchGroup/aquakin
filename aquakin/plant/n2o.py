@@ -101,7 +101,7 @@ def direct_n2o_emission(
     return per_time_unit * per_day_factor(plant)
 
 
-def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[str]]:
+def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, str, list[str]]:
     """The N₂O a footprint counts: what the solve stripped, and why any is left out.
 
     Only a tank whose ``Aeration`` strips the gas counts, so the figure is N₂O that
@@ -122,6 +122,8 @@ def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[st
     -------
     emission : float or None
         kg N₂O-N/d, ``None`` when no tank strips the gas.
+    reason : str
+        Why the emission is ``None``; empty when it is a number.
     notes : list of str
         What a model that holds N₂O leaves uncounted, and why. Empty for a model
         without the species :data:`_N2O_SPECIES`, which has none to leave out.
@@ -130,7 +132,7 @@ def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[st
         n for n in mixed_reactors(plant) if _N2O_SPECIES in plant.units[n].model.species_index
     ]
     if not making:
-        return None, []
+        return None, "the model makes no N2O", []
     stripping = [n for n in making if _N2O_SPECIES in plant.units[n].stripped_gases]
     held = [n for n in making if n in aerated and n not in stripping]
     notes = []
@@ -140,9 +142,10 @@ def counted_n2o(plant, solution, params, aerated) -> tuple[float | None, list[st
             f"(stripped=); direct_n2o_emission estimates it"
         )
     if not stripping:
-        return None, notes or ["carbon: direct N2O not counted: no tank strips it"]
+        reason = "no tank strips it"
+        return None, reason, notes or [f"carbon: direct N2O not counted: {reason}"]
     total = _solved_n2o_emission(plant, solution, params, stripping, _N2O_SPECIES)
-    return total * per_day_factor(plant), notes
+    return total * per_day_factor(plant), "", notes
 
 
 def _solved_n2o_emission(plant, solution, params, tanks, n2o_species) -> float:
