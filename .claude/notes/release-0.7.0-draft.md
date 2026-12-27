@@ -860,6 +860,16 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   - Notice: no message. The gas species is not 0 in the digester's effluent.
   - Do: give their names in `gas_species=`, for example
     `gas_species=("S_gas_h2", "G_ch4", "S_gas_co2")`.
+- **#2142, `optimize_experiment` with `criterion="E"` can report success at a design well
+  short of the best.** In 0.6.0 too, where the same search mostly stopped with an error.
+  - Who: anyone who designs an experiment with criterion E over a wide sampling window. E
+    has several local optima. The start chooses which one a search ends at, and so can
+    rounding, so two computers or two JAX versions can give different designs.
+  - Notice: no message. The same design problem gives another `value` from another start.
+  - Do: run it from several starts with the samples spread differently, and keep the design
+    with the highest `value`. In one case (8 samples from 1 to 1800 s, 24 starts), 10 starts
+    ended about 40% below the best, all with `success=True`. Five starts together would give
+    a design within about 8% of the best more than nine times in ten.
 
 **A gradient, a fit or an interval can be wrong; the simulation is right**
 
@@ -978,6 +988,11 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   digester fed only acetate jump to a soured state, true and stable, where every solve and
   0.6.0 stay healthy.
 - #2203 cures #2201.
+- #2142 (RR, the ozone demand example, 24 starts): on JAX 0.12.1 the values were 28.13 ten
+  times, 35.24 twice, 43.47 five times, 46.89 four times and 47.30 three times; on 0.12.2
+  28.13 ten times, 35.24 five times, 43.47 five times and 46.89 four times. On 0.6.0 13
+  starts stopped with an error, 9 gave `success=False` and 2 `success=True` (25.64 and
+  35.25). "Best" is the best found. Only E was run; the docs name `modified_E` too.
 
 ## Limits to add only if their pull request misses the release
 
