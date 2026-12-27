@@ -485,7 +485,7 @@ def test_the_cost_prices_the_dosed_carbon_and_credits_the_methane(digesting):
     opex = (
         ev.energy["total"] * factors.energy_price
         + 400.0
-        + ev.sludge["production"] * factors.sludge_disposal_price
+        + ev.sludge["wasted"] * factors.sludge_disposal_price
         - ev.digester["methane"] * 2.0
     )
     assert priced.cost.opex_per_day == pytest.approx(opex, rel=1e-12)

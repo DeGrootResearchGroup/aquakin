@@ -1189,13 +1189,12 @@ def _oci(ev: PlantEvaluation) -> float:
 
 
 def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
-    """The operating cost (the energy, the dosed carbon and the sludge, less
-    the digester's methane) and the energy's carbon footprint, when asked for."""
+    """The operating cost (the energy, the dosed carbon and the sludge hauled away,
+    less the digester's methane) and the energy's carbon footprint, when asked for."""
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
         return
-    sludge = ev.sludge.get("production", 0.0)
     if settings.grid_factor is not None:
         ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
     if settings.cost_factors is not None:
@@ -1207,7 +1206,8 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
             carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
-            sludge_kg_tss_per_d=sludge,
+            # A hauler charges for what leaves, not for what the plant stores.
+            sludge_kg_tss_per_d=ev.sludge.get("wasted", 0.0),
             methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
             co2e_per_d=None if ev.carbon is None else ev.carbon.total_co2e,

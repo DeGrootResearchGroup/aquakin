@@ -105,7 +105,8 @@ less ammonia is oxidized. Every other BSM1 result moves with it.
 
 `plant.evaluate`, `evaluate_bsm1` and `evaluate_bsm2` add the change in the solids
 the plant holds to the solids wasted, as the benchmark does. A steady state gives
-the same figures; a week of rain or storm does not (BSM1's OCI by up to 6 %).
+the same figures; a week of rain or storm does not (BSM1's OCI by up to 6 %). The
+operating cost still prices the solids wasted, which are what a hauler charges for.
 
 ### Other models give different numbers
 

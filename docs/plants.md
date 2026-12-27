@@ -515,7 +515,7 @@ fp = aquakin.carbon_footprint(                     # kg CO2e/d, with a breakdown
 
 oc = aquakin.operating_cost(                       # currency/d
     energy_kwh_per_d=bsm2_eval.total_energy(), carbon_kg_cod_per_d=bsm2_eval.carbon_mass,
-    sludge_kg_tss_per_d=bsm2_eval.sludge_production,
+    sludge_kg_tss_per_d=bsm2_eval.sludge_production - bsm2_eval.sludge_storage_change,
     methane_kg_per_d=bsm2_eval.methane_production,
     factors=aquakin.CostFactors(energy_price=0.12), co2e_per_d=fp.total_co2e)
 
@@ -526,7 +526,7 @@ print(aquakin.kpi_comparison({"open loop": bsm2_eval, "DO control": bsm2_do_eval
 
 `carbon_footprint` weights grid-energy CO₂e, direct N₂O (`n2o_emission=`, for
 a model that resolves it) and fugitive biogas methane, crediting recovered
-biogas energy; `operating_cost` prices energy, carbon, sludge and biogas; and
+biogas energy; `operating_cost` prices energy, carbon, the sludge hauled away and biogas; and
 `kpi_comparison` collects any of these report objects into one standardized KPI
 table.
 

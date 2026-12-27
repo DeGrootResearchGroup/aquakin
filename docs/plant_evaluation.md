@@ -107,7 +107,9 @@ retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
 solids. The production is the benchmark's: the solids `wasted` plus
 `storage_change`, the rate at which the solids held in the plant grow over the
 evaluated time. It is negative in a week of rain that washes solids out, and
-zero at a steady state. A plant with a digester also gets its methane and heating
+zero at a steady state, as for any solution of one saved time. For an SBR,
+evaluate whole cycles: over part of one, the solids of a fill or a decant count
+as stored. A plant with a digester also gets its methane and heating
 (`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
@@ -308,6 +310,11 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 
 % invisible-code-block: python
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
+
+The sludge in the cost is the `wasted` sludge, since a hauler charges for what
+leaves, while the OCI counts the benchmark's production, stored solids included.
+Over a period in which the plant gains or loses solids the two differ; at a
+steady state they agree.
 
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
