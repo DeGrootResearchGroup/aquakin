@@ -562,7 +562,7 @@ Required before the release (26 December):
     (#2158); exported unit states carried the names of other species (#2084); a design
     in very small units could call a broken limit feasible (#2081 items 1 and 2);
     the BSM1 nitrate loop on `asmn_n2o` held nitric oxide (#2077 items 1, 3, 4).
-  - *Changed:* `calibrate(method="stable")` refuses a reactor it cannot fit, instead
+  - *Changed:* `calibrate(method="stable")` refuses a biofilm reactor (the scope is being narrowed), instead
     of fitting a plain batch (#2064); `adm1` runs only in a digester unit (#2012).
   - `#2108` in its final form: the check costs nothing under `jax.jit`, and about a
     tenth more for a gradient of a small plant without it. Limit: rates of 1e11 per day.
