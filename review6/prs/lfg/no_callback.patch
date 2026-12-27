@@ -1,0 +1,13 @@
+diff --git a/aquakin/core/jacobian_pattern.py b/aquakin/core/jacobian_pattern.py
+index 8091bf41..cf3056a6 100644
+--- a/aquakin/core/jacobian_pattern.py
++++ b/aquakin/core/jacobian_pattern.py
+@@ -529,6 +529,8 @@ def _evaluate(eqn, values: list) -> list | None:
+     or ``None`` if the primitive cannot be evaluated on them here. NumPy
+     evaluates the common primitives (binding one compiles it for each new shape);
+     the rest are bound."""
++    if eqn.primitive.name in ("pure_callback", "io_callback", "debug_callback"):
++        return None  # outside code: a branch that is never taken may hold one that raises
+     outs = numpy_bind(eqn.primitive.name, values, eqn.params)
+     if outs is not None:
+         return [
