@@ -623,6 +623,18 @@ merges. The first six are in 0.6.0 too.
     of it, where 89% is right. Check the last sentence of
     `+pna-intermittent-aeration.added.md` (short pulses wash out the ammonia
     oxidizers) again, and the entry above with it.
+- **#2162, gradients of a plant with a storage tank that fills and then drains can be
+  wrong.** `main` before #2146 is worse. Whether 0.6.0 does it is not checked.
+  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
+    `StorageTank` that fills during the run and drains later because its feed falls
+    slowly below its release (evening out a daily pattern). The simulation is right,
+    and so are derivatives of the tank's volume.
+  - Notice: no message. The tank reaches its full level (`full_fraction` times the
+    volume, 90% by default) and falls again later. The slower the feed falls, the
+    larger the error: -0.053 where -0.146 is right with a 5% swing in the feed, and
+    the wrong sign with 20% (+0.012 where -0.014 is right).
+  - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
+    a tank large enough that it does not fill.
 - **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0,
   whose decant never ran out of clear water, the fault of #1593 (read in the source,
   not run).
