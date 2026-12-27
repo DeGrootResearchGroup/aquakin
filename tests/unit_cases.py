@@ -1225,7 +1225,8 @@ AMOUNTS_REASONS = {
         blower_airflow_total carbon_mass ct_log_removal design_summary fit_dispersion
         fit_tanks_in_series heating_energy oxygen_saturation pumping_energy_bsm2 read_signal_record
         required_airflow size_activated_sludge storage_report t10_from_baffling t10_from_rtd time_average uv_dose
-        uv_log_inactivation write_signal_record""",
+        uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "its loss is not weighted, so it depends on the data's units by definition": """fit""",
     "reads adm1, which declares amounts without a unit, so no variant can be written": """
         Plant.digester_gas evaluate_bsm2""",
@@ -1265,7 +1266,8 @@ TEMPERATURE_REASONS = {
         check_model_units check_nitrogen composition_table ct_log_removal derived_BOD derived_COD
         derived_TKN derived_TSS design_summary fit_dispersion fit_tanks_in_series fractionate
         pumping_energy_bsm2 read_signal_record required_airflow size_activated_sludge storage_report
-        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record""",
+        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "writes and reads a file the study cases make, of a model in degrees Celsius": """
         Plant.to_spec Plant.from_spec""",
     "takes a temperature in a unit its documentation states, or keeps the one it is given": """
