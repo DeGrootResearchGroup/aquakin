@@ -65,8 +65,9 @@ def snapshot(value, _within: tuple = ()) -> object:
     array that can be written to by a digest of its contents. An object of a
     user's own class that is not a dataclass is recorded by identity with its
     public attributes. Any other value (a model, a function, a frozen dataclass, an
-    object with ``__slots__``, a read-only or JAX array) is recorded by identity (:class:`Same`), so one replaced by assignment
-    is seen, whatever its type, and a change inside it is not.
+    object with ``__slots__``, a read-only or JAX array, an array of Python objects)
+    is recorded by identity (:class:`Same`), so one replaced by assignment is seen,
+    whatever its type, and a change inside it is not.
 
     Parameters
     ----------
