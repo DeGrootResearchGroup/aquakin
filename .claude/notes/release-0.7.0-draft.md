@@ -1,8 +1,9 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 from 299 fragments: `main` with the pull requests that were
-finished that day, some not merged yet. It is a proposal for the owner to edit:
-nothing here is released, and `CHANGELOG.md` and the fragments are untouched.
+Drafted 2026-12-26 and brought up to `main` 713261e2 on 27 December: 373 fragments, about
+25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 713261e2
+is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
 moves most models' numbers, so a patch release (0.6.1) would mislead. Before 1.0
@@ -19,6 +20,40 @@ the activated-sludge models respond to temperature, and units are checked or
 converted where a wrong one used to give a wrong answer silently. New: published
 parameter sets loaded by name, a mass balance integrated with the solve, aqueous
 ion pairing, and adding or removing species and reactions in the editor.
+
+**The most important changes**
+
+*Wrong results corrected.* Each of these gave a wrong number with no message.
+
+- BSM1 ran at `asm1`'s textbook constants, not the benchmark's ([#1338](https://github.com/DeGrootResearchGroup/aquakin/issues/1338)).
+- Reverse-mode gradients, and so fits, of a plant with 50 or more states were wrong
+  when a flow or an input first changed days after the start ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097), [#2050](https://github.com/DeGrootResearchGroup/aquakin/issues/2050)).
+- The ASM2d and ASM3 models ignored their temperature ([#1475](https://github.com/DeGrootResearchGroup/aquakin/issues/1475)).
+- An organism that was neither fed nor seeded could grow from round-off into a full
+  population, with `forward_fast=True`, `order=5` or `Plant.solve_sensitivity`
+  ([#2070](https://github.com/DeGrootResearchGroup/aquakin/issues/2070)).
+- A clarifier placed in the editor on ASM2d or an ASM3 model counted its suspended
+  solids twice: 89 g/m³ in one effluent where 14 is right ([#2021](https://github.com/DeGrootResearchGroup/aquakin/issues/2021)).
+- An MBR or SBR given no list of solids retained and settled nothing ([#1545](https://github.com/DeGrootResearchGroup/aquakin/issues/1545), [#1593](https://github.com/DeGrootResearchGroup/aquakin/issues/1593)).
+- Loads and metrics of a plant whose clock is not days, or whose model is not in g/m³,
+  could be off by 24 or 1000 times ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059), [#1446](https://github.com/DeGrootResearchGroup/aquakin/issues/1446), [#1915](https://github.com/DeGrootResearchGroup/aquakin/issues/1915)).
+- A study fitted data with a unit in the header at an uncertainty in another unit
+  ([#2002](https://github.com/DeGrootResearchGroup/aquakin/issues/2002)), and standard errors with an estimated noise were too small ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886)).
+
+*What now refuses or warns.*
+
+- Refused: a header whose unit cannot be read, a temperature on the wrong scale, a
+  negative, missing or misspelt input, a file that is not UTF-8, an edit the plant
+  would not solve, and a fit by a constant that sets when a rate switches.
+- Warned about: a digester without growing methane producers, solids that a plant's
+  figures or a clarifier leave out or count twice, a model on two clocks, a grid too
+  coarse for its interval, and a 0.6.0 model file that needs a declaration.
+
+*What is new.*
+
+- Published parameter sets by name, a mass balance integrated with the solve, ion
+  pairing, confidence intervals of a fit, the oxygen transferred, more unit spellings,
+  and a model matrix you can edit in the editor.
 
 **Before you upgrade.** Most results change. The
 [Upgrading](https://aquakin.readthedocs.io/en/latest/upgrading.html) page has the
@@ -43,6 +78,15 @@ steps. The main causes, and what to do:
   start. 0.6.0 has
   this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
+- **Load limits and evaluations of a plant whose clock is not days**: loads are now per
+  day. Rewrite a load limit you wrote per hour, and rerun saved evaluations: they open
+  as up to date, with the old verdict.
+- **Profiles of a quantity that has a prior** left that prior out. Run them again; a
+  study is not marked out of date for it.
+- **`predictive_band(t_eval)`** now reads the times in the fit's own `time_unit`. Remove
+  a conversion you made yourself.
+- **Flowsheets saved with a clarifier on ASM2d or an ASM3 model** may count the solids
+  twice. **Checks** and `plant.check()` say so, and give the TSS factors to set.
 - **MBRs and SBRs without `particulate_species`** now hold back solids: one MBR's
   permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14.
 - **Plant fits and plant studies** (calibrate, profile, Fisher, rank) start at
@@ -67,7 +111,9 @@ steps. The main causes, and what to do:
 - **Your own model files** must give a temperature condition its `units:`
   (`K` or `degC`), and `uv_h2o2` now needs a `pH` condition.
   One with nitrate, N₂, or dissolved hydrogen or methane must declare
-  `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong.
+  `nitrogen_form:` or `dissolved_gas:` on it, or its TKN and COD are wrong; loading it
+  warns and gives the line to add. Rate constants in `1/day`, and species in `ng/L`,
+  were misread and now give other numbers.
   With species in kg and a `composition:` of its own, its COD, TKN, TN and TP
   channels are now in g/m³, so data in kg must be converted. `adm1` and models that
   extend it were in g/m³ already. Your own copy of `asm2d` or `asm3` needs `lumped_tss: true`
@@ -89,7 +135,8 @@ steps. The main causes, and what to do:
   interval. ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886))
 - `aquakin.MethanogensNotGrowingWarning`: a digester whose methane producers have
   washed out or stopped growing used to come back as an ordinary converged steady
-  state. ([#1851](https://github.com/DeGrootResearchGroup/aquakin/issues/1851))
+  state. The message explains the healthy exception, a digester fed only acetate or the
+  like. ([#1851](https://github.com/DeGrootResearchGroup/aquakin/issues/1851), [#2090](https://github.com/DeGrootResearchGroup/aquakin/issues/2090))
 - `aquakin.AbsentMineralWarning`: a mineral that grows only onto itself is absent,
   so what it should remove stays dissolved. ([#1773](https://github.com/DeGrootResearchGroup/aquakin/issues/1773))
 - `build_a2o(asm2d_chemp, ferric=FerricDose(...))` doses iron to the
@@ -147,6 +194,21 @@ steps. The main causes, and what to do:
 - ADM1's carbon can be audited with `check_conservation(quantities=["C"])`. ([#1489](https://github.com/DeGrootResearchGroup/aquakin/issues/1489))
 - `examples/pna_intermittent_aeration.py`: partial nitritation/anammox under an
   aeration cycle.
+- `plant.evaluate` reports the oxygen that aeration transfers, in kg O₂/d, for the plant
+  and for each tank (`ev.oxygen`). ([#2029](https://github.com/DeGrootResearchGroup/aquakin/issues/2029))
+- `StreamSeries.reading(name)` and `.load(name)`: a stream's TSS, COD, BOD, TKN, NOx, TN
+  or TP in g/m³ and in kg/d, whatever units its model declares. ([#1988](https://github.com/DeGrootResearchGroup/aquakin/issues/1988))
+- More spellings of a unit are read: `1/day`, `hours`, `mg/l`, `ng`, `MLD`, `kPa`,
+  `atm`, `%`, `J`, `W` and `Wh` among them. ([#1985](https://github.com/DeGrootResearchGroup/aquakin/issues/1985))
+- The default reverse-mode gradient of a plant checks its Jacobian's sparsity pattern at
+  every step. A step that lacks an entry is done again with the full Jacobian, with a
+  `RuntimeWarning`. ([#2108](https://github.com/DeGrootResearchGroup/aquakin/issues/2108))
+- `plant.check()` and an evaluation's `notes` name particulates that the suspended solids
+  leave out, and say when a model's solids state and its particulates differ by more
+  than 5%. ([#2011](https://github.com/DeGrootResearchGroup/aquakin/issues/2011), [#2020](https://github.com/DeGrootResearchGroup/aquakin/issues/2020))
+- A model whose rates are on different time units is named by `check_units()`, and
+  solving a plant with it warns. Loading a model warns when `T` is in a unit that is not
+  a temperature aquakin reads.
 
 ### Changed
 
@@ -179,6 +241,20 @@ steps. The main causes, and what to do:
 - `Plant.steady_state(influent_time=...)` warns outside the influent record, and
   `Plant.solve(events=...)` takes `solver=` and `persistent_newton=`. ([#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423))
 - IFAS tanks and headspace digesters can be read by species. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
+- `Plant.evaluate`, load limits, studies and saved statistics give every load per day,
+  whatever the plant's clock. The load of a sum of species, or of a species per litre,
+  is converted and has its unit. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
+- An edit that a plant would not solve is refused at the next solve or save, with the
+  place to make it instead: a setting of a controller the plant makes from its units, or
+  of an `ActivatedSludgeTank` after `add_unit`. For a sweep, make a new tank and
+  `conditions` dict for each plant. ([#2048](https://github.com/DeGrootResearchGroup/aquakin/issues/2048))
+- Attributes that a reactor's grid or transport is worked out from (`length`, `velocity`,
+  `n_layers`, ...) cannot be assigned on a built `DispersedFlowReactor` or
+  `BiofilmReactor`: build a new one. Every other setting assigned is used, also after a
+  solve. ([#2052](https://github.com/DeGrootResearchGroup/aquakin/issues/2052))
+- A clarifier, thickener or `Aeration` given species its model does not have says what
+  to pass instead. Printing a model gives one line; `model.summary()` lists its
+  contents. ([#2030](https://github.com/DeGrootResearchGroup/aquakin/issues/2030))
 
 **Models**
 
@@ -232,6 +308,8 @@ steps. The main causes, and what to do:
   on a plant whose clock is not minutes. ([#1448](https://github.com/DeGrootResearchGroup/aquakin/issues/1448), [#1449](https://github.com/DeGrootResearchGroup/aquakin/issues/1449), [#1345](https://github.com/DeGrootResearchGroup/aquakin/issues/1345))
 - `solve_steady_state` and `ptc_forward` scale convergence by the starting state
   (`scale_floor=None`). Pass `1.0` for the old absolute test. ([#1471](https://github.com/DeGrootResearchGroup/aquakin/issues/1471))
+- `CalibrationResult.predictive_band` reads `t_eval` in the unit the fit's times were
+  given in. A fit in minutes gave a band for as many seconds. ([#1971](https://github.com/DeGrootResearchGroup/aquakin/issues/1971))
 
 **Files and input**
 
@@ -259,6 +337,14 @@ steps. The main causes, and what to do:
   one. ([#1347](https://github.com/DeGrootResearchGroup/aquakin/issues/1347), [#1838](https://github.com/DeGrootResearchGroup/aquakin/issues/1838))
 - A reactor given `rtol=`, `atol=`, `integrator=` or `diff=` names the
   `settings=` to pass instead. ([#1894](https://github.com/DeGrootResearchGroup/aquakin/issues/1894))
+- Loading a 0.6.0 model file warns of each species that needs `nitrogen_form` or
+  `dissolved_gas`, and gives the line to add. ([#2057](https://github.com/DeGrootResearchGroup/aquakin/issues/2057))
+- A content written as a number times a content per mole (`C: "12 * iC"`) warns on
+  loading unless it is certain, since the number states no unit. ([#2061](https://github.com/DeGrootResearchGroup/aquakin/issues/2061))
+- Units that were misread now give the right number: rate constants in `1/day`, species
+  in `ng/L`, `mbar`, `hPa`, `MPa`, `dL`, `hL` and `mins`. `Mg` and `mS` are refused, as
+  one capital away from `mg` and `ms`. ([#1985](https://github.com/DeGrootResearchGroup/aquakin/issues/1985))
+- `aquakin study run` names `--replace` when a study already has results. ([#1892](https://github.com/DeGrootResearchGroup/aquakin/issues/1892))
 
 **Speed**
 
@@ -269,6 +355,8 @@ steps. The main causes, and what to do:
   choose the count. ([#1838](https://github.com/DeGrootResearchGroup/aquakin/issues/1838))
 - A solve with `events=` compiles once over starts of different scale, and the
   editor's study dialogs open in about 0.3 s (was 2 s). ([#1548](https://github.com/DeGrootResearchGroup/aquakin/issues/1548), [#1549](https://github.com/DeGrootResearchGroup/aquakin/issues/1549))
+- Reading a model's `time_unit` no longer parses it again each time, which shortens
+  many short calls in a loop. ([#1948](https://github.com/DeGrootResearchGroup/aquakin/issues/1948))
 
 ### Deprecated
 
@@ -324,6 +412,14 @@ steps. The main causes, and what to do:
   `arrhenius` read °C as kelvin. ([#1445](https://github.com/DeGrootResearchGroup/aquakin/issues/1445), [#1476](https://github.com/DeGrootResearchGroup/aquakin/issues/1476))
 - O₂ solubility (3.5% lower) and the first phosphoric acid enthalpy are
   corrected. ([#1348](https://github.com/DeGrootResearchGroup/aquakin/issues/1348))
+- `to_latex()` lost a pair of parentheses in the three hydrolysis rates of `asm2d_tud`
+  (and in rates of your own of that form), and printed `1e-12` as *1 e* minus 12. Check
+  a table you published. Nothing computed changes. ([#2089](https://github.com/DeGrootResearchGroup/aquakin/issues/2089))
+- `check_conservation` no longer reports a leak for a correct denitrification with
+  nitrate in moles or in g NO₃. A parameter set is converted to the unit a variant
+  states, and `composition: {}` replaces the base's. ([#2006](https://github.com/DeGrootResearchGroup/aquakin/issues/2006))
+- A model's time unit is read from its rates alone. A light constant in `umol/m2/s` left
+  it undetermined, and an hourly plant then ran 24 times too fast.
 
 **Plant results**
 
@@ -385,6 +481,43 @@ steps. The main causes, and what to do:
 - `kla_history` works on a solution that was loaded or built from states. ([#1458](https://github.com/DeGrootResearchGroup/aquakin/issues/1458))
 - A plant made only of stateless units solves, and a slow recycle loop that did
   not converge says so. ([#1616](https://github.com/DeGrootResearchGroup/aquakin/issues/1616), [#1594](https://github.com/DeGrootResearchGroup/aquakin/issues/1594))
+- An organism neither fed nor seeded stays at exactly zero, in the plant and reactor
+  solves, `solve_sensitivity` and `steady_state`. A derivative taken through a solve
+  with `jax.grad` or `jax.jvp`, and a solver you pass in yourself, are not covered.
+  ([#2070](https://github.com/DeGrootResearchGroup/aquakin/issues/2070))
+- On a plant with several digesters, `plant.evaluate` and the mass balance add up all of
+  them; they used the first. `plant.digester_gas` takes `digester="name"`. ([#1991](https://github.com/DeGrootResearchGroup/aquakin/issues/1991))
+- Storage tanks: one stays between its empty level and its volume, with the excess over
+  its bypass (`steady_state()` could return more than the tank holds); it follows its
+  feed's temperature as the water it holds; and an `empty_fraction` below 0.01 no longer
+  drains it to a negative volume. ([#2073](https://github.com/DeGrootResearchGroup/aquakin/issues/2073), [#2042](https://github.com/DeGrootResearchGroup/aquakin/issues/2042), [#2039](https://github.com/DeGrootResearchGroup/aquakin/issues/2039))
+- `evaluate_bsm2` with a named `effluent_port` scores that stream alone; it added the
+  bypassed sewage's BOD. `storage_report` gives an SBR's shortfall however often the
+  solution was saved. ([#2014](https://github.com/DeGrootResearchGroup/aquakin/issues/2014))
+- `sludge_metrics` and `evaluate` read each reactor and stream with its own model, and
+  `mass_balance` counts the oxygen supplied in the unit the model declares. A mixed
+  plant's sludge age or F:M could be 1000 times off. ([#1915](https://github.com/DeGrootResearchGroup/aquakin/issues/1915))
+- EQI, TKN and effluent averages are right for a model that declares its COD or nitrogen
+  contents in other units. A model without ASM1's nitrogen species is refused by name.
+  ([#1988](https://github.com/DeGrootResearchGroup/aquakin/issues/1988))
+- `effluent_quality_index(stream)` counts the flow per day; an hourly plant's was 24
+  times too small. ([#2099](https://github.com/DeGrootResearchGroup/aquakin/issues/2099))
+- An influent or dose that leaves out the model's suspended-solids state is named by
+  `plant.check()`. A limit is not reported as met when the mean is negative. ([#2019](https://github.com/DeGrootResearchGroup/aquakin/issues/2019))
+- A clarifier or separator settles a particulate its model gained, and `plant.check()`
+  warns of one its list leaves out. ([#2003](https://github.com/DeGrootResearchGroup/aquakin/issues/2003))
+- An `MBRUnit` whose drawn sludge is recirculated solves again. An SBR state saved by
+  0.6.0 part-way through a cycle keeps its clear water. ([#2047](https://github.com/DeGrootResearchGroup/aquakin/issues/2047), [#2066](https://github.com/DeGrootResearchGroup/aquakin/issues/2066))
+- `LayeredSettling`'s default velocity is per day on every clock; an SBR on an hourly
+  plant settled 24 times too fast. Settling settings changed after a solve are used.
+  ([#2060](https://github.com/DeGrootResearchGroup/aquakin/issues/2060))
+- A plant changed after it was built is saved as it is solved, and an edit of a
+  `TakacsClarifier`'s layers or factors takes effect. ([#2040](https://github.com/DeGrootResearchGroup/aquakin/issues/2040))
+- An `IFASUnit` under a controller, and `ASM1toADM1(strict=True)`, solve in a plant of
+  50 states or more. A default gradient with the strict translator still needs
+  `IntegratorConfig(colored_jacobian=False)`. ([#2114](https://github.com/DeGrootResearchGroup/aquakin/issues/2114), [#2154](https://github.com/DeGrootResearchGroup/aquakin/issues/2154))
+- An average over samples all at one time is the last sample; it was `nan` or zero.
+- A carbon footprint's note gives the warming potentials it used. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
 
 **Reactors and solvers**
 
@@ -407,12 +540,21 @@ steps. The main causes, and what to do:
   `jax.jit`. ([#1992](https://github.com/DeGrootResearchGroup/aquakin/issues/1992))
 - `CFDReactor(on_nan="ignore")` reports a cell with non-finite rates instead of
   failing the step. ([#1343](https://github.com/DeGrootResearchGroup/aquakin/issues/1343), [#1379](https://github.com/DeGrootResearchGroup/aquakin/issues/1379))
+- A reactor edited after it was built no longer changes the answer of another one.
+  ([#2052](https://github.com/DeGrootResearchGroup/aquakin/issues/2052))
+- Events in a very short run happen at their own times: times closer than 1e-9 of the
+  time unit were taken as one. ([#2054](https://github.com/DeGrootResearchGroup/aquakin/issues/2054))
+- A model's first use can be inside `jax.jit`. ([#2010](https://github.com/DeGrootResearchGroup/aquakin/issues/2010))
 
 **Gradients**
 
 - The default reverse-mode gradient of a plant with 50 or more states was wrong,
   without a warning, when the feed, a pump or the aeration first changed days
-  after the start. ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097))
+  after the start, or when the only flow into a unit started late. BSM1, BSM2 and A²O
+  with their own influents were right, as were plain solves and forward mode. ([#2097](https://github.com/DeGrootResearchGroup/aquakin/issues/2097),
+  [#2050](https://github.com/DeGrootResearchGroup/aquakin/issues/2050))
+- A fit or a sensitivity by a constant that sets where a `mod()` or `floor()` jumps is
+  refused. Its derivative left out the jump that moves. ([#1967](https://github.com/DeGrootResearchGroup/aquakin/issues/1967))
 - Forward-mode `dynamic_sensitivity` and `dynamic_dgsm` left out what an output
   reads of a parameter directly. The effect of a pump flow or a split on an
   effluent load was wrong, sometimes exactly 0. ([#1905](https://github.com/DeGrootResearchGroup/aquakin/issues/1905))
@@ -447,6 +589,23 @@ steps. The main causes, and what to do:
   design, `optimize_experiment` no longer stops at its start when
   `log det F` is near 0, and rival models in different units are refused. ([#1342](https://github.com/DeGrootResearchGroup/aquakin/issues/1342), [#1450](https://github.com/DeGrootResearchGroup/aquakin/issues/1450), [#1481](https://github.com/DeGrootResearchGroup/aquakin/issues/1481))
 - `identifiable_functions` lists nothing as identifiable without a proof. ([#1595](https://github.com/DeGrootResearchGroup/aquakin/issues/1595))
+- An initial state or parameter vector given as whole numbers no longer cuts what is
+  fitted to a whole number; a wrong constant was reported as converged. ([#2065](https://github.com/DeGrootResearchGroup/aquakin/issues/2065))
+- A profile likelihood counts the prior on the profiled quantity. Its interval could
+  exclude the fitted value. ([#1908](https://github.com/DeGrootResearchGroup/aquakin/issues/1908))
+- A profile warns when its grid is too coarse for its interval, which could be wrong by
+  half its width. One over a constant that sets when a rate switches gives its interval
+  again. ([#2036](https://github.com/DeGrootResearchGroup/aquakin/issues/2036), [#2072](https://github.com/DeGrootResearchGroup/aquakin/issues/2072))
+- `sample_posterior` samples a rate that the fit left on its bound. ([#2071](https://github.com/DeGrootResearchGroup/aquakin/issues/2071))
+- A fit with one species observed twice can be saved and loaded. ([#2063](https://github.com/DeGrootResearchGroup/aquakin/issues/2063))
+- Design searches: `optimize_experiment` and `optimize_discrimination` keep sample times
+  in order, no longer stop at a design with a sample that tells nothing or with
+  "Inequality constraints incompatible", and start again from where they ended. Which
+  design came back could depend on the computer. Designs can differ from earlier ones,
+  and a search can take up to about 2.5 times as long. ([#2096](https://github.com/DeGrootResearchGroup/aquakin/issues/2096), [#2134](https://github.com/DeGrootResearchGroup/aquakin/issues/2134), [#2142](https://github.com/DeGrootResearchGroup/aquakin/issues/2142), [#2177](https://github.com/DeGrootResearchGroup/aquakin/issues/2177))
+- A design scored on a `subset` is right when it does not determine the other
+  parameters. It scored as singular, and could put other candidates in the wrong order.
+  ([#2079](https://github.com/DeGrootResearchGroup/aquakin/issues/2079))
 
 **Studies, files and the editor**
 
@@ -468,6 +627,27 @@ steps. The main causes, and what to do:
   `--install-launcher` works under a non-ASCII home folder. ([#1346](https://github.com/DeGrootResearchGroup/aquakin/issues/1346), [#1389](https://github.com/DeGrootResearchGroup/aquakin/issues/1389))
 - `import aquakin` works with pydantic 2.0.2. ([#1415](https://github.com/DeGrootResearchGroup/aquakin/issues/1415))
 - The wheel carries the licences of the editor's bundled code and fonts. ([#1347](https://github.com/DeGrootResearchGroup/aquakin/issues/1347))
+- A study whose data column states a unit reads that channel's `sigma` in the same unit,
+  and converts a channel you define yourself too. ([#2002](https://github.com/DeGrootResearchGroup/aquakin/issues/2002))
+- Studies: a list of numbers with decimal commas is refused (it was read as twice as many
+  numbers), a profile's interval has the level of its `delta`, a steady study saves every
+  channel of a stream, a time window keeps the save at each end, a table replaces a feed
+  written with `constants`, `dtmax` works where it can, and a "CSV UTF-8" file from Excel
+  is read. ([#2007](https://github.com/DeGrootResearchGroup/aquakin/issues/2007), [#2034](https://github.com/DeGrootResearchGroup/aquakin/issues/2034))
+- Charts and the AI assistant's figures use every saved time, state units, and say when
+  results are out of date. ([#2004](https://github.com/DeGrootResearchGroup/aquakin/issues/2004))
+- The editor no longer drops or changes repeated or half-filled rows, an SBR's
+  temperature correction or a unit without its zones: it refuses them by name, or keeps
+  them. It refuses to save over a study another program changed. ([#2005](https://github.com/DeGrootResearchGroup/aquakin/issues/2005))
+- In the editor, a clarifier counts a model's suspended solids once; the matrix shows the
+  flowsheet's own parameter values; a unit moved to another model gets its default
+  conditions; **Undo** takes back an applied model as one step; a species removed and
+  added back has only the coefficients you give it; and the results name each scenario
+  that missed a limit. ([#2021](https://github.com/DeGrootResearchGroup/aquakin/issues/2021), [#1972](https://github.com/DeGrootResearchGroup/aquakin/issues/1972), [#2094](https://github.com/DeGrootResearchGroup/aquakin/issues/2094), [#2027](https://github.com/DeGrootResearchGroup/aquakin/issues/2027), [#2088](https://github.com/DeGrootResearchGroup/aquakin/issues/2088), [#2033](https://github.com/DeGrootResearchGroup/aquakin/issues/2033))
+- A model, flowsheet or study that is not UTF-8 is refused by name, with the line and what
+  to do. 0.6.0 on Windows wrote such files. ([#2067](https://github.com/DeGrootResearchGroup/aquakin/issues/2067))
+- An influent whose `T` is in a unit aquakin does not read (`degF`) is refused; it was
+  read as kelvin.
 
 **Clearer errors**
 
@@ -518,20 +698,23 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Not in it yet: #1947, #1949, #1951, #1964, #1966, and the bug fixes of
-26 December (#1915, #1988, #1991, #1993, #1994, #2000, #2001). The entry on
-frozen studies comes from the branch `name-priors-in-use-priors-error`.
+Merged after 713261e2, or still to merge, and so not in it yet. Take each entry from the
+fragment that is in `main`:
 
-Also to come, agreed by the owner on 26 December: #2108, after the fix of #2050. If
-both merge, add under **Fixed** and **Added**, with the wording checked against the
-fragments:
+- In the queue on 27 December: #2182, #2172 (#2087), #2209, #2206 (#1875), #2180 (#2012,
+  #1993, #1994), #2202 (#2081 item 2), #2199.
+- Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
+  #2211 (#2062, #2077).
+- Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
+  and warnings (#1947, #1949, #1951), #2037.
+- After #1966: #1980 and #2200.
 
-- *Fixed:* Default reverse-mode gradients of a plant were wrong when a flow between
-  two units, or an input, first changed days after the start (#2050, #2097). Forward
-  mode and plain solves were right.
-- *Added:* A reverse-mode gradient of a plant checks, at every backward step, the
-  sparsity pattern it builds the Jacobian from. If the pattern misses a coupling, it
-  warns and recomputes the gradient without it (#2108).
+Sentences in the section above that these make untrue; change them when they merge:
+
+- "A repeating pulse written with `mod()` can still be missed" (#2172 cures it).
+- "its EQI, OCI and methane move by less than 0.03%", said of BSM2 (#2185 moves the OCI by
+  6 to 11% over seven dry days).
+- "Refused: a ... negative ... input" in the summary, if ZZ's branch adds to it.
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
 
