@@ -53,6 +53,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
+from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
@@ -94,7 +95,8 @@ def compile_plant(self: Plant) -> CompiledPlant:
     An edit is seen in a setting assigned anew, and in one changed in place that is
     a list, dict, set, array, mutable dataclass or object with plain attributes. It
     is not seen inside a model, a function, a frozen dataclass, an object with
-    ``__slots__`` or a read-only array: assign a new one instead.
+    ``__slots__``, a read-only array or an array of Python objects (assign a new one
+    instead), nor in a private attribute (``unit._x``).
 
     ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
     own compiled programs.
@@ -370,6 +372,15 @@ class _Kept(NamedTuple):
     names: list[str]
 
 
+class AsBuilt(NamedTuple):
+    """A record of a unit: the unit, and a snapshot of each of its settings and of each
+    value it holds besides them."""
+
+    unit: object
+    given: dict[str, object]
+    held: dict[str, object]
+
+
 def _rebuilt_unit(copied: dict[str, _Kept], name: str, unit):
     """A compiled plant's own copy of a unit (see the module docstring), with
     what it keeps that its settings do not give in ``copied``.
@@ -426,7 +437,7 @@ def _is_built_from_its_settings(unit) -> bool:
     return inspect.signature(type(unit)).parameters.keys() == init
 
 
-def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> None:
+def _warn_of_kept_values(name: str, unit, kept: _Kept, before: AsBuilt | None) -> None:
     """Say which value the solves use where an edit of a unit may do nothing.
 
     Parameters
@@ -437,13 +448,15 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
         The plant's own unit.
     kept : _Kept
         What its compiled copy holds that its settings do not give.
-    before : tuple or None
+    before : AsBuilt or None
         What :func:`as_built` gave when the unit was added or last compiled.
     """
     kind = type(unit).__name__
-    (_, now, _), held = as_built(unit)
+    now = as_built(unit)
     unchanged = [
-        k for k in kept.names if before is None or before[1].get(k, held.get(k)) == held.get(k)
+        k
+        for k in kept.names
+        if before is None or before.held.get(k, now.held.get(k)) == now.held.get(k)
     ]
     if kept.given:
         key, value = next(iter(kept.given.items()))
@@ -452,7 +465,7 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
             f"uses the former: if you changed a setting it comes from, that change has no effect "
             f"on it. Set '{key}' too, or let {kind} work it out where it is used"
         )
-    elif unchanged and before is not None and before[0][0].obj is unit and before[0][1] != now:
+    elif unchanged and before is not None and before.unit is unit and before.given != now.given:
         message = (
             f"a setting was changed, but '{unchanged[0]}', which it keeps from before, was not. "
             f"If that comes from the setting, the change has no effect on it: let {kind} work it "
@@ -465,10 +478,15 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
     )
 
 
-def as_built(unit) -> tuple[tuple, dict[str, object]]:
-    """A unit's snapshot, with one of each value it holds that is not a setting, to
-    tell later which of them an edit of its settings left as it was."""
-    return unit_snapshot(unit), {k: snapshot(v) for k, v in _held(unit).items()}
+def as_built(unit) -> AsBuilt:
+    """What a unit holds now, to tell later which of its values an edit of its settings
+    left as it was. A default a plant fills in on its clock is recorded as not set:
+    filling it in is not an edit."""
+    return AsBuilt(
+        unit,
+        {k: setting_record(v) for k, v in settings(unit).items()},
+        {k: snapshot(v) for k, v in _held(unit).items()},
+    )
 
 
 def _held(unit) -> dict[str, object]:
