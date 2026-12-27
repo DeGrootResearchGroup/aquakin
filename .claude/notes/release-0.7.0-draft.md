@@ -671,6 +671,19 @@ merges. Those in 0.6.0 too say so, or are the first six.
     0.7.0 it is 0 there, which is right for a liquid; 0.6.0 gave a value.
   - Notice: the fitted value equals the start, or the output is 0 throughout.
   - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
+- **#2036, a profile interval on a coarse grid can be off by up to one grid cell.** (From
+  QQ, what #2167 leaves.)
+  - Who: a profile of a parameter whose misfit rises very steeply on one side, for
+    example a rate that the data bound only from below, on a coarse grid.
+  - Notice: in `delta_loss`, the grid point just beyond a bound is more than about 10
+    times `delta`. No warning when three or more points lie below the threshold.
+  - Do: run the profile again with a finer grid around that bound.
+- **#2071, a profile interval can be too wide with `sigma="estimate"`.**
+  - Who: a fit that frees a rate which cancels out of what is measured, for example the
+    later rates of a chain when only the sum of the products is measured.
+  - Notice: `degrees_of_freedom` is lower than the number of data minus the parameters
+    the data can see. (A threshold of 3.69 where 2.69 is right.)
+  - Do: fix that rate at a value instead of freeing it.
 - **#2075, a film of few layers can have no steady state.** The run says
   `converged=False`, without naming the cause.
   - Who: a biofilm plant without a film seed, with about four layers or fewer in a film
