@@ -122,7 +122,7 @@ print(f"sludge age at steady state: {plant.evaluate(at_steady).sludge['SRT']:.1f
 A permit states a limit with a statistic: a monthly mean, a daily maximum, a
 95th percentile, a fraction of time allowed over a value, or a load. A `Limit`
 states it the same way, on a stream's channel, in the channel's unit (a load's
-in kg per day). The TSS and a species are in the model's own unit, while COD,
+in kg per the plant's time unit). The TSS and a species are in the model's own unit, while COD,
 BOD, TKN, NOx, TN and TP are in g/m³ for every model, so for a model that is not
 in g/m³ write the limit in the unit the evaluation shows beside the figure
 (`ev.effluent["TSS"]["unit"]`, and `"load_unit"` for a load):
