@@ -7,7 +7,13 @@ import numpy as np
 import pytest
 
 from aquakin.integrate.banded import BlockTridiagonalLU, _blocks
-from aquakin.integrate.exact_zeros import BandCoupling, ExactZeros, exact_zeros, keep_exact_zeros
+from aquakin.integrate.exact_zeros import (
+    BandCoupling,
+    ExactZeros,
+    couplings,
+    exact_zeros,
+    keep_exact_zeros,
+)
 
 #: Unknowns 1 and 3 couple only to each other; 2 has a zero right-hand side too but
 #: depends on 0. Column 1 is largest in rows 0 and 2, so a pivoted LU swaps row 1.
@@ -95,8 +101,8 @@ def test_a_band_finds_the_same_zeros_as_the_whole_matrix(transposed):
             M = np.where(near & (rng.random((n, n)) < 0.3), rng.normal(size=(n, n)), 0.0)
             M = M + 5.0 * np.eye(n)
             b = jnp.asarray(np.where(rng.random(n) < 0.7, 0.0, 1.0))
-            coupled = BandCoupling(*(part != 0.0 for part in _blocks(jnp.asarray(M), block)))
-            dense = jnp.asarray(M != 0.0)
+            coupled = BandCoupling(*(couplings(part) for part in _blocks(jnp.asarray(M), block)))
+            dense = couplings(jnp.asarray(M))
             coupled, dense = (coupled.T, dense.T) if transposed else (coupled, dense)
             np.testing.assert_array_equal(exact_zeros(coupled, b), exact_zeros(dense, b))
 
@@ -116,3 +122,16 @@ def test_the_banded_solver_keeps_them_itself():
     x = np.asarray(lx.linear_solve(operator, jnp.asarray(b), BlockTridiagonalLU(block=2)).value)
     np.testing.assert_array_equal(x[absent], 0.0)
     np.testing.assert_allclose(x, np.linalg.solve(M, b), rtol=0, atol=1e-9)
+
+
+def test_the_conjugate_system_keeps_them_too():
+    """``x1`` couples to nothing and has no source, so it is 0 in the conjugate system
+    as well; the other unknown is ``b / conj(m)``. A matrix solved for a derivative
+    is asked for its full rank through the wrapper."""
+    M = jnp.array([[2.0 + 1.0j, 3.0], [0.0, 1e-3j]])
+    solver = ExactZeros()
+    state, options = solver.conj(solver.init(lx.MatrixLinearOperator(M), {}), {})
+    x, _, _ = solver.compute(state, jnp.array([1.0 + 0.0j, 0.0]), options)
+    np.testing.assert_allclose(x, [1.0 / (2.0 - 1.0j), 0.0], rtol=1e-14)
+    assert x[1] == 0.0
+    assert solver.assume_full_rank() == lx.LU().assume_full_rank()

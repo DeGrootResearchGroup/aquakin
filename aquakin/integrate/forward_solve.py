@@ -133,7 +133,7 @@ import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
 from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
-from aquakin.integrate.exact_zeros import keep_exact_zeros
+from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
 _G = 0.43586652150
@@ -547,7 +547,7 @@ def _factor(jac, t, y, args, h):
     """``LU(I - h*G*J)`` with ``J = jac(t, y, args)``, the step's Newton operator."""
     J = jac(t, y, args)
     M = jnp.eye(J.shape[0], dtype=J.dtype) - h * _G * J
-    return _Factor(jsla.lu_factor(M), M != 0.0)
+    return _Factor(jsla.lu_factor(M), couplings(M))
 
 
 def _state_attempt(rhs, jac, args, tol: _Tolerances):

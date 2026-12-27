@@ -97,8 +97,9 @@ def test_a_recycle_carries_none(asm1):
 
 def test_the_gradient_by_the_zero_seed_is_not_zero(asm1):
     """The seed's own derivative has a nonzero right-hand side, so the exact zero of
-    the state does not make it zero: more nitrifiers, less ammonia. Both adjoints
-    and the forward mode agree."""
+    the state does not make it zero: more nitrifiers, less ammonia. The two routes
+    agree. Their shared value is not checked here: the clip at zero halves a rate's
+    derivative at a state of exactly 0 (#2076). The next test checks a known one."""
     plant, y0, i, _ = _tank(asm1)
     ammonia = asm1.species_index["SNH"]
 
@@ -111,3 +112,90 @@ def test_the_gradient_by_the_zero_seed_is_not_zero(asm1):
     forward = float(jax.jacfwd(lambda s: outcome(s, diff=through))(0.0))
     assert reverse < -1.0
     assert forward == pytest.approx(reverse, rel=1e-5)
+
+
+_LINEAR = """
+model: {name: linear_growth, version: "1.0", description: "Growth and decay.", references: []}
+species:
+  - {name: X, description: "Organism", units: g/m3, default_concentration: 1.0}
+  - {name: P, description: "Product of its growth", units: g/m3, default_concentration: 1.0}
+conditions:
+  - {name: T, description: "Temperature, unused", units: K, default: 293.15}
+reactions:
+  - name: seeding
+    description: "A steady supply of the organism, off by default."
+    rate: "source"
+    parameters: {source: {value: 0.0, units: g/m3/d}}
+    stoichiometry: {X: 1}
+  - name: growth
+    description: "First-order growth."
+    rate: "mu * [X]"
+    parameters: {mu: {value: 0.9, units: 1/d}}
+    stoichiometry: {X: 1, P: 1}
+  - name: decay
+    description: "First-order decay."
+    rate: "b * [X]"
+    parameters: {b: {value: 0.4, units: 1/d}}
+    stoichiometry: {X: -1}
+"""
+
+
+@pytest.fixture(scope="module")
+def linear(tmp_path_factory):
+    path = tmp_path_factory.mktemp("linear") / "linear.yaml"
+    path.write_text(_LINEAR)
+    return aquakin.load_model_from_file(path)
+
+
+@pytest.mark.parametrize("mode", ["reverse", "forward"])
+def test_the_gradient_by_the_zero_seed_is_exact(linear, mode):
+    """An organism at 0 that grows at ``mu`` and decays at ``b``, with no clip:
+    ``dX/dX0 = exp((mu - b) t)`` and ``dP/dX0 = mu / (mu - b) (exp((mu - b) t) - 1)``.
+    ``dtmax`` is there because the state never moves, so nothing else holds the
+    steps to the derivative's accuracy."""
+    diff = aquakin.DifferentiationConfig(mode=mode, method="through_solve")
+    reactor = aquakin.BatchReactor(linear, linear.default_conditions(), settings=aquakin.SolverSettings(
+        rtol=1e-9, integrator=aquakin.IntegratorConfig(dtmax=0.02), diff=diff))
+    t = 6.0
+
+    def end(seed):
+        return reactor.solve(jnp.array([seed, 0.0]), (0.0, t)).C[-1]
+
+    transform = jax.jacfwd if mode == "forward" else jax.jacrev
+    grown = np.exp(0.5 * t)
+    np.testing.assert_allclose(transform(end)(0.0), [grown, 1.8 * (grown - 1.0)], rtol=1e-6)
+
+
+@pytest.mark.parametrize("where", ["reactor", "staggered", "simultaneous"])
+def test_the_sensitivity_to_a_zero_supply_is_exact(linear, where):
+    """A supply of the organism that is off: the state stays at exactly 0, while its
+    sensitivity to that supply is ``(exp(r t) - 1) / r``, with ``r`` the net growth
+    rate (less the dilution in the tank). The same factorization solves for both,
+    and ``X`` couples to nothing else, so the zero must be read from each right-hand
+    side: read from the matrix alone, the sensitivity would be 0 too. A parameter at 0 has
+    no scale of its own to set the sensitivity's tolerance by, so the reactor is given
+    one, and the tank, which takes none, a small ``dtmax``."""
+    t = 6.0
+    if where == "reactor":
+        r = 0.5
+        reactor = aquakin.BatchReactor(linear, linear.default_conditions(),
+                                       settings=aquakin.SolverSettings(rtol=1e-9))
+        sol, S = reactor.solve_sensitivity(
+            jnp.zeros(2), (0.0, t), params=linear.default_parameters(),
+            sens_params=["seeding.source", "growth.mu"],
+            options=aquakin.SensitivityConfig(param_scale=1.0))
+        state, sens = sol.C[-1], S[-1]
+    else:
+        r = 0.4
+        plant = Plant("tank", time_unit="d")
+        plant.add_unit(CSTRUnit("tank", linear, volume=1000.0, input_port_names=["in"],
+                                conditions={"T": 293.15}))
+        plant.add_influent("feed", linear.influent({"X": 0.0, "P": 0.0}, Q=100.0), to="tank.in")
+        _, ys, S = plant.solve_sensitivity(
+            plant.default_parameters(), ["linear_growth.seeding.source", "linear_growth.growth.mu"],
+            t_span=(0.0, t), y0=0.0 * plant.initial_state(),
+            settings=PlantSensitivitySettings(corrector=where, rtol=1e-9, dtmax=0.02))
+        state, sens = ys[-1], S[-1]
+    np.testing.assert_array_equal(state, 0.0)
+    assert sens[0, 0] == pytest.approx((np.exp(r * t) - 1.0) / r, rel=1e-6)
+    np.testing.assert_array_equal(sens[:, 1], 0.0)
