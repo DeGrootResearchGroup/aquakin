@@ -79,3 +79,18 @@ def test_the_positivity_limiter_has_the_derivative_from_above_at_zero():
     slope = jax.grad(lambda y: limiter_factor(model, jnp.ones(1), stoich, y)[0])(C)[i]
     threshold = jnp.broadcast_to(limiter_thresholds(model), C.shape)[i]
     assert float(slope) == pytest.approx(1.0 / float(threshold), rel=1e-12)
+
+
+@pytest.mark.parametrize("name, product", [("S_Al", "X_AlPO4"), ("X_FePO4", "X_FePO4")])
+def test_the_precipitation_equilibrium_counts_all_of_a_first_dose(name, product):
+    """An ion or a solid at exactly 0: with phosphate to spare, a first dose of
+    aluminium all ends as its phosphate, and iron phosphate stays as it is, so the
+    slope is 1. It was 0.5."""
+    model = aquakin.load_model("precipitation_metal_phosphate_equilibrium")
+    i = model.species_index[name]
+    C = model.default_concentrations().at[i].set(0.0)
+
+    def formed(dose):
+        return model.precipitation_equilibrium(C.at[i].set(dose))[model.species_index[product]]
+
+    assert float(jax.grad(formed)(0.0)) == pytest.approx(1.0, rel=1e-6)
