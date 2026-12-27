@@ -559,8 +559,9 @@ Required before the release (26 December):
   its fragment when it merges:
   - *Fixed:* a derivative by a concentration of exactly zero was half its value
     (#2076); `solve_sensitivity` controlled no error for a parameter whose value is 0
-    (#2158); exported unit states carried the names of other species (#2084); a design
-    in very small units could call a broken limit feasible (#2081 items 1 and 2);
+    (#2158); exported unit states carried the names of other species (#2084); the best
+    of several candidate designs could be missed when its numbers are very small (#2081
+    item 2);
     the BSM1 nitrate loop on `asmn_n2o` held nitric oxide (#2077 items 1, 3, 4).
   - *Changed:* `calibrate(method="stable")` refuses a biofilm reactor (the scope is being narrowed), instead
     of fitting a plain batch (#2064); `adm1` runs only in a digester unit (#2012).
@@ -689,6 +690,11 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Who: a biofilm plant without a film seed, with about four layers or fewer in a film
     of 0.5 mm.
   - Do: use the default of 8 layers, or give `biofilm_initial`.
+- **#2081, `optimize_design` can call a broken limit feasible.** *The cure comes in the
+  next version.* In 0.6.0 too.
+  - Who: a design whose limits or variables are very small numbers in the units used.
+  - Notice: compare the reported value with the limit yourself.
+  - Do: state the design in units that give numbers near 1.
 - **#2175, the derivative by a flow that is exactly zero is 0 where it should not
   be.** In 0.6.0 too (run there: 0, where 0.1 is right). The simulation is right, and so
   is the derivative at any flow above zero, however small.
