@@ -112,7 +112,7 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | Digester gas read from the effluent stream | It is 0: the liquid carries no headspace gas. A fit to it returns its start and says it converged. Read `sol.C_named("digester", "S_gas_ch4")`; in a fit, observe `("digester", ["S_gas_ch4"])`. |
 | A dose that follows a signal or a setpoint, in a plant with a high recirculation | The whole dose arrives. In a model of an oxidation ditch, 100 m³/d of it added only 87.5. |
 | A plant started without one of its organisms, and not fed it | The organism stays at zero. With `forward_fast=True` it could grow from rounding errors: one tank without nitrifiers reached an ammonia of 0.65 g N/m³, where 20.9 is right. |
-| `evaluate_bsm2` with an `effluent_port`, on a plant with an influent bypass | It scores the stream you name. Before, the BOD and the EQI were those of the combined effluent. |
+| `evaluate_bsm2` with an `effluent_port`, on a plant with an influent bypass | The BOD is that of the stream you name. Before, it was the combined effluent's, bypassed sewage included, and it counted in the EQI: 86 g/m³ for a settler overflow of 4. |
 | An influent made from laboratory measurements | It carries the TKN you measured. It carried more: 44.3 for a measured 40 in one case. |
 | The mean of a flow `Q` from `plant.evaluate`, or a limit on it | It is the average over time. It was weighted by the flow itself: 337.5 for a flow that swings between 150 and 450 with a true average of 300. |
 | An SBR that settles, then decants or wastes | Each draw takes what the settling left, so the solids in the decant and the waste, and the sludge age, change. |
