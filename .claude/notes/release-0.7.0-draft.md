@@ -566,7 +566,7 @@ Their fixes need no entry of their own, except where 0.6.0 had the fault too
 ## Known limits, for the release notes
 
 Each says who meets it, how to notice it and what to do. Take one out when its cure
-merges. The first six are in 0.6.0 too.
+merges. Those in 0.6.0 too say so, or are the first six.
 
 - **#2070, organisms can grow back from round-off.** *To be cured in 0.7.0.*
   - Who: a long plant run in which an organism is in neither the feed nor the start,
@@ -635,6 +635,23 @@ merges. The first six are in 0.6.0 too.
     the wrong sign with 20% (+0.012 where -0.014 is right).
   - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
     a tank large enough that it does not fill.
+- **#2141 and #2074, gradients can be wrong where something in a plant switches.** In
+  0.6.0 too. The same kind of fault as #2162: the time of the switch moves with the
+  parameters, and the derivative leaves that out. The simulation is right.
+  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
+    thickener whose feed crosses its target solids during the run (not BSM2, whose
+    feeds are far below), a control law with `step()` on a measured state that crosses
+    its level, or an SBR in a forward sensitivity with a long quiet phase.
+  - Notice: no message, except that `steady_state_sensitivity` gives NaN for the whole
+    plant when a state is held (BSM2 with `RejectStorage()`).
+  - Do: compare with central differences at a tight `rtol`. For the NaN, take the
+    gradient of `steady_state`.
+- **#2159, a derivative taken through the solve of an absent organism can grow from
+  round-off.** What #2070 leaves over.
+  - Who: `jax.jvp`, `jax.jacfwd` or `method="through_solve"` over a long run with an
+    organism that is neither fed nor seeded. Seen with `order=5` from 300 d.
+  - Notice: no message. The value jumps between output times.
+  - Do: use `solve_sensitivity`.
 - **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0,
   whose decant never ran out of clear water, the fault of #1593 (read in the source,
   not run).
