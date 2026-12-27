@@ -85,27 +85,30 @@ def test_a_plant_fitted_to_an_inert_species_is_told(asm1):
 
 def test_digester_gas_read_from_the_effluent_is_told_and_from_the_digester_is_fitted(adm1):
     """The liquid effluent carries none of the headspace's methane, so a fit to
-    it there learns nothing; the unit's own name reads the headspace, and the
-    fit recovers the uptake rate the data were made with."""
+    it there returns its start, 5.6, and says so (0.6.0 put the headspace's gas in
+    that stream, and fitted 8.0). The unit's own name reads the headspace, and the
+    fit recovers the uptake rate the data were made with, 8.0."""
     plant = Plant("digester", time_unit="d")
     plant.add_unit(ADM1DigesterUnit("digester", adm1, volume=3400.0, conditions={"T": 308.15},
                                     input_port_names=["feed"]))
     plant.add_influent("sludge", InfluentSeries.constant(adm1, Q=170.0), to="digester.feed")
     k, params = "adm1.k_m_ac", plant.default_parameters()
     i = plant.parameter_index(k)
-    made_with = 0.9 * float(params[i])
-    sol = plant.solve((0.0, 2.0), t_eval=T_OBS, params=params.at[i].set(made_with))
+    start = params.at[i].set(5.6)
+    sol = plant.solve((0.0, 2.0), t_eval=T_OBS, params=params)
     data = sol.C_named("digester", "S_gas_ch4")[:, None]
 
     with pytest.warns(RuntimeWarning, match="read from the digester, not from its effluent"):
-        lost = plant.calibrate(data, T_OBS, [k], observables=[("digester.effluent", ["S_gas_ch4"])])
+        lost = plant.calibrate(data, T_OBS, [k], params=start,
+                               observables=[("digester.effluent", ["S_gas_ch4"])])
     assert not lost.converged
-    assert lost.params_named[k] == pytest.approx(float(params[i]))  # its start
+    assert lost.params_named[k] == pytest.approx(5.6)
 
     fit = _quietly(
-        lambda: plant.calibrate(data, T_OBS, [k], observables=[("digester", ["S_gas_ch4"])])
+        lambda: plant.calibrate(data, T_OBS, [k], params=start,
+                                observables=[("digester", ["S_gas_ch4"])])
     )
-    assert fit.params_named[k] == pytest.approx(made_with, rel=1e-3)
+    assert fit.params_named[k] == pytest.approx(8.0, rel=1e-3)
 
 
 @pytest.mark.parametrize("sigma", [0.5, "estimate"])
