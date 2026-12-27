@@ -193,7 +193,7 @@ RECORDED = {
     "aquakin/integrate/colored_jacobian.py": 40,
     "aquakin/integrate/design.py": 8,
     "aquakin/integrate/discrete_adjoint.py": 6,
-    "aquakin/integrate/experiment_design.py": 20,
+    "aquakin/integrate/experiment_design.py": 18,
     "aquakin/integrate/forward_sensitivity.py": 6,
     "aquakin/integrate/forward_solve.py": 6,
     "aquakin/integrate/profile.py": 8,
