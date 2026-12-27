@@ -533,9 +533,9 @@ def test_a_strict_translators_guard_is_not_tripped_by_its_pattern(nets):
 
 
 @pytest.mark.parametrize("make", [lambda a, d: ASM1toADM1(a, d), lambda a, d: ADM1toASM1(d, a)])
-def test_a_translators_pattern_covers_its_derivatives(nets, make):
-    """At random mixtures, contents and pH: every entry of the Jacobian is in the
-    traced pattern."""
+def test_a_translators_pattern_is_that_of_its_derivatives(nets, make):
+    """The entries of the Jacobian over random mixtures, contents and pH are those
+    of the traced pattern: none missed, none added."""
     from aquakin.plant.translators import translator_coupling_pattern
 
     translator = make(*nets)
@@ -550,11 +550,10 @@ def test_a_translators_pattern_covers_its_derivatives(nets, make):
     )
     rng = np.random.default_rng(0)
     seen = np.zeros_like(P)
-    for _ in range(60):
+    for _ in range(200):
         x, a, b = (v * 10.0 ** rng.uniform(-w, w, v.size) for v, w in ((C, 2.0), (ps, 0.5), (pt, 0.5)))
         seen |= np.abs(np.asarray(jacobian(x, rng.uniform(6.0, 8.0), a, b))) > 0.0
-    assert not (seen & ~P).any()
-    assert seen.sum() > 0.9 * P.sum()  # and it is not needlessly wide
+    np.testing.assert_array_equal(seen, P)
 
 
 @pytest.mark.slow
