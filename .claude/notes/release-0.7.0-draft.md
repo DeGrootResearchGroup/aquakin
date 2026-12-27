@@ -991,8 +991,9 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   - Do: use `rtol=1e-8` or looser (the default is 1e-6).
 - **#2217, the editor can lose an edit typed in the instant a unit's form appears.** The
   same code is in 0.6.0.
-  - Who: someone who changes a field within about 25 ms of selecting a unit, so hardly
-    anyone by hand, and then clicks another unit without **Apply**.
+  - Who: someone who changes a field in the first 5 to 20 ms after it appears (up to 65 ms on
+    a slow machine), so a script and hardly a person, and then clicks another unit without
+    **Apply**.
   - Notice: no message; the field has its old value when the unit is selected again.
   - Do: press **Apply** before you select another unit.
 
