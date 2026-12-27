@@ -138,6 +138,7 @@ def test_a_study_without_integrator_settings_keeps_its_fingerprint(project):
     study = _Study.model_validate(DYNAMIC)
     settings = study.model_dump(mode="json")
     del settings["integrator"]
+    settings["delta"] = 1.92  # what a study that gives no threshold recorded then
     # Hashed at its first default: a simulation does not take the setting.
     settings["use_priors"] = True
     text = json.dumps({"study": settings}, sort_keys=True, separators=(",", ":"))

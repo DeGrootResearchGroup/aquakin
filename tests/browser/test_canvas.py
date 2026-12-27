@@ -344,3 +344,43 @@ def test_the_palette_search_shows_only_the_units_it_matches(page):
     expect(page.locator(".ak-pal-head", has_text="Reactors")).to_be_hidden()
     search.fill("")
     expect(items.filter(visible=True)).to_have_count(total)
+
+
+def test_a_sensor_is_wired_to_an_outlet_that_feeds_a_unit(page, tmp_path):
+    """A sensor reads a stream without taking it, so the canvas draws its wire from a
+    used outlet, and a unit's wire from an outlet a sensor reads; a second unit is
+    still refused. The wires are there after saving and opening the file again."""
+    spec = tmp_path / "bsm1" / "flowsheet.yaml"
+    sensor = "    kind: sensor\n    model: asm1\n    measured: SNH\n    tau: 0.01\n    signal_name: "
+    probes = "".join(f"  {uid}:\n{sensor}{uid}_reading\n" for uid in ("probe", "final"))
+    sensed = spec.with_name("sensed.yaml")
+    sensed.write_text(spec.read_text().replace("\nunits:\n", f"\nunits:\n{probes}"))
+
+    def open_file(path):
+        page.get_by_placeholder("path/to/flowsheet.yaml").fill(str(path))
+        page.get_by_role("button", name="Open", exact=True).click()
+
+    open_file(sensed)
+    _counts(page, 12, 11)
+    record_messages(page)
+    _unit(page, "influent").click()
+    page.keyboard.press("Delete")  # frees inlet_mix.fresh
+    _counts(page, 11, 10)
+    _draw_wire(page, _handle(page, "tank1", "out"), _handle(page, "inlet_mix", "fresh"))  # refused
+    _draw_wire(page, _handle(page, "tank1", "out"), _handle(page, "probe", "measured"))
+    _counts(page, 11, 11)
+    _draw_wire(page, _handle(page, "clarifier", "overflow"), _handle(page, "final", "measured"))
+    _counts(page, 11, 12)
+    _draw_wire(page, _handle(page, "clarifier", "overflow"), _handle(page, "inlet_mix", "fresh"))
+    _counts(page, 11, 13)
+    expect(page.locator(EDGE)).to_have_count(13)
+    assert messages(page)[-1] == "removed influent: Undo brings it back"  # no refusal after it
+
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text(re.compile("^[Ss]aved"))).to_be_visible()
+    assert "tank1.out" in sensed.read_text() and "probe.measured" in sensed.read_text()
+    open_file(spec)
+    _counts(page, 10, 11)
+    open_file(sensed)
+    _counts(page, 11, 13)
+    expect(page.locator(EDGE)).to_have_count(13)

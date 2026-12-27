@@ -403,3 +403,22 @@ def test_the_scenarios_comparison_is_a_row_per_figure_and_counts_the_compliant_r
         {"kind": "scenarios", "steady": True, "scenarios": record, "comparison": plain}
     )
     assert view["lines"] == ["2 of 3 scenarios ran, each the steady state."]
+
+
+def test_a_runs_warnings_read_as_lines_naming_their_scenarios():
+    from aquakin_ui.results import warning_heading, warning_lines
+
+    kept = [
+        {"class": "A", "message": "the feed ends"},
+        {"class": "B", "message": "no methane", "scenarios": ["dry"]},
+        {"class": "B", "left_out": 37, "scenarios": ["wet", "storm"]},
+    ]
+    assert warning_lines(kept) == [
+        "the feed ends",
+        "In scenario dry: no methane",
+        "In scenarios wet, storm: 37 more warnings like these",
+    ]
+    assert warning_heading(kept) == "39 warnings"
+    assert warning_heading(kept[:1]) == "1 warning"
+    for none in ([], None):
+        assert warning_lines(none) == [] and warning_heading(none) == ""

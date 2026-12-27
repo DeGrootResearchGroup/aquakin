@@ -494,8 +494,8 @@ class ColoredVeryChord(StageChord):
     per-step Jacobian by column-compressed forward AD instead of the dense
     ``lineax`` linearization.
 
-    Only :meth:`init` (which forms and factorizes the operator once per step)
-    differs from the parent; ``step`` / ``terminate`` / ``postprocess`` are
+    Only :meth:`linearized` (which forms and factorizes the operator once per
+    step) differs from the parent; ``init`` / ``step`` / ``terminate`` / ``postprocess`` are
     inherited unchanged, so the chord iteration (and its convergence test,
     persistent when the solve asked for ``persistent_newton``) is the one every
     other aquakin solve uses -- it just receives
@@ -527,11 +527,7 @@ class ColoredVeryChord(StageChord):
     pattern: jax.Array = dataclasses.field(kw_only=True)
     linear_solver: lx.AbstractLinearSolver = lx.LU()
 
-    def init(self, fn, y, args, options, f_struct, aux_struct, tags):
-        try:
-            return options["init_state"]
-        except KeyError:
-            pass
+    def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         g = _NoAux(fn)
         # Linearize ONCE (a single primal pass through the full RHS, incl. the
         # recycle and pH solves) and push the C color seeds through that one

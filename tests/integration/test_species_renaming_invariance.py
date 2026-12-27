@@ -27,6 +27,7 @@ from aquakin.plant._constants import lumped_tss_state, solids_species, tss_weigh
 from aquakin.plant.measures import measure_map
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
 from aquakin.utils.composition import dissolved_gases, nitrogen_forms
+from tests import jit_maps
 from tests.model_variants import (
     compiled,
     declares_composition,
@@ -65,6 +66,16 @@ def _outcome(f, model):
         return type(exc)
 
 
+@pytest.fixture
+def _released_after():
+    """Drop the compiled programs after a solve test: each model's batch and
+    plant programs serve that test alone, and the slow cases together compile
+    more than one process may map (``vm.max_map_count``, 65,530; about 65,000
+    mappings when the module was released only at its end, #1867)."""
+    yield
+    jit_maps.release_compiled_programs()
+
+
 def _solve_cases(names):
     return [n if n in _FAST_SOLVES else pytest.param(n, marks=pytest.mark.slow) for n in names]
 
@@ -96,6 +107,7 @@ def test_the_reaction_term_does_not_depend_on_species_names(name):
 
 
 @pytest.mark.parametrize("name", _solve_cases(MODELS))
+@pytest.mark.usefixtures("_released_after")
 def test_a_batch_solve_does_not_depend_on_species_names(name):
     """A short batch solve from the default state (a tenth of the model's time
     unit) gives the same trajectory: the solver's per-species tolerances and
@@ -200,6 +212,7 @@ def test_the_settling_solids_do_not_depend_on_species_names(name):
 
 
 @pytest.mark.parametrize("name", _solve_cases([n for n in MODELS if declares_composition(shipped_model_data(n))]))
+@pytest.mark.usefixtures("_released_after")
 def test_a_one_tank_plant_and_its_mass_balance_do_not_depend_on_species_names(name):
     """A CSTR of the model fed its default composition for a tenth of its time
     unit: the same outlet, and the same mass-balance terms (inflow, outflow,

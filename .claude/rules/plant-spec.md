@@ -39,7 +39,7 @@ guarded logarithm, not two. **A `step` whose argument is affine in `t` is a
 switch a solve steps onto**: the parser records each `step` argument, and
 `TimeExpression.switch_times` places it at the solve's own constant values (traced
 or not); every plant source of an expression reports them (`InfluentExpression.switch_times`,
-a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too. New functions go in `FUNCTIONS`
+a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too, and names the constants that set it (`switch_constants`), which every derivative refuses (#1912). New functions go in `FUNCTIONS`
 (name → `(callable, arities)`), which the parser, the arity check and the
 error messages all read, so they cannot drift. A function that is associative is
 named in `core/precedence.ASSOCIATIVE_CALLS` rather than given a second arity: a
@@ -162,15 +162,15 @@ stable name (the plant's unit name; `Plant.labels` holds optional display text)
 and written with **every** setting (`catalog.unit_settings(full=True)`; unit
 attributes must mirror the constructor arguments for this to work) plus the
 aquakin version, so a later change of default cannot change a saved plant.
-Connections are `"unit.port -> unit.port"` or `{from, to, translator: {kind,
-...}, seed: {Q, T, concentrations}}`; a seed is written in the **destination**
-unit's model (it stands for the stream arriving after any translator). A `kind:
-influent` unit is an `InfluentSeries` wired with `add_influent`: constant
-(`Q`/`T`/`composition`) or a `series` table file (`read_influent_table`, which
-records the file on the series; `write_influent_table` round-trips bit for bit)
-recorded under the spec's `files:` with its sha256. `to_spec(path)` refers to a
-table inside the spec's directory and otherwise writes `data/<name>.csv`; without
-a path a time-varying influent is refused. **A unit setting held as a table file**
+Connections are `"unit.port -> unit.port"` or `{from, to, translator: {kind, ...}, seed: {Q, T,
+concentrations}}`; a seed is written in the **destination** unit's model (it stands for the stream
+arriving after any translator). **A removed translator setting still arrives in saved files**:
+`former_settings.py` drops one the models now give and refuses any other, for every reader and
+`write_spec`. A `kind: influent` unit is an `InfluentSeries` wired with `add_influent`: constant
+(`Q`/`T`/`composition`) or a `series` table file (`read_influent_table`, which records the file on
+the series; `write_influent_table` round-trips bit for bit) recorded under the spec's `files:` with
+its sha256. `to_spec(path)` refers to a table inside the spec's directory and otherwise writes
+`data/<name>.csv`; without a path a time-varying influent is refused. **A unit setting held as a table file**
 (a `Sensor`'s `noise`, a `RecordedSignal`'s `record`) is the catalogue type `table`, a row in `catalog._TABLES`
 (its reader and writer; a `(t, value)` record subclasses `time_record.TimeRecord`), never another reader: `write_spec` plans it with the
 series through `_plan_table` (`data/<unit>_<setting>.csv`), `to_spec` names its

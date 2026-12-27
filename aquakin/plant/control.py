@@ -496,6 +496,11 @@ class ExpressionController(StatelessUnit, FlowParameterized):
         """
         return self._law.switch_times(self._constant_values(params_unit))
 
+    def switch_constants(self) -> frozenset[str]:
+        """The law's named constants that set when it switches
+        (:class:`~aquakin.plant.units.SwitchConstantUnit`)."""
+        return self._law.step_constants
+
     def _constant_values(self, params) -> dict:
         """Each of the law's named constants at the unit's parameter vector."""
         return {name: self._setting(name, params) for name in self.constants}

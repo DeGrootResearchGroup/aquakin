@@ -7,8 +7,12 @@ to arrive where the plant goes; its accuracy on the way is first order.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.linalg import LinAlgWarning
 
 from aquakin.plant import Plant
 from aquakin.plant.cstr import Aeration, CSTRUnit
@@ -78,6 +82,35 @@ def test_it_reports_a_run_that_does_not_finish(tank):
     plant, y0 = tank
     with pytest.raises(RuntimeError, match=r"3 steps reached .* of 200 days"):
         ImplicitEuler(plant, max_steps=3)(plant.default_parameters(), y0, 200.0)
+
+
+def equations(derivative, size):
+    """The part of a plant the integrator uses, for ``derivative(y)`` of one tank's ``size`` states."""
+    return SimpleNamespace(
+        derivative=lambda y, params: derivative(y),
+        activated_sludge_reactors=lambda: ["tank"],
+        states_by_unit=lambda y: {"tank": y[:size]},
+        units={"tank": SimpleNamespace(model=SimpleNamespace(populations=()))},
+    )
+
+
+def test_a_step_whose_newton_iterate_has_no_rate_is_cut():
+    """dy/dt = -ln y from 50, in a first step as long as the run: Newton's first
+    iterate is negative, where the rate is NaN. The run still reaches y = 1."""
+    run = ImplicitEuler(equations(lambda y: -jnp.log(y), 1))
+    y = np.array([50.0])
+    rate, slope = -np.log(50.0), -1.0 / 50.0
+    assert y[0] + 100.0 * rate / (1.0 - 100.0 * slope) < 0.0
+    assert run(None, y, 100.0, h=100.0) == pytest.approx([1.0], abs=1e-3)
+
+
+def test_a_step_with_a_singular_matrix_is_cut():
+    """dy/dt = (y0, -y1) in a first step of 1, where I - hJ is exactly singular.
+    From y0 = 0 any y0 satisfies its row, but only 0 is the solution."""
+    run = ImplicitEuler(equations(lambda y: y * jnp.array([1.0, -1.0]), 2), rtol=1e-4, atol=1e-4)
+    with pytest.warns(LinAlgWarning, match="Singular matrix"):
+        reached = run(None, np.array([0.0, 1.0]), 1.0, h=1.0)
+    assert reached == pytest.approx([0.0, np.exp(-1.0)], abs=1e-2)
 
 
 def test_other_tolerances_share_the_compiled_plant(tank):

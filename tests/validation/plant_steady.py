@@ -98,11 +98,15 @@ class ImplicitEuler:
         return other
 
     def _step(self, y, h, jacobian, params):
-        """One step of ``h`` from ``y``, or None if Newton does not converge."""
+        """One step of ``h`` from ``y``, or None if Newton does not converge or
+        reaches a state whose rates are not finite."""
         factors = lu_factor(np.eye(y.size) - h * jacobian)
         new, last = y.copy(), np.inf
         for iteration in range(12):
-            change = lu_solve(factors, y + h * np.asarray(self._rhs(new, params)) - new)
+            residual = y + h * np.asarray(self._rhs(new, params)) - new
+            if not np.all(np.isfinite(residual)):
+                return None
+            change = lu_solve(factors, residual)
             new = new + change
             size = np.max(np.abs(change) / (self.atol + self.rtol * np.abs(new)))
             if size < 0.05:

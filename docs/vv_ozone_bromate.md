@@ -94,6 +94,9 @@ OH scavenger had removed.
 
 ## Limits
 
+- **No temperature dependence.** Each rate constant is the value its cited paper
+  gives, used at every temperature: the model has no `T` condition and refuses
+  one.
 - **Not for low-bromide water**, by the pilot-plant runs of Krasner et al.
   (1993, Table 3), which von Gunten & Hoigné (1994) also modelled. A one-off
   comparison, not one of the validation tests:

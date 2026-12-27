@@ -87,6 +87,7 @@ class RecycleResolver:
         resolved_flows: dict[tuple[str | None, str], jnp.ndarray],
         signals: dict | None = None,
         recycle_map: tuple | None = None,
+        influent: dict[tuple[str | None, str], Stream] | None = None,
     ) -> dict[tuple[str, str], Stream]:
         """Pre-solve the recycle back-edge concentrations exactly, as a seed.
 
@@ -129,11 +130,15 @@ class RecycleResolver:
         flows, so ``MT`` is **not** state-invariant; it is always re-probed here
         (a cheap scalar T-only sweep -- the per-species part is CSE-shared with
         ``d``), keeping the temperature exact.
+
+        ``influent`` is the influent streams of this evaluation, a ``design``'s
+        overrides applied (:meth:`_recycle_context`): the recycle belongs to the
+        feed the sweep after it uses.
         """
         keys = self.plant._recycle_keys
         if not keys:
             return {}
-        ctx = self._recycle_context(t, states, params_full, resolved_flows, signals)
+        ctx = self._recycle_context(t, states, params_full, resolved_flows, signals, influent)
         seed_net, group_lists, forward, zeroC, zeroT, forward_full = ctx
 
         dC, dT_all = forward(zeroC, zeroT)  # constant part d
@@ -324,7 +329,15 @@ class RecycleResolver:
         Qr, Cr = xr
         return Qr, Cr, seed_T
 
-    def _recycle_context(self, t, states, params_full, resolved_flows, signals):
+    def _recycle_context(
+        self,
+        t,
+        states,
+        params_full,
+        resolved_flows,
+        signals,
+        influent: dict[tuple[str | None, str], Stream] | None = None,
+    ):
         """Shared setup for the recycle affine solve.
 
         Returns ``(seed_net, group_lists, forward, zeroC, zeroT, forward_full)``:
@@ -333,7 +346,8 @@ class RecycleResolver:
         sweep closure (Q held at ``resolved_flows`` -- the affine probe), the zero
         seeds, and ``forward_full(q, c, T) -> (C, T, Q)`` (Q varying -- the
         adaptive solver's true fixed-point map). Used by the live solve and
-        :meth:`_compute_recycle_map`.
+        :meth:`_compute_recycle_map`. ``influent`` maps ``(None, name)`` to each
+        influent's stream; ``None`` reads the plant's own at ``t``.
         """
         keys = self.plant._recycle_keys
         seed_net: dict = {}
@@ -350,17 +364,16 @@ class RecycleResolver:
         # T-gate needs every inlet to have T); otherwise the whole plant is
         # T=None regardless of the nominal recycle-seed T. So resolve a T channel
         # only in that case -- a number around the loop ignites the gate.
-        # influents are InfluentSeries (their own T trajectory field), not Streams.
-        carries_T = any(s.T is not None for s in self.plant.influents.values())
-        t_seed = jnp.zeros(()) if carries_T else None
-
         # The influent streams are independent of the probe trial values, so
-        # interpolate them once rather than on every one of the ``n_edges + 1``
+        # they are read once rather than on every one of the ``n_edges + 1``
         # forward probe passes.
-        influent: dict[tuple[str | None, str], Stream] = {
-            (None, pn): influent_stream(self.plant, pn, t, params_full, None)
-            for pn in self.plant.influents
-        }
+        if influent is None:
+            influent = {
+                (None, pn): influent_stream(self.plant, pn, t, params_full, None)
+                for pn in self.plant.influents
+            }
+        carries_T = any(s.scalars.get("T") is not None for s in influent.values())
+        t_seed = jnp.zeros(()) if carries_T else None
 
         def forward(c_by_key, T_by_key):
             seeded = {
@@ -969,8 +982,18 @@ class RecycleResolver:
         plant = self.plant
 
         def rhs(t, y, params, design=None):
+            # The recycle map is the plant's own influent's, and in a loop of
+            # stateless units it moves with the influent's flow. The adaptive
+            # refinement starts from it and carries the derivative; the fixed
+            # passes do not, so they get the map of the overridden influent.
+            reused = design is None or plant.recycle_tol is not None
             return plant._rhs(
-                t, y, params, design=design, recycle_map=recycle_map, flow_map=flow_map
+                t,
+                y,
+                params,
+                design=design,
+                recycle_map=recycle_map if reused else None,
+                flow_map=flow_map,
             )
 
         return rhs

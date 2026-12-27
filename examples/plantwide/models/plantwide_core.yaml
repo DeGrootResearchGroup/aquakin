@@ -34,13 +34,20 @@ model:
     - "Anthonisen, Loehr, Prakasam & Srinath (1976). Inhibition of nitrification by ammonia and nitrous acid. J. Water Pollut. Control Fed. 48(5), 835-852."
     - "Ikumi, Harding & Ekama (2014). Biodegradability of wastewater and activated sludge organics in anaerobic digestion. Water Res. 56, 267-279. doi:10.1016/j.watres.2014.02.008"
     - "Seco, Ribes, Serralta & Ferrer (2004). Biological nutrient removal model No.1 (BNRM1). Water Sci. Technol. 50(6), 69-78. doi:10.2166/wst.2004.0361"
+    - "Koch, Kuhni, Gujer & Siegrist (2000). Calibration and validation of Activated Sludge Model No. 3 for Swiss municipal wastewater. Water Res. 34(14), 3580-3590."
+    - "Ikumi (2011). The development of a three phase plant-wide mathematical model for sewage treatment. PhD thesis, University of Cape Town. Table 5.4.4a."
     - "Insel, Ozyildiz, Okutman-Tas, Guven, Zengin, Pala-Ozkok, Sagir Kurt, Atli, Artan, Takacs & Cokgor (2022). A comprehensive evaluation of process kinetics: a plant-wide approach for nutrient removal and biogas production. Water Res. 217, 118410. doi:10.1016/j.watres.2022.118410"
     - "Barker & Dold (1997). General model for biological nutrient removal activated-sludge systems: model presentation. Water Environ. Res. 69(5), 969-984."
 
 # Compositions: COD is the electron-equivalent content (oxygen and nitrate are
 # electron acceptors, so negative); nitrate and dinitrogen carry the COD of
 # their nitrogen relative to ammonium (-64/14 and -24/14 g COD/g N). Nitrogen
-# contents are the ASM2d values. Carbon contents (g C/g COD) are 12 times the
+# contents are the ASM2d values, except the inert solids' (XI): 0.04 g N/g COD
+# where ASM2d has 0.02. Koch et al. (2000, Table 3) print 0.04, fitted to the
+# nitrogen of a full-scale plant's sludge; Ikumi (2011) measured 0.040 in primary
+# and 0.028 to 0.059 in waste sludge left after 60 days of digestion. The evidence
+# fixes a range, not one number. Koch et al. also lowered XS to 0.03, not followed
+# here. Carbon contents (g C/g COD) are 12 times the
 # mol C/g COD of the corresponding components in Siegrist et al. (2002),
 # Table 2; methane, acetate and propionate are exact from their formulae.
 conserved_for: [COD, N, C]
@@ -57,7 +64,7 @@ species:
   - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}, phase: soluble, nitrogen_form: oxidized}
   - {name: SN2,  units: "g_N/m3",   default_concentration: 15.0, description: "Dissolved dinitrogen", composition: {COD: -1.7142857142857142, N: 1.0}, phase: soluble, nitrogen_form: gas}
   - {name: SIC,  units: "g_C/m3",   default_concentration: 60.0, description: "Total inorganic carbon", composition: {C: 1.0}, phase: soluble}
-  - {name: XI,   units: "g_COD/m3", default_concentration: 25.0, description: "Particulate unbiodegradable organic matter", composition: {COD: 1.0, N: 0.02, C: 0.36}, phase: particulate}
+  - {name: XI,   units: "g_COD/m3", default_concentration: 25.0, description: "Particulate unbiodegradable organic matter", composition: {COD: 1.0, N: 0.04, C: 0.36}, phase: particulate}
   - {name: XS,   units: "g_COD/m3", default_concentration: 125.0, description: "Slowly biodegradable particulate organic matter", composition: {COD: 1.0, N: 0.04, C: 0.312}, phase: particulate}
   - {name: XH,   units: "g_COD/m3", default_concentration: 30.0, description: "Ordinary heterotrophic organisms", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}
   - {name: XAUT, units: "g_COD/m3", default_concentration: 1.0,  description: "Nitrifying organisms (ammonium to nitrate)", composition: {COD: 1.0, N: 0.07, C: 0.36}, phase: particulate}

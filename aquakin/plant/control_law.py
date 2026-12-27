@@ -100,6 +100,7 @@ class _LawParser(ClosureParser):
     def variable(self, token: Token) -> Callable:
         name = token.value
         if name in self.constants:
+            self.constant_reads.append(name)
             return lambda x, c=name: x.constants[c]
         if name == "t":
             return read(lambda x: x.t)
@@ -160,6 +161,9 @@ class ControlLaw:
     #: The arguments of its ``step`` calls of the clock alone, affine in ``t``
     #: (:func:`~aquakin.core.time_expr.affine_steps`).
     _steps: tuple = ()
+    #: The named constants a ``step`` argument reads, of the clock or of a
+    #: measurement: those that set when the law switches.
+    step_constants: frozenset[str] = frozenset()
 
     @property
     def reads_stream(self) -> bool:
@@ -323,6 +327,7 @@ def compile_law(text: str, constants: Mapping[str, float], model=None, *, what: 
         weights,
         dict(constants),
         steps,
+        frozenset(parser.step_constants),
     )
 
 

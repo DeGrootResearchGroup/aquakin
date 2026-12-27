@@ -58,7 +58,7 @@ measured mean.
 
 The activity is fitted to the anaerobic panel B. Fitted to both panels, the
 inhibition constant ends on the model's lower bound (0.001 g O₂/m³), with a
-95 % upper limit of about 0.0022, the default.
+95 % upper limit of about 0.0023; the default is 0.002.
 ```
 
 ## Limits

@@ -164,9 +164,19 @@ def test_the_corrected_holten_influents_change_no_class():
             assert {classes[key] for key in fs.BANDS["Holten"]} == {"miss"}, (influent, run)
 
 
+def test_the_inert_nitrogen_changes_no_holten_class_on_the_authors_influent():
+    """Nor at the raised N content of the inert solids."""
+    assert set(results.RERUN_AUTHORS_SIMULATION) == set(results.CORRECTED_HOLTEN[holten_plant.AUTHORS_SIMULATION])
+    for run in results.RERUN_AUTHORS_SIMULATION:
+        described, classes = fs.verdict("Holten", [results.rerun_on_the_authors_influent(run)])
+        assert not described
+        assert {classes[key] for key in fs.BANDS["Holten"]} == {"miss"}, run
+
+
 def test_the_corrected_influents_carry_what_they_say(models, tmp_path):
     """The measured totals (TKN 51, total P 7.3) with nothing in the organics, and
-    the same as ammonium and phosphate with the organics' N and P on top."""
+    the same as ammonium and phosphate with the organics' N and P on top, at the
+    level's own contents (64.93 g N/m3 when its inert solids held 0.02 g N/g COD)."""
 
     def totals(model):
         feed = {**fs.holten_feed(model, fs.HOLTEN_MAIN), "SNH4": holten_plant.INFLUENT_TKN, "SPO4": holten_plant.INFLUENT_TP}
@@ -174,20 +184,23 @@ def test_the_corrected_influents_carry_what_they_say(models, tmp_path):
         return [sum(float(contents[s].get(q, 0.0)) * v for s, v in feed.items()) for q in ("N", "P")]
 
     assert totals(level_without_organic_n_and_p(tmp_path)) == pytest.approx([51.0, 7.3], abs=5e-3)
-    assert totals(models[fs.OWN_ORGANIC_P]) == pytest.approx([64.93, 11.51], abs=0.01)
+    assert totals(models[fs.OWN_ORGANIC_P]) == pytest.approx([66.65, 11.51], abs=0.01)
 
 
+@pytest.mark.parametrize("record", ["RECORDED", "RERUN_INERT_N"])
 @pytest.mark.parametrize(
     ("plant_name", "passes", "misses", "final_p"),
     [("Hardenberg", 3, 3, "depends on the input"), ("Holten", 0, 7, "pass")],
 )
-def test_the_recorded_runs_describe_neither_plant(plant_name, passes, misses, final_p):
+def test_the_recorded_runs_describe_neither_plant(plant_name, passes, misses, final_p, record):
     """The verdict of the recorded runs: every start of the main case and every
-    range end is recorded, and neither plant is described."""
-    runs = set(results.RECORDED[plant_name]) - {results.PUBLISHED_RUN}
+    range end is recorded, and neither plant is described. The post hoc rerun at the
+    raised N content of the inert solids counts the same."""
+    record = getattr(results, record)
+    runs = set(record[plant_name]) - {results.PUBLISHED_RUN}
     ends = set(fs.CASES[plant_name]) - {"main"}
     assert runs == ends | {f"main, {start}" for start in fs.STARTS}
-    described, classes = fs.verdict(plant_name, results.judged(plant_name))
+    described, classes = fs.verdict(plant_name, results.judged(plant_name, record))
     assert not described
     counted = [classes[key] for key in fs.BANDS[plant_name]]
     assert (counted.count("pass"), counted.count("miss")) == (passes, misses)
