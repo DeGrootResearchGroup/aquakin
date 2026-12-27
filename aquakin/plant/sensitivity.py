@@ -1125,28 +1125,13 @@ def solve_sensitivity(
     columns, theta_aug = _SensitivityColumns.build(
         plant, params_full, free_idx, operating, wrt_initial
     )
-    rtol = settings.rtol
-    atol = settings.atol
-    atol_arr = (
-        plant._default_atol(y0, atol_factor=rtol)
-        if atol is None
-        else jnp.asarray(atol, dtype=float)
-    )
-    atol_arr = jnp.broadcast_to(atol_arr, y0.shape)
-    tolerances = _Tolerances(
-        rtol=jnp.asarray(rtol, dtype=float),
-        atol=atol_arr,
-        sens_rtol=jnp.asarray(
-            rtol if settings.sens_rtol is None else settings.sens_rtol, dtype=float
-        ),
-        param_scale=columns.scales(theta_aug, settings.param_scale),
-    )
+    tol = _Tolerances.resolve(plant, y0, columns.scales(theta_aug, settings.param_scale), settings)
     te = jnp.asarray([t1]) if t_eval is None else jnp.asarray(t_eval)
     # The Jacobian of the staggered corrector only steers its Newton iterations,
     # so the colored one is used whenever its start-state guard passes (dense
     # otherwise -- slower, never less accurate).
     root_finder = (
-        plant._colored.forward_root_finder(t0, y0, params_full, rtol, atol_arr)
+        plant._colored.forward_root_finder(t0, y0, params_full, settings.rtol, tol.atol)
         if corrector == "staggered"
         else None
     )
@@ -1183,7 +1168,7 @@ def solve_sensitivity(
             t0a,
             jnp.asarray(t1),
             te,
-            tolerances,
+            tol,
         )
         ys, S, stats = check_solve_result(
             result, (ys, S, stats), max_steps=settings.max_steps, what="plant sensitivity solve"
@@ -1203,6 +1188,24 @@ class _Tolerances(NamedTuple):
     atol: jnp.ndarray  # (ndof,)
     sens_rtol: jnp.ndarray  # ()
     param_scale: jnp.ndarray  # (k,), one per sensitivity column
+
+    @classmethod
+    def resolve(cls, plant, y0, param_scale, settings: PlantSensitivitySettings) -> _Tolerances:
+        """``settings`` with its defaults filled in: the plant's per-component
+        floor for ``atol`` and the state's ``rtol`` for ``sens_rtol``."""
+        rtol = settings.rtol
+        atol = (
+            plant._default_atol(y0, atol_factor=rtol)
+            if settings.atol is None
+            else jnp.asarray(settings.atol, dtype=float)
+        )
+        sens_rtol = rtol if settings.sens_rtol is None else settings.sens_rtol
+        return cls(
+            rtol=jnp.asarray(rtol, dtype=float),
+            atol=jnp.broadcast_to(atol, y0.shape),
+            sens_rtol=jnp.asarray(sens_rtol, dtype=float),
+            param_scale=param_scale,
+        )
 
 
 @dataclass(frozen=True)
