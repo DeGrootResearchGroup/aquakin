@@ -1,0 +1,12 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zzbase/aquakin/__init__.py
+study simulate parameters capture 0                                ok ran
+study simulate parameters capture 1                                ok ran
+study simulate parameters capture 0.95                             ok ran
+study simulate parameters capture 1.25                             ok ran
+study simulate parameters capture -0.1                             ok ran
+study steady parameters capture 0                                  ok ran
+study steady parameters capture 1                                  ok ran
+study steady parameters capture 0.95                               ok ran
+study steady parameters capture 1.25                               ok ran
+study steady parameters capture -0.1                               ok ran
+check_study capture 1.25                                           ok StudyStatus(state='not run', frozen=False, reasons=[], notes

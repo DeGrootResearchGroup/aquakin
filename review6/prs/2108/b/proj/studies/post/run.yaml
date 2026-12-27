@@ -1,31 +1,22 @@
-started: '2026-12-27T06:20:15+00:00'
-aquakin: 0.6.0+gf1264f1e
-spec_fingerprint: 513a8575e3dfc0da632792ad1866f1a8e5e2b9904de197bf6b365502ee286cd9
+started: '2026-12-27T09:33:07+00:00'
+aquakin: 0.6.0+gf434cddc
+spec_fingerprint: a25196e16a38ef9f5ea020fa1009161a137e0fd27f208c67b2baf402012fdab2
 spec_inputs:
   fit/flowsheet: e7deff2079402393c5d99a84749354452d654ccb5e7b41aaed2838bda78927c5
   fit/model:simple_decay: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
   fit/settings: ed108de701a8c262fe715233397e7b069cb9e452fc17380e535cb483e491574e
-  fit/results: 59f9dbc29cc82533cfb737cd20fef7e40ad57ba655ebcc7604ad6e3c4a2a12c8
+  fit/results: 0bf255be30986092836a00987573464033da747a68851a5f262ac3fc138e2a2e
 study: 4baa6c7104fddd250c7704fc89fe4c9a7542789af17c4cb0b0cd0db8b2ec36c2
-finished: '2026-12-27T06:20:31+00:00'
+finished: '2026-12-27T09:33:23+00:00'
 outcome: finished
 warnings:
 - class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 93 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 92 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 94 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
+  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian lacks an
+    effect of t2.A. The backward steps it affects were done again with the dense Jacobian,
+    which corrects the gradient but is slower. To check it, take the gradient with
+    IntegratorConfig(colored_jacobian=False). This is a fault in aquakin: please report
+    it with the flowsheet.'
 results:
-  results/draws.csv: 460709a0b308c1efd015d79f09e99898898644abd378f61190883dca51134e68
-  results/posterior.yaml: c094ca560fd75d6ae31e5c70b17ebe35ac105d68f48a8c2ab0b3ccf87558a46d
+  results/draws.csv: 56905f8fa85c69901017b392c1b3c8a5d1cff58cfe083e175088a517359332bd
+  results/posterior.yaml: 7306d1749aae11f98273ed8633c183918cc73b4708b5bd40086c5faaf10c24b8
   results/index.yaml: eec4465456568afb6eb702ee6ad18a306ca7c3f6cd5d0ff7f71882ccac8b2363

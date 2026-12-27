@@ -1,0 +1,37 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zz/aquakin/__init__.py
+tank asm1                                2e5ca6134589 first 2.2s again 26 ms with params 36 ms; worst undershoot 2.3e-02; streams refused as a feed 1 ['tank.out: SNH must be finite and non-negative; sample 6 (t=0.1) is -0.0433991.']
+tank asm1, pattern feed                  89f12aab3542 first 1.8s again 38 ms with params 40 ms; worst undershoot 1.1e-03; streams refused as a feed 1 ['tank.out: SNH must be finite and non-negative; sample 7 (t=0.116667) is -0.0107942.']
+bsm1                                     bc74dffc8f3a first 12.8s again 672 ms with params 597 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 rtol 1e-4                           2b86c00fe1a8 first 10.1s again 332 ms with params 259 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 rtol 1e-3                           c29ff8368dac first 10.0s again 291 ms with params 215 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 pattern                             82a0074ac1a1 first 12.2s again 1289 ms with params 1154 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 storm file                          0ce4ee180e87 first 21.2s again 10204 ms with params 9611 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+a2o                                      bdad28dcd213 first 30.9s again 1586 ms with params 2064 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+a2o rtol 1e-4                            8681ae125a97 first 29.6s again 989 ms with params 983 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+tank, seconds clock                      e6add4908f4a first 2.5s again 24 ms with params 27 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+edit a setting, then solve               ok
+zz limits tank1.T 293.15 (None, None) 2 ms
+zz limits tank2.T 293.15 (None, None) 2 ms
+zz limits tank3.kla 240.0 (0.0, None) 5 ms
+zz limits tank3.alpha 1.0 (0.0, 1.9999992508546922) 34 ms
+zz limits tank3.beta 1.0 (0.0, 1.9999992508546922) 35 ms
+zz limits tank3.do_sat 8.0 (0.0, None) 5 ms
+zz limits tank3.T 293.15 (None, None) 5 ms
+zz limits tank4.kla 240.0 (0.0, None) 5 ms
+zz limits tank4.alpha 1.0 (0.0, 1.9999992508546922) 29 ms
+zz limits tank4.beta 1.0 (0.0, 1.9999992508546922) 31 ms
+zz limits tank4.do_sat 8.0 (0.0, None) 9 ms
+zz limits tank4.T 293.15 (None, None) 9 ms
+zz limits tank5.kla 84.0 (0.0, None) 10 ms
+zz limits tank5.alpha 1.0 (0.0, 1.9999992508546922) 43 ms
+zz limits tank5.beta 1.0 (0.0, 1.9999992508546922) 30 ms
+zz limits tank5.do_sat 8.0 (0.0, None) 5 ms
+zz limits tank5.T 293.15 (None, None) 5 ms
+zz limits tank5_split.internal_recycle 55338.0 (None, None) 5 ms
+zz limits clarifier.underflow_Q 18831.0 (0.0, None) 5 ms
+zz limits clarifier.v0 474.0 (0.0, None) 3 ms
+zz limits clarifier.vmax 250.0 (0.0, None) 3 ms
+zz limits clarifier.rh 0.000576 (0.0, None) 3 ms
+zz limits clarifier.rp 0.00286 (0.0, None) 3 ms
+zz limits clarifier.fns 0.00228 (0.0, None) 3 ms
+zz limits underflow_split.ras 18446.0 (None, None) 1 ms

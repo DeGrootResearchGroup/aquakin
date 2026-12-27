@@ -1,0 +1,26 @@
+ur a2o load 1.37109375 built 0.2 s 265 MB
+1964c a2o load 2.49560546875 built 0.2 s 265 MB
+1964c a2o load 2.45361328125 built 0.2 s 265 MB
+   compile() 108 ms, again 2.5 ms
+ur bsm1 load 2.60986328125 built 0.1 s 258 MB
+   live solve 019585c5186d 14.6 | again 904.3 | evaluate 4048c7b0ff74 2.7 max 668 MB
+1964c bsm1 load 2.15185546875 built 0.1 s 258 MB
+   live solve 019585c5186d 14.0 | again 880.9 | evaluate 4048c7b0ff74 2.6 max 667 MB
+1964c bsm1 load 1.83837890625 built 0.1 s 258 MB
+   compile() 61 ms, again 6.5 ms
+   compiled solve 019585c5186d 14.0 | again 778.4 | evaluate 4048c7b0ff74 2.2 max 666 MB
+ur bsm1 load 1.599609375 built 0.1 s 258 MB
+   live solve 019585c5186d 14.5 | again 926.8 | evaluate 4048c7b0ff74 2.6 max 667 MB
+1964c bsm1 load 1.4677734375 built 0.1 s 258 MB
+   live solve 019585c5186d 13.6 | again 855.5 | evaluate 4048c7b0ff74 2.5 max 668 MB
+1964c bsm1 load 1.40869140625 built 0.1 s 258 MB
+   compile() 64 ms, again 6.4 ms
+   compiled solve 019585c5186d 14.3 | again 841.5 | evaluate 4048c7b0ff74 2.2 max 667 MB
+ur bsm1 load 1.33056640625 built 0.1 s 258 MB
+   live solve 019585c5186d 14.9 | again 995.4 | evaluate 4048c7b0ff74 2.8 max 667 MB
+1964c bsm1 load 1.31005859375 built 0.1 s 258 MB
+   live solve 019585c5186d 14.9 | again 971.3 | evaluate 4048c7b0ff74 2.7 max 668 MB
+1964c bsm1 load 1.203125 built 0.1 s 258 MB
+   compile() 59 ms, again 5.8 ms
+   compiled solve 019585c5186d 13.9 | again 838.9 | evaluate 4048c7b0ff74 2.2 max 667 MB
+END

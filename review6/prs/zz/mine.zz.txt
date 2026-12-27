@@ -1,0 +1,7 @@
+zz 1 fractions (0.5, 0.2) bounds (0,1) ValueError the bound 1 of 'split.a' cannot be reached: RatioSplitter 'split' fractions of ['a', 'b'] sum to 1.3, past 1, which would leave port 'c' a negative flow.
+zz 1 fractions (0.5, 0.2) no bounds ([0.5, 0.2], 'true', [0.5, 0.2], 'converged', True)
+zz 1 fractions (0.75, 0.1) bounds (0,1) ValueError the bound 1 of 'split.a' cannot be reached: RatioSplitter 'split' fractions of ['a', 'b'] sum to 1.3, past 1, which would leave port 'c' a negative flow.
+zz 1 fractions (0.75, 0.1) no bounds ([0.7, 0.0], 'true', [0.75, 0.1], 'converged', True)
+zz 2 own outlet as a feed ValueError the concentration of SNH must be finite and non-negative; sample 2 (t=0.1) is -1.56174.
+zz 3 volume in (0,1000) ValueError the bound 0 of 'a.volume' cannot be reached: a: volume must be a positive number; got 0.0
+zz 3 volume in (1,1000) ([130.0], 'true', [130.0], 'converged', True)

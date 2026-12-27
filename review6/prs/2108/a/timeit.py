@@ -4,7 +4,7 @@ import importlib; from aquakin.integrate.colored_jacobian import materialize_col
 SC=DA._EsdirkStages.stage_cotangents
 def setmode(mode,CH=None):
     P.PatternedJacobian.checked=ORIG[0]; P.step_miss=ORIG[1]; DA._EsdirkStages.stage_cotangents=SC
-    if mode.startswith('reverse'): vjp.patch(kap=mode.endswith('2'))
+    if mode.startswith('reverse'): vjp.patch(sysw=1e-5 if mode.endswith('2') else 0.)
 c=sys.argv[1]; F={}
 for mode in('none','forward','reverse','reverse 2'):
     setmode(mode); p,y0,_=make(c); q=p.default_parameters(); y=p.initial_state() if y0 is None else jnp.asarray(y0)

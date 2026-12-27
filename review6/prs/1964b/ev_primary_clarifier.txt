@@ -1,0 +1,3 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+primary_clarifier u t_m None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled AssertionError: __post_init__ requires it when t_m > 0 | live-vs-spec AssertionError: __post_init__ requires it when t_m > 0 moved  <<<
+done primary_clarifier

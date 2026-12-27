@@ -1,0 +1,56 @@
+Running BSM2 open-loop vs closed-loop DO control (constant influent) ...
+
+Carbon footprint (CO2e)
+=======================
+  Net footprint =         2512.8  kg CO2e/d (lower is better)
+
+  source               amount  unit          kg CO2e/d
+  Direct N2O            0.000  kg N/d              0.0
+  Energy (grid)      5208.823  kWh/d            2083.5
+  CH4 fugitive         15.900  kg CH4/d          429.3
+  Biogas credit         0.000  kWh/d              -0.0
+
+  Note: GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27).
+        Direct N2O is stripped from the aerated reactors; energy CO2e uses
+        the supplied grid carbon intensity; the biogas credit is the avoided
+        grid emission of the recovered biogas energy. Defaults are
+        representative -- override the GWPs / grid factor for a specific
+        standard or grid. 
+
+Operating cost (USD)
+====================
+  Total =        1859.21  USD/d (678,612 USD/yr)
+
+  item                        USD/d
+  Energy                     625.06
+  External carbon            400.00
+  Sludge disposal            920.51
+  Biogas credit             -212.00
+  GHG carbon charge          125.64
+  OPEX subtotal             1859.21 
+
+Performance:
+KPI                open-loop  DO-control
+EQI (kg/d)         4939       5182      
+OCI                9139       9435      
+Energy (kWh/d)     5209       5504      
+Sludge (kgTSS/d)   2630       2630      
+Methane (kgCH4/d)  1060       1060      
+SNH (gN/m3)        0.3245     0.2973    
+SNO (gN/m3)        9.254      10.53      
+
+Carbon footprint:
+KPI                       open-loop  DO-control
+GHG total (kgCO2e/d)      2513       2631      
+N2O direct (kgCO2e/d)     0          0         
+Energy (kgCO2e/d)         2084       2202      
+CH4 fugitive (kgCO2e/d)   429.3      429.3     
+Biogas credit (kgCO2e/d)  -0         -0         
+
+Operating cost:
+KPI                   open-loop  DO-control
+OPEX (USD/d)          1859       1901      
+Total cost (USD/d)    1859       1901      
+Annual cost (USD/yr)  6.786e+05  6.937e+05 
+
+Lowest annual cost: open-loop

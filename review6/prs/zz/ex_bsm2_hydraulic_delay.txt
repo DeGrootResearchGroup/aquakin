@@ -1,0 +1,19 @@
+Driving BSM2 with a 2x influent flow pulse (days 0.5-0.6), delay tau=0.05 d ...
+
+   day    raw Q (m³/d)    delayed Q (m³/d)
+------------------------------------------
+  0.40           20648               20648
+  0.45           20648               20648
+  0.50           20648               20648
+  0.55           41296               33692
+  0.60           41296               38499
+  0.65           20648               27223
+  0.70           20648               23067
+  0.75           20648               21538
+  0.80           20648               20975
+  0.85           20648               20768
+  0.90           20648               20692
+  0.95           20648               20664
+  1.00           20648               20654
+
+The raw influent steps sharply; the delayed flow the plant sees rises and falls smoothly behind it -- the hydraulic lag of the upstream channel.

@@ -1,0 +1,11 @@
+cbbase default states 55 gradient -154.75680497833446 44s peak 1.17 GB | grad(grad) 1989.7302627085191 382s peak 3.82 GB
+   watched peak 3822 MB
+STOPPED cb2 2108/b/peak2.py 26 default at 7004 MB, available 5 GB
+2108/b/watch.sh: line 7: 20445 Killed                  python -W ignore "$@"
+   watched peak 7004 MB
+broken dense -3090.1625566113 central difference -3090.162318052876
+[29s] grad(grad^2) | relerr 0.0e+00 warnings (1, 1, 1) distinct 1
+[55s] jacrev(jacrev) | relerr 0.0e+00 warnings (1, 1, 1) distinct 1
+[40s] vmap of grad(grad) members 1,3 weigh 0 | relerr 0.0e+00 warnings (1, 1, 1) distinct 1
+   watched peak 2555 MB
+ALLDONE

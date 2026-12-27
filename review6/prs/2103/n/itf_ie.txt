@@ -1,0 +1,45 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/ie/aquakin/__init__.py
+adm1 N {'N_aa': 0.007, 'N_bac': 0.00571429, 'N_xc': 0.00268571, 'N_I': 0.00428571} ['S_su', 'S_aa', 'S_fa', 'S_va', 'S_bu', 'S_pro', 'S_ac', 'S_h2', 'S_ch4', 'S_IC', 'S_IN', 'S_I', 'S_cat', 'S_an', 'X_c', 'X_ch', 'X_pr', 'X_li', 'X_su', 'X_aa', 'X_fa', 'X_c4', 'X_pro', 'X_ac', 'X_h2', 'X_I', 'S_gas_h2', 'S_gas_ch4', 'S_gas_co2']
+i_XP 0.06 N_I g/g 0.05999994
+shipped | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+edited on both | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+edited on both, compiled | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+edited on sludge only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+edited on back only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+edited: feed straight into the digester, back changed | N into digester 330.9999  ASM N by hand (no SI) 388.2000  diff -57.200
+edited: feed's OWN model c, interface of asm1, back asm1 | N into digester 388.1999  ASM N by hand (no SI) 331.0000  diff +57.200
+renamed on both | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+renamed on both, compiled | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+renamed on sludge only | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+renamed on back only | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+renamed: feed straight into the digester, back changed | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+renamed: feed's OWN model c, interface of asm1, back asm1 | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+reversed on both | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+reversed on both, compiled | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+reversed on sludge only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+reversed on back only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+reversed: feed straight into the digester, back changed | N into digester 638.9999  ASM N by hand (no SI) 388.2000  diff +250.800
+reversed: feed's OWN model c, interface of asm1, back asm1 | N into digester 638.9999  ASM N by hand (no SI) 331.0000  diff +308.000
+other unit on both | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+other unit on both, compiled | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+other unit on sludge only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+other unit on back only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+other unit: feed straight into the digester, back changed | N into digester 132198.9999  ASM N by hand (no SI) 388.2000  diff +131810.800
+other unit: feed's OWN model c, interface of asm1, back asm1 | N into digester 199.1891  ASM N by hand (no SI) 331.0000  diff -131.811
+i_XP removed on both | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+i_XP removed on both, compiled | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+i_XP removed on sludge only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+i_XP removed on back only | ValueError: Two distinct models share the name 'asm1'. Parameter blocks are keyed by model name, so names must be unique across the plant's models.
+i_XP removed: feed straight into the digester, back changed | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+i_XP removed: feed's OWN model c, interface of asm1, back asm1 | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+two different copies, sludge .06 back .07 | N into digester 330.9999  ASM N by hand (no SI) 331.0000  diff -0.000
+   back's feed equals plant built with M2 at the interface 0.0
+digester copy N_aa .0085 | N into digester 388.1999  ASM N by hand (no SI) 388.2000  diff -0.000
+renamed, params i_XB=.075 | N into digester 363.9999  ASM N by hand (no SI) 364.0000  diff -0.000
+ compiled | N into digester 363.9999  ASM N by hand (no SI) 364.0000  diff -0.000
+shipped, params i_XB=.075 | N into digester 363.9999  ASM N by hand (no SI) 364.0000  diff -0.000
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2103/n/itf.py", line 33, in <module>
+    for n,c in (("species reversed",cp("asm1","mine",species="reverse")),("kg",aquakin.load_model("asm1_kg") if "asm1_kg" in aquakin.list_models() else None)):
+                                                                                                                             ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'aquakin' has no attribute 'list_models'. Did you mean: 'load_model'?

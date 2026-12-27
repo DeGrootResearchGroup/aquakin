@@ -1,0 +1,23 @@
+Batch ozonation with scheduled re-dosing + bromate cut-off
+==========================================================
+Fired events (time s, name):
+  t =  200.00 s   re-dose O3
+  t =  400.00 s   re-dose O3
+  t =  471.13 s   bromate limit
+
+  t (s)     [O3] (uM)   [BrO3-] (ug/L)
+       0      100.00        0.00
+      50       99.13        0.99
+     100       98.51        3.08
+     150       97.99        5.58
+     200       97.51        8.21
+     250      146.83       12.20
+     300      146.17       16.08
+     350      145.53       19.83
+     400      144.90       23.45
+     450      194.06       28.10
+     500      193.72       30.00
+     550      193.72       30.00
+     600      193.72       30.00
+
+Solve terminated at t = 471.1 s: bromate reached the 30 ug/L limit.

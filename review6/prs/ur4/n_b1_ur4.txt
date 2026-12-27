@@ -1,0 +1,3 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/ur4/aquakin/__init__.py
+bsm1 solved
+253 {'bsm1 evaluate_bsm2': 'UnknownUnitError: "Unknown unit \'primary\' in endpoint \'primary.underflow\'."', 'bsm1 design_summary': "TypeError: design_summary() missing 1 required positional argument: 'system'", 'bsm1 operating_cost': 'TypeError: operating_cost() takes 0 positional arguments but 2 were given', 'bsm1 carbon_footprint': 'TypeError: carbon_footprint() takes 1 positional argument but 2 were given'}

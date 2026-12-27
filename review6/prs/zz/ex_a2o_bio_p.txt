@@ -1,0 +1,11 @@
+A2O plant — steady-state effluent (influent -> effluent):
+  Ammonia   SNH4 :   25.0 ->   0.23 g N/m3
+  Nitrate   SNO3 :    0.0 ->  10.06 g N/m3
+  Phosphate SPO4 :    8.0 ->   2.99 g P/m3   (63% P removal)
+  Sol. COD  SF+SA:   90.0 ->   0.41 g COD/m3
+
+Biological-P signature (phosphate by zone):
+  anaerobic SPO4 :   27.3 g P/m3   (release)
+  aerobic   SPO4 :   2.99 g P/m3   (uptake)
+  aerobic   XPAO :    584 g COD/m3  (PAO biomass)
+  aerobic   XPP  :    178 g P/m3    (stored poly-P)

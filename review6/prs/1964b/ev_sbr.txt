@@ -1,0 +1,4 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+sbr u do_sat None 8.0 -> 6.4 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+sbr u storage_initial_fraction None 0.5 -> 0.4 | compiled moved 0 | live-vs-recompiled ValueError: SBRUnit 'u' has no holding volume with feed='continuous', so storage_initial_fraction does not apply; leave it | live-vs-spec ValueError: SBRUnit 'u' has no holding volume with feed='continuous', so storage_initial_fraction does not apply; leave it moved  <<<
+done sbr

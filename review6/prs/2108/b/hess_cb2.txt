@@ -1,0 +1,4 @@
+right dense -3090.1625566113 central difference -3090.162318052876
+[46s] grad(grad^2) | relerr 0.0e+00 warnings (0, 0, 0) distinct 0
+[87s] jacrev(jacrev) | relerr 0.0e+00 warnings (0, 0, 0) distinct 0
+[84s] vmap of grad(grad) members 1,3 weigh 0 | relerr 0.0e+00 warnings (0, 0, 0) distinct 0

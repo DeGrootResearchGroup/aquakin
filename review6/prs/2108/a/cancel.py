@@ -2,6 +2,7 @@
 import sys,vjp; MODE=sys.argv.pop(1)
 from small import *
 if MODE=='rev': vjp.patch()
+if MODE=='head': pass
 if MODE=='sysw': vjp.patch(sysw=1e-5)
 if MODE=='ad': vjp.patch(ad=True)
 if MODE=='rev2': vjp.patch(kap=True)

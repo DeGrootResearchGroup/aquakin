@@ -1,11 +1,11 @@
-started: '2026-12-27T06:20:35+00:00'
-aquakin: 0.6.0+gf1264f1e
+started: '2026-12-27T09:33:27+00:00'
+aquakin: 0.6.0+gf434cddc
 spec_fingerprint: c1f0593b88e5648b21904aa75cf44a9890ac2878a78c4e0276baf79141dd1259
 spec_inputs:
   flowsheet: e7deff2079402393c5d99a84749354452d654ccb5e7b41aaed2838bda78927c5
   model:simple_decay: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
 study: 69014f11f5c7585b199b860c440b5945909ccf1b9dbf7879ce48dce609010cb8
-finished: '2026-12-27T06:20:35+00:00'
+finished: '2026-12-27T09:33:27+00:00'
 outcome: cancelled
 error: cancelled
 warnings: []

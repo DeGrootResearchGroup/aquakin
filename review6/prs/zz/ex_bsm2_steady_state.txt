@@ -1,0 +1,14 @@
+Settling BSM2 to open-loop steady state (constant influent) ...
+
+Activated-sludge reactor 5 (effluent) at steady state:
+  SNH   =     0.16  g_N/m³
+  SNO   =     9.13  g_N/m³
+  SO    =     1.37  g_O2/m³
+  XB_H  =  2224.80  g_COD/m³
+  XB_A  =   166.73  g_COD/m³
+  XI    =  1531.88  g_COD/m³
+
+Anaerobic digester biogas at steady state:
+  total flow  Q_gas =       2705 m³/d
+  methane           =       1054 kg CH₄/d
+  partial p (bar): CH₄ 0.662  CO₂ 0.347  H₂ 1.77e-05

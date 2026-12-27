@@ -1,0 +1,77 @@
+worker ['31752'] ['/usr/local/bin/python -m aquakin serve ']
+* slow worker, another edit applied, then the button (('busy', True, 'open', False, 'Save disabled', True), 'after the button:', ['model: asmn_n2o', 'model: asm1', 'model: asm1', 'underflow_Q: 100.0'])
+clean True
+* Q=250 applied, model changed, undone, late dialog, the button ['model: asm1', 'model: asm1', 'model: asm1', 'underflow_Q: 100.0']
+clean True
+*  ('click outside: open', False)
+* whole plant TimeoutError Locator.click: Timeout 12000ms exceeded. Call log:   - waiting for get_by_role("button", name=re.compile(r"asm1|also|too|units", re.IGNORECASE)).first 
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2077/br2.py", line 56, in <module>
+    t("whole plant",whole); print("clean",allundo())
+                                          ~~~~~~~^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2077/br2.py", line 43, in allundo
+    return spec()==s0
+           ~~~~^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2077/br2.py", line 20, in spec
+    pg.get_by_role("tab",name="Spec").click(); pg.wait_for_timeout(1500); x=pg.locator("#app pre").first.inner_text(); return x
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/sync_api/_generated.py", line 11227, in click
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.click(
+        ^^^^^^^^^^^^^^^^^^^^^
+    ...<11 lines>...
+        )
+        ^
+    )
+    ^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/_sync_base.py", line 125, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/locator.py", line 224, in click
+    return await self._frame.click(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<13 lines>...
+    )
+    ^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/frame.py", line 575, in click
+    return await self._channel.click(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<13 lines>...
+    )
+    ^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/channel_owner.py", line 394, in finish
+    raise e from None
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/channel_owner.py", line 353, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/lib2/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Locator.click: Timeout 12000ms exceeded.
+Call log:
+  - waiting for get_by_role("tab", name="Spec")
+    - locator resolved to <button role="tab" value="spec" type="button" tabindex="-1" aria-selected="false" class="v-btn v-theme--light v-btn--density-default v-btn--size-default v-btn--variant-text v-tab text-none px-2">…</button>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <div class="v-overlay__scrim"></div> from <div class="v-overlay-container">…</div> subtree intercepts pointer events
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <div class="v-overlay__scrim"></div> from <div class="v-overlay-container">…</div> subtree intercepts pointer events
+    - retrying click action
+      - waiting 100ms
+    23 × waiting for element to be visible, enabled and stable
+       - element is visible, enabled and stable
+       - scrolling into view if needed
+       - done scrolling
+       - <div class="v-overlay__scrim"></div> from <div class="v-overlay-container">…</div> subtree intercepts pointer events
+     - retrying click action
+       - waiting 500ms
+

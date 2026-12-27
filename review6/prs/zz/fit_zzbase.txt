@@ -1,0 +1,52 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zzbase/aquakin/__init__.py
+capture, no bounds                                             [0.9] [[0.9]] conv True at_bound {} 15s 
+capture at the limit (1)                                       [1.0] [[1.0]] conv True at_bound {} 14s 
+capture gauss_newton                                           [0.9] [[0.9]] conv True at_bound {} 39s 
+capture 5 starts                                               [0.9] [[0.9]] conv True at_bound {} 9s 
+capture bounds (0.0, 1.0)                                      [0.9] [[0.9]] conv True at_bound {} 8s 
+capture bounds (0, 1)                                          [0.9] [[0.9]] conv True at_bound {} 8s 
+capture bounds (0.0, inf)                                      [0.9] [[0.9]] conv True at_bound {} 8s 
+capture bounds (None, 1.0)                                     [0.9] [[0.9]] conv True at_bound {} 6s 
+capture bounds (0.5, 0.95)                                     [0.9] [[0.9]] conv True at_bound {} 6s 
+capture bounds (1e-06, 0.999999)                               [0.9] [[0.9]] conv True at_bound {} 8s 
+capture positive_log transform                                 [0.9] [[0.9]] conv True at_bound {} 18s 
+capture positive_log, bounds (0,1)                             [0.9] [[0.9]] conv True at_bound {} 7s 
+capture logit                                                  [0.9] [[0.9]] conv True at_bound {} 17s 
+capture starting at 1                                          [0.9] [[0.9]] conv True at_bound {} 6s 
+capture starting at 1, log                                     [0.9] [[0.9]] conv True at_bound {} 9s 
+capture use_model_bounds=False                                 [0.9] [[0.9]] conv True at_bound {} 6s 
+capture halfwidth                                              [0.9] [[0.9]] conv True at_bound {} 10s 
+volume, no bounds                                              [130.00001] [[130.0]] conv True at_bound {} 16s 
+volume bounds (0,1000)                                         [129.99971] [[130.0]] conv True at_bound {} 11s 
+volume log                                                     [130.00014] [[130.0]] conv True at_bound {} 17s 
+underflow bounds (0,1e4)                                       [5.0] [[5.0]] conv True at_bound {} 16s 
+splitter a and b, no bounds                                    [0.35, 0.35] [[0.5, 0.2]] conv True at_bound {} 15s 
+splitter a and b, bounds (0,1) each                            [0.84456, 0.84456] [[0.5, 0.2]] conv True at_bound {} 11s 
+splitter a alone, no bounds                                    [0.5] [[0.5]] conv True at_bound {} 11s 
+splitter a alone 0.65 at b=.3                                  [0.65] [[0.65]] conv True at_bound {} 16s 
+splitter a .75 b .1 (needs both to move)                       [1.27186, 0.42396] [[0.75, 0.1]] conv True at_bound {} 12s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla, no bounds                                                 [0.3] [[0.3]] conv True at_bound {} 9s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla log                                                        [0.3] [[0.3]] conv True at_bound {} 8s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla and do_sat                                                 [0.3, 4.0] [[0.3, 4.0]] conv True at_bound {} 9s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla start 0                                                    [0.3] [[0.3]] conv True at_bound {} 5s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+alpha to 2.5 (kla 0.1)                                         [2.5] [[2.5]] conv True at_bound {} 8s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+alpha bounds (0,5)                                             [1.5] [[1.5]] conv True at_bound {} 8s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla with laplace                                               [0.3] [[0.3]] conv True at_bound {} 4s 
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/fit.py:16: UserWarning: Plant 'p', unit 'tank': aeration do_sat = 3 is read in the unit of A ('mol/L'), which is not a mass per volume, so it cannot be compared with the usual 8 gO2/m3; give it in 'mol/L'. (plant.check_units() lists every such finding)
+  y0=P.initial_state()*0+.7; warnings.simplefilter("always")
+kla with a prior                                               [0.3] [[0.3]] conv True at_bound {} 3s 
+['extra', 'use_model']

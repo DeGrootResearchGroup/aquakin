@@ -1,0 +1,7 @@
+zzbase 1 fractions (0.5, 0.2) bounds (0,1) ([0.5, 0.2], 'true', [0.5, 0.2], 'converged', True)
+zzbase 1 fractions (0.5, 0.2) no bounds ([0.5, 0.2], 'true', [0.5, 0.2], 'converged', True)
+zzbase 1 fractions (0.75, 0.1) bounds (0,1) ([0.75, 0.0], 'true', [0.75, 0.1], 'converged', True)
+zzbase 1 fractions (0.75, 0.1) no bounds ([1.1173, -0.2762], 'true', [0.75, 0.1], 'converged', True)
+zzbase 2 own outlet as a feed ('accepted; smallest', 'SNH', -6.125251741221846)
+zzbase 3 volume in (0,1000) ([130.0], 'true', [130.0], 'converged', True)
+zzbase 3 volume in (1,1000) ([130.0], 'true', [130.0], 'converged', True)

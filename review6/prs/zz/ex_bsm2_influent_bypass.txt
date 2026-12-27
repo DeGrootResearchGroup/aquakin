@@ -1,0 +1,10 @@
+Driving BSM2 (influent bypass on) at a storm flow 90000 m³/d (threshold 60000) ...
+
+Flow split (m³/d): bypassed =    30000   to plant =    60000
+
+stream                    Q (m³/d)    COD (g/m³)    TSS (g/m³)
+--------------------------------------------------------------
+clarified (treated)          59987         244.5         157.6
+final effluent               89987         360.5         231.8
+
+EQI (final effluent) = 187837 kg/d  -- the untreated bypass dominates the pollutant load.

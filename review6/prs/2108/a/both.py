@@ -1,9 +1,9 @@
 """A trace M ~ 1e-10 whose loss is .2 M Z with Z near zero (1e-14, a washed-out or not yet present organism): the entry (M, Z) is missed and has a colour of its own. d(M/M0)/dZ0. Each trial step on its own; a step where both are silent stays silent when stages alternate between them. RIGHT: dense."""
 import sys,vjp
-from small import *; from small import _old
+from small import *; from small import _old,ONLY
 KEEP[0]=True; MODE=sys.argv.pop(1) if len(sys.argv)>1 else ''
 if MODE=='rev': vjp.patch(sysw=1e-5) if sys.argv.pop(1)=='sysw' else vjp.patch(ad=True)
-for lab,st in ((('reverse check',_old),) if MODE=='rev' else (('|y|+1',_old),('|y|',new))):
+for lab,st in ((('reverse check',_old),) if MODE=='rev' else (('new head',_old),) if ONLY else (('|y|+1',_old),('|y|',new))):
     P._trial_direction=st
     for M0,Z0 in((1e-10,1e-14),(1.,1e-14),(1e-10,1.)):
         R=[]

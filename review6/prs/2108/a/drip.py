@@ -1,7 +1,8 @@
 """Can the added |kappa_j|/dt hide a missed entry that matters? Missed (M, X), coefficient k. a) many small steps (rtol 1e-12): the error allowed is 1e-9 of kappa_j a step. b) output c(X+S) + M and a rate ks that only moves X to S: its derivative is M's part alone, beside kappa ~ c. RIGHT: dense."""
 import sys,vjp; MODE=sys.argv.pop(1)
 from small import *; KEEP[0]=True
-if MODE!='rev': vjp.patch(**({'ad':1e-4} if MODE=='ad4' else {'sysw':1e-5} if MODE=='sysw' else {MODE:True}))
+if MODE=='head': pass
+elif MODE!='rev': vjp.patch(**({'ad':1e-4} if MODE=='ad4' else {'sysw':1e-5} if MODE=='sysw' else {MODE:True}))
 else: vjp.patch()
 def run_(lab,term,out,par,**ic):
     R=[]

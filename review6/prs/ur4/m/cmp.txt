@@ -1,0 +1,5 @@
+== b1 253 253 only base [] only branch []
+   identical 253
+== b2 327 327 only base [] only branch []
+   identical 327
+done

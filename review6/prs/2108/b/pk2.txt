@@ -1,0 +1,27 @@
+cbbase col states 15 gradient -94.75751205855973 12s peak 0.66 GB | grad(grad) 315.858373529028 41s peak 1.32 GB
+   watched peak 1324 MB
+cb2 col states 15 gradient -94.75751205855973 18s peak 0.92 GB | grad(grad) 315.858373529028 69s peak 1.9 GB
+   watched peak 1903 MB
+cbbase col states 29 gradient -145.90852223247848 21s peak 0.82 GB | grad(grad) 972.7234815492814 115s peak 2.14 GB
+   watched peak 2137 MB
+cb2 col states 29 gradient -145.90852223247848 23s peak 1.33 GB | grad(grad) 972.7234815492814 117s peak 3.5 GB
+   watched peak 3498 MB
+cbbase bsm1 145 order 3 low False value 3232.4575256341227 |g| 152785 first 70.2s runs [1.16, 1.12, 1.13] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 2.28 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFuncti
+   watched peak 2277 MB
+   load 4.06 to 5.49
+cb2 bsm1 145 order 3 low False value 3232.4575256341227 |g| 152785 first 92.6s runs [0.89, 0.85, 1.09] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 2.83 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFunction.
+   watched peak 2826 MB
+   load 5.49 to 3.42
+cbbase bsm1 145 order 5 low False value 3232.4558602506954 |g| 152789 first 85.6s runs [2.51, 2.5, 2.5] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 2.91 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFunction
+   watched peak 2913 MB
+   load 3.42 to 4.72
+cb2 bsm1 145 order 5 low False value 3232.4558602506954 |g| 152789 first 126.3s runs [4.72, 3.8, 3.68] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 3.65 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFunction.
+   watched peak 3655 MB
+   load 4.72 to 4.81
+cbbase bsm1 145 order 5 low True value 3232.4558602506954 |g| 152789 first 103.7s runs [3.17, 3.16, 4.35] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 2.31 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFuncti
+   watched peak 2312 MB
+   load 4.81 to 5.51
+cb2 bsm1 145 order 5 low True value 3232.4558602506954 |g| 152789 first 152.7s runs [4.89, 5.1, 5.03] compiles first 992 repeat 1 eager 0,0 eager 0.0s 0.0s peak 3.11 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFunction.c
+   watched peak 3112 MB
+   load 5.51 to 8.80
+ALLDONE

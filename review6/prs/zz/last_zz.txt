@@ -1,0 +1,18 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zz/aquakin/__init__.py
+sampler default                                                    ok [('draws', (2000, 5), 0.09468464569051263, 293.15), ('chains', (2, 1000, 2), 0.09468464569051263, 0.9747668638
+sampler open                                                       ok [('draws', (2000, 5), 0.09468463155023137, 293.15), ('chains', (2, 1000, 2), 0.09468463155023137, 0.9747668479
+profile inside                                                     ok {'grid': [0.9, 0.95, 1.0], 'loss': [281.93, -30.86, 39.54], 'delta_loss': [312.78, 0.0, 70.39]}
+profile past the limit                                             ValueError: unit 'clar': capture_efficiency must be in [0, 1]; got 1.05
+study scenario capture 0.95                                        ok ran
+study scenario capture 1.0                                         ok ran
+study scenario capture 1                                           ok ran
+study scenario capture 0.0                                         ok ran
+study scenario capture 1.25                                        ValueError: unit 'clar': capture_efficiency must be in [0, 1]; got 1.25
+study scenario capture -0.1                                        ValueError: unit 'clar': capture_efficiency must be in [0, 1]; got -0.1
+study parameters capture 0.95                                      StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z16/study.yaml: a simulate study does not use t_span; remove it
+study parameters capture 1.0                                       StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z17/study.yaml: a simulate study does not use t_span; remove it
+study parameters capture 1                                         StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z18/study.yaml: a simulate study does not use t_span; remove it
+study parameters capture 0.0                                       StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z19/study.yaml: a simulate study does not use t_span; remove it
+study parameters capture 1.25                                      StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z20/study.yaml: a simulate study does not use t_span; remove it
+study parameters capture -0.1                                      StudyError: /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/tmphmvi2zf9/p/studies/z21/study.yaml: a simulate study does not use t_span; remove it
+study on a flowsheet with capture 1.25                             SpecError: units.clar: capture_efficiency must be in [0, 1]; got 1.25

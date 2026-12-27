@@ -1,0 +1,3 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/ur/aquakin/__init__.py
+bsm2 solved
+327 {'bsm2 evaluate_bsm1': 'UnknownUnitError: "Unknown unit \'clarifier\' in endpoint \'clarifier.overflow\'."', 'bsm2 design_summary': "TypeError: design_summary() missing 1 required positional argument: 'system'", 'bsm2 operating_cost': 'TypeError: operating_cost() takes 0 positional arguments but 2 were given', 'bsm2 carbon_footprint': 'TypeError: carbon_footprint() takes 1 positional argument but 2 were given'}

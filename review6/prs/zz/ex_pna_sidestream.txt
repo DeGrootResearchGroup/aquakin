@@ -1,0 +1,6 @@
+Single-stage PN/A, continuous low aeration (30 C, HRT 30 d, sludge returned)
+  feed: 500 g NH4-N/m3, no organic carbon
+  effluent  NH4  191.5  NO2  258.1  NO3    1.1  N2   48.5  (g N/m3), DO 0.028 gO2/m3
+  biomass   AOB   17.4  NOB    0.0  AMX   32.0  (g COD/m3, in the tank)
+  total inorganic-N removal: 10%: nitrite accumulates, because the
+  oxygen the AOB need inhibits anammox; see pna_intermittent_aeration.py

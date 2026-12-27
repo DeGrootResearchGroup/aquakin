@@ -1,0 +1,64 @@
+Model: ozone_bromate
+  Description: Bromate (BrO3-) formation during ozonation of bromide-containing waters. Combines the direct molecular pathway (O3 oxidation of Br-/OBr-/BrO2-, and the O3 reduction of OBr- back to Br- that closes the catalytic Br-/OBr- ozone-decomposition cycle) with the indirect OH-radical pathway. Hypobromous acid (HOBr) and hypobromite (OBr-) are treated as a single total pool; the OBr- fraction available for ozonation is computed via a pH switch around pKa(HOBr) = 8.8. Background matrix OH-scavenging is lumped into a single pseudo-first-order condition field, OH_scavenging (s^-1). Carbonate is the exception: given as its total concentration (the species C_T), it takes OH to the carbonate radical CO3-, which oxidizes hypobromite and bromite on towards bromate (von Gunten & Hoigne 1994), so it is not a pure sink. OH_scavenging then holds only the other scavengers. As in that mechanism, the carbonate radical has no sink but bromine. Organic matter is represented only as a constant OH sink inside OH_scavenging: the OH it makes from ozone, and its reaction with the carbonate radical, are not in the model, so check it against measurements before using it for a natural water.
+
+  Time unit: s (t_span / t_eval are in seconds)
+  Species (8):
+    O3      [mol/L]  Ozone
+    Br-     [mol/L]  Bromide ion
+    HOBr    [mol/L]  Total HOBr + OBr- pool
+    BrO2-   [mol/L]  Bromite ion
+    BrO3-   [mol/L]  Bromate ion
+    OH      [mol/L]  Hydroxyl radical (transient, ~1e-12 M)
+    C_T     [mol/L]  Total dissolved inorganic carbon (H2CO3 + HCO3- + CO3^2-). Its HCO3- and CO3^2- take OH to the carbonate radical; no reaction changes it. Zero (the default) turns the carbonate-radical reactions off.
+
+    CO3rad  [mol/L]  Carbonate radical anion CO3- (transient)
+  Conditions required: pH, OH_scavenging
+  Reactions (12):
+    [0] O3_Br_direct: - O3 - Br- + HOBr
+    [1] O3_OBr_oxidation: - O3 - HOBr + BrO2-
+    [2] O3_OBr_reduction: - O3 + Br- - HOBr
+    [3] O3_BrO2_oxidation: - O3 - BrO2- + BrO3-
+    [4] O3_decay_OH: - 3 O3 + 2 OH
+    [5] OH_Br_oxidation: - Br- + HOBr - OH
+    [6] OH_HOBr_to_bromate: - 0.5 HOBr + 0.5 BrO2- - OH
+    [7] OH_scavenging: - OH
+    [8] OH_HCO3: - OH + CO3rad
+    [9] OH_CO3: - OH + CO3rad
+    [10] CO3_OBr_oxidation: - 0.5 HOBr + 0.5 BrO2- - CO3rad
+    [11] CO3_BrO2_oxidation: - 0.5 BrO2- + 0.5 BrO3- - CO3rad
+  Parameters (15):
+    pKa_HOBr = 8.8 bounds=(8.0, 9.5)
+    pKa_H2CO3 = 6.3 bounds=(6.0, 6.6)
+    pKa_HCO3 = 10.3 bounds=(10.0, 10.6)
+    O3_Br_direct.k1 = 160 bounds=(10.0, 1000.0)
+    O3_OBr_oxidation.k2 = 100 bounds=(10.0, 1000.0)
+    O3_OBr_reduction.k_red = 330 bounds=(30.0, 3000.0)
+    O3_BrO2_oxidation.k3 = 100000 bounds=(10000.0, 1000000.0)
+    O3_decay_OH.k_dec = 58.3333 bounds=(10.0, 200.0)
+    OH_Br_oxidation.k_OH_Br = 1.1e+09 bounds=(100000000.0, 10000000000.0)
+    OH_HOBr_to_bromate.k_OH_HOBr = 2e+09 bounds=(100000000.0, 10000000000.0)
+    OH_HOBr_to_bromate.k_OH_OBr = 4.5e+09 bounds=(100000000.0, 10000000000.0)
+    OH_HCO3.k_OH_HCO3 = 8.5e+06 bounds=(1000000.0, 50000000.0)
+    OH_CO3.k_OH_CO3 = 3.9e+08 bounds=(50000000.0, 2000000000.0)
+    CO3_OBr_oxidation.k_CO3_OBr = 4.3e+07 bounds=(10000000.0, 200000000.0)
+    CO3_BrO2_oxidation.k_CO3_BrO2 = 1.1e+08 bounds=(10000000.0, 1000000000.0)
+  References:
+    - Haag, W.R. & Hoigne, J. (1983). Environ. Sci. Technol. 17(5), 261-267.
+    - Acero, J.L. & von Gunten, U. (2001). J. AWWA 93(10), 90-100.
+    - von Gunten, U. & Hoigne, J. (1994). Environ. Sci. Technol. 28(7), 1234-1242.
+    - Staehelin, J. & Hoigne, J. (1982). Environ. Sci. Technol. 16(10), 676-681.
+    - Staehelin, J. & Hoigne, J. (1985). Environ. Sci. Technol. 19(12), 1206-1213.
+    - Buxton, G.V. et al. (1988). J. Phys. Chem. Ref. Data 17(2), 513-886.
+    - Pinkernell, U. & von Gunten, U. (2001). Environ. Sci. Technol. 35(12), 2525-2531.
+    - Liao, C.-H. & Gurol, M.D. (1995). Environ. Sci. Technol. 29(12), 3007-3014.
+
+Concentrations [mol/L] at selected times (via to_dataframe):
+              O3        Br-       HOBr         OH      BrO3-
+t                                                           
+0.0   1.0000e-04 1.0000e-05 0.0000e+00 0.0000e+00 0.0000e+00
+50.0  9.3935e-05 4.7743e-06 5.1490e-06 5.2378e-14 7.6431e-08
+150.0 8.7721e-05 1.6603e-06 7.9270e-06 4.7159e-14 4.1226e-07
+300.0 8.1971e-05 9.1219e-07 8.1221e-06 4.4332e-14 9.6523e-07
+600.0 7.3053e-05 7.4277e-07 7.3301e-06 4.0619e-14 1.9268e-06
+
+to_csv() header:  t [s],O3 [mol/L],Br- [mol/L],HOBr [mol/L],BrO2- [mol/L],BrO3- [mol/L],OH [mol/L],C_T [mol/L],CO3rad [mol/L]

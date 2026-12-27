@@ -22,7 +22,7 @@ def go(lab,build,out=None,T=8.,t0=0.,y=None,rt=1e-8,**kw):
         with collect_warnings() as w: g=np.asarray(jax.grad(f)(q)); jax.effects_barrier()
         if ic is CY: b=p._colored._adjoint_builder; st='coloured' if b and b[2] else 'DENSE '+str(b and b[1:])+str([e['message'][:90] for e in w][:1])
         R.append((g,[e['message'] for e in w if 'sparsity pattern' in e['message']]))
-    (c,w),(d,_)=R; e=np.abs(c-d); rel=np.where(np.abs(d)>1e-14*np.abs(d).max(),e/np.maximum(np.abs(d),1e-300),0); i=int(rel.argmax()); W=[x.split('sets ')[1][:60]+' '+x.split('mismatch')[1][:16] for x in w]
+    (c,w),(d,_)=R; e=np.abs(c-d); rel=np.where(np.abs(d)>1e-14*np.abs(d).max(),e/np.maximum(np.abs(d),1e-300),0); i=int(rel.argmax()); W=[x[60:150] for x in w]
     print(f"{TREE} {lab:46} worst over largest {e.max()/np.abs(d).max():.1e}; worst single {p.parameter_names()[i]} got {c[i]:.6g} right {d[i]:.6g} | {st} {W}{'   <<<< SILENT' if rel.max()>1e-5 and not w else ('  <<< wrong after repair' if rel.max()>1e-5 else '')}",flush=True)
 up=lambda k=.2,a=5.,b=1e9:(lambda t,s,d:d.at[M].add(-k*on(t,a,b)*s[X]*s[M]))
 C={}

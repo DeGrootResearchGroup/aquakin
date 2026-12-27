@@ -1,0 +1,5 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+activated_sludge_tank u_anox conditions T 293.15 -> 234.51999999999998 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec SpecError: unit 'u' is written to a file as one tank, which cannot say u_aer.conditions: set it alike in every zone, or b moved  <<<
+activated_sludge_tank u_aer volume None 2000.0 -> 1600.0 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+activated_sludge_tank u_aer conditions T 293.15 -> 234.51999999999998 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec SpecError: unit 'u' is written to a file as one tank, which cannot say u_aer.conditions: set it alike in every zone, or b moved  <<<
+done activated_sludge_tank

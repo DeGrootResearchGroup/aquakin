@@ -1,54 +1,25 @@
-started: '2026-12-27T06:19:39+00:00'
-aquakin: 0.6.0+gf1264f1e
+started: '2026-12-27T09:32:21+00:00'
+aquakin: 0.6.0+gf434cddc
 spec_fingerprint: c1f0593b88e5648b21904aa75cf44a9890ac2878a78c4e0276baf79141dd1259
 spec_inputs:
   flowsheet: e7deff2079402393c5d99a84749354452d654ccb5e7b41aaed2838bda78927c5
   model:simple_decay: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
 study: ed108de701a8c262fe715233397e7b069cb9e452fc17380e535cb483e491574e
 use_priors: false
-finished: '2026-12-27T06:19:56+00:00'
+finished: '2026-12-27T09:32:42+00:00'
 outcome: finished
 warnings:
 - class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 89 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 87 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 94 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 91 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 84 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 96 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
-- class: RuntimeWarning
-  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
-    for what sets late.A, in 93 backward steps (mismatch up to 1.0e+00). Those steps
-    were done again with the dense Jacobian, so the gradient is right, but slower.
-    This is a fault in aquakin: please report it with the flowsheet.'
+  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian lacks an
+    effect of t2.A. The backward steps it affects were done again with the dense Jacobian,
+    which corrects the gradient but is slower. To check it, take the gradient with
+    IntegratorConfig(colored_jacobian=False). This is a fault in aquakin: please report
+    it with the flowsheet.'
 results:
-  results/covariance.csv: 59b14f957be9079b9bf11742eebf58c861578f9f300e61a8b57cf2dba988c114
-  results/fit.yaml: f7997be2f1ea2a6cf90dd1fa51ce397f73caa3efb1aefc43cbe0025532f2dcec
-  results/hessian.csv: 7f976ccb09be7e6fad0066122f131b4fd596e37f249eea2ac28a19fa6605b042
-  results/parameters.yaml: d253e43859f3c19fe7a4e225a547078e6a276b2cdedcd06cf35773bd1de06a28
-  results/fitted.csv: 7f21028f8c494c8abf7f5a076810405885bf67fde8829d229aa0bc291dcb7b42
-  results/statistics.yaml: 8c848334bb2b7efbc3e098a209dcd7b6eb7de45f95f094806bc83e3778813839
+  results/covariance.csv: 5c717d739d0bd8c5d02ee1a1be7856d2c945546618f737ce948a592a22bcb431
+  results/fit.yaml: ac569608de386a00d94f8d0884a8eceb0797d03552852ca464a84b39fe010e7e
+  results/hessian.csv: 3ba90dd0c14bef748aadce13edf2e80693e1d758015e05d61fa7d2331305cb73
+  results/parameters.yaml: 80d04022a7a499082fd410d84d9598e446d119a9734276827a4ea3325ddfe8d9
+  results/fitted.csv: 098f1cb8535d6a64f810c392ee365b9df242b7a79b4e3f4d8329812f3cb96b3c
+  results/statistics.yaml: 8728dfb555927be23d30e6abb81e4860f1e7fd9f6ebe957295dc77d39b08a6bf
   results/index.yaml: da3147d8136bc2c848782f1759f1da1a612eefc670964960723edba2981090c7

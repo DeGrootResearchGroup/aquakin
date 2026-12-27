@@ -1,0 +1,15 @@
+Settling BSM2 to steady state ...
+
+Mass balance over t = [0, 2] (canonical g of component over the window):
+  comp            in           out           gas         accum     imbalance        rel
+  COD      2.607e+07     9.074e+06     1.697e+07         59.84     2.149e+04   8.24e-04
+  N        2.281e+06     8.984e+05     1.382e+06         3.028         595.9   2.61e-04
+  closed (rtol=1e-2): True
+  fluxes integrated over the saved times (trapezoid rule); solve with balance=True to integrate them with the solve
+  note (N): TakacsClarifier 'settler' (composition_mode='lumped_tss') values its blanket's N at the model-default solids composition, so off steady state the N closure is approximate (of order 1e-3 relative on BSM1) whatever the t_eval sampling; composition_mode='per_species' gives an exact inventory.
+
+Gas / reaction breakdown (canonical g over the window):
+  aeration_O2        =    1.255e+07
+  reaction_COD       =    4.422e+06
+  denitrification_N2 =    1.382e+06
+  biogas_COD         =     8.51e+06

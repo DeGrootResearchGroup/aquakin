@@ -1,0 +1,1 @@
+Wrote asm1_snh.png. In a notebook/REPL the Axes is returned for further tweaking (sol.plot('SNH').set_title(...)).

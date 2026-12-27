@@ -1,0 +1,11 @@
+Driving BSM2 with the scheduled wastage (step up at day 182) ...
+
+   day   Qw (m³/d)   tank5 XB_H (g/m³)
+--------------------------------------
+     0       300.0              2244.0
+    90       300.0              2224.3
+   180       300.0              2224.8
+   220       450.0              1938.7
+   300       450.0              1933.5
+
+The wastage steps 300 -> 450 m³/d at day 182; wasting more sludge draws the reactor biomass (XB_H) down -- a shorter solids retention time, the lever the wastage timer manages.

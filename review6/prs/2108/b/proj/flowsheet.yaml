@@ -1,5 +1,5 @@
 format: 2
-aquakin: 0.6.0+gf1264f1e
+aquakin: 0.6.0+gf434cddc
 name: tiny
 options:
   time_unit: s

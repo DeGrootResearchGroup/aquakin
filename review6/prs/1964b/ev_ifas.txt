@@ -1,0 +1,9 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+ifas u specific_surface_area None 500.0 -> 400.0 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u fill_fraction None 0.5 -> 0.4 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u biofilm_thickness None 0.0001 -> 8e-05 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u diffusivity None 0.0001 -> 8e-05 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u boundary_layer None 0.0001 -> 8e-05 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u detachment_rate None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+ifas u matrix_diffusivity None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled ValueError: IFASUnit 'u' matrix_diffusivity needs dynamic_thickness=True: with a mature biofilm the attached biomass is he | live-vs-spec ValueError: IFASUnit 'u' matrix_diffusivity needs dynamic_thickness=True: with a mature biofilm the attached biomass is he moved  <<<
+done ifas

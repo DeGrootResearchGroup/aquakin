@@ -1,0 +1,13 @@
+The BSM2 plant has 143 calibratable parameters, addressed by '<model>.<param>':
+  ASM1 (water line):  ['asm1.muH', 'asm1.KS', 'asm1.KOH', 'asm1.KNO', 'asm1.etag']
+  ADM1 (digester):    ['adm1.k_dis', 'adm1.k_hyd_ch', 'adm1.k_hyd_pr', 'adm1.k_hyd_li', 'adm1.k_m_su']
+
+  asm1.muH            6.000  ->     8.000
+  adm1.k_hyd_ch      10.000  ->    12.000
+
+Pass the returned vector straight to solve():
+    plant.solve(t_span=(0.0, 200.0), params=params, ...)
+
+For jax.grad w.r.t. one rate, its flat index is plant.parameter_index('adm1.k_m_ac') = 33.
+
+A typo is caught: "Unknown plant parameter 'asm1.mu_H'. Keys are '<model>.<param>' (see plant.parameter_names()). Did you mean: asm1.muH, asm1.muA, asm1.Y_H?"

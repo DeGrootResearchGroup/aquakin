@@ -1,0 +1,69 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zz/aquakin/__init__.py
+aeration kla 0                                                     ok 932.51189
+aeration kla int                                                   ok 917.79035
+aeration kla numpy                                                 ok 917.79035
+aeration kla jnp                                                   ok 917.79035
+aeration alpha 1.2 beta 1.05                                       ok 917.77713
+aeration alpha 0                                                   ok 932.51189
+aeration alpha jnp                                                 ok 918.97708
+aeration alpha array(1,)                                           TypeError: only 0-dimensional arrays can be converted to Python scalars
+aeration ref_T 273.15                                              ok 917.82848
+aeration ref_T 278 K                                               ok 917.79035
+aeration DO setpoint 12 above saturation                           ok 1083.998
+aeration DO setpoint 0                                             ok 825.05142
+aeration do_sat 0                                                  ok 932.66273
+aeration do_sat jnp                                                ok 917.79035
+aeration kla_min -0.0                                              ok 942.94591
+aeration kla_offset <0                                             ok 1081.3877
+aeration pressure_factor 0.8                                       ok 929.20476
+influent series -1e-17                                             ok 932.43815
+influent series -0.0                                               ok 932.43815
+influent series SO column of 1e-9 with -5e-8                       ok 932.51189
+influent series SNO -1e-5 (loose solve)                            ValueError: the concentration of SNO must be finite and non-negative; sample 1 (t=1) is -1e-05.
+influent series SO -3e-4 undershoot at rtol 1e-4                   ValueError: the concentration of SO must be finite and non-negative; sample 1 (t=1) is -0.0003.
+influent series SALK -0.5 (acid stream)                            ValueError: the concentration of SALK must be finite and non-negative; sample 1 (t=1) is -0.5.
+influent series nan in one sample                                  ValueError: the concentration of SS must be finite and non-negative; sample 1 (t=1) is nan.
+influent series all zero                                           ok 919.9781
+influent Q 0                                                       ok 967.14557
+influent ints                                                      ok 932.51189
+pattern sinusoid touching zero                                     ok 927.27044
+pattern sin^2                                                      ok 966.00121
+pattern abs                                                        ok 961.63538
+pattern max(0,..)                                                  ok 962.77863
+pattern negative only after the span                               ok 933.3568
+pattern negative only before t0                                    ok 966.25846
+pattern SNH pattern to 0                                           ok 931.073
+pattern SALK pattern below 0                                       ok 932.23459
+pattern square root                                                ok 943.09381
+pattern log spike                                                  ok 932.64701
+pattern nan at t=0: sin(t)/t                                       StepBudgetError: The plant solve hit its integrator step budget (max_steps=100000) before completing. This is almost always a stiff transient, not a bug. Try, in order: (1) warm-start from a settled state -- for a plant, pass y
+characterize plain                                                 ok [ 19.116  61.684  72.24  222.96 ]
+characterize filtered = total                                      ok [ 47.2   33.6  119.84 175.36]
+characterize filtered 0.95 of total                                ok [ 44.84  35.96 115.84 179.36]
+characterize filtered 0.15 (primary-rich)                          ValueError: flocculated_filtered_cod 80.8 is above filtered_cod 60, which it is a part of; that is 0.202 of total_cod by default, so give the measured one.
+characterize filtered 0.2                                          ValueError: flocculated_filtered_cod 80.8 is above filtered_cod 80, which it is a part of; that is 0.202 of total_cod by default, so give the measured one.
+characterize filtered = flocculated                                ok [ 14.16 105.84  56.   200.  ]
+characterize arrays                                                TypeError: characterize_influent() got an unexpected keyword argument 't'. Did you mean 'T'?
+characterize zero COD                                              ok [0. 0. 0. 0.]
+characterize rounded: floc 80.81 filtered 80.8                     ValueError: flocculated_filtered_cod 80.81 is above filtered_cod 80.8, which it is a part of.
+unit StorageTank empty                                             ok 
+unit StorageTank full                                              ok 
+unit StorageTank full jnp                                          ok 
+unit StorageTank level bias <0                                     ok 
+unit IdealClarifier capture 0                                      ok 
+unit IdealClarifier capture 1 underflow 0                          ok 
+unit MBR defaults waste 0                                          AttributeError: 'list' object has no attribute 'species'
+unit UV intensity array                                            ok 
+unit UV d10 given uvt=uvt_ref                                      ok 
+unit UV uvt fraction                                               ok 
+unit Chlorine dose 0                                               ok 
+unit Primary f_PS small                                            ok 
+unit Takacs defaults                                               ok 
+unit Takacs v0 0                                                   KeyError: 'vmax'
+unit Dosing flow 0                                                 ok 
+unit Thickener removal 100                                         TypeError: IdealThickener.__init__() missing 1 required positional argument: 'target_tss_percent'
+unit delay init 0                                                  ok 
+unit AerationSystem eff 1                                          ok 
+unit InterfaceSettling v 0                                         ok 
+unit IFAS                                                          ok 
+unit IFAS fill 0                                                   ValueError: IFASUnit 'i' fill_fraction must be in (0, 1]; got 0.0.

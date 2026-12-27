@@ -1,0 +1,18 @@
+Settling BSM1 to a dry-weather steady state ...
+Playing 14-day dynamic influents (dry vs rain), warm-started ...
+
+Tank-5 effluent response (SNH = ammonia, SNO = nitrate):
+  profile    SNH peak   SNH mean   SNO peak  [g_N/m³]
+  dry          10.050      4.225     12.319
+  rain         10.533      4.405     12.527
+
+Dry-weather diurnal SNH trace (every ~1.75 d):
+  t =  0.00 d   SNH =  1.733 g_N/m³   SO =  0.491 g_O2/m³
+  t =  1.75 d   SNH =  5.236 g_N/m³   SO =  0.297 g_O2/m³
+  t =  3.50 d   SNH =  9.320 g_N/m³   SO =  0.373 g_O2/m³
+  t =  5.25 d   SNH =  0.368 g_N/m³   SO =  1.867 g_O2/m³
+  t =  7.00 d   SNH =  2.552 g_N/m³   SO =  0.461 g_O2/m³
+  t =  8.75 d   SNH =  5.568 g_N/m³   SO =  0.308 g_O2/m³
+  t = 10.50 d   SNH =  9.510 g_N/m³   SO =  0.390 g_O2/m³
+  t = 12.25 d   SNH =  0.446 g_N/m³   SO =  1.661 g_O2/m³
+  t = 14.00 d   SNH =  2.681 g_N/m³   SO =  0.463 g_O2/m³

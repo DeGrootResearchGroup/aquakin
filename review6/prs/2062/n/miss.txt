@@ -1,0 +1,32 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2o2/aquakin/__init__.py
+== timed kLa 2 h integral 0.4975503052171189 30 s saves 0.49729837671993193
+timed kLa 2 h 240 min                          GOT 0.0 RIGHT 0.497550 err -100.00% note False []
+timed kLa 2 h 120 min                          GOT 0.164951 RIGHT 0.497550 err -66.85% note True []
+timed kLa 2 h 80 min                           GOT 0.173072 RIGHT 0.497550 err -65.22% note False []
+timed kLa 2 h 60 min                           GOT 0.330027 RIGHT 0.497550 err -33.67% note True []
+timed kLa 2 h 40 min                           GOT 0.227867 RIGHT 0.497550 err -54.20% note True []
+timed kLa 2 h 30 min                           GOT 0.301532 RIGHT 0.497550 err -39.40% note False []
+timed kLa 2 h 15 min                           GOT 0.329991 RIGHT 0.497550 err -33.68% note False []
+timed kLa 2 h 5 min                            GOT 0.418717 RIGHT 0.497550 err -15.84% note True []
+== storm integral 0.6152632275255161 30 s saves 0.6152630761845617
+storm 1440 min                                 GOT 0.457289 RIGHT 0.615263 err -25.68% note True []
+storm 720 min                                  GOT 0.491338 RIGHT 0.615263 err -20.14% note False []
+storm 360 min                                  GOT 0.601919 RIGHT 0.615263 err -2.17% note True []
+storm 120 min                                  GOT 0.611764 RIGHT 0.615263 err -0.57% note False []
+storm 60 min                                   GOT 0.614268 RIGHT 0.615263 err -0.16% note False []
+== antiphase SBRs integral 0.3640741984195834 30 s saves 0.36428054044608427
+antiphase SBRs 120 min                         GOT 1.082322 RIGHT 0.364074 err +197.28% note True []
+antiphase SBRs 90 min                          GOT 0.602291 RIGHT 0.364074 err +65.43% note True []
+antiphase SBRs 72 min                          GOT 1.082809 RIGHT 0.364074 err +197.41% note True []
+antiphase SBRs 36 min                          GOT 1.081306 RIGHT 0.364074 err +197.00% note True []
+antiphase SBRs 30 min                          GOT 0.597995 RIGHT 0.364074 err +64.25% note True []
+antiphase SBRs 18 min                          GOT 0.59812 RIGHT 0.364074 err +64.29% note True []
+antiphase SBRs 15 min                          GOT 0.468815 RIGHT 0.364074 err +28.77% note True []
+antiphase SBRs 9 min                           GOT 0.428497 RIGHT 0.364074 err +17.70% note True []
+== antiphase timed tanks integral 1.0044753232224906 30 s saves 1.0040596959769947
+antiphase timed tanks 240 min                  GOT 0.491296 RIGHT 1.004475 err -51.09% note False []
+antiphase timed tanks 120 min                  GOT 0.651384 RIGHT 1.004475 err -35.15% note True []
+antiphase timed tanks 80 min                   GOT 0.568571 RIGHT 1.004475 err -43.40% note False []
+antiphase timed tanks 60 min                   GOT 0.660612 RIGHT 1.004475 err -34.23% note False []
+antiphase timed tanks 30 min                   GOT 0.603727 RIGHT 1.004475 err -39.90% note False []
+antiphase timed tanks 15 min                   GOT 0.662237 RIGHT 1.004475 err -34.07% note False []

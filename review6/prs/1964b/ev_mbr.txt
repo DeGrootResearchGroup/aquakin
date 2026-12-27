@@ -1,0 +1,4 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+mbr u membrane_resistance None 1.0 -> 0.8 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+mbr u tmp_viscosity None 1.0 -> 0.8 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+done mbr

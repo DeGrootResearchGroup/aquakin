@@ -1,0 +1,35 @@
+ur bsm2 load 5.91650390625 built 0.5 s 275 MB
+   live solve 33bad3e5a230 95.9 | again 1485.2 | evaluate 2d7ac7289a13 11.3 max 2197 MB
+1964c bsm2 load 6.3564453125 built 0.5 s 276 MB
+   live solve 33bad3e5a230 70.3 | again 1159.2 | evaluate 2d7ac7289a13 9.1 max 1753 MB
+1964c bsm2 load 4.517578125 built 0.5 s 276 MB
+   compile() 119 ms, again 2.9 ms
+   compiled solve 33bad3e5a230 69.7 | again 999.9 | evaluate 2d7ac7289a13 8.2 max 1754 MB
+ur a2o load 3.70947265625 built 0.2 s 265 MB
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 28, in <module>
+    else: do("live",P)
+          ~~^^^^^^^^^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 17, in do
+    q=X.default_parameters(); nm_=nm or [n for n in X.parameter_names() if n.lower().endswith(("mua","mu_aut","k_m_ac","mu_a"))][0]; i=X.parameter_index(nm_); o=[]; t=time.time(); s=X.solve((0.,T),t_eval=te); y=np.asarray(s.state); o.append(("solve",h(y),time.time()-t))
+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+1964c a2o load 3.70947265625 built 0.2 s 266 MB
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 28, in <module>
+    else: do("live",P)
+          ~~^^^^^^^^^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 17, in do
+    q=X.default_parameters(); nm_=nm or [n for n in X.parameter_names() if n.lower().endswith(("mua","mu_aut","k_m_ac","mu_a"))][0]; i=X.parameter_index(nm_); o=[]; t=time.time(); s=X.solve((0.,T),t_eval=te); y=np.asarray(s.state); o.append(("solve",h(y),time.time()-t))
+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+1964c a2o load 3.89306640625 built 0.2 s 265 MB
+   compile() 98 ms, again 2.4 ms
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 27, in <module>
+    t=time.time(); C=P.compile(); t1=time.time()-t; t=time.time(); P.compile(); print("   compile()",round(t1*1e3),"ms, again",round((time.time()-t)*1e3,1),"ms"); do("compiled",C)
+                                                                                                                                                                   ~~^^^^^^^^^^^^^^
+  File "/tmp/claude-0/s/258095737608/scratchpad/r6/prs/1964c/bit.py", line 17, in do
+    q=X.default_parameters(); nm_=nm or [n for n in X.parameter_names() if n.lower().endswith(("mua","mu_aut","k_m_ac","mu_a"))][0]; i=X.parameter_index(nm_); o=[]; t=time.time(); s=X.solve((0.,T),t_eval=te); y=np.asarray(s.state); o.append(("solve",h(y),time.time()-t))
+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range

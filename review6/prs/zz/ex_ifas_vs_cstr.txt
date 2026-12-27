@@ -1,0 +1,6 @@
+unit     effluent SS   effluent SNH  converged
+CSTR            2.67           2.60  True
+IFAS            1.83           0.67  True
+
+The IFAS tank's attached biofilm removes more soluble COD and nitrifies
+more than the suspended-growth CSTR in the same footprint.

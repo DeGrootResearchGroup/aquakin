@@ -1,0 +1,9 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+clarifier u settling_params X_threshold 3000.0 -> 2400.0 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XS 0.75 -> 0.6000000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XI 0.75 -> 0.6000000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XB_H 0.75 -> 0.6000000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XB_A 0.75 -> 0.6000000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XP 0.75 -> 0.6000000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+clarifier u tss_factors XND 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+done clarifier

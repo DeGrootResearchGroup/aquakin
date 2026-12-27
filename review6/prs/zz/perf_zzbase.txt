@@ -1,0 +1,12 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zzbase/aquakin/__init__.py
+tank asm1                                2e5ca6134589 first 5.3s again 26 ms with params 52 ms; worst undershoot 2.3e-02; streams refused as a feed 0 []
+tank asm1, pattern feed                  89f12aab3542 first 4.7s again 36 ms with params 34 ms; worst undershoot 1.1e-03; streams refused as a feed 0 []
+bsm1                                     bc74dffc8f3a first 18.3s again 709 ms with params 934 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 rtol 1e-4                           2b86c00fe1a8 first 16.6s again 342 ms with params 272 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 rtol 1e-3                           c29ff8368dac first 17.1s again 309 ms with params 225 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 pattern                             82a0074ac1a1 first 22.8s again 1601 ms with params 1458 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+bsm1 storm file                          0ce4ee180e87 first 25.3s again 7234 ms with params 6627 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+a2o                                      bdad28dcd213 first 37.7s again 1523 ms with params 1492 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+a2o rtol 1e-4                            8681ae125a97 first 36.3s again 740 ms with params 704 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+tank, seconds clock                      e6add4908f4a first 5.1s again 18 ms with params 27 ms; worst undershoot 0.0e+00; streams refused as a feed 0 []
+edit a setting, then solve               ok

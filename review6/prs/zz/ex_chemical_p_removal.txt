@@ -1,0 +1,12 @@
+Combined bio-P + chemical-P removal (P-rich, VFA-limited influent)
+  effluent permit: 1.0 g P/m3
+
+    ferric dose (m3/d) |  effluent SPO4 |  XMeP formed | permit
+  --------------------------------------------------------------
+                   0.0 |       12.65    |      0.00    | fail  (bio-P only)
+                   2.0 |        9.73    |      1.44    | fail
+                   5.0 |        5.70    |      3.19    | fail
+                  10.0 |        1.69    |     12.98    | fail
+
+Biological P removal alone leaves residual phosphate above the permit;
+ferric dosing precipitates it as metal phosphate to meet the limit.

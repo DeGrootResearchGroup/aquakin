@@ -1,0 +1,7 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+storage u level_gain None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+storage u output_flow_bias None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+storage u output_flow_max None inf -> inf | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+storage u full_fraction None 0.9 -> 0.7200000000000001 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+storage u empty_fraction None 0.1 -> 0.08000000000000002 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+done storage

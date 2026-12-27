@@ -1,0 +1,50 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zzbase/aquakin/__init__.py
+--- parameters that take a negative or absurd value
+aerated_tank                 ['tank.kla=[-1.3, 301.0]', 'tank.alpha=[-1.8, 801.0]', 'tank.beta=[-1.95, 951.0]', 'tank.do_sat=[-5.0, 4001.0]', 'tank.T=[-294.1, 293200.0]']
+primary_clarifier            ['primary.f_PS=[-1.2, 201.0]', 'primary.f_corr=[-1.65, 651.0]', 'primary.f_X=[-1.85, 851.0]']
+ratio_splitter               []
+takacs                       ['settler.underflow_Q=[-18000.0, 18000000.0]', 'settler.v0=[-475.0, 474000.0]', 'settler.vmax=[-251.0, 250000.0]', 'settler.rh=[-1.001, 1.576]', 'settler.rp=[-1.003, 3.86]', 'settler.fns=[-1.002, 3.28]']
+aerated_sbr                  ['sbr.decant_flow=[-11.0, 10000.0]', 'sbr.do_sat=[-5.0, 4001.0]', 'sbr.T=[-294.1, 293200.0]', 'sbr.react.kla=[-3.0, 2001.0]', 'sbr.alpha=[-1.8, 801.0]', 'sbr.beta=[-1.95, 951.0]']
+mbr                          ['mbr.fouling_rate=[-1.1, 101.0]', 'mbr.fouling_relax=[-1.05, 51.0]', 'mbr.waste_flow=[-3.0, 2001.0]', 'mbr.rejection=[-1.999, 1000.0]', 'mbr.membrane_area=[-6.0, 5001.0]', 'mbr.T=[-294.1, 293200.0]']
+do_setpoint                  ['tank.alpha=[-2.0, 1001.0]', 'tank.beta=[-2.0, 1001.0]', 'tank.do_sat=[-5.0, 4001.0]', 'tank.T=[-294.1, 293200.0]', 'tank_aeration.setpoint=[-3.0, 2001.0]', 'tank_aeration.Kp=[-26.0, 25000.0]', 'tank_aeration.Ti=[-1.002, 3.0]', 'tank_aeration.Tt=[-1.001, 2.0]', 'tank_aeration.offset=[-121.0, 120000.0]']
+expression_controller        ['tank.alpha=[-2.0, 1001.0]', 'tank.beta=[-2.0, 1001.0]', 'tank.do_sat=[-5.0, 4001.0]', 'tank.T=[-294.1, 293200.0]', 'ctrl.Kp=[-41.0, 40000.0]', 'ctrl.sp=[-2.0, 1001.0]', 'ctrl.offset=[-1.3, 301.0]']
+pi_without_antiwindup        ['tank.alpha=[-2.0, 1001.0]', 'tank.beta=[-2.0, 1001.0]', 'tank.do_sat=[-5.0, 4001.0]', 'tank.T=[-294.1, 293200.0]', 'pi.setpoint=[-2.0, 1001.0]', 'pi.Kp=[-41.0, 40000.0]', 'pi.Ti=[-1.003, 4.0]', 'pi.offset=[-1.3, 301.0]']
+sensor                       ['tank.T=[-294.1, 293200.0]', 'probe.tau=[-3.0, 2001.0]']
+fixed_dose                   ['dose.flow=[-1.5, 501.0]', 'tank.T=[-294.1, 293200.0]']
+feedback_dose                ['tank.T=[-294.1, 293200.0]', 'dose_dosing.setpoint=[-1.4, 401.0]', 'dose_dosing.Kp=[-2.0, 1001.0]', 'dose_dosing.Ti=[-1.05, 51.0]', 'dose_dosing.Tt=[-1.02, 21.0]', 'dose_dosing.offset=[-1.0, 1.0]']
+fixed_release                ['store.output_flow=[-8.0, 7001.0]']
+level_control                ['store.level_setpoint=[-21.0, 20000.0]', 'store.level_gain=[-1.5, 501.0]', 'store.output_flow_bias=[-9.0, 8001.0]']
+uv                           ['uv.intensity=[-4.5, 3501.0]']
+chlorine                     ['cl.dose=[-3.0, 2001.0]']
+thickener                    ['thick.target_tss_percent=[-1.01, 11.0]', 'thick.tss_removal_percent=[-99.0, 98000.0]']
+ideal_clarifier              ['clar.underflow_Q=[-3.0, 2001.0]', 'clar.capture_efficiency=[-1.9, 901.0]']
+delay                        ['delay.tau=[-1.5, 501.0]']
+headspace_digester not built ValueError
+sbr_storage not built TypeError
+reactor_T                    ['tank.T=[-294.1, 293200.0]']
+influent_T                   ['tank.T=[-294.1, 293200.0]']
+influent_constants           ['tank.T=[-294.1, 293200.0]']
+cstr_size                    ['tank.volume=[-101.0, 100000.0]', 'tank.T=[-294.1, 293200.0]']
+mbr_size                     ['mbr.fouling_rate=[-1.1, 101.0]', 'mbr.fouling_relax=[-1.05, 51.0]', 'mbr.waste_flow=[-3.0, 2001.0]', 'mbr.rejection=[-1.999, 1000.0]', 'mbr.membrane_area=[-6.0, 5001.0]', 'mbr.volume=[-101.0, 100000.0]', 'mbr.T=[-294.1, 293200.0]']
+primary_size                 ['primary.f_PS=[-1.2, 201.0]', 'primary.f_corr=[-1.65, 651.0]', 'primary.f_X=[-1.85, 851.0]', 'primary.volume=[-1728000.0, 1728000000.0]']
+storage_size                 ['store.output_flow=[-8.0, 7001.0]', 'store.volume=[-51.0, 50000.0]']
+uv_size                      ['uv.intensity=[-4.5, 3501.0]', 'uv.volume=[-2.0, 1001.0]']
+chlorine_size                ['cl.dose=[-3.0, 2001.0]', 'cl.volume=[-11.0, 10000.0]']
+headspace_size not built ValueError
+adm1_size                    ['dig.volume=[-3401.0, 3400000.0]', 'dig.T=[-309.1, 308200.0]']
+takacs_size                  ['settler.underflow_Q=[-18000.0, 18000000.0]', 'settler.v0=[-475.0, 474000.0]', 'settler.vmax=[-251.0, 250000.0]', 'settler.rh=[-1.001, 1.576]', 'settler.rp=[-1.003, 3.86]', 'settler.fns=[-1.002, 3.28]', 'settler.area=[-1501.0, 1500000.0]', 'settler.height=[-5.0, 4001.0]']
+ifas_size                    ['ifas.kla=[-241.0, 240000.0]', 'ifas.alpha=[-2.0, 1001.0]', 'ifas.beta=[-2.0, 1001.0]', 'ifas.do_sat=[-9.0, 8001.0]', 'ifas.volume=[-1001.0, 1000000.0]', 'ifas.fill_fraction=[-1.4, 401.0]', 'ifas.specific_surface_area=[-501.0, 500000.0]', 'ifas.T=[-294.1, 293200.0]']
+heat_balance_size            ['tank.volume=[-1001.0, 1000000.0]', 'tank.T=[-294.1, 293200.0]']
+ideal_clarifier_constants    ['clar.capture_efficiency=[-1.9, 901.0]', 'clar.Q0=[-3.0, 2001.0]', 'clar.A=[-1.5, 501.0]']
+setpoint_splitter_constants  ['split.Q0=[-4.0, 3001.0]', 'split.A=[-1.5, 501.0]']
+threshold_splitter_constants ['split.Q0=[-7.0, 6001.0]', 'split.A=[-2.0, 1001.0]']
+primary_clarifier_constants  ['primary.f_corr=[-1.65, 651.0]', 'primary.f_X=[-1.85, 851.0]', 'primary.f0=[-1.2, 201.0]', 'primary.A=[-1.5, 501.0]']
+takacs_constants             ['settler.v0=[-475.0, 474000.0]', 'settler.vmax=[-251.0, 250000.0]', 'settler.rh=[-1.001, 1.576]', 'settler.rp=[-1.003, 3.86]', 'settler.fns=[-1.002, 3.28]', 'settler.Q0=[-18000.0, 18000000.0]', 'settler.A=[-1801.0, 1800000.0]']
+--- splitter pump negative by name
+split.x = -5.0                                                     ok ('Q x', -5.0, 'Q r', 15.0, 'feed 10')
+split.x = 25.0                                                     ok ('Q x', 10.0, 'Q r', 0.0, 'feed 10')
+fit a .75, b .1 from .3,.3 no bounds                               ok ([1.2253, -0.0793], [0.75, 0.1], True, {})
+fit a .5, b .2 no bounds                                           ok ([0.5, 0.2], [0.5, 0.2], True, {})
+same, bounds (0,1) each                                            ok ([0.5, 0.2], [0.5, 0.2], True, {})
+a .75, bounds (0,1) each                                           ok ([0.75, 0.0], [0.75, 0.1], True, {'split.b': 'lower'})
+a .75, use_model_bounds=False                                      ok ([1.2253, -0.0793], [0.75, 0.1], True, {})

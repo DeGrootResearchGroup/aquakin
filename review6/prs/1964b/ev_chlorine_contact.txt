@@ -1,0 +1,6 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+chlorine_contact u ct_per_log None 10.0 -> 8.0 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+chlorine_contact u decay_rate None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+chlorine_contact u baffling_factor None 0.5 -> 0.4 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+chlorine_contact u inlet_density None 0.0 -> 0.1 | compiled moved 0 | live-vs-recompiled 0 | live-vs-spec 0 NO EFFECT 
+done chlorine_contact

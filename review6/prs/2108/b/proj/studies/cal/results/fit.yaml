@@ -1,10 +1,10 @@
 format: 2
 aquakin: 0.6.0
 fitted:
-  simple_decay.A_to_B.k: 0.11965569643932343
+  simple_decay.A_to_B.k: 0.11965569644638897
 std:
-  simple_decay.A_to_B.k: 0.0009447719898154715
-loss: -24.83817607633644
+  simple_decay.A_to_B.k: 0.0009447719552262935
+loss: -24.838176076336435
 converged: true
 message: 'CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH'
 iterations: 6
@@ -14,14 +14,14 @@ degrees_of_freedom:
   simple_decay.A_to_B.k: .inf
 interval_95:
   simple_decay.A_to_B.k:
-  - 0.11780397736568286
-  - 0.121507415512964
+  - 0.11780397744054195
+  - 0.12150741545223599
 transforms:
   simple_decay.A_to_B.k: none
 std_unconstrained:
-  simple_decay.A_to_B.k: 0.0009447719898154715
+  simple_decay.A_to_B.k: 0.0009447719552262935
 priors: {}
-log_likelihood: 16.567729277494387
+log_likelihood: 16.56772927749438
 n_observations: 9
 n_estimated: 1
 observations_key: 098518df88aaad6c2c74a6f06e08bdd2a9f74cf1

@@ -1,0 +1,20 @@
+Activated-sludge sizing:
+  design flow Q     =    18446.0  m3/d
+  target SRT        =      10.00  d
+  HRT               =       7.80  h  (0.325 d)
+  aeration volume   =     5994.9  m3
+  tank volumes      = [1199, 1199, 1199, 1199, 1199]  m3
+  wastage Qw        =     599.50  m3/d (from mixed_liquor)
+  internal recycle  =    55338.0  m3/d
+  RAS flow          =    18446.0  m3/d
+
+Target SRT = 10.0 d. Solving for the wastage flow Qw that the BSM1 model needs to hit it ...
+
+  Qw =  250.0 m3/d -> SRT =  15.21 d
+  Qw =  500.0 m3/d -> SRT =   8.59 d
+  Qw =  446.6 m3/d -> SRT =  10.67 d
+  Qw =  463.7 m3/d -> SRT =   9.89 d
+  Qw =  461.3 m3/d -> SRT =  10.00 d
+
+Converged: Qw = 461.3 m3/d gives an SRT of 10.00 d (target 10.0 d).
+(The forward-design first guess was Qw = 599.5 m3/d for mixed-liquor wasting.)

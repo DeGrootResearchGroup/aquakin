@@ -1,0 +1,57 @@
+BSM1 plant:
+  units: ['inlet_mix', 'tank1', 'tank2', 'tank3', 'tank4', 'tank5', 'tank5_split', 'clarifier', 'underflow_split']
+  state size: 145
+  influent: dry weather, 1345 samples over 14.0 days, avg Q = 18446 m³/d
+
+Solving the 14-day record (open-loop kLa, Takács clarifier) ...
+
+Tank-5 effluent state at simulation end:
+  SS    =    0.90  g_COD/m³
+  SNH   =    3.76  g_N/m³
+  SNO   =   10.73  g_N/m³
+  SO    =    0.54  g_O2/m³
+  XB_H  = 2328.88  g_COD/m³
+  XB_A  =  123.01  g_COD/m³
+
+Per-tank XB_H (heterotrophic biomass) at simulation end:
+  tank1:  2337.4  g_COD/m³
+  tank2:  2334.1  g_COD/m³
+  tank3:  2330.4  g_COD/m³
+  tank4:  2328.7  g_COD/m³
+  tank5:  2328.9  g_COD/m³
+
+Time-averaged effluent quality:
+  TSS   =   11.40  g_SS/m3
+  COD   =   48.61  g_COD/m3
+  BOD   =    3.41  g_COD/m3
+  TKN   =    7.88  g_N/m3
+  SNH   =    5.82  g_N/m³
+  SNO   =    8.35  g_N/m³
+
+BSM1 performance indices
+========================
+  EQI  Effluent Quality Index =         7270.3  kg poll.-units/d  (lower is better)
+  OCI  Operational Cost Index =        12871.3  (weighted cost units)
+
+  OCI = AE + PE + ME + 5*sludge
+  term                        value  unit             OCI +=
+  Aeration energy  AE        3341.4  kWh/d            3341.4
+  Pumping energy   PE         388.2  kWh/d             388.2
+  Mixing energy    ME         240.0  kWh/d             240.0
+  Sludge prod.  (x5)         1780.3  kg TSS/d         8901.7
+
+  Effluent quality (time/flow-weighted averages):
+    TSS      11.40  g SS/m³
+    COD      48.61  g COD/m³
+    BOD       3.41  g BOD/m³
+    TKN       7.82  g N/m³
+    SNH       5.82  g N/m³
+    SNO       8.35  g N/m³
+  Aerated reactors counted: tank3, tank4, tank5
+
+  Note: Updated BSM1 EQI and OCI (Alex et al. 2008): OCI = AE + PE + ME +
+        5*sludge, where ME is the mechanical-mixing energy of the unaerated
+        reactors. The original BSM1 indices (Copp 2002) differ in the EQI
+        nitrogen weights and the AE and PE formulas. Sludge production is
+        the wastage TSS mass flow (plant TSS-inventory change neglected --
+        ~0 at steady state).

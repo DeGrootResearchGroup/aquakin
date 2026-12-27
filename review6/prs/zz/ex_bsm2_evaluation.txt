@@ -1,0 +1,19 @@
+Evaluating BSM2 open-loop vs closed-loop DO control (constant influent) ...
+
+index                      open-loop   closed-loop      change
+--------------------------------------------------------------
+reactor-4 SO (g_O2/m³)          1.43          2.00       39.7%
+EQI (kg/d)                   4938.79       5181.56        4.9%
+OCI (full BSM2)              9138.87       9435.05        3.2%
+  aeration (kWh/d)           4000.00       4295.64        7.4%
+  pumping (kWh/d)             440.82        440.82       -0.0%
+  mixing (kWh/d)              768.00        768.00        0.0%
+  sludge (kg TSS/d)          2630.04       2630.04        0.0%
+  carbon (kg COD/d)           800.00        800.00        0.0%
+  methane (kg CH₄/d)         1060.01       1059.93       -0.0%
+  heating (kWh/d)            4112.80       4112.77       -0.0%
+effluent SNH (g_N/m³)           0.32          0.30       -8.4%
+effluent SNO (g_N/m³)           9.25         10.53       13.8%
+
+Aerated reactors: ['tank3', 'tank4', 'tank5']
+Note: Full BSM2 OCI (Gernaey et al. 2014): AE + PE + ME + 3*sludge + 3*carbon - 6*methane + max(0, HE - 7*methane). Sludge production is the disposal TSS mass flow (plant TSS-inventory change neglected -- ~0 at steady state); the heating feed temperature defaults to 15 C unless supplied.

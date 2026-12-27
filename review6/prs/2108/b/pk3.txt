@@ -1,0 +1,11 @@
+cbbase bsm2 188 order 3 low False value 178313.73167905051 |g| 4566.52 first 314.6s runs [2.61, 2.85, 2.68] compiles first 1777 repeat 1 eager 0,0 eager 0.0s 0.0s peak 4.73 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFun
+   watched peak 4727 MB
+   load 8.90 to 7.04
+cb2 bsm2 188 order 3 low False value 178313.73167905051 |g| 4566.52 first 417.0s runs [3.11, 2.75, 2.6] compiles first 1777 repeat 1 eager 0,0 eager 0.0s 0.0s peak 6.19 GB deepcopy ok pickle AttributeErrorCan't get local object 'RateFunctio
+   watched peak 6190 MB
+   load 7.04 to 7.07
+cbbase plain (not jitted) gradient, 55 states, default: (seconds, peak GB) of 4 calls [(31.8, 1.11), (16.5, 1.28), (15.2, 1.45), (15.3, 1.62)]
+   watched peak 1618 MB
+cb2 plain (not jitted) gradient, 55 states, default: (seconds, peak GB) of 4 calls [(48.7, 1.93), (21.8, 2.21), (20.7, 2.47), (21.0, 2.74)]
+   watched peak 2743 MB
+ALLDONE

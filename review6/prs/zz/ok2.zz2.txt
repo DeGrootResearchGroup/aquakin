@@ -1,0 +1,93 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/zz2/aquakin/__init__.py
+plain uv                                                           ok 0.0
+built inside jax.jit uv                                            TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad uv                                           TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain cl                                                           ok 4.323324265673465
+built inside jax.jit cl                                            TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad cl                                           TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain st                                                           ok 851.5328535931568
+built inside jax.jit st                                            TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad st                                           TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain delay                                                        ok 224427.4187842453
+built inside jax.jit delay                                         TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad delay                                        TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain cl2                                                          ok 0.0
+built inside jax.jit cl2                                           ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` function. If trying to convert the data type of a value, try using `x.ast
+built inside jax.grad cl2                                          ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` function. If trying to convert the data type of a value, try using `x.ast
+plain aer                                                          ok 958.3169843300947
+built inside jax.jit aer                                           TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad aer                                          TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain kla                                                          ok 958.3169843300947
+built inside jax.jit kla                                           TracerBoolConversionError: Attempted boolean conversion of traced array with shape bool[].
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py:20 for jit. This concrete value
+built inside jax.grad kla                                          ConcretizationTypeError: Abstract tracer value encountered where concrete value is expected: traced array with shape float64[]
+The problem arose with the `float` function. If trying to convert the data type of a value, try using `x.ast
+plain mbr                                                          TypeError: MBRUnit.__init__() got an unexpected keyword argument 'input_port_names'
+built inside jax.jit mbr                                           TypeError: MBRUnit.__init__() got an unexpected keyword argument 'input_port_names'
+built inside jax.grad mbr                                          TypeError: MBRUnit.__init__() got an unexpected keyword argument 'input_port_names'
+plain ifas                                                         ok 82021.0097225938
+built inside jax.jit ifas                                          TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad ifas                                         TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+plain tak                                                          ok 8782.742426484854
+built inside jax.jit tak                                           TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+The error occurred while tracing the function <lambda> at /tmp/claude-0/s/258095737608/scratchpad/r6/prs/zz/ok2.py
+built inside jax.grad tak                                          TracerArrayConversionError: The numpy.ndarray conversion method __array__() was called on traced array with shape float64[]
+See https://docs.jax.dev/en/latest/101/errors.html#jax.errors.TracerArrayConversionError
+influent built inside grad                                         ok 5.021368713587676
+own unit: InitVar with a default                                   ok ('949.61227', 2000.0)
+own unit: InitVar the constructor needs                            ValueError: unit 'tank': litres must be given
+own unit: constructor that converts                                ValueError: unit 'tank': pct is a percentage
+case aerated_tank simple_model ok 1.006709789 spec 11
+case primary_clarifier simple_model ok 1.000000116 spec 11
+case ratio_splitter simple_model ok 0 spec 11
+case takacs asm1 ok 9626.299955 spec 11
+case aerated_sbr simple_model ok 52.01851852 spec 11
+case mbr simple_model ok 1.303449836 spec 11
+case do_setpoint simple_model ok -37.49064062 spec 11
+case expression_controller simple_model ok 1.005654487 spec 11
+case pi_without_antiwindup simple_model ok 0.7295073783 spec 11
+case sensor simple_model ok 1.004997481 spec 11
+case fixed_dose simple_model ok 1.002198845 spec 11
+case feedback_dose simple_model ok 1.143520227 spec 11
+case fixed_release simple_model ok 26.03797924 spec 11
+case level_control simple_model ok 26.0029973 spec 11
+case uv simple_model ok 0 spec 11
+case chlorine simple_model ok 0.5148747564 spec 11
+case thickener simple_model ok 0 spec 11
+case ideal_clarifier simple_model ok 0 spec 11
+case delay simple_model ok 10.5940398 spec 11
+case headspace_digester ValueError: HeadspaceDigesterUnit 'dig': model 'asm1' declares no dissolved gases; add a 'gases:' block to the model.
+case sbr_storage TypeError: 'NoneType' object is not callable
+case reactor_T asm1 ok 959.5088741 spec 11
+case influent_T asm1 ok 959.5088741 spec 11
+case influent_constants asm1 ok 959.3333649 spec 11
+case cstr_size simple_model ok 1.001999 spec 11
+case mbr_size simple_model ok 1.303449836 spec 11
+case primary_size simple_model ok 1.000000116 spec 11
+case storage_size simple_model ok 26.03797924 spec 11
+case uv_size simple_model ok 0 spec 11
+case chlorine_size simple_model ok 0.5148747564 spec 11
+case headspace_size ValueError: HeadspaceDigesterUnit 'dig': model 'asm1' declares no dissolved gases; add a 'gases:' block to the model.
+case adm1_size simple_model ok 1.5 spec 11
+case takacs_size asm1 ok 9626.299955 spec 11
+case ifas_size asm1 ok 41326.63349 spec 11
+case heat_balance_size asm1 ok 1252.309643 spec 11
+case ideal_clarifier_constants simple_model ok 0 spec 11
+case setpoint_splitter_constants simple_model ok 0 spec 11
+case threshold_splitter_constants simple_model ok 0 spec 11
+case primary_clarifier_constants simple_model ok 1.000000116 spec 11
+case takacs_constants asm1 ok 9622.639952 spec 11

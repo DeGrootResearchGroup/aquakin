@@ -1,0 +1,4 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964b/aquakin/__init__.py
+splitter u output_port_ratios out1 0.5 -> 0.4 | compiled moved 0 | live-vs-recompiled ValueError: RatioSplitter 'u' ratios must sum to 1.0; got 0.9 | live-vs-spec SpecError: units.u: RatioSplitter 'u' ratios must sum to 1.0; got 0.9 moved  <<<
+splitter u output_port_ratios out2 0.5 -> 0.4 | compiled moved 0 | live-vs-recompiled ValueError: RatioSplitter 'u' ratios must sum to 1.0; got 0.9 | live-vs-spec SpecError: units.u: RatioSplitter 'u' ratios must sum to 1.0; got 0.9 moved  <<<
+done splitter

@@ -1,0 +1,9 @@
+BSM2 reject storage tank: open-loop bypass vs closed-loop control
+
+mode                     tank level (m³)   released   bypassed  tank5 XB_H
+--------------------------------------------------------------------------
+open-loop (release=0)              144.0        0.0      438.1      2224.1
+closed-loop control                 94.6      438.1        0.0      2224.1
+
+Open-loop: the tank sits full (144 m³) and bypasses all reject.
+Closed-loop: the controller holds a mid-level and releases the reject through the pump (zero bypass) -- a functioning equalisation tank, same net reject and the same activated-sludge steady state.

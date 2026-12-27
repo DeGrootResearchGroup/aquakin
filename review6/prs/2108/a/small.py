@@ -1,7 +1,7 @@
 """States at or near zero with a real influence, tiny objectives, huge and tiny parameters, a small state beside others, and an entry that is only just nonzero: is a missed entry noticed? With the trial step as it is (|y|+1) and with |y| (1 where exactly 0). RIGHT: dense."""
 from drop import *
 from aquakin.integrate import pattern_miss as P
-_old=P._trial_direction
+_old=getattr(P,'_trial_direction',None)
 def new(y):
     bits=jax.lax.bitcast_convert_type(jnp.sum(y).astype(jnp.float64),jnp.uint32); key=jax.random.fold_in(jax.random.fold_in(jax.random.key(0),bits[0]),bits[1]); d=jax.random.uniform(key,y.shape,y.dtype,-1.,1.); return (d+jnp.where(d<0,-.5,.5))*jnp.where(y==0,1.,jnp.abs(y))
 E={}
@@ -38,5 +38,6 @@ def y0grad(lab,step):
             with collect_warnings() as w: g=np.asarray(jax.grad(lambda z:p.solve((0.,3.),jnp.array([3.]),params=q,y0=z,rtol=1e-8,atol=1e-10,integrator=ic).state[-1,M])(y)); jax.effects_barrier()
             R.append((g[Sx],len([1 for e in w if 'sparsity pattern' in e['message']]))); DROP.clear()
         print(f"{TREE} {lab}dM/dS0 at S0={v:g}: coloured {R[0][0]:.6g} dense {R[1][0]:.6g} warnings {R[0][1]}{'   <<<< SILENT' if abs(R[0][0]-R[1][0])>1e-6*abs(R[1][0]) and not R[0][1] else ''}",flush=True)
+ONLY=(('new head ',_old),) if not hasattr(P,'checked') and not hasattr(P,'_trial_direction') else None
 if __name__=='__main__':
-    for lab,st in(('|y|+1: ',_old),('|y|: ',new)): y0grad(lab,st); go0(lab,st)
+    for lab,st in ONLY or (('|y|+1: ',_old),('|y|: ',new)): y0grad(lab,st); go0(lab,st)
