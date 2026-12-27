@@ -784,37 +784,49 @@ Their fixes need no entry of their own, except where 0.6.0 had the fault too
 
 ## Known limits, for the release notes
 
-Each says who meets it, how to notice it and what to do. Take one out when its cure
-merges. Those in 0.6.0 too say so, or are the first six.
+Each says who meets it, how to notice it, what to do, and whether 0.6.0 has it too. MM ran
+every item, with its advice, on `main` e0038fb5 and on 0.6.0 (27 December); what was not run
+is marked in "Notes on the limits" below. Take one out when its cure merges.
 
-- **#2070, organisms can grow back from round-off.** *To be cured in 0.7.0.*
-  - Who: a long plant run in which an organism is in neither the feed nor the start,
-    but would grow if it were. Seen with `order=5` and `forward_fast=True`.
-  - Notice: that organism's concentration is no longer zero.
-  - Do: compare with `rtol=1e-9`. No workaround is certain.
-- **#2148, a used-up substrate can stay at zero for a while after its supply
-  returns.** *The owner agreed on 27 December to cure it after 0.7.0.*
-  - Who: a user's own model with a half-saturation far below `atol`, or loosened
-    tolerances. No shipped model gave a wrong result at the default settings (107
-    cases of `asm3_2step_n2o`, `asmn_n2o`, `adm1` hydrogen and metal phosphate; worst
-    difference 9e-5).
+**A result can be wrong**
+
+- **#2098, a fit to a digester's gas in its effluent stream returns its start and says it
+  converged.** New since 0.6.0, where such a fit worked.
+  - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`. It is 0
+    there now, which is right for a liquid; 0.6.0 gave a value.
+  - Notice: no message. The fitted value equals the start (5.6, where 8.0 is right), or
+    the output is 0 throughout.
+  - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
+- **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
+  as a healthy one.** New since 0.6.0, where the long run of the same plant washed out too.
+  Both are true steady states, so `converged` is right for each.
+  - Who: seen on `build_bsm1_closed_loop` with `asmn_n2o`, controlled on `NOx`, with a feed
+    that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
+    settles at 1.3.
+  - Notice: no message. A group of organisms is at 0 in the state, and the ammonia is near
+    the feed's.
+  - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
+    feed 0.1 g/m3 of nitrifiers.
+- **#2095, the sludge production of BSM1 and BSM2 leaves out the change in the solids
+  held in the plant.** In 0.6.0 too.
+  - Who: anyone who compares an OCI with a published one for a week that is not at
+    steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
+    storm, and 0.1% in dry weather. `evaluate_bsm2` gives 1.8% too much in rain and
+    1.4% in a storm.
+  - Notice: the OCI and the sludge production differ from the published values, and the
+    EQI does not.
+  - Do: add the change in the solids held, divided by the days evaluated.
+- **#2148, a used-up substrate can stay at zero for a while after its supply returns.** In
+  0.6.0 too.
+  - Who: a model of your own with a half-saturation (Monod) constant far below `atol`, or
+    loosened tolerances. No shipped model gave a wrong result at the default settings (107
+    cases tried).
   - Notice: no message. The substrate stays at zero although more is supplied than is
     taken up.
-  - Do: keep the default tolerances, tighten `rtol` and `atol` to compare, and set
-    `clip_negative_states: true` in the model.
-- **#2102, the gradient by an initial concentration can be wrong.** *A small cure is
-  being looked for.*
-  - Who: a fit or a sensitivity of a start that is exactly zero, for a species that
-    then grows and is otherwise absent; or, in a model that divides by a store, of a
-    start far below the tolerance. The solution itself is right.
-  - Notice: no message, and a tighter `rtol` gives the same wrong value at zero. A
-    finite difference from a small positive start disagrees. (Growth at 0.5/d for 12 d
-    from zero: 132.37 on 0.6.0 and on `main`, where 403.43 is right. #2102 has a case
-    with -129.9.)
-  - Do: start from a small amount that is not far below the tolerance (0.001 g/m3 was
-    right), or limit the step with `dtmax`.
-- **#2124, `asm2d_tud` can miss the growth of nearly empty PAO stores.** *The owner
-  agreed on 27 December to document it.* Here the solution itself is wrong.
+  - Do: keep the default tolerances. If you loosened them, tighten `rtol` and `atol` to
+    compare. Set `clip_negative_states: true` in the model as well; by itself it does not
+    cure loosened tolerances.
+- **#2124, `asm2d_tud` can miss the growth of nearly empty PAO stores.** In 0.6.0 too.
   - Who: a batch with PAOs whose `XPP` and `XPHA` both start at tiny values that are
     not zero (1e-12 g/m3). No plant or tank tried got there by itself, and `asm2d` and
     `asm3_biop` do not do it.
@@ -822,131 +834,141 @@ merges. Those in 0.6.0 too say so, or are the first six.
     (acetate 1.47 g/m3, where 0.19 is right).
   - Do: start the stores at a real value (1e-6 g/m3 was enough), or give a smaller
     `atol` (`rtol=1e-8, atol=1e-20` was right).
-- **#2095, the sludge production of BSM1 and BSM2 leaves out the change in the solids
-  held in the plant.** *To be cured in 0.7.0.*
-  - Who: anyone who compares an OCI with a published one for a week that is not at
-    steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
-    storm, and 0.1% in dry weather. `evaluate_bsm2` gives 1.8% too much in rain and
-    1.4% in a storm (AF, on a local branch with the cure).
-  - Notice: the OCI and the sludge production differ from the published values, and the
-    EQI does not.
-  - Do: add the change in the solids held, divided by the days evaluated.
-- **#2162, gradients of a plant with a storage tank that fills and then drains can be
-  wrong.** `main` before #2146 is worse. Whether 0.6.0 does it is not checked.
-  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
-    `StorageTank` that fills during the run and drains later because its feed falls
-    below its release (evening out a daily pattern). The simulation is right,
-    and so are derivatives of the tank's volume.
-  - Notice: no message. The tank reaches its full level (`full_fraction` times the
-    volume, 90% by default) and falls again later. The slower the feed falls, the
-    larger the error: -0.053 where -0.146 is right with a 5% swing in the feed, and
-    the wrong sign with 20% (+0.012 where -0.014 is right). A fast fall is wrong too: by
-    42% with a 90% swing, or in sign. Only a feed that drops in one step is safe.
-  - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
-    a tank large enough that it does not fill.
-- **#2141 and #2074, gradients can be wrong where something in a plant switches.** In
-  0.6.0 too. The same kind of fault as #2162: the time of the switch moves with the
-  parameters, and the derivative leaves that out. The simulation is right.
-  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
-    thickener whose feed crosses its target solids during the run (not BSM2, whose
-    feeds are far below), a control law with `step()` on a measured state that crosses
-    its level, or an SBR in a forward sensitivity with a long quiet phase.
-  - Notice: no message, except that `steady_state_sensitivity` gives NaN for the whole
-    plant when a state is held (BSM2 with `RejectStorage()`).
-  - Do: compare with central differences at a tight `rtol`. For the NaN, take the
-    gradient of `steady_state`.
-- **#2159, a derivative taken through the solve of an absent organism can grow from
-  round-off.** What #2070 leaves over.
-  - Who: `jax.jvp`, `jax.jacfwd` or `method="through_solve"` over a long run with an
-    organism that is neither fed nor seeded. Seen with `order=5` from 300 d.
-  - Notice: no message. The value jumps between output times.
-  - Do: use `solve_sensitivity`.
-- **#2098, a fit to a digester's gas in its effluent stream returns its start and
-  says it converged.** *The refusal comes in the next version.*
-  - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`. Since
-    0.7.0 it is 0 there, which is right for a liquid; 0.6.0 gave a value.
-  - Notice: the fitted value equals the start, or the output is 0 throughout.
-  - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
-- **#2036, a profile interval on a coarse grid can be off by up to one grid cell.** (From
-  QQ, what #2167 leaves.)
-  - Who: a profile of a parameter whose misfit rises very steeply on one side, for
-    example a rate that the data bound only from below, on a coarse grid.
-  - Notice: in `delta_loss`, the grid point just beyond a bound is more than about 10
-    times `delta`. No warning when three or more points lie below the threshold.
-  - Do: run the profile again with a finer grid around that bound.
-- **#2071, a profile interval can be too wide with `sigma="estimate"`.**
-  - Who: a fit that frees a rate which cancels out of what is measured, for example the
-    later rates of a chain when only the sum of the products is measured.
-  - Notice: `degrees_of_freedom` is lower than the number of data minus the parameters
-    the data can see. (A threshold of 3.69 where 2.69 is right.)
-  - Do: fix that rate at a value instead of freeing it.
-- **#2075, a film of few layers can have no steady state.** The run says
-  `converged=False`, without naming the cause.
-  - Who: a biofilm plant without a film seed, with about four layers or fewer in a film
-    of 0.5 mm.
-  - Do: use the default of 8 layers, or give `biofilm_initial`.
-- **#2081, `optimize_design` can call a broken limit feasible.** *The cure comes in the
-  next version.* In 0.6.0 too.
-  - Who: a design whose limits or variables are very small numbers in the units used.
-  - Notice: compare the reported value with the limit yourself.
-  - Do: state the design in units that give numbers near 1.
 - **#2207, the reject water of a digester that is not at 35 °C has the wrong
   alkalinity.** In 0.6.0 too.
   - Who: a plant with `ADM1toASM1` straight behind such a digester, for example a
-    thermophilic one: 16 % low at 55 °C in one case. BSM2, at 35 °C, is right.
+    thermophilic one: 16% low at 55 °C in one case. BSM2, at 35 °C, is right.
   - Notice: no message.
-  - Do: nothing certain; treat the alkalinity of that stream as approximate.
+  - Do: set the interface's `T_op` to the digester's temperature in kelvin:
+    `ADM1toASM1(adm1, asm1, T_op=328.15)`. The error was then about 2% (tried on one
+    liquid).
 - **#2201 and #2205, a translator of your own built on `IdentityTranslator` is taken for
-  no translator at all in two places.** In 0.6.0 too. *#2203 cures the first.*
+  no translator at all in two places.** In 0.6.0 too.
   - Who: someone with a class built on `aquakin.plant.translators.IdentityTranslator`.
   - Notice: no message. The saved flowsheet has a plain connection; a controller that
     senses through the translator reads 0.
   - Do: write the translator as a class of its own, which both places refuse.
-- **#2175, the derivative by a flow that is exactly zero is 0 where it should not
-  be.** In 0.6.0 too (run there: 0, where 0.1 is right). The simulation is right, and so
-  is the derivative at any flow above zero, however small.
-  - Who: a sensitivity to a closed pump or bypass, or a splitter fraction of 0; and a
-    fit or a design whose flow can reach 0, which then stays there.
-  - Notice: no message. The sensitivity is exactly 0, or the fitted flow ends at 0.
-  - Do: start and bound the flow a little above zero (1e-9 m3/d was right).
-- **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0,
-  whose decant never ran out of clear water, the fault of #1593 (read in the source,
-  not run).
-  - Who: an SBR with `InterfaceSettling` whose decant uses up the clear water, solved
-    at `rtol=1e-10`.
-  - Notice: a `StepCollapseError`.
-  - Do: use `rtol=1e-9` or looser (the default is 1e-6), or
-    `persistent_newton=True`. A small `dtmax` does not help.
+- **#2178, a digester's gases with names of your own leave with the liquid.** In 0.6.0 too.
+  - Who: your own copy of `adm1` whose gas states are renamed, in an `ADM1DigesterUnit`.
+  - Notice: no message. The gas species is not 0 in the digester's effluent.
+  - Do: give their names in `gas_species=`.
+
+**A gradient, a fit or an interval can be wrong; the simulation is right**
 
 - **#2076, a derivative by a concentration that is exactly 0 is wrong.** The slope of the
-  rates there comes out at half its value. In 0.6.0 too (SS ran it: 0.278 where 0.556 is
-  right). The results of a solve are not affected.
+  rates there comes out at half its value. In 0.6.0 too.
   - Who: `jax.grad`, `jax.jacfwd` or `solve_sensitivity` for the sensitivity to an organism
     or substance that starts at exactly 0, or a fit of such a starting amount. In one tank
     without nitrifiers, the sensitivity of ammonia to their seed was -8 where -124 is right.
   - Notice: no message, and all the gradient methods agree with each other.
   - Do: start from a very small amount instead of 0, for example 1e-9.
-  - For us: the cure in #2193 is right for the derivative, but made `steady_state()` of a
-    digester fed only acetate jump to a soured state, true and stable, where every solve
-    and 0.6.0 stay healthy. It waits for the next version.
+- **#2102, the gradient by an initial concentration can be wrong.** In 0.6.0 too.
+  - Who: a fit or a sensitivity of a start that is exactly zero, for a species that
+    then grows and is otherwise absent; or, in a model that divides by a store, of a
+    start far below the tolerance.
+  - Notice: no message, and a tighter `rtol` gives the same wrong value at zero. A
+    finite difference from a small positive start disagrees. (Growth at 0.5/d for 12 d
+    from zero: 132.37 where 403.43 is right.)
+  - Do: start from a small amount that is not far below the tolerance (1e-6 and 0.001 g/m3
+    were right), or limit the step with `dtmax`.
+- **#2175, the derivative by a flow that is exactly zero is 0 where it should not
+  be.** In 0.6.0 too. At any flow above zero, however small, it is right.
+  - Who: a sensitivity to a closed pump or bypass, or a splitter fraction of 0; and a
+    fit or a design whose flow can reach 0, which then stays there.
+  - Notice: no message. The sensitivity is exactly 0, or the fitted flow ends at 0.
+  - Do: start and bound the flow a little above zero (1e-9 m3/d was right).
+- **#2162, gradients of a plant with a storage tank that fills and then drains can be
+  wrong.** In 0.6.0 too, and worse: there the derivatives of the tank's volume are wrong as
+  well.
+  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
+    `StorageTank` that fills during the run and drains later because its feed falls
+    below its release (evening out a daily pattern).
+  - Notice: no message. The tank reaches its full level (`full_fraction` times the
+    volume, 90% by default) and falls again later: -0.053 where -0.146 is right with a 5%
+    swing in the feed; with 20% and 90% even the sign is wrong. Only a feed that drops in
+    one step is safe.
+  - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
+    a tank large enough that it does not fill.
+- **#2141 and #2074, gradients can be wrong where something in a plant switches.** In
+  0.6.0 too. The time of the switch moves with the parameters, and the derivative leaves
+  that out.
+  - Who: a gradient, a fit, a sensitivity or a standard deviation of a plant with a
+    thickener whose feed crosses its target solids during the run (not BSM2, whose
+    feeds are far below), a control law with `step()` on a measured state that crosses
+    its level, or possibly an SBR with a very long quiet phase.
+  - Notice: no message, except that `steady_state_sensitivity` gives NaN for the whole
+    plant when a state cannot move, such as a full storage tank (BSM2 with
+    `RejectStorage()`).
+  - Do: compare with central differences at a tight `rtol`. For the NaN, take the
+    gradient of `steady_state`.
+- **#2159, a derivative taken through the solve of an absent organism can grow from
+  round-off.** In 0.6.0 too.
+  - Who: `jax.jvp`, `jax.jacfwd` or `method="through_solve"` over a long run with an
+    organism that is neither fed nor seeded, with `order=5`.
+  - Notice: no message. From about 300 d the value drifts or becomes absurd, up to 1e16 in
+    one tank, and changes between output times.
+  - Do: use `solve_sensitivity`.
+- **#2036, a profile interval on a coarse grid can be off by up to one grid cell.** In 0.6.0
+  too, there without any warning.
+  - Who: a profile of a parameter whose misfit rises very steeply on one side, for
+    example a rate that the data bound only from below, on a coarse grid.
+  - Notice: 0.7.0 warns when only one or two grid points lie inside the interval. With
+    three or more there is no warning, and a bound can still be off by up to one grid cell,
+    on either side.
+  - Do: run the profile again with about 10 points a decade or more round the bounds,
+    until they stop moving.
+- **#2071, a profile interval can be too wide with `sigma="estimate"`.** New since 0.6.0,
+  whose interval was too narrow instead.
+  - Who: a fit that frees a rate which cancels out of what is measured, for example the
+    later rates of a chain when only the sum of the products is measured.
+  - Notice: the profile's interval is wider than the one from
+    `calibrate(..., loss="nll", sigma="estimate").intervals()` with that rate held fixed.
+  - Do: hold that rate fixed. If nothing else is left to free, fit the one parameter with
+    `calibrate` and use its `intervals()`.
+- **#2081, `optimize_design` can call a broken limit feasible.** In 0.6.0 too.
+  - Who: a design whose limits, variables or objective are very small numbers in the units
+    used. With a very small objective the search returns its start and calls it a success.
+  - Notice: compare the reported value with the limit yourself, and the design with its
+    start.
+  - Do: state the design in units that give numbers near 1.
+
+**A solve can stop, or an edit be lost**
+
+- **#2075, a film of few layers can have no steady state.** New since 0.6.0.
+  - Who: a biofilm plant without `biofilm_initial`, with about four layers or fewer in a
+    film of 0.5 mm.
+  - Notice: `steady_state()` returns `converged=False`, without naming the cause.
+  - Do: use the default of 8 layers (6 also worked), or a thinner film. Giving
+    `biofilm_initial` also brings back a steady state, but a value like the model's
+    defaults starts a far thinner film and gives 0.6.0's result (ammonia 12.9 instead of
+    7.9 g N/m3).
+- **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0.
+  - Who: an SBR with `InterfaceSettling` whose decant uses up the clear water, solved
+    at `rtol=1e-10`. With a long react phase (5 d) also at 1e-9; that one is in 0.6.0 too.
+  - Notice: a `StepCollapseError`.
+  - Do: use `rtol=1e-8` or looser (the default is 1e-6).
 - **#2217, the editor can lose an edit typed in the instant a unit's form appears.** The
-  same code is in 0.6.0 (read, not run).
+  same code is in 0.6.0.
   - Who: someone who changes a field within about 25 ms of selecting a unit, so hardly
     anyone by hand, and then clicks another unit without **Apply**.
   - Notice: no message; the field has its old value when the unit is selected again.
   - Do: press **Apply** before you select another unit.
-- **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
-  as a healthy one.** New since 0.6.0 (AI ran both): there the plant of the example really
-  washed out, in the long solve too. Here the long solve is healthy and `steady_state()` is
-  not. Both are true steady states, so `converged` is right for each. *The owner is asked
-  whether a warning goes into 0.7.0; #2211 makes this loop the default for `asmn_n2o`.*
-  - Who: seen on `build_bsm1_closed_loop` with `asmn_n2o`, controlled on `NOx`, with a feed
-    that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
-    settles at 1.3.
-  - Notice: no message. An organism group is at 0 in the state, and the ammonia is near
-    the feed's.
-  - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
-    feed 0.1 g/m3 of nitrifiers.
+
+## Notes on the limits, for us
+
+- Take out when it merges: #2095 with #2185. #2070 is out: #2163 cured it (MM: exactly 0 for
+  3000 d with the default solver, `order=5` and `forward_fast=True`).
+- Not run by MM: #2095; #2102's model that divides by a store; #2178's advice; #2217 and
+  #2178 on 0.6.0 (read in the source). The SBR part of #2141 did not reproduce: three SBRs
+  with a react phase of 0.2 to 5 d were right.
+- #2098: a warning is finished on `warn-unresponsive-fit`. The owner agreed on 27 December
+  to have it as a known limit.
+- #2198: the owner is asked whether a warning goes into 0.7.0; #2211 makes this loop the
+  default for `asmn_n2o`.
+- #2076: the cure in #2193 is right for the derivative, but made `steady_state()` of a
+  digester fed only acetate jump to a soured state, true and stable, where every solve and
+  0.6.0 stay healthy.
+- #2203 cures #2201.
 
 ## Limits to add only if their pull request misses the release
 
