@@ -783,30 +783,23 @@ class CompiledModel:
         ``reactor.solve(C0, t_span=(0, 600))`` integrates 600 *seconds* for
         ``ozone_bromate`` but 600 *days* for ``asm1`` — same code, no warning.
 
-        This property recovers that unit by parsing the declared parameter
-        ``units:`` strings and reading the inverse-time token the rate constants
-        share (the ``s`` in ``M-1 s-1``, the ``d`` in ``1/d``), so a caller can
-        check it before choosing a ``t_span``.
+        This property works out the unit of each reaction's rate from the
+        declared ``units:`` and reads the inverse time the rates share (the
+        ``s`` in ``M-1 s-1``, the ``d`` in ``1/d``), so a caller can check it
+        before choosing a ``t_span``. A parameter that is per time but is not a
+        rate constant, such as a light intensity in ``umol/m2/s``, does not count.
 
         Returns
         -------
         str or None
             The shared inverse-time token (``"s"``, ``"d"``, ``"h"`` or
             ``"min"``), or ``None`` when it cannot be determined unambiguously —
-            no parameter declares a time unit, or different rate constants
-            disagree.
+            no rate constant declares a time unit, or the rates disagree.
         """
-        from aquakin.utils.units import TIME_TOKENS, parse_units
+        from aquakin.utils.units import rate_clocks
 
-        found = set()
-        for unit in self.parameter_units.values():
-            dim = parse_units(unit)
-            if dim is None:
-                continue
-            found |= {tok for tok, exp in dim.tokens if tok in TIME_TOKENS and exp < 0}
-        if len(found) == 1:
-            return next(iter(found))
-        return None
+        clocks, _ = rate_clocks(self)
+        return next(iter(clocks)) if len(clocks) == 1 else None
 
     # ----- Advisory / introspection surface -----------------------------------
     #
@@ -821,6 +814,11 @@ class CompiledModel:
         """The published parameter set the model was loaded with, or ``None``
         for the model's own defaults (see :func:`aquakin.load_model`)."""
         return self._parameter_set
+
+    def __repr__(self) -> str:
+        """The model's name and size, short enough to print."""
+        size = f"{self.n_species} species, {self.n_reactions} reactions, {self.n_params} parameters"
+        return f"<CompiledModel '{self.name}': {size}; summary() lists them>"
 
     def summary(self) -> str:
         """Return a human-readable table summarising the model."""
@@ -851,8 +849,10 @@ class CompiledModel:
         parameter, and condition ``units:`` declarations.
 
         The check is **advisory**: a blank or unparseable unit is treated as
-        unknown and skipped, so an empty result is "no inconsistency among the
-        declared, parseable units", not a proof of correctness. Of the
+        unknown and skipped without a finding, so an empty result is "no
+        inconsistency among the declared, parseable units", not a proof of
+        correctness. :func:`aquakin.units_coverage` reports the units that were
+        skipped, and :meth:`Plant.check` names a rate constant's. Of the
         stoichiometry, only the species with a ``+1`` or ``-1`` coefficient are
         checked (against the rate); the balance of the full stoichiometry is a
         conservation question -- use :func:`aquakin.check_conservation` for that.

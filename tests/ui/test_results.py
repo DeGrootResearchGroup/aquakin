@@ -422,3 +422,14 @@ def test_a_runs_warnings_read_as_lines_naming_their_scenarios():
     assert warning_heading(kept[:1]) == "1 warning"
     for none in ([], None):
         assert warning_lines(none) == [] and warning_heading(none) == ""
+
+
+def test_the_scenarios_that_failed_a_limit_are_named():
+    """A failed run has no verdict; without limits there is none to name."""
+    from aquakin_ui.results import unmet_limits
+
+    verdicts = {"base": "true", "low": "false", "starved": None, "high": "false"}
+    comparison = {name: {"compliant": v} for name, v in verdicts.items()}
+    assert unmet_limits({"comparison": comparison}) == "A limit was not met by: low, high."
+    assert unmet_limits({"comparison": {"base": {"tank.kla": 1.0}}}) == ""
+    assert unmet_limits({}) == ""

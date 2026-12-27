@@ -5,6 +5,7 @@
 import diffrax
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optimistix as optx
 import pytest
 
@@ -176,6 +177,36 @@ def test_a_stage_is_accepted_on_its_remaining_error(ratio, persistent):
     large = _two_stale_iterations(ratio, 0.009, persistent)
     assert large.result != optx.RESULTS.successful
     assert abs(float(large.value)) > 0.01
+
+
+@jax.custom_jvp
+def _constant(x, value):
+    """``value`` whatever ``x`` is, with a reported slope of 1: every correction is
+    the same number."""
+    return jnp.broadcast_to(value, x.shape)
+
+
+@_constant.defjvp
+def _constant_jvp(primals, tangents):
+    return _constant(*primals), tangents[0]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_a_correction_too_small_to_move_the_iterate_ends_the_stage(persistent):
+    """A residual of 1e-17 on an iterate near 1 changes nothing, so the next
+    correction repeats it and their ratio is exactly 1: the stage has converged, at a
+    tolerance (1e-15) that leaves the correction above the smallest size accepted
+    outright. The same ratio on a correction that does move the iterate, in one
+    entry of two, is refused."""
+    rf = StageChord(rtol=0.0, atol=1e-15, persistent=persistent)
+    start = jnp.array([1.0, 2.0])
+    still = optx.root_find(_constant, rf, start, args=1e-17, throw=False, max_steps=4)
+    assert still.result == optx.RESULTS.successful
+    np.testing.assert_array_equal(still.value, start)
+    moving = optx.root_find(
+        _constant, rf, start, args=jnp.array([1e-17, 1e-3]), throw=False, max_steps=4
+    )
+    assert moving.result != optx.RESULTS.successful
 
 
 def test_the_default_solver_uses_the_stage_chord():

@@ -45,7 +45,7 @@ from aquakin.integrate.calibration.driver import _check_start_args
 from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
 from aquakin.integrate.calibration.problem import _active_priors
-from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 
 @dataclass(frozen=True)
@@ -356,10 +356,8 @@ def profile_likelihood(
     grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs, _REACTOR_FORWARDABLE)
 
     model = parameter_model(reactor)
-    C0 = jnp.asarray(C0)
-    base_params = (
-        jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
-    )
+    C0 = jnp.asarray(C0, dtype=float)
+    base_params = parameter_vector(model, initial_params)
 
     profiled = profile_param if profile_param is not None else profile_ic
     assert profiled is not None, "exactly one is given, checked above"

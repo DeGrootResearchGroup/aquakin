@@ -16,7 +16,7 @@ import pytest
 
 import aquakin
 from aquakin.integrate.calibration.laplace import _laplace_covariance
-from aquakin.integrate.experiment_design import _criterion
+from aquakin.integrate.experiment_design import _criterion, _ranked_scores
 from aquakin.integrate.fisher import FisherInformation
 
 A, B = 2.5e3, 2.5e-15
@@ -148,3 +148,102 @@ def test_identifiability_unit_free_relative_eigenvalue():
         rep = aquakin.identifiability(D @ F @ D, names=NAMES)
         rel = rep.directions[0].relative_eigenvalue
         assert rel == pytest.approx((1 - c) / (1 + c), rel=1e-10)
+
+
+# ---------- a subset beside nuisances the data do not determine (#2079) ----------
+
+_TIMES = np.linspace(0.2, 3.0, 6)
+_SCORED = np.stack([_TIMES * np.exp(-_TIMES), np.exp(-0.5 * _TIMES)], axis=1)
+_NUISANCE = np.exp(-_TIMES)
+_UNDETERMINED = {
+    "one unseen": np.zeros((6, 1)),
+    "one unseen beside one seen": np.stack([_NUISANCE, 0.0 * _TIMES], axis=1),
+    "a confounded pair, ratio 1": np.stack([_NUISANCE, _NUISANCE], axis=1),
+    "a confounded pair, ratio 0.1": np.stack([_NUISANCE, 0.1 * _NUISANCE], axis=1),
+    "a confounded pair, ratio 1e9": np.stack([_NUISANCE, 1e9 * _NUISANCE], axis=1),
+    "three confounded": np.stack([_NUISANCE, _TIMES, _NUISANCE - 3.0 * _TIMES], axis=1),
+}
+
+
+def _information_left(scored, nuisance):
+    """The information on the scored columns once the nuisance ones are fitted
+    too: what is left of them after projecting out the nuisances' span."""
+    u, sv, _vt = np.linalg.svd(nuisance / (np.linalg.norm(nuisance, axis=0) + 1e-300))
+    span = u[:, : int(np.sum(sv > 1e-8))]
+    left = scored - span @ (span.T @ scored)
+    return left.T @ left
+
+
+@pytest.mark.parametrize("criterion", ["D", "A", "E", "modified_E"])
+@pytest.mark.parametrize("nuisance", list(_UNDETERMINED.values()), ids=list(_UNDETERMINED))
+def test_a_subset_is_scored_beside_nuisances_the_data_do_not_determine(nuisance, criterion):
+    """A nuisance no observation sees takes nothing from the subset, and a
+    confounded pair takes what one of the two does."""
+    J = np.concatenate([_SCORED, nuisance], axis=1)
+    names = [f"q{i}" for i in range(J.shape[1])]
+    w = np.linalg.eigvalsh(_information_left(_SCORED, nuisance))
+    expected = {
+        "D": np.sum(np.log(w)),
+        "A": np.sum(1.0 / w),
+        "E": w[0],
+        "modified_E": w[-1] / w[0],
+    }[criterion]
+    got = aquakin.design_criterion(J.T @ J, criterion, subset=["q0", "q1"], names=names)
+    assert got == pytest.approx(expected, rel=1e-8)
+
+
+@pytest.mark.parametrize("ratio", [2.0, 0.1, 0.3, 7.0])
+def test_a_subset_confounded_with_a_nuisance_is_singular(ratio):
+    """The scored quantity's column is a multiple of the nuisance's: nothing is
+    left of it but the round-off of the subtraction, which is no information."""
+    J = np.stack([ratio * _NUISANCE, _NUISANCE, 0.0 * _TIMES], axis=1)
+    kw = dict(subset=["scored"], names=["scored", "seen", "unseen"])
+    assert aquakin.design_criterion(J.T @ J, "D", **kw) == -np.inf
+    assert aquakin.design_criterion(J.T @ J, "A", **kw) == np.inf
+    assert aquakin.design_criterion(J.T @ J, "E", **kw) == 0.0
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-9, 1e6])
+@pytest.mark.parametrize("left, determined", [(1e-8, True), (1e-9, True), (1e-12, False)])
+def test_a_weakly_separate_quantity_keeps_its_score_in_any_unit(left, determined, unit):
+    """A scored column all but ``left`` of whose information is shared with the
+    nuisance is scored on what is left down to 1e-10, whatever its unit."""
+    shared, own = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    scored = unit * (np.sqrt(1.0 - left) * shared + np.sqrt(left) * own)
+    J = np.stack([scored, shared], axis=1)
+    got = aquakin.design_criterion(J.T @ J, "D", subset=["s"], names=["s", "n"])
+    assert got == (pytest.approx(np.log(left * unit**2), rel=1e-6) if determined else -np.inf)
+
+
+@pytest.mark.parametrize("ratio", [0.0, 1.0, 3.0])
+def test_the_subset_criterion_is_differentiated_beside_an_undetermined_nuisance(ratio):
+    """Along a change of the sampling times the confounded pair's undetermined
+    combination turns; the derivative is that of the closed form."""
+
+    def scored(x, xp):
+        t = _TIMES * (1.0 + x)
+        return xp.stack([t * xp.exp(-t)], axis=1)
+
+    def nuisance(x, xp):
+        t = _TIMES * (1.0 + x)
+        return xp.stack([xp.exp(-t), ratio * (1.0 + x) * xp.exp(-t)], axis=1)
+
+    def value(x):
+        J = jnp.concatenate([scored(x, jnp), nuisance(x, jnp)], axis=1)
+        return _criterion(J.T @ J, "D", jnp.asarray([0]), jnp.asarray([1, 2]))
+
+    def closed(x):
+        return np.log(_information_left(scored(x, np), nuisance(x, np))[0, 0])
+
+    h = 1e-5
+    expected = (closed(h) - closed(-h)) / (2.0 * h)
+    assert float(jax.jacfwd(value)(0.0)) == pytest.approx(expected, rel=1e-7)
+    assert float(jax.grad(value)(0.0)) == pytest.approx(expected, rel=1e-7)
+
+
+@pytest.mark.parametrize("criterion, order", [("D", [2, 0, 3, 1]), ("A", [3, 0, 2, 1])])
+def test_a_nan_score_goes_last_and_misplaces_no_other(criterion, order):
+    """NaN compares as neither better nor worse, so a plain sort holding one
+    misplaces the scores that are right."""
+    ranked = _ranked_scores([2.0, np.nan, 3.0, 1.0], 1.0, criterion)
+    assert [c.index for c in ranked] == order

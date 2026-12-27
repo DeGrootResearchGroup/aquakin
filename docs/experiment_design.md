@@ -167,7 +167,10 @@ res.experiments[0].t_obs, res.experiments[0].C0
 
 `optimize_experiment` keeps the number of samples fixed and moves them within
 the bounds by gradient, keeping consecutive samples at least `min_spacing`
-apart.
+apart. Where that ends, it tries each sample in other parts of the window, and
+goes on if one is better. The result can still be one of several good designs, above
+all with `criterion="E"`, whose value has kinks where the search can stop: try a few
+starting designs and keep the best.
 
 To plan the next run given the runs already made, pass them as `base=`: their
 information is counted but their samples are not moved, so the new run is

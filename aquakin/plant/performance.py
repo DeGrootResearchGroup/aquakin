@@ -51,7 +51,7 @@ from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, measure_map
+from aquakin.plant.measures import channel_name, is_measure_expression, measure_map
 from aquakin.plant.metrics import (
     derived_BOD,
     effluent_quality_index,
@@ -62,11 +62,14 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solids_check import solids_notes
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
@@ -115,6 +118,7 @@ FIGURE_UNITS = {
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
+    "oxygen": {"transferred": "kg_O2/d"},
     "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
@@ -234,10 +238,13 @@ class LimitResult:
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
     passed : bool
-        Whether ``value`` is within the limit.
+        Whether ``value`` is within the limit. ``False`` for a concentration
+        whose mean over a period is negative (:func:`negative_mean`): the
+        figure is wrong, so it cannot show that the limit is met.
     margin : float
         How far within it: the limit (``allowed`` for ``time_above``) minus
-        ``value``; negative when it is exceeded.
+        ``value``; negative when it is exceeded (positive for a negative
+        concentration, which has not passed).
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
@@ -345,6 +352,12 @@ class PlantEvaluation:
         ``aeration``, ``pumping``, ``mixing``, ``total`` (the electricity,
         kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
         ``aeration_system``, ``air_flow`` (m³/d).
+    oxygen : dict
+        ``transferred``: the oxygen aeration transfers into the plant's tanks
+        (kg O₂/d), and ``by_tank``, the same for each aerated tank
+        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Zero
+        for a plant that aerates no tank; a note names an aerated tank that is
+        left out, and the dict is empty when they all are.
     sludge : dict
         ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
         plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
@@ -372,6 +385,7 @@ class PlantEvaluation:
     time_unit: str | None
     effluent: dict = field(default_factory=dict)
     energy: dict = field(default_factory=dict)
+    oxygen: dict = field(default_factory=dict)
     sludge: dict = field(default_factory=dict)
     digester: dict = field(default_factory=dict)
     dosing: dict = field(default_factory=dict)
@@ -534,6 +548,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     else:
         # The digester and dosing figures are per day too, so they go with it.
         ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+    ev.oxygen = _oxygen(run)
     ev.sludge = _sludge(run)
     return _indices_and_money(run, settings)
 
@@ -597,6 +612,9 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
+    solution = run.solution if isinstance(run, _SolvedRun) else None
+    run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
@@ -734,7 +752,7 @@ def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
     """
     if window is None:
         return np.ones(t.shape, dtype=bool)
-    keep = (t >= float(window[0])) & (t <= float(window[1]))
+    keep = in_window(t, window)
     if not keep.any():
         raise ValueError(
             f"the window {tuple(window)} holds none of the solution's times "
@@ -971,6 +989,16 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     return out
 
 
+def _oxygen(run: _SolvedRun) -> dict:
+    """The oxygen transferred (kg O₂/d), in all and into each aerated tank."""
+    rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
+    run.ev.notes.extend(notes)
+    by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
+    if notes and not by_tank:  # every aerated tank was left out, so the total is not known
+        return {}
+    return {"transferred": sum(by_tank.values(), 0.0), "by_tank": by_tank}
+
+
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     """The digester's methane production (kg CH₄/d) and the heat (kWh/d) that
     brings its feed to its temperature, when there is one."""
@@ -1136,10 +1164,16 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
-    """One limit on the solution."""
+    """One limit on the solution, noted when its concentration is negative."""
     t, Q, values, unit, scale = _limit_series(
         run.plant, run.stream, run.t, run.params, limit, run.states
     )
+    low = negative_mean(limit_periods(t, Q, values, limit, load_scale=scale), limit)
+    if low is not None:
+        run.ev.notes.append(
+            f"limit on {limit.stream} {channel_name(limit.channel)}: not counted as met, because "
+            f"its mean is {f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+        )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -1244,6 +1278,36 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
 
 
+#: How far below zero a concentration's mean may be, as a fraction of its limit
+#: (and at least 1e-6): the round-off of a solve, not a wrong figure.
+_NEGATIVE_TOLERANCE = 1e-3
+
+
+def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
+    """The lowest period mean of a concentration that is below zero.
+
+    ``None`` when no mean is negative beyond a solve's round-off, and for a
+    channel that is not a concentration: the flow, the temperature (in °C), and
+    a measure expression, which can subtract.
+
+    Parameters
+    ----------
+    periods : LimitPeriods
+        The series the limit judges (:func:`limit_periods`).
+    limit : Limit
+
+    Returns
+    -------
+    float or None
+        In the unit of the series: the channel's, or the load's.
+    """
+    channel = limit.channel
+    if not isinstance(channel, str) or is_measure_expression(channel) or channel in ("Q", "T"):
+        return None
+    low = float(np.min(periods.means))
+    return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
+
+
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
     """Check one limit on a series.
 
@@ -1289,7 +1353,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         limit=limit,
         value=value,
         unit=unit,
-        passed=value <= bound,
+        passed=value <= bound and negative_mean(periods, limit) is None,
         margin=bound - value,
         worst_start=worst,
         periods=0 if whole else len(windows),

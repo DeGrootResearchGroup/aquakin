@@ -159,7 +159,7 @@ from aquakin.plant.cstr import oxygen_saturation
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.settling import InterfaceSettling
-from tests.helpers import published_values
+from tests.helpers import published_values, with_solids_state
 
 pytestmark = pytest.mark.validation
 
@@ -321,7 +321,7 @@ def _plant_parameters(plant, model, params):
 def _smolders_start(model, srt):
     data = SMOLDERS[srt]
     t_po4, po4 = data["PO4"][0]
-    return model.concentrations(
+    return with_solids_state(model, model.concentrations(
         {
             **dict.fromkeys(model.species, 0.0),
             "SA": ACETATE_FED,
@@ -333,7 +333,7 @@ def _smolders_start(model, srt):
             "XGLY": data["GLY"][0][1],
             "XPP": data["PP"][0][1],
         }
-    )
+    ))
 
 
 def _smolders_aerobic_plant(model, C0):
@@ -395,7 +395,7 @@ def _kuba_heel(model, srt):
     particulates of the mixed liquor (less the wasted sludge) settled into it."""
     data = KUBA[srt]
     thickening = (KUBA_MIXED_VOLUME - KUBA_WASTE[srt]) / KUBA_HEEL
-    return model.concentrations(
+    return with_solids_state(model, model.concentrations(
         {
             **dict.fromkeys(model.species, 0.0),
             "SPO": np.mean([v for t, v in data["PO4"] if t == 0.0]),
@@ -407,7 +407,7 @@ def _kuba_heel(model, srt):
             "XGLY": data["GLY"][0][1] * thickening,
             "XPP": data["PP"][0][1] * thickening,
         }
-    )
+    ))
 
 
 def _kuba_influent(model):

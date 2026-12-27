@@ -131,10 +131,11 @@ def test_the_mass_balance_counts_a_dosed_reagent_as_inflow():
     assert cod.imbalance == pytest.approx(0.0, abs=1e-9 * cod.inflow)
 
 
-def test_a_unit_that_is_not_coupling_aware_adds_no_structural_block(simple_model):
-    """Only a ``CouplingAware`` unit contributes its own block to the structural
-    Jacobian pattern; another stateful unit (a storage tank) is left to the
-    probe, so its rows stay empty while the tank's block is its self pattern."""
+def test_a_unit_that_is_not_coupling_aware_gets_its_block_from_the_wiring(simple_model):
+    """A ``CouplingAware`` unit declares its own block of the structural Jacobian
+    pattern. Another stateful unit (a storage tank) has its rows from the plant's
+    wiring: each concentration reads itself, the volume and the same species in
+    the tank that feeds it. Left to a probe, they were lost while no flow ran."""
     plant = Plant("p", time_unit="s")
     plant.add_unit(aquakin.plant.CSTRUnit(
         name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
@@ -151,4 +152,9 @@ def test_a_unit_that_is_not_coupling_aware_adds_no_structural_block(simple_model
     s_off, s_size = plant._state_layout["store"]
     tank_self = np.asarray(plant.units["tank"].coupling_pattern().self_pattern, dtype=bool)
     np.testing.assert_array_equal(P[t_off:t_off + t_size, t_off:t_off + t_size], tank_self)
-    assert not P[s_off:s_off + s_size].any()
+    n = simple_model.n_species
+    own, fed = P[s_off:s_off + s_size, s_off:s_off + s_size], P[s_off:s_off + s_size, t_off:t_off + t_size]
+    np.testing.assert_array_equal(own[:n, :n], np.eye(n, dtype=bool))
+    assert own[:, n].all()
+    np.testing.assert_array_equal(fed[:n], np.eye(n, dtype=bool))
+    assert not fed[n].any()
