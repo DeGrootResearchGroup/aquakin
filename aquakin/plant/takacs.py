@@ -65,6 +65,7 @@ from aquakin.plant._constants import (
     check_positive,
     grams_per_m3_factors,
     species_indices,
+    weights_in_grams,
 )
 from aquakin.plant._flow_split import (
     split_controlled_flows,
@@ -488,14 +489,9 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         # flux split is a ratio, so the species themselves stay in the
         # model's units. User-supplied parameters are in the model's units
         # and need no conversion.
-        solids = [sp for sp, f in zip(self.particulate_species, factors, strict=True) if f != 0.0]
-        per_gram, unconverted = grams_per_m3_factors(self.model, solids)
-        to_g = dict(zip(solids, per_gram, strict=True))
-        converted = [
-            f if to_g.get(sp, 1.0) == 1.0 else f * to_g[sp]
-            for sp, f in zip(self.particulate_species, factors, strict=True)
-        ]
-        return converted, unconverted
+        per_gram = dict(zip(self.particulate_species, factors, strict=True))
+        weights, unconverted = weights_in_grams(self.model, per_gram)
+        return [weights[sp] for sp in self.particulate_species], unconverted
 
     @property
     def _velocity_scale(self) -> float:
