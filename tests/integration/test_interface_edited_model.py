@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import yaml
 
+import aquakin
 from aquakin.plant import CSTRUnit, Plant, translators
 from aquakin.plant.balance import _content_by_model
 from aquakin.plant.digester import ADM1DigesterUnit
@@ -313,13 +314,13 @@ def test_units_changed_at_both_ends_of_a_plain_connection_are_accepted(asm1, asm
     assert plant.check().wiring_errors == []  # as the message advises
 
 
-def test_a_copy_with_another_species_is_refused(asm1, adm1):
+def test_a_copy_with_another_species_is_refused(asm1):
     plant = Plant("tank", time_unit="d")
     plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
     plant.add_influent("feed", asm1.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
-    plant.units["tank"].model = adm1
+    plant.units["tank"].model = aquakin.load_model("asm3")
     (problem,) = plant.check().wiring_errors
-    assert "run 'asm1' and 'adm1', which list different species" in problem
+    assert "run 'asm1' and 'asm3', which list different species" in problem
 
 
 @pytest.mark.parametrize(
@@ -334,7 +335,9 @@ def test_connect_refuses_a_translator_built_for_other_models(asm1, asm1_kg, adm1
     built = ADM1toASM1(adm1, asm1) if end == "species" else ASM1toADM1(asm1_kg, adm1)
     plant = Plant("line", time_unit="d")
     plant.add_unit(CSTRUnit("sludge", asm1, 10.0, ["in"], conditions={"T": 293.15}))
-    plant.add_unit(CSTRUnit("next", adm1, 10.0, ["in"], conditions={"T": 308.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(name="next", model=adm1, volume=10.0, conditions={"T": 308.15})
+    )
     with pytest.raises(WiringError, match=message):
         plant.connect("sludge", "next", translator=built)
 
