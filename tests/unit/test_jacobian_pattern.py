@@ -7,6 +7,7 @@ for these functions it must equal the hand pattern exactly (it must not be
 needlessly coarse).
 """
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -241,6 +242,32 @@ def test_a_constant_operation_that_cannot_run_eagerly_stays_unknown():
     res = jacobian_pattern(lambda x: opaque.bind(jnp.zeros(4)) * x, X4)
     np.testing.assert_array_equal(res.pattern, np.eye(4, dtype=bool))
     assert res.fallbacks == frozenset(), "a constant reads no input: nothing to report"
+
+
+def test_a_guard_that_is_not_tripped_does_not_raise():
+    """The trace takes both sides of the guard's branch; the raising side has only
+    constants, and evaluating those ran the error."""
+    def guarded(x):
+        x = eqx.error_if(x, jnp.any(x < -1e3), "below the guard")
+        return jnp.stack([x[0] * x[1], 0.9 * x[2]])
+
+    _expect(guarded, jnp.ones(3), [[0, 1], [2]])
+
+
+def test_a_host_function_is_not_run_by_the_trace():
+    calls = []
+
+    def lookup(v):
+        calls.append(v)
+        return np.asarray(v) * 2.0
+
+    def fn(x):
+        table = jax.pure_callback(lookup, jax.ShapeDtypeStruct((), x.dtype), jnp.asarray(3.0))
+        jax.debug.callback(lookup, jnp.asarray(1.0))
+        return x * table
+
+    assert np.array_equal(jacobian_pattern(fn, jnp.ones(2)).pattern, np.eye(2, dtype=bool))
+    assert not calls
 
 
 def test_a_jitted_inner_function_is_traced_through():
