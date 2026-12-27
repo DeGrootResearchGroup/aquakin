@@ -87,6 +87,7 @@ NO_FIGURE = {
     "test_bm3_biofilm_benchmark": _BENCHMARK,
     "test_bsm1_closed_loop": _BENCHMARK,
     "test_bsm1_dry_weather": _BENCHMARK,
+    "test_bsm1_weather": _BENCHMARK,
     "test_bsm2_digester_unit": _BENCHMARK,
     "test_bsm2_steadystate": _BENCHMARK,
     "test_plantwide_bio_p_a2o": _PLANTWIDE,
