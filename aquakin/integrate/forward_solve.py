@@ -132,7 +132,7 @@ import jax
 import jax.numpy as jnp
 import jax.scipy.linalg as jsla
 
-from aquakin.integrate._solver import SolveStatus, recorded_step, sample_times
+from aquakin.integrate._solver import SolveStatus, StepTimes, recorded_step, sample_times
 from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 
 # --- Kvaerno3 tableau (Kvaerno 2004; coefficients as in diffrax) -------------
@@ -644,12 +644,17 @@ def _to_boundary(t, t1, step_ts):
     """
     if step_ts is None:
         return t1 - t
+    if isinstance(step_ts, StepTimes):
+        slack = _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t))
+        t1, step_ts = jnp.minimum(t1, step_ts.next_repeat(t, slack)), step_ts.ts
+        if step_ts.shape[0] == 0:
+            return t1 - t
     i = jnp.searchsorted(step_ts, t + _SAVE_TIME_RTOL * jnp.maximum(1.0, jnp.abs(t)), side="right")
     upcoming = jnp.where(i < step_ts.shape[0], step_ts[jnp.minimum(i, step_ts.shape[0] - 1)], t1)
     return jnp.minimum(upcoming, t1) - t
 
 
-def _finish(zs, sidx, stats, last, max_steps):
+def _finish(zs, sidx, stats, last, max_steps, switches):
     """What :func:`_integrate` returns: the saved rows, the counts and the status.
 
     A loop that exits before filling every save row (step budget used up, or the
@@ -673,7 +678,7 @@ def _finish(zs, sidx, stats, last, max_steps):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
-    return jax.tree.map(mark, zs), stats, SolveStatus(result, last, stops_on_collapse=True)
+    return jax.tree.map(mark, zs), stats, SolveStatus(result, last, True, switches)
 
 
 def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, slope0=None):
@@ -817,7 +822,8 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
         recorded_step(t0, jnp.minimum(h0, t1 - t0), z0),
     )
     *_, sidx, zs, _, _, _, stats, last = jax.lax.while_loop(cond, body, init)
-    return _finish(zs, sidx, stats, last, max_steps)
+    switches = step_ts.passed(t0, last.t) if isinstance(step_ts, StepTimes) else None
+    return _finish(zs, sidx, stats, last, max_steps, switches)
 
 
 def _solve_state(rhs, jac, y0, args, span, t_eval, tol, control):
