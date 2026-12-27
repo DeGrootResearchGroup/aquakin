@@ -126,3 +126,10 @@ def test_a_deque_is_copied_with_its_length_limit_and_what_it_holds():
     value[0].append(3.0)
     assert list(out) == [[1.0], [2.0]]
     assert out.maxlen == 2
+
+
+def test_a_set_is_copied():
+    value = {"SNH"}
+    out = detach(value)
+    value.add("SNO")
+    assert out == {"SNH"}
