@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 7371046a on 27 December: 383 fragments, about
+Drafted 2026-12-26 and brought up to `main` the merge of #2213 on 27 December: 390 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 7371046a
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after #2213
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -43,6 +43,8 @@ ion pairing, and adding or removing species and reactions in the editor.
 - Standard errors of a fit with an estimated noise were too small ([#1886](https://github.com/DeGrootResearchGroup/aquakin/issues/1886)).
 - A solve could step over whole on/off pulses in a quiet run, such as intermittent
   aeration ([#2087](https://github.com/DeGrootResearchGroup/aquakin/issues/2087), [#1466](https://github.com/DeGrootResearchGroup/aquakin/issues/1466)).
+- An effluent limit on a maximum or a percentile judged an SBR or a bypass while it was not
+  discharging ([#2083](https://github.com/DeGrootResearchGroup/aquakin/issues/2083)), and one with a period could lose samples ([#2000](https://github.com/DeGrootResearchGroup/aquakin/issues/2000)).
 
 *What now refuses or warns.*
 
@@ -91,6 +93,9 @@ steps. The main causes, and what to do:
 - **Load limits and evaluations of a plant whose clock is not days**: loads are now per
   day. Rewrite a load limit you wrote per hour, and rerun saved evaluations: they open
   as up to date, with the old verdict.
+- **Verdicts of effluent limits** with a `period`, or on a maximum, a percentile or a time
+  above, can change, most of all for an SBR or a bypass. Run such an evaluation again: a saved
+  one keeps the verdicts it wrote.
 - **Profiles of a quantity that has a prior** left that prior out. Run them again; a
   study is not marked out of date for it.
 - **`predictive_band(t_eval)`** now reads the times in the fit's own `time_unit`. Remove
@@ -271,6 +276,8 @@ steps. The main causes, and what to do:
 - `Plant.evaluate`, load limits, studies and saved statistics give every load per day,
   whatever the plant's clock. The load of a sum of species, or of a species per litre,
   is converted and has its unit. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
+- A limit on a stream that discharged nothing is neither met nor exceeded: `passed` is
+  `None`, `LimitResult.discharged` is `False`, and a study writes `no discharge`. ([#2083](https://github.com/DeGrootResearchGroup/aquakin/issues/2083))
 - Setting the controller that a plant makes from its units
   (`plant.units["tank_aeration"].setpoint = 1.0`), which worked in 0.6.0, is refused at the
   next solve or save, with the place to make the change. So is an edit of an
@@ -524,6 +531,13 @@ steps. The main causes, and what to do:
 - `evaluate_bsm2` with a named `effluent_port` scores that stream alone; it added the
   bypassed sewage's BOD. `storage_report` gives an SBR's shortfall however often the
   solution was saved. ([#2014](https://github.com/DeGrootResearchGroup/aquakin/issues/2014))
+- Effluent limits: a limit with a `period` averages each whole period, edges included (a met
+  limit could read as exceeded). A maximum, a percentile or a time above a value judges only
+  what the stream discharges: an SBR's maximum TSS read its mixed liquor, and a bypass over
+  its limit could read as met. ([#2000](https://github.com/DeGrootResearchGroup/aquakin/issues/2000), [#2083](https://github.com/DeGrootResearchGroup/aquakin/issues/2083))
+- The sludge age no longer counts a bypass's untreated solids as sludge lost (far too short
+  on BSM2 with its bypass open), nor a thickener on the wasted sludge, and is right for
+  parallel trains. BSM1's and BSM2's do not change. ([#2001](https://github.com/DeGrootResearchGroup/aquakin/issues/2001), [#2014](https://github.com/DeGrootResearchGroup/aquakin/issues/2014))
 - `sludge_metrics` and `evaluate` read each reactor and stream with its own model, and
   `mass_balance` counts the oxygen supplied in the unit the model declares. A mixed
   plant's sludge age or F:M could be 1000 times off. ([#1915](https://github.com/DeGrootResearchGroup/aquakin/issues/1915))
@@ -635,7 +649,8 @@ steps. The main causes, and what to do:
 - `sample_posterior` samples a rate that the fit left on its bound. ([#2071](https://github.com/DeGrootResearchGroup/aquakin/issues/2071))
 - `optimize_experiment` and `optimize_discrimination` find better designs, and no longer
   stop with an error or, depending on the computer, at a poor design. Designs can differ
-  from earlier ones, and a search can take up to about 2.5 times as long. ([#2096](https://github.com/DeGrootResearchGroup/aquakin/issues/2096), [#2134](https://github.com/DeGrootResearchGroup/aquakin/issues/2134), [#2142](https://github.com/DeGrootResearchGroup/aquakin/issues/2142), [#2177](https://github.com/DeGrootResearchGroup/aquakin/issues/2177))
+  from earlier ones, and a search usually takes up to about 2.5 times as long,
+  and more where it used to stop almost at once. `n_iter` counts every search. ([#2096](https://github.com/DeGrootResearchGroup/aquakin/issues/2096), [#2134](https://github.com/DeGrootResearchGroup/aquakin/issues/2134), [#2142](https://github.com/DeGrootResearchGroup/aquakin/issues/2142), [#2177](https://github.com/DeGrootResearchGroup/aquakin/issues/2177), [#2187](https://github.com/DeGrootResearchGroup/aquakin/issues/2187))
 - `design_from_candidates` without a `base` no longer picks a design by the units of the
   parameters. It could return one with a third or less of the best one's efficiency.
   ([#2081](https://github.com/DeGrootResearchGroup/aquakin/issues/2081))
@@ -735,16 +750,17 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 7371046a, or still to merge, and so not in it yet. Take each entry from the
+Merged after #2213, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue in the night of 27 December: #2210, #2196, #2214. Then #2211.
+- In the queue in the night of 27 December: #2214 (#2158, #2064). Then #2211.
 - Being tested: #2211 (#2062).
 - Agreed by the owner on 27 December, late: #2218 refuses a negative concentration in a
   feed (one below zero by more than 1% of the column's peak; #2035); #2219's three tests
   for JAX 0.12.2 (no entry); #2098's warning, if cleared.
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
+- AK's prices, #2222 (#2160).
 - After #1966: #1980 and #2200.
 
 Sentences in the section above that these make untrue; change them when they merge:
