@@ -718,7 +718,7 @@ Merged after 7f04cbf1, or still to merge, and so not in it yet. Take each entry 
 fragment that is in `main`:
 
 - In the queue on 27 December: #2199. Waiting for a click: #2210, #2212 (the Upgrading page).
-- Being tested: #1964, #2185 (#2095, #2084), SS's pull request (#2158, #2064), #2196, #2210,
+- Being tested: #1964, #2185 (#2095, #2084), #2214 (#2158, #2064), #2196, #2210,
   #2211 (#2062, #2077), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
