@@ -1141,10 +1141,10 @@ def _money_and_carbon(run: _Run, settings: EvaluationSettings) -> None:
     if settings.grid_factor is not None:
         # The energy was reported, so this run has every unit's state.
         n2o, reason = _direct_n2o(cast(_SolvedRun, run))
-        ev.carbon = carbon_footprint(
-            ev.energy["total"],
-            grid_factor=settings.grid_factor,
-            n2o_emission=n2o,
+        ev.carbon = replace(
+            carbon_footprint(
+                ev.energy["total"], grid_factor=settings.grid_factor, n2o_emission=n2o
+            ),
             n2o_reason=reason,
         )
     if settings.cost_factors is not None:
