@@ -139,9 +139,8 @@ Differentiating *through* a stiff solve with ordinary AD goes non-finite
 above a step-size threshold, and the usual workaround, a global `dtmax` cap,
 forces tiny steps over the whole solve. `solve_sensitivity` avoids both: it
 integrates the sensitivity `S = dC/dθ` alongside the state and lets the
-adaptive step controller bound the error of the sensitivity too, so the step
-shrinks only where the sensitivity needs it and the result is exact with no
-cap.
+adaptive step controller bound its error too, so the step shrinks only where the
+sensitivity needs it, and the result is right with no cap.
 
 ```python
 uv = aquakin.load_model("uv_h2o2")
@@ -171,30 +170,25 @@ res.dC_dparam("target", "H2O2_photolysis.k_photo").shape   # (6,)
 returns `(ts, ys, S)` with `S` of shape `(n_t, n_states, k)` for the `k`
 parameters named in `wrt`. `wrt_initial=["tank3.XB_A", ...]` adds a column
 `dy/dy0` for each initial state named, after the parameters'. Repeated calls
-reuse one compiled solve.
-`time_unit=` gives `t_span` / `t_eval` in another unit, as for `plant.solve`.
-Its tolerances and step settings are one
+reuse one compiled solve. `time_unit=` gives `t_span` / `t_eval` in another unit,
+as for `plant.solve`. Its tolerances and step settings are one
 `settings=aquakin.plant.PlantSensitivitySettings(...)`, which also holds:
 
 - `sens_error_control=False` chooses the steps on the state's error alone. The
-  sensitivity is still solved at every step, but its error is no longer
-  bounded: use it for a screening run, or one that would otherwise be very
-  long.
+  sensitivity is still solved at every step, but its error is no longer bounded:
+  use it for a screening run, or one that would otherwise be very long.
 - `param_scale=` gives the typical size of each `wrt` parameter, one value or one
-  per parameter. The absolute tolerance on a sensitivity is the state's divided
-  by it. The default is the parameter's value, or 1 in its own unit for a
-  parameter that is exactly 0. Give it for one that is close to 0 only because it
-  is nearly switched off: its sensitivity can otherwise be far off without a
-  warning. A reactor takes it as
-  `options=aquakin.SensitivityConfig(param_scale=...)`.
+  per parameter: a sensitivity's absolute tolerance is the state's divided by it.
+  The default is the parameter's value, or 1 if that is exactly 0. Give it for one
+  close to 0 only because it is nearly switched off, whose sensitivity can otherwise
+  be far off without a warning. A reactor takes it in its `SensitivityConfig`.
 - `corrector="simultaneous"` (instead of the default `"staggered"`) solves the
   state and sensitivity together in a form you can differentiate again. It is
   much slower, and `sens_error_control=False` needs the default corrector.
 
-`return_stats=True` also returns the step counts of the solve.
-
-For a scalar loss of many parameters, as in calibration, reverse mode is
-cheaper; `plant.solve` uses its cap-free adjoint for that automatically.
+`return_stats=True` also returns the step counts of the solve. For a scalar loss of
+many parameters, as in calibration, reverse mode is cheaper; `plant.solve` uses its
+cap-free adjoint for that automatically.
 
 ### Derivatives across a sharp kink
 
