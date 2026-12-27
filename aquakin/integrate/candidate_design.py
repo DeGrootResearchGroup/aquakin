@@ -48,11 +48,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aquakin.integrate._linalg import _NULL_RTOL
 from aquakin.integrate.experiment_design import (
     _LARGER_IS_BETTER,
     _check_criterion,
     _criterion,
     _subset_indices,
+    _subset_information,
 )
 from aquakin.integrate.fisher import FisherInformation
 
@@ -677,37 +679,37 @@ def _enumerate(ctx, limit):
 
 def _value_and_grad(w, F, B0, criterion, sub, nui):
     """The relaxed objective (signed so larger is better, averaged over draws)
-    and its gradient in the weights; ``-inf`` where the matrix is singular."""
-    M = B0 + np.einsum("c,dcij->dij", w, F)
-    try:
+    and its gradient in the weights; ``-inf`` where the matrix is singular.
+
+    With ``S`` the information on the scored quantities and ``x`` what the others
+    take (:func:`_subset_information`), ``dS = Z^T dM Z`` for ``Z`` the identity on
+    the scored rows and ``-x`` on the others. So the gradient of ``log det S`` is
+    ``Z S^{-1} Z^T`` and that of ``-trace S^{-1}`` is ``Z S^{-2} Z^T``."""
+    p = F.shape[-1]
+    sub = np.arange(p) if sub is None else np.asarray(sub)
+    nui = np.arange(0) if nui is None else np.asarray(nui)
+    f, grad = 0.0, np.zeros(F.shape[1])
+    for M, F_d in zip(B0 + np.einsum("c,dcij->dij", w, F), F, strict=True):
+        if not np.isfinite(M).all():
+            return -np.inf, None
+        whole = np.linalg.eigvalsh(M)
+        if whole[0] < -_NULL_RTOL * whole[-1]:  # indefinite, so not an information matrix
+            return -np.inf, None
+        S, x = _subset_information(M, sub, nui, _NULL_RTOL, xp=np)
+        if not np.linalg.eigvalsh(S)[0] > 0.0:
+            return -np.inf, None
+        G = np.linalg.inv(S)
+        Z = np.zeros((p, len(sub)))
+        Z[sub], Z[nui] = np.eye(len(sub)), -x
         if criterion == "D":
-            sgn, ld = np.linalg.slogdet(M)
-            G = np.linalg.inv(M)
-            if sub is not None and len(nui):
-                nn = np.ix_(nui, nui)
-                sgn_n, ld_n = np.linalg.slogdet(M[:, nui][:, :, nui])
-                if np.any(sgn_n <= 0):
-                    return -np.inf, None
-                ld = ld - ld_n
-                G[(slice(None),) + nn] -= np.linalg.inv(M[:, nui][:, :, nui])
-            if np.any(sgn <= 0):
-                return -np.inf, None
-            f = float(np.mean(ld))
-            W = G
+            f += np.linalg.slogdet(S)[1]
         else:
-            G = np.linalg.inv(M)
-            if np.any(np.linalg.eigvalsh(M)[:, 0] <= 0):
-                return -np.inf, None
-            s = np.arange(M.shape[-1]) if sub is None else np.asarray(sub)
-            Gs = G[:, :, s]
-            f = -float(np.mean(np.trace(G[:, s][:, :, s], axis1=-2, axis2=-1)))
-            W = Gs @ np.swapaxes(Gs, -1, -2)
-    except np.linalg.LinAlgError:
-        return -np.inf, None
+            f -= np.trace(G)
+            G = G @ G
+        grad += np.einsum("ij,cij->c", Z @ G @ Z.T, F_d)
     if not np.isfinite(f):
         return -np.inf, None
-    grad = np.einsum("dij,dcij->c", W, F) / F.shape[0]
-    return f, grad
+    return float(f) / len(F), grad / len(F)
 
 
 def _project(v, cost, budget, lower, upper):

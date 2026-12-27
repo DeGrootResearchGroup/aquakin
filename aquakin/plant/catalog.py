@@ -67,7 +67,7 @@ from aquakin.plant.takacs import TakacsClarifier
 from aquakin.plant.time_record import record_bytes
 from aquakin.plant.units import Unit, UnitGroup
 from aquakin.schema.loader import shipped_model_names, shipped_model_text
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import load_yaml, read_yaml_text
 
 __all__ = [
     "CATEGORIES",
@@ -423,6 +423,7 @@ class UnitKind:
             "settings": [s.to_json() for s in self.settings],
             "ports": [r.to_json() for r in self.ports],
             "exactly_one_of": [list(g) for g in self.exactly_one_of],
+            "spec_required": [list(g) for g in self.spec_required],
         }
 
 
@@ -1447,7 +1448,7 @@ def load_model_file(path) -> Any:
     p = Path(path).resolve()
     # Keyed by the content with the extends chain resolved, so an edit to a base
     # file is seen too.
-    key = (str(p), model_fingerprint(p.read_text(encoding="utf-8"), str(p), p.parent))
+    key = (str(p), model_fingerprint(read_yaml_text(p), str(p), p.parent))
     if key not in _FILE_MODELS:
         _FILE_MODELS[key] = load_model_from_file(p)
     return _FILE_MODELS[key]

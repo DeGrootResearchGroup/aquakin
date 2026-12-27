@@ -1065,7 +1065,8 @@ def _warn_composition_units(
                     f"species '{sp.name}' (in {sp.units!r}) gives its {quantity} content as "
                     f"{content!r}, {issue}; it is read as written. A content is the grams of "
                     f"{quantity} per gram (or mole) of the species' measure: declare the units "
-                    f"of the parameters in it so it can be converted.",
+                    f"of the parameters in it so it can be converted, a molar mass as a parameter "
+                    f"in g/mol (M * i) included.",
                     ModelFileWarning,
                     stacklevel=2,
                 )

@@ -315,8 +315,11 @@ def _profile_view(results: dict, summary: dict, lines: list, tables: list) -> No
         "below the grid" if low is None else fmt(low),
         "above the grid" if high is None else fmt(high),
     )
+    level = summary.get("level")
+    if level is None:  # an older result, which kept its threshold alone
+        level = math.erf(math.sqrt(max(summary.get("delta", 1.92), 0.0)))
     lines.append(
-        f"Best of the grid: {parameter} = {fmt(summary.get('mle'))}. 95 % interval: "
+        f"Best of the grid: {parameter} = {fmt(summary.get('mle'))}. {100 * level:.3g} % interval: "
         f"{bounds[0]} to {bounds[1]} (where the curve stays under the threshold)."
     )
     if isinstance(parameter, str) and parameter in table:
@@ -530,6 +533,25 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
     )
     if comparison:
         tables.append(_comparison_table(comparison, results.get("units") or {}))
+
+
+def unmet_limits(results: dict) -> str:
+    """Names the scenarios that failed a limit, whose columns a wide table may
+    hold out of sight.
+
+    Parameters
+    ----------
+    results : dict
+        As :func:`analysis_view` takes them.
+
+    Returns
+    -------
+    str
+        A sentence; empty when no scenario failed one, or for another kind.
+    """
+    comparison = results.get("comparison") or {}
+    failed = [name for name, row in comparison.items() if row.get("compliant") == "false"]
+    return f"A limit was not met by: {', '.join(failed)}." if failed else ""
 
 
 def _comparison_table(comparison: dict, units: dict) -> dict:

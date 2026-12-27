@@ -893,6 +893,58 @@ def test_a_species_removed_from_a_shipped_model_takes_its_unused_expression(bsm1
     assert {r["action"] for r in saved["references"]} == {"drop"}
 
 
+#: XP out of asm1, what it held in decay left in XI.
+NO_XP = {"remove": {"species": ["XP"]},
+         "reactions": {r: {"stoichiometry": {"XI": "f_P"}}
+                       for r in ("decay_heterotrophs", "decay_autotrophs")}}
+
+
+def _saved_twice(path, first, second):
+    """``(file, model)`` of asm1 with the edits of two saves, one after the other."""
+    saved = save_model_edits(load_spec_file(path), path, model="asm1", edits=first, name="mine")
+    save_model_edits(saved["spec"], path, model="mine", edits=second)
+    return (yaml.safe_load(Path(saved["model_file"]).read_text()),
+            aquakin.load_model_from_file(saved["model_file"]))
+
+
+def _coefficients(model, species):
+    """The reactions that change ``species``, each with its coefficient."""
+    column = np.asarray(model.compute_stoich(model.default_parameters()))[:, model.species_index[species]]
+    return {r: float(c) for r, c in zip(model.reaction_names, column, strict=True) if c != 0.0}
+
+
+def test_a_species_added_back_has_only_the_coefficients_it_is_given(bsm1_project):
+    """The base's own for that name were removed with it: asm1's f_P in both
+    decay reactions made 1.08 g COD of each g decayed."""
+    again = {"new": True, "units": "g_COD/m3", "phase": "particulate",
+             "default_concentration": "0", "composition": {"COD": "1"}}
+    data, model = _saved_twice(bsm1_project, NO_XP, {"species": {"XP": again}})
+    assert _coefficients(model, "XP") == {}
+    assert data["remove"]["species"] == ["XP"]
+    assert {r["name"]: r["stoichiometry"] for r in data["reactions"]} == {
+        r: {"XI": "f_P", "XP": None} for r in ("decay_heterotrophs", "decay_autotrophs")}
+
+
+def test_a_species_added_back_keeps_a_coefficient_typed_for_it(bsm1_project):
+    """In another unit than the base's, whose coefficients would be far off."""
+    base = aquakin.load_model("asm1")
+    assert len(_coefficients(base, "SALK")) > 2
+    again = {"new": True, "units": "g/m3", "phase": "soluble", "default_concentration": "350",
+             "composition": {}}
+    given = {"ammonification": {"stoichiometry": {"SALK": "3.57"}}}
+    _, model = _saved_twice(
+        bsm1_project, {"remove": {"species": ["SALK"]}},
+        {"species": {"SALK": again}, "reactions": given})
+    assert _coefficients(model, "SALK") == {"ammonification": 3.57}
+    # Taken out once more, none of its coefficients is left in the file.
+    file = bsm1_project.parent / "models" / "mine.yaml"
+    save_model_edits(load_spec_file(bsm1_project), bsm1_project, model="mine",
+                     edits={"remove": {"species": ["SALK"]}})
+    data = yaml.safe_load(file.read_text())
+    assert "reactions" not in data and data["remove"] == {"species": ["SALK"]}
+    assert "SALK" not in aquakin.load_model_from_file(file).species
+
+
 def test_a_plain_project_file_drops_a_removed_species_and_its_coefficients(decay_project):
     model_file = decay_project.parent / "models" / "simple_decay.yaml"
     """Its own entries go, with its named expressions that only the removed
