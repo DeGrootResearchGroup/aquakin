@@ -89,8 +89,8 @@ def compile_plant(self: Plant) -> CompiledPlant:
 
     An edit is seen in a setting assigned anew, and in one changed in place that is
     a list, dict, set, array, mutable dataclass or object with plain attributes. It
-    is not seen inside a model, a function, a frozen dataclass or an object with
-    ``__slots__``: assign a new one instead.
+    is not seen inside a model, a function, a frozen dataclass, an object with
+    ``__slots__`` or a read-only array: assign a new one instead.
 
     ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
     own compiled programs.
