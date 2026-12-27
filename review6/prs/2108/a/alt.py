@@ -1,0 +1,1 @@
+"""AD's plan: |y| (1 where exactly 0) on every other stage, |y|+1 on the others. Imitated by choosing by the last random bit of the stage: which steps are repaired, and is the gradient right? Trace M ~ 1e-10 (late uptake) and a near-zero S; the missed column has a colour of its own."""
