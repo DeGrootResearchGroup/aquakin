@@ -647,7 +647,7 @@ merges. Those in 0.6.0 too say so, or are the first six.
     volume, 90% by default) and falls again later. The slower the feed falls, the
     larger the error: -0.053 where -0.146 is right with a 5% swing in the feed, and
     the wrong sign with 20% (+0.012 where -0.014 is right). A fast fall is wrong too: by
-    42% with a 90% swing (XX).
+    42% with a 90% swing, or in sign. Only a feed that drops in one step is safe.
   - Do: take central differences for those derivatives, with a tight `rtol` (1e-10), or
     a tank large enough that it does not fill.
 - **#2141 and #2074, gradients can be wrong where something in a plant switches.** In
