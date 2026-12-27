@@ -38,7 +38,7 @@ from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.species_hints import oxygen_hint
 from aquakin.plant.state_layout import StateLayout, species_block
-from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.streams import Stream, feed_dilution, mixed_scalars
 from aquakin.plant.units import ControlLoop, DeclaredStateUnit, PILoopSettings, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -1330,17 +1330,9 @@ class CSTRUnit(
         params: jnp.ndarray,
         signals: dict | None = None,
     ) -> jnp.ndarray:
-        # Mix inflows (Q-weighted).
-        Q_total = jnp.zeros(())
-        mass_total = jnp.zeros((self.model.n_species,))
-        for name in self.input_port_names:
-            s = inputs[name]
-            Q_total = Q_total + s.Q
-            mass_total = mass_total + s.Q * s.C
-        C_in = mass_total / (Q_total + 1e-12)
-
-        # Convection.
-        convection = (Q_total / self._size("volume", params)) * (C_in - state)
+        convection = feed_dilution(
+            inputs, self.input_port_names, state, self._size("volume", params)
+        )
 
         # Chemistry at the operating temperature (the plant-supplied lagged tank
         # temperature, else the flow-weighted inlet, else the static condition),

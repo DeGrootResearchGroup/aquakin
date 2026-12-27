@@ -37,7 +37,7 @@ from aquakin.plant.cstr import Aeration, AerationUnit
 from aquakin.plant.derived import derived
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.streams import Stream, at_least, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -266,9 +266,9 @@ class MBRUnit(
         The two outflows sum to ``q_in``: a feed below ``waste_flow`` is all
         wasted (the waste pump cannot draw more than arrives at constant
         volume) and the permeate stops."""
-        q_waste = jnp.minimum(self._setting("waste_flow", params), q_in)
-        q_perm = q_in - q_waste
-        return q_perm, q_waste
+        waste_flow = self._setting("waste_flow", params)
+        q_perm = at_least(q_in - waste_flow, 0.0)
+        return q_perm, q_in - q_perm
 
     def _permeate_multiplier(self, params) -> jnp.ndarray:
         """Per species, the fraction the permeate carries: 1 for a soluble,

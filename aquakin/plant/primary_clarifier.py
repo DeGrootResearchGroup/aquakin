@@ -49,7 +49,7 @@ from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.species_hints import settling_hint
 from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import Stream, feed_dilution, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit
 from aquakin.utils.units import conversion_factor
 
@@ -280,9 +280,10 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
     ) -> jnp.ndarray:
         # Well-mixed holding tank: convection only (no reaction).
         n = self.model.n_species
-        Q_total, C_in = mixed_feed(inputs, self.input_port_names)
-        dC = (Q_total / self._size("volume", params)) * (C_in - state[:n])
+        volume = self._size("volume", params)
+        dC = feed_dilution(inputs, self.input_port_names, state[:n], volume)
         if not self._filtered:
             return dC
+        Q_total = total_flow(inputs[name].Q for name in self.input_port_names)
         dQ_f = (Q_total - state[n]) / self.t_m
         return jnp.concatenate([dC, jnp.reshape(dQ_f, (1,))])

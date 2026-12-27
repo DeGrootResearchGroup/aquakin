@@ -73,7 +73,7 @@ from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.storage import STORAGE_BAND, limited_release
-from aquakin.plant.streams import Stream, mixed_scalars
+from aquakin.plant.streams import Stream, at_least, mixed_scalars
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit, context_state
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -788,7 +788,7 @@ class SBRUnit(
         band = STORAGE_BAND * capacity
         draw = limited_release(V_s, band, band, demand, inflow)
         full = jnp.clip((V_s - (capacity - band)) / band, 0.0, 1.0)
-        overflow = full * jnp.maximum(inflow - draw, 0.0)
+        overflow = full * at_least(inflow - draw, 0.0)
         return {"draw": draw, "overflow": overflow, "shortfall": demand - draw}
 
     def _tank_feed(self, t, state: jnp.ndarray, inlet: Stream, params):

@@ -63,7 +63,7 @@ from aquakin.plant.cstr import (
 from aquakin.plant.derived import derived, settings
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
-from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
+from aquakin.plant.streams import Stream, feed_dilution, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit, StateOutletsUnit
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -905,9 +905,9 @@ class IFASUnit(
         dydt, dz, area_per_volume = self._compartment_rates(t, y, thickness, conditions, params)
 
         # Bulk convection (plant inflow) + bulk aeration, added to the bulk row.
-        Q_total, C_in = mixed_feed(inputs, self.input_port_names)
         bulk = y[0]
-        convection = (Q_total / self._size("volume", params)) * (C_in - bulk)
+        volume = self._size("volume", params)
+        convection = feed_dilution(inputs, self.input_port_names, bulk, volume)
         aeration = self.aeration_term(bulk, inputs, params, signals)
         dydt = dydt.at[0].add(convection + aeration)
 

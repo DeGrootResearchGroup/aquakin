@@ -87,7 +87,7 @@ def limited_release(level, cut_out, band, demand, supply):
         The release (m³ per time).
     """
     pumping = jnp.clip((level - cut_out) / band, 0.0, 1.0)
-    return pumping * demand + (1.0 - pumping) * jnp.minimum(demand, supply)
+    return pumping * demand + (1.0 - pumping) * jnp.where(supply < demand, supply, demand)
 
 
 @dataclass
