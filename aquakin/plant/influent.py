@@ -1557,10 +1557,11 @@ class InfluentExpression:
     T: str | float | None = None
     units: dict[str, str] | None = None
     time_unit: str | None = None
-    constants: dict[str, float] | None = None
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
+    # Last, so that a call by position written before it existed means the same.
+    constants: dict[str, float] | None = None
     # As on InfluentSeries: the measurements its composition was characterized from.
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
     # As on InfluentSeries: the time_unit a spec's entry declared.
@@ -1766,6 +1767,21 @@ class InfluentExpression:
             The switch times, unsorted, shape ``(n,)``.
         """
         return jnp.concatenate([fn.switch_times(values) for fn in self._expressions])
+
+    def repeating_switches(self, values: Mapping[str, ArrayLike] | None = None) -> jnp.ndarray:
+        """The feed's switches that repeat
+        (:meth:`~aquakin.core.time_expr.TimeExpression.repeating_switches`), as
+        :meth:`switch_times` searches and reads them: rows of a time and a
+        period, shape ``(n, 2)``."""
+        return jnp.concatenate([fn.repeating_switches(values) for fn in self._expressions])
+
+    def unlocated_switches(self) -> list[str]:
+        """The feed's expressions that switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        assert self.composition is not None, "__post_init__ makes it a dict"
+        written = [self.Q, *([] if self.T is None else [self.T]), *self.composition.values()]
+        pairs = zip(written, self._expressions, strict=True)
+        return [str(text) for text, fn in pairs if fn.unlocated_switches]
 
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
 from aquakin_ui.icons import SVG, category_colour, icon_name
+from aquakin_ui.kept_names import show_kept_names
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -79,6 +80,7 @@ def follow_model(self: Editor, uid: str, before: str | None) -> None:
     if settings != u.settings:
         self.doc.apply(uid, settings, u.label)
         self.publish()
+    show_kept_names(self, before, model, [uid])
 
 
 def resend_rows(self: Editor, rows: list[dict]) -> None:
@@ -165,6 +167,7 @@ def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = Non
     self.publish()
     count = f"{len(moved)} unit" + ("" if len(moved) == 1 else "s")
     self.say(f"{count} moved from {old} to {new}: Undo brings them back", error=False)
+    show_kept_names(self, old, new, moved)
 
 
 def refresh_selection(self: Editor) -> None:

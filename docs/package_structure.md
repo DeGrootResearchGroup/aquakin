@@ -326,6 +326,8 @@ aquakin/
 │   │   │                            #   conservation audits (the worker and the MCP)
 │   │   ├── unit_sweep.py            # unit_sweep: every unit's inputs, signals and outputs at
 │   │   │                            #   one instant (the RHS and the mass balance read it)
+│   │   ├── unlocated_switches.py    # the one warning of the plant's expressions of time
+│   │   │                            #   whose switches a solve cannot find (Plant.check lists it)
 │   │   ├── boundary_flux.py         # BoundaryTerms: the mass balance's flux terms at an
 │   │   │                            #   instant, from one unit_sweep; the integrand,
 │   │   │                            #   FluxLayout and BoundaryFlux of solve(balance=True)
@@ -352,6 +354,7 @@ aquakin/
 │   │   │                            #   unit_volume (the one reader outside a unit)
 │   │   ├── unit_group.py            # UnitGroup on a plant: adds its members, resolves its
 │   │   │                            #   endpoints, writes it back as one spec unit
+│   │   ├── kept_species.py          # species names two models share for different things
 │   │   ├── wiring.py                # each input port fed once, each outlet consumed once
 │   │   │                            #   (taps excepted), no port named twice
 │   │   ├── activated_sludge.py      # ActivatedSludgeTank / TankZone: a zoned basin built
@@ -508,6 +511,7 @@ aquakin/
 │   │                                   #   the unit form, wiring of the modules below
 │   ├── page.py / study_page.py         # the trame / Vuetify page; the Studies tab + dialogs
 │   ├── repeated.py                     # lists of records edited on the page (study dialog, unit form)
+│   ├── kept_names.py                   # the names a change of model keeps for something else
 │   ├── checks.py                       # aquakin's background checks of units and plant
 │   ├── spec_view.py                    # the Spec tab: the worker's text of the spec
 │   ├── files.py                        # open / save the spec, unsaved-edit questions

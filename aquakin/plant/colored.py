@@ -54,7 +54,7 @@ from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import NEWTON_TOL_FACTOR, build_implicit_solver, default_atol
 from aquakin.integrate.pattern_miss import PatternedJacobian
 from aquakin.plant.coupling import CouplingAware
-from aquakin.plant.input_times import input_sample_times, switch_times
+from aquakin.plant.input_times import input_sample_times, repeating_switches, switch_times
 from aquakin.plant.signal_bus import signals_published, signals_required
 from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, unit_model
 from aquakin.plant.wiring_pattern import wiring_pattern
@@ -228,10 +228,14 @@ def _times_inputs_change(
 ) -> list[float]:
     """Up to ``count`` times after ``t0`` between which the plant's inputs change:
     points inside the intervals of its records' samples and its schedules'
-    switches, and one after the last."""
+    switches (the next two of one that repeats), and one after the last."""
     records = input_sample_times(plant)
     parts = [] if records is None else [records]
     parts += switch_times(plant, params)
+    for rows in repeating_switches(plant, params):
+        at, period = np.asarray(rows)[np.isfinite(rows).all(axis=1)].T
+        following = at + (np.floor((t0 - at) / period) + 1.0) * period
+        parts += [following, following + period]
     if not parts:
         return []
     marks = np.unique(np.concatenate([np.asarray(p, dtype=float) for p in parts]))
