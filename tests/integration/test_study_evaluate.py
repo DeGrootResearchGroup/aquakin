@@ -541,3 +541,5 @@ def test_a_saved_simulations_streams_are_in_its_time_unit(project, states):
         stream = saved.streams["effluent"]
     assert stream.time_unit == "h"
     np.testing.assert_allclose(np.asarray(stream.t), np.arange(7.0), rtol=1e-12)
+    # The flow stays per the plant's day, which an exported file must say.
+    assert stream.to_csv().startswith("t [h],Q [m3/d],")

@@ -181,8 +181,8 @@ REACTOR_KIND_FIELDS = {
 }
 
 
-#: What a study file written before ``use_priors`` defaulted to ``False``
-#: meant when it left the key out.
+#: What leaving ``use_priors`` out of a study file meant before it defaulted to
+#: ``False``: still so for a study run then (``study._unstated_use_priors``).
 LEGACY_USE_PRIORS = True
 
 

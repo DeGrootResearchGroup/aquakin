@@ -586,3 +586,54 @@ def test_a_model_is_parsed_once_and_fingerprinted_from_that_parse(tmp_path, monk
     assert len(calls) == 1
     shipped = (Path(loader.__file__).parents[1] / "models" / "asm1.yaml").read_text()
     assert asm1._aquakin_source == ("shipped", "asm1", loader.model_fingerprint(shipped, "asm1"), ())
+
+
+@pytest.mark.parametrize(
+    ("in_file", "override", "mismatch"),
+    [("davies", None, False), ("davies", "none", True), ("none", None, True), ("none", "davies", False)],
+)
+def test_an_activity_override_is_checked_against_the_precipitation_block(
+    tmp_path, in_file, override, mismatch
+):
+    """The warning that ``speciation:`` and ``precipitation:`` use different
+    activity models is about the ones in use: an override can make them differ,
+    or agree."""
+    import warnings
+
+    from aquakin import load_model_from_file
+
+    path = tmp_path / "struvite.yaml"
+    path.write_text(f"""
+model: {{name: struvite}}
+species:
+  - {{name: Mg, units: mol/m3, default_concentration: 4}}
+  - {{name: NH, units: mol/m3, default_concentration: 20}}
+  - {{name: P, units: mol/m3, default_concentration: 3}}
+  - {{name: X, units: mol/m3, default_concentration: 1}}
+conditions: [{{name: T, units: degC, default: 25}}]
+speciation:
+  field: pH
+  temperature_field: T
+  activity_model: {in_file}
+  totals:
+    ammonia: {{species: NH, molar_mass: 1000}}
+    phosphate: {{species: P, molar_mass: 1000}}
+precipitation:
+  activity_model: davies
+  ionic_strength_offset: 0.1
+  minerals:
+    - name: s
+      pKsp: 13.26
+      order: 3
+      solid: X
+      rate_constant: {{value: 1, units: 1/d}}
+      ions:
+        - {{species: Mg, molar_mass: 1000, count: 1, charge: 2}}
+        - {{species: NH, molar_mass: 1000, count: 1, charge: 1, fraction: ammonia}}
+        - {{species: P, molar_mass: 1000, count: 1, charge: 3, fraction: phosphate}}
+""")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        load_model_from_file(path, activity_model=override)
+    said = [str(w.message) for w in caught if "Give both blocks the same activity_model" in str(w.message)]
+    assert len(said) == mismatch

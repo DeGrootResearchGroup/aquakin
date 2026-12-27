@@ -105,7 +105,7 @@ def build_dataframe(
         Append ``" [unit]"`` to each column label.
     extra : list of (str, array), optional
         Additional non-species columns to place before the value columns (e.g.
-        a flow ``Q`` or a ``depth`` column). Never relabelled with units.
+        a ``depth`` column). Never relabelled with units.
     index_units : dict, optional
         ``{index_name: unit}`` for the index (a level of a ``MultiIndex``):
         the time unit of ``t``, the length unit of ``x``. Stored in
@@ -200,6 +200,7 @@ def species_in_unit(model: CompiledModel, species: str, values, unit: str | None
         If ``unit`` measures another quantity than the model's unit (moles
         against grams, g N against g COD), or either cannot be read.
     """
+    from aquakin.utils.unit_parse import refusal_hint
     from aquakin.utils.units import conversion_factor
 
     if unit is None:
@@ -212,7 +213,7 @@ def species_in_unit(model: CompiledModel, species: str, values, unit: str | None
     if factor is None:
         raise ValueError(
             f"Cannot give '{species}' in '{unit}': model '{model.name}' declares it in "
-            f"'{native}', and one of the two cannot be read."
+            f"'{native}', and one of the two cannot be read.{refusal_hint(f'{unit} {native}')}"
         )
     return values if factor == 1.0 else values * factor
 

@@ -37,6 +37,25 @@ that needed more fails with a max-steps error instead of returning a wrong
 value. The library default stays: some real models need it."""
 
 
+#: Seconds in a day: what a rate per second is multiplied by to give one per day.
+SECONDS_PER_DAY = 86400.0
+
+#: A :class:`~aquakin.BiofilmReactor`'s settings that are stated per day.
+_BIOFILM_PER_DAY = ("diffusivity", "boundary_diffusivity", "k_att", "k_det", "dilution_rate")
+
+
+def per_day(settings: dict) -> dict:
+    """Biofilm settings with the transport ones, given per second, put per day.
+
+    For a test on a seconds-clock model, whose transport is chosen beside its
+    rate constants, while the reactor takes these settings per day.
+    """
+    return {
+        k: v * SECONDS_PER_DAY if k in _BIOFILM_PER_DAY and v is not None else v
+        for k, v in settings.items()
+    }
+
+
 def inlet_stream(model, Q):
     """A unit's ``in`` port fed ``Q`` of ``model``'s default concentrations."""
     return {"in": Stream(Q=jnp.asarray(float(Q)), C=model.default_concentrations(), model=model)}
@@ -323,6 +342,17 @@ def load_model_file(path):
 #: tables: three electrons per N, 8 g COD per electron-mole, 14 g N per mole.
 #: A nitrogen species below it is more oxidized than N2.
 N2_COD_PER_N = -24.0 / 14.0
+
+
+def with_solids_state(model, C):
+    """Concentrations ``C``, ``(n_species,)``, with the model's solids state
+    (``XTSS`` / ``XSS``) set to the TSS of its particulates, as a real sludge's
+    is: started at zero beside them, it goes negative as they decay."""
+    from aquakin.plant._constants import lumped_tss_weights
+
+    weights = lumped_tss_weights(model)
+    w = jnp.asarray([weights.get(s, 0.0) for s in model.species])
+    return C.at[model.species_index[model.lumped_tss]].set(C @ w)
 
 
 def published_set(model, name):

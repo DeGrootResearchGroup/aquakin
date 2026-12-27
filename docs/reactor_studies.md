@@ -27,6 +27,7 @@ study:
   observed: [O3]
   free: [fast.k1, slow.k2]
   estimate_sigma: true
+  use_priors: false                        # true adds the priors the model declares
 ```
 
 To load the model with a published parameter set, name it beside the model

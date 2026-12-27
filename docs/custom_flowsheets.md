@@ -214,10 +214,8 @@ is in [Reading a plant solution](plants.md#reading-a-plant-solution).
 
 ### Changing it after a solve
 
-A plant can be edited at any time: assign a unit's setting, assign an
-influent's `Q`, `C` or `T`, add a unit. The next solve uses the plant as it then
-is. A solution keeps the plant it was solved on, so it reads the same after the
-edit:
+Assign a unit's setting or an influent's `Q`, `C` or `T`, or add a unit, at any time: the
+next solve uses it. A solution keeps the plant it was solved on, so it reads the same:
 
 ```python
 before = line.sludge_age(line_sol).SRT
@@ -230,8 +228,10 @@ line.units["aerobic"].volume /= 2
 % invisible-code-block: python
 %     assert line.sludge_age(line_sol).SRT == before
 
-An influent's arrays are read-only, so assign a new one (`series.Q = 2 * series.Q`)
-rather than changing one in place. Two edits are not seen:
+An influent's arrays are read-only: assign a new one (`series.Q = 2 * series.Q`).
+An edit of the controller made from a tank's `aeration`, or of an `ActivatedSludgeTank`
+after `add_unit`, is refused, saying where to make it. But if a later plant takes the tank
+first, the edit is lost to the earlier one: use a tank per plant. Two more are not seen:
 
 - **A change inside a model, or an object of your own class,** that a unit holds.
   Assign a changed copy of it to the unit instead: the next solve sees that.
@@ -296,7 +296,7 @@ Every one documents its settings in the [API reference](api.md).
 | `IFASUnit` / `MBBRUnit` | a mixed tank with a depth-resolved biofilm on carrier media |
 | `SBRUnit` | a sequencing batch reactor with timed phases (`SBRPhase`) |
 | `MBRUnit` | a membrane bioreactor |
-| `ADM1DigesterUnit` | a continuously fed, mesophilic ADM1 digester with a gas headspace |
+| `ADM1DigesterUnit` | a continuously fed ADM1 digester with a gas headspace; its kinetics stay at their 35 °C values whatever `T` is |
 | `HeadspaceDigesterUnit` | a digester whose gas headspace belongs to the unit, for any model that declares its dissolved gases (`gases:`) |
 | `TakacsClarifier` | a layered secondary clarifier |
 | `IdealClarifier` | a stateless ideal clarifier that sends a fixed fraction of the particulates to the underflow |

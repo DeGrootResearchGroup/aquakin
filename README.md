@@ -229,6 +229,7 @@ The full documentation is at **[aquakin.readthedocs.io](https://aquakin.readthed
 
 Runnable scripts are in [`examples/`](https://github.com/DeGrootResearchGroup/aquakin/tree/main/examples), and the
 [changelog](https://github.com/DeGrootResearchGroup/aquakin/blob/main/CHANGELOG.md) lists what is new in each release.
+[Upgrading](https://aquakin.readthedocs.io/en/latest/upgrading.html) says what to change in your code and files.
 
 ## Development
 

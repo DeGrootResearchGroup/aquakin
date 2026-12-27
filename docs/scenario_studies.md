@@ -279,6 +279,9 @@ makes the study stale. `results/scenarios.yaml` records each scenario's tables
 with its parameter values; `comparison.csv` lists only the parameters. A sweep
 takes no tables: give the study's `influents:` instead.
 
+A warning a run raises is kept with the study's record and names the scenarios that
+raised it (`scenarios`).
+
 ## A change to the flowsheet itself
 
 A scenario cannot add a tank, move a recycle or change a unit's kind: those
@@ -365,7 +368,7 @@ The editor's **New study** dialog offers **Scenarios**: add each scenario with
 its name and the parameters it changes (each chosen from the plant's
 parameters, with its value), or in place of scenarios a sweep's parameters,
 each over a list of values or an even grid. The results view lists each run and its outcome, then the comparison
-with a column per run and a line saying how many runs met every limit. It shows
+with a column per run and a line saying how many runs met every limit, with those that did not named above it. It shows
 a sweep's charts, and for runs in time, a stream picker that draws the chosen
 stream's channels with a line per run.
 

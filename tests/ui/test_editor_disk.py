@@ -189,3 +189,53 @@ def test_cancelling_a_study_that_is_not_running_does_nothing(project_editor):
     ed.cancel_run("short")
     ed.cancel_run("no such study")
     assert ed.state.message == ""
+
+
+def test_a_model_file_changed_on_disk_is_described_again(project_editor):
+    """The form offers the conditions the model has now, whether the page saw the
+    file change or the flowsheet was opened again; a study's file is no model."""
+    ed, project = project_editor
+    model = project / "models" / "mine.yaml"
+    model.parent.mkdir(exist_ok=True)
+    text = "model: {name: mine, extends: asm1}\n"
+    model.write_text(text)
+    ed.doc.meta["models"]["mine"] = {"source": "models/mine.yaml"}
+    ed.doc.apply("tank", {**ed.doc.units["tank"].settings, "model": "mine"}, None)
+    ed.save()
+    ed.follow_disk()
+
+    def described():
+        return {s["name"]: s["description"] for s in ed.model_info("mine")["species"]}["SNH"]
+
+    before = described()
+    changed = text + "species:\n  - {name: SNH, description: changed}\n"
+    model.write_text(changed)
+    assert described() == before  # kept until the page looks
+    ed.follow_disk()
+    assert described() == "changed"
+
+    model.write_text(changed.replace("changed", "again"))
+    ed.open(project / "flowsheet.yaml")
+    assert described() == "again"
+
+    kept = ed.model_info("mine")
+    ed.follow_disk()
+    asked = ed.model_info("mine")
+    study = project / "studies" / "short" / "study.yaml"
+    study.write_text(study.read_text() + "\n")
+    ed.follow_disk()
+    assert ed.model_info("mine") is asked and kept == asked
+
+
+def test_a_study_changed_on_disk_is_not_overwritten_by_its_dialog(project_editor):
+    ed, project = project_editor
+    study = project / "studies" / "short" / "study.yaml"
+    ed.edit_study("short")
+    theirs = study.read_text().replace("half a day", "changed by a script")
+    study.write_text(theirs)
+    ed.save_study_dialog("short", "simulate", ed.state.study_draft)
+    assert "short has changed on disk since it was opened here" in ed.state.study_error
+    assert ed.state.study_dialog_open and study.read_text() == theirs
+    ed.edit_study("short")
+    ed.save_study_dialog("short", "simulate", ed.state.study_draft)
+    assert not ed.state.study_dialog_open and "changed by a script" in study.read_text()
