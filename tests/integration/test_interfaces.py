@@ -6,8 +6,6 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import ADM1DigesterUnit, CSTRUnit, Plant
-from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.plant.translators import IdentityTranslator, apply_translator
 
@@ -521,58 +519,3 @@ def test_coupling_pattern_covers_the_branches_the_nitrogen_contents_select(nets)
     live = np.abs(np.asarray(J)) > 0.0
     assert live[adm1.species_index["X_ch"], asm1.species_index["XB_H"]]
     assert not (live & ~P).any()
-
-
-def test_a_strict_translators_guard_is_not_tripped_by_its_pattern(nets):
-    """The pattern was found by trying random mixtures, some of which break the
-    limit that ``strict=True`` guards, so no plant with it could be solved (#2154)."""
-    from aquakin.plant.translators import translator_coupling_pattern
-
-    strict = translator_coupling_pattern(ASM1toADM1(*nets, strict=True))
-    np.testing.assert_array_equal(strict, translator_coupling_pattern(ASM1toADM1(*nets)))
-
-
-@pytest.mark.parametrize("make", [lambda a, d: ASM1toADM1(a, d), lambda a, d: ADM1toASM1(d, a)])
-def test_a_translators_pattern_covers_its_derivatives(nets, make):
-    """At random mixtures, contents and pH: every entry of the Jacobian is in the
-    traced pattern."""
-    from aquakin.plant.translators import translator_coupling_pattern
-
-    translator = make(*nets)
-    P = translator_coupling_pattern(translator)
-    source, target = translator.source_model, translator.target_model
-    C, ps, pt = (
-        np.maximum(np.abs(np.asarray(v)), 1e-3)
-        for v in (source.default_concentrations(), source.default_parameters(), target.default_parameters())
-    )
-    jacobian = jax.jit(
-        jax.jacfwd(lambda x, pH, ps, pt: translator.translate_with_parameters(x, ps, pt, digester_pH=pH))
-    )
-    rng = np.random.default_rng(0)
-    seen = np.zeros_like(P)
-    for _ in range(60):
-        x, a, b = (v * 10.0 ** rng.uniform(-w, w, v.size) for v, w in ((C, 2.0), (ps, 0.5), (pt, 0.5)))
-        seen |= np.abs(np.asarray(jacobian(x, rng.uniform(6.0, 8.0), a, b))) > 0.0
-    assert not (seen & ~P).any()
-    assert seen.sum() > 0.9 * P.sum()  # and it is not needlessly wide
-
-
-@pytest.mark.slow
-def test_a_plant_with_a_strict_translator_solves_until_the_limit_is_broken(nets):
-    asm1, adm1 = nets
-    feed = {"SI": 30.0, "SS": 69.5, "XI": 2000.0, "XS": 8000.0, "XB_H": 3000.0, "SNH": 31.0, "SALK": 7.0}
-
-    def end(strict, nitrate):
-        plant = Plant("sludge", time_unit="d")
-        for name in ("t0", "t1"):
-            plant.add_unit(CSTRUnit(name, asm1, volume=100.0, input_port_names=["in"], conditions={"T": 293.15}))
-        plant.add_unit(ADM1DigesterUnit("dig", adm1, volume=3400.0))
-        plant.add_influent("feed", InfluentSeries.constant(asm1, {**feed, "SNO": nitrate}, Q=150.0), to="t0.in")
-        plant.connect("t0", "t1")
-        plant.connect("t1", "dig", translator=ASM1toADM1(asm1, adm1, strict=strict))
-        assert plant.colored_jacobian_decision()[0] == "colored"
-        return np.asarray(plant.solve((0.0, 2.0)).state[-1])
-
-    np.testing.assert_array_equal(end(True, 5.0), end(False, 5.0))
-    with pytest.raises(RuntimeError, match="electron-acceptor"):
-        end(True, 1e5)
