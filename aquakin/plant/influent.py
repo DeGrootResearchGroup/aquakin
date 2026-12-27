@@ -1877,14 +1877,16 @@ def _differs(samples) -> bool:
 def influent_peaks(influent) -> dict:
     """Each species' largest concentration in ``influent``, by name: over the
     samples of a record, and at ``t = 0`` for a feed given as expressions."""
-    C = (
-        influent.C
-        if isinstance(influent, InfluentSeries)
-        else influent.at(jnp.asarray(0.0)).C[None]
-    )
-    if is_traced(C):
-        return {}
-    return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
+    # Concrete also when a caller's trace adds the influent.
+    with jax.ensure_compile_time_eval():
+        C = (
+            influent.C
+            if isinstance(influent, InfluentSeries)
+            else influent.at(jnp.asarray(0.0)).C[None]
+        )
+        if is_traced(C):
+            return {}
+        return dict(zip(influent.model.species, np.asarray(C).max(axis=0), strict=True))
 
 
 def warn_if_outside_records(

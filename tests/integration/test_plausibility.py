@@ -9,6 +9,7 @@ import warnings
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import aquakin
@@ -144,3 +145,25 @@ def test_a_gradient_through_a_feed_is_not_disturbed():
     grad = []
     said = _caught(lambda: grad.append(jax.grad(fed)(7.0)))
     assert said == [] and float(grad[0]) == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("patterned", [False, True])
+def test_a_concrete_feed_is_judged_inside_a_callers_trace(patterned):
+    """A plant built and checked in a function under ``jax.jit`` warns as one
+    outside it, for a feed given as numbers or as expressions."""
+    asm3 = aquakin.load_model("asm3")
+    feed = {"SALK": 7.0, "SS": 60.0}
+    found = []
+
+    def built(scale):
+        plant = _tank(asm3)
+        series = InfluentExpression(asm3, "1000", feed) if patterned else InfluentSeries(
+            t=np.arange(2.0), Q=np.ones(2), model=asm3,
+            C=np.tile([feed.get(s, 0.0) for s in asm3.species], (2, 1)))
+        plant.add_influent("feed", series, to="tank.in")
+        found.extend(m for m in plant.check().warnings if "SALK = 7 kmol/m³" in m)
+        return scale
+
+    caught = _caught(lambda: jax.jit(built)(1.0))
+    assert len(found) == 1
+    assert any("influent 'feed'" in str(w.message) for w in caught)

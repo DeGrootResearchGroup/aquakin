@@ -161,9 +161,10 @@ def plant_warnings(plant) -> list[str]:
     can be told without solving it, for ``Plant.check``: the temperature of a
     digester held at its own ``T``, a feed far from the design flow, and each
     influent's concentrations."""
-    held = _held_temperatures(plant, plant.default_parameters())
-    findings = [temperature_blind_digesters(held.values()), design_flow_finding(plant)]
-    for name, influent in plant.influents.items():
-        peaks = influent_peaks(influent)
-        findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
-    return [message for message in findings if message]
+    with jax.ensure_compile_time_eval():  # the plant is concrete, also inside a caller's trace
+        held = _held_temperatures(plant, plant.default_parameters())
+        findings = [temperature_blind_digesters(held.values()), design_flow_finding(plant)]
+        for name, influent in plant.influents.items():
+            peaks = influent_peaks(influent)
+            findings.append(implausible_message(influent.model, peaks, f"influent '{name}'"))
+        return [message for message in findings if message]

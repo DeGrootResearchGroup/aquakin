@@ -20,6 +20,7 @@ import warnings
 from collections.abc import Mapping
 from functools import cache
 
+import jax
 import numpy as np
 
 from aquakin.core.tracing import is_traced
@@ -107,11 +108,13 @@ def implausible_concentrations(model, values: Mapping[str, float]) -> list[str]:
 def implausible_message(model, values: Mapping[str, float], what: str) -> str | None:
     """The text of :class:`ImplausibleConcentrationWarning` for ``values`` given
     in ``what`` (``"the concentrations"``, ``"influent 'feed'"``), or ``None``."""
-    found = implausible_concentrations(model, values)
+    with jax.ensure_compile_time_eval():  # the model's limit is concrete in a caller's trace too
+        found = implausible_concentrations(model, values)
+        limit = plausible_limit(model) if found else None
     if not found:
         return None
     return (
-        f"Model '{model.name}' is given more than {plausible_limit(model):g} mol/L of a dissolved "
+        f"Model '{model.name}' is given more than {limit:g} mol/L of a dissolved "
         f"species in {what}: {'; '.join(found)}. Check the "
         "unit: a value in mol/m³ is 1000 times too large where the model has kmol/m³. If it is "
         "meant, silence this with warnings.filterwarnings('ignore', "

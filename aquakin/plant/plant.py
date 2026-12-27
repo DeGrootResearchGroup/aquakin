@@ -265,9 +265,7 @@ class Plant:
         # whose builder did not set them.
         self.influent_endpoint: str | None = None
         self.effluent_endpoint: str | None = None
-        # The feed the builder sized the pumps for (m3 per the plant's time unit);
-        # a feed far from it warns (plant/design_flow.py). ``None``: not known.
-        self.design_flow: float | None = None
+        self.design_flow: float | None = None  # what its pumps were sized for (design_flow.py)
         # "<model>.<param>" -> a builder's default in place of the model's (BSM1's set).
         self._parameter_defaults: dict[str, float] = {}
         # Semantic stream shortcuts: engineering names (``"effluent"``, ``"ras"``,
@@ -322,8 +320,7 @@ class Plant:
         # one invalidate() so a condition/topology mutator cannot clear one cache
         # and forget another (see aquakin.plant.solve_cache). A structure change
         # drops it with the other structure-derived state (_structure_changed).
-        # The ``_jit_cache`` / ``_steady_jit_cache`` properties below are thin
-        # views onto it.
+        # ``_jit_cache`` / ``_steady_jit_cache`` below are thin views onto it.
         self._solve_cache = SolveCache()
         self._params_unit_cache: tuple | None = None  # plant/engine.py
         # The plant this one is a solution's copy of (aquakin.plant.solved_plant).
