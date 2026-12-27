@@ -1,0 +1,14 @@
+study:
+  data: data.csv
+  free:
+  - simple_decay.A_to_B.k
+  integrator:
+    colored_jacobian: true
+  kind: calibrate
+  laplace: true
+  observables:
+  - channels:
+    - A
+    stream: late.out
+  sigma: 0.05
+  use_priors: false

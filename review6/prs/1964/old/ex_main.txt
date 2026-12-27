@@ -1,0 +1,87 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/main/aquakin/__init__.py
+== d live
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec 44735ae4ac
+sol.plant 44735ae4ac
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol 11.0363762124878
+names 01c61c9563
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8928c892b0>
+edit ('4e4392ff0d', '6c4548ce51')
+== h live
+cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 2245e4bc8b
+sol csv -
+Q_units ['h']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval 539fb594f2
+mb 926e0ee6c3
+spec 6fedf79590
+sol.plant 6fedf79590
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol 11.036376242171295
+names 01c61c9563
+steady 8522ad8faa
+sens 249c6f3de2
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8924212ad0>
+edit ('77d16c446c', '2245e4bc8b')
+== s live
+cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 083422541e
+sol csv -
+Q_units ['s']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval d782f23a6d
+mb a38d867907
+spec 65978c7e84
+sol.plant 65978c7e84
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol 11.036376184226578
+names 01c61c9563
+steady 0422fefe6c
+sens 951037a419
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f88b2e8b4d0>
+edit ('f2cbfd77ab', '083422541e')
+== None live
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec 44735ae4ac
+sol.plant 44735ae4ac
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol 11.0363762124878
+names 01c61c9563
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f88a1147250>
+edit ('4e4392ff0d', '6c4548ce51')
+import PlantSolution True
+import default_atol True
+import Connection True
+import Plant True
+import StreamSeries True
+import AerationUnit True
+import producer_inputs True
+import did_you_mean True
+import PlantCheck True
+import SteadyResult False

@@ -1,0 +1,97 @@
+format: 2
+aquakin: 0.6.0+gf1264f1e
+name: tiny
+options:
+  time_unit: s
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  simple_decay:
+    source: models/simple_decay.yaml
+    sha256: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
+files: {}
+units:
+  feed:
+    kind: influent
+    model: simple_decay
+    Q: 400.0
+    T: null
+    composition:
+      A: 100.0
+    constants: {}
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  mix:
+    kind: mixer
+    input_port_names:
+    - feed
+    model: simple_decay
+  t0:
+    kind: cstr
+    model: simple_decay
+    volume: 200.0
+    input_port_names:
+    - in
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  t1:
+    kind: cstr
+    model: simple_decay
+    volume: 200.0
+    input_port_names:
+    - in
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  t2:
+    kind: cstr
+    model: simple_decay
+    volume: 200.0
+    input_port_names:
+    - in
+    conditions:
+      T: 293.15
+    aeration: null
+    output_port: out
+    size_parameters: false
+  pump:
+    kind: setpoint_splitter
+    model: simple_decay
+    output_port_flows:
+      'on': 300*step(t-30.0)
+    remainder_port: out
+    constants: {}
+    flow_signals: {}
+  late:
+    kind: storage
+    model: simple_decay
+    volume: 2000.0
+    output_flow: 0.0
+    level_setpoint: null
+    level_gain: 0.0
+    output_flow_bias: 0.0
+    output_flow_max: inf
+    initial_fraction: 0.5
+    full_fraction: 0.9
+    empty_fraction: 0.1
+    initial_concentrations: null
+    input_port: in
+    size_parameters: false
+connections:
+- feed.out -> mix.feed
+- mix.out -> t0.in
+- t0.out -> t1.in
+- t1.out -> t2.in
+- t2.out -> pump.in
+- pump.on -> late.in
+streams: {}

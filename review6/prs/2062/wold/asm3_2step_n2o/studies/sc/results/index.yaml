@@ -1,0 +1,53 @@
+kind: scenarios
+time_unit: d
+csv: standard
+tables:
+  comparison:
+    file: comparison.csv
+    layout: table
+    columns:
+    - scenario
+    - outcome
+    - t.kla
+    - effluent.COD
+    - effluent.COD.load
+    - effluent.BOD
+    - effluent.BOD.load
+    - effluent.TSS
+    - effluent.TSS.load
+    - effluent.TKN
+    - effluent.TKN.load
+    - effluent.NOx
+    - effluent.NOx.load
+    - effluent.TN
+    - effluent.TN.load
+    - energy.aeration
+    - energy.pumping
+    - energy.mixing
+    - energy.total
+    - energy.per_m3
+    - cost.energy_cost
+    - cost.carbon_cost
+    - cost.sludge_cost
+    - cost.biogas_credit
+    - cost.ghg_cost
+    - cost.opex_per_day
+    - cost.capex_per_day
+    - cost.total_per_day
+    - cost.annual_total
+    - carbon.direct_n2o
+    - carbon.energy_kwh
+    - carbon.ch4_fugitive
+    - carbon.biogas_recovered_kwh
+    - carbon.grid_factor
+    - carbon.gwp_n2o
+    - carbon.gwp_ch4
+    - carbon.direct_n2o_co2e
+    - carbon.energy_co2e
+    - carbon.ch4_fugitive_co2e
+    - carbon.biogas_credit_co2e
+    - carbon.total_co2e
+    rows: 2
+files:
+- comparison.csv
+- scenarios.yaml

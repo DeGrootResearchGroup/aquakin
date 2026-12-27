@@ -1,0 +1,11 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/vjp.py:4: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  from aquakin.integrate import pattern_miss as P, discrete_adjoint as DA
+cb bsm1cl                 rtol 1e-06 order 3 n 147 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 80s
+cb ## bsm1cl | stages 2520 | J terms: 6.0e-16 the time | +1e-4 kappa/dt: 5.7e-16 tank4.SO | +kappa/dt: 4.7e-16 tank4.SO | at the first: kappa -1.9e+08 of 1.9e+08, dt 1.1e-05 
+cb sensor                 rtol 1e-06 order 3 n 34 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 19s
+cb ## sensor | stages 3312 | J terms: 4.8e-16 a.SNO | +1e-4 kappa/dt: 4.1e-16 a.SO | +kappa/dt: 3.8e-16 a.SO | at the first: kappa 1.0e+05 of 1.3e+05, dt 2.5e-05 
+cb pi_controller          rtol 1e-06 order 3 n 27 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 19s
+cb ## pi_controller | stages 2016 | J terms: 3.6e-15 b.XS | +1e-4 kappa/dt: 3.6e-15 b.XS | +kappa/dt: 1.9e-15 b.XS | at the first: kappa 3.3e+00 of 1.2e+07, dt 8.0e-03 
+cb storage                rtol 1e-06 order 3 n 40 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 34s
+cb ## storage | stages 2588 | J terms: 5.8e-16 a.SO | +1e-4 kappa/dt: 5.8e-16 a.SO | +kappa/dt: 4.8e-16 a.SO | at the first: kappa 9.3e-08 of 6.1e-04, dt 1.4e-03 
+END

@@ -1,0 +1,32 @@
+scenarios:
+  hi:
+    parameters:
+      t.kla: 240.0
+    outcome: finished
+  'off':
+    parameters:
+      t.kla: 0.0
+    outcome: finished
+units:
+  effluent.COD: g_COD/m³
+  effluent.COD.load: kg_COD/d
+  effluent.BOD: g/m³
+  effluent.BOD.load: kg/d
+  effluent.TSS: g/m³
+  effluent.TSS.load: kg/d
+  effluent.TKN: g_N/m³
+  effluent.TKN.load: kg_N/d
+  effluent.NOx: g_N/m³
+  effluent.NOx.load: kg_N/d
+  effluent.TN: g_N/m³
+  effluent.TN.load: kg_N/d
+  energy.aeration: kWh/d
+  energy.pumping: kWh/d
+  energy.mixing: kWh/d
+  energy.total: kWh/d
+  energy.per_m3: kWh/m³
+  sludge.production: kg_TSS/d
+  sludge.SRT: d
+  sludge.HRT: d
+  sludge.FM_COD: 1/d
+  sludge.MLSS: g/m³

@@ -1,0 +1,14 @@
+kind: fisher
+time_unit: s
+csv: standard
+tables:
+  fisher:
+    file: fisher.csv
+    layout: matrix
+    columns:
+    - simple_decay.A_to_B.k
+    rows: 1
+files:
+- fisher.csv
+- parameters.yaml
+- summary.yaml

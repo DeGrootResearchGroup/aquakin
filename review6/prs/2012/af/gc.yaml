@@ -1,0 +1,7 @@
+
+model: {name: gc, description: d, version: "1", time_unit: day}
+species:
+  - {name: S, units: g/m3, default_concentration: 10.0}
+  - {name: G_made, units: g/m3, default_concentration: 0.0, phase: gas}
+reactions:
+  - {name: r, rate: "k*[S]", stoichiometry: {S: -1.0, G_made: 0.5}, parameters: {k: {value: 1.0, units: 1/d}}}

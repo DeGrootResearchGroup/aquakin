@@ -1,0 +1,113 @@
+roles:
+  effluent: t.out
+window:
+- 0.0
+- 2.0
+time_unit: d
+effluent:
+  COD:
+    mean: 572.7874966280416
+    unit: g_COD/m³
+    load: 572.7874966280419
+    load_unit: kg_COD/d
+  BOD:
+    mean: 123.46624981769236
+    unit: g/m³
+    load: 123.46624981769244
+    load_unit: kg/d
+  TSS:
+    mean: 385.4374360403268
+    unit: g/m³
+    load: 385.4374360403271
+    load_unit: kg/d
+  TKN:
+    mean: 61.10869300694782
+    unit: g_N/m³
+    load: 61.10869300694787
+    load_unit: kg_N/d
+  NOx:
+    mean: 0.06250004022539848
+    unit: g_N/m³
+    load: 0.06250004022539853
+    load_unit: kg_N/d
+  TN:
+    mean: 61.17119304717322
+    unit: g_N/m³
+    load: 61.17119304717326
+    load_unit: kg_N/d
+energy:
+  aeration: 0.0
+  pumping: 0.0
+  mixing: 60.0
+  total: 60.0
+  per_m3: 0.059999999999999956
+  aerated_tanks: []
+sludge: {}
+digester: {}
+dosing: {}
+indices: {}
+cost:
+  currency: USD
+  energy_cost: 7.199999999999999
+  carbon_cost: 0.0
+  sludge_cost: 0.0
+  biogas_credit: 0.0
+  ghg_cost: 2.4000000000000004
+  opex_per_day: 9.6
+  capex_per_day: 0.0
+  total_per_day: 9.6
+  annual_total: 3504.0
+carbon:
+  direct_n2o: 0.0
+  energy_kwh: 60.0
+  ch4_fugitive: 0.0
+  biogas_recovered_kwh: 0.0
+  grid_factor: 0.4
+  gwp_n2o: 273.0
+  gwp_ch4: 27.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 24.0
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 24.0
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+    biogas energy. Defaults are representative -- override the GWPs / grid factor
+    for a specific standard or grid.'
+notes:
+- 'effluent TP: the model ''asm1'' does not give it'
+- 'pumping energy: no stream named [''internal_recycle'', ''ras'', ''wastage'']; counted
+  as no flow'
+- 'sludge: name the streams ''wastage'' and ''effluent'' to report it'
+compliant: true
+units:
+  energy:
+    aeration: kWh/d
+    pumping: kWh/d
+    mixing: kWh/d
+    total: kWh/d
+    per_m3: kWh/m³
+  cost:
+    energy_cost: USD/d
+    carbon_cost: USD/d
+    sludge_cost: USD/d
+    biogas_credit: USD/d
+    ghg_cost: USD/d
+    opex_per_day: USD/d
+    capex_per_day: USD/d
+    total_per_day: USD/d
+    annual_total: USD/yr
+  carbon:
+    direct_n2o: kg_N/d
+    energy_kwh: kWh/d
+    ch4_fugitive: kg_CH4/d
+    biogas_recovered_kwh: kWh/d
+    grid_factor: kg_CO2e/kWh
+    gwp_n2o: ''
+    gwp_ch4: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d

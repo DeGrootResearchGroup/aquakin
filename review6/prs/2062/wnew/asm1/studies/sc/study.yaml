@@ -1,0 +1,20 @@
+study:
+  costs:
+    ghg_price: 0.1
+  grid_factor: 0.4
+  kind: scenarios
+  scenarios:
+    hi:
+      t.kla: 240.0
+    'off':
+      t.kla: 0.0
+  streams:
+  - effluent
+  time:
+    t_eval:
+      num: 41
+      start: 0
+      stop: 2
+    t_span:
+    - 0
+    - 2

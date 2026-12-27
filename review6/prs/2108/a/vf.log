@@ -1,0 +1,14 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/vjp.py:4: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  from aquakin.integrate import pattern_miss as P, discrete_adjoint as DA
+cb headspace_digester     rtol 1e-06 order 3 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 63s
+cb headspace_digester reverse check, largest mismatch over 2632 stages [(3.0886504043870454e-14, 45)]
+cb clarifier              rtol 1e-06 order 3 n 86 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 37s
+cb clarifier reverse check, largest mismatch over 2620 stages [(1.1451575880614072e-15, 7)]
+cb digester               rtol 1e-06 order 3 n 87 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 91s
+cb digester reverse check, largest mismatch over 772 stages [(4.2643542360135022e-16, 71)]
+cb pi_controller          rtol 1e-06 order 3 n 27 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 21s
+cb pi_controller reverse check, largest mismatch over 2016 stages [(3.6246992824654255e-15, 16)]
+cb storage                rtol 1e-06 order 3 n 40 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 33s
+cb storage reverse check, largest mismatch over 2588 stages [(5.800369309033625e-16, 7)]
+cb ifas                   rtol 1e-06 order 3 n 143 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 53s
+cb ifas reverse check, largest mismatch over 2920 stages [(6.41448446474733e-16, 16)]

@@ -1,0 +1,40 @@
+kind: scenarios
+time_unit: d
+csv: standard
+tables:
+  comparison:
+    file: comparison.csv
+    layout: table
+    columns:
+    - scenario
+    - outcome
+    - t.kla
+    - effluent.COD
+    - effluent.COD.load
+    - effluent.BOD
+    - effluent.BOD.load
+    - effluent.TSS
+    - effluent.TSS.load
+    - effluent.TKN
+    - effluent.TKN.load
+    - effluent.NOx
+    - effluent.NOx.load
+    - effluent.TN
+    - effluent.TN.load
+    - energy.aeration
+    - energy.pumping
+    - energy.mixing
+    - energy.total
+    - energy.per_m3
+    - sludge.production
+    - sludge.SRT
+    - sludge.HRT
+    - sludge.FM_COD
+    - sludge.MLSS
+    - limit_1
+    - limit_1.passed
+    - compliant
+    rows: 2
+files:
+- comparison.csv
+- scenarios.yaml

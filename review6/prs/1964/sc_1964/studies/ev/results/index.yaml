@@ -1,0 +1,26 @@
+kind: evaluate
+time_unit: null
+csv: standard
+tables:
+  compliance:
+    file: compliance.csv
+    layout: table
+    columns:
+    - stream
+    - channel
+    - max
+    - basis
+    - period
+    - q
+    - allowed
+    - value
+    - unit
+    - passed
+    - margin
+    - worst_start
+    - periods
+    - time_over
+    rows: 1
+files:
+- compliance.csv
+- evaluation.yaml

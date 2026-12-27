@@ -1,0 +1,24 @@
+started: '2026-12-26T19:28:16+00:00'
+aquakin: 0.6.0+gee31f34a
+spec_fingerprint: 389d2ed134966f238073c43072439ac19098e32899b9a2ea2ff4ecd0935fe536
+spec_inputs:
+  flowsheet: 02ae7a9874658abc563dfd17a4e8d1ff7ef6758a4b0190995f94fa789dfaf13d
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: 654b1070465dc4d03ed0bc78944d5aa3281022f8636ea69b1373bf6405015987
+finished: '2026-12-26T19:28:21+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/hi/parameters.yaml: a4bfd4ddde490088297a4116d3ef7048809f166e040af2f0168cc2c84f52655e
+  results/scenarios/hi/streams.yaml: 26447a0470f9f083e167564cb1d26be8852583977aad1895e044bbb5c2e75516
+  results/scenarios/hi/final_state.yaml: 794f1514cc8ed5db5cd32ee6ea712637c569dda177a28316f72b16b36b71b91c
+  results/scenarios/hi/evaluation.yaml: ff5db219fe3da79ffd11cc21dee2f6dc921611bcab9193a859837e9713ed6fb5
+  results/scenarios/hi/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios/off/parameters.yaml: 3c472bb49e2424795ac4211209de38078d82d43598317ab6a883e68c8a30f087
+  results/scenarios/off/streams.yaml: 54232dec8bb4043bbaf78f4c63b3650b5d551bc3f7d82d13dd92e17613cc6f1b
+  results/scenarios/off/final_state.yaml: 98dccaaab8922e4e1dac0929ff504f9d0870aa0f05821509fe174486dc672f24
+  results/scenarios/off/evaluation.yaml: d005a832971091aed891fe667a14530e057df1b28860947ea67f4dd0b6969fe2
+  results/scenarios/off/index.yaml: 33d6ed5f2fd44666dcb68b4c4fd2e0ed19c794e94bc6cc450bee10f018988243
+  results/scenarios.yaml: 8819ccc4f11992154e3934553d4e9d58dfc3c4aeb6ddc0281124b3022d27f6fa
+  results/comparison.csv: bcb2fc0e03004876495a1b95a4af59f524d3131daf923991f95c4a5953ac526f
+  results/index.yaml: ea1df3e206cd3eb1573d0c93203dccf9f51dc09dc555bf0484549f2e9029d3c5

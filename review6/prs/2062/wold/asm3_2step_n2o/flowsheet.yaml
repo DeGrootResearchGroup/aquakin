@@ -1,0 +1,75 @@
+format: 2
+aquakin: 0.6.0+g16a8ca37
+name: p
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm3_2step_n2o:
+    source: shipped
+    sha256: 20886f012717fe44e3f94483bafbba7a2915ee6388558b29ecb20bc3e1d8fb29
+files: {}
+units:
+  f:
+    kind: influent
+    model: asm3_2step_n2o
+    Q: 1000.0
+    T: null
+    composition:
+      SS: 60.0
+      SNH4: 30.0
+      SALK: 9.0
+      XI: 30.0
+      XS: 60.0
+      XH: 300.0
+      XAOB: 60.0
+      XNOB: 20.0
+    constants: {}
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  t:
+    kind: cstr
+    model: asm3_2step_n2o
+    volume: 500.0
+    input_port_names:
+    - in
+    conditions:
+      T: 293.15
+      pH: 7.2
+    aeration:
+      kla: 120.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO2
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+      stripped:
+      - - SN2O
+        - 1.0
+        - 0.0
+    output_port: out
+    size_parameters: false
+connections:
+- f.out -> t.in
+streams:
+  effluent: t.out

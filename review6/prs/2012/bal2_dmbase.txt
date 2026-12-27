@@ -1,0 +1,25 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/dmbase/aquakin/__init__.py
+CSTRUnit                                                       ok V 200 reported 1352.4, ch4 series end 1660.3, RIGHT (COD balance, incl. trace H2) 99.5
+MBRUnit                                                        ok V 200 reported 1771.6, ch4 series end 2498.0, RIGHT (COD balance, incl. trace H2) 148.8
+ADM1DigesterUnit                                               ok V 200 reported 571.5, ch4 series end 99.4, RIGHT (COD balance, incl. trace H2) 99.4
+CSTRUnit                                                       ok V 1000 reported 772.4, ch4 series end 501.1, RIGHT (COD balance, incl. trace H2) 149.1
+MBRUnit                                                        ok V 1000 reported 820.3, ch4 series end 596.9, RIGHT (COD balance, incl. trace H2) 177.3
+ADM1DigesterUnit                                               ok V 1000 reported 596.3, ch4 series end 149.1, RIGHT (COD balance, incl. trace H2) 149.1
+CSTRUnit                                                       ok V 3400 reported 606.8, ch4 series end 170.2, RIGHT (COD balance, incl. trace H2) 171.8
+MBRUnit                                                        ok V 3400 reported 615.5, ch4 series end 187.4, RIGHT (COD balance, incl. trace H2) 191.9
+ADM1DigesterUnit                                               ok V 3400 reported 607.7, ch4 series end 171.8, RIGHT (COD balance, incl. trace H2) 171.8
+series (55.0, 35.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 55.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 35.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (55.0, 35.0, 60.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 35.0, None)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (55.0, 35.0, None)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+a feed swinging 25-45 C round 35                               ok (4.796163466380676e-14, 'RIGHT', np.float64(370.093220149695))
+ActivatedSludgeTank zone                                       ok None
+MBBRUnit                                                       ok IFASUnit(name='u', model=CompiledModel(name='adm1', description="Anaerobic Digestion Model No. 1 (ADM1), the IWA referen
+HeadspaceDigesterUnit                                          ValueError: HeadspaceDigesterUnit 'u': model 'adm1' declares no dissolved gases; add a 'gases:' block to the model.
+--- E
+bsm2                                                           ok ('fc5aad8a5575', {'methane': 1045.0164703578519, 'heating': 3612.9788745682313}, [], 'f667e40a07e3')
+0.6.0 bsm2                                                     ok ('fc5aad8a5575', {'methane': 1045.0164703578519, 'heating': 3612.9788745682313}, [], 'f667e40a07e3')
+bsm1                                                           ok ('0c6d3f9bd379', {}, [], '3c22f8a649a6')
+plantwide_core headspace digester                              ok ('c172c6504232', 0.0)

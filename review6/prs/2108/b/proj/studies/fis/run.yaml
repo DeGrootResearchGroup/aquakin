@@ -1,0 +1,20 @@
+started: '2026-12-27T06:19:59+00:00'
+aquakin: 0.6.0+gf1264f1e
+spec_fingerprint: c1f0593b88e5648b21904aa75cf44a9890ac2878a78c4e0276baf79141dd1259
+spec_inputs:
+  flowsheet: e7deff2079402393c5d99a84749354452d654ccb5e7b41aaed2838bda78927c5
+  model:simple_decay: 912d3e11c0d7c810f715c93ee5ad7e4812c6b2c0af0430934858d5bc53225ab5
+study: 69014f11f5c7585b199b860c440b5945909ccf1b9dbf7879ce48dce609010cb8
+finished: '2026-12-27T06:20:13+00:00'
+outcome: finished
+warnings:
+- class: RuntimeWarning
+  message: 'The sparsity pattern of the reverse-mode gradient''s Jacobian is wrong
+    for what sets late.A, in 89 backward steps (mismatch up to 1.0e+00). Those steps
+    were done again with the dense Jacobian, so the gradient is right, but slower.
+    This is a fault in aquakin: please report it with the flowsheet.'
+results:
+  results/fisher.csv: 18ead773e07db914361531e3000f8accdc5703d4930bf1183aab604d5626758a
+  results/summary.yaml: ccf32de1d591914b127aceae47782b783751381fd70afef33ca375bf8b3d71eb
+  results/parameters.yaml: 9e7ef331ff7199b28e0de8eb1dc0c0de94c14d11bba12f7b1c3e9e2c32de83d4
+  results/index.yaml: 001fe7b4fef61cd70817cb1cd584d45531b6d19c02a074718cbea4db6c1865ba

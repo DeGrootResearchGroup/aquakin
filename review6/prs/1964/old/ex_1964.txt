@@ -1,0 +1,159 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/1964/aquakin/__init__.py
+== d live
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec a747599152
+sol.plant a747599152
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 01c61c9563
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8a9a69d160>
+edit ('4e4392ff0d', '6c4548ce51')
+== d comp
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec 5d1f014615
+sol.plant 5d1f014615
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 377d189d63
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr -
+== h live
+cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 2245e4bc8b
+sol csv -
+Q_units ['h']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval 539fb594f2
+mb 926e0ee6c3
+spec cac025ceaa
+sol.plant cac025ceaa
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 01c61c9563
+steady 8522ad8faa
+sens 249c6f3de2
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8a32c64190>
+edit ('77d16c446c', '2245e4bc8b')
+== h comp
+cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 2245e4bc8b
+sol csv -
+Q_units ['h']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/h]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval 539fb594f2
+mb 926e0ee6c3
+spec ae1a28c112
+sol.plant ae1a28c112
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 377d189d63
+steady 8522ad8faa
+sens 249c6f3de2
+check 9cd2810719
+repr -
+== s live
+cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 083422541e
+sol csv -
+Q_units ['s']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval d782f23a6d
+mb a38d867907
+spec 98e549544a
+sol.plant 98e549544a
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 01c61c9563
+steady 0422fefe6c
+sens 951037a419
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8a2d510910>
+edit ('f2cbfd77ab', '083422541e')
+== s comp
+cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 083422541e
+sol csv -
+Q_units ['s']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/s]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval d782f23a6d
+mb a38d867907
+spec 50e3a2f42c
+sol.plant 50e3a2f42c
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 377d189d63
+steady 0422fefe6c
+sens 951037a419
+check 9cd2810719
+repr -
+== None live
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec a747599152
+sol.plant a747599152
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 01c61c9563
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr <aquakin.plant.plant.Plant object at 0x7f8a282151d0>
+edit ('4e4392ff0d', '6c4548ce51')
+== None comp
+cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]', 'XI [g_COD/m³]']
+csv 6c4548ce51
+sol csv -
+Q_units ['d']
+requested h [np.float64(24.0)]
+plant.stream cols ['Q [m3/d]', 'SI [g_COD/m³]', 'SS [g_COD/m³]']
+eval fb39e4783c
+mb 3ed76f91bc
+spec 5d1f014615
+sol.plant 5d1f014615
+pickle sol ERR AttributeError Can't get local object 'RateFunction.compile.<locals>._eval'
+deepcopy sol ERR TypeError cannot pickle 'mappingproxy' object
+names 377d189d63
+steady 74b6e26864
+sens 70ef2b857d
+check 9cd2810719
+repr -
+import PlantSolution True
+import default_atol True
+import Connection True
+import Plant True
+import StreamSeries False
+import AerationUnit False
+import producer_inputs False
+import did_you_mean False
+import PlantCheck True
+import SteadyResult False

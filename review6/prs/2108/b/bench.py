@@ -14,12 +14,12 @@ y0=p.initial_state()
 from aquakin import DifferentiationConfig
 import inspect
 def loss(x):
-    kw={"diff":DifferentiationConfig(low_memory=True)} if low else {}
+    kw={"diff":DifferentiationConfig(adjoint_low_memory=True)} if low else {}
     s=p.solve((0.,days),jnp.linspace(0,days,5)[1:],params=x,y0=y0,rtol=1e-5,integrator=IntegratorConfig(order=order),**kw); return jnp.sum(s.state[:, :40]**2)/1e4
 g=jax.jit(jax.value_and_grad(loss)); t=time.time(); c0=N[0]; v,G=jax.block_until_ready(g(q)); t1=time.time()-t; c1=N[0]
 R=[]
 for i in range(3): t=time.time(); jax.block_until_ready(g(q*(1+1e-9*i))); R.append(time.time()-t)
-c2=N[0]; e0=time.time(); jax.block_until_ready(jax.grad(loss)(q)); e1=time.time()-e0; c3=N[0]; e0=time.time(); jax.block_until_ready(jax.grad(loss)(q)); e2=time.time()-e0; c4=N[0]
+c2=c3=c4=N[0]; e1=e2=0.
 rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1e6
 try: z=copy.deepcopy(p); d="deepcopy ok"
 except Exception as e: d="deepcopy "+str(e)[:80]

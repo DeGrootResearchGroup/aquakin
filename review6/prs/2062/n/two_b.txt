@@ -1,0 +1,9 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2o2/aquakin/__init__.py
+== two SBRs, cycles .25 and .2 offset .03
+balance, 9 saves                               GOT 0.318176 RIGHT 0.318322 err -0.05% note False []
+9 saves                                        GOT 1.369278 RIGHT 0.318322 err +330.15% note True []
+25 saves                                       GOT 1.107899 RIGHT 0.318322 err +248.04% note True []
+49 saves                                       GOT 1.018696 RIGHT 0.318322 err +220.02% note True []
+97 saves                                       GOT 0.552134 RIGHT 0.318322 err +73.45% note True []
+193 saves                                      GOT 0.411157 RIGHT 0.318322 err +29.16% note True []
+769 saves                                      GOT 0.326856 RIGHT 0.318322 err +2.68% note False []

@@ -1,0 +1,98 @@
+format: 2
+aquakin: 0.6.0+g924ff623
+name: p
+options:
+  time_unit: d
+  recycle_passes: 3
+  recycle_tol: 1.0e-08
+  recycle_max_passes: 100
+  temperature_model: algebraic
+models:
+  asm1:
+    source: shipped
+    sha256: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+files: {}
+units:
+  f:
+    kind: influent
+    model: asm1
+    Q: 1000.0
+    T: null
+    composition:
+      SS: 60.0
+      XI: 50.0
+      XS: 100.0
+      XB_H: 20.0
+      SNH: 25.0
+      SALK: 7.0
+    constants: {}
+    lab: null
+    fractions: null
+    series: null
+    time_unit: null
+    units: null
+  t:
+    kind: cstr
+    model: asm1
+    volume: 1000.0
+    input_port_names:
+    - in
+    - ras
+    conditions:
+      T: 293.15
+    aeration:
+      kla: 120.0
+      do_setpoint: null
+      do_sat: 8.0
+      species: SO
+      controller: null
+      sensor: null
+      gain: 1.0
+      Kp: 25.0
+      Ti: 0.002
+      Tt: 0.001
+      kla_offset: 120.0
+      kla_min: 0.0
+      kla_max: 360.0
+      temperature_correction: false
+      ref_T: 293.15
+      alpha: 1.0
+      beta: 1.0
+      pressure_factor: 1.0
+      kla_theta: 1.024
+      saturation_model: benson_krause
+    output_port: out
+    size_parameters: false
+  c:
+    kind: ideal_clarifier
+    model: asm1
+    overflow_Q: null
+    underflow_Q: 1000.0
+    capture_efficiency: 0.998
+    particulate_species:
+    - XS
+    - XI
+    - XB_H
+    - XB_A
+    - XP
+    - XND
+    input_port: inlet
+    overflow_port: overflow
+    underflow_port: underflow
+    constants: {}
+  s:
+    kind: setpoint_splitter
+    model: asm1
+    output_port_flows:
+      waste: 40.0
+    remainder_port: ras
+    constants: {}
+    flow_signals: {}
+connections:
+- f.out -> t.in
+- t.out -> c.inlet
+- c.underflow -> s.in
+- s.ras -> t.ras
+streams:
+  effluent: c.overflow
+  wastage: s.waste

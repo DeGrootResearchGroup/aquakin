@@ -1,0 +1,9 @@
+kind: simulate
+time_unit: d
+csv: null
+tables: {}
+files:
+- evaluation.yaml
+- final_state.yaml
+- parameters.yaml
+- streams.yaml

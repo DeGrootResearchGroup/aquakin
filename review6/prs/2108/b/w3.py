@@ -24,8 +24,7 @@ def cal(P,i,**k): return P.calibrate(Z,obs_t,K,observed_channels=ch,t_span=ts,in
 for tag,kw in (("calibrate default",{}),("gauss_newton",dict(optimizer=OptimizerConfig(method="gauss_newton"))),("laplace nll",dict(loss="nll",sigma=.01,laplace=True)),("multistart",dict(optimizer=OptimizerConfig(n_starts=3)))):
     R("calibrate "+tag,pair(lambda P,i,kw=kw:cal(P,i,**kw)),lambda r:np.asarray([float(v) for v in dict(r.params_named if hasattr(r,"params_named") else r.values).values()]) if hasattr(r,"params_named") or hasattr(r,"values") else np.asarray(r.params))
 def smp(P,i):
-    r=cal(P,i,loss="nll",sigma=.01,laplace=True); return P.sample_posterior(r,config=SamplerConfig(n_chains=2,n_samples=5,n_warmup=5))
-R("sample_posterior",pair(smp),lambda r:np.asarray(r.samples))
-R("sensor/fisher reverse",pair(lambda P,i:P.practical_identifiability(K,obs_t,observed_channels=ch,t_span=ts,integrator=i) if hasattr(P,"practical_identifiability") else 0),lambda r:str(r)[:200])
+    r=cal(P,i,loss="nll",sigma=.01,laplace=True); return P.sample_posterior(r,config=SamplerConfig(n_chains=2,n_draws=5,n_warmup=5))
+R("sample_posterior",pair(smp),lambda r:np.asarray(next(v for k,v in vars(r).items() if np.ndim(v)>=2)))
 print([n for n in dir(p) if any(k in n for k in("optim","ident","fisher","design","sens"))])
 print(inspect.signature(OptimizerConfig)); print(inspect.signature(SamplerConfig))

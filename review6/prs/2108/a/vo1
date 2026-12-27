@@ -1,0 +1,38 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/vjp.py:4: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  from aquakin.integrate import pattern_miss as P, discrete_adjoint as DA
+cb thickener              rtol 1e-06 order 5 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 46s
+cb ## thickener order 5 | stages 3269 largest (1.8269375864840493e-13, 6) not a number 0
+cb thickener              rtol 0.001 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 38s
+cb ## thickener rtol 1e-3 | stages 344 largest (4.647462170088447e-16, 4) not a number 0
+cb thickener              rtol 1e-09 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 47s
+cb ## thickener rtol 1e-9 | stages 23412 largest (5.191825447334134e-16, 4) not a number 0
+cb thickener              rtol 1e-06 order 3 lowmem n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 45s
+cb ## thickener low memory | stages 2344 largest (5.4837069372963225e-16, 7) not a number 0
+cb thickener              rtol 1e-06 order 3 zeros n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 32s
+cb ## thickener states at 0 | stages 2044 largest (2.364558086137759e-15, 7) not a number 0
+cb thickener              rtol 1e-06 order 3 t0 1e+06 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 38s
+cb ## thickener t0 1e6 | stages 2344 largest (4.879528554579714e-16, 7) not a number 0
+cb thickener              rtol 1e-06 order 3 scale 1e-06 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 35s
+cb ## thickener state x1e-6 | stages 1072 largest (8.482335854986284e-15, 3) not a number 0
+cb thickener              rtol 1e-06 order 3 scale 1000 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 33s
+cb ## thickener state x1e3 | stages 2828 largest (8.59982738433323e-15, 20) not a number 0
+cb thickener              rtol 1e-06 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 20s
+cb ## thickener one output | stages 2344 largest (1.0, 2) not a number 0
+cb headspace_digester     rtol 1e-06 order 5 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 100s
+cb ## headspace_digester order 5 | stages 2583 largest (1.3783194258262949e-14, 45) not a number 0
+cb headspace_digester     rtol 0.001 order 3 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 74s
+cb ## headspace_digester rtol 1e-3 | stages 372 largest (1.3738910464578155e-14, 45) not a number 0
+cb headspace_digester     rtol 1e-09 order 3 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 114s
+cb ## headspace_digester rtol 1e-9 | stages 26264 largest (3.623605071445303e-14, 45) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 lowmem n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 92s
+cb ## headspace_digester low memory | stages 2632 largest (3.0886504043870454e-14, 45) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 zeros n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 65s
+cb ## headspace_digester states at 0 | stages 2240 largest (8.094455851342115e-16, 44) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 t0 1e+06 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 72s
+cb ## headspace_digester t0 1e6 | stages 2632 largest (3.3539385511417406e-14, 45) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 scale 1e-06 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 68s
+cb ## headspace_digester state x1e-6 | stages 1708 largest (1.3893180811578678e-15, 20) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 scale 1000 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 71s
+cb ## headspace_digester state x1e3 | stages 5616 largest (1.992807895189099e-12, 45) not a number 0
+cb headspace_digester     rtol 1e-06 order 3 n 59 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 44s
+cb ## headspace_digester one output | stages 2632 largest (7.94116436768596e-15, 7) not a number 0

@@ -1,0 +1,3 @@
+cb reverse check: M 1e-10 Z 1e-14: d(M/M0)/dZ0 coloured -0.0781546 dense -0.0781546 warnings 1
+cb reverse check: M 1 Z 1e-14: d(M/M0)/dZ0 coloured -0.0781546 dense -0.0781546 warnings 1
+cb reverse check: M 1e-10 Z 1: d(M/M0)/dZ0 coloured -0.0673852 dense -0.0673852 warnings 1

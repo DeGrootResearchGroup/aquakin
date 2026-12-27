@@ -1,0 +1,2 @@
+stream,channel,max,basis,period,q,allowed,value,unit,passed,margin,worst_start,periods,time_over
+effluent,TSS,30.0,mean,,,0.0,2.6358932188342066,g/m³,true,27.364106781165795,0.0,1.0,0.0

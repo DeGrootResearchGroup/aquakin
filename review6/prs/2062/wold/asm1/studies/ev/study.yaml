@@ -1,0 +1,6 @@
+study:
+  costs:
+    ghg_price: 0.1
+  grid_factor: 0.4
+  kind: evaluate
+  simulation: sim

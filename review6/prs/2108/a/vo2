@@ -1,0 +1,4 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/vjp.py:4: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  from aquakin.integrate import pattern_miss as P, discrete_adjoint as DA
+cb digester               rtol 1e-06 order 3 t0 3 n 87 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 86s
+cb ## digester continued | stages 56 | J terms: 3.5e-16 a.S_h2 | +1e-4 kappa/dt: 3.5e-16 a.S_h2 | +kappa/dt: 3.5e-16 a.S_h2 | at the first: kappa 6.2e+00 of 4.8e+04, dt 2.9e-02 

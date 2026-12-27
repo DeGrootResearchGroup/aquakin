@@ -1,0 +1,5 @@
+simple_decay.A_to_B.k: 0.1
+t0.T: 293.15
+t1.T: 293.15
+t2.T: 293.15
+late.output_flow: 0.0

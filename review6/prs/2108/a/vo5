@@ -1,0 +1,20 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/vjp.py:4: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  from aquakin.integrate import pattern_miss as P, discrete_adjoint as DA
+cb thickener              rtol 1e-06 order 5 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 41s
+cb ## thickener order 5 | stages 3269 | J terms: 1.8e-13 a.XP | +1e-4 kappa/dt: 1.4e-13 a.XP | +kappa/dt: 5.5e-16 a.SO | at the first: kappa -1.6e-19 of 1.4e-12, dt 1.4e-05 
+cb thickener              rtol 0.001 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 30s
+cb ## thickener rtol 1e-3 | stages 344 | J terms: 4.6e-16 a.XB_H | +1e-4 kappa/dt: 4.6e-16 a.XB_H | +kappa/dt: 3.7e-16 a.SO | at the first: kappa 9.9e-07 of 4.3e-04, dt 5.1e-03 
+cb thickener              rtol 1e-09 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 52s
+cb ## thickener rtol 1e-9 | stages 23412 | J terms: 5.2e-16 a.XB_H | +1e-4 kappa/dt: 5.0e-16 a.SO | +kappa/dt: 2.3e-16 a.XB_H | at the first: kappa -2.9e-08 of 1.3e-05, dt 5.4e-05 
+cb thickener              rtol 1e-06 order 3 lowmem n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 41s
+cb ## thickener low memory | stages 2344 | J terms: 5.5e-16 a.SO | +1e-4 kappa/dt: 5.5e-16 a.SO | +kappa/dt: 4.5e-16 a.SO | at the first: kappa -1.8e-07 of 2.8e-04, dt 1.1e-03 
+cb thickener              rtol 1e-06 order 3 zeros n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 32s
+cb ## thickener states at 0 | stages 2044 | J terms: 2.4e-15 a.SO | +1e-4 kappa/dt: 2.4e-15 a.SO | +kappa/dt: 1.7e-15 a.SO | at the first: kappa 2.4e+05 of 9.1e+06, dt 7.6e-03 
+cb thickener              rtol 1e-06 order 3 t0 1e+06 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 33s
+cb ## thickener t0 1e6 | stages 2344 | J terms: 4.9e-16 a.SO | +1e-4 kappa/dt: 4.9e-16 a.SO | +kappa/dt: 3.5e-16 a.SO | at the first: kappa -8.5e-08 of 1.4e-04, dt 5.8e-04 
+cb thickener              rtol 1e-06 order 3 scale 1e-06 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 31s
+cb ## thickener state x1e-6 | stages 1072 | J terms: 8.5e-15 a.XS | +1e-4 kappa/dt: 1.3e-15 a.XS | +kappa/dt: 2.9e-16 a.XB_H | at the first: kappa -6.5e-04 of 2.0e-01, dt 1.0e-06 
+cb thickener              rtol 1e-06 order 3 scale 1000 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 34s
+cb ## thickener state x1e3 | stages 2828 | J terms: 8.6e-15 b.SO | +1e-4 kappa/dt: 7.0e-15 b.SO | +kappa/dt: 1.9e-16 a.SNO | at the first: kappa -1.6e-11 of 1.1e-10, dt 1.9e-06 
+cb thickener              rtol 1e-06 order 3 n 26 col True stages 0 | |y|+1: 0.0e+00 | |y|: 0.0e+00  | |y|+1e-9: 0.0e+00 | finite True 34s
+cb ## thickener one output | stages 2344 | J terms: 1.0e+00 a.XI | +1e-4 kappa/dt: 1.0e+00 a.XI | +kappa/dt: 1.0e+00 a.XI | at the first: kappa 0.0e+00 of 6.3e-03, dt 5.2e-03 

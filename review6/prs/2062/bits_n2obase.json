@@ -1,0 +1,382 @@
+{
+ "default": {
+  "state": "f03fcb83af2331400f5c2b1565f3e63ed411bf6ac56ffa3f38efbe7342bb8b3f",
+  "eff": {
+   "COD": {
+    "mean": "0x1.98c5e9891da9dp+5",
+    "unit": "g_COD/m\u00b3",
+    "load": "0x1.07aac2cf1bb94p+10",
+    "load_unit": "kg_COD/d"
+   },
+   "BOD": {
+    "mean": "0x1.b020dc411cf7ep+1",
+    "unit": "g/m\u00b3",
+    "load": "0x1.16bb4e225c5a8p+6",
+    "load_unit": "kg/d"
+   },
+   "TSS": {
+    "mean": "0x1.9b2d9abef95a7p+3",
+    "unit": "g/m\u00b3",
+    "load": "0x1.0937e524f5f90p+8",
+    "load_unit": "kg/d"
+   },
+   "TKN": {
+    "mean": "0x1.63f9169cbfa21p+1",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.cb3843a9033ccp+5",
+    "load_unit": "kg_N/d"
+   },
+   "NOx": {
+    "mean": "0x1.20a33796ad74bp+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.745ab3f44d07cp+7",
+    "load_unit": "kg_N/d"
+   },
+   "TN": {
+    "mean": "0x1.79a17d3ddd5d5p+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.e728c4de8dd71p+7",
+    "load_unit": "kg_N/d"
+   }
+  },
+  "en": {
+   "aeration": "0x1.f400000000000p+11",
+   "pumping": "0x1.b8acb2b6d9adcp+8",
+   "mixing": "0x1.8000000000000p+9",
+   "total": "0x1.458acb2b6d9aep+12",
+   "per_m3": "0x1.025092ee3049bp-2",
+   "aerated_tanks": "['tank3', 'tank4', 'tank5']"
+  },
+  "dig": {
+   "methane": "0x1.07d188aff0e1fp+10",
+   "heating": "0x1.faee53fc9ada2p+11"
+  },
+  "ind": {
+   "EQI": "0x1.4bc50fe16d64fp+12",
+   "OCI": "0x1.1d2b22c399038p+13"
+  },
+  "cost": {
+   "currency": "USD",
+   "energy_cost": "0x1.38853dec4042cp+9",
+   "carbon_cost": "0x1.9000000000000p+8",
+   "sludge_cost": "0x1.c9d231903bc35p+9",
+   "biogas_credit": "0x1.a61c0de64e365p+7",
+   "ghg_cost": "0x0.0p+0",
+   "opex_per_day": "0x1.b0683601743c3p+10",
+   "capex_per_day": "0x0.0p+0",
+   "total_per_day": "0x1.b0683601743c3p+10",
+   "annual_total": "0x1.34424a80095cfp+19"
+  },
+  "carb": {
+   "direct_n2o": "0x0.0p+0",
+   "energy_kwh": "0x1.458acb2b6d9aep+12",
+   "ch4_fugitive": "0x0.0p+0",
+   "biogas_recovered_kwh": "0x0.0p+0",
+   "grid_factor": "0x1.999999999999ap-2",
+   "gwp_n2o": "0x1.1100000000000p+8",
+   "gwp_ch4": "0x1.b000000000000p+4",
+   "direct_n2o_co2e": "0x0.0p+0",
+   "energy_co2e": "0x1.046f08ef8ae25p+11",
+   "ch4_fugitive_co2e": "0x0.0p+0",
+   "biogas_credit_co2e": "0x0.0p+0",
+   "total_co2e": "0x1.046f08ef8ae25p+11",
+   "note": "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid."
+  },
+  "gas": {
+   "aeration_O2": "0x1.1b27acd24c86dp+24",
+   "reaction_COD": "0x1.1f90ba2659a24p+22",
+   "denitrification_N2": "0x1.d5e40425cb730p+20",
+   "biogas_COD": "0x1.8273ef39b9dafp+23"
+  },
+  "imb": 0.048042338949689074,
+  "notes": [
+   "effluent TP: the model 'asm1' does not give it"
+  ],
+  "SNH": 0.15898830907142952
+ },
+ "heat": {
+  "state": "6666666666527240666666666652724066666666665272406666666666027240",
+  "eff": {
+   "COD": {
+    "mean": "0x1.98c5e9ac78e26p+5",
+    "unit": "g_COD/m\u00b3",
+    "load": "0x1.07aac2e5e9bf9p+10",
+    "load_unit": "kg_COD/d"
+   },
+   "BOD": {
+    "mean": "0x1.b020dce4e4776p+1",
+    "unit": "g/m\u00b3",
+    "load": "0x1.16bb4e8c003d8p+6",
+    "load_unit": "kg/d"
+   },
+   "TSS": {
+    "mean": "0x1.9b2d9ac036f5cp+3",
+    "unit": "g/m\u00b3",
+    "load": "0x1.0937e525c2a2cp+8",
+    "load_unit": "kg/d"
+   },
+   "TKN": {
+    "mean": "0x1.63f916e975d8fp+1",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.cb38440bf8fe8p+5",
+    "load_unit": "kg_N/d"
+   },
+   "NOx": {
+    "mean": "0x1.20a336746764ep+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.745ab27dd5b85p+7",
+    "load_unit": "kg_N/d"
+   },
+   "TN": {
+    "mean": "0x1.79a17c2ec4db0p+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.e728c380d3f7dp+7",
+    "load_unit": "kg_N/d"
+   }
+  },
+  "en": {
+   "aeration": "0x1.f400000000000p+11",
+   "pumping": "0x1.b8acb2b6d3af0p+8",
+   "mixing": "0x1.8000000000000p+9",
+   "total": "0x1.458acb2b6d3afp+12",
+   "per_m3": "0x1.025092ee2ffd9p-2",
+   "aerated_tanks": "['tank3', 'tank4', 'tank5']"
+  },
+  "dig": {
+   "methane": "0x1.07d18976d5efcp+10",
+   "heating": "0x1.faee53fb7575ap+11"
+  },
+  "ind": {
+   "EQI": "0x1.4bc50f8cb3eb7p+12",
+   "OCI": "0x1.1d2b223004ff2p+13"
+  },
+  "cost": {
+   "currency": "USD",
+   "energy_cost": "0x1.38853dec3fe6ap+9",
+   "carbon_cost": "0x1.9000000000000p+8",
+   "sludge_cost": "0x1.c9d23193354a2p+9",
+   "biogas_credit": "0x1.a61c0f24897fap+7",
+   "ghg_cost": "0x0.0p+0",
+   "opex_per_day": "0x1.b06835db29687p+10",
+   "capex_per_day": "0x0.0p+0",
+   "total_per_day": "0x1.b06835db29687p+10",
+   "annual_total": "0x1.34424a64bd04fp+19"
+  },
+  "carb": {
+   "direct_n2o": "0x0.0p+0",
+   "energy_kwh": "0x1.458acb2b6d3afp+12",
+   "ch4_fugitive": "0x0.0p+0",
+   "biogas_recovered_kwh": "0x0.0p+0",
+   "grid_factor": "0x1.999999999999ap-2",
+   "gwp_n2o": "0x1.1100000000000p+8",
+   "gwp_ch4": "0x1.b000000000000p+4",
+   "direct_n2o_co2e": "0x0.0p+0",
+   "energy_co2e": "0x1.046f08ef8a959p+11",
+   "ch4_fugitive_co2e": "0x0.0p+0",
+   "biogas_credit_co2e": "0x0.0p+0",
+   "total_co2e": "0x1.046f08ef8a959p+11",
+   "note": "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid."
+  },
+  "gas": {
+   "aeration_O2": "0x1.1b27ad0af8538p+24",
+   "reaction_COD": "0x1.1f90bc157dadap+22",
+   "denitrification_N2": "0x1.d5e404d298f62p+20",
+   "biogas_COD": "0x1.8273f05d13624p+23"
+  },
+  "imb": 0.04804232111299301,
+  "notes": [
+   "effluent TP: the model 'asm1' does not give it"
+  ],
+  "SNH": 0.15898828940596446
+ },
+ "reject level": {
+  "state": "58fd0f2b51b0e13fd3b27738d0e6eb3f8974910d7f0c4440df9bd136c1a65740",
+  "eff": {
+   "COD": {
+    "mean": "0x1.97c31bdf9936cp+5",
+    "unit": "g_COD/m\u00b3",
+    "load": "0x1.068d370ef415bp+10",
+    "load_unit": "kg_COD/d"
+   },
+   "BOD": {
+    "mean": "0x1.ad987eb01d3f4p+1",
+    "unit": "g/m\u00b3",
+    "load": "0x1.149c21f686b63p+6",
+    "load_unit": "kg/d"
+   },
+   "TSS": {
+    "mean": "0x1.9bd3ef8786877p+3",
+    "unit": "g/m\u00b3",
+    "load": "0x1.092b63151c4ffp+8",
+    "load_unit": "kg/d"
+   },
+   "TKN": {
+    "mean": "0x1.61aceecdb3a0bp+1",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.c773c2c65a0d4p+5",
+    "load_unit": "kg_N/d"
+   },
+   "NOx": {
+    "mean": "0x1.14314c9332169p+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.63ac0e81b9457p+7",
+    "load_unit": "kg_N/d"
+   },
+   "TN": {
+    "mean": "0x1.6c9c88469efecp+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.d588ff334fc8cp+7",
+    "load_unit": "kg_N/d"
+   }
+  },
+  "en": {
+   "aeration": "0x1.f400000000000p+11",
+   "pumping": "0x1.b8a7c8391d395p+8",
+   "mixing": "0x1.8000000000000p+9",
+   "total": "0x1.458a7c8391d39p+12",
+   "per_m3": "0x1.025054849177cp-2",
+   "aerated_tanks": "['tank3', 'tank4', 'tank5']"
+  },
+  "dig": {
+   "methane": "0x1.0833158eb1893p+10",
+   "heating": "0x1.fa307d865c6c6p+11"
+  },
+  "ind": {
+   "EQI": "0x1.455281651bc5fp+12",
+   "OCI": "0x1.1c89c24a5ceebp+13"
+  },
+  "cost": {
+   "currency": "USD",
+   "energy_cost": "0x1.3884f269d3ac6p+9",
+   "carbon_cost": "0x1.9000000000000p+8",
+   "sludge_cost": "0x1.c92dd060511e6p+9",
+   "biogas_credit": "0x1.a6b8227de8db8p+7",
+   "ghg_cost": "0x0.0p+0",
+   "opex_per_day": "0x1.b0025d155549fp+10",
+   "capex_per_day": "0x0.0p+0",
+   "total_per_day": "0x1.b0025d155549fp+10",
+   "annual_total": "0x1.33f9af5bb54d3p+19"
+  },
+  "carb": {
+   "direct_n2o": "0x0.0p+0",
+   "energy_kwh": "0x1.458a7c8391d39p+12",
+   "ch4_fugitive": "0x0.0p+0",
+   "biogas_recovered_kwh": "0x0.0p+0",
+   "grid_factor": "0x1.999999999999ap-2",
+   "gwp_n2o": "0x1.1100000000000p+8",
+   "gwp_ch4": "0x1.b000000000000p+4",
+   "direct_n2o_co2e": "0x0.0p+0",
+   "energy_co2e": "0x1.046eca02db0fbp+11",
+   "ch4_fugitive_co2e": "0x0.0p+0",
+   "biogas_credit_co2e": "0x0.0p+0",
+   "total_co2e": "0x1.046eca02db0fbp+11",
+   "note": "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid."
+  },
+  "gas": {
+   "aeration_O2": "0x1.1a73d9aeb172dp+24",
+   "reaction_COD": "0x1.23e8cef3d9284p+22",
+   "denitrification_N2": "0x1.d1f0a4a68a3f8p+20",
+   "biogas_COD": "0x1.8302d494060ffp+23"
+  },
+  "imb": 0.048915688943755455,
+  "notes": [
+   "effluent TP: the model 'asm1' does not give it"
+  ],
+  "SNH": 0.16044289731503067
+ },
+ "reject bypass": {
+  "state": "d8bdc5acb969ed3f785cd6d493390940507e8003bd653340f434823902006240",
+  "eff": {
+   "COD": {
+    "mean": "0x1.97e0e57dfc950p+5",
+    "unit": "g_COD/m\u00b3",
+    "load": "0x1.06a065f2fd1efp+10",
+    "load_unit": "kg_COD/d"
+   },
+   "BOD": {
+    "mean": "0x1.ad7229ce79d2bp+1",
+    "unit": "g/m\u00b3",
+    "load": "0x1.1483748645d54p+6",
+    "load_unit": "kg/d"
+   },
+   "TSS": {
+    "mean": "0x1.9bc7066935186p+3",
+    "unit": "g/m\u00b3",
+    "load": "0x1.092313da2574dp+8",
+    "load_unit": "kg/d"
+   },
+   "TKN": {
+    "mean": "0x1.622cb091f9d66p+1",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.c81849c017fccp+5",
+    "load_unit": "kg_N/d"
+   },
+   "NOx": {
+    "mean": "0x1.1953cdee21d3fp+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.6a48d702cac5dp+7",
+    "load_unit": "kg_N/d"
+   },
+   "TN": {
+    "mean": "0x1.71defa12a0498p+3",
+    "unit": "g_N/m\u00b3",
+    "load": "0x1.dc4ee972d0c4fp+7",
+    "load_unit": "kg_N/d"
+   }
+  },
+  "en": {
+   "aeration": "0x1.f400000000000p+11",
+   "pumping": "0x1.b8a7a9ba1833fp+8",
+   "mixing": "0x1.8000000000000p+9",
+   "total": "0x1.458a7a9ba1834p+12",
+   "per_m3": "0x1.0250530164af3p-2",
+   "aerated_tanks": "['tank3', 'tank4', 'tank5']"
+  },
+  "dig": {
+   "methane": "0x1.07d7e177778afp+10",
+   "heating": "0x1.fa2ac1d641516p+11"
+  },
+  "ind": {
+   "EQI": "0x1.478d0c161b222p+12",
+   "OCI": "0x1.1cc8c6302b6a3p+13"
+  },
+  "cost": {
+   "currency": "USD",
+   "energy_cost": "0x1.3884f09567da2p+9",
+   "carbon_cost": "0x1.9000000000000p+8",
+   "sludge_cost": "0x1.c923c3b42e749p+9",
+   "biogas_credit": "0x1.a626358bf277fp+7",
+   "ghg_cost": "0x0.0p+0",
+   "opex_per_day": "0x1.b00f93734cd86p+10",
+   "capex_per_day": "0x0.0p+0",
+   "total_per_day": "0x1.b00f93734cd86p+10",
+   "annual_total": "0x1.34031a9db2484p+19"
+  },
+  "carb": {
+   "direct_n2o": "0x0.0p+0",
+   "energy_kwh": "0x1.458a7a9ba1834p+12",
+   "ch4_fugitive": "0x0.0p+0",
+   "biogas_recovered_kwh": "0x0.0p+0",
+   "grid_factor": "0x1.999999999999ap-2",
+   "gwp_n2o": "0x1.1100000000000p+8",
+   "gwp_ch4": "0x1.b000000000000p+4",
+   "direct_n2o_co2e": "0x0.0p+0",
+   "energy_co2e": "0x1.046ec87c8135dp+11",
+   "ch4_fugitive_co2e": "0x0.0p+0",
+   "biogas_credit_co2e": "0x0.0p+0",
+   "total_co2e": "0x1.046ec87c8135dp+11",
+   "note": "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid."
+  },
+  "gas": {
+   "aeration_O2": "0x1.1b566145f28c9p+24",
+   "reaction_COD": "0x1.1ee521937045ep+22",
+   "denitrification_N2": "0x1.d479bf03f609fp+20",
+   "biogas_COD": "0x1.827d3b46001c8p+23"
+  },
+  "imb": 0.0484062281125356,
+  "notes": [
+   "effluent TP: the model 'asm1' does not give it"
+  ],
+  "SNH": 0.16016566454648004
+ }
+}

@@ -1,0 +1,52 @@
+kind: calibrate
+time_unit: s
+csv: standard
+tables:
+  covariance:
+    file: covariance.csv
+    layout: matrix
+    columns:
+    - simple_decay.A_to_B.k
+    rows: 1
+  fitted:
+    file: fitted.csv
+    layout: trajectory
+    columns:
+    - late.out.A
+    rows: 9
+    t:
+    - 1.0
+    - 33.0
+    groups:
+      late.out:
+      - A
+    units:
+      late.out:
+        A: mol/L
+  hessian:
+    file: hessian.csv
+    layout: matrix
+    columns:
+    - simple_decay.A_to_B.k
+    rows: 1
+  data:
+    layout: trajectory
+    columns:
+    - late.out.A
+    rows: 9
+    t:
+    - 1.0
+    - 33.0
+    groups:
+      late.out:
+      - A
+    units:
+      late.out:
+        A: mol/L
+files:
+- covariance.csv
+- fit.yaml
+- fitted.csv
+- hessian.csv
+- parameters.yaml
+- statistics.yaml

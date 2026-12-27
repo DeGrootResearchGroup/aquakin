@@ -1,0 +1,25 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/dm/aquakin/__init__.py
+CSTRUnit                                                       ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+MBRUnit                                                        ValueError: MBRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+ADM1DigesterUnit                                               ok V 200 reported 571.5, ch4 series end 99.4, RIGHT (COD balance, incl. trace H2) 99.4
+CSTRUnit                                                       ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+MBRUnit                                                        ValueError: MBRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+ADM1DigesterUnit                                               ok V 1000 reported 596.3, ch4 series end 149.1, RIGHT (COD balance, incl. trace H2) 149.1
+CSTRUnit                                                       ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+MBRUnit                                                        ValueError: MBRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+ADM1DigesterUnit                                               ok V 3400 reported 607.7, ch4 series end 171.8, RIGHT (COD balance, incl. trace H2) 171.8
+series (55.0, 35.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 55.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 35.0, 15.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (55.0, 35.0, 60.0)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (35.0, 35.0, None)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+series (55.0, 35.0, None)                                      WiringError: Endpoint 'm' omits the port, but unit 'm' has 2 source ports ['out', 'bypass']; name one explicitly as 'm.<port>'.
+a feed swinging 25-45 C round 35                               ok (370.09322014969507, 'RIGHT', np.float64(370.093220149695))
+ActivatedSludgeTank zone                                       ValueError: CSTRUnit 'b_z' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+MBBRUnit                                                       ValueError: IFASUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+HeadspaceDigesterUnit                                          ValueError: HeadspaceDigesterUnit 'u': model 'adm1' declares no dissolved gases; add a 'gases:' block to the model.
+--- E
+bsm2                                                           ok ('fc5aad8a5575', {'methane': 1045.0164703578519, 'heating': 3612.9788745682313}, [], 'f667e40a07e3')
+0.6.0 bsm2                                                     ok ('fc5aad8a5575', {'methane': 1045.0164703578519, 'heating': 3612.9788745682313}, [], 'f667e40a07e3')
+bsm1                                                           ok ('0c6d3f9bd379', {}, [], '3c22f8a649a6')
+plantwide_core headspace digester                              ok ('c172c6504232', 0.0)

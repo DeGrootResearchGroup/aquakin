@@ -1,0 +1,159 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2obase/aquakin/__init__.py
+== asm1 sim fresh []
+   results len 2443 []
+== asm1 ev fresh []
+   results len 3082 ["'direct_n2o': 0.0", " 'gwp_n2o': 273.0", " 'direct_n2o_co2e': 0.0", "'direct_n2o': 'kg_N/d'", " 'gwp_n2o': ''", " 'direct_n2o_co2e': 'kg_CO2e/d'"]
+-- results/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 106.66666666666666
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 106.66666666666666
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d
+== asm1 sc fresh []
+   results len 7254 [" 'carbon.direct_n2o'", " 'carbon.gwp_n2o'", " 'carbon.direct_n2o_co2e'", " 'carbon.direct_n2o': 0.0", " 'carbon.gwp_n2o': 273.0", " 'carbon.direct_n2o_co2e': 0.0", " 'carbon.direct_n2o': 0.0", " 'carbon.gwp_n2o': 273.0"]
+-- results/comparison.csv
+scenario,outcome,t.kla,effluent.COD,effluent.COD.load,effluent.BOD,effluent.BOD.load,effluent.TSS,effluent.TSS.load,effluent.TKN,effluent.TKN.load,effluent.NOx,effluent.NOx.load,effluent.TN,effluent.TN.load,energy.aeration,energy.pumping,energy.mixing,energy.total,energy.per_m3,cost.energy_cost,cost.carbon_cost,cost.sludge_cost,cost.biogas_credit,cost.ghg_cost,cost.opex_per_day,cost.capex_per_day,cost.total_per_day,cost.annual_total,carbon.direct_n2o,carbon.energy_kwh,carbon.ch4_fugitive,carbon.biogas_recovered_kwh,carbon.grid_factor,carbon.gwp_n2o,carbon.gwp_ch4,carbon.direct_n2o_co2e,carbon.energy_co2e,carbon.ch4_fugitive_co2e,carbon.biogas_credit_co2e,carbon.total_co2e
+hi,finished,240.0,505.0709351344275,505.0709351344279,103.56123839835715,103.56123839835722,370.1509993069876,370.15099930698784,45.5600858639221,45.560085863922126,15.954594430022876,15.954594430022889,61.51468029394497,61.51468029394501,533.3333333333333,0.0,0.0,533.3333333333333,0.5333333333333329,63.999999999999986,0.0,0.0,0.0,21.333333333333332,85.33333333333331,0.0,85.33333333333331,31146.66666666666,0.0,533.3333333333333,0.0,0.0,0.4,273.0,27.0,0.0,213.33333333333331,0.0,0.0,213.33333333333331
+off,finished,0.0,572.7874966280416,572.7874966280419,123.46624981769236,123.46624981769244,385.4374360403268,385.4374360403271,61.10869300694782,61.10869300694787,0.06250004022539848,0.06250004022539853,61.17119304717322,61.17119304717326,0.0,0.0,60.0,60.0,0.059999999999999956,7.199999999999999,0.0,0.0,0.0,2.4000000000000004,9.6,0.0,9.6,3504.0,0.0,60.0,0.0,0.0,0.4,273.0,27.0,0.0,24.0,0.0,0.0,24.0
+-- results/scenarios/hi/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 213.33333333333331
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 213.33333333333331
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d
+-- results/scenarios/off/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 24.0
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 24.0
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d
+== asm3_2step_n2o sim fresh []
+   results len 3172 []
+== asm3_2step_n2o ev fresh []
+   results len 3530 ["'direct_n2o': 0.0", " 'gwp_n2o': 273.0", " 'direct_n2o_co2e': 0.0", ' \'notes\': ["effluent TP: the model \'asm3_2step_n2o\' does not give it"', ' "suspended solids: XSS and the TSS of the particulates of model \'asm3_2step_n2o\' differ', "'direct_n2o': 'kg_N/d'", " 'gwp_n2o': ''", " 'direct_n2o_co2e': 'kg_CO2e/d'"]
+-- results/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 106.66666666666666
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 106.66666666666666
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+- 'effluent TP: the model ''asm3_2step_n2o'' does not give it'
+- 'suspended solids: XSS and the TSS of the particulates of model ''asm3_2step_n2o''
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d
+== asm3_2step_n2o sc fresh []
+   results len 7993 [" 'carbon.direct_n2o'", " 'carbon.gwp_n2o'", " 'carbon.direct_n2o_co2e'", " 'carbon.direct_n2o': 0.0", " 'carbon.gwp_n2o': 273.0", " 'carbon.direct_n2o_co2e': 0.0", " 'carbon.direct_n2o': 0.0", " 'carbon.gwp_n2o': 273.0"]
+-- results/comparison.csv
+scenario,outcome,t.kla,effluent.COD,effluent.COD.load,effluent.BOD,effluent.BOD.load,effluent.TSS,effluent.TSS.load,effluent.TKN,effluent.TKN.load,effluent.NOx,effluent.NOx.load,effluent.TN,effluent.TN.load,energy.aeration,energy.pumping,energy.mixing,energy.total,energy.per_m3,cost.energy_cost,cost.carbon_cost,cost.sludge_cost,cost.biogas_credit,cost.ghg_cost,cost.opex_per_day,cost.capex_per_day,cost.total_per_day,cost.annual_total,carbon.direct_n2o,carbon.energy_kwh,carbon.ch4_fugitive,carbon.biogas_recovered_kwh,carbon.grid_factor,carbon.gwp_n2o,carbon.gwp_ch4,carbon.direct_n2o_co2e,carbon.energy_co2e,carbon.ch4_fugitive_co2e,carbon.biogas_credit_co2e,carbon.total_co2e
+hi,finished,240.0,632.0535885713657,632.0535885713662,117.79843900520396,117.79843900520405,220.28386021361925,220.2838602136194,49.28440229736102,49.284402297361055,19.515343739631167,19.515343739631177,68.79974603699219,68.79974603699223,533.3333333333333,0.0,0.0,533.3333333333333,0.5333333333333329,63.999999999999986,0.0,0.0,0.0,21.333333333333332,85.33333333333331,0.0,85.33333333333331,31146.66666666666,0.0,533.3333333333333,0.0,0.0,0.4,273.0,27.0,0.0,213.33333333333331,0.0,0.0,213.33333333333331
+off,finished,0.0,711.6164484926363,711.6164484926368,140.98038517984477,140.98038517984486,207.87768716977683,207.87768716977698,67.6629700844069,67.66297008440695,0.06375000094632315,0.06375000094632319,67.72672008535321,67.72672008535326,0.0,0.0,60.0,60.0,0.059999999999999956,7.199999999999999,0.0,0.0,0.0,2.4000000000000004,9.6,0.0,9.6,3504.0,0.0,60.0,0.0,0.0,0.4,273.0,27.0,0.0,24.0,0.0,0.0,24.0
+-- results/scenarios/hi/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 213.33333333333331
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 213.33333333333331
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+- 'effluent TP: the model ''asm3_2step_n2o'' does not give it'
+- 'suspended solids: XSS and the TSS of the particulates of model ''asm3_2step_n2o''
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d
+-- results/scenarios/off/evaluation.yaml
+  carbon_cost: 0.0
+carbon:
+  direct_n2o: 0.0
+  gwp_n2o: 273.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 24.0
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 24.0
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+- 'effluent TP: the model ''asm3_2step_n2o'' does not give it'
+- 'suspended solids: XSS and the TSS of the particulates of model ''asm3_2step_n2o''
+    carbon_cost: USD/d
+  carbon:
+    direct_n2o: kg_N/d
+    gwp_n2o: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d

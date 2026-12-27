@@ -1,0 +1,2 @@
+bsm1 {'digester_gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no b'}
+bsm2 {}

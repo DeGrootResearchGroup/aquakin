@@ -1,0 +1,54 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2o/aquakin/__init__.py
+species=SN2O proof | species=SN2O: footprint None, plant's own mass_balance gas_detail {'aeration_O2': -471.0204072801106, 'reaction_COD': 11705.464807622582, 'denitrification_N2': 1.1878859874914215e-13}, direct_n2o_emission 0.4710204072801105; notes ["no effluent: name a stream 'effluent' or set the effluent endpoint", "suspended solids: XSS and the TSS of the particulates of model 'asm3_2step_n2o' differ, 362.7 and 645.2 g/m³ in unit 'r'. The effluent TSS and a limit on it read XSS; MLSS, sludge production, sludge age and F:M read the particulates. Below them, a feed or reagent left XSS out (plant.check() names it) or the run started with too little of it; above them, it also holds inorganic solids", "pumping energy: no stream named ['internal_recycle', 'ras', 'wastage']; counted as no flow", "sludge: name the streams 'wastage' and 'effluent' to report it", "carbon: direct N2O of ['r'] not counted: their Aeration does not strip it (stripped=); direct_n2o_emission estimates it"]
+steady | conv True direct 0.5047979587844658 RIGHT 0.5047979587844658 reason '' notes ["no effluent: name a stream 'effluent' or set the effluent endpoint", "suspended solids: XSS and the TSS of the particulates of model 'asm3_2step_n2o' differ, -10.54 and 399 g/m³ in unit 'r'. The effluent TSS and a limit on it read XSS; MLSS, sludge production, sludge age and F:M read the particulates. Below them, a feed or reagent left XSS out (plant.check() names it) or the run started with too little of it; above them, it also holds inorganic solids", "pumping energy: no stream named ['internal_recycle', 'ras', 'wastage']; counted as no flow", "sludge: name the streams 'wastage' and 'effluent' to report it"]
+steady asmn | conv True direct 0.4478662243367416 RIGHT 0.44786622433674167 reason '' notes ["no effluent: name a stream 'effluent' or set the effluent endpoint", "pumping energy: no stream named ['internal_recycle', 'ras', 'wastage']; counted as no flow", "sludge: name the streams 'wastage' and 'effluent' to report it"]
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138413714541.yaml: 1 validation error for ModelSpec
+  Value error, species ['SN2O'] declare no `composition:` while the other species do; a model declares it on every species or on non
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138445647009.yaml: 1 validation error for ModelSpec
+  Value error, species ['SN2O'] declare no `composition:` while the other species do; a model declares it on every species or on non
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138477098657.yaml: 1 validation error for ModelSpec
+  Value error, species ['SN2O'] declare no `composition:` while the other species do; a model declares it on every species or on non
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138495357515.yaml: 1 validation error for ModelSpec
+  Value error, species ['SN2O'] declare no `composition:` while the other species do; a model declares it on every species or on non
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138515074155.yaml: 1 validation error for ModelSpec
+  Value error, species ['SN2O'] declare no `composition:` while the other species do; a model declares it on every species or on non
+ext | ValueError: Invalid model specification in /tmp/tmpm8toca_r/m1798348138533833392.yaml: 1 validation error for ModelSpec
+  Value error, species ['S_N2O'] declare no `composition:` while the other species do; a model declares it on every species or on no
+Carbon footprint (CO2e)
+=======================
+  Net footprint =           40.0  kg CO2e/d (lower is better)
+
+  source               amount  unit          kg CO2e/d
+  Direct N2O            0.000  kg N/d              0.0
+  Energy (grid)       100.000  kWh/d              40.0
+  CH4 fugitive          0.000  kg CH4/d            0.0
+  Biogas credit         0.000  kWh/d              -0.0
+
+  Note: GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27).
+        Direct N2O is stripped from the aerated reactors; energy CO2e uses
+        the supplied grid carbon intensity; the biogas credit is the avoided
+        grid emission of the recovered biogas energy. Defaults are
+        representative -- override the GWPs / grid factor for a specific
+        standard or grid.
+(2.0, 100.0, 1.0, 20.0, 0.4, 300.0, 27.0, 942.8571428571429, 40.0, 27.0, 8.0, 1001.8571428571429, 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid.', '') {'GHG total (kgCO2e/d)': 982.8571428571429, 'N2O direct (kgCO2e/d)': 942.8571428571429, 'Energy (kgCO2e/d)': 40.0, 'CH4 fugitive (kgCO2e/d)': 0.0, 'Biogas credit (kgCO2e/d)': -0.0}
+{"direct_n2o": null, "energy_kwh": 266.6666666666666, "ch4_fugitive": 0.0, "biogas_recovered_kwh": 0.0, "grid_factor": 0.4, "gwp_n2o": 273.0, "gwp_ch4": 27.0, "direct_n2o_co2e": null, "energy_co2e": 106.66666666666663, "ch4_fugitive_co2e": 0.0, "biogas_credit_co2e": 0.0, "total_co2e": 106.66666666666663, "note": "GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid.", "n2o_reason": "the model makes no N2O"} {'direct_n2o': 'kg_N/d', 'energy_kwh': 'kWh/d', 'ch4_fugitive': 'kg_CH4/d', 'biogas_recovered_kwh': 'kWh/d', 'grid_factor': 'kg_CO2e/kWh', 'gwp_n2o': '', 'gwp_ch4': '', 'direct_n2o_co2e': 'kg_CO2e/d', 'energy_co2e': 'kg_CO2e/d', 'ch4_fugitive_co2e': 'kg_CO2e/d', 'biogas_credit_co2e': 'kg_CO2e/d', 'total_co2e': 'kg_CO2e/d'} 42.66666666666665
+PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit='d', effluent={}, energy={'aeration': 266.6666666666666, 'pumping': 0.0, 'mixing': 0.0, 'total': 266.6666666666666, 'per_m3': 0.2666666666666663, 'aerated_tanks': ['r']}, sludge={}, digester={}, dosing={}, indices={}, cost=OperatingCost(currency='USD', energy_cost=31.999999999999986, carbon_cost=0.0, sludge_cost=0.0, biogas_credit=0.0, ghg_cost=10.666666666666664, opex_per_day=42.66666666666665, capex_per_day=0.0, total_per_day=42.66666666666665, annual_total=15573.333333333327), carbon=CarbonFootprint(direct_n2o=None, energy_kwh=266.6666666666666, ch4_fugitive=0.0, biogas_recovered_kwh=0.0, grid_factor=0.4, gwp_n2o=273.0, gwp_ch4=27.0, direct_n2o_co2e=None, energy_co2e=106.66666666666663, ch4_fugitive_co2e=0.0, biogas_credit_co2e=0.0, total_co2e=106.66666666666663, note='GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid carbon intensity; the biogas credit is the avoided grid emission of the recovered biogas energy. Defaults are representative -- override the GWPs / grid factor for a specific standard or grid.', n2o_reason='the model makes no N2O'), compliance=[], notes=["no effluent: name a stream 'effluent' or set the effluent endpoint", "pumping energy: no stream named ['internal_recycle', 'ras', 'wastage']; counted as no flow", "sludge: name the streams 'wastage' and 'effluent' to report it"])
+Carbon footprint (CO2e)
+=======================
+  Net footprint =          106.7  kg CO2e/d (lower is better)
+
+  source               amount  unit          kg CO2e/d
+  Direct N2O     not counted: the model makes no N2O  (kg N/d)
+  Energy (grid)       266.667  kWh/d             106.7
+  CH4 fugitive          0.000  kg CH4/d            0.0
+  Biogas credit         0.000  kWh/d              -0.0
+
+  Note: GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27).
+        Direct N2O is stripped from the aerated reactors; energy CO2e uses
+        the supplied grid carbon intensity; the biogas credit is the avoided
+        grid emission of the recovered biogas energy. Defaults are
+        representative -- override the GWPs / grid factor for a specific
+        standard or grid.
+{'GHG total (kgCO2e/d)': 106.66666666666663, 'Energy (kgCO2e/d)': 106.66666666666663, 'CH4 fugitive (kgCO2e/d)': 0.0, 'Biogas credit (kgCO2e/d)': -0.0}
+
+aer | TypeError: AerationSystem.__init__() missing 1 required positional argument: 'depth'

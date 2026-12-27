@@ -1,0 +1,53 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/dm/aquakin/__init__.py
+--- each unit on adm1 (built, solved 1 d)
+CSTRUnit                                                       ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+MBRUnit                                                        ValueError: MBRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+SBRUnit                                                        ValueError: SBRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+IFASUnit                                                       ValueError: IFASUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+ADM1DigesterUnit                                               ok built; (1, 29)
+HeadspaceDigester                                              TypeError: HeadspaceDigesterUnit.__init__() got an unexpected keyword argument 'headspace_volume'
+PrimaryClarifier                                               ValueError: settling species ['XS', 'XI', 'XB_H', 'XB_A', 'XP', 'XND'] not in model species ['S_I', 'S_IC', 'S_IN', 'S_aa', 'S_ac', 'S_an', 'S_bu', 'S_cat', 'S_ch4', 'S_fa', 'S_gas_ch4', 'S_gas_co2', 'S_gas_h2', 'S_h2', 'S_pro', 'S_su', 'S_va', 'X_I', 'X_aa', 'X_ac', 'X_c
+StorageTank                                                    ok built; (1, 30)
+HydraulicDelay                                                 ok built; (1, 30)
+IdealClarifier                                                 ok built; (1, 0)
+IdealThickener                                                 TypeError: IdealThickener.__init__() got an unexpected keyword argument 'particulate_species'
+Mixer                                                          TypeError: 'CompiledModel' object is not iterable
+Splitter                                                       ok built; (1, 0)
+Dosing                                                         ok built; (1, 0)
+UVUnit                                                         ok built; (1, 0)
+Chlorine                                                       ok built; (1, 1)
+--- ways round, a CSTR of 1000 m3
+unit.model swapped, then solved                                ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+swapped after a solve, to_spec                                 ok dict_keys(['format', 'aquakin', 'name', 'options', 'models', 'files', 'units', 'connections', 'streams', 'influent_endpo
+dataclasses.replace(model, species_phases={})                  KeyError: 'S_su'
+deepcopy of a digester                                         ok ADM1DigesterUnit
+renamed copy                                                   ValueError: CSTRUnit 'u' cannot run model 'my_digester', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+copy with no phase: at all                                     ValueError: CSTRUnit 'u' cannot run model 'old_adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+copy with the gas called soluble                               ValueError: Connection influent 'feed' -> u.in: the two endpoints use different *instances* of the same model ('adm1'). Build the model once and pass that same object to both the plant and the influent, so their parameters and temperature corrections match -- two instance
+extends: adm1 (in model)                                       ValueError: CSTRUnit 'u' cannot run model 'mine', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+extends: adm1 (top)                                            ValueError: CSTRUnit 'u' cannot run model 'mine', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+parameter set / other volumes: V_liq by parameter              ValueError: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+--- spec, catalogue, editor
+['influent', 'cstr', 'activated_sludge_tank', 'mbr', 'ifas', 'sbr', 'digester', 'headspace_digester', 'clarifier', 'primary_clarifier', 'ideal_clarifier', 'thickener', 'mixer', 'splitter', 'setpoint_splitter', 'threshold_splitter', 'delay', 'storage', 'dosing', 'uv', 'chlorine_contact', 'pi_controller', 'sensor', 'recorded_signal', 'expression_controller']
+check_unit cstr                                                ok {'ok': False, 'error': "CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2)
+check_unit digester                                            ok {'ok': True, 'inputs': ['inlet'], 'outputs': ['effluent']}
+from_spec digester                                             ok (1, 29)
+from_spec cstr                                                 SpecError: units.u: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+check_spec cstr                                                ok {'ok': False, 'error': "units.u: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S
+a study on that flowsheet                                      SpecError: units.u: CSTRUnit 'u' cannot run model 'adm1', which carries a headspace (S_gas_h2, S_gas_ch4, S_gas_co2): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+--- outside plants (must run)
+BatchReactor                                                   ok 22.302584104739285
+BiofilmReactor                                                 ok (1, 4, 29)
+CFDReactor                                                     ok (1, 29)
+DispersedFlow                                                  ok (1, 29)
+--- own digesters, own gas models
+subclass of ADM1DigesterUnit                                   ok (1, 29)
+own CSTR subclass that sets keeps_model_headspace              ok (1, 29)
+own model, a counter of gas made, phase None                   ok built
+own model, a counter of gas made, phase soluble                ok built
+own model, a counter of gas made, phase gas                    ValueError: CSTRUnit 'u' cannot run model 'toy', which carries a headspace (N2_made): the gas would be computed for the model's own volumes, not the unit's. Use an ADM1DigesterUnit.
+same in ADM1DigesterUnit(gas_species=)                         ok built
+renamed adm1 gas, default gas_species: silently wrong?         ok built
+plantwide plantwide_nitrite.yaml                               ok built
+plantwide plantwide_core.yaml                                  ok built
+plantwide plantwide_bio_p.yaml                                 ok built

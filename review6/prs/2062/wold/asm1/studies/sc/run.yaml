@@ -1,0 +1,28 @@
+started: '2026-12-27T05:10:52+00:00'
+aquakin: 0.6.0+g16a8ca37
+spec_fingerprint: 659db3f725379a5d5ddf6a2d5c29442c8cfe73a0b7b96de129aeb6c298b5194f
+spec_inputs:
+  flowsheet: f6113ec50bc984757f770a21bbd26b69033200444f78766a962b856742750dd2
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: ee11271bff1a9bb35d6369cdde8fce176341826ac145bac1209e8188f85edd4a
+finished: '2026-12-27T05:10:54+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/hi/parameters.yaml: 0277e58f8a6ac1adc3c87a5b6992fbc481d0be07b91aef065466da6cdd115d31
+  results/scenarios/hi/streams.csv: 3b195e44d432e71bd4e3f89d24b3439305af312270f40d8fa3e073c4f4d486b3
+  results/scenarios/hi/states/t.csv: 1bbdd691b9be58568088af96569e027847dd7e26ca2689f92436f4d8c4c30c4e
+  results/scenarios/hi/final_state.yaml: aa34886ec16b6ca45650dfabe9654f89fb44964af0c2639f4f6ee0cc57e9ff74
+  results/scenarios/hi/evaluation.yaml: fedf09012c904140caed8d7eaf8432490ffb86086ce4fca0d8009de58d4f6f51
+  results/scenarios/hi/statistics.yaml: c67070a1839ff760ca5b5dc49759bdfdcbe3561e21cf69a9d05026f17ce1dff3
+  results/scenarios/hi/index.yaml: 4893526b1a3693bd5cb86e9a1c7b3aec7d584df50db297e87265b243765769eb
+  results/scenarios/off/parameters.yaml: 516ebae3a4d1ffa084e4c6546c23f26ed8040f6326011344c4ca7dad53240fd1
+  results/scenarios/off/streams.csv: a4534687df9cc41cd36ad27c78104ba078e0e34a6f0f76a4b6f080e4b9834d71
+  results/scenarios/off/states/t.csv: 9d7027e3c67b4e9267faab46c148cc9b7d4e3c7f6f09e7ed354e87430d9e5c9d
+  results/scenarios/off/final_state.yaml: 343c92eb418ab0923484a1b245fe3801c14c2b4ddf7e22307664f5f39797a32f
+  results/scenarios/off/evaluation.yaml: 55fc8964adb9bcb02453243f6ff43e109ee2ca37722d2131ff2284ec93d39034
+  results/scenarios/off/statistics.yaml: 3e3613519197d855aec0c97d0ff356830da5482c345fae4fc1724430b7c65372
+  results/scenarios/off/index.yaml: 4893526b1a3693bd5cb86e9a1c7b3aec7d584df50db297e87265b243765769eb
+  results/scenarios.yaml: ef8c483400d083f535214079b36f54ddc86ca2a4b09b9982a1554a87404fe484
+  results/comparison.csv: ca716fee50f21f444d349e32dff87ffe93794b34187c42ac5dff952c42479075
+  results/index.yaml: c88e2779a1aaf4d084d6b037bcd2f4265f848d49970eed65b745a9b805af531c

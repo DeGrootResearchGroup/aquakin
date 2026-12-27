@@ -1,0 +1,13 @@
+study:
+  kind: simulate
+  streams:
+  - effluent
+  - wastage
+  time:
+    t_eval:
+      num: 21
+      start: 0
+      stop: 5
+    t_span:
+    - 0
+    - 5

@@ -1,0 +1,131 @@
+activated_sludge_tank 101.0 {'eval': 'KeyError: "Unknown unit \'u\' in target \'u.out\'."', 'srt': "ValueError: Could not auto-detect the effluent port; pass it explicitly. Tried ('u.out', 'settler.overflow', 'clarifier.overflow', 'effluent_mix.out'); available: ['u_aer.out', 'u_anox.out', 'u_recycle.internal_recycle', 'u_recycle.out']", 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+chlorine_contact 9.9 {'srt': 'ValueError: Could not auto-detect activated-sludge reactors; pass reactor_units=[...] explicitly.', 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+clarifier 21.7 {'srt': 'ValueError: Could not auto-detect activated-sludge reactors; pass reactor_units=[...] explicitly.', 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+cstr 20.1 {'srt': "ValueError: Could not auto-detect the wastage port; pass it explicitly. Tried ('underflow_split.waste', 'dewatering.underflow'); available: ['u.out']", 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+delay 13.0 {'srt': 'ValueError: Could not auto-detect activated-sludge reactors; pass reactor_units=[...] explicitly.', 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+digester 125.5 {'eval': "ValueError: the digester 'u' must be fed by one unit's outlet to evaluate its heating; mix its feeds in a unit first", 'srt': 'ValueError: Could not auto-detect activated-sludge reactors; pass reactor_units=[...] explicitly.'}
+dosing 22.0 {'srt': "ValueError: Could not auto-detect the wastage port; pass it explicitly. Tried ('underflow_split.waste', 'dewatering.underflow'); available: ['sink_out.out', 'u.out']", 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+expression_controller 21.1 {'srt': "ValueError: Could not auto-detect the wastage port; pass it explicitly. Tried ('underflow_split.waste', 'dewatering.underflow'); available: ['buffer.out']", 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+headspace_digester 61.4 {'eval': "ValueError: the digester 'u' must be fed by one unit's outlet to evaluate its heating; mix its feeds in a unit first", 'srt': 'ValueError: Could not auto-detect activated-sludge reactors; pass reactor_units=[...] explicitly.'}
+ideal_clarifier 34.2 {'srt': "ValueError: Could not auto-detect the wastage port; pass it explicitly. Tried ('underflow_split.waste', 'dewatering.underflow'); available: ['sink_overflow.out', 'sink_underflow.out', 'u.overflow', 'u.underflow']", 'gas': 'NoDigesterError: This plant has no anaerobic digester (no unit with a gas headspace), so it has no biogas. digester_gas() needs an ADM1DigesterUnit (as in a build_bsm2 plant) or a HeadspaceDigesterUnit.'}
+E1226 18:47:02.529492   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529577   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529598   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529616   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529642   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529658   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529684   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529703   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529719   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529735   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529752   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529771   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529789   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529805   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529822   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529840   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529859   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529882   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529896   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529910   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529923   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529934   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529946   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529957   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.529969   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530007   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530028   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530045   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530060   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530080   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530091   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530104   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530118   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530134   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530178   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530189   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530200   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530214   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530227   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530240   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530252   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530265   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530278   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530291   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530306   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530321   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530334   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530347   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530360   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530370   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530386   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530398   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530411   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530425   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530438   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530450   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530463   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530476   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530490   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530503   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530515   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530528   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530540   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530553   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530565   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530582   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530596   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530611   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530625   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530638   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530651   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530663   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530689   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530703   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530716   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530728   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530741   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530755   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530768   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530781   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530794   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530810   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530824   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530839   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530852   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530866   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530880   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530894   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530908   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530920   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530933   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530946   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530959   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.530971   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531003   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531026   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531043   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531056   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531068   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531082   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531096   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531115   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531132   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531147   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531161   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531175   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531191   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531205   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531218   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531233   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531249   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531267   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531280   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531291   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531301   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531314   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531327   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531337   17815 execution_engine.cc:58] LLVM compilation error: Cannot allocate memory
+E1226 18:47:02.531357   17815 contiguous_section_memory_manager.cc:105] allocateMappedMemory failed with error: Cannot allocate memory
+E1226 18:47:02.531360   17815 contiguous_section_memory_manager.cc:148] Failed to satisfy suballocation request for 1829
+LLVM ERROR: Unable to allocate section memory!

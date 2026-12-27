@@ -2,7 +2,7 @@
 import sys,vjp
 from small import *; from small import _old
 KEEP[0]=True; MODE=sys.argv.pop(1) if len(sys.argv)>1 else ''
-if MODE=='rev': vjp.patch()
+if MODE=='rev': vjp.patch(sysw=1e-5) if sys.argv.pop(1)=='sysw' else vjp.patch(ad=True)
 for lab,st in ((('reverse check',_old),) if MODE=='rev' else (('|y|+1',_old),('|y|',new))):
     P._trial_direction=st
     for M0,Z0 in((1e-10,1e-14),(1.,1e-14),(1e-10,1.)):

@@ -1,0 +1,7 @@
+study:
+  kind: evaluate
+  limits:
+  - channel: TSS
+    max: 30.0
+    stream: effluent
+  simulation: sim

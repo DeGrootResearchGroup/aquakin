@@ -1,0 +1,9 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2o2/aquakin/__init__.py
+== SBR + CSTR separate feeds
+balance, 9 saves                               GOT 0.681818 RIGHT 0.681901 err -0.01% note False []
+9 saves                                        GOT 2.625885 RIGHT 0.681901 err +285.08% note True []
+25 saves                                       GOT 1.20986 RIGHT 0.681901 err +77.42% note True []
+49 saves                                       GOT 1.210529 RIGHT 0.681901 err +77.52% note True []
+97 saves                                       GOT 0.804995 RIGHT 0.681901 err +18.05% note True []
+193 saves                                      GOT 0.733876 RIGHT 0.681901 err +7.62% note False []
+769 saves                                      GOT 0.686725 RIGHT 0.681901 err +0.71% note False []

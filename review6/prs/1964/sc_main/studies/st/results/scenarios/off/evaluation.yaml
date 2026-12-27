@@ -1,0 +1,74 @@
+roles:
+  effluent: c.overflow
+  wastage: s.waste
+window:
+- 0.0
+- 0.0
+time_unit: d
+effluent:
+  COD:
+    mean: 68.44862999377958
+    unit: g_COD/m³
+    load: 65.71068479402847
+    load_unit: kg_COD/d
+  BOD:
+    mean: 16.47105540611488
+    unit: g/m³
+    load: 15.8122131898703
+    load_unit: kg/d
+  TSS:
+    mean: 6.336472495334589
+    unit: g/m³
+    load: 6.083013595521212
+    load_unit: kg/d
+  TKN:
+    mean: 25.2345737899217
+    unit: g_N/m³
+    load: 24.22519083832486
+    load_unit: kg_N/d
+  NOx:
+    mean: 4.17447355632485e-21
+    unit: g_N/m³
+    load: 4.00749461407186e-21
+    load_unit: kg_N/d
+  TN:
+    mean: 25.2345737899217
+    unit: g_N/m³
+    load: 24.22519083832486
+    load_unit: kg_N/d
+energy:
+  aeration: 0.0
+  pumping: 2.0
+  mixing: 120.0
+  total: 122.0
+  per_m3: 0.12199999999999987
+  aerated_tanks: []
+sludge:
+  production: 121.41695136660329
+  SRT: 12.170898893908717
+  HRT: 0.999999999999999
+  FM_COD: 0.14821600935822798
+  MLSS: 1551.7891825309198
+digester: {}
+dosing: {}
+indices: {}
+cost: null
+carbon: null
+notes:
+- 'effluent TP: the model ''asm1'' does not give it'
+- 'pumping energy: no stream named [''internal_recycle'', ''ras'']; counted as no
+  flow'
+compliant: true
+units:
+  energy:
+    aeration: kWh/d
+    pumping: kWh/d
+    mixing: kWh/d
+    total: kWh/d
+    per_m3: kWh/m³
+  sludge:
+    production: kg_TSS/d
+    SRT: d
+    HRT: d
+    FM_COD: 1/d
+    MLSS: g/m³

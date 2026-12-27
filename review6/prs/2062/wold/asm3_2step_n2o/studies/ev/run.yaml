@@ -1,0 +1,15 @@
+started: '2026-12-27T05:11:01+00:00'
+aquakin: 0.6.0+g16a8ca37
+spec_fingerprint: 3d586bb20627cf5e4d84163d59032a482cb7826d1b404fb96b675bf835fab1ee
+spec_inputs:
+  simulation/flowsheet: 21a9c9451bcc28d19f97ccf3a5391d195d360fb717528dca9f0546796430dcda
+  simulation/model:asm3_2step_n2o: 20886f012717fe44e3f94483bafbba7a2915ee6388558b29ecb20bc3e1d8fb29
+  simulation/settings: bfa08e26e1fd9e769aa1fdca5972b787f20dcd07e45d9507e1002cae6beb407f
+  simulation/results: 0f6c28b2b824e689799ec7669f4ca82d2957a5afedc0070d732f48f4e52a996a
+study: 6b91ee64f9f41e049be9a5529b075cf808000fb86012bffc4c84bb218af3567d
+finished: '2026-12-27T05:11:04+00:00'
+outcome: finished
+warnings: []
+results:
+  results/evaluation.yaml: 4d88e45d1c5e9347e040de61876a8496c6a888b9033b0e2b4bd5a73ccb506cc6
+  results/index.yaml: 29335f081c0a2cd7a970d31424ed9eae96782e2c1f270c4013a52994b3f56a09

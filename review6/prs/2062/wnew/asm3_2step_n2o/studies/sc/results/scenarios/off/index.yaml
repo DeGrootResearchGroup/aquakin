@@ -1,0 +1,225 @@
+kind: simulate
+time_unit: d
+csv: standard
+tables:
+  states/t:
+    file: states/t.csv
+    layout: trajectory
+    columns:
+    - t.SO2
+    - t.SS
+    - t.SNH4
+    - t.SNO2
+    - t.SNO3
+    - t.SN2
+    - t.SALK
+    - t.SI
+    - t.XI
+    - t.XS
+    - t.XH
+    - t.XSTO
+    - t.XAOB
+    - t.XNOB
+    - t.XSS
+    - t.SNH2OH
+    - t.SNO
+    - t.SN2O
+    rows: 41
+    t:
+    - 0.0
+    - 2.0
+    groups:
+      t:
+      - SO2
+      - SS
+      - SNH4
+      - SNO2
+      - SNO3
+      - SN2
+      - SALK
+      - SI
+      - XI
+      - XS
+      - XH
+      - XSTO
+      - XAOB
+      - XNOB
+      - XSS
+      - SNH2OH
+      - SNO
+      - SN2O
+    units:
+      t:
+        SO2: g_O2/m³
+        SS: g_COD/m³
+        SNH4: g_N/m³
+        SNO2: g_N/m³
+        SNO3: g_N/m³
+        SN2: g_N/m³
+        SALK: kmol/m³
+        SI: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XH: g_COD/m³
+        XSTO: g_COD/m³
+        XAOB: g_COD/m³
+        XNOB: g_COD/m³
+        XSS: g_TSS/m³
+        SNH2OH: g_N/m³
+        SNO: g_N/m³
+        SN2O: g_N/m³
+    phases:
+      t:
+        SO2: soluble
+        SS: soluble
+        SNH4: soluble
+        SNO2: soluble
+        SNO3: soluble
+        SN2: soluble
+        SALK: soluble
+        SI: soluble
+        XI: particulate
+        XS: particulate
+        XH: particulate
+        XSTO: particulate
+        XAOB: particulate
+        XNOB: particulate
+        XSS: particulate
+        SNH2OH: soluble
+        SNO: soluble
+        SN2O: soluble
+  streams:
+    file: streams.csv
+    layout: trajectory
+    columns:
+    - effluent.Q
+    - effluent.SO2
+    - effluent.SS
+    - effluent.SNH4
+    - effluent.SNO2
+    - effluent.SNO3
+    - effluent.SN2
+    - effluent.SALK
+    - effluent.SI
+    - effluent.XI
+    - effluent.XS
+    - effluent.XH
+    - effluent.XSTO
+    - effluent.XAOB
+    - effluent.XNOB
+    - effluent.XSS
+    - effluent.SNH2OH
+    - effluent.SNO
+    - effluent.SN2O
+    - f.Q
+    - f.SO2
+    - f.SS
+    - f.SNH4
+    - f.SNO2
+    - f.SNO3
+    - f.SN2
+    - f.SALK
+    - f.SI
+    - f.XI
+    - f.XS
+    - f.XH
+    - f.XSTO
+    - f.XAOB
+    - f.XNOB
+    - f.XSS
+    - f.SNH2OH
+    - f.SNO
+    - f.SN2O
+    rows: 41
+    t:
+    - 0.0
+    - 2.0
+    groups:
+      effluent:
+      - Q
+      - SO2
+      - SS
+      - SNH4
+      - SNO2
+      - SNO3
+      - SN2
+      - SALK
+      - SI
+      - XI
+      - XS
+      - XH
+      - XSTO
+      - XAOB
+      - XNOB
+      - XSS
+      - SNH2OH
+      - SNO
+      - SN2O
+      f:
+      - Q
+      - SO2
+      - SS
+      - SNH4
+      - SNO2
+      - SNO3
+      - SN2
+      - SALK
+      - SI
+      - XI
+      - XS
+      - XH
+      - XSTO
+      - XAOB
+      - XNOB
+      - XSS
+      - SNH2OH
+      - SNO
+      - SN2O
+    units:
+      effluent:
+        Q: m³/d
+        SO2: g_O2/m³
+        SS: g_COD/m³
+        SNH4: g_N/m³
+        SNO2: g_N/m³
+        SNO3: g_N/m³
+        SN2: g_N/m³
+        SALK: kmol/m³
+        SI: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XH: g_COD/m³
+        XSTO: g_COD/m³
+        XAOB: g_COD/m³
+        XNOB: g_COD/m³
+        XSS: g_TSS/m³
+        SNH2OH: g_N/m³
+        SNO: g_N/m³
+        SN2O: g_N/m³
+      f:
+        Q: m³/d
+        SO2: g_O2/m³
+        SS: g_COD/m³
+        SNH4: g_N/m³
+        SNO2: g_N/m³
+        SNO3: g_N/m³
+        SN2: g_N/m³
+        SALK: kmol/m³
+        SI: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XH: g_COD/m³
+        XSTO: g_COD/m³
+        XAOB: g_COD/m³
+        XNOB: g_COD/m³
+        XSS: g_TSS/m³
+        SNH2OH: g_N/m³
+        SNO: g_N/m³
+        SN2O: g_N/m³
+files:
+- evaluation.yaml
+- final_state.yaml
+- parameters.yaml
+- states/t.csv
+- statistics.yaml
+- streams.csv

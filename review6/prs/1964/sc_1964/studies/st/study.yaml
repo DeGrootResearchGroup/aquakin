@@ -1,0 +1,9 @@
+study:
+  kind: scenarios
+  scenarios:
+    hi:
+      t.kla: 240.0
+    'off':
+      t.kla: 0.0
+  streams:
+  - effluent

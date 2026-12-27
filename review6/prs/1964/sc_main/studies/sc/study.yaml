@@ -1,0 +1,21 @@
+study:
+  kind: scenarios
+  limits:
+  - channel: TSS
+    max: 30.0
+    stream: effluent
+  scenarios:
+    hi:
+      t.kla: 240.0
+    lo:
+      t.kla: 60.0
+  streams:
+  - effluent
+  time:
+    t_eval:
+      num: 21
+      start: 0
+      stop: 5
+    t_span:
+    - 0
+    - 5

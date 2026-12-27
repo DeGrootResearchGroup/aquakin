@@ -1,0 +1,12 @@
+study:
+  kind: simulate
+  streams:
+  - effluent
+  time:
+    t_eval:
+      num: 41
+      start: 0
+      stop: 2
+    t_span:
+    - 0
+    - 2

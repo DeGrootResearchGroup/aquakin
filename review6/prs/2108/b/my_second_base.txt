@@ -1,0 +1,5 @@
+<string>:2: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+cbbase states 55
+RIGHT (central difference of the gradient) 1989.7774477387031 1989.7927089582054 (second difference of the solve) 1989.8843677247492
+[235s] GOT jax.grad(jax.grad) default | 1989.7302627085191
+[278s] GOT jax.grad(jax.grad) dense | 1989.7302627085191

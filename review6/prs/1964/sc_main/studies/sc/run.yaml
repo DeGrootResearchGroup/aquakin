@@ -1,0 +1,30 @@
+started: '2026-12-26T19:28:12+00:00'
+aquakin: 0.6.0+gee31f34a
+spec_fingerprint: 389d2ed134966f238073c43072439ac19098e32899b9a2ea2ff4ecd0935fe536
+spec_inputs:
+  flowsheet: 02ae7a9874658abc563dfd17a4e8d1ff7ef6758a4b0190995f94fa789dfaf13d
+  model:asm1: 1dfbec44e5555434e63bf723a2265d5b9dfb4c1112856d451cf0d8c273f5a582
+study: cceca0abbb0915e619314f1a606ed43f47872020be638ddaa366cab4348cd2c0
+finished: '2026-12-26T19:28:16+00:00'
+outcome: finished
+warnings: []
+results:
+  results/scenarios/hi/parameters.yaml: a4bfd4ddde490088297a4116d3ef7048809f166e040af2f0168cc2c84f52655e
+  results/scenarios/hi/streams.csv: 4e2b510db6f9c5d1ab9e6faafa826cbbc2a449a712347334edc61ad72ef4f513
+  results/scenarios/hi/states/t.csv: 20ea2be2132a4ab4b7b1943d3e9a22d9039ec66b5a8f1b3f5c6704823da27525
+  results/scenarios/hi/final_state.yaml: ecdf003ceffd27bce77eedb853c598b8557312760a5da4563b3faf6f6bf18cc5
+  results/scenarios/hi/evaluation.yaml: 3663d326d503e1b9c45594f64bd8290efb5f53521a545e776e278813c1f5d138
+  results/scenarios/hi/compliance.csv: a981edbe8f09425cb3a6c354936733f9a2b7429d0c4f346192ba3be6531a1458
+  results/scenarios/hi/statistics.yaml: 56983509e4eeaec0ad1a5b5a16faf7b651975045a04eafbafd938eb53d04a7e7
+  results/scenarios/hi/index.yaml: 894530b3edec28d9d87c21db3386221e19822780924da791065feb7163c7039e
+  results/scenarios/lo/parameters.yaml: 7b5636a207eea8d3615569fa956c59a5c374fbdc69dcbdd385f9186430c9e783
+  results/scenarios/lo/streams.csv: eefae070aba296ed9fc3dab1121c9ebc3e903949df07672ceae6ce8395593f6f
+  results/scenarios/lo/states/t.csv: ec2cdc70f0cf88196f74d2155f0442808eef929cbc8e854ad3a193b453221965
+  results/scenarios/lo/final_state.yaml: 07d785d550b1580cf8a4c28dce3e738ed55e46f509ad985c9fe7249bda5d10fc
+  results/scenarios/lo/evaluation.yaml: 0c1b7a2a6b14967e64ca1a7cdf957c7b4040b7b52abe811c1d89e38317ff94e7
+  results/scenarios/lo/compliance.csv: 75b031c2898db0331c074cb25a7dbe7439c2e3c571a3a75a3e6a220fbe5a15da
+  results/scenarios/lo/statistics.yaml: cafba4cd04b3dab7e1813775cfc0c0e09ad6350a0d8bb11c31c32af95225aba4
+  results/scenarios/lo/index.yaml: 894530b3edec28d9d87c21db3386221e19822780924da791065feb7163c7039e
+  results/scenarios.yaml: af766621a8bff201f8b21bd2b6f569271f2485d54a8abd983871c801a0073888
+  results/comparison.csv: b2c44fbe3102def8d07e6589f9c82b874d31d56cb2b87ee539eeabee02caa342
+  results/index.yaml: be9e655cbe5919f8e94babbf8c2cf53e6b2ff4c5665d30a5f7d4349c7abc86be

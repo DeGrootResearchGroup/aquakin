@@ -1,0 +1,6 @@
+study:
+  fit: cal
+  kind: posterior
+  n_chains: 2
+  n_draws: 10
+  n_warmup: 10

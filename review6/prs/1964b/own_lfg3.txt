@@ -1,0 +1,41 @@
+plain setting: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+private array from setting: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000   <<< ['silent-stale live']
+public array from setting: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000   <<< ['silent-stale live']
+public array itself edited: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000 live-other-tol [solve 0.8000 but stream read 0.5000]   <<< ['silent-stale live']
+private array itself edited: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000 live-other-tol [solve 0.8000 but stream read 0.5000]   <<< ['silent-stale live']
+lazy private value: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000   <<< ['silent-stale live']
+lazy private array: live UnexpectedTracerError: Encountered an unexpected tracer. A function transformed by JAX had a side effect, allowing for a reference to an intermediate value with type float64[] wrapped in a Dyna | EDIT RIGHT 0.8000 live UnexpectedTracerError: Encountered an unexpected tracer. A function transformed by JAX
+cached_property: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000   <<< ['silent-stale live']
+converted scalar setting: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+converted + private from other setting: live 1.0000 | EDIT RIGHT 0.8000 live 1.0000   <<< ['silent-stale live']
+converted + public from other setting: live 1.0000 | EDIT RIGHT 0.8000 live 1.0000   <<< ['silent-stale live']
+object, public attr in place: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+object, private attr in place: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+object with __slots__ in place: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+slots dataclass in place: live AttributeError: 'SlotDC' object has no attribute '__dict__' | EDIT RIGHT 0.8000 live AttributeError: 'SlotDC' object has no attribute '__dict__'  
+frozen dataclass holding dict: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+dict in place: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+defaultdict in place: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+UserDict in place: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+mappingproxy over dict: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+set in place: live 0.5000 | EDIT RIGHT 1.0000 live [solve 0.5000 but stream read 1.0000] live-other-tol 1.0000   <<< ['silent-stale live']
+deque in place: live 0.5000 | EDIT RIGHT 1.0000 live [solve 0.5000 but stream read 1.0000] live-other-tol 1.0000   <<< ['silent-stale live']
+list in place: live 0.5000 | EDIT RIGHT 1.0000 live 1.0000  
+numpy in place: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+numpy 0-d in place: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+read-only view, base edited: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+numpy object array: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+jax array replaced: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+lambda closing over a list: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+lambda replaced: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+partial, args list edited: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+bound method, owner edited: live 0.5000 | EDIT RIGHT 0.8000 live [solve 0.5000 but stream read 0.8000] live-other-tol 0.8000   <<< ['silent-stale live']
+not a dataclass, public: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+not a dataclass, private: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000 live-other-tol [solve 0.8000 but stream read 0.5000]   <<< ['silent-stale live']
+not a dataclass, private from public: live 0.5000 | EDIT RIGHT 0.8000 live 0.5000   <<< ['silent-stale live']
+slots dataclass unit: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+open file attr (dataclass): live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+open file field: live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  
+open file (not a dataclass): live WiringError: unit 'g' (ND) cannot be copied (cannot pickle 'TextIOWrapper' instances), so its plant's solutions could not be read once it is edited. Make the unit a dataclass, or defi | EDIT RIGHT 0.8000 live WiringError: unit 'g' (ND) cannot be copied (cannot pickle 'TextIOWrapper' instances), 
+lock attr (not a dataclass): live WiringError: unit 'g' (ND) cannot be copied (cannot pickle '_thread.lock' object), so its plant's solutions could not be read once it is edited. Make the unit a dataclass, or define i | EDIT RIGHT 0.8000 live WiringError: unit 'g' (ND) cannot be copied (cannot pickle '_thread.lock' object), so i
+lock attr (dataclass): live 0.5000 | EDIT RIGHT 0.8000 live 0.8000  

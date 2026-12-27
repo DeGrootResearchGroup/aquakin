@@ -1,0 +1,19 @@
+study:
+  free:
+  - simple_decay.A_to_B.k
+  integrator:
+    colored_jacobian: true
+  kind: fisher
+  observables:
+  - channels:
+    - A
+    stream: late.out
+  sensitivity: reverse
+  sigma: 0.05
+  t_obs:
+    num: 9
+    start: 1
+    stop: 33
+  t_span:
+  - 0
+  - 33

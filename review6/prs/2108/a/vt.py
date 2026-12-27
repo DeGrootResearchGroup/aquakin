@@ -1,5 +1,4 @@
-import vjp; vjp.patch()
-import sys; w=sys.argv.pop(1)
+import vjp,sys; w=sys.argv.pop(1); vjp.patch(sysw=1e-5) if sys.argv.pop(1)=='sysw' else vjp.patch(ad=True)
 if w=='trace':
     from trace_ import *
     for sc in(1.,1e-9,1e-12):

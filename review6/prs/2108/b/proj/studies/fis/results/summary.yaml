@@ -1,0 +1,11 @@
+values:
+  simple_decay.A_to_B.k: 0.1
+transforms:
+  simple_decay.A_to_B.k: none
+std:
+  simple_decay.A_to_B.k: 0.0009116291971412359
+criteria:
+  D: 14.000554465297652
+  A: 8.310677930803744e-07
+  E: 1203271.271400705
+  modified_E: 1.0

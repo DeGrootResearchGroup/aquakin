@@ -1,0 +1,14 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/trace_.py:3: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  import warnings,sys,numpy as np,jax,jax.numpy as jnp,aquakin; from aquakin import *; from aquakin.plant import *; from aquakin.plant.influent import InfluentSeries
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 207 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb step |y|: M ~ 1.0 largest error 1.6e-16 warnings 1
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 207 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb step |y|: M ~ 1e-08 largest error 0.0e+00 warnings 1
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 207 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb step |y|: M ~ 1e-10 largest error 0.0e+00 warnings 1
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 207 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb step |y|: M ~ 1e-12 largest error 7.9e-17 warnings 1

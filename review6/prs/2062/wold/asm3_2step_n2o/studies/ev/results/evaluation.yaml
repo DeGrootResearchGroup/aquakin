@@ -1,0 +1,120 @@
+roles:
+  effluent: t.out
+window:
+- 0.0
+- 2.0
+time_unit: d
+effluent:
+  COD:
+    mean: 632.4798153392244
+    unit: g_COD/m³
+    load: 632.4798153392247
+    load_unit: kg_COD/d
+  BOD:
+    mean: 117.91692480234596
+    unit: g/m³
+    load: 117.91692480234605
+    load_unit: kg/d
+  TSS:
+    mean: 220.65765978178618
+    unit: g_TSS/m³
+    load: 220.65765978178632
+    load_unit: kg_TSS/d
+  TKN:
+    mean: 49.68816488526039
+    unit: g_N/m³
+    load: 49.68816488526043
+    load_unit: kg_N/d
+  NOx:
+    mean: 19.034451776657516
+    unit: g_N/m³
+    load: 19.03445177665753
+    load_unit: kg_N/d
+  TN:
+    mean: 68.7226166619179
+    unit: g_N/m³
+    load: 68.72261666191794
+    load_unit: kg_N/d
+energy:
+  aeration: 266.66666666666663
+  pumping: 0.0
+  mixing: 0.0
+  total: 266.66666666666663
+  per_m3: 0.26666666666666644
+  aerated_tanks:
+  - t
+sludge: {}
+digester: {}
+dosing: {}
+indices: {}
+cost:
+  currency: USD
+  energy_cost: 31.999999999999993
+  carbon_cost: 0.0
+  sludge_cost: 0.0
+  biogas_credit: 0.0
+  ghg_cost: 10.666666666666666
+  opex_per_day: 42.66666666666666
+  capex_per_day: 0.0
+  total_per_day: 42.66666666666666
+  annual_total: 15573.33333333333
+carbon:
+  direct_n2o: 0.0
+  energy_kwh: 266.66666666666663
+  ch4_fugitive: 0.0
+  biogas_recovered_kwh: 0.0
+  grid_factor: 0.4
+  gwp_n2o: 273.0
+  gwp_ch4: 27.0
+  direct_n2o_co2e: 0.0
+  energy_co2e: 106.66666666666666
+  ch4_fugitive_co2e: 0.0
+  biogas_credit_co2e: 0.0
+  total_co2e: 106.66666666666666
+  note: 'GHG footprint as CO2e/d (IPCC AR6 GWPs: N2O 273, biogenic CH4 27). Direct
+    N2O is stripped from the aerated reactors; energy CO2e uses the supplied grid
+    carbon intensity; the biogas credit is the avoided grid emission of the recovered
+    biogas energy. Defaults are representative -- override the GWPs / grid factor
+    for a specific standard or grid.'
+notes:
+- 'effluent TP: the model ''asm3_2step_n2o'' does not give it'
+- 'suspended solids: XSS and the TSS of the particulates of model ''asm3_2step_n2o''
+  differ, 220.7 and 551.6 g/m³ in the effluent, 220.7 and 551.6 g/m³ in unit ''t''.
+  The effluent TSS and a limit on it read XSS; MLSS, sludge production, sludge age
+  and F:M read the particulates. Below them, a feed or reagent left XSS out (plant.check()
+  names it) or the run started with too little of it; above them, it also holds inorganic
+  solids'
+- 'pumping energy: no stream named [''internal_recycle'', ''ras'', ''wastage'']; counted
+  as no flow'
+- 'sludge: name the streams ''wastage'' and ''effluent'' to report it'
+compliant: true
+units:
+  energy:
+    aeration: kWh/d
+    pumping: kWh/d
+    mixing: kWh/d
+    total: kWh/d
+    per_m3: kWh/m³
+  cost:
+    energy_cost: USD/d
+    carbon_cost: USD/d
+    sludge_cost: USD/d
+    biogas_credit: USD/d
+    ghg_cost: USD/d
+    opex_per_day: USD/d
+    capex_per_day: USD/d
+    total_per_day: USD/d
+    annual_total: USD/yr
+  carbon:
+    direct_n2o: kg_N/d
+    energy_kwh: kWh/d
+    ch4_fugitive: kg_CH4/d
+    biogas_recovered_kwh: kWh/d
+    grid_factor: kg_CO2e/kWh
+    gwp_n2o: ''
+    gwp_ch4: ''
+    direct_n2o_co2e: kg_CO2e/d
+    energy_co2e: kg_CO2e/d
+    ch4_fugitive_co2e: kg_CO2e/d
+    biogas_credit_co2e: kg_CO2e/d
+    total_co2e: kg_CO2e/d

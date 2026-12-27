@@ -1,0 +1,174 @@
+kind: simulate
+time_unit: d
+csv: standard
+tables:
+  states/t:
+    file: states/t.csv
+    layout: trajectory
+    columns:
+    - t.SI
+    - t.SS
+    - t.XI
+    - t.XS
+    - t.XB_H
+    - t.XB_A
+    - t.XP
+    - t.SO
+    - t.SNO
+    - t.SNH
+    - t.SND
+    - t.XND
+    - t.SALK
+    rows: 41
+    t:
+    - 0.0
+    - 2.0
+    groups:
+      t:
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+    units:
+      t:
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+    phases:
+      t:
+        SI: soluble
+        SS: soluble
+        XI: particulate
+        XS: particulate
+        XB_H: particulate
+        XB_A: particulate
+        XP: particulate
+        SO: soluble
+        SNO: soluble
+        SNH: soluble
+        SND: soluble
+        XND: particulate
+        SALK: soluble
+  streams:
+    file: streams.csv
+    layout: trajectory
+    columns:
+    - effluent.Q
+    - effluent.SI
+    - effluent.SS
+    - effluent.XI
+    - effluent.XS
+    - effluent.XB_H
+    - effluent.XB_A
+    - effluent.XP
+    - effluent.SO
+    - effluent.SNO
+    - effluent.SNH
+    - effluent.SND
+    - effluent.XND
+    - effluent.SALK
+    - f.Q
+    - f.SI
+    - f.SS
+    - f.XI
+    - f.XS
+    - f.XB_H
+    - f.XB_A
+    - f.XP
+    - f.SO
+    - f.SNO
+    - f.SNH
+    - f.SND
+    - f.XND
+    - f.SALK
+    rows: 41
+    t:
+    - 0.0
+    - 2.0
+    groups:
+      effluent:
+      - Q
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+      f:
+      - Q
+      - SI
+      - SS
+      - XI
+      - XS
+      - XB_H
+      - XB_A
+      - XP
+      - SO
+      - SNO
+      - SNH
+      - SND
+      - XND
+      - SALK
+    units:
+      effluent:
+        Q: m³/d
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+      f:
+        Q: m³/d
+        SI: g_COD/m³
+        SS: g_COD/m³
+        XI: g_COD/m³
+        XS: g_COD/m³
+        XB_H: g_COD/m³
+        XB_A: g_COD/m³
+        XP: g_COD/m³
+        SO: g_O2/m³
+        SNO: g_N/m³
+        SNH: g_N/m³
+        SND: g_N/m³
+        XND: g_N/m³
+        SALK: mol/m³
+files:
+- final_state.yaml
+- parameters.yaml
+- states/t.csv
+- statistics.yaml
+- streams.csv

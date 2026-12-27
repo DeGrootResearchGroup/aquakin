@@ -1,0 +1,17 @@
+/tmp/claude-0/s/258095737608/scratchpad/pr/n2o2/aquakin/__init__.py
+== short burst, cycle .25
+balance, 9 saves                               GOT 0.176543 RIGHT 0.176625 err -0.05% note False []
+9 saves                                        GOT 0.291271 RIGHT 0.176625 err +64.91% note True []
+25 saves                                       GOT 0.291271 RIGHT 0.176625 err +64.91% note True []
+49 saves                                       GOT 0.291271 RIGHT 0.176625 err +64.91% note True []
+97 saves                                       GOT 0.291271 RIGHT 0.176625 err +64.91% note True []
+193 saves                                      GOT 0.226319 RIGHT 0.176625 err +28.14% note True []
+769 saves                                      GOT 0.181359 RIGHT 0.176625 err +2.68% note False []
+== short burst, origin .0371
+balance, 9 saves                               GOT 0.176895 RIGHT 0.176976 err -0.05% note False []
+9 saves                                        GOT 0.291849 RIGHT 0.176976 err +64.91% note True []
+25 saves                                       GOT 0.291849 RIGHT 0.176976 err +64.91% note True []
+49 saves                                       GOT 0.291849 RIGHT 0.176976 err +64.91% note True []
+97 saves                                       GOT 0.291849 RIGHT 0.176976 err +64.91% note True []
+193 saves                                      GOT 0.211391 RIGHT 0.176976 err +19.45% note True []
+769 saves                                      GOT 0.18131 RIGHT 0.176976 err +2.45% note False []

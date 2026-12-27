@@ -1,0 +1,18 @@
+kind: calibrate
+time_unit: s
+tables:
+  fitted:
+    rows: 9
+    t_range:
+    - 1.0
+    - 33.0
+    stats:
+      late.out.A:
+        min: 1.0
+        max: 37.890176144639724
+        mean: 5.098908460515525
+        p05: 1.0
+        p50: 1.0
+        p95: 23.13410568678382
+        final: 37.890176144639724
+        time_mean: 3.305636009039983

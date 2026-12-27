@@ -1,0 +1,44 @@
+/tmp/claude-0/s/258095737608/scratchpad/r6/prs/2108/a/trace_.py:3: UserWarning: aquakin is enabling JAX 64-bit (x64) mode, which it requires for stiff ODE integration. This is GLOBAL, process-wide JAX state: other JAX code in this process will now use float64. It overrides an apparent float32 preference (JAX was already imported, or JAX_ENABLE_X64 is set off). Enable x64 yourself before importing aquakin, or run aquakin in a separate process, to silence this.
+  import warnings,sys,numpy as np,jax,jax.numpy as jnp,aquakin; from aquakin import *; from aquakin.plant import *; from aquakin.plant.influent import InfluentSeries
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 159 backward steps (mismatch up to 5.9e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb plain                                          worst over largest 1.2e-16; worst single trace.kx got 0.564047 right 0.564047 | ['a.M, in 159 backward steps (mismatch up to 5.9e-01). Those s  up to 5.9e-01).']
+cb neighbour at 1e+06, output M                   worst over largest 0.0e+00; worst single trace.kx got 0.564047 right 0.564047 | []
+cb neighbour at 1e+09, output M                   worst over largest 0.0e+00; worst single trace.kx got 0.564047 right 0.564047 | []
+cb neighbour at 1e+12, output M                   worst over largest 0.0e+00; worst single trace.kx got 0.564047 right 0.564047 | []
+cb neighbour at 1e+06, output M + neighbour       worst over largest 0.0e+00; worst single trace.kx got -475906 right -475906 | []
+cb neighbour at 1e+10, output M + neighbour       worst over largest 0.0e+00; worst single trace.kx got -4.75907e+09 right -4.75907e+09 | []
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 92 backward steps (mismatch up to 3.9e-06). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb tiny coefficient 1e-6                          worst over largest 1.1e-21; worst single trace.kx got 4.65444e-06 right 4.65444e-06 | ['a.M, in 92 backward steps (mismatch up to 3.9e-06). Those st  up to 3.9e-06).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 89 backward steps (mismatch up to 4.2e-09). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb tiny coefficient 1e-9                          worst over largest 8.0e-11; worst single trace.kx got 4.5314e-09 right 4.65445e-09 | ['a.M, in 89 backward steps (mismatch up to 4.2e-09). Those st  up to 4.2e-09).']  <<< wrong after repair
+cb tiny coefficient 1e-11                         worst over largest 3.0e-11; worst single trace.kx got 0 right 4.65445e-11 | []   <<<< SILENT
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 178 backward steps (mismatch up to 6.2e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb fast S (1e8/d) beside, S sees M                worst over largest 1.2e-16; worst single trace.km got -0.904003 right -0.904003 | ['a.M, in 178 backward steps (mismatch up to 6.2e-01). Those s  up to 6.2e-01).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 178 backward steps (mismatch up to 6.2e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb output on fast S that follows M                worst over largest 4.9e-16; worst single trace.ks got -4.23131e-09 right -4.23131e-09 | ['a.M, in 178 backward steps (mismatch up to 6.2e-01). Those s  up to 6.2e-01).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 306 backward steps (mismatch up to 6.3e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb three missed terms                             worst over largest 2.4e-16; worst single trace.km got -0.927075 right -0.927075 | ['a.M, in 306 backward steps (mismatch up to 6.3e-01). Those s  up to 6.3e-01).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 162 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb two that cancel in M (X and S)                 worst over largest 3.3e-16; worst single trace.kx got -1.61624 right -1.61624 | ['a.M, in 162 backward steps (mismatch up to 1.0e+00). Those s  up to 1.0e+00).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 71 backward steps (mismatch up to 2.2e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb on for the first 0.01 d after t=.5             worst over largest 2.9e-19; worst single trace.kx got 0.00124864 right 0.00124864 | ['a.M, in 71 backward steps (mismatch up to 2.2e-01). Those st  up to 2.2e-01).']
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 14 backward steps (mismatch up to 1.0e+00). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb on in the last 0.001 d                         worst over largest 0.0e+00; worst single trace.kx got 0.0483496 right 0.0483496 | ['a.M, in 14 backward steps (mismatch up to 1.0e+00). Those st  up to 1.0e+00).']
+cb pulse of 1e-5 d                                worst over largest 0.0e+00; worst single trace.kx got 0 right 0 | []
+cb clock at 10000                                 worst over largest 0.0e+00; worst single trace.kx got 0.564047 right 0.564047 | []
+cb clock at 1e+08                                 worst over largest 0.0e+00; worst single trace.kx got 0.564047 right 0.564047 | []
+cb time enters (ramp of day 5), clock 1e8         worst over largest 0.0e+00; worst single trace.kx got 0.542787 right 0.542787 | []
+/usr/local/lib/python3.13/site-packages/jax/_src/debugging.py:504: RuntimeWarning: The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets a.M, in 159 backward steps (mismatch up to 5.6e-01). Those steps were done again with the dense Jacobian, so the gradient is right, but slower. This is a fault in aquakin: please report it with the flowsheet.
+  callback(*args_, **kwargs_)
+cb volume 1e8                                     worst over largest 2.5e-16; worst single trace.km got -0.904003 right -0.904003 | ['a.M, in 159 backward steps (mismatch up to 5.6e-01). Those s  up to 5.6e-01).']
+cb X tiny 1e-10, term .2e10 X M StepCollapseError The stable discrete-adjoint solve (its budget is the smaller of IntegratorConfig.max_steps and DifferentiationConfig.adjoint_max_steps) stopped advancing: its step size fell to the floating-point spac
+END
