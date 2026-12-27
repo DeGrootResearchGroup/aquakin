@@ -11,6 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.integrate._config import on_inlet_clock
+from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
+from aquakin.integrate._solver import native_time_factor
 from aquakin.integrate._transforms import from_unconstrained, to_unconstrained
 from aquakin.integrate.calibration.multistart import _is_solve_failure
 from aquakin.integrate.calibration.noise import interval_quantile
@@ -97,7 +99,7 @@ class PredictiveBand:
     Attributes
     ----------
     t : np.ndarray
-        Output time grid, shape ``(n_t,)`` (the ``t_eval`` passed in).
+        Output time grid, shape ``(n_t,)`` (the ``t_eval`` passed in, in its unit).
     median : np.ndarray
         Pointwise median over the posterior draws, shape ``(n_t, n_species)``
         (or ``(n_t, n_observed)`` if ``observed_species`` was given).
@@ -526,21 +528,18 @@ class CalibrationResult:
 
         # Draw from N(theta_map, posterior_cov), the covariance that also backs
         # params_named_std. Eigen-decompose to sample; an exactly null Hessian
-        # direction has zero variance in posterior_cov and is not sampled (a
-        # tiny relative floor drops it and any round-off negatives).
-        cov = np.asarray(self.posterior_cov, dtype=float)
-        cov = 0.5 * (cov + cov.T)
-        s, Q = np.linalg.eigh(cov)
-        pos = s > 1e-12 * max(float(s.max()), 0.0)
-        if not np.any(pos):
+        # direction has zero variance in posterior_cov and is not sampled. The
+        # test is on the correlation matrix, so it does not compare units.
+        d, w, V, null = _covariance_eigh(np.asarray(self.posterior_cov, dtype=float))
+        if np.all(null):
             raise ValueError(
                 "Posterior covariance has no positive-variance directions; the "
                 "Laplace posterior is degenerate."
             )
         warn_undetermined_posterior(self, "posterior_draws")
-        std_k = np.sqrt(s[pos])
         rng = np.random.default_rng(seed)
-        steps = (rng.standard_normal((n_draw, int(pos.sum()))) * std_k[None, :]) @ Q[:, pos].T
+        root = _symmetric_root(np.where(null, 0.0, w), V)
+        steps = rng.standard_normal((n_draw, len(d))) @ root * d
         if self._noise_information is not None:
             steps *= self._noise_information.spread_factors(n_draw, rng)[:, : len(names)]
         thetas = theta_map[None, :] + steps
@@ -583,10 +582,12 @@ class CalibrationResult:
         C0 : jnp.ndarray
             Initial state to propagate.
         t_eval : jnp.ndarray
-            Output times, in the model's time unit whatever unit the fit's times
-            were in; the band is reported at these points. An inlet expression
-            the reactor carries is read in the unit of the fit's times, as the
-            fit read it.
+            Output times, in the unit the fit's times were given in (its
+            ``time_unit``), so the fit's own times can be passed as they are; the
+            band is reported at these points. For a fit given no ``time_unit``,
+            or one saved before the unit was recorded, they are in the model's
+            time unit. An inlet expression the reactor carries is read in the
+            same unit, as the fit read it.
         n_draw : int
             Number of posterior draws.
         percentiles : tuple[float, float]
@@ -628,10 +629,12 @@ class CalibrationResult:
                 f"{model.n_params} parameters (pass full parameter vectors, "
                 "such as PosteriorSamples.draws)."
             )
-        reactor = on_inlet_clock(reactor, self._time_unit)
+        unit = self._time_unit
+        factor = native_time_factor(model.time_unit, unit)
+        reactor = on_inlet_clock(reactor, unit)
         C0_j = jnp.asarray(C0)
-        t_eval_j = jnp.asarray(t_eval)
-        t_end = float(np.asarray(t_eval)[-1])
+        t_eval_j = jnp.asarray(t_eval) * factor
+        t_end = float(t_eval_j[-1])
         curves = []
         first_error = None
         for p in draws:

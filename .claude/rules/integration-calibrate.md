@@ -187,7 +187,7 @@ Likewise `profile.py`'s sweep is factored into
 with `Plant.calibrate` as the inner fit; change them, not a copy. `optimize_experiment`
 fixes `t_end` per optimized experiment so sampling times can be traced, and runs
 SLSQP on `(value, jacfwd)` of the criterion over a [0, 1]-scaled design vector
-(`param_draws` `vmap`ped). That program is held in `cached_jitted_solver` under
+(`param_draws` `vmap`ped), going on while a moved sample helps (`_moved_samples`; without it rounding picks the optimum, #2134). That program is held in `cached_jitted_solver` under
 `_FisherSetup.structure_key()`: anything new `_FisherSetup.information` bakes
 in must join that key, or a repeat call reuses a stale program.
 `discrimination.py` shares that driver (its rivals must agree on species units and clock, `_check_same_units`), builds one `_FisherSetup` per model in

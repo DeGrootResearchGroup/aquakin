@@ -41,8 +41,7 @@ def open_spec(self: Editor, path=None, *, quiet: bool = False, reload: bool = Fa
         self.state.selected = None
         if not reload:
             self.state.fit_key += 1
-        self._unit_checks.clear()
-        self._plant_check = (None, None)
+        self.forget_checks()
         self._history = []
         self.state.can_undo = False
         if not quiet:

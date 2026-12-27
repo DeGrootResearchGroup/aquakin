@@ -1,5 +1,9 @@
 """Study result files: every value keyed by name, read back bit for bit."""
 
+import os
+import re
+import stat
+
 import numpy as np
 import pytest
 
@@ -12,6 +16,7 @@ from aquakin.study import (
     write_named_values,
     write_trajectory,
 )
+from aquakin.utils.result_files import write_yaml
 from tests.helpers import run_in_ascii_locale
 
 AWKWARD = [0.1, 1 / 3, 1e-300, -2.5e17, np.nextafter(1.0, 2.0)]
@@ -269,6 +274,85 @@ def test_files_are_utf_8_whatever_the_locale(tmp_path):
     assert "Bassin n°1" in (tmp_path / "flowsheet.yaml").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such permissions")
+def test_a_file_written_whole_has_a_new_files_permissions_and_keeps_an_old_ones(tmp_path):
+    """Study files were readable by their owner only, beside CSV tables that a
+    group could read (#2067)."""
+    before = os.umask(0o027)
+    try:
+        path = write_yaml(tmp_path / "run.yaml", {"a": 1})
+    finally:
+        os.umask(before)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    path.chmod(0o664)
+    write_yaml(path, {"a": 2})
+    assert stat.S_IMODE(path.stat().st_mode) == 0o664
+    assert [p.name for p in tmp_path.iterdir()] == ["run.yaml"]  # no temporary file is left
+
+
+def test_a_file_in_another_encoding_is_refused_by_name_and_line(tmp_path):
+    """aquakin 0.6.0 on Windows wrote ``é`` in the system's encoding (#2067)."""
+    import aquakin
+    from aquakin.plant.spec import SpecError, load_spec_file
+    from aquakin.study import StudyError, check_study
+    from aquakin.study.project import project_settings
+    from aquakin.utils.yaml_text import read_yaml_text
+
+    def written(name, text):
+        path = tmp_path / name
+        path.write_bytes(text.encode("cp1252"))
+        return path
+
+    def said(path, line):
+        return re.escape(f"{path} is not saved as UTF-8: line {line} holds a character")
+
+    study = written("study.yaml", "study:\n  description: Été\n  kind: simulate\n")
+    with pytest.raises(StudyError, match=said(study, 2) + ".*save it as UTF-8"):
+        check_study(tmp_path)
+    spec = written("flowsheet.yaml", "format: 2\nname: Usine d'épuration\n")
+    with pytest.raises(SpecError, match=said(spec, 2)):
+        load_spec_file(spec)
+    model = written("m.yaml", "model: {name: m, description: décroissance}\n")
+    with pytest.raises(ValueError, match=said(model, 1)):
+        aquakin.load_model_from_file(model)
+    settings = written("aquakin.yaml", "csv_style: standard # é\n")
+    with pytest.raises(StudyError, match=said(settings, 1)):
+        project_settings(tmp_path)
+    (tmp_path / "flowsheet.yaml").write_bytes("name: Usine d'épuration\r\n".encode())
+    assert read_yaml_text(tmp_path / "flowsheet.yaml") == "name: Usine d'épuration\n"
+
+
+def test_a_study_record_in_another_encoding_is_refused_by_name(tmp_path):
+    from aquakin.study import StudyError
+    from aquakin.study.study import _read_yaml
+
+    (tmp_path / "run.yaml").write_bytes("error: échec\n".encode("cp1252"))
+    with pytest.raises(StudyError, match=r"run\.yaml is not saved as UTF-8: line 1"):
+        _read_yaml(tmp_path / "run.yaml")
+
+
+def test_a_table_a_spreadsheet_saved_as_csv_utf_8_is_read(tmp_path):
+    """Its byte-order mark is not part of the first column's name (#2034)."""
+    import aquakin
+    from aquakin.plant import read_influent_csv, read_influent_table
+    from aquakin.plant.noise import read_noise_record
+
+    path = tmp_path / "data.csv"
+    path.write_text("t,A\n0,1\n2,3\n", encoding="utf-8-sig")
+    t, columns = read_trajectory(path)
+    np.testing.assert_array_equal(t, [0.0, 2.0])
+    np.testing.assert_array_equal(columns["A"], [1.0, 3.0])
+    assert read_table(path) == {"t": [0.0, 2.0], "A": [1.0, 3.0]}
+    model = aquakin.load_model("asm1")
+    others = "".join(f",{s}" for s in model.species if s != "SS")
+    zeros = ",0" * others.count(",")
+    path.write_text(f"t,Q,SS{others}\n0,100,5{zeros}\n1,100,7{zeros}\n", encoding="utf-8-sig")
+    for series in (read_influent_table(path, model), read_influent_csv(path, model)):
+        np.testing.assert_array_equal(series.C[:, model.species_index["SS"]], [5.0, 7.0])
+    path.write_text("t,value\n0,1\n1,2\n", encoding="utf-8-sig")
+    np.testing.assert_array_equal(read_noise_record(path).value, [1.0, 2.0])
+
+
 def test_a_trajectory_reads_the_units_its_headers_state(tmp_path):
     """``name [unit]`` headers, as ``Solution.to_csv`` writes them, name the column
     without the unit; asked for units, each stated one is converted."""
@@ -304,20 +388,45 @@ def test_a_trajectory_refuses_a_unit_it_cannot_convert_and_a_repeated_column(tmp
 
 def test_a_trajectory_refuses_a_header_unit_it_cannot_read(tmp_path):
     """A header unit the unit reader cannot read is refused when the column
-    is read in a unit (#1590): ``t [minutes]`` and ``A [umol/l]`` were read
-    as they stood, so a fit in hours or mol/L was off by 60 or 1e6. Read
+    is read in a unit (#1590): ``t [fortnights]`` and ``A [umoles/L]`` were read
+    as they stood, so a fit in hours or mol/L was off by 336 or 1e6. Read
     without units, or asked for the same spelling, it reads as written."""
     path = tmp_path / "data.csv"
-    path.write_text("t [minutes],A [umol/l]\n0,1\n60,0.5\n")
-    with pytest.raises(ValueError, match=r"column 't' states the unit 'minutes', which cannot be read"):
+    path.write_text("t [fortnights],A [umoles/L]\n0,1\n60,0.5\n")
+    with pytest.raises(ValueError, match=r"column 't' states the unit 'fortnights', which cannot be read"):
         read_trajectory(path, units={"t": "h"})
-    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umol/l', which cannot be read.*'umol/L'"):
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umoles/L', which cannot be read.*'umol/L'"):
         read_trajectory(path, units={"A": "mol/L"})
     t, cols = read_trajectory(path)
     np.testing.assert_array_equal(t, [0.0, 60.0])
     np.testing.assert_array_equal(cols["A"], [1.0, 0.5])
     path.write_text("t,pH [pH]\n0,7\n")
     np.testing.assert_array_equal(read_trajectory(path, units={"pH": "pH"})[1]["pH"], [7.0])
+
+
+def test_the_trajectory_factors_are_those_the_columns_are_converted_by(tmp_path):
+    """An error in a column's unit is scaled by the column's factor; a
+    temperature's is not, since a degree is the same step in °C and K (#2002)."""
+    from aquakin.utils.result_files import trajectory_factors
+
+    path = tmp_path / "data.csv"
+    path.write_text("t [h],XS [kgCOD/m3],T [°C],SO\n0,0.5,20,1\n12,0.25,15,2\n")
+    units = {"XS": "g_COD/m3", "T": "K", "SO": "g_O2/m3"}
+    assert trajectory_factors(path, units) == {
+        "t": 1.0,
+        "XS": pytest.approx(1000.0),
+        "T": 1.0,
+        "SO": 1.0,
+    }
+    with pytest.raises(ValueError, match=r"column 'XS' is in 'kgCOD/m3', which cannot be converted"):
+        trajectory_factors(path, {"XS": "mol/L"})
+    path.write_text("t,A [umoles/L]\n0,1\n")
+    with pytest.raises(ValueError, match=r"column 'A' states the unit 'umoles/L', which cannot be read"):
+        trajectory_factors(path, {"A": "mol/L"})
+    # A quantity whose unit is not known; one ``units`` does not name reads as written.
+    with pytest.raises(ValueError, match="'A' has no known unit to convert it into"):
+        read_trajectory(path, units={"A": ""})
+    assert trajectory_factors(path, {}) == {"t": 1.0, "A": 1.0}
 
 
 def test_following_the_header_unit_advice_converts_the_columns(tmp_path):
