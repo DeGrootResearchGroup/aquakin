@@ -52,6 +52,7 @@ from aquakin.integrate._config import (
     THROUGH_SOLVE_DIFF,
     refuse_stable_dtmax,
 )
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibration.config import (
     _VALID_LOSSES,
     FreeICConfig,
@@ -129,6 +130,7 @@ def _refuse_plug_flow(reactor: PlugFlowReactor, *, stable: bool) -> None:
         )
 
 
+@names_moved_use_priors("calibrate")
 def calibrate(
     reactor: ConditionedReactor,
     C0: ArrayLike | Sequence[ArrayLike],
