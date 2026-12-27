@@ -25,4 +25,4 @@ def go(tag,T,names,heat=False,Q=10.,osc=0.,te=None,**kw):
     print(f"{tag:34s}",f"V_end {float(f(x0)[2]):.4f}"," | ".join(out),flush=True)
 import dataclasses
 N=["volume","output_flow","feed","start"]; L=["volume","level_setpoint","level_gain","feed","start"]
-go("traced feed",30.,["feed"],False,output_flow=5.)
+go("in the first run: 4 at once",3.,["volume","output_flow","feed","start"],False,output_flow=5.); go("feed+volume",3.,["volume","feed"],False,output_flow=5.); go("feed alone after",3.,["feed"],False,output_flow=5.)
