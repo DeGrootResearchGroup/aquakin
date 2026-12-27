@@ -297,12 +297,20 @@ By default it runs the benchmark's kinetic parameters (the 15 °C ASM1 set, whic
 `aquakin.plant.bsm.bsm2.BSM2_ASM1_PARAMETERS` holds). Its steady state is the
 closed-loop one the BSM1 report tabulates, to five significant figures, with
 the internal recycle at 16 486 m³/d (`bsm1.signals_at(0.0, state, params)["bsm1_Qa"]`).
-For a model whose oxygen is not `SO`, pass the aeration and what the nitrate
-loop holds. ASM1's `SNO` is nitrite plus nitrate, so for a model that splits
-them the benchmark's loop is the measurement channel `NOx`:
-`build_bsm1_closed_loop(model, nitrate_species="NOx", aeration={"tank5": bsm1_do_aeration(species="SO2")})`
-(`"SNO3"` holds nitrate alone). A `PIController` or a `DosingUnit` takes a
-channel as its `measured_species` in the same way.
+The nitrate loop holds nitrate plus nitrite, whatever the model calls them: ASM1's
+`SNO`, or the measurement channel `NOx` for a model that splits the two.
+`nitrate_species="SNO3"` holds nitrate alone. The name is not a safe guide: `SNO` is
+nitrate in `asm1` and nitric oxide, a gas, in `asmn_n2o`, where it is refused. For a
+model whose oxygen is not `SO`, pass its aeration:
+`build_bsm1_closed_loop(model, aeration={"tank5": bsm1_do_aeration(species="SO2")})`.
+A `PIController` or a `DosingUnit` takes a channel as its `measured_species` in the
+same way.
+
+**On `asmn_n2o`, start from `run_to_steady_state()`.** With the benchmark's constant
+influent, which holds no nitrifiers, `steady_state()` from the plant's own start finds a
+state where they have washed out and reports it converged: the effluent ammonia is 42 g
+N/m³ and the recycle at its limit, where the plant itself settles at 1.3 g N/m³. Look at
+the effluent ammonia before using such a state.
 
 The benchmark's published dynamic runs use realistic instruments, and
 `sensors="benchmark"` builds them: a class A DO sensor in tank 5 (two lags,
