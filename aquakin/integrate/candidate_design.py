@@ -255,9 +255,7 @@ def design_from_candidates(
     strict = _utility_fn(criterion, sub, nui, rtol=None, sign=sign)
     _check_pool_determines(F, B0, upper, strict, subset)
     select, B_sel, regularized = _selection_utility(F, B0, strict, criterion, sub, nui, sign)
-    scorer = _Scorer(
-        F, B0, strict, select, B_sel, regularized, regularized and criterion not in _MONOTONE
-    )
+    scorer = _Scorer(F, B0, strict, select, B_sel, regularized)
 
     ctx = _Context(n_c, cost, budget, lower, upper, criterion)
     relaxed = None
@@ -266,7 +264,7 @@ def design_from_candidates(
             F, B0, cost, budget, lower, upper, criterion, sub, nui, tol, max_iter
         )
     name, counts = _best_design(
-        _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit), scorer.utility
+        _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit), scorer
     )
 
     M = B0 + np.einsum("c,dcij->dij", counts, F)
@@ -340,12 +338,13 @@ def _selection_utility(F, B0, strict, criterion, sub, nui, sign):
     """The utility the integer methods select with, the base it adds designs to,
     and whether that base is regularized: a small ridge on the base when the
     base alone does not determine the scored quantities, so a design that does
-    not either still scores finite and the methods can compare such designs."""
+    not either still scores finite and the methods can compare such designs. The
+    ridge is relative to each parameter's own information (the most any candidate
+    gives), so it is the same small share of every one whatever their units."""
     regularized = not np.isfinite(strict(B0[None])[0])
     if regularized:
-        p = F.shape[2]
-        scale = max(float(np.max(np.trace(F, axis1=-2, axis2=-1))) / p, np.finfo(float).tiny)
-        ridge = _RIDGE * scale * np.eye(p)
+        most = np.max(np.diagonal(F, axis1=-2, axis2=-1), axis=1)  # (n_d, p)
+        ridge = _RIDGE * np.where(most > 0.0, most, 1.0)[:, :, None] * np.eye(F.shape[2])
         select = _utility_fn(criterion, sub, nui, rtol=0.0, sign=sign)
         return select, B0 + ridge, regularized
     return strict, B0, regularized
@@ -361,7 +360,6 @@ class _Scorer:
     select: Callable
     B_sel: np.ndarray
     regularized: bool
-    keep_determined: bool = False
 
     @property
     def F_add(self):
@@ -394,25 +392,18 @@ class _Scorer:
             ]
         )
 
-    def every(self, designs):
-        """The selection utility of each row of a ``(k, n_c)`` array of designs."""
-        return self._every(self.select, self.B_sel, designs)
-
     def ranking(self, n):
         """The utility and one-unit-addition utilities the integer methods
-        compare from counts ``n``: the selection ones, or, when the scorer
-        keeps to determined designs and ``n`` is one, the plain criterion,
-        under which a design that is not determined scores ``-inf``.
+        compare from counts ``n``: the selection ones, or, on a regularized
+        base once ``n`` is determined, the plain criterion, under which a
+        design that is not determined scores ``-inf``.
 
         The ridge that regularizes a singular base makes every design score
-        finite, and under a criterion that can get worse with more
-        information (modified-E) that misleads twice: a design that determines
-        nothing scores best (the empty design, on a ridge proportional to the
-        identity, has the least possible condition number, 1), and the ridge
-        reorders determined designs whose smallest eigenvalue is near it.
-        Once a design is determined, the methods therefore compare the plain
-        criterion."""
-        if self.keep_determined and self.determined(n):
+        finite, only to compare designs that determine nothing yet. It misleads
+        after that: it reorders determined designs whose smallest eigenvalue is
+        near it, and under a criterion that can get worse with more information
+        (modified-E) a design that determines nothing can score best."""
+        if self.regularized and self.determined(n):
             return self.strict_utility, self.strict_add_utilities
         return self.utility, self.add_utilities
 
@@ -448,19 +439,22 @@ def _candidate_designs(method, ctx, scorer, relaxed, exhaustive_limit):
 
 
 def _best_enumerated(every, scorer):
-    """The best of the enumerated designs, or ``None`` when the scorer keeps to
-    determined designs (see :meth:`_Scorer.ranking`) and none of them is."""
-    if not scorer.keep_determined:
-        return every[int(np.argmax(scorer.every(every)))]
+    """The best of the enumerated designs by the plain criterion, or ``None``
+    when none of them determines the scored quantities."""
     scores = scorer._every(scorer.strict, scorer.B0, every)
     if not np.isfinite(scores).any():
         return None
     return every[int(np.argmax(scores))]
 
 
-def _best_design(designs, utility):
-    """The best ``(name, counts)``; on a tie, the earlier entry (the rounded
+def _best_design(designs, scorer):
+    """The best ``(name, counts)``: by the plain criterion among those that
+    determine the scored quantities, or, if none does, by the selection
+    utility. On a tie, the earlier entry (the rounded
     relaxed design before its exchange refinement, which is then identical)."""
+    determined = [d for d in designs if scorer.determined(d[1])]
+    utility = scorer.strict_utility if determined else scorer.utility
+    designs = determined or designs
     best_u, best = -np.inf, None
     for name, n in designs:
         u = utility(n)

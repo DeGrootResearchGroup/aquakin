@@ -230,6 +230,54 @@ def test_optimize_design_multistart_runs():
     assert np.allclose(res.x, [1.0, -1.0], atol=1e-2)
 
 
+@pytest.mark.parametrize("unit", [1.0, 1e-7, 1e6])
+@pytest.mark.parametrize("dose_unit", [1.0, 1e-6, 1e4])
+def test_optimize_design_does_not_depend_on_the_units(unit, dose_unit):
+    """``min (d - 3)^2 + 0.1 + (e - 1)^2`` for ``d e <= 2`` with ``d``, the objective and
+    the limit each stated in other units: one design. (#2081: an objective of
+    1e-7 came back at the start, reported as a success.)"""
+
+    def excess(x):
+        return (x[0] / dose_unit - 3.0) ** 2 + 0.1 + (x[1] - 1.0) ** 2
+
+    res = aquakin.optimize_design(
+        lambda x: unit * excess(x),
+        bounds=[(0.0, 5.0 * dose_unit), (0.0, 5.0)],
+        constraints=[
+            aquakin.Constraint(fn=lambda x: unit * x[0] / dose_unit * x[1], upper=2.0 * unit)
+        ],
+    )
+    d = np.linspace(2.0, 3.0, 200001)  # on the limit, e = 2 / d
+    best = d[np.argmin((d - 3.0) ** 2 + (2.0 / d - 1.0) ** 2)]
+    assert res.success and res.feasible
+    np.testing.assert_allclose(res.x / [dose_unit, 1.0], [best, 2.0 / best], rtol=1e-3)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-7])
+def test_optimize_design_judges_a_limit_by_its_own_size(unit):
+    """The least the concentration can be is twice its limit, in any unit; a
+    hundredth of a percent over is met."""
+    kw = dict(bounds=[(2.0, 5.0)])
+    limit = aquakin.Constraint(fn=lambda x: unit * x[0], upper=unit)
+    assert not aquakin.optimize_design(lambda x: x[0], constraints=[limit], **kw).feasible
+    close = aquakin.Constraint(fn=lambda x: unit * x[0], upper=unit * 2.0 / (1.0 + 5e-5))
+    assert aquakin.optimize_design(lambda x: x[0], constraints=[close], **kw).feasible
+
+
+def test_optimize_design_with_a_limit_of_zero_and_a_flat_start():
+    """A limit of 0 has no size of its own: it is judged by how much the
+    constraint changes across the box. The objective is flat at the start, the
+    box centre, where its slope gives no size."""
+    res = aquakin.optimize_design(
+        lambda x: 1e-7 * (x[0] - 1.0) ** 2,
+        bounds=[(0.0, 2.0)],
+        constraints=[aquakin.Constraint(fn=lambda x: 1e-7 * (x[0] - 1.5), lower=0.0)],
+    )
+    assert res.feasible and res.x[0] == pytest.approx(1.5, abs=1e-3)
+    unmet = aquakin.Constraint(fn=lambda x: 1e-7 * (x[0] - 3.0), lower=0.0)
+    assert not aquakin.optimize_design(lambda x: x[0], [(0.0, 2.0)], constraints=[unmet]).feasible
+
+
 def test_constraint_needs_a_bound():
     with pytest.raises(ValueError, match="needs an 'upper'"):
         aquakin.Constraint(fn=lambda x: x[0])

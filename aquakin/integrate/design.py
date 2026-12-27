@@ -61,7 +61,7 @@ class OptimizeResult:
     constraint_values : dict
         ``name -> fn(x)`` for every constraint at the optimum.
     feasible : bool
-        Whether every constraint is satisfied at ``x`` (within ``constraint_tol``).
+        Whether every constraint is satisfied at ``x`` (within ``constraint_tol`` of its limit).
     success : bool
         The optimizer reported convergence for the chosen start.
     message : str
@@ -98,17 +98,77 @@ class OptimizeResult:
         return "\n".join(lines)
 
 
-def _jax_value_and_grad(f):
-    """Return numpy ``value(x)`` and ``grad(x)`` callables for a scalar JAX fn."""
-    vg = jax.jit(jax.value_and_grad(lambda x: jnp.asarray(f(x), dtype=float).reshape(())))
+class _Scaled:
+    """A scalar JAX function of the design, over the unit box: ``value(u)`` and
+    ``grad(u)`` at ``x = low + width * u``, as numpy."""
 
-    def value(x):
-        return float(vg(jnp.asarray(x, dtype=float))[0])
+    def __init__(self, fn, low, width):
+        def of_unit(u):
+            return jnp.asarray(fn(low + width * u), dtype=float).reshape(())
 
-    def grad(x):
-        return np.asarray(vg(jnp.asarray(x, dtype=float))[1], dtype=float)
+        self._value_and_grad = jax.jit(jax.value_and_grad(of_unit))
 
-    return value, grad
+    def value(self, u) -> float:
+        return float(self._value_and_grad(jnp.asarray(u, dtype=float))[0])
+
+    def grad(self, u) -> np.ndarray:
+        return np.asarray(self._value_and_grad(jnp.asarray(u, dtype=float))[1], dtype=float)
+
+    def variation(self, starts) -> float:
+        """How much the function changes across the box, from its slopes at the
+        starting points: its size as the optimizer sees it, which an added
+        constant does not change. Where every start is a stationary point it is
+        the largest magnitude of the value there, and 1 where that is 0 too."""
+        slope = max(float(np.max(np.abs(self.grad(u)))) for u in starts)
+        value = max(abs(self.value(u)) for u in starts)
+        return next((s for s in (slope, value) if np.isfinite(s) and s > 0.0), 1.0)
+
+
+@dataclass
+class _Limit:
+    """One side of a :class:`Constraint`, ``side * (fn(x) - limit) <= 0``, and
+    the size it is judged by: the limit's own, or, for a limit of 0, the
+    function's variation across the box."""
+
+    fn: _Scaled
+    limit: float
+    side: float
+    size: float
+
+    def as_scipy(self) -> dict:
+        """The limit as SciPy takes it, ``g(u) >= 0``, relative to its size."""
+        k = -self.side / self.size
+        return {
+            "type": "ineq",
+            "fun": lambda u: k * (self.fn.value(u) - self.limit),
+            "jac": lambda u: k * self.fn.grad(u),
+        }
+
+    def met(self, value: float, slack: float) -> bool:
+        return self.side * (value - self.limit) <= slack * self.size
+
+
+def _limits(constraints, functions, starts) -> list[list[_Limit]]:
+    """Each constraint's limits, its ``upper`` and ``lower`` as given."""
+    return [
+        [
+            _Limit(fn, limit, side, abs(limit) or fn.variation(starts))
+            for limit, side in ((c.upper, 1.0), (c.lower, -1.0))
+            if limit is not None
+        ]
+        for c, fn in zip(constraints, functions, strict=True)
+    ]
+
+
+def _starting_points(low, width, x0, n_starts: int, seed: int) -> np.ndarray:
+    """The starts in the unit box, ``(n, d)``: quasi-random ones for a
+    multistart, else ``x0`` or the box centre."""
+    d = len(low)
+    if n_starts > 1:
+        return _unit_sample(d, n_starts, "sobol", seed)[0][:n_starts]
+    if x0 is None:
+        return np.full((1, d), 0.5)
+    return (np.asarray(x0, dtype=float).reshape(1, d) - low) / width
 
 
 def optimize_design(
@@ -159,9 +219,15 @@ def optimize_design(
         feasible optimum is returned. Escapes local minima on multimodal designs.
     seed : int
         Seed for the multistart sampler (reproducible).
-    tol, constraint_tol : float
-        Optimizer tolerance and the slack within which a constraint counts as
-        satisfied when judging feasibility / picking the multistart winner.
+    tol : float
+        Optimizer tolerance, relative to how much the objective changes across
+        the box (from its slopes at the start), so it does not depend on the
+        units of the objective, the limits or the design variables.
+    constraint_tol : float
+        The slack within which a constraint counts as satisfied when judging
+        feasibility / picking the multistart winner, relative to the limit
+        itself: 1e-4 accepts 0.01 % over. For a limit of 0 it is relative to how
+        much the constraint changes across the box.
 
     Returns
     -------
@@ -169,8 +235,8 @@ def optimize_design(
     """
     from scipy.optimize import minimize
 
-    bounds = [(float(lo), float(hi)) for lo, hi in bounds]
-    d = len(bounds)
+    low, high = np.asarray([(float(lo), float(hi)) for lo, hi in bounds]).T
+    d = len(low)
     if input_names is None:
         input_names = [f"x{j}" for j in range(d)]
     elif len(input_names) != d:
@@ -178,82 +244,54 @@ def optimize_design(
     input_names = list(input_names)
     sign = -1.0 if maximize else 1.0
 
-    obj_val, obj_grad = _jax_value_and_grad(lambda x: sign * objective(x))
-    con_val_grad = [(c, *_jax_value_and_grad(c.fn)) for c in constraints]
+    # The search runs over the unit box on an objective and limits divided by
+    # their sizes, so tol means the same whatever units the design is stated in.
+    width = np.where(high > low, high - low, 1.0)
+    starts = _starting_points(low, width, x0, n_starts, seed)
+    goal = _Scaled(objective, low, width)
+    size = sign * goal.variation(starts)
+    functions = [_Scaled(c.fn, low, width) for c in constraints]
+    limits = _limits(constraints, functions, starts)
 
-    # SciPy inequality constraints: g(x) >= 0. upper -> upper - fn >= 0;
-    # lower -> fn - lower >= 0. Jacobians come from the autodiff gradient.
-    scipy_cons = []
-    for c, cval, cgrad in con_val_grad:
-        if c.upper is not None:
-            scipy_cons.append(
-                {
-                    "type": "ineq",
-                    "fun": (lambda x, cv=cval, u=c.upper: u - cv(x)),
-                    "jac": (lambda x, cg=cgrad: -cg(x)),
-                }
-            )
-        if c.lower is not None:
-            scipy_cons.append(
-                {
-                    "type": "ineq",
-                    "fun": (lambda x, cv=cval, lo=c.lower: cv(x) - lo),
-                    "jac": (lambda x, cg=cgrad: cg(x)),
-                }
-            )
-
-    # Starting points: x0 (or box centre) for a single start; quasi-random
-    # otherwise.
-    if n_starts > 1:
-        lo = np.array([b[0] for b in bounds])
-        hi = np.array([b[1] for b in bounds])
-        U, _ = _unit_sample(d, n_starts, "sobol", seed)
-        starts = lo[None, :] + (hi - lo)[None, :] * U[:n_starts]
-    else:
-        if x0 is None:
-            starts = np.array([[0.5 * (b[0] + b[1]) for b in bounds]])
-        else:
-            starts = np.asarray(x0, dtype=float).reshape(1, d)
-
-    def _feasible(x):
-        for c, cval, _ in con_val_grad:
-            v = cval(x)
-            if c.upper is not None and v > c.upper + constraint_tol:
-                return False
-            if c.lower is not None and v < c.lower - constraint_tol:
-                return False
-        return True
+    def _feasible(values):
+        return all(
+            limit.met(v, constraint_tol)
+            for v, ls in zip(values, limits, strict=True)
+            for limit in ls
+        )
 
     best = None
-    for s in starts:
+    for start in starts:
         res = minimize(
-            obj_val,
-            np.asarray(s, dtype=float),
-            jac=obj_grad,
-            bounds=bounds,
-            constraints=scipy_cons,
+            lambda u: goal.value(u) / size,
+            start,
+            jac=lambda u: goal.grad(u) / size,
+            bounds=[(0.0, float(h > lo)) for lo, h in zip(low, high, strict=True)],
+            constraints=[limit.as_scipy() for ls in limits for limit in ls],
             method=method,
             tol=tol,
         )
-        feas = _feasible(res.x)
+        values = [fn.value(res.x) for fn in functions]
+        feasible = _feasible(values)
         # Prefer a feasible point; among equally feasible, a converged optimizer
         # result over a non-converged one (don't let a failed solve with a lower
         # objective win); then the lower objective.
-        key = (not feas, not bool(res.success), float(res.fun))
+        key = (not feasible, not bool(res.success), float(res.fun))
         if best is None or key < best[0]:
-            best = (key, res, feas)
+            best = (key, res, feasible, values)
 
     assert best is not None, "there is always at least one start"
-    _, res, feas = best
-    cvals = {(c.name or f"c{i}"): float(cval(res.x)) for i, (c, cval, _) in enumerate(con_val_grad)}
+    _, res, feasible, values = best
     return OptimizeResult(
         input_names=input_names,
-        x=np.asarray(res.x, dtype=float),
-        objective=sign * float(res.fun),
-        constraint_values=cvals,
-        feasible=bool(feas),
+        x=np.clip(low + width * np.asarray(res.x, dtype=float), low, high),
+        objective=goal.value(res.x),
+        constraint_values={
+            c.name or f"c{i}": v for i, (c, v) in enumerate(zip(constraints, values, strict=True))
+        },
+        feasible=feasible,
         success=bool(res.success),
         message=str(res.message),
         n_iter=int(getattr(res, "nit", 0)),
-        n_starts=int(starts.shape[0]),
+        n_starts=len(starts),
     )
