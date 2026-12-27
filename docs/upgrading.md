@@ -98,9 +98,11 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | An `MBRUnit` or `SBRUnit` without `particulate_species`, in code or in a saved flowsheet | It holds back every particulate of its model. Before, it held back nothing: mixed liquor left with the permeate or the decant, and the nitrifiers washed out. One MBR's permeate went from 189 to 3.7 g TSS/m³, one SBR's decant from 198 to 0.14. |
 | A flowsheet saved for a plant whose clock is not days | It still holds old defaults that are per day but are read on your clock, so it still gives the wrong result. In an hourly file, an SBR's `v_settle: 100.0` settles 24 times too fast: one effluent had 194 g/m³ of heterotrophs, not 346. Delete the settings below unless you chose their values, and the right defaults are filled in.<br>• An SBR's settling: `v_settle`, `remix_rate`<br>• A tank with a `do_setpoint`: `Kp`, `Ti`, `Tt`, `kla_offset`, `kla_max`<br>• A dose with a setpoint: `Kp`, `Ti`, `Tt`, `flow_max`<br>• A `headspace_digester`: `kla`, `k_p` |
 | A plant whose clock is not days | SRT, HRT, F:M, sludge production and EQI are per day, as their labels say. On an hourly plant they were 24 times too large or too small. Delete any factor of 24 of your own. |
-| A script that changes a tank's volume or aeration, or a clarifier's flow, between solves, such as `plant.units["tank"].volume = 400` | The next solve uses the new value. Before, a plant that had been solved ignored it. |
+| A model of your own whose rates are in `1/day` or another time written out, in a plant on another clock | The rates run at the right speed. 0.6.0 did not read the unit, so `1/day` ran 24 times too fast on an hourly plant. |
+| A script that changes a unit's setting between solves, such as `plant.units["tank"].volume = 400` | The next solve uses the new value, or stops and says where to change it. Before, a plant that had been solved ignored it. |
 | A fit, profile or reverse-mode sensitivity of a plant with 50 or more states, whose feed, pump or aeration was constant at first and changed days after the start | It is right. It could be wrong, sometimes with `converged=True`, so run such fits again. To check one in 0.6.0, pass an `IntegratorConfig` with `colored_jacobian=False` as its `integrator`. |
 | Digester gas read from the effluent stream | It is 0: the liquid carries no headspace gas. Read `sol.C_named("digester", "S_gas_ch4")`. In a fit, observe `("digester", ["S_gas_ch4"])`. |
+| A dose that follows a signal or a setpoint, in a plant with a high recirculation | The whole dose arrives. In a model of an oxidation ditch, 100 m³/d of it added only 87.5. |
 | An influent made from laboratory measurements | It carries the TKN you measured. It carried more: 44.3 for a measured 40 in one case. |
 | The mean of a flow `Q` from `plant.evaluate`, or a limit on it | It is the average over time. It was weighted by the flow itself: 337.5 for a flow of 300 ± 150. |
 | An SBR that settles, then decants or wastes | Each draw takes what the settling left, so the solids in the decant and the waste, and the sludge age, change. |
@@ -151,6 +153,9 @@ At their defaults: `adm1` (and BSM2's digester, by about 1%), `asm2d_chemp`,
 models built on them also respond to temperature, so they move away from 20 °C.
 The changelog says what was corrected in each, and against which source.
 
+If you published equations of `asm2d_tud` from `to_latex()`, check its three hydrolysis
+rates: they were printed without the parentheses in `[XS]/([XH] + [XPAO])`.
+
 BSM2's plant-wide figures hardly move: over seven dry days EQI goes from 5446.9 to
 5447.0, OCI from 9198.5 to 9196.9, and methane from 1090.0 to 1090.3 kg/d. The
 methane in the digester's headspace is now 1.6531 kg COD/m³, where the benchmark
@@ -193,6 +198,15 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 - **A `sigma` with one value per time weights each point by its own value.** Before,
   every value was applied to every point, which moved the estimate and made its
   standard deviation too small: in one fit 0.80 ± 0.04 became 0.91 ± 0.12.
+- **A fit started from whole numbers** (`C0=np.array([5])`) cut what it fitted to whole
+  numbers, and could report a wrong constant as converged: 7.4 where 12 is right. Run
+  such fits again.
+- **A profile counts the prior on the profiled quantity.** It was left out. Run
+  profiles that had one again.
+- **Posterior draws and predictive bands** differ at a given `seed`. A band is wider
+  where a small parameter was fitted beside a much larger one: it was too narrow.
+- **`optimize_experiment` and `optimize_discrimination`** can find a better design than
+  before.
 
 ### Change in your code
 
@@ -209,6 +223,8 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | One outlet connected to two units | Divide it with a `RatioSplitter`. Both units used to get the full flow. |
 | Two streams connected to one inlet | Join them in a `MixerUnit`. The first one used to be lost. |
 | A feed temperature in °C | Say so: `units={"T": "degC"}`. |
+| `fit.predictive_band(...)` after a fit in another `time_unit` than the model's | Give `t_eval` in the fit's unit. If you converted the times yourself, stop: this raises no error. |
+| `plant.units["tank_aeration"]`, the controller a plant makes from a `do_setpoint` | Set the tank's own `aeration`. An edit of the controller is refused. |
 | `sigma=` with `loss="mse"` | Pass `loss="wmse"` or `loss="nll"`, or leave `sigma` out, which that loss never used. |
 | `plant.stream(sol, name, params)` with other `params` than the solve's | Solve again with those. |
 | A solution read through another plant, even one built the same way | Read it through the plant that solved it, or through `sol.plant`. |
@@ -239,6 +255,11 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   suspended-solids species (`XTSS`, `XSS`). Without it the TSS is estimated from
   the COD, and loading the file warns. At `asm2d`'s default concentrations that
   is 3112 g/m³, where its own state holds 4300.
+- **Clarifiers and thickeners on an ASM2d or ASM3 model** that have no TSS factors
+  count the solids about twice, as in 0.6.0. `plant.check()` and the editor's Checks
+  tab name them, and say how to count each species.
+- **Files that 0.6.0 wrote on Windows with an accented letter** are refused by name.
+  Save them again as UTF-8.
 - **Flowsheets where one outlet feeds two units, or two streams enter one inlet**, do
   not open. The error names the connection. Put a `splitter` or a `mixer` there.
 - **Studies with a setting their kind does not use**, such as `t_span` in a
@@ -255,10 +276,12 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 - **Flowsheets saved with this version** may not open in an earlier one. Keep a
   copy of a file that someone still opens with 0.6.0.
 - **Influent tables**: a header with an unknown or repeated column is refused.
-  Rename or remove the column, or say what it is with `column_map=`.
+  Rename or remove the column, or say what it is with `column_map=`. A unit aquakin
+  cannot read, as in `Q [MGD]`, is refused too: give that column's unit with `units=`.
 - **SBR states saved part-way through a cycle** with `InterfaceSettling` lack
   `supernatant.ratio`. It is taken as 1 − `clarity`, with a warning: exact after a
-  settle, close part-way through a decant. Add it to the file to set it yourself.
+  settle. From part-way through a decant, the effluent solids read up to about 16%
+  high until the next decant. Add it to the file to set it yourself.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
 - **Frozen studies** from 0.6.0 or earlier open and show everything they saved, but
