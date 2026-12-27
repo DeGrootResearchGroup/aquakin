@@ -104,8 +104,11 @@ aeration transfers into the tanks, in all (`transferred`) and for each aerated t
 saved time to the next, so save an SBR several times within each aerated phase. A tank
 whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with a digester also gets its methane and heating
-(`ev.digester`), and one with dosing units the carbon they add (`ev.dosing`).
+solids. A plant with digesters also gets their methane and heating
+(`ev.digester`), added up over all of them; `plant.digester_gas(sol,
+digester="name")` gives the biogas of one. A digester cooler than its feed counts
+as negative heating, as if that heat were recovered. A plant with dosing units
+gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
 

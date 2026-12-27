@@ -39,9 +39,23 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_collect_inputs",
             "_compute_signals",
+            "_params_for_unit",
             "_resolve_streams",
+            "_temperature_block",
             "_temperatures_by_unit",
             "_unit_order",
+        }
+    ),
+    # The couplings of the coloured Jacobian, traced through one sweep.
+    "plant/wiring_pattern.py": frozenset(
+        {
+            "_coerce_params",
+            "_compute_signals",
+            "_recycle_keys",
+            "_resolve_streams",
+            "_split_state",
+            "_state_layout",
+            "_sweep_outputs",
         }
     ),
     # The per-day defaults are filled in on every unit, unit groups included.

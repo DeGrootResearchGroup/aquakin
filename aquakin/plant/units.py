@@ -649,6 +649,28 @@ def completed_entries(plant, name: str, entries: Mapping[str, float], base=None)
 
 
 @runtime_checkable
+class BufferTankUnit(Protocol):
+    """A tank whose liquid volume varies and which can send feed past itself (a
+    storage tank with an overflow bypass). The heat-balance temperature model
+    warms the water the tank holds with the feed it takes in, and gives each
+    outlet the tank's temperature for the part of it the tank held and the feed's
+    for the rest."""
+
+    def held_water(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        """The liquid volume held (m³) and the inflow that enters it."""
+        ...
+
+    def held_shares(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> dict[str, jnp.ndarray]:
+        """For each outlet that can carry feed past the tank, the part of its flow,
+        0 to 1, that the tank held."""
+        ...
+
+
+@runtime_checkable
 class GasExportUnit(Protocol):
     """A unit whose own gas phase carries material out of the plant (a digester
     headspace venting biogas), outside the model's reaction term. The mass
