@@ -60,7 +60,7 @@ from aquakin.plant.phase_switches import split_at_switches
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.state_layout import layout_inventory
-from aquakin.plant.translators import feed_model
+from aquakin.plant.translators import feed_model, parameters_as
 from aquakin.plant.units import (
     ReagentDosingUnit,
     unit_model,
@@ -333,8 +333,8 @@ def _content_by_model(plant, comps, params):
 
     def contents(net):
         run = models[net.name]  # the units' of that name, whose parameters the run holds
-        same = list(run.parameters) == list(net.parameters)
-        p = net_params.get(net.name) if same else None
+        p = net_params.get(net.name)
+        p = None if p is None else parameters_as(net, run, p)
         return {q: canonical_content(net, q, electron_acceptor_cod=False, params=p) for q in comps}
 
     found = {name: contents(net) for name, net in models.items()}

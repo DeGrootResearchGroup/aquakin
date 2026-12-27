@@ -126,11 +126,15 @@ def end_models(plant, conn) -> tuple:
     Returns
     -------
     tuple of (CompiledModel or None, CompiledModel or None)
-        The source's (an influent's own, for a connection from one) and the
-        destination unit's.
+        The source's and the destination unit's. An influent's is the units'
+        model of the same name where there is one: that model laid out the run's
+        parameters, so the influent's own can only read them by name.
     """
     if conn.from_unit is None:
-        source = plant.influents[conn.from_port].model
+        own = plant.influents[conn.from_port].model
+        running = (unit_model(unit) for unit in plant.units.values())
+        named = (model for model in running if model is not None and model.name == own.name)
+        source = next(named, own)
     else:
         source = unit_model(plant.units[conn.from_unit])
     return source, unit_model(plant.units[conn.to_unit])
@@ -164,7 +168,7 @@ def feed_model(plant, name: str) -> CompiledModel:
     return own
 
 
-def _parameters_as(own: CompiledModel, run: CompiledModel, params) -> jnp.ndarray:
+def parameters_as(own: CompiledModel, run: CompiledModel, params) -> jnp.ndarray:
     """The parameters of ``run`` in the order and units of ``own``, by name.
 
     A parameter that ``run`` does not have keeps ``own``'s default, and so does
@@ -229,9 +233,9 @@ def apply_translator(
         run = own if run is None else run
         block = blocks.get(run.name)
         if params_full is None or block is None:
-            return None if run is own else _parameters_as(own, run, run.default_parameters())
+            return None if run is own else parameters_as(own, run, run.default_parameters())
         start, size = block
-        return _parameters_as(own, run, params_full[start : start + size])
+        return parameters_as(own, run, params_full[start : start + size])
 
     return translator.translate_with_parameters(
         C_source,

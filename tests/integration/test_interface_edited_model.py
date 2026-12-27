@@ -13,9 +13,11 @@ import pytest
 import yaml
 
 from aquakin.plant import CSTRUnit, Plant, translators
+from aquakin.plant.balance import _content_by_model
 from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.interfaces import ADM1toASM1, ASM1toADM1
 from aquakin.schema.loader import load_model_from_file, shipped_model_data
+from aquakin.utils.composition import canonical_content
 
 SLUDGE = {"SI": 30.0, "SS": 50.0, "XI": 1500.0, "XS": 300.0, "XP": 900.0, "XB_H": 2000.0,
           "XB_A": 200.0, "SNH": 30.0, "SND": 5.0, "XND": 20.0, "SALK": 7.0}  # fmt: skip
@@ -120,11 +122,11 @@ def test_a_content_the_copy_does_not_have_keeps_the_interface_s_own(asm1, adm1):
     own = asm1.default_parameters()
     run = copy.default_parameters().at[copy.param_index["i_XB"]].set(EDITED)
     want = own.at[asm1.param_index["i_XB"]].set(EDITED)
-    np.testing.assert_array_equal(translators._parameters_as(asm1, copy, run), want)
+    np.testing.assert_array_equal(translators.parameters_as(asm1, copy, run), want)
     # So does one the copy gives in a unit that measures something else.
     molar = dataclasses.replace(asm1, parameter_units={**asm1.parameter_units, "i_XP": "mol/m3"})
     run = molar.default_parameters().at[molar.param_index["i_XP"]].set(5.0)
-    np.testing.assert_array_equal(translators._parameters_as(asm1, molar, run), own)
+    np.testing.assert_array_equal(translators.parameters_as(asm1, molar, run), own)
 
 
 @pytest.mark.parametrize("case", ["edited copy", "renamed", "in another order"])
@@ -141,6 +143,68 @@ def test_the_balance_counts_the_feed_with_the_copy_s_contents(tmp_path, asm1, ca
     by_hand = 2200.0 * EDITED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
     assert nitrogen.inflow == pytest.approx(170.0 * by_hand, rel=1e-9)
     assert abs(nitrogen.relative_imbalance) < 1e-8
+
+
+def _piped(tmp_path, asm1, adm1, whose, case, name=None):
+    """Sludge piped straight into the digester, beside a tank on the feed's
+    model name; the feed's model or the tank's is the shipped one listed in
+    another order or with a content in another unit."""
+    changes = {
+        "in another order": {"reverse": True},
+        "in another unit": {"values": {"i_XB": 1000.0 * SHIPPED}, "units": {"i_XB": "g_N/kg_COD"}},
+    }  # fmt: skip
+    copy = _copy(tmp_path, "asm1", name, **changes[case])
+    fed, run = (copy, asm1) if whose == "feed" else (asm1, copy)
+    plant = Plant("piped", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", run, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(
+        ADM1DigesterUnit(
+            name="digester", model=adm1, volume=3400.0, conditions={"T": 308.15},
+            input_port_names=["feed"],
+        )
+    )  # fmt: skip
+    plant.add_influent("water", run.influent(SLUDGE, Q=170.0, T=293.15), to="tank.in")
+    sludge = fed.influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("sludge", sludge, to="digester.feed", translator=ASM1toADM1(fed, adm1))
+    return plant
+
+
+def test_a_feed_s_model_with_a_name_of_its_own_keeps_its_own_contents(tmp_path, asm1, adm1):
+    """No unit runs a model of that name, so the run holds no parameters for it."""
+    plant = _piped(tmp_path, asm1, adm1, "feed", "in another order", name="mine")
+    plant.check()
+    params = plant.parameter_values({"asm1.i_XB": EDITED})  # the tank's, not the feed's
+    y0 = plant._split_state(plant.initial_state())
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, y0, params)
+    by_hand = 2200.0 * SHIPPED + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    nitrogen = canonical_content(adm1, "N", electron_acceptor_cod=False)
+    assert float(inputs["digester"]["feed"].C @ nitrogen) == pytest.approx(by_hand, rel=1e-6)
+
+
+@pytest.mark.parametrize("content", [None, EDITED])
+@pytest.mark.parametrize("case", ["in another order", "in another unit"])
+@pytest.mark.parametrize("whose", ["feed", "units"])
+def test_a_feed_s_model_is_read_through_the_units_model_of_its_name(
+    tmp_path, asm1, adm1, whose, case, content
+):
+    """The run's parameters are laid out by the units' model, so a feed's model
+    of that name reads them by name and unit, not by its own positions: the
+    digester gets the nitrogen counted by hand, and the balance counts as much."""
+    plant = _piped(tmp_path, asm1, adm1, whose, case)
+    plant.check()
+    params = plant.default_parameters()
+    biomass = SHIPPED if content is None else content
+    if content is not None:
+        i = plant.parameter_index("asm1.i_XB")
+        scale = 1000.0 if plant.units["tank"].model.parameter_units["i_XB"] == "g_N/kg_COD" else 1.0
+        params = params.at[i].set(scale * content)
+    inputs, _, _ = plant._unit_inputs_and_signals(0.0, plant._split_state(plant.initial_state()), params)
+    by_hand = 2200.0 * biomass + 2400.0 * 0.06 + 30.0 + 5.0 + 20.0
+    nitrogen = canonical_content(adm1, "N", electron_acceptor_cod=False)
+    assert float(inputs["digester"]["feed"].C @ nitrogen) == pytest.approx(by_hand, rel=1e-6)
+    weights = _content_by_model(plant, ("N",), params)["influent", "sludge"]["N"]
+    fed = plant.influents["sludge"].model.concentrations(SLUDGE, base="zero")
+    assert float(fed @ weights) == pytest.approx(by_hand, rel=1e-12)
 
 
 @pytest.mark.parametrize("integrated", [True, False])
