@@ -559,9 +559,10 @@ def test_a_design_with_a_wide_window_converges(
     long steps to take; several of these sent times out of order or stopped before
     the optimum. For D, ``least`` is just under the best value found by any of the ways
     of posing the search that were tried; for E, whose criterion is not smooth, it is
-    what a search over the times themselves reached. Rounding chooses which of E's
-    local optima a search ends at, and the way to one of them can take just over the
-    default 100 iterations."""
+    what a search over the times themselves reached. It is a floor, not
+    the value to expect: rounding chooses which of E's local optima a search ends at
+    (35.2, 43.5 or 47.3 here), so two JAX versions can end at different designs. The
+    way to one of them can take just over the default 100 iterations."""
     model = ozone_demand_model
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
