@@ -257,3 +257,32 @@ def test_round_off_at_a_limit_is_the_limit(simple_model, case_id, name, at, roun
         plant.parameter_values({name: past})
     with pytest.raises(ValueError):
         plant.solve((0.0, 0.1), params=plant.default_parameters().at[i].set(past))
+
+
+@dataclasses.dataclass
+class _HoursTank(CSTRUnit):
+    """A user's unit whose constructor needs what it does not keep."""
+
+    hours: dataclasses.InitVar[float] = dataclasses.field(kw_only=True)
+
+    def __post_init__(self, hours):
+        self.volume = self.volume * hours / 24.0
+        super().__post_init__()
+
+
+class _FixedTank(CSTRUnit):
+    """A user's unit with a constructor of its own."""
+
+    def __init__(self, name, model):
+        super().__init__(name, model, 100.0, ["in"], conditions={"T": 293.15})
+
+
+@pytest.mark.parametrize("make", [
+    lambda m: _HoursTank("tank", m, 100.0, ["in"], conditions={"T": 293.15}, hours=48.0),
+    lambda m: _FixedTank("tank", m),
+])
+def test_a_unit_that_its_settings_cannot_build_again_is_solved_unchecked(simple_model, make):
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(make(simple_model))
+    plant.add_influent("feed", simple_model.influent({"A": 1.0}, Q=1.0), to="tank.in")
+    assert np.isfinite(np.asarray(plant.solve((0.0, 1.0)).state)).all()
