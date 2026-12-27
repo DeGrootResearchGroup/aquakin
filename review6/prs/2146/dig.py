@@ -5,7 +5,7 @@ from aquakin.plant.digester import ADM1DigesterUnit
 from aquakin.plant.performance import evaluate_plant,EvaluationSettings,Limit
 from aquakin.plant.cost import CostFactors
 from tests.validation.bsm2_digester_reference import INFLUENT, Q_FEED, REFERENCE_SS
-print(aquakin.__file__); ad=aquakin.load_model("adm1"); a1=aquakin.load_model("asm1"); NEW="2146" in aquakin.__file__
+print(aquakin.__file__); ad=aquakin.load_model("adm1"); a1=aquakin.load_model("asm1"); NEW="2146b/" in aquakin.__file__
 D={"A":(3400.,308.15,1.),"B":(1700.,328.15,.5),"C":(900.,305.15,.2)}
 C0=ad.concentrations(REFERENCE_SS) if hasattr(ad,"concentrations") else None
 def plant(names,series=False,feedT=None,clock="d",tank=True):
