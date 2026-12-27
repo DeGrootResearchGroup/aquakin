@@ -929,6 +929,12 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - For us: the cure in #2193 is right for the derivative, but made `steady_state()` of a
     digester fed only acetate jump to a soured state, true and stable, where every solve
     and 0.6.0 stay healthy. It waits for the next version.
+- **#2217, the editor can lose an edit typed in the instant a unit's form appears.** The
+  same code is in 0.6.0 (read, not run).
+  - Who: someone who changes a field within about 25 ms of selecting a unit, so hardly
+    anyone by hand, and then clicks another unit without **Apply**.
+  - Notice: no message; the field has its old value when the unit is selected again.
+  - Do: press **Apply** before you select another unit.
 - **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
   as a healthy one.** New since 0.6.0 (AI ran both): there the plant of the example really
   washed out, in the long solve too. Here the long solve is healthy and `steady_state()` is
@@ -966,7 +972,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits`, #2076 (#2193).
+   `profile-limits`, #2076 (#2193), #2217.
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
