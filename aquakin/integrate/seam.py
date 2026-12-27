@@ -70,9 +70,9 @@ from aquakin.integrate.calibration.sampling import (
 )
 from aquakin.integrate.discrete_adjoint import _autonomize
 from aquakin.integrate.experiment_design import (
-    _LARGER_IS_BETTER,
     _check_criterion,
     _criterion,
+    _ranked_scores,
     _subset_indices,
 )
 from aquakin.integrate.fisher import _information_priors, _observation_noise
@@ -93,7 +93,6 @@ from aquakin.integrate.profile import (
 
 __all__ = [
     "_FULL_LAPLACE",
-    "_LARGER_IS_BETTER",
     "_TIME_UNIT_SECONDS",
     "_CalibrationProblem",
     "_FitConfig",
@@ -139,6 +138,7 @@ __all__ = [
     "_point_optimizer",
     "_profile_result",
     "_profile_sweep",
+    "_ranked_scores",
     "_rate_prior",
     "_resolve_ic_coords",
     "_resolve_priors",

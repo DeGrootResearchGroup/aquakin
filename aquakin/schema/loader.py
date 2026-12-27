@@ -33,7 +33,7 @@ from aquakin.schema.parameter_sets import (
     parameter_set_cautions,
     parameter_sets_of,
 )
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import load_yaml, read_yaml_text
 
 
 def parse_model_yaml(text: str):
@@ -79,7 +79,7 @@ def _read_base(extends: str, base_dir, source: str, texts: Mapping[Path, str]):
         if not p.is_file():
             raise FileNotFoundError(f"{source}: extends: base file not found: {p}")
         text = texts.get(p.resolve())
-        text = p.read_text(encoding="utf-8") if text is None else text
+        text = read_yaml_text(p) if text is None else text
         return text, p.parent, ("file", str(p.resolve()))
     resource = files("aquakin.models") / f"{extends}.yaml"
     if not resource.is_file():
@@ -446,7 +446,7 @@ def model_file_data(
     """
     p = Path(path)
     where = str(p) if where is None else where
-    data, bases = _resolve_text(p.read_text(encoding="utf-8"), where, p.parent)
+    data, bases = _resolve_text(read_yaml_text(p), where, p.parent)
     return _with_parameter_set(data, where, bases, parameter_set)[0]
 
 
@@ -552,7 +552,7 @@ def load_model_from_file(
     if not p.is_file():
         raise FileNotFoundError(f"Model file not found: {p}")
     net = _build(
-        p.read_text(encoding="utf-8"),
+        read_yaml_text(p),
         str(p),
         ("file", str(p.resolve())),
         base_dir=p.parent,
@@ -601,7 +601,7 @@ def file_parameter_sets(path: str | Path) -> list[ParameterSet]:
     the shipped models it extends, the nearest first (none for a file that
     extends no shipped model)."""
     p = Path(path)
-    _, bases = _resolve_text(p.read_text(encoding="utf-8"), str(p), p.parent)
+    _, bases = _resolve_text(read_yaml_text(p), str(p), p.parent)
     return _sets_along(bases)
 
 
