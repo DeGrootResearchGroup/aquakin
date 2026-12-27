@@ -35,6 +35,7 @@ from scipy.optimize import minimize
 
 from aquakin.integrate._common import Reactor, cached_jitted_solver, native_time_factor
 from aquakin.integrate._linalg import _NULL_RTOL, _null_directions, _scaled_eigh
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibration.config import PriorConfig
 from aquakin.integrate.fisher import Experiment, FisherInformation, _FisherSetup
 from aquakin.integrate.reactor_parameters import parameter_model
@@ -281,6 +282,7 @@ def _ranked_scores(values, base_value: float | None, criterion: str) -> list[Can
     return sorted(scores, key=lambda c: (np.isnan(c.value), -sign * c.value))
 
 
+@names_moved_use_priors("rank_experiments")
 def rank_experiments(
     reactor: Reactor,
     candidates: list[Experiment],
@@ -1031,6 +1033,7 @@ def _designed_experiments(exps, n_base, tobs, C0s):
     ]
 
 
+@names_moved_use_priors("optimize_experiment")
 def optimize_experiment(
     reactor: Reactor,
     experiments: Experiment | list[Experiment],

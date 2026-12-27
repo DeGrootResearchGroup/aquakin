@@ -36,7 +36,9 @@ import jax.scipy.linalg as jsl
 import lineax as lx
 import numpy as np
 
-__all__ = ["BlockTridiagonalLU", "band_widths", "linear_solver_for"]
+from aquakin.integrate.exact_zeros import BandCoupling, ExactZeros, couplings, keep_exact_zeros
+
+__all__ = ["BlockTridiagonalLU", "band_widths", "exact_solver_for", "linear_solver_for"]
 
 # The fewest blocks for which the block solve is used: with fewer, the matrix is
 # nearly a dense one, and the dense LU's single factorization is as cheap.
@@ -85,6 +87,14 @@ def linear_solver_for(pattern: np.ndarray) -> lx.AbstractLinearSolver:
     return BlockTridiagonalLU(block=block)
 
 
+def exact_solver_for(pattern: np.ndarray) -> lx.AbstractLinearSolver:
+    """:func:`linear_solver_for`'s choice for an implicit step, which keeps an exact
+    zero exact (:mod:`aquakin.integrate.exact_zeros`): the banded solver does so
+    itself, the dense LU through its wrapper."""
+    solver = linear_solver_for(pattern)
+    return solver if isinstance(solver, BlockTridiagonalLU) else ExactZeros(solver)
+
+
 def _blocks(matrix: jnp.ndarray, block: int):
     """The diagonal, sub- and super-diagonal blocks of ``matrix``.
 
@@ -103,9 +113,9 @@ def _blocks(matrix: jnp.ndarray, block: int):
     return grid[index, index], grid[index[1:], index[:-1]], grid[index[:-1], index[1:]]
 
 
-def _factor(matrix: jnp.ndarray, block: int):
-    """Block LU factors of ``matrix``: the pivoted LU of every ``D'_i``, ``L``, ``U``."""
-    D, L, U = _blocks(matrix, block)
+def _factor(D, L, U):
+    """Block LU factors of the matrix of these blocks (:func:`_blocks`): the pivoted
+    LU of every ``D'_i``, ``L``, ``U``."""
 
     def eliminate(previous, xs):
         diagonal, lower, upper_previous = xs
@@ -156,7 +166,8 @@ class BlockTridiagonalLU(lx.AbstractLinearSolver):
 
     Every nonzero ``(i, j)`` of the operator must satisfy
     ``|i - j| <= block``; :func:`linear_solver_for` sets ``block`` from the
-    sparsity pattern. Takes a flat ``(n,)`` vector.
+    sparsity pattern. Takes a flat ``(n,)`` vector. A state that is exactly zero
+    stays so (:func:`~aquakin.integrate.exact_zeros.keep_exact_zeros`).
 
     Parameters
     ----------
@@ -170,24 +181,29 @@ class BlockTridiagonalLU(lx.AbstractLinearSolver):
         del options
         if operator.in_size() != operator.out_size():
             raise ValueError("BlockTridiagonalLU needs a square operator.")
-        matrix = operator.as_matrix()
-        return _factor(matrix, self.block), matrix
+        return self._factored(operator.as_matrix())
+
+    def _factored(self, matrix):
+        """The state of a solve: the factors, where the blocks are not zero, and the
+        matrix. All that depends on the matrix alone is here, once for all the solves
+        with it."""
+        blocks = _blocks(matrix, self.block)
+        return _factor(*blocks), BandCoupling(*map(couplings, blocks)), matrix
 
     def compute(self, state, vector, options: dict[str, Any]):
         del options
-        (factors, L, U), _ = state
-        solution = _solve(factors, L, U, jnp.ravel(vector))
+        (factors, L, U), coupled, _ = state
+        b = jnp.ravel(vector)
+        solution = keep_exact_zeros(coupled, b, _solve(factors, L, U, b))
         return solution.reshape(jnp.shape(vector)), lx.RESULTS.successful, {}
 
     def transpose(self, state, options: dict[str, Any]):
         del options
-        _, matrix = state
-        return (_factor(matrix.T, self.block), matrix.T), {}
+        return self._factored(state[-1].T), {}
 
     def conj(self, state, options: dict[str, Any]):
         del options
-        _, matrix = state
-        return (_factor(matrix.conj(), self.block), matrix.conj()), {}
+        return self._factored(state[-1].conj()), {}
 
     def assume_full_rank(self):
         return True
