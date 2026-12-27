@@ -23,6 +23,7 @@ from aquakin.plant import (
 from aquakin.plant.bsm import build_bsm1, build_bsm1_closed_loop, build_bsm2, load_bsm1_influent
 from aquakin.plant.bsm.bsm2 import bsm2_asm1_model
 from aquakin.plant.design_flow import DESIGN_FLOW_FACTOR, design_flow_finding
+from aquakin.plant.influent import expression_flow
 from aquakin.plant.spec import SpecError, check_spec, spec_fingerprint
 
 BSM1_Q = 18446.0
@@ -231,12 +232,12 @@ def test_a_record_at_one_instant_is_read_at_its_last_sample(asm1):
 
 
 def test_the_flow_alone_is_the_flow_of_the_whole_feed(asm1):
-    """``flow_at`` reads the flow without the composition: the same numbers as
+    """``expression_flow`` reads the flow without the composition: the same numbers as
     ``at``, for one time or many, varying or constant."""
     times = jnp.linspace(0.0, 1.0, 7)
     for Q in ("18446 + 3000*sin(2*pi*t)", "18446"):
         feed = InfluentExpression(asm1, Q=Q, composition=FEED)
         whole = jnp.array([feed.at(t).Q for t in times])
-        assert feed.flow_at(times).shape == (7,)
-        assert jnp.array_equal(feed.flow_at(times), whole)
-        assert float(feed.flow_at(times[2])) == float(whole[2])
+        assert expression_flow(feed, times).shape == (7,)
+        assert jnp.array_equal(expression_flow(feed, times), whole)
+        assert float(expression_flow(feed, times[2])) == float(whole[2])

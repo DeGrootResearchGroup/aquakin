@@ -55,6 +55,8 @@ def test_the_saved_flowsheet_builds_todays_bsm2():
     np.testing.assert_array_equal(old.default_parameters(), new.default_parameters())
     a, b = old.to_spec(), new.to_spec()
     assert a["models"].keys() == b["models"].keys()
+    # 0.6.0 did not know a plant's design flow, so its file has none and warns of no feed.
+    assert a.pop("design_flow") is None and b.pop("design_flow") > 0
     # The two read their model files from their own folders.
     assert {**a, "models": None} == {**b, "models": None}
     assert spec_inputs(SAVED) == spec_inputs(current)

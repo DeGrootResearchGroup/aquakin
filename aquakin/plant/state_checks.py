@@ -146,13 +146,14 @@ def _held_temperatures(plant, params) -> dict:
     for name in plant._unit_order:
         unit = plant.units[name]
         model = unit_model(unit)
-        if model is None or not is_digester(unit):
+        if model is None or not isinstance(unit, StaticReactionTemperatureUnit):
             continue
-        if isinstance(unit, StaticReactionTemperatureUnit):
-            T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params))
-            if T is not None:
-                T = from_kelvin(T, model_temperature_scale(model))
-                places[name] = (f"unit '{name}'", model, {"T": T}, 0)
+        if not is_digester(unit):
+            continue
+        T = unit.static_reaction_temperature_K(plant._params_for_unit(name, params))
+        if T is not None:
+            T = from_kelvin(T, model_temperature_scale(model))
+            places[name] = (f"unit '{name}'", model, {"T": T}, 0)
     return places
 
 

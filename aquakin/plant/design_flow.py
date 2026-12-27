@@ -17,7 +17,7 @@ import jax.numpy as jnp
 
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import native_time_factor
-from aquakin.plant.influent import InfluentSeries
+from aquakin.plant.influent import InfluentSeries, expression_flow
 from aquakin.plant.metrics import time_average
 from aquakin.utils.user_frames import USER_CALL_SKIP
 
@@ -43,7 +43,7 @@ def _mean_flow(influent, t0: float, t1: float) -> float | None:
             t, Q = influent.t, influent.Q
         else:
             t = jnp.linspace(t0, t1, _SAMPLES)
-            Q = influent.flow_at(t)
+            Q = expression_flow(influent, t)
         if is_traced(t) or is_traced(Q):
             return None
         return float(time_average(Q, t))
