@@ -566,7 +566,8 @@ def sludge_metrics(
     reactor_volume = sum(volumes.values())
     reactor_solids = jnp.zeros_like(t)  # (n_t,) g
     for name, model in reactors.items():
-        X = solution.unit_state(name)  # (n_t, n_species)
+        # The liquid leads the state; a film's layers and a fouling resistance follow.
+        X = solution.unit_state(name)[:, : model.n_species]
         reactor_solids = reactor_solids + reading(X, model, "TSS") * volumes[name]
 
     clarifier_solids = jnp.zeros_like(t)

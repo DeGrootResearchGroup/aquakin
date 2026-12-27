@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import CSTRUnit, IdealClarifier, Plant
+from aquakin.plant import CSTRUnit, IdealClarifier, IFASUnit, MBRUnit, Plant
 from aquakin.plant.bsm.evaluation import _bypass_bod_correction
 from aquakin.plant.design import sludge_metrics
 from aquakin.plant.measures import measure_map
@@ -253,6 +253,34 @@ def test_tanks_of_two_models_are_each_weighed_by_their_own(asm1, name):
     assert m.mlss == pytest.approx(sum(solids) / 150.0)
     lost = (m.solids_wasted + m.solids_effluent) * 1e3
     assert pytest.approx(sum(solids) / lost, rel=1e-9) == m.SRT
+
+
+def _film_tank(model):
+    return IFASUnit("r2", model, volume=50.0, input_port_names=["inlet"], n_layers=3,
+                    specific_surface_area=500.0, fill_fraction=0.4, biofilm_thickness=5e-4,
+                    conditions={"T": 293.15})
+
+
+def _membrane_tank(model):
+    return MBRUnit("r2", model, volume=50.0, input_port="inlet", waste_flow=1.0,
+                   particulate_species=[s for s in model.species if s.startswith("X")],
+                   membrane_area=500.0, conditions={"T": 293.15})
+
+
+@pytest.mark.parametrize("tank", [_film_tank, _membrane_tank])
+def test_a_tank_with_more_state_than_its_liquid_is_weighed_in_any_units(asm1, in_mg_cod, tank):
+    """In mg the film's layers, or the membrane's fouling, reached the solids
+    reading with the liquid, and it raised a shape error."""
+    mlss = []
+    for model in (asm1, in_mg_cod):
+        plant = _plant(asm1, asm1, asm1, asm1)
+        plant.add_unit(tank(model))
+        plant.add_influent("side", model.influent({}, Q=5.0), to="r2.inlet")
+        m = sludge_metrics(plant, held_solution(plant, 2), influent_name="feed",
+                           effluent_port="clar.overflow", waste_port="clar.underflow",
+                           substrate="COD", reactor_units=["r1", "r2"])
+        mlss.append(m.mlss)
+    assert mlss == pytest.approx([656.25, 656.25])  # 0.75 * 875 g COD/m3 in both tanks
 
 
 def test_evaluate_notes_an_index_the_model_has_no_states_for():
