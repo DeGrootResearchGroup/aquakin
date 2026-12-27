@@ -78,8 +78,10 @@ class PlantCheck:
         same inlets over the same span.
     warnings : list[str]
         Findings that make a figure wrong without stopping a solve: suspended
-        solids missing from the plant's TSS (:mod:`aquakin.plant.solids_check`).
-        Not errors: they leave :attr:`ok` as it is.
+        solids missing from the plant's TSS, a clarifier or separator that leaves
+        out a particulate of its model, or counts the model's solids state
+        together with its parts (:mod:`aquakin.plant.solids_check`). Not errors:
+        they leave :attr:`ok` as it is.
     """
 
     unfed_ports: list = field(default_factory=list)

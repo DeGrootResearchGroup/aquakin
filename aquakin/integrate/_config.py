@@ -795,6 +795,30 @@ class ConditionedReactor(Reactor, Protocol):
     conditions: SpatialConditions
 
 
+class FixedWhenBuilt:
+    """A reactor some of whose attributes cannot be assigned once it is built.
+
+    Its constructor lays a grid out from them, or works out transport
+    coefficients, so a new value would be ignored or used in part. The attributes
+    a solve reads for itself are not among them, and can be assigned.
+
+    Attributes
+    ----------
+    _fixed : tuple of str
+        The names, each set once, by the constructor.
+    """
+
+    _fixed: tuple[str, ...] = ()
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in self._fixed and name in self.__dict__:
+            raise AttributeError(
+                f"{type(self).__name__}.{name} is fixed when the reactor is built: its grid and "
+                f"transport are worked out from it. Build a new reactor with the {name} you want."
+            )
+        super().__setattr__(name, value)
+
+
 class ScaleCheckedConditions:
     """A reactor's ``conditions``, checked for a temperature on the wrong scale
     wherever the reactor receives them.

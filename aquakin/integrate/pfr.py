@@ -136,12 +136,19 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
         # A default floor is lowered for an inlet below the model's reference scale.
         init_atol(self, settings.atol, partial(resolve_state_atol, model), state_scaled=True)
 
-        self.n_locations = max(conditions.n_locations, 1)
-        if self.n_locations == 1:
-            self._x_grid = jnp.asarray([0.0])
-        else:
-            self._x_grid = jnp.linspace(0.0, self.length, self.n_locations)
         self._sens_jit_cache: dict = {}
+
+    @property
+    def n_locations(self) -> int:
+        """Number of points the reactor's own conditions are given at."""
+        return max(self.conditions.n_locations, 1)
+
+    @property
+    def _x_grid(self) -> jnp.ndarray:
+        """The positions of the condition points, evenly spaced over ``length``."""
+        if self.n_locations == 1:
+            return jnp.asarray([0.0])
+        return jnp.linspace(0.0, self.length, self.n_locations)
 
     def solve(
         self,
@@ -162,8 +169,7 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
             ``model.default_parameters()``.
         conditions : SpatialConditions, optional
             Override the conditions stored on the reactor for this call. Must
-            match the constructor-time ``n_locations`` so the precomputed
-            ``x_grid`` remains valid.
+            have the same number of locations as those.
 
         Returns
         -------
@@ -184,8 +190,9 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
 
         # Shared across reactor instances: a reactor with the same model,
         # solver settings and geometry (velocity / length / grid) reuses one
-        # compiled solver (see cached_jitted_solver). The geometry is baked into
-        # the closure, so the key carries it; the condition *values* are a
+        # compiled solver (see cached_jitted_solver). The geometry, the condition
+        # grid and whether the conditions are a profile are baked into the
+        # closure, so the key carries them; the condition *values* are a
         # runtime argument. A traced call bypasses the cache (settings is None).
         settings = reactor_settings_key(self)
         cache_key = (
@@ -279,7 +286,14 @@ class PlugFlowReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedC
         # step-hungrier than the primal; it honours the reactor's own max_steps
         # (the shared convention -- raise it on the reactor if the budget is hit).
         xs, y_traj, S_traj = self._forward_sensitivity_solve(
-            make_f_flat, C0, params, fields, request, span=(0.0, self.length), t_eval=x_eval
+            make_f_flat,
+            C0,
+            params,
+            fields,
+            request,
+            span=(0.0, self.length),
+            t_eval=x_eval,
+            rhs_key=(self.velocity, self.length, self.n_locations),
         )
         return PFRSolution(x=xs, C=y_traj, model=model), S_traj
 

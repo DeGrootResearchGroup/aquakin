@@ -201,7 +201,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   background check or Save reports it. A mapping field is split into entries by
   `forms._entries` at commas outside brackets only (`clip(t, 0, 1)` is one value).
 - **NaN is never a value** (`forms._finite`; `inf` / `-inf` mean "no limit"); a stored
-  aeration species the model lacks becomes its oxygen (`forms._oxygen`, in
+  aeration species the model lacks becomes its oxygen, and its solids follow the model (`forms._oxygen`, `move_solids`, `settler_factors`, in
   `reshape_form` and `use_model`; `Flowsheet.wired_without_translator` only).
 - **Labels and choice titles are the catalogue's** (`label`, `choice_labels`);
   a non-required `advanced` setting goes under "More settings".
