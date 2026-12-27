@@ -206,7 +206,11 @@ def test_an_sbr_digester_adds_no_fixed_volume(adm1, asm1, kinds):
 
     phases = [SBRPhase("fill", 0.5, feed=True), SBRPhase("decant", 0.5, decant=True)]
     settling = InterfaceSettling(400.0, 200.0)
-    batch = SBRUnit(
+
+    class BatchDigester(SBRUnit):
+        keeps_model_headspace = True  # no shipped SBR does
+
+    batch = BatchDigester(
         "batch", adm1, phases, 500.0, None, 100.0, settling, feed="continuous", conditions={"T": T_OP}
     )
     alone = Plant("alone", time_unit="d")
