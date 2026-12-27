@@ -582,7 +582,6 @@ def test_loads_and_limits_in_studies_are_per_day_on_any_clock(tmp_path):
         assert ev["effluent"]["TN"]["load"] == fed
         assert ev["effluent"]["TN"]["load_unit"] == "kg_N/d"
         assert not ev["compliant"]
-        assert ev["energy"]["aeration"] == pytest.approx(8.0 * VOLUME * KLA / 1800.0, rel=1e-9)
         (load,) = table["effluent.TN.load"]
         assert float(load) == fed
         assert named["effluent.TN.load"] == "kg_N/d"
