@@ -1307,6 +1307,71 @@ def test_a_clarifier_settles_the_organism_its_new_model_adds(tmp_path):
         ed.worker.stop()
 
 
+def test_a_change_of_model_lists_the_names_it_keeps_for_something_else(tmp_path):
+    """The feed's SNO is nitrate in ASM1 and nitric oxide in the N2O model, and its
+    SALK changes unit in ASM3; a name no moved unit uses is not listed."""
+    from aquakin_ui.kept_names import undo_model_change
+
+    units = {
+        "feed": {"kind": "influent", "model": "asm1", "Q": 1000.0,
+                 "composition": {"SS": 100.0, "SNO": 3.0}},
+        "tank": {"kind": "cstr", "model": "asm1", "volume": 500.0, "conditions": {"T": 293.15}},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm1": {"source": "shipped"}}, "units": units,
+            "connections": ["feed.out -> tank.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-kept-names-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+
+    def choose(model):
+        ed.on_select({"nodes": ["tank"], "edges": []})
+        rows = ed.state.sel_rows
+        ed.reshape_form(rows, next(i for i, r in enumerate(rows) if r["key"] == "model"), model)
+
+    try:
+        choose("asmn_n2o")
+        assert not ed.state.kept_names_open  # the tank itself names none
+        ed.use_model("asm1", "asmn_n2o")
+        [sno] = ed.state.kept_names
+        assert ed.state.kept_names_open and (sno["name"], sno["used"]) == ("SNO", ["feed: composition"])
+        assert "Nitric oxide" in sno["new"]["description"]
+        assert (ed.state.kept_old, ed.state.kept_new) == ("asm1", "asmn_n2o")
+
+        undo_model_change(ed)
+        assert not ed.state.kept_names_open
+        assert ed.doc.units["feed"].settings["model"] == "asm1"
+        ed.worker.refuse["kept_species"] = "the worker stopped"
+        ed.use_model("asm1", "asmn_n2o")
+        assert not ed.state.kept_names_open
+        assert ed.state.message == (
+            "could not compare the species of asm1 and asmn_n2o: the worker stopped")
+        del ed.worker.refuse["kept_species"]
+        ed.undo()
+        choose("asm3")
+        ed.use_model("asm1", "asm3")
+        assert ed.state.kept_names == []  # asm3 has no SNO, and the feed no SALK
+        assert not ed.state.kept_names_open
+        ed.undo()
+        feed = ed.doc.units["feed"].settings
+        ed.doc.apply("feed", {**feed, "composition": {}, "series": "feed.csv"}, None)
+        ed.use_model("asm1", "asm3")
+        [salk] = ed.state.kept_names
+        assert (salk["old"]["unit"], salk["new"]["unit"]) == ("mol/m³", "kmol/m³")
+        assert salk["used"][0].startswith("feed: ")  # its table may have the column
+    finally:
+        ed.worker.stop()
+
+
+def test_a_name_is_found_in_a_setting_as_a_word():
+    from aquakin_ui.kept_names import names_in
+
+    assert names_in({"SNO": 3.0}, "SNO") and names_in(["SS", "SNO"], "SNO")
+    assert names_in("2*[SNO] + 1", "SNO") and names_in({"law": ["[SNO]"]}, "SNO")
+    assert not names_in({"SNO2": 3.0, "a": "xSNO"}, "SNO") and not names_in(3.0, "SNO")
+
+
 def test_a_clarifier_counts_its_models_solids_once(tmp_path):
     """Placed on ASM2d, or moved there from ASM1, it takes ASM2d's own TSS factors,
     the solids state at 0."""

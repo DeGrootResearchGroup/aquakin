@@ -143,6 +143,18 @@ def _model_check(name, path):
     return check_model(name, path)
 
 
+def _kept_species(req):
+    from aquakin.plant.catalog import load_model_file
+    from aquakin.plant.kept_species import kept_species_changes
+    from aquakin.schema.loader import load_model
+
+    old, new = (
+        load_model(m["name"]) if m.get("path") is None else load_model_file(m["path"])
+        for m in (req["old"], req["new"])
+    )
+    return kept_species_changes(old, new)
+
+
 def _handlers():
     from aquakin import __version__
     from aquakin.plant import catalog as cat
@@ -154,6 +166,7 @@ def _handlers():
         "catalog": lambda req: cat.catalog(),
         "models": lambda req: cat.shipped_models(),
         "model": lambda req: cat.model_info(req["name"], req.get("path")),
+        "kept_species": _kept_species,
         "model_document": lambda req: _model_edit().model_document(req["name"], req.get("path")),
         "check_expression": lambda req: _model_edit().check_expression(
             req["expression"],
