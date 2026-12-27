@@ -549,6 +549,10 @@ Required before the release (26 December):
   of a `mod()` schedule, with a warning for switches that cannot be found. The owner
   agreed to both on 27 December. For #2095 the cost in money counts the solids wasted
   and the OCI counts the production. Take both off the limits below when they merge.
+  #2087 is #2172, in the queue on 27 December. Say in the notes that BSM2's OCI moves too: over seven dry days
+  from the shipped warm start it goes from 9004.9 to 10032.8 (+11 %), because the plant
+  gains 343 kg of solids a day (AH, 27 December, #2185 at d8466270). EQI and methane
+  stay. BSM1's moves by up to 6 % in rain.
 - #2059, loads per day on any clock. Saved results of a plant whose clock is not days
   need a new evaluation.
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
