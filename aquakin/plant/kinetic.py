@@ -203,9 +203,10 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         transfers by liquid and headspace volumes a digester sets from its own
         size; in another unit they are the model's defaults, so the gas comes out
         too large by their ratio, and the headspace leaves with the liquid."""
-        phases = self.model.species_phases
-        gases = [sp for sp in self.model.species if phases[sp] == "gas"]
-        if gases and not self.keeps_model_headspace:
+        if self.keeps_model_headspace:
+            return
+        gases = [sp for sp, phase in self.model.species_phases.items() if phase == "gas"]
+        if gases:
             raise ValueError(
                 f"{owner} cannot run model '{self.model.name}', which carries a headspace "
                 f"({', '.join(gases)}): the gas would be computed for the model's own volumes, "
