@@ -235,6 +235,8 @@ def connection_model_errors(plant: Plant) -> list[str]:
     problems = []
     for conn in plant.connections:
         source, target = end_models(plant, conn)
+        if conn.from_unit is None:  # its concentrations are in the model it was made with
+            source = plant.influents[conn.from_port].model
         if isinstance(conn.translator, IdentityTranslator):
             problem = _ends_disagree(source, target)
         else:
