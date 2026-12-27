@@ -10,6 +10,7 @@ import dataclasses
 import functools
 import threading
 import warnings
+from collections import deque
 from pathlib import Path
 
 import jax
@@ -22,12 +23,14 @@ from aquakin.plant import (
     ActivatedSludgeTank,
     Aeration,
     CSTRUnit,
+    DosingUnit,
     HeatBalanceTemperature,
     HydraulicDelayUnit,
     IdealClarifier,
     InterfaceSettling,
     MixerUnit,
     Plant,
+    Reagent,
     SetpointSplitter,
     TankZone,
 )
@@ -696,6 +699,151 @@ class _Gain(StatelessUnit):
 
     def flow_outputs(self, input_flows, params, ctx=None):
         return {"out": input_flows["in"]}
+
+
+class _Plain(_OnePort):
+    """A user's unit that is not a dataclass: the sum of ``parts``, worked out when it is
+    built (``kept``) or at each use."""
+
+    def __init__(self, model, parts, kept):
+        self.name, self.model, self.parts = "u", model, parts
+        if kept:
+            self._sum = sum(parts)
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        factor = self._sum if "_sum" in vars(self) else sum(self.parts)
+        return {"out": dataclasses.replace(inputs["in"], C=inputs["in"].C * factor)}
+
+
+@pytest.mark.parametrize("parts", [{0.2, 0.3}, deque([0.2, 0.3])], ids=["set", "deque"])
+def test_a_set_or_deque_edited_in_place_is_an_edit(simple_model, parts):
+    add = parts.add if isinstance(parts, set) else parts.append
+    plant = _through(_Plain(simple_model, parts, kept=False), simple_model)
+    before = plant.compile()
+    assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    plant.solve((0.0, 1.0))
+    add(0.4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing is kept from before
+        assert _factor(plant) == pytest.approx(0.9, rel=1e-12)
+    built = _through(_Plain(simple_model, list(parts), kept=False), simple_model)
+    np.testing.assert_allclose(
+        plant.solve((0.0, 1.0)).state, built.solve((0.0, 1.0)).state, rtol=1e-12
+    )
+    assert float(before.derivative(jnp.zeros(2))[0]) == pytest.approx(0.05, rel=1e-12)
+
+
+def test_a_kept_value_of_a_unit_that_is_not_a_dataclass_is_said(simple_model):
+    unit = _Plain(simple_model, [0.5], kept=True)
+    plant = _through(unit, simple_model)
+    plant.compile()
+    unit.parts = [0.8]
+    with pytest.warns(UserWarning, match=r"unit 'u' \(_Plain\): a setting was changed, but '_sum'"):
+        assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit.parts, unit._sum = [0.9], 0.9
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the value was changed with its setting
+        assert _factor(plant) == pytest.approx(0.9, rel=1e-12)
+
+
+class _Lagoon(CSTRUnit):
+    """A user's shipped unit with fewer arguments. ``half`` is worked out when it is built."""
+
+    def __init__(self, model, area):
+        super().__init__("a", model, volume=2.0 * area, input_port_names=["inlet"], conditions={"T": 293.15})
+        self.half = self.volume / 2.0
+
+
+class _Slow(CSTRUnit):
+    """One whose own ``__init__`` passes everything on."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **{"volume": 100.0, **kwargs})
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda model: _Lagoon(model, 50.0),
+        lambda model: _Slow("a", model, input_port_names=["inlet"], conditions={"T": 293.15}),
+    ],
+    ids=["fewer arguments", "any arguments"],
+)
+def test_a_shipped_unit_with_an_init_of_its_own_compiles(simple_model, make):
+    """It cannot be built again from its fields. An edit of a setting the unit reads
+    at each use reaches the next compiled plant, and none reaches the first."""
+    plant, plain = _with_a_tank(make(simple_model)), _with_a_tank(_tank(simple_model))
+    y = jnp.asarray([2.0, 1.0])
+    first = plant.compile()
+    before = np.asarray(first.derivative(y))
+    np.testing.assert_array_equal(before, plain.derivative(y))
+    for p in (plant, plain):
+        p.units["a"].volume = 200.0
+    half = "half" in vars(plant.units["a"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        if half:
+            # ``half`` is stale, and has a test of its own below.
+            warnings.filterwarnings("ignore", message=".*'half', which it keeps from before")  # said on purpose
+        np.testing.assert_array_equal(plant.compile().derivative(y), plain.derivative(y))
+    np.testing.assert_array_equal(first.derivative(y), before)
+
+
+def _with_a_tank(tank):
+    plant = Plant("lagoon", time_unit="s")
+    plant.add_unit(tank)
+    plant.add_influent("feed", _feed(tank.model), to="a")
+    return plant
+
+
+def test_a_value_an_init_of_its_own_worked_out_is_said_when_edited(simple_model):
+    plant = _with_a_tank(_Lagoon(simple_model, 50.0))
+    plant.units["a"].volume = 200.0
+    with pytest.warns(UserWarning, match=r"unit 'a' \(_Lagoon\): .*'half', which it keeps from before"):
+        plant.compile()
+
+
+class _Labelled(CSTRUnit):
+    def __init__(self, model, label, **settings):
+        super().__init__("a", model, 100.0, ["inlet"], conditions={"T": 293.15}, **settings)
+        self.label = label
+
+
+class _LabelledDosing(DosingUnit):
+    def __init__(self, model, label):
+        super().__init__("a", Reagent.from_species(model, SS=4e5), flow=2.0)
+        self.label = label
+
+
+@pytest.mark.parametrize("clock", ["d", "h"])
+@pytest.mark.parametrize("held_by", ["a setting", "the unit"])
+def test_a_default_the_plant_fills_in_is_not_an_edit(asm1, clock, held_by):
+    """The per-day defaults are filled in on the plant's clock between adding the unit and
+    compiling. An edit of the setting that holds them is still seen."""
+    if held_by == "a setting":
+        unit = _Labelled(asm1, "north", aeration=Aeration(kla=50.0))
+    else:
+        unit = _LabelledDosing(asm1, "north")
+    plant = Plant("p", time_unit=clock)
+    plant.add_unit(unit)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plant.compile()
+    if held_by == "a setting":
+        assert unit.aeration.kla_max is not None  # it was filled in
+        unit.aeration = Aeration(kla=60.0)
+    else:
+        assert unit.flow_max is not None
+        unit.flow = 5.0
+    with pytest.warns(UserWarning, match=r"unit 'a' .*a setting was changed, but 'label'"):
+        plant.compile()
+
+
+def test_a_unit_that_holds_an_open_file_compiles(simple_model, tmp_path):
+    plant = _pair(simple_model)
+    with open(tmp_path / "log", "w") as log:
+        plant.units["a"].log = log
+        assert plant.compile().units["a"].log is log
 
 
 def test_a_unit_that_is_not_a_dataclass_is_copied_or_refused(simple_model):

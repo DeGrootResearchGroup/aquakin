@@ -543,7 +543,8 @@ for label, plant_, state in (("15 °C", line, line_ss.state), ("10 °C", cold, c
 
 `HeatBalanceTemperature` instead gives every tank with a volume (except the
 heated digester) a temperature state, `V dT/dt = Q_in (T_in − T)`, so tanks
-lag and damp a diurnal or seasonal influent temperature:
+lag and damp a diurnal or seasonal influent temperature (in a storage tank `V` is
+the water it holds, and the feed it bypasses keeps its temperature):
 
 ```python
 from aquakin.plant import HeatBalanceTemperature
@@ -559,11 +560,10 @@ print(float(T_out[0]), "->", round(float(T_out[-1]), 2), "K")
 % invisible-code-block: python
 %     assert (float(T_out[0]), round(float(T_out[-1]), 2)) == (293.15, 288.15)
 
-The tanks start at the `T` of their conditions and relax to the influent's.
-The model changes the length of the plant state, so build a new `y0` after
-setting it. It needs an influent that carries a temperature, and
-`build_bsm2(temperature_model=...)` accepts it too. A flowsheet file cannot
-hold it.
+The tanks start at the `T` of their conditions and relax to the influent's, which
+must carry one. The model changes the length of the plant state, so build a new
+`y0` after setting it. `build_bsm2(temperature_model=...)` accepts it too, and a
+flowsheet file as `options: {temperature_model: heat_balance}`.
 
 ## Uncertainty and scenarios
 
