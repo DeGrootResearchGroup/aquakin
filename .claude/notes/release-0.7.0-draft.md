@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 7f04cbf1 on 27 December: 379 fragments, about
+Drafted 2026-12-26 and brought up to `main` e0038fb5 on 27 December: 379 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 7f04cbf1
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after e0038fb5
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -504,8 +504,9 @@ steps. The main causes, and what to do:
 - On a plant with several digesters, `plant.evaluate` and the mass balance add up all of
   them; they used the first. `plant.digester_gas` takes `digester="name"`. ([#1991](https://github.com/DeGrootResearchGroup/aquakin/issues/1991))
 - Storage tanks: one stays between its empty level and its volume, with the excess over
-  its bypass (`steady_state()` could return more than the tank holds); and a part-full tank warms and cools as the water it
-  holds, not as if it were full (with `HeatBalanceTemperature`). ([#2073](https://github.com/DeGrootResearchGroup/aquakin/issues/2073), [#2042](https://github.com/DeGrootResearchGroup/aquakin/issues/2042))
+  its bypass (`steady_state()` could return more than the tank holds;
+  with no feed at all it can still return a level below empty); and a part-full tank warms
+  and cools as the water it holds, not as if it were full (with `HeatBalanceTemperature`). ([#2073](https://github.com/DeGrootResearchGroup/aquakin/issues/2073), [#2042](https://github.com/DeGrootResearchGroup/aquakin/issues/2042))
 - `evaluate_bsm2` with a named `effluent_port` scores that stream alone; it added the
   bypassed sewage's BOD. `storage_report` gives an SBR's shortfall however often the
   solution was saved. ([#2014](https://github.com/DeGrootResearchGroup/aquakin/issues/2014))
@@ -714,11 +715,11 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 7f04cbf1, or still to merge, and so not in it yet. Take each entry from the
+Merged after e0038fb5, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue on 27 December: #2199. Waiting for a click: #2210, #2212 (the Upgrading page).
-- Being tested: #1964, #2185 (#2095, #2084), #2214 (#2158, #2064), #2196, #2210,
+- Waiting for a click on 27 December: #1964, #2185, #2210, #2196, #2212 (the Upgrading page).
+- Being tested: #2214 (#2158, #2064),
   #2211 (#2062, #2077), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
