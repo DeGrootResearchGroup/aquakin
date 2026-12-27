@@ -358,7 +358,8 @@ def test_a_plant_without_a_reactor_has_no_energy_or_sludge_age(asm1):
     plant.register_stream("wastage", "clarifier.underflow")
     ev = evaluate_plant(plant, _held(plant))
     assert ev.energy == {}
-    assert ev.sludge == {"production": pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)}
+    wasted = pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)
+    assert ev.sludge == {"production": wasted, "wasted": wasted, "storage_change": 0.0}
     assert ev.notes[1:] == [
         "energy: the plant has no activated-sludge reactor",
         "sludge: the plant has no activated-sludge reactor with a volume",
@@ -397,7 +398,8 @@ def test_the_sludge_figures_need_the_main_influent_named_feed(asm1):
     assert sludge["SRT"] == pytest.approx(1000.0 / 2001.0, rel=1e-12)
     assert sludge["HRT"] == pytest.approx(0.5, rel=1e-12)
     assert sludge["production"] == pytest.approx(0.1 * 2001.0 * sludge["MLSS"] * 1e-3, rel=1e-12)
-    assert unnamed == {"production": pytest.approx(sludge["production"], rel=1e-12)}
+    wasted = pytest.approx(sludge["production"], rel=1e-12)
+    assert unnamed == {"production": wasted, "wasted": wasted, "storage_change": 0.0}
 
 
 def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
@@ -483,7 +485,7 @@ def test_the_cost_prices_the_dosed_carbon_and_credits_the_methane(digesting):
     opex = (
         ev.energy["total"] * factors.energy_price
         + 400.0
-        + ev.sludge["production"] * factors.sludge_disposal_price
+        + ev.sludge["wasted"] * factors.sludge_disposal_price
         - ev.digester["methane"] * 2.0
     )
     assert priced.cost.opex_per_day == pytest.approx(opex, rel=1e-12)
@@ -528,7 +530,7 @@ def test_roles_given_replace_the_plants_and_are_checked(digesting):
     assert other.energy["pumping"] == pytest.approx(0.05 * 0.05 * 2002.0, rel=1e-12)
     disposal_only = {"disposal_sludge": "dewatering.underflow"}
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), roles=disposal_only))
-    assert list(ev.sludge) == ["production"]
+    assert list(ev.sludge) == ["production", "wasted", "storage_change"]
     assert "sludge: name the streams 'wastage' and 'effluent' to report its age" in ev.notes
     with pytest.raises(ValueError, match=r"unknown evaluation roles \['sludge'\]"):
         evaluate_plant(plant, sol, settings=EvaluationSettings(roles={"sludge": "split.waste"}))
@@ -640,7 +642,8 @@ def test_the_influent_and_the_dose_are_evaluated_once_over_many_save_times(asm1,
 def _clocked_plant(asm1, clock: str):
     """One CSTR and an ideal clarifier wasting its underflow, on the clock
     ``clock``: the influent is given in m3/d (the plant converts it), the
-    underflow per the clock, so the two clocks hold the same plant."""
+    underflow per the clock and the two saved times are a day apart, so the two
+    clocks hold the same plant."""
     per_clock = {"d": 1.0, "h": 24.0}[clock]
     plant = Plant("one", time_unit=clock)
     plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
@@ -655,7 +658,7 @@ def _clocked_plant(asm1, clock: str):
     )
     y0 = plant.initial_state(overrides={"tank": tank})
     y1 = plant.initial_state(overrides={"tank": 1.2 * tank})
-    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
+    return plant, PlantSolution(t=jnp.asarray([0.0, per_clock]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):

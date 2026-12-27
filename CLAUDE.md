@@ -52,6 +52,7 @@ Checklist still governs). How to keep these files useful is in
 | `.claude/rules/schema-parameter-sets.md` | `models/parameter_sets/**`, `schema/parameter_sets.py`, `core/parameter_set.py` | published parameter sets |
 | `.claude/rules/plant.md` | `aquakin/plant/**` | the `Unit` contract, wiring, shared helpers |
 | `.claude/rules/plant-solve.md` | plant solve, recycle and cache modules | coloured Jacobian, solve caches, recycle |
+| `.claude/rules/plant-edits.md` | `plant/plant.py`, `compiled.py`, `solved_plant.py`, `solve_cache.py`, `derived.py` | editing a plant, compiled plants, solutions' copies |
 | `.claude/rules/plant-analysis.md` | `plant/calibrate.py`, `identifiability.py`, `measures.py`, `sensitivity.py` | plant calibration, sensor ranking |
 | `.claude/rules/plant-audits.md` | `plant/units_check.py`, `balance.py`, `metrics.py` | unit and mass-balance audits |
 | `.claude/rules/plant-ifas.md` | `plant/ifas.py`, `integrate/biofilm*.py` | the IFAS / MBBR unit |

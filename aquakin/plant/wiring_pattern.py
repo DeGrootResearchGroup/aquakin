@@ -29,15 +29,16 @@ from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.unit_sweep import collect_sweep, state_derivatives
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
-def wiring_pattern(plant: Plant) -> np.ndarray:
+def wiring_pattern(plant: Plant | CompiledPlant) -> np.ndarray:
     """The plant's Jacobian entries that its streams and signals can create.
 
     Parameters
     ----------
-    plant : Plant
+    plant : Plant or CompiledPlant
         The plant, complete enough to solve.
 
     Returns
@@ -75,7 +76,7 @@ def wiring_pattern(plant: Plant) -> np.ndarray:
     return own | via_streams | _through(from_recycle, _reach(round_again), to_recycle)
 
 
-def _stream_shapes(plant: Plant, y, params) -> tuple[list, list, dict]:
+def _stream_shapes(plant: Plant | CompiledPlant, y, params) -> tuple[list, list, dict]:
     """The recycle streams and their models, and the influent streams, as the
     trace's unknowns: zeros of their shapes, with ``None`` for a temperature a
     stream does not carry. Each stream is ``(Q, C, T)``. Nothing is computed."""
@@ -99,7 +100,9 @@ def _arrays(stream: Stream) -> tuple:
     return stream.Q, stream.C, stream.scalars.get("T")
 
 
-def _one_sweep(plant: Plant, t, own, y, recycles, models, influents, params) -> tuple:
+def _one_sweep(
+    plant: Plant | CompiledPlant, t, own, y, recycles, models, influents, params
+) -> tuple:
     """The plant's state derivative with its recycle streams given, and the same
     streams as this sweep leaves them. Each unit's ``rhs`` is given its state from
     ``own``; every stream and signal is computed from ``y``, the same state, so the

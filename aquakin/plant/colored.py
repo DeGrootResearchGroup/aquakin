@@ -60,6 +60,7 @@ from aquakin.plant.units import SignalFlowUnit, SignalProducer, StateSensor, uni
 from aquakin.plant.wiring_pattern import wiring_pattern
 
 if TYPE_CHECKING:
+    from aquakin.plant.compiled import CompiledPlant
     from aquakin.plant.plant import Plant
 
 
@@ -222,7 +223,9 @@ def signal_coupling_pattern(plant) -> np.ndarray:
     return P
 
 
-def _times_inputs_change(plant: Plant, params, t0: float, count: int = 3) -> list[float]:
+def _times_inputs_change(
+    plant: Plant | CompiledPlant, params, t0: float, count: int = 3
+) -> list[float]:
     """Up to ``count`` times after ``t0`` between which the plant's inputs change:
     points inside the intervals of its records' samples and its schedules'
     switches (the next two of one that repeats), and one after the last."""
@@ -245,7 +248,7 @@ def _times_inputs_change(plant: Plant, params, t0: float, count: int = 3) -> lis
     return [float(t) for t in inside[pick]]
 
 
-def _state_label(plant: Plant, index: int) -> str:
+def _state_label(plant: Plant | CompiledPlant, index: int) -> str:
     """Entry ``index`` of the backward pass's state, the plant's with time last, in words."""
     if index >= plant._total_state_size:
         return "the time"
@@ -258,7 +261,7 @@ class ColoredJacobianManager:
     forward / adjoint / steady builder caches) for one :class:`Plant`. See the
     module docstring."""
 
-    def __init__(self, plant: Plant):
+    def __init__(self, plant: Plant | CompiledPlant):
         self.plant = plant
         # Colored-Jacobian root finder (built once, concretely, on the first
         # colored_jacobian=True solve): (root_finder, n_colors, ok). ``ok`` False
