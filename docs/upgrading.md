@@ -104,14 +104,14 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | The TSS of a plant on ASM2d or ASM3 | It counts every solid, where it was about 3.6 times too low: 4300 g/m³ and not 1185 at `asm2d`'s default concentrations. Sludge production, sludge age and EQI move with it. |
 | An influent CSV file whose header names its columns in another order than BSM1's | It is read by the names. 0.6.0 took the columns in BSM1's order, so a flow could be read as a concentration. |
 | `plant.solve(..., params=...)`, then `plant.stream` or `plant.evaluate` without `params` | They use the parameters of the solve. Before, they used the plant's defaults: a wastage flow solved at 30 was reported as 10. |
-| `plant.run_to_steady_state()` | It runs until every state is steady. It used to stop early, while slow states still moved: BSM1 stopped at day 36 and now stops at day 105. `criterion="norm"` gives the earlier test. |
+| `plant.run_to_steady_state()` | It runs until every state is steady. It used to stop early, while slow states still moved: BSM1 stopped at day 37 and now stops at day 105. `criterion="norm"` gives the earlier test. |
 | A short pulse in a feed after a quiet time | The solve no longer steps over it. A 10-minute pulse at day 20 left no trace in the tank before. |
 | An operating cost from `plant.evaluate` | It counts the carbon you dose and credits the digester's methane. One dosed plant went from 14.4 to 414.4 a day. |
 | An SBR's aeration or mixing energy | It is counted. `plant.evaluate` left it out. |
 | A batch that starts far below its model's default concentrations | It is solved to the accuracy you ask for. At 1e-5 of the defaults, one was 6.4% off. |
 | Digester gas read from the effluent stream | It is 0: the liquid carries no headspace gas. A fit to it returns its start and says it converged. Read `sol.C_named("digester", "S_gas_ch4")`; in a fit, observe `("digester", ["S_gas_ch4"])`. |
 | A dose that follows a signal or a setpoint, in a plant with a high recirculation | The whole dose arrives. In a model of an oxidation ditch, 100 m³/d of it added only 87.5. |
-| A plant started without one of its organisms, and not fed it | The organism stays at zero. With `forward_fast=True` it could grow from rounding errors: one tank without nitrifiers reached an ammonia of 0.65 g N/m³, where 20.9 is right. |
+| A plant started without one of its organisms, and not fed it | The organism stays at zero. In a long solve it could grow from rounding errors, soonest with `forward_fast=True`: one tank without nitrifiers reached an ammonia of 0.65 g N/m³, where 20.9 is right. |
 | `evaluate_bsm2` with an `effluent_port`, on a plant with an influent bypass | The BOD is that of the stream you name. Before, it was the combined effluent's, bypassed sewage included, and it counted in the EQI: 86 g/m³ for a settler overflow of 4. |
 | An influent made from laboratory measurements | It carries the TKN you measured. It carried more: 44.3 for a measured 40 in one case. |
 | The mean of a flow `Q` from `plant.evaluate`, or a limit on it | It is the average over time. It was weighted by the flow itself: 337.5 for a flow that swings between 150 and 450 with a true average of 300. |
