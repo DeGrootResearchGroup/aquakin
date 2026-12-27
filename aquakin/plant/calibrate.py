@@ -88,11 +88,7 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
-from aquakin.plant.flow_setpoint import (
-    check_setting_overrides,
-    parameter_owners,
-    setting_limits,
-)
+from aquakin.plant.flow_setpoint import checked_settings, setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
@@ -642,14 +638,14 @@ def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_ful
     return held
 
 
-def _warn_of_settings_refused(plant: Plant, fitted: dict[str, float]) -> None:
-    """Warn when a unit refuses the fitted settings, each within its own limits or not.
+def _warn_of_settings_refused(plant: Plant, params: jnp.ndarray) -> None:
+    """Warn when a unit refuses the settings in the fit's final vector ``params``.
 
     A limit on several settings together (a splitter's fractions sum to at most 1) is
     not a bound the optimizer can keep: inside the solve the unit scales the fractions
     down, so the search can settle on values the plant cannot be given."""
     try:
-        check_setting_overrides(parameter_owners(plant), fitted)
+        checked_settings(plant, params)
     except ValueError as err:
         warnings.warn(
             f"calibrate: the fit ended on settings the plant cannot run at: {err} Start it "
@@ -1297,5 +1293,5 @@ def calibrate_plant(
         build_objective=_build_objective,
         run_multistart=_run_multistart,
     )
-    _warn_of_settings_refused(plant, {n: result.params_named[n] for n in free_params})
+    _warn_of_settings_refused(plant, result.params)
     return result
