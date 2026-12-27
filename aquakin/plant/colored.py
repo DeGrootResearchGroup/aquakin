@@ -602,8 +602,8 @@ class ColoredJacobianManager:
         probed. Any miss falls back to the dense backward (with a warning).
         """
         from aquakin.integrate.colored_jacobian import (
-            jacobian_and_product,
             jacobian_sparsity_pattern,
+            materialize_colored_jacobian,
             pattern_coverage_misses,
         )
         from aquakin.integrate.seam import _autonomize
@@ -687,7 +687,7 @@ class ColoredJacobianManager:
         # ``builder`` is applied later in the backward to the real (traced) f/y;
         # it closes over the concrete ``rf`` (seed/coloring/pattern) built above.
         builder = PatternedJacobian(
-            functools.partial(jacobian_and_product, rf),
+            functools.partial(materialize_colored_jacobian, rf),
             functools.partial(_state_label, plant),
         )
 

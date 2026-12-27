@@ -56,9 +56,9 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   default state, perturbed copies (later times too) and the solve's `y0`, or it falls back to
   dense. Do not relax this. Its time column is declared full, never probed: a probe near `t0`
   misses an input that changes later (#2097).
-- **Each coloured backward step is checked too** (`integrate/pattern_miss.py`, #2108): one exact
-  product per stage; a step off by more than `PATTERN_MISMATCH` is redone dense, with a warning.
-  Keep the redo dependent on its loop's state, or XLA hoists it and every step pays.
+- **Each coloured backward step is checked too** (`integrate/pattern_miss.py`, #2108): an exact
+  `J^T kappa`, from the parameters' own vjp, raises a suspicion (round-off can too) that one forward
+  product decides; a miss is redone dense and warned of. No `while_loop`: it stops `grad(grad)`.
 
 ## Parameter-slice cache
 

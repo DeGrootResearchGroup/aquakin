@@ -515,7 +515,7 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
     it uses colouring in the solve, which gives the dense trajectory to
     round-off about twice as fast, and in the reverse-mode gradient. There each
     step is checked, and a step whose sparse Jacobian lacks an entry is done
-    again with the dense one: the gradient is right, and a `RuntimeWarning`
+    again with the dense one, which corrects the gradient, and a `RuntimeWarning`
     asks you to report the plant;
   - a `DispersedFlowReactor` or `TanksInSeries` of at least 50 states (25 cells
     of a two-species model): it uses colouring in `solve` and factorizes the step's banded matrix block by

@@ -13,7 +13,7 @@ import pytest
 
 from aquakin import IntegratorConfig
 from aquakin.integrate import pattern_miss
-from aquakin.integrate.pattern_miss import PatternedJacobian, PatternMiss, step_miss
+from aquakin.integrate.pattern_miss import PatternMiss, step_miss
 from aquakin.plant import CSTRUnit, Plant, colored
 from aquakin.plant.influent import InfluentSeries
 from aquakin.utils.run_warnings import collect_warnings
@@ -58,7 +58,7 @@ def test_a_missed_entry_is_repaired_with_one_warning(simple_model, blinded, monk
     assert plant._colored._adjoint_builder[2]  # the coloured backward pass ran
     np.testing.assert_allclose(ours, dense, rtol=1e-9)
     (message,) = _pattern_warnings(raised)
-    assert f"{where}.A" in message and "please report" in message
+    assert f"what sets {where}.A" in message and "please report" in message
 
     # Without the check the same gradient is wrong, so the case tests something.
     monkeypatch.setattr(pattern_miss, "PATTERN_MISMATCH", np.inf)
@@ -129,34 +129,94 @@ def test_a_unit_whose_own_pattern_is_wrong_later_is_repaired(simple_model):
     with collect_warnings() as raised:
         gradient = np.asarray(_gradient(ours, "late", COLOURED)(params))
     (message,) = _pattern_warnings(raised)
-    assert "late.A" in message
+    assert "what sets late.A" in message
     np.testing.assert_allclose(gradient, _gradient(plant(), "late", DENSE)(params), rtol=1e-9)
 
 
-def _builder(J, missing=None):
-    """A builder of the constant Jacobian ``J`` that loses the entry ``missing``,
-    summed into the column it shares a colour with."""
-    seen = np.array(J)
-    if missing is not None:
-        row, column, shared = missing
-        seen[row, shared] += seen[row, column]
-        seen[row, column] = 0.0
-    return PatternedJacobian(lambda f, y, v: (jnp.asarray(seen), jnp.asarray(J) @ v), str)
+class _TraceUptake(CSTRUnit):
+    """A tank where B takes A up from day 30, which its declared pattern does not
+    have. The term is as small as A is."""
+
+    def rhs(self, t, state, inputs, params, signals=None):
+        change = super().rhs(t, state, inputs, params, signals)
+        a, b = (self.model.species_index[s] for s in "AB")
+        return change.at[a].add(-0.5 * jnp.clip(t - START, 0.0, 1.0) * state[a] * state[b])
 
 
-def test_a_column_summed_into_its_colours_other_column_is_seen():
-    """At states of equal size, where a trial direction of equal steps would give
-    the wrong Jacobian and the right one the same product."""
-    J = np.diag([-1.0, -2.0, -3.0]) + 0.0
-    J[0, 2] = 5.0
-    y, kappa = jnp.zeros(3), jnp.ones(3)
-    _, off, terms = _builder(J).checked(None, y)
-    assert float(step_miss(kappa, off, terms).size) < 1e-15
-    _, off, terms = _builder(J, missing=(0, 2, 1)).checked(None, y)
-    miss = step_miss(kappa, off, terms)
+@pytest.mark.parametrize(
+    "a, b",
+    [(1.0, 1.0), (1e-8, 1.0), (1e-9, 1.0), (1e-12, 1.0), (100.0, 0.0), (100.0, 1e-30), (1e-12, 0.0), (1e-10, 1e-14)],
+)
+def test_a_missed_entry_is_seen_whatever_the_size_of_the_states(simple_model, a, b):
+    """A trace compound beside a large one, and a state at or near zero, whose
+    influence is not zero: the derivative with respect to the initial B."""
+
+    def gradient(integrator):
+        plant = Plant("trace", time_unit="s")
+        plant.add_unit(_TraceUptake("late", simple_model, volume=200.0, input_port_names=["in"],
+                                    conditions=simple_model.condition_defaults()))
+        plant.add_influent("feed", InfluentSeries.constant(simple_model, {"A": a, "B": b}, Q=20.0), to="late.in")
+        start = plant.initial_state().at[:2].set(jnp.array([a, b]))
+        k = next(i for i, n in enumerate(plant.parameter_names()) if n.endswith("k"))
+        params = plant.default_parameters().at[k].set(0.0)
+        times = jnp.array([START + 1.0])
+
+        def end(y0):
+            sol = plant.solve((0.0, START + 1.0), times, params=params, y0=y0, rtol=1e-6, integrator=integrator)
+            return sol.state[-1, 0] / a
+
+        return np.asarray(jax.grad(end)(start))
+
+    with collect_warnings() as raised:
+        ours = gradient(COLOURED)
+    dense = gradient(DENSE)
+    assert abs(dense[1]) > 1e-3
+    np.testing.assert_allclose(ours, dense, rtol=1e-6)
+    assert len(_pattern_warnings(raised)) == 1
+
+
+def _miss(J, kappa, *, lacks=(), noise=0.0):
+    """The miss of a step of one stage of ``f(y) = J y``, whose patterned Jacobian
+    lacks some entries and whose exact product has some round-off."""
+    J, kappa = jnp.asarray(J), jnp.asarray(kappa)
+    seen = J.at[tuple(zip(*lacks, strict=True))].set(0.0) if lacks else J
+    exact = J.T @ kappa + noise
+    return step_miss(lambda y: J @ y, jnp.ones((1, 3)), seen[None], kappa[None], exact[None])
+
+
+def test_a_miss_is_measured_by_each_states_own_terms():
+    """However small the state's share is beside the others', and only where the
+    stage's cotangent uses the row."""
+    J = np.diag([-1.0, -2.0, -3.0])
+    J[0, 2] = 1e-20
+    assert float(_miss(J, [1.0, 1e10, 0.0]).size) == 0.0
+    miss = _miss(J, [1.0, 1e10, 0.0], lacks=[(0, 2)])
+    assert float(miss.size) >= 1.0 and int(miss.state) == 0
+    assert float(_miss(J, [0.0, 1e10, 0.0], lacks=[(0, 2)]).size) == 0.0
+
+
+def test_round_off_in_a_product_that_is_zero_is_not_a_miss():
+    """Nor does it hide one beside it."""
+    J = np.diag([-1.0, -2.0, 0.0])
+    noise = jnp.array([0.0, 0.0, 1e-28])
+    assert float(_miss(J, [1.0, 1.0, 0.0], noise=noise).size) == 0.0
+    J[0, 1] = 1e-6
+    miss = _miss(J, [1.0, 0.0, 0.0], noise=noise, lacks=[(0, 1)])
     assert float(miss.size) > 1e-3 and int(miss.state) == 0
-    # A row the backward step does not use cannot make the gradient wrong.
-    assert float(step_miss(kappa.at[0].set(0.0), off, terms).size) == 0.0
+
+
+def test_large_cotangents_that_cancel_do_not_hide_a_miss():
+    """An output that weighs a sum the reaction conserves far above the state that
+    lacks the entry: the parameters' share is what is left when the sum cancels."""
+    J = np.array([[-0.1, 0.0, 0.0], [0.1, 0.0, 0.0], [1.0, 0.0, -1.0]])
+    miss = _miss(J, [1e8, 1e8, 1.0], lacks=[(2, 0)])
+    assert float(miss.size) > pattern_miss.PATTERN_MISMATCH and int(miss.state) == 2
+
+
+def test_two_equal_and_opposite_missed_entries_do_not_cancel():
+    J = np.diag([-1.0, 0.0, 0.0])
+    J[0, 1], J[0, 2] = 1.0, -1.0
+    assert float(_miss(J, [1.0, 0.0, 0.0], lacks=[(0, 1), (0, 2)]).size) > 1e-3
 
 
 def test_the_worst_miss_keeps_one_that_is_not_a_number():
@@ -175,7 +235,7 @@ def test_only_the_members_of_a_batch_that_missed_are_reported():
         jax.jit(jax.vmap(lambda m: pattern_miss.report_miss(m, "state {}".format)))(miss)
         jax.effects_barrier()
     (message,) = _pattern_warnings(raised)
-    assert "state 2, in 3 backward steps" in message
+    assert "what sets state 2" in message
 
 
 def test_a_miss_of_the_time_is_named(simple_model):
@@ -184,3 +244,21 @@ def test_a_miss_of_the_time_is_named(simple_model):
     n = plant.initial_state().size
     assert colored._state_label(plant, n) == "the time"
     assert colored._state_label(plant, plant._state_layout[where][0]) == f"{where}.A"
+
+
+@pytest.mark.parametrize("missed", [False, True])
+def test_a_gradient_can_be_differentiated(simple_model, request, missed):
+    """With and without a step that is done again."""
+    if missed:
+        request.getfixturevalue("blinded")
+
+    def second(integrator):
+        plant, where = _tiny_plant(simple_model, "storage")
+        params = plant.default_parameters()
+        k = plant.parameter_index("simple_decay.A_to_B.k")
+        first = _gradient(plant, where, integrator, lambda f: lambda p: f(p)[k])
+        return np.asarray(jax.grad(first)(params))
+
+    dense = second(DENSE)
+    assert np.abs(dense).max() > 0
+    np.testing.assert_allclose(second(COLOURED), dense, rtol=1e-7)
