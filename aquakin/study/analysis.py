@@ -8,6 +8,7 @@ targets give the same files.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,17 +29,32 @@ if TYPE_CHECKING:
     from aquakin.study.study import _Study
 
 
-def _fit_sigma(study: _Study):
+def _fit_sigma(study: _Study, factors=None):
     """The fit's ``sigma``: ``"estimate"``, one error for every observation, or an
     array of one per channel (broadcast over the times; a list would mean one
-    per dataset)."""
+    per dataset). ``factors``, one per channel, are what the columns of the data
+    were multiplied by (``None``: they were read as written)."""
     import numpy as np
+
+    from aquakin.integrate.seam import _sigma_in_model_units
 
     if study.estimate_sigma:
         return "estimate"
-    if isinstance(study.sigma, list):
-        return np.asarray(study.sigma, dtype=float)
-    return study.sigma
+    sigma = np.asarray(study.sigma, dtype=float) if isinstance(study.sigma, list) else study.sigma
+    return _sigma_in_model_units(sigma, factors)
+
+
+def _data_sigma(study: _Study, path: Path, names: list[str], units: dict[str, str]):
+    """The ``sigma`` of the data :func:`_read_observations` reads from ``path``:
+    the study gives each channel's error in the unit its column is in, so it is
+    converted with the column."""
+    import numpy as np
+
+    from aquakin.utils.result_files import trajectory_factors
+
+    by_name = trajectory_factors(path, units)
+    factors = np.array([by_name[n] for n in names])
+    return _fit_sigma(study, None if np.all(factors == 1.0) else factors)
 
 
 def _flattened(ref, name: str, base_dir: Path) -> str:
@@ -56,12 +72,13 @@ def _flattened(ref, name: str, base_dir: Path) -> str:
     return dump_yaml(model_file_data(path, pset, where=name))
 
 
-def _fit_options(study: _Study, start=None) -> dict:
+def _fit_options(study: _Study, sigma, start=None) -> dict:
     """The settings of a study's fit that do not depend on what it fits: the
-    transforms, the likelihood with its measurement error, the priors and the
-    optimizer. With ``start`` (a full parameter vector), the optimizer starts
-    there alone, in place of the study's starts: how a posterior study re-enters
-    a saved fit at its optimum without changing what is fitted."""
+    transforms, the likelihood with its measurement error (``sigma``, of
+    :func:`_data_sigma`), the priors and the optimizer. With ``start`` (a full
+    parameter vector), the optimizer starts there alone, in place of the study's
+    starts: how a posterior study re-enters a saved fit at its optimum without
+    changing what is fitted."""
     from aquakin import OptimizerConfig, PriorConfig
 
     if start is None:
@@ -71,7 +88,7 @@ def _fit_options(study: _Study, start=None) -> dict:
     return dict(
         transforms=dict(study.transforms) or None,
         loss="nll",
-        sigma=_fit_sigma(study),
+        sigma=sigma,
         priors=PriorConfig(use_model=study.use_priors),
         optimizer=optimizer,
     )
@@ -164,7 +181,8 @@ def _write_fisher_files(out: Path, fim, parameters: dict) -> list[Path]:
 
 def _write_profile_files(out: Path, study: _Study, prof) -> list[Path]:
     """Write a profile likelihood's ``profile.csv`` (the grid, the loss and its
-    rise from the best) and ``profile.yaml`` (the best value and the interval)."""
+    rise from the best) and ``profile.yaml`` (the best value and the interval, with
+    the confidence ``level`` its threshold ``delta`` stands for)."""
     import numpy as np
 
     from aquakin.utils.result_files import write_table
@@ -185,6 +203,9 @@ def _write_profile_files(out: Path, study: _Study, prof) -> list[Path]:
         "mle": None if not np.isfinite(prof.mle) else float(prof.mle),
         "ci": [None if lo is None else float(lo), None if hi is None else float(hi)],
         "delta": float(prof.delta) if np.isfinite(prof.delta) else None,
+        # The default is the fit's own 95 % threshold. Twice a rise the study
+        # sets is chi-square distributed, with one degree of freedom.
+        "level": 0.95 if study.delta is None else math.erf(math.sqrt(max(study.delta, 0.0))),
     }
     written.append(write_yaml(out / PROFILE_SUMMARY_FILE, summary))
     return written

@@ -158,9 +158,9 @@ A project can start from a template, a benchmark plant that runs at once:
 studies into the folder (`"bsm2"`: BSM2, with its sludge line and its 15 °C model
 file): `steady`, the plant under its constant average influent, and
 `dry_weather`, two weeks of the benchmark's dry-weather influent from that steady
-state, fed from the study's own table (`influents:`, below). The table is
-synthesized to follow the benchmark's dry-weather profile; for figures to compare
-with published ones, replace it with the IWA file. `project_templates()` lists
+state, fed from the study's own table (`influents:`, below). BSM1's table is the
+benchmark's own series; BSM2's is synthesized to resemble it, so replace it with the
+IWA file to compare with published figures. `project_templates()` lists
 the templates. `new_project` never writes over a file that is already there.
 
 ## Studies
@@ -252,14 +252,14 @@ calibration's uncertainty (below). A `calibrate`, `profile`, `fisher` or `design
 study can run a batch reactor instead of the flowsheet
 ([Studies of a batch reactor](reactor_studies.md)).
 A fit reads its observations from a CSV table in the study folder, a `t` column
-and one `<stream>.<channel>` column per measured channel. Because it fits the
-likelihood of the data, it needs each channel's measurement error: `sigma`, one
-value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit. A column is read in the unit the plant gives that
-channel (a species' concentration unit, the plant's flow unit for `Q`, kelvin
-for `T`) unless its header states another, `effluent.T [°C]` or `t [h]`, as
+and one `<stream>.<channel>` column per measured channel. A column is read in
+the unit the plant gives that channel (a species' concentration unit, the flow
+unit for `Q`, kelvin for `T`, the unit its terms share for your own expression)
+unless its header states another, `effluent.T [°C]` or `t [h]`, as
 `Solution.to_csv` writes them: a stated unit is converted, and one of another
-quantity is refused, as is a `T` column without one whose values can only be °C:
+quantity is refused, as is a `T` column without one whose values can only be °C.
+The fit also needs each channel's measurement error: `sigma`, one value for all
+or one per channel in the unit of its column, or `estimate_sigma: true`:
 
 ```yaml
 study:
@@ -341,7 +341,7 @@ study, may give any of `rtol`, `atol`, `order` (3 or 5), `factormax`,
 or `false`), the settings of `IntegratorConfig`. A study that
 differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
 `sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
-gradient's discrete adjoint.
+gradient's discrete adjoint, and no `dtmax`: the adjoint sets its own steps.
 A long run needs a larger step budget than the default 100 000:
 
 ```yaml
@@ -360,9 +360,9 @@ reads. A study of a batch reactor gives its own in its `reactor:` block.
 Changing them makes a study's results stale.
 
 A study follows the flowsheet: once a setting, a connection, a model or an influent
-table it was run on changes, `check` reports it **stale** and names what changed. A
-newer aquakin is noted but does not make a result stale; read the changelog to decide
-whether to run it again. Running a study that has results replaces them only when asked
+table it was run on changes, `check` reports it **stale** and says which of them changed,
+not which setting inside it. A newer aquakin is noted but does not make a result stale;
+read the changelog to decide whether to run it again. Running a study that has results replaces them only when asked
 (`--replace`); `aquakin study copy` keeps a copy first. The new results take the old
 ones' place only when the run succeeds: a run that fails or is cancelled leaves the
 earlier results as they were, and `check` notes the attempt. A run also keeps what it
@@ -380,15 +380,15 @@ renaming and deleting it. `aquakin study cancel` stops the run at its next check
 whatever started it. A run that crashes or is killed leaves no lock behind; the next run
 starts as usual.
 
-`aquakin study freeze` instead pins a study to a snapshot of its plant, taken inside the
-study folder with every model flattened (shipped models too) and every influent table
-copied, so neither an edit to the project nor an aquakin upgrade can change what it
-runs. `aquakin study unfreeze --discard-results` makes it follow the flowsheet again and
-deletes its results, which were computed on the snapshot. A delete never removes files:
-`aquakin study delete` moves the study to the project's `trash/` folder, from which
-moving it back under `studies/` restores it. A study that another names as its source (a
-posterior's `fit:`, an evaluation's `simulation:`) is neither deleted nor renamed until
-that study is changed.
+`aquakin study freeze` instead pins a study to a snapshot of its plant, a copy inside
+the study folder of every model (shipped ones too, flattened) and influent table, so
+later edits do not change what it runs. A later aquakin runs it with its own code, and
+[may refuse an old one](upgrading.md#change-in-your-files). `aquakin study unfreeze
+--discard-results` makes it follow the flowsheet again and deletes the results computed
+on the snapshot. `aquakin study delete` removes no files: it moves the study to the
+project's `trash/` folder, and moving it back restores it. A study that another names as
+its source (a posterior's `fit:`, an evaluation's `simulation:`) cannot be deleted or
+renamed until that one is changed.
 
 From Python, `aquakin.study.create_study(project, name, settings)` and
 `update_study(path, settings)` write a `study.yaml`, checking the settings as a run
@@ -443,7 +443,7 @@ it as SVG and `draw` on matplotlib axes (the `plot` extra):
 from aquakin.core.charts import draw, to_svg
 from aquakin.plant import stream_chart
 
-spec = stream_chart(week, ["influent", "effluent"], "SNH")   # one line per stream
+spec = stream_chart(week, ["feed", "effluent"], "SNH")   # one line per stream
 svg = to_svg(spec)
 ax = draw(stream_chart(saved, "effluent", ["TN"]))
 ```
@@ -527,7 +527,7 @@ removes it with its coefficients and any named expression only it used; a name t
 **Add** adds one, with a phase and units to check. Other blocks are edited in its YAML
 file. **Matrix** shows the model as a Petersen matrix to edit cell by cell; hover an
 outlined cell for why aquakin cannot read it. **Values** shows each coefficient's
-number, as saved, at the default parameters or the chosen set's.
+number, as saved, at the parameter values the flowsheet runs it with.
 
 **Apply** first loads and compiles the whole edited model, and writes nothing unless it
 is valid. A model of the project is edited in its own file (written again without its
@@ -560,7 +560,7 @@ deviations, design criteria and information matrix, a ranking of sensor sets, a
 calibration's fitted parameters with the data against the fit, or a profile's curve and
 interval. What the run warned about is on the study's card and at the top of its
 results. Running a study first saves the flowsheet's unsaved edits, so it runs what you
-see (a frozen study runs its snapshot). Replacing results, unfreezing, or deleting a
+see (a frozen study runs its snapshot); a flowsheet that **Checks** reports as unable to build, such as one with a required setting missing, is not run. Replacing results, unfreezing, or deleting a
 study with results asks first and offers to keep a copy. Tick **Don't ask again** to
 replace results without the question from then on; the **Ask before replacing results**
 switch at the top of the tab brings it back (the choice is kept in `aquakin/ui.json` in
@@ -570,7 +570,7 @@ next project you set up a study in.
 
 **New study** sets one up in a dialog: pick its kind, and the fields that kind uses
 appear, with the plant's own streams, parameters and measurable channels to choose from;
-**Edit** opens a study's settings in the same dialog. The dialog writes the same
+**Edit** opens a study's settings in the same dialog. A row that gives a name twice, or only half of what it needs, is refused by name. The dialog writes the same
 `study.yaml` you would write by hand, and a data table or saved state chosen from
 elsewhere is copied into the study folder. A study set up in the editor follows the
 flowsheet file that is open.

@@ -27,12 +27,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.stats import multivariate_t, norm
+from scipy.stats import multivariate_t, norm, truncnorm
 
 import aquakin
 from aquakin.integrate.calibration.result import CalibrationResult
 from aquakin.integrate.calibration.sampling import _ess, _split_chains
-from tests.conftest import EXAMPLES, FIXTURES
+from tests.conftest import FIXTURES
 
 K = "A_to_B.k"
 # A short observation grid: the linear-Gaussian tests observe a parameter
@@ -42,12 +42,6 @@ CONFIG = aquakin.SamplerConfig(n_chains=4, n_draws=1000, n_warmup=300, seed=0)
 # Fewer draws where each costs a stiff solve over the whole decay (about 2.5 ms):
 # the agreement checks need an ESS of a few hundred, not a thousand.
 DECAY_CONFIG = aquakin.SamplerConfig(n_chains=4, n_draws=500, n_warmup=150, seed=0)
-
-
-@pytest.fixture(scope="module")
-def ozone_demand_model():
-    """The ozone-demand example model, once per module."""
-    return aquakin.load_model_from_file(EXAMPLES / "ozone_demand.yaml")
 
 
 def _observe_k(model):
@@ -251,6 +245,67 @@ def test_draws_stay_inside_the_fit_bounds_as_a_truncated_posterior(shared_decay_
     k = samples.params_named[K]
     assert k.min() >= lower
     assert abs(k.mean() - expected) < _mean_tol(tau, samples)
+
+
+def _pair_fit(reactor, free, species, slopes, sds, bounds):
+    """A fit of the zero-order rates ``k1`` / ``k2`` to data whose least-squares slopes
+    are ``slopes``, with standard deviations ``sds``."""
+    t = np.array([1.0, 2.0, 3.0, 4.0])
+    return aquakin.calibrate(
+        reactor, reactor.model.default_concentrations(), t[:, None] * np.asarray(slopes), t, free,
+        observed_species=species, loss="nll", sigma=np.asarray(sds) * np.sqrt(t @ t),
+        transforms=dict.fromkeys(free, "none"), laplace=True,
+        optimizer=aquakin.OptimizerConfig(bounds=bounds),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("best", "sd", "upper", "beside"),
+    [
+        (0.49, 0.01, None, None),
+        (0.49, 0.01, None, 10.0),
+        (0.2, 0.01, None, 10.0),
+        (0.2, 10.0, 1.0, 10.0),
+    ],
+    ids=["alone", "curvature sets the width", "slope sets the width", "the bounds set the width"],
+)
+def test_a_rate_on_its_bound_is_sampled_at_its_own_scale(zero_order_pair, best, sd, upper, beside):
+    """k1 is best below its bound of 0.5: the posterior is N(best, sd) cut there (and at
+    ``upper``), and that of k2 is independent of it. The Laplace posterior gives k1 no
+    variance, which stopped the sampler when it was the only rate. Beside k2, a step
+    wider than the cut posterior slows k2's chains as well."""
+    _model, reactor = zero_order_pair
+    free, species, slopes, sds = ["r1.k1"], ["B"], [best], [sd]
+    if beside is not None:
+        free, species, slopes, sds = [*free, "r2.k2"], ["B", "D"], [best, 200.0], [sd, beside]
+    fit = _pair_fit(reactor, free, species, slopes, sds, {"r1.k1": (0.5, upper)})
+    assert fit.at_bound == {"r1.k1": "lower"}
+    samples = aquakin.sample_posterior(fit, reactor, config=CONFIG)
+
+    assert max(samples.r_hat.values()) < 1.05
+    top = np.inf if upper is None else (upper - best) / sd
+    exact = {"r1.k1": truncnorm((0.5 - best) / sd, top, loc=best, scale=sd)}
+    if beside is not None:
+        exact["r2.k2"] = norm(200.0, beside)
+    for j, name in enumerate(free):
+        for q in (0.5, 0.975):
+            low, high = _quantile_band(samples.chains[:, :, j], q)
+            assert low <= exact[name].ppf(q) <= high
+
+
+def test_refuses_a_fit_whose_data_set_no_step(zero_order_pair):
+    """B does not depend on k2, which stays on the bound it starts on. Without another
+    bound nothing says how far a step in it should go, and the error names the rate and
+    the bound; with one, the draws are even between the two."""
+    _model, reactor = zero_order_pair
+    fit = _pair_fit(reactor, ["r2.k2"], ["B"], [1.0], [0.1], {"r2.k2": (2.0, None)})
+    with pytest.raises(ValueError, match=r"size of a step for r2\.k2 \(on its lower bound"):
+        aquakin.sample_posterior(fit, reactor, config=CONFIG)
+    fit = _pair_fit(reactor, ["r2.k2"], ["B"], [1.0], [0.1], {"r2.k2": (2.0, 3.0)})
+    draws = aquakin.sample_posterior(fit, reactor, config=CONFIG).chains[:, :, 0]
+    for q in (0.1, 0.5, 0.9):
+        low, high = _quantile_band(draws, q)
+        assert low <= 2.0 + q <= high
 
 
 def test_estimated_sigma_samples_the_jeffreys_marginal(shared_decay_reactor):

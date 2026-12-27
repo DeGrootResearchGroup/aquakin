@@ -110,7 +110,8 @@ import pytest
 from scipy.optimize import least_squares
 
 import aquakin
-from tests.helpers import published_set
+from tests.helpers import published_set, with_solids_state
+from tests.validation.fit_uncertainty import assert_recorded
 
 pytestmark = pytest.mark.validation
 
@@ -196,7 +197,7 @@ def batch_start(model, case, fitted):
     zero = dict.fromkeys(model.species, 0.0)
     acceptor = {"SO2": _EXCESS} if case["acceptor"] == "SO2" else {"SO2": 0.0, "SNOX": _EXCESS}
     named = {**case["known"], **{k: v for k, v in fitted.items() if k != "dose"}}
-    return model.concentrations({**zero, "SNH4": 20.0, "SALK": 0.005, **acceptor, **named})
+    return with_solids_state(model, model.concentrations({**zero, "SNH4": 20.0, "SALK": 0.005, **acceptor, **named}))
 
 
 def modelled_rates(model, reactor, params, case, fitted):
@@ -333,13 +334,13 @@ CALIBRATION_CASES = {
 #: et al. 2000 Table 3 and the Fig. 2-5 captions: qSTO 5-13 /d, muH 2-3 /d,
 #: KS 2-10 g COD/m3), halved and doubled.
 PUBLISHED_RANGE_20C = {"qSTO": (2.5, 26.0), "muH": (1.0, 6.0), "KS": (1.0, 20.0)}
-#: What ``calibration_check`` gives (value, Laplace standard deviation; the
-#: posterior is the Gaussian likelihood with the authors' RMS as sigma), and
-#: its RMS against the compared points as a multiple of the authors'.
+#: What ``calibration_check`` gives (value, standard deviation with the
+#: fitted dose free too, widened by the misfit where that is above the authors' RMS,
+#: ``fit_uncertainty``), and its RMS against the compared points as a multiple of the authors'.
 CALIBRATED = {
-    "fig2_left": {"qSTO": (3.005, 0.086), "rms_ratio": 1.10},
-    "fig2_right": {"qSTO": (3.479, 0.095), "muH": (1.113, 0.087), "KS": (3.688, 0.971), "rms_ratio": 0.24},
-    "fig3": {"qSTO": (4.294, 0.104), "muH": (0.497, None), "KS": (9.321, 1.615), "rms_ratio": 0.76},
+    "fig2_left": {"qSTO": (3.005, 0.109), "rms_ratio": 1.10},
+    "fig2_right": {"qSTO": (3.479, 0.101), "muH": (1.113, 0.176), "KS": (3.688, 1.037), "rms_ratio": 0.24},
+    "fig3": {"qSTO": (4.294, 0.110), "muH": (0.497, None), "KS": (9.321, 1.688), "rms_ratio": 0.76},
 }
 
 
@@ -369,15 +370,15 @@ def calibration_check(model, name):
         return -model.dCdt(C, params, cond.fields, 0)[i]
 
     zero = dict.fromkeys(model.species, 0.0)
-    C0 = model.concentrations(
+    C0 = with_solids_state(model, model.concentrations(
         {**zero, "SO2": _EXCESS, "SNH4": 20.0, "SALK": 0.005, "XH": case["XH"], **case["start"]}
-    )
+    ))
     result = aquakin.calibrate(
         reactor, C0, jnp.asarray(y_obs), jnp.asarray(t_obs), case["free"],
         observation_fn=uptake,
         initial_params=koch_parameters(model, case["T"], case["base"]),
         priors=None, loss="nll", sigma=case["authors_rms"],
-        laplace=aquakin.LaplaceConfig(method="gauss_newton"),
+        laplace=aquakin.LaplaceConfig(method="gauss_newton", include_ic=True),
         free_ic=aquakin.FreeICConfig(species=list(case["start"]), bounds=(1.0, 1000.0)),
         optimizer=aquakin.OptimizerConfig(bounds=calibration_bounds(case["T"]), n_starts=4),
     )
@@ -403,3 +404,4 @@ def test_calibration_check_reaches_the_acetate_batch_with_parameters_in_range(as
     result, rms = calibration_check(asm3, name)
     assert rms <= 1.5 * CALIBRATION_CASES[name]["authors_rms"], rms
     assert not set(result.at_bound) & set(CALIBRATION_CASES[name]["free"]), result.at_bound
+    assert_recorded(result, CALIBRATED[name])

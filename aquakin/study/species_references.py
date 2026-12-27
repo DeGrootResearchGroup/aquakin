@@ -27,6 +27,7 @@ from aquakin.study.common import FROZEN_FILE, STUDIES_DIR, STUDY_FILE, StudyErro
 from aquakin.study.form import _NO_FLOWSHEET
 from aquakin.study.simulate import _flowsheet
 from aquakin.study.study import load_study
+from aquakin.utils.result_files import CSV_ENCODING
 from aquakin.utils.yaml_text import load_yaml
 
 
@@ -178,7 +179,7 @@ def _files(folder: Path, name: str, value, removed: set, path=None) -> list[dict
     if not file.is_file():
         return []
     if file.suffix == ".csv":
-        with file.open(encoding="utf-8", newline="") as f:
+        with file.open(encoding=CSV_ENCODING, newline="") as f:
             names = [c.split("[")[0].strip() for c in next(csv.reader(f), [])]
     else:
         names = _keys(_read(file))

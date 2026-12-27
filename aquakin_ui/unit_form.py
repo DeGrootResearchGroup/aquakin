@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from aquakin_ui import forms
 from aquakin_ui.icons import SVG, category_colour, icon_name
+from aquakin_ui.kept_names import show_kept_names
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -42,14 +43,16 @@ def reshape_form(self: Editor, rows: list[dict], i: int, value) -> None:
     it waits on the user confirming the connections it removes, which then
     redraws the form) they are drawn again unchanged.
     """
+    uid = self.state.selected
+    before = self.doc.units[uid].settings.get("model") if uid in self.doc.units else None
     if not self.apply_properties(
         [{**r, "value": value} if j == i else r for j, r in enumerate(rows)]
     ):
         resend_rows(self, rows)
         return
+    follow_model(self, uid, before)
     # The new rows may suggest values the old ones could not (the aerated
     # species of the unit's model): take them, so the unit builds at once.
-    uid = self.state.selected
     try:
         _, settings = forms.read_rows(self.doc, uid, self.state.sel_rows)
     except ValueError:
@@ -57,6 +60,27 @@ def reshape_form(self: Editor, rows: list[dict], i: int, value) -> None:
     if settings != self.doc.units[uid].settings:
         self.doc.apply(uid, settings, self.doc.units[uid].label)
         self.publish()
+
+
+def follow_model(self: Editor, uid: str, before: str | None) -> None:
+    """After the form moved unit ``uid`` from the model ``before``: the settings
+    that depend on the model follow (:func:`~aquakin_ui.forms.with_model`), part
+    of the same edit."""
+    u = self.doc.units[uid]
+    model = u.settings.get("model")
+    if before is None or not model or model == before:
+        return
+    settings = forms.with_model(
+        u.settings,
+        model,
+        self.model_info(model),
+        self.catalog.settings(u.kind),
+        self.model_info(before),
+    )
+    if settings != u.settings:
+        self.doc.apply(uid, settings, u.label)
+        self.publish()
+    show_kept_names(self, before, model, [uid])
 
 
 def resend_rows(self: Editor, rows: list[dict]) -> None:
@@ -133,13 +157,17 @@ def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = Non
     if not moved:
         return
     self._remember()
-    info = self.model_info(new)
+    info, old_info = self.model_info(new), self.model_info(old)
     for uid in moved:
         u = self.doc.units[uid]
-        self.doc.apply(uid, forms.with_model(u.settings, new, info), u.label)
+        moved_settings = forms.with_model(
+            u.settings, new, info, self.catalog.settings(u.kind), old_info
+        )
+        self.doc.apply(uid, moved_settings, u.label)
     self.publish()
     count = f"{len(moved)} unit" + ("" if len(moved) == 1 else "s")
     self.say(f"{count} moved from {old} to {new}: Undo brings them back", error=False)
+    show_kept_names(self, old, new, moved)
 
 
 def refresh_selection(self: Editor) -> None:

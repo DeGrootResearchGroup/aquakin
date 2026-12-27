@@ -129,6 +129,26 @@ def test_closed_loop_aeration_requires_signal(asm1):
     assert u.required_signals == ("_aer_r_kla",)
 
 
+def test_a_controlled_tank_solves_in_a_coloured_plant(asm1):
+    """From 50 states a plant colours its Jacobian from each unit's own pattern.
+    A tank under oxygen control gives the pattern it has at a fixed kLa, since the
+    transfer is diagonal in the species at any kLa, and the plant solves as it
+    does with the dense Jacobian."""
+    fixed = _ifas(asm1, n_layers=3, aeration=Aeration(kla=200.0)).coupling_pattern()
+    tank = _ifas(asm1, n_layers=3, aeration=Aeration(do_setpoint=2.0))
+    pattern = tank.coupling_pattern()
+    np.testing.assert_array_equal(pattern.self_pattern, fixed.self_pattern)
+    np.testing.assert_array_equal(pattern.inlet_pattern, fixed.inlet_pattern)
+
+    plant = _plant(tank, asm1)
+    assert plant.initial_state().size >= plant._COLORED_MIN_STATES
+    coloured, dense = (
+        plant.solve((0.0, 0.5), integrator=aquakin.IntegratorConfig(colored_jacobian=c)).state[-1]
+        for c in ("auto", False)
+    )
+    np.testing.assert_allclose(coloured, dense, rtol=1e-3, atol=1e-3)
+
+
 # --- the headline integration check (slow: real plant solves) ---------------
 
 
@@ -1243,20 +1263,20 @@ def test_an_unseeded_film_starts_at_the_films_density(request, name, density):
 
 
 @pytest.mark.parametrize(("density", "expected"), [(None, 10.0), (25.0, 25.0)])
-def test_an_unseeded_film_on_a_kgcod_model_starts_at_the_films_density(adm1, density, expected):
-    """ADM1's solids are in kgCOD/m3, so the default film density of 1e4 g COD/m3
+def test_an_unseeded_film_on_a_kgcod_model_starts_at_the_films_density(asm1_kg, density, expected):
+    """This model's solids are in kgCOD/m3, so the default film density of 1e4 g COD/m3
     is a total of 10 there, not 1e4 (#1643); a given ``biofilm_density`` is in
     the model's units and is used as given."""
-    conditions = dict.fromkeys(adm1.conditions_required, 308.15)
-    u = _ifas(adm1, conditions=conditions, n_layers=3, biofilm_density=density)
-    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, adm1.n_species)
+    conditions = dict.fromkeys(asm1_kg.conditions_required, 293.15)
+    u = _ifas(asm1_kg, conditions=conditions, n_layers=3, biofilm_density=density)
+    rows = np.asarray(u.initial_state()).reshape(u.n_layers + 1, asm1_kg.n_species)
     solids = np.asarray(u._density_mask)
-    assert {adm1.species_units[s] for s, m in zip(adm1.species, solids, strict=True) if m} == {
-        "kgCOD/m³"
+    assert {asm1_kg.species_units[s] for s, m in zip(asm1_kg.species, solids, strict=True) if m} == {
+        "kgCOD/m3"
     }
     np.testing.assert_allclose(rows[1:, solids].sum(axis=1), expected, rtol=1e-12)
     # The film keeps the default composition: every solid scaled by one factor.
-    d = np.asarray(adm1.default_concentrations())
+    d = np.asarray(asm1_kg.default_concentrations())
     np.testing.assert_allclose(rows[1:, solids], np.tile(d[solids] * expected / d[solids].sum(), (3, 1)),
                                rtol=1e-12)
 

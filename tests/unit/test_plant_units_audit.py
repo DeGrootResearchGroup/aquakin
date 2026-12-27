@@ -13,6 +13,7 @@ import pytest
 
 import aquakin
 from aquakin.plant import (
+    ADM1DigesterUnit,
     ADM1toASM1,
     ASM1toADM1,
     Plant,
@@ -304,7 +305,7 @@ def test_translated_plant_in_other_units_audits_clean(asm1, adm1):
     adm1_g = _adm1_in_grams(adm1)
     plant = Plant("interface", time_unit="d")
     plant.add_unit(cstr("a", asm1))
-    plant.add_unit(cstr("d", adm1_g))
+    plant.add_unit(ADM1DigesterUnit("d", adm1_g, 1000.0))
     plant.connect("a", "d", translator=ASM1toADM1(asm1, adm1_g))
     assert plant.check_units(include_models=False).ok
 
@@ -323,7 +324,7 @@ def test_connect_rejects_translator_built_for_models_in_other_units(asm1, adm1):
     # too small.
     plant = Plant("stale_translator", time_unit="d")
     plant.add_unit(cstr("a", asm1))
-    plant.add_unit(cstr("d", _adm1_in_grams(adm1)))
+    plant.add_unit(ADM1DigesterUnit("d", _adm1_in_grams(adm1), 1000.0))
     with pytest.raises(WiringError, match="built for a target model declaring 'S_su'"):
         plant.connect("a", "d", translator=ASM1toADM1(asm1, adm1))
 
@@ -333,7 +334,7 @@ def test_connect_accepts_translator_on_same_species_instance(asm1, adm1):
     # the translator still indexes correctly and is accepted.
     plant = Plant("same_species", time_unit="d")
     plant.add_unit(cstr("a", asm1))
-    plant.add_unit(cstr("d", adm1))
+    plant.add_unit(ADM1DigesterUnit("d", adm1, 1000.0))
     other_asm1 = dataclasses.replace(asm1)
     translator = ASM1toADM1(other_asm1, adm1)
     plant.connect("a", "d", translator=translator)
@@ -447,8 +448,8 @@ reactions:
 
 
 def test_influent_units_reject_unreadable_units(asm1):
-    with pytest.raises(ValueError, match="cannot be read: t='hours'"):
-        asm1.influent({"SS": 60.0}, Q=1.0, units={"t": "hours"})
+    with pytest.raises(ValueError, match="cannot be read: t='fortnight'"):
+        asm1.influent({"SS": 60.0}, Q=1.0, units={"t": "fortnight"})
 
 
 def test_influent_units_reject_unknown_keys(asm1):

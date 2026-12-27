@@ -33,6 +33,7 @@ import numpy as np
 
 from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import ConditionedReactor
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate.calibrate import (
     FreeICConfig,
     OptimizerConfig,
@@ -40,10 +41,13 @@ from aquakin.integrate.calibrate import (
 )
 from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.config import LaplaceConfig, PriorConfig, _SweepPoint
+from aquakin.integrate.calibration.coords import _resolve_ic_coords
 from aquakin.integrate.calibration.driver import _check_start_args
+from aquakin.integrate.calibration.laplace import _profiled_dof
 from aquakin.integrate.calibration.loss import _is_sigma_estimate
 from aquakin.integrate.calibration.multistart import _caused_by_solve_failure
-from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.calibration.problem import _active_priors
+from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 
 @dataclass(frozen=True)
@@ -93,8 +97,8 @@ class ProfileResult:
     grid : np.ndarray
         The fixed values, shape ``(n_grid,)``.
     loss : np.ndarray
-        Best attainable objective at each grid value (``nan`` where the inner
-        fit failed).
+        Best attainable objective at each grid value, the prior on the profiled
+        quantity included (``nan`` where the inner fit failed).
     delta_loss : np.ndarray
         ``loss - min(loss)``: the profile relative to its minimum, which is what
         the likelihood-ratio threshold applies to.
@@ -108,7 +112,9 @@ class ProfileResult:
         open / the parameter is not identified on that side).
     fits : list[CalibrationResult | None]
         The re-optimised fit at each grid point, for extracting RMSEs or the
-        re-optimised parameters. ``None`` where the inner fit failed.
+        re-optimised parameters. ``None`` where the inner fit failed. The
+        profiled quantity is held fixed in them, so a prior on it is in ``loss``
+        but not in a fit's own ``loss``.
     delta : float
         The likelihood-ratio threshold used; ``inf`` when the data leave no
         estimate of the noise, and then ``ci`` is open.
@@ -122,6 +128,10 @@ class ProfileResult:
     ci: tuple[float | None, float | None]
     fits: list
     delta: float
+
+
+#: Fewest grid points below the threshold that place the interval's bounds.
+_MIN_LOW_POINTS = 3
 
 
 def _lin_cross(x0, y0, x1, y1, yt):
@@ -143,6 +153,16 @@ def _parabola(grid, delta_loss, idx):
     return np.polyfit(x, y, 2)
 
 
+def _line_at(grid, delta_loss, i, j, k):
+    """The straight line through the grid points ``i`` and ``j``, at point ``k``; minus
+    infinity where one of the two is outside the grid or not finite."""
+    if min(i, j) < 0 or max(i, j) >= len(grid):
+        return -np.inf
+    slope = (delta_loss[j] - delta_loss[i]) / (grid[j] - grid[i])
+    value = delta_loss[j] + slope * (grid[k] - grid[j])
+    return value if np.isfinite(value) else -np.inf
+
+
 def _profile_floor(grid, delta_loss, imin):
     """How far the profile's minimum lies below its lowest grid point: the
     depth of the vertex of the parabola through that point and its two
@@ -150,12 +170,27 @@ def _profile_floor(grid, delta_loss, imin):
 
     The confidence threshold is measured from the profile's minimum, which a
     grid point reaches only when it lands on it, so measuring from the grid
-    minimum would set the threshold too low."""
+    minimum would set the threshold too low.
+
+    Beside a steep wall that parabola reaches far below the profile. A convex profile
+    stays above the straight line through two of its points outside them, so a deeper
+    parabola does not describe it, and the depth is taken as zero."""
     coef = _parabola(grid, delta_loss, (imin - 1, imin, imin + 1))
     if coef is None or coef[0] <= 0.0:
         return 0.0
     a, b, c = coef
-    return max(0.0, delta_loss[imin] - (c - b * b / (4.0 * a)))
+    depth = delta_loss[imin] - (c - b * b / (4.0 * a))
+    # In the cell left of the lowest point: the lines through the two points before
+    # it and the two after it; in the cell right of it, the same mirrored.
+    left = max(
+        _line_at(grid, delta_loss, imin - 2, imin - 1, imin),
+        _line_at(grid, delta_loss, imin + 1, imin, imin - 1),
+    )
+    right = max(
+        _line_at(grid, delta_loss, imin + 2, imin + 1, imin),
+        _line_at(grid, delta_loss, imin - 1, imin, imin + 1),
+    )
+    return max(0.0, depth) if depth <= delta_loss[imin] - min(left, right) else 0.0
 
 
 def _quad_cross(grid, delta_loss, inner, outer, level):
@@ -239,6 +274,7 @@ def _interp_ci(grid, delta_loss, delta):
     return (lo, hi)
 
 
+@names_moved_use_priors("profile_likelihood")
 def profile_likelihood(
     reactor: ConditionedReactor,
     C0: jnp.ndarray,
@@ -269,6 +305,9 @@ def profile_likelihood(
     Fixes the profiled quantity at each value in ``grid``, re-optimises every
     other free quantity with :func:`aquakin.calibrate`, and returns the profile
     of best-attainable objective plus the likelihood-ratio confidence interval.
+    The objective is the one a fit of every quantity minimizes, so a prior on the
+    profiled quantity (from ``priors``, or ``free_ic.prior_log_std`` for a pool)
+    counts at each grid value, whether or not ``free_params`` / ``free_ic`` lists it.
 
     Exactly one of ``profile_param`` or ``profile_ic`` must be given. The
     profiled quantity is removed from the corresponding free set automatically if
@@ -296,10 +335,11 @@ def profile_likelihood(
         :func:`aquakin.calibrate`) it is larger for a small data set, by the
         degrees of freedom the noise estimate has: ``(N / 2) log(1 + t^2 / (N -
         p))`` with one output, the rise ``(N / 2) log(SSE / SSE_min)`` at which
-        the interval is the exact one of a linear model. With several outputs or
-        a prior the degrees of freedom come from one more fit, at the best grid
-        point (not for a pool beside a ``fixed_total`` split, which no fit can
-        free as well: there the fitted quantities are counted).
+        the interval is the exact one of a linear model. ``p`` leaves out a fitted
+        quantity that the data do not see. The degrees of freedom come from one
+        more fit, at the best grid point (not for a pool beside a ``fixed_total``
+        split, which no fit can free as well: there every fitted quantity is
+        counted).
     sweep : SweepConfig, optional
         How the grid is swept: by default a cold fit at the grid midpoint, a
         warm-started continuation outward from it, and up to two polish passes
@@ -349,16 +389,18 @@ def profile_likelihood(
     grid = _check_profile_args(grid, delta, optimizer, calibrate_kwargs, _REACTOR_FORWARDABLE)
 
     model = parameter_model(reactor)
-    C0 = jnp.asarray(C0)
-    base_params = (
-        jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
-    )
+    C0 = jnp.asarray(C0, dtype=float)
+    base_params = parameter_vector(model, initial_params)
 
     profiled = profile_param if profile_param is not None else profile_ic
     assert profiled is not None, "exactly one is given, checked above"
     index, inner_free, inner_free_ic_cfg = _split_profiled(
         model, free_params, free_ic, profile_param, profile_ic
     )
+    if profile_param is not None:
+        prior = _rate_prior(model, profiled, priors)
+    else:
+        prior = _pool_prior(profiled, free_ic, float(C0[index]))
 
     # One compiled-objective cache shared across every grid point: the inner
     # fits are structurally identical (same reactor, observations, free set,
@@ -410,11 +452,12 @@ def profile_likelihood(
 
     def _fit_all(best, value):
         # Every quantity free, the profiled one included, from the best point.
-        full_ic, C0_full = inner_free_ic_cfg, C0
+        full_ic, C0_full, start = inner_free_ic_cfg, C0, best.C0_fitted
         if profile_ic is not None:
-            # A pool is fitted in log space, so zero cannot start it.
-            value = value if value > 0.0 else float(grid[grid > 0.0][0])
-            full_ic, C0_full = _with_pool(full_ic, profile_ic, value), C0.at[index].set(value)
+            value = value if value > 0.0 else float(grid[grid > 0.0][0])  # fitted as a log
+            full_ic, C0_full, start = _free_pool(
+                full_ic, profile_ic, index, value, prior, C0, start
+            )
         return calibrate(
             reactor,
             C0_full,
@@ -423,7 +466,7 @@ def profile_likelihood(
             inner_free if profile_param is None else [*inner_free, profile_param],
             initial_params=best.params,
             optimizer=replace(optimizer, n_starts=1, starts=None),
-            _sweep_point=_SweepPoint({}, best.C0_fitted if profile_ic is None else None),
+            _sweep_point=_SweepPoint({}, start),
             **{**inner_kw, "free_ic": full_ic, "laplace": _FULL_LAPLACE},
         )
 
@@ -432,8 +475,8 @@ def profile_likelihood(
     # A pool beside a fixed-total split cannot be freed: free_ic is one or the other.
     beside_split = profile_ic is not None and free_ic is not None and free_ic.fixed_total
     fit_all = None if beside_split else _fit_all
-    threshold = _threshold(delta, sigma, grid, fits, fit_all, name)
-    return _profile_result(profiled, grid, fits, threshold)
+    threshold = _threshold(delta, sigma, grid, fits, fit_all, name, prior)
+    return _profile_result(profiled, grid, fits, threshold, prior)
 
 
 def _split_profiled(model, free_params, free_ic, profile_param, profile_ic):
@@ -486,6 +529,56 @@ def _split_profiled(model, free_params, free_ic, profile_param, profile_ic):
     return index, inner_free, replace(free_ic, species=pools, bounds=bounds)
 
 
+# --- The prior on the profiled quantity ----------------------------------
+
+
+@dataclass(frozen=True)
+class _ProfiledPrior:
+    """The Gaussian prior on the profiled quantity, which the inner fits hold fixed and
+    so leave out of their loss: on its value, or with ``log`` (a pool) on its
+    logarithm, ``center`` being the value the prior is centred on either way."""
+
+    center: float
+    std: float
+    log: bool = False
+
+    def penalty(self, values) -> np.ndarray:
+        """What the prior adds to the objective at each of ``values``."""
+        values = np.asarray(values, dtype=float)
+        if not self.log:
+            return 0.5 * ((values - self.center) / self.std) ** 2
+        # A pool of zero has no logarithm: the smallest number stands for it, far
+        # beyond any prior yet finite, so the interval still closes before it.
+        values = np.maximum(values, np.finfo(float).tiny)
+        return 0.5 * (np.log(values / self.center) / self.std) ** 2
+
+
+def _rate_prior(model, name: str, priors: PriorConfig | None) -> _ProfiledPrior | None:
+    """The prior a fit that frees the rate ``name`` would put on it, or ``None``."""
+    active = _active_priors(model, [name], priors)
+    return _ProfiledPrior(*active[name]) if name in active else None
+
+
+def _pool_prior(name, free_ic: FreeICConfig | None, C0: float) -> _ProfiledPrior | None:
+    """The prior a fit that frees the pool ``name`` would put on it, centred on its
+    value ``C0`` in the initial state (moved inside the pool's bounds, as a fit
+    does), or ``None``. The prior of a fixed-total split acts on the split alone."""
+    if free_ic is None or not free_ic.prior_log_std or free_ic.fixed_total:
+        return None
+    bounds = free_ic.bounds
+    if isinstance(bounds, dict):
+        bounds = {s: b for s, b in bounds.items() if s == name}
+    _bounds, center, _fixed = _resolve_ic_coords([name], bounds, False, [[C0]])
+    return _ProfiledPrior(float(np.exp(center[0])), free_ic.prior_log_std, log=True)
+
+
+def _grid_loss(fits, grid, prior: _ProfiledPrior | None) -> np.ndarray:
+    """The profile: each fit's loss (``nan`` for a gap) plus the prior's penalty at
+    the value it was pinned to."""
+    loss = np.array([f.loss if f is not None else np.nan for f in fits])
+    return loss if prior is None else loss + prior.penalty(grid)
+
+
 # --- The threshold ------------------------------------------------------
 
 # The posterior of the one fit _threshold makes with every quantity free: by
@@ -493,18 +586,48 @@ def _split_profiled(model, free_params, free_ic, profile_param, profile_ic):
 _FULL_LAPLACE = LaplaceConfig(method="fd", include_ic=True)
 
 
-def _with_pool(free_ic: FreeICConfig | None, species: str, value: float) -> FreeICConfig:
-    """``free_ic`` with the pool ``species`` freed too, within a factor of 1000 of
-    ``value``."""
-    around = {species: (1e-3 * value, 1e3 * value)}
+def _free_pool(free_ic: FreeICConfig | None, species, index, value, prior, C0, start):
+    """The initial state's side of a fit that frees the profiled pool too.
+
+    Parameters
+    ----------
+    free_ic : FreeICConfig or None
+        The other pools fitted.
+    species : str
+        The profiled pool.
+    index : int
+        Its position in the state.
+    value : float
+        Its value at the best grid point, positive, where the fit starts.
+    prior : _ProfiledPrior or None
+        Its prior.
+    C0 : jnp.ndarray
+        The initial state given, shape ``(n_species,)``.
+    start : list or None
+        The best grid point's fitted initial state, if it fitted any pool.
+
+    Returns
+    -------
+    tuple
+        ``(free_ic, C0, start)``: the configuration with the pool added, bounded
+        within a factor of 1000 of its value and of its prior's centre; the
+        initial state, holding that centre, since that is where a fit reads it;
+        and the state to start from.
+    """
+    center = value if prior is None else prior.center
+    around = {species: (1e-3 * min(value, center), 1e3 * max(value, center))}
+    start = [(C0 if start is None else start[0]).at[index].set(value)]
+    C0 = C0.at[index].set(center)
     if free_ic is None:
-        return FreeICConfig([species], bounds=around)
+        std = None if prior is None else prior.std
+        return FreeICConfig([species], bounds=around, prior_log_std=std), C0, start
     given = free_ic.bounds
     others = given if isinstance(given, dict) else dict.fromkeys(free_ic.species, given)
-    return replace(free_ic, species=[*free_ic.species, species], bounds={**others, **around})
+    pools = [*free_ic.species, species]
+    return replace(free_ic, species=pools, bounds={**others, **around}), C0, start
 
 
-def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> float:
+def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str, prior=None) -> float:
     """The rise that bounds the interval: ``delta`` as given, else the 95 % one.
 
     Parameters
@@ -517,12 +640,13 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> fl
         The grid points and their fits (``None`` for a gap).
     fit_all : callable or None
         ``fit_all(best, value) -> CalibrationResult``: the fit with the profiled
-        quantity free as well, started from the best grid point's fit and value,
-        with a Laplace posterior.
-        Only called when counting the fitted quantities is not enough; ``None``
-        where no such fit can be made, and then they are counted.
+        quantity free as well, started from the best grid point's fit and value. It
+        shows which fitted quantities use up degrees of freedom. ``None`` where no
+        such fit can be made, and then every one is counted.
     name : str
         The profiled quantity as a fit names it.
+    prior : _ProfiledPrior, optional
+        The prior on it.
 
     Returns
     -------
@@ -534,18 +658,19 @@ def _threshold(delta: float | None, sigma, grid, fits, fit_all, name: str) -> fl
         return delta
     if not _is_sigma_estimate(sigma):
         return noise.PROFILE_RISE_95
-    good = [(f, v) for f, v in zip(fits, grid, strict=True) if f and np.isfinite(f.loss)]
-    if not good:
+    loss = _grid_loss(fits, grid, prior)
+    if not np.any(np.isfinite(loss)):
         return noise.PROFILE_RISE_95
-    best, value = min(good, key=lambda pair: pair[0].loss)
+    lowest = int(np.nanargmin(loss))
+    best, value = fits[lowest], grid[lowest]
     problem = best._fit_record.problem
     N = np.asarray(problem.n_obs_per_output, dtype=float)
-    if fit_all is not None and (problem.n_observed > 1 or noise.has_any_prior(problem)):
-        full = fit_all(best, float(value))
-        if name not in full.at_bound:
-            ratios = full._noise_information.variance_ratio(N)
-            ratio = ratios[list(full.degrees_of_freedom).index(name)]
-            return _rise_or_open(full.degrees_of_freedom[name], ratio, name)
+    if fit_all is not None:
+        with warnings.catch_warnings():
+            # The profile reports no standard deviation, so none that is infinite.
+            warnings.filterwarnings("ignore", "The Laplace Hessian has an exactly null")
+            full = fit_all(best, float(value))
+        return _rise_or_open(*_profiled_dof(full, name), name)
     # The profiled quantity was fitted too, on the grid.
     used = len(best._fit_record.theta_map) - len(best.at_bound) + 1
     dof = float(N.sum()) - used
@@ -789,9 +914,33 @@ def _profile_sweep(grid, fit_point, sweep: SweepConfig):
     return fits
 
 
-def _profile_result(profiled: str, grid: np.ndarray, fits: list, delta: float) -> ProfileResult:
-    """Assemble the :class:`ProfileResult` from the per-point fits."""
-    loss = np.array([f.loss if f is not None else np.nan for f in fits])
+def _warn_coarse_grid(profiled: str, grid: np.ndarray, delta_loss, delta: float, ci) -> None:
+    """Warn when an interval was found from too few grid points to be right.
+
+    Each bound is interpolated on a parabola through grid points, which needs three of
+    them where the profile is low. With three below the threshold a bound is off by at
+    most about 2 % of the interval's width for profiles of ordinary shape; with one or
+    two, by 10 to 60 % in the worst case.
+    """
+    low = np.flatnonzero(delta_loss < delta)
+    if len(low) >= _MIN_LOW_POINTS or ci == (None, None):
+        return
+    start, end = grid[max(low[0] - 1, 0)], grid[min(low[-1] + 1, len(grid) - 1)]
+    warnings.warn(
+        f"The grid is too coarse for the interval of {profiled}: only {len(low)} of its points "
+        f"lie below the threshold, and fewer than {_MIN_LOW_POINTS} cannot place the bounds "
+        f"{ci} well. Run the profile again on a grid between {start:.6g} and {end:.6g}.",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+
+
+def _profile_result(
+    profiled: str, grid: np.ndarray, fits: list, delta: float, prior: _ProfiledPrior | None = None
+) -> ProfileResult:
+    """Assemble the :class:`ProfileResult` from the per-point fits and the
+    :class:`_ProfiledPrior`, if any."""
+    loss = _grid_loss(fits, grid, prior)
     if not np.any(np.isfinite(loss)):
         # Every inner fit failed: there is no profile minimum to anchor on, so
         # report a clean 'unidentified' result rather than letting nanmin /
@@ -809,6 +958,7 @@ def _profile_result(profiled: str, grid: np.ndarray, fits: list, delta: float) -
     delta_loss = loss - np.nanmin(loss)
     mle = float(grid[int(np.nanargmin(loss))])
     ci = _interp_ci(grid, delta_loss, delta)
+    _warn_coarse_grid(profiled, grid, delta_loss, delta, ci)
     return ProfileResult(
         profiled=profiled,
         grid=grid,

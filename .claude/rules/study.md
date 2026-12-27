@@ -84,7 +84,8 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   wrapped by `_on_plant`, which builds the plant), its required fields in `_REQUIRED`
   (`simulate`'s are `()`; `_check_kind` refuses one that saves nothing), its
   form entry in `form._KINDS`, its result reader in `form._READERS`, its charts in
-  `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables),
+  `charts.CHARTED` (drawn here, shown by the editor as SVG; `_none` for a kind of tables; a chart
+  spec holds every saved row, since its maximum and counts are stated from it: only a renderer thins),
   and its view in `aquakin_ui/results.py` (`ANALYSIS_VIEWS`, or the editor's own for
   `SIMULATE`), and its fields in `common.KIND_FIELDS` / `REACTOR_KIND_FIELDS`: `_check_kind` refuses another kind's setting not at its default (#1485). `tests/unit/test_study_kinds.py` and `tests/ui/test_protocol.py` pin that each registry holds exactly `KINDS`. Never
   dispatch on a kind with an if / elif whose last branch assumes one: an unknown
@@ -102,7 +103,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `fisher`: `fisher.csv`, `summary.yaml` (values, transforms, std or null
     when singular, the four design criteria), `parameters.yaml`.
   - `calibrate`: observations from `data:` (a `write_trajectory` table, a `<stream>.<channel>`
-    column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header); the saved fit by `save_calibration`, channel
+    column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header, and scales `sigma` by the column's `trajectory_factors`); the saved fit by `save_calibration`, channel
     names as `outputs`, so `load_calibration` reads it (an older run's `fit.yaml` without
     `format` stays readable by the study readers); `fitted.csv` (the fitted channels at the data times).
     Priors are off unless `use_priors: true`; a file without the key keeps them on only if its `run.yaml` is from before runs recorded `use_priors`.

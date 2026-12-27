@@ -56,6 +56,9 @@ class ModelPanel:
         The save the new-model dialog confirms.
     shown_set : str or None
         The published parameter set on show (``None``: the model's own values).
+    shown_values : tuple
+        The set, and the flowsheet's own parameter values, that the matrix's
+        numbers are for (``(None, {})``: the document's).
     """
 
     document: dict | None = None
@@ -64,6 +67,7 @@ class ModelPanel:
     checked: tuple[str | None, dict | None] = (None, None)
     plan: dict | None = None
     shown_set: str | None = None
+    shown_values: tuple[str | None, dict] = (None, {})
 
 
 def init_model_state(self: Editor) -> None:
@@ -116,7 +120,8 @@ def _default_model(self: Editor) -> str:
 def refresh_model_choices(self: Editor) -> None:
     """The models the panel offers: those the flowsheet's units use. A model on
     show that the flowsheet no longer uses, or now reads from another file (a
-    flowsheet opened, an edit undone), leaves the panel."""
+    flowsheet opened, an edit undone), leaves the panel, which shows one the
+    flowsheet uses when its tab is open."""
     used = list(self.doc.to_spec(layout=False)["models"])
     self.state.model_choices = used
     shown = self._model.document
@@ -127,6 +132,8 @@ def refresh_model_choices(self: Editor) -> None:
         self.state.model_name = None
         self.state.model_draft = _EMPTY
         self.state.model_dirty = False
+        if self.state.panel == "model" and used:  # in view: the tab shows another at once
+            self.open_model(_default_model(self))
     parameter_sets.refresh_parameter_set(self)
 
 
@@ -423,7 +430,11 @@ def apply_model(self: Editor, draft: dict, pending: list[dict] | None = None) ->
     }
     if shipped:
         request["name"] = model_form.proposed_name(
-            document["name"], self.doc.meta.get("name", "plant")
+            document["name"],
+            self.doc.meta.get("name", "plant"),
+            # A model's file outlives its flowsheet's use of it (an Undo leaves it).
+            {f.stem for f in (path.parent / "models").glob("*.yaml")}
+            | set(self.doc.meta.get("models") or {}),
         )
 
     def work():
@@ -529,18 +540,33 @@ def _saved(self: Editor, path: Path, spec: dict, saved: dict | str) -> None:
         self.say(f"could not save the model: {saved}")
         return
     changed = json.dumps(self.doc.to_spec(), sort_keys=True) != json.dumps(spec, sort_keys=True)
-    self.doc = Flowsheet.from_spec(self.catalog, saved["spec"], base_dir=path.parent)
+    doc = Flowsheet.from_spec(self.catalog, saved["spec"], base_dir=path.parent)
+    # One step to undo, when the save changed more than the model's own file.
+    taken_out = any(r["action"] != "warn" for r in saved["references"])
+    if changed or taken_out or doc.unit_models() != self.doc.unit_models():
+        self._remember()
+    self.doc = doc
     self._opened = (path, _digest(path))
     self._saved = self._snapshot()
     self.state.spec_path = str(path)
-    self._model_info.clear()
-    self._unit_checks.clear()
-    self._plant_check = (None, None)
+    self.forget_checks()
     self.publish()
     units = ", ".join(saved["units"]) or "no unit"
     self.say(
         f"saved model {saved['model']} ({saved['model_file']}), used by {units}"
-        + ("; edits made to the flowsheet while it saved were not kept" if changed else ""),
+        + ("; Undo brings back edits made to the flowsheet while it saved" if changed else ""),
         error=changed,
     )
     self.open_model(saved["model"])
+
+
+def say_models_undone(self: Editor, before: dict[str, str]) -> None:
+    """After an undo: say which units are on another model than ``before``, their
+    models by unit. A model's file is not part of the flowsheet, so it stays."""
+    moved: dict[str, list[str]] = {}
+    for uid, model in self.doc.unit_models().items():
+        if uid in before and before[uid] != model:
+            moved.setdefault(model, []).append(uid)
+    if moved:
+        now = "; ".join(f"{', '.join(units)} on {model}" for model, units in moved.items())
+        self.say(f"undone: {now} again", error=False)

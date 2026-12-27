@@ -14,9 +14,15 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
+
+Each concentration is in the model's own unit for that species
+(`model.units_of("SALK")`). The unit of alkalinity differs between models: a feed
+with `"SALK": 7.0` (mol/m³) on ASM1 is `"SALK": 0.007` (kmol/m³) on ASM2d and
+ASM3. Given 7.0, those models take a thousand times too much and never run short.
 
 ## A measured record
 
@@ -78,13 +84,13 @@ columns of its own naming ([A feed from laboratory
 measurements](#a-feed-from-laboratory-measurements)). `read_influent_csv` also
 reads a stream saved with `StreamSeries.to_csv`, so a plant's effluent can feed
 another plant, its temperature included: its columns are read by name, in the units its header states
-(`t [h]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
+(`t [h]`, `Q [m3/d]`, `SI [g_COD/m3]`). A header that mixes the model's species with names
 the model does not know (a misspelled column, another model's species) is
 refused, with the unknown names listed: rename or remove those columns, or say
 what the columns are with `column_order=` or `column_map=`. So is one that names
 species but lacks `t` or `Q`, or one that names a column twice. The units a
 header states are applied however its columns are named. A unit aquakin cannot
-read (`Q [MLD]`, `COD [mg/L as COD]`) is refused, and the message gives the
+read (`Q [MGD]`, `COD [mg/L as COD]`) is refused, and the message gives the
 `units=` entry that says what the column is in.
 
 ## A feed that follows a pattern
@@ -120,13 +126,33 @@ sensitivities refuse such a parameter by name; a `jax.grad` of your own over
 or write the switch smoothly (`1/(1 + exp(-(t - t_on)/0.01))`). A wastage pump that steps up for half the year is
 `"300 + 150*step(t - 182)"`.
 
+`mod` and `floor` jump too, so a constant in one (`P` in `mod(t, P)`) is refused
+in the same way, unless the whole expression takes the same value on both sides
+of the jump: the period of `sin(2*pi*mod(t, P)/P)` or `abs(mod(t, P) - P/2)` can
+be fitted. aquakin tells them apart by evaluating the expression at 10 000 times
+and values of its constants, each constant from 1/30 to 30 times its value, and
+refuses when it cannot tell. Two things follow. A jump that shows only in a very
+narrow range of times or values can be missed. And an expression whose calls jump
+together and cancel is refused although it is smooth:
+`mod(t, P)*(P - mod(t, P))`, or `floor(t/P)*P + mod(t, P)`, which is `t`.
+
 A solve ends a step on every time a `step` switches when its argument is a
 straight line in `t` (`step(t - 300)`, `step(t - t_on)` with `t_on` a named
 constant), so a short pulse such as `"step(t - 300) - step(t - 302)"` is not
-missed. Other switches are not located: an interval opened by `step(sin(t))`,
-or by `clip`, that is shorter than the solver's step can be stepped over. Write
-a short pulse as a straight-line `step`, a measured record (`InfluentSeries`) or
-a time `Event` instead.
+missed. A cycle written with `mod` or `floor` is found too, in every period, when
+its argument is a straight line between their jumps:
+`"step(on*P - mod(t, P))"` is 1 for the first fraction `on` of each period `P`. Each
+switch costs from one step to some 30, so a year of ten-minute cycles, with 105 000
+switches, needs a far larger `max_steps` than the default of 100 000. The error of a
+solve that runs out of steps says how many switches it had passed.
+Other switches are not located: `step(sin(t))`, a window such as
+`step(1 - abs(t - 3))`, or a pulse whose width drifts. An interval they open that
+is shorter than the solver's step can be stepped over, so a plant warns of them when
+it is put together (`plant.check()` lists them too), and a reactor when its inlet is
+given. Write such a pulse in one of the forms above (a window is
+`step(t - 2)*step(4 - t)`), as a measured record (`InfluentSeries`) or as a time
+`Event`. **A narrow `clip` ramp is not covered**: `clip((t - 3)/0.001, 0, 1)` can be
+stepped over too, and nothing warns of it.
 
 `t` is the plant's clock, and the expressions keep the clock they were written
 on (the model's, unless `time_unit=` names another), so one written for a plant
@@ -278,6 +304,11 @@ reads a time series, and its `column_map=` names your file's own columns, so a
 laboratory or SCADA export is read as it stands; aggregate columns are
 fractionated row by row.
 
+Measure the alkalinity rather than leave out or guess it. Nitrification uses
+about 7 mg CaCO3 per mg of ammonia N, and several models, `asm1` among them, do
+not slow down when it runs out: a negative alkalinity in a tank means that its
+ammonia cannot be trusted ([Model catalogue](model_catalog.md#activated-sludge-asm-family)).
+
 ```python
 from pathlib import Path
 from aquakin.plant import characterize_influent, read_influent_csv
@@ -361,6 +392,55 @@ before it writes the file.
 %     saved = works.to_spec()["units"]["feed"]
 %     assert saved["lab"] == {"total_cod": 420.0, "tkn": 40.0, "ammonia": 28.0, "alkalinity": 330.0}
 %     assert saved["composition"] == {}
+
+## Suspended solids in a feed
+
+Some models carry their total suspended solids as a state of their own: `XTSS`
+in `asm2d`, `asm2d_tud`, `asm2d_chemp` and `asm3_biop`, `XSS` in `asm3` and the
+`asm3_2step` family. The effluent TSS is read from that state, so a feed that
+names particulates **must name the state too**. Left out, it starts at zero
+while the reactions take solids from it, and the effluent TSS comes out too low,
+even negative. `plant.check()` compares every influent and every dosed reagent
+with its particulates and prints the value the state should have:
+
+```python
+asm3 = aquakin.load_model("asm3")
+feed = {"SS": 60.0, "SNH4": 25.0, "SALK": 7.0, "XI": 30.0, "XS": 120.0, "XH": 10.0}
+
+def one_tank(feed):
+    plant = aquakin.Plant("one_tank", time_unit="d")
+    plant.add_unit(aquakin.CSTRUnit("tank", asm3, volume=1000.0, input_port_names=["in"],
+                                    conditions={"T": 293.15}))
+    plant.add_influent("feed", asm3.influent(feed, Q=3000.0), to="tank.in")
+    return plant
+
+for message in one_tank(feed).check().warnings:
+    print(message)
+# influent 'feed': XSS, the suspended solids of model 'asm3', is 0 g_TSS/m³ but its
+# particulates make 121.5, so the effluent TSS reads too low and can go negative. Set XSS to
+# 0.75*XI + 0.75*XS + 0.9*XH, plus any inorganic solids.
+
+feed["XSS"] = 0.75*30.0 + 0.75*120.0 + 0.9*10.0    # 121.5
+print(one_tank(feed).check().warnings)
+# []
+```
+
+% invisible-code-block: python
+%     without = {k: v for k, v in feed.items() if k != "XSS"}
+%     (message,) = one_tank(without).check().warnings
+%     assert "its particulates make 121.5," in message
+%     assert "Set XSS to 0.75*XI + 0.75*XS + 0.9*XH, plus any inorganic solids." in message
+%     assert one_tank(feed).check().warnings == []
+
+The factors are the model's own (g TSS per unit of each particulate). A state
+above that sum is not an error: the rest is inorganic solids. The effluent TSS
+counts them; the sludge figures (MLSS, sludge production and age) weigh the
+particulates and do not, so an evaluation's `notes` give both values where they
+differ by more than 5 %. `a2o_influent` sets the state for you.
+
+A model without such a state, such as `asm1`, estimates TSS from the
+particulates that carry COD. If you add an inorganic particulate to one, no TSS
+figure counts it, and `plant.check()` and the `notes` name it.
 
 ## Influent units
 

@@ -18,6 +18,7 @@ from aquakin.core.time_expr import (
     FUNCTIONS,
     TimeExpressionError,
     compile_time_expression,
+    has_unlocated_switch,
     is_time_expression,
     time_expression_reads,
 )
@@ -455,6 +456,196 @@ def test_a_large_line_with_rounding_is_located():
     np.testing.assert_allclose(np.asarray(f.switch_times()), [300.0], rtol=1e-12)
 
 
+def _occurrences(f, end, values=None):
+    """Every time in ``[0, end]`` that ``f``'s repeating switches name."""
+    found = set()
+    for at, period in np.asarray(f.repeating_switches(values)):
+        k = np.arange(np.ceil((-at) / period - 1e-9), np.floor((end - at) / period + 1e-9) + 1)
+        found |= {round(float(t), 9) + 0.0 for t in at + k * period}
+    return sorted(found)
+
+
+@pytest.mark.parametrize(
+    ("text", "times"),
+    [
+        ("step(0.75 - mod(t, 3))", [0, 0.75, 3, 3.75, 6]),
+        ("step(mod(t, 3) - 2)", [0, 2, 3, 5, 6]),
+        ("step(mod(t + 1, 3) - 2)", [1, 2, 4, 5]),
+        ("step(0.3 - mod(-t, 2))", [0, 1.7, 2, 3.7, 4, 5.7, 6]),
+        ("step(t - floor(t) - 0.4)", [0, 0.4, 1, 1.4, 2, 2.4, 3, 3.4, 4, 4.4, 5, 5.4, 6]),
+        ("floor(t/2) - floor((t - 0.5)/2)", [0, 0.5, 2, 2.5, 4, 4.5, 6]),
+        # Two calls of one period, and a step that never crosses zero in it.
+        ("step(mod(t, 3) + mod(t + 1, 3) - 2)", [0, 0.5, 2, 3, 3.5, 5, 6]),
+        ("step(mod(t, 3) + 1)", [0, 3, 6]),
+        # Two calls that jump together.
+        ("step(mod(t, 3) + mod(t, 3) - 2)", [0, 1, 3, 4, 6]),
+        # A line until t = 27, which it was taken for: only t = 5 was found.
+        ("step(mod(t, 27) - 5)", [0, 5]),
+    ],
+)
+def test_the_switches_of_a_periodic_step_are_found_in_every_period(text, times):
+    """A ``step`` over ``mod`` or ``floor`` switches where they jump and where its
+    argument crosses zero between two jumps, each once a period (#2087)."""
+    f = compile_time_expression(text)
+    np.testing.assert_allclose(_occurrences(f, 6.0), times, atol=1e-9)
+    assert f.switch_times().shape == (0,)
+
+
+def test_a_periodic_switch_follows_its_constants_traced_or_not():
+    f = compile_time_expression("step(on*P - mod(t, P))", constants={"on": 0.25, "P": 4.0})
+    assert _occurrences(f, 9.0) == [0, 1, 4, 5, 8, 9]
+    assert _occurrences(f, 5.0, {"on": 0.5, "P": 2.0}) == [0, 1, 2, 3, 4, 5]
+    traced = jax.jit(lambda p: f.repeating_switches({"on": 0.5, "P": p}))(2.0)
+    np.testing.assert_allclose(np.asarray(traced), [[0.0, 2.0], [1.0, 2.0]], atol=1e-12)
+
+
+def test_a_periodic_switch_is_on_the_callers_clock():
+    """An hour of every day, written in days and read on a clock in hours."""
+    f = compile_time_expression("step(1/24 - mod(t, 1))", time_scale=1 / 24)
+    np.testing.assert_allclose(_occurrences(f, 48.0), [0, 1, 24, 25, 48], atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("text", "end", "times"),
+    [
+        ("step(0.03 - mod(t, 0.1))", 0.25, [0, 0.03, 0.1, 0.13, 0.2, 0.23]),  # short
+        ("step(mod(t - 5, 13) - 3)", 20.0, [5, 8, 18]),  # shifted, long
+        # Two calls of one period, with a crossing in each piece.
+        ("step(mod(t, 3) + mod(t - 1, 3) - 3.5)", 5.0, [0, 0.75, 1, 2.25, 3, 3.75, 4]),
+        ("step(mod(t, 3) + mod(t - 1, 3) - 2.5)", 5.0, [0, 0.25, 1, 1.75, 3, 3.25, 4, 4.75]),
+        # Of a size where rounding is larger than 1e-9, and of one where it is not.
+        ("step(1e9*(mod(t, 0.7) - 0.3))", 1.5, [0, 0.3, 0.7, 1.0, 1.4]),
+        ("step(1e-9*(mod(t, 0.7) - 0.3))", 1.5, [0, 0.3, 0.7, 1.0, 1.4]),
+    ],
+)
+def test_the_switches_of_a_period_are_placed_piece_by_piece(text, end, times):
+    f = compile_time_expression(text)
+    np.testing.assert_allclose(_occurrences(f, end), times, atol=1e-9)
+    assert f.unlocated_switches == 0
+
+
+def test_a_small_bend_or_drift_is_not_taken_for_a_straight_piece():
+    """Against the size of the argument, not in absolute terms."""
+    for text in (
+        "step(1e-9*(mod(t, 1)**2 - 0.3))",
+        "step(1e-9*(mod(t, 1) + t/100 - 0.3))",
+        "step(mod(t, 1) - 0.3 + 1e-6*mod(t, 1)**2)",
+    ):
+        assert compile_time_expression(text).unlocated_switches == 1, text
+
+
+@pytest.mark.parametrize("at", [0.03, 0.1, 0.9, 0.97])
+def test_a_pulse_near_an_end_of_its_period_keeps_its_found_edge_and_says_so(at):
+    """The bend of ``abs`` lies past the places where the line is drawn, so the edge
+    on that line is found, and the one beyond the bend is not."""
+    f = compile_time_expression(f"step(0.01 - abs(mod(t, 1) - {at}))")
+    edge = at + 0.01 if at < 0.5 else at - 0.01
+    np.testing.assert_allclose(_occurrences(f, 0.999), [0, edge], atol=1e-9)
+    assert f.unlocated_switches == 1
+
+
+def test_a_period_of_zero_hides_no_other_switch():
+    f = compile_time_expression("step(1 - mod(t, P))*floor(t/4)", constants={"P": 2.0})
+    rows = np.asarray(f.repeating_switches({"P": 0.0}))
+    assert [period for at, period in rows if np.isfinite(at)] == [4.0]
+
+
+def test_an_expression_without_repeats_gives_an_empty_table():
+    assert compile_time_expression("step(t - 2)").repeating_switches().shape == (0, 2)
+
+
+def test_a_malformed_expression_is_named_by_what_it_is():
+    with pytest.raises(TimeExpressionError, match="the inlet of 'A'"):
+        has_unlocated_switch("2*t +", what="the inlet of 'A'")
+
+
+def test_a_period_of_zero_repeats_nowhere():
+    f = compile_time_expression("step(1 - mod(t, P))", constants={"P": 2.0})
+    rows = np.asarray(f.repeating_switches({"P": 0.0}))
+    assert np.all(rows[:, 0] == -math.inf) and np.all(rows[:, 1] == math.inf)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(mod(t, 3)**2 - 2)",  # curved between its jumps
+        "step(mod(t, 3) + t/10 - 2)",  # not the same in every period
+        "step(mod(t, 3) - 2*mod(t, 2))",  # two periods
+        "step(mod(t*t, 3) - 1)",  # jumps at uneven times
+        "step(mod(t, 3) - 1 - max(t - 9, 0))",  # the same in the first periods only
+    ],
+)
+def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
+    """Only the jumps of its ``mod`` calls are, where those are evenly spaced."""
+    f = compile_time_expression(text)
+    assert f._switches.repeating == () and f.unlocated_switches >= 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(1 - abs(t - 3))",
+        "step(1 - abs(t - 30))",  # a line up to day 30, so its opening alone is found
+        "step(t - 3 - 7*step(t - 6))",  # crosses again a week after its line does
+        "step(min(t - 3, 5 - t))",
+        "step(1 - max(t - 3, 3 - t))",
+        "step((t - 3)*(t - 5))",
+        "step(sin(2*pi*t) - 0.9)",  # a constant at whole days
+        "step(exp(t) - 5)",
+        "step(sqrt(t) - 1.5)",
+        "step(0.2 - abs(mod(t, 1) - 0.5))",
+        "step(0.1 - mod(t, 1) + 0.01*t)",
+        "step(0.1 - mod(mod(t, 7), 1))",
+        "step(0.1 - mod(t, 1))*step(sin(t))",  # one found, one not
+        "floor(2 + sin(t))",
+        "floor(mod(t, 3))",
+    ],
+)
+def test_an_expression_that_switches_where_a_solve_cannot_find_says_so(text):
+    assert compile_time_expression(text).unlocated_switches > 0
+    assert has_unlocated_switch(text, what="a test")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(t - 2)",
+        "step(t - 300) - step(t - 302)",
+        "step(0.1 - mod(t, 1))",
+        "step(0.3 - mod(t - 0.25, 1))*step(t - 4)",
+        "step(mod(t, 1) - 0.3)",
+        "step(mod(floor(t), 7) - 4.5)",
+        "step(floor(mod(t, 7)) - 4.5)",  # both calls jump at whole days
+        "step(t - floor(t) - 0.5)",
+        "step(mod(t, 3) - mod(t, 2))",  # flat between the jumps of its calls
+        "step(step(t - 2) - 0.5)",  # switches where the inner one does
+        "step(0.5)",  # never switches
+        "mod(t, 0.7)",
+        "18446 + 4000*sin(2*pi*t)",
+        "clip((t - 3)/0.001, 0, 1)",  # a ramp, not a switch: said in the docs
+    ],
+)
+def test_an_expression_whose_switches_are_all_found_says_nothing(text):
+    assert compile_time_expression(text).unlocated_switches == 0
+    assert not has_unlocated_switch(text, what="a test")
+
+
+def test_the_located_switches_are_where_the_expression_jumps():
+    """What :attr:`unlocated_switches` claims, against the jumps themselves."""
+    t = np.arange(0.0005, 42.0, 0.001)
+    for text, missed in (
+        ("step(floor(mod(t, 7)) - 4.5)", False),
+        ("floor(mod(t, 7))", False),
+        ("floor(mod(t, 3))", True),
+        ("step(1 - abs(t - 30))", True),
+    ):
+        f = compile_time_expression(text)
+        jumps = t[np.nonzero(np.diff(np.asarray(f(jnp.asarray(t)))))[0]]
+        known = np.concatenate([np.asarray(f.switch_times()), _occurrences(f, 43.0)])
+        lost = [x for x in jumps if np.min(np.abs(known - x), initial=np.inf) > 0.002]
+        assert jumps.size > 0 and bool(lost) == missed == (f.unlocated_switches > 0), text
+
+
 def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
     """A reactor built inside a calibration objective compiles its expressions
     under ``jax.jit``: the test of which ``step`` arguments are affine is made
@@ -485,3 +676,71 @@ def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():
 def test_the_constants_a_step_reads_are_known(text, expected):
     constants = dict.fromkeys(("dA", "ton", "w", "c"), 0.5)
     assert compile_time_expression(text, constants=constants).step_constants == expected
+
+
+# --- where a floor or a mod makes the expression jump (#1967) -----------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mod(t, P)", {"P"}),
+        ("mod(t - s, 3)", {"s"}),
+        ("mod(t*s, P)", {"P", "s"}),
+        ("floor(t/P)", {"P"}),
+        ("sin(pi*floor(t/P)/2)", {"P"}),
+        ("1e-10*mod(t, P)", {"P"}),  # small beside 1, not beside itself
+        # Two calls: only the constants of the one that jumps.
+        ("sin(2*pi*mod(t, P)/P) + mod(t, R)", {"R"}),
+        ("mod(mod(t, P), R)", {"P", "R"}),
+        # The sides agree at one value of the constants only.
+        ("mod(t, P)*(P - 3)", {"P"}),
+        ("mod(t, P)*(P - R)", {"P"}),
+        ("sin(2*pi*mod(t, P)/R)", {"P"}),
+        ("max(mod(t, P) - 5, 0)", {"P"}),  # no jump until P passes 5
+        ("zero*mod(t, P)", {"P"}),
+        # A jump inside a window of time.
+        ("clip(t - 182, 0, 1)*clip(190 - t, 0, 1)*mod(t, P)", {"P"}),
+        # It cannot be told: not a number somewhere.
+        ("log(s - 10*P)*sin(2*pi*mod(t, P)/P)", {"P"}),
+        # The jump cancels: the derivative is right.
+        ("1 + sin(2*pi*mod(t, P)/P)", set()),
+        ("1e-10*sin(2*pi*mod(t, P)/P)", set()),
+        ("abs(mod(t, P) - P/2)", set()),
+        ("sin(2*pi*(t/P - floor(t/P)))", set()),
+        ("cos(2*pi*floor(t/P))", set()),
+        ("sin(2*pi*mod(t, P)/P) + cos(2*pi*mod(t, R)/R)", set()),
+        # No constant in the call, so nothing it sets moves.
+        ("s*mod(t, 1) + floor(t)", set()),
+        ("mod(t, 1) + mod(t, P)", {"P"}),
+        ("mod(t, 1) + sin(2*pi*mod(t, P)/P)", set()),
+        # Smooth, but refused: two calls that jump together and cancel.
+        ("mod(t, P)*(P - mod(t, P))", {"P"}),
+        ("floor(t/P)*P + mod(t, P)", {"P"}),
+    ],
+)
+def test_the_constants_that_set_a_jump_are_known(text, expected):
+    constants = {"P": 3.0, "R": 3.0, "s": 1.0, "zero": 0.0}
+    fn = compile_time_expression(text, constants=constants)
+    assert fn.jump_constants == fn.switch_constants == expected
+
+
+def test_an_expressions_switch_constants_are_those_of_its_steps_and_its_jumps():
+    fn = compile_time_expression("step(t - ton) + mod(t, P)", constants={"ton": 1.0, "P": 3.0})
+    assert (fn.step_constants, fn.jump_constants) == ({"ton"}, {"P"})
+    assert fn.switch_constants == {"ton", "P"}
+
+
+@pytest.mark.parametrize("text", ["sin(2*pi*mod(t, P)/P)", "mod(t, P)", "floor(t/P)"])
+def test_the_derivative_of_an_expressions_integral_is_right_only_without_a_jump(text):
+    """What is refused is what is wrong: the integral over 0 to 10 at P = 3, by
+    ``jax.grad`` and by a central difference."""
+    fn = compile_time_expression(text, constants={"P": 3.0})
+    t = (jnp.arange(200_000) + 0.5) * 5e-5
+
+    def integral(P):
+        return 10.0 * jnp.mean(fn(t, {"P": P}))
+
+    difference = (integral(3.001) - integral(2.999)) / 0.002
+    right = abs(float(jax.grad(integral)(3.0)) - float(difference)) < 0.01
+    assert right == (not fn.switch_constants)

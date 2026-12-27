@@ -12,8 +12,9 @@ A **live** study builds the plant from the project's ``flowsheet.yaml`` and is
 stale once what that simulates has changed since the run
 (:func:`aquakin.plant.spec.spec_inputs` says which input changed). A **frozen**
 study builds it from its snapshot, in which every model is a flattened copy
-(shipped models too), so neither an edit to the project nor an aquakin upgrade
-can change it. A change of aquakin version is noted, never counted as stale.
+(shipped models too), so no edit to the project and no new shipped model
+changes it. A later aquakin still runs it with its own code, and may refuse an
+old snapshot. A change of aquakin version is noted, never counted as stale.
 
 The kinds of study: ``simulate`` (a steady state, or a dynamic run from a
 chosen initial state), ``fisher`` (the Fisher information of a sensor design),
@@ -48,9 +49,10 @@ from aquakin.integrate.calibration.saved import save_calibration
 from aquakin.plant.saved.index import (
     IndexInputs,
     data_units,
+    flowsheet_plant,
+    measured_units,
     plant_observations,
     plant_units,
-    stream_units,
 )
 from aquakin.plant.saved.statistics import write_summaries
 from aquakin.plant.saved.writer import (
@@ -59,6 +61,7 @@ from aquakin.plant.saved.writer import (
     named_parameters,
 )
 from aquakin.study.analysis import (
+    _data_sigma,
     _fit_options,
     _flattened,
     _read_observations,
@@ -132,6 +135,7 @@ from aquakin.study.integrator import (
     fit_arguments,
     solve_arguments,
 )
+from aquakin.study.older_snapshot import explaining_older_snapshot
 from aquakin.study.project import project_csv_style
 from aquakin.study.reactor import (
     _PLANNED,
@@ -171,7 +175,7 @@ from aquakin.utils.result_files import (
     write_yaml,
 )
 from aquakin.utils.run_warnings import collect_warnings, warning_text
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, load_yaml, read_yaml_text
 
 __all__ = [
     "StudyError",
@@ -704,9 +708,11 @@ def load_study(path) -> _Study:
     folder = _folder(path)
     where = str(folder / STUDY_FILE)
     try:
-        data = load_yaml((folder / STUDY_FILE).read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(folder / STUDY_FILE))
     except FileNotFoundError:
         raise StudyError(f"{where} does not exist") from None
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{where} is not valid YAML: {exc}") from None
     if not isinstance(data, dict) or "study" not in data:
@@ -793,7 +799,9 @@ def _read_yaml(path: Path) -> dict | None:
     if not path.is_file():
         return None
     try:
-        data = load_yaml(path.read_text(encoding="utf-8"))
+        data = load_yaml(read_yaml_text(path))
+    except NotUTF8Error as exc:
+        raise StudyError(str(exc)) from None
     except yaml.YAMLError as exc:
         raise StudyError(f"{path} is not readable YAML: {exc}") from None
     return data if isinstance(data, dict) else None
@@ -809,7 +817,8 @@ def _inputs(folder: Path, study: _Study) -> tuple[dict[str, str], str]:
     if study.reactor is not None:
         return reactor_inputs(folder, study, frozen=(folder / FROZEN_FILE).is_file())
     spec = _flowsheet(folder, study)
-    return spec_inputs(spec), spec_fingerprint(spec)
+    with explaining_older_snapshot(spec.parent):
+        return spec_inputs(spec), spec_fingerprint(spec)
 
 
 # ---------------------------------------------------------------------------
@@ -886,6 +895,8 @@ def _describe(key: str) -> str:
         return f"model '{name}'"
     if kind == "data":
         return f"data table '{name}'"
+    if kind == "parameters":  # a model entry's own ``parameters:`` in the flowsheet
+        return f"the flowsheet's parameter list for model '{name}'"
     unit, _, setting = name.partition(".")
     if setting:  # a unit setting held as a table (a sensor's noise)
         return f"the {setting} table of '{unit}'"
@@ -1009,8 +1020,9 @@ def _index_inputs(folder: Path, study: _Study) -> IndexInputs:
     data = folder / study.data if study.data else None
 
     def observations():
-        units, clock = stream_units(flowsheet, groups)
-        return plant_observations(data, names, data_units(units, clock, study.time_unit))
+        plant = flowsheet_plant(flowsheet)
+        units = {} if plant is None else _data_units(study, plant)
+        return plant_observations(data, names, units)
 
     return IndexInputs(study.kind, groups, flowsheet, study.time_unit, observations)
 
@@ -1084,10 +1096,19 @@ def _data_units(study: _Study, plant) -> dict[str, str]:
     """The unit each column of the study's data is read (and fitted) in, by
     ``<stream>.<channel>``, and ``t``'s; see :func:`data_units`."""
     units, clock = plant_units(plant, list(dict.fromkeys(o.stream for o in study.observables)))
+    for o in study.observables:
+        if o.stream in units:
+            units[o.stream] |= measured_units(plant, o.stream, _channels(o).channels)
     return data_units(units, clock, study.time_unit)
 
 
-def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
+def _observed_sigma(folder: Path, study: _Study, plant, names: list[str]):
+    """The measurement error of what :func:`_observations` gives, in its units."""
+    assert study.data is not None, "_check_kind requires data of a calibrate or profile study"
+    return _data_sigma(study, folder / study.data, names, _data_units(study, plant))
+
+
+def _fit_arguments(study: _Study, t, sigma, params, y0, progress, start=None) -> dict:
     return dict(
         observables=[_channels(o) for o in study.observables],
         t_span=_span(study, t),
@@ -1095,7 +1116,7 @@ def _fit_arguments(study: _Study, t, params, y0, progress) -> dict:
         params=params,
         time_unit=study.time_unit,
         progress=progress,
-        **_fit_options(study),
+        **_fit_options(study, sigma, start),
         **fit_arguments(study),
     )
 
@@ -1109,9 +1130,8 @@ def _fit_plant(plant, folder: Path, study: _Study, params, y0, progress, start=N
     from aquakin.plant import calibrate_plant
 
     t, observations, names = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
-    if start is not None:
-        arguments.update(_fit_options(study, start))
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress, start)
     result = calibrate_plant(
         plant,
         observations,
@@ -1161,8 +1181,9 @@ def _run_profile(plant, folder: Path, study: _Study, params, y0, out: Path, prog
     from aquakin.plant import plant_profile_likelihood
 
     assert study.profile is not None, "_check_kind requires profile of a profile study"
-    t, observations, _ = _observations(folder, study, plant)
-    arguments = _fit_arguments(study, t, params, y0, progress)
+    t, observations, names = _observations(folder, study, plant)
+    sigma = _observed_sigma(folder, study, plant, names)
+    arguments = _fit_arguments(study, t, sigma, params, y0, progress)
     prof = plant_profile_likelihood(
         plant,
         observations,
@@ -1517,7 +1538,7 @@ def refuse_replacing_results(folder: Path, replace: bool) -> bool:
     if has_results and not replace:
         raise StudyError(
             f"study {folder.name} already has results; run it with replace=True to replace "
-            f"them (copy the study first to keep them)"
+            f"them, or --replace on the command line (copy the study first to keep them)"
         )
     return has_results
 
@@ -1652,9 +1673,11 @@ def freeze_study(path) -> dict:
     influent table, and every model flattened (its ``extends`` chain merged in,
     shipped models included); that of a reactor study, its model flattened and
     its data tables; that of a posterior study, a frozen copy of the calibrate
-    study it samples, results included (``snapshot/fit/``). Neither an edit to
-    the project nor an aquakin upgrade can then change what the study runs. Results already there stay, and stay fresh
-    only if they were computed on the same plant or reactor.
+    study it samples, results included (``snapshot/fit/``). No edit to the
+    project and no new shipped model then changes what the study runs. A later
+    aquakin still runs it with its own code, and may refuse an old snapshot.
+    Results already there stay, and stay fresh only if they were computed on the
+    same plant or reactor.
 
     Parameters
     ----------
@@ -1673,7 +1696,9 @@ def freeze_study(path) -> dict:
     """
     from aquakin.plant.spec import aquakin_version, spec_fingerprint, spec_inputs
 
-    folder = _folder(path)
+    # The snapshot's flowsheet is written with paths relative to itself, which
+    # are worked out from where it is, not from the folder this runs in.
+    folder = _folder(path).resolve()
     refuse_while_running(folder, "freeze")
     study = load_study(folder)
     if (folder / FROZEN_FILE).exists():

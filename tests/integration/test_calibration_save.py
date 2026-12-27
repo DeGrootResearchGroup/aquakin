@@ -9,6 +9,7 @@ every field of the result exactly, so the comparison is of ``repr``.
 """
 
 import dataclasses
+import re
 from types import SimpleNamespace
 
 import jax.numpy as jnp
@@ -483,9 +484,83 @@ def test_loaded_fits_draw_as_the_fit_does(fits, simple_model, tmp_path):
     )
 
 
+@pytest.mark.parametrize("sigma", ["estimate", "given"])
+@pytest.mark.parametrize("laplace", [True, False], ids=["laplace", "no laplace"])
+def test_a_species_observed_twice_round_trips(shared_decay_reactor, tmp_path, sigma, laplace):
+    """Two instruments on one species are two outputs, each with its own noise level."""
+    t = np.linspace(1.0, 8.0, 8)
+    rng = np.random.default_rng(0)
+    data = np.exp(-0.3 * t)[:, None] + rng.normal(size=(8, 2)) * [0.01, 0.04]
+    fit = aquakin.calibrate(
+        shared_decay_reactor,
+        jnp.array([1.0, 0.0]),
+        data,
+        t,
+        ["A_to_B.k"],
+        initial_params=jnp.array([0.25]),
+        observed_species=["A", "A"],
+        loss="nll",
+        sigma="estimate" if sigma == "estimate" else np.array([0.01, 0.04]),
+        laplace=laplace,
+    )
+    fit.save(tmp_path / "first")
+    loaded = aquakin.load_calibration(tmp_path / "first")
+    if sigma == "estimate":
+        np.testing.assert_array_equal(loaded.sigma_estimate, fit.sigma_estimate)
+        assert loaded.sigma_estimate.shape == (2,)
+    else:
+        assert loaded.sigma_estimate is None
+    if laplace:
+        assert loaded.intervals() == fit.intervals()
+        model = shared_decay_reactor.model
+        np.testing.assert_array_equal(
+            loaded.posterior_draws(model, 5), fit.posterior_draws(model, 5)
+        )
+    summary = yaml.safe_load((tmp_path / "first" / "fit.yaml").read_text())
+    assert list(summary["units"]["outputs"]) == ["A", "A (2)"]
+    # A loaded fit saved again writes the same names.
+    loaded.save(tmp_path / "second")
+    assert yaml.safe_load((tmp_path / "second" / "fit.yaml").read_text())["units"] == summary["units"]
+
+
+def test_repeated_output_names_are_numbered_and_never_collide():
+    assert saved._distinct(["A", "B"]) == ["A", "B"]
+    assert saved._distinct(["A", "B", "A", "A"]) == ["A", "B", "A (2)", "A (3)"]
+    assert saved._distinct(["A", "A", "A (2)"]) == ["A", "A (3)", "A (2)"]
+
+
 def test_a_damaged_noise_information_is_refused(fits, tmp_path):
     folder = fits["estimate"].save(tmp_path / "fit")
     path = folder / saved.NOISE_INFORMATION_FILE
     path.write_text(path.read_text().replace("priors |", "prior |"))
     with pytest.raises(ValueError, match="is damaged"):
         aquakin.load_calibration(folder)
+
+
+def test_a_bands_times_are_in_the_unit_of_the_fits_times(shared_decay_reactor, tmp_path):
+    """A fit whose times were in minutes takes its own times for a band, also once
+    saved and loaded: the band is the decay's at those minutes, not at as many
+    seconds. A saved fit that records no unit reads the model's (#1971)."""
+    C0, k, minutes = jnp.asarray([1.0, 0.0]), 0.005, np.array([1.0, 2.0, 4.0, 8.0])
+    fit = aquakin.calibrate(
+        shared_decay_reactor, C0, np.exp(-60.0 * k * minutes), minutes, [K], time_unit="min",
+        observed_species=["A"], loss="nll", sigma=0.01, laplace=True,
+        initial_params=jnp.asarray([0.006]), optimizer=OptimizerConfig(n_starts=1),
+    )
+    fit.save(tmp_path / "fit")
+    draws = np.array([[k]])  # one draw, so the band is its solve
+
+    def band(result, times):
+        b = result.predictive_band(shared_decay_reactor, C0, times, draws=draws,
+                                   observed_species=["A"])
+        np.testing.assert_array_equal(b.t, times)
+        return b.median[:, 0]
+
+    for result in (fit, aquakin.load_calibration(tmp_path / "fit")):
+        np.testing.assert_allclose(band(result, minutes), np.exp(-60.0 * k * minutes), rtol=1e-4)
+    file = tmp_path / "fit" / "fit.yaml"
+    text = file.read_text()
+    assert text.count("fit_times: min") == 1
+    file.write_text(re.sub(r"\n *fit_times: min", "", text))
+    older = aquakin.load_calibration(tmp_path / "fit")
+    np.testing.assert_allclose(band(older, minutes), np.exp(-k * minutes), rtol=1e-4)

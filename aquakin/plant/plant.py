@@ -101,17 +101,18 @@ from aquakin.plant.solve_cache import (
     check_settings,
     check_structure,
     plant_edited,
-    record_influent,
+    put_influent,
     settle_structure,
     structure_changed,
 )
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
+from aquakin.plant.temperature import TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    inlet_flow_temperature,
+    with_own_temperature,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
@@ -121,7 +122,7 @@ from aquakin.plant.translators import (
     apply_translator,
     translated_scalars,
 )
-from aquakin.plant.unit_sweep import unit_sweep
+from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
     PHOperating,
@@ -130,6 +131,7 @@ from aquakin.plant.units import (
     Unit,
     UnitGroup,
     check_state_layout,
+    completed_entries,
     stream_model,
     unit_as,
     unit_model,
@@ -140,12 +142,8 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit, units_match
-
-# Reserved key under which :meth:`Plant._split_state` exposes the appended
-# temperature-state block in the per-unit state map (not a real unit, so it is
-# never iterated as one -- ``_unit_order`` does not contain it).
-_TEMPERATURE_KEY = "__temperature__"
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -328,10 +326,10 @@ class Plant:
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
         self._structure_settled: bool = False  # see solve_cache.settle_structure
-        # Units the plant derived itself (the PI controllers a closed-loop
-        # Aeration or a feedback DosingUnit requires). They follow from other
-        # units' settings, so a flowsheet spec leaves them out.
+        # The PI controllers the plant derived from its units' loops, which a
+        # flowsheet spec leaves out, and the settings each was made with.
         self._derived_units: set[str] = set()
+        self._derived_settings: dict[str, object] = {}
         self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
@@ -496,9 +494,7 @@ class Plant:
         # An edit since it was built (``series.Q = ...``) is the feed's own.
         series.recheck()
         self._influents_added[name] = series
-        self.influents[name] = series.in_time_unit(self._declared_time_unit)
-        self._influents_put[name] = self.influents[name]
-        record_influent(self, name)
+        put_influent(self, name, self._declared_time_unit)
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -962,13 +958,12 @@ class Plant:
                 self._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        for name, series in self._influents_added.items():
-            self.influents[name] = series.in_time_unit(time_unit)
-            self._influents_put[name] = self.influents[name]
-            record_influent(self, name)
+        for name in self._influents_added:
+            put_influent(self, name, time_unit)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths
@@ -1070,7 +1065,7 @@ class Plant:
         keep working unchanged; one on the wrong temperature scale is refused.
         """
         self._build_parameter_layout()
-        params = jnp.asarray(params)
+        params = jnp.asarray(params, dtype=float)
         total = self._parameter_layout.total_size
         kinetic = self._parameter_layout.kinetic_size
         if params.shape == (kinetic,) and total > kinetic:
@@ -1563,7 +1558,7 @@ class Plant:
         """A flat plant vector from ``{unit: {state name: value}}``.
 
         The inverse of :meth:`named_state`. Entries not given keep their value in
-        ``base``.
+        ``base``; without one, a state from an earlier release is completed, with a warning.
 
         Parameters
         ----------
@@ -1579,10 +1574,8 @@ class Plant:
 
         Raises
         ------
-        UnknownUnitError
-            If a unit is not in the plant or has no state.
-        KeyError
-            If a state name is not one of the unit's.
+        UnknownUnitError, KeyError
+            If a unit is not in the plant or has no state, or a name is not one of its states.
         """
         import numpy as np
 
@@ -1592,6 +1585,7 @@ class Plant:
             if unit not in positions:
                 hint = did_you_mean(unit, list(positions))
                 raise UnknownUnitError(f"no unit with a state named '{unit}'.{hint}")
+            entries = completed_entries(self, unit, entries, base)
             for n, v in entries.items():
                 if n not in positions[unit]:
                     hint = did_you_mean(n, list(positions[unit]))
@@ -1905,8 +1899,8 @@ class Plant:
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
         model = stream_model(self.units[unit], unit, "label a stream")
-        unit = solution.time_unit  # the unit of t, which may not be the model's
-        return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
+        unit = solution.time_unit  # the unit of t, which may not be the plant's
+        return StreamSeries(solution.t, Q, C, model, org, T, unit, self.time_unit)
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
@@ -1953,18 +1947,17 @@ class Plant:
             )
         return self.stream(solution, self.effluent_endpoint, params)
 
-    def digester_gas(self, solution: PlantSolution, params: jnp.ndarray | None = None):
-        """The anaerobic digester's biogas trajectory.
-
-        A :class:`~aquakin.plant.biogas.DigesterGas` with the biogas flow
-        ``Q`` (m³/d), the CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow
-        ``ch4`` (kg/d), plus ``.methane_production()`` (time-averaged kg CH₄/d).
-        Unlike :meth:`stream`, derived from the headspace state of an ADM1 or a
-        :class:`~aquakin.plant.headspace.HeadspaceDigesterUnit` digester; raises if none.
+    def digester_gas(self, solution: PlantSolution, params=None, *, digester: str | None = None):
+        """An anaerobic digester's biogas over a solution, a
+        :class:`~aquakin.plant.biogas.DigesterGas`: its flow ``Q`` (m³/d), the
+        CH₄/CO₂/H₂ partial pressures and the CH₄ mass flow ``ch4`` (kg/d), whose
+        average is ``.methane_production()``, derived from its headspace state (not a
+        :meth:`stream`). Name the ``digester`` on a plant with several.
+        See :func:`aquakin.plant.biogas.digester_gas`.
         """
         from aquakin.plant.biogas import digester_gas
 
-        return digester_gas(self, solution, params)
+        return digester_gas(self, solution, params, digester=digester)
 
     def mass_balance(
         self,
@@ -2117,28 +2110,8 @@ class Plant:
         flow_map: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         states = self._split_state(state_full)
-        inputs_by_unit, signals_by_unit, temp_by_unit = self._unit_inputs_and_signals(
-            t, states, params_full, design=design, recycle_map=recycle_map, flow_map=flow_map
-        )
-        # Every unit's rhs has the same signature; an uncontrolled unit ignores
-        # its signals. Under a heat-balance temperature model the flow-weighted
-        # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-        inlet_by_unit: dict = {}
-        dstates: list[jnp.ndarray] = []
-        for name in self._unit_order:
-            inputs = inputs_by_unit[name]
-            if name in temp_by_unit:
-                inlet_by_unit[name] = inlet_flow_temperature(inputs)
-            params_unit = self._params_for_unit(name, params_full)
-            unit_signals = signals_by_unit[name]
-            dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
-        if self._temperature_block[1]:
-            dstates.append(
-                self.temperature_model.state_rhs(
-                    self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
-                )
-            )
-        return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
+        sweep = unit_sweep(self, t, states, params_full, design, recycle_map, flow_map)
+        return state_derivatives(self, t, states, sweep, params_full)
 
     def _unit_inputs_and_signals(
         self, t, states, params_full, design=None, recycle_map=None, flow_map=None
@@ -2307,10 +2280,10 @@ class Plant:
                 inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
                 params_unit = self._params_for_unit(name, params_full)
                 outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-                override_T = temp_by_unit.get(name)
+                outputs = with_own_temperature(
+                    unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+                )
                 for port, stream in outputs.items():
-                    if override_T is not None:
-                        stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                     all_outputs[(name, port)] = stream
                     streams[(name, port)] = stream
         return all_outputs

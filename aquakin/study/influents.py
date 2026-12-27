@@ -18,14 +18,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from aquakin.study.common import StudyError
+from aquakin.study.older_snapshot import explaining_older_snapshot
 
 __all__ = ["StudyPlant"]
 
 #: The settings of an influent unit that give its feed, all replaced by a table:
-#: its clock (``time_unit``) and laboratory measurements (``lab``, ``fractions``)
-#: too, so a study's table is on the plant's clock (owner's decision on #1335)
+#: its clock (``time_unit``), laboratory measurements (``lab``, ``fractions``)
+#: and the named numbers its expressions read (``constants``) too, so a study's table is on the plant's clock (owner's decision on #1335)
 #: and replaces a feed given as measurements.
-_FEED = ("Q", "T", "composition", "units", "series", "time_unit", "lab", "fractions")
+_FEED = (
+    "Q",
+    "T",
+    "composition",
+    "constants",
+    "units",
+    "series",
+    "time_unit",
+    "lab",
+    "fractions",
+)
 
 
 @dataclass(frozen=True)
@@ -80,4 +91,5 @@ class StudyPlant:
         """
         from aquakin.plant import Plant
 
-        return Plant.from_spec(self.spec(), base_dir=self.flowsheet.parent)
+        with explaining_older_snapshot(self.flowsheet.parent):
+            return Plant.from_spec(self.spec(), base_dir=self.flowsheet.parent)

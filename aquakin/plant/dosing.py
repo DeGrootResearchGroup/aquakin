@@ -22,11 +22,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
-from aquakin.plant.metrics import carbon_mass, derived_COD
+from aquakin.plant.metrics import carbon_mass
+from aquakin.plant.readings import reading
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import ControlLoop, PILoopSettings, ReagentDosingUnit, StatelessUnit
 
@@ -73,7 +74,7 @@ class Reagent:
         A model that tracks its suspended solids as a state (``XTSS`` in ASM2d)
         needs that state named too when the reagent carries particulates: give it
         their TSS (for ASM2d's ``XMeOH``, already in g TSS/m³, the same value),
-        or the plant's TSS leaves them out.
+        or the plant's TSS leaves them out (``plant.check()`` names it).
 
         Parameters
         ----------
@@ -121,7 +122,14 @@ class DosingUnit(StatelessUnit, FlowParameterized):
     signal bus)::
 
         DosingUnit("carbon", reagent, setpoint=1.0, measured_species="SNO",
-                   sensor="anoxic", flow_max=5.0)
+                   sensor="anoxic", Kp=-0.5, Ti=0.5, flow_max=5.0)
+
+    The dose is ``flow_offset + Kp·(setpoint − measured)`` plus its integral, so
+    **the sign of ``Kp`` says which way the reagent acts**: negative for one that
+    lowers what is measured (carbon for nitrate, iron for phosphate), positive,
+    the default, for one that raises it (alkalinity). With the wrong sign the
+    dose runs to ``flow_min`` or ``flow_max`` and stays there. The gains depend on
+    the tank and the reagent: try them, and check that the setpoint is reached.
 
     **From a signal** -- the dose flow is a control signal another unit
     publishes (an :class:`~aquakin.plant.control.ExpressionController`, or any
@@ -169,7 +177,8 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         dose points.
     Kp : float
         Proportional gain of the feedback PI controller (dose flow per unit of
-        the measured species).
+        the measured species): negative for a reagent that lowers what is
+        measured, positive (the default) for one that raises it.
     Ti : float
         Integral time of the feedback PI controller (d).
     input_port, output_port : str
@@ -308,6 +317,16 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             return ()
         return (dose_signal_name(self.controller_id()),)
 
+    def flow_signal_names(self) -> tuple[str, ...]:
+        """The signals the flow rule reads
+        (:class:`~aquakin.plant.units.SignalFlowUnit`)."""
+        return self.required_signals
+
+    def scheduled_setpoints(self) -> tuple[str, ...]:
+        """The flows that change during a solve: an expression of time, or a dose
+        on a signal (:class:`~aquakin.plant.units.ScheduledSetpointUnit`)."""
+        return (*super().scheduled_setpoints(), *self.required_signals)
+
     # ----- behaviour ------------------------------------------------------
     def dose_flow(self, signals: dict | None, params=None) -> jnp.ndarray:
         """The dose flow at one step: the fixed ``flow``, or the gain-scaled
@@ -362,18 +381,11 @@ class DosingUnit(StatelessUnit, FlowParameterized):
         return {self.output_port: Stream(Q=q_out, C=c_out, model=self.model, scalars=s_in.scalars)}
 
     def flow_outputs(self, input_flows: dict, params: jnp.ndarray, ctx=None) -> dict:
-        """Output flow = inflow + dose flow. For a feedback or signal-driven dose
-        the actual flow is signal- (and so state-) dependent, so the linear flow solve
-        uses the nominal ``flow_offset`` here and the exact value is applied in
-        :meth:`compute_outputs` -- the same convention the concentration-dependent
-        separator flows use. Dosing is feed-forward and the dose is small relative
-        to the through-flow, so the nominal is a good seed."""
-        q_in = input_flows[self.input_port]
-        if self.flow is not None:
-            q_dose = self._setting("flow", params)
-        else:
-            q_dose = jnp.asarray(float(self.flow_offset))
-        return {self.output_port: q_in + q_dose}
+        """Output flow = inflow + dose flow, the dose :meth:`compute_outputs`
+        adds: a feedback or signal-driven one is read from the bus in ``ctx``.
+        It does not depend on the inflow, so the linear flow solve stays exact."""
+        q_dose = self.dose_flow(None if ctx is None else ctx.signals, params)
+        return {self.output_port: input_flows[self.input_port] + q_dose}
 
 
 def dose_flow_at(unit: ReagentDosingUnit, signals: dict | None, unit_params):
@@ -451,7 +463,7 @@ def dosed_cod(plant, solution, t, params) -> float:
 
     Each :class:`~aquakin.plant.units.ReagentDosingUnit`'s dose flow
     (:func:`dose_flow_series`) times its reagent's COD
-    (:func:`~aquakin.plant.metrics.derived_COD`): an external-carbon dose
+    (:func:`~aquakin.plant.readings.reading`): an external-carbon dose
     counts, a metal salt adds nothing.
 
     Parameters
@@ -478,6 +490,6 @@ def dosed_cod(plant, solution, t, params) -> float:
     for name, unit in plant.units.items():
         if isinstance(unit, ReagentDosingUnit):
             # carbon_mass takes the source's COD in g/m3.
-            cod = float(derived_COD(grams_per_m3(unit.reagent.composition, unit.model), unit.model))
+            cod = float(reading(unit.reagent.composition, unit.model, "COD"))
             total = total + carbon_mass(t, dose_flow_series(plant, name, t, solution, params), cod)
     return total

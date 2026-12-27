@@ -61,8 +61,8 @@ A. **Smolders' anaerobic/aerobic cycles** (Smolders et al. 1995a, replotted
    and phosphate, within the wider bounds of the Rieger calibration check
    (his Table 4's ASM2d and Rieger values, halved and doubled), so the fit
    can show where they would have to go. It takes values beyond the
-   published ranges, YPO4 0.443 +/- 0.007 and qPHA 9.4 +/- 0.2 /d against
-   0.35-0.40 and 3-6 /d (asserted: both exceed their published maximum), and
+   published ranges, YPO4 0.443 +/- 0.017 and qPHA 9.4 +/- 0.6 /d against
+   0.35-0.40 and 3-6 /d (one standard deviation, widened by the misfit; asserted: both exceed their published maximum), and
    even then 1.2-3.4 times the plateau scatter (5 %) remains, the most at
    8 d (recorded, ``CALIBRATED``). Adding ``KSS_PAO`` sends it to its bound.
 
@@ -108,6 +108,8 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.helpers import with_solids_state
+from tests.validation.fit_uncertainty import assert_recorded
 from tests.validation.test_asm2d_tud_lab_sbr import (
     ACETATE_FED,
     ALKALINITY,
@@ -136,7 +138,7 @@ def smolders_start(model, srt):
     no t = 0 sample), ammonium, PAO, PHA and poly-P; no glycogen state."""
     data = SMOLDERS[srt]
     t_po4, po4 = data["PO4"][0]
-    return model.concentrations({
+    return with_solids_state(model, model.concentrations({
         **dict.fromkeys(model.species, 0.0),
         "SS": ACETATE_FED,
         "SPO4": po4 if t_po4 == 0.0 else SMOLDERS_PHOSPHATE_FED,
@@ -145,7 +147,7 @@ def smolders_start(model, srt):
         "XPAO": SMOLDERS_X_PAO[srt],
         "XPHA": data["PHB"][0][1],
         "XPP": data["PP"][0][1],
-    })
+    }))
 
 
 @pytest.fixture(scope="module")
@@ -203,11 +205,11 @@ HAARLEM_RELEASE_PER_ACETATE = (0.29, 0.04)
 def release_per_acetate(model, hours=1.0):
     """The phosphate released per acetate taken up (g P/g COD) in an
     anaerobic batch of PAO sludge with poly-P in excess, at 20 degC."""
-    start = model.concentrations({
+    start = with_solids_state(model, model.concentrations({
         **dict.fromkeys(model.species, 0.0),
         "SS": 100.0, "SPO4": 5.0, "SNH4": 20.0, "SHCO": ALKALINITY,
         "XPAO": 1500.0, "XPP": 300.0, "XPHA": 50.0,
-    })
+    }))
     reactor = aquakin.BatchReactor(model, aquakin.SpatialConditions.uniform(1, T=SMOLDERS_T))
     sol = reactor.solve(start, (0.0, hours / 24.0), t_eval=jnp.asarray([hours / 24.0]))
     end = np.asarray(sol.C)[-1]
@@ -224,11 +226,11 @@ def test_phosphate_released_per_acetate_lies_in_haarlem_s_range(asm3_biop):
 
 
 #: The calibration check's constants and what it gives (recorded): value and
-#: Laplace standard deviation, and the RMS misfit of (acetate, phosphate) per
+#: standard deviation widened by the misfit (``fit_uncertainty``), and the RMS misfit of (acetate, phosphate) per
 #: sludge age in units of ``CALIBRATION_SIGMA``.
 CALIBRATION_FREE = ("YPO4", "qPHA")
 CALIBRATED = {
-    "YPO4": (0.443, 0.007), "qPHA": (9.37, 0.24),
+    "YPO4": (0.443, 0.017), "qPHA": (9.37, 0.61),
     "rms": {5: (1.8, 2.6), 8: (2.7, 3.4), 20: (1.2, 2.2)},
 }
 #: The anaerobic plateaus scatter by up to +-5 % (test_asm2d_tud_lab_sbr.py):
@@ -274,5 +276,6 @@ def test_calibration_check_anaerobic_phase_needs_ypo4_and_qpha_beyond_their_publ
     that remains are ``CALIBRATED``."""
     result = calibrate_anaerobic(asm3_biop)
     assert not result.at_bound, result.at_bound
+    assert_recorded(result, {name: CALIBRATED[name] for name in CALIBRATION_FREE})
     fitted = {name: float(result.params[asm3_biop.param_index[name]]) for name in CALIBRATION_FREE}
     assert all(fitted[name] > PUBLISHED_MAX[name] for name in CALIBRATION_FREE), fitted

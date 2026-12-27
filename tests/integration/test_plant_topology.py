@@ -7,11 +7,21 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import aquakin
+from aquakin.core.phases import particulate_species
 from aquakin.plant import Aeration, Plant, PlantCheck
+from aquakin.plant._constants import lumped_tss_state, model_tss, settler_tss_factors
 from aquakin.plant.bsm import bsm1_warm_start, build_bsm1
 from aquakin.plant.bsm.bsm1 import BSM1_Q_AVG
+from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import CSTRUnit
+from aquakin.plant.mbr import MBRUnit
 from aquakin.plant.mixer import MixerUnit, SetpointSplitter
+from aquakin.plant.primary_clarifier import PrimaryClarifier
+from aquakin.plant.sbr import SBRPhase, SBRUnit
+from aquakin.plant.separators import IdealThickener
+from aquakin.plant.settling import InterfaceSettling
+from aquakin.plant.takacs import TakacsClarifier
 
 _INF = {"SI": 30.0, "SS": 69.5, "XI": 51.2, "XS": 202.32, "XB_H": 28.17,
         "SNH": 31.56, "SND": 6.95, "XND": 10.59, "SALK": 7.0}
@@ -130,6 +140,97 @@ def test_check_flags_unfed_input_port(asm1):
     assert "t2.out" in chk.dangling_outputs
     with pytest.raises(ValueError, match="unfed input ports"):
         plant.check(raise_on_error=True)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda m, **k: IdealClarifier("sep", m, underflow_Q=100.0, **k),
+        lambda m, **k: TakacsClarifier(
+            "sep", m, area=100.0, height=4.0, underflow_Q=100.0,
+            tss_factors=settler_tss_factors(m)[0], **k
+        ),
+        lambda m, **k: PrimaryClarifier("sep", m, volume=100.0, **_settling(k)),
+        lambda m, **k: IdealThickener(
+            "sep", m, target_tss_percent=7.0, tss_species=("XH",), **_settling(k)
+        ),
+        lambda m, **k: MBRUnit("sep", m, volume=100.0, conditions={"T": 293.15}, **k),
+    ],
+    ids=["ideal_clarifier", "clarifier", "primary_clarifier", "thickener", "mbr"],
+)
+def test_check_warns_about_a_particulate_a_unit_does_not_separate(make):
+    """The list left out means ASM1's for a clarifier, and every particulate of
+    the model for a membrane; either way a list that is whole is quiet."""
+    model = aquakin.load_model("asm3_2step_anammox")
+    solids = particulate_species(model)
+
+    def warnings_of(**k):
+        plant = Plant("p", time_unit="d")
+        plant.add_unit(make(model, **k))
+        check = plant.check()
+        assert check.ok == (not check.unfed_ports)  # a warning is no error
+        return check.warnings, check.summary()
+
+    assert warnings_of(particulate_species=list(solids))[0] == []
+    without = [s for s in solids if s != "XAMX"]
+    (warning,), summary = warnings_of(particulate_species=without)
+    assert "unit 'sep': its" in warning and "leaves out XAMX, which model" in warning
+    assert f"  warning: {warning}" in summary
+
+
+@pytest.mark.parametrize("name", ["asm2d", "asm3"])
+def test_check_warns_about_a_solids_state_counted_with_its_parts(name):
+    """A settler counts a solid with no factor as 1, and a thickener each species
+    it is told to: either can add the model's own suspended solids to their parts."""
+    model = aquakin.load_model(name)
+    solids = list(particulate_species(model))
+    state = lumped_tss_state(model)
+    factors, per_model_unit = settler_tss_factors(model)
+    ones = IdealThickener("t", model, target_tss_percent=7.0, settling_species=tuple(solids),
+                          tss_species=tuple(solids))
+    alone = IdealThickener("t", model, target_tss_percent=7.0, settling_species=tuple(solids),
+                           tss_species=(state,), tss_factor=1.0)  # fmt: skip
+
+    def warnings_of(unit):
+        plant = Plant("p", time_unit="d")
+        plant.add_unit(unit)
+        return plant.check().warnings
+
+    def settler(**k):
+        return TakacsClarifier("s", model, area=100.0, height=4.0, underflow_Q=100.0,
+                               particulate_species=solids, **k)
+
+    [warning] = warnings_of(settler())
+    assert f"unit 's': its tss_factors counts {state}, the suspended solids of model" in warning
+    [warning] = warnings_of(ones)
+    assert f"unit 't': its tss_species counts {state}" in warning
+    given = settler(tss_factors=factors, tss_factors_per_model_unit=per_model_unit)
+    assert warnings_of(given) == [] and warnings_of(alone) == []
+    # As counted, the default solids are now those of the model's own state.
+    C = model.default_concentrations()
+    counted = sum(w * C[model.species_index[s]] for s, w in given.counted_solids()[1].items())
+    assert float(counted) == pytest.approx(float(model_tss(C, model)))
+    twice = sum(w * C[model.species_index[s]] for s, w in settler().counted_solids()[1].items())
+    assert float(twice) > 1.9 * float(counted)
+
+
+def _settling(k):
+    """The same list under the name a settler that calls it so gives it."""
+    return {"settling_species": tuple(k["particulate_species"])}
+
+
+def test_a_membrane_or_sbr_told_nothing_separates_every_particulate():
+    model = aquakin.load_model("asm3_2step_anammox")
+    plant = Plant("p", time_unit="d")
+    plant.add_unit(MBRUnit("mbr", model, volume=100.0, conditions={"T": 293.15}))
+    phases = [SBRPhase("fill", 0.1, feed=True), SBRPhase("settle", 0.1, settle=True)]
+    sbr = SBRUnit(
+        "sbr", model, full_volume=100.0, conditions={"T": 293.15}, phases=phases, feed_flow=10.0, feed="batch",
+        decant_flow=10.0, settling=InterfaceSettling(v_settle=10.0, area=10.0),
+    )  # fmt: skip
+    plant.add_unit(sbr)
+    assert sbr.separated_solids() == ("particulate_species", particulate_species(model))
+    assert plant.check().warnings == []
 
 
 # ----- functional: arbitrary add order, same steady state (slow) ----------

@@ -6,7 +6,9 @@ carbon-footprint / cost trade-off study actually reports:
 - a **carbon footprint** (``carbon_footprint``): the plant's CO2-equivalent
   emission rate -- indirect energy CO2e (aeration + pumping + mixing at a grid
   carbon intensity), the digester methane fugitive emission, the avoided-emission
-  biogas credit, and the direct N2O (``direct_n2o_emission`` -- 0 here because
+  biogas credit (0 here: it needs the energy recovered from the biogas, which this
+  plant does not state, while the cost below does count the biogas's value), and
+  the direct N2O (``direct_n2o_emission`` -- 0 here because
   the standard BSM2 plant runs ASM1, which does not resolve nitrous oxide; an
   N2O-capable activated-sludge model gives a non-zero term);
 - a monetised **operating cost** (``operating_cost``): energy / carbon / sludge

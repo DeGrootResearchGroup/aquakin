@@ -41,6 +41,7 @@ from aquakin.integrate._config import (
     SolverSettings,
 )
 from aquakin.integrate.collapse import CollapseDiagnosis
+from aquakin.integrate.exact_zeros import ExactZeros
 
 #: What :func:`check_solve_result` passes through unchanged.
 _T = TypeVar("_T")
@@ -213,10 +214,11 @@ class StepCollapseError(StepBudgetError):
     :class:`StepBudgetError` when the budget ran out and the last step the
     controller proposed was at most :data:`COLLAPSED_STEP_SPACINGS` spacings of
     ``t`` (``jnp.spacing(t)``), and in place of Diffrax's generic minimum-step
-    error when a solve with a fixed step floor (:attr:`SolveStatus.step_floor`)
-    stopped on it. A subclass, so ``except StepBudgetError`` still catches it.
-    Raising the budget does not help such a solve: the step controller kept
-    shrinking the step without satisfying the error test.
+    error when a solve that stops by itself on a collapsed step
+    (:attr:`SolveStatus.stops_on_collapse`) did so. A subclass, so
+    ``except StepBudgetError`` still catches it. Raising the budget does not
+    help such a solve: the step controller kept shrinking the step without
+    satisfying the error test.
 
     Parameters
     ----------
@@ -363,15 +365,20 @@ class SolveStatus(eqx.Module):
 
     What a compiled solve returns beside its outputs for
     :func:`check_solve_result` (built by :func:`solve_status`). ``last_step``
-    is ``None`` for a solve whose controller recorded none. ``step_floor`` is
-    the fixed step size below which the solve stops with ``dt_min_reached``,
-    for a solve that has one (the lean ESDIRK loop of ``forward_solve``), so
+    is ``None`` for a solve whose controller recorded none. ``stops_on_collapse``
+    says that the solve stops with ``dt_min_reached`` once its step falls below
+    the floating-point spacing of ``t`` (the lean ESDIRK loop of
+    ``forward_solve``), rather than spending its budget there, so
     :func:`check_solve_result` can report that stop as a collapse.
+    ``switches`` is how many repeating switches of its inputs the solve passed,
+    each of which ended a step (:meth:`StepTimes.passed`), ``None`` for a solve
+    whose inputs have none.
     """
 
     result: diffrax.RESULTS
     last_step: LastStep | None = None
-    step_floor: float | None = eqx.field(static=True, default=None)
+    stops_on_collapse: bool = eqx.field(static=True, default=False)
+    switches: jax.Array | None = None
 
 
 def solve_status(sol: diffrax.Solution) -> SolveStatus:
@@ -395,7 +402,24 @@ def solve_status(sol: diffrax.Solution) -> SolveStatus:
         for leaf in jax.tree.leaves(sol.controller_state, is_leaf=lambda x: isinstance(x, LastStep))
         if isinstance(leaf, LastStep)
     ]
-    return SolveStatus(sol.result, recorded[0] if recorded else None)
+    return SolveStatus(
+        sol.result, recorded[0] if recorded else None, switches=sol.stats.get(_SWITCHES)
+    )
+
+
+#: Where a solution's ``stats`` hold :attr:`SolveStatus.switches`.
+_SWITCHES = "repeating_switches"
+
+
+def with_switches_passed(sol: diffrax.Solution, step_times) -> diffrax.Solution:
+    """``sol`` with the repeating switches of ``step_times`` (a :func:`sample_times`)
+    it passed in its ``stats``, for :func:`solve_status`; ``sol`` itself when there
+    are none to pass."""
+    last_step = solve_status(sol).last_step
+    if last_step is None or not isinstance(step_times, StepTimes):
+        return sol
+    passed = step_times.passed(sol.t0, last_step.t)
+    return eqx.tree_at(lambda s: s.stats, sol, {**sol.stats, _SWITCHES: passed})
 
 
 def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
@@ -403,9 +427,28 @@ def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
     return eqx.tree_at(lambda s: s.controller_state, saveat, True)
 
 
-def step_budget_message(max_steps, what: str) -> str:
+#: When repeating switches are the cause a solve that ran out of steps names: it passed
+#: at least this many, and at least this share of its steps ended on one. After a
+#: switch that matters the step takes some 30 more to grow again.
+_SWITCHES_TO_NAME = 10
+_SWITCH_SHARE_TO_NAME = 0.02
+
+
+def step_budget_message(max_steps, what: str, switches: float | None = None) -> str:
     """The error raised when a solve runs out of integrator steps, naming the
-    remedies (raised by :func:`check_solve_result`)."""
+    remedies (raised by :func:`check_solve_result`). ``switches`` is how many
+    repeating switches of its inputs it had passed: when they account for the
+    steps, they are the cause named."""
+    if (switches or 0) >= max(_SWITCHES_TO_NAME, _SWITCH_SHARE_TO_NAME * max_steps):
+        return (
+            f"The {what} hit its integrator step budget (max_steps={max_steps}) before "
+            f"completing. By then it had passed {switches:.0f} switches of the repeating "
+            "on/off expressions in its inputs (step(0.1 - mod(t, 1)), say). It ends a step "
+            "on each and can take tens more to grow the step again, so a long run of short "
+            "cycles needs a large budget. Raise max_steps "
+            "(aquakin.IntegratorConfig(max_steps=...)), shorten t_span, or, where the cycle "
+            "hardly matters to the result, write its mean value instead."
+        )
     return (
         f"The {what} hit its integrator step budget (max_steps={max_steps}) "
         "before completing. This is almost always a stiff transient, not a "
@@ -425,21 +468,21 @@ def step_collapse_message(
     max_steps,
     what: str,
     where: str = "",
-    floor: float | None = None,
+    early: bool = False,
     diagnosis: CollapseDiagnosis | None = None,
 ) -> str:
     """The error raised when a solve stopped advancing because its step size
     collapsed (:class:`StepCollapseError`), naming what to try.
 
     ``where`` describes the time and step size the solve stopped at; it is
-    empty under tracing, where they cannot be read. ``floor`` is the solve's
-    fixed step floor when it stopped on that (:attr:`SolveStatus.step_floor`);
-    ``None`` when it used up its budget on a step of a few spacings of t.
+    empty under tracing, where they cannot be read. ``early`` says
+    that the solve stopped by itself there (:attr:`SolveStatus.stops_on_collapse`)
+    instead of using up its budget on a step of a few spacings of t.
     ``diagnosis`` (:func:`aquakin.integrate.collapse.diagnose_collapse`) names
     the process whose rate turns most sharply there; when that rate changes by
     more than itself within the solve's tolerance, the advice to let the stage
     solve keep iterating is left out, since it cannot help."""
-    if floor is None:
+    if not early:
         stopped = (
             f"its step size fell to the floating-point spacing of t{where}, and it "
             f"then used up its step budget (max_steps={max_steps}) without getting "
@@ -450,7 +493,7 @@ def step_collapse_message(
         )
     else:
         stopped = (
-            f"its step size fell below the solver's fixed floor of {floor:g}{where}, "
+            f"its step size fell below the floating-point spacing of t{where}, "
             f"so it stopped there, within its step budget (max_steps={max_steps}). A "
             "larger max_steps will not help: the step controller kept shrinking the "
             "step without satisfying the error test. This happens where a rate turns "
@@ -489,13 +532,13 @@ def _collapsed(last_step: LastStep):
     return last_step.finite & (jnp.abs(dt) <= COLLAPSED_STEP_SPACINGS * jnp.spacing(jnp.abs(t)))
 
 
-def _stopped_on_floor(status: SolveStatus):
-    """Whether a solve with a fixed step floor stopped on it (``dt_min_reached``)
-    after a step that ended at a finite state; all false for a solve without
-    one. A non-finite state drives the step to the floor too, and stays an
-    ordinary failure, as in :func:`_collapsed`."""
+def _stopped_early(status: SolveStatus):
+    """Whether a solve that stops by itself on a collapsed step did so
+    (``dt_min_reached``) after a step that ended at a finite state; all false
+    for any other solve. A non-finite state shrinks the step as far, and stays
+    an ordinary failure, as in :func:`_collapsed`."""
     stopped = status.result == diffrax.RESULTS.dt_min_reached
-    if status.step_floor is None or status.last_step is None:
+    if not status.stops_on_collapse or status.last_step is None:
         return jnp.zeros_like(stopped)
     return stopped & status.last_step.finite
 
@@ -518,7 +561,7 @@ def check_solve_result(
     A concrete result that is not okay raises: a :class:`StepCollapseError`
     (:func:`step_collapse_message`) when the budget ran out because the step
     size had collapsed, which a :class:`SolveStatus` with a recorded last step
-    can tell, or when a solve with a fixed step floor stopped on it; a
+    can tell, or when a solve that stops by itself there did so; a
     :class:`StepBudgetError` with the step-budget message
     (:func:`step_budget_message`) when the budget ran out otherwise; else an
     ``equinox.EquinoxRuntimeError`` (the type ``throw=True`` raised) with
@@ -553,8 +596,8 @@ def check_solve_result(
     ------
     RuntimeError
         If a concrete ``result`` reports a failed solve: a
-        :class:`StepCollapseError` when the step size had collapsed (or fell
-        below the solve's fixed floor), a
+        :class:`StepCollapseError` when the step size had collapsed (whether
+        the solve then stopped by itself or used up its budget), a
         :class:`StepBudgetError` when the budget ran out otherwise, else an
         ``equinox.EquinoxRuntimeError`` (all subclasses).
     """
@@ -567,14 +610,14 @@ def check_solve_result(
         if status.last_step is None
         else out_of_steps & _collapsed(status.last_step)
     )
-    floored = _stopped_on_floor(status)
+    stopped = _stopped_early(status)
     if is_traced(failed):
-        # The budget and the floor get the same messages as on the host; any
+        # The budget and an early stop get the same messages as on the host; any
         # other failure keeps Diffrax's own reason.
         outputs = eqx.error_if(outputs, collapsed, step_collapse_message(max_steps, what))
-        if status.step_floor is not None:
+        if status.stops_on_collapse:
             outputs = eqx.error_if(
-                outputs, floored, step_collapse_message(max_steps, what, floor=status.step_floor)
+                outputs, stopped, step_collapse_message(max_steps, what, early=True)
             )
         outputs = eqx.error_if(
             outputs, out_of_steps & ~collapsed, step_budget_message(max_steps, what)
@@ -597,24 +640,23 @@ def check_solve_result(
         raise StepCollapseError(
             step_collapse_message(max_steps, what, where, diagnosis=diagnosis), t=t, state=state
         )
-    floored = np.asarray(floored)
-    if floored.any():
-        assert status.last_step is not None and status.step_floor is not None, (
-            "a stop on the floor is read from a recorded step"
-        )
-        i = np.unravel_index(np.argmax(floored), floored.shape)
+    stopped = np.asarray(stopped)
+    if stopped.any():
+        assert status.last_step is not None, "an early stop is read from a recorded step"
+        i = np.unravel_index(np.argmax(stopped), stopped.shape)
         t = float(np.asarray(status.last_step.t)[i])
         dt = float(np.asarray(status.last_step.dt)[i])
         where = f" at t ~ {t:.6g} (a proposed step of {dt:.2g})"
         state = jax.tree.map(lambda leaf: np.asarray(leaf)[i], status.last_step.y)
         diagnosis = None if diagnose is None else diagnose(t, state)
         raise StepCollapseError(
-            step_collapse_message(max_steps, what, where, status.step_floor, diagnosis),
+            step_collapse_message(max_steps, what, where, early=True, diagnosis=diagnosis),
             t=t,
             state=state,
         )
     if np.asarray(out_of_steps).any():
-        raise StepBudgetError(step_budget_message(max_steps, what))
+        passed = None if status.switches is None else float(np.max(np.asarray(status.switches)))
+        raise StepBudgetError(step_budget_message(max_steps, what, passed))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.
@@ -981,50 +1023,6 @@ def init_solver_settings(reactor: SolverAttributes, model, settings: SolverSetti
     reactor.atol_reference_scale = None
 
 
-_Built = TypeVar("_Built", bound=Callable)
-
-
-def names_moved_settings(build: _Built) -> _Built:
-    """Decorate a function that takes ``settings=`` to name it in the error for
-    a solver setting given on its own.
-
-    Up to aquakin 0.4.0 each reactor took ``rtol``, ``atol``, ``integrator``
-    and ``diff`` directly. The ``TypeError`` Python raises for one of them now
-    says only that it is unexpected; this one says where it goes.
-
-    Parameters
-    ----------
-    build : callable
-        A reactor's ``__init__``, or a function that builds one.
-
-    Returns
-    -------
-    callable
-        ``build``, with its signature.
-
-    Raises
-    ------
-    TypeError
-        From the decorated callable, when a field of :class:`SolverSettings` is
-        given as a keyword of its own.
-    """
-    moved = [f.name for f in dataclasses.fields(SolverSettings)]
-
-    @functools.wraps(build)
-    def checked(*args, **kwargs):
-        given = [name for name in moved if name in kwargs]
-        if given:
-            name = type(args[0]).__name__ if build.__name__ == "__init__" else build.__name__
-            example = ", ".join(f"{setting}=..." for setting in given)
-            raise TypeError(
-                f"{name}() takes {', '.join(given)} in settings=SolverSettings(...): "
-                f"pass settings=aquakin.SolverSettings({example})."
-            )
-        return build(*args, **kwargs)
-
-    return checked  # type: ignore[return-value]  # wraps() keeps build's signature
-
-
 def validate_C0_params(model, C0, params):
     """Raise ``ValueError`` if ``C0`` / ``params`` do not match the model.
 
@@ -1088,6 +1086,10 @@ class StageChord(diffrax.VeryChord):
     a stage at round-off converges. A correction that is small but contracts
     slowly, or that grows by a ratio near 1, still fails, because its estimate is
     large: a small ``d`` alone is not enough.
+
+    The one ratio near 1 that does mean convergence is a correction too small to
+    move the iterate: the next residual, and so the next correction, is then the
+    same number. Such a stage has converged whatever the ratio says.
 
     A stage that has not converged by its second iteration fails, unless
     ``persistent=True`` (the opt-in ``IntegratorConfig(persistent_newton=True)``):
@@ -1173,7 +1175,12 @@ class StageChord(diffrax.VeryChord):
         rate = state.diffsize / state.diffsize_prev
         # NaN (hence not converged) for a non-finite rate or correction.
         remaining = state.diffsize * rate / jnp.abs(1 - rate)
-        converged = _chord_small(state.diffsize) | (remaining < self.kappa)
+        # A correction too small to move the iterate has nothing left to correct.
+        # The next one repeats it exactly, so its rate is 1 and ``remaining`` is
+        # not finite, which would read as divergence.
+        moved = jax.tree.map(lambda new, step: jnp.any(new + step != new), y, state.diff)
+        absorbed = jnp.invert(jnp.any(jnp.asarray(jax.tree.leaves(moved))))
+        converged = _chord_small(state.diffsize) | (remaining < self.kappa) | absorbed
         iterate_on = self.persistent & (rate < 1) & jnp.invert(converged)
         terminate = at_least_two & jnp.invert(iterate_on)
         chord_result = optx.RESULTS.where(
@@ -1297,12 +1304,11 @@ def build_implicit_solver(
         if persistent:
             rf = dataclasses.replace(rf, persistent=True)
     else:
-        rf_kw = {} if linear_solver is None else {"linear_solver": linear_solver}
         rf = StageChord(
             persistent=persistent,
             rtol=NEWTON_TOL_FACTOR * rtol,
             atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),  # pyright: ignore[reportArgumentType] -- diffrax annotates atol as float, but a per-species array is what its tolerance check broadcasts against
-            **rf_kw,
+            linear_solver=ExactZeros() if linear_solver is None else linear_solver,
         )
     if solver is None:
         return _canonical_solver(order)(root_finder=rf)
@@ -1438,18 +1444,58 @@ class SampledCallable(eqx.Module):
         ``fn(t)``).
     step_ts : jnp.ndarray
         Ascending sample times, shape ``(n,)``.
+    repeats : jnp.ndarray, optional
+        Switches of the input that repeat, shape ``(m, 2)``: each row a time and
+        a period. Every step lands on each of their occurrences too.
     """
 
     fn: Callable
     step_ts: jax.Array
+    repeats: jax.Array | None = None
 
     def __call__(self, *args):
         """``fn(*args)``."""
         return self.fn(*args)
 
 
-def sample_times(fn) -> jax.Array | None:
-    """The sample times of a :class:`SampledCallable`, else ``None``.
+class StepTimes(eqx.Module):
+    """The times every step of a solve must land on: ``ts``, ascending, and every
+    occurrence of the ``repeats`` (rows of a time and a period)."""
+
+    ts: jax.Array
+    repeats: jax.Array
+
+    def with_times(self, times: jax.Array) -> StepTimes:
+        """These times and ``times``."""
+        return StepTimes(jnp.sort(jnp.concatenate([self.ts, times])), self.repeats)
+
+    def next_repeat(self, t, slack) -> jax.Array:
+        """The first occurrence of a repeat more than ``slack`` after ``t``."""
+        at, period = self.repeats[:, 0], self.repeats[:, 1]
+        # The occurrence found by division can be the one a step just landed on,
+        # to rounding: the slack passes over it.
+        upcoming = at + period * (jnp.floor((t + slack - at) / period) + 1.0)
+        upcoming = jnp.where(upcoming <= t + slack, upcoming + period, upcoming)
+        return jnp.min(jnp.where(jnp.isfinite(upcoming), upcoming, jnp.inf))
+
+    def passed(self, t0, t) -> jax.Array:
+        """How many occurrences of the repeats lie after ``t0`` and up to ``t``."""
+        at, period = self.repeats[:, 0], self.repeats[:, 1]
+        count = jnp.floor((t - at) / period) - jnp.floor((t0 - at) / period)
+        return jnp.sum(jnp.where(jnp.isfinite(count), jnp.abs(count), 0.0))
+
+
+def merged_step_times(times: jax.Array, own) -> jax.Array | StepTimes:
+    """``times`` with those of ``own``, a :func:`sample_times` or ``None``."""
+    if own is None:
+        return times
+    if isinstance(own, StepTimes):
+        return own.with_times(times)
+    return jnp.sort(jnp.concatenate([own, times]))
+
+
+def sample_times(fn) -> jax.Array | StepTimes | None:
+    """The times a :class:`SampledCallable`'s steps land on, else ``None``.
 
     Parameters
     ----------
@@ -1457,9 +1503,12 @@ def sample_times(fn) -> jax.Array | None:
 
     Returns
     -------
-    jax.Array or None
+    jax.Array, StepTimes or None
+        :class:`StepTimes` for a callable with repeats.
     """
-    return fn.step_ts if isinstance(fn, SampledCallable) else None
+    if not isinstance(fn, SampledCallable):
+        return None
+    return fn.step_ts if fn.repeats is None else StepTimes(fn.step_ts, fn.repeats)
 
 
 def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
@@ -1479,10 +1528,9 @@ def with_sample_times(fn: Callable, times: jax.Array) -> SampledCallable:
     -------
     SampledCallable
     """
-    own = sample_times(fn)
-    if own is None:
+    if not isinstance(fn, SampledCallable):
         return SampledCallable(fn, times)
-    return SampledCallable(fn.fn, jnp.sort(jnp.concatenate([own, times])))
+    return SampledCallable(fn.fn, jnp.sort(jnp.concatenate([fn.step_ts, times])), fn.repeats)
 
 
 def outruns_dense_output(solver: diffrax.AbstractSolver) -> bool:
@@ -1596,7 +1644,7 @@ def recording_step_controller(
         Passed to :func:`build_step_controller`.
     norm : callable, optional
         The error norm, passed to :func:`build_step_controller`.
-    step_ts : jnp.ndarray, optional
+    step_ts : jnp.ndarray or StepTimes, optional
         Ascending times every solve must step to: the samples of an input that
         is interpolated between them (a particle track, a PFR condition grid).
         Without them, once the solution is quiet one step can span a short
@@ -1612,9 +1660,56 @@ def recording_step_controller(
     recorder = StepRecorder(
         build_step_controller(rtol, atol, factormax=factormax, dtmax=dtmax, norm=norm)
     )
-    if step_ts is None:
-        return recorder
-    return diffrax.ClipStepSizeController(recorder, step_ts=step_ts)
+    return landing_controller(recorder, step_ts)
+
+
+def landing_controller(controller, step_times) -> diffrax.AbstractAdaptiveStepSizeController:
+    """``controller``, its steps clipped to land on ``step_times`` (a
+    :func:`sample_times`; ``None`` clips none)."""
+    if step_times is None:
+        return controller
+    if isinstance(step_times, StepTimes):
+        controller = _LandOnRepeats(controller, step_times)
+        step_times = step_times.ts
+        if step_times.shape[0] == 0:
+            return controller
+    return diffrax.ClipStepSizeController(controller, step_ts=step_times)
+
+
+#: How close to a repeating switch counts as having landed on it, relative to
+#: the time: the rounding of a time worked out from a whole number of periods.
+_REPEAT_RTOL = 1e-13
+
+
+class _LandOnRepeats(StepRecorder):
+    """A :class:`StepRecorder`'s steps, each ending on the next repeating switch
+    of ``step_times`` it would pass. The switches are found as the solve goes, so
+    neither their number nor a traced period has to be known before it."""
+
+    step_times: StepTimes
+
+    def __init__(self, controller, step_times: StepTimes):
+        self.controller = controller
+        self.step_times = step_times
+
+    def _clip(self, t0, t1):
+        return jnp.minimum(t1, self.step_times.next_repeat(t0, _REPEAT_RTOL * jnp.abs(t0)))
+
+    def wrap(self, direction):
+        times = StepTimes(self.step_times.ts, self.step_times.repeats * jnp.array([direction, 1]))
+        return _LandOnRepeats(self.controller.wrap(direction), times)
+
+    def init(self, terms, t0, t1, y0, dt0, args, func, error_order):
+        tnext, state = self.controller.init(terms, t0, t1, y0, dt0, args, func, error_order)
+        return self._clip(t0, tnext), state
+
+    def adapt_step_size(
+        self, t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
+    ):
+        keep, next_t0, next_t1, *rest = self.controller.adapt_step_size(
+            t0, t1, y0, y1_candidate, args, y_error, error_order, controller_state
+        )
+        return (keep, next_t0, self._clip(next_t0, next_t1), *rest)
 
 
 def _run_diffeqsolve(
@@ -1715,7 +1810,7 @@ def _run_diffeqsolve(
     controller = recording_step_controller(
         rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=step_ts, norm=norm
     )
-    return diffrax.diffeqsolve(
+    sol = diffrax.diffeqsolve(
         term,
         run_solver,
         t0=t0,
@@ -1733,6 +1828,7 @@ def _run_diffeqsolve(
         ),
         throw=False,
     )
+    return with_switches_passed(sol, step_ts)
 
 
 def jitted_span_solve(run: Callable) -> Callable:
@@ -1806,8 +1902,9 @@ def make_chemistry_rhs(
         return dC if rate_scale is None else dC * rate_scale
 
     # The right-hand side is sampled wherever its conditions are.
-    step_ts = sample_times(cond_fn)
-    return rhs if step_ts is None else SampledCallable(rhs, step_ts)
+    if not isinstance(cond_fn, SampledCallable):
+        return rhs
+    return SampledCallable(rhs, cond_fn.step_ts, cond_fn.repeats)
 
 
 def solve_chemistry(

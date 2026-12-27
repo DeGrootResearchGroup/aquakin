@@ -77,6 +77,10 @@ batches. `result.converged` is not checked for you: see
   or one per observed output). This is the one to use: with it, the Laplace
   standard deviations and profile-likelihood intervals have their proper scale.
 
+In a fit of several batches, `"mse"` and `"wmse"` add up each batch's own mean, so every
+batch counts the same and a point in a short batch counts for more than one in a long
+batch. `"nll"` counts every point by its `sigma`.
+
 ```{note}
 `"mse"` is in the square of the data's unit, so on concentrations near
 1e-6 mol/L it is of order 1e-12. The optimizer's stopping tolerance
@@ -394,8 +398,13 @@ split = aquakin.calibrate(
 )
 split.ic_named           # [{'Br-': ..., 'HOBr': ...}], summing to the total
 split.ic_fractions       # [{'Br-': 0.83, 'HOBr': 0.17}] (to two decimals)
-split.ic_fractions_std   # [{'Br-': 0.07, 'HOBr': 0.07}]
+split.ic_fractions_std   # [{'Br-': 0.06, 'HOBr': 0.06}]
 ```
+
+% invisible-code-block: python
+%     assert np.isclose(sum(split.ic_named[0].values()), total)
+%     assert [{k: round(float(v), 2) for k, v in d.items()} for d in split.ic_fractions + split.ic_fractions_std] == [
+%         {"Br-": 0.83, "HOBr": 0.17}, {"Br-": 0.06, "HOBr": 0.06}]
 
 The split is fitted through the log-ratios `log(c_j / c_0)` of the pools to the
 first listed one, which keep every pool positive and the sum exact; these are

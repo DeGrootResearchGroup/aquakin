@@ -11,7 +11,8 @@ import jax.numpy as jnp
 from aquakin.integrate._common import PlottableSolutionMixin
 from aquakin.integrate._solution import species_columns
 from aquakin.integrate.seam import _HasNamedSpecies
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, per_day
+from aquakin.plant.readings import reading
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -286,6 +287,10 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         which backs the :attr:`time_unit` property; ``None`` falls back to the
         model's unit. A declared field, as on :class:`PlantSolution`, since the
         series is frozen.
+    _flow_time_unit : str, optional
+        The time unit :attr:`Q` is per (the plant's clock), which :attr:`t` need
+        not be in: a solve may be asked for another. ``None`` when not known, and
+        then the exporters state no unit for the flow.
     """
 
     t: jnp.ndarray
@@ -295,9 +300,70 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
     org: jnp.ndarray | None = None
     T: jnp.ndarray | None = None
     _requested_time_unit: str | None = None
+    _flow_time_unit: str | None = None
 
     # C_named / C_named_many / final_named / .final come from _HasNamedSpecies
     # (shared with the reactor solutions), keyed off .C and .model.
+
+    def reading(self, name: str, *, params=None) -> jnp.ndarray:
+        """What the stream holds of ``name`` over time, in ``g/m3``.
+
+        It takes the stream in whatever units its model declares, so a stream of
+        a model in ``kg/m3`` or ``mol/L`` reads the same as one in ``g/m3``.
+
+        Parameters
+        ----------
+        name : str
+            ``"TSS"``, ``"COD"``, ``"BOD"`` (BOD₅ of a treated effluent),
+            ``"TKN"``, ``"NOx"``, ``"TN"`` or ``"TP"``.
+        params : array-like, optional
+            The model parameters its contents (``i_XB``) are read at; the
+            model's defaults if omitted.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_t,)``.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not a reading, or the model carries none of it.
+        ValueError
+            If the model does not determine it (a TSS or a BOD).
+
+        Examples
+        --------
+        >>> plant.stream(sol, "effluent").reading("TKN")  # doctest: +SKIP
+        """
+        return reading(self.C, self.model, name, params=params)
+
+    def load(self, name: str, *, params=None) -> jnp.ndarray:
+        """The mass of ``name`` the stream carries over time, in ``kg/d``.
+
+        Parameters
+        ----------
+        name, params
+            As for :meth:`reading`.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n_t,)``.
+
+        Raises
+        ------
+        KeyError, ValueError
+            As for :meth:`reading`; ``ValueError`` also when the time unit the
+            flow is per is not known (a series built without its plant).
+        """
+        if self._flow_time_unit is None:
+            raise ValueError(
+                f"the {name} load needs the time unit the stream's flow is per, which a series "
+                "from plant.stream(...) carries and this one does not; multiply its Q by "
+                "reading(...) instead"
+            )
+        return self.reading(name, params=params) * per_day(self.Q, self._flow_time_unit) * 1e-3
 
     def to_dataframe(self, *, units_in_columns: bool = False, units=None):
         """Return the stream trajectory as a pandas ``DataFrame``.
@@ -309,9 +375,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         Parameters
         ----------
         units_in_columns : bool, optional
-            If ``True``, append ``" [unit]"`` to each species column label;
-            otherwise columns are bare species names and per-species units are
-            stored in ``df.attrs["units"]``.
+            If ``True``, append ``" [unit]"`` to each column label, the flow's
+            included (``Q [m3/d]``); otherwise columns are bare names and their
+            units are stored in ``df.attrs["units"]``.
         units : str or dict[str, str], optional
             Units to tabulate the species in: one for every species, or
             ``{species: unit}`` for some of them (the rest stay in the model's
@@ -333,13 +399,15 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         columns, units = species_columns(self.model, self.C, units)
         if self.T is not None:
             columns, units = [("T", self.T), *columns], {"T": "K", **units}
+        columns = [("Q", self.Q), *columns]
+        if self._flow_time_unit:
+            units = {"Q": f"m3/{self._flow_time_unit}", **units}
         return build_dataframe(
             self.t,
             columns,
             index_name="t",
             units=units,
             units_in_columns=units_in_columns,
-            extra=[("Q", self.Q)],
             index_units={"t": self.time_unit},
         )
 
@@ -347,7 +415,9 @@ class StreamSeries(_HasNamedSpecies, PlottableSolutionMixin):
         """Write the stream trajectory to CSV (delegates to :meth:`to_dataframe`).
 
         :func:`~aquakin.plant.influent.read_influent_csv` reads the file back,
-        its temperature included, so the stream can feed another plant.
+        its temperature included, so the stream can feed another plant. The
+        flow is per the plant's time unit and the times are in the solve's, so
+        the header states both (``t [h]``, ``Q [m3/d]``).
 
         ``units_in_columns`` defaults to ``True`` so the written file is
         self-describing (a CSV cannot carry ``df.attrs``); ``units`` picks the

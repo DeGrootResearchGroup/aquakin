@@ -541,3 +541,49 @@ def test_a_saved_simulations_streams_are_in_its_time_unit(project, states):
         stream = saved.streams["effluent"]
     assert stream.time_unit == "h"
     np.testing.assert_allclose(np.asarray(stream.t), np.arange(7.0), rtol=1e-12)
+    # The flow stays per the plant's day, which an exported file must say.
+    assert stream.to_csv().startswith("t [h],Q [m3/d],")
+
+
+def _on_clock(project, clock, per_day):
+    """The evaluations of one steady plant written on ``clock``: an evaluate
+    study's, and the row of a one-scenario study's comparison table."""
+    m = aquakin.load_model("asm1")
+    p = Plant("tank", time_unit=clock)
+    aeration = Aeration(kla=KLA / per_day)
+    p.add_unit(CSTRUnit("tank", m, VOLUME, ["in"], conditions={"T": 293.15}, aeration=aeration))
+    feed = InfluentSeries.constant(m, Q=Q, SS=60.0, XS=100.0, SNH=30.0)  # per day, asm1's clock
+    p.add_influent("feed", feed, to="tank.in")
+    p.register_stream("effluent", "tank.out")
+    p.to_spec(project / "flowsheet.yaml")
+    limits = [{"stream": "effluent", "channel": "TN", "max": 20, "basis": "load"}]
+    run_study(_study(project, "steady", STEADY))
+    run_study(_study(project, "ev", {"kind": "evaluate", "simulation": "steady", "limits": limits}))
+    scenarios = {**STEADY, "kind": "scenarios", "scenarios": {"base": {}}, "limits": limits}
+    run_study(_study(project, "runs", scenarios))
+    results = project / "studies" / "runs" / "results"
+    return (
+        _evaluation(project / "studies" / "ev"),
+        read_table(results / "comparison.csv"),
+        yaml.safe_load((results / "scenarios.yaml").read_text())["units"],
+    )
+
+
+def test_loads_and_limits_in_studies_are_per_day_on_any_clock(tmp_path):
+    """On an hour clock the load was per hour, so a limit of 20 kg/d was met at a
+    load near 60, and the comparison table gave no unit beside the number."""
+    (day, row, units), (hour, hour_row, hour_units) = (
+        _on_clock(tmp_path / clock, clock, per_day) for clock, per_day in (("d", 1.0), ("h", 24.0))
+    )
+    # No nitrogen leaves an aerated tank but in its effluent; a steady solve stops
+    # within a few parts in a million of it.
+    fed = pytest.approx(30.0 * Q * 1e-3, rel=1e-5)
+    for ev, table, named in ((day, row, units), (hour, hour_row, hour_units)):
+        assert ev["effluent"]["TN"]["load"] == fed
+        assert ev["effluent"]["TN"]["load_unit"] == "kg_N/d"
+        assert not ev["compliant"]
+        (load,) = table["effluent.TN.load"]
+        assert float(load) == fed
+        assert named["effluent.TN.load"] == "kg_N/d"
+    assert not any("load limit is read per day" in n for n in day["notes"])
+    assert any("load limit is read per day" in n for n in hour["notes"])

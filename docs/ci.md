@@ -307,8 +307,17 @@ nor concentrating it in a few files makes the whole suite fast.
   sixth of the way in; jax 0.10.2 and 0.12.1 behave the same, and neither a
   persistent compilation cache nor the CPU `XLA_FLAGS` changes the count per
   solve. The per-module release (above) unmaps the pages too, so a process
-  holds at most its largest module's mappings (about 6000 for the largest
-  measured), however long it runs.
+  holds at most its largest module's mappings, however long it runs. That
+  bound is a module's own: measured 2026-12-26 over every slow module
+  (each worker releasing between modules, Linux), the largest held 43,000
+  (`test_unit_scale_invariance`, `test_model_swap_invariance`), and
+  `test_species_renaming_invariance`, which compiles a batch and a plant solve
+  per shipped model, reached the limit and aborted (#1867) until it released
+  after each solve test. A module that compiles many distinct plants releases
+  within itself the same way, and the suite now fails a module that ends
+  holding more than three quarters of the machine's `vm.max_map_count`
+  (counted before the release; `jit_maps.module_mapping_problem`), so it is
+  named long before a later compile aborts the whole process.
 
   Coverage goes to Codecov **once per run**: each fast shard keeps its
   `coverage.xml` as an artifact, and the **`fast-coverage`** job (after the
@@ -809,11 +818,14 @@ event and fails when a job outside its `RUN_IN_QUEUE` list would run there.
 A required check that skips on `merge_group` reports nothing, and the queue
 would wait for it forever.
 
-To turn it on (repository settings, owner only): in the branch protection rule
-for `main` (or a ruleset), enable **Require merge queue** with merge method
-**Squash**, keep the same required checks, and start with build concurrency 1 /
-group size 1. Each queued PR then reruns the fast gate on the combination, about
-30 minutes and the cost of one more fast-gate run per merge.
+It is on (repository settings, owner only: a ruleset for `main` with **Require
+merge queue**), with merge method **Squash**, the same required checks, **build
+concurrency 3**, **group size 1** and a **status check timeout of 120 minutes**.
+Up to three PRs are therefore tested at once, each on `main` plus the PRs ahead
+of it, and merged one at a time. A queue run is one more fast-gate run per merge,
+15 to 30 minutes when runners are free. The timeout allows for the wait: with 60
+jobs running at once, some waited up to 28 minutes for a runner (December 2026),
+and a PR that passes the timeout is removed from the queue.
 
 A green fast gate is the merge gate. The package requires Python 3.12 or later
 (`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX

@@ -6,6 +6,7 @@ paths:
   - "aquakin/integrate/calibration/saved.py"
   - "aquakin/integrate/calibration/response.py"
   - "aquakin/integrate/calibration/driver.py"
+  - "aquakin/integrate/profile.py"
   - "aquakin/integrate/discrimination.py"
   - "aquakin/study/form.py"
 ---
@@ -24,6 +25,15 @@ paths:
   `inf` for a given `sigma`). A profile's `delta=None` means "95 % for this fit"
   (`profile._threshold`, shared with the plant); scaling 1.92 by the variance alone
   covers 99 %, not 95 %.
+- **The inner fits of a profile hold the profiled quantity fixed, so they leave its
+  prior out**: `profile._grid_loss` adds it back (`_ProfiledPrior`), and everything
+  that compares grid points or finds the threshold reads that loss, never `fit.loss`
+  (#1908). The profiled quantity counts as fitted whether or not the caller lists it.
+  The extra fit of `_threshold` must carry the same prior at the same centre.
+- **A fitted quantity the data do not see uses up no degrees of freedom** (#2071): take
+  a profile's from `noise.profiled_dof`, never by counting. Finite
+  differences of a solve see a false effect of it (it changes the solver's steps), so
+  `_fd_residual_jacobian` takes which ones they are from the Hessian of exact gradients.
 - One output without priors counts fitted quantities; otherwise each output's share
   is `trace(H^-1 F_j)` from the residual Jacobian (finite differences under
   `method="fd"`, so no new AD through the solve). Counting `N - p` over several
@@ -37,7 +47,9 @@ paths:
 
 - `_fit_result` warns, and reports `converged=False`, when the data's gradient is exactly zero at the optimum and
   at the start (`nothing_responds`). It reads the gradient already computed for the
-  reported loss, so an ordinary fit pays nothing. **Three cases are left out on
-  purpose:** predictions that pass through the data, a NaN prediction, and a
-  profile's inner fit (`cfg.compiled_cache` is set). The prior's own gradient is
+  reported loss, so an ordinary fit pays nothing. **Four cases are left out on
+  purpose:** predictions that pass through the data, a NaN prediction, residuals
+  that cancel (a pool started at the mean of its data; an uneven weighting of the
+  predictions is differentiated to tell), and a profile's inner fit
+  (`cfg.compiled_cache` is set). The prior's own gradient is
   taken out first, so a new prior term goes in `_add_prior_term` here too.

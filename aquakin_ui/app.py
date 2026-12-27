@@ -94,12 +94,14 @@ class Editor:
         self._saved: str | None = None  # the document as last opened or saved
         self._show_when_done: set[str] = set()  # runs whose results open when they finish
         self._results: dict = {}  # the results on show
-        self._study_flowsheet: str | None = None  # the spec the study being edited follows
+        #: The study being edited: the spec it follows, and its file's digest when opened.
+        self._study_edited: tuple[str | None, str | None] = (None, None)
         self._form_revision = 0  # makes a reset of the unit form reach the page
         self._drawn_rows: list[dict] | None = None  # the unit form as last drawn
         self._drawn_plant_rows: list[dict] | None = None  # the plant settings as last drawn
         self._selection_revision = 0  # makes a kept selection reach the canvas
         self._history: list[tuple] = []  # document snapshots to undo to, oldest first
+        self._kept_edit: tuple | None = None  # the change of model whose kept names are listed
         self._after_unsaved = None  # what the unsaved-changes question goes on to do
         self._init_state(path)
         if path is not None:
@@ -187,11 +189,13 @@ class Editor:
         """Take back the last edit of the flowsheet (a removal, a wire, a move, Apply)."""
         if not self._history:
             return
+        models = self.doc.unit_models()
         self.doc.restore(self._history.pop())
         self.state.can_undo = bool(self._history)
         if self.state.selected not in self.doc.units:
             self.state.selected = None
         self.publish()
+        model_panel.say_models_undone(self, models)
 
     # -- canvas events (finished edits only) --------------------------------
 
@@ -230,13 +234,13 @@ class Editor:
             settings["model"] = "adm1" if kind == "digester" else self.doc.default_model()
             info = self.model_info(settings["model"])
             if "conditions" in names and info:
-                defaults = {c["name"]: c["default"] for c in info["conditions"]}
-                settings["conditions"] = {k: v for k, v in defaults.items() if v is not None}
+                settings["conditions"] = forms.default_conditions(info)
             if info:
                 for s in self.catalog.settings(kind):
                     suggested = forms.suggest_species(s, None, info["species"])
                     if suggested is not None:
                         settings[s["name"]] = suggested
+                settings |= forms.settler_factors(settings, self.catalog.settings(kind), info)
         self._remember()
         uid = self.doc.add(kind, d["position"], settings)
         self.state.selected = uid
@@ -503,6 +507,7 @@ class Editor:
     # -- aquakin's checks (checks.py) --------------------------------------
 
     model_info = checks.model_info
+    forget_checks = checks.forget_checks
     _unit_check = checks._unit_check
     _ask_unit = checks._ask_unit
     _check_unit = checks._check_unit
