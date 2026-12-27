@@ -117,8 +117,8 @@ print(bsm2_eval)
 
 `do_control=True` closes the dissolved-oxygen (DO) loop: a PI controller
 senses the DO in reactor 4 and sets the aeration of reactors 3 to 5. The
-benchmark's dynamic load files are read with `load_bsm2_influent(profile,
-asm1_bsm2)`, with `profile` one of `"dry"`, `"rain"` or `"storm"`.
+dynamic loads of `load_bsm2_influent(profile, asm1_bsm2)` (`"dry"`, `"rain"`, `"storm"`)
+are synthesized to resemble the benchmark's; use the IWA file to compare with published figures.
 
 ### The secondary clarifier and the benchmark
 
