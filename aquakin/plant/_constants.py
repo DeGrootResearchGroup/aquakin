@@ -198,6 +198,33 @@ def lumped_tss_settler_factors(model: CompiledModel, params=None) -> dict[str, f
     return {sp: w * tss_factor for sp, w in weights.items()}
 
 
+def settler_tss_factors(model: CompiledModel) -> tuple[dict[str, float], bool]:
+    """The TSS factor of each particulate of ``model`` for a layered settler.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the settler carries.
+
+    Returns
+    -------
+    tuple of (dict of str to float, bool)
+        A factor per particulate, in model order (0 for the model's TSS state
+        and for one that is no solid of its own, such as ``XND``), and whether
+        they are per model unit
+        (:class:`~aquakin.plant.takacs.TakacsClarifier`'s
+        ``tss_factors_per_model_unit``).
+
+    Raises
+    ------
+    ValueError
+        As :func:`tss_weights`.
+    """
+    lumped = lumped_tss_state(model) is not None
+    weights = lumped_tss_settler_factors(model) if lumped else tss_weights(model)
+    return {sp: weights.get(sp, 0.0) for sp in particulate_species(model)}, lumped
+
+
 def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict[str, float]:
     """A composition with its TSS state set from its particulates.
 
