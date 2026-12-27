@@ -1064,7 +1064,7 @@ class Plant:
         keep working unchanged; one on the wrong temperature scale is refused.
         """
         self._build_parameter_layout()
-        params = jnp.asarray(params)
+        params = jnp.asarray(params, dtype=float)
         total = self._parameter_layout.total_size
         kinetic = self._parameter_layout.kinetic_size
         if params.shape == (kinetic,) and total > kinetic:
