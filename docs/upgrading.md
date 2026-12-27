@@ -104,6 +104,7 @@ stopped working. BSM1, the other models and fits have their own sections below.
 | The TSS of a plant on ASM2d or ASM3 | It counts every solid, where it was about 3.6 times too low: 4300 g/m³ and not 1185 at `asm2d`'s default concentrations. Sludge production, sludge age and EQI move with it. |
 | An influent CSV file whose header names its columns in another order than BSM1's | It is read by the names. 0.6.0 took the columns in BSM1's order, so a flow could be read as a concentration. |
 | `plant.solve(..., params=...)`, then `plant.stream` or `plant.evaluate` without `params` | They use the parameters of the solve. Before, they used the plant's defaults: a wastage flow solved at 30 was reported as 10. |
+| `plant.run_to_steady_state()` | It runs until every state is steady. It used to stop early, while slow states still moved: BSM1 stopped at day 36 and now stops at day 105. `criterion="norm"` gives the earlier test. |
 | A short pulse in a feed after a quiet time | The solve no longer steps over it. A 10-minute pulse at day 20 left no trace in the tank before. |
 | An operating cost from `plant.evaluate` | It counts the carbon you dose and credits the digester's methane. One dosed plant went from 14.4 to 414.4 a day. |
 | An SBR's aeration or mixing energy | It is counted. `plant.evaluate` left it out. |
