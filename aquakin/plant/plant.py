@@ -49,7 +49,6 @@ from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.compiled import CompiledPlant, compile_plant
 from aquakin.plant.derived import unit_snapshot
-from aquakin.plant.engine import _TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.errors import (
     UnitsError,
     UnknownUnitError,
@@ -97,6 +96,9 @@ from aquakin.plant.solve_cache import (
 from aquakin.plant.solved_plant import solved_copy
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream
+from aquakin.plant.temperature import (
+    TEMPERATURE_KEY as _TEMPERATURE_KEY,  # noqa: F401 - re-exported
+)
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
