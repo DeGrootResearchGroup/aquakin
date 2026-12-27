@@ -184,6 +184,10 @@ def test_input_validation():
         aquakin.fisher_information_from_fn(_decay, theta, sigma=np.ones(3))
     with pytest.raises(ValueError, match="positive"):
         aquakin.fisher_information_from_fn(_decay, theta, sigma=0.0)
+    one_bad = np.ones(np.shape(_decay(theta)))
+    one_bad[0] = -1.0
+    with pytest.raises(ValueError, match="positive"):
+        aquakin.fisher_information_from_fn(_decay, theta, sigma=one_bad)
     with pytest.raises(ValueError, match="transforms"):
         aquakin.fisher_information_from_fn(_decay, theta, transforms=["none"])
     with pytest.raises(KeyError, match="Unknown transform name"):

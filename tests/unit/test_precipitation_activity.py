@@ -126,6 +126,31 @@ def test_equilibrium_projection_sits_on_the_activity_consistent_solubility(net):
     assert np.log10(a["Ca"] * a["CO3"]) + 8.48 == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.parametrize("pH", [2.0, 6.5, 8.0, 11.0, 14.5])
+def test_each_free_ion_fraction_follows_from_mass_action(pH):
+    """Each acid's forms are built up from the fully protonated one, a
+    dissociation at a time (``[A] = K [HA] / [H+]``); the share of each ion in
+    their sum is its fraction, on both sides of every pKa."""
+    K = {k: float(v) for k, v in equilibrium_constants(298.15).items()}
+    h = 10.0**-pH
+    systems = {
+        ("co3_1", "co3_2"): (None, "bicarbonate", "carbonate"),
+        ("po4_1", "po4_2", "po4_3"): (None, "dihydrogen_phosphate", "hydrogen_phosphate", "phosphate"),
+        ("s_1", "s_2"): (None, None, "sulfide"),
+        ("nh",): ("ammonia", None),
+    }
+    checked = set()
+    for constants, ions in systems.items():
+        forms = [1.0]
+        for name in constants:
+            forms.append(forms[-1] * K[name] / h)
+        for ion, form in zip(ions, forms, strict=True):
+            if ion is not None:
+                assert float(_FRACTIONS[ion](h, K)) == pytest.approx(form / sum(forms), rel=1e-12, abs=0), ion
+                checked.add(ion)
+    assert checked == set(_FRACTIONS)
+
+
 @pytest.mark.parametrize("fraction", sorted(_FRACTIONS))
 def test_activity_per_total_without_an_activity_model_is_the_plain_fraction(fraction):
     """With ``model == "none"`` every gamma is 1: the activity per total is the

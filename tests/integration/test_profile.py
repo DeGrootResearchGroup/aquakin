@@ -289,13 +289,13 @@ def test_interp_ci_is_exact_for_a_quadratic_profile_on_a_coarse_grid(centre):
 
 
 def test_interp_ci_beside_a_failed_point_interpolates_what_it_can():
-    """Next to a failed inner fit (NaN) the crossing takes its third point from
-    beyond the bracket; with none there, it is the straight line between the
-    bracket's points; and a minimum next to a NaN is measured from the grid."""
+    """Next to a failed inner fit (NaN) a crossing further out is still exact; with
+    no third point for a parabola it is the straight line between the bracket's
+    points; and a minimum next to a NaN is measured from the grid."""
     from aquakin.integrate.profile import _interp_ci
 
     grid = np.arange(0.0, 5.0)
-    # Upper side: the bracket (2, 3) takes 4 as its third point, since 1 failed.
+    # Upper side: the crossing lies between 3 and 4, and 2 is the third point.
     with pytest.warns(UserWarning, match="lower confidence bound is indeterminate"):
         lo, hi = _interp_ci(grid, np.array([np.nan, np.nan, 0.0, 1.0, 4.0]), delta=1.92)
     assert lo is None
@@ -304,6 +304,60 @@ def test_interp_ci_beside_a_failed_point_interpolates_what_it_can():
     with pytest.warns(UserWarning, match="upper confidence bound is indeterminate"):
         lo, hi = _interp_ci(grid[:3], np.array([4.0, 0.0, np.nan]), delta=1.92)
     assert lo == pytest.approx(1.0 - 1.92 / 4.0, rel=1e-12) and hi is None
+
+
+@pytest.mark.parametrize("centre", [0.09, 0.11, 0.14])
+def test_interp_ci_is_exact_on_an_uneven_grid_away_from_zero(centre):
+    """The profile of a rate near 0.1 with a standard deviation of 0.02, on a grid
+    in ratios: the interval is ``centre -/+ 0.02 sqrt(2 x 1.92)``, whatever the
+    spacing and the curvature."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = 0.03 * 1.3 ** np.arange(9)
+    loss = 0.5 * ((grid - centre) / 0.02) ** 2
+    lo, hi = _interp_ci(grid, loss - loss.min(), delta=1.92)
+    half = 0.02 * np.sqrt(2 * 1.92)
+    np.testing.assert_allclose([lo, hi], [centre - half, centre + half], rtol=1e-9)
+
+
+def test_interp_ci_draws_its_straight_line_at_the_grids_scale():
+    """Where only the bracket's two points are finite, a rise of 4 between 0.25 and
+    0.2 reaches 1.92 at ``0.25 - 0.05 x 1.92 / 4``."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.array([0.2, 0.25, 0.4])
+    with pytest.warns(UserWarning, match="upper confidence bound is indeterminate"):
+        lo, _hi = _interp_ci(grid, np.array([4.0, 0.0, np.nan]), delta=1.92)
+    assert lo == pytest.approx(0.25 - 0.05 * 1.92 / 4.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_interp_ci_takes_its_third_point_beyond_the_bracket_beside_a_failed_fit(flip):
+    """The crossing lies in the step next to the minimum, on whose other side the
+    fit failed: the third point is the one beyond the bracket, and the bound of
+    ``4 (x - 1)^2`` is exact at ``1 + sqrt(1.92) / 2`` (mirrored: ``4 - x``)."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.arange(0.0, 5.0)
+    delta_loss = np.array([np.nan, 0.0, 4.0, 16.0, 36.0])
+    with pytest.warns(UserWarning, match="confidence bound is indeterminate"):
+        lo, hi = _interp_ci(grid, delta_loss[::-1] if flip else delta_loss, delta=1.92)
+    bound = 1.0 + np.sqrt(1.92) / 2.0
+    assert (lo, hi) == ((pytest.approx(4.0 - bound, rel=1e-12), None) if flip else (None, pytest.approx(bound, rel=1e-12)))
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_interp_ci_measures_from_a_minimum_at_the_edge_of_the_grid(flip):
+    """The profile ``(x + 0.5)^2`` still falls at the edge, 0, so the rise is
+    measured from its value there: 0.25 + 1.92 is reached at
+    ``sqrt(2.17) - 0.5`` (mirrored: ``4 - x``), and the other side is open."""
+    from aquakin.integrate.profile import _interp_ci
+
+    grid = np.arange(0.0, 5.0)
+    delta_loss = (grid + 0.5) ** 2 - 0.25
+    lo, hi = _interp_ci(grid, delta_loss[::-1] if flip else delta_loss, delta=1.92)
+    bound = np.sqrt(2.17) - 0.5
+    assert (lo, hi) == ((pytest.approx(4.0 - bound, rel=1e-12), None) if flip else (None, pytest.approx(bound, rel=1e-12)))
 
 
 def test_interp_ci_measures_from_the_grid_when_the_vertex_is_a_threshold_below():

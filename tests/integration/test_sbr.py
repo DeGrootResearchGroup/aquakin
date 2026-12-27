@@ -837,6 +837,62 @@ def test_interface_settling_grows_settles_mixes_and_holds(asm1):
     assert float(dc_hold[0]) == pytest.approx(0.0, abs=0)
 
 
+def test_the_interface_descends_at_the_settling_velocity(asm1):
+    """600 m3 over 200 m2 is 3 m deep, so an interface falling at 30 m/d
+    clarifies a tenth of the tank per 0.01 d: at a quarter clarified the zone
+    grows by 10 (1 - 0.25) = 7.5 /d and its ratio falls as fast. Stirred at
+    40 /d, both relax to the mixed tank; left quiet, nothing moves."""
+    settling = InterfaceSettling(v_settle=30.0, area=200.0, remix_rate=40.0)
+    settling.bind(asm1, ["XB_H"])
+    np.testing.assert_array_equal(settling.initial_extra_state(), [0.0, 1.0])
+    rate = lambda settle, mix: np.asarray(
+        settling.extra_rhs(None, jnp.asarray(600.0), jnp.asarray([0.25, 0.8]), settle, mix)
+    )
+    np.testing.assert_allclose(rate(1.0, 0.0), [7.5, -7.5], rtol=1e-12)
+    np.testing.assert_allclose(rate(0.0, 1.0), [-10.0, 8.0], rtol=1e-12)
+    np.testing.assert_array_equal(rate(0.0, 0.0), [0.0, 0.0])
+
+
+def test_each_layer_empties_into_the_next_at_the_settling_velocity(asm1):
+    """Four layers of a tank 3 m deep are 0.75 m each, so solids falling at
+    30 m/d leave a layer at 40 /d of what it holds, and the bottom one keeps
+    what it gets. Stirred at 40 /d, each layer goes to the mean of 1. The
+    decant takes the top layer's solids and the waste the bottom one's; the
+    solubles leave at the bulk concentration."""
+    settling = LayeredSettling(n_layers=4, v_settle=30.0, area=200.0, remix_rate=40.0)
+    settling.bind(asm1, ["XB_H"])
+    r = jnp.asarray([0.4, 0.8, 1.2, 1.6])
+    V = jnp.asarray(600.0)
+    rate = lambda settle, mix: np.asarray(settling.extra_rhs(None, V, r, settle, mix))
+    np.testing.assert_allclose(rate(1.0, 0.0), [-16.0, -16.0, -16.0, 48.0], rtol=1e-12)
+    np.testing.assert_allclose(rate(0.0, 1.0), [24.0, 8.0, -8.0, -24.0], rtol=1e-12)
+    np.testing.assert_array_equal(rate(0.0, 0.0), np.zeros(4))
+    for multiplier, solids in ((settling.decant_multiplier, 0.4), (settling.waste_multiplier, 1.6)):
+        expected = np.ones(asm1.n_species)
+        expected[asm1.species_index["XB_H"]] = solids
+        np.testing.assert_allclose(multiplier(None, V, r), expected, rtol=1e-12)
+
+
+def test_the_draws_move_the_layers_solids_as_their_mass_balance_says(asm1):
+    """A decant of 60 m3/d and a waste of 20 off a 600 m3 tank of four equal
+    layers. Each layer's solids change by what crosses its faces, which the
+    decant lifts past them and the waste draws down; a layer's ratio to the
+    bulk is then its share of what is left."""
+    settling = LayeredSettling(n_layers=4, v_settle=30.0, area=200.0)
+    settling.bind(asm1, ["XB_H"])
+    r, V, decant, waste = np.array([0.4, 0.8, 1.2, 1.6]), 600.0, 60.0, 20.0
+    # Upward flow through each face relative to the shrinking layers, top to
+    # bottom: +60 (the decant), 40, 20, 0, -20 (the waste).
+    up = np.array([60.0, 40.0, 20.0, 0.0, -20.0])
+    carried = up * np.array([r[0], r[1], r[2], r[3], r[3]])  # by the layer it comes from
+    mass, change = V / 4.0 * r, carried[1:] - carried[:-1]
+    total, lost = mass.sum(), change.sum()
+    assert lost == pytest.approx(-60.0 * 0.4 - 20.0 * 1.6, rel=1e-12)
+    expected = 4.0 * change / total - 4.0 * mass * lost / total**2
+    got = settling.draw_rhs(None, jnp.asarray(V), jnp.asarray(r), jnp.asarray(decant), jnp.asarray(waste))
+    np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-15)
+
+
 def test_layered_settling_average_ratio_conserved(asm1):
     """Settling redistributes the particulate profile downward but conserves its
     cross-layer average (mass moves between layers, none leaves the profile)."""

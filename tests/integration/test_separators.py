@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from aquakin.plant._constants import ASM1_TSS_FACTOR, ASM1_TSS_SPECIES
+from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.separators import IdealThickener
 from aquakin.plant.streams import Stream
 
@@ -69,6 +70,25 @@ def test_flow_and_solids_mass_balance(asm1):
     i_xi = asm1.species_index["XI"]
     frac_under = float(under.Q * under.C[i_xi]) / float(Q * s_in.C[i_xi])
     assert frac_under == pytest.approx(0.98, rel=1e-6)
+
+
+def test_a_separator_passes_the_feeds_temperature_and_splits_all_of_its_flow(asm1):
+    """Both outlets of the thickener and of the ideal clarifier leave at the
+    feed's temperature, and the flows each states to the recycle solve add up
+    to the feed: 2 % and 98 % for the thickener, the setpoint and the rest for
+    the clarifier."""
+    feed = Stream(Q=jnp.asarray(300.0), C=asm1.default_concentrations(), model=asm1,
+                  scalars={"T": jnp.asarray(284.0)})
+    cases = [
+        (IdealThickener(name="thk", model=asm1, target_tss_percent=7.0), (6.0, 294.0)),
+        (IdealClarifier(name="clar", model=asm1, underflow_Q=100.0), (100.0, 200.0)),
+    ]
+    for unit, (under, over) in cases:
+        out = unit.compute_outputs(jnp.asarray(0.0), jnp.zeros((0,)), {"inlet": feed}, None)
+        assert [float(out[p].scalars["T"]) for p in ("underflow", "overflow")] == [284.0, 284.0]
+        flows = unit.flow_outputs({"inlet": feed.Q}, None)
+        assert float(flows["underflow"]) == pytest.approx(under, rel=1e-12)
+        assert float(flows["overflow"]) == pytest.approx(over, rel=1e-12)
 
 
 def test_overconcentrated_feed_all_to_underflow(asm1):
