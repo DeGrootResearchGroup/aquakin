@@ -81,6 +81,7 @@ from aquakin.plant.solids_check import solids_notes
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
+from aquakin.utils.unit_convert import per_cubic_metre
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
@@ -183,7 +184,7 @@ class Limit:
         channel must stay under). TSS and a species are in the model's own unit;
         COD, BOD, TKN, NOx, TN and TP are in ``g/m³`` whatever the model's. A
         load is per day whatever the plant's clock: in kg for a channel in
-        ``g/m³``, otherwise in the channel's own mass unit.
+        ``g/m³`` or per litre, otherwise in the channel's own mass unit.
         :attr:`LimitResult.unit` says which.
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
@@ -962,10 +963,12 @@ def _mean_of(channel: str, t, Q, values) -> float:
 
 def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
     """The scale from ``Q·C``, with ``Q`` per the plant's ``clock``, to a load per
-    day, and the load's unit: a concentration in ``g…/m³`` gives ``kg…/d``;
-    anything else is left unscaled."""
+    day, and the load's unit: a concentration in ``g…/m³``, or per another volume
+    such as ``mg/L``, gives ``kg…/d``; one that is no concentration is left
+    unscaled, without a unit."""
+    factor, unit = per_cubic_metre(unit)
     if unit.endswith("/m³"):
-        a_day = native_units_per_day(clock)
+        a_day = factor * native_units_per_day(clock)
         per = "/d" if clock else ""
         if unit.startswith("g"):
             return 1e-3 * a_day, f"kg{unit.removesuffix('/m³')[1:]}{per}"
