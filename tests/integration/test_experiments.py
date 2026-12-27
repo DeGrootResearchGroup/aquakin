@@ -9,6 +9,7 @@ to confirm the end-to-end path.
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 import aquakin
 
@@ -228,6 +229,99 @@ def test_optimize_design_multistart_runs():
     )
     assert res.n_starts == 4
     assert np.allclose(res.x, [1.0, -1.0], atol=1e-2)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-7, 1e6])
+@pytest.mark.parametrize("dose_unit", [1.0, 1e-6, 1e4])
+def test_optimize_design_does_not_depend_on_the_units(unit, dose_unit):
+    """``min (d - 3)^2 + 0.1 + (e - 1)^2`` for ``d e <= 2`` with ``d``, the objective and
+    the limit each stated in other units: one design. (#2081: an objective of
+    1e-7 came back at the start, reported as a success.)"""
+
+    def excess(x):
+        return (x[0] / dose_unit - 3.0) ** 2 + 0.1 + (x[1] - 1.0) ** 2
+
+    res = aquakin.optimize_design(
+        lambda x: unit * excess(x),
+        bounds=[(0.0, 5.0 * dose_unit), (0.0, 5.0)],
+        constraints=[
+            aquakin.Constraint(fn=lambda x: unit * x[0] / dose_unit * x[1], upper=2.0 * unit)
+        ],
+    )
+    d = np.linspace(2.0, 3.0, 200001)  # on the limit, e = 2 / d
+    best = d[np.argmin((d - 3.0) ** 2 + (2.0 / d - 1.0) ** 2)]
+    assert res.success and res.feasible
+    np.testing.assert_allclose(res.x / [dose_unit, 1.0], [best, 2.0 / best], rtol=1e-3)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-7])
+def test_optimize_design_judges_a_limit_by_its_own_size(unit):
+    """The least the concentration can be is twice its limit, in any unit; a
+    hundredth of a percent over is met."""
+    kw = dict(bounds=[(2.0, 5.0)])
+    limit = aquakin.Constraint(fn=lambda x: unit * x[0], upper=unit)
+    assert not aquakin.optimize_design(lambda x: x[0], constraints=[limit], **kw).feasible
+    close = aquakin.Constraint(fn=lambda x: unit * x[0], upper=unit * 2.0 / (1.0 + 5e-5))
+    assert aquakin.optimize_design(lambda x: x[0], constraints=[close], **kw).feasible
+
+
+def test_optimize_design_with_a_limit_of_zero_and_a_flat_start():
+    """A limit of 0 has no size of its own: it is judged by how much the
+    constraint changes across the box. The objective is flat at the start, the
+    box centre, where its slope gives no size."""
+    res = aquakin.optimize_design(
+        lambda x: 1e-7 * (x[0] - 1.0) ** 2,
+        bounds=[(0.0, 2.0)],
+        constraints=[aquakin.Constraint(fn=lambda x: 1e-7 * (x[0] - 1.5), lower=0.0)],
+    )
+    assert res.feasible and res.x[0] == pytest.approx(1.5, abs=1e-3)
+    unmet = aquakin.Constraint(fn=lambda x: 1e-7 * (x[0] - 3.0), lower=0.0)
+    assert not aquakin.optimize_design(lambda x: x[0], [(0.0, 2.0)], constraints=[unmet]).feasible
+
+
+@pytest.mark.parametrize("n_starts", [1, 8])
+@pytest.mark.parametrize("unit", [1.0, 1e-9])
+def test_optimize_design_beyond_a_steep_wall(unit, n_starts):
+    """The objective's slope at a start on the exponential wall says nothing about
+    the flat part the minimum lies in: the search must not stop at a tolerance
+    relative to it. The minimum solves ``60 exp(60 (x - 0.5)) = 0.6 - 2 x``, y = 0.7."""
+
+    def walled(x):
+        return unit * (jnp.exp(60.0 * (x[0] - 0.5)) + (x[0] - 0.3) ** 2 + (x[1] - 0.7) ** 2)
+
+    x = brentq(lambda x: 60.0 * np.exp(60.0 * (x - 0.5)) - (0.6 - 2.0 * x), 0.0, 0.5, xtol=1e-14)
+    best = unit * (np.exp(60.0 * (x - 0.5)) + (x - 0.3) ** 2)
+    res = aquakin.optimize_design(walled, [(0.0, 1.0), (0.0, 1.0)], n_starts=n_starts)
+    assert res.success
+    assert res.objective == pytest.approx(best, rel=1e-3)
+    np.testing.assert_allclose(res.x, [x, 0.7], atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "bounds, x0", [((0.0, np.inf), 1.0), ((-np.inf, np.inf), 0.0), ((0.0, 1e30), 1.0)]
+)
+def test_optimize_design_without_a_real_bound(bounds, x0):
+    """A side left open, or as good as open, has no width to scale by."""
+    res = aquakin.optimize_design(lambda x: (x[0] - 3.0) ** 2, [bounds], x0=[x0])
+    assert res.success and res.x[0] == pytest.approx(3.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("n_starts", [1, 16])
+def test_optimize_design_does_not_call_an_impossible_limit_of_zero_met(n_starts):
+    """``exp(30 x) + 0.5 <= 0`` never holds, however steep the function is where a
+    search starts."""
+    limit = aquakin.Constraint(fn=lambda x: jnp.exp(30.0 * x[0]) + 0.5, upper=0.0)
+    res = aquakin.optimize_design(
+        lambda x: x[0], [(0.0, 1.0)], constraints=[limit], n_starts=n_starts
+    )
+    assert not res.feasible and not res.success
+
+
+def test_optimize_design_says_when_it_ran_out_of_restarts(monkeypatch):
+    """From the top of a long wall every restart gains a little more."""
+    monkeypatch.setattr("aquakin.integrate.design._MAX_RESTARTS", 2)
+    res = aquakin.optimize_design(lambda x: jnp.exp(200.0 * x[0]), [(-1.0, 1.0)], x0=[1.0])
+    assert not res.success and "Still improving after 2 restarts" in res.message
 
 
 def test_constraint_needs_a_bound():
