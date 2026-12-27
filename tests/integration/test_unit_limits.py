@@ -7,6 +7,7 @@ does not limit is limited nowhere, and a negative area or viscosity gave a resul
 
 import dataclasses
 import re
+import warnings
 
 import jax.numpy as jnp
 import numpy as np
@@ -202,14 +203,23 @@ def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model):
     assert a + b > 1.0
 
 
-def test_a_bound_wider_than_the_unit_can_run_at_is_narrowed_to_it(simple_model):
-    """(0, 1000) is how a positive volume is written, and its 0 is not refused."""
+@pytest.mark.parametrize("high", [1000.0, np.inf])
+def test_a_bound_wider_than_the_unit_can_run_at_is_narrowed_to_it(simple_model, high):
+    """(0, 1000) is how a positive volume is written: its 0 is neither refused nor
+    warned of. A range with a part the unit cannot run at is narrowed with a warning."""
     plant = CASES["cstr_size"].build(simple_model)
-    held = _hold_to_unit_limits(
-        plant, _PlantParamNamespace(plant), ["tank.volume"], ({"tank.volume": (0.0, 1000.0)}, True),
-        np.asarray(plant.default_parameters()))
-    low, high = held["tank.volume"]
-    assert 0.0 < low < 1e-3 and high == 1000.0
+
+    def held(low):
+        return _hold_to_unit_limits(
+            plant, _PlantParamNamespace(plant), ["tank.volume"], ({"tank.volume": (low, high)}, True),
+            np.asarray(plant.default_parameters()))["tank.volume"]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        low, most = held(0.0)
+    assert 0.0 < low < 1e-3 and most == (1000.0 if high == 1000.0 else None)
+    with pytest.warns(RuntimeWarning, match=r"bounds \(-5\.0, .*'tank\.volume' are wider than its unit"):
+        assert held(-5.0) == (low, most)
     with pytest.raises(ValueError, match=r"bounds \(-5\.0, -1\.0\) of 'tank\.volume' hold no value"):
         _hold_to_unit_limits(
             plant, _PlantParamNamespace(plant), ["tank.volume"], ({"tank.volume": (-5.0, -1.0)}, True),
