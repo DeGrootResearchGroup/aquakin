@@ -212,8 +212,9 @@ minutes of aeration, so hourly saves can give several times too much, and a note
 when the figure rests on the spacing of the saved times: solve with
 `plant.solve(..., balance=True)`, which integrates it on the solver's own steps, or save
 more often. A solution rebuilt from a study's files does not hold that integral, so there
-only more saves help. Saves at the same hour of every day miss the daily cycle, and no
-note can tell. N₂O that leaves dissolved in the effluent is not counted. On an N₂O model this figure can outweigh the energy's many times
+only more saves help. No note can tell when the saves miss the change altogether: use
+`balance=True` where a law or a timer switches the air on and off, and do not save at
+the same hour of every day. N₂O that leaves dissolved in the effluent is not counted. On an N₂O model this figure can outweigh the energy's many times
 over, and at the shipped constants it is uncalibrated for a mainstream plant:
 [fit them to the plant's own data](model_catalog.md) before using it, and compare
 the emission with the influent nitrogen: measured plants report 0.01 to more than
