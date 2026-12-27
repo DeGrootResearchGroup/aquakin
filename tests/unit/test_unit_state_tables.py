@@ -5,9 +5,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from aquakin.plant import Aeration, CSTRUnit, PIController, Plant, Sensor
 from aquakin.plant.plant import PlantSolution
 from aquakin.plant.unit_group import UnitGroup
-from aquakin.plant.units import unit_model
 from tests.one_unit_plants import catalogue_kinds, one_unit_plant
 
 #: The kinds whose state is something other than their species' concentrations.
@@ -29,11 +29,11 @@ def test_every_column_is_the_state_it_is_headed_with(kind):
     plant, sol = _solution(kind)
     named = plant.named_state(sol.final_state)
     for name, unit in plant.units.items():
-        if unit_model(unit) is None:
-            continue  # generic columns: test_dataframe.py
         if unit.state_size == 0:
-            with pytest.raises(KeyError, match=f"'{name}' holds no state"):
+            with pytest.raises(KeyError, match=f"'{name}' holds no state") as raised:
                 sol.to_dataframe(name)
+            for port in unit.output_ports[:1]:  # the stream the message sends the reader to
+                assert f"plant.stream(sol, '{name}.{port}')" in str(raised.value)
             continue
         df = sol.to_dataframe(name)
         assert len(df.columns)
@@ -46,7 +46,7 @@ def test_the_kinds_whose_state_is_not_concentrations():
     found = set()
     for kind in catalogue_kinds():
         one = one_unit_plant(kind, sinks=False)
-        if isinstance(one.unit, UnitGroup) or unit_model(one.unit) is None:
+        if isinstance(one.unit, UnitGroup):
             continue
         if one.unit.state_size and not one.plant._is_concentration_unit(one.unit):
             found.add(kind)
@@ -86,3 +86,20 @@ def test_species_units_are_refused_where_no_column_is_a_species(kind):
     _, sol = _solution(kind)
     with pytest.raises(ValueError, match="holds no species concentrations"):
         sol.to_dataframe("u", units="mg/L")
+
+
+def test_a_controller_without_a_model_is_tabulated_by_its_state_s_name(asm1):
+    """One that controls a sensor's reading has no model of its own."""
+    plant = Plant("loop", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}, aeration=Aeration(kla_signal="kla")))
+    plant.add_unit(Sensor("probe", model=asm1, measured="SO", signal_name="so", tau=0.01))
+    plant.add_unit(PIController(
+        "pi", None, None, setpoint=2.0, Kp=25.0, Ti=0.002, Tt=0.001, offset=120.0,
+        out_min=0.0, out_max=360.0, signal_name="kla", measured_signal="so"))
+    plant.add_influent("feed", asm1.influent({"SS": 60.0}, Q=100.0), to="tank.in")
+    plant.connect("tank", "probe")
+    size = plant.initial_state().size
+    state = jnp.arange(1.0, 2.0 * size + 1.0).reshape(2, size)
+    df = PlantSolution(t=jnp.array([0.0, 1.0]), state=state, plant=plant).to_dataframe("pi")
+    assert list(df.columns) == ["integral"]
+    assert df["integral"].iloc[-1] == plant.named_state(state[-1])["pi"]["integral"]
