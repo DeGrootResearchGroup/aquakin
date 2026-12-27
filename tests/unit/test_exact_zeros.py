@@ -116,3 +116,16 @@ def test_the_banded_solver_keeps_them_itself():
     x = np.asarray(lx.linear_solve(operator, jnp.asarray(b), BlockTridiagonalLU(block=2)).value)
     np.testing.assert_array_equal(x[absent], 0.0)
     np.testing.assert_allclose(x, np.linalg.solve(M, b), rtol=0, atol=1e-9)
+
+
+def test_the_conjugate_system_keeps_them_too():
+    """``x1`` couples to nothing and has no source, so it is 0 in the conjugate system
+    as well; the other unknown is ``b / conj(m)``. A matrix solved for a derivative
+    is asked for its full rank through the wrapper."""
+    M = jnp.array([[2.0 + 1.0j, 3.0], [0.0, 1e-3j]])
+    solver = ExactZeros()
+    state, options = solver.conj(solver.init(lx.MatrixLinearOperator(M), {}), {})
+    x, _, _ = solver.compute(state, jnp.array([1.0 + 0.0j, 0.0]), options)
+    np.testing.assert_allclose(x, [1.0 / (2.0 - 1.0j), 0.0], rtol=1e-14)
+    assert x[1] == 0.0
+    assert solver.assume_full_rank() == lx.LU().assume_full_rank()
