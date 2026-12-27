@@ -138,3 +138,16 @@ def test_the_benchmark_plants_do_not_warn(build):
         warnings.simplefilter("always")
         plant.initial_state()
     assert _said(record) == [] and unlocated_switches(plant) == []
+
+
+def test_the_check_of_the_coloured_jacobian_looks_inside_a_repeating_pulse(simple_model):
+    """The pattern is compared with the dense Jacobian where the inputs are the ones
+    that come later: here inside a pulse of 0.2 of every 2, and between two."""
+    from aquakin.plant.colored import _times_inputs_change
+
+    plant = _plant(simple_model, Q="30 + step(0.2 - mod(t - 1, 2))", A=1.0, dose=10.0, law="1")
+    plant.initial_state()
+    for start in (0.0, 7.5):
+        inside = _times_inputs_change(plant, plant.default_parameters(), start)
+        on = [(t - 1.0) % 2.0 < 0.2 for t in inside]
+        assert any(on) and not all(on) and min(inside) > start
