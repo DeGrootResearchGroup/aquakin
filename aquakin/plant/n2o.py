@@ -16,7 +16,7 @@ from aquakin.plant.balance import oxygen_transfer_history
 from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.ghg import stripped_n2o
 from aquakin.plant.metrics import time_average
-from aquakin.plant.phase_switches import split_if_resolved, switches_in
+from aquakin.plant.phase_switches import SWITCH_OFFSET, split_if_resolved, switches_in
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 
@@ -220,18 +220,23 @@ def _rests_on_spacing(plant, solution, rate) -> float:
 
     How much the trapezoid integral of each phase changes when every other save
     inside it is left out, over the integral of the magnitude. A phase with no save
-    inside it cannot be checked this way, so all of it counts.
+    inside it cannot be checked this way, so all of it counts. A save on a phase
+    switch and the point the split adds beside it are one point here: taken as two,
+    leaving one out changes nothing and the first interval, the steepest, is never
+    tested.
     """
     t, y = np.asarray(solution.t_native, dtype=float), np.asarray(rate, dtype=float)
     if t.size < 2:
         return 0.0  # a steady state
     phase = np.searchsorted(switches_in(plant, t[0], t[-1]), t, side="right")
+    together = 4.0 * SWITCH_OFFSET * max(t[-1] - t[0], float(np.abs(t).max()))
     doubt, total = 0.0, float(np.trapezoid(np.abs(y), t))
     for p in np.unique(phase):
         at = np.flatnonzero(phase == p)
         fine = np.trapezoid(y[at], t[at])
-        half = np.unique(np.append(at[::2], at[-1]))
-        coarse = np.trapezoid(y[half], t[half]) if half.size < at.size else 0.0
+        apart = at[np.append(np.diff(t[at]) > together, True)]
+        half = np.unique(np.append(apart[::2], apart[-1]))
+        coarse = np.trapezoid(y[half], t[half]) if half.size < apart.size else 0.0
         doubt += abs(float(fine - coarse))
     return doubt / total if total > 0.0 else 0.0
 

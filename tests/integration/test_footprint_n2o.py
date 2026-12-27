@@ -1,5 +1,6 @@
 """``evaluate``'s carbon footprint counts the N₂O the solve stripped, in kg N₂O-N/d."""
 
+import dataclasses
 import re
 
 import jax.numpy as jnp
@@ -7,7 +8,14 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import Aeration, CSTRUnit, Plant
+from aquakin.plant import (
+    Aeration,
+    CSTRUnit,
+    InterfaceSettling,
+    Plant,
+    SBRPhase,
+    SBRUnit,
+)
 from aquakin.plant.bsm import direct_n2o_emission
 from aquakin.plant.sbr import SBRAeration
 from aquakin.study.evaluation import evaluation_figures
@@ -208,6 +216,28 @@ def test_a_solve_with_its_balance_gives_the_n2o_whatever_the_saves(asm3_2step_n2
     assert carbon_notes(exact) == []
     if window is None:
         assert direct_n2o_emission(plant, sol) == pytest.approx(right, rel=2e-3)
+
+
+@pytest.mark.parametrize("saves", [21, 41])
+def test_saves_on_the_phase_switches_are_told_apart_from_enough_saves(asm3_2step_n2o, saves):
+    """A save on a switch and the point the evaluation adds beside it are one
+    point, so the steep first interval of the aerated phase is still questioned."""
+    phases = [SBRPhase("fill", 0.05, feed=True), SBRPhase("react", 0.1, kla=240.0),
+              SBRPhase("settle", 0.05, settle=True), SBRPhase("decant", 0.05, decant=True)]
+    plant = Plant("sbr", time_unit="d")
+    plant.add_unit(SBRUnit(
+        "sbr", asm3_2step_n2o, phases, full_volume=1000.0, feed_flow=2500.0, decant_flow=2500.0,
+        settling=InterfaceSettling(v_settle=200.0, area=200.0), initial_fraction=0.5,
+        feed="storage", storage_volume=600.0, input_port="in", oxygen_species="SO2",
+        aeration=SBRAeration(stripped={"SN2O": 1.0}), conditions={"T": 293.15, "pH": 7.2}))
+    feed = dict(SS=60.0, XS=60.0, SNH4=30.0, SNO2=3.0, SN2O=0.5, XH=300.0, XAOB=60.0, XNOB=20.0)
+    plant.add_influent("feed", asm3_2step_n2o.influent(feed, Q=500.0), to="sbr.in")
+    sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, saves), balance=True)
+    settings = aquakin.EvaluationSettings(grid_factor=GRID)
+    right = plant.evaluate(sol, settings=settings).carbon.direct_n2o
+    sampled = plant.evaluate(dataclasses.replace(sol, boundary_flux=None), settings=settings)
+    assert sampled.carbon.direct_n2o > 2.0 * right
+    assert [n[:35] for n in carbon_notes(sampled)] == ["carbon: direct N2O is approximate: "]
 
 
 def test_a_steady_state_has_no_spacing_to_question(toy):
