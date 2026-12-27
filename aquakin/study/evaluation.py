@@ -450,7 +450,7 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
 
 
 #: The sections of an evaluation whose numbers :func:`evaluation_figures` lists.
-_FIGURE_SECTIONS = ("energy", "sludge", "digester", "dosing", "indices", "cost", "carbon")
+_FIGURE_SECTIONS = ("energy", "oxygen", "sludge", "digester", "dosing", "indices", "cost", "carbon")
 
 
 def _plain(value: Any) -> Any:

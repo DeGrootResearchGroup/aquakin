@@ -3,6 +3,8 @@ a front end (:func:`aquakin.parameter_sets` is the Python side)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from aquakin.core.introspect import published_values
 from aquakin.core.parameter_set import STARTING_POINT, at_temperature
 from aquakin.schema.loader import (
@@ -53,10 +55,8 @@ def describe_parameter_set(model: str, path, parameter_set: str) -> dict:
         ``source``, ``wastewater``, ``temperature``, ``covers`` and
         ``based_on`` of the set; ``notes`` on it; ``cautions``, what does not
         fit exactly on this model; ``starting_point``, what a published set is
-        and is not; ``values``, ``{parameter: text}`` (the number, the
-        temperature it holds at and where its temperature factor is from); and
-        ``matrix``, the Petersen matrix at the set's values
-        (:func:`petersen_document`).
+        and is not; and ``values``, ``{parameter: text}`` (the number, the
+        temperature it holds at and where its temperature factor is from).
 
     Raises
     ------
@@ -78,20 +78,50 @@ def describe_parameter_set(model: str, path, parameter_set: str) -> dict:
         "cautions": list(pset.cautions),
         "starting_point": STARTING_POINT,
         "values": published_values(loaded),
-        "matrix": petersen_document(loaded),
     }
 
 
-def petersen_document(compiled) -> dict:
+def matrix_at(model: str, path, parameter_set: str | None, parameters: Mapping) -> dict:
+    """The Petersen matrix of a model at the values a flowsheet runs it with.
+
+    Parameters
+    ----------
+    model : str
+        The model's name (a shipped model's, unless ``path`` is given).
+    path : str or pathlib.Path or None
+        The model's YAML file (a project model).
+    parameter_set : str or None
+        The published set the flowsheet loads it with.
+    parameters : mapping of str to float
+        The flowsheet's own values, which go on top of the set's.
+
+    Returns
+    -------
+    dict
+        The matrix, as :func:`petersen_document` gives it.
+
+    Raises
+    ------
+    ValueError
+        If the model has no such set, or no parameter of a name given.
+    """
+    if parameter_set is not None:
+        loaded = load_with_set(model, path, parameter_set)
+    else:
+        loaded = load_model(model) if path is None else load_model_from_file(path)
+    return petersen_document(loaded, loaded.parameter_values(dict(parameters)))
+
+
+def petersen_document(compiled, params=None) -> dict:
     """The model's Petersen matrix as plain data for a front end.
 
     ``species`` (``name``, ``units``) are the columns; each of ``reactions``
     (``name``, ``rate`` as written) has one cell per species, ``text`` the
     coefficient as written (``""`` where the reaction does not name the
-    species) and ``value`` its number at the default parameters, to four
-    significant figures (``""`` likewise).
+    species) and ``value`` its number at ``params`` (default: the model's own
+    values), to four significant figures (``""`` likewise).
     """
-    m = compiled.petersen_matrix()
+    m = compiled.petersen_matrix(params)
     return {
         "species": [{"name": s, "units": u} for s, u in zip(m.species, m.units, strict=True)],
         "reactions": [

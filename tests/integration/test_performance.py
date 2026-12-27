@@ -332,7 +332,7 @@ def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
         "cost and carbon: they need the energy",
     ]
     assert list(ev.effluent) == ["COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP"]
-    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/h"
+    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/d"
 
 
 def test_a_plant_without_an_effluent_reports_none(two_tanks):
@@ -703,3 +703,70 @@ def test_a_limit_whose_periods_hold_too_few_saves_is_noted(held_bsm1):
     ) in ev.notes
     ev = evaluate_streams(plant, sol.t, effluent, settings=EvaluationSettings(limits=(half_day,)))
     assert not any("saved times" in note for note in ev.notes)
+
+
+@pytest.fixture(scope="module")
+def on_two_clocks(asm1):
+    """One tank fed 40 m3/d, on a day and on an hour clock, held for two days."""
+    out = {}
+    for clock, per_day in (("d", 1.0), ("h", 24.0)):
+        plant = Plant("p", time_unit=clock)
+        plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.add_influent("feed", InfluentSeries.constant(asm1, Q=40.0), to="tank.in")
+        plant.effluent_endpoint = "tank.out"
+        out[clock] = plant, _held(plant, np.linspace(0.0, 2.0 * per_day, 9)), per_day
+    return out
+
+
+@pytest.mark.parametrize("period", [None, 1.0])
+def test_a_load_and_its_limit_are_per_day_on_any_clock(on_two_clocks, asm1, period):
+    """An hourly plant's load was per hour, so a limit of 20 kg/d was met at 38.6."""
+    C = dict(zip(asm1.species, map(float, asm1.default_concentrations()), strict=True))
+    cod = 40.0 * sum(C[s] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")) * 1e-3
+    summed = 40.0 * 0.65 * (C["SS"] + C["XS"]) * 1e-3
+    for plant, solution, per_day in on_two_clocks.values():
+        own = None if period is None else period * per_day  # a period is on the clock
+        limits = tuple(Limit("tank.out", channel, 5.0, basis="load", period=own)
+                       for channel in ("COD", "mine = 0.65*[SS] + 0.65*[XS]"))
+        settings = EvaluationSettings(channels=("COD", "mine = 0.65*[SS] + 0.65*[XS]"), limits=limits)
+        ev = evaluate_plant(plant, solution, settings=settings)
+        for name, right in (("COD", cod), ("mine", summed)):
+            assert ev.effluent[name]["load"] == pytest.approx(right, rel=1e-12)
+            assert ev.effluent[name]["load_unit"] == "kg_COD/d"
+        assert [r.value for r in ev.compliance] == [pytest.approx(cod), pytest.approx(summed)]
+        assert [r.passed for r in ev.compliance] == [False, False]
+        assert {r.unit for r in ev.compliance} == {"kg_COD/d"}
+        assert {r.periods for r in ev.compliance} == {1 if period is None else 2}
+        noted = [n for n in ev.notes if n.startswith("limits: a load limit is read per day")]
+        assert len(noted) == (per_day != 1.0)
+
+
+@pytest.mark.parametrize("clock, per_day", [("d", 1.0), ("h", 24.0)])
+@pytest.mark.parametrize("unit, scale", [("g/m3", 1.0), ("mg/L", 1.0), ("g/L", 1e-3)])
+def test_a_load_does_not_depend_on_the_volume_a_unit_is_per(tmp_path, clock, per_day, unit, scale):
+    """A load of a species in mg/L had no unit and was per the plant's clock, and
+    a limit on it was refused as no concentration."""
+    path = tmp_path / "tracer.yaml"
+    path.write_text(f"""model: {{name: tracer, version: "1.0", description: x}}
+species: [{{name: A, units: {unit}, default_concentration: {30.0 * scale}, description: x}}]
+parameters: {{k: {{value: 1.0, units: 1/d}}}}
+reactions:
+  - {{name: r, description: x, rate: "k * [A]", stoichiometry: {{A: -1}}}}
+""")
+    model = aquakin.load_model_from_file(path)
+    plant = Plant("one", time_unit=clock)
+    plant.add_unit(CSTRUnit("tank", model, 100.0, ["in"]))
+    plant.add_influent("feed", model.influent({}, Q=2000.0), to="tank.in")
+    plant.register_stream("effluent", "tank.out")
+    limits = (Limit("effluent", "A", 50.0, basis="load"),)
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("A",), limits=limits))
+    assert ev.effluent["A"]["load"] == pytest.approx(60.0)  # 2000 m3/d of 30 g/m3
+    assert ev.effluent["A"]["load_unit"] == ev.compliance[0].unit == "kg/d"
+    assert not ev.compliance[0].passed
+
+
+def test_a_sum_of_different_units_has_no_load(on_two_clocks):
+    plant, solution, _ = on_two_clocks["h"]
+    limit = Limit("tank.out", "both = [SS] + [SO]", 1.0, basis="load")
+    with pytest.raises(ValueError, match="a load limit needs a concentration; both is in ''"):
+        evaluate_plant(plant, solution, settings=EvaluationSettings(limits=(limit,)))

@@ -160,6 +160,7 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.sbr import SBRPhase, SBRUnit
 from aquakin.plant.settling import InterfaceSettling
 from tests.helpers import published_values, with_solids_state
+from tests.validation.fit_uncertainty import assert_recorded
 
 pytestmark = pytest.mark.validation
 
@@ -752,24 +753,23 @@ CALIBRATION_BOUNDS = {
     "etaNO_PAO": (0.2, 1.0),
 }
 
-#: The fitted values as (value, Laplace standard deviation) that the checks below
-#: reach, for the record and the documentation's model-against-data figures. Every
-#: loss is the Gaussian likelihood, so the standard deviations are uncertainties:
-#: for the acetate fits (5 and 3 samples) at the noise estimated from the misfit,
-#: corrected for the one fitted constant; for the others at the stated 5 %, so they
-#: are too small where the misfit is larger (up to 9 % of a plateau, Smolders 8 d).
+#: The fitted values as (value, standard deviation) that the checks below reach, for
+#: the record and the documentation's model-against-data figures. The acetate fits (5
+#: and 3 samples) estimate the noise from the misfit; the others state it, 5 % of a
+#: plateau, and are widened where the misfit is larger (``fit_uncertainty``; by 1.6 at
+#: Smolders 8 and 20 d).
 CALIBRATED = {
     "smolders-5d": {
         "anaerobic": {"qAc": (4.73, 0.32)},
         "aerobic": {"qPHA": (7.4, 0.5), "qGLY": (0.82, 0.17), "qPP": (0.136, 0.006)},
     },
-    "smolders-8d": {"aerobic": {"qPHA": (5.8, 0.3), "qGLY": (0.79, 0.08), "qPP": (0.053, 0.003)}},
+    "smolders-8d": {"aerobic": {"qPHA": (5.8, 0.4), "qGLY": (0.79, 0.13), "qPP": (0.053, 0.004)}},
     "smolders-20d": {
         "anaerobic": {"qAc": (5.60, 0.28)},
-        "aerobic": {"qPHA": (5.9, 0.4), "qGLY": (0.24, 0.04), "qPP": (0.068, 0.003)},
+        "aerobic": {"qPHA": (5.9, 0.6), "qGLY": (0.24, 0.06), "qPP": (0.068, 0.005)},
     },
     "kuba-8d": {"anoxic": {"qPP": (0.27, 0.02), "etaNO_PAO": (0.54, 0.06), "qGLY": (1.2, 0.5)}},
-    "kuba-14d": {"anoxic": {"qPP": (0.157, 0.005), "etaNO_PAO": (0.72, 0.05), "qGLY": (2.7, 0.4)}},
+    "kuba-14d": {"anoxic": {"qPP": (0.157, 0.006), "etaNO_PAO": (0.72, 0.06), "qGLY": (2.7, 0.5)}},
 }
 
 def calibrated_parameters(model, case):
@@ -919,15 +919,6 @@ def _assert_fit_inside_its_ranges(fit, free):
         assert lo < float(fit.params_named[f"asm2d_tud.{name}"]) < hi
 
 
-def _assert_recorded(fit, case, phase):
-    """``CALIBRATED`` holds what the fit gives: the values within 2 % and their
-    standard deviations within 25 %, which its rounding needs."""
-    for name, (value, std) in CALIBRATED[case][phase].items():
-        (key,) = (k for k in fit.params_named if k.split(".")[-1] == name)
-        assert fit.params_named[key] == pytest.approx(value, rel=0.02), name
-        assert fit.params_named_std[key] == pytest.approx(std, rel=0.25), name
-
-
 @pytest.mark.parametrize("srt", [5, 20])
 def test_calibration_check_acetate_uptake_rate_reaches_the_data(asm2d_tud, srt):
     """Calibration, not validation: fitting the acetate uptake rate alone
@@ -938,7 +929,7 @@ def test_calibration_check_acetate_uptake_rate_reaches_the_data(asm2d_tud, srt):
     assert fit.converged
     assert not fit.at_bound, fit.at_bound
     case = f"smolders-{srt}d"
-    _assert_recorded(fit, case, "anaerobic")
+    assert_recorded(fit, CALIBRATED[case]["anaerobic"])
     cycle = smolders_cycle(asm2d_tud, srt, fit.params)
     assert _rms(cycle, case, "Ac", "SA", 0.0, SMOLDERS_ANAEROBIC, ACETATE_FED) <= REL_TOL
 
@@ -952,7 +943,7 @@ def test_calibration_check_aerobic_rates_reach_the_smolders_data(asm2d_tud, srt)
     fit, plant, y0, times, obs = calibrate_aerobic(asm2d_tud, srt)
     _assert_fit_inside_its_ranges(fit, AEROBIC_FIT)
     case = f"smolders-{srt}d"
-    _assert_recorded(fit, case, "aerobic")
+    assert_recorded(fit, CALIBRATED[case]["aerobic"])
     scales = {"PHB": _plateau(case, "PHB"), "PO4": _plateau(case, "PO4")}
     rms = _fitted_rms(
         fit, plant, "tank", y0, times, obs, AEROBIC_CHANNELS, scales,
@@ -971,7 +962,7 @@ def test_calibration_check_anoxic_rates_reach_the_kuba_data(asm2d_tud, srt):
     fit, plant, y0, times, obs = calibrate_anoxic(asm2d_tud, srt, KUBA_T[0])
     _assert_fit_inside_its_ranges(fit, ANOXIC_FIT)
     case = f"kuba-{srt}d"
-    _assert_recorded(fit, case, "anoxic")
+    assert_recorded(fit, CALIBRATED[case]["anoxic"])
     scales = {
         "PO4": _plateau(case, "PO4"),
         "NO3": np.nanmax(obs[:, 1]),

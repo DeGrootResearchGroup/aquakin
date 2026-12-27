@@ -36,6 +36,7 @@ from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.kinetic import AdjustableTemperatureUnit
+from aquakin.plant.species_hints import oxygen_hint
 from aquakin.plant.state_layout import StateLayout, species_block
 from aquakin.plant.streams import Stream, mixed_scalars
 from aquakin.plant.units import ControlLoop, DeclaredStateUnit, PILoopSettings, StateOutletsUnit
@@ -531,7 +532,8 @@ def build_aeration_vectors(aeration, model, unit_name: str) -> AerationVectors:
     if aeration is not None:
         if aeration.species not in model.species_index:
             raise ValueError(
-                f"'{unit_name}' aeration species '{aeration.species}' is not in the model."
+                f"'{unit_name}' aeration species '{aeration.species}' is not in the model. "
+                f"{oxygen_hint(model)}"
             )
         idx = model.species_index[aeration.species]
         sat_vec = sat_vec.at[idx].set(

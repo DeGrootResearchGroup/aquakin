@@ -489,14 +489,13 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
     else:
         verdict = "met" if result.passed else "exceeded"
         value = f"{result.value:.4g} {result.unit}".rstrip()
-    bound = limit.allowed if limit.basis == "time_above" else limit.max
     return ChartSpec(
         series,
         x=Axis("time" if clock else "", clock, "t"),
         y=Axis(label, unit),
         kind="time",
         title=f"{label} of {limit.stream}" + (f" ({unit})" if unit else ""),
-        description=f"{_statistic(limit, clock)}: {value} against {bound:g}, {verdict}",
+        description=f"{_statistic(limit, clock)}: {value} against {limit.bound:g}, {verdict}",
         # Nothing discharged was judged against the limit, so it is not drawn.
         references=() if result.value is None else [Reference(limit.max, "limit")],
         spans=spans,

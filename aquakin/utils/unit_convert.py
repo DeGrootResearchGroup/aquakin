@@ -7,6 +7,7 @@ to ``g_COD/m3`` by a factor of 1000.
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
 from aquakin.utils.unit_parse import (
@@ -337,6 +338,48 @@ def concentration_scale(unit: str) -> tuple[str, float] | None:
             continue
         return None if factor is None else (reference, float(factor))
     raise ValueError(f"'{unit}' is neither a mass nor an amount of substance per volume.")
+
+
+#: The mass a concentration's unit counts, less its prefix: ``COD`` in ``mg_COD/L``.
+_MASS_COUNTED = re.compile(r"\s*[kmnuµμ]?g([^/]*?)\s*/")
+
+
+def per_cubic_metre(unit: str) -> tuple[float, str]:
+    """A concentration's unit written per m³, for a load ``Q·C`` of a flow in m³.
+
+    Parameters
+    ----------
+    unit : str
+        The unit of ``C``, as :func:`concentration_scale` reads it.
+
+    Returns
+    -------
+    factor : float
+        ``C`` in the unit returned, per ``C`` in ``unit``.
+    unit : str
+        ``g…/m³`` or ``mol/m³`` for a unit on another volume. A unit per m³
+        already, and one that is no mass or amount per volume, comes back as it is.
+
+    Examples
+    --------
+    >>> per_cubic_metre("gCOD/L")
+    (1000.0, 'gCOD/m³')
+    >>> per_cubic_metre("mg_COD/m³")
+    (1.0, 'mg_COD/m³')
+    """
+    if unit.endswith("/m³"):
+        return 1.0, unit
+    try:
+        scale = concentration_scale(unit)
+    except ValueError:  # not a concentration
+        return 1.0, unit
+    if scale is None:
+        return 1.0, unit
+    base, factor = scale
+    if base == "mol/m3":
+        return factor, "mol/m³"
+    counted = _MASS_COUNTED.match(unit)
+    return factor, f"g{counted.group(1) if counted else ''}/m³"
 
 
 def check_time_unit(time_unit: str, what: str = "time_unit") -> None:
