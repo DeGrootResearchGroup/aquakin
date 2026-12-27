@@ -225,6 +225,17 @@ dP_dk = (residual_P(fe_params.at[j].add(h)) - residual_P(fe_params.at[j].add(-h)
 dP_dk    # -0.00176: d[PO4](0.1 d) / d k_FePO4
 ```
 
+### Derivatives after a full storage tank starts to drain
+
+A `StorageTank` at its full level takes its feed in again when the feed falls
+below the release. If the feed falls slowly, the derivatives of the
+**concentrations** in the tank and downstream are wrong from then on, in every
+mode and with no message
+([#2162](https://github.com/DeGrootResearchGroup/aquakin/issues/2162)). The
+solve itself and the derivative of the tank's volume are right. If the tank's
+volume reaches `full_fraction * volume` and later falls, take a central finite
+difference of `solve` at a tight `rtol`, or use a tank that does not fill.
+
 % invisible-code-block: python
 %     assert round(dP_dk, 5) == -0.00176
 
