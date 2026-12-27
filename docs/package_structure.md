@@ -150,6 +150,7 @@ aquakin/
 │   │   │                            #   build_dataframe, require_pandas / require_matplotlib
 │   │   ├── _cache.py                # the cross-instance compiled-solver cache
 │   │   │                            #   (cached_jitted_solver) and its settings keys
+│   │   ├── _moved.py                # errors naming where a moved keyword went (settings=, priors=)
 │   │   ├── _solver.py               # build_implicit_solver / build_step_controller (the one
 │   │   │                            #   place a diffrax solver is built), _run_diffeqsolve,
 │   │   │                            #   solve_chemistry (the one stoich-hoist + RHS + solve
@@ -480,6 +481,7 @@ aquakin/
 │       │                            #   results in scenarios/<name>/, comparison.csv
 │       ├── evaluation.py            # the evaluate kind: a simulation's plant judged by
 │       │                            #   evaluate_plant (evaluation.yaml, compliance.csv)
+│       ├── older_snapshot.py        # why a study frozen by 0.6.0 cannot run again
 │       ├── rebuild.py               # rebuild_run: a fresh simulation's run, checked, then
 │       │                            #   restored (restore.py)
 │       ├── species_references.py    # study_references: the studies of a flowsheet (or of
