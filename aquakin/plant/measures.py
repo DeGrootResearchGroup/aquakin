@@ -592,7 +592,7 @@ def composition_expression(model, keyword: str, *, phase: str | None = None) -> 
         # The channel's own weights at the defaults, which are zero on the
         # excluded species and clipped to zero on an electron acceptor, decide
         # what COD leaves out, so the expression and the channel agree.
-        weights = composition_weights(model, keyword, None)
+        weights = composition_weights(model, keyword)
         dropped = {model.species[i] for i in np.flatnonzero(weights <= 0.0)}
     else:
         dropped = _excluded_species(model, keyword)
