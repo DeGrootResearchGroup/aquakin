@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` f4f18243 on 27 December: 381 fragments, about
+Drafted 2026-12-26 and brought up to `main` 7371046a on 27 December: 383 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after f4f18243
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 7371046a
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -69,7 +69,7 @@ steps. The main causes, and what to do:
   saved earlier keeps the old numbers, rerun or not: start a new project, or give
   its `asm1` entry the benchmark's `parameters:`.
 - **Models with new numbers at their defaults**: `adm1` (and so BSM2, by about
-  1% in the digester; its EQI, OCI and methane move by less than 0.03%), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
+  1% in the digester; its EQI and methane move by less than 0.03%), `asm2d_chemp`, `asm2d_tud`, the `asm3_2step` family,
   `asm3_biop`, `asmn_n2o`, `ozone_bromate`, `uv_h2o2`, `wats_sewer` and every
   `precipitation_*` model. `asm1`, `asm3` and, above 1 mol/m³ of alkalinity,
   `asm2d` are unchanged at 20 °C.
@@ -82,6 +82,12 @@ steps. The main causes, and what to do:
   start. 0.6.0 has
   this too. Run such fits again. In 0.6.0, pass
   `integrator=aquakin.IntegratorConfig(colored_jacobian=False)`.
+- **Sludge production and the OCI** now count the change in the solids the plant holds, as the
+  benchmark defines them. A steady state gives the same figures. BSM1's OCI moves by up to 6%
+  over a week of rain. BSM2's rose by 6% over a dry week from its steady state (9090 to 9653)
+  and by 11% from the shipped warm start; a week that starts away from the steady state can
+  move much more, up or down (8466 to 12834 in one case). Score a longer period, or start from
+  a steady state.
 - **Load limits and evaluations of a plant whose clock is not days**: loads are now per
   day. Rewrite a load limit you wrote per hour, and rerun saved evaluations: they open
   as up to date, with the old verdict.
@@ -257,6 +263,11 @@ steps. The main causes, and what to do:
 - `Plant.steady_state(influent_time=...)` warns outside the influent record, and
   `Plant.solve(events=...)` takes `solver=` and `persistent_newton=`. ([#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423))
 - IFAS tanks and headspace digesters can be read by species. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
+- The sludge production of `plant.evaluate`, `evaluate_bsm1` and `evaluate_bsm2` adds the
+  change in the solids held (tanks, settler layers, every unit) to the solids wasted, and the
+  operational cost index moves with it: BSM1's closed-loop OCI in rain is 15984 (it was
+  16878), against the published 15984.5. `ev.sludge` gives both parts. The operating cost in
+  money still prices the solids wasted. ([#2095](https://github.com/DeGrootResearchGroup/aquakin/issues/2095))
 - `Plant.evaluate`, load limits, studies and saved statistics give every load per day,
   whatever the plant's clock. The load of a sum of species, or of a species per litre,
   is converted and has its unit. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
@@ -538,6 +549,10 @@ steps. The main causes, and what to do:
 - An `IFASUnit` under a controller, and `ASM1toADM1(strict=True)`, solve in a plant of
   50 states or more. A default gradient with the strict translator still needs
   `IntegratorConfig(colored_jacobian=False)`. ([#2114](https://github.com/DeGrootResearchGroup/aquakin/issues/2114), [#2154](https://github.com/DeGrootResearchGroup/aquakin/issues/2154))
+- `sol.to_dataframe(unit)` and `to_csv(unit=...)` head the states of a clarifier's layers, a
+  delay, a contact tank, a sensor and a controller with what they are, in their own units;
+  they carried the names of the model's species. `units=` is refused for these units.
+  ([#2084](https://github.com/DeGrootResearchGroup/aquakin/issues/2084))
 - An average over samples all at one time is the last sample; it was `nan` or zero.
 - A carbon footprint's note gives the warming potentials it used. ([#2059](https://github.com/DeGrootResearchGroup/aquakin/issues/2059))
 
@@ -720,13 +735,11 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after f4f18243, or still to merge, and so not in it yet. Take each entry from the
+Merged after 7371046a, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue in the night of 27 December: #2185 (#2095, #2084), #2212 (the Upgrading page),
-  #2210, #2196, #2214. Then #2211.
-- Being tested: #2214 (#2158, #2064),
-  #2211 (#2062), #2212 (the Upgrading page).
+- In the queue in the night of 27 December: #2210, #2196, #2214. Then #2211.
+- Being tested: #2211 (#2062).
 - Agreed by the owner on 27 December, late: #2218 refuses a negative concentration in a
   feed (one below zero by more than 1% of the column's peak; #2035); #2219's three tests
   for JAX 0.12.2 (no entry); #2098's warning, if cleared.
@@ -736,11 +749,6 @@ fragment that is in `main`:
 
 Sentences in the section above that these make untrue; change them when they merge:
 
-- "its EQI, OCI and methane move by less than 0.03%", said of BSM2 (#2185 moves the OCI by
-  6 to 11% over seven dry days). A week that starts away from the steady state can move
-  much more, up or down: 8466 became 12834 with the constant influent from the default
-  start (WW, at the benchmark's parameters). Say so, with the advice to score a longer period or start from a steady
-  state.
 - "Refused: a ... negative ... input" in the summary, if ZZ's branch adds to it.
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
@@ -823,15 +831,6 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
     the feed's.
   - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
     feed 0.1 g/m3 of nitrifiers.
-- **#2095, the sludge production of BSM1 and BSM2 leaves out the change in the solids
-  held in the plant.** In 0.6.0 too.
-  - Who: anyone who compares an OCI with a published one for a week that is not at
-    steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
-    storm, and 0.1% in dry weather. `evaluate_bsm2` gives 1.8% too much in rain and
-    1.4% in a storm.
-  - Notice: the OCI and the sludge production differ from the published values, and the
-    EQI does not.
-  - Do: add the change in the solids held, divided by the days evaluated.
 - **#2148, a used-up substrate can stay at zero for a while after its supply returns.** In
   0.6.0 too.
   - Who: a model of your own with a half-saturation (Monod) constant far below `atol`, or
@@ -983,9 +982,9 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
 
 ## Notes on the limits, for us
 
-- Take out when it merges: #2095 with #2185. #2070 is out: #2163 cured it (MM: exactly 0 for
+- #2095 is out: #2185 cured it. #2070 is out: #2163 cured it (MM: exactly 0 for
   3000 d with the default solver, `order=5` and `forward_fast=True`).
-- Not run by MM: #2095; #2102's model that divides by a store; #2217 (UU ran it on
+- Not run by MM: #2102's model that divides by a store; #2217 (UU ran it on
   `main`) and #2178 on 0.6.0 (read in the source). The SBR part of #2074 did not reproduce: three SBRs
   with a react phase of 0.2 to 5 d were right.
 - #2098: the owner wants the warning in 0.7.0 if AF clears it (27 December). Then the entry
