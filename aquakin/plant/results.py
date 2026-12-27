@@ -420,9 +420,12 @@ class PlantSolution:
         The plant integrates a heterogeneous flat state across many units, so a
         single whole-plant table is not meaningful; pick one unit. For a unit
         whose state is its concentrations (see :meth:`Plant.list_species`) the
-        columns are its species. For any other (a layered clarifier, a hydraulic
-        delay, a chlorine contact tank, a controller) they are the entries
-        ``plant.state_names()`` lists, each in its own unit.
+        columns are its species; what the state holds after them (a storage tank's
+        volume, a film's layers, a headspace's gas) is left out, and is read with
+        :meth:`unit_state` and ``plant.state_names()``. For any other
+        (a layered clarifier, a hydraulic delay, a chlorine contact tank, a
+        controller) they are the entries ``plant.state_names()`` lists, each in
+        its own unit.
 
         Parameters
         ----------
