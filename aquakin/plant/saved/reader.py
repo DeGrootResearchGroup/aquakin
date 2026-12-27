@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from aquakin.plant.saved.common import ResultsError, time_window
+from aquakin.plant.saved.common import ResultsError, in_window, time_window
 from aquakin.plant.saved.index import by_group, finite
 from aquakin.plant.saved.statistics import (
     flow_columns,
@@ -126,7 +126,7 @@ def read_slice(
     if t is not None:
         if times is None:
             raise ResultsError(f"{name} has no time axis to select a window of")
-        keep = (times >= t[0]) & (times <= t[1])
+        keep = in_window(times, t)
         times, values = times[keep], {n: v[keep] for n, v in values.items()}
     if every is not None:
         times = None if times is None else times[::every]

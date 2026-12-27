@@ -355,11 +355,11 @@ heterotrophic growth in one step.
 How to declare a composition, and when to use `auto`, is in [Declaring each
 species' composition](adding_models.md#declaring-each-species-composition). The keys:
 
-- `species[].composition`: `{<quantity>: <content>}`, each species' content of a conserved quantity in grams
-  per gram (or per mole) of its own measure (quantity names are yours: `COD`, `N`, `P`, `S`, ...). A content
-  is a number or an expression of parameters and numbers, as a stoichiometric coefficient is, and one written
-  with parameters is read in the unit they declare (`g_N/kg_COD` is converted to grams per gram).
-  `{}` declares a species that carries none. A model declares it on every species or on none.
+- `species[].composition`: `{<quantity>: <content>}`, each species' content of a conserved quantity in grams per gram (or per mole)
+  of its own measure (quantity names are yours: `COD`, `N`, `P`, `S`, ...). A content is a number or an expression of parameters and
+  numbers, as a stoichiometric coefficient is, and one written with parameters is read in the unit they declare (`g_N/kg_COD` is
+  converted to grams per gram); write a molar mass times a content per mole (`12 * iC`) with that content in mol/g, or the mass as a
+  g/mol parameter, else loading warns. `{}` declares a species that carries none. A model declares it on every species or on none.
 - `auto` (or `?`) as a stoichiometric coefficient: solved at compile time from
   the balances named by `conserved_for:` (on the reaction, or model-level).
   Every species in the reaction needs numeric contents for those quantities,
@@ -582,7 +582,7 @@ The derived file is merged onto the base before it is validated:
   keeps the reaction's `stoichiometry`); a new name is added at the end. One
   list naming an entry twice is an error. A `stoichiometry:` merges species by
   species, and a species given as `null` is dropped: `{B: null, C: 1}` turns
-  the base's `A -> B` into `A -> C`.
+  the base's `A -> B` into `A -> C`. `composition: {}` replaces the base's.
 - Every other block merges key by key; a value that is not a mapping, such as a
   list or a number, replaces the base's.
 

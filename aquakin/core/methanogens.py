@@ -28,6 +28,10 @@ producers grow at three to seven times their decay; a starved later stage at
 about a tenth (in ADM1-type models decayed biomass returns as substrate, so the
 ratio does not fall further); an inhibited one at 1e-3 or less. The
 measurements are on issue #1851.
+
+**A known false alarm.** Fed acetate alone, a healthy ADM1 digester keeps its
+hydrogen users alive at 0.0006 of its largest biomass, below the size floor:
+nothing in the feed makes the hydrogen they live on. The message says so (#2090).
 """
 
 from __future__ import annotations
@@ -369,7 +373,9 @@ def warn_not_growing_producers(what: str, places, stacklevel: int = 2) -> None:
         "They form little or no methane there, as in a digester that has failed. Check the feed "
         "first (its nitrogen, and the inert nitrogen content N_I if the feed was built from "
         "measurements), then the starting state: a steady solve started without them, and fed "
-        "none, can only find this state.",
+        "none, can only find this state. A feed without sugars, amino acids or fatty acids, such "
+        "as acetate alone, gives hydrogen users little to live on: if only they are named, and "
+        "the gas and the pH are as they should be, the digester is healthy.",
         MethanogensNotGrowingWarning,
         stacklevel=stacklevel + 1,
     )

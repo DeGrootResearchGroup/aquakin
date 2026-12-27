@@ -72,7 +72,8 @@ class DesignConfig:
         Initial concentrations to optimize, as ``{species: (lo, hi)}`` (every
         experiment) or ``{(experiment_index, species): (lo, hi)}``.
     max_iter : int
-        SLSQP iteration limit.
+        SLSQP iteration limit of each search, as for
+        :func:`aquakin.optimize_experiment`.
     tol : float
         SLSQP tolerance on the criterion, relative to its starting value.
     """

@@ -22,7 +22,7 @@ from aquakin.integrate._common import Reactor, native_time_factor
 from aquakin.integrate._config import on_inlet_clock
 from aquakin.integrate.calibration.loss import _data_mean_square, _objective_scale
 from aquakin.integrate.calibration.problem import _check_dataset
-from aquakin.integrate.reactor_parameters import parameter_model
+from aquakin.integrate.reactor_parameters import parameter_model, parameter_vector
 
 _DEPRECATED = (
     "fit() is deprecated and will be removed in a future release: call "
@@ -168,9 +168,7 @@ def fit(
         raise ValueError("free_params must be non-empty.")
 
     model = parameter_model(reactor)
-    p0_full = (
-        jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
-    )
+    p0_full = parameter_vector(model, initial_params)
 
     free_indices = []
     for name in free_params:

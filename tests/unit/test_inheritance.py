@@ -432,6 +432,25 @@ reactions:
     assert _stoich_row(net, "R") == [-1.0, 0.0, 1.0]
 
 
+def test_an_empty_composition_replaces_the_bases(tmp_path):
+    """``composition: {}`` declares that a species carries none of the
+    quantities, over a base that gives it some; a partial one still merges."""
+    body = """
+model: {name: mine, extends: asm3}
+species:
+  - {name: SNH4, composition: {}}
+  - {name: XI, composition: {P: 0.01}}
+"""
+    base = aquakin.load_model("asm3").composition()
+    assert base["SNH4"] == {"N": 1.0} and set(base["XI"]) == {"COD", "N"}
+    got = aquakin.load_model_from_file(_derived(tmp_path, body)).composition()
+    assert got["SNH4"] == {}
+    assert got["XI"] == {**base["XI"], "P": 0.01}
+    assert {k: v for k, v in got.items() if k not in ("SNH4", "XI")} == {
+        k: v for k, v in base.items() if k not in ("SNH4", "XI")
+    }
+
+
 def test_null_for_a_species_the_base_reaction_lacks_is_refused(tmp_path):
     _write(tmp_path, "base.yaml", _BASE_AB)
     with pytest.raises(ValueError, match=r"sets \['C'\] to null, but the base reaction"):

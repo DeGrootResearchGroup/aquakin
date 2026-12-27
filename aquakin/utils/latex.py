@@ -66,14 +66,37 @@ def _paren(inner: str) -> str:
     return rf"\left({inner}\right)"
 
 
+def number_to_latex(value: float, digits: int = 6) -> str:
+    r"""A number to ``digits`` significant figures, as LaTeX prints one.
+
+    ``1e-05`` in math mode reads as *1 e* minus 5, so a power of ten is written
+    as one.
+
+    Examples
+    --------
+    >>> number_to_latex(0.25), number_to_latex(3e-05), number_to_latex(1e-12)
+    ('0.25', '3 \\times 10^{-5}', '10^{-12}')
+    """
+    mantissa, _, exponent = f"{value:.{digits}g}".partition("e")
+    if not exponent:
+        return mantissa
+    power = f"10^{{{int(exponent)}}}"
+    return {"1": power, "-1": f"-{power}"}.get(mantissa, rf"{mantissa} \times {power}")
+
+
 def to_latex(node: ASTNode) -> str:
-    """Render a rate-expression AST node as a LaTeX math string."""
+    """Render a rate-expression AST node as a LaTeX math string.
+
+    The result reads back, by ordinary notation, as the tree it came from: an
+    operand that binds looser than the place it is printed in is parenthesized
+    (:func:`_binds`).
+    """
     if isinstance(node, ConstantNode):
-        return f"{node.value:g}"
+        return number_to_latex(node.value)
     if isinstance(node, SpeciesNode):
         return _species_latex(node.name)
     if isinstance(node, ParamNode):
-        return node.name
+        return _escape_latex(node.name)
     if isinstance(node, ConditionNode):
         if node.field_name == "pH":
             return r"\mathrm{pH}"
@@ -81,13 +104,13 @@ def to_latex(node: ASTNode) -> str:
             return "T"
         return rf"\mathit{{{_escape_latex(node.field_name)}}}"
     if isinstance(node, NegateNode):
-        return f"-{_maybe_paren_signed(node.operand)}"
+        return f"-{_after_minus(node.operand)}"
     if isinstance(node, AddNode):
-        return f"{to_latex(node.left)} + {to_latex(node.right)}"
+        return f"{to_latex(node.left)} + {_addend(node.right)}"
     if isinstance(node, SubtractNode):
-        return f"{to_latex(node.left)} - {_maybe_paren_signed(node.right)}"
+        return f"{to_latex(node.left)} - {_after_minus(node.right)}"
     if isinstance(node, MultiplyNode):
-        return rf"{_maybe_paren_addsub(node.left)} \cdot {_maybe_paren_addsub(node.right)}"
+        return rf"{_factor(node.left)} \cdot {_operand(node.right, _PRODUCT)}"
     if isinstance(node, DivideNode):
         return rf"\frac{{{to_latex(node.left)}}}{{{to_latex(node.right)}}}"
     if isinstance(node, SafeDivideNode):
@@ -105,33 +128,32 @@ def to_latex(node: ASTNode) -> str:
     if isinstance(node, PowerNode):
         return f"{_paren_pow_base(node.left)}^{{{to_latex(node.right)}}}"
     if isinstance(node, ArrheniusNode):
-        A = to_latex(node.A)
+        A = _factor(node.A)
         Ea = to_latex(node.Ea)
         # A Celsius T is read in kelvin, and the formula shows the conversion.
         RT = rf"R\,(T + {ZERO_CELSIUS})" if isinstance(node, ArrheniusCelsiusNode) else r"R\,T"
         return rf"{A} \exp\!\left(-\frac{{{Ea}}}{{{RT}}}\right)"
     if isinstance(node, pHSwitchNode):
-        pKa = to_latex(node.pKa)
+        pKa = _after_minus(node.pKa)
         return rf"\frac{{1}}{{1 + 10^{{\mathrm{{pH}} - {pKa}}}}}"
     if isinstance(node, pHInhibitNode):
         # Hill lower-pH inhibition in its stable sigmoid closed form:
         #   I = 1 / (1 + 10^{n (m - pH)}),  n = 3/(ul - ll),  m = (ul + ll)/2
         # -- 1 at high pH, 0 at low pH. Matches the implemented sigmoid exactly.
-        ll = to_latex(node.pH_LL)
         ul = to_latex(node.pH_UL)
-        n = rf"\frac{{3}}{{{ul} - {ll}}}"
-        m = rf"\frac{{{ul} + {ll}}}{{2}}"
+        n = rf"\frac{{3}}{{{ul} - {_after_minus(node.pH_LL)}}}"
+        m = rf"\frac{{{ul} + {_addend(node.pH_LL)}}}{{2}}"
         exponent = rf"{n}\left({m} - \mathrm{{pH}}\right)"
         return rf"\frac{{1}}{{1 + 10^{{{exponent}}}}}"
     if isinstance(node, MonodNode):
-        return rf"\frac{{{to_latex(node.X)}}}{{{to_latex(node.K)} + {to_latex(node.X)}}}"
+        return rf"\frac{{{to_latex(node.X)}}}{{{to_latex(node.K)} + {_addend(node.X)}}}"
     if isinstance(node, MonodInhibitionNode):
-        return rf"\frac{{{to_latex(node.K)}}}{{{to_latex(node.K)} + {to_latex(node.X)}}}"
+        return rf"\frac{{{to_latex(node.K)}}}{{{to_latex(node.K)} + {_addend(node.X)}}}"
     if isinstance(node, MonodRatioNode):
-        ratio = rf"{to_latex(node.A)}/{to_latex(node.B)}"
+        ratio = _ratio(node.A, node.B)
         return rf"\frac{{{ratio}}}{{{to_latex(node.K)} + {ratio}}}"
     if isinstance(node, MonodInhibitionRatioNode):
-        ratio = rf"{to_latex(node.A)}/{to_latex(node.B)}"
+        ratio = _ratio(node.A, node.B)
         return rf"\frac{{{to_latex(node.K)}}}{{{to_latex(node.K)} + {ratio}}}"
     # Generic fallback: any operator node that declares a call spelling renders
     # as that call. This is what makes a user-registered rate function
@@ -146,45 +168,58 @@ def to_latex(node: ASTNode) -> str:
     raise TypeError(f"No LaTeX renderer for node type {type(node).__name__}")
 
 
-def _maybe_paren_addsub(node: ASTNode) -> str:
-    """Wrap +/- subtrees in parentheses so multiplication renders correctly."""
+# How tightly a printed node holds together, loosest first: the levels of the
+# grammar in ``aquakin.core.precedence`` (expression, term, primary). A sign is
+# taken with the sums, since one straight after an operator needs parentheses.
+_SUM, _PRODUCT, _POWER, _ATOM = range(4)
+
+
+def _binds(node: ASTNode) -> int:
+    """How tightly ``node`` holds together as :func:`to_latex` prints it."""
+    if isinstance(node, (AddNode, SubtractNode, NegateNode)):
+        return _SUM
+    if isinstance(node, ConstantNode):
+        printed = to_latex(node)
+        return _PRODUCT if r"\times" in printed else _POWER if "^" in printed else _ATOM
+    if isinstance(node, (MultiplyNode, ArrheniusNode)):
+        return _PRODUCT
+    # A quotient is printed as a \frac, which groups by itself.
+    return _POWER if isinstance(node, PowerNode) else _ATOM
+
+
+def _operand(node: ASTNode, at_least: int) -> str:
+    """``node`` after an operator, in parentheses if it binds looser than
+    ``at_least`` or starts with a sign (``a - -b`` reads as neither)."""
     rendered = to_latex(node)
-    if isinstance(node, (AddNode, SubtractNode)):
-        return _paren(rendered)
-    return rendered
+    loose = _binds(node) < at_least or rendered.startswith("-")
+    return _paren(rendered) if loose else rendered
 
 
-def _maybe_paren_signed(node: ASTNode) -> str:
-    """Wrap an operand that follows a minus sign when the sign would otherwise
-    distribute wrongly.
-
-    The right operand of a subtraction and the operand of a negation bind
-    tighter than ``+`` / ``-``, so a sum or difference there must be
-    parenthesized: ``a - (b + c)`` would otherwise render as ``a - b + c`` and
-    ``-(a + b)`` as ``-a + b``. A nested negation or a negative constant is
-    wrapped too, so no double minus sign appears.
-    """
+def _factor(node: ASTNode) -> str:
+    """The first factor of a product: a sign in front of it changes nothing."""
     rendered = to_latex(node)
-    if isinstance(node, (AddNode, SubtractNode, NegateNode)) or (
-        isinstance(node, ConstantNode) and node.value < 0
-    ):
-        return _paren(rendered)
-    return rendered
+    return _paren(rendered) if isinstance(node, (AddNode, SubtractNode)) else rendered
+
+
+def _addend(node: ASTNode) -> str:
+    """The second term of a sum: only one that starts with a sign is wrapped."""
+    rendered = to_latex(node)
+    return _paren(rendered) if rendered.startswith("-") else rendered
+
+
+def _ratio(a: ASTNode, b: ASTNode) -> str:
+    """``a/b`` on one line, as a surface ratio is printed inside a quotient."""
+    return f"{_operand(a, _PRODUCT)}/{_operand(b, _POWER)}"
+
+
+def _after_minus(node: ASTNode) -> str:
+    """The operand after a minus sign, which must not distribute over it:
+    ``a - (b + c)``, ``-(a + b)``, ``a - (-b)``."""
+    return _operand(node, _PRODUCT)
 
 
 def _paren_pow_base(node: ASTNode) -> str:
-    """Parenthesise the base of a power unless it is a single self-delimiting
-    atom, so the exponent binds to the whole base.
-
-    Without this, ``(k * [A]) ** 2`` renders as ``k \\cdot [A]^{2}`` (the
-    exponent binds only to ``[A]``) and ``(-x) ** 2`` as ``-x^{2}`` (i.e.
-    ``-(x^2)``). Atoms that need no parentheses are species, parameters,
-    conditions, and non-negative constants; everything else (products,
-    quotients, sums, negations, nested powers, negative constants, ...) is
-    wrapped.
-    """
-    rendered = to_latex(node)
-    atomic = isinstance(node, (SpeciesNode, ParamNode, ConditionNode)) or (
-        isinstance(node, ConstantNode) and node.value >= 0
-    )
-    return rendered if atomic else _paren(rendered)
+    """The base of a power, in parentheses unless the exponent can only bind to
+    the whole of it: ``(k [A])^2``, ``(-x)^2``, a quotient's ``\\frac``."""
+    atomic = isinstance(node, (SpeciesNode, ParamNode, ConditionNode, ConstantNode))
+    return _operand(node, _ATOM) if atomic else _paren(to_latex(node))
