@@ -203,6 +203,30 @@ def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model):
     assert a + b > 1.0
 
 
+@pytest.mark.parametrize("held, truth, refused", [(0.1, 0.8, False), (0.5, 6 / 11, True)])
+def test_a_fits_settings_are_judged_with_the_values_it_held(simple_model, held, truth, refused):
+    """``split.b`` is given in ``params=``, not fitted: its value there counts, not the
+    0.3 the splitter was built with. In the second case the search ends on 0.6, which
+    with 0.5 is past 1 and with 0.3 would not be."""
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(RatioSplitter("split", simple_model, {"a": 0.3, "b": 0.3, "c": 0.4}))
+    plant.add_unit(CSTRUnit("tank", simple_model, 100.0, ["in"], conditions={"T": 293.15}))
+    plant.connect("split.a", "tank.in")
+    plant.add_influent("feed", simple_model.influent({"A": 1.0}, Q=50.0), to="split.in")
+    t, y0 = np.linspace(1.0, 10.0, 4), jnp.zeros(plant.initial_state().shape)
+    data = plant.solve((0.0, 10.0), t_eval=t, y0=y0, params=plant.parameter_values(
+        {"split.a": truth, "split.b": 0.0})).C_named("tank", "A")
+    bounds = {"split.a": (truth, 1.0)} if refused else None
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        fit = plant.calibrate(
+            np.asarray(data)[:, None], t, ["split.a"], t_span=(0.0, 10.0), y0=y0,
+            params=plant.parameter_values({"split.a": 0.45, "split.b": held}),
+            observables=[("tank.out", "A")], optimizer=OptimizerConfig(bounds=bounds))
+    assert any("cannot run at" in str(w.message) for w in said) is refused
+    assert fit.params_named["split.a"] == pytest.approx(0.6 if refused else truth, abs=1e-4)
+
+
 @pytest.mark.parametrize("high", [1000.0, np.inf])
 def test_a_bound_wider_than_the_unit_can_run_at_is_narrowed_to_it(simple_model, high):
     """(0, 1000) is how a positive volume is written: its 0 is neither refused nor
