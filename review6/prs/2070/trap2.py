@@ -5,13 +5,11 @@ from aquakin import *; from aquakin.plant import *; from scipy.integrate import 
 print(aquakin.__file__); IC=IntegratorConfig; np.set_printoptions(precision=6,linewidth=220)
 O={"default":{}, "o5":dict(integrator=IC(order=5)),"ff":dict(forward_fast=True)}
 def ref(P,y0,te,sw):
-    f=jax.jit(lambda t,y:P.derivative(y,t=t) ) 
-    J=jax.jit(jax.jacfwd(lambda y,t:P.derivative(y,t=t)))
     b=[0.]+list(sw)+[float(te[-1])]; y=np.asarray(y0); out=[]
     for a,c in zip(b,b[1:]):
-        ts=[t for t in np.asarray(te) if a<=t<c or (t==c==b[-1])]; e=1e-12*(c-a)
-        g=lambda t,z:np.asarray(f(min(max(t,a+e),c-e),jnp.asarray(z)))
-        s=solve_ivp(g,(a,c),y,"BDF",jac=lambda t,z:np.asarray(J(jnp.asarray(z),min(max(t,a+e),c-e))),t_eval=sorted(set(ts+[c])),rtol=1e-9,atol=1e-12); y=s.y[:,-1]; out+=[s.y[:,list(s.t).index(t)] for t in ts]
+        mid=(a+c)/2; f=jax.jit(lambda y:P.derivative(y,t=mid)); J=jax.jit(jax.jacfwd(lambda y:P.derivative(y,t=mid)))
+        ts=[t for t in np.asarray(te).tolist() if a<=t<c or (t==c==b[-1])]
+        s=solve_ivp(lambda t,z:np.asarray(f(jnp.asarray(z))),(a,c),y,"BDF",jac=lambda t,z:np.asarray(J(jnp.asarray(z))),t_eval=sorted(set(ts+[c])),rtol=1e-9,atol=1e-12); y=s.y[:,-1]; out+=[s.y[:,list(s.t).index(t)] for t in ts]
     return np.array(out)
 def cmp(lab,P,y0,te,sw,ix,keys=("default","o5","ff")):
     r=ref(P,y0,te,sw); print(lab,"RIGHT",r[:,ix].tolist())
