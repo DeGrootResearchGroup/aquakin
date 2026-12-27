@@ -1189,7 +1189,9 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
         except WiringError as exc:
             raise SpecError(f"{where}: {exc}") from None
         extra = {}
-        if not isinstance(c.translator, IdentityTranslator):
+        # Only the bare class means "no translation": a subclass of it is a
+        # user's own translator and must be refused like any other.
+        if type(c.translator) is not IdentityTranslator:
             extra["translator"] = _translator_spec(c.translator, where)
         if c.initial_value is not None:
             extra["seed"] = _seed_spec(c.initial_value, plant.units[c.to_unit].model, where)
