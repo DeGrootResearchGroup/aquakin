@@ -36,6 +36,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.integrate._common import default_atol
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
@@ -126,27 +127,40 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     return {k: v for k, v in units.items() if k in keep}
 
 
-#: How far below zero, over its largest value, a species' concentration may be: what
-#: a solve leaves behind in a stream that is then fed to another plant.
+#: How far below zero, over its largest value, a value may be by round-off alone.
 _NEGATIVE_ROUND_OFF = 1e-6
+
+#: How far below zero a concentration in a table may be, as a fraction of the larger of
+#: its species' peak there and its model's reference value: a solve to the default
+#: tolerance leaves such dips in a stream, which is then fed to another plant.
+_SOLVE_DIP = 0.01
+
+#: The same for a species whose reference value is 0 and that is absent from the table,
+#: in the absolute tolerances a solve gives it (:func:`~aquakin.integrate._solver.default_atol`,
+#: a millionth of a millionth of the model's largest reference value).
+_TRACE_DIP = 100.0
 
 
 def _check_concentrations(t, C, model: CompiledModel) -> None:
-    """Refuse a concentration that is not finite, or is below zero by more than a
-    solve's round-off. Traced values are not known here and are not checked."""
+    """Refuse a concentration that is not finite, or is below zero by more than an
+    earlier solve leaves in a stream (:data:`_SOLVE_DIP`). Traced values are not
+    known here and are not checked."""
     if is_traced(t) or is_traced(C):
         return
     values = np.asarray(C, dtype=float)
     with np.errstate(invalid="ignore"):
-        least = -_NEGATIVE_ROUND_OFF * np.maximum(
-            np.nanmax(np.abs(values), axis=0, initial=0.0), 1.0
-        )
+        peak = np.nanmax(np.where(np.isfinite(values), values, 0.0), axis=0, initial=0.0)
+        with jax.ensure_compile_time_eval():  # concrete in a caller's trace too
+            usual = np.abs(np.asarray(model.default_concentrations()))  # each in its own unit
+            trace = np.where(usual > 0.0, 0.0, _TRACE_DIP * np.asarray(default_atol(usual)))
+        least = -np.maximum(_SOLVE_DIP * np.maximum(peak, usual), trace)
         bad = np.argwhere(~(values >= least) | ~np.isfinite(values))
     if bad.size:
         i, j = bad[0]
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "
-            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}."
+            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}. A stream of an "
+            f"earlier solve can dip below zero: clip it (jnp.maximum(C, 0.0)) if that is right."
         )
 
 

@@ -24,6 +24,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.disinfection import ChlorineContactUnit, UVUnit
 from aquakin.plant.storage import StorageTank
+from aquakin.schema.loader import shipped_model_names
 
 FEED = {"SS": 60.0, "XS": 100.0, "XB_H": 30.0, "SNH": 30.0, "SALK": 7.0}
 SWING = "100 + 150*sin(2*pi*t)"
@@ -99,6 +100,31 @@ def test_what_a_solve_leaves_below_zero_feeds_another_plant(asm1):
     C = np.tile(np.asarray(asm1.concentrations(FEED, base="zero")), (2, 1))
     C[1, asm1.species_index["SO"]] = -1e-9
     InfluentSeries(t=jnp.array([0.0, 1.0]), Q=jnp.ones(2), C=jnp.asarray(C), model=asm1)
+
+
+def test_an_outlet_that_dips_below_zero_feeds_another_plant_and_a_deep_dip_says_what_to_do(asm1):
+    """A solve to the default tolerance leaves an ammonia of -0.043 in a stream that
+    peaks at 30. -1.56 is a wrong result of a model, and is refused."""
+    j = asm1.species_index["SNH"]
+    C = np.tile(np.asarray(asm1.concentrations(FEED, base="zero")), (3, 1))
+    C[1, j] = -0.043
+    InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
+    C[1, j] = -1.56
+    with pytest.raises(ValueError, match=r"SNH.*-1\.56.*earlier solve.*clip"):
+        InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
+
+
+@pytest.mark.parametrize("name", shipped_model_names())
+def test_a_sign_mistake_is_refused_whatever_the_size_of_the_species(name):
+    """In every shipped model, for every species: a twentieth of its reference value
+    below zero, or for one whose reference is 0 a twentieth of the model's median.
+    These run from 1e-7 mol/L to thousands of g/m3."""
+    model = aquakin.load_model(name)
+    usual = np.abs(np.asarray(model.default_concentrations()))
+    for species, value in zip(model.species, usual, strict=True):
+        wrong = -0.05 * (value or np.median(usual[usual > 0]))
+        with pytest.raises(ValueError, match=f"the concentration of {re.escape(species)} must be"):
+            model.influent({species: wrong}, Q=1.0)
 
 
 @pytest.mark.parametrize(("Q", "composition", "what"), [
