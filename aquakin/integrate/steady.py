@@ -67,6 +67,7 @@ from jax.typing import ArrayLike
 
 from aquakin.core.tolerance import default_atol
 from aquakin.integrate.colored_jacobian import StructuredJacobian
+from aquakin.integrate.exact_zeros import couplings, keep_exact_zeros
 
 
 @dataclass
@@ -662,7 +663,11 @@ def ptc_forward(
         return rhs(y, params)
 
     jac = jax.jacfwd(F) if jac_fn is None else (lambda y: jac_fn(F, y))
-    solve = jac_fn.solve if isinstance(jac_fn, StructuredJacobian) else jnp.linalg.solve
+    solve = (
+        jac_fn.solve
+        if isinstance(jac_fn, StructuredJacobian)
+        else (lambda A, b: keep_exact_zeros(couplings(A), b, jnp.linalg.solve(A, b)))
+    )
 
     if ser_norm not in ("mean", "max"):
         raise ValueError(f"ser_norm must be 'mean' or 'max'; got {ser_norm!r}.")
