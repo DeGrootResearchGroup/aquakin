@@ -10,6 +10,7 @@ from aquakin.integrate.batch import BatchSolution
 from aquakin.integrate.biofilm import BiofilmSolution
 from aquakin.integrate.pfr import PFRSolution
 from aquakin.plant.plant import PlantSolution
+from aquakin.plant.state_layout import StateLayout, scalar
 from aquakin.plant.streams import StreamSeries
 
 
@@ -139,11 +140,13 @@ def test_biofilm_profile_multiindex(simple_model):
 def _fake_plant(net):
     """A minimal stand-in exposing what PlantSolution's exporters use."""
     kinetic = SimpleNamespace(model=net, state_size=2)
-    passive = SimpleNamespace(state_size=1)            # no .model
+    # no .model
+    passive = SimpleNamespace(state_size=1, state_layout=lambda: StateLayout((scalar("state_0"),)))
     return SimpleNamespace(
         units={"tank": kinetic, "mixer": passive},
         _state_layout={"tank": (0, 2), "mixer": (2, 1)},
         time_unit="d",
+        _is_concentration_unit=lambda unit: unit is kinetic,
     )
 
 

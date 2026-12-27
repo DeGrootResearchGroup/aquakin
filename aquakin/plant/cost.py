@@ -156,7 +156,8 @@ def operating_cost(
     carbon_kg_cod_per_d : float
         External-carbon dose (kg COD/d).
     sludge_kg_tss_per_d : float
-        Wasted-sludge mass flow to disposal (kg TSS/d).
+        Wasted-sludge mass flow to disposal (kg TSS/d): the sludge hauled away, not
+        the sludge production, which also counts what the plant stores.
     methane_kg_per_d : float
         Digester methane production (kg CH₄/d), valued at ``factors.biogas_value``.
     factors : CostFactors, optional

@@ -18,9 +18,9 @@ from aquakin.plant._builder_support import reactor_conditions
 from aquakin.plant.clarifier import IdealClarifier
 from aquakin.plant.cstr import Aeration, CSTRUnit
 from aquakin.plant.mixer import SetpointSplitter
+from tests.helpers import model_parameters
 from tests.validation.plant_steady import (
     ImplicitEuler,
-    model_parameters,
     oxygen_species,
     steady_holding,
     with_values,

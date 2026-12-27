@@ -85,6 +85,65 @@ def test_carbon_footprint_report_and_kpis():
     assert kpis["Biogas credit (kgCO2e/d)"] == pytest.approx(-fp.biogas_credit_co2e, rel=1e-6, abs=0)
 
 
+def test_the_default_warming_potentials_are_the_documented_ones():
+    """273 for N2O and 27.0 for methane of non-fossil origin over 100 years: IPCC
+    AR6 WGI, Table 7.15, read as the GHG Protocol's list of AR6 values (August
+    2024) quotes it, not from the table itself. The footprint of 1 kg N2O-N and 1 kg of leaked
+    CH4, with no grid energy, is written out from them."""
+    assert ak.n2o_n_to_co2e(1.0) == pytest.approx(44.0 / 28.0 * 273.0, rel=1e-12)
+    assert ak.methane_to_co2e(1.0) == pytest.approx(27.0, rel=1e-12)
+    fp = ak.carbon_footprint(0.0, n2o_emission=1.0, methane_production=10.0, ch4_fugitive_fraction=0.1)
+    assert fp.total_co2e == pytest.approx(429.0 + 27.0, rel=1e-12)
+
+
+def test_the_footprint_left_to_its_defaults_leaks_nothing_and_uses_the_documented_grid():
+    """Without a leak fraction the methane produced is not an emission, a leak
+    fraction without a production leaks nothing, and the energy is charged at
+    the documented representative 0.4 kg CO2e/kWh."""
+    assert ak.carbon_footprint(100.0).total_co2e == pytest.approx(40.0, rel=1e-12)
+    assert ak.carbon_footprint(100.0, methane_production=50.0).total_co2e == pytest.approx(40.0, rel=1e-12)
+    assert ak.carbon_footprint(100.0, ch4_fugitive_fraction=0.5).total_co2e == pytest.approx(40.0, rel=1e-12)
+
+
+def _rows(text):
+    """A report's lines as ``{label: [numbers]}``: a label is a line's text
+    before its first run of two spaces."""
+    rows = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        label, *cells = [c.strip() for c in line.strip().split("  ") if c.strip()]
+        values = []
+        for cell in cells:
+            try:
+                values.append(float(cell))
+            except ValueError:
+                continue
+        rows[label] = values
+    return rows
+
+
+def test_the_footprint_report_and_kpis_subtract_the_biogas_credit():
+    """2 kg N2O-N, 100 kWh, 1 kg CH4 leaked and 50 kWh recovered at 0.4 kg/kWh:
+    858 + 40 + 27 - 20 = 905 kg CO2e/d. The report's lines and the KPIs carry
+    the credit with its minus sign, so each adds up to the total it states."""
+    fp = ak.carbon_footprint(
+        100.0, grid_factor=0.4, n2o_emission=2.0, methane_production=10.0,
+        ch4_fugitive_fraction=0.1, biogas_recovered_kwh=50.0,
+    )
+    rows = _rows(fp.report())
+    assert rows["Direct N2O"] == [2.0, 858.0]
+    assert rows["Energy (grid)"] == [100.0, 40.0]
+    assert rows["CH4 fugitive"] == [1.0, 27.0]
+    assert rows["Biogas credit"] == [50.0, -20.0]
+    assert "Net footprint =          905.0  kg CO2e/d" in fp.report()
+    kpis = fp.kpis()
+    parts = [v for k, v in kpis.items() if not k.startswith("GHG total")]
+    assert len(parts) == 4
+    assert kpis["Biogas credit (kgCO2e/d)"] == pytest.approx(-20.0, rel=1e-12)
+    assert sum(parts) == pytest.approx(905.0, rel=1e-12)
+
+
 # --- Cost kernels ------------------------------------------------------------
 
 def test_operating_cost_components_and_total():
@@ -127,6 +186,40 @@ def test_operating_cost_report_and_kpis():
     kpis = oc.kpis()
     assert any("OPEX" in k for k in kpis)
     assert any("Annual" in k for k in kpis)
+
+
+def test_the_default_prices_and_what_is_not_given_costs_nothing():
+    """One unit of each flow at the default prices (USD): 0.12 per kWh, 0.50
+    per kg COD, 0.35 per kg TSS, 0.20 per kg CH4 credited. Energy alone is
+    charged for energy alone, and a footprint is free until a carbon price is set."""
+    oc = ak.operating_cost(
+        energy_kwh_per_d=1.0, carbon_kg_cod_per_d=1.0, sludge_kg_tss_per_d=1.0, methane_kg_per_d=1.0
+    )
+    assert oc.opex_per_day == pytest.approx(0.12 + 0.50 + 0.35 - 0.20, rel=1e-12)
+    assert (oc.energy_cost, oc.carbon_cost, oc.sludge_cost, oc.biogas_credit) == (0.12, 0.50, 0.35, 0.20)
+    alone = ak.operating_cost(energy_kwh_per_d=100.0, co2e_per_d=1000.0)
+    assert alone.total_per_day == pytest.approx(12.0, rel=1e-12)
+
+
+def test_the_cost_report_lists_every_item_and_the_credit_as_negative():
+    """500 + 50 + 600 - 200 + 30 = 980 a day of OPEX and 1000 of CAPEX: every
+    line of the report, with the biogas credit's minus sign, so the items add
+    up to the subtotal; the CAPEX line only when there is one."""
+    prices = dict(energy_price=0.10, carbon_price=0.5, sludge_disposal_price=0.3, biogas_value=0.2, ghg_price=0.03)
+    flows = dict(energy_kwh_per_d=5000.0, carbon_kg_cod_per_d=100.0, sludge_kg_tss_per_d=2000.0,
+                 methane_kg_per_d=1000.0, co2e_per_d=1000.0)
+    oc = ak.operating_cost(**flows, factors=ak.CostFactors(**prices, capex_annual=365000.0))
+    rows = _rows(oc.report())
+    items = {
+        "Energy": 500.0, "External carbon": 50.0, "Sludge disposal": 600.0,
+        "Biogas credit": -200.0, "GHG carbon charge": 30.0,
+    }
+    assert {k: rows[k] for k in items} == {k: [v] for k, v in items.items()}
+    assert rows["OPEX subtotal"] == [sum(items.values())] == [980.0]
+    assert rows["CAPEX (annualised)"] == [1000.0]
+    assert "Total =        1980.00  USD/d (722,700 USD/yr)" in oc.report()
+    without = _rows(ak.operating_cost(**flows, factors=ak.CostFactors(**prices)).report())
+    assert "CAPEX (annualised)" not in without and without["OPEX subtotal"] == [980.0]
 
 
 # --- KPI comparison ----------------------------------------------------------

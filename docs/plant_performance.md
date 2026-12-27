@@ -1546,7 +1546,7 @@ label="methanol")`, base zero, so the neat reagent contains only what you name) 
 covering metal salts, acid/base, and external carbon. The dose flow is either
 **fixed** (`DosingUnit(name, reagent, flow=2.0)`) or **feedback-controlled**
 (`DosingUnit(name, reagent, setpoint=1.0, measured_species="SNO", sensor="anoxic",
-flow_max=...)`): a feedback dose declares a sensed reactor + species + setpoint,
+Kp=-0.5, Ti=0.5, flow_max=...)`, `Kp` negative as carbon lowers nitrate): a feedback dose declares a sensed reactor + species + setpoint,
 and the plant auto-wires a `PIController` (`Plant._materialize_dosing`, the dosing
 analogue of `_materialize_aeration`, reusing the same controller) that
 manipulates the dose flow to hold the setpoint, publishing a `_dose_<id>_flow`
@@ -1837,7 +1837,8 @@ component term. The OCI is the Gernaey et al. 2014 index:
 - **PE** pumping over the full BSM2 pump set (`pumping_energy_bsm2`): AS internal
   recycle / RAS / wastage + the primary / thickener / dewatering underflows, each
   with its own per-m³ factor.
-- **sludge** disposal TSS mass flow (factor 3, not the BSM1 5); **carbon** the
+- **sludge** disposal TSS mass flow plus the change in the TSS the plant holds
+  (`plant/solids_held.py`; factor 3, not the BSM1 5); **carbon** the
   external dose `Q·conc` (`carbon_mass`, kg COD/d).
 - **methane** the digester biogas credit — reconstructed from the ADM1 headspace
   gas state and parameters (`_methane_production`: the raw overpressure outflow
@@ -1982,7 +1983,7 @@ bridges both directions, exported at top level (`aquakin.size_activated_sludge`,
   reaching into the wiring. Worked end-to-end in
   `examples/bsm1_target_srt.py` — a secant iteration on `achieved_SRT(Qw) − target`
   lands the wastage flow that hits a target sludge age (the by-hand iteration the
-  layer replaces; it converges to `Qw ≈ 269` m³/d for a 10-day SRT and shows the
+  layer replaces; it converges to `Qw ≈ 360` m³/d for a 10-day SRT and shows the
   mixed-liquor forward guess `Qw ≈ 599` differs because BSM1 wastes from the
   thickened underflow). Tested in `tests/integration/test_design.py` (fast
   sizing-relation + validation + `solids_mass` tests in the PR gate; slow
