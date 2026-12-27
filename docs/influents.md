@@ -14,7 +14,8 @@ model = aquakin.load_model("asm1")
 ```
 
 `model.influent({...}, Q=..., T=...)` gives a constant feed, and the BSM
-loaders read the benchmark load files (see
+loaders read the load files that come with aquakin: the benchmark's own for BSM1,
+ones synthesized to resemble them for BSM2 (see
 [Plant-wide simulation](plants.md)). The sections below build a feed from your
 own record, from a pattern, and from laboratory measurements.
 
