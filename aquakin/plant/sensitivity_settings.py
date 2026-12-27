@@ -36,13 +36,6 @@ class PlantSensitivitySettings:
     sens_rtol : float, optional
         Relative tolerance on the sensitivity ``S``; ``None`` (default) uses
         ``rtol``.
-    param_scale : float or array, optional
-        The typical size of each ``wrt`` parameter, one value or one per
-        parameter, which sets the absolute tolerance of its sensitivity, the
-        state's divided by this size. ``None`` (default) uses the parameter's
-        magnitude, or 1 in its own unit for a parameter whose value is exactly 0.
-        Give it for a parameter that is close to 0 only because it is nearly
-        switched off.
     sens_error_control : bool
         Whether the error of ``S`` enters the step controller's error test
         (default). ``False`` chooses the steps on the state's error alone (the
@@ -64,6 +57,13 @@ class PlantSensitivitySettings:
         Step budget (accepted plus rejected steps).
     corrector : {"staggered", "simultaneous"}
         The per-stage implicit solve (see :meth:`Plant.solve_sensitivity`).
+    param_scale : float or array, optional
+        The typical size of each ``wrt`` parameter, one value or one per
+        parameter, which sets the absolute tolerance of its sensitivity, the
+        state's divided by this size. ``None`` (default) uses the parameter's
+        magnitude, or 1 in its own unit for a parameter whose value is exactly 0.
+        Give it for a parameter that is close to 0 only because it is nearly
+        switched off.
 
     Raises
     ------
@@ -81,12 +81,12 @@ class PlantSensitivitySettings:
     rtol: float = 1e-6
     atol: Any = None
     sens_rtol: float | None = None
-    param_scale: Any = None
     sens_error_control: bool = True
     factormax: float | None = None
     dtmax: float | None = None
     max_steps: int = 1_000_000
     corrector: str = "staggered"
+    param_scale: Any = None
 
     def __post_init__(self):
         if self.corrector not in CORRECTORS:
