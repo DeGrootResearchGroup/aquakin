@@ -230,38 +230,46 @@ class LimitResult:
     Attributes
     ----------
     limit : Limit
-    value : float
+    value : float or None
         The statistic the limit states: the worst period's mean or load, the
-        maximum, the percentile, or the fraction of time over the limit.
+        maximum, the percentile, or the fraction of the discharge time over
+        the limit. ``None`` when the stream never flows in the window: it
+        discharged nothing to judge (#2083).
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
-    passed : bool
-        Whether ``value`` is within the limit. ``False`` for a concentration
+    passed : bool or None
+        Whether ``value`` is within the limit; ``None``, neither met nor
+        exceeded, when nothing was discharged. ``False`` for a concentration
         whose mean over a period is negative (:func:`negative_mean`): the
         figure is wrong, so it cannot show that the limit is met.
-    margin : float
+    margin : float or None
         How far within it: the limit (``allowed`` for ``time_above``) minus
         ``value``; negative when it is exceeded (positive for a negative
-        concentration, which has not passed).
+        concentration, which has not passed), ``None`` with no discharge.
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
     periods : int
         The number of whole periods counted; 0 when the window is shorter than
         one period and was taken whole, 1 without a period.
-    time_over : float
-        The fraction of the time the channel (the mass flow, for a load) is
-        over ``max``.
+    time_over : float or None
+        The fraction of the discharge time the channel (the mass flow, for a
+        load) is over ``max``; ``None`` with no discharge.
     """
 
     limit: Limit
-    value: float
+    value: float | None
     unit: str
-    passed: bool
-    margin: float
+    passed: bool | None
+    margin: float | None
     worst_start: float | None
     periods: int
-    time_over: float
+    time_over: float | None
+
+    @property
+    def discharged(self) -> bool:
+        """Whether the stream flowed in the window, so the limit was judged."""
+        return self.passed is not None
 
 
 @dataclass(frozen=True)
@@ -388,8 +396,10 @@ class PlantEvaluation:
 
     @property
     def compliant(self) -> bool:
-        """Whether every limit was met (``True`` with none)."""
-        return all(r.passed for r in self.compliance)
+        """Whether every limit was met (``True`` with none). A limit on a
+        stream that discharged nothing is neither met nor exceeded, and is
+        not counted (:attr:`LimitResult.discharged`)."""
+        return all(r.passed for r in self.compliance if r.discharged)
 
     def as_dict(self) -> dict:
         """The evaluation as plain data (floats, strings, lists, dicts), with
@@ -602,6 +612,12 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    for result in run.ev.compliance:
+        if not result.discharged:
+            run.ev.notes.append(
+                f"limit on {result.limit.stream} {channel_name(result.limit.channel)}: the "
+                "stream did not flow in the window, so nothing was discharged to judge"
+            )
     effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
     solution = run.solution if isinstance(run, _SolvedRun) else None
     run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
@@ -1148,11 +1164,13 @@ def _check(run: _Run, limit: Limit) -> LimitResult:
     t, Q, values, unit, scale = _limit_series(
         run.plant, run.stream, run.t, run.params, limit, run.states
     )
-    low = negative_mean(limit_periods(t, Q, values, limit, load_scale=scale), limit)
+    periods = limit_periods(t, Q, values, limit, load_scale=scale)
+    named = f"limit on {limit.stream} {channel_name(limit.channel)}"
+    low = negative_mean(periods, limit)
     if low is not None:
         run.ev.notes.append(
-            f"limit on {limit.stream} {channel_name(limit.channel)}: not counted as met, because "
-            f"its mean is {f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+            f"{named}: not counted as met, because its mean is "
+            f"{f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
         )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
@@ -1219,21 +1237,27 @@ class LimitPeriods:
     series : numpy.ndarray
         The channel, or for a load limit the mass flow ``Q·C`` in the load's
         unit, ``(n_t,)``.
-    windows : list of numpy.ndarray
-        The indices of each whole period from the first time (one window of
-        every time without a period, or when the times are shorter than one).
+    bounds : numpy.ndarray
+        Each whole period's start and end from the first time, ``(n, 2)``
+        (one row from the first time to the last without a period, or when
+        the times are shorter than one).
     whole : bool
         Whether the times were taken whole because they are shorter than one
         period.
     means : numpy.ndarray
-        Each window's mean: flow-weighted for a concentration, plain for a load
-        and for the flow.
+        Each period's mean over the whole period, its edges included:
+        flow-weighted for a concentration, plain for a load and for the flow.
+    flowing : numpy.ndarray
+        Whether the stream flows in each period (its mean flow is above the
+        division guard): a concentration's mean over a period without flow
+        means nothing, and :func:`check_limit` leaves it out.
     """
 
     series: np.ndarray
-    windows: list
+    bounds: np.ndarray
     whole: bool
     means: np.ndarray
+    flowing: np.ndarray
 
 
 def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods:
@@ -1254,8 +1278,12 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     series = np.asarray(values, dtype=float)
     if limit.basis == "load":
         series = Q * series * load_scale
-    windows, whole = _periods(t, limit.period)
-    return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
+    bounds, whole = _periods(t, limit.period)
+    by_period = limit.period is not None and not whole
+    weighted = limit.basis != "load" and channel_name(limit.channel) != FLOW
+    means = _period_means(t, Q, series, bounds, flow_weighted=weighted, by_period=by_period)
+    flow = _period_means(t, Q, Q, bounds, flow_weighted=False, by_period=by_period)
+    return LimitPeriods(series, bounds, whole, means, flow > EPS_Q)
 
 
 #: How far below zero a concentration's mean may be, as a fraction of its limit
@@ -1284,7 +1312,7 @@ def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
     channel = limit.channel
     if not isinstance(channel, str) or is_measure_expression(channel) or channel in ("Q", "T"):
         return None
-    low = float(np.min(periods.means))
+    low = float(np.min(periods.means[periods.flowing], initial=np.inf))
     return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
 
 
@@ -1311,23 +1339,41 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     """
     t = np.asarray(t, dtype=float)
     periods = limit_periods(t, Q, values, limit, load_scale=load_scale)
-    series, windows, whole = periods.series, periods.windows, periods.whole
+    series, bounds, whole = periods.series, periods.bounds, periods.whole
+    # Only what is discharged is judged (#2083): a sample at no flow (an SBR's
+    # outlet between decants, a closed bypass) reads a stream that is not
+    # leaving, and a period without flow has no mean concentration (and a load
+    # of 0, never the worst). A stream that never flows discharged nothing:
+    # its limit is neither met nor exceeded.
+    discharging = np.asarray(Q, dtype=float) > EPS_Q
+    if not discharging.any():
+        return LimitResult(
+            limit=limit,
+            value=None,
+            unit="fraction" if limit.basis == "time_above" else unit,
+            passed=None,
+            margin=None,
+            worst_start=None,
+            periods=0 if whole else len(bounds),
+            time_over=None,
+        )
+    counted = np.flatnonzero(periods.flowing)
     if limit.basis == "time_above":
-        value, worst, unit = _fraction_over(t, series, limit.max), None, "fraction"
+        value, worst, unit = _fraction_over(t, series, limit.max, discharging), None, "fraction"
     elif limit.basis == "percentile":
         q = cast(float, limit.q)  # Limit refuses a percentile without q
         # Period means each stand for one equal period; samples for their spacing.
         if limit.period is None:
-            value = _time_percentile(t, series, q)
+            value = _time_percentile(t, series, q, discharging)
         else:
-            value = float(np.percentile(periods.means, q))
+            value = float(np.percentile(periods.means[counted], q))
         worst = None
     elif limit.basis == "max" and limit.period is None:
-        i = int(np.argmax(series))
+        i = int(np.argmax(np.where(discharging, series, -np.inf)))
         value, worst = float(series[i]), float(t[i])
     else:
-        i = int(np.argmax(periods.means))
-        value, worst = float(periods.means[i]), float(t[windows[i]][0])
+        i = int(counted[np.argmax(periods.means[counted])])
+        value, worst = float(periods.means[i]), float(bounds[i, 0])
     bound = limit.allowed if limit.basis == "time_above" else limit.max
     return LimitResult(
         limit=limit,
@@ -1336,39 +1382,66 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         passed=value <= bound and negative_mean(periods, limit) is None,
         margin=bound - value,
         worst_start=worst,
-        periods=0 if whole else len(windows),
-        time_over=_fraction_over(t, series, limit.max),
+        periods=0 if whole else len(bounds),
+        time_over=_fraction_over(t, series, limit.max, discharging),
     )
 
 
-def _periods(t, period) -> tuple[list, bool]:
-    """The index arrays of each whole ``period`` from ``t[0]``, and whether the
-    window was taken whole instead (no period, or shorter than one)."""
+def _periods(t, period) -> tuple[np.ndarray, bool]:
+    """The start and end of each whole ``period`` from ``t[0]``, ``(n, 2)``,
+    and whether the window was taken whole instead (no period, or shorter than
+    one)."""
     if period is None:
-        return [np.arange(t.size)], False
+        return np.array([[t[0], t[-1]]]), False
     # A whole period count, robust to the rounding of a span that is an exact
     # multiple of the period (60 days of 30 computed as 1.9999999999).
     count = math.floor((t[-1] - t[0]) / period + 1e-9)
     if count == 0:
-        return [np.arange(t.size)], True
+        return np.array([[t[0], t[-1]]]), True
     starts = t[0] + period * np.arange(count)
-    return [np.flatnonzero((t >= s) & (t <= s + period)) for s in starts], False
+    return np.column_stack([starts, starts + period]), False
 
 
-def _window_means(t, Q, series, windows, limit: Limit) -> np.ndarray:
-    """Each window's mean: :func:`_mean_of` the channel, plain for a load
-    (already a mass flow)."""
-    means = []
-    for idx in windows:
-        if limit.basis == "load":
-            means.append(float(time_average(series[idx], t[idx])))
-            continue
-        means.append(_mean_of(channel_name(limit.channel), t[idx], Q[idx], series[idx]))
-    return np.asarray(means)
+def _period_means(t, Q, series, bounds, *, flow_weighted: bool, by_period: bool) -> np.ndarray:
+    """Each period's mean: flow-weighted (a concentration), or plain (a load,
+    already a mass flow, or the flow itself).
+
+    The whole window (``by_period`` false) is the trapezoid average of every
+    save. A period is the same average over the period alone: the integral,
+    between its edges, of the series the trapezoid rule integrates (linear
+    between saves), so an edge without a save is interpolated and the periods
+    add up to the whole window.
+    """
+    if not by_period:
+        if not flow_weighted:
+            return np.asarray([float(time_average(series, t))])
+        flow, mass = float(time_average(Q, t)), float(time_average(Q * series, t))
+        return np.asarray([mass / (flow + EPS_Q)])
+    starts, ends = bounds[:, 0], bounds[:, 1]
+    span = ends - starts
+
+    def mean(y):
+        return (_trapezoid_integral_to(t, y, ends) - _trapezoid_integral_to(t, y, starts)) / span
+
+    if not flow_weighted:
+        return mean(series)
+    return mean(Q * series) / (mean(Q) + EPS_Q)
 
 
-def _time_percentile(t, series, q: float) -> float:
-    """The ``q``-th percentile of ``series`` over time.
+def _trapezoid_integral_to(t, y, x) -> np.ndarray:
+    """The integral from ``t[0]`` to each ``x`` of ``y`` linear between the
+    saves ``t`` (the series the trapezoid rule integrates); ``x`` within
+    ``[t[0], t[-1]]`` up to rounding."""
+    t, y = np.asarray(t, dtype=float), np.asarray(y, dtype=float)
+    to_save = np.concatenate([[0.0], np.cumsum(np.diff(t) * (y[1:] + y[:-1]) / 2.0)])
+    i = np.clip(np.searchsorted(t, x, side="right") - 1, 0, t.size - 2)
+    at_x = np.interp(x, t, y)
+    return to_save[i] + (x - t[i]) * (y[i] + at_x) / 2.0
+
+
+def _time_percentile(t, series, q: float, counted) -> float:
+    """The ``q``-th percentile of ``series`` over time, of the samples
+    ``counted`` (a mask: those discharged).
 
     Each sample is weighted by the time it stands for (half the gap to each
     neighbour, the whole gap at either end), and the percentile interpolates
@@ -1385,6 +1458,9 @@ def _time_percentile(t, series, q: float) -> float:
     weights = np.empty(series.size)
     weights[0], weights[-1] = gaps[0], gaps[-1]
     weights[1:-1] = 0.5 * (gaps[:-1] + gaps[1:])
+    series, weights = series[counted], weights[counted]
+    if series.size == 1:
+        return float(series[0])
     order = np.argsort(series, kind="stable")
     values, w = series[order], weights[order]
     cumulative = np.cumsum(w)
@@ -1392,6 +1468,10 @@ def _time_percentile(t, series, q: float) -> float:
     return float(np.interp(q / 100.0, positions, values))
 
 
-def _fraction_over(t, series, bound: float) -> float:
-    """The fraction of the time ``series`` is over ``bound``."""
-    return float(time_average((series > bound).astype(float), t))
+def _fraction_over(t, series, bound: float, counted) -> float:
+    """The fraction of the time ``counted`` (the discharge, as a mask of the
+    samples) that ``series`` is over ``bound``."""
+    over = (series > bound) & counted
+    return float(time_average(over.astype(float), t)) / float(
+        time_average(counted.astype(float), t)
+    )

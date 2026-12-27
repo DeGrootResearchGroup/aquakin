@@ -152,7 +152,12 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. A concentration whose mean is negative meets no limit, and the `notes`
+window. Only what the stream discharges is judged: the times it does not flow
+(an SBR's outlet between decants, a bypass that is closed) are left out, and the
+time over a limit is a share of the time it flows. A limit on a stream that
+discharged nothing in the window is neither met nor exceeded: its `passed`,
+`value` and `margin` are `None`, a note says so, and `compliant` does not count
+it. A concentration whose mean is negative meets no limit, and the `notes`
 say so: the figure is wrong, often because
 [a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed). This plant nitrifies, so its ammonia is well within its limits, but it
 has no anoxic zone to denitrify, so its nitrate, and with it the total nitrogen,
