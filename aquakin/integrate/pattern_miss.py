@@ -24,12 +24,17 @@ import numpy as np
 #: equation before the pattern of its Jacobian is taken to have missed an entry.
 PATTERN_MISMATCH = 1e-9
 
+#: The share of the gross rates that the round-off of an exact product can reach.
+#: Round-off was at most 9e-15 of them in BSM1, BSM2 and A2O with each state as the
+#: output; the smallest missed entry tried, beside an exchange at 1e10 per day, 3e-11.
+ROUND_OFF = 1e-12
+
 
 class PatternMiss(NamedTuple):
     """The worst disagreement of one or more backward steps.
 
-    ``size`` is the largest mismatch, ``state`` the index of the state whose rate
-    lacks the entry, and ``steps`` how many steps were done again.
+    ``size`` is the largest mismatch, ``state`` the index of the state whose
+    influence it concerns, and ``steps`` how many steps were done again.
     """
 
     size: jnp.ndarray
@@ -66,44 +71,32 @@ class PatternedJacobian:
         return self.build(f, y)
 
 
-def step_miss(f, Ys, Js, kappas, exacts) -> PatternMiss:
-    """Whether the Jacobians ``Js`` of a step's stages lack an entry that its
-    cotangents use, and in which row.
+def step_miss(Ys, Fs, Js, kappas, exacts) -> PatternMiss:
+    """How far the Jacobians ``Js`` of a step's stages ``Ys`` are from giving
+    ``exacts``, the exact products of their transposes with the stages' cotangents
+    ``kappas``. ``Fs`` are the rates at the stages.
 
     Each stage's ``kappa`` solves an equation in which the Jacobian appears only in
-    the product of its transpose with ``kappa``. So where that agrees with
-    ``exact``, the same product taken without the pattern, the stage is right
-    whatever the Jacobian is. Each state is held to the size of its own terms in
-    that product, so the units and sizes of the states do not matter. Its cotangent
-    is not among them: a large one can cancel in the parameters' share (a sum that a
-    reaction conserves), where what is missed then counts.
+    this product. So where the two agree, the stage is right whatever the Jacobian
+    is. Each state is held to the size of its own terms in the product, so the units
+    and sizes of the states do not matter. Its cotangent is not among them: a large
+    one can cancel in the parameters' share (a sum that a reaction conserves), where
+    what is missed then counts.
 
-    Where a state has no influence (a saturated controller's integral), ``exact`` is
-    the round-off of terms that cancel, and disagrees with a true zero. So the
-    states that disagree only raise a suspicion, and one forward product along them
-    decides: it gives a true zero as zero. Each is stepped by the inverse of its
-    terms, so none hides another, times a factor of its own, so that two equal and
-    opposite entries do not cancel.
+    Where a state has no influence (a saturated controller's integral), ``exacts``
+    is the round-off of terms that cancel. That is as large as the rates allow: the
+    gross rate of each row, its cotangent and a relative change of the state.
+    ``ROUND_OFF`` of it is taken off.
     """
-    Ys, Js, kappas, exacts = jax.lax.stop_gradient((Ys, Js, kappas, exacts))
     weights = jnp.abs(kappas)
     off = jnp.abs(jnp.einsum("sij,si->sj", Js, kappas) - exacts)
     terms = jnp.einsum("sij,si->sj", jnp.abs(Js), weights) + jnp.abs(exacts)
-    # Written so that a disagreement that is not a number counts as one.
-    suspect = ~(off <= PATTERN_MISMATCH * terms)
-
-    def confirm():
-        factors = np.random.default_rng(0).uniform(1.0, 2.0, Ys.shape[1])
-        steps = jnp.where(suspect, factors / jnp.maximum(terms, 1e-200), 0.0)
-        along = jax.vmap(lambda y, v: jax.jvp(f, (y,), (v,))[1])(Ys, steps)
-        lacking = weights * jnp.abs(jnp.einsum("sij,sj->si", Js, steps) - along)
-        return jax.lax.stop_gradient(lacking.max(0))
-
-    lacking = jax.lax.cond(
-        eqxi.unvmap_any(suspect), confirm, lambda: jnp.zeros(Ys.shape[1], Ys.dtype)
-    )
-    row = jnp.argmax(lacking).astype(jnp.int32)
-    return PatternMiss(lacking[row], row, jnp.zeros((), jnp.int32))
+    gross = jnp.einsum("sij,sj->si", jnp.abs(Js), jnp.abs(Ys)) + jnp.abs(Fs)
+    rounded = ROUND_OFF * (weights * gross).sum(1, keepdims=True) / (jnp.abs(Ys) + 1.0)
+    share = jnp.maximum(off - rounded, 0.0) / jnp.where(terms > 0, terms, 1.0)
+    share = jax.lax.stop_gradient(share.max(0))
+    state = jnp.argmax(share).astype(jnp.int32)
+    return PatternMiss(share[state], state, jnp.zeros((), jnp.int32))
 
 
 def repaired(swept, again: Callable):
@@ -147,7 +140,7 @@ def _message(state):
     """The warning, without a number that would make each gradient of a fit give
     another one."""
     return (
-        f"The sparsity pattern of the reverse-mode gradient's Jacobian is wrong for what sets "
+        f"The sparsity pattern of the reverse-mode gradient's Jacobian lacks an effect of "
         f"{state}. The backward steps it affects were done again with the dense Jacobian, which "
         f"corrects the gradient but is slower. To check it, take the gradient with "
         f"IntegratorConfig(colored_jacobian=False). This is a fault in aquakin: please report it "

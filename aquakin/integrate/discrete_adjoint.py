@@ -737,7 +737,7 @@ class _EsdirkStages:
         Ybar: list[Any] = [None] * s
         pbar = jnp.zeros_like(params_)
         checked = isinstance(builder, pattern_miss.PatternedJacobian)
-        kappas, exacts = [], []
+        rates, kappas, exacts = [], [], []
         for i in range(s - 1, -1, -1):
             rhs_i = dt * b[i] * lam
             for j in range(i + 1, s):
@@ -748,18 +748,18 @@ class _EsdirkStages:
             Ybar[i] = Ybar_i
             kappa = rhs_i + dt * diag[i] * Ybar_i
             if checked:
-                _, vjp = jax.vjp(lambda y, q: self.rhs(0.0, y, q), Ys[i], params_)
+                rate, vjp = jax.vjp(lambda y, q: self.rhs(0.0, y, q), Ys[i], params_)
                 exact, share = vjp(kappa)
-                kappas.append(kappa)
-                exacts.append(exact)
+                for seen, value in ((rates, rate), (kappas, kappa), (exacts, exact)):
+                    seen.append(value)
             else:
                 _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
                 (share,) = vjp(kappa)
             pbar = pbar + share
         miss = pattern_miss.PatternMiss.none(lam.dtype)
         if checked:  # the lists run from the last stage back
-            kappas, exacts = jnp.stack(kappas[::-1]), jnp.stack(exacts[::-1])
-            miss = pattern_miss.step_miss(f, Ys, Js, kappas, exacts)
+            rates, kappas, exacts = (jnp.stack(a[::-1]) for a in (rates, kappas, exacts))
+            miss = pattern_miss.step_miss(Ys, rates, Js, kappas, exacts)
         return lam + sum(Ybar), pbar, miss
 
     def replayed_stages(self, y_n, params_, dt, start):

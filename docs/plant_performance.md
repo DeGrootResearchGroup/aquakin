@@ -378,8 +378,7 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
 - **Every coloured backward step is checked (#2108).** The parameters' share of each
   stage already takes a reverse product with the stage's cotangent; the state's
   share of the same product is compared with what the coloured matrix gives, each
-  state against its own terms. A step that disagrees is confirmed by one forward
-  product before it is done again. Whole gradients on one core, the
+  state against its own terms, less what round-off can reach. Whole gradients on one core, the
   two versions run alternately 12 times: BSM1 (2 days) 6.24 → 6.85 s, BSM2 (1 day)
   10.3 → 11.2 s, A2O (1 day) 5.86 → 6.19 s, so 5 to 10 % more; the first BSM2 call
   took 499 s for 459 s. The gradients are the same to round-off.

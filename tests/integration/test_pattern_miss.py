@@ -58,7 +58,7 @@ def test_a_missed_entry_is_repaired_with_one_warning(simple_model, blinded, monk
     assert plant._colored._adjoint_builder[2]  # the coloured backward pass ran
     np.testing.assert_allclose(ours, dense, rtol=1e-9)
     (message,) = _pattern_warnings(raised)
-    assert f"what sets {where}.A" in message and "please report" in message
+    assert "effect of t3.A" in message and "please report" in message
 
     # Without the check the same gradient is wrong, so the case tests something.
     monkeypatch.setattr(pattern_miss, "PATTERN_MISMATCH", np.inf)
@@ -129,7 +129,7 @@ def test_a_unit_whose_own_pattern_is_wrong_later_is_repaired(simple_model):
     with collect_warnings() as raised:
         gradient = np.asarray(_gradient(ours, "late", COLOURED)(params))
     (message,) = _pattern_warnings(raised)
-    assert "what sets late.A" in message
+    assert "effect of late.B" in message
     np.testing.assert_allclose(gradient, _gradient(plant(), "late", DENSE)(params), rtol=1e-9)
 
 
@@ -181,28 +181,29 @@ def _miss(J, kappa, *, lacks=(), noise=0.0):
     J, kappa = jnp.asarray(J), jnp.asarray(kappa)
     seen = J.at[tuple(zip(*lacks, strict=True))].set(0.0) if lacks else J
     exact = J.T @ kappa + noise
-    return step_miss(lambda y: J @ y, jnp.ones((1, 3)), seen[None], kappa[None], exact[None])
+    y = jnp.ones(3)
+    return step_miss(*(a[None] for a in (y, J @ y, seen, kappa, exact)))
 
 
 def test_a_miss_is_measured_by_each_states_own_terms():
     """However small the state's share is beside the others', and only where the
     stage's cotangent uses the row."""
     J = np.diag([-1.0, -2.0, -3.0])
-    J[0, 2] = 1e-20
-    assert float(_miss(J, [1.0, 1e10, 0.0]).size) == 0.0
-    miss = _miss(J, [1.0, 1e10, 0.0], lacks=[(0, 2)])
-    assert float(miss.size) >= 1.0 and int(miss.state) == 0
-    assert float(_miss(J, [0.0, 1e10, 0.0], lacks=[(0, 2)]).size) == 0.0
+    J[0, 2] = 1e-8
+    assert float(_miss(J, [1.0, 1e3, 0.0]).size) < 1e-15
+    miss = _miss(J, [1.0, 1e3, 0.0], lacks=[(0, 2)])
+    assert float(miss.size) > 0.5 and int(miss.state) == 2
+    assert float(_miss(J, [0.0, 1e3, 0.0], lacks=[(0, 2)]).size) < 1e-15
 
 
 def test_round_off_in_a_product_that_is_zero_is_not_a_miss():
     """Nor does it hide one beside it."""
     J = np.diag([-1.0, -2.0, 0.0])
-    noise = jnp.array([0.0, 0.0, 1e-28])
-    assert float(_miss(J, [1.0, 1.0, 0.0], noise=noise).size) == 0.0
+    noise = jnp.array([0.0, 0.0, 1e-14])
+    assert float(_miss(J, [1.0, 1.0, 0.0], noise=noise).size) < 1e-15
     J[0, 1] = 1e-6
     miss = _miss(J, [1.0, 0.0, 0.0], noise=noise, lacks=[(0, 1)])
-    assert float(miss.size) > 1e-3 and int(miss.state) == 0
+    assert float(miss.size) > 1e-3 and int(miss.state) == 1
 
 
 def test_large_cotangents_that_cancel_do_not_hide_a_miss():
@@ -210,7 +211,7 @@ def test_large_cotangents_that_cancel_do_not_hide_a_miss():
     lacks the entry: the parameters' share is what is left when the sum cancels."""
     J = np.array([[-0.1, 0.0, 0.0], [0.1, 0.0, 0.0], [1.0, 0.0, -1.0]])
     miss = _miss(J, [1e8, 1e8, 1.0], lacks=[(2, 0)])
-    assert float(miss.size) > pattern_miss.PATTERN_MISMATCH and int(miss.state) == 2
+    assert float(miss.size) > pattern_miss.PATTERN_MISMATCH and int(miss.state) == 0
 
 
 def test_two_equal_and_opposite_missed_entries_do_not_cancel():
@@ -235,7 +236,7 @@ def test_only_the_members_of_a_batch_that_missed_are_reported():
         jax.jit(jax.vmap(lambda m: pattern_miss.report_miss(m, "state {}".format)))(miss)
         jax.effects_barrier()
     (message,) = _pattern_warnings(raised)
-    assert "what sets state 2" in message
+    assert "effect of state 2" in message
 
 
 def test_a_miss_of_the_time_is_named(simple_model):
