@@ -708,59 +708,60 @@ class _EsdirkStages:
     def sweep(self, Ys, params_, dt, lam):
         """One backward step over the stages ``Ys``, shared by both the saved-stage
         and the low-memory recompute paths -- they differ ONLY in how ``Ys`` (the
-        stage values) is obtained.
+        stage values) is obtained. Returns the cotangents of the step's start and of
+        the parameters, and the pattern's miss.
 
-        A Jacobian read off a sparsity pattern is checked: a pattern that misses an
-        entry gives a finite, wrong cotangent. A step past the threshold is taken
-        again with dense Jacobians.
+        The df/dtheta vjps are from ``rhs`` (it recomputes what ``primal`` caches ->
+        exact dM/dtheta). A Jacobian read off a sparsity pattern is checked: a
+        pattern that misses an entry gives a finite, wrong cotangent. The same vjps
+        give the exact products to check it by, and a step that misses is taken again
+        with dense Jacobians. They are then taken over all stages at once, so that
+        the repair adds one copy of the right-hand side to the program and not one
+        per stage.
         """
-        swept = self.transposed_stages(Ys, params_, dt, lam, self.jacobian_builder)
-        if isinstance(self.jacobian_builder, pattern_miss.PatternedJacobian):
-            again = lambda: self.transposed_stages(Ys, params_, dt, lam, None)
-            swept = pattern_miss.repaired(swept, again)
-        return swept
+        Js, Ybar, kappas = self.stage_cotangents(Ys, params_, dt, lam, self.jacobian_builder)
+        if not isinstance(self.jacobian_builder, pattern_miss.PatternedJacobian):
+            pbar = jnp.zeros_like(params_)
+            for i in range(self.s - 1, -1, -1):
+                _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
+                pbar = pbar + vjp(kappas[i])[0]
+            return lam + sum(Ybar), pbar, pattern_miss.PatternMiss.none(lam.dtype)
 
-    def transposed_stages(self, Ys, params_, dt, lam, builder):
-        """The transposed-stage recurrence: the cotangents of the step's start and
-        of the parameters, and the pattern's miss.
+        def products(y, kappa):
+            rate, vjp = jax.vjp(lambda y_, q: self.rhs(0.0, y_, q), y, params_)
+            return rate, *vjp(kappa)
+
+        rates, exacts, shares = jax.vmap(products)(Ys, jnp.stack(kappas))
+        miss = pattern_miss.step_miss(Ys, rates, Js, jnp.stack(kappas), exacts)
+
+        def again():
+            _, Ybar, kappas = self.stage_cotangents(Ys, params_, dt, lam, None)
+            return lam + sum(Ybar), jax.vmap(products)(Ys, jnp.stack(kappas))[2].sum(0)
+
+        return pattern_miss.repaired((lam + sum(Ybar), shares.sum(0), miss), again)
+
+    def stage_cotangents(self, Ys, params_, dt, lam, builder):
+        """The transposed-stage recurrence: the stage Jacobians, each stage's share
+        of the state's cotangent and the cotangent that multiplies its rate.
 
         Sweeps the stages in reverse applying the per-stage bounded transposed solve
-        (I - dt*gamma_i J_i^T)^{-1} and accumulating the parameter cotangent.
-        df/dy stage Jacobians from ``primal`` (cached sub-computation) by
-        ``builder``, dense without one; the df/dtheta vjp below from ``rhs``
-        (recomputes it -> exact dM/dtheta). A patterned Jacobian is checked by the
-        state's cotangent of the same vjp."""
+        (I - dt*gamma_i J_i^T)^{-1}. The df/dy stage Jacobians are from ``primal``
+        (cached sub-computation) by ``builder``, dense without one."""
         A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
         f = lambda y: self.primal(0.0, y, params_)
         Js = jax.vmap(jax.jacfwd(f) if builder is None else lambda Y: builder(f, Y))(Ys)
         # Filled from the last stage back, each before it is read.
         Ybar: list[Any] = [None] * s
-        pbar = jnp.zeros_like(params_)
-        checked = isinstance(builder, pattern_miss.PatternedJacobian)
-        rates, kappas, exacts = [], [], []
+        kappas: list[Any] = [None] * s
         for i in range(s - 1, -1, -1):
             rhs_i = dt * b[i] * lam
             for j in range(i + 1, s):
                 rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
             Ji = Js[i]
             M = jnp.eye(n) - dt * diag[i] * Ji.T
-            Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
-            Ybar[i] = Ybar_i
-            kappa = rhs_i + dt * diag[i] * Ybar_i
-            if checked:
-                rate, vjp = jax.vjp(lambda y, q: self.rhs(0.0, y, q), Ys[i], params_)
-                exact, share = vjp(kappa)
-                for seen, value in ((rates, rate), (kappas, kappa), (exacts, exact)):
-                    seen.append(value)
-            else:
-                _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
-                (share,) = vjp(kappa)
-            pbar = pbar + share
-        miss = pattern_miss.PatternMiss.none(lam.dtype)
-        if checked:  # the lists run from the last stage back
-            rates, kappas, exacts = (jnp.stack(a[::-1]) for a in (rates, kappas, exacts))
-            miss = pattern_miss.step_miss(Ys, rates, Js, kappas, exacts)
-        return lam + sum(Ybar), pbar, miss
+            Ybar[i] = jnp.linalg.solve(M, Ji.T @ rhs_i)
+            kappas[i] = rhs_i + dt * diag[i] * Ybar[i]
+        return Js, Ybar, kappas
 
     def replayed_stages(self, y_n, params_, dt, start):
         """The forward's stage increments of the step from ``y_n`` over ``dt``,

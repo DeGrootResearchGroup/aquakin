@@ -22,7 +22,8 @@ import numpy as np
 
 #: The share of a state's own terms by which a backward stage may fail its
 #: equation before the pattern of its Jacobian is taken to have missed an entry.
-PATTERN_MISMATCH = 1e-9
+#: Round-off beyond ``ROUND_OFF`` was at most 1.1e-13 of them (storm BSM2).
+PATTERN_MISMATCH = 1e-11
 
 #: The share of the gross rates that the round-off of an exact product can reach.
 #: Round-off was at most 9e-15 of them in BSM1, BSM2 and A2O with each state as the
@@ -101,21 +102,23 @@ def step_miss(Ys, Fs, Js, kappas, exacts) -> PatternMiss:
 
 def repaired(swept, again: Callable):
     """``swept``, a backward step's results with its :class:`PatternMiss` last, or
-    those of ``again()`` where the miss is past ``PATTERN_MISMATCH``.
+    those of ``again()``, which gives all but the miss, where that is past
+    ``PATTERN_MISMATCH``.
 
     The condition is on the whole batch under a ``vmap``, which would otherwise
     run ``again`` for every step. It is not a loop, so that a gradient can itself
-    be differentiated.
+    be differentiated, and is checkpointed, so that this does not store what every
+    step's dense Jacobians would need.
     """
     miss = swept[-1]
     # Written so that a mismatch that is not a number counts as one.
     missed = ~(miss.size <= PATTERN_MISMATCH)
 
     def redo():
-        new = (*again()[:-1], miss._replace(steps=jnp.ones_like(miss.steps)))
+        new = (*again(), miss._replace(steps=jnp.ones_like(miss.steps)))
         return jax.tree.map(lambda a, b: jnp.where(missed, a, b), new, swept)
 
-    return jax.lax.cond(eqxi.unvmap_any(missed), redo, lambda: swept)
+    return jax.lax.cond(eqxi.unvmap_any(missed), jax.checkpoint(redo), lambda: swept)
 
 
 def report_miss(miss: PatternMiss, name: Callable[[int], str]) -> None:
