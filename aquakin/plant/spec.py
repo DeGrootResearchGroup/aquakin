@@ -92,20 +92,17 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aquakin.core.time_expr import is_time_expression
-from aquakin.plant.clock_defaults import fill_plant, on_clock
-from aquakin.plant.control_loops import refuse_lost_controller_edits
+from aquakin.plant.clock_defaults import on_clock
 from aquakin.plant.errors import NAME_PATTERN, WiringError, error_reply
 from aquakin.plant.performance import missing_roles
-from aquakin.plant.solve_cache import adopt_replaced_influents, refuse_impossible_settings
 from aquakin.plant.unit_group import (
     group_as_solved,
     group_of,
     is_internal,
-    refuse_lost_group_edits,
     spec_endpoint,
 )
 from aquakin.utils.result_files import write_text_atomic
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import NotUTF8Error, dump_yaml, load_yaml, read_yaml_text
 
 if TYPE_CHECKING:
     from aquakin.core.model import CompiledModel
@@ -214,9 +211,11 @@ def load_spec_file(path) -> dict:
         If the file is not valid YAML (or JSON), repeats a key, or its top
         level is not a mapping.
     """
-    text = Path(path).read_text(encoding="utf-8")
     try:
+        text = read_yaml_text(path)
         data = json.loads(text) if Path(path).suffix == ".json" else load_yaml(text)
+    except NotUTF8Error as exc:
+        raise SpecError(str(exc)) from None
     except (yaml.YAMLError, json.JSONDecodeError) as exc:
         raise SpecError(f"{path} is not a readable spec file: {exc}") from None
     if not isinstance(data, dict):
@@ -1108,7 +1107,7 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
 
     Parameters
     ----------
-    plant : Plant
+    plant : Plant or CompiledPlant
         The plant to write.
     path : str or pathlib.Path, optional
         Write the spec to this file with :func:`write_spec`, which copies the
@@ -1137,15 +1136,11 @@ def plant_to_spec(plant, path=None, *, models=None) -> dict:
     temperature_model = _temperature_model_name(plant.temperature_model)
     refs = _ModelRefs(models)
     tables = _TableRefs()
-    derived = getattr(plant, "_derived_units", set())
+    derived = plant._derived_units
     files: dict[str, str] = {}
 
     units: dict[str, dict] = {}
-    adopt_replaced_influents(plant)
-    fill_plant(plant)  # a per-day default is written as the number the plant runs with
-    refuse_lost_controller_edits(plant)
-    refuse_lost_group_edits(plant)
-    refuse_impossible_settings(plant)
+    plant._settle_inputs()
     for name, series in plant._influents_added.items():
         units[name], f = _influent_entry(name, series, plant.time_unit, refs)
         files.update(f)
@@ -1261,7 +1256,7 @@ def _model_chain(src: Path, where: str) -> list[Path]:
         raise SpecError(f"{where}: model file {src} does not exist")
     chain = [src.resolve()]
     while True:
-        base = _extends_of(chain[-1].read_text(encoding="utf-8"), str(chain[-1]))
+        base = _extends_of(read_yaml_text(chain[-1]), str(chain[-1]))
         if base is None or not _is_file_base(base):
             return chain
         nxt = Path(base)
@@ -1312,7 +1307,7 @@ def _plan_model(name: str, src: Path, folder: Path, writes: list) -> str:
         used.add(candidate)
         dests.append(folder / "models" / candidate)
     for i, (p, dest) in enumerate(zip(chain, dests, strict=True)):
-        text = p.read_text(encoding="utf-8")
+        text = read_yaml_text(p)
         if i + 1 < len(chain):
             text = _rewrite_extends(text, dests[i + 1].name, str(p))
         writes.append((dest, text.encode(), f"model '{name}'", p))

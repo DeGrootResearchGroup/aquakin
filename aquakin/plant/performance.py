@@ -63,6 +63,7 @@ from aquakin.plant.metrics import (
     time_average,
 )
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
@@ -741,7 +742,7 @@ def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
     """
     if window is None:
         return np.ones(t.shape, dtype=bool)
-    keep = (t >= float(window[0])) & (t <= float(window[1]))
+    keep = in_window(t, window)
     if not keep.any():
         raise ValueError(
             f"the window {tuple(window)} holds none of the solution's times "

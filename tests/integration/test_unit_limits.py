@@ -137,3 +137,20 @@ def test_a_refusal_no_unit_makes_itself_is_the_controllers(asm1):
     plant.units["tank"].aeration = Aeration(do_setpoint=2.0, Ti=0.0)
     with pytest.raises(ValueError, match="PIController 'tank_aeration': Ti must be > 0"):
         plant.initial_state()
+
+
+def test_a_compiled_plant_has_the_limits_of_the_plant(simple_model):
+    """Compiling an edited plant refuses what its solve refuses, and the compiled
+    plant refuses a parameter vector its units cannot run at."""
+    plant = CASES["ideal_clarifier"].build(simple_model)
+    compiled = plant.compile()
+    i = plant.parameter_index("clar.capture_efficiency")
+    for either in (plant, compiled):
+        with pytest.raises(ValueError, match=r"capture_efficiency.*\[0, 1\]"):
+            either.solve((0.0, 0.1), params=plant.default_parameters().at[i].set(1.25))
+        with pytest.raises(ValueError, match=r"capture_efficiency.*\[0, 1\]"):
+            either.parameter_values({"clar.capture_efficiency": 1.25})
+    plant.units["clar"].capture_efficiency = 1.25
+    for use in (plant.compile, plant.to_spec, plant.initial_state):
+        with pytest.raises(ValueError, match=r"capture_efficiency.*\[0, 1\]"):
+            use()

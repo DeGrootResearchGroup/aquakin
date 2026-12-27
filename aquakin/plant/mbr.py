@@ -178,7 +178,7 @@ class MBRUnit(
                 )
         # The rejected species: the permeate carries (1 - rejection) of each.
         # Unnamed, they are the model's particulates.
-        rejected = self.particulate_species or particulate_species(self.model)
+        rejected = self.separated_solids()[1]
         idx = [self.model.species_index[s] for s in rejected]
         return jnp.zeros((self.model.n_species,)).at[jnp.asarray(idx, dtype=int)].set(1.0)
 
@@ -192,6 +192,11 @@ class MBRUnit(
     def compartment_volumes(self, state: jnp.ndarray, params) -> dict:
         """The tank's liquid volume (m³), its ``volume`` setting."""
         return {"liquid": self.volume_at(params)}
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates the membrane rejects: those named, else every one of the
+        model's (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species or particulate_species(self.model)
 
     @property
     def input_ports(self) -> list[str]:

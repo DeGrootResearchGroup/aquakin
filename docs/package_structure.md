@@ -278,11 +278,13 @@ aquakin/
 │   │                                #   profile-likelihood identifiability analysis
 │   │
 │   ├── plant/                       # plant flowsheets (units, builders: .claude/rules/plant.md)
-│   │   ├── plant.py                 # Plant: construction, wiring, RHS assembly,
-│   │   │                            #   stream reconstruction; binds the modules below
+│   │   ├── plant.py                 # Plant: construction, wiring; binds the modules below
 │   │   │                            #   as methods (free functions taking the plant)
 │   │   ├── layout.py                # Connection; the evaluation order, state and parameter
 │   │   │                            #   layouts, as immutable values built from the flowsheet
+│   │   ├── engine.py                # the plant evaluated at an instant: streams, signals, RHS
+│   │   ├── stream_reading.py        # a solution's streams, mass balance, sludge age, biogas
+│   │   ├── addressing.py            # parameters, states, units and ports by name
 │   │   ├── dynamic_solve.py         # Plant.solve: the router, its four paths
 │   │   │                            #   (jax_adjoint / forward_fast / stable_adjoint /
 │   │   │                            #   events) and the jit builders
@@ -291,7 +293,7 @@ aquakin/
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
-│   │   │                            #   without its solids state, a particulate no TSS counts
+│   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
@@ -327,6 +329,8 @@ aquakin/
 │   │   ├── mineral_check.py         # the plant's call of core/absent_minerals.py
 │   │   ├── solve_cache.py           # SolveCache: the compiled-solve caches, and the checks that
 │   │   │                            #   find an edit made since the last solve
+│   │   ├── compiled.py              # CompiledPlant: a plant's structure built once and never
+│   │   │                            #   changed (Plant.compile); Plant.solve does not use it yet
 │   │   ├── solved_plant.py          # the copy of its plant a solution is read with
 │   │   ├── derived.py               # derived(): a unit's state derived from its settings,
 │   │   │                            #   rebuilt when one is edited in place; snapshot()
@@ -356,6 +360,9 @@ aquakin/
 │   │   ├── noise.py                 # NoiseRecord: a sensor's noise, a TimeRecord
 │   │   ├── recorded_signal.py       # RecordedSignal: replays a SignalRecord (a logged
 │   │   │                            #   control signal) on the signal bus
+│   │   ├── input_times.py           # when the inputs change: samples of records, switches
+│   │   ├── wiring_pattern.py        # which states move which through the plant's streams
+│   │   │                            #   and signals, for the coloured Jacobian
 │   │   ├── signal_bus.py            # signal checks and the cascade order of producers
 │   │   ├── steady.py                # re-exports integrate/steady.py's PTC kernels
 │   │   ├── aeration_history.py      # each aerated tank's kLa and volume over a
