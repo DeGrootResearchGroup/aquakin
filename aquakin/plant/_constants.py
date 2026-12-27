@@ -668,6 +668,32 @@ def check_not_negative(owner: str, **values) -> None:
             raise ValueError(f"{owner}: {name} must be >= 0; got {value!r}")
 
 
+def check_fraction(owner: str, most: float = 1.0, **values) -> None:
+    """Refuse a fraction that cannot be one, as a percentage typed for it is not.
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    most : float
+        The largest value possible: 1, or more for a ratio that can pass 1.
+    **values
+        Each fraction by its setting's name; ``None`` and an expression of time are
+        passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting, and the fraction a percentage would be.
+    """
+    check_not_negative(owner, **values)
+    for name, value in values.items():
+        if value is None or isinstance(value, str) or float(value) <= most:
+            continue
+        hint = f" (for {value:g} %, give {value / 100:g})" if value <= 100.0 else ""
+        raise ValueError(f"{owner}: {name} is a fraction, at most {most:g}; got {value!r}{hint}")
+
+
 def check_positive(unit: str, name: str, value) -> None:
     """Refuse a size that is not a positive finite number (a volume, say).
 

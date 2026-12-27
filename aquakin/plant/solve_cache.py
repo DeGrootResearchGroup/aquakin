@@ -65,6 +65,7 @@ from aquakin.plant.derived import (
     unit_snapshot,
 )
 from aquakin.plant.errors import WiringError
+from aquakin.plant.temperature_check import refuse_ignored_influent_temperature
 from aquakin.plant.unit_group import refuse_lost_group_edits
 
 if TYPE_CHECKING:
@@ -438,6 +439,7 @@ def check_settings(plant) -> None:
         The plant about to be solved, its clock resolved.
     """
     refuse_lost_group_edits(plant)
+    refuse_ignored_influent_temperature(plant)
     refuse_impossible_settings(plant)
     cache = plant._solve_cache
     units = {name: unit_snapshot(unit) for name, unit in plant.units.items()}

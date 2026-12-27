@@ -126,6 +126,74 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     return {k: v for k, v in units.items() if k in keep}
 
 
+#: How far below zero, over its largest value, a species' concentration may be: what
+#: a solve leaves behind in a stream that is then fed to another plant.
+_NEGATIVE_ROUND_OFF = 1e-6
+
+
+def _check_concentrations(t, C, model: CompiledModel) -> None:
+    """Refuse a concentration that is not finite, or is below zero by more than a
+    solve's round-off. Traced values are not known here and are not checked."""
+    if is_traced(t) or is_traced(C):
+        return
+    values = np.asarray(C, dtype=float)
+    with np.errstate(invalid="ignore"):
+        least = -_NEGATIVE_ROUND_OFF * np.maximum(
+            np.nanmax(np.abs(values), axis=0, initial=0.0), 1.0
+        )
+        bad = np.argwhere(~(values >= least) | ~np.isfinite(values))
+    if bad.size:
+        i, j = bad[0]
+        raise ValueError(
+            f"the concentration of {model.species[j]} must be finite and non-negative; sample "
+            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}."
+        )
+
+
+def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError]:
+    """What an influent written as expressions of time gives below zero in ``(t0, t1)``.
+
+    A table with a negative flow is refused when it is read; a pattern's values are
+    known only once a span is, so they are sampled here, before the solve.
+
+    Parameters
+    ----------
+    name : str
+        The influent.
+    influent : InfluentExpression
+        On the plant's clock, its constants at the solve's parameters.
+    t0, t1 : float
+        The span (plant clock).
+
+    Returns
+    -------
+    list of ValueError
+        One for the flow and one for the first species, where negative.
+    """
+    # Concrete also when the solve is traced.
+    with jax.ensure_compile_time_eval():
+        t = jnp.linspace(t0, t1, _PATTERN_SAMPLES)
+        Q, C = jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
+        times, Q, C = np.asarray(t), np.asarray(Q), np.asarray(C)
+    columns = [("flow Q", Q)]
+    columns += [(f"concentration of {sp}", C[:, i]) for i, sp in enumerate(influent.model.species)]
+    for what, values in columns:
+        if values.min() < -_NEGATIVE_ROUND_OFF * max(np.abs(values).max(), 1.0):
+            worst = int(np.argmin(values))
+            return [
+                ValueError(
+                    f"influent '{name}': its {what} falls below zero, to {values[worst]:.4g} at "
+                    f"t = {times[worst]:.4g}. Make the swing smaller than the mean, or cut it off "
+                    "at zero with max(0, ...)."
+                )
+            ]
+    return []
+
+
+#: Points a pattern is read at over a solve's span, whatever its length.
+_PATTERN_SAMPLES = 2001
+
+
 def _refuse_T_on_other_scale(T, units: dict | None, owner: str) -> None:
     """Refuse an influent temperature on the other scale from the one it is
     declared in: Celsius when ``units["T"]`` says so, else kelvin, the scale the
@@ -350,6 +418,7 @@ class InfluentSeries:
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         _check_samples(self.t, self.Q)
+        _check_concentrations(self.t, self.C, self.model)
         if self.T is not None:
             _refuse_T_on_other_scale(self.T, self.units, "the influent's")
         self._hold_read_only()

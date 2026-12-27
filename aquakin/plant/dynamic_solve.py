@@ -33,6 +33,7 @@ from aquakin.integrate._common import (
     IntegratorConfig,
     concrete_settings_key,
     friendly_solve_errors,
+    native_time_factor,
     to_native_time,
 )
 from aquakin.integrate._config import (
@@ -75,6 +76,7 @@ from aquakin.plant.influent import (
     InfluentExpression,
     InfluentSeries,
     _varies_in_time,
+    pattern_errors,
     warn_if_outside_records,
 )
 from aquakin.plant.mineral_check import check_plant_minerals
@@ -101,6 +103,9 @@ def inlet_flow_errors(self, t0: float, t1: float, params) -> list[ValueError]:
     and :meth:`Plant.check` (which reports them all) run, so the two agree.
     """
     errors = []
+    for name, influent in self.influents.items():
+        if isinstance(influent, InfluentExpression):
+            errors += pattern_errors(name, influent_with_parameters(self, name, params), t0, t1)
     for name, unit in self.units.items():
         if isinstance(unit, InletFlowCheckedUnit):
             try:
@@ -194,13 +199,19 @@ def check_inlet_schedules(self, t_span) -> list[str]:
 
     Runs :func:`inlet_flow_errors` from the plant's default parameters over
     ``t_span``, or over one cycle of the
-    longest inlet schedule from ``t = 0`` when ``t_span`` is ``None``. Empty
-    for a plant with no :class:`~aquakin.plant.units.InletFlowCheckedUnit`.
+    longest inlet schedule from ``t = 0`` (a day, for a plant with none) when
+    ``t_span`` is ``None``. Empty for a plant with neither an
+    :class:`~aquakin.plant.units.InletFlowCheckedUnit` nor an influent written as
+    expressions.
     """
     checked = [u for u in self.units.values() if isinstance(u, InletFlowCheckedUnit)]
-    if not checked:
+    if checked:
+        t0, t1 = _check_span(self, t_span, checked)
+    elif any(isinstance(s, InfluentExpression) for s in self.influents.values()):
+        day = (native_time_factor(self.time_unit, "d") or 1.0) if self.time_unit else 1.0
+        t0, t1 = (0.0, float(day)) if t_span is None else t_span
+    else:
         return []
-    t0, t1 = _check_span(self, t_span, checked)
     self._build_state_layout()  # puts the influents on the plant's clock, as a solve does
     self._build_parameter_layout()
     errors = inlet_flow_errors(self, t0, t1, self.default_parameters())
