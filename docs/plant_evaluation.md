@@ -108,7 +108,11 @@ saved time to the next, so save an SBR several times within each aerated phase. 
 whose `Aeration` moves another species is left out, and a note names it.
 `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. A plant with digesters also gets their methane and heating
+solids. The sludge age counts the solids in the reactors and in each settler
+they feed; a thickener on the wasted sludge holds solids that have already left,
+so it is not counted. Nor is a settler fed only from beyond the wastage whose
+sludge returns to the reactors (a reaeration loop): the streams are not traced
+that far. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed needs
 no heating, and the heat it gives off is not credited. A plant with dosing units
@@ -251,7 +255,14 @@ Each result gives the statistic the limit states (`value`), whether it was met
 and by what `margin` (negative when exceeded), the start of the worst period
 (`worst_start`), how many whole periods were counted and the fraction of the
 time the channel was over the limit. Periods are counted from the start of the
-window. A concentration whose mean is negative meets no limit, and the `notes`
+window, and each is averaged over its whole length, the solution drawn straight
+between saves; a note says when periods hold fewer than two saves, whose means
+are then mostly that line. Only what the stream discharges is judged: the times it does not flow
+(an SBR's outlet between decants, a bypass that is closed) are left out, and the
+time over a limit is a share of the time it flows. A limit on a stream that
+discharged nothing in the window is neither met nor exceeded: its `passed`,
+`value` and `margin` are `None`, a note says so, and `compliant` does not count
+it. A concentration whose mean is negative meets no limit, and the `notes`
 say so: the figure is wrong, often because
 [a feed leaves out its suspended solids](influents.md#suspended-solids-in-a-feed).
 

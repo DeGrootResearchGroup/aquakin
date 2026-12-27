@@ -74,6 +74,9 @@ FIT_SNAPSHOT = "fit"
 # evaluate: every figure with its unit, and one row per limit.
 EVALUATION_FILE = "evaluation.yaml"
 COMPLIANCE_FILE = "compliance.csv"
+#: The ``passed`` cell of a limit on a stream that never flowed in the window:
+#: neither met nor exceeded (``aquakin_ui/results.py`` reads the same text).
+NO_DISCHARGE = "no discharge"
 #: Inside a frozen evaluate study's ``snapshot/``: the frozen copy of its simulation.
 SIMULATION_SNAPSHOT = "simulation"
 # scenarios: each run's overrides, outcome and error, and the figures' units;
