@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` 0d2e4f2f on 27 December: 375 fragments, about
+Drafted 2026-12-26 and brought up to `main` 2bbcfe36 on 27 December: 376 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after 0d2e4f2f
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after 2bbcfe36
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -681,6 +681,8 @@ fragments. One is left:
   and `1635.fixed` (`sigma_units`, `time_unit` of a noise record), `1874.fixed`
   (studies read as stale for the new `use_priors` default) and `1904.fixed` (a
   flowsheet's own `parameters:` hid an edit in the editor).
+- **Dropped too: `2036.fixed.1`** (#2209, a profile beside a steep wall), a fault that
+  came after 0.6.0.
 - **Folded into the entry they belong to, for the same reason.** `1420` into
   `1367`; `1636` and `1797` into the mass-balance entry; `1796` into `1590`;
   `1798` into the saved-results entry.
@@ -703,10 +705,10 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after 0d2e4f2f, or still to merge, and so not in it yet. Take each entry from the
+Merged after 2bbcfe36, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- In the queue on 27 December: #2209, #2206 (#1875), #2180 (#2012,
+- In the queue on 27 December: #2206 (#1875), #2180 (#2012,
   #1993, #1994), #2202 (#2081 item 2), #2199.
 - Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
   #2211 (#2062, #2077), #2212 (the Upgrading page).
