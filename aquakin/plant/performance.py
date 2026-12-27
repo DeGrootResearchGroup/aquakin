@@ -1218,8 +1218,8 @@ def _oci(ev: PlantEvaluation) -> float:
 
 
 def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None:
-    """The operating cost (the energy, the dosed carbon and the sludge hauled away,
-    less the digester's methane) and the energy's carbon footprint, when asked for."""
+    """The operating cost (the energy, the dosed carbon and the sludge, less
+    the digester's methane) and the energy's carbon footprint, when asked for."""
     wanted = settings.cost_factors is not None or settings.grid_factor is not None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")

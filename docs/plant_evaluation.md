@@ -104,18 +104,20 @@ aeration transfers into the tanks, in all (`transferred`) and for each aerated t
 saved time to the next, so save an SBR several times within each aerated phase. A tank
 whose `Aeration` moves another species is left out, and a note names it. `ev.sludge` holds the sludge production, the sludge age, the hydraulic
 retention time, the food-to-microorganism ratio (on COD) and the mixed-liquor
-solids. The production is the benchmark's: the solids `wasted` plus
-`storage_change`, the rate at which the solids held in the plant grow over the
-evaluated time. It is negative in a week of rain that washes solids out, and
-zero at a steady state, as for any solution of one saved time. For an SBR,
-evaluate whole cycles: over part of one, the solids of a fill or a decant count
-as stored. A plant with digesters also gets their methane and heating
+solids. A plant with digesters also gets their methane and heating
 (`ev.digester`), added up over all of them; `plant.digester_gas(sol,
 digester="name")` gives the biogas of one. A digester cooler than its feed counts
 as negative heating, as if that heat were recovered. A plant with dosing units
 gets the carbon they add (`ev.dosing`).
 `indices=True` adds the benchmark EQI and OCI, which compare plants scored the
 same way.
+
+The sludge production is the benchmark's: the solids `wasted` plus
+`storage_change`, the rate at which the solids held in the plant grow over the
+evaluated time. The change is negative in a week of rain that washes solids out, and
+zero at a steady state, as for any solution of one saved time. For an SBR,
+evaluate whole cycles: over part of one, the solids of a fill or a decant count
+as stored.
 
 **The sludge age counts the sludge in the clarifier** as well as in the tanks, over
 the solids wasted and lost with the effluent. A `TakacsClarifier` with a deep
@@ -314,17 +316,17 @@ print(f"{ev.cost.total_per_day:.0f} {ev.cost.currency}/d, "
 % invisible-code-block: python
 %     assert f"{ev.cost.total_per_day:.0f} {ev.carbon.total_co2e:.0f}" == "473 270"
 
-The sludge in the cost is the `wasted` sludge, since a hauler charges for what
-leaves, while the OCI counts the benchmark's production, stored solids included.
-Over a period in which the plant gains or loses solids the two differ; at a
-steady state they agree.
-
 `print(ev.cost)` and `print(ev.carbon)` give the breakdowns. A price not given
 keeps its `CostFactors` default. A carbon price (`ghg_price`, zero by default)
 charges the footprint, so it needs the `grid_factor` too; what each price and factor means is in
 [Greenhouse gases, cost and scenarios](plants.md#greenhouse-gases-cost-and-scenarios).
 `ev.as_dict()` gives the whole evaluation as plain data, with the unit of every
 figure under `units`, ready to write to a file or a table.
+
+The sludge in the cost is the `wasted` sludge, since a hauler charges for what
+leaves, while the OCI counts the benchmark's production, stored solids included.
+Over a period in which the plant gains or loses solids the two differ; at a
+steady state they agree.
 
 ## In a project: the `evaluate` study
 
