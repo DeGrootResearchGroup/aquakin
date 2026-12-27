@@ -205,11 +205,12 @@ def dinitrogen_credit(
     """Per-reaction content of the untracked N2 that denitrification releases.
 
     In a model that does not track N2 (ASM1, WATS) nitrate consumed is reduced
-    to N2 gas that leaves the balance. Each reaction releases N2 equal to the
-    nitrate it consumes, ``max(0, -stoich[:, nitrate])`` g N, carrying 1 g N per
-    g N and, where the composition gives nitrate a COD, that COD plus
-    :data:`NITRATE_TO_DINITROGEN_COD` (so ``-24/14`` g COD/g N when nitrate is
-    ``-64/14``, counted from ammonia, and 0 when it is ``-40/14``, counted from
+    to N2 gas that leaves the balance. Each reaction releases the nitrogen of the
+    nitrate it consumes, ``max(0, -stoich[:, nitrate])`` times nitrate's declared
+    N content (1 for nitrate in g N, 14/62 in g NO3, 14 in mol; 1 where none is
+    declared), and, where the composition gives nitrate a COD, that COD plus
+    :data:`NITRATE_TO_DINITROGEN_COD` per g N (so ``-24/14`` g COD/g N when nitrate
+    is ``-64/14``, counted from ammonia, and 0 when it is ``-40/14``, counted from
     N2). Where nitrate carries no COD (the lab-COD convention), neither does the
     N2. A model that tracks a nitrogen gas (:func:`tracked_nitrogen_gases`), or
     declares no nitrate species, gets no credit.
@@ -253,9 +254,10 @@ def dinitrogen_credit(
         return credit
     released = np.maximum(0.0, -stoich[:, model.species_index[nitrate]])
     nitrate_content = composition.get(nitrate, {})
-    n2 = {n_key: 1.0}
+    nitrogen = nitrate_content.get(n_key, 1.0)
+    n2 = {n_key: nitrogen}
     if cod_key in nitrate_content:
-        n2[cod_key] = nitrate_content[cod_key] + NITRATE_TO_DINITROGEN_COD
+        n2[cod_key] = nitrate_content[cod_key] + NITRATE_TO_DINITROGEN_COD * nitrogen
     # Per unit of the nitrate's declared concentration, as the residual reads
     # every content (:func:`_composition_matrix`).
     reference = _reference_scale(model, composition)

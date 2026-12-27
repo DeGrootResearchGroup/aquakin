@@ -296,8 +296,9 @@ def study_status(path: str) -> dict:
     -------
     dict
         ``state`` (that of the results it had before a run in progress),
-        ``has_results``, ``reasons``, ``notes`` and ``running``: ``None``, or
-        the run's start and latest ``progress``.
+        ``has_results``, ``reasons``, ``notes``, ``warnings`` (what the run
+        warned about: tell the user; ``None``: not recorded) and ``running``:
+        ``None``, or the run's start and latest ``progress``.
     """
     from aquakin.study import check_study
 
@@ -307,6 +308,7 @@ def study_status(path: str) -> dict:
         "has_results": status.has_results,
         "reasons": status.reasons,
         "notes": status.notes,
+        "warnings": status.warnings,
         "running": status.running,
     }
 
@@ -347,7 +349,7 @@ def study_results(path: str) -> dict:
     -------
     dict
         ``kind``, ``files``, the study's standing (``state``, ``has_results``,
-        ``reasons``, ``notes``), ``index`` and its kind's results.
+        ``reasons``, ``notes``, ``warnings``), ``index`` and its kind's results.
     """
     from aquakin.study import study_results as results
 

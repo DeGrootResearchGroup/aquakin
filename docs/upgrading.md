@@ -142,5 +142,8 @@ The changelog says what was corrected in each, and against which source.
   copy of a file that someone still opens with 0.6.0.
 - **Influent tables**: a header with an unknown or repeated column is refused.
   Rename or remove the column, or say what it is with `column_map=`.
+- **SBR states saved part-way through a cycle** with `InterfaceSettling` lack
+  `supernatant.ratio`. It is taken as 1 − `clarity`, with a warning: exact after a
+  settle, close part-way through a decant. Add it to the file to set it yourself.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.

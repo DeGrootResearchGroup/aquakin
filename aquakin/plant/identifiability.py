@@ -65,7 +65,6 @@ from aquakin.integrate.fisher import FisherInformation
 from aquakin.integrate.profile import ProfileResult, SweepConfig
 from aquakin.integrate.seam import (
     _FULL_LAPLACE,
-    _LARGER_IS_BETTER,
     _check_criterion,
     _check_frees_something,
     _check_profile_args,
@@ -80,6 +79,8 @@ from aquakin.integrate.seam import (
     _PointProgress,
     _profile_result,
     _profile_sweep,
+    _ranked_scores,
+    _rate_prior,
     _resolve_ic_coords,
     _resolve_transforms,
     _sigma_in_model_units,
@@ -1084,16 +1085,7 @@ def plant_rank_sensor_sets(
 
     mean = values.mean(axis=0)
     base_value = float(base_values.mean()) if base is not None else None
-    sign = 1.0 if _LARGER_IS_BETTER[criterion] else -1.0
-    scores = [
-        CandidateScore(
-            index=i,
-            value=float(v),
-            improvement=None if base_value is None else sign * (float(v) - base_value),
-        )
-        for i, v in enumerate(mean)
-    ]
-    return sorted(scores, key=lambda c: -sign * c.value)
+    return _ranked_scores(mean, base_value, criterion)
 
 
 # --- Profile likelihood --------------------------------------------------
@@ -1121,7 +1113,8 @@ def plant_profile_likelihood(
 
     Fixes ``profile_param`` at each value in ``grid``, re-fits every other
     free parameter with :meth:`Plant.calibrate`, and returns the profile of the
-    best attainable objective with its likelihood-ratio confidence interval.
+    best attainable objective with its likelihood-ratio confidence interval. A
+    prior on ``profile_param`` (in ``priors``) counts at each grid value.
     The sweep is the one :func:`aquakin.profile_likelihood` runs: a cold fit at
     the anchor, a warm-started continuation outward, and a polish pass that
     re-fits any point a neighbour beats. The inner fits share one compiled
@@ -1212,6 +1205,7 @@ def plant_profile_likelihood(
         )
     p_idx = ns.param_index[profile_param]
     base_params = plant.default_parameters() if params is None else plant._coerce_params(params)
+    prior = _rate_prior(ns, profile_param, calibrate_kwargs.get("priors"))
     cold_starts = _cold_starts(optimizer, profile_param)
     # One compiled objective for every grid point: the fits differ only in the
     # pinned value and the start, which reach it as runtime arguments.
@@ -1257,8 +1251,8 @@ def plant_profile_likelihood(
         )
 
     fits = _profile_sweep(grid, _guarded(_fit_point, profile_param), sweep)
-    threshold = _threshold(delta, sigma, grid, fits, _fit_all, profile_param)
-    return _profile_result(profile_param, grid, fits, threshold)
+    threshold = _threshold(delta, sigma, grid, fits, _fit_all, profile_param, prior)
+    return _profile_result(profile_param, grid, fits, threshold, prior)
 
 
 _PLANT_FORWARDABLE = _Forwardable.of(plant_profile_likelihood, calibrate_plant, "Plant.calibrate")

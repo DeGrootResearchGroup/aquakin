@@ -48,6 +48,59 @@ def map_count():
         return None
 
 
+#: The share of the kernel's per-process mapping limit (``vm.max_map_count``)
+#: a test module may hold at its end; past it the module fails (#1867), long
+#: before a later compile aborts the whole process at the limit itself.
+MODULE_MAP_SHARE = 0.75
+
+
+def map_limit():
+    """The kernel's per-process mapping limit, or ``None``.
+
+    Returns
+    -------
+    int or None
+        ``/proc/sys/vm/max_map_count`` (65530 by default); ``None`` where it
+        cannot be read (not Linux).
+    """
+    try:
+        with open("/proc/sys/vm/max_map_count") as fh:
+            return int(fh.read())
+    except (OSError, ValueError):
+        return None
+
+
+def module_mapping_problem(module, count=None, limit=None):
+    """What is wrong when a test module ends holding too many mappings.
+
+    Parameters
+    ----------
+    module : str
+        The module, as its message names it.
+    count, limit : int or None, optional
+        The mappings held and the kernel's limit; read from this process
+        (:func:`map_count`, :func:`map_limit`) when not given.
+
+    Returns
+    -------
+    str or None
+        The failure message when ``count`` exceeds :data:`MODULE_MAP_SHARE`
+        of ``limit``; ``None`` within it, or where either cannot be read.
+    """
+    count = map_count() if count is None else count
+    limit = map_limit() if limit is None else limit
+    if count is None or limit is None or count <= MODULE_MAP_SHARE * limit:
+        return None
+    return (
+        f"{module} ended holding {count} memory mappings, over "
+        f"{MODULE_MAP_SHARE:.0%} of this machine's limit of {limit} (vm.max_map_count); "
+        "a process past the limit aborts at its next compile. A module that compiles "
+        "many distinct programs releases them within itself: a function fixture calling "
+        "tests.jit_maps.release_compiled_programs() after each test that compiles its own "
+        "(as _released_after in tests/integration/test_species_renaming_invariance.py)."
+    )
+
+
 def jit_code_count():
     """The number of anonymous executable mappings, or ``None``.
 

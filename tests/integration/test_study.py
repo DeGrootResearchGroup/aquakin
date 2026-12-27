@@ -1080,6 +1080,7 @@ def test_a_json_run_streams_events_and_stops_on_cancel(project, monkeypatch):
         "has_results": True,
         "reasons": [],
         "notes": [],
+        "warnings": [],
     }
 
     code, events = run(folder, "--replace", cancel=True)

@@ -16,12 +16,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from aquakin_ui.files import _digest
 from aquakin_ui.results import (
+    NOT_RECORDED,
     SIMULATE,
     analysis_view,
     channels_of,
     series_streams,
     steady_table,
+    unmet_limits,
+    warning_heading,
+    warning_lines,
 )
 from aquakin_ui.study_form import draft_for, fields_for, missing, study_from
 from aquakin_ui.worker import WorkerError
@@ -42,6 +47,11 @@ def simulation_name(spec: Path) -> str:
     if spec.name == DEFAULT_SPEC:
         return SIMULATION
     return SIMULATION + "_" + re.sub(r"[^A-Za-z0-9_-]", "_", spec.stem)
+
+
+def study_file(folder: str) -> Path:
+    """The settings file of the study in ``folder``."""
+    return Path(folder) / "study.yaml"
 
 
 def _project(self: Editor) -> Path | None:
@@ -77,15 +87,59 @@ def _study(self: Editor, name: str) -> dict | None:
 
 
 def run_study(self: Editor, name: str, pending: list[dict] | None = None) -> None:
-    """Run a study; ask first when that would replace its results."""
+    """Run a study; ask first when that would replace its results. One that
+    follows the open flowsheet is not run while aquakin cannot build it."""
     if not self._apply_pending(pending):
         return
     study = self._study(name)
     if study is None or name in self._runs:
         return
+    if _follows_drawing(self, study):
+        _when_built(self, name, lambda: _run_checked(self, name))
+    else:
+        _run_checked(self, name)
+
+
+def _follows_drawing(self: Editor, study: dict) -> bool:
+    """Whether a run of ``study`` runs the open flowsheet, not a frozen
+    snapshot, another file of the project or a reactor."""
+    spec, flowsheet = self._spec_file(), study.get("flowsheet")
+    if spec is None or not flowsheet or study.get("frozen") or study.get("reactor"):
+        return False
+    return Path(flowsheet).resolve() == spec.resolve()
+
+
+def _when_built(self: Editor, name: str, then) -> None:
+    """``then()``, unless the Checks tab reports that aquakin cannot build the
+    flowsheet as drawn (a required setting not given): then say why, and run
+    nothing. aquakin is asked again first, as a file the error names may be
+    there now. A drawing not checked yet is run: a run that cannot build the
+    plant fails with the same message, and leaves earlier results as they were."""
+    key, spec, base = self._plant_request()
+    checked, last = self._plant_check
+    refused = checked == key and last is not None and not last["ok"]
+    if not refused and not self.unit_errors():
+        then()
+        return
+
+    def done(plant):
+        self._plant_check = (key, plant)
+        if plant["ok"]:
+            then()
+        else:
+            self.say(f"{name} was not run, as the plant does not build: {plant['error']}")
+
+    self._off_page(lambda: self._ask_plant(spec, base), done)
+
+
+def _run_checked(self: Editor, name: str) -> None:
+    """:func:`run_study`, once the flowsheet is known to build."""
+    study = self._study(name)
+    if study is None or name in self._runs:
+        return
     if not study.get("frozen") and self._unsaved():
         # A live study runs the flowsheet's file: bring it up to the drawing.
-        self.save(then=lambda: self.run_study(name), path=self._spec_file())
+        self.save(then=lambda: _run_checked(self, name), path=self._spec_file())
         return
     if not study["has_results"]:
         # Not run, failed or cancelled: no results to replace.
@@ -187,10 +241,14 @@ def simulate(self: Editor, pending: list[dict] | None = None) -> None:
             "(a .yaml file in the folder of its project), then Simulate"
         )
         return
-    if self._unsaved() or not spec.exists():
-        self.save(then=lambda: self._run_simulation(spec), path=spec)
-    else:
-        self._run_simulation(spec)
+
+    def run():
+        if self._unsaved() or not spec.exists():
+            self.save(then=lambda: self._run_simulation(spec), path=spec)
+        else:
+            self._run_simulation(spec)
+
+    _when_built(self, self._simulation(), run)
 
 
 def _simulation(self: Editor) -> str:
@@ -240,9 +298,34 @@ def _run_simulation(self: Editor, spec: Path) -> None:
             )
             return
         self._show_when_done.add(name)
-        self.run_study(name)
+        _run_checked(self, name)
 
     self._off_page(work, done)
+
+
+def _init_results(self: Editor) -> None:
+    """The results dialog's state, closed and empty."""
+    s = self.state
+    s.results_open = False
+    s.results_title = ""
+    s.results_folder = ""
+    s.results_files = []
+    s.results_note = ""
+    s.results_warnings = []
+    s.results_warned_heading = ""
+    s.results_unrecorded = ""
+    s.results_mode = "steady"
+    s.results_measured = {"columns": [], "rows": []}
+    s.results_streams = {"columns": [], "rows": []}
+    s.results_stream = ""
+    s.results_stream_choices = []
+    s.results_channel_choices = []
+    s.results_channels = []
+    s.results_charts = []
+    s.results_view_charts = []
+    s.results_lines = []
+    s.results_unmet = ""
+    s.results_tables = []
 
 
 def show_results(self: Editor, name: str) -> None:
@@ -278,11 +361,15 @@ def show_results(self: Editor, name: str) -> None:
         s.results_note = (
             f"Run the study again for up-to-date results: {'; '.join(reasons)}." if reasons else ""
         )
+        s.results_warnings = warning_lines(results["warnings"])
+        s.results_warned_heading = warning_heading(results["warnings"])
+        s.results_unrecorded = NOT_RECORDED if results["warnings"] is None else ""
         units = results.get("units") or {}
         if results["kind"] != SIMULATE:
             s.results_mode = "analysis"
             view = analysis_view(results)
             s.results_lines = view["lines"]
+            s.results_unmet = unmet_limits(results)
             s.results_tables = view["tables"]
             s.results_view_charts = view["charts"]
             # Scenarios run in time also chart a stream across their runs.
@@ -418,13 +505,20 @@ def edit_study(self: Editor, name: str) -> None:
         self.say(f"{name} studies a reactor: edit its study.yaml to change it")
         return
 
-    def opened(settings):
-        if isinstance(settings, Exception):
-            self.say(f"could not read study {name}: {settings}")
+    def read():
+        # The digest first: a change made while reading is then one the save refuses.
+        return _digest(study_file(study["path"])), self.worker.request(
+            "read_study", path=study["path"]
+        )
+
+    def opened(answer):
+        if isinstance(answer, Exception):
+            self.say(f"could not read study {name}: {answer}")
             return
+        digest, settings = answer
         self.state.study_name = name
         # The form has no flowsheet field: the study keeps the spec it follows.
-        self._study_flowsheet = settings.get("flowsheet")
+        self._study_edited = settings.get("flowsheet"), digest
         self._with_form(
             lambda form: self._open_study_dialog(
                 form,
@@ -435,7 +529,7 @@ def edit_study(self: Editor, name: str) -> None:
             )
         )
 
-    self._off_page(lambda: self.worker.request("read_study", path=study["path"]), opened)
+    self._off_page(read, opened)
 
 
 def set_study_kind(self: Editor, kind: str, draft: dict) -> None:
@@ -474,8 +568,15 @@ def _write_study(self: Editor, form: dict, name: str, kind: str, draft: dict) ->
         self.state.study_error = needed
         return
     if editing:
-        if self._study_flowsheet:
-            study["flowsheet"] = self._study_flowsheet
+        flowsheet, digest = self._study_edited
+        if _digest(study_file(editing)) != digest:
+            self.state.study_error = (
+                f"{name} has changed on disk since it was opened here (another window or "
+                f"program saved it); close this and edit it again"
+            )
+            return
+        if flowsheet:
+            study["flowsheet"] = flowsheet
         work = lambda: self.worker.request("update_study", path=editing, study=study)
     else:
         # Only a kind that runs on a flowsheet names one (a posterior runs on its fit's).
@@ -668,7 +769,13 @@ def _list(self: Editor, studies: list[dict]) -> None:
 
 def _mark_running(self: Editor) -> None:
     self.state.studies = [
-        {**st, "run": st["running"], "running": st["name"] in self._runs or bool(st["running"])}
+        {
+            **st,
+            "run": st["running"],
+            "running": st["name"] in self._runs or bool(st["running"]),
+            "warned": warning_lines(st["warnings"]),
+            "warned_heading": warning_heading(st["warnings"]),
+        }
         for st in self._listed
     ]
     self.state.simulating = self._simulation() in self._runs

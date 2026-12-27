@@ -19,10 +19,49 @@ __all__ = [
     "fmt",
     "series_streams",
     "steady_table",
+    "warning_heading",
+    "warning_lines",
 ]
 
 #: What a missing (or not finite) value reads as: an en dash.
 NO_VALUE = "\u2013"
+
+#: What a run from before its warnings were kept says of them.
+NOT_RECORDED = "Warnings were not recorded for this run; run the study again to see them."
+
+
+def warning_lines(warnings: list[dict] | None) -> list[str]:
+    """What a run warned about, a line each.
+
+    Parameters
+    ----------
+    warnings : list of dict or None
+        The worker's ``"warnings"`` of a study: each a ``"message"`` (or, past
+        the messages kept of one kind, how many more were ``"left_out"``) and,
+        in a scenarios study, the ``"scenarios"`` that raised it. ``None``: not
+        recorded, which gives no line.
+
+    Returns
+    -------
+    list of str
+    """
+    lines = []
+    for warning in warnings or []:
+        left_out = warning.get("left_out")
+        line = f"{left_out} more warnings like these" if left_out else warning["message"]
+        names = warning.get("scenarios")
+        if names:
+            which = "scenario" if len(names) == 1 else "scenarios"
+            line = f"In {which} {', '.join(names)}: {line}"
+        lines.append(line)
+    return lines
+
+
+def warning_heading(warnings: list[dict] | None) -> str:
+    """How many different warnings a run raised, those left out included
+    (``""`` for none, or not recorded)."""
+    n = sum(w.get("left_out", 1) for w in warnings or [])
+    return "" if n == 0 else "1 warning" if n == 1 else f"{n} warnings"
 
 
 def fmt(value) -> str:
@@ -491,6 +530,25 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
     )
     if comparison:
         tables.append(_comparison_table(comparison, results.get("units") or {}))
+
+
+def unmet_limits(results: dict) -> str:
+    """Names the scenarios that failed a limit, whose columns a wide table may
+    hold out of sight.
+
+    Parameters
+    ----------
+    results : dict
+        As :func:`analysis_view` takes them.
+
+    Returns
+    -------
+    str
+        A sentence; empty when no scenario failed one, or for another kind.
+    """
+    comparison = results.get("comparison") or {}
+    failed = [name for name, row in comparison.items() if row.get("compliant") == "false"]
+    return f"A limit was not met by: {', '.join(failed)}." if failed else ""
 
 
 def _comparison_table(comparison: dict, units: dict) -> dict:

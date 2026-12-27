@@ -51,7 +51,7 @@ from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, measure_map
+from aquakin.plant.measures import channel_name, is_measure_expression, measure_map
 from aquakin.plant.metrics import (
     derived_BOD,
     effluent_quality_index,
@@ -67,6 +67,7 @@ from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
+from aquakin.plant.solids_check import solids_notes
 from aquakin.plant.solids_held import solids_storage_change
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -243,10 +244,13 @@ class LimitResult:
     unit : str
         The unit of ``value`` (``"fraction"`` for ``time_above``).
     passed : bool
-        Whether ``value`` is within the limit.
+        Whether ``value`` is within the limit. ``False`` for a concentration
+        whose mean over a period is negative (:func:`negative_mean`): the
+        figure is wrong, so it cannot show that the limit is met.
     margin : float
         How far within it: the limit (``allowed`` for ``time_above``) minus
-        ``value``; negative when it is exceeded.
+        ``value``; negative when it is exceeded (positive for a negative
+        concentration, which has not passed).
     worst_start : float or None
         The start of the worst period (the time of the largest value for a
         ``max`` without a period); ``None`` for a percentile or a fraction.
@@ -609,6 +613,9 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     else:
         run.ev.notes.append("no effluent: name a stream 'effluent' or set the effluent endpoint")
     run.ev.compliance = [_check(run, limit) for limit in settings.limits]
+    effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
+    solution = run.solution if isinstance(run, _SolvedRun) else None
+    run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
@@ -1155,10 +1162,16 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
 
 
 def _check(run: _Run, limit: Limit) -> LimitResult:
-    """One limit on the solution."""
+    """One limit on the solution, noted when its concentration is negative."""
     t, Q, values, unit, scale = _limit_series(
         run.plant, run.stream, run.t, run.params, limit, run.states
     )
+    low = negative_mean(limit_periods(t, Q, values, limit, load_scale=scale), limit)
+    if low is not None:
+        run.ev.notes.append(
+            f"limit on {limit.stream} {channel_name(limit.channel)}: not counted as met, because "
+            f"its mean is {f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
+        )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -1263,6 +1276,36 @@ def limit_periods(t, Q, values, limit: Limit, *, load_scale=1.0) -> LimitPeriods
     return LimitPeriods(series, windows, whole, _window_means(t, Q, series, windows, limit))
 
 
+#: How far below zero a concentration's mean may be, as a fraction of its limit
+#: (and at least 1e-6): the round-off of a solve, not a wrong figure.
+_NEGATIVE_TOLERANCE = 1e-3
+
+
+def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
+    """The lowest period mean of a concentration that is below zero.
+
+    ``None`` when no mean is negative beyond a solve's round-off, and for a
+    channel that is not a concentration: the flow, the temperature (in °C), and
+    a measure expression, which can subtract.
+
+    Parameters
+    ----------
+    periods : LimitPeriods
+        The series the limit judges (:func:`limit_periods`).
+    limit : Limit
+
+    Returns
+    -------
+    float or None
+        In the unit of the series: the channel's, or the load's.
+    """
+    channel = limit.channel
+    if not isinstance(channel, str) or is_measure_expression(channel) or channel in ("Q", "T"):
+        return None
+    low = float(np.min(periods.means))
+    return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
+
+
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
     """Check one limit on a series.
 
@@ -1308,7 +1351,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
         limit=limit,
         value=value,
         unit=unit,
-        passed=value <= bound,
+        passed=value <= bound and negative_mean(periods, limit) is None,
         margin=bound - value,
         worst_start=worst,
         periods=0 if whole else len(windows),

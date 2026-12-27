@@ -409,8 +409,9 @@ reactions:
         ("", "i_N", r"whose unit cannot be derived \(a parameter in it declares no readable unit\)"),
         ("kmol_N/kg_COD", "i_N", r"whose unit is N\.kmol/COD\.kg"),
         ("1/d", "14 * i_N", r"whose unit is 1/d"),
+        ("mmol_N/g_COD", "14 * i_N + i_N", r"whose unit is N\.mmol/COD\.g"),
     ],
-    ids=["unit cannot be derived", "not the expected ratio", "a number times neither"],
+    ids=["unit cannot be derived", "not the expected ratio", "a number times neither", "a sum, not a product"],
 )
 def test_a_content_read_as_written_warns_on_load(tmp_path, unit, content, found):
     """A content whose unit cannot be derived (its parameter declares none),
@@ -438,6 +439,69 @@ def test_a_molar_mass_times_a_content_per_mole_does_not_warn(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("error", aquakin.ModelFileWarning)
         aquakin.load_model_from_file(write_yaml(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "content", "warns"),
+    [
+        ("kmol_N/kg_COD", 0.006, "14 * i_N", False),
+        ("mol_N/g_COD", 0.006, "14 * i_N", False),
+        ("mmol_N/g_COD", 6.0, "0.014 * i_N", True),  # right as written, but the 0.014's unit is unknown
+        ("mmol_N/g_COD", 6.0, "14 * i_N / 1000", True),
+        ("mol_N/kg_COD", 6.0, "0.014 * i_N", True),
+    ],
+)
+def test_a_molar_mass_number_is_read_as_written_and_named_unless_per_mol_per_gram(
+    tmp_path, unit, value, content, warns
+):
+    """A number times a content per mole is read as written: here 0.084 g N per
+    g COD, 84 per kg of the biomass's concentration. Its number states no
+    unit, so only a content in exactly mol/g (kmol/kg) says it is a molar mass
+    in g/mol; in mmol/g or mol/kg the number may be in g/mol (1000 times too
+    large) or g/mmol (right), and loading warns that it cannot tell, naming a
+    parameter in g/mol as the way out (#2061)."""
+    import warnings
+
+    text = _CONTENT_UNITS_MODEL.format(value=value, unit=unit, content=content)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    found = [str(w.message) for w in caught if issubclass(w.category, aquakin.ModelFileWarning)]
+    if warns:
+        (message,) = found
+        assert f"gives its N content as '{content}', a number times a content in" in message
+        assert "where a molar mass in g/mol times a content in mol/g is expected" in message
+        assert "state the content in mol/g, or the molar mass as a parameter in g/mol" in message
+        assert "a molar mass as a parameter in g/mol (M * i) included" in message
+    else:
+        assert found == []
+    assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(84.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("content", ["i_N / 14", "14 * i_N / 1000", "1 / 14 * i_N", "14 * (i_N / 1000)"])
+def test_a_content_in_mol_per_gram_divided_by_a_number_warns(tmp_path, content):
+    """A molar mass multiplies a content in mol/g. Divided by it, or by 1000
+    after it, the value read as written is wrong: 0.006 mol N per g COD is
+    0.084 g N, not 0.0004 or 0.00008."""
+    text = _CONTENT_UNITS_MODEL.format(value=0.006, unit="mol_N/g_COD", content=content)
+    with pytest.warns(aquakin.ModelFileWarning, match=r"whose unit is N\.mol/COD\.g, where g/g is expected"):
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    assert canonical_content(model, "N")[model.species_index["X"]] < 0.6  # read as written: right is 84
+
+
+def test_a_molar_mass_given_as_a_parameter_in_grams_per_mole_converts(tmp_path):
+    """The way out the warning names: ``M * i_N`` with ``M`` in g/mol and
+    ``i_N`` in mmol/g is converted by its declared units, with no warning, to
+    the same 0.084 g N per g COD."""
+    import warnings
+
+    text = _CONTENT_UNITS_MODEL.format(value=6.0, unit="mmol_N/g_COD", content="M * i_N").replace(
+        "parameters:\n", 'parameters:\n  M: {value: 14.0, units: "g_N/mol_N"}\n'
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ModelFileWarning)
+        model = aquakin.load_model_from_file(write_yaml(tmp_path, text))
+    assert canonical_content(model, "N")[model.species_index["X"]] == pytest.approx(84.0, rel=1e-12)
 
 
 def test_declaring_the_parameters_unit_as_the_warning_advises_converts_the_content(tmp_path):

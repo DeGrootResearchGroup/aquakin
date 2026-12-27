@@ -101,7 +101,7 @@ from aquakin.plant.solve_cache import (
     check_settings,
     check_structure,
     plant_edited,
-    record_influent,
+    put_influent,
     settle_structure,
     structure_changed,
 )
@@ -130,6 +130,7 @@ from aquakin.plant.units import (
     Unit,
     UnitGroup,
     check_state_layout,
+    completed_entries,
     stream_model,
     unit_as,
     unit_model,
@@ -328,10 +329,10 @@ class Plant:
         # aquakin.plant.colored).
         self._colored = ColoredJacobianManager(self)
         self._structure_settled: bool = False  # see solve_cache.settle_structure
-        # Units the plant derived itself (the PI controllers a closed-loop
-        # Aeration or a feedback DosingUnit requires). They follow from other
-        # units' settings, so a flowsheet spec leaves them out.
+        # The PI controllers the plant derived from its units' loops, which a
+        # flowsheet spec leaves out, and the settings each was made with.
         self._derived_units: set[str] = set()
+        self._derived_settings: dict[str, object] = {}
         self._unit_groups: dict[str, _unit_group.PlacedGroup] = {}  # unit_group.py
         # Compiled-solve / kernel memoization -- the jitted forward solves, the
         # PTC steady solves, and the continuation / arclength kernels -- owning
@@ -496,9 +497,7 @@ class Plant:
         # An edit since it was built (``series.Q = ...``) is the feed's own.
         series.recheck()
         self._influents_added[name] = series
-        self.influents[name] = series.in_time_unit(self._declared_time_unit)
-        self._influents_put[name] = self.influents[name]
-        record_influent(self, name)
+        put_influent(self, name, self._declared_time_unit)
         if to is not None:
             translator = self._default_translator(
                 series.model,
@@ -962,10 +961,8 @@ class Plant:
                 self._time_unit_warned = True
         tell_clock(self)
         time_unit = self.time_unit
-        for name, series in self._influents_added.items():
-            self.influents[name] = series.in_time_unit(time_unit)
-            self._influents_put[name] = self.influents[name]
-            record_influent(self, name)
+        for name in self._influents_added:
+            put_influent(self, name, time_unit)
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
@@ -1563,7 +1560,7 @@ class Plant:
         """A flat plant vector from ``{unit: {state name: value}}``.
 
         The inverse of :meth:`named_state`. Entries not given keep their value in
-        ``base``.
+        ``base``; without one, a state from an earlier release is completed, with a warning.
 
         Parameters
         ----------
@@ -1579,10 +1576,8 @@ class Plant:
 
         Raises
         ------
-        UnknownUnitError
-            If a unit is not in the plant or has no state.
-        KeyError
-            If a state name is not one of the unit's.
+        UnknownUnitError, KeyError
+            If a unit is not in the plant or has no state, or a name is not one of its states.
         """
         import numpy as np
 
@@ -1592,6 +1587,7 @@ class Plant:
             if unit not in positions:
                 hint = did_you_mean(unit, list(positions))
                 raise UnknownUnitError(f"no unit with a state named '{unit}'.{hint}")
+            entries = completed_entries(self, unit, entries, base)
             for n, v in entries.items():
                 if n not in positions[unit]:
                     hint = did_you_mean(n, list(positions[unit]))
@@ -1905,8 +1901,8 @@ class Plant:
         T = temperatures.get((unit, port))
         org = organisms.get((unit, port))
         model = stream_model(self.units[unit], unit, "label a stream")
-        unit = solution.time_unit  # the unit of t, which may not be the model's
-        return StreamSeries(solution.t, Q, C, model, org, T, _requested_time_unit=unit)
+        unit = solution.time_unit  # the unit of t, which may not be the plant's
+        return StreamSeries(solution.t, Q, C, model, org, T, unit, self.time_unit)
 
     def register_stream(self, name: str, endpoint: str) -> Plant:
         """Register a **semantic name** for an output ``"unit.port"`` endpoint.
