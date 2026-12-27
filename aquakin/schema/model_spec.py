@@ -41,6 +41,7 @@ from aquakin.schema.precipitation import _units_measure as _units_measure
 from aquakin.schema.temperature_units import (
     omitted_block_scale_advisories,
     temperature_unit_findings,
+    unread_scale_advisories,
 )
 from aquakin.utils.unit_convert import cod_per_unit, names_element_mass, states_currency
 
@@ -1275,4 +1276,6 @@ class ModelSpec(BaseModel):
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
         for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
+        for msg in unread_scale_advisories(self):
+            warnings.warn(msg, UserWarning, stacklevel=2)
         return self

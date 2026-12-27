@@ -308,3 +308,10 @@ def test_a_shipped_model_s_unit_coverage_does_not_fall(name):
     assert checked == RECORDED_FLOOR_COVERAGE[name], (
         f"{name}: {checked} reactions checked in full; raise its RECORDED_FLOOR_COVERAGE entry"
     )
+
+
+def test_an_expression_of_an_undeclared_parameter_has_no_dimension():
+    from aquakin.utils.units import expression_dimension
+
+    assert str(expression_dimension("2 * k", {"k": "1/d"})) == "1/d"
+    assert expression_dimension("2 * k", {"other": "1/d"}) is None

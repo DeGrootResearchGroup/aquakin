@@ -17,6 +17,7 @@ model. The two species sets are deliberately different:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
@@ -58,6 +59,31 @@ ASM1_SETTLING_SPECIES: tuple[str, ...] = ("XS", "XI", "XB_H", "XB_A", "XP", "XND
 # conversion factor (Copp 2002).
 ASM1_TSS_SPECIES: tuple[str, ...] = ("XS", "XI", "XB_H", "XB_A", "XP")
 ASM1_TSS_FACTOR: float = 0.75
+
+
+def dissolved_oxygen(model) -> str | None:
+    """The model's dissolved oxygen, read from its composition table.
+
+    Oxygen is the one species whose content is negative COD and nothing else
+    (nitrate and N₂ hold nitrogen too).
+
+    Parameters
+    ----------
+    model : CompiledModel
+
+    Returns
+    -------
+    str or None
+        The species' name; ``None`` when the table is absent or does not single
+        one out.
+    """
+    table = model.composition() or {}
+    found = [
+        s
+        for s, content in table.items()
+        if {k for k, v in content.items() if v} == {"COD"} and content["COD"] < 0.0
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def lumped_tss_state(model: CompiledModel) -> str | None:
@@ -502,7 +528,9 @@ def cod_content(model: CompiledModel, params=None) -> dict[str, float]:
     return cod
 
 
-def species_indices(model: CompiledModel, names, *, what: str = "species") -> list[int]:
+def species_indices(
+    model: CompiledModel, names, *, what: str = "species", advice: Callable[[], str] | None = None
+) -> list[int]:
     """Resolve species ``names`` to their model indices, raising on any missing.
 
     The **single, decided** missing-species policy for the separator/clarifier
@@ -523,6 +551,9 @@ def species_indices(model: CompiledModel, names, *, what: str = "species") -> li
         / ``tss_species``).
     what : str, optional
         A label for the names in the error message (e.g. ``"settling species"``).
+    advice : callable, optional
+        Gives a sentence that ends the error message, saying what to pass
+        instead (:mod:`aquakin.plant.species_hints`). Called only on an error.
 
     Returns
     -------
@@ -537,12 +568,19 @@ def species_indices(model: CompiledModel, names, *, what: str = "species") -> li
     idx = model.species_index
     missing = [s for s in names if s not in idx]
     if missing:
-        raise ValueError(f"{what} {missing} not in model species {sorted(idx)}")
+        hint = advice() if advice is not None else ""
+        end = f". {hint}" if hint else ""
+        raise ValueError(f"{what} {missing} not in model species {sorted(idx)}{end}")
     return [idx[s] for s in names]
 
 
 def species_mask(
-    model: CompiledModel, names, *, weight: float = 1.0, what: str = "species"
+    model: CompiledModel,
+    names,
+    *,
+    weight: float = 1.0,
+    what: str = "species",
+    advice: Callable[[], str] | None = None,
 ) -> jnp.ndarray:
     """An ``(n_species,)`` array that is ``weight`` at each named species, 0 else.
 
@@ -552,7 +590,7 @@ def species_mask(
     a TSS-contribution vector. Raises on any name not in ``model`` (the single
     missing-species policy; see :func:`species_indices`).
     """
-    indices = species_indices(model, names, what=what)
+    indices = species_indices(model, names, what=what, advice=advice)
     mask = jnp.zeros((model.n_species,))
     if indices:
         mask = mask.at[jnp.asarray(indices, dtype=int)].set(weight)
@@ -626,6 +664,34 @@ def grams_per_m3_factors(model: CompiledModel, names) -> tuple[list, list]:
             unconverted.append(name)
         factors.append(1.0 if factor is None else float(factor))
     return factors, unconverted
+
+
+def weights_in_grams(
+    model: CompiledModel, weights: Mapping[str, float]
+) -> tuple[dict[str, float], list[str]]:
+    """``weights`` per ``g/m3`` of each species, turned into weights per unit of the
+    species as ``model`` declares it.
+
+    A unit that weighs its solids (a separator's TSS vector, a settler's TSS
+    factors, a biofilm's density) multiplies concentrations as they are by these.
+
+    Parameters
+    ----------
+    model : CompiledModel
+    weights : mapping of str to float
+        Weight per species. A species of weight 0 is not converted.
+
+    Returns
+    -------
+    weights : dict of str to float
+        In the order given; a species already in ``g/m3`` keeps its weight exactly.
+    unconverted : list of str
+        As :func:`grams_per_m3_factors`.
+    """
+    counted = [name for name, weight in weights.items() if weight != 0.0]
+    factors, unconverted = grams_per_m3_factors(model, counted)
+    to_g = dict(zip(counted, factors, strict=True))
+    return {name: w * to_g.get(name, 1.0) for name, w in weights.items()}, unconverted
 
 
 def grams_per_m3(C: jnp.ndarray, model: CompiledModel) -> jnp.ndarray:

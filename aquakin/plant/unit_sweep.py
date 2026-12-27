@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from aquakin.plant.temperature import (
     OPERATING_T_SIGNAL,
     TEMPERATURE_KEY,
-    inlet_flow_temperature,
+    tank_inlet,
 )
 
 
@@ -125,23 +125,21 @@ def state_derivatives(plant, t, states, sweep: UnitSweep, params_full) -> jnp.nd
     jnp.ndarray
         Shape ``(n_states,)``.
     """
-    # Every unit's rhs has the same signature; an uncontrolled unit ignores
-    # its signals. Under a heat-balance temperature model the flow-weighted
-    # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-    inlet_by_unit: dict = {}
+    # An uncontrolled unit ignores its signals. Under a heat-balance temperature
+    # model each tracked unit's inlet (Q, T) drives the temperature derivative.
+    inlet_by_unit, volumes = {}, {}
     dstates: list[jnp.ndarray] = []
     for name in plant._unit_order:
-        inputs = sweep.inputs[name]
-        if name in sweep.temperatures:
-            inlet_by_unit[name] = inlet_flow_temperature(inputs)
+        unit, state, inputs = plant.units[name], states[name], sweep.inputs[name]
         params_unit = plant._params_for_unit(name, params_full)
-        dstates.append(
-            plant.units[name].rhs(t, states[name], inputs, params_unit, sweep.signals[name])
-        )
+        if name in sweep.temperatures:
+            inlet_by_unit[name], held = tank_inlet(unit, state, inputs, params_unit)
+            if held is not None:
+                volumes[name] = held
+        dstates.append(unit.rhs(t, state, inputs, params_unit, sweep.signals[name]))
     if plant._temperature_block[1]:
+        T, kw = states[TEMPERATURE_KEY], {"volumes": volumes} if volumes else {}
         dstates.append(
-            plant.temperature_model.state_rhs(
-                plant, states[TEMPERATURE_KEY], inlet_by_unit, params_full
-            )
+            plant.temperature_model.state_rhs(plant, T, inlet_by_unit, params_full, **kw)
         )
     return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
