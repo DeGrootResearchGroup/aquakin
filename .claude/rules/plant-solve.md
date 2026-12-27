@@ -54,8 +54,8 @@ performance: `docs/plant_performance.md`; accuracy measurements:
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
   corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
   entry at the default state, three perturbed copies and the concrete solve
-  `y0`, or the backward falls back to dense. Do not relax this check to keep the
-  coloured path on.
+  `y0`, or it falls back to dense. Do not relax this. Its time column is declared
+  full, never probed: a probe near `t0` misses an input that changes later (#2097).
 
 ## Parameter-slice cache
 
