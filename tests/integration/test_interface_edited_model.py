@@ -355,6 +355,13 @@ def _species_reversed(tmp_path):
 
 
 T_EVAL = jnp.array([0.05, 0.1])
+READS = {
+    "check that raises": lambda p, y0: p.check(raise_on_error=True),
+    "one derivative": lambda p, y0: p.derivative(y0),
+    "one set of streams": lambda p, y0: p.outputs_at(0.0, y0),
+    "streams of a compiled plant": lambda p, y0: p.compile().outputs_at(0.0, y0),
+    "one set of signals": lambda p, y0: p.signals_at(0.0, y0),
+}
 SOLVES = {
     "solve": lambda p, y0: p.solve(t_span=(0.0, 0.1), t_eval=T_EVAL),
     "steady state": lambda p, y0: p.steady_state(),
@@ -371,8 +378,8 @@ SOLVES = {
 }
 
 
-@pytest.mark.parametrize("solve", SOLVES)
-def test_species_in_another_order_are_refused_by_every_solve(tmp_path, asm1, adm1, solve):
+@pytest.mark.parametrize("read", {**SOLVES, **READS})
+def test_species_in_another_order_are_refused_wherever_numbers_come_out(tmp_path, asm1, adm1, read):
     """The interface reads species by position: 1904 g N/m3 into the digester
     where 388 is right, although every name, unit and parameter is the same."""
     plant = _assign(_line(asm1, adm1), asm1=_species_reversed(tmp_path))
@@ -380,7 +387,7 @@ def test_species_in_another_order_are_refused_by_every_solve(tmp_path, asm1, adm
     assert len(problems) == 3 and "in another order" in problems[0]
     assert "sludge.out -> digester.feed" in problems[1]
     with pytest.raises(WiringError, match="in another order"):
-        SOLVES[solve](plant, plant.initial_state())
+        {**SOLVES, **READS}[read](plant, plant.initial_state())
 
 
 def test_a_feed_with_the_units_model_s_name_and_other_units_is_not_refused(asm1, asm1_kg):

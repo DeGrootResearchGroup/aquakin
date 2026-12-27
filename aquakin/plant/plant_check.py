@@ -8,7 +8,7 @@ the name ``self`` because it is the plant's method.
 from __future__ import annotations
 
 from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budget
-from aquakin.plant.errors import UnitsError
+from aquakin.plant.errors import UnitsError, WiringError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import solids_warnings
 from aquakin.plant.units_check import PlantUnitsReport, check_plant_units
@@ -39,7 +39,8 @@ def check(
     raise_on_error : bool, optional
         If True, raise ``ValueError`` when any input port is unfed, an inlet
         does not follow its unit's flow schedule or a schedule leaves its tank, or :class:`UnitsError` (a ``ValueError``)
-        when the unit audit finds an error, instead of only reporting it.
+        when the unit audit finds an error, or :class:`WiringError` (one too)
+        when a unit's model was replaced by one a connection cannot read, instead of only reporting it.
         Default False.
     t_span : (float, float), optional
         The span to check the volume budget and the inlet flows over, on the
@@ -74,12 +75,13 @@ def check(
         for port in unit.output_ports:
             if (name, port) not in consumed:
                 dangling.append(f"{name}.{port}")
+    unreadable = connection_model_errors(self)
     result = PlantCheck(
         unfed_ports=unfed,
         dangling_outputs=dangling,
         recycles=[f"{u}.{p}" for (u, p) in self._recycle_keys],
         unit_issues=self.check_units().issues,
-        wiring_errors=wiring_errors(self) + connection_model_errors(self),
+        wiring_errors=wiring_errors(self) + unreadable,
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
         warnings=solids_warnings(self),
@@ -90,6 +92,8 @@ def check(
             f"in): {unfed}. Wire them with connect()/add_influent() before "
             f"solving."
         )
+    if raise_on_error and unreadable:
+        raise WiringError(unreadable[0])
     if raise_on_error and result.inlet_flow_errors:  # solve checks the inlets first
         raise ValueError(result.inlet_flow_errors[0])
     if raise_on_error and result.schedule_errors:

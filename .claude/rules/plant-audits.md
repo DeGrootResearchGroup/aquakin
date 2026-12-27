@@ -79,7 +79,8 @@ paths:
   those models to declare the same units as the endpoints'
   (`wiring.translator_mismatch`). A model can be **replaced after the
   connection is made**, so every solve asks again (`wiring.refuse_changed_models`,
-  through `dynamic_solve.check_start_finite`, and `plant.check()`): another
+  through `dynamic_solve.check_start_finite`, and by `outputs_at`, `derivative`
+  and `signals_at`; `plant.check()` reports it): another
   species list, order or unit is refused, other parameter values are not. A
   feed is checked in the model it was made with, not `end_models`' source,
   which is the units' model of its name. A translator that reads a model's
