@@ -77,7 +77,14 @@ paths:
   one warns and is taken to be the working unit. Because the factors come
   from the models a translator was *built* with, `connect` also requires
   those models to declare the same units as the endpoints'
-  (`_check_translator_endpoints`). A new translator should follow the same
+  (`wiring.translator_mismatch`). A model can be **replaced after the
+  connection is made**, so every solve asks again (`wiring.refuse_changed_models`,
+  through `dynamic_solve.check_start_finite`, and `plant.check()`): another
+  species list, order or unit is refused, other parameter values are not. A
+  feed is checked in the model it was made with, not `end_models`' source,
+  which is the units' model of its name. A translator that reads a model's
+  parameters says what it cannot read in `models_problem`
+  (`translators.ModelCheckedTranslator`). A new translator should follow the same
   pattern rather than hard-code a model's scale. **Influents convert too:**
   `InfluentSeries.__post_init__` (`_convert_to_model_units`) converts declared
   `units` to the model's — `t` to `model.time_unit`, `Q` to `m3/<time>`, `T`

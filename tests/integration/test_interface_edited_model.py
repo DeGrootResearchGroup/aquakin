@@ -343,3 +343,58 @@ def test_a_tap_with_no_model_needs_no_match(asm1, adm1):
     """A connection into a unit without a model has nothing to disagree with."""
     assert translator_mismatch(ASM1toADM1(asm1, adm1), asm1, None) is None
     assert translator_mismatch(object(), asm1, adm1) is None
+
+
+def _species_reversed(tmp_path):
+    """The shipped ASM1 with its species listed the other way round."""
+    data = shipped_model_data("asm1")
+    path = tmp_path / "asm1.yaml"
+    data = {**data, "species": list(reversed(data["species"]))}
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return load_model_from_file(path)
+
+
+T_EVAL = jnp.array([0.05, 0.1])
+SOLVES = {
+    "solve": lambda p, y0: p.solve(t_span=(0.0, 0.1), t_eval=T_EVAL),
+    "steady state": lambda p, y0: p.steady_state(),
+    "compiled": lambda p, y0: p.compile().solve(t_span=(0.0, 0.1), t_eval=T_EVAL),
+    "under jit": lambda p, y0: jax.jit(
+        lambda k: p.solve(t_span=(0.0, 0.1), t_eval=T_EVAL, y0=y0, params=k).state
+    )(p.default_parameters()),
+    "sensitivity": lambda p, y0: p.solve_sensitivity(
+        p.default_parameters(), ["asm1.muH"], t_span=(0.0, 0.1), t_eval=T_EVAL
+    ),
+    "calibration": lambda p, y0: p.calibrate(
+        jnp.ones((2, 1)), T_EVAL, ["asm1.muH"], target="back", observed_channels=["SNH"]
+    ),
+}
+
+
+@pytest.mark.parametrize("solve", SOLVES)
+def test_species_in_another_order_are_refused_by_every_solve(tmp_path, asm1, adm1, solve):
+    """The interface reads species by position: 1904 g N/m3 into the digester
+    where 388 is right, although every name, unit and parameter is the same."""
+    plant = _assign(_line(asm1, adm1), asm1=_species_reversed(tmp_path))
+    problems = plant.check().wiring_errors
+    assert len(problems) == 3 and "in another order" in problems[0]
+    assert "sludge.out -> digester.feed" in problems[1]
+    with pytest.raises(WiringError, match="in another order"):
+        SOLVES[solve](plant, plant.initial_state())
+
+
+def test_a_feed_with_the_units_model_s_name_and_other_units_is_not_refused(asm1, asm1_kg):
+    """It crosses a translator built for its own model, in its own units, though
+    the run's parameters are those of the units' model of that name."""
+    plant = Plant("tank", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+    feed = dataclasses.replace(asm1_kg, name=asm1.name).influent(SLUDGE, Q=170.0, T=293.15)
+    plant.add_influent("feed", feed, to="tank.in")
+    assert plant.check().wiring_errors == []
+
+
+def test_a_copy_with_other_parameter_values_is_not_refused(tmp_path, asm1, adm1):
+    copy = _copy(tmp_path, "asm1", "mine", values={"i_XB": EDITED, "muH": 5.0}, reverse=True)
+    plant = _assign(_line(asm1, adm1), asm1=copy)
+    assert plant.check().wiring_errors == []
+    assert plant.solve(t_span=(0.0, 0.1), t_eval=T_EVAL).state.shape[0] == 2

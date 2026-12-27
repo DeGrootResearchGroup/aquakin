@@ -565,7 +565,7 @@ In brief, the conversions are:
 - The ASM1↔ADM1 translators (`ASM1toADM1`, `ADM1toASM1`) read the units the two
   models declare, so an ADM1 variant declared in g/m³ works unchanged.
 - A pair of units that cannot be converted (moles against grams, or an
-  unreadable unit) raises `WiringError` when connected.
+  unreadable unit) raises `WiringError` when connected, or when assigned to a unit and solved.
 
 ### Mass balance
 
