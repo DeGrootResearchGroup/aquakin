@@ -60,6 +60,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from aquakin.core.jumps import jump_constants, one_side
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
 from aquakin.core.lexer import Token, located, prefixed
 from aquakin.core.precedence import PrecedenceParser, accepts, spell_arity
@@ -74,6 +75,7 @@ __all__ = [
     "check_constant_names",
     "compile_time_expression",
     "constant",
+    "held_parse",
     "is_time_expression",
     "read",
     "time_expression_reads",
@@ -235,6 +237,12 @@ class ClosureParser(PrecedenceParser):
         #: they set when the expression switches, and an expression's derivative
         #: by one leaves out the jump that moves with the switch.
         self.step_constants: set[str] = set()
+        #: The named constants each ``floor`` or ``mod`` call reads in its
+        #: arguments, in the order read (:func:`~aquakin.core.jumps.jump_constants`).
+        self.jump_calls: list[frozenset[str]] = []
+        #: The ``(place in jump_calls, side)`` of a call to hold on one side of
+        #: its jump; ``None`` holds none.
+        self.held: tuple[int | None, str] | None = None
 
     def parse(self) -> Callable:
         if self.peek().kind == "EOF":
@@ -329,10 +337,14 @@ class ClosureParser(PrecedenceParser):
             if self.state_reads == state_reads:
                 self.step_arguments.append(args[0])
                 self.step_jumps.append(tuple(self.jump_ratios[jumps:]))
-        if name in ("floor", "mod") and self.state_reads == state_reads:
-            self.jump_ratios.append(
-                args[0] if name == "floor" else self.divide(args[0], args[1], token)
-            )
+        if name in ("floor", "mod"):
+            if self.state_reads == state_reads:
+                self.jump_ratios.append(
+                    args[0] if name == "floor" else self.divide(args[0], args[1], token)
+                )
+            if self.held is not None and self.held[0] == len(self.jump_calls):
+                func = one_side(name, self.held[1])
+            self.jump_calls.append(frozenset(self.constant_reads[constant_reads:]))
         if len(args) > max(arities):
             # An associative built-in called on more than it is defined for:
             # fold left, as max(a, b, c) means max(max(a, b), c).
@@ -529,7 +541,21 @@ def compile_time_expression(
         # Each a float array, as every leaf of the language is.
         defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
         switches = clock_switches(parser, lambda t: _Inputs(t, defaults))
-    return TimeExpression(fn, defaults, time_scale, switches, frozenset(parser.step_constants))
+    jumping = jump_constants(
+        parser.jump_calls,
+        lambda *held: held_parse(_Parser(value, constants), held),
+        lambda draws: _Inputs(draws.times(), {k: draws.around(v) for k, v in constants.items()}),
+    )
+    return TimeExpression(
+        fn, defaults, time_scale, switches, frozenset(parser.step_constants), jumping
+    )
+
+
+def held_parse(parser: ClosureParser, held: tuple[int | None, str]) -> Callable:
+    """The expression of ``parser``, not yet parsed, with one ``floor`` or ``mod``
+    call held on a side of its jump (:attr:`ClosureParser.held`)."""
+    parser.held = held
+    return parser.parse()
 
 
 #: The times, on the expression's clock, at which a ``step`` argument is sampled to
@@ -763,6 +789,10 @@ class TimeExpression:
     step_constants : frozenset of str
         The named constants any ``step`` call reads in its argument, located or
         not: those that set when the expression switches.
+    jump_constants : frozenset of str
+        The named constants a ``floor`` or ``mod`` call reads in its arguments,
+        where the expression jumps when the call does
+        (:func:`~aquakin.core.jumps.jump_constants`).
     """
 
     def __init__(
@@ -772,12 +802,20 @@ class TimeExpression:
         time_scale: float,
         switches: ClockSwitches,
         step_constants: frozenset[str] = frozenset(),
+        jump_constants: frozenset[str] = frozenset(),
     ) -> None:
         self._fn = fn
         self._defaults = defaults
         self._time_scale = time_scale
         self._switches = switches
         self.step_constants = step_constants
+        self.jump_constants = jump_constants
+
+    @property
+    def switch_constants(self) -> frozenset[str]:
+        """The named constants the expression has no right derivative by: those
+        that set when a ``step`` switches, or where the expression jumps."""
+        return self.step_constants | self.jump_constants
 
     def _inputs(self, t, values):
         given = self._defaults if values is None else values

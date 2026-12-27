@@ -4,8 +4,9 @@ An AI assistant working through ``aquakin mcp``, a text editor or a second
 editor window may write the flowsheet or a study while this page shows it.
 Every :data:`WATCH_SECONDS` the page looks at the project folder: an open
 flowsheet whose file changed is shown again
-(:func:`~aquakin_ui.files.reload_if_changed`), and the studies are listed
-again when anything under the project folder changed.
+(:func:`~aquakin_ui.files.reload_if_changed`), the forms and checks follow a
+model file that changed, and the studies are listed again when anything under
+the project folder changed.
 
 Each function is bound onto :class:`~aquakin_ui.app.Editor` as a method
 (``self`` is the editor).
@@ -55,9 +56,19 @@ def project_files(project: Path) -> tuple:
     return tuple(entries)
 
 
+def _models(files: tuple, spec: str) -> tuple:
+    """Those of ``files`` (:func:`project_files`) a model, or one it extends, may
+    be read from: the YAML files but the studies' and the flowsheet ``spec``."""
+    return tuple(
+        f
+        for f in files
+        if f[0].endswith(".yaml") and f[0] != spec and Path(f[0]).parts[0] != "studies"
+    )
+
+
 def follow_disk(self: Editor) -> None:
-    """Look once: reload the open flowsheet if its file changed, and list the
-    studies again if any file of the project changed since the last look."""
+    """Look once: reload the open flowsheet if its file changed, ask about the
+    models again if one of theirs did, and list the studies again if any file of the project changed since the last look."""
     self.reload_if_changed()
     project = self._project()
     seen = (project, project_files(project)) if project is not None else None
@@ -66,6 +77,11 @@ def follow_disk(self: Editor) -> None:
         # The first look only records the folder: the studies were listed
         # when it was opened.
         if before is not None and before[0] == project:
+            spec = self._spec_file()
+            assert seen is not None and spec is not None, "the project is the spec's folder"
+            if _models(before[1], spec.name) != _models(seen[1], spec.name):
+                self.forget_checks()
+                self.publish()
             self.refresh_studies()
 
 

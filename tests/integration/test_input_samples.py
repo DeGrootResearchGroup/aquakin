@@ -300,35 +300,85 @@ def test_a_step_pulse_set_by_a_constant_follows_its_parameter(simple_model):
     assert float(g[i_k]) == pytest.approx(float(jax.grad(_pulse_value)(0.1)), rel=1e-3)
 
 
-def test_a_step_pulse_in_a_setpoint_expression_is_not_stepped_over(simple_model):
-    """A splitter whose pump to the tank runs ``10 (step(t - 300) - step(t -
-    302))``: 10 of ``A = 1`` for 2 s into an empty tank, which then holds it
-    (no flow out) and decays, ``A = (1 - exp(-0.2 * 2)) / 2 * exp(-0.1 * 5)``
-    at 307 s. It used to stay 0."""
+def _setpoint_pulse_plant(model):
+    """A splitter whose pump to an empty tank runs ``10 (step(t - 300) - step(t -
+    302))``: 10 of ``A = 1`` for 2 s, which the tank then holds (no flow out)."""
     from aquakin.plant import SetpointSplitter
 
     plant = Plant("pumped_pulse", time_unit="s")
     plant.add_unit(
-        SetpointSplitter(name="split", model=simple_model,
+        SetpointSplitter(name="split", model=model,
                          output_port_flows={"dose": "10*(step(t - 300) - step(t - 302))"},
                          remainder_port="rest")
     )
     plant.add_unit(
-        CSTRUnit(name="tank", model=simple_model, volume=100.0, input_port_names=["inlet"],
+        CSTRUnit(name="tank", model=model, volume=100.0, input_port_names=["inlet"],
                  conditions={"T": 293.15})
     )
     plant.connect("split.dose", "tank.inlet")
     plant.add_influent(
         "feed",
         InfluentSeries(t=jnp.asarray([0.0, T_END]), Q=jnp.full((2,), 40.0),
-                       C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=simple_model),
+                       C=jnp.asarray([[1.0, 0.0], [1.0, 0.0]]), model=model),
         to="split",
     )
+    return plant
+
+
+def test_a_step_pulse_in_a_setpoint_expression_is_not_stepped_over(simple_model):
+    """The tank of :func:`_setpoint_pulse_plant` decays after its dose, ``A = (1 -
+    exp(-0.2 * 2)) / 2 * exp(-0.1 * 5)`` at 307 s. It used to stay 0."""
+    plant = _setpoint_pulse_plant(simple_model)
     y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
     sol = plant.solve((0.0, T_END), t_eval=jnp.asarray([T_QUERY]), y0=y0)
     expected = 0.5 * (1.0 - np.exp(-0.2 * WIDTH)) * np.exp(-0.1 * AFTER)
     # An adaptive solve at the default rtol 1e-6, held two decades above it.
     assert float(sol.C_named("tank", "A")[0]) == pytest.approx(expected, rel=1e-4)
+
+
+#: Every source of a jump at a time the plant knows, each a pulse of 2 s at 300 s.
+_JUMPS = {
+    "influent record": lambda model: None,  # the ``pulse_plant`` fixture
+    "recorded signal": lambda model: _kla_pulse_plant(model, "recorded"),
+    "sensor noise": lambda model: _kla_pulse_plant(model, "noise"),
+    "influent step()": lambda model: _expression_pulse_plant(
+        model, "step(t - 300) - step(t - 302)"
+    ),
+    "setpoint step()": _setpoint_pulse_plant,
+    "control-law step()": lambda model: _law_pulse_plant(model, "step(t - 300) - step(t - 302)"),
+}
+
+
+@pytest.mark.parametrize("source", _JUMPS)
+def test_the_fast_loop_reuses_its_last_slope_across_every_known_jump(
+    simple_model, pulse_plant, source
+):
+    """The fast loop starts a step from the slope the last one ended with. At a
+    jump in an input that slope must still be the right-hand side at the step's
+    start, so saves just before, during and after the pulse agree with the
+    ordinary solve, which has its own stage solve and step control: the states of
+    ``forward_fast`` and the sensitivities of the default ``solve_sensitivity``
+    (against the simultaneous corrector)."""
+    plant = pulse_plant[0] if source == "influent record" else _JUMPS[source](simple_model)
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    params, span = plant.default_parameters(), (0.0, T_END)
+    te = jnp.asarray([T_PULSE - 1.0, T_PULSE + 0.5, T_PULSE + WIDTH + 0.01, T_QUERY])
+
+    reference = np.asarray(plant.solve(span, t_eval=te, y0=y0, params=params).state)
+    fast = np.asarray(plant.solve(span, t_eval=te, y0=y0, params=params, forward_fast=True).state)
+    assert np.abs(reference[1:]).max() > 0.05  # the pulse did reach the tank
+    # Two adaptive solves at rtol 1e-6, held two decades above it.
+    np.testing.assert_allclose(fast, reference, rtol=1e-4, atol=1e-7)
+
+    by = {
+        corrector: np.asarray(plant.solve_sensitivity(
+            params, [K], t_span=span, t_eval=te, y0=y0,
+            settings=aquakin.plant.PlantSensitivitySettings(corrector=corrector),
+        )[2])
+        for corrector in ("staggered", "simultaneous")
+    }
+    assert np.abs(by["simultaneous"]).max() > 0.01
+    np.testing.assert_allclose(by["staggered"], by["simultaneous"], rtol=1e-3, atol=1e-6)
 
 
 def _scheduled_clarifier(asm1, underflow_Q):
