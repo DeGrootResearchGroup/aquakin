@@ -148,12 +148,11 @@ def _state_columns(plant, name: str, sub, units):
     model = unit_model(unit)
     if model is not None and plant._is_concentration_unit(unit):
         return species_columns(model, sub, units)
-    if sub.shape[1] == 0:
-        message = f"Unit '{name}' holds no state to tabulate"
-        if unit.output_ports:
-            stream = f"plant.stream(sol, '{name}.{unit.output_ports[0]}')"
-            message += f"; read it as a stream with {stream}"
-        raise KeyError(message + ".")
+    if sub.shape[1] == 0 and unit.output_ports:
+        raise KeyError(
+            f"Unit '{name}' holds no state to tabulate; read it as a stream with "
+            f"plant.stream(sol, '{name}.{unit.output_ports[0]}')."
+        )
     if units is not None:
         why = "has no model" if model is None else "holds no species concentrations"
         raise ValueError(
@@ -448,8 +447,9 @@ class PlantSolution:
         Raises
         ------
         KeyError
-            If ``unit`` is not a unit of this plant, or holds no state (a mixer,
-            a splitter): read those as streams.
+            If ``unit`` is not a unit of this plant, or has outlets and no state
+            (a mixer, a splitter): read those as streams. A controller without a
+            state gives a table without columns.
         ValueError
             If ``units`` is given for a unit whose state is not its
             concentrations.

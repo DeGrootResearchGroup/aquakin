@@ -1,6 +1,8 @@
 """A table of a unit's state names each column for what it holds, for every
 unit kind of the catalogue."""
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -29,14 +31,13 @@ def test_every_column_is_the_state_it_is_headed_with(kind):
     plant, sol = _solution(kind)
     named = plant.named_state(sol.final_state)
     for name, unit in plant.units.items():
-        if unit.state_size == 0:
-            with pytest.raises(KeyError, match=f"'{name}' holds no state") as raised:
+        if unit.state_size == 0 and unit.output_ports:
+            stream = re.escape(f"plant.stream(sol, '{name}.{unit.output_ports[0]}')")
+            with pytest.raises(KeyError, match=f"'{name}' holds no state .*{stream}"):
                 sol.to_dataframe(name)
-            for port in unit.output_ports[:1]:  # the stream the message sends the reader to
-                assert f"plant.stream(sol, '{name}.{port}')" in str(raised.value)
             continue
         df = sol.to_dataframe(name)
-        assert len(df.columns)
+        assert bool(len(df.columns)) == bool(unit.state_size)  # no state: an empty table
         for column in df.columns:
             assert df[column].iloc[-1] == named[name][column], (name, column)
 
