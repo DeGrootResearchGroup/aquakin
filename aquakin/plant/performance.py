@@ -170,8 +170,11 @@ class Limit:
         What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
         (``"SNH"``), ``"BOD"``, or a measure expression.
     max : float
-        The limit, in the channel's unit (a load's in kg per the plant's clock;
-        for ``time_above``, the value the channel must stay under).
+        The limit, in the channel's unit (for ``time_above``, the value the
+        channel must stay under). TSS and a species are in the model's own unit;
+        COD, BOD, TKN, NOx, TN and TP are in ``g/m³`` whatever the model's. A
+        load is in kg per the plant's clock for a channel in ``g/m³``, otherwise
+        in the channel's own mass unit. :attr:`LimitResult.unit` says which.
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted; the flow ``Q``'s is its
