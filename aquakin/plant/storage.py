@@ -208,9 +208,6 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     parameter_settings = ("output_flow", "level_setpoint", "level_gain", "output_flow_bias")
 
-    #: The outlet that carries feed the tank never held
-    #: (:class:`~aquakin.plant.units.BufferTankUnit`).
-
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
 
