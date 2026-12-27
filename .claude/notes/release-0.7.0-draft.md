@@ -566,6 +566,13 @@ first:
   loosened tolerances. No shipped model gave a wrong result at the default settings
   (107 cases of `asm3_2step_n2o`, `asmn_n2o`, `adm1` hydrogen and metal phosphate;
   worst difference 9e-5). The owner agreed on 27 December to cure it after 0.7.0.
+- #2102: the default gradient of a solve by an initial concentration can be wrong,
+  with no message, when that start is exactly zero and the species then grows and is
+  otherwise absent (-129.9 where 403.43 is right). A start far below the tolerance
+  can give a wrong gradient too. The solution itself is right. Tightening `rtol` does
+  not cure the zero start. Workaround: a small start that is not far below the
+  tolerance (0.001 g/m3 was right), or a limit on the step (`dtmax`). Session SS is
+  looking for a small cure; whether 0.6.0 does it is not checked.
 - #2095: the sludge production of BSM1 and BSM2 leaves out the change in the solids
   held in the plant, so the OCI is 5.6% off in rain. The owner decides.
 - A solve steps over short pulses written with `mod()`, such as
