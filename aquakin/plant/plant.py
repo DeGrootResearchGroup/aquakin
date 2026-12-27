@@ -101,7 +101,6 @@ from aquakin.plant.temperature import (
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    with_own_temperature,
 )
 from aquakin.plant.translators import (
     IdentityTranslator,
