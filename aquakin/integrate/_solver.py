@@ -1072,8 +1072,9 @@ def _is_stage_equation(args) -> bool:
 
 
 #: A residual that one correction leaves above this share of itself was not reduced.
-RESIDUAL_HELD = float(__import__("os").environ.get("HELD", 0.5))
-UNSOLVED = float(__import__("os").environ.get("UNS", 0.1))
+RESIDUAL_HELD = 0.5
+#: The share of the stage tolerance that an unsolved residual may leave over the step.
+UNSOLVED = 0.1
 
 
 class StageState(_VeryChordState):
@@ -1150,9 +1151,7 @@ class StageChord(diffrax.VeryChord):
         if "init_state" in options:
             return options["init_state"]
         if not _is_stage_equation(args):
-            return _with_residual(
-                self.linearized(fn, y, args, options, f_struct, aux_struct, tags)
-            )
+            return _with_residual(self.linearized(fn, y, args, options, f_struct, aux_struct, tags))
         static: list = []
 
         def formed():
@@ -1202,7 +1201,9 @@ class StageChord(diffrax.VeryChord):
         )
         diff = sol.value
         new_y = jax.tree.map(lambda a, d: a - d, y, diff)
-        scale = jax.tree.map(lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y))
+        scale = jax.tree.map(
+            lambda a, tol: tol + self.rtol * jnp.abs(a), new_y, self._atol_like(new_y)
+        )
         diffsize = self.norm(jax.tree.map(lambda d, s: d / s, diff, scale))
         held = self._held(fx, state.residual, args)
         unsolved = (state.step > 0) & held
