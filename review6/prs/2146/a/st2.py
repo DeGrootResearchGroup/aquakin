@@ -30,4 +30,4 @@ def check(l,p,T,names,outs,routes=ROUTES,sens=True,y0=None,rtol=1e-7,steady=Fals
             except Exception as e: print(f"      {rl:22s} RAISED {type(e).__name__} {str(e)[:160]}".replace("\n"," "),flush=True)
         for rl,d,J in routes: one(rl,lambda:J(lambda x:F(v.at[ix].set(x),rtol,diff=d))(v[ix]))
         if sens:
-            for c in ("staggered","simultaneous"): one("sens "+c,lambda:np.asarray(p.solve_sensitivity(v,[n] if not n.endswith(("volume","output_flow","setpoint","gain","bias")) else [],operating=[n] if n.endswith(("volume","output_flow","setpoint","gain","bias")) else None,t_span=(0,T),settings=PlantSensitivitySettings(rtol=rtol,corrector=c),**kw)[2])[-1][ox,0])
+            for c in ("staggered","simultaneous"): one("sens "+c,lambda:np.asarray(p.solve_sensitivity(v,[n],t_span=(0,T),settings=PlantSensitivitySettings(rtol=rtol,corrector=c),**kw)[2])[-1][ox,0])
