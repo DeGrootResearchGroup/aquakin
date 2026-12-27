@@ -24,7 +24,7 @@ from aquakin.plant import (
 )
 from aquakin.plant.characterize import fractionate
 from aquakin.plant.disinfection import ChlorineContactUnit, UVUnit
-from aquakin.plant.influent import _in_moles, charge_only_species
+from aquakin.plant.influent import charge_only_species
 from aquakin.plant.storage import StorageTank
 from aquakin.schema.loader import shipped_model_names
 
@@ -171,10 +171,10 @@ def test_a_pattern_below_zero_is_refused_before_a_solve_and_by_the_check(asm1, Q
 
 def test_an_acid_feed_has_a_negative_alkalinity(asm1):
     """As numbers and as a pattern: alkalinity is a balance of charge, not a material."""
-    assert charge_only_species(asm1) == {"SALK"}
-    assert charge_only_species(aquakin.load_model("adm1")) == {"S_cat", "S_an"}
-    assert charge_only_species(aquakin.load_model("ozone_bromate")) == set()
-    assert [_in_moles(u) for u in ("kmol/m3", "g_COD/m3", "1/m3", "")] == [True, False, False, False]
+    held = {n: charge_only_species(aquakin.load_model(n)) for n in shipped_model_names()}
+    assert held["asm1"] == held["asm2d_chemp"] == held["asmn_n2o"] == {"SALK"}  # not its dosed iron
+    assert held["asm2d_tud"] == {"SHCO"} and held["adm1"] == {"S_cat", "S_an"}
+    assert held["ozone_bromate"] == held["precipitation_metal_phosphate"] == set()
     asm1.influent({**FEED, "SALK": -0.5}, Q=100.0)
     plant = _tank(asm1, InfluentExpression(asm1, Q="100", composition={**FEED, "SALK": "-0.5 + 0.1*sin(t)"}))
     assert plant.check().inlet_flow_errors == []

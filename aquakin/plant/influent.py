@@ -38,9 +38,8 @@ from aquakin.core.time_expr import (
 from aquakin.core.tracing import is_traced
 from aquakin.integrate._common import default_atol
 from aquakin.plant.streams import Stream, make_scalars
-from aquakin.utils.composition import composition_table
 from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
-from aquakin.utils.unit_convert import concentration_scale, temperature_scale, units_match
+from aquakin.utils.unit_convert import temperature_scale, units_match
 from aquakin.utils.unit_parse import refusal_hint
 from aquakin.utils.units import (
     check_time_unit,
@@ -142,30 +141,17 @@ _SOLVE_DIP = 0.01
 _TRACE_DIP = 100.0
 
 
-def _in_moles(unit: str) -> bool:
-    """Whether a species' unit is an amount of substance per volume."""
-    try:
-        scale = concentration_scale(unit)
-    except ValueError:  # neither a mass nor an amount, such as a count of organisms
-        return False
-    return scale is not None and scale[0] == "mol/m3"
+#: The charge balances the shipped models hold, whose composition is empty.
+_CHARGE_BALANCES = frozenset({"SALK", "SHCO", "S_cat", "S_an"})
 
 
 def charge_only_species(model: CompiledModel) -> set[str]:
-    """The dissolved species of ``model``, in moles, that hold no material: a balance of
-    charge, such as an alkalinity (``SALK``), which an acid stream has below zero.
-    None in a model that declares no composition."""
-    try:
-        contents = composition_table(model)
-    except KeyError:
-        return set()
-    return {
-        s
-        for s in model.species
-        if model.species_phases.get(s) == "soluble"
-        and _in_moles(model.species_units[s])
-        and not any(v for element, v in contents[s].items() if element != "charge")
-    }
+    """The species of ``model`` that are a balance of charge and no material, so that an
+    acid stream has them below zero: the shipped models' alkalinities and strong ions,
+    and any species declared with ``composition: {charge: ...}`` alone. A species that
+    declares nothing is taken for a material."""
+    declared = {s for s, held in model.species_composition.items() if set(held) == {"charge"}}
+    return declared | (_CHARGE_BALANCES & set(model.species))
 
 
 def _check_concentrations(t, C, model: CompiledModel) -> None:
