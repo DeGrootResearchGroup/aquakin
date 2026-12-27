@@ -143,7 +143,7 @@ bare `PIDController`, which the stable-adjoint tests inspect. The lean
 returns a `SolveStatus` with `stops_on_collapse`: it stops below the spacing of `t`, and that after
 a finite state is also a `StepCollapseError`, through the same check and message; a reactor running a model's rates passes it a `diagnose` (`integrate/collapse.py`).
 
-**An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
+**An implicit solve's linear solver is `ExactZeros(...)`** (`integrate/exact_zeros.py`): a bare pivoted LU leaves round-off for an absent organism, which then grows (#2070). **An input interpolated between samples is a `SampledCallable`** (`interpolated_conditions`, the plant's
 `sampled_rhs`: influent records and `SampledInputUnit`s), and so is a right-hand side fed by an expression of time with `step()` switches (the plant's `sampled_rhs`, the axial reactors' `_Inlet.landing_on_switches`, both from `TimeExpression.switch_times`): every driver ends a step on each of `sample_times(rhs)`, or a quiet solve steps over a
 short feature with a zero error estimate. A solver above its cubic-Hermite dense output (`order=5`) also
 lands on its save times (`landing_save_times`), or a saved value misses `rtol` by 10-500x.
@@ -216,10 +216,10 @@ recompile (timings: `docs/plant_performance.md`; the plant's caches:
 - **`load_model` is cached by name** and returns the same object
   (`clear_model_cache()` resets it); the solver caches key on that identity, so
   a `CompiledModel` must not be mutated after its first solve.
-- **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by model identity, solver
-  settings and call signature, across instances (the batch key holds only the `t_eval` shape, the PFR key its
-  geometry); `BiofilmReactor` keeps its own. `cached_jitted_solver` builds under `jax.ensure_compile_time_eval()`:
-  a first solve inside a fit's trace would otherwise close the shared program over a tracer of that trace.
+- **Reactor solves share a module-level cache** (`integrate/_cache.py`) keyed by model identity, solver settings
+  and call signature, across instances; `BiofilmReactor` keeps its own. **An attribute a program is compiled from is
+  in every key (the sensitivity's `rhs_key` too), or in the class's `_fixed` (`FixedWhenBuilt`)**, else an edit gives a
+  stale or another reactor's answer (#2052). What is compiled on first use and kept is built outside a caller's trace.
 - **Times are runtime arguments, never baked into a compiled solve or its
   key**: the batch, biofilm and plant `t0` / `t1` (the plant's diffrax,
   `forward_fast` and sensitivity solves), the particle track's sample times

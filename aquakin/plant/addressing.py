@@ -102,7 +102,7 @@ def _coerce_params(self, given: jnp.ndarray) -> jnp.ndarray:
     keep working unchanged; one on the wrong temperature scale is refused.
     """
     self._build_parameter_layout()
-    params = jnp.asarray(given)
+    params = jnp.asarray(given, dtype=float)
     total = self._parameter_layout.total_size
     kinetic = self._parameter_layout.kinetic_size
     if params.shape == (kinetic,) and total > kinetic:
