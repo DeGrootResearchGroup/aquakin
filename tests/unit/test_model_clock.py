@@ -13,6 +13,8 @@ from aquakin.core.nodes import ASTNode, RateFunction
 from aquakin.core.per_model import per_model
 from aquakin.core.registry import register_rate_function, unregister_rate_function
 from aquakin.plant import CSTRUnit, Plant
+from aquakin.plant.catalog import shipped_models
+from aquakin.utils.units import rate_clocks
 
 LIGHT = """model: {{name: algae, version: "1.0", description: x}}
 species: [{{name: X, units: g/m3, default_concentration: 100.0, description: x}}]
@@ -162,6 +164,56 @@ def test_a_rate_function_that_declares_no_dimension_hides_no_clock(tmp_path):
         assert _factor(tmp_path, "k * clock_test_shape([X])", k="1/d").time_unit == "d"
     finally:
         unregister_rate_function("clock_test_shape")
+
+
+def _exchange(tmp_path, k="1/d"):
+    """A flow through a volume, as conditions give it, beside a decay."""
+    path = tmp_path / "exchange.yaml"
+    path.write_text("""model: {name: exchange, version: "1.0", description: x}
+species: [{name: X, units: g/m3, default_concentration: 1.0, description: x}]
+conditions: [{name: I, units: m3/h, default: 1.0}]
+parameters: {V: {value: 5.0, units: m3}, k: {value: 0.2, units: "K_UNIT"}}
+reactions:
+  - {name: q, description: x, rate: "{I} / V * [X]", stoichiometry: {X: -1}}
+  - {name: r, description: x, rate: "k * [X]", stoichiometry: {X: -1}}
+""".replace("K_UNIT", k))
+    return aquakin.load_model_from_file(path)
+
+
+def _clock_warnings(plant, solves=1):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for _ in range(solves):
+            plant.solve(t_span=(0.0, 1.0), t_eval=[1.0])
+    return [str(w.message) for w in caught if "different time units" in str(w.message)]
+
+
+@pytest.mark.parametrize("clock", ["h", "d"])
+def test_solving_a_model_on_two_clocks_warns_once_and_names_both(tmp_path, clock):
+    """No conversion is right for both rates, and only plant.check() said so."""
+    plant = _tank(_exchange(tmp_path), clock)
+    (message,) = _clock_warnings(plant, solves=2)
+    assert "model 'exchange'" in message and "(d, h)" in message
+
+
+def test_solving_a_model_on_one_clock_warns_of_none(tmp_path):
+    assert _clock_warnings(_tank(_exchange(tmp_path, k="1/h"), "d")) == []
+
+
+def test_the_rates_of_every_shipped_model_are_on_one_clock():
+    names = [m["name"] for m in shipped_models()]
+    clocks = {name: rate_clocks(aquakin.load_model(name))[0] for name in names}
+    assert names and {n: c for n, c in clocks.items() if len(c) != 1} == {}
+
+
+def test_two_clocks_are_named_beside_a_unit_that_cannot_be_read(tmp_path):
+    path = tmp_path / "both.yaml"
+    path.write_text(LIGHT.format(mu="1/d", KI="umol/m2/s").replace(
+        "reactions:", "  k: {value: 0.1, units: 1/h}\n  f: {value: 1.0, units: odd}\nreactions:"
+    ) + '  - {name: decay, description: x, rate: "k * f * [X]", stoichiometry: {X: -1}}\n')
+    details = [i.detail for i in _tank(aquakin.load_model_from_file(path), "d").check_units().issues]
+    assert any("f in 'odd'" in d for d in details)
+    assert any("different time units (d, h)" in d for d in details)
 
 
 def test_a_species_without_a_unit_hides_no_clock(tmp_path):

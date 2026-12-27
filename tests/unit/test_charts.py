@@ -184,6 +184,18 @@ def test_long_line_is_thinned_with_its_last_point():
     assert len(_by_class(svg, "g", "ak-chart-hit")) <= MAX_HOVER
 
 
+@pytest.mark.parametrize("value", [9.0, -9.0])
+def test_long_line_is_drawn_through_its_highest_and_lowest_points(value):
+    """An excursion between the thinned line's points is still drawn: the axis
+    and the stated maximum count it."""
+    n, at = 3 * MAX_POINTS, 3001  # stride 3, which skips index 3001
+    spec = ChartSpec([Series("a", range(n), [value if i == at else 1.0 for i in range(n)])])
+    (line,) = _svg(spec).iter("polyline")
+    ys = [float(p.split(",")[1]) for p in line.get("points").split()]
+    off = [y for y in ys if y != ys[0]]
+    assert len(off) == 1 and (off[0] < ys[0]) == (value > 1.0)  # up the page is smaller
+
+
 def test_long_series_of_points_is_drawn_over_its_whole_span():
     """30 days of 15-minute data (2880 points) with a one-sample excursion on
     day 27 (#1588): the dots reach the last day, at the plot's right edge, and

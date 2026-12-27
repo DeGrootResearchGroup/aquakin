@@ -17,6 +17,7 @@ both expose the same ports, so they are drop-in interchangeable in a flowsheet.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ from aquakin.plant._flow_split import (
 )
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
+from aquakin.plant.species_hints import settling_hint
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
 
@@ -126,8 +128,17 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
             self,
             "_mask_memo",
             (self.model, self.particulate_species),
-            lambda: species_mask(self.model, self.particulate_species, what="particulate species"),
+            lambda: species_mask(
+                self.model,
+                self.particulate_species,
+                what="particulate species",
+                advice=lambda: settling_hint(self.model, "particulate_species"),
+            ),
         )
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species
 
     @property
     def input_ports(self) -> list[str]:
