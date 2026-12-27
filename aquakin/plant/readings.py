@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 import numpy as np
+from jax.typing import ArrayLike
 
 from aquakin.core.model import CompiledModel
 from aquakin.plant._constants import cod_content, model_tss_grams
@@ -95,7 +96,7 @@ def reading_weights(model: CompiledModel, name: str, params=None) -> np.ndarray:
     return weights
 
 
-def shared_parameters(model: CompiledModel, source: CompiledModel, params) -> np.ndarray:
+def shared_parameters(model: CompiledModel, source: CompiledModel, params) -> ArrayLike:
     """``model``'s parameters, with those ``source`` has too at its values.
 
     A feed may belong to another model than the tank it enters, or to the same one
@@ -112,11 +113,11 @@ def shared_parameters(model: CompiledModel, source: CompiledModel, params) -> np
 
     Returns
     -------
-    np.ndarray
-        Shape ``(model.n_params,)``.
+    array-like
+        Shape ``(model.n_params,)``; ``params`` itself when the models are one.
     """
     if model is source:
-        return np.asarray(params)
+        return params
     values = np.array(model.default_parameters())
     for name in model.param_index.keys() & source.param_index.keys():
         ours, theirs = (m.parameter_units.get(name, "") for m in (model, source))
