@@ -497,6 +497,7 @@ def limit_chart(t, Q, values, unit: str, load_scale: float, limit: Limit, clock:
         kind="time",
         title=f"{label} of {limit.stream}" + (f" ({unit})" if unit else ""),
         description=f"{_statistic(limit, clock)}: {value} against {bound:g}, {verdict}",
-        references=[Reference(limit.max, "limit")],
+        # Nothing discharged was judged against the limit, so it is not drawn.
+        references=() if result.value is None else [Reference(limit.max, "limit")],
         spans=spans,
     )

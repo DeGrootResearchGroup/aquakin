@@ -526,6 +526,12 @@ def _scenarios_view(results: dict, summary: dict, lines: list, tables: list) -> 
     verdicts = [row.get("compliant") for row in comparison.values()]
     if any(v is not None for v in verdicts):
         lines.append(f"{verdicts.count('true')} of {ran} met every limit.")
+        dry = verdicts.count(NO_DISCHARGE)
+        if dry:
+            lines.append(
+                f"{dry} of {ran} discharged nothing on the streams their limits are on: "
+                "neither met nor exceeded."
+            )
     tables.append(
         _table(
             "Scenarios",

@@ -461,3 +461,19 @@ def test_a_limit_on_a_stream_that_discharged_nothing_is_neither_met_nor_exceeded
     assert only["lines"][1:] == [
         "2 of 2 limits are on a stream that discharged nothing in the window: neither met nor exceeded."
     ]
+
+
+def test_a_scenario_whose_limits_were_all_dry_is_not_counted_as_met():
+    """A scenario whose every limit is on a stream that discharged nothing
+    writes ``compliant`` as ``no discharge`` (#2083): it met nothing, so the
+    view says so apart from the runs that met every limit."""
+    from aquakin_ui.results import NO_DISCHARGE, analysis_view
+
+    record = {n: {"outcome": "finished", "parameters": {}} for n in ("base", "closed", "high")}
+    comparison = {"base": {"compliant": "true"}, "closed": {"compliant": NO_DISCHARGE},
+                  "high": {"compliant": "false"}}  # fmt: skip
+    view = analysis_view({"kind": "scenarios", "steady": True, "scenarios": record, "comparison": comparison})
+    assert view["lines"][1:3] == [
+        "1 of 3 met every limit.",
+        "1 of 3 discharged nothing on the streams their limits are on: neither met nor exceeded.",
+    ]

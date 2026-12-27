@@ -416,7 +416,9 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
         digester, dosing, indices, cost and carbon;
         ``limit_<i>`` (the value a limit judged, numbered as in
         ``compliance.csv``) with ``limit_<i>.passed``, and ``compliant``, both
-        ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass.
+        ``"true"`` / ``"false"`` as ``compliance.csv`` writes a pass, or
+        ``"no discharge"`` for a limit (and ``compliant`` when every limit is
+        one) on a stream that discharged nothing.
     units : dict of str to str
         The unit of each figure that has one.
     """
@@ -441,7 +443,9 @@ def evaluation_figures(evaluation) -> tuple[dict, dict]:
         units[f"limit_{i}"] = row["unit"]
         values[f"limit_{i}.passed"] = _passed_cell(row["passed"])
     if data["compliance"]:
-        values["compliant"] = _cell(data["compliant"])
+        judged = any(row["passed"] is not None for row in data["compliance"])
+        # Limits only on streams that discharged nothing met nothing.
+        values["compliant"] = _cell(data["compliant"]) if judged else NO_DISCHARGE
     return values, {k: u for k, u in units.items() if u}
 
 

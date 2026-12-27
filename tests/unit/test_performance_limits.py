@@ -354,9 +354,17 @@ def test_a_dry_limit_is_written_and_drawn_as_no_discharge():
     dry = check_limit(t, np.zeros(t.shape), np.full(t.shape, 5.0), limit, "g/m³")
     values, _ = evaluation_figures(PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit="d", compliance=[dry]))
     assert values["limit_1.passed"] == NO_DISCHARGE and values["limit_1"] is None
+    # Only dry limits: nothing was met, so a scenarios table does not count it as met.
+    assert values["compliant"] == NO_DISCHARGE
+    met = check_limit(t, np.full(t.shape, 10.0), np.full(t.shape, 0.5), Limit("effluent", "TN", 1.0, basis="max"))
+    values, _ = evaluation_figures(PlantEvaluation(roles={}, window=(0.0, 1.0), time_unit="d", compliance=[met, dry]))
     assert values["compliant"] == "true"
     spec = limit_chart(t, np.zeros(t.shape), np.full(t.shape, 5.0), "g/m³", 1.0, limit, "d")
     assert spec.description.endswith("nothing discharged against 1, no discharge")
+    # No limit line, so the chart's text counts no points over a limit nothing was judged by.
+    assert spec.references == ()
+    wet = limit_chart(t, np.full(t.shape, 10.0), np.full(t.shape, 5.0), "g/m³", 1.0, limit, "d")
+    assert [r.value for r in wet.references] == [1.0]
 
 
 @pytest.mark.parametrize(
