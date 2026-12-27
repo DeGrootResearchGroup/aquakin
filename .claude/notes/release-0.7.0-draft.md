@@ -601,7 +601,8 @@ merges. The first six are in 0.6.0 too.
   held in the plant.** *The owner decides.*
   - Who: anyone who compares an OCI with a published one for a week that is not at
     steady state. `evaluate_bsm1` gives 5.6% too much in rain and 1.3% too little in a
-    storm, and 0.1% in dry weather. BSM2 is not measured.
+    storm, and 0.1% in dry weather. `evaluate_bsm2` gives 1.7% too much in rain and
+    1.4% in a storm (AF, on a local branch with the cure).
   - Notice: the OCI and the sludge production differ from the published values, and the
     EQI does not.
   - Do: add the change in the solids held, divided by the days evaluated.
