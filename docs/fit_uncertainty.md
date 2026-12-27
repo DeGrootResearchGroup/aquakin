@@ -109,10 +109,14 @@ in the unit the fit's were given in (`time_unit=`, else the model's):
 ```python
 band = result.predictive_band(reactor, C0, t_obs, n_draw=200,
                               percentiles=(2.5, 97.5))
-band.median, band.lo, band.hi        # each (12, 6): (n_t, n_species)
+band.median, band.lo, band.hi        # each (12, 8): (n_t, n_species)
 
-draws = result.posterior_draws(model, n_draw=50, seed=0)   # (50, 7) parameter vectors
+draws = result.posterior_draws(model, n_draw=50, seed=0)   # (50, 15) parameter vectors
 ```
+
+% invisible-code-block: python
+%     assert clean.shape == (12, 2) and draws.shape == (50, 15)
+%     assert {b.shape for b in (band.median, band.lo, band.hi)} == {(12, 8)}
 
 ## Sampling the posterior
 
@@ -129,10 +133,14 @@ samples = aquakin.sample_posterior(
     config=aquakin.SamplerConfig(n_chains=2, n_draws=200, n_warmup=100, seed=0),
 )
 samples.params_named["O3_Br_direct.k1"]   # (400,) draws, physical units
-samples.draws                             # (400, 7) parameter vectors, as posterior_draws
+samples.draws                             # (400, 15) parameter vectors, as posterior_draws
 samples.r_hat, samples.ess_bulk           # convergence diagnostics, by coordinate
 samples.acceptance_rate                   # per chain
 ```
+
+% invisible-code-block: python
+%     assert samples.params_named["O3_Br_direct.k1"].shape == (400,)
+%     assert samples.draws.shape == (400, 15) and samples.acceptance_rate.shape == (2,)
 
 The run above is short to keep this page quick. For a real analysis keep the
 default `SamplerConfig()` (4 chains of 1000 draws after 500 warm-up steps) and,
@@ -329,10 +337,17 @@ rep.collinearity_index(["O3_Br_direct.k1", "ic[0].Br-"])
 rep.largest_identifiable_subset(threshold=15.0)
 ```
 
-In this fit the report flags two weak directions, and `rep.correlation` shows
-`k_dec` and the initial bromide strongly anticorrelated (about -0.94): ozone
-and bromate alone barely tell faster ozone decay with less bromide from slower
-decay with more.
+% invisible-code-block: python
+%     assert len(rep.unidentifiable) == 1
+%     weak = rep.unidentifiable[0].loadings
+%     assert weak["ic[0].Br-"] * weak["O3_Br_direct.k1"] < 0
+%     assert max(weak, key=lambda n: abs(weak[n])) == "ic[0].Br-"
+%     assert [round(float(c), 2) for c in rep.correlation[2, :2]] == [-0.69, -0.56]
+
+In this fit the report flags one weak direction, mostly the initial bromide against
+`k1`, and `rep.correlation` shows the initial bromide anticorrelated with both rates
+(-0.69 with `k1`, -0.56 with `k_dec`): ozone and bromate alone barely tell less
+bromide with faster reactions from more bromide with slower ones.
 
 Each eigen-direction carries its eigenvector loadings by name;
 [Reading a direction](analysis_concepts.md#reading-a-direction-products-and-ratios)
