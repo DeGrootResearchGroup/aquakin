@@ -194,6 +194,53 @@ def test_settling_species_follow_the_units_model():
     assert forms.suggest_species({"name": "gas_species", "default": ["X"]}, None, asm3) is None
 
 
+def test_a_units_solids_follow_it_to_another_model():
+    """It gains the particulates its old model did not have; one both models
+    have that the user took out stays out."""
+    setting = {"name": "particulate_species",
+               "default": ["XS", "XI", "XB_H", "XB_A", "XP", "XND"]}
+    before, after = _info("asm3_2step")["species"], _info("asm3_2step_anammox")["species"]
+    solids = [sp["name"] for sp in before if sp["phase"] == "particulate"]
+
+    def moved(value, old=before, new=after):
+        return forms.move_solids(setting, value, old, new)
+
+    assert moved(solids) == [*solids, "XAMX"]
+    assert moved([s for s in solids if s != "XI"]) == [s for s in [*solids, "XAMX"] if s != "XI"]
+    assert moved([*solids, "XAMX"], after, before) == solids  # and loses what is gone
+    assert moved(solids, before, before) is None
+    assert moved([]) is None  # nothing settles, or every particulate does
+    asm1, asm3 = _info("asm1")["species"], _info("asm3")["species"]
+    assert moved(None, asm1, asm3) == ["XI", "XS", "XH", "XSTO", "XA", "XSS"]
+    assert moved(None) == [*solids, "XAMX"]  # ASM1's default never fitted the old model
+    assert forms.move_solids({"name": "gas_species", "default": ["X"]}, None, asm1, asm3) is None
+
+
+def test_a_settlers_factors_follow_its_solids_and_keep_what_the_user_changed():
+    before, after = _info("asm3_2step"), _info("asm3_2step_anammox")
+    settings = [{"name": "particulate_species", "default": []},
+                {"name": "tss_factors", "default": {"XS": 0.75}},
+                {"name": "tss_factors_per_model_unit", "default": False}]
+    solids = ["XS", "XNOB", "XAMX", "XSS"]
+
+    def moved(factors, old=before, new=after, kind=settings):
+        unit = {"particulate_species": solids, "tss_factors": factors}
+        return forms.settler_factors(unit, kind, new, old).get("tss_factors")
+
+    own = {"XS": 0.75, "XNOB": 0.9, "XAMX": 0.9, "XSS": 0.0}
+    assert moved(None) == own
+    assert moved({"XS": 0.75, "XNOB": 0.5}) == {**own, "XNOB": 0.5}
+    assert moved({"XS": 0.7500000000000022}) == own  # as a builder writes it
+    assert moved(None, kind=settings[:1]) is None  # a unit that weighs no solids
+    assert moved(None, new={**after, "settler_tss": None}) is None  # a model with no suspended solids
+
+
+def test_a_settler_on_asm1_keeps_its_default_factors_unset(ui_catalog):
+    kind = ui_catalog.settings("clarifier")
+    assert forms.settler_factors({"model": "asm1"}, kind, _info("asm1")) == {}
+
+
+
 def test_units_on_the_plants_clock_follow_it(ui_catalog):
     assert forms.unit_in("Fixed dose flow (m³/d).", "h") == "m³/h"
     assert forms.unit_in("Integral time (d, on the plant's clock).", "min") == "min"

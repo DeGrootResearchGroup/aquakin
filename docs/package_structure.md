@@ -294,7 +294,7 @@ aquakin/
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
 │   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
-│   │   │                            #   without its solids state, a particulate no TSS counts
+│   │   │                            #   without its solids state, a particulate no TSS counts, one a unit leaves out
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector
@@ -303,6 +303,7 @@ aquakin/
 │   │   ├── calibrate.py             # Plant.calibrate
 │   │   ├── charts.py                # stream_chart: a solution's or saved streams as one
 │   │   │                            #   table (solution_table / saved_table), then a ChartSpec
+│   │   ├── oxygen_transferred.py    # the oxygen aeration transfers into each tank
 │   │   ├── posterior.py             # Plant.sample_posterior
 │   │   ├── former_settings.py       # interface settings a flowsheet saved by 0.6.0 names
 │   │   ├── spec.py                  # Plant.from_spec / to_spec: the flowsheet spec
@@ -312,6 +313,8 @@ aquakin/
 │   │   ├── model_errors.py          # the problems a model's text has when loaded, by field
 │   │   ├── derived_models.py        # the project's models that extend an edited one, and
 │   │   │                            #   what the edit breaks in them
+│   │   ├── species_hints.py         # what to pass when a species setting names none of the
+│   │   │                            #   model's: its oxygen, solids and TSS factors
 │   │   ├── species_references.py    # where a flowsheet names a species an edit adds or
 │   │   │                            #   removes: drop, block or warn; drop_references
 │   │   ├── model_check.py           # check_model: a model's load errors, unit and

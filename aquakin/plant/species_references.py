@@ -10,19 +10,24 @@ names that species is reported, each with what saving does about it:
   species, a control law or a sensed channel that reads it, an influent table's
   column, a translator that maps it, a connection to another model with no
   translator) stops the save until the flowsheet is edited;
+- ``"add"``: an added particulate joins the solids of each clarifier or
+  separator on the model, which would otherwise let it leave with the water,
+  with its TSS factor where the unit has them;
 - ``"warn"``: what an added species means that the user should know (a
   translator into the model gives it nothing, so it arrives at zero).
 
 The edited model's units are found by name in the flowsheet as written, before
 the edit renames anything. :func:`species_references` reports;
-:func:`drop_references` applies the drops.
+:func:`drop_references` applies the drops, and the additions.
 """
 
 from __future__ import annotations
 
 import copy
 import csv
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 from aquakin.plant.catalog import label_of, unit_kind
 from aquakin.plant.control_law import ControlLawError, compile_law
@@ -31,7 +36,14 @@ from aquakin.plant.spec import _translators
 from aquakin.utils.result_files import CSV_ENCODING
 
 #: What saving does about a reference.
-ACTIONS = ("drop", "block", "warn")
+ACTIONS = ("drop", "add", "block", "warn")
+
+#: The settings that list the particulates a unit settles or holds back.
+SOLIDS_SETTINGS = ("particulate_species", "settling_species")
+
+#: The setting that gives the TSS of each of them, on the units that weigh them
+#: one by one; a species not listed there counts 1.
+TSS_FACTORS_SETTING = "tss_factors"
 
 
 def _ref(path: list, species: str, action: str, message: str) -> dict:
@@ -49,6 +61,7 @@ def species_references(
     *,
     removed=(),
     added=(),
+    added_solids: Mapping[str, float | None] = MappingProxyType({}),
     compiled=None,
     base_dir=None,
 ) -> list[dict]:
@@ -63,6 +76,9 @@ def species_references(
         The model edited, by the name the flowsheet gives it.
     removed, added : sequence of str
         The species the edit removes and adds.
+    added_solids : mapping of str to float or None
+        Those it adds that are particulate, each with the TSS factor a settler
+        counts it with (``None`` when the model does not determine it).
     compiled : CompiledModel, optional
         The model as it is before the edit, to read an expression controller's
         law that senses it; without it such a law is not looked at.
@@ -74,7 +90,8 @@ def species_references(
     list of dict
         ``path`` (the keys from the flowsheet's top to the value holding the
         species), ``species``, ``action`` (one of :data:`ACTIONS`) and
-        ``message``, a sentence that says where and what saving does.
+        ``message``, a sentence that says where and what saving does; an
+        ``"add"`` to a unit with TSS factors has the species' ``tss_factor``.
     """
     removed, added = set(removed), set(added)
     units = spec.get("units") or {}
@@ -83,6 +100,9 @@ def species_references(
     if removed:
         for uid, entry in units.items():
             found += _unit_references(uid, entry or {}, model, models, removed, compiled, base_dir)
+    for uid, entry in units.items():
+        if entry and entry.get("model") == model:
+            found += _solids_additions(uid, entry, added_solids)
     for i, connection in enumerate(spec.get("connections") or []):
         found += _connection_references(i, connection, model, models, removed, added)
     return found
@@ -137,6 +157,39 @@ def _unit_references(
     if own and entry.get("series"):
         found += _table_references(uid, entry["series"], removed, base_dir)
     return found
+
+
+def _solids_additions(
+    uid: str, entry: dict, added_solids: Mapping[str, float | None]
+) -> list[dict]:
+    """The solids lists of one unit that each added particulate joins, and the
+    TSS factor it gets there. A list left empty, or out where that means every
+    particulate of the model, needs no addition."""
+    settings = {s.name: s for s in unit_kind(entry["kind"]).settings}
+    found = []
+    for name in SOLIDS_SETTINGS:
+        if name not in settings or not _given(entry, settings[name]):
+            continue
+        for sp, factor in added_solids.items():
+            message = f"{uid}: {sp} is added to its {label_of(name).lower()}"
+            ref = _ref(["units", uid, name], sp, "add", message)
+            if TSS_FACTORS_SETTING in settings and factor is not None:
+                ref["message"] += (
+                    f", with a TSS factor of {factor:.4g}"
+                    if factor
+                    else ", but is not counted as suspended solids: its composition gives no COD"
+                )
+                ref["tss_factor"] = factor
+            elif TSS_FACTORS_SETTING in settings:
+                ref["message"] += "; it counts 1 g of solids per unit until you give its TSS factor"
+            found.append(ref)
+    return found
+
+
+def _given(entry: dict, setting):
+    """A setting's value in a unit's ``entry``, its default when left out."""
+    value = entry.get(setting.name)
+    return setting.default if value is None else value
 
 
 def _senses(uid: str, entry: dict, model: str, models: dict) -> bool:
@@ -307,7 +360,8 @@ def _translator_references(
 
 
 def drop_references(spec: dict, references: list[dict]) -> dict:
-    """``spec`` without the values the ``"drop"`` references name.
+    """``spec`` without the values the ``"drop"`` references name, and with the
+    species the ``"add"`` ones give a unit's solids.
 
     Parameters
     ----------
@@ -321,16 +375,25 @@ def drop_references(spec: dict, references: list[dict]) -> dict:
     dict
         A copy of ``spec``: each dropped species left out of the mapping or
         list its reference's ``path`` names (a stripped gas given as rows, by
-        its row).
+        its row), and each added one at the end of its list (and in the unit's
+        TSS factors), which starts from the setting's default when the flowsheet
+        leaves it out.
     """
     out = copy.deepcopy(spec)
     for ref in references:
-        if ref["action"] != "drop":
+        if ref["action"] not in ("drop", "add"):
             continue
         *parents, last = ref["path"]
         holder = out
         for key in parents:
             holder = holder[key]
+        if ref["action"] == "add":
+            settings = {s.name: s for s in unit_kind(holder["kind"]).settings}
+            holder[last] = [*_given(holder, settings[last]), ref["species"]]
+            if "tss_factor" in ref:
+                factors = _given(holder, settings[TSS_FACTORS_SETTING])
+                holder[TSS_FACTORS_SETTING] = {**factors, ref["species"]: ref["tss_factor"]}
+            continue
         value = holder[last]
         if isinstance(value, dict):
             value.pop(ref["species"], None)

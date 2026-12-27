@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
 
@@ -334,6 +334,9 @@ class Unit(Protocol):
       reads unconverted, which :meth:`Plant.check_units` reports as warnings.
     - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
       settleable solids it holds, which the solids-retention time counts.
+    - :class:`SolidsSeparatingUnit` (``separated_solids``) -- names the
+      particulates it settles or holds back; :meth:`Plant.check` warns about
+      one of its model's that it leaves out.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
       the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`ControlLoopSource` (``control_loop``) -- reads a control signal
@@ -1064,6 +1067,29 @@ class SettledSolidsUnit(Protocol):
     g, at the unit's parameter vector (its own sizes when ``None``)."""
 
     def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class SolidsSeparatingUnit(Protocol):
+    """A unit that holds back or settles the particulates it names (a clarifier,
+    a thickener, a membrane, an SBR); every other species leaves as if
+    dissolved, so :meth:`Plant.check` warns about a particulate of its model
+    that it leaves out."""
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The setting that names them, and the species it separates."""
+        ...
+
+
+@runtime_checkable
+class SolidsCountingUnit(Protocol):
+    """A unit whose separation depends on the suspended solids it sees (a layered
+    clarifier's settling velocity, a thickener's target solids);
+    :meth:`Plant.check` warns when it counts some of them twice."""
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The setting that decides it, and the weight of each species it counts."""
+        ...
 
 
 @dataclass(frozen=True)
