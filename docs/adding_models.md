@@ -135,9 +135,12 @@ print(model.check_units())   # [] when every rate is dimensionally consistent
 `check_units` reads the `units:` strings and checks each rate: that it is a
 concentration per time, that terms added together have the same units, and
 that a rate matches the species it changes one for one. An empty list means
-no problems were found. It can only check what has units, so give every
-species and parameter one; `aquakin.units_coverage(model)` lists any reaction
-it could not check in full, and the unit that stopped it.
+no problems were found in the units it could read. It says nothing about a unit
+that is missing or that aquakin cannot read, so give every species and parameter
+one and look at `aquakin.units_coverage(model)`, which lists any reaction not
+checked in full and the unit that stopped it. In a plant, `plant.check()` names a
+parameter whose unit cannot be read in a rate. Write a pure number's unit as
+`"-"` (`dimensionless`, `unitless` and `none` are read too).
 
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and
@@ -208,7 +211,12 @@ decay then works on less chlorine for the rest of the day. The
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
 for a gas-phase state the model carries itself, such as a digester headspace.
 A clarifier settles the particulates, a biofilm holds them in place while the
-other species diffuse, and the editor suggests them as a clarifier's solids:
+other species diffuse. A clarifier settles the species in its own list, so a
+particulate the model gains must be added to it: the editor does that, with its TSS factor, when a
+unit changes model or a species is added in the **Model** tab, and
+`plant.check()` (the **Checks** tab) warns about a particulate a clarifier or
+separator leaves out. In a flowsheet written by hand, list them all:
+`particulate_species` left out means ASM1's.
 
 ```yaml
 species:

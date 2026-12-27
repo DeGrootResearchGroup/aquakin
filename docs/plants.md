@@ -199,13 +199,13 @@ species its `Aeration` names, so it works whatever the model calls oxygen).
 ### A²O
 
 `build_a2o` builds an anaerobic–anoxic–oxic (A²O) biological nutrient removal
-plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic
-tanks, where the phosphorus-accumulating organisms take up the volatile fatty
-acids, two anoxic and three aerated tanks, and a secondary clarifier, with a
-nitrate recycle from the last aerated tank to the anoxic zone and the RAS to the
-anaerobic zone. It is a representative municipal design rather than a published
-benchmark. It runs on `asm2d` by default, or on a model extending it that keeps
-its species names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
+plant on ASM2d, which removes phosphorus as well as nitrogen: two anaerobic tanks,
+where the phosphorus-accumulating organisms take up the volatile fatty acids, and two
+anoxic tanks, all of 750 m³, three aerated tanks of 1333 m³ and a clarifier of 1500 m²
+by 4 m (`a2o.units["aer1"].volume = 2000.0` changes one), with a nitrate recycle to the
+anoxic zone and the RAS to the anaerobic zone. It is a representative municipal design, not
+a published benchmark. It runs on `asm2d`, or on a model extending it that keeps its species
+names, such as `asm2d_chemp`. `a2o_influent(model)` is a matching constant influent, and
 `a2o_warm_start(plant)` seeds the tanks with an established phosphorus-removing
 sludge, which a cold start takes a long time to grow:
 
@@ -548,7 +548,7 @@ It checks that, on a plant created without `time_unit`, the kinetic models
 agree on their time unit; that a unit with a fixed concentration basis gets it
 from its model; and that each model passes its own `model.check_units()`.
 Comparisons account for scale (`mg/L` matches `g/m3`; `kg/m3` does not).
-`plant.check()` adds wiring problems (an unconnected port) and [missing solids](influents.md#suspended-solids-in-a-feed).
+`plant.check()` adds wiring problems (an unconnected port), [missing solids](influents.md#suspended-solids-in-a-feed), a particulate that a clarifier or separator does not list (it leaves with the water) and a unit that counts the model's solids state (`XTSS`) with its parts (set its `tss_factors`).
 
 In brief, the conversions are:
 
@@ -569,11 +569,11 @@ In brief, the conversions are:
 
 ### Mass balance
 
-`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus
-over a solved window: what came in, what left in the streams, what left as gas
-(oxygen transferred by aeration, digester biogas, nitrogen gas from
-denitrification, stripped gases) and what accumulated, all on one gram basis
-across models. The imbalance is computed independently, so it is a real check:
+`plant.mass_balance(sol)` closes the balance of COD, nitrogen and phosphorus over a solved
+window, on one gram basis across models: what came in, left in the streams, left as gas and
+accumulated. The COD "gas" is the COD oxidized, with digester biogas, and is **not the oxygen
+transferred**, which also oxidizes ammonia ([`ev.oxygen`](plant_evaluation.md#what-it-reports)).
+The imbalance is computed independently, so it is a real check:
 
 ```python
 mb = dyn.mass_balance(dyn_sol)

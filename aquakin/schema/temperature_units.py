@@ -218,3 +218,28 @@ def omitted_block_scale_advisories(spec: ModelSpec) -> list[str]:
             f"'temperature_units: {implicit}' if it is {implicit})."
         )
     return messages
+
+
+def unread_scale_advisories(spec: ModelSpec) -> list[str]:
+    """Advisory: a ``T`` whose declared unit is not a temperature aquakin reads
+    (``deg C``, ``degF``), which ``arrhenius()`` and a plant then take in kelvin.
+
+    Only warned about; a ``temperature:`` correction or a block that reads such a
+    condition is refused (:func:`temperature_unit_findings`).
+
+    Parameters
+    ----------
+    spec : ModelSpec
+        The model, after its own validation.
+
+    Returns
+    -------
+    list of str
+        One message, or none.
+    """
+    return [
+        f"condition 'T' declares units {c.units!r}, which is not a temperature aquakin reads, "
+        "so arrhenius() and a plant take it in kelvin. Write 'units: K' or 'units: degC'."
+        for c in spec.conditions
+        if c.name == "T" and c.units.strip() and condition_scale(c) is None
+    ]

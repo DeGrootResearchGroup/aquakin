@@ -468,8 +468,7 @@ class SBRUnit(
 
         # Bind the settling model's particulate mask; unnamed, the particulates
         # are the model's (as the MBR's are).
-        settling = self.particulate_species or particulate_species(self.model)
-        self.settling.bind(self.model, list(settling))
+        self.settling.bind(self.model, list(self.separated_solids()[1]))
         return _PhaseSchedule(
             period=period,
             interior_breaks=interior_breaks,
@@ -698,6 +697,11 @@ class SBRUnit(
         if self._storage:
             volumes["storage"] = self._split_storage(state)[1]
         return volumes
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle: those named, else every one of the
+        model's (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species or particulate_species(self.model)
 
     @property
     def input_ports(self) -> list[str]:
