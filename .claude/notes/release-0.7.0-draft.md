@@ -704,7 +704,7 @@ fragment that is in `main`:
 - In the queue on 27 December: #2182, #2172 (#2087), #2209, #2206 (#1875), #2180 (#2012,
   #1993, #1994), #2202 (#2081 item 2), #2199.
 - Being tested: #1964, #2185 (#2095, #2084), #2193 (#2076, #2158, #2064), #2196, #2210,
-  #2211 (#2062, #2077).
+  #2211 (#2062, #2077), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
 - After #1966: #1980 and #2200.
@@ -713,7 +713,10 @@ Sentences in the section above that these make untrue; change them when they mer
 
 - "A repeating pulse written with `mod()` can still be missed" (#2172 cures it).
 - "its EQI, OCI and methane move by less than 0.03%", said of BSM2 (#2185 moves the OCI by
-  6 to 11% over seven dry days).
+  6 to 11% over seven dry days). A week that starts away from the steady state can move
+  much more, up or down: 8537 became 11150 with the constant influent from the default
+  start (AF). Say so, with the advice to score a longer period or start from a steady
+  state.
 - "Refused: a ... negative ... input" in the summary, if ZZ's branch adds to it.
 
 #2135 (derive the pattern instead of probing for it) is for after 0.7.0.
