@@ -48,20 +48,20 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   own signals; a stateless reader (a pump on a controller) passes them to every
   unit downstream. A PI output is clipped, so a probe at a saturated state
   sees no entry; never leave a coupling behind a `clip` to the probe.
-  Flow-path couplings (TSS-dependent thickener / dewatering flows, the interface
-  pH feedback) are **not** modelled structurally; they come only from the
-  numerical probe, whose threshold is per row.
+- **Couplings between units come from the wiring, never from a probe alone** (`wiring_pattern.py`:
+  one stream sweep traced with every value unknown, its recycles followed round). A flow that is
+  zero at the probed state hides all it carries, and the backward pass then returned 0 or NaN
+  (#2050). `test_self_coupling.py` has every way a unit can read itself: extend it with a new one.
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
-  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
-  entry at the default state, three perturbed copies and the concrete solve
-  `y0`, or it falls back to dense. Do not relax this. Its time column is declared
-  full, never probed: a probe near `t0` misses an input that changes later (#2097).
+  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered entry at the
+  default state, perturbed copies (later times too) and the solve's `y0`, or it falls back to
+  dense. Do not relax this. Its time column is declared full, never probed: a probe near `t0`
+  misses an input that changes later (#2097).
 
 ## Parameter-slice cache
 
-- **`_params_for_unit` stores only concrete slices.** A concrete parameter
-  vector closed over by `jax.jit` still yields traced slices; storing one on the
-  plant leaks it into another trace.
+- **`_params_for_unit` stores only concrete slices.** A concrete vector closed over by
+  `jax.jit` still yields traced ones; storing one on the plant leaks it into another trace.
 
 ## Compiled-solve caches and structure changes
 

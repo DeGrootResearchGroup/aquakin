@@ -11,7 +11,13 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from aquakin.plant.temperature import OPERATING_T_SIGNAL
+import jax.numpy as jnp
+
+from aquakin.plant.temperature import (
+    OPERATING_T_SIGNAL,
+    TEMPERATURE_KEY,
+    tank_inlet,
+)
 
 
 class UnitSweep(NamedTuple):
@@ -79,6 +85,12 @@ def unit_sweep(
         recycle_map=recycle_map,
         flow_map=flow_map,
     )
+    return collect_sweep(plant, all_outputs, streams, signals, states, params_full)
+
+
+def collect_sweep(plant, all_outputs, streams, signals, states, params_full) -> UnitSweep:
+    """The :class:`UnitSweep` of resolved streams: each unit's inputs taken from
+    the outputs ``all_outputs`` and influents ``streams`` that feed it."""
     inputs_by_unit = {
         name: plant._collect_inputs(name, all_outputs, streams, states, params_full)
         for name in plant._unit_order
@@ -89,3 +101,45 @@ def unit_sweep(
         for name in plant._unit_order
     }
     return UnitSweep(all_outputs, inputs_by_unit, signals_by_unit, temp_by_unit)
+
+
+def state_derivatives(plant, t, states, sweep: UnitSweep, params_full) -> jnp.ndarray:
+    """The plant's ``dy/dt`` at the streams and signals of ``sweep``: every unit's
+    ``rhs`` in state order, then the heat balance's temperature block.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with its state and parameter layouts built.
+    t : jnp.ndarray
+        Time (the plant's native unit).
+    states : dict
+        ``{unit: state}``, the split plant state.
+    sweep : UnitSweep
+        What each unit reads at ``(t, states)``.
+    params_full : jnp.ndarray
+        The full plant parameter vector.
+
+    Returns
+    -------
+    jnp.ndarray
+        Shape ``(n_states,)``.
+    """
+    # An uncontrolled unit ignores its signals. Under a heat-balance temperature
+    # model each tracked unit's inlet (Q, T) drives the temperature derivative.
+    inlet_by_unit, volumes = {}, {}
+    dstates: list[jnp.ndarray] = []
+    for name in plant._unit_order:
+        unit, state, inputs = plant.units[name], states[name], sweep.inputs[name]
+        params_unit = plant._params_for_unit(name, params_full)
+        if name in sweep.temperatures:
+            inlet_by_unit[name], held = tank_inlet(unit, state, inputs, params_unit)
+            if held is not None:
+                volumes[name] = held
+        dstates.append(unit.rhs(t, state, inputs, params_unit, sweep.signals[name]))
+    if plant._temperature_block[1]:
+        T, kw = states[TEMPERATURE_KEY], {"volumes": volumes} if volumes else {}
+        dstates.append(
+            plant.temperature_model.state_rhs(plant, T, inlet_by_unit, params_full, **kw)
+        )
+    return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))

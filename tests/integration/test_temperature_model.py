@@ -38,6 +38,9 @@ from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.plant import _TEMPERATURE_KEY
 from aquakin.plant.separators import IdealThickener
+from aquakin.plant.storage import StorageTank
+from aquakin.plant.streams import Stream
+from aquakin.plant.temperature import with_own_temperature
 
 
 def _one_cstr_plant(asm1, *, volume, model, T_in_K, Q=1000.0):
@@ -131,6 +134,74 @@ def test_heatbalance_ignores_a_temperature_agnostic_inlet():
     d = plant.derivative(y0, params=plant.default_parameters())
     assert float(d[ts]) == pytest.approx((Q / V) * (T_in - float(y0[ts])), rel=1e-9)
     assert float(d[ts]) < -1.0
+
+
+def _storage(model, *, inflow, release, level, T_in):
+    """A 1000 m³ storage tank ``level`` full at 293.15 K, fed at ``T_in``."""
+    plant = aquakin.Plant("store", time_unit="d")
+    plant.set_temperature_model(aquakin.HeatBalanceTemperature())
+    plant.add_unit(StorageTank("store", model, 1000.0, output_flow=release, initial_fraction=level))
+    plant.add_influent("feed", InfluentSeries.constant(model, {"SS": 60.0}, Q=inflow, T=T_in), to="store.in")
+    y0 = plant.initial_state()
+    y0 = y0.at[plant._temperature_block[0]].set(293.15)
+    return plant, y0
+
+
+@pytest.mark.parametrize("inflow, release", [(200.0, 100.0), (100.0, 200.0)], ids=["filling", "draining"])
+def test_a_storage_tanks_heat_balance_is_of_the_water_it_holds(asm1, inflow, release):
+    """``V dT/dt = Q_in (T_in - T)`` with ``V = V0 + (Q_in - Q_out) t`` gives
+    ``T = T_in + (T0 - T_in) (V0 / V)^(Q_in / (Q_in - Q_out))``. The tank's
+    capacity stood in for ``V``: a nearly empty tank answered far too slowly."""
+    T_in, V0 = 283.15, 400.0
+    plant, y0 = _storage(asm1, inflow=inflow, release=release, level=0.4, T_in=T_in)
+    t = jnp.linspace(0.0, 2.0, 5)
+    sol = plant.solve((0.0, 2.0), y0=y0, t_eval=t, rtol=1e-9)
+    V = V0 + (inflow - release) * np.asarray(t)
+    np.testing.assert_allclose(sol.unit_state("store")[:, -1], V, rtol=1e-6)
+    expected = T_in + (293.15 - T_in) * (V0 / V) ** (inflow / (inflow - release))
+    np.testing.assert_allclose(sol.stream("store.out").T, expected, atol=1e-4)
+
+
+def test_feed_a_full_storage_tank_bypasses_keeps_its_temperature(asm1):
+    """A full tank sends its whole feed past itself: that leaves at the feed's
+    temperature, and the water held is not warmed or cooled by it."""
+    plant, y0 = _storage(asm1, inflow=2000.0, release=100.0, level=0.9, T_in=283.15)
+    sol = plant.solve((0.0, 1.0), y0=y0, t_eval=jnp.asarray([0.0, 1.0]))
+    bypass, out = sol.stream("store.bypass"), sol.stream("store.out")
+    np.testing.assert_allclose(bypass.Q, 2000.0, rtol=1e-12)
+    np.testing.assert_allclose(bypass.T, 283.15, rtol=1e-12)
+    np.testing.assert_allclose(out.T, 293.15, rtol=1e-12)
+
+
+def test_a_bypassed_feed_without_a_temperature_still_has_none(asm1):
+    """What passes a full tank by keeps what its feed carries: with no temperature
+    on the feed the tank warms its own outlet only."""
+    tank = StorageTank("store", asm1, 1000.0, output_flow=100.0)
+    state = jnp.append(asm1.default_concentrations(), 900.0)
+    feed = {"in": Stream(Q=jnp.asarray(2000.0), C=asm1.default_concentrations(), model=asm1)}
+    outputs = with_own_temperature(
+        tank, tank.compute_outputs(0.0, state, feed, None), 293.15, state, feed, None)
+    assert outputs["out"].scalars == {"T": 293.15}
+    assert outputs["bypass"].scalars == {}
+
+
+def test_what_a_tank_above_full_spills_leaves_over_the_bypass(asm1):
+    """The excess over the full level leaves with the feed that passes by, at the
+    tank's concentration and temperature: water, substrate and heat balance, and
+    the closed release stays at exactly zero."""
+    plant, y0 = _storage(asm1, inflow=2000.0, release=0.0, level=0.98, T_in=283.15)
+    SS = asm1.species_index["SS"]
+    t = jnp.linspace(0.0, 0.1, 401)
+    sol = plant.solve((0.0, 0.1), y0=y0, t_eval=t, rtol=1e-9)
+    bypass, held = sol.stream("store.bypass"), float(y0[SS])
+    assert float(jnp.max(jnp.abs(sol.stream("store.out").Q))) == 0.0
+    np.testing.assert_allclose(sol.unit_state("store")[-1, -1], 900.0, rtol=1e-6)
+    spilled = jnp.trapezoid(bypass.Q - 2000.0, t)
+    np.testing.assert_allclose(spilled, 80.0, rtol=1e-3)
+    np.testing.assert_allclose(
+        jnp.trapezoid(bypass.Q * bypass.C[:, SS] - 2000.0 * 60.0, t), 80.0 * held, rtol=1e-3)
+    np.testing.assert_allclose(
+        jnp.trapezoid(bypass.Q * bypass.T - 2000.0 * 283.15, t), 80.0 * 293.15, rtol=1e-3)
 
 
 def test_constant_influent_temperature_is_the_fixed_point():

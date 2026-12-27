@@ -33,6 +33,7 @@ from aquakin.integrate.calibration.loss import (
     _sigma_per_dataset,
 )
 from aquakin.integrate.calibration.observation import observation_size, observe
+from aquakin.integrate.reactor_parameters import parameter_vector
 
 if TYPE_CHECKING:
     from aquakin.integrate._common import ConditionedReactor
@@ -445,9 +446,7 @@ def _resolve_rate_params(model, free_params, transforms, initial_params):
     resolved_transforms = _resolve_transforms(model, free_params, transforms)
 
     # Initial params (physical space).
-    p0_full = (
-        jnp.asarray(initial_params) if initial_params is not None else model.default_parameters()
-    )
+    p0_full = parameter_vector(model, initial_params)
     free_indices = jnp.asarray([model.param_index[n] for n in free_params], dtype=int)
     _check_start_in_domain(free_params, resolved_transforms, p0_full, model.param_index)
     return resolved_transforms, p0_full, free_indices
@@ -653,7 +652,8 @@ def _resolve_datasets(
     for ds, (C0_i, obs_i, tobs_i, sig_i) in enumerate(
         zip(C0_list, obs_list, tobs_list, sigma_list, strict=True)
     ):
-        C0_i = jnp.asarray(C0_i)
+        # As floats: a fitted pool written into integers would be truncated.
+        C0_i = jnp.asarray(C0_i, dtype=float)
         tobs_i, obs_i = _check_dataset(
             tobs_i, obs_i, n_observed, what=what, where=f"dataset {ds}: "
         )

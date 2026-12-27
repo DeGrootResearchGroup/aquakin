@@ -41,6 +41,7 @@ RECORDED = {
     "aquakin/plant/solids_check.py": 1,
     "aquakin/plant/spec.py": 2,
     "aquakin/plant/streams.py": 4,
+    "aquakin/plant/wiring_pattern.py": 1,
     "aquakin/study/query.py": 1,
     "aquakin/study/reactor.py": 1,
     "aquakin/study/simulate.py": 2,
