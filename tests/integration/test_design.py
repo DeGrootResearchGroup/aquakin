@@ -263,7 +263,7 @@ def test_the_traced_effluent_stops_at_a_unit_with_a_state_and_refuses_a_mixed_in
     mixed = _trains(asm1, bypass=True)
     mixed.add_unit(MixerUnit("final", ["all"], asm1))
     mixed.connect("effmix.out", "final.all")
-    with pytest.raises(ValueError, match="'final.out' mixes activated sludge with untreated streams"):
+    with pytest.raises(ValueError, match=r"'final\.out' mixes activated sludge with untreated streams"):
         activated_sludge_effluent(mixed, "final.out")
 
     plant = _trains(asm1, bypass=True)
