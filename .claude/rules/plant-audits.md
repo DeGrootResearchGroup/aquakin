@@ -26,6 +26,8 @@ paths:
   concentration-basis assumptions belong there, never a user-supplied number
   in any consistent unit. The thickener and Takács convert a mass-per-volume
   solids unit (below) and list only the species they could not convert;
+  an error in the audit, and a warning of the solve through the same
+  `warn_unit_advisories`, not a refusal (owner's decision, #2194);
   each model's own
   `check_units()` is rolled up as warnings. All comparisons go through the
   scale-aware `aquakin.units_match` (`mg/L` = `g/m3` ≠ `kg/m3`; a currency is

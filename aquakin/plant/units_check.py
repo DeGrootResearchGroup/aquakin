@@ -203,20 +203,21 @@ def _unit_advisories(plant: Plant) -> list:
 
 
 def warn_unit_advisories(plant: Plant) -> None:
-    """Warn of each unit setting read unconverted by a rule a user can trip.
+    """Warn of each value a unit reads unconverted, so a solve does not in silence.
 
     The advisories :meth:`Plant.check_units` reports
-    (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`), raised as a
-    ``UserWarning`` so a solve does not run on them in silence: a Takács
-    settler whose own ``settling_params`` switch off the conversion of every
-    settling parameter, say.
+    (:class:`~aquakin.plant.units.UnitsAdvisoryUnit`: a Takács settler whose own
+    ``settling_params`` switch off the conversion of every settling parameter,
+    say) and the species a unit's internals take in another unit than the model
+    declares (:class:`~aquakin.plant.units.AssumedUnits`: solids in moles, which
+    a settler or thickener reads as if in ``g/m3``), as a ``UserWarning``.
 
     Parameters
     ----------
     plant : Plant
         The plant about to be solved, on its clock.
     """
-    for issue in _unit_advisories(plant):
+    for issue in _unit_species_issues(plant) + _unit_advisories(plant):
         warnings.warn(
             f"Plant '{plant.name}', {issue.where}: {issue.detail} "
             "(plant.check_units() lists every such finding)",

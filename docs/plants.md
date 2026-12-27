@@ -555,8 +555,8 @@ In brief, the conversions are:
 - The thickener and the Takács settler put each solids species on the g/m³
   basis of their built-in constants, so a model with its particulates in
   `kgCOD/m3` thickens and settles as one in `g/m3`. A solids species declared in
-  moles cannot be converted without a molar mass; it is used as if in g/m³, and
-  `check_units()` reports it. Settling parameters you supply, and `do_sat`, are
+  moles cannot be converted without a molar mass; it is used as if in g/m³:
+  `check_units()` reports it and a solve warns. Settling parameters you supply, and `do_sat`, are
   used as given, in the model's units: `check_units()` warns off the g/m³ basis.
 - Two models with the same species in the same order but some in different
   units are joined directly: `plant.connect` and `plant.add_influent` insert a
