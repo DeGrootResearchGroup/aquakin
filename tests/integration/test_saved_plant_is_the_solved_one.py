@@ -449,8 +449,9 @@ def test_the_limits_do_not_stop_a_gradient_or_a_jitted_sweep(asm1):
         jax.jit(oxygen)(120.0)
 
 
-@pytest.mark.parametrize(("bounds", "end"), [((0.5, 1.5), "1.5"), ((-0.2, 0.9), "-0.2")])
-def test_a_fit_bound_a_unit_cannot_run_at_is_refused_before_a_solve(simple_model, bounds, end, monkeypatch):
+def test_a_fit_bound_a_unit_cannot_run_at_is_refused_before_a_solve(simple_model, monkeypatch):
+    """A range that holds no value the unit takes; one that is only too wide is
+    narrowed to what it takes."""
     plant = CASES["ideal_clarifier"].build(simple_model)
     name = "clar.capture_efficiency"
 
@@ -463,10 +464,12 @@ def test_a_fit_bound_a_unit_cannot_run_at_is_refused_before_a_solve(simple_model
         raise RuntimeError("solved")
 
     monkeypatch.setattr(Plant, "solve", solve)
-    with pytest.raises(ValueError, match=rf"the bound {end} of '{name}' cannot be reached.*\[0, 1\]"):
-        fit(bounds)
-    with pytest.raises(RuntimeError, match="solved"):  # bounds inside the limits get as far as a solve
-        fit((0.5, 0.9))
+    for pair in ((1.5, 2.0), (-2.0, -0.5)):
+        with pytest.raises(ValueError, match=rf"of '{name}' hold no value .* 0 to 1"):
+            fit(pair)
+    for pair in ((0.5, 0.9), (-0.2, 1.5)):  # these get as far as a solve
+        with pytest.raises(RuntimeError, match="solved"):
+            fit(pair)
 
 
 def test_a_zone_replaced_by_another_kind_of_unit_is_refused(asm1):

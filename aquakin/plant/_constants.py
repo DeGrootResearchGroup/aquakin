@@ -671,6 +671,10 @@ def tss_concentration(C: jnp.ndarray, tss_vec: jnp.ndarray) -> jnp.ndarray:
     return jnp.sum(tss_vec * C, axis=-1)
 
 
+#: The largest ``alpha`` or ``beta`` taken for a factor rather than a percentage.
+MOST_TRANSFER_FACTOR = 2.0
+
+
 def check_not_negative(owner: str, **values) -> None:
     """Refuse a negative physical quantity (a flow, an area, a rate constant).
 

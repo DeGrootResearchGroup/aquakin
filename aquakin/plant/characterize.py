@@ -54,6 +54,7 @@ from aquakin.core.hints import did_you_mean
 from aquakin.integrate._common import native_units_per_day
 from aquakin.plant.influent import record_lab
 from aquakin.utils.units import conversion_factor
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 # The ASM1 state names this module produces (the 13 ASM1 species).
 ASM1_STATES = (
@@ -187,12 +188,14 @@ def fractionate(
     ------
     ValueError
         If ``ammonia`` exceeds ``tkn`` (TKN includes ammonia), ``filtered_cod``
-        exceeds ``total_cod``, or ``flocculated_filtered_cod``, given or taken by
-        default as a fraction of ``total_cod``, exceeds ``filtered_cod``.
+        exceeds ``total_cod``, or ``flocculated_filtered_cod`` exceeds
+        ``filtered_cod``, by more than 1 % (within it the smaller is taken).
 
     Warns
     -----
     UserWarning
+        If ``flocculated_filtered_cod`` is not given and its default is above
+        ``filtered_cod``, which is then taken for it.
         If the COD fractionation does not close -- a COD fraction clamped
         negative (unusual ``filtered_cod`` / ``flocculated_filtered_cod``), so
         the ASM1 COD states sum to more than ``total_cod``. Or if the TKN
@@ -207,16 +210,21 @@ def fractionate(
     if ammonia is not None and np.any(np.asarray(ammonia) > np.asarray(tkn)):
         raise ValueError("ammonia exceeds tkn (TKN includes ammonia); check the measurements.")
 
-    sccod = filtered_cod if filtered_cod is not None else f.f_sccod * total_cod
-    scod = (
-        flocculated_filtered_cod if flocculated_filtered_cod is not None else f.f_scod * total_cod
-    )
-    _refuse_filtered_above(sccod, total_cod, "filtered_cod", "total_cod")
-    if flocculated_filtered_cod is None and filtered_cod is not None:
-        advice = f"; that is {f.f_scod:g} of total_cod by default, so give the measured one"
-        _refuse_filtered_above(scod, sccod, "flocculated_filtered_cod", "filtered_cod", advice)
-    else:
-        _refuse_filtered_above(scod, sccod, "flocculated_filtered_cod", "filtered_cod")
+    sccod = f.f_sccod * total_cod
+    if filtered_cod is not None:
+        sccod = _part_of(filtered_cod, total_cod, "filtered_cod", "total_cod")
+    scod = f.f_scod * total_cod
+    if flocculated_filtered_cod is not None:
+        scod = _part_of(flocculated_filtered_cod, sccod, "flocculated_filtered_cod", "filtered_cod")
+    elif np.any(np.asarray(scod) > np.asarray(sccod)):
+        warnings.warn(
+            f"flocculated_filtered_cod was not given, and its default, {f.f_scod:g} of total_cod, "
+            "is above filtered_cod: it is taken as filtered_cod, so the influent has no colloidal "
+            "COD. Give the measured value if you have it.",
+            stacklevel=2,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
+        scod = np.minimum(scod, sccod)
     ccod = sccod - scod  # colloidal COD
     pcod = total_cod - sccod  # particulate COD
 
@@ -289,17 +297,23 @@ def fractionate(
     }
 
 
-def _refuse_filtered_above(part, whole, part_name: str, whole_name: str, advice="") -> None:
-    """Refuse a filtered COD above the COD it was filtered from, naming the first row."""
-    part, whole = np.broadcast_arrays(np.asarray(part, float), np.asarray(whole, float))
-    above = np.flatnonzero(np.ravel(part > whole * (1.0 + 1e-6)))
+#: How far a measured part may be above the whole, as a fraction of it: laboratory rounding.
+_LAB_ROUNDING = 0.01
+
+
+def _part_of(part, whole, part_name: str, whole_name: str):
+    """A filtered COD, taken as the COD it was filtered from where it is above it by
+    laboratory rounding, and refused above that, naming the first row."""
+    parts, wholes = np.broadcast_arrays(np.asarray(part, float), np.asarray(whole, float))
+    above = np.flatnonzero(np.ravel(parts > wholes * (1.0 + _LAB_ROUNDING)))
     if above.size:
         i = above[0]
-        where = f" (row {i + 1})" if part.ndim else ""
+        where = f" (row {i + 1})" if parts.ndim else ""
         raise ValueError(
-            f"{part_name} {np.ravel(part)[i]:g} is above {whole_name} "
-            f"{np.ravel(whole)[i]:g}{where}, which it is a part of{advice}."
+            f"{part_name} {np.ravel(parts)[i]:g} is above {whole_name} "
+            f"{np.ravel(wholes)[i]:g}{where}, which it is a part of."
         )
+    return np.minimum(part, whole)
 
 
 def _broadcast_like(value, ref):

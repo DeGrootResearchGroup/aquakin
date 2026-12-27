@@ -100,7 +100,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_is_concentration_unit",
             "_named_positions",
             "_ordered_models",
-            "_parameter_owners",
             "_parse_endpoint",
             "_state_layout",
             "_unit_or_raise",
@@ -116,7 +115,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_coerce_params",
             "_parameter_layout",
-            "_parameter_owners",
             "_solve_cache",
         }
     ),

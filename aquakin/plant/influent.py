@@ -36,6 +36,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.integrate._common import default_atol
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.utils.result_files import CSV_ENCODING, refuse_repeated, split_unit, standard_row
 from aquakin.utils.unit_convert import temperature_scale, units_match
@@ -126,27 +127,61 @@ def _declared_for(model: CompiledModel, units: dict) -> dict:
     return {k: v for k, v in units.items() if k in keep}
 
 
-#: How far below zero, over its largest value, a species' concentration may be: what
-#: a solve leaves behind in a stream that is then fed to another plant.
+#: How far below zero, over its largest value, a value may be by round-off alone.
 _NEGATIVE_ROUND_OFF = 1e-6
+
+#: How far below zero a concentration in a table may be, as a fraction of the larger of
+#: its species' peak there and its model's reference value: a solve to the default
+#: tolerance leaves such dips in a stream, which is then fed to another plant.
+_SOLVE_DIP = 0.01
+
+#: The same for a species whose reference value is 0 and that is absent from the table,
+#: in the absolute tolerances a solve gives it (:func:`~aquakin.integrate._solver.default_atol`,
+#: a millionth of a millionth of the model's largest reference value).
+_TRACE_DIP = 100.0
+
+
+#: The charge balances the shipped models hold, whose composition is empty.
+_CHARGE_BALANCES = frozenset({"SALK", "SHCO", "S_cat", "S_an"})
+
+
+def charge_only_species(model: CompiledModel) -> set[str]:
+    """The species of ``model`` that are a balance of charge and no material, so that an
+    acid stream has them below zero: the shipped models' alkalinities and strong ions,
+    and any species declared with ``composition: {charge: ...}`` alone. A species that
+    declares nothing is taken for a material."""
+    declared = {s for s, held in model.species_composition.items() if set(held) == {"charge"}}
+    return declared | (_CHARGE_BALANCES & set(model.species))
 
 
 def _check_concentrations(t, C, model: CompiledModel) -> None:
-    """Refuse a concentration that is not finite, or is below zero by more than a
-    solve's round-off. Traced values are not known here and are not checked."""
+    """Refuse a concentration that is not finite, or is below zero by more than an
+    earlier solve leaves in a stream (:data:`_SOLVE_DIP`). Traced values are not
+    known here and are not checked."""
     if is_traced(t) or is_traced(C):
         return
     values = np.asarray(C, dtype=float)
+    if np.all(np.isfinite(values)) and np.all(values >= 0.0):
+        return
     with np.errstate(invalid="ignore"):
-        least = -_NEGATIVE_ROUND_OFF * np.maximum(
-            np.nanmax(np.abs(values), axis=0, initial=0.0), 1.0
-        )
-        bad = np.argwhere(~(values >= least) | ~np.isfinite(values))
+        peak = np.nanmax(np.where(np.isfinite(values), values, 0.0), axis=0, initial=0.0)
+        with jax.ensure_compile_time_eval():  # concrete in a caller's trace too
+            usual = np.abs(np.asarray(model.default_concentrations()))  # each in its own unit
+            trace = np.where(usual > 0.0, 0.0, _TRACE_DIP * np.asarray(default_atol(usual)))
+        least = -np.maximum(_SOLVE_DIP * np.maximum(peak, usual), trace)
+        below = ~(values >= least) & np.isfinite(values)
+    if below.any():
+        with jax.ensure_compile_time_eval():
+            signed = charge_only_species(model)
+        below &= [s not in signed for s in model.species]
+    bad = np.argwhere(below | ~np.isfinite(values))
     if bad.size:
         i, j = bad[0]
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "
-            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}."
+            f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}. A stream of an "
+            f"earlier solve can be below zero, where its model takes a nutrient up without a limit "
+            f"by it (asm1's ammonia): if this is one, clip it first (jnp.maximum(C, 0.0))."
         )
 
 
@@ -175,8 +210,13 @@ def pattern_errors(name: str, influent, t0: float, t1: float) -> list[ValueError
         t = jnp.linspace(t0, t1, _PATTERN_SAMPLES)
         Q, C = jax.vmap(lambda at: (lambda s: (s.Q, s.C))(influent.at(at)))(t)
         times, Q, C = np.asarray(t), np.asarray(Q), np.asarray(C)
+        signed = charge_only_species(influent.model)
     columns = [("flow Q", Q)]
-    columns += [(f"concentration of {sp}", C[:, i]) for i, sp in enumerate(influent.model.species)]
+    columns += [
+        (f"concentration of {sp}", C[:, i])
+        for i, sp in enumerate(influent.model.species)
+        if sp not in signed
+    ]
     for what, values in columns:
         if values.min() < -_NEGATIVE_ROUND_OFF * max(np.abs(values).max(), 1.0):
             worst = int(np.argmin(values))

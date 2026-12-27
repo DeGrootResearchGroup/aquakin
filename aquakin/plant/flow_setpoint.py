@@ -53,6 +53,7 @@ from aquakin.core.time_expr import (
     time_expression_reads,
 )
 from aquakin.core.tracing import is_traced
+from aquakin.plant._constants import MOST_TRANSFER_FACTOR
 from aquakin.plant.clock_defaults import day_value, is_day_default
 from aquakin.plant.derived import check_constructible
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
@@ -452,6 +453,19 @@ class FlowParameterized:
         """
         check_constructible(self, lambda: self.settings_at(values))
 
+    def check_setting_alone(self, name: str, value: float) -> None:
+        """Refuse a value of one parameter that the unit can run at with no value of
+        its others: what bounds a fit of it (:func:`setting_limits`). The base takes
+        the others as they are; a unit whose parameters constrain each other
+        overrides it.
+
+        Raises
+        ------
+        ValueError
+            When the value is outside what the parameter can be.
+        """
+        self.check_setting_values({name: value})
+
     def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
         """The constructor arguments that differ from the unit's own when its
         parameters take ``values``.
@@ -583,6 +597,38 @@ class InfluentParameters(FlowParameterized):
         return {n: FlowSetpoint(v, i) for i, (n, v) in enumerate(self._parameters.items())}
 
 
+#: How far past a limit a value may be, relative to itself or to the unit's own value.
+_LIMIT_ROUND_OFF = 1e-9
+
+
+def _check_but_for_round_off(owner, values: dict[str, float]) -> None:
+    """:meth:`FlowParameterized.check_setting_values`, taking a value past a limit by
+    round-off alone (an optimizer's last step, ``0.3 - 0.1 - 0.2``) as the limit."""
+    try:
+        owner.check_setting_values(values)
+    except ValueError:
+        own = dict(zip(owner.flow_param_local_names(), owner.flow_param_defaults(), strict=True))
+        eased = {}
+        for name, value in values.items():
+            step = _LIMIT_ROUND_OFF * max(abs(value), abs(own[name]))
+            eased[name] = next(
+                (v for v in (value, value + step, value - step) if _taken_alone(owner, name, v)),
+                value,
+            )
+        if eased == values:
+            raise
+        owner.check_setting_values(eased)
+
+
+def _taken_alone(owner, name: str, value: float) -> bool:
+    """Whether :meth:`FlowParameterized.check_setting_alone` takes ``value``."""
+    try:
+        owner.check_setting_alone(name, value)
+    except ValueError:
+        return False
+    return True
+
+
 def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
     """Have each parameter owner check the overrides that name its parameters.
 
@@ -606,18 +652,19 @@ def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
         if owner in owners and setting in owners[owner].flow_param_local_names():
             by_owner.setdefault(owner, {})[setting] = float(value)
     for owner, values in by_owner.items():
-        owners[owner].check_setting_values(values)
+        _check_but_for_round_off(owners[owner], values)
 
 
 #: Where a unit's limits usually lie, tried before searching for one.
-_ROUND_LIMITS = (0.0, 1.0, 100.0)
+_ROUND_LIMITS = (0.0, 1.0, MOST_TRANSFER_FACTOR, 100.0)
 
 
 def setting_limits(plant, name: str, value: float) -> tuple[float | None, float | None]:
     """The interval round ``value`` in which a unit accepts its parameter ``name``.
 
     A unit states its limits only as what its constructor refuses, so they are
-    found by asking it (:func:`check_setting_overrides`): nothing repeats them.
+    found by asking it (:meth:`FlowParameterized.check_setting_alone`): nothing
+    repeats them.
 
     Parameters
     ----------
@@ -635,14 +682,13 @@ def setting_limits(plant, name: str, value: float) -> tuple[float | None, float 
         A limit that is itself refused (a volume must be above 0) is given as the
         nearest value accepted, to a millionth of the distance from ``value``.
     """
-    owners = plant._parameter_owners()
+    owner, _, setting = name.partition(".")
+    unit = plant.units.get(owner)
+    if unit is None or setting not in unit.flow_param_local_names():
+        return None, None  # a model's parameter, or an influent's
 
     def accepted(v: float) -> bool:
-        try:
-            check_setting_overrides(owners, {name: v})
-        except ValueError:
-            return False
-        return True
+        return _taken_alone(unit, setting, v)
 
     def limit(side: float) -> float | None:
         if accepted(side * 1e30):
@@ -700,7 +746,7 @@ def checked_settings(plant, vector: jnp.ndarray) -> jnp.ndarray:
             n: float(given[start + i]) for i, (n, d) in enumerate(own) if given[start + i] != d
         }
         if changed:
-            unit.check_setting_values(changed)
+            _check_but_for_round_off(unit, changed)
     cache.accepted_parameters = settings
     return vector
 

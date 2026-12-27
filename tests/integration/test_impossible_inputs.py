@@ -22,8 +22,11 @@ from aquakin.plant import (
     Plant,
     characterize_influent,
 )
+from aquakin.plant.characterize import fractionate
 from aquakin.plant.disinfection import ChlorineContactUnit, UVUnit
+from aquakin.plant.influent import charge_only_species
 from aquakin.plant.storage import StorageTank
+from aquakin.schema.loader import shipped_model_names
 
 FEED = {"SS": 60.0, "XS": 100.0, "XB_H": 30.0, "SNH": 30.0, "SALK": 7.0}
 SWING = "100 + 150*sin(2*pi*t)"
@@ -38,12 +41,34 @@ def _tank(model, feed, clock="d", **conditions):
 
 @pytest.mark.parametrize(("given", "message"), [
     ({"filtered_cod": 500.0}, "filtered_cod 500 is above total_cod 400"),
-    ({"filtered_cod": 40.0}, r"flocculated_filtered_cod 80.8 is above filtered_cod 40.*give the measured one"),
     ({"filtered_cod": 160.0, "flocculated_filtered_cod": 170.0}, "170 is above filtered_cod 160"),
 ])
 def test_a_filtered_cod_above_what_it_was_filtered_from_is_refused(asm1, given, message):
     with pytest.raises(ValueError, match=message):
         characterize_influent(asm1, flow=1000.0, total_cod=400.0, tkn=40.0, **given)
+
+
+@pytest.mark.parametrize(("total", "filtered"), [(400.0, 40.0), (500.0, 100.0), (np.full(2, 500.0), np.array([100.0, 200.0]))])
+def test_a_default_is_never_above_the_measurement_it_is_part_of(total, filtered):
+    """The flocculated COD, when not measured, is a fraction of the total, which a
+    mostly particulate wastewater's filtered COD can be below: it is then the
+    filtered COD, and a warning says so."""
+    with pytest.warns(UserWarning, match=r"flocculated_filtered_cod was not given.*0\.202 of total_cod") as caught:
+        states = fractionate(total_cod=total, filtered_cod=filtered, tkn=45.0, ammonia=30.0)
+    assert len(caught) == 1 and caught[0].filename == __file__
+    dissolved = states["SI"] + states["SS"]
+    np.testing.assert_allclose(dissolved, np.minimum(0.202 * np.asarray(total), filtered), rtol=1e-6)
+    np.testing.assert_allclose(
+        sum(states[s] for s in ("SI", "SS", "XI", "XS", "XB_H", "XP")), total, rtol=1e-6)
+
+
+def test_two_measurements_that_differ_by_rounding_are_one(asm1):
+    given = dict(flow=1000.0, total_cod=400.0, tkn=45.0)
+    near = characterize_influent(asm1, filtered_cod=80.8, flocculated_filtered_cod=81.4, **given)
+    same = characterize_influent(asm1, filtered_cod=80.8, flocculated_filtered_cod=80.8, **given)
+    np.testing.assert_array_equal(near.C, same.C)
+    with pytest.raises(ValueError, match=r"83 is above filtered_cod 80\.8"):
+        characterize_influent(asm1, filtered_cod=80.8, flocculated_filtered_cod=83.0, **given)
 
 
 def test_a_mostly_particulate_influent_is_taken_with_its_measurements(asm1):
@@ -101,6 +126,35 @@ def test_what_a_solve_leaves_below_zero_feeds_another_plant(asm1):
     InfluentSeries(t=jnp.array([0.0, 1.0]), Q=jnp.ones(2), C=jnp.asarray(C), model=asm1)
 
 
+def test_an_outlet_that_dips_below_zero_feeds_another_plant_and_a_deep_dip_says_what_to_do(asm1):
+    """A solve to the default tolerance leaves an ammonia of -0.043 in a stream that
+    peaks at 30. -1.56 is a wrong result of a model, and is refused."""
+    j = asm1.species_index["SNH"]
+    C = np.tile(np.asarray(asm1.concentrations(FEED, base="zero")), (3, 1))
+    C[1, j] = -0.043
+    InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
+    C[1, j] = -1.56
+    with pytest.raises(ValueError, match=r"SNH.*-1\.56.*earlier solve.*clip"):
+        InfluentSeries(t=jnp.arange(3.0), Q=jnp.ones(3), C=jnp.asarray(C), model=asm1)
+
+
+@pytest.mark.parametrize("name", shipped_model_names())
+def test_a_sign_mistake_is_refused_whatever_the_size_of_the_species(name):
+    """In every shipped model, for every species: a twentieth of its reference value
+    below zero, or for one whose reference is 0 a twentieth of the model's median.
+    These run from 1e-7 mol/L to thousands of g/m3."""
+    model = aquakin.load_model(name)
+    usual = np.abs(np.asarray(model.default_concentrations()))
+    charges = charge_only_species(model)
+    for species, value in zip(model.species, usual, strict=True):
+        if species in charges:  # an acid stream's alkalinity
+            model.influent({species: -0.05 * (value or 1.0)}, Q=1.0)
+            continue
+        wrong = -0.05 * (value or np.median(usual[usual > 0]))
+        with pytest.raises(ValueError, match=f"the concentration of {re.escape(species)} must be"):
+            model.influent({species: wrong}, Q=1.0)
+
+
 @pytest.mark.parametrize(("Q", "composition", "what"), [
     (SWING, FEED, r"flow Q falls below zero, to -50 at t = 0.75"),
     ("100", {**FEED, "SNH": "10 + 20*sin(2*pi*t)"}, "concentration of SNH falls below zero, to -10"),
@@ -113,6 +167,18 @@ def test_a_pattern_below_zero_is_refused_before_a_solve_and_by_the_check(asm1, Q
     params = plant.default_parameters()
     with pytest.raises(ValueError, match=what):
         jax.eval_shape(lambda s: plant.solve((0.0, 2.0), params=params).state * s, 1.0)
+
+
+def test_an_acid_feed_has_a_negative_alkalinity(asm1):
+    """As numbers and as a pattern: alkalinity is a balance of charge, not a material."""
+    held = {n: charge_only_species(aquakin.load_model(n)) for n in shipped_model_names()}
+    assert held["asm1"] == held["asm2d_chemp"] == held["asmn_n2o"] == {"SALK"}  # not its dosed iron
+    assert held["asm2d_tud"] == {"SHCO"} and held["adm1"] == {"S_cat", "S_an"}
+    assert held["ozone_bromate"] == held["precipitation_metal_phosphate"] == set()
+    asm1.influent({**FEED, "SALK": -0.5}, Q=100.0)
+    plant = _tank(asm1, InfluentExpression(asm1, Q="100", composition={**FEED, "SALK": "-0.5 + 0.1*sin(t)"}))
+    assert plant.check().inlet_flow_errors == []
+    plant.solve((0.0, 0.01))
 
 
 def test_a_pattern_cut_off_at_zero_runs(asm1):

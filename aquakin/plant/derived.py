@@ -259,13 +259,27 @@ def fields_snapshot(unit) -> object:
     return snapshot(settings(unit))
 
 
+def builds_from_settings(unit: Any) -> bool:
+    """Whether ``unit``'s constructor can be called with its :func:`settings` alone.
+
+    Not for a unit that is not a dataclass, a subclass with a constructor of its
+    own, or one that takes an ``InitVar`` with no default, which it does not keep.
+    """
+    if not dataclasses.is_dataclass(unit):
+        return False
+    given = {f.name for f in dataclasses.fields(unit) if f.init}
+    taken = inspect.signature(type(unit)).parameters
+    needed = {n for n, p in taken.items() if p.default is p.empty}
+    return needed <= given <= taken.keys()
+
+
 def check_constructible(unit: Any, changes: Callable[[], dict] = dict) -> None:
     """Refuse settings ``unit``'s constructor refuses, by building it with them.
 
     A setting assigned on a unit, or given as a plant parameter, skips the checks
     the constructor makes. This makes them again: it builds a copy, which is
-    dropped. A unit that is not a dataclass is not checked, its constructor being
-    unknown.
+    dropped. A unit that cannot be built from its settings
+    (:func:`builds_from_settings`) is not checked.
 
     Parameters
     ----------
@@ -281,7 +295,7 @@ def check_constructible(unit: Any, changes: Callable[[], dict] = dict) -> None:
         With the constructor's message, and the unit's name when it lacks it.
     """
     name = unit.name
-    if not dataclasses.is_dataclass(unit):
+    if not builds_from_settings(unit):
         return
     try:
         # Concrete also when the caller is inside a traced solve.
