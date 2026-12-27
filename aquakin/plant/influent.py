@@ -1443,10 +1443,11 @@ class InfluentExpression:
     T: str | float | None = None
     units: dict[str, str] | None = None
     time_unit: str | None = None
-    constants: dict[str, float] | None = None
     #: The clock ``at()`` is called on; set by :meth:`in_time_unit`, else the
     #: expressions' own, so a standalone influent needs no plant to be read.
     clock: str | None = None
+    # Last, so that a call by position written before it existed means the same.
+    constants: dict[str, float] | None = None
     # As on InfluentSeries: the measurements its composition was characterized from.
     _aquakin_lab: LabRecord | None = field(default=None, init=False, repr=False, compare=False)
     # As on InfluentSeries: the time_unit a spec's entry declared.
