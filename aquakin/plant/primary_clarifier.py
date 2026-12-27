@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import nonnegative
 from aquakin.core.time_expr import is_time_expression
 from aquakin.plant._constants import (
     ASM1_SETTLING_SPECIES,
@@ -243,8 +244,8 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
         # ff_i = fraction of species i that stays in the effluent. Solubles
         # (settle_mask=0) keep ff=1; particulates lose n_x to the sludge.
         ff = 1.0 - self._settle_mask * n_x
-        C_eff = jnp.maximum(ff * C, 0.0)
-        C_sludge = jnp.maximum(((1.0 - ff) * E + ff) * C, 0.0)
+        C_eff = nonnegative(ff * C)
+        C_sludge = nonnegative(((1.0 - ff) * E + ff) * C)
 
         return {
             self.effluent_port: Stream(Q=Q_in - Qu, C=C_eff, model=self.model, scalars=scalars_out),

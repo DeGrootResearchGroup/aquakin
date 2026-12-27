@@ -46,7 +46,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aquakin.core.ion_pairs import TOTAL_FLOOR, solve_unpaired
-from aquakin.core.kernels import safe_pow
+from aquakin.core.kernels import nonnegative, safe_pow
 from aquakin.core.ph_solver import (
     _conditional_constants,
     _log10_gamma,
@@ -134,7 +134,7 @@ def mineral_ionic_strength(C, h, K, ions, I_offset, unpaired=None):
     """
     I = I_offset
     for idx, mm, z2, frac in ions:
-        tot = jnp.maximum(C[idx], 0.0) / mm * (1.0 if unpaired is None else unpaired.get(idx, 1.0))
+        tot = nonnegative(C[idx]) / mm * (1.0 if unpaired is None else unpaired.get(idx, 1.0))
         free = tot * (_FRACTIONS[frac](h, K) if frac in _FRACTIONS else 1.0)
         I = I + 0.5 * z2 * free
     return I
@@ -367,7 +367,7 @@ def _pairing_solver(pairing: PlannedPairing, ic_ions, I_offset, model: str, solv
         return J
 
     def pair(C, h, K, T_kelvin, I, A):
-        totals = jnp.stack([jnp.maximum(C[idx], 0.0) / mm for _, idx, mm in comps])
+        totals = jnp.stack([nonnegative(C[idx]) / mm for _, idx, mm in comps])
         totals = jnp.maximum(totals, TOTAL_FLOOR)
         K_pair = jnp.power(10.0, log_K) * jnp.exp(dH * van_t_hoff_factor(T_kelvin))
         z0 = jnp.log(totals)
@@ -391,7 +391,7 @@ def _ion_activity(C, idx, mm, z2, frac, aq: Aqueous):
         return aq.h
     if frac == "hydroxide":
         return aq.K["w"] / aq.h
-    return jnp.maximum(C[idx], 0.0) / mm * aq.unpaired.get(idx, 1.0) * aq.per_total(z2, frac)
+    return nonnegative(C[idx]) / mm * aq.unpaired.get(idx, 1.0) * aq.per_total(z2, frac)
 
 
 def build_activity_derived_fn(

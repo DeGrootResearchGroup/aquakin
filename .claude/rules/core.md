@@ -116,7 +116,7 @@ is authored. The contract below is what the nodes must keep.
   `jnp`; a clock starts every solve at `t = 0`, where their derivative is
   infinite, and the failure is quiet (the forward solve is right, the gradient
   breaks). `_safe_ratio` stays in `nodes.py` because only the rate language has
-  the Monod family and `safe_div`.
+  the Monod family and `safe_div`. Clip a concentration with `nonnegative` there: `jnp.maximum(C, 0)` halves its derivative at 0 (#2076).
 - **A node's `op` is the one implementation**, shared by the scalar closure and
   the vectorized kernel, so the two paths are bit-identical by construction. Do
   not write a second evaluation of a node anywhere.

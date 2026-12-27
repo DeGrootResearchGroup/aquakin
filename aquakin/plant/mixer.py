@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
+from aquakin.core.kernels import nonnegative
 from aquakin.plant._constants import EPS_Q
 from aquakin.plant._flow_split import negative_setpoint
 from aquakin.plant.flow_setpoint import FlowParameterized, NamedConstantsUnit
@@ -353,7 +354,7 @@ class SetpointSplitter(_SplitterBase, NamedConstantsUnit):
                 f"{list(self.required_signals)}."
             )
         for port, sig in self.flow_signals.items():
-            flows[port] = jnp.maximum(signals[sig], 0.0)
+            flows[port] = nonnegative(signals[sig])
         return flows
 
     def compute_outputs(
