@@ -60,7 +60,7 @@ def _scenario(do_control, asm1, adm1, params):
     )
     oc = aquakin.operating_cost(
         energy_kwh_per_d=ev.total_energy(), carbon_kg_cod_per_d=ev.carbon_mass,
-        sludge_kg_tss_per_d=ev.sludge_production,
+        sludge_kg_tss_per_d=ev.sludge_production - ev.sludge_storage_change,
         methane_kg_per_d=ev.methane_production, factors=COST,
         co2e_per_d=fp.total_co2e,
     )

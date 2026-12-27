@@ -10,7 +10,9 @@ import numpy as np
 import pytest
 
 from aquakin.plant import (
+    CostFactors,
     CSTRUnit,
+    EvaluationSettings,
     IdealClarifier,
     InfluentSeries,
     Plant,
@@ -74,6 +76,29 @@ def test_solids_fed_are_wasted_stored_or_in_the_effluent(asm1, clock, per_day):
     assert sludge["production"] == pytest.approx(by_balance, rel=1e-5)
     assert sludge["production"] == sludge["wasted"] + sludge["storage_change"]
     assert abs(sludge["storage_change"]) > 0.05 * sludge["production"]
+
+
+def test_the_bill_is_for_the_sludge_hauled_away_and_the_oci_for_the_production(asm1):
+    """A tank that starts far above its feed loses solids to the effluent all day: the
+    production is below zero, and a hauler still charges for the sludge wasted."""
+    plant = Plant("washout", time_unit="d")
+    plant.add_unit(CSTRUnit("tank", asm1, 500.0, ["in"], conditions={"T": 293.15}))
+    plant.add_unit(IdealClarifier("clarifier", asm1, underflow_Q=20.0, capture_efficiency=0.3))
+    plant.add_influent("feed", _feed(asm1), to="tank.in")
+    plant.connect("tank.out", "clarifier.inlet")
+    plant.register_stream("effluent", "clarifier.overflow")
+    plant.register_stream("wastage", "clarifier.underflow")
+    start = plant.initial_state({"tank": asm1.concentrations({"XI": 4000.0, "SALK": 7.0}, base="zero")})
+    sol = plant.solve((0.0, 1.0), jnp.linspace(0.0, 1.0, 101), y0=start)
+    factors = CostFactors(sludge_disposal_price=0.5)
+    ev = plant.evaluate(sol, settings=EvaluationSettings(indices=True, cost_factors=factors))
+    out = sol.stream("wastage")
+    solids = TSS_PER_COD * np.asarray(out.Q) * np.asarray(out.C)[:, asm1.species_index["XI"]]
+    hauled = np.trapezoid(solids, np.asarray(sol.t)) * 1e-3
+    assert ev.sludge["production"] < 0.0 < hauled
+    assert ev.cost.sludge_cost == pytest.approx(0.5 * hauled, rel=1e-6)
+    electricity = ev.energy["aeration"] + ev.energy["pumping"] + ev.energy["mixing"]
+    assert ev.indices["OCI"] == pytest.approx(electricity + 5.0 * ev.sludge["production"], rel=1e-9)
 
 
 def test_solids_in_a_tank_whose_volume_changes_are_counted_at_its_volume(asm1):
