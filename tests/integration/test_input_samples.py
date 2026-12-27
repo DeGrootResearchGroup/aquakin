@@ -15,12 +15,15 @@ the tank ``s`` seconds after the pulse ends holds
 ``A = (D / lam) (1 - exp(-lam WIDTH)) exp(-lam s)``.
 """
 
+import re
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
+from aquakin.integrate._solver import StepBudgetError, StepTimes
 from aquakin.plant import CSTRUnit, Plant
 from aquakin.plant.influent import InfluentSeries
 
@@ -534,3 +537,69 @@ def test_a_repeating_pulse_in_a_setpoint_is_not_stepped_over(simple_model):
     # The doses before it add their remains: e^-10 of each, 100 s apart.
     expected = 0.5 * (1.0 - np.exp(-0.2 * WIDTH)) * np.exp(-0.1 * AFTER)
     assert float(sol.C_named("tank", "A")[0]) == pytest.approx(expected, rel=2e-4)
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        {},
+        {"forward_fast": True},
+        {"events": [aquakin.Event(at_times=[399.0])]},
+    ],
+    ids=["diffrax", "forward_fast", "events"],
+)
+def test_a_budget_used_up_by_short_cycles_names_them(simple_model, route):
+    """2000 s of a cycle of 1 s, whose size hardly matters, takes a step for each of
+    its switches: the error says how many it had passed, not that the plant is stiff."""
+    plant = _expression_pulse_plant(simple_model, "1 + 0.0001*step(0.5 - mod(t, 1))")
+    y0 = plant.initial_state(overrides={"tank": jnp.zeros(2)})
+    integrator = aquakin.IntegratorConfig(max_steps=600)
+    with pytest.raises(StepBudgetError, match=r"\(max_steps=600\)") as info:
+        plant.solve((0.0, 2000.0), y0=y0, integrator=integrator, **route)
+    said = str(info.value)
+    passed = int(re.search(r"had passed (\d+) switches of the repeating", said)[1])
+    assert 10 < passed < 600 and "stiff transient" not in said
+
+
+def test_a_reactors_budget_used_up_by_short_cycles_names_them(simple_model):
+    reactor = aquakin.DispersedFlowReactor(
+        simple_model, aquakin.SpatialConditions.uniform(1, T=293.15), aquakin.AxialGeometry(1.0, 4),
+        0.05, dispersion_number=0.1, inlet={"A": "1 + 0.0001*step(0.5 - mod(t, 1))"},
+        settings=aquakin.SolverSettings(integrator=aquakin.IntegratorConfig(max_steps=600)),
+    )
+    with pytest.raises(StepBudgetError, match=r"had passed \d+ switches"):
+        reactor.solve(jnp.zeros(2), (0.0, 2000.0))
+
+
+def test_the_routes_of_a_derivative_name_the_cycles_too(simple_model):
+    """The forward sensitivities and the solve the default gradient replays."""
+    plant = _expression_pulse_plant(simple_model, "1 + 0.0001*step(0.5 - mod(t, 1))")
+    y0, params = plant.initial_state(overrides={"tank": jnp.zeros(2)}), plant.default_parameters()
+    integrator = aquakin.IntegratorConfig(max_steps=600)
+
+    def end(p):
+        return plant.solve((0.0, 2000.0), params=p, y0=y0, integrator=integrator).state[-1, 0]
+
+    with pytest.raises(StepBudgetError, match=r"had passed \d+ switches"):
+        jax.grad(end)(params)
+    with pytest.raises(StepBudgetError, match=r"had passed \d+ switches"):
+        plant.solve_sensitivity(
+            params, [K], t_span=(0.0, 2000.0), y0=y0,
+            settings=aquakin.plant.PlantSensitivitySettings(max_steps=600),
+        )
+
+
+def test_a_budget_used_up_otherwise_does_not_blame_a_rare_switch(simple_model):
+    """A cycle of 100 s ends few of the steps, so the usual advice stands."""
+    plant = _expression_pulse_plant(simple_model, "step(50 - mod(t, 100))")
+    with pytest.raises(StepBudgetError, match="stiff transient") as info:
+        plant.solve((0.0, T_END), y0=plant.initial_state(),
+                    integrator=aquakin.IntegratorConfig(max_steps=30, rtol=1e-10))
+    assert "switches" not in str(info.value)
+
+
+def test_the_switches_a_solve_passed_are_those_of_its_span():
+    times = StepTimes(jnp.zeros((0,)), jnp.asarray([[0.5, 1.0], [0.0, 4.0], [-jnp.inf, jnp.inf]]))
+    assert float(times.passed(0.0, 8.0)) == 8 + 2
+    assert float(times.passed(-3.0, 1.0)) == 4 + 1
+    assert float(times.passed(2.0, 2.0)) == 0

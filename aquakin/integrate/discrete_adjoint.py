@@ -83,6 +83,7 @@ from aquakin.integrate._solver import (
     sample_times,
     solve_status,
     with_controller_state,
+    with_switches_passed,
 )
 
 # Shared forward-solve defaults for both discrete-adjoint solvers.
@@ -190,9 +191,10 @@ class _ForwardSolve:
 
     def run(self, y0, params, teval) -> _SavedTrajectory:
         """Solve from ``y0`` and keep what the backward sweep reads."""
+        step_times = merged_step_times(teval, self.step_ts)
         controller = landing_controller(
             StepRecorder(build_step_controller(self.rtol, self.atol, factormax=self.factormax)),
-            merged_step_times(teval, self.step_ts),
+            step_times,
         )
         sol = diffrax.diffeqsolve(
             diffrax.ODETerm(lambda t, y, a: self.rhs(t, y, a)),
@@ -211,7 +213,8 @@ class _ForwardSolve:
         )
         # A budget that runs out raises the step-budget message the other
         # solves raise, rather than Diffrax's generic one.
-        sol = check_solve_result(solve_status(sol), sol, max_steps=self.max_steps, what=_WHAT)
+        status = solve_status(with_switches_passed(sol, step_times))
+        sol = check_solve_result(status, sol, max_steps=self.max_steps, what=_WHAT)
         assert sol.ts is not None and sol.ys is not None, "SaveAt(steps=True) saves the steps"
         ks = None
         if self.save_stages:

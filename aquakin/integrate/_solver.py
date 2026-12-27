@@ -370,11 +370,15 @@ class SolveStatus(eqx.Module):
     the floating-point spacing of ``t`` (the lean ESDIRK loop of
     ``forward_solve``), rather than spending its budget there, so
     :func:`check_solve_result` can report that stop as a collapse.
+    ``switches`` is how many repeating switches of its inputs the solve passed,
+    each of which ended a step (:meth:`StepTimes.passed`), ``None`` for a solve
+    whose inputs have none.
     """
 
     result: diffrax.RESULTS
     last_step: LastStep | None = None
     stops_on_collapse: bool = eqx.field(static=True, default=False)
+    switches: jax.Array | None = None
 
 
 def solve_status(sol: diffrax.Solution) -> SolveStatus:
@@ -398,7 +402,24 @@ def solve_status(sol: diffrax.Solution) -> SolveStatus:
         for leaf in jax.tree.leaves(sol.controller_state, is_leaf=lambda x: isinstance(x, LastStep))
         if isinstance(leaf, LastStep)
     ]
-    return SolveStatus(sol.result, recorded[0] if recorded else None)
+    return SolveStatus(
+        sol.result, recorded[0] if recorded else None, switches=sol.stats.get(_SWITCHES)
+    )
+
+
+#: Where a solution's ``stats`` hold :attr:`SolveStatus.switches`.
+_SWITCHES = "repeating_switches"
+
+
+def with_switches_passed(sol: diffrax.Solution, step_times) -> diffrax.Solution:
+    """``sol`` with the repeating switches of ``step_times`` (a :func:`sample_times`)
+    it passed in its ``stats``, for :func:`solve_status`; ``sol`` itself when there
+    are none to pass."""
+    last_step = solve_status(sol).last_step
+    if last_step is None or not isinstance(step_times, StepTimes):
+        return sol
+    passed = step_times.passed(sol.t0, last_step.t)
+    return eqx.tree_at(lambda s: s.stats, sol, {**sol.stats, _SWITCHES: passed})
 
 
 def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
@@ -406,9 +427,28 @@ def with_controller_state(saveat: diffrax.SaveAt) -> diffrax.SaveAt:
     return eqx.tree_at(lambda s: s.controller_state, saveat, True)
 
 
-def step_budget_message(max_steps, what: str) -> str:
+#: When repeating switches are the cause a solve that ran out of steps names: it passed
+#: at least this many, and at least this share of its steps ended on one. After a
+#: switch that matters the step takes some 30 more to grow again.
+_SWITCHES_TO_NAME = 10
+_SWITCH_SHARE_TO_NAME = 0.02
+
+
+def step_budget_message(max_steps, what: str, switches: float | None = None) -> str:
     """The error raised when a solve runs out of integrator steps, naming the
-    remedies (raised by :func:`check_solve_result`)."""
+    remedies (raised by :func:`check_solve_result`). ``switches`` is how many
+    repeating switches of its inputs it had passed: when they account for the
+    steps, they are the cause named."""
+    if (switches or 0) >= max(_SWITCHES_TO_NAME, _SWITCH_SHARE_TO_NAME * max_steps):
+        return (
+            f"The {what} hit its integrator step budget (max_steps={max_steps}) before "
+            f"completing. By then it had passed {switches:.0f} switches of the repeating "
+            "on/off expressions in its inputs (step(0.1 - mod(t, 1)), say). It ends a step "
+            "on each and can take tens more to grow the step again, so a long run of short "
+            "cycles needs a large budget. Raise max_steps "
+            "(aquakin.IntegratorConfig(max_steps=...)), shorten t_span, or, where the cycle "
+            "hardly matters to the result, write its mean value instead."
+        )
     return (
         f"The {what} hit its integrator step budget (max_steps={max_steps}) "
         "before completing. This is almost always a stiff transient, not a "
@@ -615,7 +655,8 @@ def check_solve_result(
             state=state,
         )
     if np.asarray(out_of_steps).any():
-        raise StepBudgetError(step_budget_message(max_steps, what))
+        passed = None if status.switches is None else float(np.max(np.asarray(status.switches)))
+        raise StepBudgetError(step_budget_message(max_steps, what, passed))
     reason = diffrax.RESULTS[result] if failed.ndim == 0 else "an element of the batch failed"
     # Equinox's error type, as ``throw=True`` raised: callers that recognize a
     # failed solve by it (the calibration multistart) keep doing so.
@@ -1481,6 +1522,12 @@ class StepTimes(eqx.Module):
         upcoming = jnp.where(upcoming <= t + slack, upcoming + period, upcoming)
         return jnp.min(jnp.where(jnp.isfinite(upcoming), upcoming, jnp.inf))
 
+    def passed(self, t0, t) -> jax.Array:
+        """How many occurrences of the repeats lie after ``t0`` and up to ``t``."""
+        at, period = self.repeats[:, 0], self.repeats[:, 1]
+        count = jnp.floor((t - at) / period) - jnp.floor((t0 - at) / period)
+        return jnp.sum(jnp.where(jnp.isfinite(count), jnp.abs(count), 0.0))
+
 
 def merged_step_times(times: jax.Array, own) -> jax.Array | StepTimes:
     """``times`` with those of ``own``, a :func:`sample_times` or ``None``."""
@@ -1807,7 +1854,7 @@ def _run_diffeqsolve(
     controller = recording_step_controller(
         rtol, atol, factormax=factormax, dtmax=dtmax, step_ts=step_ts, norm=norm
     )
-    return diffrax.diffeqsolve(
+    sol = diffrax.diffeqsolve(
         term,
         run_solver,
         t0=t0,
@@ -1825,6 +1872,7 @@ def _run_diffeqsolve(
         ),
         throw=False,
     )
+    return with_switches_passed(sol, step_ts)
 
 
 def jitted_span_solve(run: Callable) -> Callable:

@@ -654,7 +654,7 @@ def _to_boundary(t, t1, step_ts):
     return jnp.minimum(upcoming, t1) - t
 
 
-def _finish(zs, sidx, stats, last, max_steps):
+def _finish(zs, sidx, stats, last, max_steps, switches):
     """What :func:`_integrate` returns: the saved rows, the counts and the status.
 
     A loop that exits before filling every save row (step budget used up, or the
@@ -678,7 +678,7 @@ def _finish(zs, sidx, stats, last, max_steps):
         R.max_steps_reached,
         R.where(incomplete, R.dt_min_reached, R.successful),
     )
-    return jax.tree.map(mark, zs), stats, SolveStatus(result, last, stops_on_collapse=True)
+    return jax.tree.map(mark, zs), stats, SolveStatus(result, last, True, switches)
 
 
 def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, slope0=None):
@@ -822,7 +822,8 @@ def _integrate(attempt, z0, t0, t1, t_eval, control: StepControl, step_ts=None, 
         recorded_step(t0, jnp.minimum(h0, t1 - t0), z0),
     )
     *_, sidx, zs, _, _, _, stats, last = jax.lax.while_loop(cond, body, init)
-    return _finish(zs, sidx, stats, last, max_steps)
+    switches = step_ts.passed(t0, last.t) if isinstance(step_ts, StepTimes) else None
+    return _finish(zs, sidx, stats, last, max_steps, switches)
 
 
 def _solve_state(rhs, jac, y0, args, span, t_eval, tol, control):

@@ -38,8 +38,8 @@ def unlocated_switches(plant: Plant) -> list[str]:
     ]
     found += [
         f"unit '{name}': {text!r}"
-        for name in plant._insertion_order
-        if isinstance(unit := plant.units[name], UnlocatedSwitchUnit)
+        for name, unit in plant.units.items()
+        if isinstance(unit, UnlocatedSwitchUnit)
         for text in unit.unlocated_switches()
     ]
     return found

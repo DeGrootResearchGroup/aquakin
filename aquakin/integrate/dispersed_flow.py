@@ -243,7 +243,7 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     unlocated = [
         f"{model.species[index]}: {text!r}"
         for index, text in expressions
-        if has_unlocated_switch(text)
+        if has_unlocated_switch(text, what=f"the inlet of '{model.species[index]}'")
     ]
     if unlocated:
         warnings.warn(
