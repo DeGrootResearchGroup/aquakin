@@ -193,6 +193,15 @@ def test_fractions_that_share_a_whole_are_fitted_together(simple_model, bounds):
         plant.parameter_values({"split.a": 0.7, "split.b": 0.6})
 
 
+def test_a_fit_that_ends_on_fractions_summing_past_1_says_so(simple_model):
+    """The optimizer bounds each fraction, not their sum: a start next to the edge of
+    what the sum allows ends past it, where the splitter scales the fractions down."""
+    with pytest.warns(RuntimeWarning, match=r"cannot run at: RatioSplitter 'split'.*past 1"):
+        a, b = _split_fit(simple_model, ["split.a", "split.b"], (0.75, 0.1),
+                          bounds={"split.a": (0.0, 1.0), "split.b": (0.05, 1.0)})
+    assert a + b > 1.0
+
+
 def test_a_bound_wider_than_the_unit_can_run_at_is_narrowed_to_it(simple_model):
     """(0, 1000) is how a positive volume is written, and its 0 is not refused."""
     plant = CASES["cstr_size"].build(simple_model)
