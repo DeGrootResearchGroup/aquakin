@@ -85,9 +85,21 @@ class _ParameterModel(Protocol):
 
 def leaves_out_transport(reactor) -> bool:
     """Whether the stable adjoint, which integrates a reactor's reaction alone, would
-    leave out a part of what ``reactor`` solves: a biofilm and its feed, or a flow along
-    the reactor. A class of the caller's own is taken for a batch."""
-    return isinstance(reactor, (BiofilmReactor, DispersedFlowReactor, TanksInSeries))
+    leave out a part of what ``reactor`` solves: a biofilm (but one that solves a batch)
+    or a flow along the reactor. A class of the caller's own is taken for a batch."""
+    if isinstance(reactor, BiofilmReactor):
+        return not reactor.solves_a_batch()
+    return isinstance(reactor, (DispersedFlowReactor, TanksInSeries))
+
+
+def conditions_read(model) -> set[str]:
+    """The conditions a model's reaction term depends on: those its rates name or correct
+    a constant with, or all of them when it derives one (a pH, a saturation) from the
+    others."""
+    if model.derived_condition_fn is not None:
+        return set(model.conditions_required)
+    read = {group[0] for group in model._temp_groups}
+    return read.union(*(rate.condition_names() for rate in model.rate_asts))
 
 
 @dataclass
