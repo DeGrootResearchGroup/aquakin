@@ -122,6 +122,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
         {
             "_coerce_params",
             "_inputs_by_unit",
+            "_named_positions",
             "_params_for_unit",
             "_recycle",
             "_split_state",
