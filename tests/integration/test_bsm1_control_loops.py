@@ -198,8 +198,35 @@ def test_a_nitrogen_gas_is_refused_as_the_nitrate(asmn_n2o):
         build_bsm1_closed_loop(asmn_n2o, nitrate_species="SNO", use_takacs=False)
 
 
-def test_a_model_that_declares_no_nitrogen_forms_is_read_by_asm1s_name(simple_model):
-    assert _loop_nitrate(simple_model, None) == "SNO"
+def variant(request, tmp_path, name, *edits):
+    """The shipped model ``name`` with each ``(old, new)`` replaced in its file."""
+    text = (request.config.rootpath / f"aquakin/models/{name}.yaml").read_text()
+    for old, new in (*edits, (f"name: {name}", "name: variant")):
+        assert old in text
+        text = text.replace(old, new)
+    path = tmp_path / "variant.yaml"
+    path.write_text(text)
+    return aquakin.load_model_from_file(path)
+
+
+@pytest.mark.filterwarnings("ignore:species .* declare no nitrogen_form")  # the case tested
+def test_a_model_that_does_not_say_which_is_nitrate_must_be_told(request, tmp_path):
+    """``SNO`` stands in only where the model does not declare it a gas."""
+    undeclared = ", nitrogen_form: oxidized", ""
+    gas = variant(request, tmp_path, "asmn_n2o", undeclared)
+    with pytest.raises(ValueError, match=r"does not say which species is its nitrate.*nitrate_species="):
+        build_bsm1_closed_loop(gas, use_takacs=False)
+    named = build_bsm1_closed_loop(gas, nitrate_species="SNO3", use_takacs=False)
+    assert named.units["nitrate_control"].measured_species == "SNO3"
+    unnamed = variant(request, tmp_path, "asm3", undeclared)  # its nitrate is SNOX
+    with pytest.raises(ValueError, match=r"does not say which species is its nitrate"):
+        _loop_nitrate(unnamed, None)
+    assert _loop_nitrate(variant(request, tmp_path, "asm1", undeclared), None) == "SNO"
+
+
+def test_a_model_without_a_composition_table_must_be_told(simple_model):
+    with pytest.raises(ValueError, match="does not say which species is its nitrate"):
+        _loop_nitrate(simple_model, None)
     assert _loop_nitrate(simple_model, "A") == "A"
 
 

@@ -553,21 +553,30 @@ def _loop_nitrate(model: CompiledModel, given: str | None) -> str:
     ``model``, by the form each species declares (``nitrogen_form``) and not by
     its name, since ``SNO`` is nitrate in one model and nitric oxide in another.
 
-    A model with no declared form has the name ASM1 uses.
+    A model that declares none is read by ASM1's name, unless it declares that
+    species a gas or has none so called: it is then refused, and asks for one.
     """
     try:
         forms = nitrogen_forms(model)
     except KeyError:  # no composition table
         forms = {}
     oxidized = [s for s in model.species if forms.get(s) == "oxidized"]
-    default = "NOx" if len(oxidized) > 1 else (oxidized or ["SNO"])[0]
+    if not oxidized and "SNO" in model.species_index and forms.get("SNO") != "gas":
+        oxidized = ["SNO"]
+    default = "NOx" if len(oxidized) > 1 else (oxidized or [None])[0]
     if given is None:
+        if default is None:
+            raise ValueError(
+                f"model '{model.name}' does not say which species is its nitrate, which the "
+                f"nitrate loop holds. Name it with nitrate_species=, or declare "
+                f"nitrogen_form: oxidized on it in the model."
+            )
         return default
     if forms.get(given) == "gas":
+        hold = f" Leave nitrate_species out to hold {default!r}." if default else ""
         raise ValueError(
             f"nitrate_species={given!r}: in model '{model.name}' that is a nitrogen gas "
-            f"({model.description_of(given)}), not nitrate. Leave nitrate_species out to hold "
-            f"{default!r}."
+            f"({model.description_of(given)}), not nitrate.{hold}"
         )
     return given
 
@@ -639,7 +648,8 @@ def build_bsm1_closed_loop(
     ValueError
         If ``nitrate_species`` is neither a species of ``model`` nor a
         measurement channel, or is one the model declares a nitrogen gas (nitric
-        oxide, ``"SNO"`` in ``asmn_n2o``), ``sensors`` is neither choice, noise is given with
+        oxide, ``"SNO"`` in ``asmn_n2o``), or is left out for a model that does not
+        say which species is its nitrate, ``sensors`` is neither choice, noise is given with
         ideal sensors or for another sensor, or, with the benchmark's sensors,
         tank 5's aeration is not a closed loop.
     """

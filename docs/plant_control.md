@@ -306,6 +306,12 @@ model whose oxygen is not `SO`, pass its aeration:
 A `PIController` or a `DosingUnit` takes a channel as its `measured_species` in the
 same way.
 
+**On `asmn_n2o`, start from `run_to_steady_state()`.** With the benchmark's constant
+influent, which holds no nitrifiers, `steady_state()` from the plant's own start finds a
+state where they have washed out and reports it converged: the effluent ammonia is 42 g
+N/m³ and the recycle at its limit, where the plant itself settles at 1.3 g N/m³. Look at
+the effluent ammonia before using such a state.
+
 The benchmark's published dynamic runs use realistic instruments, and
 `sensors="benchmark"` builds them: a class A DO sensor in tank 5 (two lags,
 T90 of 1 min, 0 to 10 g/m³), a class B0 nitrate sensor in tank 2 (eight lags,
