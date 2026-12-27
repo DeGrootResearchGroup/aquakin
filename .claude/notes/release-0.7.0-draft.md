@@ -746,6 +746,10 @@ Before:
 
 1. Run **Actions → Weekly → Run workflow** on the final `main` (about an hour).
    The last clean run was 8 December. No `weekly-*` issue may stay open.
+   `release.yml` runs the scripts and examples checks again before it publishes, and
+   does not publish if one fails. The run of 21 December failed on the scripts and on
+   the newest dependencies; both were fixed that day and have not run on GitHub since
+   (RR's packaging rehearsal on 713261e2, 27 December, which otherwise found nothing).
 2. Agree the version (0.7.0) and the notes above.
 3. Check the settings only the owner sees: environment `pypi` still has its
    reviewer and the `v*` tag rule; Trusted Publishers exist on PyPI and on
