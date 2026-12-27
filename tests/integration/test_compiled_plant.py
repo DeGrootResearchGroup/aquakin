@@ -851,3 +851,18 @@ def test_a_read_only_mapping_shows_its_items_and_refuses_an_assignment():
     with pytest.raises(TypeError, match="does not support item assignment"):
         mapping["tank"] = 2.0
     assert dict(mapping) == {"tank": 1.5}
+
+
+def test_whole_number_parameters_give_the_same_sensitivity(simple_model):
+    plant = Plant("whole", time_unit="s")
+    plant.add_unit(_tank(simple_model, "a"))
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, {"A": 1.0}, Q=10.0), to="a")
+    names = plant.parameter_names()
+    whole = np.array([293 if n.endswith(".T") else 1 for n in names])
+    for either in (plant, plant.compile()):
+        found, expected = (
+            either.solve_sensitivity(p, names[:1], t_span=(0.0, 20.0))[2]
+            for p in (whole, whole.astype(float))
+        )
+        np.testing.assert_array_equal(found, expected)
+        assert np.abs(expected).max() > 0.01
