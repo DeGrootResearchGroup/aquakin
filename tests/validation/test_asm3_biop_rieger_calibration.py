@@ -32,11 +32,12 @@ is bounded by the range from ASM2d's value to Rieger's (his Table 4, which
 lists both: qPHA 3-6 /d, YPO4 0.35-0.40 g P/g COD, KSS_PAO 4-10 g COD/m3),
 halved and doubled. The likelihood is Gaussian with the authors' scatter as
 sigma: 1.5 g P/m3 and 1.7 g COD/m3, the RMS of the measured points about
-Rieger's curve, read off the figure. The test runs at 20 °C, and no
+Rieger's curve, read off the figure. The standard deviations are widened by the
+misfit (``fit_uncertainty``), which is larger than that scatter. The test runs at 20 °C, and no
 slowly degradable COD is assumed, since hydrolysis would only add substrate.
 
 - qPHA alone reaches the filtered COD (1.35 times the scatter) at
-  2.98 ± 0.08 /d, inside its range and equal to ASM2d's 3 /d (Rieger: 6).
+  2.98 ± 0.13 /d, inside its range and equal to ASM2d's 3 /d (Rieger: 6).
   It falls short on the phosphate (1.65 times, against 1.5): the release is
   right early and 3.9 g P/m3 high at 0.25 d, where Rieger's own curve is
   2.9 low.
@@ -64,6 +65,7 @@ import numpy as np
 import pytest
 
 import aquakin
+from tests.validation.fit_uncertainty import assert_recorded
 
 pytestmark = pytest.mark.validation
 
@@ -107,12 +109,13 @@ ANAEROBIC_SCOD = [p for p in SCOD_A if DOSE_TIME + 0.005 < p[0] < 0.25]
 SIGMA = (1.5, 1.7)
 #: Rieger Table 4: ASM2d's value to his, halved and doubled.
 BOUNDS = {"qPHA": (1.5, 12.0), "YPO4": (0.175, 0.8), "KSS_PAO": (2.0, 20.0)}
-#: What ``calibration_check`` gives: (value, Laplace standard deviation) and
+#: What ``calibration_check`` gives: (value, standard deviation widened by the
+#: misfit, ``fit_uncertainty``) and
 #: the RMS of phosphate and filtered COD as multiples of ``SIGMA``.
 CALIBRATED = {
-    ("qPHA",): {"qPHA": (2.984, 0.079), "rms_ratio": (1.65, 1.35)},
+    ("qPHA",): {"qPHA": (2.984, 0.128), "rms_ratio": (1.65, 1.35)},
     ("qPHA", "YPO4", "KSS_PAO"): {
-        "qPHA": (3.345, 0.089), "YPO4": (0.319, 0.016), "KSS_PAO": (20.0, None),
+        "qPHA": (3.345, 0.123), "YPO4": (0.319, 0.022), "KSS_PAO": (20.0, None),
         "rms_ratio": (1.10, 1.29),
     },
 }
@@ -189,3 +192,4 @@ def test_calibration_check_qpha_in_range_reaches_the_acetate_uptake(asm3_biop):
     result, ratios = calibration_check(asm3_biop, ["qPHA"])
     assert "qPHA" not in result.at_bound
     assert ratios[1] <= 1.5, ratios
+    assert_recorded(result, CALIBRATED[("qPHA",)])

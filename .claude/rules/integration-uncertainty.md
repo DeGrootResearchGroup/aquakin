@@ -28,6 +28,10 @@ paths:
   that compares grid points or finds the threshold reads that loss, never `fit.loss`
   (#1908). The profiled quantity counts as fitted whether or not the caller lists it.
   The extra fit of `_threshold` must carry the same prior at the same centre.
+- **A fitted quantity the data do not see uses up no degrees of freedom** (#2071): take
+  a profile's from `noise.profiled_dof`, never by counting. Finite
+  differences of a solve see a false effect of it (it changes the solver's steps), so
+  `_fd_residual_jacobian` takes which ones they are from the Hessian of exact gradients.
 - One output without priors counts fitted quantities; otherwise each output's share
   is `trace(H^-1 F_j)` from the residual Jacobian (finite differences under
   `method="fd"`, so no new AD through the solve). Counting `N - p` over several

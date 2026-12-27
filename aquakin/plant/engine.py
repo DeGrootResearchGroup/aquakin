@@ -22,7 +22,7 @@ from aquakin.plant.signal_bus import (
     producer_inputs,
 )
 from aquakin.plant.streams import Stream
-from aquakin.plant.temperature import TEMPERATURE_KEY
+from aquakin.plant.temperature import TEMPERATURE_KEY, with_own_temperature
 from aquakin.plant.translators import (
     apply_translator,
     translated_scalars,
@@ -443,10 +443,10 @@ def _sweep_outputs(
             inputs = self._collect_inputs(name, all_outputs, streams, states, params_full)
             params_unit = self._params_for_unit(name, params_full)
             outputs = unit.compute_outputs(t, states[name], inputs, params_unit, signals)
-            override_T = temp_by_unit.get(name)
+            outputs = with_own_temperature(
+                unit, outputs, temp_by_unit.get(name), states[name], inputs, params_unit
+            )
             for port, stream in outputs.items():
-                if override_T is not None:
-                    stream = replace(stream, scalars={**stream.scalars, "T": override_T})
                 all_outputs[(name, port)] = stream
                 streams[(name, port)] = stream
     return all_outputs

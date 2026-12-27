@@ -10,6 +10,7 @@ export's fixed values) folds it the same way.
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 
 from aquakin.core.nodes import ASTNode, ConstantNode, RateFunction
@@ -49,5 +50,7 @@ def constant_value(node: ASTNode) -> float | None:
         value = constant_value(child)
         if value is None:
             return None
-        operands.append(jnp.asarray(value))
-    return float(type(node).op(tuple(operands)))
+        operands.append(value)
+    # Literals have a value also while a function that reads them is traced.
+    with jax.ensure_compile_time_eval():
+        return float(type(node).op(tuple(jnp.asarray(value) for value in operands)))
