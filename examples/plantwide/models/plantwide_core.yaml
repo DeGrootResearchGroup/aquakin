@@ -57,8 +57,8 @@ species:
   - {name: SF,   units: "g_COD/m3", default_concentration: 30.0, description: "Fermentable, readily biodegradable organic matter", composition: {COD: 1.0, N: 0.03, C: 0.36}, phase: soluble}
   - {name: SA,   units: "g_COD/m3", default_concentration: 20.0, description: "Acetate (fermentation product)", composition: {COD: 1.0, C: 0.375}, phase: soluble}
   - {name: SPRO, units: "g_COD/m3", default_concentration: 1.0,  description: "Propionate", composition: {COD: 1.0, C: 0.3214285714285714}, phase: soluble}
-  - {name: SH2,  units: "g_COD/m3", default_concentration: 1.0e-4, description: "Dissolved hydrogen", composition: {COD: 1.0}, phase: soluble}
-  - {name: SCH4, units: "g_COD/m3", default_concentration: 0.0,  description: "Dissolved methane", composition: {COD: 1.0, C: 0.1875}, phase: soluble}
+  - {name: SH2,  units: "g_COD/m3", default_concentration: 1.0e-4, description: "Dissolved hydrogen", composition: {COD: 1.0}, phase: soluble, dissolved_gas: true}
+  - {name: SCH4, units: "g_COD/m3", default_concentration: 0.0,  description: "Dissolved methane", composition: {COD: 1.0, C: 0.1875}, phase: soluble, dissolved_gas: true}
   - {name: SI,   units: "g_COD/m3", default_concentration: 30.0, description: "Soluble unbiodegradable organic matter", composition: {COD: 1.0, N: 0.01, C: 0.36}, phase: soluble}
   - {name: SNH4, units: "g_N/m3",   default_concentration: 16.0, description: "Ammonium plus ammonia nitrogen", composition: {N: 1.0}, phase: soluble}
   - {name: SNO3, units: "g_N/m3",   default_concentration: 2.0,  description: "Nitrate plus nitrite nitrogen", composition: {COD: -4.571428571428571, N: 1.0}, phase: soluble, nitrogen_form: oxidized}

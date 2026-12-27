@@ -15,6 +15,7 @@ from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
 from aquakin_ui.repeated import add_button, bound, redraw, remove_button
+from aquakin_ui.study_form import ADDED_TRANSFORM
 
 if TYPE_CHECKING:
     from aquakin_ui.app import Editor
@@ -678,7 +679,8 @@ def _transforms_input() -> None:
                 **_COMMON,
             )
             remove_button(_DRAFT, "ri", _STATE)
-        add_button("Add a transform", _DRAFT, "{name: '', transform: 'positive_log'}", _STATE)
+        added = f"{{name: '', transform: '{ADDED_TRANSFORM}'}}"
+        add_button("Add a transform", _DRAFT, added, _STATE)
 
 
 def _influents_input() -> None:
@@ -782,7 +784,7 @@ def _study_dialog_actions(self: Editor) -> None:
 
 def _table(table: str) -> None:
     """A results table bound to the state ``table`` (``steady_table``'s shape)."""
-    with v3.VTable(density="compact", classes="mb-2"):
+    with v3.VTable(density="compact", classes="mb-2 ak-wide"):
         with html.Thead():
             with html.Tr():
                 html.Th("")
@@ -823,6 +825,52 @@ def _series_charts(self: Editor) -> None:
         )
     with html.Div(classes="ak-charts"):
         html.Div(v_for="c in results_charts", key="c.channel", v_html="c.svg")
+
+
+def _analysis_results(self: Editor) -> None:
+    """What an analysis study found: a failed limit first, then its lines, tables and charts."""
+    v3.VAlert(
+        "{{ results_unmet }}",
+        v_if="results_unmet",
+        type="error",
+        variant="tonal",
+        density="compact",
+        classes="mb-3 text-body-2",
+    )
+    html.P(
+        "{{ line }}",
+        v_for="line in results_lines",
+        key="line",
+        classes="text-body-2 mb-2",
+    )
+    with html.Div(v_for="tb in results_tables", key="tb.title", classes="mb-3"):
+        html.Div("{{ tb.title }}", classes="text-subtitle-2")
+        with v3.VTable(density="compact", classes="ak-wide"):
+            with html.Thead():
+                with html.Tr():
+                    html.Th(
+                        "{{ c }}",
+                        v_for="(c, ci) in tb.columns",
+                        key="ci",
+                        classes=("ci ? 'ak-num' : ''",),
+                    )
+            with html.Tbody():
+                with html.Tr(v_for="(row, ri) in tb.rows", key="ri"):
+                    html.Td(
+                        "{{ cell }}",
+                        v_for="(cell, ci) in row",
+                        key="ci",
+                        classes=("ci ? 'ak-num' : 'font-weight-medium'",),
+                    )
+    with html.Div(classes="ak-charts"):
+        html.Div(v_for="c in results_view_charts", key="c.channel", v_html="c.svg")
+    with html.Div(v_if="results_stream_choices.length", classes="mt-3"):
+        html.Div("Across the runs", classes="text-subtitle-2 mb-2")
+        _series_charts(self)
+    html.Div(
+        "Files: {{ results_files.join(', ') }}",
+        classes="text-caption text-medium-emphasis mt-2",
+    )
 
 
 def _results_dialog(self: Editor) -> None:
@@ -879,40 +927,7 @@ def _results_dialog(self: Editor) -> None:
                 with html.Div(v_if="results_mode === 'time'"):
                     _series_charts(self)
                 with html.Div(v_if="results_mode === 'analysis'"):
-                    html.P(
-                        "{{ line }}",
-                        v_for="line in results_lines",
-                        key="line",
-                        classes="text-body-2 mb-2",
-                    )
-                    with html.Div(v_for="tb in results_tables", key="tb.title", classes="mb-3"):
-                        html.Div("{{ tb.title }}", classes="text-subtitle-2")
-                        with v3.VTable(density="compact"):
-                            with html.Thead():
-                                with html.Tr():
-                                    html.Th(
-                                        "{{ c }}",
-                                        v_for="(c, ci) in tb.columns",
-                                        key="ci",
-                                        classes=("ci ? 'ak-num' : ''",),
-                                    )
-                            with html.Tbody():
-                                with html.Tr(v_for="(row, ri) in tb.rows", key="ri"):
-                                    html.Td(
-                                        "{{ cell }}",
-                                        v_for="(cell, ci) in row",
-                                        key="ci",
-                                        classes=("ci ? 'ak-num' : 'font-weight-medium'",),
-                                    )
-                    with html.Div(classes="ak-charts"):
-                        html.Div(v_for="c in results_view_charts", key="c.channel", v_html="c.svg")
-                    with html.Div(v_if="results_stream_choices.length", classes="mt-3"):
-                        html.Div("Across the runs", classes="text-subtitle-2 mb-2")
-                        _series_charts(self)
-                    html.Div(
-                        "Files: {{ results_files.join(', ') }}",
-                        classes="text-caption text-medium-emphasis mt-2",
-                    )
+                    _analysis_results(self)
                 html.Div(
                     "Saved in {{ results_folder }}",
                     classes="text-caption text-medium-emphasis mt-2",

@@ -18,7 +18,7 @@ import numpy as np
 from aquakin.core.context import CompileContext, resolve_param_key
 from aquakin.core.declared_composition import (
     compile_declared_composition,
-    warn_undeclared_nitrogen_forms,
+    warn_undeclared_forms,
 )
 from aquakin.core.gases import compile_gases
 from aquakin.core.hints import did_you_mean
@@ -815,7 +815,7 @@ def compile_model(spec: Any) -> CompiledModel:
     # resolved reactions go on a shallow copy.
     declared_composition = compile_declared_composition(spec.species, param_index, index.units)
     if declared_composition is not None:
-        warn_undeclared_nitrogen_forms(declared_composition, index.defaults)
+        warn_undeclared_forms(spec.species, declared_composition, index.defaults)
     species_composition = {} if declared_composition is None else declared_composition.table
     written = _written_fields(spec)
     resolved = resolve_auto_coefficients(

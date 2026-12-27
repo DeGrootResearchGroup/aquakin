@@ -199,11 +199,13 @@ verification nor validation, and change no verdict.
 
 A few of the model's own rate constants, fitted within their literature ranges
 (dotted in the figures), reach every case, each value in range: the acetate
-uptake rate qAc at Smolders 5 and 20 d (4.73 ± 0.04 and 5.60 ± 0.04 /d), the
-aerobic qPHA, qGLY and qPP at Smolders 5, 8 and 20 d, and the anoxic qPP, ηNO
-and qGLY at Kuba 8 and 14 d (qGLY weakly identified). The Kuba 14 d fit, on
-phosphate, nitrate and PHB only, forms glycogen well above the measured
-values.
+uptake rate qAc at Smolders 5 and 20 d (4.73 ± 0.32 and 5.60 ± 0.28 /d, one
+standard deviation), the aerobic qPHA, qGLY and qPP at Smolders 5, 8 and 20 d,
+and the anoxic qPP, ηNO and qGLY at Kuba 8 and 14 d (qGLY weakly identified at
+8 d, 1.2 ± 0.5 /d). The acetate fits have only 5 and 3 samples, so their 95 %
+intervals are wider than two standard deviations: 3.8–5.6 and 4.4–6.8 /d. The
+Kuba 14 d fit, on phosphate, nitrate and PHB only, forms glycogen well above the
+measured values.
 
 ## Limits
 

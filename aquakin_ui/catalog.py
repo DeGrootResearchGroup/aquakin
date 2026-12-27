@@ -57,6 +57,18 @@ class Catalog:
         """The value of every setting of a kind when it is not given."""
         return {s["name"]: s["default"] for s in self.settings(kind)}
 
+    def spec_required(self, kind: str) -> set[str]:
+        """The settings of a kind that a plant is refused without, although the
+        kind has a value to place and draw a new unit with (a splitter's ratios)."""
+        return {name for group in self.kinds[kind]["spec_required"] for name in group}
+
+    def not_given(self, kind: str, settings: dict) -> str | None:
+        """What aquakin says of the first such setting ``settings`` lack."""
+        for group in self.kinds[kind]["spec_required"]:
+            if all(settings.get(name) is None for name in group):
+                return " or ".join(f"'{name}'" for name in group) + " is required"
+        return None
+
     def ports_for(self, kind: str, settings: dict) -> tuple[list[str], list[str]]:
         """The ``(inputs, outputs)`` port names of a unit with ``settings``."""
         full = self.defaults(kind) | settings

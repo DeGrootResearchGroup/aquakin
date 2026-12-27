@@ -29,6 +29,7 @@ from aquakin.schema.parameter_sets import (
     ParameterSetWarning,
     apply_parameter_set,
     find_parameter_set,
+    in_units_of,
     parameter_set_cautions,
     parameter_sets_of,
 )
@@ -267,13 +268,13 @@ def _build(
     :class:`~aquakin.core.provenance.Source` records them.
     """
     data, bases = _resolve_text(text, where, base_dir)
+    if activity_model is not None:
+        data = _with_activity_model(data, activity_model)
     data, pset = _with_parameter_set(data, where, (origin, *bases), parameter_set)
     # Hashed before validation, so the fingerprint is of the content as written
     # whatever validation does with the mapping.
     fingerprint = data_fingerprint(data)
     spec = _validated(data, where)
-    if activity_model is not None:
-        spec = _apply_activity_override(spec, activity_model)
     net = compile_model(spec)
     if pset is not None:
         cautions = parameter_set_cautions(pset, data, shipped_model_data(pset.model))
@@ -301,6 +302,7 @@ def _with_parameter_set(
     model = _validated(data, where).model.name
     shipped = [location for kind, location in lineage if kind == "shipped"]
     pset = find_parameter_set(parameter_set, model, shipped)
+    pset = in_units_of(pset, data, shipped_model_data(pset.model))
     return apply_parameter_set(data, pset), pset
 
 
@@ -323,27 +325,24 @@ def _validated(data: dict, source: str) -> ModelSpec:
         raise ValueError(f"Invalid model specification in {source}: {exc}") from exc
 
 
-def _apply_activity_override(spec: ModelSpec, activity_model: str) -> ModelSpec:
-    """Override the speciation ``activity_model`` on a loaded spec.
+def _with_activity_model(data: dict, activity_model: str) -> dict:
+    """A resolved model's mapping with its speciation ``activity_model`` replaced.
 
     Lets a caller enable an ionic-strength activity correction on a shipped
     model whose YAML ships ``activity_model: none`` (e.g. ``adm1``), without
-    editing the YAML. Raises if the model has no ``speciation:`` block (there
-    is no pH solver to correct) or the value is invalid.
+    editing the YAML. The mapping is changed before it is validated, so the
+    checks that compare the two blocks' activity models see the one in use.
+    Raises if the model has no ``speciation:`` block (there is no pH solver to
+    correct) or the value is invalid.
     """
-    # Validate the value here rather than relying on the speciation schema:
-    # ``model_copy(update=...)`` below does NOT re-run Pydantic field validators
-    # (Pydantic v2 assigns the updated fields directly), so an invalid
-    # activity_model would otherwise slip through silently. This check is load-
-    # bearing -- do not remove it as "already validated by the schema".
     check_activity_model(activity_model)
-    if spec.speciation is None:
+    speciation = data.get("speciation")
+    if not isinstance(speciation, dict):
         raise ValueError(
             "activity_model override requires the model to declare a "
             "speciation: block (a state-derived pH); this model has none."
         )
-    spec.speciation = spec.speciation.model_copy(update={"activity_model": activity_model})
-    return spec
+    return {**data, "speciation": {**speciation, "activity_model": activity_model}}
 
 
 # Built-in models are deterministic for a given name and are treated as

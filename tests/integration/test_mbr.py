@@ -11,10 +11,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aquakin.plant import Aeration, MBRUnit
+from aquakin.plant import Aeration, CSTRUnit, MBRUnit, SetpointSplitter
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import Plant
 from aquakin.plant.streams import Stream
+from tests.helpers import constant_feed
 
 _PARTS = ["XI", "XS", "XB_H", "XB_A", "XP", "XND"]
 
@@ -342,7 +343,8 @@ def test_a_feed_below_the_waste_flow_is_all_wasted(asm1):
     """The waste pump drew waste_flow whatever arrived, so a 200 m3/d feed left
     as 500 m3/d of waste from a constant-volume tank. The outflows now sum to
     the feed: all of it wasted, no permeate; above waste_flow the split is the
-    feed less the waste, as before."""
+    feed less the waste, as before. The rule the recycle solve reads is the pumped
+    one throughout, linear in the feed (#2047)."""
     mbr = _mbr(asm1, waste_flow=500.0)
     C = asm1.default_concentrations()
     for Q, waste in ((200.0, 200.0), (5000.0, 500.0)):
@@ -351,5 +353,58 @@ def test_a_feed_below_the_waste_flow_is_all_wasted(asm1):
         flows = mbr.flow_outputs({"feed": jnp.asarray(Q)}, None)
         assert float(out["waste"].Q) == waste
         assert float(out["permeate"].Q) == Q - waste
-        assert float(flows["waste"]) == waste
-        assert float(flows["permeate"]) == Q - waste
+        assert float(flows["waste"]) == 500.0
+        assert float(flows["permeate"]) == Q - 500.0
+
+
+@pytest.mark.parametrize("recycle_tol", [1e-8, None])
+def test_an_mbr_whose_drawn_sludge_is_recirculated_solves(simple_model, recycle_tol):
+    """Feed 100 to an anoxic tank and on to an MBR that draws 405, of which a
+    splitter wastes 5 and returns 400: four times the feed. It was refused as a
+    loop with no outlet, because at zero recycle the draw exceeds what arrives.
+    By hand: 500 through the tanks, 95 of permeate, and A from the two tanks'
+    balances with its first-order decay."""
+    feed, draw, waste, k = 100.0, 405.0, 5.0, float(simple_model.default_parameters()[0])
+    v_anoxic, v_mbr = 50.0 / k, 100.0 / k
+    plant = Plant("p", time_unit="s", recycle_tol=recycle_tol)
+    plant.add_unit(CSTRUnit("anoxic", simple_model, v_anoxic, ["feed", "return"], conditions={"T": 293.15}))
+    plant.add_unit(MBRUnit("mbr", simple_model, v_mbr, waste_flow=draw, conditions={"T": 293.15}))
+    plant.add_unit(SetpointSplitter("sludge", simple_model, {"waste": waste}, remainder_port="return"))
+    plant.add_influent("feed", constant_feed(simple_model, Q=feed, C=(1.0, 0.0)), to="anoxic.feed")
+    plant.connect("anoxic", "mbr")
+    plant.connect("mbr.waste", "sludge")
+    plant.connect("sludge.return", "anoxic.return")
+
+    steady = plant.steady_state()
+    assert bool(steady.converged)
+    out = plant.outputs_at(0.0, steady.state)
+    flows = {port: float(out[port].Q) for port in
+             (("anoxic", "out"), ("mbr", "permeate"), ("sludge", "waste"), ("sludge", "return"))}
+    assert flows == pytest.approx({("anoxic", "out"): 500.0, ("mbr", "permeate"): 95.0,
+                                   ("sludge", "waste"): 5.0, ("sludge", "return"): 400.0}, rel=1e-9)
+    balances = np.array([[-500.0 - k * v_anoxic, 400.0], [500.0, -500.0 - k * v_mbr]])
+    A = np.linalg.solve(balances, [-feed * 1.0, 0.0])
+    got = [float(out[port].C[0]) for port in (("anoxic", "out"), ("mbr", "permeate"))]
+    np.testing.assert_allclose(got, A, rtol=1e-6)
+
+
+def test_a_feed_below_the_waste_flow_is_all_wasted_in_a_plant_with_a_recycle(simple_model):
+    """A feed of 100 to a tank that recirculates 300 to itself and on to an MBR
+    whose waste pump asks for 150: it draws the 100 that arrive, the permeate
+    stops, and what goes in comes out. A then follows from the two tanks' balances."""
+    k = float(simple_model.default_parameters()[0])
+    plant = Plant("p", time_unit="s")
+    plant.add_unit(CSTRUnit("anoxic", simple_model, 50.0 / k, ["feed", "return"], conditions={"T": 293.15}))
+    plant.add_unit(SetpointSplitter("split", simple_model, {"return": 300.0}, remainder_port="on"))
+    plant.add_unit(MBRUnit("mbr", simple_model, 100.0 / k, waste_flow=150.0, conditions={"T": 293.15}))
+    plant.add_influent("feed", constant_feed(simple_model, Q=100.0, C=(1.0, 0.0)), to="anoxic.feed")
+    plant.connect("anoxic", "split")
+    plant.connect("split.return", "anoxic.return")
+    plant.connect("split.on", "mbr")
+    steady = plant.steady_state()
+    assert bool(steady.converged)
+    out = plant.outputs_at(0.0, steady.state)
+    assert float(out["mbr", "waste"].Q) == pytest.approx(100.0, rel=1e-9)
+    assert float(out["mbr", "permeate"].Q) == pytest.approx(0.0, abs=1e-9)
+    # A leaves tank one at 100 / (100 + 50) and the MBR at that times 100 / (100 + 100).
+    np.testing.assert_allclose(out["mbr", "waste"].C, [1.0 / 3.0, 2.0 / 3.0], rtol=1e-6)
