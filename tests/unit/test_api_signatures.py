@@ -52,6 +52,39 @@ _SENS_REACTORS = [
 ]
 
 
+# The arguments of 0.6.0, in order, of the constructors that have gained one since.
+_POSITIONAL_ORDER_0_6_0 = {
+    "InfluentFractions": (
+        "f_sccod f_scod f_su f_xu f_oho f_xe f_cu f_snh iN_sb iN_xb iN_xp caco3_eq default_alkalinity_mol"
+    ),
+    "SBRUnit": (
+        "name model phases full_volume feed_flow decant_flow settling particulate_species initial_fraction "
+        "conditions do_sat oxygen_species initial_concentrations cycle_origin input_port output_port feed "
+        "storage_volume storage_initial_fraction storage_initial_concentrations overflow_port waste_flow waste_port"
+    ),
+    "TakacsClarifier": (
+        "name model area height overflow_Q underflow_Q n_layers feed_layer init_underflow_Q init_feed_tss "
+        "particulate_species settling_params tss_factors composition_mode soluble_holdup interface_flux "
+        "input_port overflow_port underflow_port size_parameters constants"
+    ),
+    "InfluentExpression": "model Q composition T units time_unit clock",
+}
+
+
+@pytest.mark.parametrize("name", _POSITIONAL_ORDER_0_6_0)
+def test_a_new_argument_comes_after_those_of_0_6_0(name):
+    """A call by position written for 0.6.0 gives each value to the same argument: one
+    added since then goes at the end, or every later value moves to the wrong one."""
+    order = _POSITIONAL_ORDER_0_6_0[name].split()
+    cls = getattr(importlib.import_module("aquakin.plant"), name)
+    positional = [
+        p.name
+        for p in inspect.signature(cls).parameters.values()
+        if p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    ]
+    assert positional[: len(order)] == order
+
+
 @pytest.mark.parametrize("cls", _REACTORS)
 def test_reactor_solve_keeps_params_keyword_only(cls):
     """The cross-reactor solve contract: ``C0`` is the leading positional and
@@ -345,36 +378,3 @@ def test_every_catalogue_unit_class_is_exported_from_plant():
         if class_name not in exported:
             missing[kind_name] = class_name
     assert not missing, f"catalogue unit classes not exported from aquakin.plant: {missing}"
-
-
-# The arguments of 0.6.0, in order, of the constructors that have gained one since.
-_POSITIONAL_ORDER_0_6_0 = {
-    "InfluentFractions": (
-        "f_sccod f_scod f_su f_xu f_oho f_xe f_cu f_snh iN_sb iN_xb iN_xp caco3_eq default_alkalinity_mol"
-    ),
-    "SBRUnit": (
-        "name model phases full_volume feed_flow decant_flow settling particulate_species initial_fraction "
-        "conditions do_sat oxygen_species initial_concentrations cycle_origin input_port output_port feed "
-        "storage_volume storage_initial_fraction storage_initial_concentrations overflow_port waste_flow waste_port"
-    ),
-    "TakacsClarifier": (
-        "name model area height overflow_Q underflow_Q n_layers feed_layer init_underflow_Q init_feed_tss "
-        "particulate_species settling_params tss_factors composition_mode soluble_holdup interface_flux "
-        "input_port overflow_port underflow_port size_parameters constants"
-    ),
-    "InfluentExpression": "model Q composition T units time_unit clock",
-}
-
-
-@pytest.mark.parametrize("name", _POSITIONAL_ORDER_0_6_0)
-def test_a_new_argument_comes_after_those_of_0_6_0(name):
-    """A call by position written for 0.6.0 gives each value to the same argument: one
-    added since then goes at the end, or every later value moves to the wrong one."""
-    order = _POSITIONAL_ORDER_0_6_0[name].split()
-    cls = getattr(importlib.import_module("aquakin.plant"), name)
-    positional = [
-        p.name
-        for p in inspect.signature(cls).parameters.values()
-        if p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
-    ]
-    assert positional[: len(order)] == order
