@@ -189,7 +189,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | `KHCO_A` of `asm2d_tud` | Delete it: nitrifiers have no alkalinity switch. |
 | An extra condition the model does not declare | Leave it out: a reactor refuses it. |
 | `except RuntimeError` round an axial reactor's `steady_state` | Check `result.converged`. |
-| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or a mask on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
+| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or `.soluble_mask` on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
 | Plant units you wrote | Declare `state_layout()` and `compartment_volumes()`, by inheriting `DeclaredStateUnit` or `StatelessUnit` from `aquakin.plant.units`. |
 
 ### Change in your files
