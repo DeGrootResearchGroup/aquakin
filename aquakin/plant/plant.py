@@ -112,6 +112,7 @@ from aquakin.plant.temperature import TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
+    with_own_temperature,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
