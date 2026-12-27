@@ -720,7 +720,7 @@ fragment that is in `main`:
 
 - Waiting for a click on 27 December: #1964, #2185, #2210, #2196, #2212 (the Upgrading page).
 - Being tested: #2214 (#2158, #2064),
-  #2211 (#2062, #2077), #2212 (the Upgrading page).
+  #2211 (#2062), #2212 (the Upgrading page).
 - Waiting for #1964: #1966, AO's refusals (#2103, #2192, #2194), ZZ's limits (#2046, #2035)
   and warnings (#1947, #1949, #1951), #2037.
 - After #1966: #1980 and #2200.
@@ -766,8 +766,7 @@ Required before the release (26 December):
   - *Fixed:* `solve_sensitivity` controlled no error for a parameter whose value is 0
     (#2158); exported unit states carried the names of other species (#2084); the best
     of several candidate designs could be missed when its numbers are very small (#2081
-    item 2);
-    the BSM1 nitrate loop on `asmn_n2o` held nitric oxide (#2077 items 1, 3, 4).
+    item 2).
   - *Changed:* `calibrate(method="stable")` refuses a biofilm reactor (the scope is being narrowed), instead
     of fitting a plain batch (#2064); `adm1` runs only in a digester unit (#2012).
   - `#2108` in its final form: the check costs nothing under `jax.jit`, and about a
@@ -797,12 +796,20 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   - Notice: no message. The fitted value equals the start (5.6, where 8.0 is right), or
     the output is 0 throughout.
   - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
+- **#2077, BSM1's closed loop on the `asmn_n2o` model controls nitric oxide, not nitrate.**
+  In 0.6.0 too.
+  - Who: `build_bsm1_closed_loop` with `asmn_n2o` and no `nitrate_species`. It takes `SNO`,
+    which is nitrate in `asm1` and nitric oxide in this model. BSM1 on `asm1` is right.
+  - Notice: no message. The internal recycle runs at its limit, and the effluent ammonia is
+    1.97 g N/m3 where a loop on nitrate gives 1.27.
+  - Do: `build_bsm1_closed_loop(model, nitrate_species="NOx")`, then
+    `plant.run_to_steady_state()` (see the next one).
 - **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
   as a healthy one.** New since 0.6.0, where the long run of the same plant washed out too.
   Both are true steady states, so `converged` is right for each.
-  - Who: seen on `build_bsm1_closed_loop` with `asmn_n2o`, controlled on `NOx`, with a feed
+  - Who: seen on that same BSM1 loop on `NOx`, with the default Takács settler and a feed
     that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
-    settles at 1.3.
+    settles at 1.27.
   - Notice: no message. A group of organisms is at 0 in the state, and the ammonia is near
     the feed's.
   - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
@@ -964,8 +971,9 @@ is marked in "Notes on the limits" below. Take one out when its cure merges.
   with a react phase of 0.2 to 5 d were right.
 - #2098: a warning is finished on `warn-unresponsive-fit`. The owner agreed on 27 December
   to have it as a known limit.
-- #2198: the owner is asked whether a warning goes into 0.7.0; #2211 makes this loop the
-  default for `asmn_n2o`.
+- #2198 and #2077's new default go to the next version (27 December): the loop's right
+  default makes `steady_state()` wash out, and a warning for that also fires on plants that
+  really wash out. #2211 holds only #2062.
 - #2076: the cure in #2193 is right for the derivative, but made `steady_state()` of a
   digester fed only acetate jump to a soured state, true and stable, where every solve and
   0.6.0 stay healthy.
@@ -995,7 +1003,7 @@ Texts by AB, who ran both faults and both ways round them (27 December).
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
    the release.
 2. #2081 item 1, #2145, #2075's code, #2098's refusal, #2100 step 2, QQ's
-   `profile-limits`, #2076 (#2193), #2217.
+   `profile-limits`, #2076 (#2193), #2217, #2077's default with #2198.
 3. #2175, then the order agreed before: #2136, the rest of #1627 step 3, #2137, the rest
    of #1985, #2135.
 
