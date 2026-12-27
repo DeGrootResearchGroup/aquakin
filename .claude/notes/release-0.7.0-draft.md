@@ -1,8 +1,8 @@
 # Draft release notes for 0.7.0
 
-Drafted 2026-12-26 and brought up to `main` e0038fb5 on 27 December: 379 fragments, about
+Drafted 2026-12-26 and brought up to `main` f4f18243 on 27 December: 381 fragments, about
 25,500 words, in about 6,600. It is a proposal for the owner to edit: nothing here is
-released, and `CHANGELOG.md` and the fragments are untouched. What merges after e0038fb5
+released, and `CHANGELOG.md` and the fragments are untouched. What merges after f4f18243
 is listed under "Using this draft".
 
 **Version: 0.7.0.** It removes public settings and hooks, changes defaults and
@@ -190,6 +190,9 @@ steps. The main causes, and what to do:
   caused it. ([#1409](https://github.com/DeGrootResearchGroup/aquakin/issues/1409), [#1401](https://github.com/DeGrootResearchGroup/aquakin/issues/1401), [#1406](https://github.com/DeGrootResearchGroup/aquakin/issues/1406), [#1821](https://github.com/DeGrootResearchGroup/aquakin/issues/1821))
 - `SBRUnit(aeration=SBRAeration(...))`: alpha, beta, pressure and temperature
   corrections, as other aerated tanks have. ([#1423](https://github.com/DeGrootResearchGroup/aquakin/issues/1423))
+- `Plant.compile()` gives a `CompiledPlant`: the plant's structure worked out once, which no
+  later edit reaches. It solves, reads and calibrates as the plant does. Optional; it changes
+  no result. ([#1627](https://github.com/DeGrootResearchGroup/aquakin/issues/1627))
 - `Plant.remove_influent(name)`. Deleting from `plant.influents` is refused. ([#1412](https://github.com/DeGrootResearchGroup/aquakin/issues/1412))
 - A model file can declare what used to be guessed from species names:
   `nitrogen_form`, `lumped_tss`, `dissolved_gas`, a population's `store_limits`,
@@ -530,6 +533,8 @@ steps. The main causes, and what to do:
   ([#2060](https://github.com/DeGrootResearchGroup/aquakin/issues/2060))
 - A plant changed after it was built is saved as it is solved, and an edit of a
   `TakacsClarifier`'s layers or factors takes effect. ([#2040](https://github.com/DeGrootResearchGroup/aquakin/issues/2040))
+- A setting of your own unit that is a `set` or a `deque` can be edited in place; the solve
+  used the old items without a warning.
 - An `IFASUnit` under a controller, and `ASM1toADM1(strict=True)`, solve in a plant of
   50 states or more. A default gradient with the strict translator still needs
   `IntegratorConfig(colored_jacobian=False)`. ([#2114](https://github.com/DeGrootResearchGroup/aquakin/issues/2114), [#2154](https://github.com/DeGrootResearchGroup/aquakin/issues/2154))
@@ -715,10 +720,11 @@ release-prep branch, replace the generated section of `CHANGELOG.md` with the
 one above, set the date, and add the `[0.7.0]` compare link. Then compare
 `changelog.d/` with the fragments listed here for anything merged since.
 
-Merged after e0038fb5, or still to merge, and so not in it yet. Take each entry from the
+Merged after f4f18243, or still to merge, and so not in it yet. Take each entry from the
 fragment that is in `main`:
 
-- Waiting for a click on 27 December: #1964, #2185, #2210, #2196, #2212 (the Upgrading page).
+- In the queue in the night of 27 December: #2185 (#2095, #2084), #2212 (the Upgrading page),
+  #2210, #2196, #2214. Then #2211.
 - Being tested: #2214 (#2158, #2064),
   #2211 (#2062), #2212 (the Upgrading page).
 - Agreed by the owner on 27 December, late: #2218 refuses a negative concentration in a
