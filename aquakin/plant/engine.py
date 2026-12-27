@@ -37,7 +37,7 @@ from aquakin.plant.units import (
     unit_as,
     unit_model,
 )
-from aquakin.plant.wiring import refuse_changed_models
+from aquakin.plant.wiring import refuse_miswired
 
 
 def _params_for_unit(self, unit_name: str, params_full: jnp.ndarray) -> jnp.ndarray:
@@ -238,7 +238,7 @@ def outputs_at(
     dict
         ``{(unit_name, port_name): Stream}`` for every unit output.
     """
-    refuse_changed_models(self)
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -283,7 +283,7 @@ def derivative(
         ``dstate/dt``, shape ``(total_state_size,)`` -- the same layout as
         ``state``.
     """
-    refuse_changed_models(self)
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)
@@ -392,7 +392,7 @@ def signals_at(
     dict
         ``{signal_name: scalar}`` for every published control signal.
     """
-    refuse_changed_models(self)
+    refuse_miswired(self)
     self._build_state_layout()
     self._build_parameter_layout()
     params_full = self.default_parameters() if params is None else self._coerce_params(params)

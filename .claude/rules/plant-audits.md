@@ -78,7 +78,8 @@ paths:
   from the models a translator was *built* with, `connect` also requires
   those models to declare the same units as the endpoints'
   (`wiring.translator_mismatch`). A model can be **replaced after the
-  connection is made**, so every solve asks again (`wiring.refuse_changed_models`,
+  connection is made**, so every solve asks again (`wiring.refuse_miswired`,
+  which also refuses a port fed twice and an outlet used twice;
   through `dynamic_solve.check_start_finite`, and by `outputs_at`, `derivative`
   and `signals_at`; `plant.check()` reports it): another
   species list, order or unit is refused, other parameter values are not. A

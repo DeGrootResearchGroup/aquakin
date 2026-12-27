@@ -37,8 +37,8 @@ __all__ = [
     "check_port_names",
     "connection_model_errors",
     "feed_endpoint",
-    "refuse_changed_models",
     "refuse_doubled",
+    "refuse_miswired",
     "remove_influent",
     "translator_mismatch",
     "wiring_errors",
@@ -248,15 +248,20 @@ def connection_model_errors(plant: Plant) -> list[str]:
     return problems
 
 
-def refuse_changed_models(plant: Plant) -> None:
-    """Refuse a solve over a connection whose models no longer fit.
+def refuse_miswired(plant: Plant) -> None:
+    """Refuse a run over connections that would give wrong numbers.
+
+    ``connect`` and ``add_influent`` refuse the same when a connection is made;
+    ``plant.connections`` and a unit's model can be edited afterwards. Of two
+    streams on one port only the last would arrive, and an outlet used twice
+    would send its whole flow to each unit.
 
     Raises
     ------
     WiringError
-        The first of :func:`connection_model_errors`.
+        The first of :func:`wiring_errors` and :func:`connection_model_errors`.
     """
-    problems = connection_model_errors(plant)
+    problems = wiring_errors(plant) + connection_model_errors(plant)
     if problems:
         raise WiringError(problems[0])
 
