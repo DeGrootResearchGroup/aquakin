@@ -136,6 +136,7 @@ def test_a_plant_digester_without_producers_warns_with_its_ph(adm1):
     assert "in unit 'dig' (pH 7.26), ac has washed out" in message
     assert "h2 has washed out" in message
     assert "N_I" in message and "starting state" in message
+    assert "acetate alone, gives hydrogen users little to live on" in message
 
 
 def test_only_digesters_are_checked(asm1, plantwide_core):
@@ -207,6 +208,33 @@ def _sludge_digester(adm1, n_i):
         to="dig",
     )
     return plant
+
+
+@pytest.mark.slow
+def test_a_healthy_digester_fed_acetate_alone_warns_of_its_hydrogen_users_only(adm1):
+    """The false alarm the message describes: at 20 d on acetate, less than
+    5 % of it is left, and only the hydrogen users are named.
+    With 1 % of the COD as sugar they are above the size floor and nothing warns."""
+
+    def digester(acetate, sugar):
+        plant = Plant("acetate", time_unit="d")
+        plant.add_unit(ADM1DigesterUnit(name="dig", model=adm1, volume=2000.0))
+        feed = InfluentSeries.constant(
+            adm1, Q=100.0, S_ac=acetate, S_su=sugar, S_IN=0.02, S_IC=0.02, S_cat=0.1
+        )
+        plant.add_influent("feed", feed, to="dig")
+        return plant
+
+    with pytest.warns(MethanogensNotGrowingWarning, match=r"\), h2 has washed out") as record:
+        steady = digester(20.0, 0.0).steady_state()
+    assert steady.converged
+    message = str(record[0].message)
+    assert "ac has washed out" not in message and "ac is not growing" not in message
+    left = np.asarray(steady.state)[adm1.species_index["S_ac"]]
+    assert left < 0.05 * 20.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", MethanogensNotGrowingWarning)
+        assert digester(19.8, 0.2).steady_state().converged
 
 
 @pytest.mark.slow
