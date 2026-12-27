@@ -150,10 +150,11 @@ def _latex_cell(text: str) -> str:
     """A coefficient as LaTeX: an expression through the rate language's
     renderer, ``auto = <number>`` as text and a number."""
     from aquakin.core.parser import parse_rate_expression
-    from aquakin.utils.latex import to_latex
+    from aquakin.utils.latex import number_to_latex, to_latex
 
     if text.startswith("auto = "):
-        return rf"$\text{{auto}} = {text.removeprefix('auto = ')}$"
+        number = number_to_latex(float(text.removeprefix("auto = ")))
+        return rf"$\text{{auto}} = {number}$"
     return f"${to_latex(parse_rate_expression(text))}$"
 
 
