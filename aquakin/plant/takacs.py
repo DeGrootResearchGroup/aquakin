@@ -48,6 +48,7 @@ for secondary settling tanks in wastewater treatment. Water Research, 45(6),
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -64,6 +65,7 @@ from aquakin.plant._constants import (
     check_positive,
     grams_per_m3_factors,
     species_indices,
+    weights_in_grams,
 )
 from aquakin.plant._flow_split import (
     split_controlled_flows,
@@ -74,6 +76,7 @@ from aquakin.plant.derived import derived, settings
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
 from aquakin.plant.schedule import PiecewiseConstantSchedule
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.species_hints import settler_hint
 from aquakin.plant.state_layout import StateEntry, StateLayout, species_block
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import DeclaredStateUnit
@@ -351,7 +354,6 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     particulate_species: list[str] = field(default_factory=lambda: list(ASM1_SETTLING_SPECIES))
     settling_params: dict[str, float] = field(default_factory=lambda: dict(_BSM1_TAKACS_DEFAULTS))
     tss_factors: dict[str, float] = field(default_factory=lambda: dict(_DEFAULT_TSS_FACTORS))
-    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
     composition_mode: str = "per_species"
     soluble_holdup: bool = False
     interface_flux: str = "godunov"
@@ -360,6 +362,8 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     underflow_port: str = "underflow"
     size_parameters: bool = field(default=False, metadata={"written_when_set": True})
     constants: dict[str, float] = field(default_factory=dict, metadata={"written_when_set": True})
+    # Last, so that a call by position written before it existed means the same.
+    tss_factors_per_model_unit: bool = field(default=False, metadata={"written_when_set": True})
 
     size_settings = ("area", "height")
 
@@ -448,6 +452,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
             self.model,
             self.particulate_species,
             what=f"TakacsClarifier '{self.name}': particulate species",
+            advice=lambda: settler_hint(self.model),
         )
         factors, unconverted = self._tss_factors_per_model_unit()
         frac, tss_per_unit = _solids_at_defaults(self.model, part_indices, factors)
@@ -476,7 +481,7 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     def _tss_factors_per_model_unit(self) -> tuple[list[float], list[str]]:
         """The TSS (g) per model unit of each particulate species, and the
         species whose declared unit could not be put on the ``g/m3`` basis."""
-        factors = [self.tss_factors.get(sp, 1.0) for sp in self.particulate_species]
+        factors = [self._tss_factor(sp) for sp in self.particulate_species]
         if self.settling_params != _BSM1_TAKACS_DEFAULTS or self.tss_factors_per_model_unit:
             return factors, []
         # The default settling parameters are per g/m3 of solids, so the TSS
@@ -485,14 +490,9 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
         # flux split is a ratio, so the species themselves stay in the
         # model's units. User-supplied parameters are in the model's units
         # and need no conversion.
-        solids = [sp for sp, f in zip(self.particulate_species, factors, strict=True) if f != 0.0]
-        per_gram, unconverted = grams_per_m3_factors(self.model, solids)
-        to_g = dict(zip(solids, per_gram, strict=True))
-        converted = [
-            f if to_g.get(sp, 1.0) == 1.0 else f * to_g[sp]
-            for sp, f in zip(self.particulate_species, factors, strict=True)
-        ]
-        return converted, unconverted
+        per_gram = dict(zip(self.particulate_species, factors, strict=True))
+        weights, unconverted = weights_in_grams(self.model, per_gram)
+        return [weights[sp] for sp in self.particulate_species], unconverted
 
     @property
     def _velocity_scale(self) -> float:
@@ -637,6 +637,18 @@ class TakacsClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit, Coupling
     def _layer_volume(self, params_unit):
         """The volume of one layer (m³), ``area × height / n_layers``."""
         return self._size("area", params_unit) * self._size("height", params_unit) / self.n_layers
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The TSS factors as given (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+        return "tss_factors", {sp: self._tss_factor(sp) for sp in self.particulate_species}
+
+    def _tss_factor(self, species: str) -> float:
+        """The factor given for ``species``; one not listed counts 1."""
+        return self.tss_factors.get(species, 1.0)
 
     @property
     def input_ports(self) -> list[str]:

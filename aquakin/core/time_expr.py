@@ -27,10 +27,14 @@ differentiable, rather than an ``if`` that a traced value cannot take.
 
 A solve ends a step on every switch of a ``step`` whose argument is affine in
 ``t`` (:meth:`TimeExpression.switch_times`), read at the constants' values,
-so a short pulse between two such switches is not stepped over. Other switches
-(``step(sin(t))``, a ``clip``) are not located, and an interval they open that
-is shorter than the solver's step can be stepped over; write a short pulse as
-an affine ``step``, a measured record or a time event instead.
+so a short pulse between two such switches is not stepped over; and on every
+jump of a ``floor`` or ``mod`` call and every switch of a ``step`` over one, once
+a period (:meth:`TimeExpression.repeating_switches`). Other switches
+(``step(sin(t))``) are not located, and an interval they open that is shorter
+than the solver's step can be stepped over: what builds a plant or a reactor
+warns of them (:data:`UNLOCATED_ADVICE`). A narrow ``clip`` ramp can be stepped
+over too, with no warning. Write a short pulse as one of the forms above, a
+measured record or a time event instead.
 
 ``sqrt`` and ``log`` are the guarded ones from :mod:`aquakin.core.kernels`, the
 same definitions the rate language uses -- a name must not mean two things
@@ -51,11 +55,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from functools import reduce
+from dataclasses import dataclass
+from functools import partial, reduce
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.jumps import jump_constants, one_side
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
@@ -217,6 +223,12 @@ class ClosureParser(PrecedenceParser):
         #: constants, in the order read: where each crosses zero the expression
         #: switches at a time known before the solve (:meth:`TimeExpression.switch_times`).
         self.step_arguments: list[Callable] = []
+        #: What each ``floor`` or ``mod`` call of the clock and the constants
+        #: takes the whole part of, in the order read: the call jumps where this
+        #: crosses a whole number.
+        self.jump_ratios: list[Callable] = []
+        #: The ``jump_ratios`` inside each of ``step_arguments``.
+        self.step_jumps: list[tuple[Callable, ...]] = []
         #: How many leaves read anything else (a control law's species, channels
         #: and signals): a language counts them in its :meth:`variable` and
         #: :meth:`bracket`, so a ``step`` of the state is not located in time.
@@ -313,6 +325,7 @@ class ClosureParser(PrecedenceParser):
         self.expect("LPAREN")
         state_reads = self.state_reads
         constant_reads = len(self.constant_reads)
+        jumps = len(self.jump_ratios)
         args = self.arglist()
         self.expect("RPAREN")
         if not accepts(name, arities, len(args)):
@@ -326,7 +339,13 @@ class ClosureParser(PrecedenceParser):
             self.step_constants.update(self.constant_reads[constant_reads:])
             if self.state_reads == state_reads:
                 self.step_arguments.append(args[0])
+                self.step_jumps.append(tuple(self.jump_ratios[jumps:]))
         if name in ("floor", "mod"):
+            if self.state_reads == state_reads:
+                of = args[0]
+                if name == "mod":
+                    of = self.divide(args[0], args[1], token)  # pragma: no mutate - token unread
+                self.jump_ratios.append(of)
             if self.held is not None and self.held[0] == len(self.jump_calls):
                 func = one_side(name, self.held[1])
             self.jump_calls.append(frozenset(self.constant_reads[constant_reads:]))
@@ -515,7 +534,7 @@ def compile_time_expression(
     """
     if not is_time_expression(value):
         number = _finite_number(value, what)
-        return TimeExpression(lambda inputs, v=number: v, {}, time_scale, ())
+        return TimeExpression(lambda inputs, v=number: v, {}, time_scale, ClockSwitches())
     constants = {} if constants is None else constants
     # Everything built here is a constant of the expression, so it is built
     # eagerly even when the expression is compiled inside a trace (a reactor
@@ -525,14 +544,14 @@ def compile_time_expression(
         fn, parser = _read(value, constants, what)
         # Each a float array, as every leaf of the language is.
         defaults = {k: jnp.asarray(float(v)) for k, v in constants.items()}
-        affine = affine_steps(parser.step_arguments, lambda t: _Inputs(t, defaults))
+        switches = clock_switches(parser, lambda t: _Inputs(t, defaults))
     jumping = jump_constants(
         parser.jump_calls,
         lambda *held: held_parse(_Parser(value, constants), held),
         lambda draws: _Inputs(draws.times(), {k: draws.around(v) for k, v in constants.items()}),
     )
     return TimeExpression(
-        fn, defaults, time_scale, affine, frozenset(parser.step_constants), jumping
+        fn, defaults, time_scale, switches, frozenset(parser.step_constants), jumping
     )
 
 
@@ -548,6 +567,206 @@ def held_parse(parser: ClosureParser, held: tuple[int | None, str]) -> Callable:
 _AFFINE_PROBES = (0.0, 1.0, 2.0, 5.0)
 #: Relative slack of that test, for the rounding of the argument's arithmetic.
 _AFFINE_RTOL = 1e-9
+#: The times at which every switch of an expression is checked to be a located one
+#: (:func:`_stays_on_line`, :func:`_moves`): close together over the first weeks, then
+#: further apart, and not whole, so a daily sine is not read at one phase only.
+_CHECK_PROBES = np.concatenate([np.linspace(0.013, 40.0, 997), np.geomspace(40.0, 1e5, 499)])
+
+#: What to say of an expression with a switch :class:`ClockSwitches` does not locate.
+UNLOCATED_ADVICE = (
+    "a solve cannot find the times at which some expressions switch, so it can pass "
+    "over a short pulse of one, and the result is then wrong. Write it in a form whose "
+    "times are found: a window as step(t - 2)*step(4 - t), a repeating pulse as "
+    "step(0.1 - mod(t, 1)), days of the week as step(mod(floor(t), 7) - 4.5)."
+)
+
+
+@dataclass(frozen=True)
+class ClockSwitches:
+    """The switches of an expression whose times are known before a solve, in any
+    language built on :class:`ClosureParser` (:func:`clock_switches`).
+
+    Attributes
+    ----------
+    once : tuple of callable
+        The ``step`` arguments that are straight lines in ``t``: each switches
+        once (:func:`step_switch_times`).
+    jumps : tuple of callable
+        What each ``floor`` or ``mod`` call takes the whole part of, a straight
+        line in ``t``: the call jumps at every whole number of it.
+    repeating : tuple of (callable, tuple of callable)
+        The ``step`` arguments that repeat, each with the ``jumps`` it holds:
+        straight lines between their jumps, so each switches at the same places
+        of every period (``step(c - mod(t, P))``).
+    unlocated : int
+        How many ``step``, ``floor`` and ``mod`` calls of the clock can switch
+        at a time none of the above gives (``step(sin(t))``). One that changes
+        only where another call jumps (``step(step(t - 2) - 0.5)``) or never
+        (``step(0.5)``) is not counted.
+    """
+
+    once: tuple = ()
+    jumps: tuple = ()
+    repeating: tuple = ()
+    unlocated: int = 0
+
+    def times(self, inputs_at: Callable) -> jnp.ndarray:
+        """The switches that happen once, as :func:`step_switch_times` gives them."""
+        return step_switch_times(self.once, inputs_at)
+
+    def repeats(self, inputs_at: Callable) -> jnp.ndarray:
+        """The switches that repeat, on what ``inputs_at(t)`` gives.
+
+        Returns
+        -------
+        jnp.ndarray
+            Shape ``(n, 2)``: each row a time and a period, for a switch at that
+            time and at every whole number of periods from it. A row that is not
+            finite (a constant made the period zero or endless) is ``(-inf, inf)``.
+        """
+        rows = [jnp.stack(_jump_place(ratio, inputs_at))[None] for ratio in self.jumps]
+        for arg, ratios in self.repeating:
+            start, width, period = _pieces(ratios, inputs_at)
+            # The argument is a straight line between two jumps, read at two places. One
+            # that crosses zero outside its piece switches at no time in it: the piece's
+            # start, a jump landed on already, takes its place.
+            a, b = start + 0.25 * width, start + 0.75 * width
+            at_a, at_b = arg(inputs_at(a)), arg(inputs_at(b))
+            root = a - at_a * (b - a) / (at_b - at_a)
+            # A root on either end is a jump landed on already, taken or not.
+            inside = (root > start) & (root < start + width)  # pragma: no mutate - as above
+            time = jnp.where(inside, root, start)
+            rows.append(jnp.stack([time, jnp.broadcast_to(period, time.shape)], axis=1))
+        table = jnp.concatenate([jnp.zeros((0, 2)), *rows])
+        usable = jnp.all(jnp.isfinite(table), axis=1, keepdims=True)
+        return jnp.where(usable, table, jnp.asarray([-jnp.inf, jnp.inf]))
+
+
+def _jump_place(ratio: Callable, inputs_at: Callable) -> tuple:
+    """``(time, period)`` of a ``floor`` or ``mod`` call: where the straight line
+    ``ratio`` is zero, and how long it takes to grow by one."""
+    at_zero = ratio(inputs_at(jnp.asarray(0.0)))
+    slope = ratio(inputs_at(jnp.asarray(1.0))) - at_zero
+    return -at_zero / slope, 1.0 / jnp.abs(slope)
+
+
+def _pieces(ratios, inputs_at: Callable) -> tuple:
+    """The pieces between the jumps of one period of calls that share it: ``(where
+    each starts, ascending from the first at or after zero, how long each is, the
+    period)``."""
+    places = [_jump_place(ratio, inputs_at) for ratio in ratios]
+    period = places[0][1]
+    start = jnp.sort(jnp.stack([jnp.mod(t, period) for t, _ in places]))
+    return start, jnp.diff(start, append=start[0] + period), period
+
+
+#: Where in a piece between two jumps, and in how many periods, a ``step``
+#: argument is sampled to tell whether it repeats (:func:`_repeats`).
+_PIECE_PROBES = (0.2, 0.35, 0.8)
+#: The same, from end to end of a piece, for a bend near an end: an argument with one
+#: keeps the switches found on its lines, and is counted as not located.
+_FINE_PIECE_PROBES = np.linspace(0.001, 0.999, 101)
+_PERIOD_PROBES = (0, 1, 5)
+
+
+def _repeats(arg: Callable, ratios, inputs_at: Callable, probes) -> bool:
+    """Whether a ``step`` argument holding the calls of ``ratios`` is the same
+    straight pieces in every period, at the constants' compiled values, sampled at
+    the fractions ``probes`` of each piece."""
+    if not all(_affine_in_t(ratio, inputs_at) for ratio in ratios):
+        return False
+    periods = [_jump_place(ratio, inputs_at)[1] for ratio in ratios]
+    # Two periods that differ are found below too, but for a call that hardly counts.
+    shared = np.allclose(periods, periods[0], _AFFINE_RTOL, 0.0)  # pragma: no mutate - as above
+    if not shared:
+        return False
+    start, width, period = (np.asarray(x) for x in _pieces(ratios, inputs_at))
+    part = np.asarray(probes)
+    share = (part - part[0]) / (part[-1] - part[0])
+    # Two calls that jump together leave a piece of no length but for rounding.
+    real = width / period > _AFFINE_RTOL  # pragma: no mutate - as above
+    pieces = zip(start[real], width[real], strict=True)  # pragma: no mutate - one mask
+    for a, length in pieces:
+        t = a + part * length + np.asarray(_PERIOD_PROBES)[:, None] * period
+        at = np.asarray(arg(inputs_at(jnp.asarray(t))))
+        # Every period's values on the one line between the mean ends.
+        first, *_, last = at.mean(axis=0)
+        off = np.abs(at - (first + share * (last - first)))
+        slack = _AFFINE_RTOL * np.abs(at).max()
+        # Not ``>``, which a NaN would pass; rounding never meets the slack exactly.
+        if not off.max() <= slack:  # pragma: no mutate - as above
+            return False
+    return True
+
+
+def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
+    """The switches of a parsed expression whose times are known before a solve.
+
+    Parameters
+    ----------
+    parser : ClosureParser
+        The parser, after it has read the expression.
+    inputs_at : callable
+        As :func:`affine_steps` takes it, the constants at their compiled values.
+
+    Returns
+    -------
+    ClockSwitches
+    """
+    with jax.ensure_compile_time_eval():
+        jumps = tuple(r for r in parser.jump_ratios if _affine_in_t(r, inputs_at))
+        both = parser.step_arguments, parser.step_jumps
+        steps = list(zip(*both, strict=True))  # pragma: no mutate - the parser fills both at once
+        plain = [arg for arg, ratios in steps if not ratios]
+        once = affine_steps(plain, inputs_at)
+        repeating = tuple(
+            (a, r) for a, r in steps if r and _repeats(a, r, inputs_at, _PIECE_PROBES)
+        )
+        known = {
+            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at)),
+            *(id(ratio) for ratio in jumps if _stays_on_line(ratio, inputs_at, whole=True)),
+            *(id(a) for a, r in repeating if _repeats(a, r, inputs_at, _FINE_PIECE_PROBES)),
+        }
+        unlocated = sum(
+            id(arg) not in known and _moves(arg, inputs_at)
+            for arg in (*parser.step_arguments, *parser.jump_ratios)
+        )
+    return ClockSwitches(once, jumps, repeating, unlocated)
+
+
+def _moves(arg: Callable, inputs_at: Callable) -> bool:
+    """Whether an argument changes with the clock other than in jumps, sampled at
+    :data:`_CHECK_PROBES`: its slope in ``t`` is not zero at every one."""
+    t = jnp.asarray(_CHECK_PROBES)
+    _, slope = jax.jvp(lambda t: jnp.asarray(arg(inputs_at(t))), (t,), (jnp.ones_like(t),))
+    return bool(jnp.any(slope != 0.0))
+
+
+def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> bool:
+    """Whether an argument taken as a line from a few early times
+    (:func:`_affine_in_t`) is that line at every one of :data:`_CHECK_PROBES`:
+    ``step(1 - abs(t - 30))`` bends later, and its second switch is not located.
+
+    With ``whole``, a whole number away from the line passes too. That is enough for
+    what a ``floor`` or ``mod`` call takes the whole part of, which then jumps where
+    the line does (``mod(t, 7)``, in ``floor(mod(t, 7))``)."""
+    t = jnp.asarray(_CHECK_PROBES)
+    at_zero, at_one = (arg(inputs_at(jnp.asarray(x))) for x in (0.0, 1.0))
+    line = at_zero + (at_one - at_zero) * t
+    away = arg(inputs_at(t)) - line
+    if whole:
+        away = away - jnp.round(away)
+    # As in _affine_in_t, rounding never meets the boundary exactly.
+    slack = _AFFINE_RTOL * jnp.max(jnp.abs(line))
+    return bool(jnp.all(jnp.abs(away) <= slack))  # pragma: no mutate - as above
+
+
+def has_unlocated_switch(value: str, *, what: str) -> bool:
+    """Whether an expression of time has a switch a solve cannot find
+    (:attr:`ClockSwitches.unlocated`), without compiling it for a solve."""
+    _fn, parser = _read(value, {}, what)
+    at = partial(_Inputs, constants={})  # pragma: no mutate - it reads none
+    return clock_switches(parser, at).unlocated > 0
 
 
 def affine_steps(steps, inputs_at: Callable) -> tuple:
@@ -641,8 +860,8 @@ class TimeExpression:
         The constants' values when an evaluation passes none.
     time_scale : float
         The factor from the caller's clock to the expression's.
-    steps : tuple of callable
-        The arguments of the ``step`` calls to locate.
+    switches : ClockSwitches
+        The switches whose times are known before a solve.
     step_constants : frozenset of str
         The named constants any ``step`` call reads in its argument, located or
         not: those that set when the expression switches.
@@ -657,14 +876,14 @@ class TimeExpression:
         fn: Callable,
         defaults: Mapping,
         time_scale: float,
-        steps: tuple,
+        switches: ClockSwitches,
         step_constants: frozenset[str] = frozenset(),
         jump_constants: frozenset[str] = frozenset(),
     ) -> None:
         self._fn = fn
         self._defaults = defaults
         self._time_scale = time_scale
-        self._steps = steps
+        self._switches = switches
         self.step_constants = step_constants
         self.jump_constants = jump_constants
 
@@ -702,4 +921,26 @@ class TimeExpression:
         jnp.ndarray
             One time per affine ``step`` argument, shape ``(n,)``; not sorted.
         """
-        return step_switch_times(self._steps, lambda t: self._inputs(t, values))
+        return self._switches.times(lambda t: self._inputs(t, values))
+
+    def repeating_switches(self, values=None) -> jnp.ndarray:
+        """The switches of the expression that repeat: the jumps of its ``floor``
+        and ``mod`` calls, and the ``step`` calls of one (``step(c - mod(t, P))``).
+
+        Parameters
+        ----------
+        values : mapping of str to array-like, optional
+            As for :meth:`switch_times`; a period a constant sets follows it.
+
+        Returns
+        -------
+        jnp.ndarray
+            Rows of a time and a period, on the caller's clock, shape ``(n, 2)``.
+        """
+        return self._switches.repeats(lambda t: self._inputs(t, values))
+
+    @property
+    def unlocated_switches(self) -> int:
+        """How many of its calls switch at a time the two methods above do not give
+        (:attr:`ClockSwitches.unlocated`), at the constants' compiled values."""
+        return self._switches.unlocated

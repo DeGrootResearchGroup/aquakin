@@ -513,7 +513,13 @@ aquakin.IntegratorConfig(order=3, factormax=3.0, colored_jacobian="auto",
   `False` off. What the default `"auto"` does depends on the solve:
   - a plant of at least 50 states (BSM1 and BSM2, not a plant of a few tanks):
     it uses colouring in the solve, which gives the dense trajectory to
-    round-off about twice as fast, and in the reverse-mode gradient;
+    round-off about twice as fast, and in the reverse-mode gradient. There each
+    step is checked, and a step whose sparse Jacobian lacks an entry is done
+    again with the dense one, which corrects the gradient, and a `RuntimeWarning`
+    asks you to report the plant. Only a missed entry in a column whose other
+    terms are about 1e11 times larger (two states that exchange at 1e11 per day)
+    can stay unseen in some steps, and the gradient is then wrong even after the
+    warning;
   - a `DispersedFlowReactor` or `TanksInSeries` of at least 50 states (25 cells
     of a two-species model): it uses colouring in `solve` and factorizes the step's banded matrix block by
     block, so a long line of cells solves several times faster (about four

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar, runtime_checkable
 
@@ -174,6 +174,28 @@ def unit_as(units: Mapping[str, object], name: str, kind: type[_Kind]) -> _Kind:
 
 
 @runtime_checkable
+class DestinationPHTranslator(Protocol):
+    """A connection's translator that may read the pH of the unit it feeds.
+
+    With ``needs_dest_pH`` true the plant gives it that unit's state-derived pH
+    (the ASM to ADM interface, whose charge balance is taken at the digester's pH).
+    """
+
+    needs_dest_pH: bool
+
+
+@runtime_checkable
+class SourcePHTranslator(Protocol):
+    """A connection's translator that may read the pH of the unit it draws from.
+
+    With ``needs_src_pH`` true the plant gives it that unit's state-derived pH
+    (the ADM to ASM interface).
+    """
+
+    needs_src_pH: bool
+
+
+@runtime_checkable
 class _DeclaresStateLayout(Protocol):
     """The two members of the :class:`Unit` contract that declare a state's
     layout, checked when a unit is added."""
@@ -310,6 +332,10 @@ class Unit(Protocol):
     - :class:`SwitchingSetpointUnit` (``setpoint_switch_times``) -- has
       setpoints written as expressions of time whose ``step`` calls switch,
       which every dynamic solve steps onto.
+    - :class:`RepeatingSetpointUnit` (``setpoint_repeating_switches``) -- the
+      same for switches that repeat with a fixed period.
+    - :class:`UnlocatedSwitchUnit` (``unlocated_switches``) -- names its
+      expressions of time whose switches a solve cannot find.
     - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
       operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`ReactionTemperatureUnit` (``reaction_temperature_K``) -- the
@@ -334,6 +360,9 @@ class Unit(Protocol):
       reads unconverted, which :meth:`Plant.check_units` reports as warnings.
     - :class:`SettledSolidsUnit` (``solids_mass``) -- a settler that reports the
       settleable solids it holds, which the solids-retention time counts.
+    - :class:`SolidsSeparatingUnit` (``separated_solids``) -- names the
+      particulates it settles or holds back; :meth:`Plant.check` warns about
+      one of its model's that it leaves out.
     - :class:`ReagentDosingUnit` (``reagent``) -- doses a reagent from outside
       the plant, which the mass balance and the BSM2 carbon cost count as input.
     - :class:`ControlLoopSource` (``control_loop``) -- reads a control signal
@@ -352,8 +381,7 @@ class Unit(Protocol):
     A few further optional hooks are read as *values with a default* rather than
     checked for presence, so they stay plain attribute look-ups (not Protocols):
     ``signal_names`` / ``required_signals`` (the signals a unit publishes /
-    consumes) and, on a :class:`StateTranslator`, ``needs_src_pH`` /
-    ``needs_dest_pH`` (a pH-feedback interface).
+    consumes).
 
     See :mod:`aquakin.plant.control` and ``Plant._rhs``.
     """
@@ -646,6 +674,28 @@ def completed_entries(plant, name: str, entries: Mapping[str, float], base=None)
 
 
 @runtime_checkable
+class BufferTankUnit(Protocol):
+    """A tank whose liquid volume varies and which can send feed past itself (a
+    storage tank with an overflow bypass). The heat-balance temperature model
+    warms the water the tank holds with the feed it takes in, and gives each
+    outlet the tank's temperature for the part of it the tank held and the feed's
+    for the rest."""
+
+    def held_water(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        """The liquid volume held (m³) and the inflow that enters it."""
+        ...
+
+    def held_shares(
+        self, state: jnp.ndarray, inputs: dict[str, Stream], params
+    ) -> dict[str, jnp.ndarray]:
+        """For each outlet that can carry feed past the tank, the part of its flow,
+        0 to 1, that the tank held."""
+        ...
+
+
+@runtime_checkable
 class GasExportUnit(Protocol):
     """A unit whose own gas phase carries material out of the plant (a digester
     headspace venting biogas), outside the model's reaction term. The mass
@@ -790,6 +840,31 @@ class SwitchingSetpointUnit(Protocol):
     """
 
     def setpoint_switch_times(self, params_unit) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class RepeatingSetpointUnit(Protocol):
+    """A :class:`SwitchingSetpointUnit` whose switches may repeat for ever
+    (``step(c - mod(t, P))``).
+
+    ``setpoint_repeating_switches(params_unit)`` gives them as rows of a time and
+    a period on the plant's clock, shape ``(n, 2)``: a solve ends a step at that
+    time and at every whole number of periods from it.
+    """
+
+    def setpoint_repeating_switches(self, params_unit) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class UnlocatedSwitchUnit(Protocol):
+    """A unit that takes expressions of time, some of which may switch at times a
+    solve cannot find (``step(sin(t))``).
+
+    ``unlocated_switches()`` gives those expressions, as written: the plant warns of
+    them once (:mod:`aquakin.plant.unlocated_switches`).
+    """
+
+    def unlocated_switches(self) -> list[str]: ...
 
 
 @runtime_checkable
@@ -1064,6 +1139,29 @@ class SettledSolidsUnit(Protocol):
     g, at the unit's parameter vector (its own sizes when ``None``)."""
 
     def solids_mass(self, state: jnp.ndarray, params=None) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class SolidsSeparatingUnit(Protocol):
+    """A unit that holds back or settles the particulates it names (a clarifier,
+    a thickener, a membrane, an SBR); every other species leaves as if
+    dissolved, so :meth:`Plant.check` warns about a particulate of its model
+    that it leaves out."""
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The setting that names them, and the species it separates."""
+        ...
+
+
+@runtime_checkable
+class SolidsCountingUnit(Protocol):
+    """A unit whose separation depends on the suspended solids it sees (a layered
+    clarifier's settling velocity, a thickener's target solids);
+    :meth:`Plant.check` warns when it counts some of them twice."""
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The setting that decides it, and the weight of each species it counts."""
+        ...
 
 
 @dataclass(frozen=True)

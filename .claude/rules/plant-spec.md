@@ -39,7 +39,7 @@ guarded logarithm, not two. **A `step` whose argument is affine in `t` is a
 switch a solve steps onto**: the parser records each `step` argument, and
 `TimeExpression.switch_times` places it at the solve's own constant values (traced
 or not); every plant source of an expression reports them (`InfluentExpression.switch_times`,
-a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. A new source of one does too, and names the constants that set it or a `floor`/`mod` jump (`switch_constants`, `core/jumps.py`), which every derivative refuses (#1912, #1967). New functions go in `FUNCTIONS`
+a `SwitchingSetpointUnit`) into `dynamic_solve.sampled_rhs`. One over `mod`/`floor` repeats, so it is a time and a period (`repeating_switches`, `RepeatingSetpointUnit`), found as the solve goes (`_solver.StepTimes`, #2087). One found by neither is counted (`ClockSwitches.unlocated`) and warned of once, by the plant (`plant/unlocated_switches.py`, `UnlocatedSwitchUnit`) or `parse_inlet`; a new source names its own. A new source of one does too, and names the constants that set it or a `floor`/`mod` jump (`switch_constants`, `core/jumps.py`), which every derivative refuses (#1912, #1967). New functions go in `FUNCTIONS`
 (name → `(callable, arities)`), which the parser, the arity check and the
 error messages all read, so they cannot drift. A function that is associative is
 named in `core/precedence.ASSOCIATIVE_CALLS` rather than given a second arity: a

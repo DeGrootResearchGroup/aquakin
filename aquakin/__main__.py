@@ -13,7 +13,9 @@ Commands: ``ping``, ``catalog``, ``models`` (the shipped kinetic models),
 and conditions), ``model_document`` (``name``, optional ``path``: its reactions
 and parameters as text, for editing, and the published ``parameter_sets`` it can
 be loaded with), ``parameter_set`` (``model``, optional ``path``,
-``parameter_set``: what one of them says and gives), ``check_expression`` (``expression``,
+``parameter_set``: what one of them says and gives), ``matrix_values``
+(``model``, optional ``path`` and ``parameter_set``, ``parameters``: its Petersen
+matrix at a flowsheet's own values), ``check_expression`` (``expression``,
 ``model``, optional ``path``, ``kind`` ``rate``, ``stoichiometry`` or ``composition``,
 ``reaction``, ``parameters`` and ``species`` the edit adds, ``removed_species``: ``ok``, ``error`` and its
 ``position``, the names it ``references`` and the ``unknown`` ones),
@@ -137,10 +139,28 @@ def _describe_parameter_set(req: dict) -> dict:
     return describe_parameter_set(req["model"], req.get("path"), req["parameter_set"])
 
 
+def _matrix_values(req: dict) -> dict:
+    from aquakin.plant.model_sets import matrix_at
+
+    return matrix_at(req["model"], req.get("path"), req.get("parameter_set"), req["parameters"])
+
+
 def _model_check(name, path):
     from aquakin.plant.model_check import check_model
 
     return check_model(name, path)
+
+
+def _kept_species(req):
+    from aquakin.plant.catalog import load_model_file
+    from aquakin.plant.kept_species import kept_species_changes
+    from aquakin.schema.loader import load_model
+
+    old, new = (
+        load_model(m["name"]) if m.get("path") is None else load_model_file(m["path"])
+        for m in (req["old"], req["new"])
+    )
+    return kept_species_changes(old, new)
 
 
 def _handlers():
@@ -154,6 +174,7 @@ def _handlers():
         "catalog": lambda req: cat.catalog(),
         "models": lambda req: cat.shipped_models(),
         "model": lambda req: cat.model_info(req["name"], req.get("path")),
+        "kept_species": _kept_species,
         "model_document": lambda req: _model_edit().model_document(req["name"], req.get("path")),
         "check_expression": lambda req: _model_edit().check_expression(
             req["expression"],
@@ -166,6 +187,7 @@ def _handlers():
             removed_species=req.get("removed_species", ()),
         ),
         "parameter_set": _describe_parameter_set,
+        "matrix_values": _matrix_values,
         "new_species": lambda req: _model_edit().new_species(
             req["model"], req.get("path"), req.get("name", "")
         ),

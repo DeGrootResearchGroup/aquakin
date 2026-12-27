@@ -332,7 +332,7 @@ def test_a_plant_that_declares_less_says_what_it_left_out(asm2d):
         "cost and carbon: they need the energy",
     ]
     assert list(ev.effluent) == ["COD", "BOD", "TSS", "TKN", "NOx", "TN", "TP"]
-    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/h"
+    assert ev.effluent["TP"]["unit"] == "g_P/m³" and ev.effluent["TP"]["load_unit"] == "kg_P/d"
 
 
 def test_a_plant_without_an_effluent_reports_none(two_tanks):
@@ -358,7 +358,8 @@ def test_a_plant_without_a_reactor_has_no_energy_or_sludge_age(asm1):
     plant.register_stream("wastage", "clarifier.underflow")
     ev = evaluate_plant(plant, _held(plant))
     assert ev.energy == {}
-    assert ev.sludge == {"production": pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)}
+    wasted = pytest.approx(0.998 * 2000.0 * 100.0 * 0.75 * 1e-3, rel=1e-12)
+    assert ev.sludge == {"production": wasted, "wasted": wasted, "storage_change": 0.0}
     assert ev.notes[1:] == [
         "energy: the plant has no activated-sludge reactor",
         "sludge: the plant has no activated-sludge reactor with a volume",
@@ -397,7 +398,8 @@ def test_the_sludge_figures_need_the_main_influent_named_feed(asm1):
     assert sludge["SRT"] == pytest.approx(1000.0 / 2001.0, rel=1e-12)
     assert sludge["HRT"] == pytest.approx(0.5, rel=1e-12)
     assert sludge["production"] == pytest.approx(0.1 * 2001.0 * sludge["MLSS"] * 1e-3, rel=1e-12)
-    assert unnamed == {"production": pytest.approx(sludge["production"], rel=1e-12)}
+    wasted = pytest.approx(sludge["production"], rel=1e-12)
+    assert unnamed == {"production": wasted, "wasted": wasted, "storage_change": 0.0}
 
 
 def test_bod_alone_is_measured_without_the_other_channels(held_evaluation):
@@ -483,7 +485,7 @@ def test_the_cost_prices_the_dosed_carbon_and_credits_the_methane(digesting):
     opex = (
         ev.energy["total"] * factors.energy_price
         + 400.0
-        + ev.sludge["production"] * factors.sludge_disposal_price
+        + ev.sludge["wasted"] * factors.sludge_disposal_price
         - ev.digester["methane"] * 2.0
     )
     assert priced.cost.opex_per_day == pytest.approx(opex, rel=1e-12)
@@ -528,7 +530,7 @@ def test_roles_given_replace_the_plants_and_are_checked(digesting):
     assert other.energy["pumping"] == pytest.approx(0.05 * 0.05 * 2002.0, rel=1e-12)
     disposal_only = {"disposal_sludge": "dewatering.underflow"}
     ev = evaluate_plant(plant, sol, settings=EvaluationSettings(channels=(), roles=disposal_only))
-    assert list(ev.sludge) == ["production"]
+    assert list(ev.sludge) == ["production", "wasted", "storage_change"]
     assert "sludge: name the streams 'wastage' and 'effluent' to report its age" in ev.notes
     with pytest.raises(ValueError, match=r"unknown evaluation roles \['sludge'\]"):
         evaluate_plant(plant, sol, settings=EvaluationSettings(roles={"sludge": "split.waste"}))
@@ -640,7 +642,8 @@ def test_the_influent_and_the_dose_are_evaluated_once_over_many_save_times(asm1,
 def _clocked_plant(asm1, clock: str):
     """One CSTR and an ideal clarifier wasting its underflow, on the clock
     ``clock``: the influent is given in m3/d (the plant converts it), the
-    underflow per the clock, so the two clocks hold the same plant."""
+    underflow per the clock and the two saved times are a day apart, so the two
+    clocks hold the same plant."""
     per_clock = {"d": 1.0, "h": 24.0}[clock]
     plant = Plant("one", time_unit=clock)
     plant.add_unit(CSTRUnit("tank", asm1, 1000.0, ["in"], conditions={"T": 293.15}))
@@ -655,7 +658,7 @@ def _clocked_plant(asm1, clock: str):
     )
     y0 = plant.initial_state(overrides={"tank": tank})
     y1 = plant.initial_state(overrides={"tank": 1.2 * tank})
-    return plant, PlantSolution(t=jnp.asarray([0.0, 1.0]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
+    return plant, PlantSolution(t=jnp.asarray([0.0, per_clock]), state=jnp.stack([y0, y1]), plant=plant, params=plant.default_parameters())
 
 
 def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
@@ -671,3 +674,70 @@ def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
         assert hours.sludge[figure] == pytest.approx(days.sludge[figure], rel=1e-9), figure
     assert hours.indices["EQI"] == pytest.approx(days.indices["EQI"], rel=1e-9)
     assert hours.units()["sludge"]["SRT"] == "d"
+
+
+@pytest.fixture(scope="module")
+def on_two_clocks(asm1):
+    """One tank fed 40 m3/d, on a day and on an hour clock, held for two days."""
+    out = {}
+    for clock, per_day in (("d", 1.0), ("h", 24.0)):
+        plant = Plant("p", time_unit=clock)
+        plant.add_unit(CSTRUnit("tank", asm1, 100.0, ["in"], conditions={"T": 293.15}))
+        plant.add_influent("feed", InfluentSeries.constant(asm1, Q=40.0), to="tank.in")
+        plant.effluent_endpoint = "tank.out"
+        out[clock] = plant, _held(plant, np.linspace(0.0, 2.0 * per_day, 9)), per_day
+    return out
+
+
+@pytest.mark.parametrize("period", [None, 1.0])
+def test_a_load_and_its_limit_are_per_day_on_any_clock(on_two_clocks, asm1, period):
+    """An hourly plant's load was per hour, so a limit of 20 kg/d was met at 38.6."""
+    C = dict(zip(asm1.species, map(float, asm1.default_concentrations()), strict=True))
+    cod = 40.0 * sum(C[s] for s in ("SI", "SS", "XI", "XS", "XB_H", "XB_A", "XP")) * 1e-3
+    summed = 40.0 * 0.65 * (C["SS"] + C["XS"]) * 1e-3
+    for plant, solution, per_day in on_two_clocks.values():
+        own = None if period is None else period * per_day  # a period is on the clock
+        limits = tuple(Limit("tank.out", channel, 5.0, basis="load", period=own)
+                       for channel in ("COD", "mine = 0.65*[SS] + 0.65*[XS]"))
+        settings = EvaluationSettings(channels=("COD", "mine = 0.65*[SS] + 0.65*[XS]"), limits=limits)
+        ev = evaluate_plant(plant, solution, settings=settings)
+        for name, right in (("COD", cod), ("mine", summed)):
+            assert ev.effluent[name]["load"] == pytest.approx(right, rel=1e-12)
+            assert ev.effluent[name]["load_unit"] == "kg_COD/d"
+        assert [r.value for r in ev.compliance] == [pytest.approx(cod), pytest.approx(summed)]
+        assert [r.passed for r in ev.compliance] == [False, False]
+        assert {r.unit for r in ev.compliance} == {"kg_COD/d"}
+        assert {r.periods for r in ev.compliance} == {1 if period is None else 2}
+        noted = [n for n in ev.notes if n.startswith("limits: a load limit is read per day")]
+        assert len(noted) == (per_day != 1.0)
+
+
+@pytest.mark.parametrize("clock, per_day", [("d", 1.0), ("h", 24.0)])
+@pytest.mark.parametrize("unit, scale", [("g/m3", 1.0), ("mg/L", 1.0), ("g/L", 1e-3)])
+def test_a_load_does_not_depend_on_the_volume_a_unit_is_per(tmp_path, clock, per_day, unit, scale):
+    """A load of a species in mg/L had no unit and was per the plant's clock, and
+    a limit on it was refused as no concentration."""
+    path = tmp_path / "tracer.yaml"
+    path.write_text(f"""model: {{name: tracer, version: "1.0", description: x}}
+species: [{{name: A, units: {unit}, default_concentration: {30.0 * scale}, description: x}}]
+parameters: {{k: {{value: 1.0, units: 1/d}}}}
+reactions:
+  - {{name: r, description: x, rate: "k * [A]", stoichiometry: {{A: -1}}}}
+""")
+    model = aquakin.load_model_from_file(path)
+    plant = Plant("one", time_unit=clock)
+    plant.add_unit(CSTRUnit("tank", model, 100.0, ["in"]))
+    plant.add_influent("feed", model.influent({}, Q=2000.0), to="tank.in")
+    plant.register_stream("effluent", "tank.out")
+    limits = (Limit("effluent", "A", 50.0, basis="load"),)
+    ev = evaluate_plant(plant, _held(plant), settings=EvaluationSettings(channels=("A",), limits=limits))
+    assert ev.effluent["A"]["load"] == pytest.approx(60.0)  # 2000 m3/d of 30 g/m3
+    assert ev.effluent["A"]["load_unit"] == ev.compliance[0].unit == "kg/d"
+    assert not ev.compliance[0].passed
+
+
+def test_a_sum_of_different_units_has_no_load(on_two_clocks):
+    plant, solution, _ = on_two_clocks["h"]
+    limit = Limit("tank.out", "both = [SS] + [SO]", 1.0, basis="load")
+    with pytest.raises(ValueError, match="a load limit needs a concentration; both is in ''"):
+        evaluate_plant(plant, solution, settings=EvaluationSettings(limits=(limit,)))

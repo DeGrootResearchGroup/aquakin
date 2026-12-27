@@ -43,7 +43,7 @@ tested, not asserted away.
 | `settings.py` | the user's preferences file (`AQUAKIN_UI_CONFIG` overrides); `tests/ui/conftest.py` points it at a temporary file, so a test never touches the user's |
 | `process.py`, `jobs.py` | starting / discarding child processes (below); `StudyRun`, one `aquakin study run --json` process per run |
 | `app.py` | `Editor`: state, drawing, undo (whatever replaces `doc` calls `_remember` first, or clears the history as Open does), canvas events, the unit form, and the binding of every function below; do not grow it |
-| `checks.py`, `spec_view.py`, `files.py`, `projects.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `plant_form.py`, `model_panel.py`, `model_page.py`, `parameter_sets.py` | bound `Editor` concerns: checks; the Spec tab; Open / Save; New project; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the plant settings panel (the flowsheet's `options:`, each applied as it is changed, its rows from the catalogue's `plant_options`); the Model tab and its page; the published parameter set the flowsheet loads the model with (an edit of the flowsheet made at once, never part of the draft) |
+| `checks.py`, `spec_view.py`, `files.py`, `projects.py`, `studies.py`, `disk.py`, `page.py`, `study_page.py`, `unit_form.py`, `plant_form.py`, `model_panel.py`, `model_page.py`, `parameter_sets.py`, `kept_names.py` (the names a change of model keeps for something else, by aquakin's `kept_species`) | bound `Editor` concerns: checks; the Spec tab; Open / Save; New project; studies; following the project folder as other programs change it; the page; the Studies tab; the unit form's redrawing choices and resending its rows; the plant settings panel (the flowsheet's `options:`, each applied as it is changed, its rows from the catalogue's `plant_options`); the Model tab and its page; the published parameter set the flowsheet loads the model with (an edit of the flowsheet made at once, never part of the draft) |
 | `model_form.py` | **pure**; the model panel's draft and the edit set it makes (only what changed, every value as typed: nothing here reads an expression or a number) |
 | `repeated.py` | the one implementation of lists of records edited on the page (`bound`, `redraw`, `add_button`, `move_button`, `remove_button`), shared by the study dialog and the unit form (composition, named numbers, phase table) |
 | `window.py`, `launcher.py`, `access.py` | the application window, the launchers, and who may use the server (the launch's secret, the `Host` / `Origin` check): `.claude/rules/ui-desktop.md` |
@@ -201,7 +201,7 @@ that imports both. Keep it that way rather than copying knowledge across:
   background check or Save reports it. A mapping field is split into entries by
   `forms._entries` at commas outside brackets only (`clip(t, 0, 1)` is one value).
 - **NaN is never a value** (`forms._finite`; `inf` / `-inf` mean "no limit"); a stored
-  aeration species the model lacks becomes its oxygen (`forms._oxygen`, in
+  aeration species the model lacks becomes its oxygen, and its solids follow the model (`forms._oxygen`, `move_solids`, `settler_factors`, in
   `reshape_form` and `use_model`; `Flowsheet.wired_without_translator` only).
 - **Labels and choice titles are the catalogue's** (`label`, `choice_labels`);
   a non-required `advanced` setting goes under "More settings".

@@ -276,8 +276,8 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   dilution diagonal; the `TakacsClarifier` derives both by AD over diverse solids
   profiles (`ad_union` — the settling law is a smooth nonlinearity whose branches
   a sample exercises, unlike Monod saturation); cross-model translators emit
-  their own `coupling_pattern()` (`translator_coupling_pattern`, AD over the
-  interface branches); stateless units are empty (the `StatelessUnit` default).
+  their own `coupling_pattern()` (`translator_coupling_pattern`, traced from
+  the code, every branch taken); stateless units are empty (the `StatelessUnit` default).
   `ColoredJacobianManager._structural_plant_pattern` (the plant's `plant._colored`
   collaborator, `aquakin/plant/colored.py`) assembles these — `self` blocks on the
   diagonal, each `inlet` block composed with the feeding stream's translator
@@ -375,6 +375,18 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   *slower* — its build overhead exceeds the saving at `n_colors=14` vs 65). With
   the builds no longer dominant, the colored win is marginal on BSM2 and negative
   on BSM1 — which is exactly what the `"auto"` decision (below) picks.**
+- **Every coloured backward step is checked (#2108), at no cost.** The parameters'
+  share of a stage already takes a reverse product with the stage's cotangent; the
+  state's share of the same product is compared with what the coloured matrix gives,
+  each state against its own terms, less what round-off can reach. The products are
+  taken over all stages at once, so the program holds the right-hand side twice (once
+  for the redo) where it held it once per stage. Peak memory and time of a repeated
+  gradient on one core, before → after: BSM1 (half a day) 2.90 → 2.80 GB, 1.99 →
+  1.95 s; BSM2 (0.3 days) 5.49 → 5.48 GB, 2.60 → 2.39 s; A2O (0.3 days) 4.46 →
+  4.31 GB, 3.44 → 3.52 s, and at order 5 5.68 → 4.87 GB. The first call takes 94 s
+  for 102 on BSM1, 382 s for 364 on BSM2 and 153 s for 164 on A2O. Without `jit` a
+  55-state plant takes 19 s for 17 and 1.23 GB for 0.96. The gradients are the same
+  to round-off.
 - **`colored_jacobian="auto"` is the default — it measures whether the backward
   coloring pays and turns it on only then.** The GO/NO-GO reduces to "is the
   colored `df/dy` build cheaper than dense?" (the backward rebuilds it ~7×/step —
@@ -1534,7 +1546,7 @@ label="methanol")`, base zero, so the neat reagent contains only what you name) 
 covering metal salts, acid/base, and external carbon. The dose flow is either
 **fixed** (`DosingUnit(name, reagent, flow=2.0)`) or **feedback-controlled**
 (`DosingUnit(name, reagent, setpoint=1.0, measured_species="SNO", sensor="anoxic",
-flow_max=...)`): a feedback dose declares a sensed reactor + species + setpoint,
+Kp=-0.5, Ti=0.5, flow_max=...)`, `Kp` negative as carbon lowers nitrate): a feedback dose declares a sensed reactor + species + setpoint,
 and the plant auto-wires a `PIController` (`Plant._materialize_dosing`, the dosing
 analogue of `_materialize_aeration`, reusing the same controller) that
 manipulates the dose flow to hold the setpoint, publishing a `_dose_<id>_flow`
@@ -1825,7 +1837,8 @@ component term. The OCI is the Gernaey et al. 2014 index:
 - **PE** pumping over the full BSM2 pump set (`pumping_energy_bsm2`): AS internal
   recycle / RAS / wastage + the primary / thickener / dewatering underflows, each
   with its own per-m³ factor.
-- **sludge** disposal TSS mass flow (factor 3, not the BSM1 5); **carbon** the
+- **sludge** disposal TSS mass flow plus the change in the TSS the plant holds
+  (`plant/solids_held.py`; factor 3, not the BSM1 5); **carbon** the
   external dose `Q·conc` (`carbon_mass`, kg COD/d).
 - **methane** the digester biogas credit — reconstructed from the ADM1 headspace
   gas state and parameters (`_methane_production`: the raw overpressure outflow
@@ -1970,7 +1983,7 @@ bridges both directions, exported at top level (`aquakin.size_activated_sludge`,
   reaching into the wiring. Worked end-to-end in
   `examples/bsm1_target_srt.py` — a secant iteration on `achieved_SRT(Qw) − target`
   lands the wastage flow that hits a target sludge age (the by-hand iteration the
-  layer replaces; it converges to `Qw ≈ 269` m³/d for a 10-day SRT and shows the
+  layer replaces; it converges to `Qw ≈ 360` m³/d for a 10-day SRT and shows the
   mixed-liquor forward guess `Qw ≈ 599` differs because BSM1 wastes from the
   thickened underflow). Tested in `tests/integration/test_design.py` (fast
   sizing-relation + validation + `solids_mass` tests in the PR gate; slow

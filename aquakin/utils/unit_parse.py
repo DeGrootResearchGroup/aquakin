@@ -22,6 +22,7 @@ dimensional audit of rate expressions in :mod:`aquakin.utils.units`.
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from fractions import Fraction
@@ -144,7 +145,8 @@ _SPELLINGS = {
     "L": ("l",),
     "mL": ("ml",),
     "uL": ("ul",),
-    **{symbol: (symbol,) for symbol in ("dL", "hL")},
+    "dL": ("dL", "dl"),
+    "hL": ("hL", "hl"),
     **{symbol: (symbol,) for symbol in ("hPa", "kPa", "MPa", "mbar", "J", "mJ", "kJ", "MJ")},
 }
 _WORDS: dict[str, dict[str, int]] = {
@@ -239,6 +241,7 @@ UNIT_SYMBOLS = sorted(
         *(s for s in _SCALED_SYMBOLS if s not in _WORDS),
         "min",
         "bar",
+        "atm",
         "Pa",
         "dm",
         "m",
@@ -382,15 +385,20 @@ def parse_units(text: str) -> Dimension | None:
     Returns
     -------
     Dimension or None
-        The parsed dimension. ``"-"`` (or ``"1"``) is the dimensionless
-        ``Dimension()``. A blank string, or any string this tolerant parser
-        cannot fully consume, returns ``None`` (treated as *unknown* / skipped by
-        the check) rather than raising.
+        The parsed dimension. ``"-"`` (or ``"1"``, ``"dimensionless"``,
+        ``"unitless"``, ``"none"``) is the dimensionless ``Dimension()``. A blank
+        string, or any string this tolerant parser cannot fully consume, returns
+        ``None`` (treated as *unknown* / skipped by the check) rather than raising.
     """
     parsed = parse_scaled_units(text)
     return None if parsed is None else parsed[0]
 
 
+# What a modeller writes for "no unit", besides a number.
+_PURE_NUMBER = {"-", "dimensionless", "unitless", "none"}
+
+
+@functools.lru_cache(maxsize=4096)
 def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     """Parse a unit string into its dimension and the number it carries.
 
@@ -398,6 +406,10 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     cubic metres a day, ``"1/(2 d)"`` half a per-day. :func:`parse_units` gives
     only the dimension (``m^3/d``); a conversion needs the number too, which is
     what this returns.
+
+    The result of each text is kept: a model's unit strings are read again on
+    many calls (:attr:`CompiledModel.time_unit`, the checks after a solve), and
+    the reading depends on the text alone.
 
     Parameters
     ----------
@@ -425,7 +437,7 @@ def parse_scaled_units(text: str) -> tuple[Dimension, float] | None:
     s = s.replace("·", "*").replace("⋅", "*").strip()
     if s == "":
         return None
-    if s == "-":
+    if s in _PURE_NUMBER:
         return DIMENSIONLESS, 1.0
     parsed = _parse_scaled_product(s)
     if parsed is None:

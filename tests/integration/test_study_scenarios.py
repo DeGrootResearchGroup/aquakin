@@ -635,6 +635,25 @@ def test_a_steady_sweep_charts_a_limit_with_its_value(project):
         chart_specs(folder, channels=["effluent.XX"])
 
 
+def test_a_sweep_charts_a_time_above_limit_at_the_fraction_it_allows(project):
+    """The figure is the fraction of the time over ``max``, so its line is
+    ``allowed``: the COD is always above 1 g/m³, so both runs fail and both
+    points lie above the line (drawn at ``max`` they lay under it)."""
+    from aquakin.core.charts import summarize
+    from aquakin.study.charts import chart_specs
+
+    limit = {"stream": "effluent", "channel": "COD", "max": 1.0, "basis": "time_above", "allowed": 0.25}
+    study = {"kind": "scenarios", "sweep": {"tank.kla": [KLA, HIGH_KLA]}, "time": TIME, **SAVED}
+    folder = _study(project, "time-above-sweep", {**study, "limits": [limit]})
+    run_study(folder)
+    table = read_table(folder / "results" / "comparison.csv")
+    assert table["limit_1"] == [1.0, 1.0] and table["limit_1.passed"] == ["false", "false"]
+    ((_, spec),) = chart_specs(folder, channels=["limit_1"])
+    assert [(r.value, r.label) for r in spec.references] == [(0.25, "limit")]
+    assert spec.y.unit == "fraction"
+    assert "limit 0.2500: limit_1 above it at 2 of 2 points" in summarize(spec)
+
+
 def test_named_scenarios_chart_nothing_without_a_stream_and_refuse_half_a_request(steady, swept):
     from aquakin.study.charts import chart_specs
 

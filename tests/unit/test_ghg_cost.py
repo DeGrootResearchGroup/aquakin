@@ -231,3 +231,11 @@ def test_kpi_comparison_table_renders():
 def test_kpi_comparison_rejects_bad_report():
     with pytest.raises(TypeError, match=r"a KPI report must be a dict or expose a kpis\(\) method"):
         ak.kpi_comparison({"bad": object()})
+
+
+def test_the_footprints_note_names_the_warming_potentials_it_used():
+    """It said N2O 273 whatever was given."""
+    default = ak.carbon_footprint(100.0).note
+    assert "IPCC AR6 GWPs: N2O 273, biogenic CH4 27" in default
+    given = ak.carbon_footprint(100.0, gwp_n2o=298.0).note
+    assert "GWPs as given: N2O 298, biogenic CH4 27" in given and "273" not in given

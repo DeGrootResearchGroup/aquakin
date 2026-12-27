@@ -45,11 +45,13 @@ def preview_table(path, flowsheet=None) -> dict:
           "columns", "head"}``: the number of rows; the time column's
           ``start``, ``stop``, smallest and largest ``step`` and whether it
           ``increases``; each other column's ``min``, ``max`` and number of
-          ``missing`` (NaN) values; the first :data:`HEAD_ROWS` rows. When the
-          file is no such table, ``{"error": message}`` instead.
+          ``missing`` (NaN) values; the first :data:`HEAD_ROWS` rows. The
+          numbers are as the file has them: a column whose header states a unit
+          (``COD [kg/m3]``), and the time, carry it as ``unit``. When the file
+          is no such table, ``{"error": message}`` instead.
         - ``data`` (with a flowsheet, and a table that reads): each column but
           ``t`` as ``{"stream", "channel", "unit"}``, the unit a study reads it
-          in, or ``{"error": message}`` when the plant has no such channel;
+          in (converting a column whose header states another), or ``{"error": message}`` when the plant has no such channel;
           ``{"error": message}`` alone when no column names a stream.
         - ``influents`` (with a flowsheet): for each influent, ``{"columns":
           {column: unit}}`` when the file is a table that can feed it, else
@@ -94,10 +96,11 @@ def preview_table(path, flowsheet=None) -> dict:
 def _table(path: Path) -> tuple[dict, dict | None]:
     """The summary of a ``data:`` table and its columns, or the reader's error
     and ``None``."""
-    from aquakin.utils.result_files import read_trajectory
+    from aquakin.utils.result_files import read_trajectory, trajectory_units
 
     try:
         t, columns = read_trajectory(path)
+        stated = {name: {"unit": unit} for name, unit in trajectory_units(path).items() if unit}
     except ValueError as exc:
         return {"error": str(exc)}, None
     steps = np.diff(t)
@@ -108,8 +111,9 @@ def _table(path: Path) -> tuple[dict, dict | None]:
             "stop": _value(t[-1]) if len(t) else None,
             "step": _range(steps),
             "increases": bool(np.all(steps > 0)),
+            **stated.get("t", {}),
         },
-        "columns": {name: _column(values) for name, values in columns.items()},
+        "columns": {n: {**_column(v), **stated.get(n, {})} for n, v in columns.items()},
         "head": [
             [_value(t[i]), *(_value(v[i]) for v in columns.values())]
             for i in range(min(HEAD_ROWS, len(t)))

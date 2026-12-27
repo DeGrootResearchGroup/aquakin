@@ -21,15 +21,18 @@ import aquakin
 from aquakin import Experiment, FreeICConfig
 from aquakin.integrate.experiment_design import (
     _HALVINGS,
+    _design_program,
     _DesignLayout,
+    _DesignProgram,
     _DesignWindow,
     _gaps_from_times,
     _moved_samples,
     _slsqp_design,
     _times_from_gaps,
 )
+from aquakin.integrate.fisher import _FisherSetup
 from aquakin.study import create_study, run_study
-from tests.conftest import EXAMPLES, FIXTURES
+from tests.conftest import EXAMPLES
 from tests.decay_fits import A0, SIGMA, K
 
 
@@ -171,12 +174,6 @@ def _pool_information(times):
     y = np.exp(-t) / SIGMA  # k1 + k2 = 1, A0 = 1
     pool, rate = y, -t * y
     return pool @ pool - (pool @ rate) ** 2 / (rate @ rate)
-
-
-@pytest.fixture(scope="module")
-def two_rate_reactor():
-    model = aquakin.load_model_from_file(FIXTURES / "two_rate_decay.yaml")
-    return aquakin.BatchReactor(model, model.default_conditions())
 
 
 _POOL = dict(free_ic=FreeICConfig(["A"]), subset=["ic[0].A"])
@@ -380,6 +377,26 @@ def _criterion_of_design(res, criterion, free_ic=False):
     return aquakin.design_criterion(jacobian.T @ jacobian, criterion)
 
 
+def test_designs_scored_together_equal_the_ones_scored_alone(ozone_demand_model):
+    """Designs that differ in their sampling times are scored from one solve. The search
+    compares those values with the ones that come with a gradient."""
+    model = ozone_demand_model
+    reactor = aquakin.BatchReactor(model, model.default_conditions())
+    C0 = model.concentrations({"O3": 50.0, "D": 15.0, "M": 1000.0})
+    experiment = Experiment(C0, np.linspace(60.0, 600.0, 4), sigma=1.0, observed_species=["O3"])
+    setup = _FisherSetup(reactor, [experiment], ["fast.k1", "slow.k2"], t_end=[7200.0])
+    layout = _DesignLayout(n_base=0, time_slices=((0, 4),), conc=((0, 0),))
+    bounds = (0.0, 7200.0, jnp.array([20.0]), jnp.array([150.0]), 10.0)
+    program = _design_program(setup, layout, "D", None, None).at(
+        setup.p0[None, :], setup.tobs, setup.C0, *bounds
+    )
+    designs = np.append(np.random.default_rng(2).uniform(0.0, 0.2, (5, 4)), np.full((5, 1), 0.4), 1)
+    together = np.asarray(program.values(designs))
+    alone = [float(program(x)[0]) for x in designs]
+    np.testing.assert_allclose(together, alone, rtol=1e-9)
+    assert np.ptp(together) > 0.1
+
+
 def test_changed_structure_compiles_a_new_program(decay_reactor, decay_params, xla_compiles):
     """The cached program is keyed on what it bakes in: a different criterion or
     estimated set compiles a new program instead of reusing the first one, and
@@ -559,14 +576,14 @@ def test_a_design_with_a_wide_window_converges(
     assert times[0] >= window[0] and times[-1] <= window[1]
 
 
-def _wide_window_design(model, times, ozone=50.0):
+def _wide_window_design(model, times, ozone=50.0, criterion="D"):
     """The six-sample case of the test above from other ``times``."""
     reactor = aquakin.BatchReactor(model, model.default_conditions())
     C0 = model.concentrations({"O3": ozone, "D": 15.0, "M": 1000.0})
     return aquakin.optimize_experiment(
         reactor, Experiment(C0, times, sigma=1.0, observed_species=["O3"]),
-        ["fast.k1", "slow.k2"], time_bounds=(0.0, 7200.0), min_spacing=10.0,
-        initial_bounds={"O3": (20.0, 150.0)},
+        ["fast.k1", "slow.k2"], criterion=criterion, time_bounds=(0.0, 7200.0),
+        min_spacing=10.0, initial_bounds={"O3": (20.0, 150.0)},
     )  # fmt: skip
 
 
@@ -589,6 +606,22 @@ def test_rounding_does_not_choose_the_design(ozone_demand_model, seed):
     best = _wide_window_design(ozone_demand_model, np.linspace(60.0, 600.0, 6) * (1.0 + change))
     assert best.success, best.message
     assert best.value > 12.69
+
+
+@pytest.mark.parametrize(
+    ("criterion", "reached"), [("A", 0.0349), ("modified_E", 1.001), ("E", 25.7), ("D", 13.03)]
+)
+def test_a_start_after_the_reaction_gives_a_good_design(ozone_demand_model, criterion, reached):
+    """All samples at the end of the window, where the ozone is gone. The criterion
+    changes by many powers of ten on the way from there; a search and a threshold at the
+    scale of the start stopped at an A of 0.71 and a modified E of 1064, with success."""
+    late = 7200.0 - 10.0 * np.arange(8)[::-1]
+    best = _wide_window_design(ozone_demand_model, late, criterion=criterion)
+    assert best.success, best.message
+    if criterion in ("A", "modified_E"):  # smaller is better
+        assert best.value < reached
+    else:
+        assert best.value > reached
 
 
 def test_moved_samples_keep_to_the_window_and_the_spacing():
@@ -614,8 +647,10 @@ def test_a_search_that_ends_worse_than_its_start_keeps_the_start(monkeypatch):
     the one from the moved sample ends at the far end, which is worse than its start."""
     ends = iter([0.5, 1.0])
 
-    def value_and_grad(x):
-        return -((x[0] - 0.25) ** 2), np.array([-2.0 * (x[0] - 0.25)])
+    program = _DesignProgram(
+        lambda designs: -((designs[:, 0] - 0.25) ** 2),
+        lambda x: (-((x[0] - 0.25) ** 2), np.array([-2.0 * (x[0] - 0.25)])),
+    )
 
     def search(objective, x0, **options):
         x = np.array([next(ends)])
@@ -624,7 +659,7 @@ def test_a_search_that_ends_worse_than_its_start_keeps_the_start(monkeypatch):
     monkeypatch.setattr("aquakin.integrate.experiment_design.minimize", search)
     window = _DesignWindow(ib={}, time_bounds=(0.0, 8.0), lo=0.0, span=8.0, gap=1.0, t_end=8.0)
     layout = _DesignLayout(n_base=0, time_slices=((0, 1),), conc=())
-    x, _res = _slsqp_design(value_and_grad, np.array([0.6]), (1.0,), -1.0, layout, window, 9, 1e-9)
+    x, _res = _slsqp_design(program, np.array([0.6]), True, -1.0, layout, window, 9, 1e-9)
     assert x == pytest.approx([0.25])
 
 
