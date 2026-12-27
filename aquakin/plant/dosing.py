@@ -22,7 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3
+from aquakin.plant._constants import EPS_Q, check_not_negative, grams_per_m3
 from aquakin.plant.clock_defaults import day_default, day_value
 from aquakin.plant.control_law import CHANNELS, measured_law_text
 from aquakin.plant.flow_setpoint import FlowParameterized
@@ -73,7 +73,7 @@ class Reagent:
         A model that tracks its suspended solids as a state (``XTSS`` in ASM2d)
         needs that state named too when the reagent carries particulates: give it
         their TSS (for ASM2d's ``XMeOH``, already in g TSS/m³, the same value),
-        or the plant's TSS leaves them out.
+        or the plant's TSS leaves them out (``plant.check()`` names it).
 
         Parameters
         ----------
@@ -225,6 +225,12 @@ class DosingUnit(StatelessUnit, FlowParameterized):
             )
         if self.flow is not None and self.flow < 0.0:
             raise ValueError(f"DosingUnit '{self.name}' flow must be >= 0, got {self.flow}.")
+        check_not_negative(
+            f"DosingUnit '{self.name}'",
+            setpoint=self.setpoint,
+            flow_min=self.flow_min,
+            flow_max=self.flow_max,
+        )
         if self.setpoint is not None and (self.measured_species is None or self.sensor is None):
             raise ValueError(
                 f"DosingUnit '{self.name}' feedback dosing needs both "

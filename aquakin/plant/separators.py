@@ -22,6 +22,7 @@ carries the true split.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -32,6 +33,7 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
+    check_not_negative,
     grams_per_m3_factors,
     species_indices,
     species_mask,
@@ -122,6 +124,11 @@ class IdealThickener(StatelessUnit, FlowParameterized):
                 f"IdealThickener '{self.name}': target_tss_percent must be "
                 f"positive; got {self.target_tss_percent}"
             )
+        check_not_negative(
+            self.name,
+            nominal_underflow_fraction=self.nominal_underflow_fraction,
+            tss_factor=self.tss_factor,
+        )
         _ = self._masks  # built now, so an unknown species is refused here
 
     @property
@@ -160,6 +167,14 @@ class IdealThickener(StatelessUnit, FlowParameterized):
     @property
     def _unconverted_tss(self) -> list:
         return self._masks.unconverted
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "settling_species", self.settling_species
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The species that make up the TSS (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+        return "tss_species", dict.fromkeys(self.tss_species, self.tss_factor)
 
     @property
     def input_ports(self) -> list[str]:

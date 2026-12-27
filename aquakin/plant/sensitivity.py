@@ -53,6 +53,7 @@ from aquakin.integrate.seam import (
     _dgsm_aggregate,
     _validate_dgsm_ranges,
 )
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.calibrate import _free_ic_slots, _normalize_free_ic
 from aquakin.plant.design_flow import warn_far_from_design_flow
 from aquakin.plant.dynamic_solve import _native_window, check_start_finite, sampled_rhs
@@ -517,6 +518,46 @@ class DynamicDGSMResult:
             b_list.append(bound)
             se_list.append(se)
         return (jnp.asarray(counts), jnp.asarray(np.stack(b_list)), jnp.asarray(np.stack(se_list)))
+
+
+def _parse_operating(self, operating):
+    """Validate operating-condition sensitivity specs into ``op_meta``.
+
+    Each spec is one of
+
+    * ``{"kind": "influent_flow", "port": p}`` -- a differentiable
+      multiplicative scale (nominal ``1.0``) on that influent's flow, or
+    * ``{"kind": "influent_concentration", "port": p, "species": s}`` -- a
+      scale on one species' influent load.
+
+    Returns a list of ``(port, is_flow, species_idx, n_species)`` tuples, one
+    per operating parameter, in the order given.
+    """
+    op_meta = []
+    for spec in operating or []:
+        port = spec["port"]
+        if port not in self.influents:
+            raise KeyError(
+                f"operating influent port {port!r} is not an influent of this "
+                f"plant; have {sorted(self.influents)}."
+            )
+        net = self.influents[port].model
+        kind = spec.get("kind")
+        if kind == "influent_flow":
+            op_meta.append((port, True, -1, int(net.n_species)))
+        elif kind == "influent_concentration":
+            sp = spec["species"]
+            if sp not in net.species_index:
+                raise KeyError(
+                    f"operating species {sp!r} is not in the influent model for port {port!r}."
+                )
+            op_meta.append((port, False, int(net.species_index[sp]), int(net.n_species)))
+        else:
+            raise ValueError(
+                f"operating spec 'kind' must be 'influent_flow' or "
+                f"'influent_concentration'; got {kind!r}."
+            )
+    return op_meta
 
 
 def steady_state_sensitivity(
@@ -1291,6 +1332,7 @@ def _build_sensitivity_solve(
         control = StepControl(
             dtmax=dtmax,
             max_steps=max_steps,
+            day=per_day_factor(plant),
             **({} if factormax is None else {"maxfac": factormax}),
         )
 

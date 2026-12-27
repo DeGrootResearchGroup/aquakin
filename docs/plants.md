@@ -548,7 +548,7 @@ It checks that, on a plant created without `time_unit`, the kinetic models
 agree on their time unit; that a unit with a fixed concentration basis gets it
 from its model; and that each model passes its own `model.check_units()`.
 Comparisons account for scale (`mg/L` matches `g/m3`; `kg/m3` does not).
-`plant.check()` adds wiring problems (an unconnected port) and advice (`.warnings`).
+`plant.check()` adds wiring problems (an unconnected port), and in `.warnings` what a solve would warn about, [missing solids](influents.md#suspended-solids-in-a-feed), a particulate that a clarifier or separator does not list (it leaves with the water) and a unit that counts the model's solids state (`XTSS`) with its parts (set its `tss_factors`).
 
 In brief, the conversions are:
 

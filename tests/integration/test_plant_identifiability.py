@@ -894,6 +894,23 @@ def test_rank_without_base_and_with_a_smaller_is_better_criterion(plant):
     assert ranked[0].value == pytest.approx(expected, rel=1e-9)
 
 
+def test_rank_scores_a_subset_when_a_set_does_not_see_the_nuisance(plant):
+    """A alone does not see k2, which then takes nothing from k1: the set is
+    scored on k1 as if k2 were not free, and ranks where that puts it (#2079)."""
+    cands = [
+        SensorSet([("tank", ["B"])], sigma=0.01),
+        SensorSet([("tank", ["A"])], sigma=0.01),
+        SensorSet([("tank", ["A"])], sigma=0.02),
+    ]
+    kw = dict(t_span=(0.0, 20.0))
+    ranked = plant_rank_sensor_sets(plant, cands, T_OBS, [K1, K2], subset=[K1], **kw)
+    by_index = {c.index: c.value for c in ranked}
+    alone = _criterion_of(plant, [("tank", ["A"])], 0.01, [K1], **kw)
+    assert by_index[1] == pytest.approx(alone, rel=1e-6)
+    assert by_index[2] == pytest.approx(alone - np.log(4.0), rel=1e-6)
+    assert [c.index for c in ranked] == sorted(by_index, key=by_index.get, reverse=True)
+
+
 def test_rank_averages_over_parameter_draws(plant, monkeypatch):
     """With param_draws the score is the mean of the per-draw criteria, one
     sensitivity solve per draw (shared by every candidate)."""

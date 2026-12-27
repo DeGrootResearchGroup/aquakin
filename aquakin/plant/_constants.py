@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
+import numpy as np
 from jax.typing import ArrayLike
 
 from aquakin.core.phases import particulate_species
@@ -125,7 +126,6 @@ def lumped_tss_weights(model: CompiledModel, params=None) -> dict[str, float]:
         only ever change together), or if no weights reproduce the TSS
         state's stoichiometry.
     """
-    import numpy as np
 
     from aquakin.utils.units import units_match
 
@@ -170,6 +170,33 @@ def lumped_tss_settler_factors(model: CompiledModel, params=None) -> dict[str, f
     if tss_factor == 1.0:
         return weights
     return {sp: w * tss_factor for sp, w in weights.items()}
+
+
+def settler_tss_factors(model: CompiledModel) -> tuple[dict[str, float], bool]:
+    """The TSS factor of each particulate of ``model`` for a layered settler.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the settler carries.
+
+    Returns
+    -------
+    tuple of (dict of str to float, bool)
+        A factor per particulate, in model order (0 for the model's TSS state
+        and for one that is no solid of its own, such as ``XND``), and whether
+        they are per model unit
+        (:class:`~aquakin.plant.takacs.TakacsClarifier`'s
+        ``tss_factors_per_model_unit``).
+
+    Raises
+    ------
+    ValueError
+        As :func:`tss_weights`.
+    """
+    lumped = lumped_tss_state(model) is not None
+    weights = lumped_tss_settler_factors(model) if lumped else tss_weights(model)
+    return {sp: weights.get(sp, 0.0) for sp in particulate_species(model)}, lumped
 
 
 def with_lumped_tss(model: CompiledModel, composition: dict[str, float]) -> dict[str, float]:
@@ -642,6 +669,56 @@ def tss_concentration(C: jnp.ndarray, tss_vec: jnp.ndarray) -> jnp.ndarray:
     per-layer hot loop -- the same weighted sum, restricted to the nonzero terms.)
     """
     return jnp.sum(tss_vec * C, axis=-1)
+
+
+def check_not_negative(owner: str, **values) -> None:
+    """Refuse a negative physical quantity (a flow, an area, a rate constant).
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    **values
+        Each quantity by its setting's name: a number or an array of them. One
+        not given (``None``) or written as an expression of time (whose value is
+        clipped where it is read) is passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting.
+    """
+    for name, value in values.items():
+        if value is None or isinstance(value, str):
+            continue
+        if np.any(np.asarray(value) < 0.0):
+            raise ValueError(f"{owner}: {name} must be >= 0; got {value!r}")
+
+
+def check_fraction(owner: str, most: float = 1.0, **values) -> None:
+    """Refuse a fraction that cannot be one, as a percentage typed for it is not.
+
+    Parameters
+    ----------
+    owner : str
+        The unit or setting object, for the message.
+    most : float
+        The largest value possible: 1, or more for a ratio that can pass 1.
+    **values
+        Each fraction by its setting's name; ``None`` and an expression of time are
+        passed over.
+
+    Raises
+    ------
+    ValueError
+        Naming the owner and the setting, and the fraction a percentage would be.
+    """
+    check_not_negative(owner, **values)
+    for name, value in values.items():
+        if value is None or isinstance(value, str) or float(value) <= most:
+            continue
+        hint = f" (for {value:g} %, give {value / 100:g})" if value <= 100.0 else ""
+        raise ValueError(f"{owner}: {name} is a fraction, at most {most:g}; got {value!r}{hint}")
 
 
 def check_positive(unit: str, name: str, value) -> None:

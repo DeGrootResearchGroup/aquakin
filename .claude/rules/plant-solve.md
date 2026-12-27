@@ -48,20 +48,20 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   own signals; a stateless reader (a pump on a controller) passes them to every
   unit downstream. A PI output is clipped, so a probe at a saturated state
   sees no entry; never leave a coupling behind a `clip` to the probe.
-  Flow-path couplings (TSS-dependent thickener / dewatering flows, the interface
-  pH feedback) are **not** modelled structurally; they come only from the
-  numerical probe, whose threshold is per row.
+- **Couplings between units come from the wiring, never from a probe alone** (`wiring_pattern.py`:
+  one stream sweep traced with every value unknown, its recycles followed round). A flow that is
+  zero at the probed state hides all it carries, and the backward pass then returned 0 or NaN
+  (#2050). `test_self_coupling.py` has every way a unit can read itself: extend it with a new one.
 - **The `stable_adjoint` backward builder must fail closed.** A missed entry
-  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered
-  entry at the default state, three perturbed copies and the concrete solve
-  `y0`, or the backward falls back to dense. Do not relax this check to keep the
-  coloured path on.
+  corrupts gradients there, so `pattern_coverage_misses` must find no uncovered entry at the
+  default state, perturbed copies (later times too) and the solve's `y0`, or it falls back to
+  dense. Do not relax this. Its time column is declared full, never probed: a probe near `t0`
+  misses an input that changes later (#2097).
 
 ## Parameter-slice cache
 
-- **`_params_for_unit` stores only concrete slices.** A concrete parameter
-  vector closed over by `jax.jit` still yields traced slices; storing one on the
-  plant leaks it into another trace.
+- **`_params_for_unit` stores only concrete slices.** A concrete vector closed over by
+  `jax.jit` still yields traced ones; storing one on the plant leaks it into another trace.
 
 ## Compiled-solve caches and structure changes
 
@@ -97,14 +97,6 @@ performance: `docs/plant_performance.md`; accuracy measurements:
   does identically before compiling (the time-unit resolution). Keys that name
   an object by `id` pass it to `put` as `keep_alive`. The continuation and
   arclength kernels close over the call's `rhs`, so they are not shared.
-- **Every solve finds the edits made since the last one**: `check_structure` (connections, temperature
-  model, `recycle_*`), `adopt_replaced_influents` and `check_settings` (units, influents), all comparing
-  `derived.snapshot`s. A new program input that is not in `params` or a key goes in one of them. Keep state
-  derived from a setting in private fields read through `derived.derived`, never set once in `__post_init__`.
-  **Read `_influents_added` only after `adopt_replaced_influents`**, which refuses a deleted entry (#1412).
-- **A solution holds a copy of its plant** (`solved_plant.solved_copy`), and a function taking `(plant,
-  solution)` starts with `plant = solved_plant(plant, solution)`. What `snapshot` sees changed in place,
-  `detach` must copy. A new mutable `Plant` attribute is copied in `_copy_plant` or stated to be shared.
 - **A key holds the value of every array a program closes over.** The
   continuation and arclength kernels bake in `scale_floor` and the known
   point's `scale`, so their keys carry those values (`atol_cache_key`); a key

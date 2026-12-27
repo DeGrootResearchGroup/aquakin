@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Hashable
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -128,6 +129,42 @@ def load_yaml(text: str) -> Any:
     {'bounds': [1e-06, 10000.0]}
     """
     return yaml.load(text, Loader=Yaml12Loader)  # a SafeLoader subclass
+
+
+class NotUTF8Error(yaml.YAMLError, ValueError):
+    """A YAML file that is not saved as UTF-8. The message names the file."""
+
+
+def read_yaml_text(path) -> str:
+    """The text of a YAML file a person may have written or edited.
+
+    aquakin 0.6.0 wrote a file in the system's own encoding, so one with an
+    accented letter that it wrote on Windows is not UTF-8.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+
+    Returns
+    -------
+    str
+
+    Raises
+    ------
+    NotUTF8Error
+        If the file is not UTF-8: the message names the file and the line, and
+        says what to do.
+    """
+    content = Path(path).read_bytes()
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        line = content.count(b"\n", 0, exc.start) + 1
+        raise NotUTF8Error(
+            f"{path} is not saved as UTF-8: line {line} holds a character in another "
+            f"encoding. Open the file in a text editor, check that line, and save it as UTF-8"
+        ) from None
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 _STR_TAG = "tag:yaml.org,2002:str"

@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import EPS_Q
+from aquakin.plant._constants import EPS_Q, check_not_negative
 from aquakin.plant.flow_setpoint import FlowParameterized
 from aquakin.plant.state_layout import CLOCK, StateEntry, StateLayout, scalar
 from aquakin.plant.streams import Stream
@@ -91,6 +91,7 @@ class HydraulicDelayUnit(DeclaredStateUnit, StateOutletsUnit, FlowParameterized)
     def __post_init__(self) -> None:
         if self.tau <= 0:
             raise ValueError(f"HydraulicDelayUnit '{self.name}': tau must be > 0; got {self.tau}")
+        check_not_negative(self.name, initial_flow=self.initial_flow)
 
     def state_layout(self) -> StateLayout:
         """The declared state layout: each species' held load (its

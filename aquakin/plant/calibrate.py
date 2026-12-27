@@ -87,6 +87,7 @@ from aquakin.integrate.seam import (
     _SweepPoint,
 )
 from aquakin.plant.dynamic_solve import check_start_finite
+from aquakin.plant.flow_setpoint import check_setting_overrides, setting_limits
 from aquakin.plant.measures import channel_name, channel_unit, measure_map, weights_at
 from aquakin.plant.switch_constants import refuse_switch_parameters
 from aquakin.plant.units import DeclaredStateUnit, stream_model
@@ -561,6 +562,66 @@ def _free_parameter_start(plant: Plant, ns, free_params, transforms, params):
     return resolved_transforms, p0_full, free_indices
 
 
+def _is_open(end) -> bool:
+    """Whether an end of a bound sets no limit (``None`` or infinite)."""
+    return end is None or np.isinf(end)
+
+
+def _check_bounds_within_limits(plant: Plant, free_params, bounds) -> None:
+    """Refuse a fit bound at which a unit cannot run, before the first solve.
+
+    The fit moves a parameter anywhere in its bounds through the flat vector,
+    which nothing checks, so each end given for a free unit setting is held to
+    the limits a value given by name meets
+    (:func:`~aquakin.plant.flow_setpoint.check_setting_overrides`).
+
+    Raises
+    ------
+    ValueError
+        Naming the parameter and the end of its bounds that is refused.
+    """
+    owners = plant._parameter_owners()
+    for name, pair in (bounds or {}).items():
+        for end in pair if name in free_params else ():
+            if _is_open(end):
+                continue
+            try:
+                check_setting_overrides(owners, {name: end})
+            except ValueError as exc:
+                raise ValueError(f"the bound {end:g} of '{name}' cannot be reached: {exc}") from exc
+
+
+def _hold_to_unit_limits(plant: Plant, ns, free_params, optimizer_bounds, p0_full) -> dict | None:
+    """Keep a fit where its units can run, and return the bounds it is given.
+
+    A bound outside a unit's limits is refused
+    (:func:`_check_bounds_within_limits`). A free setting with no bound gets its
+    unit's limits as declared bounds, as a model's parameter has its ``bounds:``
+    (:func:`~aquakin.plant.flow_setpoint.setting_limits`), and an end a bound
+    leaves open (``None`` or infinite) is the unit's limit on that side.
+    ``optimizer_bounds`` is ``(bounds, use_model_bounds)``; without the latter the
+    search stays as open as the caller left it."""
+    bounds, use_declared = optimizer_bounds
+    _check_bounds_within_limits(plant, free_params, bounds)
+    if not use_declared:
+        return bounds
+    held = dict(bounds or {})
+    for name in free_params:
+        if name in ns.parameter_bounds:
+            continue
+        limits = setting_limits(plant, name, float(p0_full[ns.param_index[name]]))
+        if limits == (None, None):
+            continue
+        if name not in held:
+            ns.parameter_bounds[name] = limits
+        elif len(held[name]) == 2:
+            held[name] = tuple(
+                limit if _is_open(end) else end
+                for end, limit in zip(held[name], limits, strict=True)
+            )
+    return held
+
+
 def _split_datasets(observations, t_obs):
     """One plant run's observations, or several sharing the parameter vector.
 
@@ -864,6 +925,8 @@ def _resolve_plant_problem(
     resolved_transforms, p0_full, free_indices = _free_parameter_start(
         plant, ns, free_params, transforms, params
     )
+
+    bounds = _hold_to_unit_limits(plant, ns, free_params, (bounds, use_model_bounds), p0_full)
 
     # --- Datasets: one plant run, or several sharing the parameter vector ---
     multi, obs_list, tobs_list = _split_datasets(observations, t_obs)

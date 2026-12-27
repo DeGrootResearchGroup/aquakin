@@ -13,6 +13,7 @@ import dataclasses
 import importlib
 import pkgutil
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 import yaml
@@ -372,3 +373,117 @@ def test_a_benchmark_loop_takes_an_aeration_filled_on_another_clock(asm1):
     filled = with_clock_defaults(aeration, "h")
     assert filled.kla_max == 15.0
     assert bounds(filled) == bounds(aeration) == (DAY_LOOP, 360.0)
+
+
+def _layered_sbr(asm1, clock, settling):
+    """An asm1 SBR on ``clock`` with ``settling``, and its hour in clock units: an
+    hour's fill, an hour's reaction, an hour's settling and an hour's decant."""
+    from aquakin.plant import Plant, SBRPhase, SBRUnit
+
+    per_day = {"d": 1.0, "h": 24.0, "s": 86400.0}[clock]  # clock units in a day
+    hour = per_day / 24.0
+    phases = [
+        SBRPhase("fill", duration=hour, feed=True, kla=100.0 / per_day),
+        SBRPhase("react", duration=hour, kla=100.0 / per_day),
+        SBRPhase("settle", duration=hour, settle=True),
+        SBRPhase("decant", duration=hour, decant=True),
+    ]
+    sbr = SBRUnit("sbr", asm1, phases=phases, full_volume=1000.0, feed_flow=7200.0 / per_day,
+                  decant_flow=7200.0 / per_day, feed="storage", storage_volume=1500.0,
+                  settling=settling,
+                  conditions={"T": 288.15})  # fmt: skip
+    plant = Plant("layered", time_unit=clock)
+    plant.add_unit(sbr)
+    feed = dict(SI=30.0, SS=70.0, XI=50.0, XS=200.0, XB_H=1500.0, SNH=30.0, SND=7.0, XND=10.0, SALK=7.0)
+    plant.add_influent("feed", asm1.influent(feed, Q=3600.0), to="sbr.feed")
+    return plant, hour
+
+
+def _decanted_tss(asm1, plant, hour):
+    """The mean TSS (g/m³) the SBR of :func:`_layered_sbr` decants."""
+    from aquakin.plant.metrics import derived_TSS
+
+    t = jnp.linspace(3.0 * hour, 4.0 * hour, 21)
+    sol = plant.solve((0.0, 4.0 * hour), t_eval=jnp.concatenate([jnp.zeros(1), t]))
+    out = sol.stream("sbr.effluent")
+    q, tss = np.asarray(out.Q)[1:], np.asarray(derived_TSS(out.C, asm1))[1:]
+    return float((q * tss).sum() / q.sum())
+
+
+def test_a_layered_settlers_default_velocity_is_on_the_plant_clock(asm1):
+    """The layered settler's default ``v_settle`` (100 m/d) is on the plant's
+    clock (#2060): an SBR decants the same solids whether its plant runs in
+    days, hours or seconds. On hours it once settled 24 times too fast. The
+    three are adaptive solves of one system on scaled time axes, so they agree
+    to a decade above the solver's tolerance."""
+    from aquakin.plant import LayeredSettling
+
+    decants = {clock: _decanted_tss(asm1, *_layered_sbr(asm1, clock, LayeredSettling(area=250.0)))
+               for clock in ("d", "h", "s")}
+    assert decants["h"] == pytest.approx(decants["d"], rel=1e-5)
+    assert decants["s"] == pytest.approx(decants["d"], rel=1e-5)
+
+
+def test_a_settler_edited_after_a_solve_is_the_one_the_plant_uses(asm1):
+    """The plant fills the settler's unset defaults in the object it was given, not
+    in a copy: an edit of that object after a solve was ignored, with no message.
+    It now gives what a plant built with the edited value does."""
+    from aquakin.plant import LayeredSettling
+
+    settler = LayeredSettling(area=250.0)
+    plant, hour = _layered_sbr(asm1, "h", settler)
+    before = _decanted_tss(asm1, plant, hour)
+    assert plant.units["sbr"].settling is settler
+    settler.v_settle = 200.0
+    edited = _decanted_tss(asm1, plant, hour)
+    built = _decanted_tss(asm1, *_layered_sbr(asm1, "h", LayeredSettling(area=250.0, v_settle=200.0)))
+    assert edited == pytest.approx(built, rel=1e-9)
+    assert abs(edited - before) > 1e-3 * before
+
+
+def test_a_settler_on_two_plants_reads_the_clock_of_the_one_solved(asm1):
+    """One settler object on a daily and an hourly plant: each solve puts its
+    defaults on that plant's clock, so both decant the same."""
+    from aquakin.plant import LayeredSettling
+
+    settler = LayeredSettling(area=250.0)
+    daily, hourly = _layered_sbr(asm1, "d", settler), _layered_sbr(asm1, "h", settler)
+    first = _decanted_tss(asm1, *daily)
+    assert _decanted_tss(asm1, *hourly) == pytest.approx(first, rel=1e-5)
+    assert _decanted_tss(asm1, *daily) == pytest.approx(first, rel=1e-9)
+
+
+#: Defaults with a time in their unit that are not on the plant's clock, each
+#: with the reason it need not be (#2060).
+PER_DAY_EXEMPT = {
+    # The BSM2 builder's settings: build_bsm2 always builds on a day clock.
+    "aquakin.plant.bsm.bsm2.ExternalCarbon.flow": "the BSM2 builder's plant runs on days",
+    "aquakin.plant.bsm.bsm2.InfluentBypass.threshold": "the BSM2 builder's plant runs on days",
+    # The whole biofilm right-hand side, diffusion included, is in the model's
+    # time and scaled to the plant's clock with the kinetics (_scale_rates).
+    "aquakin.plant.ifas.IFASUnit.diffusivity": "per the model's time, scaled with the biofilm's rates",
+}
+
+
+def test_every_default_with_a_time_in_its_unit_is_on_the_plant_clock():
+    """Each setting of a plant class whose help gives a unit with a time in it
+    (``m/d``, ``1/d``, ``d``) and whose default is a finite number is declared
+    with ``day_default``, so the plant states it on its clock, unless it is
+    listed with its reason. The layered settler's ``v_settle`` was missed
+    (#2060); a default added the same way fails here."""
+    from aquakin.plant.catalog import _docstring_parts
+    from tests.one_unit_plants import time_power
+
+    plain = set()
+    for module in pkgutil.walk_packages(aquakin.plant.__path__, "aquakin.plant."):
+        for cls in vars(importlib.import_module(module.name)).values():
+            if not (isinstance(cls, type) and dataclasses.is_dataclass(cls) and cls.__module__ == module.name):
+                continue
+            help_of = _docstring_parts(cls)[1]
+            for f in dataclasses.fields(cls):
+                default = f.default
+                if PER_DAY in f.metadata or isinstance(default, bool) or not isinstance(default, (int, float)):
+                    continue
+                if default != 0 and np.isfinite(default) and time_power(help_of.get(f.name, "")):
+                    plain.add(f"{cls.__module__}.{cls.__qualname__}.{f.name}")
+    assert plain == set(PER_DAY_EXEMPT)

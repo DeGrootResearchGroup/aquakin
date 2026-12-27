@@ -19,7 +19,7 @@ import yaml
 from aquakin.study.common import STUDY_FILE, StudyError
 from aquakin.study.running import refuse_while_running
 from aquakin.study.study import _SOURCES, _folder, check_study, load_study
-from aquakin.utils.yaml_text import load_yaml
+from aquakin.utils.yaml_text import load_yaml, read_yaml_text
 
 __all__ = ["TRASH_DIR", "delete_study", "rename_study"]
 
@@ -119,7 +119,7 @@ def _refuse_if_named(folder: Path, action: str) -> None:
         if other.parent == folder:
             continue
         try:
-            data = load_yaml(other.read_text(encoding="utf-8"))
+            data = load_yaml(read_yaml_text(other))
         except yaml.YAMLError:
             continue  # unreadable: it names nothing until it is fixed
         study = (data.get("study") if isinstance(data, dict) else None) or {}

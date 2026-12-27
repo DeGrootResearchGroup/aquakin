@@ -464,6 +464,20 @@ def test_each_steady_scenario_is_evaluated_as_an_evaluate_study_evaluates_it(ste
         assert read_table(run / "compliance.csv") == compliance
 
 
+def test_a_flow_and_a_temperature_have_no_load_to_compare():
+    """``comparison.csv`` had a column ``effluent.T.load`` (#2034)."""
+    from types import SimpleNamespace
+
+    from aquakin.study.evaluation import evaluation_figures
+
+    entry = {"mean": 2.0, "unit": "x", "load": 3.0, "load_unit": "y"}
+    flow = {"mean": 2.0, "unit": "x", "load": None, "load_unit": None}
+    effluent = {"Q": flow, "T": entry, "TN": entry}
+    data = {"effluent": effluent, "units": {}, "compliance": [], "compliant": True}
+    values, _ = evaluation_figures(SimpleNamespace(as_dict=lambda: data))
+    assert list(values) == ["effluent.Q", "effluent.T", "effluent.TN", "effluent.TN.load"]
+
+
 def test_the_comparison_gives_each_scenarios_figures_and_compliance(steady):
     """Each row holds the overridden value, the evaluation's effluent means and
     loads, the limit's value and verdict; the figures' units are recorded."""

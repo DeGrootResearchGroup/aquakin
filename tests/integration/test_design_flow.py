@@ -70,6 +70,17 @@ def test_a_feed_in_m3_per_hour_warns_once_at_the_callers_line(asm1, run):
     assert found.filename == __file__
 
 
+def test_a_compiled_plant_warns_as_the_plant_does(asm1):
+    """It is told the design flow each time it is compiled, as it is the endpoints."""
+    plant = _bsm1(asm1, BSM1_Q / 24.0)
+    compiled = plant.compile()
+    assert compiled.design_flow == BSM1_Q
+    assert len(_caught(lambda: RUNS["solve"](compiled))) == 1
+    plant.design_flow = None
+    assert plant.compile().design_flow is None
+    assert _caught(lambda: RUNS["solve"](plant.compile())) == []
+
+
 @pytest.mark.parametrize("weather", ["dry", "rain", "storm"])
 def test_the_benchmark_weather_is_silent(asm1, weather):
     """The storm peaks at over three times the design flow; its mean does not."""

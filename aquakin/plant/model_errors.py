@@ -13,6 +13,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from aquakin.core.compiler import compile_model
+from aquakin.core.model import CompiledModel
+from aquakin.plant.catalog import settler_tss
 from aquakin.schema.loader import resolve_model_data
 from aquakin.schema.model_spec import ModelSpec
 
@@ -31,22 +33,37 @@ def _field_of(loc: tuple, data: dict) -> str:
     return ".".join(parts) or "model"
 
 
+def _solid_factors(model: CompiledModel | None, solids) -> dict[str, float | None]:
+    """The TSS factor a layered settler counts each of ``solids`` with
+    (:func:`~aquakin.plant.catalog.settler_tss`), ``None`` where
+    ``model`` does not determine it."""
+    tss = settler_tss(model) if model is not None and solids else None
+    return {sp: tss["factors"][sp] if tss is not None else None for sp in solids}
+
+
 def _load_errors(
     text: str, source: str, base_dir, texts: Mapping[Path, str] | None = None
 ) -> list[dict]:
     """Load a model's text as the loader would, and compile it; the problems by
     field. ``texts`` as :func:`~aquakin.schema.loader.resolve_model_data` takes it."""
+    return _compiled_text(text, source, base_dir, texts)[1]
+
+
+def _compiled_text(
+    text: str, source: str, base_dir, texts: Mapping[Path, str] | None = None
+) -> tuple[CompiledModel | None, list[dict]]:
+    """``(model, problems)`` of a model's text (see :func:`_load_errors`): the
+    model is ``None`` when there are any."""
     data = resolve_model_data(text, source, base_dir, texts=texts)
     try:
         spec = ModelSpec.model_validate(data)
     except ValidationError as exc:
-        return [
+        return None, [
             _error(_field_of(tuple(e["loc"]), data), e["msg"].removeprefix("Value error, "))
             for e in exc.errors()
         ]
     try:
-        compile_model(spec)
+        return compile_model(spec), []
     except (ValueError, KeyError) as exc:  # what the model says about itself, not a field
         # A KeyError (a name the model does not define) quotes its message.
-        return [_error("model", str(exc.args[0]) if exc.args else str(exc))]
-    return []
+        return None, [_error("model", str(exc.args[0]) if exc.args else str(exc))]

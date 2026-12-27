@@ -35,12 +35,6 @@ from aquakin.plant.results import (
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
 
-# Reserved key under which :meth:`Plant._split_state` exposes the appended
-# temperature-state block in the per-unit state map (not a real unit, so it is
-# never iterated as one -- ``_unit_order`` does not contain it).
-_TEMPERATURE_KEY = "__temperature__"
-
-
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
 #: :meth:`Plant._warn_if_norm_test_overstates`). Calibrated on BSM1, whose

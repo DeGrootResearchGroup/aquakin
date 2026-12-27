@@ -45,6 +45,7 @@ from typing import ClassVar
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.time_expr import (
     compile_time_expression,
@@ -53,6 +54,7 @@ from aquakin.core.time_expr import (
 )
 from aquakin.core.tracing import is_traced
 from aquakin.plant.clock_defaults import day_value, is_day_default
+from aquakin.plant.derived import check_constructible
 from aquakin.plant.influent import TEMPERATURE_OFFSET, InfluentExpression
 from aquakin.plant.streams import Stream, make_scalars
 from aquakin.plant.units import unit_model
@@ -210,8 +212,9 @@ class ExpressionSetpoint:
 
     @property
     def switch_constants(self) -> frozenset[str]:
-        """The named constants a ``step`` call of the expression reads."""
-        return self._fn.step_constants
+        """The named constants that set when the expression switches or jumps
+        (:attr:`~aquakin.core.time_expr.TimeExpression.switch_constants`)."""
+        return self._fn.switch_constants
 
     def initial(self) -> float:
         """The setpoint's value at ``t = 0``, clipped into its range."""
@@ -432,8 +435,10 @@ class FlowParameterized:
         """Refuse parameter values the unit cannot run at.
 
         :meth:`Plant.parameter_values` calls it with the overrides that name
-        this unit's parameters (``<setting> -> value``). The base accepts any
-        value; a unit whose settings constrain each other overrides it.
+        this unit's parameters (``<setting> -> value``). The base refuses what
+        the unit's constructor would refuse of the settings the parameters stand
+        for (:meth:`settings_at`, :func:`~aquakin.plant.derived.check_constructible`). A
+        unit whose parameters constrain each other overrides it.
 
         Parameters
         ----------
@@ -445,6 +450,29 @@ class FlowParameterized:
         ValueError
             When a value is outside what the unit can run at.
         """
+        check_constructible(self, lambda: self.settings_at(values))
+
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The constructor arguments that differ from the unit's own when its
+        parameters take ``values``.
+
+        A parameter usually has the name of the field it stands for. A unit whose
+        parameter sits inside a setting (a tank's ``kla``, in its ``aeration``)
+        extends this with the setting rebuilt around it. One that is neither (a
+        settling coefficient) is left out, and so not checked.
+
+        Parameters
+        ----------
+        values : Mapping[str, float]
+            Parameter values, by their local name.
+
+        Returns
+        -------
+        dict[str, object]
+            Field name to value.
+        """
+        fields = {f.name for f in dataclasses.fields(self) if f.init}  # type: ignore[arg-type]  # only a dataclass is checked (check_constructible)
+        return {k: v for k, v in values.items() if k in fields}
 
     def setpoint_switch_times(self, params_unit) -> jnp.ndarray:
         """The times at which the unit's setpoints written as expressions
@@ -579,6 +607,102 @@ def check_setting_overrides(owners: dict, overrides: dict[str, float]) -> None:
             by_owner.setdefault(owner, {})[setting] = float(value)
     for owner, values in by_owner.items():
         owners[owner].check_setting_values(values)
+
+
+#: Where a unit's limits usually lie, tried before searching for one.
+_ROUND_LIMITS = (0.0, 1.0, 100.0)
+
+
+def setting_limits(plant, name: str, value: float) -> tuple[float | None, float | None]:
+    """The interval round ``value`` in which a unit accepts its parameter ``name``.
+
+    A unit states its limits only as what its constructor refuses, so they are
+    found by asking it (:func:`check_setting_overrides`): nothing repeats them.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant.
+    name : str
+        A parameter, ``"<unit>.<setting>"``. A model's has no limit here.
+    value : float
+        A value the unit accepts.
+
+    Returns
+    -------
+    tuple of (float or None, float or None)
+        The least and greatest value accepted, ``None`` where there is no limit.
+        A limit that is itself refused (a volume must be above 0) is given as the
+        nearest value accepted, to a millionth of the distance from ``value``.
+    """
+    owners = plant._parameter_owners()
+
+    def accepted(v: float) -> bool:
+        try:
+            check_setting_overrides(owners, {name: v})
+        except ValueError:
+            return False
+        return True
+
+    def limit(side: float) -> float | None:
+        if accepted(side * 1e30):
+            return None
+        for end in _ROUND_LIMITS:
+            if side * (end - value) >= 0 and accepted(end) and not accepted(end + side * 1e-9):
+                return end
+        inside, outside = value, side * 1e30
+        while abs(outside - inside) > 1e-6 * max(abs(value), 1e-30) and inside != outside:
+            middle = 0.5 * (inside + outside)
+            inside, outside = (middle, outside) if accepted(middle) else (inside, middle)
+        return inside
+
+    return limit(-1.0), limit(1.0)
+
+
+def checked_settings(plant, vector: jnp.ndarray) -> jnp.ndarray:
+    """``vector``, refused if it sets a unit to what its constructor refuses.
+
+    The check a value given by name meets (:func:`check_setting_overrides`), for
+    a vector filled in by index. Only entries off the units' own values are
+    checked, and the last vector accepted is not checked again. Traced
+    parameters (a gradient, a jitted sweep) hold no numbers to check, and pass.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, its parameter layout built.
+    vector : jnp.ndarray
+        The plant's full parameter vector.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``vector``, unchanged.
+
+    Raises
+    ------
+    ValueError
+        When a unit refuses its values.
+    """
+    if is_traced(vector):
+        return vector
+    layout, cache = plant._parameter_layout, plant._solve_cache
+    given = np.asarray(vector)
+    settings = given[layout.kinetic_size :].tobytes()
+    if cache.accepted_parameters == settings:
+        return vector
+    for name, (start, _) in layout.unit_flow_blocks.items():
+        unit = plant.units.get(name)
+        if unit is None:  # an influent's block: only units have limits
+            continue
+        own = zip(unit.flow_param_local_names(), unit.flow_param_defaults(), strict=True)
+        changed = {
+            n: float(given[start + i]) for i, (n, d) in enumerate(own) if given[start + i] != d
+        }
+        if changed:
+            unit.check_setting_values(changed)
+    cache.accepted_parameters = settings
+    return vector
 
 
 def influent_constants(series) -> dict[str, float]:

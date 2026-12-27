@@ -22,9 +22,10 @@ with a level-gated automatic bypass that protects the tank's volume limits:
 - empty (``V`` at ``empty_frac*Vmax``): release no more than arrives
   (``Q_out -> min(Q_out, Q_in)``), so the tank cannot drain below its lower
   limit. The release ramps to that limit over a band of :data:`STORAGE_BAND`
-  of ``Vmax`` below the empty level (:func:`limited_release`), so the
-  right-hand side stays continuous and a tank released faster than it is fed
-  holds its level there rather than switching its pump on and off.
+  of ``Vmax`` below the empty level (:func:`limited_release`), and never below
+  one band above the tank's bottom, so the right-hand side stays continuous and
+  a tank released faster than it is fed holds its level there rather than
+  switching its pump on and off.
 
 The two outlets (``out`` -- the released stream at tank concentration, and
 ``bypass`` -- the diverted inflow at inlet concentration) are recombined
@@ -40,7 +41,7 @@ from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_fraction, check_not_negative, check_positive
 from aquakin.plant.sized import SizedUnit
 from aquakin.plant.state_layout import StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream
@@ -138,7 +139,9 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
     full_fraction, empty_fraction : float, optional
         Upper / lower safety levels as fractions of ``volume`` (defaults 0.9 /
         0.1) at which the bypass engages / the release falls to the inflow (over
-        the :data:`STORAGE_BAND` below the lower level).
+        the :data:`STORAGE_BAND` below the lower level). A lower level under two
+        bands (2 % of ``volume``) acts as one of two: the tank keeps at least one
+        band of liquid, so it never runs dry.
     initial_concentrations : jnp.ndarray, optional
         Initial tank concentrations, shape ``(n_species,)``. Defaults to the
         model's default concentrations.
@@ -167,6 +170,18 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
 
     def __post_init__(self) -> None:
         check_positive(self.name, "volume", self.volume)
+        check_not_negative(
+            self.name,
+            output_flow=self.output_flow,
+            output_flow_max=self.output_flow_max,
+            level_setpoint=self.level_setpoint,
+        )
+        check_fraction(
+            self.name,
+            initial_fraction=self.initial_fraction,
+            empty_fraction=self.empty_fraction,
+            full_fraction=self.full_fraction,
+        )
 
     def _setpoint_values(self) -> dict[str, float | str]:
         """The release settings of the tank's mode: ``output_flow`` for a fixed
@@ -222,7 +237,9 @@ class StorageTank(DeclaredStateUnit, SizedUnit):
         full = self.full_fraction * Vmax <= V
         filling_full = full & (Q_in > Q_req)
         band = STORAGE_BAND * Vmax
-        Q_release = limited_release(V, self.empty_fraction * Vmax - band, band, Q_req, Q_in)
+        # The ramp spans the band below empty, and stays above the tank's bottom.
+        cut_out = jnp.maximum(self.empty_fraction * Vmax - band, band)
+        Q_release = limited_release(V, cut_out, band, Q_req, Q_in)
         Q_bypass = jnp.where(filling_full, Q_in, 0.0)
         Q_out = jnp.where(filling_full, 0.0, Q_release)
         Q_in_stored = jnp.where(filling_full, 0.0, Q_in)

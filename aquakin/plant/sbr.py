@@ -45,8 +45,8 @@ the solids the decant retains build up cycle after cycle.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 import jax
@@ -56,7 +56,7 @@ import numpy as np
 from aquakin.core.phases import particulate_species
 from aquakin.core.temperature import T_REF_20C
 from aquakin.integrate.events import Event
-from aquakin.plant._constants import check_positive
+from aquakin.plant._constants import check_not_negative, check_positive
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.coupling import CouplingAware
 from aquakin.plant.cstr import Aeration, AerationUnit, check_transfer_corrections
@@ -414,6 +414,12 @@ class SBRUnit(
         if not self.phases:
             raise ValueError(f"SBRUnit '{self.name}' needs at least one phase.")
         self._check_waste()
+        check_not_negative(
+            f"SBRUnit '{self.name}'",
+            decant_flow=self.decant_flow,
+            do_sat=self.do_sat,
+            **{f"{p.name}.kla": p.kla for p in self.phases},
+        )
         if any(p.duration <= 0 for p in self.phases):
             raise ValueError(f"SBRUnit '{self.name}' phase durations must be > 0.")
         if not (0.0 < self.initial_fraction <= 1.0):
@@ -468,8 +474,7 @@ class SBRUnit(
 
         # Bind the settling model's particulate mask; unnamed, the particulates
         # are the model's (as the MBR's are).
-        settling = self.particulate_species or particulate_species(self.model)
-        self.settling.bind(self.model, list(settling))
+        self.settling.bind(self.model, list(self.separated_solids()[1]))
         return _PhaseSchedule(
             period=period,
             interior_breaks=interior_breaks,
@@ -651,6 +656,19 @@ class SBRUnit(
         c = self._corrections
         return {**values, **klas, "alpha": c.alpha, "beta": c.beta}
 
+    def settings_at(self, values: Mapping[str, float]) -> dict[str, object]:
+        """The phases' kLa put in ``phases``, and ``alpha`` and ``beta`` in the
+        ``aeration`` corrections, with the unit's own settings."""
+        out = super().settings_at(values)
+        if any(f"{p.name}.kla" in values for p in self.phases):
+            out["phases"] = [
+                replace(p, kla=values.get(f"{p.name}.kla", p.kla)) for p in self.phases
+            ]
+        corrections = {k: values[k] for k in ("alpha", "beta") if k in values}
+        if corrections:
+            out["aeration"] = replace(self._corrections, **corrections)
+        return out
+
     @property
     def cycle_period(self) -> float:
         """The length of one cycle, the phases' durations summed (plant clock)."""
@@ -699,6 +717,11 @@ class SBRUnit(
             volumes["storage"] = self._split_storage(state)[1]
         return volumes
 
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle: those named, else every one of the
+        model's (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "particulate_species", self.particulate_species or particulate_species(self.model)
+
     @property
     def input_ports(self) -> list[str]:
         return [self.input_port]
@@ -742,6 +765,11 @@ class SBRUnit(
         """``(C, V)`` of the holding volume: the state's tail (``feed="storage"``)."""
         n = self.model.n_species
         return state[-(n + 1) : -1], state[-1]
+
+    def missing_state(self, entries) -> dict[str, float]:
+        """The settling states a saved state leaves out
+        (:meth:`~aquakin.plant.settling.SettlingModel.missing_state`)."""
+        return self.settling.missing_state(entries)
 
     def storage_flows(self, t, state: jnp.ndarray, inflow, params=None) -> dict:
         """The holding volume's flows at ``t`` (``feed="storage"``).

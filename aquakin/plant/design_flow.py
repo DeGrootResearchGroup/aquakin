@@ -46,8 +46,6 @@ def _mean_flow(influent, t0: float, t1: float) -> float | None:
             Q = influent.flow_at(t)
         if is_traced(t) or is_traced(Q):
             return None
-        if t[-1] == t[0]:  # a record at one instant is held at its last sample
-            return float(Q[-1])
         return float(time_average(Q, t))
 
 
