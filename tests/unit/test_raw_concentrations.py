@@ -38,6 +38,7 @@ RECORDED = {
     "aquakin/plant/plant.py": 2,
     "aquakin/plant/recycle.py": 5,
     "aquakin/plant/saved/writer.py": 2,
+    "aquakin/plant/solids_check.py": 1,
     "aquakin/plant/spec.py": 2,
     "aquakin/plant/streams.py": 4,
     "aquakin/study/query.py": 1,

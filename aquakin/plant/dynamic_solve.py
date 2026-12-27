@@ -67,6 +67,7 @@ from aquakin.integrate.events import (
 )
 from aquakin.integrate.quadrature import Quadrature, split_quadrature
 from aquakin.integrate.seam import _check_finite_entries, _coerce_atol, _run_diffeqsolve
+from aquakin.plant.biogas import per_day_factor
 from aquakin.plant.boundary_flux import BoundaryFlux, FluxLayout, flux_integrand, flux_layout
 from aquakin.plant.collapse import collapse_diagnoser
 from aquakin.plant.flow_setpoint import influent_constant_values, influent_with_parameters
@@ -1550,7 +1551,7 @@ def _build_jitted_forward_fast(self, root_finder, *, rtol, atol, max_steps):
             t_eval,
             rtol=rtol,
             atol=atol,
-            control=StepControl(max_steps=max_steps),
+            control=StepControl(max_steps=max_steps, day=per_day_factor(self)),
         )
         return t_eval, ys, result
 

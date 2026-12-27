@@ -18,6 +18,7 @@ aquakin/
 │   │   │   └── text.py              #   summarize: what a chart shows, in words
 │   │   ├── nodes.py                 # ASTNode base class + all node types
 │   │   ├── parser.py                # recursive descent parser -> AST
+│   │   ├── jumps.py                 # whether an expression jumps where a floor() or mod() does
 │   │   ├── vector_kernel.py         # vectorized rate kernel: intern subexprs +
 │   │   │                            #   batch each primitive (bit-identical to the
 │   │   │                            #   scalar stack, smaller jaxpr -> faster compile)
@@ -290,6 +291,8 @@ aquakin/
 │   │   │                            #   Plant.run_to_steady_state
 │   │   ├── state_checks.py          # check_returned_state: the one check of a returned
 │   │   │                            #   steady state (store limits, digester producers, minerals)
+│   │   ├── solids_check.py          # suspended solids missing from a plant's TSS: a feed or reagent
+│   │   │                            #   without its solids state, a particulate no TSS counts
 │   │   ├── sensitivity.py           # Plant steady / dynamic sensitivity + DGSM
 │   │   ├── sensitivity_settings.py  # PlantSensitivitySettings: solve_sensitivity's
 │   │   │                            #   tolerances, step settings and corrector

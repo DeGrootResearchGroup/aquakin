@@ -129,6 +129,26 @@ def test_closed_loop_aeration_requires_signal(asm1):
     assert u.required_signals == ("_aer_r_kla",)
 
 
+def test_a_controlled_tank_solves_in_a_coloured_plant(asm1):
+    """From 50 states a plant colours its Jacobian from each unit's own pattern.
+    A tank under oxygen control gives the pattern it has at a fixed kLa, since the
+    transfer is diagonal in the species at any kLa, and the plant solves as it
+    does with the dense Jacobian."""
+    fixed = _ifas(asm1, n_layers=3, aeration=Aeration(kla=200.0)).coupling_pattern()
+    tank = _ifas(asm1, n_layers=3, aeration=Aeration(do_setpoint=2.0))
+    pattern = tank.coupling_pattern()
+    np.testing.assert_array_equal(pattern.self_pattern, fixed.self_pattern)
+    np.testing.assert_array_equal(pattern.inlet_pattern, fixed.inlet_pattern)
+
+    plant = _plant(tank, asm1)
+    assert plant.initial_state().size >= plant._COLORED_MIN_STATES
+    coloured, dense = (
+        plant.solve((0.0, 0.5), integrator=aquakin.IntegratorConfig(colored_jacobian=c)).state[-1]
+        for c in ("auto", False)
+    )
+    np.testing.assert_allclose(coloured, dense, rtol=1e-3, atol=1e-3)
+
+
 # --- the headline integration check (slow: real plant solves) ---------------
 
 

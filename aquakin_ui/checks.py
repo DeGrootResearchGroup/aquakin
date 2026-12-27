@@ -36,6 +36,14 @@ def model_info(self: Editor, name: str) -> dict | None:
     return self._model_info[key]
 
 
+def forget_checks(self: Editor) -> None:
+    """Forget what the worker said of the models, the units and the plant, for a
+    model file that may have changed: each answer is kept by the file's name."""
+    self._model_info.clear()
+    self._unit_checks.clear()
+    self._plant_check = (None, None)
+
+
 def _unit_check(self: Editor, uid: str):
     """``(key, request)`` for checking unit ``uid``, read from the document now;
     ``request`` is ``None`` when the latest check of the same input stands."""
@@ -120,11 +128,13 @@ def unit_status(self: Editor, uid: str) -> tuple[str, str | None]:
     """aquakin's verdict on unit ``uid`` as the unit form shows it:
     ``("checking", None)`` until a check of its current settings has finished
     (an earlier check's error is about settings the form no longer holds),
-    then ``("error", message)`` or ``("ok", None)``."""
+    then ``("error", message)`` or ``("ok", None)``. A setting the plant is
+    refused without is an error although the unit builds with a value for it."""
     _, pending = self._unit_check(uid)
     if pending is not None:
         return "checking", None
-    error = self._unit_checks[uid][1]
+    u = self.doc.units[uid]
+    error = self._unit_checks[uid][1] or self.catalog.not_given(u.kind, u.settings)
     return ("error", error) if error else ("ok", None)
 
 

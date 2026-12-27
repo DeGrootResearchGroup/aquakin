@@ -756,12 +756,15 @@ class IFASUnit(
         base_C = jnp.asarray(np.maximum(np.abs(np.asarray(net.default_concentrations())), 1e-3))
         Q = jnp.asarray(self.volume)  # representative positive inflow
         inputs = {nm: Stream(Q=Q, C=base_C, model=net) for nm in self.input_port_names}
+        # A controller's kLa scales a transfer that is diagonal in the species, so
+        # the pattern is the same at any signal.
+        signals = dict.fromkeys(self.required_signals, jnp.asarray(1.0))
 
         # AD over diverse states: the (linear) diffusion + convection + aeration
         # couplings are captured exactly; the reaction kinetics are unioned from the
         # AST below (saturated Monod is invisible to AD).
         def jac_under(law):
-            rhs = lambda x: self._rhs_under(law, jnp.asarray(0.0), x, inputs, params)
+            rhs = lambda x: self._rhs_under(law, jnp.asarray(0.0), x, inputs, params, signals)
             return lambda s: jax.jacfwd(rhs)(s)
 
         self_pat = ad_union(jac_under(self.detachment_law), state0)
