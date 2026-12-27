@@ -534,8 +534,8 @@ when iterating in a notebook.
 
 A stiff solve can step a nearly depleted species slightly below zero, where a
 Monod or ratio term gives a large, wrong rate and the solve can blow up. Two
-opt-in keys guard against it. Both leave the solution unchanged wherever every
-concentration is non-negative.
+opt-in keys guard against it. Where every concentration is non-negative the first
+changes nothing; the second changes rates only below its threshold.
 
 - `clip_negative_states: true` evaluates the rates (and a state-derived pH)
   with negative concentrations treated as zero. Transport and the reported

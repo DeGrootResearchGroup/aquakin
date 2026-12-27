@@ -454,8 +454,8 @@ Some fits cannot be compared this way:
 - `"mse"` and `"wmse"` are not likelihoods, so the criteria refuse them. Refit
   with `loss="nll"` and `sigma="estimate"`, which is the least-squares form of
   the criteria with one noise level estimated per output.
-- A prior (a model-declared one, applied by default, an explicit `PriorConfig(extra=)`,
-  or `FreeICConfig(prior_log_std=)`) moves the fit off the maximum-likelihood
+- A prior (the model's declared ones with `priors=PriorConfig()`, your own with
+  `PriorConfig(extra=)`, or `FreeICConfig(prior_log_std=)`) moves the fit off the maximum-likelihood
   point, so the criteria warn. Refit with `priors=None` to
   compare structures.
 - `aicc` needs more observations than estimated quantities plus one.
