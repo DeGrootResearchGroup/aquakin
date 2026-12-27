@@ -62,6 +62,7 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
 from aquakin.plant.readings import reading_weights
 from aquakin.plant.saved.common import in_window
@@ -118,6 +119,7 @@ FIGURE_UNITS = {
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
+    "oxygen": {"transferred": "kg_O2/d"},
     "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
@@ -354,6 +356,12 @@ class PlantEvaluation:
         ``aeration``, ``pumping``, ``mixing``, ``total`` (the electricity,
         kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
         ``aeration_system``, ``air_flow`` (m³/d).
+    oxygen : dict
+        ``transferred``: the oxygen aeration transfers into the plant's tanks
+        (kg O₂/d), and ``by_tank``, the same for each aerated tank
+        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Zero
+        for a plant that aerates no tank; a note names an aerated tank that is
+        left out, and the dict is empty when they all are.
     sludge : dict
         ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
         plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
@@ -381,6 +389,7 @@ class PlantEvaluation:
     time_unit: str | None
     effluent: dict = field(default_factory=dict)
     energy: dict = field(default_factory=dict)
+    oxygen: dict = field(default_factory=dict)
     sludge: dict = field(default_factory=dict)
     digester: dict = field(default_factory=dict)
     dosing: dict = field(default_factory=dict)
@@ -543,6 +552,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     else:
         # The digester and dosing figures are per day too, so they go with it.
         ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+    ev.oxygen = _oxygen(run)
     ev.sludge = _sludge(run)
     return _indices_and_money(run, settings)
 
@@ -978,6 +988,16 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     if air_flow is not None:
         out["air_flow"] = air_flow
     return out
+
+
+def _oxygen(run: _SolvedRun) -> dict:
+    """The oxygen transferred (kg O₂/d), in all and into each aerated tank."""
+    rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
+    run.ev.notes.extend(notes)
+    by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
+    if notes and not by_tank:  # every aerated tank was left out, so the total is not known
+        return {}
+    return {"transferred": sum(by_tank.values(), 0.0), "by_tank": by_tank}
 
 
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
