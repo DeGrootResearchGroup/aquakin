@@ -233,3 +233,27 @@ def test_a_limit_found_alone_holds_with_the_other_settings_at_theirs(case_id, bu
                   for s in settings_of}
         for side in (0, 1):
             unit.check_setting_values({s: pair[side] for s, pair in limits.items() if pair[side] is not None})
+
+
+@pytest.mark.parametrize(("case_id", "name", "at", "round_off"), [
+    ("aerated_tank", "tank.kla", 0.0, -1e-17),
+    ("ideal_clarifier", "clar.capture_efficiency", 1.0, 1e-12),
+    ("ideal_clarifier", "clar.capture_efficiency", 0.0, 0.3 - 0.1 - 0.2),
+    ("ratio_splitter", "split.a", 1.0, 1e-12),
+])
+def test_round_off_at_a_limit_is_the_limit(simple_model, case_id, name, at, round_off):
+    """An optimizer or a sum of fractions ends there. By name and in a vector it is
+    taken, and solved as at the limit; a millionth past it is refused."""
+    plant = CASES[case_id].build(simple_model)
+    i = plant.parameter_index(name)
+    ends = []
+    for value in (at, at + round_off):
+        params = plant.parameter_values({name: value})
+        assert float(params[i]) == value
+        ends.append(np.asarray(plant.solve((0.0, 0.1), params=params).state[-1]))
+    np.testing.assert_allclose(ends[1], ends[0], rtol=1e-9, atol=1e-12)
+    past = at + (1e-6 if round_off > 0 else -1e-6)
+    with pytest.raises(ValueError):
+        plant.parameter_values({name: past})
+    with pytest.raises(ValueError):
+        plant.solve((0.0, 0.1), params=plant.default_parameters().at[i].set(past))

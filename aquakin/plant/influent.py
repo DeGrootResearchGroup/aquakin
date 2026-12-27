@@ -160,7 +160,8 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "
             f"{i} (t={np.asarray(t, dtype=float)[i]:.6g}) is {values[i, j]:g}. A stream of an "
-            f"earlier solve can dip below zero: clip it (jnp.maximum(C, 0.0)) if that is right."
+            f"earlier solve can be below zero, where its model takes a nutrient up without a limit "
+            f"by it (asm1's ammonia): if this is one, clip it first (jnp.maximum(C, 0.0))."
         )
 
 
