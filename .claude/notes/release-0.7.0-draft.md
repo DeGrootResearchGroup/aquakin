@@ -571,8 +571,9 @@ first:
   otherwise absent (-129.9 where 403.43 is right). A start far below the tolerance
   can give a wrong gradient too. The solution itself is right. Tightening `rtol` does
   not cure the zero start. Workaround: a small start that is not far below the
-  tolerance (0.001 g/m3 was right), or a limit on the step (`dtmax`). Session SS is
-  looking for a small cure; whether 0.6.0 does it is not checked.
+  tolerance (0.001 g/m3 was right), or a limit on the step (`dtmax`). 0.6.0 does it
+  too (run: 132.37 at 0 and at 1e-12, where 403.43 is right; `main` is right at
+  1e-12). A small cure is being looked for.
 - #2095: the sludge production of BSM1 and BSM2 leaves out the change in the solids
   held in the plant, so the OCI is 5.6% off in rain. The owner decides.
 - A solve steps over short pulses written with `mod()`, such as
