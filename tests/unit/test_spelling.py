@@ -226,7 +226,6 @@ RECORDED = {
     "aquakin/plant/translators.py": 2,
     "aquakin/plant/units.py": 1,
     "aquakin/schema/model_spec.py": 1,
-    "aquakin/utils/latex.py": 1,
     "aquakin/utils/rtd.py": 4,
     "aquakin/utils/units.py": 1,
     "aquakin_ui/document.py": 2,
