@@ -1263,6 +1263,83 @@ def test_one_click_moves_every_unit_on_another_model_to_the_forms(tmp_path):
         ed.worker.stop()
 
 
+def test_a_clarifier_settles_the_organism_its_new_model_adds(tmp_path):
+    """Moved by the form's own model choice, or brought along with the units
+    wired to it; either is one edit Undo reverses."""
+    units = {
+        "tank": {"kind": "cstr", "model": "asm3_2step", "volume": 1000.0,
+                 "conditions": {"T": 293.15}},
+        "settler": {"kind": "ideal_clarifier", "model": "asm3_2step", "underflow_Q": 100.0,
+                    "particulate_species": ["XS", "XH", "XAOB", "XNOB"]},
+    }  # fmt: skip
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm3_2step": {"source": "shipped"}}, "units": units,
+            "connections": ["tank.out -> settler.inlet"]}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-solids-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    before, after = ["XS", "XH", "XAOB", "XNOB"], {"XS", "XH", "XAOB", "XNOB", "XAMX"}
+
+    def solids():
+        return ed.doc.units["settler"].settings["particulate_species"]
+
+    def choose(unit):
+        ed.on_select({"nodes": [unit], "edges": []})
+        rows = ed.state.sel_rows
+        i = next(i for i, r in enumerate(rows) if r["key"] == "model")
+        ed.reshape_form(rows, i, "asm3_2step_anammox")
+
+    try:
+        choose("settler")
+        assert set(solids()) == after  # XI, XSTO and XSS, not settled before, stay out
+        shown = next(r for r in ed.state.sel_rows if r["key"] == "particulate_species")
+        assert set(shown["value"]) == after
+        ed.undo()
+        assert solids() == before and ed.doc.units["settler"].settings["model"] == "asm3_2step"
+
+        choose("tank")
+        ed.use_model("asm3_2step", "asm3_2step_anammox")
+        assert set(solids()) == after
+        ed.undo()
+        assert solids() == before
+    finally:
+        ed.worker.stop()
+
+
+def test_a_clarifier_counts_its_models_solids_once(tmp_path):
+    """Placed on ASM2d, or moved there from ASM1, it takes ASM2d's own TSS factors,
+    the solids state at 0."""
+    spec = {"format": 2, "name": "p", "options": {"time_unit": "d"},
+            "models": {"asm2d": {"source": "shipped"}},
+            "units": {"tank": {"kind": "cstr", "model": "asm2d", "volume": 1000.0,
+                               "conditions": {"T": 293.15}}}}
+    path = tmp_path / "flowsheet.yaml"
+    path.write_text(yaml.safe_dump(spec))
+    server = get_server(name="aquakin-ui-factors-test", client_type="vue3")
+    ed = Editor(server, worker=InProcessWorker(), path=path)
+    expected = {"XI": 0.75, "XS": 0.75, "XH": 0.9, "XPAO": 0.9, "XPP": 3.23, "XPHA": 0.6,
+                "XAUT": 0.9, "XTSS": 0.0, "XMeOH": 1.0, "XMeP": 1.0}  # fmt: skip
+
+    def given(unit):
+        settings = ed.doc.units[unit].settings
+        return settings.get("tss_factors"), settings.get("tss_factors_per_model_unit")
+
+    try:
+        ed.on_dropped({"kind": "clarifier", "position": {"x": 0, "y": 0}})
+        placed = ed.state.selected
+        assert given(placed) == (expected, True)
+        ed.use_model("asm2d", "asm1")
+        assert given(placed) == (
+            {"XI": 0.75, "XS": 0.75, "XB_H": 0.75, "XB_A": 0.75, "XP": 0.75, "XND": 0.0}, False)
+        ed.doc.apply(placed, {"model": "asm1"}, None)  # as placed on ASM1
+        ed.use_model("asm1", "asm2d")
+        assert given(placed) == (expected, True)
+    finally:
+        ed.worker.stop()
+
+
+
 def test_naming_a_stream_in_the_form_is_an_edit_studies_see(tmp_path):
     """Apply gives the tank's outlet the name, which the spec and the study
     dialog's choices then carry; a name already taken is refused at its field;
