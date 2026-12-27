@@ -10,6 +10,7 @@ the plant as ``self`` and are bound onto it as methods.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Mapping
 from dataclasses import replace
 
 import jax.numpy as jnp
@@ -519,6 +520,7 @@ def _collect_inputs(
                     f"available for {conn.to_unit}.{conn.to_port}. "
                     f"Recycle edges must be seeded with initial_value."
                 )
+        C = src.C
         digester_pH = None
         if states is not None:
             if (
@@ -535,10 +537,10 @@ def _collect_inputs(
                 # ADM->ASM: the digester is the source, or a unit its effluent passes.
                 digester_pH = self._unit_operating_pH(conn.from_unit, states, params_full)
                 if digester_pH is None:
-                    digester_pH = _stream_pH(self, src, params_full)
+                    digester_pH = _stream_pH(self, src.model, C, src.scalars, params_full)
         C = apply_translator(
             conn.translator,
-            src.C,
+            C,
             digester_pH,
             params_full,
             self._parameter_layout.model_param_blocks,
@@ -561,8 +563,8 @@ def _unit_operating_pH(self, unit_name, states, params_full):
     return unit.operating_pH(states[unit_name], self._params_for_unit(unit_name, params_full))
 
 
-def _stream_pH(self, stream: Stream, params_full):
-    """The pH of ``stream``, from its own model's charge balance.
+def _stream_pH(self, model, C, scalars: Mapping, params_full):
+    """The pH of a stream, from its own model's charge balance.
 
     At the stream's temperature, or the model's default where it carries none.
 
@@ -570,8 +572,12 @@ def _stream_pH(self, stream: Stream, params_full):
     ----------
     self : Plant
         The plant, whose parameters the balance reads.
-    stream : Stream
-        The stream, in its source unit's model.
+    model : CompiledModel
+        The stream's model.
+    C : jnp.ndarray
+        Its concentrations, in that model's units.
+    scalars : Mapping
+        Its temperature, where it carries one, as ``"T"``.
     params_full : jnp.ndarray
         The run's parameter vector.
 
@@ -580,13 +586,12 @@ def _stream_pH(self, stream: Stream, params_full):
     jnp.ndarray or None
         ``None`` when the model computes no pH.
     """
-    model = stream.model
     derive = model.derived_condition_fn
     if derive is None or "pH" not in model.derived_fields:
         return None
     conditions = dict(model.default_conditions().fields)
-    if "T" in conditions and "T" in stream.scalars:
-        T = from_kelvin(stream.scalars["T"], model_temperature_scale(model))
+    if "T" in conditions and "T" in scalars:
+        T = from_kelvin(scalars["T"], model_temperature_scale(model))
         conditions["T"] = jnp.reshape(T, (1,))
     start, size = self._parameter_layout.model_param_blocks[model.name]
-    return derive(stream.C, params_full[start : start + size], conditions, 0)["pH"]
+    return derive(C, params_full[start : start + size], conditions, 0)["pH"]
