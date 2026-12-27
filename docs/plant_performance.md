@@ -276,8 +276,8 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   dilution diagonal; the `TakacsClarifier` derives both by AD over diverse solids
   profiles (`ad_union` — the settling law is a smooth nonlinearity whose branches
   a sample exercises, unlike Monod saturation); cross-model translators emit
-  their own `coupling_pattern()` (`translator_coupling_pattern`, AD over the
-  interface branches); stateless units are empty (the `StatelessUnit` default).
+  their own `coupling_pattern()` (`translator_coupling_pattern`, traced from
+  the code, every branch taken); stateless units are empty (the `StatelessUnit` default).
   `ColoredJacobianManager._structural_plant_pattern` (the plant's `plant._colored`
   collaborator, `aquakin/plant/colored.py`) assembles these — `self` blocks on the
   diagonal, each `inlet` block composed with the feeding stream's translator
@@ -375,6 +375,18 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   *slower* — its build overhead exceeds the saving at `n_colors=14` vs 65). With
   the builds no longer dominant, the colored win is marginal on BSM2 and negative
   on BSM1 — which is exactly what the `"auto"` decision (below) picks.**
+- **Every coloured backward step is checked (#2108), at no cost.** The parameters'
+  share of a stage already takes a reverse product with the stage's cotangent; the
+  state's share of the same product is compared with what the coloured matrix gives,
+  each state against its own terms, less what round-off can reach. The products are
+  taken over all stages at once, so the program holds the right-hand side twice (once
+  for the redo) where it held it once per stage. Peak memory and time of a repeated
+  gradient on one core, before → after: BSM1 (half a day) 2.90 → 2.80 GB, 1.99 →
+  1.95 s; BSM2 (0.3 days) 5.49 → 5.48 GB, 2.60 → 2.39 s; A2O (0.3 days) 4.46 →
+  4.31 GB, 3.44 → 3.52 s, and at order 5 5.68 → 4.87 GB. The first call takes 94 s
+  for 102 on BSM1, 382 s for 364 on BSM2 and 153 s for 164 on A2O. Without `jit` a
+  55-state plant takes 19 s for 17 and 1.23 GB for 0.96. The gradients are the same
+  to round-off.
 - **`colored_jacobian="auto"` is the default — it measures whether the backward
   coloring pays and turns it on only then.** The GO/NO-GO reduces to "is the
   colored `df/dy` build cheaper than dense?" (the backward rebuilds it ~7×/step —

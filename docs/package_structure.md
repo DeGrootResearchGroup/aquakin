@@ -223,6 +223,8 @@ aquakin/
 │   │   │                            #   stage solve; Plant.solve(colored_jacobian=True);
 │   │   │                            #   colored_implicit_solver from a traced pattern
 │   │   │                            #   (the axial-flow reactors)
+│   │   ├── pattern_miss.py          # the check of each coloured backward step, its
+│   │   │                            #   record and the one warning of a miss
 │   │   ├── banded.py                # BlockTridiagonalLU: lineax block-tridiagonal LU of a
 │   │   │                            #   banded step matrix; linear_solver_for(pattern)
 │   │   ├── forward_solve.py         # forward_solve: lean non-AD adaptive ESDIRK
@@ -373,6 +375,8 @@ aquakin/
 │   │   ├── biogas.py                # the digester's biogas from its headspace state
 │   │   ├── phase_switches.py        # split_at_switches: a solution with a point either side
 │   │   │                            #   of each SBR phase switch, for averages over time
+│   │   ├── readings.py              # reading: TSS, COD, BOD, TKN, ... in g/m3 from
+│   │   │                            #   concentrations and their model (reading_weights)
 │   │   ├── performance.py           # evaluate_plant: effluent, energy, sludge and limits
 │   │   │                            #   of any plant, from the streams it names (roles)
 │   │   └── saved/                   # folders of saved results (a study's results/,

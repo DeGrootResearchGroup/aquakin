@@ -245,7 +245,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | A solution read through another plant, even one built the same way | Read it through the plant that solved it, or through `sol.plant`, which is a copy: `sol.plant is plant` is `False`. |
 | Columns `t` and `Q` of a file from `to_csv` | They are `t [d]` and `Q [m3/d]`, with your plant's units. Pick columns by name, not by position: `T [K]` follows the flow when the feed has a temperature. |
 | `except RuntimeError` round an axial reactor's `steady_state` | Check `result.converged`. |
-| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or a mask on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
+| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or `.soluble_mask` on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
 | Plant units you wrote | Declare `state_layout()` and `compartment_volumes()`, by inheriting `DeclaredStateUnit` or `StatelessUnit` from `aquakin.plant.units`. |
 
 ### Change in your files

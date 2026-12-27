@@ -66,7 +66,13 @@ class CouplingAware(ABC):
 
     @abstractmethod
     def coupling_pattern(self) -> CouplingPattern:
-        """Return this unit's :class:`CouplingPattern`."""
+        """Return this unit's :class:`CouplingPattern`.
+
+        It must hold every entry the right-hand side can have at any state and any
+        time, a term that starts later in a run included: the plant takes what is
+        left out as zero. A solve then only needs more iterations, but the backward
+        pass of a gradient has to repair its steps, and warns.
+        """
         raise NotImplementedError
 
 
