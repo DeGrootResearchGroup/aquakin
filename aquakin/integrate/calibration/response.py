@@ -39,24 +39,36 @@ def _data_gradient_is_zero(problem: _CalibrationProblem, theta, gradient) -> boo
     return bool(np.all(np.abs(np.asarray(gradient) - pull) <= _PRIOR_ROUNDING * np.abs(pull)))
 
 
-def _misfit_pulls(problem: _CalibrationProblem, fm, theta) -> bool:
-    """Whether the data term changes with the predictions at ``theta``. It does
-    not where they pass through every observation, and is undefined where one of
-    them is NaN: a zero gradient there says nothing about how they respond."""
-    theta = jnp.asarray(theta)
-    physical = problem.physical_from_theta(theta[: problem.n_rate])
-    p = problem.p0_full.at[problem.free_indices].set(physical)
-    preds = _predict(problem, fm, p, theta[problem.n_rate :], problem.C0_base)
-    pulls = np.concatenate(
-        [np.ravel(pull) for pull in jax.grad(lambda preds: _data_term(problem, preds))(preds)]
-    )
-    return bool(np.all(np.isfinite(pulls)) and np.any(pulls != 0.0))
+def _predictions_are_still(problem: _CalibrationProblem, fm, theta) -> bool:
+    """Whether the predictions at ``theta`` do not move with it, known without the misfit.
+
+    A zero gradient of the misfit does not say so where the predictions pass
+    through every observation, where one of them is NaN, or where the residuals
+    cancel (a pool started at the mean of its data). The first two cannot be
+    told apart from a fit that learned nothing, and read ``False``. For the third
+    an uneven weighting of the predictions, which does not cancel, is
+    differentiated instead.
+    """
+
+    def predict(theta):
+        physical = problem.physical_from_theta(theta[: problem.n_rate])
+        p = problem.p0_full.at[problem.free_indices].set(physical)
+        return _predict(problem, fm, p, theta[problem.n_rate :], problem.C0_base)
+
+    preds, pull_back = jax.vjp(predict, jnp.asarray(theta))
+    pulls = jax.grad(lambda preds: _data_term(problem, preds))(preds)
+    pulls = np.concatenate([np.ravel(pull) for pull in pulls])
+    if not np.all(np.isfinite(pulls)) or not np.any(pulls):
+        return False
+    rng = np.random.default_rng(0)
+    weights = [jnp.asarray(rng.uniform(0.5, 1.5, pred.shape), pred.dtype) for pred in preds]
+    return not np.any(np.asarray(pull_back(weights)[0]))
 
 
 def nothing_responds(
     problem: _CalibrationProblem, fm, bundle, theta0, theta_opt, gradient_opt
 ) -> bool:
-    """Whether no observation responds to any fitted quantity, at the start or the end.
+    """Whether no observation responds to a small change of any fitted quantity.
 
     Costs nothing for a fit whose gradient at the optimum is not exactly zero,
     which every fit that learned something from its data has.
@@ -78,11 +90,12 @@ def nothing_responds(
     -------
     bool
         ``False`` where the predictions pass through the data at the optimum,
-        since the gradient is then zero whatever they respond to.
+        since the gradient is then zero whatever they respond to, and where the
+        residuals cancel (:func:`_predictions_are_still`).
     """
     if not _data_gradient_is_zero(problem, theta_opt, gradient_opt * bundle.loss_scale):
         return False
     gradient0 = bundle.value_and_grad(jnp.asarray(theta0))[1]
-    return _data_gradient_is_zero(problem, theta0, gradient0 * bundle.loss_scale) and _misfit_pulls(
-        problem, fm, theta_opt
-    )
+    return _data_gradient_is_zero(
+        problem, theta0, gradient0 * bundle.loss_scale
+    ) and _predictions_are_still(problem, fm, theta_opt)

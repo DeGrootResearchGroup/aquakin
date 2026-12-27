@@ -7,6 +7,7 @@ digester's gas read from its liquid effluent, came back unchanged and
 """
 
 import warnings
+from functools import partial
 
 import jax.numpy as jnp
 import numpy as np
@@ -17,7 +18,7 @@ from aquakin.plant import CSTRUnit, InfluentSeries, Plant
 from aquakin.plant.digester import ADM1DigesterUnit
 
 T_OBS = jnp.asarray([0.5, 1.0, 2.0])
-SAYS = "no observation responds to any fitted quantity"
+SAYS = "no observation responds to a small change of any fitted quantity"
 
 
 @pytest.fixture(scope="module")
@@ -56,8 +57,9 @@ def _quietly(fit):
 def test_a_growth_rate_fitted_to_an_inert_species_is_told(batch, kw):
     """No reaction makes or uses ASM1's ``SI``, whatever ``muA`` is."""
     data = np.asarray(batch[2].C_named("SI")) * 1.05
-    with pytest.warns(RuntimeWarning, match=rf"{SAYS} \(muA\)"):
+    with pytest.warns(RuntimeWarning, match=rf"{SAYS} \(muA\)") as told:
         fit = _fit(batch, "SI", data, **kw)
+    assert {w.filename for w in told if SAYS in str(w.message)} == {__file__}  # the user's call
     assert not fit.converged
     assert fit.message == SAYS
 
@@ -120,6 +122,26 @@ def test_a_start_at_the_data_is_not_told(batch, sigma):
     )
     assert fit.n_iter == 0
     assert fit.converged
+
+
+@pytest.mark.parametrize("kw", [{}, {"loss": "nll", "sigma": 0.5}], ids=["mse", "nll"])
+def test_a_pool_started_at_the_mean_of_its_data_is_not_told(batch, kw):
+    """The best start of an inert species is the mean of its data. There the
+    residuals cancel and the gradient is exactly zero, though every one of them
+    responds to the pool."""
+    reactor, C0, _ = batch
+    times = jnp.array([0.5, 1.0, 1.5, 2.0])
+    pool = aquakin.FreeICConfig(["SI"], bounds=(1.0, 100.0))
+    data = jnp.array([[4.0], [6.0], [3.0], [7.0]])
+
+    def fit_at(mean):
+        start = C0.at[reactor.model.species_index["SI"]].set(mean)
+        return aquakin.calibrate(reactor, start, data * mean / 5.0, times, [], free_ic=pool,
+                                 observed_species=["SI"], laplace=False, **kw)
+
+    # The cancellation is exact at most of these means, by round-off not at all.
+    for mean in (5.0, 10.0, 20.0, 40.0):
+        assert _quietly(partial(fit_at, mean)).converged
 
 
 def test_one_output_that_responds_is_enough(batch):

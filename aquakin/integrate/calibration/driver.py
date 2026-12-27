@@ -33,6 +33,7 @@ from aquakin.integrate.calibration.objective import _build_objective, _check_sta
 from aquakin.integrate.calibration.problem import _noise_estimate
 from aquakin.integrate.calibration.response import nothing_responds
 from aquakin.integrate.calibration.result import CalibrationResult, _FitRecord
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 if TYPE_CHECKING:
     from aquakin.integrate._config import DifferentiationConfig
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 
 
 #: What a fit whose observations nothing it fits can move says of itself.
-_NOTHING_RESPONDS = "no observation responds to any fitted quantity"
+_NOTHING_RESPONDS = "no observation responds to a small change of any fitted quantity"
 
 
 def _fit_ad_selectors(diff: DifferentiationConfig) -> tuple[str, str]:
@@ -282,7 +283,6 @@ def _fit_result(
         problem, fm, bundle, theta0, theta_opt, gradient
     )
     if unseen:
-        # stacklevel 3: past this helper and the calibrate entry point.
         warnings.warn(
             f"calibrate: {_NOTHING_RESPONDS} "
             f"({', '.join(_joint_names(problem))}), so the fit learned nothing from the data. "
@@ -290,7 +290,7 @@ def _fit_result(
             "the gas in a digester's headspace is read from the digester, not from its "
             "effluent stream.",
             RuntimeWarning,
-            stacklevel=3,
+            skip_file_prefixes=USER_CALL_SKIP,
         )
     laplace_fields = laplace_out._asdict()
     noise_information = laplace_fields.pop("noise_information")
