@@ -999,7 +999,7 @@ def _read_yaml(file: Path) -> dict:
 @case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "celsius_cod"))
 def study_calibrate(s):
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
-                 sigma=_sigma(s).tolist(), laplace=True, use_priors=False, parameters=_start(s),
+                 sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
                  table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
     f = _read_yaml(out / "fit.yaml")
     return {"rates": [s.per_day_of(f["fitted"][n]) for n in _names(s)],
@@ -1051,7 +1051,7 @@ def study_reactor(s):
     settings = dict(kind="calibrate", reactor={"model": "../../model.yaml", "conditions": {"T": s.temperature(T_RUN)},
                                                      "integrator": dict(_SOLVE)},
                     experiments=[{"data": "run.csv", "initial": dict(zip(s.model.species, s.state(START).tolist(), strict=True))}],
-                    observed=OBSERVED, free=FREE, sigma=_sigma(s).tolist(), laplace=True, use_priors=False,
+                    observed=OBSERVED, free=FREE, sigma=list(SIGMA), laplace=True, use_priors=False,
                     parameters=dict(zip(FREE, (float(s.rate(1.5)), float(s.rate(0.3))), strict=True)),
                     **s.in_unit)
     (folder / "study.yaml").write_text(yaml.safe_dump({"study": settings}), encoding="utf-8")
@@ -1064,7 +1064,7 @@ def study_reactor(s):
 @case("run_study (profile)", plant=True)
 def study_profile(s):
     out = _study(s, "profile", kind="profile", free=_names(s), observables=_CHANNELS, data="data.csv",
-                 sigma=_sigma(s).tolist(), use_priors=False, parameters=_start(s), profile=_names(s)[0],
+                 sigma=list(SIGMA), use_priors=False, parameters=_start(s), profile=_names(s)[0],
                  grid=[float(s.rate(v)) for v in (1.5, 1.8, 2.1)],
                  table=(_HEADS.format("effluent."), s.plant_times(DAYS)))
     curve = np.loadtxt(out / "profile.csv", delimiter=",", skiprows=1)
