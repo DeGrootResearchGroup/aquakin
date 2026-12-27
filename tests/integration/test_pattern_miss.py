@@ -13,7 +13,7 @@ import pytest
 
 from aquakin import IntegratorConfig
 from aquakin.integrate import pattern_miss
-from aquakin.integrate.pattern_miss import PatternMiss, step_miss
+from aquakin.integrate.pattern_miss import PatternMiss, repaired, step_miss
 from aquakin.plant import CSTRUnit, Plant, colored
 from aquakin.plant.influent import InfluentSeries
 from aquakin.utils.run_warnings import collect_warnings
@@ -218,6 +218,34 @@ def test_two_equal_and_opposite_missed_entries_do_not_cancel():
     J = np.diag([-1.0, 0.0, 0.0])
     J[0, 1], J[0, 2] = 1.0, -1.0
     assert float(_miss(J, [1.0, 0.0, 0.0], lacks=[(0, 1), (0, 2)]).size) > 1e-3
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_a_loss_that_is_not_finite_does_not_blame_the_pattern(simple_model, bad):
+    """A fit's trial point can give one; alone, and as one member of a batch."""
+    plant, where = _tiny_plant(simple_model, "recycle")
+    y0, entry = plant.initial_state(), plant._state_layout[where][0]
+    params, times = plant.default_parameters(), jnp.array([START + 1.0])
+
+    def loss(weight):
+        sol = plant.solve((0.0, START + 1.0), times, params=params, y0=y0 * weight, rtol=1e-6, integrator=COLOURED)
+        return sol.state[-1, entry]
+
+    gradient = jax.vmap(lambda seed: jax.vjp(loss, 1.0)[1](seed)[0])
+    with collect_warnings() as raised:
+        ours = np.asarray(gradient(jnp.array([1.0, bad])))
+        jax.effects_barrier()
+    assert not _pattern_warnings(raised)
+    assert np.isfinite(ours[0]) and not np.isfinite(ours[1])
+
+
+@pytest.mark.parametrize("redone, blamed", [(1.0, 1), (np.nan, 0)])
+def test_the_pattern_is_at_fault_only_where_the_dense_step_is_finite(redone, blamed):
+    lost = PatternMiss(jnp.array(jnp.nan), jnp.array(2), jnp.array(0))
+    swept = (jnp.array([jnp.nan]), jnp.zeros(1), lost)
+    lam, _, miss = repaired(jnp.ones(1), swept, lambda: (jnp.array([redone]), jnp.zeros(1)))
+    np.testing.assert_array_equal(lam, [redone])
+    assert int(miss.steps) == blamed
 
 
 def test_the_worst_miss_keeps_one_that_is_not_a_number():

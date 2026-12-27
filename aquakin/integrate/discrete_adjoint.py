@@ -738,7 +738,7 @@ class _EsdirkStages:
             _, Ybar, kappas = self.stage_cotangents(Ys, params_, dt, lam, None)
             return lam + sum(Ybar), jax.vmap(products)(Ys, jnp.stack(kappas))[2].sum(0)
 
-        return pattern_miss.repaired((lam + sum(Ybar), shares.sum(0), miss), again)
+        return pattern_miss.repaired(lam, (lam + sum(Ybar), shares.sum(0), miss), again)
 
     def stage_cotangents(self, Ys, params_, dt, lam, builder):
         """The transposed-stage recurrence: the stage Jacobians, each stage's share

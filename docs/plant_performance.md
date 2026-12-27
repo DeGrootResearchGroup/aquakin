@@ -375,13 +375,17 @@ step-path drift; gradient finite and matching the dense path to ~1e-8). It
   *slower* — its build overhead exceeds the saving at `n_colors=14` vs 65). With
   the builds no longer dominant, the colored win is marginal on BSM2 and negative
   on BSM1 — which is exactly what the `"auto"` decision (below) picks.**
-- **Every coloured backward step is checked (#2108).** The parameters' share of each
-  stage already takes a reverse product with the stage's cotangent; the state's
-  share of the same product is compared with what the coloured matrix gives, each
-  state against its own terms, less what round-off can reach. Whole gradients on one core, the
-  two versions run alternately 12 times: BSM1 (2 days) 6.24 → 6.85 s, BSM2 (1 day)
-  10.3 → 11.2 s, A2O (1 day) 5.86 → 6.19 s, so 5 to 10 % more; the first BSM2 call
-  took 499 s for 459 s. The gradients are the same to round-off.
+- **Every coloured backward step is checked (#2108), at no cost.** The parameters'
+  share of a stage already takes a reverse product with the stage's cotangent; the
+  state's share of the same product is compared with what the coloured matrix gives,
+  each state against its own terms, less what round-off can reach. The products are
+  taken over all stages at once, so the program holds the right-hand side twice (once
+  for the redo) where it held it once per stage. Peak memory and time of a repeated
+  gradient on one core, before → after: BSM1 (half a day) 2.90 → 2.80 GB, 1.99 →
+  1.95 s; BSM2 (0.3 days) 5.49 → 5.48 GB, 2.60 → 2.39 s; A2O (0.3 days) 4.46 →
+  4.31 GB, 3.44 → 3.52 s, and at order 5 5.68 → 4.87 GB. The first call takes 94 s
+  for 102 on BSM1, 382 s for 364 on BSM2 and 153 s for 164 on A2O. The gradients are
+  the same to round-off.
 - **`colored_jacobian="auto"` is the default — it measures whether the backward
   coloring pays and turns it on only then.** The GO/NO-GO reduces to "is the
   colored `df/dy` build cheaper than dense?" (the backward rebuilds it ~7×/step —

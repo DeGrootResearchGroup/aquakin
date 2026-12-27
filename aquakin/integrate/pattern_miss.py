@@ -100,10 +100,15 @@ def step_miss(Ys, Fs, Js, kappas, exacts) -> PatternMiss:
     return PatternMiss(share[state], state, jnp.zeros((), jnp.int32))
 
 
-def repaired(swept, again: Callable):
-    """``swept``, a backward step's results with its :class:`PatternMiss` last, or
+def repaired(lam, swept, again: Callable):
+    """``swept``, the results of the backward step from the cotangent ``lam`` with its
+    :class:`PatternMiss` last, or
     those of ``again()``, which gives all but the miss, where that is past
     ``PATTERN_MISMATCH``.
+
+    A gradient can be infinite or not a number for reasons of its own (a loss that
+    is, at a trial point of a fit). Where ``lam`` already is, there is nothing to
+    repair, and where the dense Jacobian gives the same, the pattern is not at fault.
 
     The condition is on the whole batch under a ``vmap``, which would otherwise
     run ``again`` for every step. It is not a loop, so that a gradient can itself
@@ -112,10 +117,12 @@ def repaired(swept, again: Callable):
     """
     miss = swept[-1]
     # Written so that a mismatch that is not a number counts as one.
-    missed = ~(miss.size <= PATTERN_MISMATCH)
+    missed = ~(miss.size <= PATTERN_MISMATCH) & jnp.isfinite(lam).all()
 
     def redo():
-        new = (*again(), miss._replace(steps=jnp.ones_like(miss.steps)))
+        new = again()
+        finite = jnp.isfinite(new[0]).all()
+        new = (*new, miss._replace(steps=finite.astype(miss.steps.dtype)))
         return jax.tree.map(lambda a, b: jnp.where(missed, a, b), new, swept)
 
     return jax.lax.cond(eqxi.unvmap_any(missed), jax.checkpoint(redo), lambda: swept)
