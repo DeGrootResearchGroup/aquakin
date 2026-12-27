@@ -17,6 +17,7 @@ from aquakin.plant import CSTRUnit, MixerUnit, Plant, SetpointSplitter
 from aquakin.plant.compiled import CompiledPlant
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.plant import PlantSolution
+from aquakin.plant.primary_clarifier import PrimaryClarifier
 
 T_EVAL = jnp.linspace(0.0, 20.0, 5)
 
@@ -173,3 +174,14 @@ def test_a_recycle_warning_is_given_once_whatever_is_edited(simple_model):
         warnings.simplefilter("error")  # a repeated check would warn again
         sol = plant.solve((0.0, 1.0))
     assert sol.plant._checked_once is checked
+
+
+def test_a_setting_edited_to_an_invalid_value_gets_the_constructor_s_message(simple_model):
+    plant = Plant("p")
+    clarifier = PrimaryClarifier("prim", simple_model, 900.0, settling_species=("A",))
+    plant.add_unit(clarifier)
+    plant.add_influent("feed", InfluentSeries.constant(simple_model, Q=1e4), to="prim")
+    plant.solve((0.0, 0.1))
+    clarifier.t_m = 0.125
+    with pytest.raises(ValueError, match=r"initial_flow .* must be given"):
+        plant.solve((0.0, 0.1))
