@@ -47,8 +47,7 @@ from aquakin.plant import unit_group as _unit_group
 from aquakin.plant import wiring as _wiring
 from aquakin.plant.clock_defaults import fill_plant, tell_clock
 from aquakin.plant.colored import ColoredJacobianManager
-from aquakin.plant.compiled import CompiledPlant, compile_plant
-from aquakin.plant.derived import unit_snapshot
+from aquakin.plant.compiled import CompiledPlant, as_built, compile_plant
 from aquakin.plant.errors import (
     UnitsError,
     UnknownUnitError,
@@ -365,7 +364,7 @@ class Plant:
         self._check_unit_name(unit)
         check_state_layout(unit)
         self.units[unit.name] = unit
-        self._units_as_built[unit.name] = unit_snapshot(unit)
+        self._units_as_built[unit.name] = as_built(unit)
         self._insertion_order.append(unit.name)
         # Seed the evaluation order with the insertion order so it is non-empty
         # before the first solve (helpers that just enumerate units read it);

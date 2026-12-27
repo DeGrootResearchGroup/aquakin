@@ -10,6 +10,7 @@ import dataclasses
 import functools
 import threading
 import warnings
+from collections import deque
 from pathlib import Path
 
 import jax
@@ -696,6 +697,58 @@ class _Gain(StatelessUnit):
 
     def flow_outputs(self, input_flows, params, ctx=None):
         return {"out": input_flows["in"]}
+
+
+class _Plain(_OnePort):
+    """A user's unit that is not a dataclass: the sum of ``parts``, worked out when it is
+    built (``kept``) or at each use."""
+
+    def __init__(self, model, parts, kept):
+        self.name, self.model, self.parts = "u", model, parts
+        if kept:
+            self._sum = sum(parts)
+
+    def compute_outputs(self, t, state, inputs, params, signals=None):
+        factor = self._sum if "_sum" in vars(self) else sum(self.parts)
+        return {"out": dataclasses.replace(inputs["in"], C=inputs["in"].C * factor)}
+
+
+@pytest.mark.parametrize("parts", [{0.2, 0.3}, deque([0.2, 0.3])], ids=["set", "deque"])
+def test_a_set_or_deque_edited_in_place_is_an_edit(simple_model, parts):
+    add = parts.add if isinstance(parts, set) else parts.append
+    plant = _through(_Plain(simple_model, parts, kept=False), simple_model)
+    before = plant.compile()
+    assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    plant.solve((0.0, 1.0))
+    add(0.4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing is kept from before
+        assert _factor(plant) == pytest.approx(0.9, rel=1e-12)
+    built = _through(_Plain(simple_model, list(parts), kept=False), simple_model)
+    np.testing.assert_allclose(
+        plant.solve((0.0, 1.0)).state, built.solve((0.0, 1.0)).state, rtol=1e-12
+    )
+    assert float(before.derivative(jnp.zeros(2))[0]) == pytest.approx(0.05, rel=1e-12)
+
+
+def test_a_kept_value_of_a_unit_that_is_not_a_dataclass_is_said(simple_model):
+    unit = _Plain(simple_model, [0.5], kept=True)
+    plant = _through(unit, simple_model)
+    plant.compile()
+    unit.parts = [0.8]
+    with pytest.warns(UserWarning, match=r"unit 'u' \(_Plain\): a setting was changed, but '_sum'"):
+        assert _factor(plant) == pytest.approx(0.5, rel=1e-12)
+    unit.parts, unit._sum = [0.9], 0.9
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the value was changed with its setting
+        assert _factor(plant) == pytest.approx(0.9, rel=1e-12)
+
+
+def test_a_unit_that_holds_an_open_file_compiles(simple_model, tmp_path):
+    plant = _pair(simple_model)
+    with open(tmp_path / "log", "w") as log:
+        plant.units["a"].log = log
+        assert plant.compile().units["a"].log is log
 
 
 def test_a_unit_that_is_not_a_dataclass_is_copied_or_refused(simple_model):
