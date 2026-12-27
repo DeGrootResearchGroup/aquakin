@@ -56,6 +56,7 @@ from aquakin.integrate._common import (
     check_finite_gradient,
     to_native_time,
 )
+from aquakin.integrate._moved import names_moved_use_priors
 from aquakin.integrate._transforms import dphysical_dunconstrained
 from aquakin.integrate.calibrate import FreeICConfig, OptimizerConfig
 from aquakin.integrate.calibration.config import PriorConfig
@@ -107,7 +108,7 @@ from aquakin.plant.calibrate import (
 )
 from aquakin.plant.sensitivity import output_sensitivity
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
-from aquakin.plant.switch_constants import refuse_switch_parameters
+from aquakin.plant.switch_constants import refuse_switch_parameters, switch_parameters
 from aquakin.plant.units import stream_model
 from aquakin.progress import report
 
@@ -210,6 +211,7 @@ def _reverse_sensitivity(plant, run, resolved_observables, p, free_idx, integrat
     return y_obs, jnp.concatenate([d_rates, d_pools], axis=-1)
 
 
+@names_moved_use_priors("plant_fisher_information")
 def plant_fisher_information(
     plant,
     observables,
@@ -585,7 +587,7 @@ class _PlantDesign:
                 {
                     "t_obs": tobs,
                     "t_span": (float(span[0]), float(span[1])),
-                    "y0": None if y0_list[r] is None else jnp.asarray(y0_list[r]),
+                    "y0": None if y0_list[r] is None else jnp.asarray(y0_list[r], dtype=float),
                     "time_unit": time_unit,
                 }
             )
@@ -922,6 +924,7 @@ def _set_channels(y_all, dy_all, set_map, p, free_idx):
     return y, dy
 
 
+@names_moved_use_priors("plant_rank_sensor_sets")
 def plant_rank_sensor_sets(
     plant,
     candidates: list[SensorSet],
@@ -1136,9 +1139,11 @@ def plant_profile_likelihood(
     delta : float, optional
         Likelihood-ratio threshold. Default the 95 % one of this fit, as
         :func:`aquakin.profile_likelihood` takes it: 1.92 with a given
-        ``sigma``, larger with ``sigma="estimate"`` and few data. With several
-        channels or a prior, and ``sigma="estimate"``, finding it costs one more
-        fit.
+        ``sigma``, larger with ``sigma="estimate"`` and few data, where finding
+        it costs one more fit. A constant that sets when an expression switches
+        (``t_on`` in ``step(t - t_on)``) cannot be fitted, so there the fitted
+        quantities are counted over every channel, which is approximate; give
+        ``sigma`` where the noise is known.
     sweep : SweepConfig, optional
         How the grid is swept, as for :func:`aquakin.profile_likelihood`.
     params : jnp.ndarray, optional
@@ -1251,7 +1256,11 @@ def plant_profile_likelihood(
         )
 
     fits = _profile_sweep(grid, _guarded(_fit_point, profile_param), sweep)
-    threshold = _threshold(delta, sigma, grid, fits, _fit_all, profile_param, prior)
+    # No fit can free a constant that sets when an expression switches, so the
+    # threshold then counts the fitted quantities instead. The list is the one the
+    # fit refuses by, so whatever is added to the refusal is exempted here.
+    fit_all = None if profile_param in switch_parameters(plant) else _fit_all
+    threshold = _threshold(delta, sigma, grid, fits, fit_all, profile_param, prior)
     return _profile_result(profile_param, grid, fits, threshold, prior)
 
 

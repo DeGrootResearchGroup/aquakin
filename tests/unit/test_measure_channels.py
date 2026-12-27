@@ -476,7 +476,7 @@ def test_composition_expressions_equal_the_channel_weights(name, keywords, reque
 
     from aquakin.core.rational import exact, rational_system
     from aquakin.core.rational_expr import Symbol, evaluate
-    from aquakin.plant.measures import _composition_weights, composition_expression
+    from aquakin.plant.measures import composition_expression, composition_weights
 
     model = request.getfixturevalue(name)
     system = rational_system(
@@ -486,7 +486,7 @@ def test_composition_expressions_equal_the_channel_weights(name, keywords, reque
     for params in (defaults, defaults * 1.05):
         values = {Symbol("parameter", p): exact(params[model.param_index[p]]) for p in system.parameters}
         for keyword in keywords:
-            expected = _composition_weights(model, keyword, params)
+            expected = composition_weights(model, keyword, params)
             for j, species in enumerate(model.species):
                 point = {**values, **{Symbol("state", s): Fraction(s == species) for s in model.species}}
                 got = float(evaluate(system.output(keyword), point))

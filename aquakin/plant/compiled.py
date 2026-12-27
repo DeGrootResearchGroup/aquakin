@@ -20,7 +20,8 @@ them is fresh. Where that would give another unit than the plant's own (a settin
 that building again converts a second time, a public attribute that no longer has
 the value the settings give), it is copied as it stands instead, and keeps what it
 derived when it was built; a warning says so where an edit may be without effect
-(:func:`_warn_of_kept_values`). A unit that is not a dataclass is copied deeply too
+(:func:`_warn_of_kept_values`). A unit that is not a dataclass, or whose class
+has an ``__init__`` of its own that takes other arguments, is copied deeply too
 (:func:`~aquakin.plant.solved_plant.deep_copy_unit`), and refused when it cannot be
 copied. An attribute a unit was given after it was built (``unit.note = "x"``) is copied
 along. The models are shared.
@@ -30,12 +31,14 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import inspect
 import warnings
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 
+from aquakin.core.model import CompiledModel
 from aquakin.core.tracing import is_traced
 from aquakin.plant import addressing as _addressing
 from aquakin.plant import adjoint_trajectory as _adjoint_trajectory
@@ -50,6 +53,7 @@ from aquakin.plant import sensitivity as _sensitivity
 from aquakin.plant import spec as _spec
 from aquakin.plant import steady_solve as _steady
 from aquakin.plant import stream_reading as _stream_reading
+from aquakin.plant.clock_defaults import setting_record
 from aquakin.plant.colored import ColoredJacobianManager
 from aquakin.plant.derived import (
     Same,
@@ -76,6 +80,8 @@ if TYPE_CHECKING:
 # told by ``set_time_unit``, and the caches ``derived`` and the setpoints fill.
 _CLOCK_STATE = frozenset({"_rate_factor", "_minutes_per_time", "_seconds_per_time", "_clock"})
 _CACHES = frozenset({"_setpoint_cache"})
+# The model's defaults for the conditions a digester's settings leave out.
+_FILLS = frozenset({"_condition_fill"})
 _DERIVED_SUFFIX = "_memo"
 
 
@@ -85,6 +91,12 @@ def compile_plant(self: Plant) -> CompiledPlant:
     The compiled plant solves, reads and calibrates as this plant does as it now
     stands, and no later edit of this plant changes it. Calling it again returns
     the same object until something it was built from is edited.
+
+    An edit is seen in a setting assigned anew, and in one changed in place that is
+    a list, dict, set, array, mutable dataclass or object with plain attributes. It
+    is not seen inside a model, a function, a frozen dataclass, an object with
+    ``__slots__``, a read-only array or an array of Python objects (assign a new one
+    instead), nor in a private attribute (``unit._x``).
 
     ``Plant.solve`` does not use it yet: it solves the plant itself, and keeps its
     own compiled programs.
@@ -102,7 +114,8 @@ def compile_plant(self: Plant) -> CompiledPlant:
     -----
     UserWarning
         When a unit that cannot be built again to itself holds a value that its
-        settings do not give, or was edited since it was built.
+        settings do not give, or one of your own class was edited and keeps a value
+        it worked out before.
 
     Examples
     --------
@@ -118,7 +131,9 @@ def compile_plant(self: Plant) -> CompiledPlant:
         held = (inputs, CompiledPlant(self))
         for name, kept in held[1]._copied_units.items():
             _warn_of_kept_values(name, self.units[name], kept, self._units_as_built.get(name))
-        self._units_as_built = {n: s for n, s in inputs.units if not _holds_tracer(s)}
+        self._units_as_built = {
+            n: as_built(self.units[n]) for n, s in inputs.units if not _holds_tracer(s)
+        }
         # A traced setting must not outlive its trace.
         self._compiled = None if _holds_tracer(inputs) else held
     compiled = held[1]
@@ -357,6 +372,15 @@ class _Kept(NamedTuple):
     names: list[str]
 
 
+class AsBuilt(NamedTuple):
+    """A record of a unit: the unit, and a snapshot of each of its settings and of each
+    value it holds besides them."""
+
+    unit: object
+    given: dict[str, object]
+    held: dict[str, object]
+
+
 def _rebuilt_unit(copied: dict[str, _Kept], name: str, unit):
     """A compiled plant's own copy of a unit (see the module docstring), with
     what it keeps that its settings do not give in ``copied``.
@@ -377,7 +401,8 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
     ``copied[name]`` is what the copy keeps. When a setting itself is converted again,
     what is built from it says nothing, so every other attribute is named there.
     """
-    if not dataclasses.is_dataclass(unit) or isinstance(unit, type):
+    if not _is_built_from_its_settings(unit):
+        copied[name] = _Kept({}, sorted(_held(unit)))
         return deep_copy_unit(name, unit)
     init = {f.name for f in dataclasses.fields(unit) if f.init}
     with warnings.catch_warnings():
@@ -385,8 +410,7 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
         warnings.simplefilter("ignore")
         built = dataclasses.replace(unit, **{k: detach(getattr(unit, k)) for k in init})
     if not same_value(settings(unit), settings(built)):
-        held = [k for k in vars(unit) if k not in settings(unit) and not _is_library_state(k)]
-        copied[name] = _Kept({}, sorted(held))
+        copied[name] = _Kept({}, sorted(_held(unit)))
         return deep_copy_unit(name, unit)
     fresh = public_attributes(built)
     other = {
@@ -403,7 +427,17 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
     return deep_copy_unit(name, unit)
 
 
-def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> None:
+def _is_built_from_its_settings(unit) -> bool:
+    """Whether ``unit``'s class is called with its fields: a dataclass, unless it has an
+    ``__init__`` of its own that takes other arguments, as a subclass of a shipped unit
+    may."""
+    if not dataclasses.is_dataclass(unit):
+        return False
+    init = {f.name for f in dataclasses.fields(unit) if f.init}
+    return inspect.signature(type(unit)).parameters.keys() == init
+
+
+def _warn_of_kept_values(name: str, unit, kept: _Kept, before: AsBuilt | None) -> None:
     """Say which value the solves use where an edit of a unit may do nothing.
 
     Parameters
@@ -414,11 +448,16 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
         The plant's own unit.
     kept : _Kept
         What its compiled copy holds that its settings do not give.
-    before : tuple or None
-        The unit's snapshot when it was added or last compiled.
+    before : AsBuilt or None
+        What :func:`as_built` gave when the unit was added or last compiled.
     """
     kind = type(unit).__name__
-    now = unit_snapshot(unit)
+    now = as_built(unit)
+    unchanged = [
+        k
+        for k in kept.names
+        if before is None or before.held.get(k, now.held.get(k)) == now.held.get(k)
+    ]
     if kept.given:
         key, value = next(iter(kept.given.items()))
         message = (
@@ -426,9 +465,9 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
             f"uses the former: if you changed a setting it comes from, that change has no effect "
             f"on it. Set '{key}' too, or let {kind} work it out where it is used"
         )
-    elif kept.names and before is not None and before[0] == now[0] and before[1] != now[1]:
+    elif unchanged and before is not None and before.unit is unit and before.given != now.given:
         message = (
-            f"a setting was changed, but '{kept.names[0]}', which it keeps from before, was not. "
+            f"a setting was changed, but '{unchanged[0]}', which it keeps from before, was not. "
             f"If that comes from the setting, the change has no effect on it: let {kind} work it "
             f"out where it is used"
         )
@@ -437,6 +476,27 @@ def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> 
     warnings.warn(
         f"unit '{name}' ({kind}): {message}", UserWarning, skip_file_prefixes=USER_CALL_SKIP
     )
+
+
+def as_built(unit) -> AsBuilt:
+    """What a unit holds now, to tell later which of its values an edit of its settings
+    left as it was. A default a plant fills in on its clock is recorded as not set:
+    filling it in is not an edit."""
+    return AsBuilt(
+        unit,
+        {k: setting_record(v) for k, v in settings(unit).items()},
+        {k: snapshot(v) for k, v in _held(unit).items()},
+    )
+
+
+def _held(unit) -> dict[str, object]:
+    """What a unit holds besides its settings, its models and the library's own state."""
+    given = settings(unit)
+    return {
+        k: v
+        for k, v in vars(unit).items()
+        if k not in given and not _is_library_state(k) and not isinstance(v, CompiledModel)
+    }
 
 
 def _was_added_to(plant: Plant, compiled: CompiledPlant) -> bool:
@@ -465,4 +525,4 @@ def _added_attributes(unit, built) -> dict:
 
 
 def _is_library_state(attribute: str) -> bool:
-    return attribute in _CLOCK_STATE | _CACHES or attribute.endswith(_DERIVED_SUFFIX)
+    return attribute in _CLOCK_STATE | _CACHES | _FILLS or attribute.endswith(_DERIVED_SUFFIX)

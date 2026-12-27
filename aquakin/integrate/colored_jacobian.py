@@ -52,7 +52,8 @@ from lineax.internal import complex_to_real_dtype
 
 from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.integrate._solver import NEWTON_TOL_FACTOR, StageChord, build_implicit_solver
-from aquakin.integrate.banded import linear_solver_for
+from aquakin.integrate.banded import exact_solver_for
+from aquakin.integrate.exact_zeros import ExactZeros
 
 __all__ = [
     "COLORED_JACOBIAN_GUARD_RTOL",
@@ -243,7 +244,7 @@ class ColumnColouring(eqx.Module):
     def linear_solver(self) -> lx.AbstractLinearSolver:
         """The solver :func:`~aquakin.integrate.banded.linear_solver_for` picks
         for a matrix with this pattern (diagonal included)."""
-        return linear_solver_for(np.asarray(self.pattern) > 0)
+        return exact_solver_for(np.asarray(self.pattern) > 0)
 
 
 class StructuredJacobian(eqx.Module):
@@ -525,7 +526,7 @@ class ColoredVeryChord(StageChord):
     seed_matrix: jax.Array = dataclasses.field(kw_only=True)
     color_of: jax.Array = dataclasses.field(kw_only=True)
     pattern: jax.Array = dataclasses.field(kw_only=True)
-    linear_solver: lx.AbstractLinearSolver = lx.LU()
+    linear_solver: lx.AbstractLinearSolver = ExactZeros()
 
     def linearized(self, fn, y, args, options, f_struct, aux_struct, tags):
         g = _NoAux(fn)
@@ -786,7 +787,7 @@ def colored_implicit_solver(rhs: Callable, args, *, rtol: float, atol, order: in
         atol=NEWTON_TOL_FACTOR * jnp.asarray(atol),
         probe_pattern=pattern,
     )
-    root_finder = eqx.tree_at(lambda r: r.linear_solver, root_finder, linear_solver_for(pattern))
+    root_finder = eqx.tree_at(lambda r: r.linear_solver, root_finder, exact_solver_for(pattern))
     return build_implicit_solver(
         rtol, atol, order=order, solver=solver, colored_root_finder=root_finder
     )

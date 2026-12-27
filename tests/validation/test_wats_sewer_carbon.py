@@ -129,6 +129,7 @@ import pytest
 from scipy.optimize import least_squares, minimize_scalar
 
 import aquakin
+from tests.validation.fit_uncertainty import assert_recorded
 
 pytestmark = pytest.mark.validation
 
@@ -470,11 +471,12 @@ FIG_3_11_FRACTIONS = {
 FIG_3_11_BOUNDS = {"mu_h": (4.0, 8.0), "k_h1": (0.5, 12.0), "k_h2": (0.1, 12.0)}
 #: Recorded, not asserted: the RMS misfit of (a) and (b) in units of their
 #: reading, shipped and calibrated, and the calibrated values with their
-#: standard deviations (shipped: 6.7, 5.0 and 0.5 /d).
+#: standard deviations, widened by the misfit (``fit_uncertainty``) to 5.9 times what
+#: the reading alone gives (shipped: 6.7, 5.0 and 0.5 /d).
 FIG_3_11_RECORDED = {
     "shipped_rms": (18.1, 8.5),
     "calibrated_rms": (5.3, 6.0),
-    "calibrated": {"mu_h": (7.29, 0.02), "k_h1": (10.6, 0.09), "k_h2": (0.138, 0.010)},
+    "calibrated": {"mu_h": (7.29, 0.10), "k_h1": (10.6, 0.5), "k_h2": (0.138, 0.057)},
     # All four hydrolysis constants (k_h1, K_X1, k_h2, K_X2) fitted inside
     # Calabro's ranges instead: 10.3 and 6.3, with k_h2 and K_X2 on bounds.
     "hydrolysis_calibrated_rms": (10.3, 6.3),
@@ -526,6 +528,7 @@ def test_calibration_check_fig_3_11_growth_and_hydrolysis_fit_inside_their_range
     reading (``FIG_3_11_RECORDED``)."""
     result = calibrate_fig_3_11(wats_sewer)
     assert not result.at_bound, result.at_bound
+    assert_recorded(result, FIG_3_11_RECORDED["calibrated"])
 
 
 def late_plateau_offset(model, params, name="b"):
