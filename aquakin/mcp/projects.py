@@ -239,9 +239,10 @@ def run_study(path: str, replace: bool = False) -> dict:
 def preview_table(path: str, flowsheet: str | None = None) -> dict:
     """Preview a CSV table before a study reads it: its style, rows, time
     range and step, each column's range and missing values, and its first
-    rows. Given the flowsheet, it also says what each column matches (a
-    ``data:`` column's stream and channel, an influent's columns) and the unit
-    it is read in, or the error a study would give. Use it on a user's file
+    rows, as the file has them, with the ``unit`` a column's header states.
+    Given the flowsheet, it also says what each column matches (a ``data:``
+    column's stream and channel, an influent's columns) and the unit it is
+    converted into, or the error a study would give. Use it on a user's file
     before ``create_study``.
 
     Parameters
@@ -389,6 +390,19 @@ def mass_balance(
     return study_mass_balance(path, components, scenario=scenario)
 
 
+def out_of_date(path) -> str | None:
+    """What a reply made from a study's results says when they no longer are
+    those of its settings and plant (stale) or were edited (damaged), else
+    ``None``."""
+    from aquakin.study import check_study
+
+    status = check_study(path)
+    if status.state not in ("stale", "damaged"):
+        return None
+    why = "; ".join(status.reasons)
+    return f"The results of study {Path(path).resolve().name} are {status.state}: {why}."
+
+
 #: The most values ``query_results`` returns unless asked for more: a long run
 #: read whole would fill the conversation.
 QUERY_LIMIT = 2000
@@ -438,12 +452,13 @@ def query_results(
     -------
     dict
         The values by column (``None`` where not finite), or the statistics,
-        with their units.
+        with their units; ``out_of_date`` says so when the results are not
+        those of the study as it is now.
     """
     from aquakin.study import read_results
 
     window = None if t is None else tuple(t)
-    return read_results(
+    reply = read_results(
         path,
         table,
         columns=columns,
@@ -453,6 +468,8 @@ def query_results(
         max_values=max_values,
         scenario=scenario,
     )
+    note = out_of_date(path)
+    return reply if note is None else {**reply, "out_of_date": note}
 
 
 def copy_study(path: str, name: str) -> str:
