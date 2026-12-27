@@ -47,6 +47,7 @@ import numpy as np
 from scipy.special import ndtri
 from scipy.stats import rankdata
 
+from aquakin.integrate._linalg import _covariance_eigh, _symmetric_root
 from aquakin.integrate._transforms import (
     dphysical_dunconstrained,
     from_unconstrained,
@@ -71,9 +72,6 @@ __all__ = ["sample_posterior"]
 # Robbins-Monro exponent of the warm-up scale adaptation: steps (t + 1)**-0.6
 # shrink fast enough to settle and slowly enough to keep adapting.
 _ADAPT_EXPONENT = 0.6
-# A Laplace eigenvalue below this fraction of the largest is a direction the
-# Hessian does not see (null, or held on a bound); see _proposal_factor.
-_NULL_EIG_RTOL = 1e-12
 # The spaces the sampled density can be a density in; see the module docstring.
 _PRIOR_SPACES = ("transformed", "physical")
 
@@ -200,31 +198,122 @@ class _BatchDensity:
 # --- The sampler -------------------------------------------------------
 
 
+def _bounded_scale(density: _BatchDensity, theta, i: int, curvature: float) -> float:
+    """The size of a step in coordinate ``i``, which the fit left on a bound.
+
+    The posterior there is cut by the bound, and three things can limit its width: its
+    curvature, its slope at the bound and the other bound. A step wider than it makes
+    the warm-up shrink every coordinate's steps with it, so the smallest is taken: the
+    standard deviation of the curvature or of a uniform density between the bounds,
+    halved until the log density falls by at most 1 over one step.
+
+    Parameters
+    ----------
+    density : _BatchDensity
+        The log density, with its support.
+    theta : np.ndarray
+        The MAP.
+    i : int
+        The coordinate.
+    curvature : float
+        Its diagonal entry of the Laplace Hessian.
+
+    Returns
+    -------
+    float
+        Infinite when nothing limits the width.
+    """
+    below, above = theta[i] - density.lb[i], density.ub[i] - theta[i]
+    inward = 1.0 if above > below else -1.0
+    scale = (below + above) / np.sqrt(12.0)
+    if curvature != 0.0:
+        scale = min(scale, 1.0 / np.sqrt(abs(curvature)))
+    if not np.isfinite(scale):
+        return scale
+    top = density(theta[None])[0]
+
+    def fall():
+        point = theta.copy()
+        point[i] += inward * scale
+        return top - density(point[None])[0]
+
+    while fall() > 1.0:  # ends at the latest where the step rounds to none
+        scale *= 0.5
+    return scale
+
+
+def _proposal_covariance(result: CalibrationResult, density: _BatchDensity) -> np.ndarray:
+    """The covariance :func:`_proposal_factor` takes: the Laplace one, with a variance
+    for each coordinate that the fit left on a bound.
+
+    The Laplace covariance holds such a coordinate, with no variance, but the posterior
+    has a width on the open side of the bound (:func:`_bounded_scale`).
+
+    Parameters
+    ----------
+    result : CalibrationResult
+        The fit, with its Laplace posterior.
+    density : _BatchDensity
+        The sampled log density.
+
+    Returns
+    -------
+    np.ndarray, shape (d, d)
+        In the unconstrained coordinates.
+
+    Raises
+    ------
+    ValueError
+        If no coordinate has a variance, so nothing sets the size of a step.
+    """
+    record = result._fit_record
+    assert record is not None, "_check_sampling_result has accepted the result"
+    problem = record.problem
+    joint = bool(problem.m_ic)
+    cov = np.array(result.joint_cov if joint else result.posterior_cov, dtype=float)
+    H = np.asarray(result.joint_hessian if joint else result.hessian_unconstrained, dtype=float)
+    for i, name in enumerate(_joint_names(problem)):
+        if name in result.at_bound:
+            scale = _bounded_scale(density, np.asarray(record.theta_map), i, float(H[i, i]))
+            cov[i, i] = scale**2 if np.isfinite(scale) else 0.0
+    if not np.any(np.diagonal(cov) > 0.0):
+        # A fit without a determined quantity off its bounds has no posterior.
+        names = ", ".join(f"{n} (on its {side} bound)" for n, side in result.at_bound.items())
+        raise ValueError(
+            f"sample_posterior cannot choose the size of a step for {names}: the data do not "
+            "change the likelihood there. Fit a parameter that the data determine."
+        )
+    return cov
+
+
 def _proposal_factor(cov: np.ndarray) -> np.ndarray:
     """A factor ``L`` with ``L L^T`` the proposal covariance.
 
     The proposal is the Laplace covariance, except along a direction the
-    Laplace Hessian does not see (an exactly null direction, or a parameter
-    held on a bound, both of which have zero variance there): such a direction
-    gets the largest Laplace variance instead, so the chains still move along
-    it and the bounds and the data decide how far.
+    Laplace Hessian does not see (an exactly null direction, with zero
+    variance there): such a direction
+    gets the largest variance instead, so the chains still move along it and
+    the bounds and the data decide how far. Directions are compared on the
+    correlation matrix, where that is the largest variance relative to the
+    parameters' own; a parameter with no variance of its own takes the largest
+    standard deviation of the others.
 
     Parameters
     ----------
     cov : np.ndarray
-        The Laplace covariance in the unconstrained coordinates, ``(d, d)``.
+        :func:`_proposal_covariance`, ``(d, d)``.
 
     Returns
     -------
     np.ndarray
-        ``Q diag(sqrt(s))``, shape ``(d, d)``, from the eigendecomposition
-        ``Q diag(s) Q^T`` of ``cov`` with its small eigenvalues raised.
+        ``diag(std) R``, shape ``(d, d)``, ``R`` the symmetric square root of the
+        correlation matrix with its null eigenvalues raised
+        (:func:`~aquakin.integrate._linalg._covariance_eigh`).
     """
-    cov = 0.5 * (cov + cov.T)
-    s, Q = np.linalg.eigh(cov)
-    s_max = float(s.max())
-    s = np.where(s > _NULL_EIG_RTOL * s_max, s, s_max)
-    return Q * np.sqrt(s)[None, :]
+    std, w, V, null = _covariance_eigh(cov)
+    std = np.where(std > 0.0, std, std.max())
+    w = np.where(null, w[-1], w)
+    return std[:, None] * _symmetric_root(w, V)
 
 
 def _start_points(density, theta_map, L, config: SamplerConfig, rng):
@@ -522,17 +611,17 @@ def _run_sampler(
     Raises
     ------
     ValueError
-        If ``prior_space`` is not ``"transformed"`` or ``"physical"``.
+        If ``prior_space`` is not ``"transformed"`` or ``"physical"``, or nothing
+        sets the size of a step (:func:`_proposal_covariance`).
     """
     _check_prior_space(prior_space)
     record = result._fit_record
     assert record is not None, "_check_sampling_result has accepted the result"
     problem = record.problem
     theta_map = np.asarray(record.theta_map, dtype=float)
-    cov = result.joint_cov if problem.m_ic else result.posterior_cov
     _bounds, lb, ub, _ls, _has = _optimizer_bounds(problem, problem.rate_theta0())
     density = _BatchDensity(_log_density(problem, fm, prior_space), lb, ub)
-    L = _proposal_factor(np.asarray(cov, dtype=float))
+    L = _proposal_factor(_proposal_covariance(result, density))
     chains, acceptance = _metropolis(density, theta_map, L, config, progress)
     return _samples_result(problem, result.params, chains, acceptance)
 
@@ -620,8 +709,9 @@ def sample_posterior(
     ValueError
         If ``result`` did not come from a reactor fit with ``loss="nll"`` and a
         Laplace posterior, ``reactor`` is on another model or is not the
-        reactor the result was calibrated on, or ``prior_space`` is not
-        ``"transformed"`` or ``"physical"``.
+        reactor the result was calibrated on, ``prior_space`` is not
+        ``"transformed"`` or ``"physical"``, or the data determine none of the
+        fitted quantities, so nothing sets the size of a step.
     """
     record = _check_sampling_result(result)
     problem = record.problem

@@ -63,6 +63,19 @@ from aquakin.integrate._solver import (
 # a segment boundary, so it is assigned to the segment ending there (its
 # pre-reset value) rather than duplicated across the reset.
 _BOUNDARY_ASSIGN_RTOL = 1e-9
+
+
+def _boundary_tolerance(t0: float, t1: float) -> float:
+    """How close two times of a solve over ``(t0, t1)`` are taken as one.
+
+    A fraction of the span, whatever the span is: an absolute one would merge the
+    events of a run of nanoseconds. It never falls below the round-off of the
+    times themselves, which a short span far from zero reaches first.
+    """
+    round_off = 4.0 * np.finfo(float).eps * max(abs(t0), abs(t1))
+    return max(_BOUNDARY_ASSIGN_RTOL * abs(t1 - t0), round_off)
+
+
 # A state event that has fired is judged from this far past its threshold,
 # relative to the largest value its condition has held (:class:`_Thresholds`):
 # above the round-off of evaluating the condition, below any solver tolerance.
@@ -99,15 +112,18 @@ class Event:
         function, so a value it reads from a global or a closed-over variable
         keeps the value it had when first compiled. Pass a threshold that
         changes between solves through ``args`` (the parameters), or give the
-        new solve a new function.
+        new solve a new function. It is read at the end of each step, so a
+        crossing undone within one step is missed (cap the step with
+        ``dtmax``), and a condition that gives true or false fires at the end
+        of the step it changes in: return a difference, ``y[i] - 0.5``.
     at_times : sequence of float, optional
         Times at which a time event fires.
     direction : int, optional
         For a ``cond_fn`` event: ``+1`` fires only on an upward crossing
         (negative→positive), ``-1`` only downward, ``0`` (default) either way.
-        With ``+1`` or ``-1`` each crossing fires the event once, whether or not
-        ``apply`` moves the condition. With ``0``, ``apply`` must move it off
-        the threshold, or the event can fire there again.
+        Each crossing fires the event once, whether or not ``apply`` moves the
+        condition. With ``0``, a state that starts exactly on the threshold does
+        not fire the event by leaving it.
         An event cannot hold the state at a limit: a reset that puts the state
         back on the threshold acts once, and the state then goes on past it.
     apply : callable, optional
@@ -370,7 +386,10 @@ def build_segment_solver(
         t0, t1 = span
         rhs = make_rhs(ctx)
         if land_on_grid:
-            rhs = _landing_on(rhs, t_eval)
+            # A point within ``tol`` of an end takes the state there, so the end is
+            # landed on in its place: the step between the two is a rounding long.
+            grid = jnp.where(jnp.abs(t_eval - t0) <= tol, t0, t_eval)
+            rhs = _landing_on(rhs, jnp.where(jnp.abs(grid - t1) <= tol, t1, grid))
         sol = _run_diffeqsolve(
             rhs,
             t0=t0,
@@ -631,7 +650,7 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
     """
     root_events = root_events_of(events)
     has_root = bool(root_events)
-    tol = _BOUNDARY_ASSIGN_RTOL * max(1.0, abs(t1 - t0))
+    tol = _boundary_tolerance(t0, t1)
     # A runtime argument of every segment, as a float array so a scalar and an
     # array floor each trace once.
     atol = jnp.asarray(settings.atol, dtype=float)
@@ -679,6 +698,8 @@ def _drive(solve_segment, ctx, y0, args, t0, t1, t_eval, events, settings):
         else:
             _, y_end, _, _, ys, integrals = stop.solve(y, seg_t0, seg_t1)
             t_end, stopped = seg_t1, []
+        if thresholds.guessed_wrong(stopped, t_end - seg_t0 <= tol):
+            continue  # solved again from the same start, judged from the other side
         carried.add(integrals)
         t_report, y_report = t_end, y_end
 
@@ -867,24 +888,65 @@ class _Thresholds:
     round-off (:data:`_SHIFT_RTOL` of the largest value the condition has held),
     and the event fires again only on a new crossing.
 
-    An event of ``direction=0``, whose far side is either one, is not shifted: a
-    reset that does not clear its threshold is the runaway ``max_segments``
-    refuses. Nor is a boolean condition, which has no threshold.
+    An event of ``direction=0`` is past its threshold on the other side from the
+    one it started the segment on. One that starts exactly on its threshold is on
+    neither: leaving it is not a crossing, but which way it leaves is not known
+    until it moves. It is judged from one side as a guess, and a stop at the
+    segment's very start says the guess was the wrong side (:meth:`guessed_wrong`).
+
+    A boolean condition has no threshold, and is not shifted: one that still
+    holds after its reset fires again at the solver's next step.
 
     Attributes
     ----------
     shifts : np.ndarray
-        One per state event, in the solve's order; 0 until an event fires.
+        One per state event, in the solve's order; 0 until an event fires or
+        starts on its threshold.
     """
 
     def __init__(self, root_events, args, t, y):
         self.root_events = root_events
         self.args = args
         self.shifts = np.zeros(len(root_events))
-        self._largest = np.abs(self._values(t, y))
+        value = self._values(t, y)
+        self._largest = np.abs(value)
+        self._guessed: set[int] = set()
+        for i, ev in enumerate(root_events):
+            if ev.direction == 0 and value[i] == 0.0 and not _is_boolean(ev, t, y, args):
+                self._guess(i, value[i], self.shifts)
+        self._start = value
 
     def _values(self, t, y) -> np.ndarray:
         return np.asarray([float(_condition(ev)(t, y, self.args)) for ev in self.root_events])
+
+    def _margin(self, i) -> float:
+        """A round-off in event ``i``'s own scale."""
+        return float(_SHIFT_RTOL * self._largest[i] + np.finfo(float).tiny)
+
+    def _guess(self, i, value, shifts) -> None:
+        shifts[i] = value - self._margin(i)
+        self._guessed.add(i)
+
+    def guessed_wrong(self, stopped, at_start: bool) -> bool:
+        """Whether a stop is only an event leaving the threshold it started on,
+        by the other side than the one guessed. The guess is then turned round,
+        for the segment to be solved again; nothing fires.
+
+        Parameters
+        ----------
+        stopped : list of Event
+            The state events the segment stopped at.
+        at_start : bool
+            Whether it stopped at its own start, to the tolerance on times.
+        """
+        wrong = [i for i in self._guessed if at_start and self.root_events[i] in stopped]
+        self._guessed.clear()
+        if wrong:
+            shifts = self.shifts.copy()
+            for i in wrong:
+                shifts[i] = 2.0 * self._start[i] - shifts[i]
+            self.shifts = shifts
+        return bool(wrong)
 
     def after(self, stopped, t, before, y) -> None:
         """Set the shifts for a segment starting at ``(t, y)``, where the state
@@ -895,17 +957,20 @@ class _Thresholds:
         self._largest = np.fmax(self._largest, np.fmax(np.abs(old), np.abs(new)))
         shifts = self.shifts.copy()  # the last segment may still hold the array
         for i, ev in enumerate(self.root_events):
-            if ev.direction == 0 or _is_boolean(ev, t, y, self.args):
+            if _is_boolean(ev, t, y, self.args):
                 continue
-            # A round-off in the condition's own scale.
-            margin = _SHIFT_RTOL * self._largest[i] + np.finfo(float).tiny
+            margin = self._margin(i)
             if ev in stopped:
+                # Past the threshold: in the event's direction, or for either
+                # one, away from the side the segment started on.
+                far = ev.direction or -np.sign(self._start[i] - self.shifts[i])
                 held = abs(new[i]) <= abs(old[i]) + margin
-                past = ev.direction * (abs(new[i]) + margin)
-                shifts[i] = new[i] - past if held else 0.0
+                shifts[i] = new[i] - far * (abs(new[i]) + margin) if held else 0.0
             elif abs(new[i] - old[i]) > margin:
                 shifts[i] = 0.0  # another event's reset moved the condition
-        self.shifts = shifts
+                if ev.direction == 0 and new[i] == 0.0:
+                    self._guess(i, new[i], shifts)
+        self.shifts, self._start = shifts, new
 
 
 def _condition(ev: Event) -> Callable:

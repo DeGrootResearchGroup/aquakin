@@ -1348,6 +1348,38 @@ check is clean. Checked (`tests/integration/test_plantwide_nitrite.py`,
   (0.05 1/d at 15 C) is a third of the measured rates. N, P and COD close over
   the plant with the stripped gases counted.
 
+## Every new case starts with a trace of the anaerobic groups (owner, 2026-12-25)
+
+A new plant-wide case starts with 0.01 g COD/m3 of each anaerobic group (`XPRO`,
+`XAC`, `XH2M`) in every reactor. The trace goes in the starting state, not in the
+influent, which would feed the group for ever. Cases recorded before this keep the
+starts they have.
+
+A group that is at zero and that the influent does not bring can never appear, so a
+steady state without it says nothing about whether it would grow. The recorded cases
+at Hardenberg and Holten, on BSM1 and on the A2O start with none of the three. The
+core's fermentation makes hydrogen, and `XH2M` lives on it wherever the air does not
+strip it. BSM2 is not affected: its digester starts with all three.
+
+*Post hoc*, each recorded case again with the trace (inert solids at 0.02 g N/g COD;
+no recorded result changes):
+
+| | `XH2M` at the end, g COD/m3 | What moves |
+|---|---|---|
+| Hardenberg, bio-P | 20 to 25 in the tanks, 43 in the sludge blanket | counted quantities by at most 1.7 %, no class in the main case; effluent PO4 0.52 to 0.45 g P/m3 |
+| A2O, bio-P | 28 | last tank's PO4 0.127 to 0.109 g P/m3, NO3 9.59 to 9.56 g N/m3; dissolved hydrogen 17 to 0.004 g COD/m3 |
+| BSM1, core | dies out | nothing |
+
+- `XPRO` and `XAC` die out in all three. Holten was not run with this trace; with 1 g
+  COD/m3 of `XH2M` no class changed there (*Why neither plant is described*).
+- **The recorded A2O case holds only without methanogens.** `build_a2o` strips no
+  gas, so without them 17 g COD/m3 of hydrogen stays dissolved, which is not
+  realistic.
+- Each case builds its own start, so there is no shared constant for the trace. If a
+  shared helper comes to build starts, the value belongs there.
+- `ImplicitEuler` (`tests/validation/plant_steady.py`) holds a group at zero only
+  below 1e-20 in every reactor, so it does not drop the trace.
+
 ## Structure: a linear `extends:` chain
 
 ```

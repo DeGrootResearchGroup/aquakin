@@ -65,13 +65,14 @@ from aquakin.integrate._common import (
     _run_diffeqsolve,
     friendly_solve_errors,
     init_solver_settings,
+    native_units_per_day,
     reactor_settings_key,
     require_increasing_t_span,
     resolve_layered_atol,
     to_native_time,
     validate_t_eval,
 )
-from aquakin.integrate._config import ScaleCheckedConditions, SolverSettings
+from aquakin.integrate._config import FixedWhenBuilt, ScaleCheckedConditions, SolverSettings
 from aquakin.integrate._solution import report_steady_convergence
 from aquakin.integrate._solver import (
     check_solve_result,
@@ -280,7 +281,9 @@ def _default_soluble_mask(model: CompiledModel) -> np.ndarray:
     return np.asarray([s not in particulate for s in model.species], dtype=bool)
 
 
-class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions):
+class BiofilmReactor(
+    FixedWhenBuilt, GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedConditions
+):
     """Stateless 1-D layered biofilm reactor (diffusion--reaction over depth).
 
     Parameters
@@ -301,7 +304,9 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         (large) bulk pool.
     diffusivity : float or jnp.ndarray
         Effective diffusivity ``D_eff`` of solubles inside the biofilm
-        (m^2/day). A scalar applies to every soluble; an array of shape
+        (m^2/day). This and the other settings documented per day below stay
+        per day whatever the model's time unit, and are converted to it. A
+        scalar applies to every soluble; an array of shape
         ``(n_species,)`` gives a per-species value (entries for particulates are
         ignored). Particulates never diffuse.
     boundary_layer : float
@@ -427,6 +432,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
     "mature biofilm" reservoir, so its mask holds the biomass fixed too; the
     rule is always "freeze only what is genuinely non-depleting".)
     """
+
+    _fixed = ("n_layers", "thickness", "boundary_layer", "soluble_mask", "fixed_mask")
 
     @names_moved_settings
     def __init__(
@@ -554,7 +561,10 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
                 )
             self._biofilm_mask = bm
 
-        D = jnp.broadcast_to(jnp.asarray(diffusivity, dtype=float), (n,))
+        # The transport settings are stated per day; the solve runs on the
+        # model's clock.
+        days = native_units_per_day(model.time_unit)
+        D = jnp.broadcast_to(jnp.asarray(diffusivity, dtype=float) / days, (n,))
         # Particulates do not diffuse: zero their diffusivity regardless.
         self._D = jnp.where(self.soluble_mask, D, 0.0)  # (n_species,)
         self._dz = self.thickness / self.n_layers
@@ -563,7 +573,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         if boundary_diffusivity is None:
             D_bl = self._D
         else:
-            D_bl = jnp.broadcast_to(jnp.asarray(boundary_diffusivity, dtype=float), (n,))
+            D_bl = jnp.broadcast_to(jnp.asarray(boundary_diffusivity, dtype=float) / days, (n,))
             D_bl = jnp.where(self.soluble_mask, D_bl, 0.0)
         self._kL = D_bl / self.boundary_layer  # (n_species,)
         # Mid-point depth of each layer from the surface (for reporting).
@@ -587,7 +597,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
 
         # Attachment (Jiang 2009 Eq 1): bulk particulates attach to the biofilm
         # surface at rate k_att * X_i^bulk, seeding the layers. ``k_att=0`` -> off.
-        self._k_att = float(k_att)
+        self._k_att = float(k_att) / days
         self._has_att = self._k_att != 0.0
 
         # Detachment (Jiang 2009 Eqs 2-3, lumped to first order): biofilm
@@ -598,7 +608,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         # -k_det Jacobian-diagonal term) regularizes the steady-state solve. With
         # no sewer shear data, k_det is a calibration knob (low shear -> low k_det
         # -> thicker, denser biofilm). ``k_det=0`` -> off.
-        self._k_det = float(k_det)
+        self._k_det = float(k_det) / days
         self._has_det = self._k_det != 0.0
         if detach_mask is None:
             detach_mask = ~self.soluble_mask  # particulates detach
@@ -615,7 +625,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         # a CSTR mass balance (dilution_rate = Q/V, 1/d). The steady bulk is then
         # the predicted effluent. ``feed=None`` or dilution_rate=0 -> off.
         self.dilution_rate = float(dilution_rate)
-        self._has_feed = feed is not None and self.dilution_rate != 0.0
+        self._has_feed = feed is not None
         if feed is None:
             self._feed = jnp.zeros((n,))
         else:
@@ -636,6 +646,15 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             raise ValueError(f"params has shape {params.shape}, expected ({self.model.n_params},)")
         return params
 
+    def _settings_read_at_solve(self) -> tuple:
+        """The settings a compiled solve holds that can be assigned."""
+        return (
+            float(self.area_per_volume),
+            float(self.packing_fraction),
+            float(self.dilution_rate),
+            bool(self.clamp_bulk),
+        )
+
     def _place_names(self) -> list[str]:
         """The compartments, bulk first, as a message names them."""
         return ["the bulk liquid", *(f"biofilm layer {k + 1}" for k in range(self.n_layers))]
@@ -649,9 +668,10 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
 
         def cached(build):
             # The probe is compiled for this reactor's geometry, as its solves are.
-            if "absent_minerals" not in self._jit_cache:
-                self._jit_cache["absent_minerals"] = build()
-            return self._jit_cache["absent_minerals"]
+            key = ("absent_minerals", self._settings_read_at_solve())
+            if key not in self._jit_cache:
+                self._jit_cache[key] = build()
+            return self._jit_cache[key]
 
         check_profile(
             what,
@@ -751,7 +771,7 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         if settings is None:
             jitted = self._build_jitted_solve()
         else:
-            cache_key = (sig, settings)
+            cache_key = (sig, settings, self._settings_read_at_solve())
             jitted = self._jit_cache.get(cache_key)
             if jitted is None:
                 jitted = self._build_jitted_solve()
@@ -833,7 +853,14 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
             return f_flat
 
         ts, y_traj, S_traj = self._forward_sensitivity_solve(
-            make_f_flat, y0, params, active.fields, request, span=span, t_eval=t_eval
+            make_f_flat,
+            y0,
+            params,
+            active.fields,
+            request,
+            span=span,
+            t_eval=t_eval,
+            rhs_key=self._settings_read_at_solve(),
         )
         # The state's layout is (n_comp, n_species) flattened; S keeps only the
         # bulk (measurable) row, aligned with sol.C.
@@ -876,7 +903,8 @@ class BiofilmReactor(GradientCheckMixin, ForwardSensitivityMixin, ScaleCheckedCo
         k_att, attach_mask = self._k_att, self._attach_mask
         has_det, k_det, detach_mask = self._has_det, self._k_det, self._detach_mask
         clamp_bulk = self.clamp_bulk
-        has_feed, feed, dilution = self._has_feed, self._feed, self.dilution_rate
+        has_feed, feed = self._has_feed and self.dilution_rate != 0.0, self._feed
+        dilution = self.dilution_rate / native_units_per_day(model.time_unit)
 
         stoich = model.compute_stoich(params)
         # Phase split: zeroing a reaction's stoichiometry row removes its

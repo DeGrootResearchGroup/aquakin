@@ -135,9 +135,12 @@ print(model.check_units())   # [] when every rate is dimensionally consistent
 `check_units` reads the `units:` strings and checks each rate: that it is a
 concentration per time, that terms added together have the same units, and
 that a rate matches the species it changes one for one. An empty list means
-no problems were found. It can only check what has units, so give every
-species and parameter one; `aquakin.units_coverage(model)` lists any reaction
-it could not check in full, and the unit that stopped it.
+no problems were found in the units it could read. It says nothing about a unit
+that is missing or that aquakin cannot read, so give every species and parameter
+one and look at `aquakin.units_coverage(model)`, which lists any reaction not
+checked in full and the unit that stopped it. In a plant, `plant.check()` names a
+parameter whose unit cannot be read in a rate. Write a pure number's unit as
+`"-"` (`dimensionless`, `unitless` and `none` are read too).
 
 If your species carry conserved quantities, such as COD, nitrogen or
 phosphorus, declare them with `composition:` and
@@ -208,7 +211,12 @@ decay then works on less chlorine for the rest of the day. The
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
 for a gas-phase state the model carries itself, such as a digester headspace.
 A clarifier settles the particulates, a biofilm holds them in place while the
-other species diffuse, and the editor suggests them as a clarifier's solids:
+other species diffuse. A clarifier settles the species in its own list, so a
+particulate the model gains must be added to it: the editor does that, with its TSS factor, when a
+unit changes model or a species is added in the **Model** tab, and
+`plant.check()` (the **Checks** tab) warns about a particulate a clarifier or
+separator leaves out. In a flowsheet written by hand, list them all:
+`particulate_species` left out means ASM1's.
 
 ```yaml
 species:
@@ -409,7 +417,10 @@ washed-out nitrifier never trips it. The message names the unit, the pH and each
 producer. It means the digester has failed, as one whose acids have outrun their
 consumers does: check the feed first, its nitrogen in particular, then the
 starting state, since a solve started without methane producers and fed none
-can only find a state without them. The measurements behind the threshold are on
+can only find a state without them. One healthy case warns too: a feed without
+sugars, amino acids or fatty acids, such as acetate alone, gives the hydrogen
+users little to live on, so they are alive but below a thousandth. If only they
+are named, and the gas and the pH are as they should be, the digester is healthy. The measurements behind the threshold are on
 issue #1851.
 
 Under `extends:`, populations merge by `name` like reactions, and

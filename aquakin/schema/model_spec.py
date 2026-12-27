@@ -41,6 +41,7 @@ from aquakin.schema.precipitation import _units_measure as _units_measure
 from aquakin.schema.temperature_units import (
     omitted_block_scale_advisories,
     temperature_unit_findings,
+    unread_scale_advisories,
 )
 from aquakin.utils.unit_convert import cod_per_unit, names_element_mass, states_currency
 
@@ -836,9 +837,10 @@ class MineralSpec(BaseModel):
     ``rate_constant * [solid] * sign(sigma) * |sigma|^order`` driven by the
     supersaturation ``sigma`` of the ion-activity product against ``Ksp``,
     exposing the rate factor ``R_<name>``. ``supersaturation_form: bounded``
-    swaps the power law for the bounded driver ``tanh(SI/(2 nu) ln10)`` (a ``~k``
-    rate Jacobian, for a differentiable dynamic solve of an ultra-insoluble
-    mineral). ``pKsp`` is at the reference temperature; ``dH_sp`` is the enthalpy
+    swaps the power law for the bounded driver ``tanh(SI/(2 nu) ln10)`` (a rate
+    Jacobian of ``~k*[solid]/(2 nu [ion])``, so a differentiable dynamic solve of
+    an ultra-insoluble mineral while every ion stays well above its solve
+    tolerance). ``pKsp`` is at the reference temperature; ``dH_sp`` is the enthalpy
     of dissolution (J/mol) that van't Hoff-corrects ``Ksp`` with temperature (0,
     the default, leaves ``Ksp`` temperature-independent).
 
@@ -1064,7 +1066,8 @@ def _warn_composition_units(
                     f"species '{sp.name}' (in {sp.units!r}) gives its {quantity} content as "
                     f"{content!r}, {issue}; it is read as written. A content is the grams of "
                     f"{quantity} per gram (or mole) of the species' measure: declare the units "
-                    f"of the parameters in it so it can be converted.",
+                    f"of the parameters in it so it can be converted, a molar mass as a parameter "
+                    f"in g/mol (M * i) included.",
                     ModelFileWarning,
                     stacklevel=2,
                 )
@@ -1273,4 +1276,6 @@ class ModelSpec(BaseModel):
         audits = _audit_speciation_molar_mass(self.species, self.speciation, self.precipitation)
         for msg in [*audits, *omitted_block_scale_advisories(self)]:
             warnings.warn(msg, SpeciationUnitsWarning, stacklevel=2)
+        for msg in unread_scale_advisories(self):
+            warnings.warn(msg, UserWarning, stacklevel=2)
         return self

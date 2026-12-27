@@ -39,6 +39,13 @@ or a higher pH favour the PAOs, as López-Vázquez et al. (2009) predict, and th
 heterotrophs' fermentation also makes propionate, so both influents below give
 a stable PAO state.
 
+The start has no methanogens, and the influent brings none, so these steady states
+hold only for a plant without them. This plant strips no gas, so the hydrogen that
+fermentation makes stays dissolved (17 g COD/m3), which is not realistic. With a trace
+of the hydrogen-using methanogens (`XH2M`) at the start they reach 28 g COD/m3, the
+hydrogen falls to 0.004, and the last tank's phosphate goes from 0.127 to 0.109 g
+P/m3 (measured with 0.02 g N/g COD in the inert solids).
+
 ## Results (20 C, pH 7)
 
 | | SF end of anaerobic zone (g COD/m3) | PAO (g COD/m3) | Effluent PO4 (g P/m3) |

@@ -8,6 +8,7 @@ numbers.
 
 import math
 import warnings
+from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
@@ -29,8 +30,8 @@ from aquakin.schema.parameter_sets import (
 )
 from tests.helpers import published_set
 
-SETS = [(s.model, s.name) for m in shipped_model_names() for s in aquakin.parameter_sets(m)
-        if s.model == m]
+SHIPPED = [s for m in shipped_model_names() for s in aquakin.parameter_sets(m) if s.model == m]
+SETS = [(s.model, s.name) for s in SHIPPED]
 
 
 def _set(**fields):
@@ -269,6 +270,48 @@ def test_a_file_that_extends_a_model_takes_its_sets_without_a_warning(tmp_path):
     assert (values["KS"], values["fSI"]) == (10.0, 1e-10)
 
 
+def test_a_set_on_a_variant_written_per_hour_gives_the_same_rates(tmp_path):
+    """The variant restates every rate constant in 1/h, so the set's per-day
+    values are converted: each reaction runs at 1/24 of its per-day rate, away
+    from the reference temperature too."""
+    per_day = aquakin.load_model("asm3", parameter_set="koch_2000")
+    shipped = shipped_model_data("asm3")["parameters"]
+    hourly = {
+        name: {"value": entry["value"] / 24, "units": entry["units"].replace("1/d", "1/h")}
+        for name, entry in shipped.items()
+        if "1/d" in entry.get("units", "")
+    }
+    assert len(hourly) >= 10
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ParameterSetWarning)
+        model = aquakin.load_model_from_file(
+            _variant(tmp_path, parameters=hourly), parameter_set="koch_2000"
+        )
+    assert (per_day.time_unit, model.time_unit) == ("d", "h")
+    C = per_day.default_concentrations()
+    day, hour = (
+        np.asarray(m.dCdt(C, m.default_parameters(), m.default_conditions().with_(T=T).fields, 0))
+        for T in (per_day.default_conditions().fields["T"][0] - 8.0,)
+        for m in (per_day, model)
+    )
+    assert np.abs(day).max() > 1.0
+    np.testing.assert_allclose(24 * hour, day, rtol=1e-12)
+    # What the model says of the set is in its own units.
+    name = "bH_O2"
+    assert model.parameter_set.values[name].value == pytest.approx(
+        per_day.parameter_set.values[name].value / 24, rel=1e-15
+    )
+
+
+@pytest.mark.parametrize("units", ["mol/m3", "furlongs", ""])
+def test_a_set_value_whose_unit_cannot_be_converted_is_warned_of(tmp_path, units):
+    path = _variant(tmp_path, parameters={"KS": {"units": units}})
+    shown = units or "no unit"
+    with pytest.warns(aquakin.ParameterSetWarning, match=rf"as published: KS \(\S+ there, {shown} here\)"):
+        model = aquakin.load_model_from_file(path, parameter_set="koch_2000")
+    assert _defaults(model)["KS"] == 10.0
+
+
 def test_a_variant_without_one_of_the_constants_is_refused(tmp_path):
     asm3 = shipped_model_data("asm3")
     uses = [r["name"] for r in asm3["reactions"] if "autotroph" in r["name"] or "_XA" in r["name"]]
@@ -450,3 +493,30 @@ def test_every_set_folder_is_a_shipped_model_s():
     folders = {p.name for p in parameter_sets._folder("").iterdir() if p.is_dir()}
     assert folders <= set(shipped_model_names())
     assert folders == {model for model, _ in SETS}
+
+
+def test_the_documentation_page_lists_every_shipped_set():
+    """Its table: each set with its model, temperature and wastewater, whether it
+    is complete, and whether a test runs it, as the set's own file says."""
+    page = (Path(__file__).parents[2] / "docs" / "parameter_sets.md").read_text(encoding="utf-8")
+    listed = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in page.splitlines()
+        if line.startswith("| `")
+    ]
+    shipped = []
+    for s in SHIPPED:
+        held = "not stated" if s.temperature is None else f"{s.temperature:g} °C"
+        complete = " (*complete*)" if s.covers == "complete" else ""
+        tested = "no" if any("No test of aquakin runs" in n for n in s.notes) else "yes"
+        shipped.append([f"`{s.model}`", f"`{s.name}`", held, s.wastewater + complete, tested])
+    assert sorted(listed) == sorted(shipped)
+
+
+def test_a_set_of_unstated_temperature_is_read_at_20_degrees_as_the_page_says():
+    for s in SHIPPED:
+        if s.temperature is None:
+            model = aquakin.load_model(s.model)
+            for index, _, ref_T, _ in model.temperature_corrections:
+                if model.parameters[index] in s.values:
+                    assert ref_T == pytest.approx(293.15), (s.name, model.parameters[index])

@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from aquakin.core.gases import R_GAS
 from aquakin.core.methanogens import has_methane_gas_phase
 from aquakin.core.temperature import ZERO_CELSIUS
-from aquakin.integrate._common import native_time_factor
+from aquakin.integrate._common import native_units_per_day
 from aquakin.plant._constants import CH4_G_PER_MOL, PA_PER_BAR
 from aquakin.plant.balance import unit_terms
 from aquakin.plant.errors import NoDigesterError
@@ -25,10 +25,10 @@ from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import (
     BiogasHeadspaceUnit,
+    ProcessRateUnit,
     ReactionTemperatureUnit,
     StaticReactionTemperatureUnit,
     StaticTemperatureUnit,
-    unit_model,
 )
 
 
@@ -45,7 +45,9 @@ class DigesterGas:
     Q : jnp.ndarray
         Total biogas flow ``Q_gas`` (m³/d), shape ``(n_t,)``, normalized to
         atmospheric pressure (the benchmark convention: the raw overpressure
-        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``).
+        outflow ``k_P*(P_gas - P_atm)`` times ``P_gas/P_atm``). It is wet gas at
+        the digester's temperature: about a fifth more, at 35 °C, than the same
+        gas dry at 0 °C and 1 atm.
     p_ch4, p_co2, p_h2 : jnp.ndarray
         CH₄ / CO₂ / H₂ partial pressures (bar), shape ``(n_t,)``.
     ch4 : jnp.ndarray
@@ -66,9 +68,14 @@ class DigesterGas:
 
 def is_digester(unit) -> bool:
     """Whether ``unit`` is an anaerobic digester: its headspace vents biogas
-    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`), or it runs a model
-    that carries methane in a gas phase of its own (ADM1 with its headspace
-    states; :func:`~aquakin.core.methanogens.has_methane_gas_phase`).
+    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`), or it runs the
+    reactions (:class:`~aquakin.plant.units.ProcessRateUnit`) of a model that
+    carries methane in a gas phase of its own (ADM1 with its headspace states;
+    :func:`~aquakin.core.methanogens.has_methane_gas_phase`).
+
+    A unit that only passes such a model's stream on or stores it (a mixer, a
+    splitter, a thickener, a storage tank) has the gas species in its model too,
+    and is no digester.
 
     Parameters
     ----------
@@ -80,16 +87,15 @@ def is_digester(unit) -> bool:
     """
     if isinstance(unit, BiogasHeadspaceUnit):
         return True
-    model = unit_model(unit)
-    return model is not None and has_methane_gas_phase(model)
+    return isinstance(unit, ProcessRateUnit) and has_methane_gas_phase(unit.model)
 
 
 def digester_unit_name(plant) -> str:
     """The name of the anaerobic digester.
 
-    It is the first unit whose headspace vents biogas
-    (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`) or that runs an ADM1
-    model with its gas headspace states.
+    It is the first digester (:func:`is_digester`) in the plant whose biogas
+    :func:`digester_gas` can read: from its own headspace, or from ADM1's
+    headspace states, by name.
 
     Parameters
     ----------
@@ -108,13 +114,9 @@ def digester_unit_name(plant) -> str:
     """
     for name in plant.list_units():
         unit = plant.units[name]
-        if isinstance(unit, BiogasHeadspaceUnit):
-            return name
-        # :func:`digester_gas` reads an ADM1 headspace by these species' names,
-        # so a digester it can read is one that has them; a unit without a model
-        # (a sensor, a controller) is none.
-        model = unit_model(unit)
-        if model is not None and "S_gas_ch4" in model.species_index:
+        if is_digester(unit) and (
+            isinstance(unit, BiogasHeadspaceUnit) or "S_gas_ch4" in unit.model.species_index
+        ):
             return name
     raise NoDigesterError(
         "This plant has no anaerobic digester (no unit with a gas headspace), so "
@@ -127,7 +129,7 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     """The digester biogas trajectory (flow, partial pressures, CH₄ mass flow).
 
     For an ADM1 digester, from its headspace states and gas parameters: the
-    partial pressures give the biogas flow ``Q_gas = k_P·(P_gas − P_atm)`` and
+    partial pressures give the biogas flow ``Q_gas = k_P·max(0, P_gas − P_atm)`` and
     the CH₄ fraction, so ``CH4 = (p_ch4/P_gas)·P_atm·16/R_T · Q_gas`` (the BSM2
     evaluation formula). For a unit whose own headspace vents the biogas
     (:class:`~aquakin.plant.units.BiogasHeadspaceUnit`, such as
@@ -167,7 +169,8 @@ def digester_gas(plant, solution, params=None) -> DigesterGas:
     # normalization understates the biogas flow, and hence the methane production
     # and its OCI credit, by P_gas/P_atm (about 5% at the benchmark operating
     # point), while leaving the gas-phase concentrations unchanged.
-    Q_gas = k_P * (P_gas - P_atm) * P_gas / P_atm  # m3/d, normalized to P_atm
+    # Below atmospheric pressure the model vents nothing (it never draws gas in).
+    Q_gas = k_P * jnp.maximum(P_gas - P_atm, 0.0) * P_gas / P_atm  # m3/d, normalized to P_atm
     ch4_density = (p_ch4 / P_gas) * P_atm * CH4_G_PER_MOL / R_T  # kg CH4/m3
     return DigesterGas(
         t=solution.t, Q=Q_gas, p_ch4=p_ch4, p_co2=p_co2, p_h2=p_h2, ch4=ch4_density * Q_gas
@@ -250,7 +253,7 @@ def per_day_factor(plant) -> float:
         1 on a plant in days, and on one with no time unit (no day to convert
         to); otherwise the number of the plant's time units in a day.
     """
-    return 1.0 if plant.time_unit is None else native_time_factor(plant.time_unit, "d")
+    return native_units_per_day(plant.time_unit)
 
 
 #: The temperature (°C) BSM2 heats its digester to, which the heating takes for

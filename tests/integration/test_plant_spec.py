@@ -631,6 +631,20 @@ def test_a_draft_with_a_required_setting_unset_can_be_saved(tmp_path):
     assert not check_spec(tmp_path / "draft.yaml")["ok"]
 
 
+def test_writing_a_draft_does_not_give_a_required_setting_the_catalogues_value(tmp_path):
+    """The catalogue places a new splitter with an even split so that it can be
+    drawn; a saved file must not hold that as if the user had chosen it."""
+    from aquakin.plant.spec import check_spec, write_spec
+
+    spec = _bsm1().to_spec()
+    draft = dict(spec, units={**spec["units"], "split": {"kind": "splitter", "model": "asm1"}})
+    before = check_spec(draft)
+    written = write_spec(draft, tmp_path / "draft.yaml")
+    assert "output_port_ratios" not in written["units"]["split"]
+    after = check_spec(tmp_path / "draft.yaml")
+    assert before["error"] == after["error"] == "units.split: 'output_port_ratios' is required"
+
+
 def test_check_spec_warns_of_an_evaluation_role_left_unnamed():
     """Naming the stream, as the warning says, clears it."""
     from aquakin.plant.spec import check_spec

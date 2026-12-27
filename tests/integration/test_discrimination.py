@@ -294,6 +294,25 @@ def test_optimized_doses_and_spacing(tight_models, fits):
         assert _closed_form(*fits, t, SIGMA, a0=other) < res.value
 
 
+@pytest.mark.parametrize("criterion", ["buzzi_ferraris", "hunter_reiner"])
+@pytest.mark.parametrize("start", [[0.0, 0.01], [2999.99, 3000.0]], ids=["window's start", "its end"])
+def test_a_start_that_tells_nothing_gives_the_design_of_a_good_one(tight_models, criterion, start):
+    """Where the models still agree, or both have run out, the criterion is close to
+    zero. It then grows by many powers of ten, and a search at the scale of the start
+    stopped short with "Inequality constraints incompatible"."""
+
+    def optimized(times):
+        return aquakin.optimize_discrimination(
+            *tight_models, _exp(times), criterion=criterion,
+            design=aquakin.DesignConfig(time_bounds=(0.0, 3000.0), min_spacing=0.01),
+        )  # fmt: skip
+
+    good, poor = optimized([2.0, 8.0]), optimized(start)
+    assert poor.initial_value < 1e-3 * good.value
+    assert good.success and poor.success, poor.message
+    assert poor.value == pytest.approx(good.value, rel=2e-3)
+
+
 def test_repeat_optimize_compiles_nothing(models, xla_compiles):
     """A second call of the same structure reuses the compiled criterion and
     gradient, from the same or another starting design."""

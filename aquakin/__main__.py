@@ -294,7 +294,7 @@ def study_events(path, *, replace: bool, emit, cancel) -> int:
 
     Events: ``{"event": "progress", "stage", "done", "total", "fraction",
     "message"}`` while it runs, then one of ``{"event": "done", "state",
-    "has_results", "reasons", "notes"}``, ``{"event": "cancelled"}`` or
+    "has_results", "reasons", "notes", "warnings"}``, ``{"event": "cancelled"}`` or
     ``{"event": "error", "error", "type"}`` (as a refused request's, see
     :func:`aquakin.plant.errors.error_reply`). This is the one place the
     format is written: the command's process and a run in another program's
@@ -350,6 +350,7 @@ def study_events(path, *, replace: bool, emit, cancel) -> int:
             "has_results": status.has_results,
             "reasons": status.reasons,
             "notes": status.notes,
+            "warnings": status.warnings,
         }
     )
     return 0
@@ -400,6 +401,7 @@ def _study_run(path, replace: bool) -> int:
 
 def _study_command(args) -> int:
     from aquakin import study as st
+    from aquakin.utils.run_warnings import warning_text
 
     if args.action == "run" and args.json:
         return _study_job(args.path, args.replace)
@@ -443,6 +445,9 @@ def _study_command(args) -> int:
         print(f"  - {line}")
     for line in status.notes:
         print(f"  note: {line}")
+    # A run just made has already shown its warnings on standard error.
+    for warning in (status.warnings or []) if args.action != "run" else []:
+        print(f"  {warning_text(warning)}")
     return 0 if status.state in ("fresh", "not run") else 1
 
 
