@@ -412,7 +412,10 @@ def activated_sludge_effluent(plant, effluent: str) -> str:
     other unit with a state of its own (a primary clarifier, a storage tank)
     is not. The mixer's outlet is the answer when every inlet is treated (the
     joined trains), the one treated inlet when the others are not (the
-    bypass's solids are untreated influent, not lost sludge).
+    bypass's solids are untreated influent, not lost sludge). A mixer whose
+    only inlet carrying activated sludge comes from another mixer that also
+    takes untreated flow (a final mixer after the bypass's) is answered by
+    that mixer.
 
     Parameters
     ----------
@@ -444,6 +447,15 @@ def activated_sludge_effluent(plant, effluent: str) -> str:
     sources = [f"{c.from_unit}.{c.from_port}" for c, t in treated.items() if t is True]
     if len(sources) == 1 and all(t is False for c, t in treated.items() if t is not True):
         return sources[0]
+    # One inlet mixes both and the rest are untreated: when it comes from
+    # another mixer (the bypass's, ahead of this one), that mixer separates them.
+    mixed = [c for c, t in treated.items() if t is None]
+    if (
+        not sources
+        and len(mixed) == 1
+        and isinstance(plant.units.get(mixed[0].from_unit), MixerUnit)
+    ):
+        return activated_sludge_effluent(plant, f"{mixed[0].from_unit}.{mixed[0].from_port}")
     raise ValueError(
         f"the effluent {effluent!r} mixes activated sludge with untreated streams in a way "
         "no single port separates; name the clarified effluent as effluent_port="

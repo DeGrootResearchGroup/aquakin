@@ -260,10 +260,17 @@ def test_the_traced_effluent_stops_at_a_unit_with_a_state_and_refuses_a_mixed_in
     held.connect("primary.effluent", "final.held")
     assert activated_sludge_effluent(held, "final.out") == "effmix.out"
 
+    behind = _trains(asm1, trains=("a",), bypass=True)
+    behind.add_unit(MixerUnit("final", ["all"], asm1))
+    behind.connect("effmix.out", "final.all")
+    # A mixer after the bypass's: the one it mixes is traced on to its inlets.
+    assert activated_sludge_effluent(behind, "final.out") == "clarifier.overflow"
+
     mixed = _trains(asm1, bypass=True)
     mixed.add_unit(MixerUnit("final", ["all"], asm1))
     mixed.connect("effmix.out", "final.all")
-    with pytest.raises(ValueError, match=r"'final\.out' mixes activated sludge with untreated streams"):
+    # Traced back to the mixer that mixes them, which is named.
+    with pytest.raises(ValueError, match=r"'effmix\.out' mixes activated sludge with untreated streams"):
         activated_sludge_effluent(mixed, "final.out")
 
     plant = _trains(asm1, bypass=True)
