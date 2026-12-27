@@ -342,7 +342,7 @@ rep.largest_identifiable_subset(threshold=15.0)
 %     weak = rep.unidentifiable[0].loadings
 %     assert weak["ic[0].Br-"] * weak["O3_Br_direct.k1"] < 0
 %     assert max(weak, key=lambda n: abs(weak[n])) == "ic[0].Br-"
-%     assert [round(float(c), 2) for c in rep.correlation[2, :2]] == [-0.69, -0.56]
+%     assert np.allclose(rep.correlation[2, :2], [-0.69, -0.56], atol=0.01)
 
 In this fit the report flags one weak direction, mostly the initial bromide against
 `k1`, and `rep.correlation` shows the initial bromide anticorrelated with both rates

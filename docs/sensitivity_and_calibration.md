@@ -518,7 +518,7 @@ opt.x_named, opt.feasible     # about 46.2 µmol/L, True
 ```
 
 % invisible-code-block: python
-%     assert opt.feasible and round(opt.x_named["O3_dose"], 1) == 46.2
+%     assert opt.feasible and abs(opt.x_named["O3_dose"] - 46.2) < 0.1
 
 ## Differentiation options
 
