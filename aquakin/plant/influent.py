@@ -178,9 +178,10 @@ def _check_concentrations(t, C, model: CompiledModel) -> None:
     if bad.size:
         i, j = bad[0]
         advice = (
-            " A stream of an earlier solve can be below zero, where its model takes a nutrient up "
-            "without a limit by it (asm1's ammonia): if this is one, clip it first "
-            "(jnp.maximum(C, 0.0))."
+            " A fraction found by difference (asm1's XND, from the TKN) can fall below zero where "
+            "the measurements nearly cancel, and so can a stream of an earlier solve whose model "
+            "takes a nutrient up without a limit by it (asm1's ammonia). If this is one, clip it "
+            "first (jnp.maximum(C, 0.0))."
         )
         raise ValueError(
             f"the concentration of {model.species[j]} must be finite and non-negative; sample "

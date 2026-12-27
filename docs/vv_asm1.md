@@ -75,7 +75,10 @@ flows and sample-by-sample influent, is run twice over the six days: with the
 shipped defaults (**independent** data: nothing was fitted to this plant) and
 with the authors' calibrated constants (**own source**: seven of them were
 fitted to these data). The plant's dissolved oxygen is not published; it is
-held at 2 g O₂/m³, bracketed by runs at 1 and 3.
+held at 2 g O₂/m³, bracketed by runs at 1 and 3. One influent value is changed:
+the particulate organic nitrogen, found by difference, comes out at −0.86 g N/m³ in
+one of the 72 samples and is set to 0. The largest change of any steady or effluent
+value, in either run, is 0.4 % of its peak (rounded).
 
 What matches, each against a bar fixed before the first run (where two
 numbers are given, the defaults' then the calibrated run's):
