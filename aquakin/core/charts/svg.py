@@ -218,8 +218,8 @@ def _extremes(points: list, limit: int) -> list:
 
 
 def _marks(spec: ChartSpec, f: _Frame) -> list[str]:
-    """Each line as a polyline thinned to :data:`MAX_POINTS` (its last point
-    kept), then each series of points, thinned to as many by :func:`_extremes`,
+    """Each line as a polyline thinned to about :data:`MAX_POINTS` (its last,
+    lowest and highest points kept, so a stated maximum is on the line), then each series of points, thinned to as many by :func:`_extremes`,
     with its tooltip."""
     parts = []
     unit_x = f" {spec.x.unit}" if spec.x.unit else ""
@@ -229,9 +229,11 @@ def _marks(spec: ChartSpec, f: _Frame) -> list[str]:
         if s.mark != "line" or not line:
             continue
         stride = max(1, math.ceil(len(line) / MAX_POINTS))
-        drawn = line[::stride]
-        if (len(line) - 1) % stride:
-            drawn.append(line[-1])
+        ends = {
+            len(line) - 1,
+            *(pick(range(len(line)), key=lambda k: line[k][1]) for pick in (min, max)),
+        }
+        drawn = [line[k] for k in sorted({*range(0, len(line), stride), *ends})]
         path = " ".join(f"{f.sx(a):.1f},{f.sy(b):.1f}" for a, b in drawn)
         parts.append(f'<polyline class="{_class(s, colours[i])}" points="{path}"/>')
     at = f"{spec.x.name} = " if spec.x.name else ""

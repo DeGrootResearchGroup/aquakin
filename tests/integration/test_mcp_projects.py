@@ -286,6 +286,42 @@ def test_query_results_reads_a_slice_and_refuses_a_whole_long_run(project):
     assert len(thinned["t"]) == 600 and thinned["columns"]["tank.Q"][0] == 2000.0
 
 
+def test_replies_from_results_that_are_out_of_date_say_so(project):
+    """A query, a chart and a comparison of a study whose flowsheet changed, or
+    whose results were edited, say so; of a fresh one they say nothing."""
+    pytest.importorskip("matplotlib", reason="the chart's PNG needs matplotlib")
+    from aquakin.mcp import charts
+
+    path = project / "studies" / "short"
+    st.run_study(path)
+    ask = {"path": str(path), "table": "streams", "columns": ["tank.SNH"]}
+
+    def replies():
+        return (
+            value("query_results", **ask),
+            charts.chart(str(path), ["tank"], ["SNH"]).summary,
+            charts.compare([str(path)], "tank", "SNH").summary,
+        )
+
+    query, chart, compared = replies()
+    assert "out_of_date" not in query and "results of study" not in chart + compared
+    fresh = query["columns"]
+
+    spec = load_spec_file(project / "flowsheet.yaml")
+    spec["units"]["tank"]["volume"] = 1500.0
+    write_spec(spec, project / "flowsheet.yaml")
+    said = "The results of study short are stale: the flowsheet has changed."
+    query, chart, compared = replies()
+    assert query["out_of_date"] == said and query["columns"] == fresh
+    assert chart.endswith(f"\n\n{said}") and compared.endswith(f"\n\n{said}")
+
+    with open(path / "results" / "streams.csv", "a") as handle:
+        handle.write("\n")
+    assert replies()[0]["out_of_date"] == (
+        "The results of study short are damaged: results/streams.csv has been edited."
+    )
+
+
 def test_a_projects_csv_style_is_read_and_set_as_aquakin_study_does(project):
     assert value("project_settings", project=str(project)) == st.project_settings(project)
     assert value("project_settings", project=str(project))["csv"] == "standard"
