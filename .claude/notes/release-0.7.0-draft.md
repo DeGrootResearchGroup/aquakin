@@ -652,6 +652,13 @@ merges. Those in 0.6.0 too say so, or are the first six.
     organism that is neither fed nor seeded. Seen with `order=5` from 300 d.
   - Notice: no message. The value jumps between output times.
   - Do: use `solve_sensitivity`.
+- **#2175, the derivative by a flow that is exactly zero is 0 where it should not
+  be.** In 0.6.0 too (run there: 0, where 0.1 is right). The simulation is right, and so
+  is the derivative at any flow above zero, however small.
+  - Who: a sensitivity to a closed pump or bypass, or a splitter fraction of 0; and a
+    fit or a design whose flow can reach 0, which then stays there.
+  - Notice: no message. The sensitivity is exactly 0, or the fitted flow ends at 0.
+  - Do: start and bound the flow a little above zero (1e-9 m3/d was right).
 - **#2150, an SBR can stop with an error at a very tight tolerance.** New since 0.6.0,
   whose decant never ran out of clear water, the fault of #1593 (read in the source,
   not run).
