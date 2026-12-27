@@ -15,7 +15,12 @@ import numpy as np
 import pytest
 
 import aquakin
-from aquakin.plant import InfluentExpression, Plant
+from aquakin.plant import (
+    InfluentExpression,
+    Plant,
+    plant_fisher_information,
+    plant_profile_likelihood,
+)
 from aquakin.plant.bsm import bsm2_asm1_model, build_bsm1, build_bsm1_closed_loop
 from aquakin.plant.misread_constants import misread_constants, warn_misread_constants
 
@@ -137,6 +142,58 @@ def test_plain_asm1_warns_once_when_the_influent_carries_a_temperature(how):
     (compiled,) = _temperature_warnings(lambda: SOLVES[how](plant.compile()))
     assert str(compiled.message) == str(warning.message)
     assert compiled.filename == __file__
+
+
+_TIMES, _MUA = np.asarray([5e-4, 1e-3]), ["asm1.muA"]
+_SPAN = {"t_span": (0.0, 1e-3)}
+_FIT = {"target": "tank5", "observed_channels": ["SNH"], **_SPAN,
+        "optimizer": aquakin.OptimizerConfig(max_iter=1)}
+
+
+def _last_ammonia(solution):
+    return solution.C_named("tank5", "SNH")[-1:]
+
+
+#: Calls that trace the parameters themselves, so the solves inside cannot read them.
+TRACED = {
+    "calibrate": lambda plant: plant.calibrate(np.asarray([10.0, 10.0]), _TIMES, _MUA, **_FIT),
+    "fisher": lambda plant: plant_fisher_information(
+        plant, [("tank5", ["SNH"])], _TIMES, _MUA, sigma=1.0, **_SPAN),
+    "fisher, reverse": lambda plant: plant_fisher_information(
+        plant, [("tank5", ["SNH"])], _TIMES, _MUA, sigma=1.0, mode="reverse", **_SPAN),
+    "profile": lambda plant: plant_profile_likelihood(
+        plant, np.asarray([10.0, 10.0]), _TIMES, ["asm1.muA", "asm1.bA"], grid=[0.5, 0.6],
+        profile_param="asm1.muA", sigma=1.0, **_FIT),
+    "solve_sensitivity": lambda plant: plant.solve_sensitivity(
+        None, _MUA, t_eval=_TIMES, **_SPAN),
+    "dynamic_sensitivity": lambda plant: plant.dynamic_sensitivity(
+        None, wrt=_MUA, output_fn=_last_ammonia, t_eval=_TIMES, **_SPAN),
+}
+
+
+@pytest.mark.parametrize("how", list(TRACED))
+def test_a_fit_and_a_sensitivity_warn_as_a_solve_does(how):
+    """They start from known parameters, though they solve with traced ones. The
+    warning, an error here, comes before anything is compiled."""
+    plant = _plant("asm1", T=288.15)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", aquakin.ParameterSetWarning)
+        with pytest.raises(aquakin.ParameterSetWarning, match="influent 'feed' carries"):
+            TRACED[how](plant)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("how", list(TRACED))
+def test_a_fit_and_a_sensitivity_warn_once_from_the_callers_line(how):
+    (warning,) = _temperature_warnings(lambda: TRACED[how](_plant("asm1", T=288.15)))
+    assert "influent 'feed' carries a temperature" in str(warning.message)
+    assert warning.filename == __file__
+
+
+@pytest.mark.slow
+def test_a_fit_of_a_plant_that_reads_its_constants_right_says_nothing():
+    plant = _plant("asm1", T=None)
+    assert _temperature_warnings(lambda: TRACED["solve_sensitivity"](plant)) == []
 
 
 @pytest.mark.parametrize("build", [build_bsm1, build_bsm1_closed_loop])

@@ -59,6 +59,7 @@ from aquakin.plant.dynamic_solve import _native_window, check_start_finite, samp
 from aquakin.plant.influent import warn_if_outside_records
 from aquakin.plant.results import PlantSolution
 from aquakin.plant.sensitivity_settings import PlantSensitivitySettings
+from aquakin.plant.state_checks import check_solve_start
 from aquakin.plant.switch_constants import refuse_switch_parameters
 
 logger = logging.getLogger(__name__)
@@ -1130,6 +1131,7 @@ def solve_sensitivity(
     plant._build_state_layout()
     plant._build_parameter_layout()
     params_full, free_list = _params_and_wrt(plant, params, wrt)
+    check_solve_start(plant, params_full)  # the solve reads traced parameters
     _refuse_switches(plant, free_list)
     y0 = plant.initial_state() if y0 is None else jnp.asarray(y0)
     check_start_finite(plant, params_full, y0)
@@ -1425,6 +1427,7 @@ def _reverse_value_jac(plant, params, wrt_idx, *, output_fn, t_span, t_eval, y0,
     # The solve below runs under jax.jit, where params and y0 are traced and
     # Plant.solve cannot check them, so a non-finite start is refused here.
     check_start_finite(plant, params, plant.initial_state() if y0 is None else jnp.asarray(y0))
+    check_solve_start(plant, params)
     # max_steps / factormax are taken as plain keywords in both modes, since
     # forward mode passes them to solve_sensitivity as such; here they become
     # the IntegratorConfig Plant.solve takes, so one call works in either mode.
