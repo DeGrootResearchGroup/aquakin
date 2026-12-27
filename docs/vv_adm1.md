@@ -200,7 +200,9 @@ None beyond the fits above.
   `N_I` (0.06 g N/g COD, the benchmark's), a third of the COD inert can take all
   the organic nitrogen, leaving too little protein, ammonium and alkalinity, and
   the digester sours (#1851). Set `N_I` from the sludge, then check the starting
-  state.
+  state. A digester fed acetate alone, with no sugars, amino acids or fatty
+  acids, gets the warning though it is healthy: little in its feed makes hydrogen,
+  so its hydrogen users are few (about 0.0006 of the largest biomass at 20 days).
 - Verified at 35 °C only.
 - **Carbonate in the pH balance is an addition.** The charge balance that sets
   the pH counts carbonate (CO₃²⁻) as well as bicarbonate; Batstone et al. (2002)

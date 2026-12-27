@@ -417,7 +417,10 @@ washed-out nitrifier never trips it. The message names the unit, the pH and each
 producer. It means the digester has failed, as one whose acids have outrun their
 consumers does: check the feed first, its nitrogen in particular, then the
 starting state, since a solve started without methane producers and fed none
-can only find a state without them. The measurements behind the threshold are on
+can only find a state without them. One healthy case warns too: a feed without
+sugars, amino acids or fatty acids, such as acetate alone, gives the hydrogen
+users little to live on, so they are alive but below a thousandth. If only they
+are named, and the gas and the pH are as they should be, the digester is healthy. The measurements behind the threshold are on
 issue #1851.
 
 Under `extends:`, populations merge by `name` like reactions, and
