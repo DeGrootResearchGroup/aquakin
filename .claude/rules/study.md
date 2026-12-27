@@ -102,7 +102,7 @@ folder (index, statistics, unit states, writer, reader) is `aquakin/plant/saved/
   - `fisher`: `fisher.csv`, `summary.yaml` (values, transforms, std or null
     when singular, the four design criteria), `parameters.yaml`.
   - `calibrate`: observations from `data:` (a `write_trajectory` table, a `<stream>.<channel>`
-    column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header); the saved fit by `save_calibration`, channel
+    column per channel, so channels must be named; every data reader passes its target units to `read_trajectory(units=)`, which converts a `name [unit]` header, and scales `sigma` by the column's `trajectory_factors`); the saved fit by `save_calibration`, channel
     names as `outputs`, so `load_calibration` reads it (an older run's `fit.yaml` without
     `format` stays readable by the study readers); `fitted.csv` (the fitted channels at the data times).
     Priors are off unless `use_priors: true`; a file without the key keeps them on only if its `run.yaml` is from before runs recorded `use_priors`.

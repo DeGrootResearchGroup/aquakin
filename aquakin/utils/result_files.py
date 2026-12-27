@@ -25,7 +25,8 @@ import csv
 import math
 import os
 import re
-import tempfile
+import shutil
+import uuid
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -35,7 +36,7 @@ import numpy as np
 from aquakin.core.temperature import from_kelvin, to_kelvin
 from aquakin.utils.unit_convert import conversion_factor, temperature_scale
 from aquakin.utils.unit_parse import refusal_hint
-from aquakin.utils.yaml_text import dump_yaml, load_yaml
+from aquakin.utils.yaml_text import dump_yaml, load_yaml, read_yaml_text
 
 __all__ = [
     "CSV_STYLES",
@@ -61,6 +62,10 @@ __all__ = [
 def _number(value) -> float:
     return float(np.asarray(value).item())
 
+
+#: The encoding a CSV table is read in: UTF-8, with or without the byte-order
+#: mark that a spreadsheet's "CSV UTF-8" puts before the first column's name.
+CSV_ENCODING = "utf-8-sig"
 
 #: Each CSV style: its field separator and its decimal mark.
 CSV_STYLES = {"standard": (",", "."), "excel-comma-decimal": (";", ",")}
@@ -157,7 +162,7 @@ def detect_csv_style(path) -> str:
     str
         One of :data:`CSV_STYLES`.
     """
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         header, first = handle.readline(), handle.readline()
 
     def fields(line: str, separator: str) -> int:
@@ -180,7 +185,9 @@ def write_text_atomic(path, text: str) -> Path:
 
     The text goes to a temporary file in the same folder, which is then renamed
     over ``path``, so a reader (or a later run) sees the old file or the new
-    one, never a file cut short by a crash or a full disk.
+    one, never a file cut short by a crash or a full disk. A file that is
+    replaced keeps its permissions, and a new one gets those any new file gets
+    (the umask's), so a folder a group shares stays readable to it.
 
     Parameters
     ----------
@@ -196,13 +203,16 @@ def write_text_atomic(path, text: str) -> Path:
     path = Path(path)
     folder = path.parent
     folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = folder / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    # Not tempfile.mkstemp, whose file only its owner can read.
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with open(tmp, "x", encoding="utf-8") as handle:
             handle.write(text)
+        if path.exists():
+            shutil.copymode(path, tmp)
         os.replace(tmp, path)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
         raise
     return path
 
@@ -262,7 +272,7 @@ def read_named_values(path) -> dict:
     dict
         The same (nested) mapping of names to floats.
     """
-    data = load_yaml(Path(path).read_text(encoding="utf-8"))
+    data = load_yaml(read_yaml_text(path))
     if not isinstance(data, dict):
         raise ValueError(f"{path} holds no named values")
     return data
@@ -282,7 +292,7 @@ def _write_csv(path, header: Sequence[str], rows, style: str) -> Path:
 def _read_csv(path) -> tuple[list[str], list[list[str]], str]:
     """A table's header, its rows as text, and its decimal mark."""
     separator, decimal = CSV_STYLES[detect_csv_style(path)]
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         rows = list(csv.reader(handle, delimiter=separator))
     if not rows:
         raise ValueError(f"{path} is empty")
@@ -345,7 +355,8 @@ def read_trajectory(
     whose header states a unit is converted into the unit ``units`` gives for
     it (``"t"`` included); a column without one is taken to be in that unit
     already, and one whose header states a unit the unit reader cannot read
-    is refused.
+    is refused, as is one that states a unit where ``units`` gives a blank one
+    (a quantity whose unit is not known).
 
     Parameters
     ----------
@@ -377,7 +388,7 @@ def read_trajectory(
         raise ValueError(f"{path} has no column {', '.join(map(repr, missing))}")
     use = [0, *(header.index(n) for n in names)]
     standard = detect_csv_style(path) == "standard"
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         next(handle)
         # A row holds numbers only, so a comma-decimal row reads as a standard
         # one once its marks are swapped back.
@@ -419,6 +430,36 @@ def trajectory_units(path) -> dict[str, str]:
     return {name: unit for name, unit in pairs if unit is not None}
 
 
+def trajectory_factors(path, units: Mapping[str, str]) -> dict[str, float]:
+    """What each column's measurement error is multiplied by when
+    :func:`read_trajectory` reads the file with ``units``.
+
+    An error given in the unit a column's header states is in the unit the
+    column is read in once multiplied by its factor. A column that is not
+    converted has 1, and so has a temperature read from °C into kelvin: its
+    values shift, and an error of one degree stays one degree.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file.
+    units : mapping of str to str
+        The unit each named column is read in, as :func:`read_trajectory` takes it.
+
+    Returns
+    -------
+    dict of str to float
+        By column name, ``"t"`` included.
+
+    Raises
+    ------
+    ValueError
+        As :func:`read_trajectory`, for a unit that cannot be read or converted.
+    """
+    pairs = (split_unit(h) for h in _raw_header(path))
+    return {name: _unit_factor(path, name, unit, units.get(name)) for name, unit in pairs}
+
+
 #: A header that states its unit: ``name [unit]``.
 _UNIT_HEADER = re.compile(r"^(?P<name>.*?\S)\s*\[(?P<unit>[^\[\]]*)\]$")
 
@@ -453,7 +494,7 @@ def split_unit(header: str) -> tuple[str, str | None]:
 def _raw_header(path) -> list[str]:
     """The header row of a trajectory table as written, units and all."""
     separator = CSV_STYLES[detect_csv_style(path)][0]
-    with open(path, newline="", encoding="utf-8") as handle:
+    with open(path, newline="", encoding=CSV_ENCODING) as handle:
         header = next(csv.reader(handle, delimiter=separator), None)
     if not header:
         raise ValueError(f"{path} is empty")
@@ -497,13 +538,30 @@ def refuse_repeated(path, header: Sequence[str], read=None) -> None:
 def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray:
     """A column's values in the unit ``units`` asks for, from the one its
     header states (a temperature between kelvin and degrees Celsius too); as
-    read when either is missing or blank."""
+    read when either is missing."""
     wanted = (units or {}).get(name)
-    if not declared or not wanted:
-        return values
-    have, want = temperature_scale(declared), temperature_scale(wanted)
+    have, want = temperature_scale(declared or ""), temperature_scale(wanted or "")
     if have is not None and want is not None:  # a temperature: a shift, not a factor
         return from_kelvin(to_kelvin(values, have), want)
+    factor = _unit_factor(path, name, declared, wanted)
+    return values if factor == 1.0 else values * factor
+
+
+def _unit_factor(path, name: str, declared: str | None, wanted: str | None) -> float:
+    """What a difference in a column's values is multiplied by to be in the unit
+    ``wanted``, from the one its header states: 1 when either is missing, and
+    for a temperature, whose degree has one size on both scales. A stated unit
+    is refused where the one wanted is blank, which is one not known."""
+    if not declared or wanted is None:
+        return 1.0
+    if not wanted.strip():
+        raise ValueError(
+            f"{path}: column {name!r} states the unit {declared!r}, but {name!r} has no known "
+            f"unit to convert it into. Give the values as the model holds them, under a "
+            f"header without a unit."
+        )
+    if temperature_scale(declared) is not None and temperature_scale(wanted) is not None:
+        return 1.0
     try:
         factor = conversion_factor(declared, wanted)
     except ValueError:
@@ -513,14 +571,14 @@ def _in_unit(path, name: str, values: np.ndarray, declared, units) -> np.ndarray
         ) from None
     if factor is None:
         if declared == wanted:  # one spelling, though not one the unit reader knows
-            return values
+            return 1.0
         raise ValueError(
             f"{path}: column {name!r} states the unit {declared!r}, which cannot be "
             f"read, so it cannot be converted into {wanted!r}, the unit it is read in. "
             f"Write the header in a unit aquakin reads, such as 'min', 'h', 'd' or 'umol/L'."
             f"{refusal_hint(declared)}"
         )
-    return values if factor == 1.0 else values * factor
+    return factor
 
 
 def write_matrix(
