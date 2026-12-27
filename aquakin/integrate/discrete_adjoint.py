@@ -366,7 +366,8 @@ def _adjoint_sweep(
     )
     # The slot left, if any, is a save time at the start (step -1).
     _, lam0, lams = visit(j, -1, lam0, lams)
-    pattern_miss.report_miss(miss, jacobian_builder)
+    if isinstance(jacobian_builder, pattern_miss.PatternedJacobian):
+        pattern_miss.report_miss(miss, jacobian_builder.state_name)
     return lam0, pbar, (lams[slots.slot] if record else None)
 
 
@@ -705,72 +706,71 @@ class _EsdirkStages:
     solver: Any
 
     def sweep(self, Ys, params_, dt, lam):
-        """The backward step over the stages ``Ys``, checked where its Jacobians
-        come from a sparsity pattern.
+        """One backward step over the stages ``Ys``, shared by both the saved-stage
+        and the low-memory recompute paths -- they differ ONLY in how ``Ys`` (the
+        stage values) is obtained.
 
-        A pattern that misses an entry gives a finite, wrong cotangent.
-        Its third result says how far the step's stage equations are from
-        holding with the exact transposed Jacobian; past ``PATTERN_MISMATCH`` the
-        step is done again with dense Jacobians. It is a loop of at most one pass
-        and not a ``cond``, which a ``vmap`` would turn into both branches.
+        A Jacobian read off a sparsity pattern is checked: a pattern that misses an
+        entry gives a finite, wrong cotangent. Past a mismatch of
+        ``PATTERN_MISMATCH`` the stages are swept again with dense Jacobians, in a
+        loop of at most one pass and not a ``cond``, which a ``vmap`` would turn
+        into both branches. The parameters' share needs no Jacobian and is taken
+        once, after the check.
         """
-        if self.jacobian_builder is None:
-            return self.stage_sweep(Ys, params_, dt, lam, jax.jacfwd)
+        swept = self.stage_cotangents(Ys, params_, dt, lam, self.jacobian_builder)
+        if isinstance(self.jacobian_builder, pattern_miss.PatternedJacobian):
 
-        def redo(carry):
-            lam_n, pbar, _ = self.stage_sweep(Ys, params_, dt, lam, jax.jacfwd)
-            return lam_n, pbar, carry[2]._replace(steps=jnp.ones_like(carry[2].steps))
+            def again(carry):
+                miss = carry[2]
+                # The stages are made to depend on the loop's state. Otherwise the
+                # compiler sees that the dense Jacobians do not change in the loop
+                # and forms them ahead of it, at every step.
+                stages = jnp.where(miss.steps == 0, Ys, jnp.nan)
+                Ybar, kappa, _ = self.stage_cotangents(stages, params_, dt, lam)
+                return Ybar, kappa, miss._replace(steps=jnp.ones_like(miss.steps))
 
-        builder = self.jacobian_builder
-        first = self.stage_sweep(Ys, params_, dt, lam, lambda f: lambda y: builder(f, y))
-        # Written so that a mismatch that is not a number counts as one.
-        return jax.lax.while_loop(
-            lambda c: ~(c[2].size <= pattern_miss.PATTERN_MISMATCH) & (c[2].steps == 0),
-            redo,
-            first,
-        )
+            # Written so that a mismatch that is not a number counts as one.
+            swept = jax.lax.while_loop(
+                lambda c: ~(c[2].size <= pattern_miss.PATTERN_MISMATCH) & (c[2].steps == 0),
+                again,
+                swept,
+            )
+        Ybar, kappa, miss = swept
+        pbar = jnp.zeros_like(params_)
+        for i in range(self.s - 1, -1, -1):
+            _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
+            pbar = pbar + vjp(kappa[i])[0]
+        return lam + sum(Ybar), pbar, miss
 
-    def stage_sweep(self, Ys, params_, dt, lam, jacobian):
-        """The transposed-stage discrete-adjoint recurrence, shared by both the
-        saved-stage and the low-memory recompute paths -- they differ ONLY in
-        how ``Ys`` (the stage values) is obtained. Sweeps the stages in reverse
-        applying the per-stage bounded transposed solve
-        (I - dt*gamma_i J_i^T)^{-1} and accumulating the parameter cotangent.
-        df/dy stage Jacobians from ``primal`` (cached sub-computation); the
-        df/dtheta vjp below from ``rhs`` (recomputes it -> exact dM/dtheta)."""
+    def stage_cotangents(self, Ys, params_, dt, lam, builder=None):
+        """The transposed-stage recurrence: each stage's cotangent, the cotangent
+        that multiplies its right-hand side, both ``(s, n)``, and the pattern's miss.
+
+        Sweeps the stages in reverse, applying the per-stage bounded transposed
+        solve (I - dt*gamma_i J_i^T)^{-1}. The Jacobians come from ``primal``
+        (cached sub-computation) by ``builder``, dense without one."""
         A, b, diag, n, s = self.A, self.b, self.diag, self.n, self.s
         f = lambda y: self.primal(0.0, y, params_)
-        Js = jax.vmap(jacobian(f))(Ys)
-        check = self.jacobian_builder is not None
+        off = terms = None
+        if isinstance(builder, pattern_miss.PatternedJacobian):
+            Js, off, terms = jax.vmap(lambda Y: builder.checked(f, Y))(Ys)
+        else:
+            Js = jax.vmap(jax.jacfwd(f) if builder is None else lambda Y: builder(f, Y))(Ys)
         miss = pattern_miss.PatternMiss.none(lam.dtype)
         # Filled from the last stage back, each before it is read.
         Ybar: list[Any] = [None] * s
-        pbar = jnp.zeros_like(params_)
+        kappa: list[Any] = [None] * s
         for i in range(s - 1, -1, -1):
             rhs_i = dt * b[i] * lam
             for j in range(i + 1, s):
                 rhs_i = rhs_i + dt * A[j, i] * Ybar[j]
             Ji = Js[i]
             M = jnp.eye(n) - dt * diag[i] * Ji.T
-            Ybar_i = jnp.linalg.solve(M, Ji.T @ rhs_i)
-            Ybar[i] = Ybar_i
-            kappa = rhs_i + dt * diag[i] * Ybar_i
-            if not check:
-                _, vjp = jax.vjp(lambda q, y=Ys[i]: self.rhs(0.0, y, q), params_)
-                pbar = pbar + vjp(kappa)[0]
-                continue
-            # The solve above says Ybar_i = J_i^T kappa. The parameter vjp has
-            # the exact J_i^T kappa beside it.
-            _, vjp = jax.vjp(lambda q, y: self.rhs(0.0, y, q), params_, Ys[i])
-            dpar, exact = vjp(kappa)
-            pbar = pbar + dpar
-            size = jnp.abs(Ys[i]) + 1.0
-            terms = (jnp.abs(Ji).T @ jnp.abs(kappa) + jnp.abs(exact)) * size
-            off = jnp.abs(Ybar_i - exact) * size
-            share = jnp.max(off) / jnp.maximum(jnp.max(terms), jnp.finfo(off.dtype).tiny)
-            miss = miss.worst(miss._replace(size=share, state=jnp.argmax(off).astype(jnp.int32)))
-        lam_n = lam + sum(Ybar)
-        return lam_n, pbar, miss
+            Ybar[i] = jnp.linalg.solve(M, Ji.T @ rhs_i)
+            kappa[i] = rhs_i + dt * diag[i] * Ybar[i]
+            if off is not None and terms is not None:
+                miss = miss.worst(pattern_miss.step_miss(kappa[i], off[i], terms[i]))
+        return jnp.stack(Ybar), jnp.stack(kappa), miss
 
     def replayed_stages(self, y_n, params_, dt, start):
         """The forward's stage increments of the step from ``y_n`` over ``dt``,

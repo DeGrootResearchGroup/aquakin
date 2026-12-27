@@ -64,6 +64,7 @@ __all__ = [
     "colored_jacobian_guard",
     "colored_jacobian_max_error",
     "greedy_color",
+    "jacobian_and_product",
     "jacobian_sparsity_pattern",
     "materialize_colored_jacobian",
     "structural_sparsity_pattern",
@@ -117,9 +118,30 @@ def materialize_colored_jacobian(root_finder, f, y):
     jnp.ndarray
         The ``(n, n)`` Jacobian on the pattern's support.
     """
+    return _compressed_columns(root_finder, f, y, root_finder.seed_matrix)[0]
+
+
+def jacobian_and_product(root_finder, f, y, v):
+    """:func:`materialize_colored_jacobian` with the exact product ``df/dy @ v``,
+    pushed through the same linearization as one more seed. The product does not
+    pass through the pattern, so it shows an entry the pattern missed.
+
+    Returns
+    -------
+    tuple of jnp.ndarray
+        The Jacobian, shape ``(n, n)``, and the product, shape ``(n,)``.
+    """
+    seeds = jnp.concatenate([root_finder.seed_matrix, v[:, None]], axis=1)
+    J, JS = _compressed_columns(root_finder, f, y, seeds)
+    return J, JS[:, -1]
+
+
+def _compressed_columns(root_finder, f, y, seeds):
+    """The Jacobian on the pattern from the products with ``seeds``, whose first
+    columns are the colour seeds; and those products, shape ``(n, seeds)``."""
     _, lin = jax.linearize(f, y)
-    JS = jax.vmap(lin, in_axes=1, out_axes=1)(root_finder.seed_matrix)  # (n, C)
-    return JS[:, root_finder.color_of] * root_finder.pattern  # (n, n)
+    JS = jax.vmap(lin, in_axes=1, out_axes=1)(seeds)
+    return JS[:, root_finder.color_of] * root_finder.pattern, JS
 
 
 def state_jacobian(rhs, root_finder=None):
