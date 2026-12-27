@@ -19,7 +19,7 @@ state is identical to the no-storage plant. (With a fixed nonzero release the
 tank simply fills or drains, since the benchmark's wastage pump ``Qw`` is fixed
 and the reject flow is nearly constant; genuine equalisation -- holding a
 mid-level and *timing* the reject return -- needs a level-based release
-controller, the deferred closed-loop reject-control piece.)
+controller: see ``bsm2_reject_control.py``.)
 """
 
 import jax.numpy as jnp

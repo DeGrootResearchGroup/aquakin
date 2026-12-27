@@ -5,6 +5,8 @@ yield of the ozone/bromate model, using ``aquakin.dgsm`` -- an AD analogue of
 the Sobol total-order index. It draws scrambled-Sobol quasi-random samples
 across each parameter's uncertainty range, accumulates the mean-squared
 gradient at each, and reports an upper bound on the Sobol total index per input.
+The index itself cannot pass 1; a bound above 1, as the first one here, says only
+that the input may explain all of the spread.
 
 The same screen is run in both AD modes -- reverse (one adjoint pass per output)
 and forward (one tangent per input through a single solve) -- to show they agree
@@ -23,7 +25,7 @@ def main() -> None:
     model = aquakin.load_model("ozone_bromate")
     conditions = aquakin.OperatingConditions(pH=7.5, OH_scavenging=5.0e4)
 
-    # Per-species atol: OH lives in the 1e-12 M band.
+    # Per-species atol: OH is near 5e-14 M, far below the other species.
     atol = model.atol({"OH": 1e-20}, default=1e-12)
     # forward mode so the *forward*-mode screen works (finite at any step).
     reactor = aquakin.BatchReactor(
