@@ -1,0 +1,8 @@
+import sys,warnings; warnings.simplefilter("ignore"); import aquakin,jax.numpy as jnp,numpy as np; from aquakin import *; from aquakin.plant import *; from aquakin.plant.performance import evaluate_plant,EvaluationSettings,Limit
+print(aquakin.__file__.split("/")[-3]); a=aquakin.load_model("asm1"); p=Plant("p",time_unit="d")
+ph=[SBRPhase("fill",.05,feed=True),SBRPhase("react",.13,kla=150.),SBRPhase("settle",.04,settle=True),SBRPhase("decant",.03,decant=True)]
+p.add_unit(SBRUnit("sbr",a,ph,full_volume=1000.,feed_flow=2500.,decant_flow=4160.,settling=InterfaceSettling(v_settle=400.,area=200.),conditions={"T":293.15},feed="storage",storage_volume=1500.)); p.add_influent("f",InfluentSeries.constant(a,Q=500.,SS=60.,SNH=30.,XB_H=30.,XS=100.,SALK=7.),to="sbr.feed"); p.register_stream("effluent","sbr.effluent")
+for lab,n,win in (("hourly",24*8+1,None),("15 min",96*8+1,None),("hourly, window 2.3 to 8",24*8+1,(2.3,8.)),("3 h",8*8+1,None)):
+    s=p.solve((0,8.),jnp.linspace(0,8,n),rtol=1e-5); kw={} if win is None else {}; L=[Limit("effluent","TSS",60.,basis="max"),Limit("effluent","SNH",10.,period=1.),Limit("effluent","SNH",10.,period=7.),Limit("effluent","SNH",10.,basis="percentile",q=95.),Limit("effluent","SNH",10.,basis="percentile",q=95.,period=1.),Limit("effluent","SNH",10.,basis="time_above",allowed=.1),Limit("effluent","COD",500.,basis="load",period=1.)]
+    ev=evaluate_plant(p,s,settings=EvaluationSettings(limits=L,window=win))
+    st=p.stream(s,"effluent"); q=np.asarray(st.Q); print(lab,"flowing saves",int((q>1e-6).sum()),"of",n,"|",[(r.limit.basis,r.value and round(r.value,3),r.passed) for r in ev.compliance],"| notes",[x for x in ev.notes if "limit" in x])
