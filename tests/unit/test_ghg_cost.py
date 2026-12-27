@@ -8,10 +8,11 @@ gate. The plant-coupled ``direct_n2o_emission`` is exercised in
 import copy
 import math
 import pickle
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import jax.numpy as jnp
 import pytest
+import yaml
 
 import aquakin as ak
 from aquakin.plant.ghg import _N2O_PER_N, GWP_CH4, GWP_N2O
@@ -172,6 +173,16 @@ def test_copied_prices_remember_which_were_given():
         assert [n for n, p in prices.items() if not p.default] == ["energy_price"]
     changed = ak.operating_cost(energy_kwh_per_d=1.0, factors=replace(f, carbon_price=0.50)).prices
     assert not changed["carbon_price"].default
+
+
+# CSafeDumper only where PyYAML was built with libyaml.
+@pytest.mark.parametrize(
+    "dumper", [d for d in ("SafeDumper", "Dumper", "CSafeDumper") if hasattr(yaml, d)]
+)
+def test_default_prices_are_written_to_yaml_as_numbers(dumper):
+    prices = asdict(ak.CostFactors(currency="CAD"))
+    text = yaml.dump(prices, Dumper=getattr(yaml, dumper))
+    assert yaml.safe_load(text) == prices and "!" not in text
 
 
 def test_a_cost_without_its_prices_still_reports():

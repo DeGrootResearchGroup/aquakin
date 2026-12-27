@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from yaml.representer import Representer, SafeRepresenter
+
 # Days per year for annualising CAPEX and reporting annual OPEX.
 _DAYS_PER_YEAR = 365.0
 
@@ -41,6 +43,11 @@ class _Default(float):
     """A price :class:`CostFactors` supplies itself: the same number, told from one a
     caller gives, also when the two are equal or the prices are copied with
     :func:`dataclasses.replace`."""
+
+
+# YAML writes a number by its exact type, so it has to be told that this one is a float.
+for _representer in (SafeRepresenter, Representer):
+    _representer.add_representer(_Default, SafeRepresenter.represent_float)
 
 
 @dataclass(frozen=True)
