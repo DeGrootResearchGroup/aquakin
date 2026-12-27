@@ -14,7 +14,8 @@ import pytest
 from aquakin import IntegratorConfig
 from aquakin.integrate import pattern_miss
 from aquakin.integrate.pattern_miss import PatternedJacobian, PatternMiss, step_miss
-from aquakin.plant import colored
+from aquakin.plant import CSTRUnit, Plant, colored
+from aquakin.plant.influent import InfluentSeries
 from aquakin.utils.run_warnings import collect_warnings
 from tests.integration.test_late_flow_gradient import COLOURED, START, _tiny_plant
 
@@ -101,6 +102,35 @@ def test_the_adjoint_trajectory_is_repaired(simple_model, blinded):
         ours = run(COLOURED)
     assert len(_pattern_warnings(raised)) == 1
     np.testing.assert_allclose(ours.params_grad, run(DENSE).params_grad, rtol=1e-9)
+
+
+class _LateTerm(CSTRUnit):
+    """A tank with a term on day 30 that its declared pattern does not have: A is
+    lost by an amount that depends on B."""
+
+    def rhs(self, t, state, inputs, params, signals=None):
+        change = super().rhs(t, state, inputs, params, signals)
+        a, b = (self.model.species_index[s] for s in "AB")
+        return change.at[a].add(-0.05 * jnp.clip(t - START, 0.0, 1.0) * state[b])
+
+
+def test_a_unit_whose_own_pattern_is_wrong_later_is_repaired(simple_model):
+    """The unit's fault, not the plant's: nothing at the start shows it."""
+    def plant():
+        plant = Plant("odd", time_unit="s")
+        plant.add_unit(_LateTerm("late", simple_model, volume=200.0, input_port_names=["in"],
+                                 conditions=simple_model.condition_defaults()))
+        plant.add_influent("feed", InfluentSeries.constant(simple_model, {"A": 100.0}, Q=20.0), to="late.in")
+        plant.initial_state()
+        return plant
+
+    ours = plant()
+    params = ours.default_parameters()
+    with collect_warnings() as raised:
+        gradient = np.asarray(_gradient(ours, "late", COLOURED)(params))
+    (message,) = _pattern_warnings(raised)
+    assert "late.A" in message
+    np.testing.assert_allclose(gradient, _gradient(plant(), "late", DENSE)(params), rtol=1e-9)
 
 
 def _builder(J, missing=None):
