@@ -284,10 +284,10 @@ def test_no_degrees_of_freedom_leave_the_interval_open(shared_decay_reactor):
 
 
 def test_one_failed_grid_point_leaves_the_interval_as_it_was(shared_decay_reactor):
-    """A gap at the first of five points, outside the interval: the threshold is
+    """A gap at the first of nine points, outside the interval: the threshold is
     still that of the fits that worked, not the large-sample 1.92, and the best
     value and both bounds are the same."""
-    prof = _profile(shared_decay_reactor, n=5)
+    prof = _profile(shared_decay_reactor, half=0.03, n=9)
     assert prof.grid[1] < prof.ci[0]
     fits = [None, *prof.fits[1:]]
     delta = _threshold(None, "estimate", prof.grid, fits, None, K)
