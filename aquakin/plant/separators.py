@@ -22,6 +22,7 @@ carries the true split.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -32,13 +33,14 @@ from aquakin.plant._constants import (
     ASM1_TSS_FACTOR,
     ASM1_TSS_SPECIES,
     EPS_Q,
-    grams_per_m3_factors,
     species_indices,
     species_mask,
     tss_concentration,
+    weights_in_grams,
 )
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FlowParameterized
+from aquakin.plant.species_hints import thickener_hint
 from aquakin.plant.streams import Stream
 from aquakin.plant.units import StatelessUnit
 
@@ -134,15 +136,28 @@ class IdealThickener(StatelessUnit, FlowParameterized):
     def _build_masks(self) -> _ThickenerMasks:
         """Build :attr:`_masks` from the settings."""
         # Mask of separated particulates (1.0 where concentrated/thinned).
-        settle = species_mask(self.model, self.settling_species, what="settling species")
+        settle = species_mask(
+            self.model,
+            self.settling_species,
+            what="settling species",
+            advice=lambda: thickener_hint(self.model),
+        )
         # TSS contribution vector (factor on the tss_species, 0 elsewhere), in
         # g/m3 of TSS whatever units the model declares for those species: the
         # target underflow TSS below is in g/m3.
-        tss = species_mask(self.model, self.tss_species, weight=self.tss_factor, what="TSS species")
-        to_g, unconverted = grams_per_m3_factors(self.model, self.tss_species)
-        if any(f != 1.0 for f in to_g):
-            idx = species_indices(self.model, self.tss_species, what="TSS species")
-            tss = tss.at[jnp.asarray(idx, dtype=int)].multiply(jnp.asarray(to_g))
+        idx = species_indices(
+            self.model,
+            self.tss_species,
+            what="TSS species",
+            advice=lambda: thickener_hint(self.model),
+        )
+        weights, unconverted = weights_in_grams(
+            self.model, dict.fromkeys(self.tss_species, self.tss_factor)
+        )
+        tss = jnp.zeros(self.model.n_species)
+        tss = tss.at[jnp.asarray(idx, dtype=int)].set(
+            jnp.asarray([weights[s] for s in self.tss_species])
+        )
         return _ThickenerMasks(settle, 1.0 - settle, tss, unconverted)
 
     @property
@@ -160,6 +175,14 @@ class IdealThickener(StatelessUnit, FlowParameterized):
     @property
     def _unconverted_tss(self) -> list:
         return self._masks.unconverted
+
+    def separated_solids(self) -> tuple[str, Sequence[str]]:
+        """The particulates that settle (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+        return "settling_species", self.settling_species
+
+    def counted_solids(self) -> tuple[str, Mapping[str, float]]:
+        """The species that make up the TSS (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+        return "tss_species", dict.fromkeys(self.tss_species, self.tss_factor)
 
     @property
     def input_ports(self) -> list[str]:

@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, cast
 import jax.numpy as jnp
 import numpy as np
 
-from aquakin.plant._constants import EPS_Q, grams_per_m3, model_tss_grams, per_day
+from aquakin.core.units import prettify_units
+from aquakin.integrate._common import native_units_per_day
+from aquakin.plant._constants import EPS_Q, per_day
 from aquakin.plant.aeration_history import (
     DO_SATURATION,
     mixed_reactors,
@@ -51,9 +53,14 @@ from aquakin.plant.dosing import dosed_cod
 from aquakin.plant.errors import NoDigesterError
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.ghg import CarbonFootprint, carbon_footprint
-from aquakin.plant.measures import channel_name, is_measure_expression, measure_map
+from aquakin.plant.measures import (
+    channel_name,
+    channel_unit,
+    is_measure_expression,
+    measure_map,
+)
 from aquakin.plant.metrics import (
-    derived_BOD,
+    BENCHMARK_NITROGEN,
     effluent_quality_index,
     heating_energy,
     mixing_energy,
@@ -62,7 +69,10 @@ from aquakin.plant.metrics import (
     pumping_energy_bsm2,
     time_average,
 )
+from aquakin.plant.oxygen_transferred import oxygen_transferred
 from aquakin.plant.phase_switches import split_if_resolved
+from aquakin.plant.readings import reading_weights
+from aquakin.plant.saved.common import in_window
 from aquakin.plant.saved.index import plant_units
 from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
@@ -117,6 +127,7 @@ FIGURE_UNITS = {
         "per_m3": "kWh/m³",
         "air_flow": "m³/d",
     },
+    "oxygen": {"transferred": "kg_O2/d"},
     "sludge": {
         "production": "kg_TSS/d",
         "wasted": "kg_TSS/d",
@@ -177,8 +188,12 @@ class Limit:
         What is limited: a measurement (``"TN"``, ``"TSS"``, ...), a species
         (``"SNH"``), ``"BOD"``, or a measure expression.
     max : float
-        The limit, in the channel's unit (a load's in kg per the plant's clock;
-        for ``time_above``, the value the channel must stay under).
+        The limit, in the channel's unit (for ``time_above``, the value the
+        channel must stay under). TSS and a species are in the model's own unit;
+        COD, BOD, TKN, NOx, TN and TP are in ``g/m³`` whatever the model's. A
+        load is per day whatever the plant's clock: in kg for a channel in
+        ``g/m³``, otherwise in the channel's own mass unit.
+        :attr:`LimitResult.unit` says which.
     basis : str
         ``"mean"``: the flow-weighted mean over each ``period`` (over the whole
         window without one), the worst period counted; the flow ``Q``'s is its
@@ -358,6 +373,12 @@ class PlantEvaluation:
         ``aeration``, ``pumping``, ``mixing``, ``total`` (the electricity,
         kWh/d), ``per_m3`` (kWh/m³ of influent) and ``aerated_tanks``; with an
         ``aeration_system``, ``air_flow`` (m³/d).
+    oxygen : dict
+        ``transferred``: the oxygen aeration transfers into the plant's tanks
+        (kg O₂/d), and ``by_tank``, the same for each aerated tank
+        (:func:`~aquakin.plant.oxygen_transferred.oxygen_transferred`). Zero
+        for a plant that aerates no tank; a note names an aerated tank that is
+        left out, and the dict is empty when they all are.
     sludge : dict
         ``production`` (kg TSS/d), the sum of ``wasted`` (the solids in the
         ``disposal_sludge`` stream when the plant names one, else in the
@@ -388,6 +409,7 @@ class PlantEvaluation:
     time_unit: str | None
     effluent: dict = field(default_factory=dict)
     energy: dict = field(default_factory=dict)
+    oxygen: dict = field(default_factory=dict)
     sludge: dict = field(default_factory=dict)
     digester: dict = field(default_factory=dict)
     dosing: dict = field(default_factory=dict)
@@ -550,6 +572,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     else:
         # The digester and dosing figures are per day too, so they go with it.
         ev.notes.append(f"energy: the plant's clock is {plant.time_unit!r}; it needs days")
+    ev.oxygen = _oxygen(run)
     ev.sludge = _sludge(run)
     return _indices_and_money(run, settings)
 
@@ -616,6 +639,11 @@ def _effluent_and_limits(run: _Run, settings: EvaluationSettings) -> None:
     effluent = run.stream(run.ev.roles["effluent"]) if "effluent" in run.ev.roles else None
     solution = run.solution if isinstance(run, _SolvedRun) else None
     run.ev.notes += solids_notes(run.plant, run.t, effluent, solution)
+    clock = run.plant.time_unit
+    if clock not in (None, "d") and any(limit.basis == "load" for limit in settings.limits):
+        run.ev.notes.append(
+            f"limits: a load limit is read per day, not per the plant's clock ({clock!r})"
+        )
 
 
 def _indices_and_money(run: _Run, settings: EvaluationSettings) -> PlantEvaluation:
@@ -753,7 +781,7 @@ def _window_mask(t: np.ndarray, window, time_unit) -> np.ndarray:
     """
     if window is None:
         return np.ones(t.shape, dtype=bool)
-    keep = (t >= float(window[0])) & (t <= float(window[1]))
+    keep = in_window(t, window)
     if not keep.any():
         raise ValueError(
             f"the window {tuple(window)} holds none of the solution's times "
@@ -851,15 +879,26 @@ def stream_channels(plant, stream_of, params, stream: str, channels, states=None
         }
     if _BOD in channels:
         unit_params = plant._params_for_unit(source_unit(plant, stream), params)
-        # In g/m³ whatever the model's units (ADM1's kg COD), as the COD
-        # channel is, so the label borrowed from COD below is the value's.
-        bod = derived_BOD(grams_per_m3(s.C, s.model), s.model, params=unit_params)
-        values[_BOD] = np.asarray(bod)
+        values[_BOD] = np.asarray(s.reading("BOD", params=unit_params))
     values = {channel_name(c): values[channel_name(c)] for c in channels}  # as asked
-    units = {c: known.get(c, "") for c in values}
+    units = {
+        channel_name(c): known.get(channel_name(c)) or _sum_unit(s.model, c, clock)
+        for c in channels
+    }
     if _BOD in values:
-        units[_BOD] = known.get("COD", "").replace("_COD", "")
+        units[_BOD] = "g/m³"
     return np.asarray(s.Q, dtype=float), values, units
+
+
+def _sum_unit(model, channel, clock: str | None) -> str:
+    """The unit of a measure or measure expression, that its terms share; ``""``
+    when they share none or it is not known."""
+    if channel == _BOD:
+        return ""
+    try:
+        return prettify_units(channel_unit(model, channel, clock))
+    except (KeyError, ValueError):
+        return ""
 
 
 def source_unit(plant, stream: str) -> str:
@@ -884,7 +923,7 @@ def _available(model, channels, notes) -> list:
     for channel in channels:
         try:
             if channel == _BOD:
-                derived_BOD(jnp.zeros((1, len(model.species))), model)
+                reading_weights(model, "BODu")
             else:
                 measure_map(model, [channel])
             ok = True
@@ -934,13 +973,15 @@ def _mean_of(channel: str, t, Q, values) -> float:
 
 
 def _load_unit(unit: str, clock: str | None) -> tuple[float, str]:
-    """The scale from ``Q·C`` to a load, and the load's unit: a concentration
-    in ``g…/m³`` gives ``kg…/<clock>``; anything else is left unscaled."""
-    per = f"/{clock}" if clock else ""
-    if unit.endswith("/m³") and unit.startswith("g"):
-        return 1e-3, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+    """The scale from ``Q·C``, with ``Q`` per the plant's ``clock``, to a load per
+    day, and the load's unit: a concentration in ``g…/m³`` gives ``kg…/d``;
+    anything else is left unscaled."""
     if unit.endswith("/m³"):
-        return 1.0, f"{unit.removesuffix('/m³')}{per}"
+        a_day = native_units_per_day(clock)
+        per = "/d" if clock else ""
+        if unit.startswith("g"):
+            return 1e-3 * a_day, f"kg{unit.removesuffix('/m³')[1:]}{per}"
+        return a_day, f"{unit.removesuffix('/m³')}{per}"
     return 1.0, ""
 
 
@@ -988,6 +1029,16 @@ def _energy(run: _SolvedRun, settings: EvaluationSettings) -> dict:
     if air_flow is not None:
         out["air_flow"] = air_flow
     return out
+
+
+def _oxygen(run: _SolvedRun) -> dict:
+    """The oxygen transferred (kg O₂/d), in all and into each aerated tank."""
+    rates, notes = oxygen_transferred(run.plant, run.solution, run.params)
+    run.ev.notes.extend(notes)
+    by_tank = {name: float(time_average(rate, run.solution.t)) for name, rate in rates.items()}
+    if notes and not by_tank:  # every aerated tank was left out, so the total is not known
+        return {}
+    return {"transferred": sum(by_tank.values(), 0.0), "by_tank": by_tank}
 
 
 def _digester(run: _SolvedRun, settings: EvaluationSettings) -> dict:
@@ -1087,9 +1138,8 @@ def _sludge_age(run: _SolvedRun) -> dict:
 def _solids_flow(run: _Run, role: str) -> float:
     """The mean TSS mass flow (kg/d) in a role's stream."""
     s = run.stream(run.ev.roles[role])
-    tss = model_tss_grams(s.C, s.model)  # g/m3, as sludge_metrics reads it
     flow = per_day(s.Q, run.plant.time_unit)  # m3/d
-    return float(time_average(tss * flow * 1e-3, run.t))
+    return float(time_average(s.reading("TSS") * flow * 1e-3, run.t))
 
 
 def _indices(run: _Run) -> dict:
@@ -1098,7 +1148,7 @@ def _indices(run: _Run) -> dict:
     notes = run.ev.notes
     if "effluent" in run.ev.roles:
         stream = run.stream(run.ev.roles["effluent"])
-        if {"SNH", "SNO"} <= set(stream.model.species_index):
+        if set(stream.model.species_index) >= BENCHMARK_NITROGEN:
             unit = source_unit(run.plant, run.ev.roles["effluent"])
             unit_params = run.plant._params_for_unit(unit, run.params)
             out["EQI"] = effluent_quality_index(

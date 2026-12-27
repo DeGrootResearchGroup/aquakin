@@ -315,8 +315,11 @@ def _profile_view(results: dict, summary: dict, lines: list, tables: list) -> No
         "below the grid" if low is None else fmt(low),
         "above the grid" if high is None else fmt(high),
     )
+    level = summary.get("level")
+    if level is None:  # an older result, which kept its threshold alone
+        level = math.erf(math.sqrt(max(summary.get("delta", 1.92), 0.0)))
     lines.append(
-        f"Best of the grid: {parameter} = {fmt(summary.get('mle'))}. 95 % interval: "
+        f"Best of the grid: {parameter} = {fmt(summary.get('mle'))}. {100 * level:.3g} % interval: "
         f"{bounds[0]} to {bounds[1]} (where the curve stays under the threshold)."
     )
     if isinstance(parameter, str) and parameter in table:
@@ -433,6 +436,7 @@ def _design_view(results: dict, summary: dict, lines: list, tables: list) -> Non
 #: The sections of an evaluation shown as tables of figures, with their titles.
 _FIGURE_SECTIONS = (
     ("energy", "Energy"),
+    ("oxygen", "Oxygen"),
     ("sludge", "Sludge"),
     ("digester", "Digester"),
     ("dosing", "Dosing"),

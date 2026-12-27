@@ -72,6 +72,7 @@ _TO_BASE = {
     "h": ("s", 1, Fraction(3600)),
     "min": ("s", 1, Fraction(60)),
     "bar": ("Pa", 1, Fraction(10**5)),
+    "atm": ("Pa", 1, Fraction(101325)),
 }
 
 

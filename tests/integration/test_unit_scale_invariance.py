@@ -31,6 +31,13 @@ did. A model is refused by what it declares
 written without a unit, a rate it acknowledges is not in its declared units,
 or a parameter with no unit.
 
+**What surrounds a solve** (#1985, step 1): :mod:`tests.unit_cases` holds a case
+for each public calculation, on one small problem whose every coefficient
+between COD and N is a parameter with a unit. Here each runs with every amount
+rescaled, and with the COD alone. The figures read from an activated-sludge
+plant also run on a plant whose feed and settler are in smaller units than its
+reactor. As for the clock, a public name with no case, test or reason fails.
+
 Tolerances: the reaction term and the static figures are one evaluation of the
 same arithmetic scaled by powers of ten, so ``1e-12``. A solve on states a
 thousand times larger takes its own steps, so it agrees to a decade above the
@@ -55,6 +62,7 @@ from aquakin.plant.units import UnitsAdvisoryUnit
 from aquakin.schema.loader import load_model, shipped_model_data, shipped_model_names
 from aquakin.utils.composition import canonical_content
 from aquakin.utils.unit_convert import conversion_factor
+from tests import unit_cases
 from tests.helpers import held_solution
 from tests.model_variants import (
     amount_scaling_refusal,
@@ -63,6 +71,7 @@ from tests.model_variants import (
     with_amounts_in_smaller_units,
 )
 from tests.one_unit_plants import CASES, build_case, catalogue_kinds, one_unit_plant
+from tests.unit_systems import MIXED_PLANT, SMALLER, SMALLER_COD
 
 #: The factor the states take in the variant.
 SCALE = 1000.0
@@ -385,3 +394,21 @@ def test_rescaling_cod_alone_keeps_the_element_balances_and_breaks_the_cod_one(n
     for quantity in ("N", "P"):
         assert _findings(variant, quantity) == _findings(original, quantity), quantity
     assert _findings(variant, "COD") - _findings(original, "COD")
+
+
+# --- what surrounds a solve -----------------------------------------------------
+
+#: Two decades above the ``rtol`` of ``1e-9`` the cases' solves are given (one for
+#: the activated-sludge plant's ``1e-8``).
+CASE_RTOL = 1e-7
+
+
+def _amount_systems(case):
+    systems = {s.name: s for s in (SMALLER, SMALLER_COD, MIXED_PLANT)}
+    name = next(n for n, c in unit_cases.CASES.items() if c is case)
+    return [systems[n] for n in case.amounts if (name, n) not in unit_cases.AMOUNTS_AWAITING]
+
+
+@pytest.mark.parametrize("pairs", unit_cases.grouped(_amount_systems))
+def test_a_calculation_gives_the_same_answer_in_other_amount_units(pairs):
+    assert unit_cases.disagreements(pairs, CASE_RTOL) == []
