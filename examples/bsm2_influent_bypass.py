@@ -9,7 +9,7 @@ untreated wastewater -- the classic wet-weather trade-off.
 
 The threshold is about three times the plant's average flow, which the secondary
 clarifier holds for a day but not for long: if this storm went on, the sludge
-blanket would reach the overflow within five days and the treated stream would
+blanket would reach the overflow within two to three days and the treated stream would
 lose its solids too.
 
 The script reports the flow split and contrasts the clarified (treated) stream

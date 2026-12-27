@@ -228,7 +228,7 @@ dP_dk    # -0.00176: d[PO4](0.1 d) / d k_FePO4
 ### Derivatives after a full storage tank starts to drain
 
 A `StorageTank` at its full level takes its feed in again when the feed falls
-below the release. If the feed falls slowly, the derivatives of the
+below the release. Unless the feed drops in a single step, the derivatives of the
 **concentrations** in the tank and downstream are wrong from then on, in every
 mode and with no message
 ([#2162](https://github.com/DeGrootResearchGroup/aquakin/issues/2162)). The
