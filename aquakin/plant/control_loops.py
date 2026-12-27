@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from aquakin.plant.clock_defaults import fill_plant
 from aquakin.plant.control import PIController
-from aquakin.plant.derived import fields_snapshot
+from aquakin.plant.derived import fields_snapshot, settings, snapshot
 from aquakin.plant.errors import WiringError
 from aquakin.plant.units import ControlLoop, ControlLoopSource, StateSensor
 
@@ -198,7 +198,66 @@ def _withdraw_derived(plant: Plant) -> None:
     plant._insertion_order[:] = [n for n in plant._insertion_order if n not in gone]
     plant._unit_order[:] = [n for n in plant._unit_order if n not in gone]
     gone.clear()
+    plant._derived_settings.clear()
     plant._structure_changed()
+
+
+def _wanted_controllers(plant: Plant) -> list[tuple[list[str], _WantedController]]:
+    """Each controller the units' loops need now, with the units it serves."""
+    fill_plant(plant)  # per-day defaults on the plant clock, before any loop reads them
+    wanted = []
+    for members in _loop_groups(plant):
+        _check_group(plant, members)
+        wanted.append(([name for name, _ in members], _wanted_controller(plant, members)))
+    return wanted
+
+
+def refuse_lost_controller_edits(plant: Plant, wanted=None) -> None:
+    """Refuse an edit of a controller the plant derived from its units' loops.
+
+    The plant makes that controller from the units, and a saved file holds only
+    them, so an edit of the controller itself (``plant.units["tank_aeration"].setpoint
+    = 1.0``) would be undone at the next solve. An edit of the loop on the unit
+    withdraws the controller whatever was done to it, and is no edit of this kind.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant about to be solved or saved.
+    wanted : list, optional
+        The controllers its loops need (:func:`_wanted_controllers`).
+
+    Raises
+    ------
+    WiringError
+        Naming the controller, the settings edited and the unit to edit instead.
+    """
+    if not plant._derived_units:
+        return
+    made_with = plant._derived_settings
+    for serves, w in _wanted_controllers(plant) if wanted is None else wanted:
+        name = w.controller.name
+        held, built = plant.units.get(name), made_with.get(name)
+        if held is None or built is None or fields_snapshot(w.controller) != built:
+            continue
+        if fields_snapshot(held) == built:
+            continue
+        now = settings(w.controller)
+        changed = [k for k, v in settings(held).items() if snapshot(v) != snapshot(now.get(k))]
+        parameters = [k for k in changed if k in w.controller.flow_param_local_names()]
+        by_parameter = (
+            f", give plant.parameter_values({{'{name}.{parameters[0]}': ...}}) to the solve"
+            if parameters
+            else ""
+        )
+        raise WiringError(
+            f"'{name}' is the controller the plant makes for "
+            f"{', '.join(repr(n) for n in serves)}, so an edit of its "
+            f"{', '.join(changed) or 'settings'} would be undone. Change the loop where it is "
+            f"set, on plant.units['{serves[0]}'] (an aeration's do_setpoint, tuning and kLa "
+            f"limits, a dosing unit's setpoint, tuning and flow limits){by_parameter}, or add a "
+            f"PIController of your own."
+        )
 
 
 def materialize_control_loops(self: Plant) -> None:
@@ -225,14 +284,15 @@ def materialize_control_loops(self: Plant) -> None:
     ValueError
         If units sharing a controller disagree on its settings, or its sensor is
         not in the plant.
+    WiringError
+        If a controller the plant derived was edited itself
+        (:func:`refuse_lost_controller_edits`).
     """
-    fill_plant(self)  # per-day defaults on the plant clock, before any loop reads them
-    wanted = []
-    for members in _loop_groups(self):
-        _check_group(self, members)
-        wanted.append(_wanted_controller(self, members))
+    serving = _wanted_controllers(self)
+    refuse_lost_controller_edits(self, serving)
+    wanted = [w for _, w in serving]
     names = [w.controller.name for w in wanted]
-    current = set(names) == self._derived_units and all(_is_current(self, w) for w in wanted)
+    current = names == list(self._derived_settings) and all(_is_current(self, w) for w in wanted)
     if current:
         return
     if self._derived_units:
@@ -240,5 +300,6 @@ def materialize_control_loops(self: Plant) -> None:
     for w in wanted:
         self.add_unit(w.controller)
         self._derived_units.add(w.controller.name)
+        self._derived_settings[w.controller.name] = fields_snapshot(w.controller)
         if w.source is not None:
             self.connect(w.source, f"{w.controller.name}.measured")

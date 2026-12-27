@@ -126,6 +126,36 @@ def test_proposal_factor_gives_a_null_direction_the_largest_variance():
     np.testing.assert_allclose(L @ L.T, np.diag([4.0, 4.0]), rtol=1e-12)
 
 
+def test_proposal_factor_does_not_turn_on_round_off():
+    """A covariance off by a rounding proposes the same steps from the same random
+    numbers, so a seed gives the same chains. The eigenvectors it is formed from
+    change sign or order with a rounding, for two parameters most of all."""
+    rng = np.random.default_rng(0)
+    for cov in (np.array([[2.0, 0.6], [0.6, 0.5]]), np.array([[2.0, 0.6, 0.1], [0.6, 0.5, 0.0], [0.1, 0.0, 1.0]])):
+        base = _proposal_factor(cov)
+        for _ in range(20):
+            std = 1.0 + 1e-15 * rng.integers(-4, 5, len(cov))
+            np.testing.assert_allclose(_proposal_factor(cov * np.outer(std, std)), base, atol=1e-13)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-9, 1e9])
+def test_proposal_factor_does_not_compare_units(scale):
+    """Changing the unit of a parameter changes its row of the proposal by the
+    same factor and nothing else, whether or not a direction is null. A rate
+    known to 3e-3 beside one known to 3e6 was once taken for a null direction
+    and given the other's variance."""
+    unit = np.array([1.0, scale, 1.0])
+    full = np.array([[2.0, 0.6, 0.1], [0.6, 0.5, 0.0], [0.1, 0.0, 1.0]])
+    seen_as_a_sum = np.array([[1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    for cov in (full, seen_as_a_sum):
+        base = _proposal_factor(cov)
+        L = _proposal_factor(cov * np.outer(unit, unit))
+        np.testing.assert_allclose(L @ L.T / np.outer(unit, unit), base @ base.T, rtol=1e-9,
+                                   atol=1e-12)
+    np.testing.assert_allclose(_proposal_factor(full) @ _proposal_factor(full).T, full,
+                               rtol=1e-12, atol=1e-14)
+
+
 @pytest.mark.parametrize(
     "transform, expected",
     [

@@ -218,10 +218,10 @@ True ozone and UV254 curves at the starting dose (solid) and the designed dose
 bottom) and of the designed run (red, top).
 ```
 
-The D-criterion rises by 4.65. So det F grows by a factor of $e^{4.65} \approx 100$,
+The D-criterion rises by 4.81. So det F grows by a factor of $e^{4.81} \approx 120$,
 and the volume of the joint confidence region shrinks by a factor of
-$e^{4.65/2} \approx 10$. The designed run roughly halves the uncertainty of k₁ and
-[D]₀ and reduces that of k₂ by a factor of five. Two features of the result are typical of
+$e^{4.81/2} \approx 11$. The designed run at least halves the uncertainty of k₁, to about
+22 %, and of [D]₀, and reduces that of k₂ by a factor of five. Two features of the result are typical of
 D-optimal designs:
 
 - **Samples cluster.** Rather than spreading out, the samples sit where the
@@ -322,9 +322,13 @@ is the Laplace 95 % interval and the vertical line is the true value.
 The profile is close to a parabola, and the two intervals agree and contain the
 true value, so the Laplace uncertainty can be trusted here. The minimum is not
 at the true value because the fit sees one noisy data set. Its estimate,
-2.033×10⁻⁶, is 1.5 standard deviations from the truth, an ordinary miss. A
-different draw of the noise would move the minimum but leave the width of the
-profile almost unchanged.
+2.009×10⁻⁶, is 0.4 standard deviations from the truth. A different draw of the noise
+would move the minimum but leave the width of the profile almost unchanged.
+
+About one draw in twenty puts a 95 % interval beside the true value. The seed of the
+noise is 1 here because seed 0 is such a draw: with these sampling times its estimate
+of k₂ is 2.063×10⁻⁶, 2.7 standard deviations high. A real experiment gives one draw,
+and no way of telling which kind it is.
 
 ## Step 5: design the next run
 

@@ -170,6 +170,9 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # The solve cache resets the plant's per-structure caches and flags, and
     # settles the structure (derived controllers, evaluation order) once.
     # A solution is read at the vector it was solved with, a given one padded first.
+    # The missing-solids check asks each of the plant's models what its TSS leaves out,
+    # and reads the liquid of the units whose state leads with it.
+    "plant/solids_check.py": frozenset({"_is_concentration_unit", "_ordered_models"}),
     "plant/solution_parameters.py": frozenset({"_coerce_params"}),
     "plant/solve_cache.py": frozenset(
         {
@@ -193,6 +196,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_clock_inputs",
             "_colored",
             "_copied_from",
+            "_derived_settings",
             "_derived_units",
             "_influents_added",
             "_influents_put",
@@ -210,6 +214,7 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
     # they were added, which fixes the derived controllers' parameter blocks.
     "plant/control_loops.py": frozenset(
         {
+            "_derived_settings",
             "_derived_units",
             "_insertion_order",
             "_parse_endpoint",
@@ -226,7 +231,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_parameter_defaults",
             "_parse_endpoint",
             "_solve_cache",
-            "_unit_groups",
         }
     ),
     # A unit group (an activated-sludge tank) checks its members' names before
