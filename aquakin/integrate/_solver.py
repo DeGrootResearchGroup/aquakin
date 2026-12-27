@@ -1386,6 +1386,31 @@ def _solver_step_jvp(primals, tangents):
     return out, jax.tree.unflatten(out_def, t_out)
 
 
+def _with_hidden_growth(solver, terms, t0, t1, y0, args, out):
+    """``out`` with the step's error estimate raised where a state too small to be
+    measured would have grown further in the step than its order resolves."""
+    y1, error, *rest = out
+    if error is None or not hasattr(solver.root_finder, "atol"):
+        return out
+    y, end, start, params = jax.lax.stop_gradient((y1, t1, y0, args))
+    size = jnp.maximum(jnp.abs(start), jnp.abs(y))
+    # The root finder's tolerances are NEWTON_TOL_FACTOR times the step's.
+    atol = jnp.asarray(solver.root_finder.atol) / NEWTON_TOL_FACTOR
+    rtol = solver.root_finder.rtol / NEWTON_TOL_FACTOR
+    small = size == 0.0 if __import__("os").environ.get("ZERO") else size <= atol
+
+    def looked_at():
+        _, change = jax.jvp(lambda v: terms.vf_prod(end, v, params, terms.contr(t0, t1)), (y,), (small.astype(y.dtype),))
+        growth = jnp.where(small, jnp.maximum(change, 0.0), 0.0)
+        order = solver.order(terms)
+        reach = (float(__import__("os").environ["HIDDEN"]) * rtol) ** (1.0 / order)
+        scaled = jnp.sqrt(y.size) * (growth / reach) ** order
+        return jnp.nan_to_num((atol + rtol * size) * scaled)
+
+    hidden = jax.lax.cond(jnp.any(small), looked_at, lambda: jnp.zeros_like(y))
+    return (y1, jnp.maximum(jnp.abs(error), jax.lax.stop_gradient(hidden)), *rest)
+
+
 @functools.cache
 def _failed_step_constant(cls):
     """A subclass of the Runge--Kutta solver class ``cls`` whose failed steps
@@ -1396,7 +1421,10 @@ def _failed_step_constant(cls):
         def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
             operands = (terms, t0, t1, y0, args, solver_state, made_jump)
             step = eqx.filter_closure_convert(lambda ops: cls.step(self, *ops), operands)
-            return _solver_step(step, operands)
+            out = _solver_step(step, operands)
+            if __import__("os").environ.get("HIDDEN"):
+                out = _with_hidden_growth(self, terms, t0, t1, y0, args, out)
+            return out
 
     _FailedStepConstant.__name__ = _FailedStepConstant.__qualname__ = (
         f"_FailedStepConstant{cls.__name__}"
