@@ -245,6 +245,12 @@ class ControlLaw:
         values = _float_values(self._constants if constants is None else constants)
         return self._switches.repeats(_clock_inputs(values))
 
+    @property
+    def unlocated_switches(self) -> int:
+        """How many of its calls of the clock switch at a time the two methods above
+        do not give (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        return self._switches.unlocated
+
     def __call__(self, t, C, signals: Mapping, params, constants=None) -> jnp.ndarray:
         """The law's value.
 

@@ -1653,6 +1653,14 @@ class InfluentExpression:
         period, shape ``(n, 2)``."""
         return jnp.concatenate([fn.repeating_switches(values) for fn in self._expressions])
 
+    def unlocated_switches(self) -> list[str]:
+        """The feed's expressions that switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        assert self.composition is not None, "__post_init__ makes it a dict"
+        written = [self.Q, *([] if self.T is None else [self.T]), *self.composition.values()]
+        pairs = zip(written, self._expressions, strict=True)
+        return [str(text) for text, fn in pairs if fn.unlocated_switches]
+
     def at(self, t: jnp.ndarray, values: Mapping[str, ArrayLike] | None = None) -> Stream:
         """Return the influent :class:`Stream` at time ``t``.
 

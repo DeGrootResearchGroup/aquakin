@@ -141,6 +141,7 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit, units_match
 
 # Reserved key under which :meth:`Plant._split_state` exposes the appended
@@ -966,6 +967,7 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _build_connection_index(self) -> None:
         """Group the connections by destination unit for the RHS hot paths

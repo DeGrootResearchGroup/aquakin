@@ -30,9 +30,11 @@ A solve ends a step on every switch of a ``step`` whose argument is affine in
 so a short pulse between two such switches is not stepped over; and on every
 jump of a ``floor`` or ``mod`` call and every switch of a ``step`` over one, once
 a period (:meth:`TimeExpression.repeating_switches`). Other switches
-(``step(sin(t))``, a ``clip``) are not located, and an interval they open that
-is shorter than the solver's step can be stepped over; write a short pulse as
-one of the forms above, a measured record or a time event instead.
+(``step(sin(t))``) are not located, and an interval they open that is shorter
+than the solver's step can be stepped over: what builds a plant or a reactor
+warns of them (:data:`UNLOCATED_ADVICE`). A narrow ``clip`` ramp can be stepped
+over too, with no warning. Write a short pulse as one of the forms above, a
+measured record or a time event instead.
 
 ``sqrt`` and ``log`` are the guarded ones from :mod:`aquakin.core.kernels`, the
 same definitions the rate language uses -- a name must not mean two things
@@ -59,6 +61,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from aquakin.core.jumps import jump_constants, one_side
 from aquakin.core.kernels import safe_log, safe_pow, safe_sqrt
@@ -563,6 +566,18 @@ def held_parse(parser: ClosureParser, held: tuple[int | None, str]) -> Callable:
 _AFFINE_PROBES = (0.0, 1.0, 2.0, 5.0)
 #: Relative slack of that test, for the rounding of the argument's arithmetic.
 _AFFINE_RTOL = 1e-9
+#: The times at which every switch of an expression is checked to be a located one
+#: (:func:`_stays_on_line`, :func:`_moves`): close together over the first weeks, then
+#: further apart, and not whole, so a daily sine is not read at one phase only.
+_CHECK_PROBES = np.concatenate([np.linspace(0.013, 40.0, 997), np.geomspace(40.0, 1e5, 499)])
+
+#: What to say of an expression with a switch :class:`ClockSwitches` does not locate.
+UNLOCATED_ADVICE = (
+    "a solve cannot find the times at which some expressions switch, so it can pass "
+    "over a short pulse of one, and the result is then wrong. Write it in a form whose "
+    "times are found: a window as step(t - 2)*step(4 - t), a repeating pulse as "
+    "step(0.1 - mod(t, 1)), days of the week as step(mod(floor(t), 7) - 4.5)."
+)
 
 
 @dataclass(frozen=True)
@@ -583,7 +598,10 @@ class ClockSwitches:
         straight lines between their jumps, so each switches at the same places
         of every period (``step(c - mod(t, P))``).
     unlocated : int
-        How many ``step`` calls of the clock are neither (``step(sin(t))``).
+        How many ``step``, ``floor`` and ``mod`` calls of the clock can switch
+        at a time none of the above gives (``step(sin(t))``). One that changes
+        only where another call jumps (``step(step(t - 2) - 0.5)``) or never
+        (``step(0.5)``) is not counted.
     """
 
     once: tuple = ()
@@ -690,7 +708,48 @@ def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
         plain = [arg for arg, ratios in steps if not ratios]
         once = affine_steps(plain, inputs_at)
         repeating = tuple((a, r) for a, r in steps if r and _repeats(a, r, inputs_at))
-    return ClockSwitches(once, jumps, repeating, len(steps) - len(once) - len(repeating))
+        known = {
+            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at)),
+            *(id(ratio) for ratio in jumps if _stays_on_line(ratio, inputs_at, whole=True)),
+            *(id(arg) for arg, _ in repeating),
+        }
+        unlocated = sum(
+            id(arg) not in known and _moves(arg, inputs_at)
+            for arg in (*parser.step_arguments, *parser.jump_ratios)
+        )
+    return ClockSwitches(once, jumps, repeating, unlocated)
+
+
+def _moves(arg: Callable, inputs_at: Callable) -> bool:
+    """Whether an argument changes with the clock other than in jumps, sampled at
+    :data:`_CHECK_PROBES`: its slope in ``t`` is not zero at every one."""
+    t = jnp.asarray(_CHECK_PROBES)
+    _, slope = jax.jvp(lambda t: jnp.asarray(arg(inputs_at(t))), (t,), (jnp.ones_like(t),))
+    return bool(jnp.any(slope != 0.0))
+
+
+def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> bool:
+    """Whether an argument taken as a line from a few early times
+    (:func:`_affine_in_t`) is that line at every one of :data:`_CHECK_PROBES`:
+    ``step(1 - abs(t - 30))`` bends later, and its second switch is not located.
+
+    With ``whole``, a whole number away from the line passes too. That is enough for
+    what a ``floor`` or ``mod`` call takes the whole part of, which then jumps where
+    the line does (``mod(t, 7)``, in ``floor(mod(t, 7))``)."""
+    t = jnp.asarray(_CHECK_PROBES)
+    at_zero, at_one = (arg(inputs_at(jnp.asarray(x))) for x in (0.0, 1.0))
+    line = at_zero + (at_one - at_zero) * t
+    away = arg(inputs_at(t)) - line
+    if whole:
+        away = away - jnp.round(away)
+    return bool(jnp.all(jnp.abs(away) <= _AFFINE_RTOL * jnp.max(jnp.abs(line))))
+
+
+def has_unlocated_switch(value: str, *, what: str = "value") -> bool:
+    """Whether an expression of time has a switch a solve cannot find
+    (:attr:`ClockSwitches.unlocated`), without compiling it for a solve."""
+    _fn, parser = _read(value, {}, what)
+    return clock_switches(parser, lambda t: _Inputs(t, {})).unlocated > 0
 
 
 def affine_steps(steps, inputs_at: Callable) -> tuple:
@@ -862,3 +921,9 @@ class TimeExpression:
             Rows of a time and a period, on the caller's clock, shape ``(n, 2)``.
         """
         return self._switches.repeats(lambda t: self._inputs(t, values))
+
+    @property
+    def unlocated_switches(self) -> int:
+        """How many of its calls switch at a time the two methods above do not give
+        (:attr:`ClockSwitches.unlocated`), at the constants' compiled values."""
+        return self._switches.unlocated

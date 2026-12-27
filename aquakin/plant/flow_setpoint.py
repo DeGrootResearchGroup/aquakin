@@ -214,6 +214,12 @@ class ExpressionSetpoint:
         return self._fn.repeating_switches({n: sp.resolve(flow_params) for n, sp in self.constants})
 
     @property
+    def unlocated_switches(self) -> int:
+        """How many of the expression's calls switch at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`)."""
+        return self._fn.unlocated_switches
+
+    @property
     def switch_constants(self) -> frozenset[str]:
         """The named constants that set when the expression switches or jumps
         (:attr:`~aquakin.core.time_expr.TimeExpression.switch_constants`)."""
@@ -487,6 +493,15 @@ class FlowParameterized:
             if isinstance(sp, ExpressionSetpoint)
         ]
         return jnp.concatenate(rows) if rows else jnp.zeros((0, 2))
+
+    def unlocated_switches(self) -> list[str]:
+        """The setpoints' expressions that switch at a time a solve cannot find
+        (:class:`~aquakin.plant.units.UnlocatedSwitchUnit`)."""
+        return [
+            sp.expression
+            for sp in self._flow_setpoints().values()
+            if isinstance(sp, ExpressionSetpoint) and sp.unlocated_switches
+        ]
 
     def switch_constants(self) -> frozenset[str]:
         """The unit's named constants that set when a setpoint switches

@@ -11,6 +11,7 @@ from aquakin.plant.dynamic_solve import check_inlet_schedules, check_volume_budg
 from aquakin.plant.errors import UnitsError
 from aquakin.plant.results import PlantCheck
 from aquakin.plant.solids_check import missing_solids_warnings
+from aquakin.plant.unlocated_switches import unlocated_switch_warnings
 from aquakin.plant.wiring import is_tap, wiring_errors
 
 
@@ -80,7 +81,7 @@ def check(
         wiring_errors=wiring_errors(self),
         schedule_errors=check_volume_budget(self, t_span),
         inlet_flow_errors=check_inlet_schedules(self, t_span),
-        warnings=missing_solids_warnings(self),
+        warnings=[*missing_solids_warnings(self), *unlocated_switch_warnings(self)],
     )
     if raise_on_error and unfed:
         raise ValueError(

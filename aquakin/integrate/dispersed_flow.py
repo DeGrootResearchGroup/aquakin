@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -42,7 +43,12 @@ from aquakin.core.jacobian_pattern import jacobian_pattern
 from aquakin.core.methanogens import has_methane_gas_phase, warn_not_growing_producers
 from aquakin.core.model import CompiledModel
 from aquakin.core.populations import warn_past_store_limits
-from aquakin.core.time_expr import compile_time_expression, is_time_expression
+from aquakin.core.time_expr import (
+    UNLOCATED_ADVICE,
+    compile_time_expression,
+    has_unlocated_switch,
+    is_time_expression,
+)
 from aquakin.integrate._common import (
     ExportableSolutionMixin,
     GradientCheckMixin,
@@ -98,6 +104,7 @@ from aquakin.integrate.reactor_parameters import (
     parameter_model,
 )
 from aquakin.integrate.steady import solve_steady_state, steady_scale_floor
+from aquakin.utils.user_frames import USER_CALL_SKIP
 
 
 @dataclass
@@ -199,6 +206,12 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
     ValueError
         If the vector has the wrong shape or the mapping names an unknown
         species.
+
+    Warns
+    -----
+    UserWarning
+        If an expression switches at a time a solve cannot find
+        (:attr:`~aquakin.core.time_expr.ClockSwitches.unlocated`).
     aquakin.core.time_expr.TimeExpressionError
         If a value given as text reads as a non-finite number (``"nan"``).
     """
@@ -227,6 +240,17 @@ def parse_inlet(model: CompiledModel, inlet) -> tuple[jnp.ndarray, tuple]:
             constants = constants.at[index].set(number)
         else:
             constants = constants.at[index].set(value)
+    unlocated = [
+        f"{model.species[index]}: {text!r}"
+        for index, text in expressions
+        if has_unlocated_switch(text)
+    ]
+    if unlocated:
+        warnings.warn(
+            f"The reactor's inlet: {UNLOCATED_ADVICE} Here: {'; '.join(unlocated)}.",
+            UserWarning,
+            skip_file_prefixes=USER_CALL_SKIP,
+        )
     return constants, tuple(expressions)
 
 

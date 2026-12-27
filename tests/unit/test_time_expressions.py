@@ -18,6 +18,7 @@ from aquakin.core.time_expr import (
     FUNCTIONS,
     TimeExpressionError,
     compile_time_expression,
+    has_unlocated_switch,
     is_time_expression,
     time_expression_reads,
 )
@@ -515,14 +516,78 @@ def test_a_period_of_zero_repeats_nowhere():
     [
         "step(mod(t, 3)**2 - 2)",  # curved between its jumps
         "step(mod(t, 3) + t/10 - 2)",  # not the same in every period
-        "step(mod(t, 3) - mod(t, 2))",  # two periods
+        "step(mod(t, 3) - 2*mod(t, 2))",  # two periods
         "step(mod(t*t, 3) - 1)",  # jumps at uneven times
     ],
 )
 def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
     """Only the jumps of its ``mod`` calls are, where those are evenly spaced."""
     f = compile_time_expression(text)
-    assert f._switches.repeating == () and f._switches.unlocated == 1
+    assert f._switches.repeating == () and f.unlocated_switches >= 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(1 - abs(t - 3))",
+        "step(1 - abs(t - 30))",  # a line up to day 30, so its opening alone is found
+        "step(min(t - 3, 5 - t))",
+        "step(1 - max(t - 3, 3 - t))",
+        "step((t - 3)*(t - 5))",
+        "step(sin(2*pi*t) - 0.9)",  # a constant at whole days
+        "step(exp(t) - 5)",
+        "step(sqrt(t) - 1.5)",
+        "step(0.2 - abs(mod(t, 1) - 0.5))",
+        "step(0.1 - mod(t, 1) + 0.01*t)",
+        "step(0.1 - mod(mod(t, 7), 1))",
+        "step(0.1 - mod(t, 1))*step(sin(t))",  # one found, one not
+        "floor(2 + sin(t))",
+        "floor(mod(t, 3))",
+    ],
+)
+def test_an_expression_that_switches_where_a_solve_cannot_find_says_so(text):
+    assert compile_time_expression(text).unlocated_switches > 0
+    assert has_unlocated_switch(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "step(t - 2)",
+        "step(t - 300) - step(t - 302)",
+        "step(0.1 - mod(t, 1))",
+        "step(0.3 - mod(t - 0.25, 1))*step(t - 4)",
+        "step(mod(t, 1) - 0.3)",
+        "step(mod(floor(t), 7) - 4.5)",
+        "step(floor(mod(t, 7)) - 4.5)",  # both calls jump at whole days
+        "step(t - floor(t) - 0.5)",
+        "step(mod(t, 3) - mod(t, 2))",  # flat between the jumps of its calls
+        "step(step(t - 2) - 0.5)",  # switches where the inner one does
+        "step(0.5)",  # never switches
+        "mod(t, 0.7)",
+        "18446 + 4000*sin(2*pi*t)",
+        "clip((t - 3)/0.001, 0, 1)",  # a ramp, not a switch: said in the docs
+    ],
+)
+def test_an_expression_whose_switches_are_all_found_says_nothing(text):
+    assert compile_time_expression(text).unlocated_switches == 0
+    assert not has_unlocated_switch(text)
+
+
+def test_the_located_switches_are_where_the_expression_jumps():
+    """What :attr:`unlocated_switches` claims, against the jumps themselves."""
+    t = np.arange(0.0005, 42.0, 0.001)
+    for text, missed in (
+        ("step(floor(mod(t, 7)) - 4.5)", False),
+        ("floor(mod(t, 7))", False),
+        ("floor(mod(t, 3))", True),
+        ("step(1 - abs(t - 30))", True),
+    ):
+        f = compile_time_expression(text)
+        jumps = t[np.nonzero(np.diff(np.asarray(f(jnp.asarray(t)))))[0]]
+        known = np.concatenate([np.asarray(f.switch_times()), _occurrences(f, 43.0)])
+        lost = [x for x in jumps if np.min(np.abs(known - x), initial=np.inf) > 0.002]
+        assert jumps.size > 0 and bool(lost) == missed == (f.unlocated_switches > 0), text
 
 
 def test_an_expression_compiled_inside_a_trace_still_locates_its_switches():

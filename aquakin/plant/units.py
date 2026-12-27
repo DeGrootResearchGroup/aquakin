@@ -312,6 +312,8 @@ class Unit(Protocol):
       which every dynamic solve steps onto.
     - :class:`RepeatingSetpointUnit` (``setpoint_repeating_switches``) -- the
       same for switches that repeat with a fixed period.
+    - :class:`UnlocatedSwitchUnit` (``unlocated_switches``) -- names its
+      expressions of time whose switches a solve cannot find.
     - :class:`StaticTemperatureUnit` (``static_temperature_K``) -- has a static
       operating temperature (kelvin), which seeds its heat-balance state.
     - :class:`ReactionTemperatureUnit` (``reaction_temperature_K``) -- the
@@ -805,6 +807,18 @@ class RepeatingSetpointUnit(Protocol):
     """
 
     def setpoint_repeating_switches(self, params_unit) -> jnp.ndarray: ...
+
+
+@runtime_checkable
+class UnlocatedSwitchUnit(Protocol):
+    """A unit that takes expressions of time, some of which may switch at times a
+    solve cannot find (``step(sin(t))``).
+
+    ``unlocated_switches()`` gives those expressions, as written: the plant warns of
+    them once (:mod:`aquakin.plant.unlocated_switches`).
+    """
+
+    def unlocated_switches(self) -> list[str]: ...
 
 
 @runtime_checkable

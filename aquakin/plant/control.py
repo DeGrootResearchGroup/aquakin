@@ -501,6 +501,11 @@ class ExpressionController(StatelessUnit, FlowParameterized):
         on the plant's clock: rows of a time and a period, shape ``(n, 2)``."""
         return self._law.repeating_switches(self._constant_values(params_unit))
 
+    def unlocated_switches(self) -> list[str]:
+        """The law, when a call of the clock in it switches at a time a solve cannot
+        find (:class:`~aquakin.plant.units.UnlocatedSwitchUnit`)."""
+        return [self.law] if self._law.unlocated_switches else []
+
     def switch_constants(self) -> frozenset[str]:
         """The law's named constants that set when it switches
         (:class:`~aquakin.plant.units.SwitchConstantUnit`)."""
