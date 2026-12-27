@@ -993,12 +993,7 @@ def _resolve_plant_problem(
 
     # Each dataset's ``C0``: its own ``y0`` in a multi-batch fit, the base state
     # in a free-IC fit, otherwise a placeholder the forward model does not read.
-    if multi:
-        C0_list = y0_list
-    elif m_ic:
-        C0_list = [y0_base]
-    else:
-        C0_list = [jnp.zeros(1)]
+    C0_list = y0_list if multi else [y0_base if m_ic else jnp.zeros(1)]
     datasets, digest_parts, obs_parts, obs_seen, n_seen_per_output = _plant_datasets(
         (obs_list, tobs_list, span_list, sigma_list), C0_list, n_observed, loss
     )

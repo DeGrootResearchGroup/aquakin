@@ -460,16 +460,17 @@ class InfluentSeries:
             raise ValueError(f"t must be 1-D, got shape {self.t.shape}")
         if self.Q.shape != self.t.shape:
             raise ValueError(f"Q shape {self.Q.shape} does not match t shape {self.t.shape}")
-        if self.C.ndim != 2 or self.C.shape[0] != self.t.shape[0]:
-            raise ValueError(f"C shape {self.C.shape} expected ({self.t.shape[0]}, n_species)")
-        if self.C.shape[1] != self.model.n_species:
+        C = self.C
+        if C.ndim != 2 or C.shape[0] != self.t.shape[0]:
+            raise ValueError(f"C shape {C.shape} expected ({self.t.shape[0]}, n_species)")
+        if C.shape[1] != self.model.n_species:
             raise ValueError(
-                f"C has {self.C.shape[1]} species columns but model has {self.model.n_species}"
+                f"C has {C.shape[1]} species columns but model has {self.model.n_species}"
             )
         if self.T is not None and self.T.shape != self.t.shape:
             raise ValueError(f"T shape {self.T.shape} does not match t shape {self.t.shape}")
         _check_samples(self.t, self.Q)
-        _check_concentrations(self.t, self.C, self.model)
+        _check_concentrations(self.t, C, self.model)
         if self.T is not None:
             _refuse_T_on_other_scale(self.T, self.units, "the influent's")
         self._hold_read_only()
