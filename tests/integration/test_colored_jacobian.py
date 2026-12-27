@@ -28,6 +28,7 @@ from aquakin.integrate.colored_jacobian import (
     greedy_color,
     jacobian_sparsity_pattern,
 )
+from aquakin.plant import colored as plant_colored
 from tests.helpers import reject_colored_pattern
 
 # --------------------------------------------------------------------------
@@ -869,6 +870,9 @@ def test_colored_adjoint_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch
         n = jnp.asarray(y0_).shape[0]
         return np.eye(n, dtype=bool)
     monkeypatch.setattr(cj, "jacobian_sparsity_pattern", _diag_only)
+    # The wiring supplies the couplings a probe misses, so it is blinded too.
+    monkeypatch.setattr(plant_colored, "wiring_pattern",
+                        lambda p: np.zeros((p._total_state_size,) * 2, dtype=bool))
 
     def g(theta, colored):
         p = base.at[gidx].set(theta)
@@ -902,6 +906,9 @@ def test_colored_steady_guard_falls_back_on_truncated_pattern(bsm1, monkeypatch)
         n = jnp.asarray(y0_).shape[0]
         return np.eye(n, dtype=bool)
     monkeypatch.setattr(cj, "jacobian_sparsity_pattern", _diag_only)
+    # The wiring supplies the couplings a probe misses, so it is blinded too.
+    monkeypatch.setattr(plant_colored, "wiring_pattern",
+                        lambda p: np.zeros((p._total_state_size,) * 2, dtype=bool))
 
     dense = plant.steady_state(params, y0=y0)
     with pytest.warns(RuntimeWarning, match="falling back to dense"):

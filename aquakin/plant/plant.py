@@ -108,10 +108,10 @@ from aquakin.plant.solve_cache import (
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.steady_solve import NORM_RESIDUAL_WARN_FACTOR as NORM_RESIDUAL_WARN_FACTOR
 from aquakin.plant.streams import Stream, StreamSeries
+from aquakin.plant.temperature import TEMPERATURE_KEY as _TEMPERATURE_KEY
 from aquakin.plant.temperature import (
     AlgebraicTemperature,
     TemperatureModel,
-    inlet_flow_temperature,
 )
 from aquakin.plant.temperature_check import checked_temperatures
 from aquakin.plant.translators import (
@@ -121,7 +121,7 @@ from aquakin.plant.translators import (
     apply_translator,
     translated_scalars,
 )
-from aquakin.plant.unit_sweep import unit_sweep
+from aquakin.plant.unit_sweep import state_derivatives, unit_sweep
 from aquakin.plant.units import (
     FixedVolumeUnit,
     PHOperating,
@@ -142,11 +142,6 @@ from aquakin.plant.units_check import (
     warn_unit_advisories,
 )
 from aquakin.utils.units import check_time_unit, units_match
-
-# Reserved key under which :meth:`Plant._split_state` exposes the appended
-# temperature-state block in the per-unit state map (not a real unit, so it is
-# never iterated as one -- ``_unit_order`` does not contain it).
-_TEMPERATURE_KEY = "__temperature__"
 
 
 def _same_species_other_units(source_model, target_model) -> bool:
@@ -2113,28 +2108,8 @@ class Plant:
         flow_map: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         states = self._split_state(state_full)
-        inputs_by_unit, signals_by_unit, temp_by_unit = self._unit_inputs_and_signals(
-            t, states, params_full, design=design, recycle_map=recycle_map, flow_map=flow_map
-        )
-        # Every unit's rhs has the same signature; an uncontrolled unit ignores
-        # its signals. Under a heat-balance temperature model the flow-weighted
-        # inlet (Q, T) of each tracked unit drives the temperature-state derivative.
-        inlet_by_unit: dict = {}
-        dstates: list[jnp.ndarray] = []
-        for name in self._unit_order:
-            inputs = inputs_by_unit[name]
-            if name in temp_by_unit:
-                inlet_by_unit[name] = inlet_flow_temperature(inputs)
-            params_unit = self._params_for_unit(name, params_full)
-            unit_signals = signals_by_unit[name]
-            dstates.append(self.units[name].rhs(t, states[name], inputs, params_unit, unit_signals))
-        if self._temperature_block[1]:
-            dstates.append(
-                self.temperature_model.state_rhs(
-                    self, states[_TEMPERATURE_KEY], inlet_by_unit, params_full
-                )
-            )
-        return jnp.concatenate(dstates) if dstates else jnp.zeros((0,))
+        sweep = unit_sweep(self, t, states, params_full, design, recycle_map, flow_map)
+        return state_derivatives(self, t, states, sweep, params_full)
 
     def _unit_inputs_and_signals(
         self, t, states, params_full, design=None, recycle_map=None, flow_map=None
