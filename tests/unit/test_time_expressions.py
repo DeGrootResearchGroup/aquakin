@@ -505,6 +505,50 @@ def test_a_periodic_switch_is_on_the_callers_clock():
     np.testing.assert_allclose(_occurrences(f, 48.0), [0, 1, 24, 25, 48], atol=1e-9)
 
 
+@pytest.mark.parametrize(
+    ("text", "end", "times"),
+    [
+        ("step(0.03 - mod(t, 0.1))", 0.25, [0, 0.03, 0.1, 0.13, 0.2, 0.23]),  # short
+        ("step(mod(t - 5, 13) - 3)", 20.0, [5, 8, 18]),  # shifted, long
+        # Two calls of one period, with a crossing in each piece.
+        ("step(mod(t, 3) + mod(t - 1, 3) - 3.5)", 5.0, [0, 0.75, 1, 2.25, 3, 3.75, 4]),
+        ("step(mod(t, 3) + mod(t - 1, 3) - 2.5)", 5.0, [0, 0.25, 1, 1.75, 3, 3.25, 4, 4.75]),
+        # Of a size where rounding is larger than 1e-9, and of one where it is not.
+        ("step(1e9*(mod(t, 0.7) - 0.3))", 1.5, [0, 0.3, 0.7, 1.0, 1.4]),
+        ("step(1e-9*(mod(t, 0.7) - 0.3))", 1.5, [0, 0.3, 0.7, 1.0, 1.4]),
+    ],
+)
+def test_the_switches_of_a_period_are_placed_piece_by_piece(text, end, times):
+    f = compile_time_expression(text)
+    np.testing.assert_allclose(_occurrences(f, end), times, atol=1e-9)
+    assert f.unlocated_switches == 0
+
+
+def test_a_small_bend_or_drift_is_not_taken_for_a_straight_piece():
+    """Against the size of the argument, not in absolute terms."""
+    for text in (
+        "step(1e-9*(mod(t, 1)**2 - 0.3))",
+        "step(1e-9*(mod(t, 1) + t/100 - 0.3))",
+        "step(mod(t, 1) - 0.3 + 1e-6*mod(t, 1)**2)",
+    ):
+        assert compile_time_expression(text).unlocated_switches == 1, text
+
+
+def test_a_period_of_zero_hides_no_other_switch():
+    f = compile_time_expression("step(1 - mod(t, P))*floor(t/4)", constants={"P": 2.0})
+    rows = np.asarray(f.repeating_switches({"P": 0.0}))
+    assert [period for at, period in rows if np.isfinite(at)] == [4.0]
+
+
+def test_an_expression_without_repeats_gives_an_empty_table():
+    assert compile_time_expression("step(t - 2)").repeating_switches().shape == (0, 2)
+
+
+def test_a_malformed_expression_is_named_by_what_it_is():
+    with pytest.raises(TimeExpressionError, match="the inlet of 'A'"):
+        has_unlocated_switch("2*t +", what="the inlet of 'A'")
+
+
 def test_a_period_of_zero_repeats_nowhere():
     f = compile_time_expression("step(1 - mod(t, P))", constants={"P": 2.0})
     rows = np.asarray(f.repeating_switches({"P": 0.0}))
@@ -547,7 +591,7 @@ def test_a_step_that_does_not_repeat_in_straight_pieces_is_not_found(text):
 )
 def test_an_expression_that_switches_where_a_solve_cannot_find_says_so(text):
     assert compile_time_expression(text).unlocated_switches > 0
-    assert has_unlocated_switch(text)
+    assert has_unlocated_switch(text, what="a test")
 
 
 @pytest.mark.parametrize(
@@ -571,7 +615,7 @@ def test_an_expression_that_switches_where_a_solve_cannot_find_says_so(text):
 )
 def test_an_expression_whose_switches_are_all_found_says_nothing(text):
     assert compile_time_expression(text).unlocated_switches == 0
-    assert not has_unlocated_switch(text)
+    assert not has_unlocated_switch(text, what="a test")
 
 
 def test_the_located_switches_are_where_the_expression_jumps():

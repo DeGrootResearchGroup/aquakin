@@ -920,6 +920,8 @@ ELSEWHERE = {
     "Plant.add_influent": "unit/test_plant_time_unit.py::test_influents_are_put_on_the_plant_clock",
     "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
                                    "test_influent_converts_amounts_and_times",
+    "InfluentExpression.repeating_switches": "integration/test_influent_expressions.py::"
+                                             "test_a_feeds_switches_are_on_the_plants_clock",
     "read_influent_table": "integration/test_spec_influent_clock.py::"
                            "test_a_table_feed_keeps_its_file_and_says_its_clock",
     "write_influent_table": "integration/test_spec_influent_clock.py::"
@@ -947,7 +949,8 @@ REASONS = {
         channel_name parameter_sets parse_measure parse_rate_expression parse_units plant_roles
         registered_rate_functions units_coverage units_match InfluentExpression.flow_varies
         InfluentSeries.flow_varies InfluentExpression.check_temperature_scale
-        InfluentExpression.recheck InfluentSeries.recheck conversion_factor""",
+        InfluentExpression.recheck InfluentSeries.recheck conversion_factor
+        InfluentExpression.unlocated_switches""",
     "builds, wires or changes an object; what it makes is solved by the cases": """
         CompiledModel.composition CompiledModel.condition_defaults CompiledModel.default_concentrations
         CompiledModel.default_conditions CompiledModel.default_parameters CompiledModel.concentrations

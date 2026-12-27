@@ -56,7 +56,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import reduce
+from functools import partial, reduce
 from typing import NamedTuple
 
 import jax
@@ -623,21 +623,20 @@ class ClockSwitches:
             time and at every whole number of periods from it. A row that is not
             finite (a constant made the period zero or endless) is ``(-inf, inf)``.
         """
-        rows = [_jump_place(ratio, inputs_at) for ratio in self.jumps]
+        rows = [jnp.stack(_jump_place(ratio, inputs_at))[None] for ratio in self.jumps]
         for arg, ratios in self.repeating:
-            starts, period = _pieces(ratios, inputs_at)
-            ends = jnp.append(starts[1:], starts[0] + period)
-            for start, end in zip(starts, ends, strict=True):
-                # The argument is a straight line between two jumps. One that
-                # crosses zero outside its piece switches at no time in it: the
-                # piece's start, a jump landed on already, takes its place.
-                a, b = start + 0.25 * (end - start), start + 0.75 * (end - start)
-                at_a, at_b = arg(inputs_at(a)), arg(inputs_at(b))
-                root = a - at_a * (b - a) / (at_b - at_a)
-                rows.append((jnp.where((root > start) & (root < end), root, start), period))
-        if not rows:
-            return jnp.zeros((0, 2))
-        table = jnp.stack([jnp.stack([jnp.asarray(t), jnp.asarray(p)]) for t, p in rows])
+            start, width, period = _pieces(ratios, inputs_at)
+            # The argument is a straight line between two jumps, read at two places. One
+            # that crosses zero outside its piece switches at no time in it: the piece's
+            # start, a jump landed on already, takes its place.
+            a, b = start + 0.25 * width, start + 0.75 * width
+            at_a, at_b = arg(inputs_at(a)), arg(inputs_at(b))
+            root = a - at_a * (b - a) / (at_b - at_a)
+            # A root on either end is a jump landed on already, taken or not.
+            inside = (root > start) & (root < start + width)  # pragma: no mutate
+            time = jnp.where(inside, root, start)
+            rows.append(jnp.stack([time, jnp.broadcast_to(period, time.shape)], axis=1))
+        table = jnp.concatenate([jnp.zeros((0, 2)), *rows])
         usable = jnp.all(jnp.isfinite(table), axis=1, keepdims=True)
         return jnp.where(usable, table, jnp.asarray([-jnp.inf, jnp.inf]))
 
@@ -651,11 +650,13 @@ def _jump_place(ratio: Callable, inputs_at: Callable) -> tuple:
 
 
 def _pieces(ratios, inputs_at: Callable) -> tuple:
-    """The jumps of one period of calls that share it: ``(times, ascending, the
-    period)``, the first at or after zero."""
+    """The pieces between the jumps of one period of calls that share it: ``(where
+    each starts, ascending from the first at or after zero, how long each is, the
+    period)``."""
     places = [_jump_place(ratio, inputs_at) for ratio in ratios]
     period = places[0][1]
-    return jnp.sort(jnp.stack([jnp.mod(t, period) for t, _ in places])), period
+    start = jnp.sort(jnp.stack([jnp.mod(t, period) for t, _ in places]))
+    return start, jnp.diff(start, append=start[0] + period), period
 
 
 #: Where in a piece between two jumps, and in how many periods, a ``step``
@@ -669,21 +670,23 @@ def _repeats(arg: Callable, ratios, inputs_at: Callable) -> bool:
     straight pieces in every period, at the constants' compiled values."""
     if not all(_affine_in_t(ratio, inputs_at) for ratio in ratios):
         return False
-    periods = [float(_jump_place(ratio, inputs_at)[1]) for ratio in ratios]
-    if max(periods) - min(periods) > _AFFINE_RTOL * max(periods):
+    periods = [_jump_place(ratio, inputs_at)[1] for ratio in ratios]
+    # Two periods that differ are found below too, but for a call that hardly counts.
+    if not np.allclose(periods, periods[0], rtol=_AFFINE_RTOL, atol=0.0):  # pragma: no mutate
         return False
-    starts, period = _pieces(ratios, inputs_at)
-    first, T = [float(s) for s in starts], float(period)
-    for start, end in zip(first, [*first[1:], first[0] + T], strict=True):
-        if end - start <= _AFFINE_RTOL * T:
-            continue  # two calls that jump together
-        t = [start + f * (end - start) for f in _PIECE_PROBES]
-        at = [[float(arg(inputs_at(jnp.asarray(ti + k * T)))) for ti in t] for k in _PERIOD_PROBES]
-        size = max(abs(v) for row in at for v in row)
-        slope = (at[0][2] - at[0][0]) / (t[2] - t[0])
-        bent = abs(at[0][1] - (at[0][0] + slope * (t[1] - t[0])))
-        moved = max(abs(v - w) for row in at[1:] for v, w in zip(row, at[0], strict=True))
-        if not max(bent, moved) <= _AFFINE_RTOL * max(size, 1e-300):
+    start, width, period = (np.asarray(x) for x in _pieces(ratios, inputs_at))
+    part = np.asarray(_PIECE_PROBES)
+    share = (part - part[0]) / (part[-1] - part[0])
+    # Two calls that jump together leave a piece of no length but for rounding.
+    real = width / period > _AFFINE_RTOL  # pragma: no mutate
+    pieces = zip(start[real], width[real], strict=True)  # pragma: no mutate - one mask
+    for a, length in pieces:
+        t = a + part * length + np.asarray(_PERIOD_PROBES)[:, None] * period
+        at = np.asarray(arg(inputs_at(jnp.asarray(t))))
+        # Every period's values on the one line between the mean ends.
+        first, *_, last = at.mean(axis=0)
+        off = np.abs(at - (first + share * (last - first)))
+        if not off.max() <= _AFFINE_RTOL * np.abs(at).max():
             return False
     return True
 
@@ -709,7 +712,7 @@ def clock_switches(parser: ClosureParser, inputs_at: Callable) -> ClockSwitches:
         once = affine_steps(plain, inputs_at)
         repeating = tuple((a, r) for a, r in steps if r and _repeats(a, r, inputs_at))
         known = {
-            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at)),
+            *(id(arg) for arg in once if _stays_on_line(arg, inputs_at, whole=False)),
             *(id(ratio) for ratio in jumps if _stays_on_line(ratio, inputs_at, whole=True)),
             *(id(arg) for arg, _ in repeating),
         }
@@ -728,7 +731,7 @@ def _moves(arg: Callable, inputs_at: Callable) -> bool:
     return bool(jnp.any(slope != 0.0))
 
 
-def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> bool:
+def _stays_on_line(arg: Callable, inputs_at: Callable, *, whole: bool) -> bool:
     """Whether an argument taken as a line from a few early times
     (:func:`_affine_in_t`) is that line at every one of :data:`_CHECK_PROBES`:
     ``step(1 - abs(t - 30))`` bends later, and its second switch is not located.
@@ -742,14 +745,17 @@ def _stays_on_line(arg: Callable, inputs_at: Callable, whole: bool = False) -> b
     away = arg(inputs_at(t)) - line
     if whole:
         away = away - jnp.round(away)
-    return bool(jnp.all(jnp.abs(away) <= _AFFINE_RTOL * jnp.max(jnp.abs(line))))
+    # As in _affine_in_t, rounding never meets the boundary exactly.
+    slack = _AFFINE_RTOL * jnp.max(jnp.abs(line))
+    return bool(jnp.all(jnp.abs(away) <= slack))  # pragma: no mutate
 
 
-def has_unlocated_switch(value: str, *, what: str = "value") -> bool:
+def has_unlocated_switch(value: str, *, what: str) -> bool:
     """Whether an expression of time has a switch a solve cannot find
     (:attr:`ClockSwitches.unlocated`), without compiling it for a solve."""
     _fn, parser = _read(value, {}, what)
-    return clock_switches(parser, lambda t: _Inputs(t, {})).unlocated > 0
+    at = partial(_Inputs, constants={})  # pragma: no mutate - it reads none
+    return clock_switches(parser, at).unlocated > 0
 
 
 def affine_steps(steps, inputs_at: Callable) -> tuple:
