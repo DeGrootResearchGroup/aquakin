@@ -46,6 +46,8 @@ _HALVINGS = 17
 # How much better a moved sample must make a design to search again from it: on log det F
 # for D, and relative to the criterion for the others.
 _WORTHWHILE = 1e-3
+# SLSQP's status when it used up its iterations.
+_ITERATION_LIMIT = 9
 
 _LARGER_IS_BETTER = {"D": True, "A": False, "E": True, "modified_E": False}
 
@@ -911,6 +913,12 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
     (:func:`_moved_samples`), the best move first, as long as that makes the design
     better, and then searching again from there, until no move does.
 
+    SLSQP can also stop on the way, saying that it converged or that the constraints
+    are incompatible, because the curvature it has built up no longer fits a criterion
+    that has grown by many powers of ten. Rounding decides that too. A new search from
+    the same place starts without that curvature, so the design is returned only when
+    a search that starts at it finds nothing better.
+
     Parameters
     ----------
     program : _DesignProgram
@@ -939,7 +947,7 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
     x : np.ndarray
         The optimized design vector, clipped to ``[0, 1]``.
     res : scipy.optimize.OptimizeResult
-        SLSQP's result of the search that found it.
+        SLSQP's result of the last search, which started at the design or found it.
     """
 
     def _search(start, scale):
@@ -972,19 +980,22 @@ def _slsqp_design(program, x0, logarithmic, sign, layout, window, max_iter, tol)
         return float(costs[best]), moves[best]
 
     least, res = _best_from(x0, float(program(x0)[0]))
+    settled = False  # the last search started at the design and found nothing better
     while True:
         x = np.clip(res.x, 0.0, 1.0)
-        if not layout.time_slices:
-            return x, res
         worthwhile = _WORTHWHILE if logarithmic else _WORTHWHILE * abs(least)
         cost, start = least, x
-        while (move := _best_move(start))[0] < cost - worthwhile:
+        while layout.time_slices and (move := _best_move(start))[0] < cost - worthwhile:
             cost, start = move
-        if start is x:
+        stays = start is x
+        if stays and (settled or not np.isfinite(least) or res.status == _ITERATION_LIMIT):
             return x, res
         least, res = _best_from(start, sign * cost)
-        if least > cost:
+        if not least <= cost:
             least, res.x = cost, start
+        settled = least >= cost - worthwhile
+        if stays and settled:
+            return np.clip(res.x, 0.0, 1.0), res
 
 
 def _designed_experiments(exps, n_base, tobs, C0s):
