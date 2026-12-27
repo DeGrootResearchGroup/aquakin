@@ -182,6 +182,7 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
 | `KHCO_A` of `asm2d_tud` | Delete it: nitrifiers have no alkalinity switch. |
 | An extra condition the model does not declare | Leave it out: a reactor refuses it. |
 | `except RuntimeError` round an axial reactor's `steady_state` | Check `result.converged`. |
+| `reactor.length = ...` or `.velocity = ...` on a `DispersedFlowReactor`, or `.n_layers`, `.thickness`, `.boundary_layer` or a mask on a `BiofilmReactor` | Build a new reactor: assigning them is refused. |
 | Plant units you wrote | Declare `state_layout()` and `compartment_volumes()`, by inheriting `DeclaredStateUnit` or `StatelessUnit` from `aquakin.plant.units`. |
 
 ### Change in your files
@@ -193,7 +194,8 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   oxidized`, give N₂, N₂O and NO `nitrogen_form: gas`, and give dissolved hydrogen
   and methane `dissolved_gas: true` where the file gives them a `composition:`.
   Otherwise TKN counts the first two groups, and a measured COD the third. A file
-  that `extends:` a shipped model already has them.
+  that `extends:` a shipped model already has them. A warning when the file loads
+  names each species that lacks its line, if it has the name 0.6.0 knew.
 
   ```yaml
   - {name: SNO, units: g_N/m3, composition: {N: 1.0}, nitrogen_form: oxidized}
@@ -214,6 +216,9 @@ while H₂O₂ and the target move by 1 to 2.4%. If you read the target removed 
   copy of a file that someone still opens with 0.6.0.
 - **Influent tables**: a header with an unknown or repeated column is refused.
   Rename or remove the column, or say what it is with `column_map=`.
+- **SBR states saved part-way through a cycle** with `InterfaceSettling` lack
+  `supernatant.ratio`. It is taken as 1 − `clarity`, with a warning: exact after a
+  settle, close part-way through a decant. Add it to the file to set it yourself.
 - **Studies**: those on a shipped model read as out of date, because the model
   files changed. Run them again. Their saved results can still be read.
 - **Frozen studies** from 0.6.0 or earlier open and show everything they saved, but

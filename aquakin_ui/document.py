@@ -169,12 +169,21 @@ class Flowsheet:
         return out
 
     def snapshot(self) -> tuple:
-        """Everything an edit can change, copied (for :meth:`restore`, an undo)."""
-        return copy.deepcopy((self.units, self.connections, self.extras, self.meta))
+        """Everything an edit or a save can change, copied (for :meth:`restore`, an
+        undo): the folder too, which the relative paths of the rest start from."""
+        return copy.deepcopy((self.units, self.connections, self.extras, self.meta, self.base_dir))
 
     def restore(self, snapshot: tuple) -> None:
         """Go back to what :meth:`snapshot` copied."""
-        self.units, self.connections, self.extras, self.meta = copy.deepcopy(snapshot)
+        self.units, self.connections, self.extras, self.meta, self.base_dir = copy.deepcopy(
+            snapshot
+        )
+
+    def unit_models(self) -> dict[str, str]:
+        """The model of each unit that names one."""
+        return {
+            uid: u.settings["model"] for uid, u in self.units.items() if u.settings.get("model")
+        }
 
     def model_files(self) -> dict[str, str]:
         """``{model name: absolute YAML path}`` for the project's own models."""

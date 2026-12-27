@@ -135,3 +135,45 @@ def test_the_jit_code_count_ignores_other_mappings(tmp_path):
 )
 def test_an_anonymous_executable_line_is_jit_code(line, expected):
     assert jit_maps._anonymous_executable(line.split()) is expected
+
+
+def test_a_module_within_three_quarters_of_the_mapping_limit_passes():
+    """At exactly three quarters of the limit, and below, nothing is wrong."""
+    assert jit_maps.module_mapping_problem("tests/x.py", count=49_147, limit=65_530) is None
+    assert jit_maps.module_mapping_problem("tests/x.py", count=1_000, limit=65_530) is None
+    assert jit_maps.module_mapping_problem("tests/x.py", count=750, limit=1_000) is None
+
+
+def test_a_module_past_three_quarters_of_the_mapping_limit_is_named_with_the_remedy():
+    """One mapping past three quarters of the limit fails the module, which the
+    message names with its count, the limit, and the fixture that fixes it."""
+    message = jit_maps.module_mapping_problem("tests/x.py", count=49_148, limit=65_530)
+    assert message.startswith("tests/x.py ended holding 49148 memory mappings, over 75% of")
+    assert "limit of 65530 (vm.max_map_count)" in message
+    assert "release_compiled_programs()" in message
+    assert "_released_after in tests/integration/test_species_renaming_invariance.py" in message
+    assert jit_maps.module_mapping_problem("tests/x.py", count=751, limit=1_000) is not None
+
+
+def test_where_the_counts_cannot_be_read_nothing_is_checked(monkeypatch):
+    """Off Linux neither the count nor the limit exists: the check passes
+    rather than guess."""
+    monkeypatch.setattr(jit_maps, "map_limit", lambda: None)
+    assert jit_maps.module_mapping_problem("tests/x.py", count=10**6) is None
+    monkeypatch.setattr(jit_maps, "map_count", lambda: None)
+    assert jit_maps.module_mapping_problem("tests/x.py", limit=1_000) is None
+
+
+@linux_only
+def test_the_mapping_limit_is_the_kernels():
+    with open("/proc/sys/vm/max_map_count") as fh:
+        assert jit_maps.map_limit() == int(fh.read()) > 0
+
+
+@linux_only
+def test_this_process_is_checked_against_its_own_counts():
+    """Read from the process, a test process holds far fewer mappings than
+    three quarters of the limit; a limit just below its count fails it."""
+    assert jit_maps.module_mapping_problem("tests/x.py") is None
+    held = jit_maps.map_count()
+    assert jit_maps.module_mapping_problem("tests/x.py", limit=held) is not None

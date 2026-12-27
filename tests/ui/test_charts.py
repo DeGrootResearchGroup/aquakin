@@ -5,6 +5,8 @@ they are. How they are drawn is tested with the drawing, in
 ``tests/unit/test_charts.py``.
 """
 
+import pytest
+
 from aquakin_ui.results import NO_VALUE, analysis_view
 
 #: Charts as the worker's ``study_charts`` gives them.
@@ -97,6 +99,22 @@ def test_a_calibrate_view_lists_its_fit_and_shows_the_workers_charts():
     assert view["charts"] == CHARTS  # as the worker drew them
 
 
+@pytest.mark.parametrize(
+    ("recorded", "label"),
+    [
+        ({"delta": 1.92, "level": 0.95}, "95 %"),
+        ({"delta": 1.353, "level": 0.9}, "90 %"),
+        ({"delta": 1.353}, "90 %"),  # results saved before the level was
+        ({}, "95 %"),  # and before the threshold was
+    ],
+)
+def test_a_profile_s_interval_is_labelled_with_its_own_level(recorded, label):
+    """A study's own ``delta`` gave an interval still called a 95 % one (#2007)."""
+    summary = {"parameter": "m.a", "mle": 1.0, "ci": [0.9, 1.2], **recorded}
+    (line,) = analysis_view({"kind": "profile", "summary": summary, "charts": []})["lines"]
+    assert f"= 1.000. {label} interval: 0.9000 to 1.200 " in line
+
+
 def test_a_profile_view_states_its_interval_and_table():
     view = analysis_view(
         {
@@ -111,7 +129,7 @@ def test_a_profile_view_states_its_interval_and_table():
         }
     )
     assert view["lines"] == [
-        "Best of the grid: m.a = 1.000. 95 % interval: below the grid to 1.200 "
+        "Best of the grid: m.a = 1.000. 99.8 % interval: below the grid to 1.200 "
         "(where the curve stays under the threshold)."
     ]
     assert view["tables"] == [
