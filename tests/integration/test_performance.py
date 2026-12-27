@@ -676,6 +676,38 @@ def test_sludge_and_eqi_are_per_day_on_an_hourly_plant(asm1):
     assert hours.units()["sludge"]["SRT"] == "d"
 
 
+def test_a_limit_on_a_stream_that_never_flows_is_noted_and_not_judged(held_bsm1):
+    """An effluent that discharged nothing in the window (its flow held at 0)
+    has no limit to meet or exceed (#2083): the result has no verdict, the
+    plant is not non-compliant for it, and a note says why."""
+    import dataclasses
+
+    plant, sol, _ = held_bsm1
+    effluent = sol.stream("effluent")
+    dry = dataclasses.replace(effluent, Q=jnp.zeros_like(effluent.Q))
+    limit = Limit("effluent", "TN", 1.0)
+    ev = evaluate_streams(plant, sol.t, {"effluent": dry}, settings=EvaluationSettings(limits=(limit,)))
+    (result,) = ev.compliance
+    assert result.passed is None and result.value is None and ev.compliant
+    assert "limit on effluent TN: the stream did not flow in the window, so nothing was discharged to judge" in ev.notes
+
+
+def test_a_limit_whose_periods_hold_too_few_saves_is_noted(held_bsm1):
+    """Saved every 6 h, each hourly period holds at most one save, so its mean
+    is drawn between saves outside it: a note says how many and what to do
+    (#2000). A period of 12 h holds three, and no note is made."""
+    plant, sol, _ = held_bsm1
+    effluent = {"effluent": sol.stream("effluent")}
+    hourly, half_day = Limit("effluent", "TN", 100.0, period=1 / 24), Limit("effluent", "TN", 100.0, period=0.5)
+    ev = evaluate_streams(plant, sol.t, effluent, settings=EvaluationSettings(limits=(hourly,)))
+    assert (
+        "limit on effluent TN: 24 of its 24 periods hold fewer than two saved times, so their "
+        "means are drawn between saves outside them; save the solution at least twice a period"
+    ) in ev.notes
+    ev = evaluate_streams(plant, sol.t, effluent, settings=EvaluationSettings(limits=(half_day,)))
+    assert not any("saved times" in note for note in ev.notes)
+
+
 @pytest.fixture(scope="module")
 def on_two_clocks(asm1):
     """One tank fed 40 m3/d, on a day and on an hour clock, held for two days."""
