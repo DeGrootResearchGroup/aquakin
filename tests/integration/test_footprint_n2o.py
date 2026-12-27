@@ -133,9 +133,9 @@ def test_a_model_without_n2o_is_not_counted(asm1):
 def variant(request, tmp_path, old, new):
     """The fixture model with ``old`` replaced by ``new`` in its file."""
     text = (request.config.rootpath / FIXTURE).read_text()
-    assert old in text
+    assert old in text and "stripped_gas_toy" in text
     path = tmp_path / "variant.yaml"
-    path.write_text(text.replace(old, new))
+    path.write_text(text.replace(old, new).replace("stripped_gas_toy", "variant"))
     return aquakin.load_model_from_file(path)
 
 
