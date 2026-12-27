@@ -13,7 +13,7 @@ from aquakin.plant.mixer import SetpointSplitter
 from aquakin.plant.catalog import build_unit, load_model_file
 import aquakin.plant.bsm as bsm, aquakin.plant.bsm.bsm1 as b1, aquakin.plant.bsm.bsm2 as b2
 TREE=aquakin.__file__.split('/')[-3]
-sys.path.insert(0,S+'/pr/lfg'); 
+sys.path.append(S+'/pr/lfg2'); 
 F={'SI':30.,'SS':69.5,'XI':51.2,'XS':202.3,'XB_H':28.,'SNH':31.6,'SND':6.9,'XND':10.6,'SALK':7.,'SO':1.}
 KINDS=['cstr','activated_sludge_tank','mbr','ifas','clarifier','primary_clarifier','ideal_clarifier','thickener','mixer','splitter','setpoint_splitter','threshold_splitter','delay','storage','uv','chlorine_contact','sbr','digester','headspace_digester','pi_controller','expression_controller','sensor','recorded_signal']
 def tank(n,m,v=600.,ports=('in',),aer=None):
@@ -61,7 +61,7 @@ def make(c):
         else: f=InfluentExpression(m,Q='18446*(1+0.3*sin(2*pi*t))',composition=F) 
         p.add_influent('feed',f); return p,None,{}
     if c.startswith('bsm2'):
-        kw=dict(bsm2={},bsm2cl=dict(do_control=True),bsm2full=dict(do_control=True,reject=b2.RejectStorage(),temperature_model=HeatBalanceTemperature()),bsm2delay=dict(hydraulic_delay=True) )[c]
+        kw=dict(bsm2={},bsm2cl=dict(do_control=True),bsm2full=dict(do_control=True,reject=b2.RejectStorage(),temperature_model=HeatBalanceTemperature()),bsm2delay=dict(hydraulic_delay=bsm.HydraulicDelay(tau=.05)) )[c]
         try: p=b2.build_bsm2(**kw)
         except TypeError: p=b2.build_bsm2(hydraulic_delay=.01)
         m=[u for n,u in p.units.items() if 'tank' in n][0].model; p.add_influent('feed',bsm.bsm2_constant_influent(m)); return p,(bsm.bsm2_warm_start(p) if c in('bsm2','bsm2cl') else None),{}
