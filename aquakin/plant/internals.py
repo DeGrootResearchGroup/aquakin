@@ -344,4 +344,6 @@ SHARED_INTERNALS: dict[str, frozenset[str]] = {
             "_warn_if_norm_test_overstates",
         }
     ),
+    # The organisms an algebraic steady state has lost, by the units holding them.
+    "plant/washed_out.py": frozenset({"_is_concentration_unit", "_split_state", "_unit_order"}),
 }

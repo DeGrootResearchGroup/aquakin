@@ -34,6 +34,7 @@ from aquakin.plant.results import (
     SteadyStateResult,
 )
 from aquakin.plant.state_checks import check_returned_state, check_solve_start
+from aquakin.plant.washed_out import warn_washed_out
 
 #: How far past ``ss_rtol`` a single state's scaled residual may sit before a
 #: ``criterion="norm"`` convergence is reported as misleading (see
@@ -1110,6 +1111,7 @@ def steady_state(
                 residual=residual,
             )
         check_returned_state(self, result.state, params, influent_time, 3, design=design)
+        warn_washed_out(self, y0, result, 3)
         return result
 
     # The dense, design-free, concrete path reuses a compiled forward solver
