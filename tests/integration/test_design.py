@@ -580,21 +580,6 @@ def test_srt_decreases_with_wastage(asm1):
     assert srt[250.0] > srt[600.0]
 
 
-def test_takacs_clarifier_blanket_counts_in_srt(asm1):
-    """The Takács settler holds a sludge blanket and sludge_metrics counts it:
-    the SRT is (reactor solids + blanket, summed by hand over the settler's
-    layers) over the losses, and the blanket makes it materially larger than
-    the reactor-only SRT the same losses give."""
-    plant = _bsm1(asm1, use_takacs=True)
-    sol = _warm_solution(plant)
-    m = sludge_metrics(plant, sol)
-    srt, inventory, wasted, effluent = _srt_by_hand(plant, sol, asm1)
-    assert pytest.approx(srt, rel=1e-9) == m.SRT
-    assert m.solids_inventory == pytest.approx(inventory * 1e-3, rel=1e-9)
-    reactor_only = m.mlss * m.reactor_volume / (wasted + effluent)
-    assert 1.05 * reactor_only < m.SRT
-
-
 def test_every_settlers_blanket_counts_in_the_inventory(asm1):
     """Two parallel trains, each a tank and its own Takács settler of another
     size: the inventory is both tanks' solids and both blankets'."""
@@ -614,6 +599,21 @@ def test_every_settlers_blanket_counts_in_the_inventory(asm1):
     # Each layer starts at the model's default solids, as each tank does.
     tss = float(_tss_by_hand(asm1.default_concentrations(), asm1))
     assert m.solids_inventory == pytest.approx(tss * (2000.0 + 4.0 * 1000.0) * 1e-3, rel=1e-9)
+
+
+def test_takacs_clarifier_blanket_counts_in_srt(asm1):
+    """The Takács settler holds a sludge blanket and sludge_metrics counts it:
+    the SRT is (reactor solids + blanket, summed by hand over the settler's
+    layers) over the losses, and the blanket makes it materially larger than
+    the reactor-only SRT the same losses give."""
+    plant = _bsm1(asm1, use_takacs=True)
+    sol = _warm_solution(plant)
+    m = sludge_metrics(plant, sol)
+    srt, inventory, wasted, effluent = _srt_by_hand(plant, sol, asm1)
+    assert pytest.approx(srt, rel=1e-9) == m.SRT
+    assert m.solids_inventory == pytest.approx(inventory * 1e-3, rel=1e-9)
+    reactor_only = m.mlss * m.reactor_volume / (wasted + effluent)
+    assert 1.05 * reactor_only < m.SRT
 
 
 def test_a2o_srt_weighs_the_solids_by_their_itss_factors():
