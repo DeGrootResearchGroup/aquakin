@@ -82,6 +82,9 @@ class Case:
     group : str
         The cases of one group read the same solves or fits, so one test runs
         them all and pays for those once. By default a case's own name.
+    rtol : float or None
+        A wider tolerance than the tests' for an answer that is only as exact as
+        the optimizer the calculation uses; the case says why.
     """
 
     run: Callable
@@ -93,6 +96,7 @@ class Case:
     amounts: tuple[str, ...]
     celsius: bool
     group: str
+    rtol: float | None = None
 
 
 CASES: dict[str, Case] = {}
@@ -100,12 +104,12 @@ CASES: dict[str, Case] = {}
 
 def case(*covers: str, native: bool = False, plant: bool = False, day_plant: str | None = None,
          fast: tuple[str, ...] = (), amounts: tuple[str, ...] = ("smaller", "smaller_cod"),
-         celsius: bool = True, group: str | None = None):
+         celsius: bool = True, group: str | None = None, rtol: float | None = None):
     """Register a case under its function's name."""
 
     def register(f):
         CASES[f.__name__] = Case(f, covers, native, plant, day_plant, fast, amounts, celsius,
-                                 group or f.__name__)
+                                 group or f.__name__, rtol)
         return f
 
     return register
@@ -140,7 +144,7 @@ def disagreements(pairs, rtol: float) -> list[str]:
     them, and kept to the end of the module they fill a worker's memory."""
     try:
         return [f"{name} on {system.name}: {difference}" for name, system in pairs
-                for difference in differences(answer(name, DAY), answer(name, system), rtol)]
+                for difference in differences(answer(name, DAY), answer(name, system), CASES[name].rtol or rtol)]
     finally:
         release_compiled_programs()
 
@@ -1038,14 +1042,18 @@ def _read_yaml(file: Path) -> dict:
     return yaml.safe_load(file.read_text(encoding="utf-8"))
 
 
-@case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "celsius_cod"))
+@case("run_study (calibrate)", "study_results", plant=True, group="studies", fast=("hour_plant", "celsius_cod"),
+      rtol=1e-4)
 def study_calibrate(s):
+    """A study fits by L-BFGS-B, which stops on the loss. Its constant changes with the
+    data's units, so the fits stop about 1e-5 apart; Gauss-Newton (:func:`plant_fit`)
+    finds the same optimum to 1e-7."""
     out = _study(s, "fit", kind="calibrate", free=_names(s), observables=_CHANNELS, data="data.csv",
                  sigma=list(SIGMA), laplace=True, use_priors=False, parameters=_start(s),
-                 table=(_HEADS.format("effluent."), s.plant_times(DAYS), _measured()))
+                 table=(_HEADS.format("effluent."), s.plant_times(DAYS), _measured_in_the_tank(False)))
     f = _read_yaml(out / "fit.yaml")
     return {"rates": [s.per_day_of(f["fitted"][n]) for n in _names(s)],
-            "std": [s.per_day_of(f["std"][n]) for n in _names(s)], "loss": f["loss"] - _nll_shift(s)}
+            "std": _finite([s.per_day_of(f["std"][n]) for n in _names(s)]), "loss": f["loss"] - _nll_shift(s)}
 
 
 @case("run_study (fisher)", plant=True, group="studies")
