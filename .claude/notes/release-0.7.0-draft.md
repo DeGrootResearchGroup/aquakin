@@ -911,8 +911,10 @@ merges. Those in 0.6.0 too say so, or are the first six.
     `persistent_newton=True`. A small `dtmax` does not help.
 
 - **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
-  as a healthy one.** In 0.6.0 too (run there by AI). Both are true steady states, so
-  `converged` is right for each.
+  as a healthy one.** New since 0.6.0 (AI ran both): there the plant of the example really
+  washed out, in the long solve too. Here the long solve is healthy and `steady_state()` is
+  not. Both are true steady states, so `converged` is right for each. *The owner is asked
+  whether a warning goes into 0.7.0; #2211 makes this loop the default for `asmn_n2o`.*
   - Who: seen on `build_bsm1_closed_loop` with `asmn_n2o`, controlled on `NOx`, with a feed
     that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
     settles at 1.3.
