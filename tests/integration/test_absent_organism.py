@@ -172,9 +172,7 @@ def test_the_sensitivity_to_a_zero_supply_is_exact(linear, where):
     sensitivity to that supply is ``(exp(r t) - 1) / r``, with ``r`` the net growth
     rate (less the dilution in the tank). The same factorization solves for both,
     and ``X`` couples to nothing else, so the zero must be read from each right-hand
-    side: read from the matrix alone, the sensitivity would be 0 too. A parameter at 0 has
-    no scale of its own to set the sensitivity's tolerance by, so the reactor is given
-    one, and the tank, which takes none, a small ``dtmax``."""
+    side: read from the matrix alone, the sensitivity would be 0 too."""
     t = 6.0
     if where == "reactor":
         r = 0.5
@@ -182,8 +180,7 @@ def test_the_sensitivity_to_a_zero_supply_is_exact(linear, where):
                                        settings=aquakin.SolverSettings(rtol=1e-9))
         sol, S = reactor.solve_sensitivity(
             jnp.zeros(2), (0.0, t), params=linear.default_parameters(),
-            sens_params=["seeding.source", "growth.mu"],
-            options=aquakin.SensitivityConfig(param_scale=1.0))
+            sens_params=["seeding.source", "growth.mu"])
         state, sens = sol.C[-1], S[-1]
     else:
         r = 0.4
@@ -194,7 +191,7 @@ def test_the_sensitivity_to_a_zero_supply_is_exact(linear, where):
         _, ys, S = plant.solve_sensitivity(
             plant.default_parameters(), ["linear_growth.seeding.source", "linear_growth.growth.mu"],
             t_span=(0.0, t), y0=0.0 * plant.initial_state(),
-            settings=PlantSensitivitySettings(corrector=where, rtol=1e-9, dtmax=0.02))
+            settings=PlantSensitivitySettings(corrector=where, rtol=1e-9))
         state, sens = ys[-1], S[-1]
     np.testing.assert_array_equal(state, 0.0)
     assert sens[0, 0] == pytest.approx((np.exp(r * t) - 1.0) / r, rel=1e-6)
