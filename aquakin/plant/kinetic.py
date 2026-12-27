@@ -125,6 +125,11 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
     input_ports: list[str]
     conditions: dict[str, float]
 
+    #: Whether the unit gives a gas phase the model carries as states a volume of
+    #: its own and keeps it out of the liquid outlet. Only then can it run such a
+    #: model (``adm1``); any other unit is refused it.
+    keeps_model_headspace = False
+
     def _init_conditions(self, conditions: Mapping[str, float]) -> None:
         """Check ``conditions`` covers the model, as :attr:`_condition_arrays` does.
 
@@ -136,8 +141,9 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         Raises
         ------
         ValueError
-            If a condition the model requires is not in ``conditions``, or the
-            unit's ``conditions`` set one the model does not declare.
+            If a condition the model requires is not in ``conditions``, the
+            unit's ``conditions`` set one the model does not declare, or the
+            model carries a headspace the unit does not keep.
         """
         self._condition_fill = {k: v for k, v in conditions.items() if k not in self.conditions}
         _ = self._condition_arrays  # built now, so a missing condition is refused here
@@ -173,6 +179,7 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
         declares (a value the unit fills in from the model's defaults is not
         checked)."""
         owner = f"{type(self).__name__} '{self.name}'"
+        self._refuse_model_headspace(owner)
         missing = sorted(set(self.model.conditions_required) - set(conditions))
         if missing:
             raise ValueError(
@@ -189,6 +196,22 @@ class KineticUnit(ModelTimeScaling, SizedUnit):
             # Held in kelvin, as every plant temperature is.
             arrays["T"] = jnp.asarray([float(to_kelvin(float(conditions["T"]), self._T_scale))])
         return arrays
+
+    def _refuse_model_headspace(self, owner: str) -> None:
+        """Refuse a model that carries its gas phase as states, unless the unit
+        keeps it (:attr:`keeps_model_headspace`). Such a model scales the gas it
+        transfers by liquid and headspace volumes a digester sets from its own
+        size; in another unit they are the model's defaults, so the gas comes out
+        too large by their ratio, and the headspace leaves with the liquid."""
+        if self.keeps_model_headspace:
+            return
+        gases = [sp for sp, phase in self.model.species_phases.items() if phase == "gas"]
+        if gases:
+            raise ValueError(
+                f"{owner} cannot run model '{self.model.name}', which carries a headspace "
+                f"({', '.join(gases)}): the gas would be computed for the model's own volumes, "
+                "not the unit's. Use an ADM1DigesterUnit."
+            )
 
     @property
     def _T_scale(self) -> str:

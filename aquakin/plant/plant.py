@@ -122,6 +122,7 @@ from aquakin.plant.units_check import (
     time_unit_errors,
     warn_unit_advisories,
 )
+from aquakin.plant.unlocated_switches import warn_unlocated_switches
 from aquakin.utils.units import check_time_unit
 
 
@@ -816,6 +817,7 @@ class Plant:
         self._solve_cache.invalidate(keep_shared=True)  # the same for every plant of a spec
         self._time_unit_key = key
         warn_unit_advisories(self)
+        warn_unlocated_switches(self)
 
     def _settle_inputs(self) -> None:
         """Take in the influents edited since the last read, and fill the per-day

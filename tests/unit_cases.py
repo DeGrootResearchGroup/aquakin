@@ -1120,6 +1120,8 @@ ELSEWHERE = {
     "Plant.add_influent": "unit/test_plant_time_unit.py::test_influents_are_put_on_the_plant_clock",
     "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
                                    "test_influent_converts_amounts_and_times",
+    "InfluentExpression.repeating_switches": "integration/test_influent_expressions.py::"
+                                             "test_a_feeds_switches_are_on_the_plants_clock",
     "read_influent_table": "integration/test_spec_influent_clock.py::"
                            "test_a_table_feed_keeps_its_file_and_says_its_clock",
     "write_influent_table": "integration/test_spec_influent_clock.py::"
@@ -1147,7 +1149,8 @@ REASONS = {
         channel_name parameter_sets parse_measure parse_rate_expression parse_units plant_roles
         registered_rate_functions units_coverage units_match InfluentExpression.flow_varies
         InfluentSeries.flow_varies InfluentExpression.check_temperature_scale
-        InfluentExpression.recheck InfluentSeries.recheck conversion_factor""",
+        InfluentExpression.recheck InfluentSeries.recheck conversion_factor
+        InfluentExpression.unlocated_switches""",
     "builds, wires or changes an object; what it makes is solved by the cases": """
         CompiledModel.composition CompiledModel.condition_defaults CompiledModel.default_concentrations
         CompiledModel.default_conditions CompiledModel.default_parameters CompiledModel.concentrations
@@ -1237,7 +1240,8 @@ AMOUNTS_REASONS = {
         blower_airflow_total carbon_mass ct_log_removal design_summary fit_dispersion
         fit_tanks_in_series heating_energy oxygen_saturation pumping_energy_bsm2 read_signal_record
         required_airflow size_activated_sludge storage_report t10_from_baffling t10_from_rtd time_average uv_dose
-        uv_log_inactivation write_signal_record""",
+        uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "its loss is not weighted, so it depends on the data's units by definition": """fit""",
     "answers in the model's own unit; the same in g/m3, StreamSeries.reading, is in a case": """
         derived_BOD derived_COD derived_TSS""",
@@ -1276,7 +1280,8 @@ TEMPERATURE_REASONS = {
         check_model_units check_nitrogen composition_table ct_log_removal derived_BOD derived_COD
         derived_TKN derived_TSS design_summary fit_dispersion fit_tanks_in_series fractionate
         pumping_energy_bsm2 read_signal_record required_airflow size_activated_sludge storage_report
-        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record""",
+        t10_from_baffling t10_from_rtd time_average uv_dose uv_log_inactivation write_signal_record
+        InfluentExpression.repeating_switches""",
     "writes and reads a file the study cases make, of a model in degrees Celsius": """
         Plant.to_spec Plant.from_spec""",
     "takes a temperature in a unit its documentation states, or keeps the one it is given": """
