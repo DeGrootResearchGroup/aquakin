@@ -20,7 +20,8 @@ them is fresh. Where that would give another unit than the plant's own (a settin
 that building again converts a second time, a public attribute that no longer has
 the value the settings give), it is copied as it stands instead, and keeps what it
 derived when it was built; a warning says so where an edit may be without effect
-(:func:`_warn_of_kept_values`). A unit that is not a dataclass is copied deeply too
+(:func:`_warn_of_kept_values`). A unit that is not a dataclass, or whose class
+has an ``__init__`` of its own that takes other arguments, is copied deeply too
 (:func:`~aquakin.plant.solved_plant.deep_copy_unit`), and refused when it cannot be
 copied. An attribute a unit was given after it was built (``unit.note = "x"``) is copied
 along. The models are shared.
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import inspect
 import warnings
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
@@ -77,6 +79,8 @@ if TYPE_CHECKING:
 # told by ``set_time_unit``, and the caches ``derived`` and the setpoints fill.
 _CLOCK_STATE = frozenset({"_rate_factor", "_minutes_per_time", "_seconds_per_time", "_clock"})
 _CACHES = frozenset({"_setpoint_cache"})
+# The model's defaults for the conditions a digester's settings leave out.
+_FILLS = frozenset({"_condition_fill"})
 _DERIVED_SUFFIX = "_memo"
 
 
@@ -386,8 +390,8 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
     ``copied[name]`` is what the copy keeps. When a setting itself is converted again,
     what is built from it says nothing, so every other attribute is named there.
     """
-    if not dataclasses.is_dataclass(unit) or isinstance(unit, type):
-        copied[name] = _Kept({}, sorted(k for k in _held(unit) if k.startswith("_")))
+    if not _is_built_from_its_settings(unit):
+        copied[name] = _Kept({}, sorted(_held(unit)))
         return deep_copy_unit(name, unit)
     init = {f.name for f in dataclasses.fields(unit) if f.init}
     with warnings.catch_warnings():
@@ -410,6 +414,16 @@ def _build_again(copied: dict[str, _Kept], name: str, unit):
         return built
     copied[name] = _Kept(other, [])
     return deep_copy_unit(name, unit)
+
+
+def _is_built_from_its_settings(unit) -> bool:
+    """Whether ``unit``'s class is called with its fields: a dataclass, unless it has an
+    ``__init__`` of its own that takes other arguments, as a subclass of a shipped unit
+    may."""
+    if not dataclasses.is_dataclass(unit):
+        return False
+    init = {f.name for f in dataclasses.fields(unit) if f.init}
+    return inspect.signature(type(unit)).parameters.keys() == init
 
 
 def _warn_of_kept_values(name: str, unit, kept: _Kept, before: tuple | None) -> None:
@@ -493,4 +507,4 @@ def _added_attributes(unit, built) -> dict:
 
 
 def _is_library_state(attribute: str) -> bool:
-    return attribute in _CLOCK_STATE | _CACHES or attribute.endswith(_DERIVED_SUFFIX)
+    return attribute in _CLOCK_STATE | _CACHES | _FILLS or attribute.endswith(_DERIVED_SUFFIX)

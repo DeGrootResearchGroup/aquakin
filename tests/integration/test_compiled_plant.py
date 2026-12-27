@@ -744,6 +744,62 @@ def test_a_kept_value_of_a_unit_that_is_not_a_dataclass_is_said(simple_model):
         assert _factor(plant) == pytest.approx(0.9, rel=1e-12)
 
 
+class _Lagoon(CSTRUnit):
+    """A user's shipped unit with fewer arguments. ``half`` is worked out when it is built."""
+
+    def __init__(self, model, area):
+        super().__init__("a", model, volume=2.0 * area, input_port_names=["inlet"], conditions={"T": 293.15})
+        self.half = self.volume / 2.0
+
+
+class _Slow(CSTRUnit):
+    """One whose own ``__init__`` passes everything on."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **{"volume": 100.0, **kwargs})
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda model: _Lagoon(model, 50.0),
+        lambda model: _Slow("a", model, input_port_names=["inlet"], conditions={"T": 293.15}),
+    ],
+    ids=["fewer arguments", "any arguments"],
+)
+def test_a_shipped_unit_with_an_init_of_its_own_compiles(simple_model, make):
+    """It cannot be built again from its fields. An edit of a setting the unit reads
+    at each use reaches the next compiled plant, and none reaches the first."""
+    plant, plain = _with_a_tank(make(simple_model)), _with_a_tank(_tank(simple_model))
+    y = jnp.asarray([2.0, 1.0])
+    first = plant.compile()
+    before = np.asarray(first.derivative(y))
+    np.testing.assert_array_equal(before, plain.derivative(y))
+    for p in (plant, plain):
+        p.units["a"].volume = 200.0
+    half = "half" in vars(plant.units["a"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        if half:
+            warnings.filterwarnings("ignore", message=".*'half', which it keeps from before")
+        np.testing.assert_array_equal(plant.compile().derivative(y), plain.derivative(y))
+    np.testing.assert_array_equal(first.derivative(y), before)
+
+
+def _with_a_tank(tank):
+    plant = Plant("lagoon", time_unit="s")
+    plant.add_unit(tank)
+    plant.add_influent("feed", _feed(tank.model), to="a")
+    return plant
+
+
+def test_a_value_an_init_of_its_own_worked_out_is_said_when_edited(simple_model):
+    plant = _with_a_tank(_Lagoon(simple_model, 50.0))
+    plant.units["a"].volume = 200.0
+    with pytest.warns(UserWarning, match=r"unit 'a' \(_Lagoon\): .*'half', which it keeps from before"):
+        plant.compile()
+
+
 def test_a_unit_that_holds_an_open_file_compiles(simple_model, tmp_path):
     plant = _pair(simple_model)
     with open(tmp_path / "log", "w") as log:
