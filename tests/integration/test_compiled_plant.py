@@ -781,7 +781,8 @@ def test_a_shipped_unit_with_an_init_of_its_own_compiles(simple_model, make):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         if half:
-            warnings.filterwarnings("ignore", message=".*'half', which it keeps from before")
+            # ``half`` is stale, and has a test of its own below.
+            warnings.filterwarnings("ignore", message=".*'half', which it keeps from before")  # said on purpose
         np.testing.assert_array_equal(plant.compile().derivative(y), plain.derivative(y))
     np.testing.assert_array_equal(first.derivative(y), before)
 
