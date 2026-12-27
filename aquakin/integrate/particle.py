@@ -34,11 +34,11 @@ from aquakin.integrate._common import (
     validate_C0_params,
 )
 from aquakin.integrate._config import SolverSettings
+from aquakin.integrate._moved import names_moved_settings
 from aquakin.integrate._solver import (
     check_solve_result,
     init_atol,
     interpolated_conditions,
-    names_moved_settings,
     solve_status,
     state_scaled_atol,
 )

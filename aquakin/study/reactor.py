@@ -64,6 +64,7 @@ from aquakin.study.common import (
     StudyError,
     _times,
 )
+from aquakin.study.older_snapshot import explaining_older_snapshot
 from aquakin.utils.result_files import write_trajectory, write_yaml
 
 if TYPE_CHECKING:
@@ -354,9 +355,10 @@ def _study_model(folder: Path, study: _Study, frozen: bool):
 
     _, source = _model_source(folder, study, frozen)
     pset = _parameter_set(study, frozen)
-    if isinstance(source, Path):
+    if not isinstance(source, Path):
+        return load_model(source, parameter_set=pset)
+    with explaining_older_snapshot(folder / SNAPSHOT):
         return load_model_from_file(source, parameter_set=pset)
-    return load_model(source, parameter_set=pset)
 
 
 def _data_units(model, study: _Study) -> dict[str, str]:
