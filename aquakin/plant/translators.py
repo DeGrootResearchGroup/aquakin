@@ -12,9 +12,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import jax.numpy as jnp
-import numpy as np
-
-from aquakin.core.jacobian_pattern import jacobian_pattern
 
 if TYPE_CHECKING:  # pragma: no cover
     from aquakin.core.model import CompiledModel
@@ -157,41 +154,64 @@ def apply_translator(
     )
 
 
-def translator_coupling_pattern(translator):
+def translator_coupling_pattern(translator, n_states: int = 96, seed: int = 0):
     """Structural coupling of a translator: which target species each source
     species can influence, as a boolean ``(n_target, n_source)`` matrix.
 
     This is what lets a translator participate in the plant's colored-Jacobian
-    sparsity pattern: a cross-model edge (ASM<->ADM) introduces couplings that
-    live in the *translator*, not in either model, and that switch on and off with
-    the influent (an interface's greedy nitrogen-budget allocation) and with the
-    parameters of a :class:`ParameterizedTranslator` (whether biomass carries more
-    nitrogen than the proteins it becomes).
+    sparsity pattern (issue #388): a cross-model edge (ASM<->ADM) introduces
+    couplings that live in the *translator*, not in either model, and that are
+    regime-dependent (an interface's greedy nitrogen-budget allocation switches
+    branches with the influent), so a numerical probe at one operating point
+    misses the branches that activate at another. The branches also switch with
+    the parameters of a :class:`ParameterizedTranslator` (whether biomass carries
+    more nitrogen than the proteins it becomes), so such a translator is also
+    probed over a spread of its models' parameters, and the pattern is the union.
 
-    The pattern is **traced** from ``translate`` with the source state, the digester
-    pH and the parameters unknown (:func:`~aquakin.core.jacobian_pattern.jacobian_pattern`):
-    every branch is taken, no state is tried, and a guard inside the translator
-    (``ASM1toADM1(strict=True)``) is never run. What cannot be traced exactly counts
-    as coupled. A translator may **override** this with its own
-    ``coupling_pattern()``.
+    The pattern is derived by **forward-AD of ``translate`` unioned over many
+    diverse source states** (each component scaled over a wide multiplicative
+    range), so every min/max allocation branch is exercised and the result is a
+    structural superset, not a single-state snapshot. The map is small and cheap,
+    so a far denser sample than a stiff plant solve could afford is used. A
+    translator may **override** this by defining its own ``coupling_pattern()``
+    method -- e.g. a declarative translator built from per-species expressions
+    could emit its pattern exactly from that declaration. This is the extension
+    point that lets a user add a custom cross-model translator and have it work
+    with the colored solver automatically.
     """
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
     override = getattr(translator, "coupling_pattern", None)
     if callable(override):
         return np.asarray(override(), dtype=bool)
 
-    source, target = translator.source_model, translator.target_model
-    state, pH = source.default_concentrations(), jnp.asarray(7.0)
+    src = translator.source_model
+    n_src = src.n_species
+    n_tgt = translator.target_model.n_species
+    base = np.maximum(np.abs(np.asarray(src.default_concentrations())), 1e-3)
+    rng = np.random.default_rng(seed)
+    P = np.zeros((n_tgt, n_src), dtype=bool)
+    # fixed representative pH for the (value-independent) coupling structure
+    fj = jax.jit(lambda c: jax.jacfwd(lambda x: translator.translate(x, 7.0))(c))
+    for _ in range(n_states):
+        c = jnp.asarray(base * 10.0 ** rng.uniform(-2.0, 2.0, size=n_src))
+        P |= np.abs(np.asarray(fj(c))) > 0.0
     if isinstance(translator, ParameterizedTranslator):
-        parameters = (source.default_parameters(), target.default_parameters())
-        traced = jacobian_pattern(
-            lambda x, pH, ps, pt: translator.translate_with_parameters(x, ps, pt, digester_pH=pH),
-            state,
-            pH,
-            *parameters,
+        p_src = np.asarray(src.default_parameters())
+        p_tgt = np.asarray(translator.target_model.default_parameters())
+        fjp = jax.jit(
+            lambda c, ps, pt: jax.jacfwd(
+                lambda x: translator.translate_with_parameters(x, ps, pt, digester_pH=7.0)
+            )(c)
         )
-    else:
-        traced = jacobian_pattern(lambda x, pH: translator.translate(x, pH), state, pH)
-    return traced.pattern.reshape(target.n_species, source.n_species)
+        for _ in range(n_states):
+            c = jnp.asarray(base * 10.0 ** rng.uniform(-2.0, 2.0, size=n_src))
+            ps = jnp.asarray(p_src * 10.0 ** rng.uniform(-0.5, 0.5, size=p_src.size))
+            pt = jnp.asarray(p_tgt * 10.0 ** rng.uniform(-0.5, 0.5, size=p_tgt.size))
+            P |= np.abs(np.asarray(fjp(c, ps, pt))) > 0.0
+    return P
 
 
 class IdentityTranslator:
