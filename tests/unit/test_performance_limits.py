@@ -357,3 +357,23 @@ def test_a_dry_limit_is_written_and_drawn_as_no_discharge():
     assert values["compliant"] == "true"
     spec = limit_chart(t, np.zeros(t.shape), np.full(t.shape, 5.0), "g/m³", 1.0, limit, "d")
     assert spec.description.endswith("nothing discharged against 1, no discharge")
+
+
+@pytest.mark.parametrize(
+    ("t", "expected"),
+    [
+        (np.linspace(0.0, 4.0, 5), 0),  # a save on every edge: two in each period
+        (np.linspace(0.0, 4.0, 3), 4),  # one save every two periods: one in each
+        (np.array([0.0, 0.5, 3.5, 4.0]), 2),  # none inside the middle two
+        (np.linspace(0.0, 14.0, 337), 0),  # hourly, edges off by rounding (#2000)
+    ],
+)
+def test_the_periods_that_hold_fewer_than_two_saves_are_counted(t, expected):
+    """A period's mean is drawn between saves outside it when it holds fewer
+    than two, its edges counted whatever their rounding (#2000)."""
+    from aquakin.plant.performance import sparse_periods
+
+    period = 1.0 / 24.0 if t.size == 337 else 1.0
+    limit = Limit("effluent", "TN", 10.0, period=period)
+    periods = limit_periods(t, np.ones_like(t), np.ones_like(t), limit)
+    assert sparse_periods(t, periods) == expected

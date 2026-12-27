@@ -1172,6 +1172,13 @@ def _check(run: _Run, limit: Limit) -> LimitResult:
             f"{named}: not counted as met, because its mean is "
             f"{f'{low:.4g} {unit}'.rstrip()} and a concentration cannot be negative"
         )
+    sparse = sparse_periods(t, periods)
+    if sparse:
+        run.ev.notes.append(
+            f"{named}: {sparse} of its {len(periods.bounds)} periods hold fewer than two saved "
+            "times, so their means are drawn between saves outside them; save the solution "
+            "at least twice a period"
+        )
     return check_limit(t, Q, values, limit, unit, load_scale=scale)
 
 
@@ -1314,6 +1321,34 @@ def negative_mean(periods: LimitPeriods, limit: Limit) -> float | None:
         return None
     low = float(np.min(periods.means[periods.flowing], initial=np.inf))
     return low if low < -max(_NEGATIVE_TOLERANCE * abs(limit.max), 1e-6) else None
+
+
+def sparse_periods(t, periods: LimitPeriods) -> int:
+    """How many of a limit's periods hold fewer than two saved times.
+
+    A period's mean is taken over the whole period, the series drawn straight
+    between saves (:func:`limit_periods`). With fewer than two saves in it,
+    edges included, that mean is mostly the line between saves outside it, not
+    what the solution did inside (#2000).
+
+    Parameters
+    ----------
+    t : array-like
+        The saved times, ``(n_t,)``.
+    periods : LimitPeriods
+        The limit's periods (:func:`limit_periods`).
+
+    Returns
+    -------
+    int
+        The number of such periods.
+    """
+    t = np.asarray(t, dtype=float)
+    starts, ends = periods.bounds[:, 0], periods.bounds[:, 1]
+    # A save on an edge counts, whatever the rounding of the edge.
+    slack = 1e-9 * (ends - starts)
+    inside = np.searchsorted(t, ends + slack, side="right") - np.searchsorted(t, starts - slack)
+    return int(np.count_nonzero(inside < 2))
 
 
 def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -> LimitResult:
