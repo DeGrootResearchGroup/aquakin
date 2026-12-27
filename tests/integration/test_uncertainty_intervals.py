@@ -23,7 +23,7 @@ from aquakin import FreeICConfig, LaplaceConfig, OptimizerConfig
 from aquakin.integrate.calibration import noise
 from aquakin.integrate.calibration.saved import fit_summary
 from aquakin.integrate.charts import profile_chart
-from aquakin.integrate.profile import _profile_result, _threshold
+from aquakin.integrate.profile import _profile_result, _rise_or_open, _threshold
 from aquakin.plant import Plant, plant_profile_likelihood
 from aquakin.plant.cstr import CSTRUnit
 from aquakin_ui.results import analysis_view
@@ -212,6 +212,20 @@ def test_one_output_takes_the_exact_threshold(shared_decay_reactor):
     assert fixed.delta == 1.92
     assert fixed.ci[0] > prof.ci[0] and fixed.ci[1] < prof.ci[1]
     np.testing.assert_array_equal(fixed.loss, prof.loss)  # only the threshold differs
+
+
+def test_one_output_does_not_count_a_pool_on_its_bound(shared_decay_reactor):
+    """The data put the pool at 1.05, below its bound of 1.2, where every fit leaves
+    it: it followed no noise, so only the rate is counted, 6 degrees of freedom."""
+    with pytest.warns(RuntimeWarning, match="ended on an"):
+        prof = _profile(shared_decay_reactor, free_ic=FreeICConfig(["A"], bounds=(1.2, 10.0)), n=5)
+    assert all(fit.at_bound for fit in prof.fits)
+    assert prof.delta == pytest.approx(_one_output_threshold(7, 1))
+
+
+def test_one_degree_of_freedom_still_bounds_the_interval():
+    """Three points and two quantities: a wide threshold, not an open interval."""
+    assert _rise_or_open(1.0, 3.0, K) == pytest.approx(_one_output_threshold(3, 2), rel=1e-12)
 
 
 def test_a_known_noise_keeps_the_threshold_of_192(shared_decay_reactor):
@@ -474,6 +488,26 @@ def test_no_degrees_of_freedom_leave_the_interval_open(shared_decay_reactor):
         )  # fmt: skip
     assert prof.delta == float("inf") and prof.ci == (None, None)
     assert len(profile_chart(K, prof.grid, prof.delta_loss, None).references) == 0
+
+
+def test_one_failed_grid_point_leaves_the_interval_as_it_was(shared_decay_reactor):
+    """A gap at the first of nine points, outside the interval: the threshold is
+    still that of the fits that worked, not the large-sample 1.92, and the best
+    value and both bounds are the same."""
+    prof = _profile(shared_decay_reactor, half=0.03, n=9)
+    assert prof.grid[1] < prof.ci[0]
+    fits = [None, *prof.fits[1:]]
+    delta = _threshold(None, "estimate", prof.grid, fits, None, K)
+    expected = pytest.approx(_one_output_threshold(7, 2))
+    assert prof.delta == expected and delta == expected
+    gap = _profile_result(K, prof.grid, fits, delta)
+    assert gap.mle == prof.mle and gap.ci == pytest.approx(prof.ci, rel=1e-9)
+
+
+def test_a_grid_out_of_order_is_refused(shared_decay_reactor):
+    """One step back among steps forward is enough: the bounds are read in order."""
+    with pytest.raises(ValueError, match="strictly ascending"):
+        _profile(shared_decay_reactor, grid=[0.08, 0.12, 0.1, 0.14])
 
 
 def test_a_profile_of_gaps_has_the_large_sample_threshold():

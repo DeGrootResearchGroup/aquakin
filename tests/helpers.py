@@ -76,6 +76,14 @@ def inlet_stream(model, Q):
     return {"in": Stream(Q=jnp.asarray(float(Q)), C=model.default_concentrations(), model=model)}
 
 
+def model_parameters(model, values):
+    """``model``'s default parameters with the constants ``values``."""
+    params = model.default_parameters()
+    for name, value in values.items():
+        params = params.at[model.param_index[name]].set(value)
+    return params
+
+
 def constant_feed(net, *, Q=10.0, C=(1.0, 0.0), t_end=100.0):
     """A two-sample influent holding flow ``Q`` and concentrations ``C`` to ``t_end``."""
     return InfluentSeries(
