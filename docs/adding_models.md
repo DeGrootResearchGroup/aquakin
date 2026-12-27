@@ -208,7 +208,12 @@ decay then works on less chlorine for the rest of the day. The
 Each species can say which phase it is in: `soluble`, `particulate`, or `gas`
 for a gas-phase state the model carries itself, such as a digester headspace.
 A clarifier settles the particulates, a biofilm holds them in place while the
-other species diffuse, and the editor suggests them as a clarifier's solids:
+other species diffuse. A clarifier settles the species in its own list, so a
+particulate the model gains must be added to it: the editor does that, with its TSS factor, when a
+unit changes model or a species is added in the **Model** tab, and
+`plant.check()` (the **Checks** tab) warns about a particulate a clarifier or
+separator leaves out. In a flowsheet written by hand, list them all:
+`particulate_species` left out means ASM1's.
 
 ```yaml
 species:

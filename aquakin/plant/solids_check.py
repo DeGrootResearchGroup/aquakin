@@ -16,10 +16,15 @@ without an error:
 :func:`missing_solids_warnings` says so before a solve (``Plant.check``), and
 :func:`solids_notes` beside the figures of an evaluation. Neither changes a
 number.
+
+A unit's own settings can lose or double solids too: :func:`solids_left_out` and
+:func:`solids_counted_twice` say so, also before a solve. All three findings of
+``Plant.check`` are :func:`solids_warnings`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 import jax
@@ -40,7 +45,13 @@ from aquakin.plant._constants import (
 from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.influent import InfluentSeries
 from aquakin.plant.metrics import time_average
-from aquakin.plant.units import ReagentDosingUnit, stream_model
+from aquakin.plant.units import (
+    ReagentDosingUnit,
+    SolidsCountingUnit,
+    SolidsSeparatingUnit,
+    stream_model,
+    unit_model,
+)
 from aquakin.utils.unit_convert import names_element_mass
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -156,6 +167,71 @@ def _mean_composition(plant: Plant, name: str) -> np.ndarray | None:
         return None
     flow = float(time_average(Q, t))
     return np.asarray(time_average(Q[:, None] * C, t)) / flow if flow > 0.0 else None
+
+
+def solids_warnings(plant: Plant) -> list[str]:
+    """What ``Plant.check`` says of a plant's solids: every finding of
+    :func:`missing_solids_warnings`, :func:`solids_left_out` and
+    :func:`solids_counted_twice`.
+
+    Parameters
+    ----------
+    plant : Plant
+        The plant, with its topology settled.
+
+    Returns
+    -------
+    list of str
+    """
+    return [
+        *missing_solids_warnings(plant),
+        *solids_left_out(plant),
+        *solids_counted_twice(plant),
+    ]
+
+
+def _units_with(plant, interface) -> Iterator[tuple]:
+    """``(name, unit, model)`` of each unit that has a model and ``interface``."""
+    for name, unit in plant.units.items():
+        model = unit_model(unit)
+        if model is not None and isinstance(unit, interface):
+            yield name, unit, model
+
+
+def solids_left_out(plant) -> list[str]:
+    """One message per unit whose list of solids leaves out a particulate of its
+    model (:class:`~aquakin.plant.units.SolidsSeparatingUnit`)."""
+    found = []
+    for name, unit, model in _units_with(plant, SolidsSeparatingUnit):
+        setting, solids = unit.separated_solids()
+        left_out = [s for s in particulate_species(model) if s not in solids]
+        if left_out:
+            found.append(
+                f"unit '{name}': its {setting} leaves out {', '.join(left_out)}, which "
+                f"model '{model.name}' has as particulate, so it leaves with the water as if "
+                f"dissolved and an organism washes out; add it to {setting} unless it "
+                f"should not settle"
+            )
+    return found
+
+
+def solids_counted_twice(plant) -> list[str]:
+    """One message per unit that adds its model's own suspended-solids state to
+    the particulates the state already holds
+    (:class:`~aquakin.plant.units.SolidsCountingUnit`)."""
+    found = []
+    for name, unit, model in _units_with(plant, SolidsCountingUnit):
+        state = lumped_tss_state(model)
+        setting, weights = unit.counted_solids()
+        parts = [s for s, w in weights.items() if s != state and w != 0.0]
+        if state is not None and weights.get(state, 0.0) != 0.0 and parts:
+            found.append(
+                f"unit '{name}': its {setting} counts {state}, the suspended solids of model "
+                f"'{model.name}', together with particulates {state} already holds "
+                f"({', '.join(parts)}), so the unit sees about twice the solids; count "
+                f"{state} at 0 and each particulate at its own factor, or {state} alone"
+            )
+    return found
 
 
 def missing_solids_warnings(plant: Plant) -> list[str]:

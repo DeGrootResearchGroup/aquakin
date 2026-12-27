@@ -16,11 +16,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from aquakin.core.model import CompiledModel
+from aquakin.core.phases import phase_from_name
 from aquakin.plant.catalog import load_model_file
-from aquakin.plant.model_errors import _error, _load_errors
+from aquakin.plant.model_errors import _compiled_text, _error, _solid_factors
 from aquakin.plant.spec import SpecError, _located, _model_chain, _within
 from aquakin.plant.species_references import _ref, species_references
 from aquakin.schema.loader import resolve_model_data
+from aquakin.utils.yaml_text import read_yaml_text
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,9 @@ class DerivedModel:
         Its file (resolved).
     removed, added : tuple of str
         The species it loses and gains by the edit.
+    added_solids : dict of str to float or None
+        Those it gains that are particulate, each with the TSS factor a settler
+        counts it with (``None`` when the model does not determine it).
     errors : tuple of dict
         Why it would no longer load (``{"field", "error", "position"}``); empty
         when it would, or when it did not load before the edit either.
@@ -41,6 +47,7 @@ class DerivedModel:
     file: Path
     removed: tuple[str, ...]
     added: tuple[str, ...]
+    added_solids: dict[str, float | None]
     errors: tuple[dict, ...]
 
 
@@ -96,28 +103,37 @@ def _bases(file: Path) -> list[Path]:
 
 def _derived(file: Path, texts: Mapping[Path, str]) -> DerivedModel:
     """``file`` as it would be with each file of ``texts`` holding its text."""
-    was, errors_before = _loaded(file, {})
-    now, errors = _loaded(file, texts)
+    was, errors_before, _ = _loaded(file, {})
+    now, errors, model = _loaded(file, texts)
     if was is None or now is None:  # what it would lose is not known: only the error counts
-        was = now = []
+        was, now = {}, {}
+    added = tuple(s for s in now if s not in was)
     return DerivedModel(
         file,
         tuple(s for s in was if s not in now),
-        tuple(s for s in now if s not in was),
+        added,
+        _solid_factors(model, [s for s in added if now[s] == "particulate"]),
         () if errors_before else tuple(errors),
     )
 
 
-def _loaded(file: Path, texts: Mapping[Path, str]) -> tuple[list[str] | None, list[dict]]:
-    """``(species, problems)`` of a model file; ``None`` for the species when its
-    ``extends:`` chain does not merge."""
-    text = file.read_text(encoding="utf-8")
+def _loaded(
+    file: Path, texts: Mapping[Path, str]
+) -> tuple[dict[str, str] | None, list[dict], CompiledModel | None]:
+    """``(species, problems, model)`` of a model file, each species with its phase
+    (``None`` when its ``extends:`` chain does not merge), and the model when it loads."""
+    text = read_yaml_text(file)
     try:
         data = resolve_model_data(text, str(file), file.parent, texts=texts)
     except (ValueError, FileNotFoundError) as exc:  # e.g. it removes what its base lost
-        return None, [_error("model", str(exc))]
-    species = [s["name"] for s in data.get("species") or [] if isinstance(s, dict) and "name" in s]
-    return species, _load_errors(text, str(file), file.parent, texts)
+        return None, [_error("model", str(exc))], None
+    species = {
+        s["name"]: s.get("phase") or phase_from_name(s["name"])
+        for s in data.get("species") or []
+        if isinstance(s, dict) and "name" in s
+    }
+    model, errors = _compiled_text(text, str(file), file.parent, texts)
+    return species, errors, model
 
 
 def derived_references(
@@ -157,6 +173,7 @@ def derived_references(
                 name,
                 removed=model.removed,
                 added=model.added,
+                added_solids=model.added_solids,
                 compiled=load_model_file(model.file) if model.removed else None,
                 base_dir=base_dir,
             )

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from aquakin.study.analysis import (
+    _data_sigma,
     _fit_options,
     _flattened,
     _read_observations,
@@ -430,6 +431,17 @@ def _on_one_grid(series: list[tuple[str, np.ndarray, dict]]) -> tuple[np.ndarray
     return t_all, columns
 
 
+def _observed_sigma(folder: Path, study: _Study, frozen: bool, model) -> list:
+    """The measurement error of each experiment :func:`_observations` gives, in
+    the model's units: each follows its own table."""
+    units = _data_units(model, study)
+    return [
+        _data_sigma(study, _data_file(folder, e.data, frozen), list(study.observed), units)
+        for e in study.experiments
+        if e.data is not None
+    ]
+
+
 def observed_data(folder: Path, study: _Study) -> tuple[np.ndarray, dict] | None:
     """The observed columns of every experiment's data table on one grid (see
     :func:`_on_one_grid`), for a front end to show beside the fit; ``None``
@@ -456,6 +468,7 @@ def _fit(batch: _Batch, folder, study, frozen: bool, progress, start=None):
     from aquakin import calibrate
 
     data = _observations(folder, study, frozen, batch.model)
+    sigma = _observed_sigma(folder, study, frozen, batch.model)
     result = calibrate(
         batch.reactor,
         batch.initial,
@@ -466,7 +479,7 @@ def _fit(batch: _Batch, folder, study, frozen: bool, progress, start=None):
         observed_species=list(study.observed),
         laplace=study.laplace or start is not None,
         progress=progress,
-        **_fit_options(study, start),
+        **_fit_options(study, "estimate" if study.estimate_sigma else sigma, start),
     )
     return result, data
 
@@ -499,6 +512,7 @@ def _run_profile(batch: _Batch, folder, study, out: Path, frozen: bool, progress
 
     ((t, observations),) = _observations(folder, study, frozen, batch.model)
     report(progress, "profile", 0, 1, "profiling")
+    (sigma,) = _observed_sigma(folder, study, frozen, batch.model)
     prof = profile_likelihood(
         batch.reactor,
         batch.initial[0],
@@ -511,7 +525,7 @@ def _run_profile(batch: _Batch, folder, study, out: Path, frozen: bool, progress
         initial_params=batch.params,
         observed_species=list(study.observed),
         progress=progress,
-        **_fit_options(study),
+        **_fit_options(study, sigma),
     )
     return _write_profile_files(out, study, prof)
 

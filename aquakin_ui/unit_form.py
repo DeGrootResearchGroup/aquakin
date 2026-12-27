@@ -69,7 +69,13 @@ def follow_model(self: Editor, uid: str, before: str | None) -> None:
     model = u.settings.get("model")
     if before is None or not model or model == before:
         return
-    settings = forms.with_model(u.settings, model, self.model_info(model))
+    settings = forms.with_model(
+        u.settings,
+        model,
+        self.model_info(model),
+        self.catalog.settings(u.kind),
+        self.model_info(before),
+    )
     if settings != u.settings:
         self.doc.apply(uid, settings, u.label)
         self.publish()
@@ -149,10 +155,13 @@ def use_model(self: Editor, old: str, new: str, pending: list[dict] | None = Non
     if not moved:
         return
     self._remember()
-    info = self.model_info(new)
+    info, old_info = self.model_info(new), self.model_info(old)
     for uid in moved:
         u = self.doc.units[uid]
-        self.doc.apply(uid, forms.with_model(u.settings, new, info), u.label)
+        moved_settings = forms.with_model(
+            u.settings, new, info, self.catalog.settings(u.kind), old_info
+        )
+        self.doc.apply(uid, moved_settings, u.label)
     self.publish()
     count = f"{len(moved)} unit" + ("" if len(moved) == 1 else "s")
     self.say(f"{count} moved from {old} to {new}: Undo brings them back", error=False)

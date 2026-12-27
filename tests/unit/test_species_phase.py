@@ -104,6 +104,17 @@ def test_the_gas_states_and_the_editors_species_records_follow_the_phase(declare
     assert {r["name"]: r["phase"] for r in records} == model.species_phases
 
 
+def test_a_model_is_described_with_the_factors_a_settler_counts_its_solids_with():
+    """Rounded, as they are solved for; a model with no suspended solids has none."""
+    assert model_info("asm3")["settler_tss"] == {
+        "factors": {"XI": 0.75, "XS": 0.75, "XH": 0.9, "XSTO": 0.6, "XA": 0.9, "XSS": 0.0},
+        "per_model_unit": True,
+    }
+    asm1 = model_info("asm1")["settler_tss"]
+    assert asm1["factors"]["XND"] == 0.0 and not asm1["per_model_unit"]
+    assert model_info("ozone_bromate")["settler_tss"] is None
+
+
 @pytest.mark.parametrize("path", model_files())
 def test_every_shipped_and_example_species_declares_its_phase(path):
     """The name rule is only for models that do not declare a phase; every
