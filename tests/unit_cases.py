@@ -810,7 +810,7 @@ def _evaluated(s: UnitSystem):
     settings = aquakin.EvaluationSettings(
         limits=[aquakin.Limit("effluent", "TKN", 20.0, basis="mean"),
                 aquakin.Limit("effluent", "TKN", 12.0, basis="max", period=float(s.plant_times(0.5))),
-                aquakin.Limit("effluent", "COD", float(s.plant_rate(40.0)), basis="load")],
+                aquakin.Limit("effluent", "COD", 40.0, basis="load")],
         indices=True, cost_factors=aquakin.CostFactors(), grid_factor=0.3, do_saturation=9.0,
         window=(float(s.plant_times(0.25)), float(s.plant_times(1.5))))
     return _numbers(_sludge(s).evaluate(_sludge_run(s), settings=settings).as_dict())
@@ -859,12 +859,15 @@ def balance(s):
             for k in ("inflow", "outflow", "gas", "accumulation")}
 
 
-@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", plant=True, group="sludge_plant", fast=("hour_plant",), amounts=())
+@case("evaluate_bsm1", "effluent_averages", "effluent_quality_index", "aeration_energy", "StreamSeries.reading",
+      "StreamSeries.load", plant=True, group="sludge_plant", fast=("hour_plant",), amounts=("smaller", "mixed_plant"))
 def metric_functions(s):
     out = _sludge(s).stream(_sludge_run(s), "effluent")
     kla = np.linspace(100.0, 200.0, 13)[:, None]
     clock = {"time_unit": s.call_unit or s.clock}
-    return {**aquakin.effluent_averages(out), "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
+    return {**aquakin.effluent_averages(out),
+            **{f"reading/{n}": out.reading(n) for n in ("TSS", "COD", "BOD", "TKN", "NOx", "TN")},
+            **{f"load/{n}": out.load(n) for n in ("TSS", "TKN")}, "EQI": aquakin.effluent_quality_index(out, time_unit=s.clock),
             "aeration": aquakin.aeration_energy(out.t, kla / _per(clock["time_unit"]),
                                                 np.array([300.0]), 9.0, **clock)}
 
@@ -1213,6 +1216,8 @@ AMOUNTS_ELSEWHERE = {
                            "test_n2o_emission_reads_kg_per_m3_alike",
     "InfluentSeries.in_time_unit": "unit/test_plant_units_audit.py::"
                                    "test_influent_converts_amounts_and_times",
+    "derived_TKN": "integration/test_stream_readings.py::"
+                   "test_derived_tkn_reads_a_content_in_the_unit_it_declares",
     "Plant.add_influent": "unit/test_solids_basis_and_unit_translator.py::"
                           "test_add_influent_converts_into_a_unit_on_another_basis",
 }
@@ -1224,6 +1229,8 @@ AMOUNTS_REASONS = {
         required_airflow size_activated_sludge storage_report t10_from_baffling t10_from_rtd time_average uv_dose
         uv_log_inactivation write_signal_record""",
     "its loss is not weighted, so it depends on the data's units by definition": """fit""",
+    "answers in the model's own unit; the same in g/m3, StreamSeries.reading, is in a case": """
+        derived_BOD derived_COD derived_TSS""",
     "reads adm1, which declares amounts without a unit, so no variant can be written": """
         Plant.digester_gas evaluate_bsm2""",
     "judges the units a model declares, so other units are other input": """
@@ -1234,13 +1241,10 @@ AMOUNTS_REASONS = {
         write_influent_table""",
 }
 
-#: Wait for these issues; #1915 and #1988 also keep some systems out of cases that
-#: run on others (:data:`AMOUNTS_AWAITING`).
+#: Wait for these issues.
 AMOUNTS_OPEN = {
     "CalibrationResult.predictive_band": 1971,
     "plant_profile_likelihood": 1992,
-    **dict.fromkeys(["derived_BOD", "derived_COD", "derived_TKN", "derived_TSS", "evaluate_bsm1",
-                     "effluent_averages", "effluent_quality_index", "aeration_energy"], 1988),
 }
 
 # --- the public names, for the temperature scale -----------------------------------
@@ -1278,8 +1282,4 @@ TEMPERATURE_OPEN = {
 }
 
 #: The ``(case, system)`` pairs that fail on an open bug, left out until it is fixed.
-AMOUNTS_AWAITING = {
-    ("balance", "smaller"): 1915,
-    ("evaluation", "mixed_plant"): 1915,
-    ("sludge", "mixed_plant"): 1915,
-}
+AMOUNTS_AWAITING: dict[tuple[str, str], int] = {}
