@@ -320,6 +320,18 @@ def test_an_evaluation_shows_its_limits_effluent_and_figures_with_their_units():
     assert bare == {"lines": ["Evaluated from 0 to 0."], "tables": [], "charts": []}
 
 
+def test_an_evaluation_says_why_the_n2o_is_not_counted():
+    from aquakin_ui.results import analysis_view
+
+    def lines(carbon):
+        return analysis_view({"kind": "evaluate", "evaluation": {"carbon": carbon}})["lines"]
+
+    told = "Direct N2O not counted: the model makes no N2O."
+    assert told in lines({"direct_n2o": None, "n2o_reason": "the model makes no N2O"})
+    counted = lines({"direct_n2o": 1.0, "n2o_reason": ""})
+    assert not any("N2O" in line for line in counted)
+
+
 def test_scenarios_show_each_runs_parameters_and_whether_it_ran():
     from aquakin_ui.results import analysis_view
 

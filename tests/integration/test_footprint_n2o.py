@@ -1,5 +1,7 @@
 """``evaluate``'s carbon footprint counts the N₂O the solve stripped, in kg N₂O-N/d."""
 
+import re
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -124,17 +126,99 @@ def test_a_model_without_n2o_is_not_counted(asm1):
     assert carbon_notes(ev) == []  # the report says it; there is no N2O to leave out
     assert "  Direct N2O     not counted: the model makes no N2O  (kg N/d)\n" in str(ev.carbon)
     assert "N2O direct (kgCO2e/d)" not in ev.carbon.kpis()
+    assert ev.as_dict()["carbon"]["n2o_reason"] == "the model makes no N2O"
     assert "carbon.direct_n2o" not in evaluation_figures(ev)[0]
 
 
-def test_n2o_under_another_name_is_not_counted_and_not_reported_as_zero(toy, request, tmp_path):
-    """The figure looks for ``SN2O``."""
-    path = tmp_path / "renamed.yaml"
-    path.write_text((request.config.rootpath / FIXTURE).read_text().replace("SN2O", "S_N2O"))
-    model = aquakin.load_model_from_file(path)
+def variant(request, tmp_path, old, new):
+    """The fixture model with ``old`` replaced by ``new`` in its file."""
+    text = (request.config.rootpath / FIXTURE).read_text()
+    assert old in text
+    path = tmp_path / "variant.yaml"
+    path.write_text(text.replace(old, new))
+    return aquakin.load_model_from_file(path)
+
+
+def test_n2o_under_another_name_is_not_counted_and_not_reported_as_zero(request, tmp_path):
+    """The figure looks for ``SN2O``, and does not say that this model makes no N₂O."""
+    model = variant(request, tmp_path, "SN2O", "S_N2O")
     plant = tanks(model, [Aeration(kla=KLA, stripped={"S_N2O": RATIO})], n2o="S_N2O")
     _, ev = evaluate(plant, days=0.1)
-    assert ev.carbon.direct_n2o is None and "not counted" in str(ev.carbon)
+    assert ev.carbon.direct_n2o is None
+    assert ("not counted: the N2O is read from a species named SN2O, and the model has "
+            "['S_N2O']") in str(ev.carbon)
+
+
+def test_an_aeration_set_up_on_the_n2o_itself_strips_it(toy):
+    """``Aeration(species="SN2O")`` moves the gas as ``stripped=`` does."""
+    plant = tanks(toy, [Aeration(kla=KLA, species="SN2O", do_sat=0.0),
+                        Aeration(kla=KLA, stripped={"SN2O": RATIO})])
+    sol, ev = evaluate(plant)
+    by_hand = stripped(sol, "t0", kla=KLA) + stripped(sol, "t1")
+    assert ev.carbon.direct_n2o == pytest.approx(by_hand, rel=1e-9)
+    assert direct_n2o_emission(plant, sol) == pytest.approx(by_hand, rel=1e-9)
+    assert carbon_notes(ev) == []
+
+
+def test_n2o_in_moles_is_left_out_and_named(toy, request, tmp_path):
+    line = next(x for x in (request.config.rootpath / FIXTURE).read_text().splitlines()
+                if "name: SN2O" in x)
+    model = variant(request, tmp_path, line, re.sub(r'units: *"[^"]*"', 'units: "mol_N/m3"', line))
+    plant = tanks(model, [Aeration(kla=KLA, stripped={"SN2O": RATIO})])
+    _, ev = evaluate(plant, days=0.1)
+    reason = "SN2O is not in a mass of nitrogen per volume"
+    assert ev.carbon.direct_n2o is None and ev.carbon.n2o_reason == reason
+    assert carbon_notes(ev) == [f"carbon: direct N2O of ['t0'] not counted: {reason}"]
+    # A tank on a model whose unit can be read keeps its own.
+    plant.add_unit(CSTRUnit("other", toy, volume=V, input_port_names=["in"],
+                            conditions={"T": 293.15},
+                            aeration=Aeration(kla=KLA, stripped={"SN2O": RATIO})))
+    plant.add_influent("feed2", toy.influent({"SS": 200.0, "SN2O": 2.0}, Q=Q), to="other.in")
+    sol, ev = evaluate(plant, days=0.5)
+    assert ev.carbon.direct_n2o == pytest.approx(stripped(sol, "other"), rel=1e-9)
+    assert f"carbon: direct N2O of ['t0'] not counted: {reason}" in carbon_notes(ev)
+
+
+@pytest.mark.parametrize("window", [None, (0.5, 1.0)])
+def test_a_solve_with_its_balance_gives_the_n2o_whatever_the_saves(asm3_2step_n2o, window):
+    """An SBR loses its N₂O within minutes of the air coming on, so a few saves
+    give several times too much, and a note says so; the solve's own integral
+    does not depend on them."""
+    feed = dict(SS=60.0, XS=60.0, SNH4=30.0, SNO2=3.0, SN2O=0.5, XH=300.0, XAOB=60.0, XNOB=20.0)
+    plant = _plant(asm3_2step_n2o, feed, oxygen_species="SO2",
+                   aeration=SBRAeration(stripped={"SN2O": 1.0}),
+                   conditions={"T": 293.15, "pH": 7.2})
+    settings = aquakin.EvaluationSettings(grid_factor=GRID, window=window)
+
+    def run(n, balance=False):
+        sol = plant.solve(t_span=(0.0, 1.0), t_eval=jnp.linspace(0.0, 1.0, n), rtol=1e-7,
+                          balance=balance)
+        return sol, plant.evaluate(sol, settings=settings)
+
+    _, fine = run(4001)
+    _, coarse = run(11)
+    sol, exact = run(11, balance=True)
+    right = fine.carbon.direct_n2o
+    assert right > 1e-3 and carbon_notes(fine) == []
+    assert coarse.carbon.direct_n2o > 1.2 * right
+    assert carbon_notes(coarse) == [
+        "carbon: direct N2O is approximate: it changes quickly between the saved times. "
+        "Solve with balance=True, which integrates it, or save more often"]
+    assert exact.carbon.direct_n2o == pytest.approx(right, rel=2e-3)
+    assert carbon_notes(exact) == []
+    if window is None:
+        assert direct_n2o_emission(plant, sol) == pytest.approx(right, rel=2e-3)
+
+
+def test_a_steady_state_has_no_spacing_to_question(toy):
+    plant = tanks(toy, [Aeration(kla=KLA, stripped={"SN2O": RATIO})])
+    state = plant.steady_state().state
+    sol = aquakin.PlantSolution(t=jnp.zeros(1), state=state[None, :], plant=plant,
+                                params=plant.default_parameters())
+    ev = plant.evaluate(sol, settings=aquakin.EvaluationSettings(grid_factor=GRID))
+    c = float(sol.C_named("t0", "SN2O")[0])
+    assert ev.carbon.direct_n2o == pytest.approx(KLA * RATIO * c * V / 1000.0, rel=1e-9)
+    assert carbon_notes(ev) == []
 
 
 def test_an_sbrs_aerated_phase_is_counted_at_its_volume(asm3_2step_n2o):

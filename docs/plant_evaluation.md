@@ -207,7 +207,11 @@ it (`stripped={"SN2O": 1.0}`), as kg N₂O-N/d in `ev.carbon.direct_n2o`; its CO
 equivalent is for the gas, 44/28 of that. Otherwise, as on this ASM1 plant,
 `direct_n2o` is `None` and the breakdown says "not counted: the model makes no N2O",
 or that no tank strips it; a note names a tank
-that holds N₂O and does not strip it. N₂O that leaves dissolved in the effluent
+that holds N₂O and does not strip it. An SBR loses most of its N₂O in the first
+minutes of aeration, so hourly saves can give several times too much, and a note says
+when the figure rests on the spacing of the saved times: solve with
+`plant.solve(..., balance=True)`, which integrates it on the solver's own steps, or save
+more often. N₂O that leaves dissolved in the effluent
 is not counted. On an N₂O model this figure can outweigh the energy's many times
 over, and at the shipped constants it is uncalibrated for a mainstream plant:
 [fit them to the plant's own data](model_catalog.md) before using it, and compare

@@ -498,6 +498,8 @@ def _evaluate_view(results: dict, summary: dict, lines: list, tables: list) -> N
         rows = [[k, fmt(figures[k]), u] for k, u in shown.items() if k in figures]
         if rows:
             tables.append(_table(title, ["figure", "value", "unit"], rows))
+    if reason := (ev.get("carbon") or {}).get("n2o_reason"):
+        lines.append(f"Direct N2O not counted: {reason}.")
     lines.extend(f"Left out: {note}" for note in ev.get("notes") or [])
 
 

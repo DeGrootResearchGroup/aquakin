@@ -76,6 +76,7 @@ from aquakin.plant.units import CycleEventSource, ReagentDosingUnit
 
 if TYPE_CHECKING:
     from aquakin.plant.aeration_system import AerationSystem
+    from aquakin.plant.boundary_flux import BoundaryFlux
     from aquakin.plant.plant import Plant
     from aquakin.plant.results import PlantSolution
     from aquakin.plant.streams import StreamSeries
@@ -524,7 +525,8 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     settings = EvaluationSettings() if settings is None else settings
     plant = solved_plant(plant, solution)
     params = solution_parameters(plant, solution, params)
-    solution, resolved = split_if_resolved(plant, _windowed(solution, settings.window))
+    windowed = _windowed(solution, settings.window)
+    solution, resolved = split_if_resolved(plant, windowed)
     t = np.asarray(solution.t, dtype=float)
     ev = PlantEvaluation(
         plant_roles(plant, settings.roles), (float(t[0]), float(t[-1])), solution.time_unit
@@ -532,7 +534,7 @@ def evaluate_plant(plant, solution, params=None, settings=None) -> PlantEvaluati
     if not resolved:
         ev.notes.append(UNRESOLVED_PHASES)
     lookup = _solution_streams(plant, solution, params)
-    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution)
+    run = _SolvedRun(plant, params, ev, t, lookup, solution.state, solution, windowed.boundary_flux)
     _effluent_and_limits(run, settings)
     if plant.time_unit in (None, "d"):
         ev.energy = _energy(run, settings)
@@ -715,9 +717,14 @@ class _Run:
 
 @dataclass(frozen=True)
 class _SolvedRun(_Run):
-    """A :class:`_Run` of a solution, which the parts that read unit states need."""
+    """A :class:`_Run` of a solution, which the parts that read unit states need.
+
+    ``flux`` is what the solve integrated on its own steps over the window, ``None``
+    without ``balance=True``.
+    """
 
     solution: PlantSolution
+    flux: BoundaryFlux | None = None
 
 
 def _windowed(solution, window):
@@ -1123,7 +1130,7 @@ def _direct_n2o(run: _SolvedRun) -> tuple[float | None, str]:
     """The N₂O the plant's tanks strip (kg N₂O-N/d), ``None`` when none is
     counted, and then why."""
     aerated = run.ev.energy["aerated_tanks"]
-    emission, reason, notes = counted_n2o(run.plant, run.solution, run.params, aerated)
+    emission, reason, notes = counted_n2o(run.plant, run.solution, run.params, aerated, run.flux)
     run.ev.notes.extend(notes)
     return emission, reason
 
