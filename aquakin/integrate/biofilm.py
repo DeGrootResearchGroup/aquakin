@@ -434,8 +434,6 @@ class BiofilmReactor(
     """
 
     _fixed = ("n_layers", "thickness", "boundary_layer", "soluble_mask")
-    # How many masks this reactor has been given (see the ``fixed_mask`` setter).
-    _fixed_mask_number = 0
 
     @names_moved_settings
     def __init__(
@@ -658,14 +656,15 @@ class BiofilmReactor(
         if mask.shape != (n,):
             raise ValueError(f"fixed_mask must have shape ({n},); got {mask.shape}")
         self._fixed_mask = mask
-        # Which mask of this reactor's, for the key of its own compiled solves: the
-        # mask itself cannot be read in a reactor built inside a trace.
-        self._fixed_mask_number += 1
+        # Stands for this mask in the key of the compiled solves, since the mask
+        # itself cannot be read in a reactor built inside a trace. No two
+        # assignments share one, also on a copy that shares its original's solves.
+        self._fixed_mask_token = object()
 
     def _settings_read_at_solve(self) -> tuple:
         """The settings a compiled solve holds that can be assigned."""
         return (
-            self._fixed_mask_number,
+            self._fixed_mask_token,
             float(self.area_per_volume),
             float(self.packing_fraction),
             float(self.dilution_rate),

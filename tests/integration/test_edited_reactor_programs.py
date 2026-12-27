@@ -6,6 +6,8 @@ matches the reactor's attributes would otherwise be stored under the edited
 values, and served to a reactor built correctly with them.
 """
 
+import copy
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -229,3 +231,24 @@ def test_a_fixed_mask_of_the_wrong_shape_is_refused_when_assigned(decay):
     with pytest.raises(ValueError, match=r"fixed_mask must have shape \(2,\); got \(3,\)"):
         reactor.fixed_mask = [True, False, False]
     assert reactor.fixed_mask is old
+
+
+def test_a_copy_and_its_original_each_use_their_own_mask(decay):
+    """``copy.copy`` shares the compiled solves, so a mask assigned on the copy must
+    not be taken for one assigned on the original."""
+
+    def answers(r):
+        span = (0.0, 5.0)
+        return np.asarray(r.solve(jnp.array([1.0, 0.1]), span).profile), _sensitivity(r, span)
+
+    original = _biofilm(decay, fixed_mask=jnp.array([True, True]))
+    answers(original)
+    copied = copy.copy(original)
+    masks = {"copy": [False, True], "original": [False, False]}
+    copied.fixed_mask = masks["copy"]
+    of_copy = answers(copied)
+    original.fixed_mask = masks["original"]
+    for got, mask in ((of_copy, masks["copy"]), (answers(original), masks["original"]), (answers(copied), masks["copy"])):
+        right = answers(_biofilm(decay, fixed_mask=jnp.array(mask)))
+        np.testing.assert_array_equal(got[0], right[0])
+        np.testing.assert_array_equal(got[1], right[1])
