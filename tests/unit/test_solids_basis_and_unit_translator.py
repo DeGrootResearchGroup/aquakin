@@ -390,14 +390,19 @@ def test_sludge_metrics_read_kg_per_m3_alike(bsm1_g_and_kg):
 
 def test_sludge_production_reads_kg_per_m3_alike(bsm1_g_and_kg):
     """The evaluation's sludge production (kg TSS/d) is the same for the g and kg
-    models, and equals the wasted solids of ``sludge_metrics``."""
+    models, and is the wasted solids of ``sludge_metrics`` plus the 20 % the
+    tanks' solids grow in the day."""
     from aquakin.plant.design import sludge_metrics
     from aquakin.plant.performance import evaluate_plant
 
     g, kg = (evaluate_plant(*bsm1_g_and_kg[name]).sludge for name in ("asm1", "asm1_kg"))
     assert kg["production"] == pytest.approx(g["production"], rel=1e-12)
     wasted = sludge_metrics(*bsm1_g_and_kg["asm1"]).solids_wasted
-    assert g["production"] == pytest.approx(wasted, rel=1e-12)
+    assert g["wasted"] == pytest.approx(wasted, rel=1e-12)
+    plant, sol = bsm1_g_and_kg["asm1"]
+    solids = ("XS", "XI", "XB_H", "XB_A", "XP")
+    held = sum(plant.units[n].volume * sol.C_named(n, sp)[0] * 0.75 for n in _TANKS for sp in solids)
+    assert g["production"] - g["wasted"] == pytest.approx(0.2 * float(held) * 1e-3, rel=1e-12)
 
 
 @pytest.mark.parametrize("kla_ratio", [None, 1.0], ids=["in_solve", "estimated"])

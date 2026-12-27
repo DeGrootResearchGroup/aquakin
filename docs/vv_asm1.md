@@ -27,8 +27,12 @@ own precision:
 
 - BSM1 (Alex et al. 2008): the open-loop dry-weather week's flow-weighted
   effluent within 0.05 % of every published average, the aeration and pumping
-  energy to every published digit, and the sludge production within 0.18 %;
-  the closed-loop steady state within 0.01 % in every tank.
+  energy to every published digit;
+  the closed-loop steady state within 0.01 % in every tank; and the scored week
+  in dry, rain and storm weather, in open and closed loop, with the sludge
+  production and the operational cost index within 0.03 % and the effluent
+  quality index within 0.03 % (open loop) and 0.2 % (closed loop, where the
+  published runs read noisy sensors and these ideal ones).
 - BSM2 (Gernaey et al. 2014), with `adm1` as the digester: every key
   activated-sludge state within 1 %, the agreement the benchmark's own
   ring-test simulators reach.
