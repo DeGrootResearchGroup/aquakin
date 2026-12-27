@@ -29,6 +29,7 @@ from aquakin.plant._flow_split import (
 )
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import NamedConstantsUnit
+from aquakin.plant.species_hints import settling_hint
 from aquakin.plant.streams import Stream, split_by_capture
 from aquakin.plant.units import StatelessUnit
 
@@ -126,7 +127,12 @@ class IdealClarifier(StatelessUnit, NamedConstantsUnit):
             self,
             "_mask_memo",
             (self.model, self.particulate_species),
-            lambda: species_mask(self.model, self.particulate_species, what="particulate species"),
+            lambda: species_mask(
+                self.model,
+                self.particulate_species,
+                what="particulate species",
+                advice=lambda: settling_hint(self.model, "particulate_species"),
+            ),
         )
 
     @property

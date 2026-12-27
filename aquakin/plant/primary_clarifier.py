@@ -46,6 +46,7 @@ from aquakin.plant._constants import (
 from aquakin.plant.derived import derived
 from aquakin.plant.flow_setpoint import FRACTION_RANGE, NamedConstantsUnit
 from aquakin.plant.sized import SizedUnit
+from aquakin.plant.species_hints import settling_hint
 from aquakin.plant.state_layout import CLOCK, StateLayout, scalar, species_block
 from aquakin.plant.streams import Stream, mixed_feed, mixed_scalars, total_flow
 from aquakin.plant.units import DeclaredStateUnit
@@ -143,7 +144,12 @@ class PrimaryClarifier(DeclaredStateUnit, SizedUnit, NamedConstantsUnit):
             self,
             "_mask_memo",
             (self.model, self.settling_species),
-            lambda: species_mask(self.model, self.settling_species, what="settling species"),
+            lambda: species_mask(
+                self.model,
+                self.settling_species,
+                what="settling species",
+                advice=lambda: settling_hint(self.model, "settling_species"),
+            ),
         )
 
     @property
