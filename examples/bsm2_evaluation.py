@@ -15,7 +15,7 @@ The control objective is to hold reactor-4 DO at the setpoint regardless of load
 the open-loop reactor-4 oxygen floats with the fixed kLa, while the closed loop
 pins it at 2.0. The energy consequence depends on the operating point -- if the
 fixed kLa over-aerates, the controller throttles down and saves aeration energy;
-if it under-aerates (as at this warm, high-biomass load), the controller spends
+if it under-aerates (as at this load), the controller spends
 more aeration to reach the setpoint and nitrifies further. The table makes that
 trade-off concrete; ``evaluate_bsm2`` reads the *actual* kLa over the run, so
 the aeration energy reflects the controller's manipulation.

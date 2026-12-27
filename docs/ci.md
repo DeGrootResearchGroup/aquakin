@@ -818,11 +818,14 @@ event and fails when a job outside its `RUN_IN_QUEUE` list would run there.
 A required check that skips on `merge_group` reports nothing, and the queue
 would wait for it forever.
 
-To turn it on (repository settings, owner only): in the branch protection rule
-for `main` (or a ruleset), enable **Require merge queue** with merge method
-**Squash**, keep the same required checks, and start with build concurrency 1 /
-group size 1. Each queued PR then reruns the fast gate on the combination, about
-30 minutes and the cost of one more fast-gate run per merge.
+It is on (repository settings, owner only: a ruleset for `main` with **Require
+merge queue**), with merge method **Squash**, the same required checks, **build
+concurrency 3**, **group size 1** and a **status check timeout of 120 minutes**.
+Up to three PRs are therefore tested at once, each on `main` plus the PRs ahead
+of it, and merged one at a time. A queue run is one more fast-gate run per merge,
+15 to 30 minutes when runners are free. The timeout allows for the wait: with 60
+jobs running at once, some waited up to 28 minutes for a runner (December 2026),
+and a PR that passes the timeout is removed from the queue.
 
 A green fast gate is the merge gate. The package requires Python 3.12 or later
 (`requires-python >= 3.12`), because the jax/jaxlib floor (0.12.1, the one JAX
