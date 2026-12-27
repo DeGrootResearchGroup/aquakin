@@ -1837,7 +1837,8 @@ component term. The OCI is the Gernaey et al. 2014 index:
 - **PE** pumping over the full BSM2 pump set (`pumping_energy_bsm2`): AS internal
   recycle / RAS / wastage + the primary / thickener / dewatering underflows, each
   with its own per-m³ factor.
-- **sludge** disposal TSS mass flow (factor 3, not the BSM1 5); **carbon** the
+- **sludge** disposal TSS mass flow plus the change in the TSS the plant holds
+  (`plant/solids_held.py`; factor 3, not the BSM1 5); **carbon** the
   external dose `Q·conc` (`carbon_mass`, kg COD/d).
 - **methane** the digester biogas credit — reconstructed from the ADM1 headspace
   gas state and parameters (`_methane_production`: the raw overpressure outflow

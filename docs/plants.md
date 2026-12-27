@@ -338,11 +338,11 @@ dyn_sol = dyn.solve(t_span=(7.0, 14.0), t_eval=jnp.linspace(7.0, 14.0, 673),
 
 ev = evaluate_bsm1(dyn, dyn_sol)
 print(f"EQI = {ev.eqi:.0f} kg/d   OCI = {ev.oci:.0f}")
-# EQI = 6617 kg/d   OCI = 16223
+# EQI = 6617 kg/d   OCI = 16133
 ```
 
 % invisible-code-block: python
-%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16223)
+%     assert (round(float(ev.eqi)), round(float(ev.oci))) == (6617, 16133)
 
 `print(ev)` gives the full breakdown. `evaluate_bsm2(plant, sol, params)` does
 the same for BSM2 and also reports the sludge-train flows (methane production,
@@ -415,11 +415,11 @@ print(eff.units_named("SNH"), eff_table.shape)
   the closest one.
 - **Tanks.** `C_named`, `C_named_many`, `final_named`, `to_dataframe(unit)`,
   `to_csv(path, unit=...)` and `plot(unit, species)` read a unit whose state is
-  its concentrations: the reactors, the digester and the other well-mixed
-  tanks. They take `units=` to return species in another unit, as a reactor
-  solution does ([Reading results](getting_started.md#reading-results)).
-  `final_named` returns plain floats; inside a function you differentiate, use
-  `C_named(unit, species)[-1]`.
+  its concentrations: the reactors, the digester and the other well-mixed tanks.
+  They take `units=`, as a reactor solution does
+  ([Reading results](getting_started.md#reading-results)). `final_named` returns
+  plain floats; to differentiate, use `C_named(unit, species)[-1]`. A table of
+  another unit is headed with its states (`layer1.TSS`) and takes no `units=`.
 - **Streams.** `sol.stream(endpoint)`, or `plant.stream(sol, endpoint)`, gives a
   stream's flow `Q` (m³ per plant time unit), concentrations and temperature `T`
   (`None` when it carries none), with the same by-name readers. Its `reading("TKN")`
@@ -515,7 +515,7 @@ fp = aquakin.carbon_footprint(                     # kg CO2e/d, with a breakdown
 
 oc = aquakin.operating_cost(                       # currency/d
     energy_kwh_per_d=bsm2_eval.total_energy(), carbon_kg_cod_per_d=bsm2_eval.carbon_mass,
-    sludge_kg_tss_per_d=bsm2_eval.sludge_production,
+    sludge_kg_tss_per_d=bsm2_eval.sludge_production - bsm2_eval.sludge_storage_change,
     methane_kg_per_d=bsm2_eval.methane_production,
     factors=aquakin.CostFactors(energy_price=0.12), co2e_per_d=fp.total_co2e)
 
@@ -526,7 +526,7 @@ print(aquakin.kpi_comparison({"open loop": bsm2_eval, "DO control": bsm2_do_eval
 
 `carbon_footprint` weights grid-energy CO₂e, direct N₂O (`n2o_emission=`, for
 a model that resolves it) and fugitive biogas methane, crediting recovered
-biogas energy; `operating_cost` prices energy, carbon, sludge and biogas; and
+biogas energy; `operating_cost` prices energy, carbon, the sludge hauled away and biogas; and
 `kpi_comparison` collects any of these report objects into one standardized KPI
 table.
 

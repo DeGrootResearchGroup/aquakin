@@ -78,6 +78,7 @@ from aquakin.plant.saved.statistics import in_celsius
 from aquakin.plant.saved.writer import series_columns
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solids_check import solids_notes
+from aquakin.plant.solids_held import solids_storage_change
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
 from aquakin.plant.units import CycleEventSource, FixedVolumeUnit, ReagentDosingUnit
@@ -128,7 +129,15 @@ FIGURE_UNITS = {
         "air_flow": "m³/d",
     },
     "oxygen": {"transferred": "kg_O2/d"},
-    "sludge": {"production": "kg_TSS/d", "SRT": "d", "HRT": "d", "FM_COD": "1/d", "MLSS": "g/m³"},
+    "sludge": {
+        "production": "kg_TSS/d",
+        "wasted": "kg_TSS/d",
+        "storage_change": "kg_TSS/d",
+        "SRT": "d",
+        "HRT": "d",
+        "FM_COD": "1/d",
+        "MLSS": "g/m³",
+    },
     "digester": {"methane": "kg_CH4/d", "heating": "kWh/d"},
     "dosing": {"carbon": "kg_COD/d"},
     "indices": {"EQI": "kg/d", "OCI": ""},
@@ -379,8 +388,11 @@ class PlantEvaluation:
         for a plant that aerates no tank; a note names an aerated tank that is
         left out, and the dict is empty when they all are.
     sludge : dict
-        ``production`` (kg TSS/d: the ``disposal_sludge`` stream's when the
-        plant names one, else the ``wastage``'s), ``SRT`` and ``HRT`` (d),
+        ``production`` (kg TSS/d), the sum of ``wasted`` (the solids in the
+        ``disposal_sludge`` stream when the plant names one, else in the
+        ``wastage``) and ``storage_change`` (the mean rate at which the solids
+        held in the plant's units grow; negative when it loses solids, zero at
+        a steady state), as the benchmark defines it; ``SRT`` and ``HRT`` (d),
         ``FM_COD`` (the influent COD load per kg of reactor solids, 1/d; COD
         rather than BOD, which not every model determines) and ``MLSS``
         (g/m³).
@@ -1116,7 +1128,14 @@ def _sludge(run: _SolvedRun) -> dict:
     if source is None:
         run.ev.notes.append("sludge: name the streams 'wastage' and 'effluent' to report it")
         return {}
-    return {"production": _solids_flow(run, source), **_sludge_age(run)}
+    wasted = _solids_flow(run, source)
+    change = solids_storage_change(run.plant, run.solution, run.params)
+    return {
+        "production": wasted + change,
+        "wasted": wasted,
+        "storage_change": change,
+        **_sludge_age(run),
+    }
 
 
 def _sludge_age(run: _SolvedRun) -> dict:
@@ -1205,7 +1224,6 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
     if wanted and not ev.energy:
         ev.notes.append("cost and carbon: they need the energy")
         return
-    sludge = ev.sludge.get("production", 0.0)
     if settings.grid_factor is not None:
         ev.carbon = carbon_footprint(ev.energy["total"], grid_factor=settings.grid_factor)
     if settings.cost_factors is not None:
@@ -1217,7 +1235,8 @@ def _money_and_carbon(ev: PlantEvaluation, settings: EvaluationSettings) -> None
         ev.cost = operating_cost(
             energy_kwh_per_d=ev.energy["total"],
             carbon_kg_cod_per_d=ev.dosing.get("carbon", 0.0),
-            sludge_kg_tss_per_d=sludge,
+            # A hauler charges for what leaves, not for what the plant stores.
+            sludge_kg_tss_per_d=ev.sludge.get("wasted", 0.0),
             methane_kg_per_d=ev.digester.get("methane", 0.0),
             factors=settings.cost_factors,
             co2e_per_d=None if ev.carbon is None else ev.carbon.total_co2e,

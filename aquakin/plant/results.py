@@ -137,6 +137,33 @@ class PlantCheck:
         return "\n".join(lines)
 
 
+def _state_columns(plant, name: str, sub, units):
+    """The columns of a table of one unit's state ``sub`` and their units.
+
+    Its species when the state is their concentrations; otherwise the entries
+    of the unit's declared layout, since a layer's solids or a delay's load is
+    not a concentration of the species at the same position.
+    """
+    unit = plant.units[name]
+    model = unit_model(unit)
+    if model is not None and plant._is_concentration_unit(unit):
+        return species_columns(model, sub, units)
+    if sub.shape[1] == 0 and unit.output_ports:
+        raise KeyError(
+            f"Unit '{name}' holds no state to tabulate; read it as a stream with "
+            f"plant.stream(sol, '{name}.{unit.output_ports[0]}')."
+        )
+    if units is not None:
+        why = "has no model" if model is None else "holds no species concentrations"
+        raise ValueError(
+            f"Unit '{name}' {why}, so its state columns have no "
+            f"species units to convert; leave units=None."
+        )
+    layout = unit.state_layout()
+    columns = [(entry, sub[:, j]) for j, entry in enumerate(layout.names)]
+    return columns, dict(zip(layout.names, layout.units(plant.time_unit), strict=True))
+
+
 @dataclass
 class PlantSolution:
     """Result of :meth:`Plant.solve`.
@@ -390,22 +417,27 @@ class PlantSolution:
         """Return one unit's state trajectory as a pandas ``DataFrame``.
 
         The plant integrates a heterogeneous flat state across many units, so a
-        single whole-plant table is not meaningful; pick one unit. For a
-        kinetic unit (one with a ``model``) the columns are species names; for
-        any other unit they are generic ``state_0..state_{n-1}`` columns.
+        single whole-plant table is not meaningful; pick one unit. For a unit
+        whose state is its concentrations (see :meth:`Plant.list_species`) the
+        columns are its species; what the state holds after them (a storage tank's
+        volume, a film's layers, a headspace's gas) is left out, and is read with
+        :meth:`unit_state` and ``plant.state_names()``. For any other
+        (a layered clarifier, a hydraulic delay, a chlorine contact tank, a
+        controller) they are the entries ``plant.state_names()`` lists, each in
+        its own unit.
 
         Parameters
         ----------
         unit : str
             Name of the unit whose trajectory to tabulate.
         units_in_columns : bool, optional
-            If ``True``, append ``" [unit]"`` to each species column label
-            (kinetic units only); otherwise units are stored in
-            ``df.attrs["units"]``.
+            If ``True``, append ``" [unit]"`` to each column label; otherwise
+            units are stored in ``df.attrs["units"]``.
         units : str or dict[str, str], optional
-            Units to tabulate a kinetic unit's species in: one for every
-            species, or ``{species: unit}`` for some of them (the rest stay in
-            the model's units). Converted as by :meth:`C_named`.
+            Units to tabulate the species in, for a unit whose state is its
+            concentrations: one for every species, or ``{species: unit}`` for
+            some of them (the rest stay in the model's units). Converted
+            as by :meth:`C_named`.
 
         Returns
         -------
@@ -415,7 +447,12 @@ class PlantSolution:
         Raises
         ------
         KeyError
-            If ``unit`` is not a unit of this plant.
+            If ``unit`` is not a unit of this plant, or has outlets and no state
+            (a mixer, a splitter): read those as streams. A controller without a
+            state gives a table without columns.
+        ValueError
+            If ``units`` is given for a unit whose state is not its
+            concentrations.
         ImportError
             If pandas (an optional dependency) is not installed.
         """
@@ -423,19 +460,7 @@ class PlantSolution:
 
         if unit not in self.plant.units:
             raise UnknownUnitError(f"Unknown unit '{unit}'. Available: {list(self.plant.units)}")
-        sub = self.unit_state(unit)  # (n_t, unit.state_size)
-        unit_obj = self.plant.units[unit]
-        net = unit_model(unit_obj)
-        if net is not None:
-            columns, units = species_columns(net, sub, units)
-        else:
-            if units is not None:
-                raise ValueError(
-                    f"Unit '{unit}' has no model, so its state columns have no "
-                    f"species units to convert; leave units=None."
-                )
-            columns = [(f"state_{j}", sub[:, j]) for j in range(sub.shape[1])]
-            units = {}
+        columns, units = _state_columns(self.plant, unit, self.unit_state(unit), units)
         return build_dataframe(
             self.t,
             columns,
