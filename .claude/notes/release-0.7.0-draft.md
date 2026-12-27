@@ -554,7 +554,20 @@ Required before the release (26 December):
 - Edits of `fixed_mask` on a `BiofilmReactor` are to work, not be refused, with a
   correction to `2052.changed.md` (after #2121).
 - A warning when a plant is solved with a model whose rates are on two clocks
-  (after #2126).
+  (after #2126; #2156).
+- From the owner's answers of the afternoon of 27 December, each to be checked against
+  its fragment when it merges:
+  - *Fixed:* a derivative by a concentration of exactly zero was half its value
+    (#2076); `solve_sensitivity` controlled no error for a parameter whose value is 0
+    (#2158); exported unit states carried the names of other species (#2084); a design
+    in very small units could call a broken limit feasible (#2081 items 1 and 2);
+    the BSM1 nitrate loop on `asmn_n2o` held nitric oxide (#2077 items 1, 3, 4).
+  - *Changed:* `calibrate(method="stable")` refuses a reactor it cannot fit, instead
+    of fitting a plain batch (#2064); `adm1` runs only in a digester unit (#2012).
+  - `#2108` in its final form: the check costs nothing under `jax.jit`, and about a
+    tenth more for a gradient of a small plant without it. Limit: rates of 1e11 per day.
+- #2000, #2083, #2001 and #2014 items 1 and 4 (limits and sludge age), #2062 (direct
+  N2O in the footprint) and step 1 of #2160 (the prices used are listed).
 
 Faults that came in after 0.6.0 and are to be fixed before the release: #2037 (the
 temperature part), #2039, #2047, #2048, #2052 item 1 (with #1959), #2057,
