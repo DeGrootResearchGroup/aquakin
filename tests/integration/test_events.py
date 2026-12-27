@@ -782,3 +782,57 @@ def test_a_boolean_condition_beside_a_threshold_is_not_shifted(reactor):
     dosed = Event(cond_fn=lambda t, y, a: y[1] > 10.7, direction=1, terminal=True, name="dosed")
     sol = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 40.0), events=[dose, dosed])
     assert [name for _, name in sol.events_log] == ["dose", "dosed"]
+
+
+# --- times told apart by the length of the run (#2054) ----------------------------
+
+
+def _dosed_decay(unit, t_eval, doses, t0=0.0):
+    """``y' = -0.1 y / unit`` from 1 over 20 ``unit``, one unit of ``y`` dosed at
+    each of ``doses``; the times are given in ``unit`` from ``t0``."""
+    dose = Event(at_times=[t0 + d * unit for d in doses], apply=lambda t, y, p: y + 1.0)
+    return solve_with_events(
+        lambda t, y, p: -0.1 * y / unit, y0=jnp.array([1.0]), args=None, t0=t0, t1=t0 + 20.0 * unit,
+        t_eval=t0 + jnp.asarray(t_eval) * unit, events=[dose], rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1e-6, 1e-9, 1e-12])
+def test_the_doses_of_a_short_run_are_not_merged(unit):
+    """Runs of 20 s to 20 ps whose numbers are the same but for the unit of time:
+    a dose at 1/40 of the run is neither moved to its start nor left out."""
+    res = _dosed_decay(unit, [5.0, 20.0], [0.5, 10.0])
+    decay = lambda t: np.exp(-0.1 * t)
+    np.testing.assert_allclose([t / unit for t, _ in res.log], [0.5, 10.0], rtol=1e-12)
+    right = [decay(5.0) + decay(4.5), decay(20.0) + decay(19.5) + decay(10.0)]
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), right, rtol=1e-7)
+
+
+def test_a_sample_just_after_a_dose_in_a_short_run_sees_it():
+    """0.5 ns after a dose at the middle of a run of 1 ms."""
+    unit = 1e-3 / 20.0
+    res = _dosed_decay(unit, [10.0 + 5e-10 / unit], [10.0])
+    assert float(res.ys[0, 0]) == pytest.approx(np.exp(-1.0) + 1.0, rel=1e-5)
+
+
+def test_an_output_time_on_a_dose_far_from_zero_reports_the_state_before_it():
+    """A run of 1e-3 at t = 1e6, where a time is rounded by more than 1e-9 of the
+    run: an output time on the dose, a rounding away from it, is still on it."""
+    unit, t0 = 1e-3 / 20.0, 1.0e6
+    dose = t0 + 10.0 * unit
+    res = _dosed_decay(unit, [(np.nextafter(dose, np.inf) - t0) / unit], [10.0], t0=t0)
+    assert float(res.ys[0, 0]) == pytest.approx(np.exp(-1.0), rel=1e-4)
+
+
+@pytest.mark.parametrize("order", [3, 5])
+@pytest.mark.parametrize("side", [-np.inf, np.inf])
+def test_an_output_time_a_rounding_from_a_dose_is_on_it(order, side):
+    """An output time and a dose computed two ways can differ by a rounding. A
+    solver of order 5 steps onto the output times, and used to stop on the step
+    from the dose to one just past it."""
+    dose = Event(at_times=[10.0], apply=lambda t, y, p: y + 1.0)
+    res = solve_with_events(
+        lambda t, y, p: -0.1 * y, y0=jnp.array([1.0]), args=None, t0=0.0, t1=20.0,
+        t_eval=jnp.array([np.nextafter(10.0, side), 20.0]), events=[dose], rtol=1e-9, atol=1e-12,
+        order=order)
+    right = [np.exp(-1.0), np.exp(-2.0) + np.exp(-1.0)]
+    np.testing.assert_allclose(np.asarray(res.ys[:, 0]), right, rtol=1e-7)

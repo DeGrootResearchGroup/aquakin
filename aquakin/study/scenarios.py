@@ -252,7 +252,9 @@ def run_scenarios(folder: Path, study, out: Path, progress) -> list[Path]:
             given["influents"] = own_tables[name]
         params = plant.parameter_values({**study.parameters, **overrides})
         named = named_parameters(plant, params)
-        rows[name] = {p: named[p] for p in varied}
+        # One it varies beside another's table may not be a parameter of this
+        # plant (``feed.T_offset``, where this feed has no temperature).
+        rows[name] = {p: named[p] for p in varied if p in named}
         sub = out / SCENARIOS_DIR / name
         sub.mkdir(parents=True)
         try:

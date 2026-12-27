@@ -252,14 +252,14 @@ calibration's uncertainty (below). A `calibrate`, `profile`, `fisher` or `design
 study can run a batch reactor instead of the flowsheet
 ([Studies of a batch reactor](reactor_studies.md)).
 A fit reads its observations from a CSV table in the study folder, a `t` column
-and one `<stream>.<channel>` column per measured channel. Because it fits the
-likelihood of the data, it needs each channel's measurement error: `sigma`, one
-value for all channels or one per channel, or `estimate_sigma: true` to
-estimate it from the fit. A column is read in the unit the plant gives that
-channel (a species' concentration unit, the plant's flow unit for `Q`, kelvin
-for `T`) unless its header states another, `effluent.T [°C]` or `t [h]`, as
+and one `<stream>.<channel>` column per measured channel. A column is read in
+the unit the plant gives that channel (a species' concentration unit, the flow
+unit for `Q`, kelvin for `T`, the unit its terms share for your own expression)
+unless its header states another, `effluent.T [°C]` or `t [h]`, as
 `Solution.to_csv` writes them: a stated unit is converted, and one of another
-quantity is refused, as is a `T` column without one whose values can only be °C:
+quantity is refused, as is a `T` column without one whose values can only be °C.
+The fit also needs each channel's measurement error: `sigma`, one value for all
+or one per channel in the unit of its column, or `estimate_sigma: true`:
 
 ```yaml
 study:
@@ -341,7 +341,7 @@ study, may give any of `rtol`, `atol`, `order` (3 or 5), `factormax`,
 or `false`), the settings of `IntegratorConfig`. A study that
 differentiates the solve (`calibrate`, `profile`, or a `fisher` or `rank` with
 `sensitivity: reverse`) also takes `adjoint_max_steps`, the step buffer of its
-gradient's discrete adjoint.
+gradient's discrete adjoint, and no `dtmax`: the adjoint sets its own steps.
 A long run needs a larger step budget than the default 100 000:
 
 ```yaml
@@ -360,9 +360,9 @@ reads. A study of a batch reactor gives its own in its `reactor:` block.
 Changing them makes a study's results stale.
 
 A study follows the flowsheet: once a setting, a connection, a model or an influent
-table it was run on changes, `check` reports it **stale** and names what changed. A
-newer aquakin is noted but does not make a result stale; read the changelog to decide
-whether to run it again. Running a study that has results replaces them only when asked
+table it was run on changes, `check` reports it **stale** and says which of them changed,
+not which setting inside it. A newer aquakin is noted but does not make a result stale;
+read the changelog to decide whether to run it again. Running a study that has results replaces them only when asked
 (`--replace`); `aquakin study copy` keeps a copy first. The new results take the old
 ones' place only when the run succeeds: a run that fails or is cancelled leaves the
 earlier results as they were, and `check` notes the attempt. A run also keeps what it

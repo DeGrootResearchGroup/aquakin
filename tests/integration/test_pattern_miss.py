@@ -167,3 +167,20 @@ def test_the_worst_miss_keeps_one_that_is_not_a_number():
         assert np.isnan(worst.size) and int(worst.state) == 7
     assert int(first.worst(unknown).steps) == 3
     assert int(first.worst(PatternMiss.none(jnp.float64)).state) == 4
+
+
+def test_only_the_members_of_a_batch_that_missed_are_reported():
+    miss = PatternMiss(jnp.array([0.0, 0.5]), jnp.array([1, 2]), jnp.array([0, 3]))
+    with collect_warnings() as raised:
+        jax.jit(jax.vmap(lambda m: pattern_miss.report_miss(m, "state {}".format)))(miss)
+        jax.effects_barrier()
+    (message,) = _pattern_warnings(raised)
+    assert "state 2, in 3 backward steps" in message
+
+
+def test_a_miss_of_the_time_is_named(simple_model):
+    """The backward pass carries the time after the plant's states."""
+    plant, where = _tiny_plant(simple_model, "storage")
+    n = plant.initial_state().size
+    assert colored._state_label(plant, n) == "the time"
+    assert colored._state_label(plant, plant._state_layout[where][0]) == f"{where}.A"
