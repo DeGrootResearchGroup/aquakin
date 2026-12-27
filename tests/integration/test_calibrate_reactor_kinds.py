@@ -13,6 +13,7 @@ import pytest
 
 import aquakin
 from aquakin import DifferentiationConfig, OptimizerConfig
+from aquakin.integrate.calibration.problem import conditions_read
 from aquakin.integrate.reactor_parameters import parameter_model
 from tests.helpers import per_day
 
@@ -117,6 +118,67 @@ def test_the_stable_method_refuses_plug_flow_whose_conditions_change(temperature
     reactor, profile = _plug_flow(temperature_decay_model, warming)
     with pytest.raises(ValueError, match=r"\['T'\] change along this PlugFlowReactor"):
         _fit(reactor, profile, *METHODS["stable"])
+
+
+def test_a_condition_no_rate_reads_may_change_along_plug_flow(simple_model):
+    """``T`` is declared by this model and read by none of its rates."""
+    reactor, profile = _plug_flow(simple_model, np.linspace(293.15, 393.15, 9))
+    fit = _fit(reactor, profile, *METHODS["stable"])
+    assert fit.params_named[NAME] == pytest.approx(K, rel=1e-3)
+
+
+def test_the_conditions_a_reaction_term_depends_on(simple_model, temperature_decay_model):
+    assert conditions_read(simple_model) == set()
+    assert conditions_read(temperature_decay_model) == {"T"}
+    # Through the temperature correction of its constants alone.
+    asm1 = aquakin.load_model("asm1")
+    assert not any(rate.condition_names() for rate in asm1.rate_asts)
+    assert conditions_read(asm1) == {"T"}
+    # A pH solved from the state takes the conditions in ways no rate names.
+    adm1 = aquakin.load_model("adm1")
+    assert adm1.derived_condition_fn is not None
+    assert conditions_read(adm1) == set(adm1.conditions_required)
+
+
+def _film(model, **settings):
+    film = dict(n_layers=4, thickness=1e-4, area_per_volume=1000.0, diffusivity=1e-9,
+                boundary_layer=1e-4)
+    return aquakin.BiofilmReactor(
+        model, model.default_conditions(), **per_day({**film, **settings})
+    )
+
+
+def test_the_stable_method_fits_a_film_that_solves_a_batch(simple_model):
+    """No feed and nothing held: every layer reacts as the bulk does, so none diffuses."""
+    reactor = _film(simple_model)
+    assert reactor.solves_a_batch()
+    data = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 8.0), jnp.asarray(T_OBS),
+                         params=_params(reactor, K)).C[:, 0]
+    np.testing.assert_allclose(data, np.exp(-K * T_OBS), rtol=1e-4)
+    assert _fit(reactor, data, *METHODS["stable"]).params_named[NAME] == pytest.approx(K, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        dict(feed=jnp.array([1.0, 0.0]), dilution_rate=0.5),
+        dict(clamp_bulk=True),
+        dict(fixed_mask=jnp.array([True, False])),
+        dict(biofilm_reactions=["A_to_B"]),
+        dict(max_density=jnp.array([0.0, 0.5])),
+        dict(k_att=0.5, attach_mask=jnp.array([True, False])),
+        dict(k_det=0.5, detach_mask=jnp.array([True, False])),
+    ],
+    ids=lambda settings: next(iter(settings)),
+)
+def test_the_stable_method_refuses_a_film_that_does_not_solve_a_batch(simple_model, settings):
+    """Each of these sets a compartment apart, and its solve from a batch's."""
+    reactor = _film(simple_model, **settings)
+    data = reactor.solve(jnp.array([1.0, 0.0]), (0.0, 8.0), jnp.asarray(T_OBS),
+                         params=_params(reactor, K)).C[:, 0]
+    assert np.abs(np.asarray(data) - np.exp(-K * T_OBS)).max() > 1e-3
+    with pytest.raises(ValueError, match="without the transport of a BiofilmReactor"):
+        _fit(reactor, data, *METHODS["stable"])
 
 
 def test_a_callers_own_batch_class_still_takes_the_stable_method(simple_model):

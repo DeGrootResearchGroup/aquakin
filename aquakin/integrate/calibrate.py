@@ -77,6 +77,7 @@ from aquakin.integrate.calibration.objective import _FitConfig
 from aquakin.integrate.calibration.problem import (
     _ReactorForwardModel,
     _resolve_problem,
+    conditions_read,
     leaves_out_transport,
 )
 from aquakin.integrate.calibration.result import CalibrationResult, PredictiveBand
@@ -116,10 +117,11 @@ def _refuse_plug_flow(reactor: PlugFlowReactor, *, stable: bool) -> None:
             "it is a batch in residence time: fit a BatchReactor, with t_obs = position / "
             f"velocity. With conditions that change along it, {loss_of_your_own}"
         )
+    read = conditions_read(reactor.model)
     varying = [
         name
         for name, along in reactor.conditions.fields.items()
-        if not np.allclose(along, along[0], rtol=1e-9, atol=0.0)
+        if name in read and not np.allclose(along, along[0], rtol=1e-9, atol=0.0)
     ]
     if varying:
         raise ValueError(
@@ -326,7 +328,8 @@ def calibrate(
         (the reactor's own integrator ``order`` or ``solver``: Kvaerno3 by
         default) whose backward is finite with no cap (batch reactors only; its gradient
         agrees with the capped ``through_solve`` path to the optimiser tolerance;
-        a biofilm, dispersed-flow or tanks-in-series reactor is refused, since its
+        a dispersed-flow or tanks-in-series reactor is refused, and a biofilm unless
+        nothing in it (a feed, biomass held fixed, ...) differs from a batch, since its
         transport would be left out).
         It controls its own steps, so a reactor carrying a ``dtmax`` cap is
         refused with ``method="stable"``.
@@ -356,7 +359,7 @@ def calibrate(
         :class:`~aquakin.BiofilmReactor`, :class:`~aquakin.DispersedFlowReactor` or
         :class:`~aquakin.TanksInSeries`); for a :class:`~aquakin.PlugFlowReactor`
         with any other method, since it has no samples in time, or with conditions
-        that change along it; among the other argument checks.
+        that its rates read and that change along it; among the other argument checks.
     """
     # Resolve the public DifferentiationConfig into the internal AD selectors
     # (diff.mode is the AD direction, and diff.gradient_backend() maps method ->
