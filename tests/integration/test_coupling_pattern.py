@@ -10,13 +10,18 @@ as the influent drives the plant off that point. These tests pin the contract
 plant pattern is a structural superset of the dense Jacobian along a trajectory.
 """
 
+import dataclasses
+
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import aquakin
+from aquakin.plant import CSTRUnit, MixerUnit, Plant
 from aquakin.plant.coupling import CouplingAware, CouplingPattern, ad_union
+from aquakin.plant.influent import InfluentSeries
 
 # --------------------------------------------------------------------------
 # The contract (fast, no solve).
@@ -709,3 +714,30 @@ def test_every_catalogue_unit_outlet_trace_covers_ad(kind):
         J = np.asarray(jac(s, fl, cc, sc, params, {}, t)).reshape(traced.shape)
         missed = (J != 0) & ~traced
         assert not missed.any(), f"{kind}: the trace misses {np.argwhere(missed).tolist()}"
+
+
+class _GuardedMixer(MixerUnit):
+    """A user's mixer that refuses a concentration no plant here reaches."""
+
+    def compute_outputs(self, *args, **kwargs):
+        out = super().compute_outputs(*args, **kwargs)
+        guarded = {}
+        for port, stream in out.items():
+            C = eqx.error_if(stream.C, jnp.any(stream.C < -1e3), "far below zero")
+            guarded[port] = dataclasses.replace(stream, C=C)
+        return guarded
+
+
+def test_a_units_own_guard_is_not_tripped_by_the_pattern(simple_model):
+    """The plant's sweep is traced for its pattern with both sides of every branch."""
+    states = []
+    for mixer in (MixerUnit, _GuardedMixer):
+        plant = Plant("guarded", time_unit="s")
+        plant.add_unit(mixer("mix", ["feed"], simple_model))
+        plant.add_unit(CSTRUnit("tank", simple_model, volume=100.0, input_port_names=["in"],
+                                conditions=simple_model.condition_defaults()))
+        plant.add_influent("feed", InfluentSeries.constant(simple_model, {"A": 5.0}, Q=10.0), to="mix.feed")
+        plant.connect("mix", "tank")
+        solution = plant.solve((0.0, 20.0), integrator=aquakin.IntegratorConfig(colored_jacobian=True))
+        states.append(np.asarray(solution.state[-1]))
+    np.testing.assert_array_equal(*states)

@@ -558,22 +558,21 @@ def test_a_fit_in_minutes_reads_the_inlet_in_minutes(delayed_tank, mode):
 
 def test_a_band_reads_the_inlet_as_the_fit_did(delayed_tank, tmp_path):
     """The band of a fit in minutes starts where the feed does, at 5 minutes, and
-    so does the band of the fit saved and loaded; its times are in seconds."""
+    so does the band of the fit saved and loaded; its times are in minutes too."""
     reactor, C0, data, start = delayed_tank
     fit = aquakin.calibrate(reactor, C0, data, _MINUTES, ["A_to_B.k"], initial_params=start,
                             laplace=True, **_MIN, **_NLL)
     fit.save(tmp_path / "fit")
     loaded = aquakin.load_calibration(tmp_path / "fit")
     loaded.save(tmp_path / "again")
-    times = jnp.asarray(60.0 * _MINUTES)
     for result in (fit, loaded, aquakin.load_calibration(tmp_path / "again")):
-        band = result.predictive_band(reactor, C0, times, n_draw=20, observed_species=["A"])
+        band = result.predictive_band(reactor, C0, _MINUTES, n_draw=20, observed_species=["A"])
         np.testing.assert_allclose(band.median[:, 0], data, atol=2e-3)
         assert band.hi[0, 0] < 1e-9 < band.lo[1, 0]  # nothing fed at 4 min, fed by 6
     # A fit given no unit reads its inlet on the model's clock, as before.
     plain = aquakin.calibrate(reactor, C0, data, 60.0 * _MINUTES, ["A_to_B.k"],
                               observed_species=["A"], initial_params=start, laplace=True, **_NLL)
-    assert plain.predictive_band(reactor, C0, times, n_draw=5).lo[0, 0] > 0.1
+    assert plain.predictive_band(reactor, C0, 60.0 * _MINUTES, n_draw=5).lo[0, 0] > 0.1
 
 
 def test_a_profile_in_minutes_reads_the_inlet_in_minutes(delayed_tank):
