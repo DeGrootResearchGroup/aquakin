@@ -22,6 +22,7 @@ from aquakin.core.model import CompiledModel
 from aquakin.plant._constants import cod_content, model_tss_grams
 from aquakin.plant.measures import composition_weights
 from aquakin.utils.composition import unit_scale
+from aquakin.utils.unit_convert import conversion_factor
 
 #: BOD₅ as a fraction of the biodegradable COD of a treated effluent (Copp 2002).
 BOD5_EFFLUENT_FACTOR = 0.25
@@ -92,6 +93,40 @@ def reading_weights(model: CompiledModel, name: str, params=None) -> np.ndarray:
     if not np.any(weights):
         raise KeyError(f"model '{model.name}' carries nothing measured as {name}")
     return weights
+
+
+def shared_parameters(model: CompiledModel, source: CompiledModel, params) -> np.ndarray:
+    """``model``'s parameters, with those ``source`` has too at its values.
+
+    A feed may belong to another model than the tank it enters, or to the same one
+    in other units, and a run sets the tank's parameters. A parameter of the same
+    name counts as the same when its units measure one quantity, and is converted.
+
+    Parameters
+    ----------
+    model : CompiledModel
+        The model the parameters are for; one ``source`` lacks keeps its default.
+    source : CompiledModel
+    params : array-like
+        ``source``'s parameters, shape ``(source.n_params,)``.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(model.n_params,)``.
+    """
+    if model is source:
+        return np.asarray(params)
+    values = np.array(model.default_parameters())
+    for name in model.param_index.keys() & source.param_index.keys():
+        ours, theirs = (m.parameter_units.get(name, "") for m in (model, source))
+        try:
+            factor = 1.0 if ours == theirs else conversion_factor(theirs, ours)
+        except ValueError:  # another quantity under the same name
+            continue
+        if factor is not None:
+            values[model.param_index[name]] = factor * params[source.param_index[name]]
+    return values
 
 
 def cod_weights(model: CompiledModel, params=None) -> np.ndarray:

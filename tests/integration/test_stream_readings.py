@@ -7,6 +7,8 @@ first: some did not (#1988), and streams were read with another tank's model
 (#1915).
 """
 
+import dataclasses
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -17,8 +19,14 @@ from aquakin.plant.bsm.evaluation import _bypass_bod_correction
 from aquakin.plant.design import sludge_metrics
 from aquakin.plant.measures import measure_map
 from aquakin.plant.metrics import derived_TKN, effluent_averages, effluent_quality_index
-from aquakin.plant.readings import READING_UNITS, reading, reading_weights
+from aquakin.plant.readings import (
+    READING_UNITS,
+    reading,
+    reading_weights,
+    shared_parameters,
+)
 from aquakin.plant.streams import StreamSeries
+from aquakin.plant.translators import UnitScalingTranslator
 from aquakin.schema.loader import shipped_model_data, shipped_model_names
 from tests.helpers import held_solution
 from tests.model_variants import compiled, with_amounts_in_smaller_units
@@ -204,7 +212,7 @@ def test_a_load_needs_the_clock_of_the_flow(asm1):
 # --- #1915: streams and tanks of other units in one plant -------------------------
 
 
-def _plant(tank, settler, feed, asm1, clock="d"):
+def _plant(tank, settler, feed, asm1, clock="d", translator=None):
     plant = Plant("mixed", time_unit=clock)
     plant.add_unit(CSTRUnit("r1", tank, volume=100.0, input_port_names=["inlet"],
                             conditions={c: {"T": 293.15, "pH": 7.0}[c] for c in tank.conditions_required}))
@@ -214,7 +222,7 @@ def _plant(tank, settler, feed, asm1, clock="d"):
     ))
     plant.connect("r1.out", "clar.inlet")
     water = dict(zip(feed.species, map(float, _same_water(feed, asm1)), strict=True))
-    plant.add_influent("feed", feed.influent(water, Q=20.0), to="r1")
+    plant.add_influent("feed", feed.influent(water, Q=20.0), to="r1", translator=translator)
     plant.register_stream("wastage", "clar.underflow")
     plant.register_stream("effluent", "clar.overflow")
     return plant
@@ -233,6 +241,55 @@ def test_sludge_figures_read_each_stream_with_its_own_model(asm1, in_mg_cod, oth
                            waste_port="clar.underflow", substrate=substrate)
         figures.append([m.SRT, m.FM, m.solids_wasted, m.solids_effluent, m.influent_bod_load, m.mlss])
     np.testing.assert_allclose(figures[1], figures[0], rtol=1e-9)
+
+
+def _changed(asm1):
+    """``asm1``'s parameters of a run that changed two of them."""
+    params = np.array(asm1.default_parameters())
+    params[asm1.param_index["f_P"]] = 0.3
+    params[asm1.param_index["i_XB"]] = 0.05
+    return params
+
+
+@pytest.mark.parametrize("other", ["in_mg", "asm1_ammonia_limitation"])
+def test_a_feed_of_another_model_is_read_at_the_parameters_of_the_run(asm1, in_mg_cod, other):
+    """It was read at its own defaults, so a changed ``f_P`` was dropped."""
+    feed = in_mg_cod if other == "in_mg" else aquakin.load_model(other)
+    translator = None if other == "in_mg" else UnitScalingTranslator(feed, asm1)
+    loads = []
+    for model in (asm1, feed):
+        plant = _plant(asm1, asm1, model, asm1, translator=translator if model is feed else None)
+        params = plant.default_parameters().at[plant.parameter_index("asm1.f_P")].set(0.3)
+        solution = held_solution(plant, 2)
+        solution = dataclasses.replace(solution, params=params)
+        loads.append(sludge_metrics(plant, solution, params, effluent_port="clar.overflow",
+                                    waste_port="clar.underflow").influent_bod_load)
+    C = asm1.default_concentrations()
+    at = {s: float(C[asm1.species_index[s]]) for s in ("SS", "XS", "XB_H", "XB_A")}
+    right = 20.0 * 0.65 * (at["SS"] + at["XS"] + 0.7 * (at["XB_H"] + at["XB_A"])) * 1e-3
+    assert loads == pytest.approx([right, right], rel=1e-9)
+
+
+def test_shared_parameters_are_converted_and_others_keep_their_default(asm1, in_mg_cod):
+    params = _changed(asm1)
+    shared = shared_parameters(in_mg_cod, asm1, params)
+    at = in_mg_cod.param_index
+    assert shared[at["f_P"]] == 0.3 and shared[at["i_XB"]] == pytest.approx(0.05e-3)
+    np.testing.assert_allclose(shared_parameters(in_mg_cod, asm1, asm1.default_parameters()),
+                               in_mg_cod.default_parameters(), rtol=1e-12)
+    asm3 = aquakin.load_model("asm3")
+    alone = [i for name, i in asm3.param_index.items() if name not in asm1.param_index]
+    kept = shared_parameters(asm3, asm1, params)
+    np.testing.assert_array_equal(kept[alone], np.asarray(asm3.default_parameters())[alone])
+    assert shared_parameters(asm1, asm1, params) is params
+
+
+def test_a_parameter_of_another_quantity_or_without_a_unit_is_not_shared(asm1):
+    for unit in ("1/d", ""):
+        other = dataclasses.replace(
+            asm1, parameter_units={**asm1.parameter_units, "f_P": unit})
+        shared = shared_parameters(other, asm1, _changed(asm1))
+        assert shared[other.param_index["f_P"]] == asm1.default_parameters()[asm1.param_index["f_P"]]
 
 
 @pytest.mark.parametrize("name", ["asm3", "asm2d"])

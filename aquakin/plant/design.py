@@ -40,7 +40,7 @@ from aquakin.plant.flow_setpoint import plant_influent_over_times
 from aquakin.plant.metrics import time_average
 from aquakin.plant.mixer import MixerUnit
 from aquakin.plant.phase_switches import split_if_resolved
-from aquakin.plant.readings import BOD5_RAW_FACTOR, reading
+from aquakin.plant.readings import BOD5_RAW_FACTOR, reading, shared_parameters
 from aquakin.plant.sized import unit_volume
 from aquakin.plant.solution_parameters import solution_parameters
 from aquakin.plant.solved_plant import solved_plant
@@ -613,13 +613,16 @@ def sludge_metrics(
     HRT = reactor_volume / (Q_mean + EPS_Q)  # days
 
     feed_model = plant.influents[influent_name].model
-    # The run's parameters are the reactors'; a feed of another model has its defaults.
-    same = next((name for name, model in reactors.items() if model is feed_model), None)
+    # The run's parameters are the reactors': the feed is read at those of a
+    # reactor of its own model, or at what it shares with the first one's.
+    tank = next((n for n, model in reactors.items() if model is feed_model), next(iter(reactors)))
     load = reading(
         inf_C,
         feed_model,
         substrate_key,
-        params=None if same is None else plant._params_for_unit(same, params_full),
+        params=shared_parameters(
+            feed_model, reactors[tank], plant._params_for_unit(tank, params_full)
+        ),
         bod_factor=BOD5_RAW_FACTOR,  # an influent is raw sewage
     )
     bod_load_rate = inf_Q * load  # (n_t,) g/d
