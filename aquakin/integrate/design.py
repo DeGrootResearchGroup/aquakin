@@ -231,10 +231,10 @@ def _search(goal, sign, limits, start, slack, **scipy_args):
         return res, all(limit.met(res.x, slack) for limit in limits)
 
     res, met = _once(start)
-    iterations = int(getattr(res, "nit", 0))
+    iterations = int(res.get("nit", 0))
     for _ in range(_MAX_RESTARTS):
         again, again_met = _once(res.x)
-        iterations += int(getattr(again, "nit", 0))
+        iterations += int(again.get("nit", 0))
         if not _rank(again, again_met) < _rank(res, met):
             if not met and not again.success:
                 res = again  # at the size here, it cannot meet the limits
@@ -361,6 +361,6 @@ def optimize_design(
         feasible=feasible,
         success=bool(res.success),
         message=str(res.message),
-        n_iter=int(getattr(res, "nit", 0)),
+        n_iter=int(res.get("nit", 0)),
         n_starts=len(starts),
     )

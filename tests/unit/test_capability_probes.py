@@ -36,7 +36,6 @@ RECORDED = {
     "aquakin/integrate/_config.py": 1,
     "aquakin/integrate/calibrate.py": 1,
     "aquakin/integrate/calibration/problem.py": 4,
-    "aquakin/integrate/design.py": 1,
     "aquakin/integrate/discrimination.py": 2,
     "aquakin/integrate/experiment_design.py": 2,
     "aquakin/integrate/fisher.py": 1,
