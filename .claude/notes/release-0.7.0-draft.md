@@ -912,6 +912,17 @@ merges. Those in 0.6.0 too say so, or are the first six.
   - Do: use `rtol=1e-9` or looser (the default is 1e-6), or
     `persistent_newton=True`. A small `dtmax` does not help.
 
+- **#2198, `steady_state()` can return a washed-out plant although the plant itself settles
+  as a healthy one.** In 0.6.0 too (run there by AI). Both are true steady states, so
+  `converged` is right for each.
+  - Who: seen on `build_bsm1_closed_loop` with `asmn_n2o`, controlled on `NOx`, with a feed
+    that holds no nitrifiers: effluent ammonia 42.4 g N/m3, where the plant's own run
+    settles at 1.3.
+  - Notice: no message. An organism group is at 0 in the state, and the ammonia is near
+    the feed's.
+  - Do: use `run_to_steady_state()`, which follows the plant from its start, or give the
+    feed 0.1 g/m3 of nitrifiers.
+
 ## First for the next version
 
 1. #2203, from an outside contributor (fixes #2201): reviewed and right; it waits only for
