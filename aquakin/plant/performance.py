@@ -237,6 +237,12 @@ class Limit:
         if self.basis != "time_above" and self.allowed != 0:
             raise ValueError(f"allowed is for a time_above limit, not a {self.basis} one")
 
+    @property
+    def bound(self) -> float:
+        """What the limit's statistic must not exceed, in the statistic's unit:
+        ``allowed`` (a fraction of the time) for ``time_above``, else ``max``."""
+        return self.allowed if self.basis == "time_above" else self.max
+
 
 @dataclass(frozen=True)
 class LimitResult:
@@ -1403,7 +1409,7 @@ def check_limit(t, Q, values, limit: Limit, unit: str = "", *, load_scale=1.0) -
     else:
         i = int(np.argmax(periods.means))
         value, worst = float(periods.means[i]), float(t[windows[i]][0])
-    bound = limit.allowed if limit.basis == "time_above" else limit.max
+    bound = limit.bound
     return LimitResult(
         limit=limit,
         value=value,
