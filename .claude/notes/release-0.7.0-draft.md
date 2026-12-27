@@ -607,8 +607,8 @@ merges. Those in 0.6.0 too say so, or are the first six.
     with -129.9.)
   - Do: start from a small amount that is not far below the tolerance (0.001 g/m3 was
     right), or limit the step with `dtmax`.
-- **#2124, `asm2d_tud` can miss the growth of nearly empty PAO stores.** *Open with the
-  owner; a documented limit is recommended.* Here the solution itself is wrong.
+- **#2124, `asm2d_tud` can miss the growth of nearly empty PAO stores.** *The owner
+  agreed on 27 December to document it.* Here the solution itself is wrong.
   - Who: a batch with PAOs whose `XPP` and `XPHA` both start at tiny values that are
     not zero (1e-12 g/m3). No plant or tank tried got there by itself, and `asm2d` and
     `asm3_biop` do not do it.
@@ -665,6 +665,17 @@ merges. Those in 0.6.0 too say so, or are the first six.
     organism that is neither fed nor seeded. Seen with `order=5` from 300 d.
   - Notice: no message. The value jumps between output times.
   - Do: use `solve_sensitivity`.
+- **#2098, a fit to a digester's gas in its effluent stream returns its start and
+  says it converged.** *The refusal comes in the next version.*
+  - Who: anyone who reads a gas species (`S_gas_ch4`) from `digester.effluent`. Since
+    0.7.0 it is 0 there, which is right for a liquid; 0.6.0 gave a value.
+  - Notice: the fitted value equals the start, or the output is 0 throughout.
+  - Do: read it from the unit, `("digester", ["S_gas_ch4"])`.
+- **#2075, a film of few layers can have no steady state.** The run says
+  `converged=False`, without naming the cause.
+  - Who: a biofilm plant without a film seed, with about four layers or fewer in a film
+    of 0.5 mm.
+  - Do: use the default of 8 layers, or give `biofilm_initial`.
 - **#2175, the derivative by a flow that is exactly zero is 0 where it should not
   be.** In 0.6.0 too (run there: 0, where 0.1 is right). The simulation is right, and so
   is the derivative at any flow above zero, however small.
